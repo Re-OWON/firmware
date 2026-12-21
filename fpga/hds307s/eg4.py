@@ -94,7 +94,7 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
     own OUTREG mapping (toolchain/ext/simtest/t_bram32k_oreg, tools/sim/tests/t_bram32k_oreg_ce.v): 8-bit port = word
     address addr[11:1] + byte select addr[0]; cs forced on (CSxMUX 1), port A writes on wea, port B never writes
     (WEBMUX 0); cs / web / bytewe / rst / oce / dib / doa open. dia[15:8] (unused by an 8-bit port) are tied 1: the
-    open-reads-1 rule leaves a constant-1 BRAM32K dia pin unrouted (uarch/open1_pins.inc), i.e. open as in the inferred
+    open-reads-1 rule leaves a constant-1 BRAM32K dia pin unrouted (eg4_chipfacts.OPEN1 = the fork's open1_pins.txt), i.e. open as in the inferred
     form (a 16-bit connection, as the port, keeps fpga/verify/ivl.sh's width check quiet). Sim model:
     toolchain/sim/eg4_prims.v EG_PHY_BRAM32K (output register: silicon tests si5 / si8 / si10)"""
     rdata = Signal(16, name=name + "_dob")
