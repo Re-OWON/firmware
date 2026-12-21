@@ -68,7 +68,8 @@ unset NPNR_EXPECT_VERSION
 case "$TAR" in fork-version=*) export NPNR_EXPECT_VERSION=${TAR#fork-version=}; echo "PNR $BIN must be fork version $NPNR_EXPECT_VERSION";; esac
 # the uarch timing tables are generated per run from the current eg4_iopath.json / eg4_checks.json (a stale copy would
 # miss later timing-model changes); pip classes from the run's chipdb meta
-python3 toolchain/nextpnr_eg4/timing/mk_uarch_timing.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json -o $O/td_timing.txt \
+(. toolchain/prjeagle_env.sh && python3 -m prjeagle.uarch_timing $PRJEAGLE_DB toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
+  toolchain/nextpnr_eg4/timing/eg4_iopath.json toolchain/nextpnr_eg4/timing/eg4_checks.json -o $O/td_timing.txt) \
   > $O/td_timing.log || { echo "PNR mk_uarch_timing failed"; exit 1; }
 # TF-D13-CHIPDB: the P lines (pip class index -> name) of td_timing.txt must be the pip class table of THIS run's chipdb
 # (meta pip_class_idx; the uarch looks the classes up by index); chk_chipdb.py below binds the meta to the chipdb .bin
@@ -205,7 +206,7 @@ for S in $SEEDS; do
   # unknown PROPERTY silently; NI10-BRAMTERM, review 2026-12-21 D8); damage case: bram_term_check.py --selftest
   BT=$(python3 fpga/verify/chip/bram_term_check.py $R 2>&1); echo "$BT" | tail -6
   echo "$BT" | grep -q '^BRAM_TERM_CHECK PASS' || { echo "PNR FAILED (decoded BRAM REGMODE/OCE terms != synth cells: bram_term_check.py)"; rc=1; }
-  # DRC (eg4_drc.py) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing rules)
+  # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing rules)
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }
   grep -E "^\[drc\] [A-Z]+ R(5c|7|9|11):" $R/drc.txt | cut -c1-200 | grep . && { echo "PNR FAILED (drc R5c/R7/R9/R11)"; rc=1; }
   # slice occupancy = emitted netlist instances; pnr.log 'EG_PHY_[LM]SLICE n/4900' counts whole-slice cells only
