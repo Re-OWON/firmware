@@ -228,8 +228,9 @@ pub const DECODE_TAG: u8 = 20;
 /// Where `Shadow::poll` puts the samples of the run's decode read (take::Config::decode): the fw's
 /// decode job; `()` = no decode (a run without a decode read never calls it).
 pub trait DecodeSink {
-    /// The decode read's first Pop step: `take` = the run's take::Config::decode, `ms` = the pass's time.
-    fn begin(&mut self, ms: u32, take: take::DecodeTake);
+    /// The decode read's first Pop step: `take` = the run's take::Config::decode, `ms` = the pass's time, `skip` = as
+    /// `end`'s (the decode job's held pre-roll drops the entries before the window).
+    fn begin(&mut self, ms: u32, take: take::DecodeTake, skip: u32);
     /// One-lane samples, in order.
     fn pops(&mut self, pops: &[u16]);
     /// Two-lane sample pairs (lane A, lane B), in order.
@@ -240,15 +241,15 @@ pub trait DecodeSink {
 }
 
 impl DecodeSink for () {
-    fn begin(&mut self, _: u32, _: take::DecodeTake) {}
+    fn begin(&mut self, _: u32, _: take::DecodeTake, _: u32) {}
     fn pops(&mut self, _: &[u16]) {}
     fn pairs(&mut self, _: &[[u16; 2]]) {}
     fn end(&mut self, _: u32, _: u32) {}
 }
 
 impl DecodeSink for crate::decode_job::DecodeJob {
-    fn begin(&mut self, ms: u32, take: take::DecodeTake) {
-        self.run_begin(ms, take)
+    fn begin(&mut self, ms: u32, take: take::DecodeTake, skip: u32) {
+        self.run_begin(ms, take, skip)
     }
     fn pops(&mut self, pops: &[u16]) {
         self.feed(pops)
@@ -538,7 +539,7 @@ impl<'a> Shadow<'a> {
                 // pop_burst, both lanes (take::DECODE_PAIRS) as pairs (A[k], B[k]) through pop_pairs
                 let len = plan.decode_len();
                 if let (0, Some(t)) = (first, plan.decode_take()) {
-                    decode.begin(ms, t);
+                    decode.begin(ms, t, plan.decode_skip());
                 }
                 let popped = if lane == take::DECODE_PAIRS {
                     pop_pairs(bus, cycles, count as usize, |p| decode.pairs(p))

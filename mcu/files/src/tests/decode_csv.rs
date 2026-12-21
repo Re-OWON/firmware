@@ -48,7 +48,7 @@ fn key() -> Key {
 fn feed(j: &mut DecodeJob, want: Option<Key>, rec: &[u16]) -> usize {
     let mut runs = 0;
     while let Some(t) = j.run_take(want, 0) {
-        j.run_begin(0, t);
+        j.run_begin(0, t, 0);
         for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
             j.feed(p);
         }

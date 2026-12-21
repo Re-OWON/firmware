@@ -154,10 +154,20 @@ pub struct EntryList {
     cap: u8,
     /// Entries of the last finished live half (the half at `lo ^ LIVE_ENTRIES`).
     shown: u8,
-    /// The event list page listed (`clear_paged`); None = the bus row's list (the first entries, then full).
-    page: Option<u8>,
-    /// Entries a paged decode produced so far, all pages (saturating): the event list total once the decode is done.
-    seen: u16,
+    /// The bus row's list (with its pre-roll floor) or a page of the event list (`clear_paged`).
+    mode: ListMode,
+}
+
+/// What an `EntryList` fills (the page counter and the pre-roll floor share 4 B: the 900 B decode_job bound).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ListMode {
+    /// The bus row's list (the first entries, then full). `floor` = decoder samples before the shown window (the held
+    /// window read's pre-roll, decode_job `Key::preroll`; `set_floor`): an entry starting earlier is not listed (nor
+    /// counted), a later one is stored counting from the window's first sample.
+    Bus { floor: u16 },
+    /// Event list page `page`; `seen` = entries the paged decode produced so far, all pages (saturating): the event
+    /// list total once the decode is done.
+    Paged { page: u8, seen: u16 },
 }
 
 impl Default for EntryList {
@@ -168,34 +178,62 @@ impl Default for EntryList {
 
 impl EntryList {
     pub const fn new() -> EntryList {
-        EntryList { list: [EMPTY; MAX_ENTRIES], n: 0, lo: 0, cap: MAX_ENTRIES as u8, shown: 0, page: None, seen: 0 }
+        EntryList { list: [EMPTY; MAX_ENTRIES], n: 0, lo: 0, cap: MAX_ENTRIES as u8, shown: 0, mode: ListMode::Bus { floor: 0 } }
     }
 
-    /// Empty the list, all MAX_ENTRIES to fill (held; no live half shown; the old entries stay unread); not paged.
+    /// Empty the list, all MAX_ENTRIES to fill (held; no live half shown; the old entries stay unread); not paged,
+    /// no pre-roll (`set_floor`).
     pub fn clear(&mut self) {
-        (self.n, self.lo, self.cap, self.shown, self.page, self.seen) = (0, 0, MAX_ENTRIES as u8, 0, None, 0);
+        (self.n, self.lo, self.cap, self.shown, self.mode) = (0, 0, MAX_ENTRIES as u8, 0, ListMode::Bus { floor: 0 });
+    }
+
+    /// The decode read starts `floor` samples before the shown window (DECODE-SCPI-UNIT: the held window read's
+    /// pre-roll, so a frame stream cut by the window's first sample keeps the framing of the samples before it): entries
+    /// starting before it are dropped, the rest count from the window's first sample. Set after `clear` / `begin_half`.
+    /// A paged list (the event list reads from its first sample) keeps none; a floor past 65535 samples (no window
+    /// starts there: a 64K record's last sample is 65535) is held at 65535.
+    pub fn set_floor(&mut self, floor: u32) {
+        if let ListMode::Bus { floor: f } = &mut self.mode {
+            *f = floor.min(u16::MAX as u32) as u16;
+        }
+    }
+
+    /// The pre-roll floor (`set_floor`; 0 when paged).
+    fn floor(&self) -> u32 {
+        match self.mode {
+            ListMode::Bus { floor } => floor as u32,
+            ListMode::Paged { .. } => 0,
+        }
     }
 
     /// Empty the list for event list page `page` (None = `clear`): the decode keeps entries number
     /// page x MAX_ENTRIES .. + MAX_ENTRIES and counts all of them (`seen`); the list never reports full.
     pub fn clear_paged(&mut self, page: Option<u8>) {
         self.clear();
-        self.page = page;
+        if let Some(page) = page {
+            self.mode = ListMode::Paged { page, seen: 0 };
+        }
     }
 
     /// The event list page being listed (None = not paged).
     pub fn page(&self) -> Option<u8> {
-        self.page
+        match self.mode {
+            ListMode::Paged { page, .. } => Some(page),
+            ListMode::Bus { .. } => None,
+        }
     }
 
     /// Entry number of `entries()[0]` (0 when not paged).
     pub fn first_number(&self) -> u16 {
-        self.page.map_or(0, |p| p as u16 * MAX_ENTRIES as u16)
+        self.page().map_or(0, |p| p as u16 * MAX_ENTRIES as u16)
     }
 
     /// Entries the paged decode produced so far (0 when not paged).
     pub fn seen(&self) -> u16 {
-        self.seen
+        match self.mode {
+            ListMode::Paged { seen, .. } => seen,
+            ListMode::Bus { .. } => 0,
+        }
     }
 
     /// Start filling the live half that is not shown (LIVE_ENTRIES entries); the shown half stays.
@@ -227,11 +265,18 @@ impl EntryList {
 
     /// Append `e`; false = the list was full (nothing stored). Paged: `e` is counted and stored only when its number
     /// falls on the page (true either way: the decode goes on to the record's end).
-    pub fn push(&mut self, e: Entry) -> bool {
-        if self.page.is_some() {
-            let at = self.seen;
-            self.seen = self.seen.saturating_add(1);
-            if at < self.first_number() || self.n >= self.cap {
+    pub fn push(&mut self, mut e: Entry) -> bool {
+        // a pre-roll entry (before the shown window) is not listed and does not fill the list
+        let floor = self.floor();
+        if e.start < floor {
+            return true;
+        }
+        e.start -= floor;
+        let first = self.first_number();
+        if let ListMode::Paged { seen, .. } = &mut self.mode {
+            let at = *seen;
+            *seen = seen.saturating_add(1);
+            if at < first || self.n >= self.cap {
                 return true;
             }
         } else if self.is_full() {
@@ -248,7 +293,10 @@ impl EntryList {
             return None;
         }
         self.n -= 1;
-        Some(self.list[(self.lo + self.n) as usize])
+        // back to the decoder's sample index (a re-`push` subtracts the pre-roll again)
+        let mut e = self.list[(self.lo + self.n) as usize];
+        e.start += self.floor();
+        Some(e)
     }
 
     /// The entries filled (held: the list; live: the half being filled).
@@ -266,7 +314,7 @@ impl EntryList {
     /// The list is full: a decoder stops listing (its `overflow`), the job stops reading. Never for a paged list
     /// (every entry of the record is counted).
     pub fn is_full(&self) -> bool {
-        self.page.is_none() && self.n >= self.cap
+        matches!(self.mode, ListMode::Bus { .. }) && self.n >= self.cap
     }
 }
 

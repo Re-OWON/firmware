@@ -1563,7 +1563,7 @@ fn uart_record(bytes: &[u8], n: usize) -> Vec<u16> {
 /// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one read after a page change).
 fn decoded(job: &mut fpgamap::decode_job::DecodeJob, key: fpgamap::decode_job::Key, rec: &[u16]) {
     while let Some(t) = job.run_take(Some(key), 0) {
-        job.run_begin(0, t);
+        job.run_begin(0, t, 0);
         for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
             job.feed(p);
         }

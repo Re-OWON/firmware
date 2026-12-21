@@ -7,7 +7,11 @@
 //! Format, shown window, sample rate, RUN / held) restarts the job.
 //!
 //! A run read is the shown window's samples (`Window::first` .. + `Window::span`, at the record's sample rate; live:
-//! at most take::LIVE_DECODE_MAX) popped in take::TIMING_CHUNK_POPS steps. ONE pass per read: it decodes with the
+//! at most take::LIVE_DECODE_MAX) popped in take::TIMING_CHUNK_POPS steps. Held, the read starts at the record's first
+//! sample (`Key::preroll` = the samples before the window, DECODE-SCPI-UNIT): a frame stream cut by the window's first
+//! sample (back-to-back UART frames) keeps the framing the record's decode (the event list) has, where a decode
+//! starting at the window's first sample read up to 3 mis-framed bytes (decode_uart test
+//! `window_start_in_burst_misframes`); the pre-roll's entries are dropped (decode_list `EntryList::set_floor`). ONE pass per read: it decodes with the
 //! thresholds of the previous read's Range (same key; live: same key-without-gen) and collects this record's Range in the
 //! same feed; the first read after a key change collects the Range only. Held: run 1 Range, run 2 decode, then no read
 //! until the key changes (= the two-phase decode of the record). Live: at most one read start per LIVE_PERIOD_MS, none
@@ -130,19 +134,40 @@ impl Key {
         }
     }
 
-    /// First record sample read (the window's first; >= 0 for every window, window tests; the event list: 0).
-    fn first(&self) -> u32 {
+    /// Record sample of entry sample 0 (the window's first; >= 0 for every window, window tests; the event list: the
+    /// written part's first).
+    fn origin(&self) -> u32 {
         if self.list.is_some() {
             return self.win.win_start.max(0) as u32;
         }
         self.win.first().max(0) as u32
     }
 
-    /// Samples read per phase: the window's span (the event list: the record's depth).
+    /// Samples read before the window: held, the record's samples before it (the read starts at record sample 0,
+    /// take clips it to the valid part; at most 65535 = decode_list `EntryList::set_floor`'s bound, a 64K record's
+    /// last sample); live (the LIVE_DECODE_MAX read) and the event list: none.
+    fn preroll(&self) -> u32 {
+        if self.list.is_some() || self.live {
+            0
+        } else {
+            self.origin().min(u16::MAX as u32)
+        }
+    }
+
+    /// First record sample read.
+    fn first(&self) -> u32 {
+        self.origin() - self.preroll()
+    }
+
+    /// Samples read per phase: the pre-roll and the window's span (an empty window reads nothing; the event list: the
+    /// record's depth).
     fn len(&self) -> u32 {
         match self.list {
             Some(d) => d.samples().saturating_sub(self.first() + self.win.win_len as u32),
-            None => self.win.span(),
+            None => match self.win.span() {
+                0 => 0,
+                n => self.preroll() + n,
+            },
         }
     }
 }
@@ -535,8 +560,9 @@ impl DecodeJob {
     /// A run's decode read of the key begins (its first Pop step): with the last run read's thresholds
     /// it decodes (Phase::Decode) and collects this record's Range in the same feed, else it collects the Range only
     /// (Phase::Range: the first read after a key change, or a flat last record).
-    /// `take` = the read's take::Config::decode: a read that is not the key's (`Key::take`) is dropped.
-    pub fn run_begin(&mut self, ms: u32, take: DecodeTake) {
+    /// `take` = the read's take::Config::decode: a read that is not the key's (`Key::take`) is dropped; `skip` = the
+    /// read's samples skipped at its start (take::Plan::decode_skip: the valid part starts later), as `run_end`'s.
+    pub fn run_begin(&mut self, ms: u32, take: DecodeTake, skip: u32) {
         let Some(k) = self.key else { return };
         self.foreign = k.take() != take;
         if self.foreign {
@@ -555,6 +581,8 @@ impl DecodeJob {
                     let page = self.list.page();
                     self.list.clear_paged(page);
                 }
+                // the decoder's samples before the window (the pre-roll the take did not skip) list nothing
+                self.list.set_floor(k.preroll().saturating_sub(skip));
             }
             Some(Err(_)) => (self.phase, self.refused) = (Phase::Range, true),
             None => self.phase = Phase::Range,
@@ -576,7 +604,8 @@ impl DecodeJob {
         self.takes = self.takes.wrapping_add(1);
         let th = self.thresholds(k.lanes() == Lanes::Both);
         if self.phase == Phase::Decode {
-            self.list.shift(skip);
+            // a skip past the pre-roll (the valid part starts inside the window) = window samples before the read
+            self.list.shift(skip.saturating_sub(k.preroll()));
             self.finish(true);
             if k.live {
                 (self.live_done, self.live_done_ms) = (self.live_done.wrapping_add(1), ms);
@@ -631,7 +660,7 @@ impl DecodeJob {
             return None;
         }
         Some(Page { first: self.list.first_number(), entries: self.list.entries(), total: self.list.seen(), sample_rate: k.sample_rate,
-                   offset: k.first() })
+                   offset: k.origin() })
     }
 
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page asked (None = any, for
@@ -650,7 +679,7 @@ impl DecodeJob {
             return None;
         }
         let entries = if first == 0 { self.list.entries() } else { &[] };
-        Some(Page { first, entries, total: self.list.entries().len() as u16, sample_rate: k.sample_rate, offset: k.first() })
+        Some(Page { first, entries, total: self.list.entries().len() as u16, sample_rate: k.sample_rate, offset: k.origin() })
     }
 
     /// The decoded list of the shown window (empty until done) and its span's samples per column x 256.
@@ -704,7 +733,7 @@ mod tests {
         let mut runs = 0;
         while let Some(t) = j.run_take(want, 0) {
             assert!(t.len > 0 && !t.live);
-            j.run_begin(0, t);
+            j.run_begin(0, t, 0);
             for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
                 j.feed(p);
             }
@@ -747,6 +776,83 @@ mod tests {
         assert!(j.entries().0.is_empty());
     }
 
+    /// The generator's UART stimulus (decode_patterns PATTERNS[0], GEN BITS0: 16 idle bits, 55 A7 3C E1 back to back,
+    /// idle to 96 bits, at 9600 baud) as pops of codes +-50 at `rate`, `n` samples; and its frames (the first low
+    /// sample of each start bit, the byte).
+    fn gen_bits0(rate: u32, n: usize) -> (Vec<u16>, Vec<(u32, u8)>) {
+        let p = &crate::decode_patterns::PATTERNS[0];
+        let rec = (0..n)
+            .map(|i| (if p.level(i * 9600 / rate as usize % p.nbits as usize) { 50i8 } else { -50 }) as i16 as u16)
+            .collect();
+        let mut frames = Vec::new();
+        for m in 0usize.. {
+            for (k, &b) in p.data.iter().enumerate() {
+                let bit = m * p.nbits as usize + p.start_bit as usize + 10 * k;
+                let s = (bit * rate as usize).div_ceil(9600);
+                if s >= n {
+                    return (rec, frames);
+                }
+                frames.push((s as u32, b));
+            }
+        }
+        unreachable!()
+    }
+
+    /// Held runs of `want` whose reads skip their first `skip` samples (take::Plan::decode_skip: the valid part
+    /// starts later), each fed in 64-sample pieces; the runs taken.
+    fn run_skip(j: &mut DecodeJob, want: Key, rec: &[u16], skip: u32) -> usize {
+        let mut runs = 0;
+        while let Some(t) = j.run_take(Some(want), 0) {
+            j.run_begin(0, t, skip);
+            for p in rec[(t.first + skip) as usize..(t.first + t.len) as usize].chunks(64) {
+                j.feed(p);
+            }
+            j.run_end(0, skip);
+            runs += 1;
+            assert!(runs < 100);
+        }
+        runs
+    }
+
+    /// DECODE-SCPI-UNIT (S9 exit run: the window listed 55 1A 0A 55 A7 .. where the record has 55 A7 3C E1 ..): a held
+    /// window whose first sample cuts GEN BITS0's back-to-back frames at any bit (0..9, two sample phases) of any of
+    /// its 4 frames lists exactly the frames starting in the window, at their window samples: the read's pre-roll
+    /// keeps the record's framing (decoding from the window's first sample mis-frames up to 3 bytes, decode_uart
+    /// `window_start_in_burst_misframes`). A valid part starting before the window (skip <= pre-roll) lists the same;
+    /// one starting inside it (skip past the pre-roll, on idle line) lists the frames from there.
+    #[test]
+    fn held_window_cut_inside_a_frame_keeps_the_record_framing() {
+        const R: u32 = 50_000; // 50 ms/div 32K: 5.2 samples per bit
+        let (rec, frames) = gen_bits0(R, 32_768);
+        let at = |bit: usize| (bit * R as usize / 9600) as u32;
+        let we = at(96 * 8 + 70); // the window ends on idle line
+        let mut cases = 0;
+        for k in 0..4 {
+            for b in 0..10 {
+                for phase in [1, 4] {
+                    let ws = at(96 * 3 + 16 + 10 * k + b) + phase;
+                    let win = Window { mode: Mode::Pass, win_start: ws as i32, win_len: (we - ws) as u16 };
+                    let lo_in = at(96 * 5 + 70); // inside the window, idle line
+                    for skip in [0, ws / 2, lo_in] {
+                        let from = ws.max(skip);
+                        let want: Vec<(u32, u8)> =
+                            frames.iter().filter(|f| (from..we).contains(&f.0)).map(|&(s, b)| (s - ws, b)).collect();
+                        let mut j = DecodeJob::new();
+                        assert_eq!(run_skip(&mut j, Key::new(1, on(), win, R), &rec, skip), 2);
+                        let got = j.entries().0;
+                        let tag = format!("frame {k} bit {b} +{phase} skip {skip}");
+                        assert_eq!(got.iter().map(|e| e.byte()).collect::<Vec<_>>(), want.iter().map(|f| f.1).collect::<Vec<_>>(), "{tag}");
+                        for (e, f) in got.iter().zip(&want) {
+                            assert!(e.fault == crate::decode_list::Fault::None && e.start.abs_diff(f.0) <= 1, "{tag}: {e:?} vs {f:?}");
+                        }
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 240);
+    }
+
     #[test]
     fn setting_change_restarts() {
         let rec = line(8000);
@@ -757,10 +863,10 @@ mod tests {
         let fmt = DecodeItem::Format.put(on(), 1);
         assert_eq!(j.run_take(Some(key(1, fmt)), 0), None);
         assert_eq!(j.stamp(), s0);
-        // baud 19200: restart from the window's first sample, wrong baud -> other bytes
+        // baud 19200: restart from the record's first sample (the held pre-roll: window 100.. 6100), wrong baud -> other bytes
         let fast = DecodeItem::Baud.put(on(), 4);
         let t = j.run_take(Some(key(1, fast)), 0).unwrap();
-        assert_eq!((t.first, t.len, j.phase()), (100, 6000, Phase::Range));
+        assert_eq!((t.first, t.len, j.phase()), (0, 6100, Phase::Range));
         assert!(j.entries().0.is_empty() && j.stamp() != s0);
         run(&mut j, Some(key(1, fast)), &rec);
         assert_eq!(j.phase(), Phase::Done);
@@ -780,7 +886,7 @@ mod tests {
         let (mut j, rec) = (DecodeJob::new(), line(8000));
         let k = key(1, on());
         let t = j.run_take(Some(k), 0).unwrap();
-        j.run_begin(0, t);
+        j.run_begin(0, t, 0);
         j.feed(&rec[100..600]);
         assert_eq!(j.run_take(Some(k), 0), Some(t));
         assert_eq!(j.stats().takes, 0);
@@ -934,6 +1040,7 @@ mod tests {
         let th = [a, if one.is_none() { match r[1].threshold() { Some(b) => b, None => return Vec::new() } } else { a }];
         let Ok(mut d) = Decoder::new(k.options, k.sample_rate, th) else { return Vec::new() };
         let mut list = EntryList::new();
+        list.set_floor(k.preroll());
         match &one {
             Some(pops) => pops.chunks(1024).for_each(|c| d.feed(&mut list, c)),
             None => part.chunks(512).for_each(|c| d.feed_pairs(&mut list, c)),
@@ -947,7 +1054,7 @@ mod tests {
         let ms = k.gen.wrapping_mul(LIVE_PERIOD_MS);
         let Some(t) = j.run_take(Some(k), ms) else { return false };
         assert_eq!((t.first, t.len, t.live), (k.first(), k.len(), k.live));
-        j.run_begin(ms, t);
+        j.run_begin(ms, t, 0);
         for part in rec[t.first as usize..(t.first + t.len) as usize].chunks(crate::take::TIMING_CHUNK_POPS as usize) {
             if t.lane == crate::take::DECODE_PAIRS {
                 j.feed_pairs(part);
@@ -1000,7 +1107,7 @@ mod tests {
         let mut j = DecodeJob::new();
         for _ in 0..2 {
             let t = j.run_take(Some(k), 0).unwrap();
-            j.run_begin(0, t);
+            j.run_begin(0, t, 0);
             j.feed(&rec.iter().map(|p| p[0]).collect::<Vec<_>>());
             j.run_end(0, 7);
         }
@@ -1048,7 +1155,7 @@ mod tests {
                 }
             };
             check(&j, &shown);
-            j.run_begin(ms, t);
+            j.run_begin(ms, t, 0);
             for part in rec[t.first as usize..(t.first + t.len) as usize].chunks(512) {
                 j.feed(&part.iter().map(|p| p[0]).collect::<Vec<_>>());
                 check(&j, &shown);
@@ -1088,7 +1195,7 @@ mod tests {
             let k = case_key(r, on(), RATE, n, true);
             let ms = 1000 + r * 16;
             if let Some(t) = j.run_take(Some(k), ms) {
-                j.run_begin(ms, t);
+                j.run_begin(ms, t, 0);
                 for part in rec[t.first as usize..(t.first + t.len) as usize].chunks(512) {
                     j.feed(&part.iter().map(|p| p[0]).collect::<Vec<_>>());
                 }
@@ -1122,7 +1229,7 @@ mod tests {
                 let t0 = 1000 + r * period;
                 let k = key(r + 1, on()).with_live(true);
                 if let Some(t) = j.run_take(Some(k), t0) {
-                    j.run_begin(t0 + 3, t);
+                    j.run_begin(t0 + 3, t, 0);
                     j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
                     j.run_end(0, 0);
                     read.push(r);
@@ -1143,7 +1250,7 @@ mod tests {
         let k = key(1, on());
         let mut n = 0;
         while let Some(t) = j.run_take(Some(k), 5) {
-            j.run_begin(5, t);
+            j.run_begin(5, t, 0);
             j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
             j.run_end(0, 0);
             n += 1;
@@ -1169,7 +1276,7 @@ mod tests {
             assert_eq!(j.idle(), None);
             if pass % 4 == 0 {
                 if let Some(t) = j.run_take(Some(k), pass * 16) {
-                    j.run_begin(pass * 16, t);
+                    j.run_begin(pass * 16, t, 0);
                     j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
                     j.run_end(0, 0);
                     reads += 1;
@@ -1182,7 +1289,7 @@ mod tests {
         let t = j.run_take(Some(live), 10_000).unwrap();
         let held = key(50, on());
         assert!(j.run_take(Some(held), 10_000).is_some());
-        j.run_begin(10_000, t);
+        j.run_begin(10_000, t, 0);
         j.feed(&rec[100..6100]);
         j.run_end(0, 0);
         assert_eq!((j.phase(), j.stats().fed), (Phase::Range, 0), "the live read fed nothing into the held key");
@@ -1323,7 +1430,7 @@ mod tests {
         assert_eq!(j.live_stats(5), (0, None));
         let feed = |j: &mut DecodeJob, k: Key, ms: u32| {
             let t = j.run_take(Some(k), ms).expect("a read");
-            j.run_begin(ms, t);
+            j.run_begin(ms, t, 0);
             j.feed(&rec[t.first as usize..(t.first + t.len) as usize]);
             j.run_end(ms + 7, 0);
         };
@@ -1415,7 +1522,7 @@ mod tests {
                 let mut j = DecodeJob::new();
                 // run 1 = Range (the thresholds), outside the timing
                 let t = j.run_take(Some(k), 0).unwrap();
-                j.run_begin(0, t);
+                j.run_begin(0, t, 0);
                 for part in rec.chunks(chunk) {
                     if t.lane == crate::take::DECODE_PAIRS {
                         j.feed_pairs(part);
@@ -1427,7 +1534,7 @@ mod tests {
                 // run 2 = the decode read: the pops are made before the clock starts
                 let t = j.run_take(Some(k), 0).unwrap();
                 assert_eq!((t.first, t.len), (0, N as u32));
-                j.run_begin(0, t);
+                j.run_begin(0, t, 0);
                 let pops: Vec<u16> = rec.iter().map(|p| p[(t.lane as usize).min(1)]).collect();
                 let t0 = Instant::now();
                 for (i, part) in rec.chunks(chunk).enumerate() {

@@ -1270,7 +1270,7 @@ struct DecodeSpy {
 }
 
 impl DecodeSink for DecodeSpy {
-    fn begin(&mut self, _: u32, take: take::DecodeTake) {
+    fn begin(&mut self, _: u32, take: take::DecodeTake, _: u32) {
         self.begun.push((0, take.len));
     }
     fn pops(&mut self, pops: &[u16]) {
@@ -1381,7 +1381,7 @@ fn held_decode_rides_on_the_loop_runs() {
     // the reference: the job fed the window's samples directly, two held runs
     let mut direct = DecodeJob::new();
     while let Some(t) = direct.run_take(Some(k), 0) {
-        direct.run_begin(0, t);
+        direct.run_begin(0, t, 0);
         direct.feed(&lane0[t.first as usize..(t.first + t.len) as usize]);
         direct.run_end(0, 0);
     }

@@ -587,6 +587,70 @@ mod tests {
         ));
     }
 
+    /// The generator's UART test stimulus (decode_patterns::PATTERNS[0], GEN BITS0: 16 idle bits, 55 A7 3C E1 back to
+    /// back, idle to 96 bits, repeating at 9600 baud) sampled at `rate` from line time `t0_bits` (in bits) on: the
+    /// window of a held record whose first sample lands `t0_bits` into the pattern.
+    fn gen_uart(rate: u32, t0_bits: f64, n: usize) -> Vec<u8> {
+        let p = &crate::decode_patterns::PATTERNS[0];
+        (0..n)
+            .map(|i| {
+                let t = t0_bits + i as f64 * BAUD as f64 / rate as f64;
+                let k = (t.floor() as usize) % p.nbits as usize;
+                let noise = ((i * 7919) % 7) as i8 - 3;
+                ((if p.level(k) { HI } else { LO }) + noise) as u8
+            })
+            .collect()
+    }
+
+    /// Leading entries of a window decode that are not a true frame (start within half a bit of a pattern frame
+    /// start and the byte that frame carries), window start `t0_bits` into the pattern.
+    fn misframed_leading(rate: u32, t0_bits: f64) -> (usize, Vec<u8>) {
+        let p = &crate::decode_patterns::PATTERNS[0];
+        let rec = gen_uart(rate, t0_bits, 30_000);
+        let c = cfg(BAUD, Bits::Eight, Parity::None, rate);
+        let mut u = Uart::new(c, Range::from_codes(LO, HI).threshold().unwrap()).unwrap();
+        let mut l = EntryList::new();
+        u.feed_codes(&mut l, &rec);
+        let spb = rate as f64 / BAUD as f64;
+        let good = |e: &Entry| {
+            let t = t0_bits + e.start as f64 / spb; // line time of the entry start, bits
+            let m = (t / p.nbits as f64).floor();
+            (0..4).any(|k| {
+                let fs = m * p.nbits as f64 + p.start_bit as f64 + 10.0 * k as f64;
+                (t - fs).abs() <= 0.5 + 1.0 / spb && e.byte() == p.data[k] && e.fault == Fault::None
+            })
+        };
+        let e = l.entries();
+        let n = e.iter().take_while(|e| !good(e)).count();
+        assert!(e[n..].iter().all(good), "t0 {t0_bits}: a mis-framed entry after the first good one");
+        (n, e[..n].iter().map(|e| e.byte()).collect())
+    }
+
+    /// DECODE-SCPI-UNIT window edge (S9 exit run, window 55 1A 0A 55 A7 ..): a decode STARTING at a sample inside a
+    /// frame of the back-to-back burst locks on a data bit's falling edge and mis-frames until the burst's idle gap:
+    /// up to 3 bytes (start in bit 0..1 of the first frame: 55 1A 0A, the unit's bytes). Prints the mis-framed leading
+    /// bytes per start bit (0..9 of frames 0..3). The held window decode does not start there (decode_job pre-roll,
+    /// test `held_window_cut_inside_a_frame_keeps_the_record_framing`).
+    #[test]
+    fn window_start_in_burst_misframes() {
+        for rate in [50_000u32, RATE] {
+            let mut worst = 0;
+            for k in 0..4 {
+                for b in 0..10 {
+                    for frac in [0.25, 0.75] {
+                        let t0 = 16.0 + 10.0 * k as f64 + b as f64 + frac;
+                        let (n, bytes) = misframed_leading(rate, t0);
+                        println!("rate {rate} frame {k} bit {b}+{frac}: {n} misframed {bytes:02X?}");
+                        worst = worst.max(n);
+                    }
+                }
+            }
+            println!("rate {rate}: worst {worst}");
+            assert_eq!(worst, 3, "rate {rate}");
+            assert_eq!(misframed_leading(rate, 16.5), (3, vec![0x55, 0x1A, 0x0A]), "rate {rate}: the unit's window");
+        }
+    }
+
     /// RAM bound (host = 64-bit; the target layout is the same: no pointers, u64 aligned to 8 on both; the const assert
     /// beside `IDLE` checks the target build).
     #[test]
