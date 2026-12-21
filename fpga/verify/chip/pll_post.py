@@ -7,7 +7,7 @@ reference design under toolchain/ext/simtest/<name>, decoded the same way).
    REFCLK_11 (a pad only over a global and not where TD takes PIO2PLL; same rule at y0 and y71) or the PIO2PLL terms of
    eg4_netlist.PIO2PLL (REFCLK_10 a0 = FAIL except pll3 at X40Y71 from pad T7 behind a GCLK, the one arm read on
    silicon: "the pad-T7 arm"); fbclk connected -> FBCLK_8; a configured pll_m tile without a placed cell = FAIL.
-2. sta_dec per placed PLL output under its decoded names at the PLACED site (any layout):
+2. prjeagle.sta.analyze per placed PLL output under its decoded names at the PLACED site (any layout):
    toolchain/data/net_names.json pll<K>.clkc_<n> (the decode's y0 names) and pll<K>_clkc_<n>
    (K = site of the routed BEL: X0Y0 0, X0Y71 1, X40Y71 2, X40Y0 3), frequency of the cell; a clock with 0 endpoints on
    both names = VOID; sta_r.tsv / newfail.txt rebuilt from this STA.
@@ -686,7 +686,7 @@ def main():
             print("PNR VOID: routed PLL %s loaded clkc %s, OUTS lists %s: unconstrained clock" % (inst, loaded, listed))
             rc = 1
     # cell input kinds per net: a domain whose PLL output feeds only the PLL feedback pin and / or the clock-forwarding output
-    # pad has no register, hence no STA endpoint (decoded STA, sta_dec.py: constrained clock, endpoints = register data pins)
+    # pad has no register, hence no STA endpoint (decoded STA, prjeagle.sta.analyze: constrained clock, endpoints = register data pins)
     sys.path.insert(0, "fpga/verify/chip")
     from noreg_loads import NOREG_LOADS, load_kinds  # noqa: E402  (the pad clk rule: D9 review D14, noreg_loads.py --selftest)
     load_kinds = load_kinds(mod["cells"])
@@ -753,13 +753,15 @@ def main():
         loads["clk_in"] = n_load
     json.dump(names, open(R + "/sta_domains.json", "w"))     # rewritten with the pad clock domain
     json.dump(loads, open(R + "/sta_loads.json", "w"))
-    args = ["python3", "toolchain/nextpnr_eg4/timing/sta_dec.py", R + "/hds.v", "%s/dec.sdf" % R,
+    sys.path.insert(0, "toolchain")
+    import prjeagle_env  # noqa: E402  (TF-D17 pin helper, python twin: REFUSES unless the clone = prjeagle_pin.txt)
+    args = ["python3", "-m", "prjeagle.sta.analyze", "--db", prjeagle_env.setup(), R + "/hds.v", "%s/dec.sdf" % R,
             "--tsv", "%s/sta.tsv" % R]
     for c in clocks:
         args += ["--clock", c]
     with open("%s/sta.txt" % R, "w") as f:
         if subprocess.call(args, stdout=f, stderr=subprocess.STDOUT):
-            print("PNR FAILED (sta_dec rc != 0, %s/sta.txt)" % R)
+            print("PNR FAILED (prjeagle.sta.analyze rc != 0, %s/sta.txt)" % R)
             sys.exit(1)
     tsv = open("%s/sta.tsv" % R).read()
     for pg in refclk_only:   # a load the refclk count missed shows up here as an endpoint
