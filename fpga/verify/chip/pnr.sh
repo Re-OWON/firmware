@@ -12,6 +12,9 @@
 # chip/pad_table_check.py. toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
 # Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
+# Netlist per fork (TF-D13-QOR): forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
+# eg4_legalize.py (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
+# (pack.cc legalize(), the C++ port of eg4_legalize.py) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -o options.
 # Image (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset), HDS_TEST_FLAG=1 =
 # the test-flag image (caps = regmap_v3 IMAGE_CAPS test + TEST_FLAG_CAPS, debug rows), unset = the product image (caps = IMAGE_CAPS product); both reach the log line below
 # and the stamp DEVIATIONS line (image=..., build=...).
@@ -54,6 +57,10 @@ SDC
 . fpga/verify/chip/fork.sh   # the fork table fpga/verify/chip/forks.tsv (one row per fork: DBN, BIN, TAR, knobs, what each adds)
 PNR_FORK=${PNR_FORK:-$(fork_default)}
 fork_resolve $PNR_FORK || { echo "PNR unknown PNR_FORK ($(fork_names))"; exit 1; }
+# forks.tsv nl (header comment above): the netlist nextpnr reads; recorded in the DEVIATIONS line as legalize=
+export PNR_NL=$(fork_get $PNR_FORK nl)
+case "$PNR_NL" in synth|synth0) ;; *) echo "PNR forks.tsv nl='$PNR_NL' of $PNR_FORK: only synth, synth0"; exit 1;; esac
+echo "PNR netlist for nextpnr: $PNR_NL ($([ $PNR_NL = synth0 ] && echo 'synth0.json, legalized by the fork pack()' || echo 'synth.json of eg4_legalize.py'))"
 # a fork built from a ref of the nextpnr fork clone (toolchain/nextpnr_eg4/fork_build.sh REF TAG) has the forks.tsv tar token
 # fork-version=<git describe of the ref>: chk_npnr.sh (flow_build.sh, eg4_nlflow.sh) then demands `$BIN --version` to print exactly that
 # version (a binary of another ref is refused); other rows keep the partfix marker check
@@ -141,7 +148,7 @@ echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=ups
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below; the image packaging
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
 DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
-DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=eg4_legalize heapcfg=${PNR_HEAPCFG:-none}"
+DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
