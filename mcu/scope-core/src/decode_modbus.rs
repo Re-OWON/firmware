@@ -131,6 +131,8 @@ impl Modbus {
         if self.n < 4 || list.is_full() {
             return;
         }
+        // A CRC pair across a pre-roll floor (decode_list `EntryList::set_floor`: the window's left edge) lost its low
+        // byte at `push`: the high one goes too (the Check entry starts before the window, as a whole frame would)
         if let (Some(b), Some(a)) = (list.pop(), list.pop()) {
             let fault = if a.fault != Fault::None {
                 a.fault
@@ -208,6 +210,26 @@ mod tests {
         // the textbook request: read 10 holding registers of station 1 from address 0
         let c = crc16(0xFFFF, &[0x01, 0x03, 0x00, 0x00, 0x00, 0x0A]);
         assert_eq!((c as u8, (c >> 8) as u8), (0xC5, 0xCD));
+    }
+
+    /// DECODE-LIVE-PREROLL: a window's left edge (the list's pre-roll floor) between the two CRC bytes drops the
+    /// Check entry whole (never one CRC byte as Data); an edge before the CRC keeps both bytes in it.
+    #[test]
+    fn crc_pair_on_the_left_edge() {
+        let mut bits = vec![true; 50];
+        let body = [0x01, 0x03, 0x00, 0x00, 0x00, 0x0A];
+        frame(&mut bits, &body, 60);
+        let p = pops(&bits);
+        let mut r = Range::new();
+        r.add_pops(&p);
+        let crc_lo = (50 + 11 * body.len()) * SPB; // the CRC low byte's start bit
+        for (floor, want) in [(crc_lo + SPB, vec![]), (crc_lo + 11 * SPB - 1, vec![]), (crc_lo - SPB, vec![(Kind::Check, 0xCDC5, Fault::None)])] {
+            let mut d = Modbus::new(BAUD, Parity::Even, RATE, r.threshold().unwrap()).unwrap();
+            let mut l = EntryList::new();
+            l.set_floor(floor as u32);
+            d.feed_pops(&mut l, &p);
+            assert_eq!(vals(l.entries()), want, "floor {floor}");
+        }
     }
 
     #[test]

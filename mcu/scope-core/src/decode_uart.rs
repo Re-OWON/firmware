@@ -191,6 +191,8 @@ pub(crate) struct ByteSampler {
     level: Option<bool>,
     /// In a frame: the bit being read (0 = start bit), else 0xFF.
     bit: u8,
+    /// Frames are given (`step`); false after `wait_idle` until the line was idle long enough (DECODE-LIVE-PREROLL).
+    synced: bool,
 }
 
 const IDLE: u8 = 0xFF;
@@ -218,6 +220,7 @@ impl ByteSampler {
             frame_bits,
             level: None,
             bit: IDLE,
+            synced: true,
         })
     }
 
@@ -234,7 +237,25 @@ impl ByteSampler {
             frame_bits: 10,
             level: None,
             bit: IDLE,
+            synced: true,
         }
+    }
+
+    /// The read starts inside the record (decode_job: a live window read whose pre-roll does not reach the record's
+    /// first sample): its first falling edges may be data bits of a frame cut by the read start (decode_uart test
+    /// `window_start_in_burst_misframes`: up to 3 mis-framed bytes). No frame is given until a falling edge follows a
+    /// high run of at least `frame_bits` - 1 bit times seen while idle (`idle_run_ok`): inside a frame the longest
+    /// high run before a data bit's falling edge is `frame_bits` - 3 bits (after the start bit or a low data bit, up
+    /// to the last data / parity bit), so that edge is a true start bit (2 bits of margin for the baud tolerance).
+    pub(crate) fn wait_idle(&mut self) {
+        self.synced = false;
+    }
+
+    /// The high run before the falling edge at `idx` (from `next`, its first sample seen while idle; a run cut by the
+    /// read start or by the decoder's own frame counts only its seen part: never too long) is at least
+    /// `frame_bits` - 1 bit times.
+    fn idle_run_ok(&self) -> bool {
+        ((self.idx.saturating_sub(self.next) as u64) << 8) >= self.period_q8 as u64 * (self.frame_bits as u64 - 1)
     }
 
     /// Samples per bit, x 256.
@@ -273,11 +294,16 @@ impl ByteSampler {
         self.level = Some(level);
         if self.bit == IDLE && prev == Some(true) && !level {
             if armed {
+                // while idle `next` = the high run's first sample (read before it becomes the start bit's centre)
+                self.synced |= self.idle_run_ok();
                 self.start_q8 = ((self.idx as u64) << 8).saturating_sub(128);
                 self.bit = 0;
                 self.shift = 0;
                 self.next = self.centre(0);
             }
+        } else if self.bit == IDLE && !level {
+            // low while idle: the next high run starts after this sample
+            self.next = self.idx.wrapping_add(1);
         }
         let mut done = None;
         if self.bit != IDLE && self.idx >= self.next {
@@ -291,16 +317,18 @@ impl ByteSampler {
         let k = self.bit;
         if k == 0 {
             if level {
-                // start bit high at its centre: a glitch, wait for the next falling edge
-                self.bit = IDLE;
+                // start bit high at its centre: a glitch, wait for the next falling edge (the high run counts from here)
+                (self.bit, self.next) = (IDLE, self.idx);
                 return None;
             }
         } else if k + 1 < self.frame_bits {
             // data bits, then the parity bit, LSB first
             self.shift |= (level as u16) << (k - 1);
         } else {
-            self.bit = IDLE;
-            return Some(self.finish_frame(level));
+            // the stop bit's centre: a high run counts from here (from the next sample when it reads low); a frame
+            // before the idle run of `wait_idle` is not given
+            (self.bit, self.next) = (IDLE, self.idx.wrapping_add(!level as u32));
+            return self.synced.then(|| self.finish_frame(level));
         }
         self.bit = k + 1;
         self.next = self.centre(self.bit);
@@ -339,6 +367,11 @@ impl Uart {
     /// A decoder with no config (a static's initial value: decode_job::DecodeJob::new; `new` replaces it).
     pub const fn empty() -> Uart {
         Uart { s: ByteSampler::empty() }
+    }
+
+    /// The read starts inside the record: no byte until the line was idle (`ByteSampler::wait_idle`).
+    pub fn wait_idle(&mut self) {
+        self.s.wait_idle()
     }
 
     /// Samples fed so far.
@@ -605,10 +638,18 @@ mod tests {
     /// Leading entries of a window decode that are not a true frame (start within half a bit of a pattern frame
     /// start and the byte that frame carries), window start `t0_bits` into the pattern.
     fn misframed_leading(rate: u32, t0_bits: f64) -> (usize, Vec<u8>) {
+        misframed_leading_w(rate, t0_bits, false).0
+    }
+
+    /// `misframed_leading` of a decoder that waits for the idle run (`wait`, `Uart::wait_idle`), and the entries.
+    fn misframed_leading_w(rate: u32, t0_bits: f64, wait: bool) -> ((usize, Vec<u8>), Vec<Entry>) {
         let p = &crate::decode_patterns::PATTERNS[0];
         let rec = gen_uart(rate, t0_bits, 30_000);
         let c = cfg(BAUD, Bits::Eight, Parity::None, rate);
         let mut u = Uart::new(c, Range::from_codes(LO, HI).threshold().unwrap()).unwrap();
+        if wait {
+            u.wait_idle();
+        }
         let mut l = EntryList::new();
         u.feed_codes(&mut l, &rec);
         let spb = rate as f64 / BAUD as f64;
@@ -623,7 +664,34 @@ mod tests {
         let e = l.entries();
         let n = e.iter().take_while(|e| !good(e)).count();
         assert!(e[n..].iter().all(good), "t0 {t0_bits}: a mis-framed entry after the first good one");
-        (n, e[..n].iter().map(|e| e.byte()).collect())
+        ((n, e[..n].iter().map(|e| e.byte()).collect()), e.to_vec())
+    }
+
+    /// DECODE-LIVE-PREROLL: the same starts with `wait_idle` list no mis-framed byte; the first entry is the first
+    /// frame after the burst's idle gap (pattern bit 96 + 16), every later frame is listed.
+    #[test]
+    fn wait_idle_drops_the_misframed_bytes() {
+        let p = &crate::decode_patterns::PATTERNS[0];
+        for rate in [50_000u32, RATE] {
+            let spb = rate as f64 / BAUD as f64;
+            for k in 0..4 {
+                for b in 0..10 {
+                    for frac in [0.25, 0.75] {
+                        let t0 = 16.0 + 10.0 * k as f64 + b as f64 + frac;
+                        let ((n, bytes), e) = misframed_leading_w(rate, t0, true);
+                        assert_eq!(n, 0, "rate {rate} t0 {t0}: {bytes:02X?}");
+                        let first = t0 + e[0].start as f64 / spb;
+                        assert!((first - (p.nbits as f64 + 16.0)).abs() <= 0.5 + 1.0 / spb, "rate {rate} t0 {t0}: first at bit {first}");
+                    }
+                }
+            }
+            // a start on idle line long enough (bit 0 of the pattern: 16 idle bits) lists the burst from its first frame
+            let ((n, _), e) = misframed_leading_w(rate, 0.0, true);
+            assert_eq!((n, e[0].byte()), (0, 0x55), "rate {rate}");
+            assert!((e[0].start as f64 / spb - 16.0).abs() <= 0.5 + 1.0 / spb);
+            // without the wait the same decoder lists the same frames there (wait_idle changes only the leading rows)
+            assert_eq!(misframed_leading_w(rate, 0.0, false).1, e, "rate {rate}");
+        }
     }
 
     /// DECODE-SCPI-UNIT window edge (S9 exit run, window 55 1A 0A 55 A7 ..): a decode STARTING at a sample inside a

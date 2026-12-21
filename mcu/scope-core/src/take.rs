@@ -11,7 +11,7 @@
 //!  1. display: the display window as written (no register change: a screen take reads the render's window,
 //!     docs/35-readout 'window'), the shown lanes, `win_len` pops each -> spans;
 //!  2. decode (`Config::decode`; docs/30-take-plan 2b): the shown window's samples of the decode lane(s)
-//!     (`DecodeTake`; RUN: at most LIVE_DECODE_MAX = 8192 samples; held: the whole window), one `Step::Take{rewindow:true}`
+//!     (`DecodeTake`; RUN: at most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one `Step::Take{rewindow:true}`
 //!     right after the display read, popped in TIMING_CHUNK_POPS steps (tag DECODE_TAG) into the decode job through
 //!     the shadow's `DecodeSink` (one lane, or the pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane
 //!     is on; the fw sends it at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take;
@@ -187,7 +187,8 @@ impl FftTake {
 /// samples of FIFO B, and feeds pairs (A[k], B[k]) (fpgamap::shadow `pop_pairs`). Needs both channels on (`lane_on`).
 pub const DECODE_PAIRS: u8 = 2;
 
-/// Samples of one decode read in RUN (a held record decodes its whole window).
+/// Samples of one decode read in RUN, the pre-roll before the window included (decode_job `LIVE_PREROLL`; a held
+/// record decodes its whole window).
 pub const LIVE_DECODE_MAX: u32 = 8192;
 
 /// The decode read of a run (`Config::decode`): the shown window's samples `first.. first + len` of the
@@ -197,7 +198,7 @@ pub struct DecodeTake {
     pub first: u32,
     pub len: u32,
     pub lane: u8,
-    /// RUN: the read stops after LIVE_DECODE_MAX samples; held: the whole window.
+    /// RUN: the read stops after LIVE_DECODE_MAX samples (decode_job `LIVE_PREROLL` included); held: the whole window.
     pub live: bool,
 }
 

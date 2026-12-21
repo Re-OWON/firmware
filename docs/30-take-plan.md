@@ -102,8 +102,9 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
   change (record generation unless live, decode setting except Format, shown window, sample rate, RUN / held). Reasons without
   a key (DECODE? `why`): off, hold (DMM / GEN screen shown), nosetup, **peak** (PEAK = min / max pairs: no decode, the row
   says `Sample mode only`), inputoff. RUN has a key (`live`), hold has a key; "-" = a key.
-- **RUN limits**: at most `LIVE_DECODE_MAX` = 8192 samples per read (from the window's first sample; the rest of a longer
-  window is not decoded in RUN, the held record decodes the whole window); at most one read start per `LIVE_PERIOD_MS` = 100 ms
+- **RUN limits**: at most `LIVE_DECODE_MAX` = 8192 samples per read (from up to `LIVE_PREROLL` = 1024 samples before the
+  window, DECODE-LIVE-PREROLL: a read then starting inside the record lists no UART byte before an idle frame, decode_uart
+  `ByteSampler::wait_idle`; the rest of a longer window is not decoded in RUN, the held record decodes the whole window); at most one read start per `LIVE_PERIOD_MS` = 100 ms
   (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
   is Done); a run that carries the FFT take drops the decode read (`Shadow::start_decoding`: the pass budget of that run is the
   FFT's); the Measure take is unchanged. Pacing state lives in the job (`begun_ms`), not in a main-held struct.

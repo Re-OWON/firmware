@@ -7,11 +7,15 @@
 //! Format, shown window, sample rate, RUN / held) restarts the job.
 //!
 //! A run read is the shown window's samples (`Window::first` .. + `Window::span`, at the record's sample rate; live:
-//! at most take::LIVE_DECODE_MAX) popped in take::TIMING_CHUNK_POPS steps. Held, the read starts at the record's first
-//! sample (`Key::preroll` = the samples before the window, DECODE-SCPI-UNIT): a frame stream cut by the window's first
+//! at most take::LIVE_DECODE_MAX with the pre-roll) popped in take::TIMING_CHUNK_POPS steps, after a pre-roll
+//! (`Key::preroll`, the samples before the window; DECODE-SCPI-UNIT): a frame stream cut by the window's first
 //! sample (back-to-back UART frames) keeps the framing the record's decode (the event list) has, where a decode
 //! starting at the window's first sample read up to 3 mis-framed bytes (decode_uart test
-//! `window_start_in_burst_misframes`); the pre-roll's entries are dropped (decode_list `EntryList::set_floor`). ONE pass per read: it decodes with the
+//! `window_start_in_burst_misframes`); the pre-roll's entries are dropped (decode_list `EntryList::set_floor`). Held,
+//! the read starts at the record's first sample. Live (DECODE-LIVE-PREROLL) the pre-roll is at most `LIVE_PREROLL`
+//! samples, inside the LIVE_DECODE_MAX read (the worst read time stays); a live read that then starts inside the
+//! record gives no UART byte before the line was idle for a frame (decode_uart `ByteSampler::wait_idle`: leading rows
+//! dropped, never a mis-framed byte). ONE pass per read: it decodes with the
 //! thresholds of the previous read's Range (same key; live: same key-without-gen) and collects this record's Range in the
 //! same feed; the first read after a key change collects the Range only. Held: run 1 Range, run 2 decode, then no read
 //! until the key changes (= the two-phase decode of the record). Live: at most one read start per LIVE_PERIOD_MS, none
@@ -145,13 +149,21 @@ impl Key {
 
     /// Samples read before the window: held, the record's samples before it (the read starts at record sample 0,
     /// take clips it to the valid part; at most 65535 = decode_list `EntryList::set_floor`'s bound, a 64K record's
-    /// last sample); live (the LIVE_DECODE_MAX read) and the event list: none.
+    /// last sample); live, at most `LIVE_PREROLL` of them (counted in the LIVE_DECODE_MAX read); the event list: none.
     fn preroll(&self) -> u32 {
-        if self.list.is_some() || self.live {
+        if self.list.is_some() {
             0
+        } else if self.live {
+            self.origin().min(LIVE_PREROLL)
         } else {
             self.origin().min(u16::MAX as u32)
         }
+    }
+
+    /// The read starts inside the record (a live pre-roll cut by `LIVE_PREROLL`; `skip` = the take's clip to the
+    /// valid part, whose first sample is the record's start): the decoder waits for an idle line (`Decoder::wait_idle`).
+    fn starts_inside(&self, skip: u32) -> bool {
+        self.list.is_none() && skip == 0 && self.first() > 0
     }
 
     /// First record sample read.
@@ -268,6 +280,13 @@ pub enum Decoder {
     Modbus(Modbus),
 }
 
+/// Live pre-roll bound (DECODE-LIVE-PREROLL), samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps,
+/// counted in the LIVE_DECODE_MAX read (worst read time unchanged: a window over 7168 samples decodes 1024 fewer of
+/// them; a shorter one reads up to 1024 more, ~1.2-2.6 ms per live read at 1.14-2.54 us per sample, <= 10 reads/s).
+/// It reaches 34 frames before the window at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s;
+/// a pre-roll that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
+pub const LIVE_PREROLL: u32 = 1024;
+
 /// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs like
 /// Timing per sample, 8192 samples x 1-2.4 us; ../docs/30-take-plan).
 pub const LIVE_PERIOD_MS: u32 = 100;
@@ -316,6 +335,15 @@ impl Decoder {
             Decoder::Nec(d) => d.feed_pops(list, pops),
             Decoder::Modbus(d) => d.feed_pops(list, pops),
             Decoder::I2c(_) | Decoder::Spi(_) => {}
+        }
+    }
+
+    /// The read starts inside the record: a UART lists no byte before the line was idle for a frame
+    /// (decode_uart `ByteSampler::wait_idle`); the other protocols keep their own frame start rules (Modbus: a
+    /// silence first).
+    fn wait_idle(&mut self) {
+        if let Decoder::Uart(d) = self {
+            d.wait_idle();
         }
     }
 
@@ -574,6 +602,9 @@ impl DecodeJob {
         match th.map(|th| Decoder::new(k.options, k.sample_rate, th)) {
             Some(Ok(d)) => {
                 (self.dec, self.phase) = (d, Phase::Decode);
+                if k.starts_inside(skip) {
+                    self.dec.wait_idle();
+                }
                 // Live fills the half not shown (LIVE_ENTRIES), held the whole list
                 if k.live {
                     self.list.begin_half();
@@ -851,6 +882,61 @@ mod tests {
             }
         }
         assert_eq!(cases, 240);
+    }
+
+    /// DECODE-LIVE-PREROLL: a live (RUN) window whose first sample cuts GEN BITS0's back-to-back frames at any bit
+    /// (0..9, two sample phases) of any of its 4 frames lists no mis-framed byte. 50 kS/s: the LIVE_PREROLL read
+    /// (197 bits) reaches the idle before the burst, every frame starting in the read window is listed (the live half's
+    /// first LIVE_ENTRIES). 1 MS/s: the pre-roll (9.8 bits) reaches no idle frame; the entries are true frames only
+    /// (the leading rows are dropped until an idle frame: `Key::starts_inside`); a cut at frame 0 bit 0 has 9.8 idle
+    /// bits in its pre-roll and lists the burst's frames from the window's first sample.
+    #[test]
+    fn live_window_cut_inside_a_frame_lists_no_misframed_byte() {
+        use crate::decode_list::LIVE_ENTRIES;
+        use crate::take::LIVE_DECODE_MAX;
+        let (mut cases, mut dropped) = (0, 0);
+        for r in [50_000u32, 1_000_000] {
+            let (rec, frames) = gen_bits0(r, 65_536);
+            let at = |bit: usize| (bit * r as usize / 9600) as u32;
+            for k in 0..4 {
+                for b in 0..10 {
+                    for phase in [1, 4] {
+                        let ws = at(96 * 3 + 16 + 10 * k + b) + phase;
+                        let win = Window { mode: Mode::Pass, win_start: ws as i32, win_len: 6000 };
+                        let key = Key::new(1, on(), win, r).with_live(true);
+                        let mut j = DecodeJob::new();
+                        for ms in [0, LIVE_PERIOD_MS] {
+                            let t = j.run_take(Some(key), ms).expect("live read");
+                            assert_eq!((t.first, t.len), (ws - LIVE_PREROLL, LIVE_PREROLL + 6000));
+                            j.run_begin(ms, t, 0);
+                            // take::Plan::decode_part's live cap
+                            for p in rec[t.first as usize..(t.first + t.len.min(LIVE_DECODE_MAX)) as usize].chunks(512) {
+                                j.feed(p);
+                            }
+                            j.run_end(ms, 0);
+                        }
+                        let we = ws + 6000;
+                        let truth: Vec<(u32, u8)> =
+                            frames.iter().filter(|f| (ws..we).contains(&f.0)).map(|&(s, b)| (s - ws, b)).collect();
+                        let got = j.entries().0;
+                        let tag = format!("rate {r} frame {k} bit {b} +{phase}");
+                        for e in got {
+                            assert!(e.fault == crate::decode_list::Fault::None && truth.iter().any(|f| f.1 == e.byte() && e.start.abs_diff(f.0) <= 1),
+                                    "{tag}: mis-framed {e:?}");
+                        }
+                        if r == 50_000 {
+                            assert_eq!(got.len(), truth.len().min(LIVE_ENTRIES), "{tag}");
+                        } else if k == 0 && b == 0 {
+                            assert_eq!(got.iter().map(|e| e.byte()).collect::<Vec<_>>(), truth.iter().map(|f| f.1).collect::<Vec<_>>(), "{tag}");
+                        }
+                        dropped += truth.len().min(LIVE_ENTRIES) - got.len();
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        println!("live cuts: {cases}, true frames dropped (no idle in the pre-roll): {dropped}");
+        assert_eq!(cases, 160);
     }
 
     #[test]
