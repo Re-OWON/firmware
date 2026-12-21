@@ -63,6 +63,10 @@ case "$TAR" in fork-version=*) export NPNR_EXPECT_VERSION=${TAR#fork-version=}; 
 # miss later timing-model changes); pip classes from the run's chipdb meta
 python3 toolchain/nextpnr_eg4/timing/mk_uarch_timing.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json -o $O/td_timing.txt \
   > $O/td_timing.log || { echo "PNR mk_uarch_timing failed"; exit 1; }
+# TF-D13-CHIPDB: the P lines (pip class index -> name) of td_timing.txt must be the pip class table of THIS run's chipdb
+# (meta pip_class_idx; the uarch looks the classes up by index); chk_chipdb.py below binds the meta to the chipdb .bin
+python3 -I toolchain/nextpnr_eg4/chk_td_pips.py $O/td_timing.txt toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json --log $O/td_timing.log \
+  || { echo "PNR FAILED (td_timing.txt pip classes != chipdb $DBN)"; exit 1; }
 # no non-3.3 V PAD key may be left out of the nextpnr tables (they would be untimed)
 grep "^PAD keys:" $O/td_timing.log | grep -v " 0 VCCIO-tagged left out" | grep . && { echo "PNR FAILED (VCCIO-tagged PAD keys left out)"; exit 1; }
 grep -q "^PAD keys:" $O/td_timing.log || { echo "PNR FAILED (no PAD keys line in td_timing.log)"; exit 1; }
@@ -75,7 +79,7 @@ SNAP=toolchain/ext/nextpnr-eg4/snap
 export TDF=$ABS/$O/td_timing.txt NPNR=$ABS/$SNAP/$BIN DB=$SNAP/$DBN/chipdb-eg4x20.bin META=$SNAP/$DBN/eg4x20_meta.json YOSYS
 echo "PNR td_timing: $(tail -1 $O/td_timing.log); $(grep '^PAD keys' $O/td_timing.log | head -1)"
 grep -q $TAR toolchain/ext/nextpnr-eg4/snap/$BIN.src || { echo "PNR $BIN.src does not name $TAR"; exit 1; }
-python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > /dev/null || { echo "PNR $DBN stale vs eg4_chipdb.py"; exit 1; }
+python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > /dev/null || { echo "PNR $DBN stale vs its generator (eg4_chipdb.py stamp, or the fork chipdb.src hashes)"; exit 1; }
 # CARRY=1: the official yosys Anlogic mapping, every $alu on a carry chain (as the quick synth of probe.sh); the only
 # mode (without carry chains every adder is a LUT4 ripple: 31 LUT levels, ~45 MHz); flow_build.sh has CARRY=1 only
 export CARRY=${PNR_CARRY:-1}
