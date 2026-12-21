@@ -11,16 +11,17 @@ import re
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
-sys.path.insert(0, os.path.join(ROOT, "toolchain", "bitstream"))
-import eg4_chipfacts  # noqa: E402
-import eg4_pins  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "toolchain"))
+import prjeagle_env  # noqa: E402
+DB_DIR = prjeagle_env.setup()            # TF-D17: the pinned prjeagle + its chip db (REFUSES at another commit)
+from prjeagle import padtable as eg4_pins  # noqa: E402
 
-pads = eg4_pins.load_pads(os.path.join(ROOT, eg4_chipfacts.TD_DECRYPTED))
+pads = eg4_pins.load_pads(os.path.join(DB_DIR, "arch.txt"))
 ok = {e.split(":")[0]: tuple(e.split(":")[1:]) for e in os.environ.get("DRIVE_OK", "").split()}
 
 
 def table(path):
-    """ball -> mode / iotype / drive / slew of the decode (eg4_pins.py main's pad -> IOL site mapping)"""
+    """ball -> mode / iotype / drive / slew of the decode (prjeagle.padtable main's pad -> IOL site mapping)"""
     io, out = eg4_pins.io_settings(json.load(open(path))), {}
     for p in pads:
         m = re.match(r"p([lrtb])(\d+)([a-d])$", p["pad"])

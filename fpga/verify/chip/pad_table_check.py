@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Pad electrical gate (STOCK-CFG-OWN D8; build host, light; called by chip/pnr.sh per seed and toolchain/package/s7pkg.sh):
 the run's IOL electrical terms (pnr.sh / s7pkg.sh: <run>/decoded.json = the eg4_bitgen.py term list, read with
-toolchain/bitstream/eg4_pins.py io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball. Replaces the stock-copy stat gates (bitgen.log 'ELEC: ...', pins_pull_check.py,
+prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball. Replaces the stock-copy stat gates (bitgen.log 'ELEC: ...', pins_pull_check.py,
 elec_probe_ok.py).
-Ball -> IOL site: toolchain/data/pins.csv pad column P<side><n><letter> (eg4_pins.py SIDE_XY: l x=0 y=n, r x=40 y=n,
+Ball -> IOL site: toolchain/data/pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen.py keeps the cell's PULLMODE
-term (bitgen_pads_test.py case 2). A bit decode (<run>/tiles/decoded.json, eg4_unpack.py) has no PULLUP term (in no TD db
+term (bitgen_pads_test.py case 2). A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
 expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
 --probe (unit-test images: pnr.sh HDS_REDUCED=1, s7pkg.sh PKG_NOMODE_PROBE=1): fpga/hds307s/probe.py probe_pins() balls
 too, as pins_elec.py writes them (MODE IN, IOTYPE, PULLMODE); their sites (not in pins.csv) from the TD pad table
-(--db, default eg4_chipfacts.TD_DECRYPTED = chip/flow_build.sh $DB_TXT; eg4_pins.py load_pads, package eg4_chipfacts.PACKAGE).
+(--db, default = arch.txt of the prjeagle chip db = chip/flow_build.sh $DB_DIR/arch.txt; prjeagle.padtable load_pads, package prjeagle.chipfacts.PACKAGE).
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
---selftest: synthetic decode built from the table (encoding = eg4_pins.py io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
+--selftest: synthetic decode built from the table (encoding = prjeagle.padtable io_settings regex 'PROPERTY(IOL<n>.<key>,<val>)'
 on 'iol_*' tiles) -> PASS; one table value altered -> FAIL; one extra electrical term -> FAIL; with and without --probe.
 Last line PAD_TABLE_CHECK PASS|FAIL.
 Usage: pad_table_check.py DECODED.json [--probe [--db DECRYPTED.txt]] [--damage NET:KEY=VAL] | --selftest [--db ..]"""
@@ -27,12 +27,13 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "../../..")
 sys.path.insert(0, os.path.join(ROOT, "fpga"))
-sys.path.insert(0, os.path.join(ROOT, "toolchain/bitstream"))
+sys.path.insert(0, os.path.join(ROOT, "toolchain"))
+import prjeagle_env  # noqa: E402
 from hds307s.pins import PAD_KEYS, UNSET, pad_table  # noqa: E402
-from eg4_chipfacts import TD_DECRYPTED  # noqa: E402
-from eg4_pins import SIDE_XY, io_settings, load_pads  # noqa: E402
+sys.path.insert(0, prjeagle_env.check())      # TF-D17: the pinned prjeagle (REFUSES at another commit)
+from prjeagle.padtable import SIDE_XY, io_settings, load_pads  # noqa: E402
 
-DB = os.path.join(ROOT, TD_DECRYPTED)
+DB = os.path.join(prjeagle_env.db_dir(), "arch.txt")      # the pad table = the "architecture" table of the prjeagle chip db
 
 ELEC_KEYS = ("MODE",) + PAD_KEYS
 
@@ -124,7 +125,7 @@ def check(decoded, probe, damage=None, db=DB):
 
 
 def synth_decoded(probe, db=DB):
-    """decoded.json tiles carrying exactly the table's expected terms (eg4_pins.py io_settings input format)."""
+    """decoded.json tiles carrying exactly the table's expected terms (prjeagle.padtable io_settings input format)."""
     rows, site = expected_rows(probe, db=db)
     tiles = {}
     for ball, row in rows.items():

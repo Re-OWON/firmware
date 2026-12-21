@@ -5,7 +5,7 @@ silicon was seen to do it, and a configuration TD never produced has no referenc
 reference design under toolchain/ext/simtest/<name>, decoded the same way).
 1. Per routed PLL cell: its pll_m tile configured (COMP), a TD-seen reference source:
    REFCLK_11 (a pad only over a global and not where TD takes PIO2PLL; same rule at y0 and y71) or the PIO2PLL terms of
-   eg4_netlist.PIO2PLL (REFCLK_10 a0 = FAIL except pll3 at X40Y71 from pad T7 behind a GCLK, the one arm read on
+   prjeagle.netlist.PIO2PLL (REFCLK_10 a0 = FAIL except pll3 at X40Y71 from pad T7 behind a GCLK, the one arm read on
    silicon: "the pad-T7 arm"); fbclk connected -> FBCLK_8; a configured pll_m tile without a placed cell = FAIL.
 2. prjeagle.sta.analyze per placed PLL output under its decoded names at the PLACED site (any layout):
    toolchain/data/net_names.json pll<K>.clkc_<n> (the decode's y0 names) and pll<K>_clkc_<n>
@@ -22,10 +22,13 @@ import subprocess
 import sys
 
 sys.path.insert(0, "toolchain/bitstream")
+sys.path.insert(0, "toolchain")
 sys.path.insert(0, "fpga")
+import prjeagle_env  # noqa: E402
+sys.path.insert(0, prjeagle_env.check())      # TF-D17: the pinned prjeagle (REFUSES at another commit)
 import eg4_decode  # noqa: E402
-import eg4_netlist as NL  # noqa: E402
-from eg4_chipfacts import SITE_K  # noqa: E402
+from prjeagle import netlist as NL  # noqa: E402
+from prjeagle.chipfacts import SITE_K  # noqa: E402
 from hds307s import regmap_v3  # noqa: E402  (stdlib only; the image caps tables)
 # clk_io.py o_clkc order: u_clk_io.pll0 c1 cap125 / c2 dac125; u_clk_io.pll3 c0 10m / c3 pll0ref / c4 lcd_pix
 OUTS = {"u_clk_io.pll0": ((0, "125", "pll0_fb"), (1, "125", "cap125"), (2, "125", "dac125")),   # c0 / c1 / c2
