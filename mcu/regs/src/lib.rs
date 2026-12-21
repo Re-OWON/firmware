@@ -1,0 +1,456 @@
+//! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies.
+//! The table (the constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
+//! write slices, COMMIT groups, field packers, CH1/CH2 and A/B row pairs, caps/status/events bits, image caps words,
+//! the SPI1 map) = interface v3, the one FPGA interface (docs/46), generated at build time (build.rs runs
+//! `gen_regs.py`) from fpga/hds307s/regmap_v3.py of the same tree; there is no committed copy. Beside it: the `Bus`
+//! trait (one 16-bit register access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC
+//! bus), `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`, `Pointer`,
+//! `Stream`, `CommitGroup`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in fpgamap; the model and the
+//! pure analysis (no bus access, no row address; register values and the generated field packers only) in scope-core.
+#![cfg_attr(not(test), no_std)]
+
+// the generated table (it names the row kinds defined below), re-exported at the crate root
+mod table {
+    include!(concat!(env!("OUT_DIR"), "/regs.rs"));
+}
+pub use table::*;
+
+// ---- row kinds (regmap_v3 kinds W S R Q E P T + COMMIT groups and multi-row reads); the generated table has one
+// constant per row of its kind. The fields are crate-private: only the table makes rows, and a `Fifo` has no address
+// accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of it does not compile).
+
+/// Settings row (kind W): stored bits `width`, `signed` = a two's complement value (regmap_v3.SIGNED).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Setting {
+    pub(crate) addr: u8,
+    pub(crate) width: u8,
+    pub(crate) signed: bool,
+}
+
+/// Strobe row (kind S): a write is the event, its data is ignored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Strobe(pub(crate) u8);
+
+/// Read row (kind R, no side effect): the value's `width` / `signed` (regmap_v3.STATUS_FIELDS; 16 when unlisted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadRow {
+    pub(crate) addr: u8,
+    pub(crate) width: u8,
+    pub(crate) signed: bool,
+}
+
+/// FIFO row (kind Q): every read pops. Read only by `Bus::pop` and `Burst::read_while`:
+/// ```compile_fail
+/// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
+///     bus.read_row(regs::FIFO_A) // a FIFO pop is not a read row
+/// }
+/// ```
+/// ```compile_fail
+/// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
+///     bus.read_raw(regs::FIFO_A) // nor a raw address
+/// }
+/// ```
+/// ```
+/// fn pop<B: regs::Bus>(bus: &mut B) -> u16 {
+///     bus.pop(regs::FIFO_A)
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fifo(pub(crate) u8);
+
+/// Events row (kind E): read = the pending bits, writing 1 clears that bit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Events(pub(crate) u8);
+
+/// Stream pointer row (kind P): the next stream write goes there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pointer(pub(crate) u8);
+
+/// Stream data row (kind T): a write stores at the pointer, then the pointer +1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stream(pub(crate) u8);
+
+/// COMMIT group (docs/46): `N` settings words, low word first; the last (high) word applies all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommitGroup<const N: usize>(pub(crate) [u8; N]);
+
+/// A value in two read rows (regmap_v3.STATUS_FIELDS with two rows): high row read first, then low; `width` bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Read32 {
+    pub(crate) hi: u8,
+    pub(crate) lo: u8,
+    pub(crate) width: u8,
+}
+
+/// A value in N >= 3 read rows (regmap_v3.STATUS_FIELDS with N rows, e.g. SEG_TIME): rows low first, `width` bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadWide<const N: usize> {
+    pub(crate) rows: [u8; N],
+    pub(crate) width: u8,
+}
+
+/// One field of a packed settings row (regmap_v3.FIELDS): `width` bits at `lsb`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub lsb: u8,
+    pub width: u8,
+}
+
+/// Access kind of a row address (regmap_v3 kind letters W S R Q E P T): which bus accesses the row takes. The
+/// generated `ROW_KIND` gives it per address; the host register model (fpga-model) checks every access against it.
+/// docs/46: a read of a write-only row returns 0, so a program that reads one has a bug, as does a write to a read row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// W: settings (write only)
+    Setting,
+    /// S: strobe (write only, data ignored)
+    Strobe,
+    /// R: read, no side effect (a `KEYED_WRITES` row also takes its key write)
+    Read,
+    /// Q: FIFO, every read pops
+    Fifo,
+    /// E: events, read the pending bits, write 1 clears
+    Events,
+    /// P: stream pointer (write only)
+    Pointer,
+    /// T: stream data (write only)
+    Stream,
+}
+
+impl Kind {
+    /// A read returns the row's value (R, Q, E); every other kind reads 0 on the FPGA.
+    pub const fn readable(self) -> bool {
+        matches!(self, Kind::Read | Kind::Fifo | Kind::Events)
+    }
+    /// A write reaches the row (W, S, E, P, T).
+    pub const fn writable(self) -> bool {
+        !matches!(self, Kind::Read | Kind::Fifo)
+    }
+}
+
+/// Mask of the low `width` bits (width <= 32).
+const fn low_bits(width: u8) -> u32 {
+    if width >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << width) - 1
+    }
+}
+
+impl Field {
+    /// The field's bits in the word.
+    pub const fn mask(self) -> u16 {
+        (low_bits(self.width) << self.lsb) as u16
+    }
+    /// `value` masked to the width, at its place in the word.
+    pub const fn put(self, value: u16) -> u16 {
+        ((value as u32 & low_bits(self.width)) << self.lsb) as u16
+    }
+    /// The field's value in `word`.
+    pub const fn get(self, word: u16) -> u16 {
+        ((word as u32 >> self.lsb) & low_bits(self.width)) as u16
+    }
+}
+
+impl Setting {
+    pub const fn addr(self) -> u8 {
+        self.addr
+    }
+    pub const fn width(self) -> u8 {
+        self.width
+    }
+    pub const fn signed(self) -> bool {
+        self.signed
+    }
+    /// The stored bits of the row.
+    pub const fn mask(self) -> u16 {
+        low_bits(self.width) as u16
+    }
+}
+
+impl Strobe {
+    pub const fn addr(self) -> u8 {
+        self.0
+    }
+}
+
+impl ReadRow {
+    pub const fn addr(self) -> u8 {
+        self.addr
+    }
+    pub const fn width(self) -> u8 {
+        self.width
+    }
+    pub const fn signed(self) -> bool {
+        self.signed
+    }
+    /// The value bits of the row.
+    pub const fn mask(self) -> u16 {
+        low_bits(self.width) as u16
+    }
+}
+
+impl Fifo {
+    /// The row address as a DMA source: for a `Burst` implementation only (its CPU read is `Bus::pop`).
+    pub const fn dma_source(self) -> u8 {
+        self.0
+    }
+}
+
+impl Events {
+    pub const fn addr(self) -> u8 {
+        self.0
+    }
+}
+
+impl Pointer {
+    pub const fn addr(self) -> u8 {
+        self.0
+    }
+}
+
+impl Stream {
+    pub const fn addr(self) -> u8 {
+        self.0
+    }
+}
+
+impl<const N: usize> CommitGroup<N> {
+    /// Word addresses, low word first.
+    pub const fn words(self) -> [u8; N] {
+        self.0
+    }
+}
+
+impl CommitGroup<2> {
+    /// Low word address.
+    pub const fn lo(self) -> u8 {
+        self.0[0]
+    }
+    /// High word address (the one that commits).
+    pub const fn hi(self) -> u8 {
+        self.0[1]
+    }
+    /// A 32-bit value: the low 16 bits to the low word, then the high 16 bits to the high word (which commits).
+    pub fn write<B: Bus>(self, bus: &mut B, value: u32) {
+        bus.commit(self, [value as u16, (value >> 16) as u16]);
+    }
+}
+
+impl CommitGroup<3> {
+    /// A 48-bit value: bits 0-15 to the low word, 16-31 to the middle word, 32-47 to the high word (which commits).
+    pub fn write<B: Bus>(self, bus: &mut B, value: u64) {
+        bus.commit(self, [value as u16, (value >> 16) as u16, (value >> 32) as u16]);
+    }
+}
+
+impl<const N: usize> ReadWide<N> {
+    /// Row addresses, low row first.
+    pub const fn rows(self) -> [u8; N] {
+        self.rows
+    }
+    pub const fn width(self) -> u8 {
+        self.width
+    }
+    /// The value bits.
+    pub const fn mask(self) -> u64 {
+        if self.width >= 64 {
+            u64::MAX
+        } else {
+            (1 << self.width) - 1
+        }
+    }
+}
+
+impl Read32 {
+    pub const fn hi(self) -> u8 {
+        self.hi
+    }
+    pub const fn lo(self) -> u8 {
+        self.lo
+    }
+    pub const fn width(self) -> u8 {
+        self.width
+    }
+    /// The value bits.
+    pub const fn mask(self) -> u32 {
+        low_bits(self.width)
+    }
+}
+
+/// One 16-bit register access on the FPGA bus. An implementation gives the raw access (`write_raw` / `read_raw`);
+/// a program uses the typed method of the row's kind (`set`, `strobe`, `read_row`, `pop`, ...). Raw access by
+/// address is for the console (`R` / `W` by number) and the bus implementations / models only.
+pub trait Bus {
+    fn write_raw(&mut self, reg: u8, value: u16);
+    fn read_raw(&mut self, reg: u8) -> u16;
+
+    /// Write a settings row.
+    fn set(&mut self, row: Setting, value: u16) {
+        self.write_raw(row.addr, value)
+    }
+    /// Fire a strobe (data 0).
+    fn strobe(&mut self, row: Strobe) {
+        self.write_raw(row.0, 0)
+    }
+    /// Fire a strobe with data `word` (ignored by the FPGA; the sites that always wrote 1 keep their bus traffic).
+    fn strobe_word(&mut self, row: Strobe, word: u16) {
+        self.write_raw(row.0, word)
+    }
+    /// Read a read row (the raw 16-bit word; `ReadRow::mask` / `signed` describe the value).
+    fn read_row(&mut self, row: ReadRow) -> u16 {
+        self.read_raw(row.addr)
+    }
+    /// A read row as a number: the value bits, sign-extended from `width` when the row is signed.
+    fn read_signed(&mut self, row: ReadRow) -> i32 {
+        let value = (self.read_row(row) & row.mask()) as i32;
+        if row.signed {
+            let shift = 32 - row.width as u32;
+            (value << shift) >> shift
+        } else {
+            value
+        }
+    }
+    /// Pop one FIFO word.
+    fn pop(&mut self, row: Fifo) -> u16 {
+        self.read_raw(row.0)
+    }
+    /// The pending event bits.
+    fn read_events(&mut self, row: Events) -> u16 {
+        self.read_raw(row.0)
+    }
+    /// Clear the event bits set in `bits` (write 1 clears).
+    fn clear_events(&mut self, row: Events, bits: u16) {
+        self.write_raw(row.0, bits)
+    }
+    /// Set a stream pointer.
+    fn set_ptr(&mut self, row: Pointer, value: u16) {
+        self.write_raw(row.0, value)
+    }
+    /// Write one stream word (at the pointer, then the pointer +1).
+    fn push(&mut self, row: Stream, value: u16) {
+        self.write_raw(row.0, value)
+    }
+    /// Write a COMMIT group, low word first; the last word commits.
+    fn commit<const N: usize>(&mut self, group: CommitGroup<N>, words: [u16; N]) {
+        for (reg, w) in group.0.into_iter().zip(words) {
+            self.write_raw(reg, w);
+        }
+    }
+    /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY (or a slot's key)
+    /// starts the reload, 0 ends the pulse.
+    fn write_reload(&mut self, key: u16) {
+        self.write_raw(addr::IMAGE_ID, key)
+    }
+    /// A two-row value: high row, then low row; masked to its width.
+    fn read32(&mut self, row: Read32) -> u32 {
+        let h = self.read_raw(row.hi) as u32;
+        ((h << 16) | self.read_raw(row.lo) as u32) & low_bits(row.width)
+    }
+    /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width.
+    fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
+        let mut value = 0u64;
+        for (k, reg) in row.rows.into_iter().enumerate() {
+            value |= (self.read_raw(reg) as u64) << (16 * k);
+        }
+        value & row.mask()
+    }
+}
+
+/// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`).
+impl<T: Bus + ?Sized> Bus for &mut T {
+    fn write_raw(&mut self, reg: u8, value: u16) {
+        (**self).write_raw(reg, value)
+    }
+    fn read_raw(&mut self, reg: u8) -> u16 {
+        (**self).read_raw(reg)
+    }
+}
+
+/// A FIFO burst on the FPGA bus: `buf.len()` pops of the FIFO row `fifo` into `buf` while `during`
+/// runs, the transfer ended at return (the fw: one DMA transfer, `during` = the consumer of the previous piece,
+/// overlapping it; dma.rs Dma::read_while). `buf` stays borrowed until the transfer ended, so `during` cannot read
+/// it. `during` does not run when the start fails.
+pub trait Burst {
+    type Error;
+    fn read_while<R>(&mut self, fifo: Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, Self::Error>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    extern crate std;
+    use std::vec::Vec;
+
+    #[derive(Default)]
+    struct Log(Vec<(char, u8, u16)>);
+    impl Bus for Log {
+        fn write_raw(&mut self, reg: u8, value: u16) {
+            self.0.push(('w', reg, value));
+        }
+        fn read_raw(&mut self, reg: u8) -> u16 {
+            self.0.push(('r', reg, 0xFFFF));
+            0xFFFF
+        }
+    }
+
+    /// Each kind's method makes the raw accesses of its rows: COMMIT low word first, Read32 high row first + mask.
+    #[test]
+    fn kind_methods_bus_traffic() {
+        let mut b = Log::default();
+        PRE_LEN.write(&mut b, 0x1234_5678);
+        b.commit(GEN_PHASE, [1, 2, 3]);
+        b.strobe(CMD_ARM);
+        assert_eq!(b.read32(EVENTS_CH1), 0x3FF_FFFF);
+        assert_eq!(b.pop(FIFO_A), 0xFFFF);
+        let want = [
+            ('w', addr::PRE_LEN_LO, 0x5678),
+            ('w', addr::PRE_LEN_HI, 0x1234),
+            ('w', addr::GEN_PHASE_LO, 1),
+            ('w', addr::GEN_PHASE_MID, 2),
+            ('w', addr::GEN_PHASE_HI, 3),
+            ('w', addr::CMD_ARM, 0),
+            ('r', addr::EVENTS_HI_CH1, 0xFFFF),
+            ('r', addr::EVENTS_LO_CH1, 0xFFFF),
+            ('r', addr::FIFO_A, 0xFFFF),
+        ];
+        assert_eq!(b.0, want);
+    }
+
+    /// The generated N-row read, 3-word commit, pairs, image caps words and SPI1 map.
+    #[test]
+    fn wide_rows_pairs_and_constants() {
+        let mut b = Log::default();
+        GEN_PHASE.write(&mut b, 0x0001_2345_6789_ABCD);
+        assert_eq!(b.read_wide(SEG_TIME), 0xFF_FFFF_FFFF);
+        let want = [
+            ('w', addr::GEN_PHASE_LO, 0xABCD),
+            ('w', addr::GEN_PHASE_MID, 0x6789),
+            ('w', addr::GEN_PHASE_HI, 0x2345),
+            ('r', addr::SEG_TIME_LO, 0xFFFF),
+            ('r', addr::SEG_TIME_MID, 0xFFFF),
+            ('r', addr::SEG_TIME_HI, 0xFFFF),
+        ];
+        assert_eq!(b.0, want);
+        assert_eq!(SEG_TIME.rows(), [addr::SEG_TIME_LO, addr::SEG_TIME_MID, addr::SEG_TIME_HI]);
+        assert_eq!(FIFO, [FIFO_A, FIFO_B]);
+        assert_eq!(OFFSET_CH, [OFFSET_CH1, OFFSET_CH2]);
+        assert_eq!(TRIG_MEAN_CH, [TRIG_MEAN_CH1, TRIG_MEAN_CH2]);
+        assert_eq!(EVENTS_CH, [EVENTS_CH1, EVENTS_CH2]);
+        assert_eq!(IMAGE_CAPS_TEST & IMAGE_CAPS_PRODUCT, IMAGE_CAPS_PRODUCT);
+        assert_eq!(IMAGE_CAPS_TEST & !IMAGE_CAPS_PRODUCT, caps::TEST | caps::PAGE1 | caps::BW2);
+        assert!(SLOT_A_END <= RECORD_BASE && RECORD_BASE + BLOCK <= RELOAD_SLOT_B && RELOAD_SLOT_B < SPI1_SIZE);
+        assert_eq!(BLOCK % PAGE, 0);
+    }
+
+    /// The generated packer: fe_ch fields = the FE_CH1 write slices, values masked to the width.
+    #[test]
+    fn fe_ch_pack_matches_slices() {
+        assert_eq!(fe_ch::pack(3, 1, 1, 7), 0x7F);
+        assert_eq!(fe_ch::pack(0xFF, 0, 0, 0), 3);
+        assert_eq!(fe_ch::GAIN.get(fe_ch::pack(0, 0, 0, 5)), 5);
+        let fields = [fe_ch::COUPLING, fe_ch::ATTEN, fe_ch::BW_LIMIT, fe_ch::GAIN];
+        let slices: Vec<Field> = W_SLICES.iter().filter(|s| s.0 == addr::FE_CH1).map(|&(_, lsb, width)| Field { lsb, width }).collect();
+        assert_eq!(slices, fields);
+    }
+}

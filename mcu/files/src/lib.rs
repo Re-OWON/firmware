@@ -1,0 +1,382 @@
+//! The file saves of the HDS307S app: what every save to the SPI0 user drive shares, generic over
+//! the drive (`Lend`) and the FPGA bus (`regs::Bus`), host-tested here (tests/mod.rs: a RAM image drive with scripted
+//! refused lends, the fpga-model take).
+//!
+//! - `Lend`: a `fat::Disk` that lends the MSC block (fw drive.rs `Drive`: flash + port + watchdog kick + MSC block);
+//! - `FileSave`: the one save skeleton: request (`begin`), the kind's own read-in steps (`Source` phase), then
+//!   open (replace the file, exact length) / free a replaced file's old chain / one cluster per pass / remove a partly
+//!   written file, each a lend refused at most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
+//! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
+//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place, the shot drives the clusters);
+//! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
+//! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points streamed to the FPGA);
+//! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On / REF? reads.
+//!
+//! Kept on purpose: files depends on ui (the logger and refs import the value formatters and menu / reference types from ui; no second crate for them).
+#![no_std]
+
+/// The file names of File no. 1..8 of one kind: `numbered_names!("WAVE", "CSV")` = ["WAVE1.CSV", ..., "WAVE8.CSV"].
+macro_rules! numbered_names {
+    ($stem:literal, $ext:literal) => {
+        [
+            concat!($stem, "1.", $ext),
+            concat!($stem, "2.", $ext),
+            concat!($stem, "3.", $ext),
+            concat!($stem, "4.", $ext),
+            concat!($stem, "5.", $ext),
+            concat!($stem, "6.", $ext),
+            concat!($stem, "7.", $ext),
+            concat!($stem, "8.", $ext),
+        ]
+    };
+}
+
+pub mod arb;
+pub mod bode_csv;
+pub mod csv;
+pub mod export;
+pub mod decode_csv;
+pub mod fft_csv;
+pub mod log;
+pub mod logger;
+pub mod refs;
+pub mod shot;
+#[cfg(test)]
+mod tests;
+
+use fat::{Entry, Sector, Volume};
+
+/// Bytes per FAT cluster / MSC block (one cluster per pass).
+pub const SECTOR: u32 = fat::SECTOR as u32;
+
+/// Why `Lend::lend` did not run the closure.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotLent {
+    /// No SPI0 flash (failed its ID check at start): the notes read "No drive".
+    NoDrive,
+    /// A host READ/WRITE holds the block (or the status page holds it, or a lend is already running): next pass.
+    Busy,
+}
+
+/// The drive of one file access: the FAT layer's `fat::Disk` plus the MSC block lend (fw: drive.rs `Drive`).
+pub trait Lend: fat::Disk {
+    /// A flash passed its ID check at start (false: every file access notes "No drive").
+    fn present(&self) -> bool;
+    /// Run `f` with the drive (as the fat::Disk) and the lent MSC block; refused while the host holds it.
+    fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent>;
+    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
+    fn medium_changed(&mut self);
+}
+
+/// A host that keeps the MSC busy must not freeze the save (and the held menu display) for ever: lends refused this
+/// long -> 'Busy'.
+pub const LEND_DEADLINE_MS: u32 = 3_000;
+
+/// The lend deadline of one save or log: the ms of the first refused lend since the last granted one.
+#[derive(Clone, Copy)]
+pub struct LendDeadline {
+    /// The ms of the first refused lend plus 1 (NonZero: 4 bytes, the log writer static has a size budget; the one
+    /// tick ms = u32::MAX is kept as 1, the deadline then 1 ms late).
+    refused_since: Option<core::num::NonZeroU32>,
+}
+
+impl LendDeadline {
+    pub const fn new() -> Self {
+        LendDeadline { refused_since: None }
+    }
+
+    /// A lend was granted (or the request starts): the deadline restarts.
+    pub fn granted(&mut self) {
+        self.refused_since = None;
+    }
+
+    /// The rule of one lend at `ms`: Ok = granted (the deadline restarts); Err(false) = refused, next pass;
+    /// Err(true) = refused for `LEND_DEADLINE_MS` (the caller ends; the deadline restarts).
+    pub fn settle<R>(&mut self, lent: Result<R, NotLent>, ms: u32) -> Result<R, bool> {
+        let Err(_) = lent else {
+            self.granted();
+            return lent.map_err(|_| false);
+        };
+        let first = self.refused_since.get_or_insert(core::num::NonZeroU32::new(ms.wrapping_add(1)).unwrap_or(core::num::NonZeroU32::MIN));
+        let overdue = ms.wrapping_sub(first.get().wrapping_sub(1)) >= LEND_DEADLINE_MS;
+        if overdue {
+            self.granted();
+        }
+        Err(overdue)
+    }
+}
+
+/// The menu note of a FAT error while a file is opened or created: a name taken by a directory / read-only file or by
+/// another file that is never replaced = "Exists", no free cluster or directory slot = "Full", else "Error".
+pub(crate) fn note<E>(e: fat::Error<E>) -> &'static str {
+    match e {
+        fat::Error::Exists => "Exists",
+        fat::Error::NoSpace | fat::Error::NoDirSpace => "Full",
+        _ => "Error",
+    }
+}
+
+/// The end of the SAVE line: what the save kind reports besides its note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveTail {
+    /// CSV: bytes written.
+    Bytes(u32),
+    /// Screenshot: read-out READY0 seen / missed counts.
+    Ready0 { seen: u16, missed: u16 },
+}
+
+/// Result of a finished (or refused) save: plain data; the fw formats the menu note and the CDC SAVE line from it
+/// (fw `file_reply`, files has no console dependency).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub note: &'static str,
+    /// The file's name (WAVE3.CSV, IMAGE3.BMP), for the note line.
+    pub name: &'static str,
+    /// How long the save ran (request to end, ms).
+    pub ms: u32,
+    /// The kind's part of the SAVE line.
+    pub tail: SaveTail,
+}
+
+impl Outcome {
+    /// The outcome of a save started at `started_ms` and ended at `ms`; `tail` is the kind's part of the SAVE line.
+    pub fn new(note: &'static str, name: &'static str, started_ms: u32, ms: u32, tail: SaveTail) -> Outcome {
+        Outcome { note, name, ms: ms.wrapping_sub(started_ms), tail }
+    }
+}
+
+/// What a save writes once its data is in (the kind's read-in steps done).
+pub trait Source {
+    /// The file's exact length in bytes (asked once, when the file is opened: no data cluster before it).
+    fn len(&mut self) -> u32;
+    /// Cluster `cluster` of the file into `out`; returns the bytes it wrote (FileSave zeroes the rest).
+    fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize;
+}
+
+#[derive(Clone, Copy)]
+enum Step {
+    Idle,
+    /// The kind reads its data in (its own steps); `FileSave::open` ends it.
+    Source,
+    /// Data in: the file is (re)created in the next lend.
+    Open,
+    /// Old chain (first cluster) of the replaced file, freed in the next lend.
+    Free { volume: Volume, entry: Entry, old: u16 },
+    Write { volume: Volume, entry: Entry, cluster: u32 },
+    /// The save ended early with its file partly written: the file (and a replaced file's old chain) removed in the
+    /// next granted lend, retried every pass, then the outcome `note`.
+    Remove { file: fat::Partial, note: &'static str },
+}
+
+/// What one `FileSave::poll` pass did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pass {
+    /// Nothing ended (a step done, or a lend refused within the deadline).
+    Pending,
+    /// The lend deadline passed with a partly written file: the kind releases its source now; the file is removed in a
+    /// later granted lend (`Pass::End` then).
+    Abandoned,
+    /// The save ended (FileSave idle): the note and the SAVE line's length; the kind releases its source and builds
+    /// the outcome (`FileSave::outcome`).
+    End { note: &'static str, len: u32 },
+}
+
+/// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned by a save kind.
+pub struct FileSave {
+    step: Step,
+    name: &'static str,
+    started_ms: u32,
+    deadline: LendDeadline,
+}
+
+impl FileSave {
+    pub const fn new(name: &'static str) -> Self {
+        FileSave { step: Step::Idle, name, started_ms: 0, deadline: LendDeadline::new() }
+    }
+
+    /// A request is accepted: file `name`, started at `ms` (the step stays Idle until `source`).
+    pub fn begin(&mut self, name: &'static str, ms: u32) {
+        self.deadline.granted();
+        self.name = name;
+        self.started_ms = ms;
+    }
+
+    /// The kind's read-in steps run (`reading`) until `open`.
+    pub fn source(&mut self) {
+        self.step = Step::Source;
+    }
+
+    /// Data in: the file is opened in the next pass.
+    pub fn open(&mut self) {
+        self.step = Step::Open;
+    }
+
+    /// Back to idle (every end of a save).
+    pub fn end(&mut self) {
+        self.step = Step::Idle;
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn idle(&self) -> bool {
+        matches!(self.step, Step::Idle)
+    }
+
+    /// The kind's read-in steps run.
+    pub fn reading(&self) -> bool {
+        matches!(self.step, Step::Source)
+    }
+
+    /// A save in flight that still holds its source (not idle, not removing a partial file): the kind's record and
+    /// save deadline checks apply.
+    pub fn holds(&self) -> bool {
+        !matches!(self.step, Step::Idle | Step::Remove { .. })
+    }
+
+    /// The cluster the next write step asks `Source::fill` for (0 before the file is written): a kind whose clusters
+    /// come from data it must first bring in (the decode export's pages) checks that before each `poll`.
+    pub fn next_cluster(&self) -> u32 {
+        match self.step {
+            Step::Write { cluster, .. } => cluster,
+            _ => 0,
+        }
+    }
+
+    /// Progress bar percent: 0 until the file is open, then file bytes written / file bytes (one cluster per pass);
+    /// None when idle or removing.
+    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    pub fn percent(&self) -> Option<u8> {
+        match &self.step {
+            Step::Idle | Step::Remove { .. } => None,
+            Step::Write { entry, cluster, .. } => Some(fpgamap::glass::display::percent_of(cluster * SECTOR, entry.size)),
+            Step::Source | Step::Open | Step::Free { .. } => Some(0),
+        }
+    }
+
+    /// Early end as `note` (the kind's record changed, save deadline): a file of this save (from Free / Write on)
+    /// -> Remove, true (the kind releases its source; the outcome comes from a later `poll`); no file yet = false
+    /// (the kind ends at once).
+    pub fn abandon(&mut self, note: &'static str) -> bool {
+        let file = match self.step {
+            Step::Free { volume, entry, old } => fat::Partial { volume, entry, old },
+            Step::Write { volume, entry, .. } => fat::Partial { volume, entry, old: 0 },
+            _ => return false,
+        };
+        self.deadline.granted();
+        self.step = Step::Remove { file, note };
+        true
+    }
+
+    /// The outcome of this save ended at `ms` (`tail`: the kind's part of the SAVE line).
+    pub fn outcome(&self, note: &'static str, ms: u32, tail: SaveTail) -> Outcome {
+        Outcome::new(note, self.name, self.started_ms, ms, tail)
+    }
+
+    /// One file step a pass (Open / Free / Write / Remove; Idle and Source: Pending).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
+        let name = self.name;
+        match self.step {
+            Step::Idle | Step::Source => Pass::Pending,
+            Step::Remove { file, note } => {
+                // one lend try a pass; granted = the partial file removed (fat::Partial::remove: a file the host put
+                // under the name is kept), UNIT ATTENTION
+                if drive.present() {
+                    let lent = drive.lend(|d, sector: &mut Sector| {
+                        let _ = file.remove(d, sector, name); // an error: FAT consistent (lost clusters at worst, fsck)
+                    });
+                    if lent.is_err() {
+                        return Pass::Pending;
+                    }
+                    drive.medium_changed();
+                }
+                self.ended(note, 0)
+            }
+            Step::Open => {
+                if !drive.present() {
+                    return self.ended("No drive", 0);
+                }
+                // The exact file length before any data cluster is written
+                let len = src.len();
+                let r = drive.lend(|d, sector| -> Result<(Volume, Entry, u16), &'static str> {
+                    let volume = Volume::mount(d).map_err(|_| "No drive")?;
+                    // Exists: a directory / read-only file, never replaced; Full: the old export is kept
+                    volume.replace_len(d, sector, name, len).map(|(e, old)| (volume, e, old)).map_err(note)
+                });
+                let r = match self.deadline.settle(r, ms) {
+                    Ok(r) => r,
+                    // MSC transfer in progress: next pass, up to the lend deadline (no file yet: ends at once)
+                    Err(false) => return Pass::Pending,
+                    Err(true) => return self.ended("Busy", 0),
+                };
+                drive.medium_changed();
+                match r {
+                    Ok((volume, entry, old)) => {
+                        self.step = if old >= 2 { Step::Free { volume, entry, old } } else { Step::Write { volume, entry, cluster: 0 } };
+                        Pass::Pending
+                    }
+                    Err(note) => self.ended(note, len),
+                }
+            }
+            Step::Free { volume, entry, old } => {
+                let r = drive.lend(|d, sector: &mut Sector| {
+                    let r = volume.free_chain(d, sector, old);
+                    if r.is_err() {
+                        let _ = volume.remove(d, sector, name); // no full-size file of stale clusters
+                    }
+                    r
+                });
+                let r = match self.deadline.settle(r, ms) {
+                    Ok(r) => r,
+                    Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+                };
+                drive.medium_changed();
+                if r.is_err() {
+                    return self.ended("Error", entry.size);
+                }
+                self.step = Step::Write { volume, entry, cluster: 0 };
+                Pass::Pending
+            }
+            Step::Write { volume, entry, cluster } => {
+                let r = drive.lend(|d, sector: &mut Sector| {
+                    let n = src.fill(cluster, sector);
+                    sector[n..].fill(0);
+                    let r = volume.write_cluster(d, name, &entry, cluster, sector);
+                    if r.is_err() {
+                        // No full-size file of stale clusters left behind.
+                        let _ = volume.remove(d, sector, name);
+                    }
+                    r
+                });
+                let note = match self.deadline.settle(r, ms) {
+                    Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+                    Ok(Ok(())) if cluster + 1 < entry.size.div_ceil(SECTOR) => {
+                        self.step = Step::Write { volume, entry, cluster: cluster + 1 };
+                        return Pass::Pending;
+                    }
+                    Ok(Ok(())) => "Saved",
+                    Ok(Err(_)) => "Error",
+                };
+                drive.medium_changed();
+                self.ended(note, entry.size)
+            }
+        }
+    }
+
+    fn ended(&mut self, note: &'static str, len: u32) -> Pass {
+        self.step = Step::Idle;
+        Pass::End { note, len }
+    }
+
+    /// A refused lend in Free / Write (MSC transfer): next pass, or `overdue` the partial file removed later.
+    fn refused(&mut self, overdue: bool) -> Pass {
+        if !overdue {
+            return Pass::Pending;
+        }
+        self.abandon("Busy");
+        Pass::Abandoned
+    }
+}

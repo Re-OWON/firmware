@@ -1,0 +1,62 @@
+//! Busy and hold rules of the console read-out commands: which `Action`s are refused while a screenshot / CSV save holds the read-out
+//! (`screenshot_busy`, `readback_claim`) and which hold the main-loop pass (`holds_pass`).
+
+use super::*;
+
+impl ScreenCmd {
+    /// The busy reply of a read-back command of the glass (SHOT?, PIX?, XW, SCREENSHOT), None = not a read-back, never
+    /// refused by the busy gates.
+    pub(crate) fn busy_line(&self) -> Option<&'static str> {
+        match self {
+            ScreenCmd::Shot(_) => Some("ERR SHOT? busy"),
+            ScreenCmd::Pixels(_) => Some("ERR PIX? busy"),
+            ScreenCmd::BusWriteTest(_) => Some("ERR XW busy"),
+            ScreenCmd::Screenshot(_) => Some("ERR SCREENSHOT busy"),
+            _ => None,
+        }
+    }
+}
+
+/// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
+/// save (fw shot_io::ShotIo::active) owns 0xA0-0xA5 over many passes (0xA5 = 1 until its last cluster) and holds the frame
+/// upload, so a second read-back (its own 0xA5 = 0 at the end, a band upload first) would corrupt the BMP.
+fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
+    match action {
+        Action::Screen(cmd) if busy => cmd.busy_line().map(reply),
+        _ => None,
+    }
+}
+
+/// SHOT? / PIX? / XW read the screenshot buffer 0xA0-0xA5 as a `Shot` reader of the read-out arbiter
+/// (fpgamap::readout rule table: `Shot` is refused by a Shot save and by a CSV save), not by the Shot save's own flag:
+/// every holder the table lets refuse `Shot` refuses them, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
+/// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0xA0-0xA5 compare / dump command (no
+/// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
+pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOut) -> Result<Option<fpgamap::readout::Claim<'a>>, Action> {
+    let Some(busy) = cmd.busy_line().filter(|_| !matches!(cmd, ScreenCmd::Screenshot(_))) else {
+        return Ok(None);
+    };
+    match readout.claim(fpgamap::readout::Holder::Shot) {
+        Some(claim) => Ok(Some(claim)),
+        None => Err(reply(busy)),
+    }
+}
+
+/// The busy gate of SCREENSHOT (fw app/screen.rs `screenshot`): the USB target only reads the glass back to the console, so it
+/// is busy only while a flash screenshot save holds the read-back (`shot_held` = the Shot holder); the flash target also
+/// takes the BMP file's frame and needs the read-out arbiter free of a CSV save (`shot_refused` = `refusing(Shot)` is
+/// some: a Shot or Csv holder). Other actions: `shot_held`.
+pub fn screenshot_busy(action: &Action, shot_held: bool, shot_refused: bool) -> Option<Action> {
+    match action {
+        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)) => busy_reply(action, shot_refused),
+        _ => busy_reply(action, shot_held),
+    }
+}
+
+/// LOOP? (fw console_cmd/loop_stat.rs): the test commands whose handler holds its main-loop pass for a whole read-back of the glass,
+/// so that pass is exempt (as a save): SHOT? (finish the sweep + the 0xA0-0xA5 composite compare, 0.7-0.9 s on the
+/// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy, caps) is a short
+/// pass marked too: harmless. PIX? (16 words) stays counted.
+pub fn holds_pass(action: &Action) -> bool {
+    matches!(action, Action::Screen(ScreenCmd::Shot(_)) | Action::Screen(ScreenCmd::Frame) | Action::Screen(ScreenCmd::Screenshot(_)) | Action::Probe(ProbeCmd::BusReadTest(_)))
+}

@@ -1,0 +1,218 @@
+//! Reference waveforms R1-R4 (TODO 8.x-REF, directions process/reviews/2026-12-11-ref-fable.md): the FPGA REF
+//! layer word of a trace span, the saved slot record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref)
+//! and the upload into the FPGA REF RAM.
+//!
+//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots x 300 columns of one 16-bit word each; a pixel
+//! of plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's ref_show bit is set,
+//! ref_first_n <= c <= ref_last_n and `word[7:0] <= y + 128 <= word[15:8]` (unsigned, `word_hit`). Below the CH
+//! spans, above the graticule; one colour for all slots. Write-only: the MCU keeps no copy (the file is the copy).
+//!
+//! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
+//!   0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8 time/div index
+//!   (acq timebase), 9 probe index (menu option: 0 = 1X, 1 = 10X, 2..5 = 1 / 10 / 100 / 1000 mV/A), 10..610 the 300 column words, 610..614 CRC-32
+//!   (IEEE, = settings::crc32) of bytes 0..610; the rest of the cluster 0xFF. Anything else (erased, zeroed, torn,
+//!   another version, a field out of range) = an empty slot.
+
+use crate::fe::{RANGE_MAX, RANGE_MIN};
+
+use crate::spans::{Span, Y_BOTTOM, Y_TOP};
+
+
+/// REF slots R1..R4.
+pub const SLOTS: usize = 4;
+
+/// Columns per slot (the plot width; ref_ptr = slot x COLS + column).
+pub const COLS: usize = 300;
+
+/// The record's cluster (= fat::SECTOR; settings tests check it).
+pub const CLUSTER: usize = 4096;
+
+/// The word of an undrawn column (spans::EMPTY): bottom byte 255 > top byte 0, never hit.
+pub const EMPTY_WORD: u16 = 0x00FF;
+
+const MAGIC: [u8; 4] = *b"NREF";
+
+/// Bump on any layout change (an old record then reads as an empty slot).
+const VERSION: u16 = 1;
+
+const SOURCE_AT: usize = 6;
+
+const RANGE_AT: usize = 7;
+
+const TB_AT: usize = 8;
+
+const PROBE_AT: usize = 9;
+
+const WORDS_AT: usize = 10;
+
+const CRC_AT: usize = WORDS_AT + 2 * COLS;
+
+/// Record length with its CRC.
+pub const RECORD_LEN: usize = CRC_AT + 4;
+
+/// Probe options (menu PROBE 1X / 10X / four current scales: user::PROBE_FACTOR).
+const PROBES: u8 = crate::user::PROBE_FACTOR.len() as u8;
+
+/// What a saved slot shows besides its words: the scales of the source at the save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Info {
+    /// 0 = CH1, 1 = CH2.
+    pub source: u8,
+    /// V/div index (fe::VDIV_UV, RANGE_MIN..=RANGE_MAX), at the BNC.
+    pub range: u8,
+    /// Time/div index (acq::TB_LABEL).
+    pub tb: u8,
+    /// Menu probe option (user::PROBE_FACTOR index).
+    pub probe: u8,
+}
+
+impl Info {
+    fn valid(&self) -> bool {
+        self.source <= 1 && (RANGE_MIN..=RANGE_MAX).contains(&self.range) && (self.tb as usize) < crate::acq::TIMEBASES
+            && self.probe < PROBES
+    }
+}
+
+/// The REF word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_WORD.
+pub const fn word(s: Span) -> u16 {
+    (((s.top as i16 + 128) as u16) << 8) | (s.bottom as i16 + 128) as u16
+}
+
+/// The FPGA REF hit rule (compose.py stage 3): trace row `y` (+y up) lies in the word's rows
+/// (`word[7:0] <= y + 128 <= word[15:8]`, 8-bit row as the RTL's).
+pub const fn word_hit(word: u16, y: i32) -> bool {
+    let row = (y + 128) as u8;
+    (word as u8) <= row && row <= (word >> 8) as u8
+}
+
+/// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
+fn word_ok(w: u16) -> bool {
+    let (bottom, top) = ((w & 0xFF) as i32 - 128, (w >> 8) as i32 - 128);
+    w == EMPTY_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
+}
+
+fn crc(b: &[u8]) -> u32 {
+    crate::crc::crc32(0, b)
+}
+
+/// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY) into `out` (the
+/// whole cluster). false = the record would not decode (a field or span out of range): do not write it.
+// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+#[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
+    out.fill(0xFF);
+    out[0..4].copy_from_slice(&MAGIC);
+    out[4..6].copy_from_slice(&VERSION.to_le_bytes());
+    (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) = (info.source, info.range, info.tb, info.probe);
+    for c in 0..COLS {
+        let w = spans.get(c).map_or(EMPTY_WORD, |&s| word(s));
+        out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
+    }
+    let crc = crc(&out[..CRC_AT]);
+    out[CRC_AT..RECORD_LEN].copy_from_slice(&crc.to_le_bytes());
+    decode(out).is_some()
+}
+
+/// The record's Info when the cluster holds a valid record (magic, version, CRC, every field and word in range); the
+/// words stay in the cluster (`words`): no 600 B copy on the stack.
+// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
+    let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
+    let ok = b[0..4] == MAGIC
+        && u16::from_le_bytes([b[4], b[5]]) == VERSION
+        && u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]]) == crc(&b[..CRC_AT])
+        && info.valid()
+        && words(b).all(word_ok);
+    ok.then_some(info)
+}
+
+/// The 300 column words of a record (valid after `decode`).
+pub fn words(b: &[u8; CLUSTER]) -> impl Iterator<Item = u16> + '_ {
+    b[WORDS_AT..CRC_AT].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]]))
+}
+
+/// CRC-32 of the 600 word bytes of a record (console REF?: the trace stored, scales excluded).
+pub fn words_crc(b: &[u8; CLUSTER]) -> u32 {
+    crc(&b[WORDS_AT..CRC_AT])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::spans::EMPTY;
+
+    use std::vec::Vec;
+
+    fn info() -> Info {
+        Info { source: 1, range: RANGE_MIN + 3, tb: 15, probe: 1 }
+    }
+
+    fn spans() -> Vec<Span> {
+        (0..COLS)
+            .map(|c| if c % 7 == 0 { EMPTY } else { Span { top: (c % 100) as i8, bottom: (c % 100) as i8 - 100 } })
+            .collect()
+    }
+
+    #[test]
+    fn word_layout() {
+        assert_eq!(word(EMPTY), EMPTY_WORD);
+        assert_eq!(word(Span { top: 0, bottom: 0 }), 0x8080);
+        assert_eq!(word(Span { top: 99, bottom: -100 }), (227 << 8) | 28);
+        for y in -128..=127 {
+            assert!(!word_hit(EMPTY_WORD, y), "EMPTY never hits");
+        }
+        assert!(word_hit(0x8080, 0) && !word_hit(0x8080, 1) && !word_hit(0x8080, -1));
+    }
+
+    #[test]
+    fn record_round_trip() {
+        let mut b = [0u8; CLUSTER];
+        let s = spans();
+        assert!(encode(&info(), &s, &mut b));
+        assert_eq!(decode(&b), Some(info()));
+        assert!(words(&b).eq(s.iter().map(|&x| word(x))));
+        assert!(b[RECORD_LEN..].iter().all(|&x| x == 0xFF));
+        assert_eq!(words_crc(&b), crate::crc::crc32(0, &b[WORDS_AT..CRC_AT]));
+        // short span list: the rest EMPTY
+        assert!(encode(&info(), &s[..10], &mut b));
+        assert!(words(&b).skip(10).all(|w| w == EMPTY_WORD));
+    }
+
+    #[test]
+    fn record_rejects() {
+        let mut good = [0u8; CLUSTER];
+        assert!(encode(&info(), &spans(), &mut good));
+        assert_eq!(decode(&[0u8; CLUSTER]), None, "zero cluster");
+        assert_eq!(decode(&[0xFFu8; CLUSTER]), None, "erased cluster");
+        let resealed = |f: &dyn Fn(&mut [u8; CLUSTER])| {
+            let mut b = good;
+            f(&mut b);
+            let c = crc(&b[..CRC_AT]);
+            b[CRC_AT..RECORD_LEN].copy_from_slice(&c.to_le_bytes());
+            decode(&b)
+        };
+        assert_eq!(resealed(&|b| b[0] = b'X'), None, "magic");
+        assert_eq!(resealed(&|b| b[4] = 2), None, "version");
+        assert_eq!(resealed(&|b| b[SOURCE_AT] = 2), None, "source");
+        assert_eq!(resealed(&|b| b[RANGE_AT] = RANGE_MIN - 1), None, "range low");
+        assert_eq!(resealed(&|b| b[RANGE_AT] = RANGE_MAX + 1), None, "range high");
+        assert_eq!(resealed(&|b| b[TB_AT] = crate::acq::TIMEBASES as u8), None, "timebase");
+        assert_eq!(resealed(&|b| b[PROBE_AT] = 6), None, "probe");
+        // a word below the plot (bottom -101), above it (top 100), upside down (bottom > top, not EMPTY)
+        for bad in [(27u16 << 8) | 27, (228 << 8) | 100, (100 << 8) | 101] {
+            assert_eq!(resealed(&|b| b[WORDS_AT + 20..WORDS_AT + 22].copy_from_slice(&bad.to_le_bytes())), None, "word {bad:04x}");
+        }
+        assert_eq!(resealed(&|_| {}), Some(info()), "resealing alone keeps it valid");
+        let mut b = good;
+        b[WORDS_AT + 5] ^= 1;
+        assert_eq!(decode(&b), None, "CRC");
+        // encode refuses what decode would reject
+        let mut b = [0u8; CLUSTER];
+        assert!(!encode(&Info { tb: 200, ..info() }, &spans(), &mut b));
+        assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &mut b));
+    }
+
+}

@@ -1,0 +1,96 @@
+//! The one "FPGA image mismatch" / "FPGA image missing"
+//! state. Shown as a panel over the trace area while the loaded FPGA image is not the app's (id, map_rev) or no image
+//! answers (0x49 != 1): the scope functions are refused (no acquisition, generator, REF layer), console, mass storage,
+//! the SPI1 commands and ARM stay (RULES). On a dead FPGA nothing reaches the LCD (the FPGA drives it): the
+//! console `FPGA?` line is the reader then.
+
+use crate::draw::{hline, rect, text, vline, Area};
+use crate::text::Text24;
+use crate::{stock, Code, Frame};
+use core::fmt::Write as _;
+
+/// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageNote {
+    /// No image answers (0x49 != 1); false = an image answers with another (id, map_rev).
+    pub missing: bool,
+    /// 0x49 read.
+    pub ready: u16,
+    /// 0xBE image id read.
+    pub id: u16,
+    /// 0x04 map_rev read (0 on a foreign image id, fpgamap::image::Loaded::read).
+    pub map_rev: u16,
+    /// The (id, map_rev) this app was built for.
+    pub expect: (u16, u16),
+}
+
+/// Panel area (inside the trace area, clear of the top and bottom bars and the menu bar).
+pub const PANEL: Area = Area { x0: 60, x1: 259, y0: 70, y1: 150 };
+const LINE_H: i32 = 16;
+
+/// Title and the three body lines.
+pub fn lines(n: &ImageNote) -> [Text24; 4] {
+    let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
+    let _ = out[0].write_str(if n.missing { "FPGA image missing" } else { "FPGA image mismatch" });
+    let _ = if n.missing {
+        write!(out[1], "Read  none (49={:04X})", n.ready)
+    } else {
+        write!(out[1], "Read  {:04X} r{}", n.id, u32::from(n.map_rev))
+    };
+    let _ = write!(out[2], "Needs {:04X} r{}", n.expect.0, u32::from(n.expect.1));
+    let _ = out[3].write_str("Scope off, console on");
+    out
+}
+
+// Cold (drawn only while the image does not match): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+#[inline(never)]
+pub fn draw(f: &mut Frame, n: &ImageNote) {
+    let p = PANEL;
+    rect(f, Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 }, stock::PANEL);
+    hline(f, p.x0, p.x1, p.y0, stock::RED);
+    hline(f, p.x0, p.x1, p.y1, stock::RED);
+    vline(f, p.x0, p.y0, p.y1, stock::RED);
+    vline(f, p.x1, p.y0, p.y1, stock::RED);
+    let l = lines(n);
+    text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, stock::RED);
+    for (i, line) in l[1..].iter().enumerate() {
+        text(f, line.as_str(), p.x0 + 8, p.y0 + 15 + LINE_H * (i as i32 + 1), if i == 2 { crate::look::TEXT_DIM } else { Code::WHITE });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C3, 6) };
+
+    #[test]
+    fn lines_name_the_state_the_read_and_the_expected_image() {
+        let shown = |n: &ImageNote| lines(n).iter().map(|t| std::string::String::from(t.as_str())).collect::<std::vec::Vec<_>>();
+        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 r0", "Needs 53C3 r6", "Scope off, console on"]);
+        let rev = ImageNote { id: 0x53C3, map_rev: 5, ..MISMATCH };
+        assert_eq!(shown(&rev)[1], "Read  53C3 r5");
+        let dead = ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, ..MISMATCH };
+        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C3 r6"]);
+    }
+
+    #[test]
+    fn panel_stays_inside_its_area_and_the_text_fits() {
+        for n in [MISMATCH, ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, map_rev: 0xFFFF, expect: (0xFFFF, 0xFFFF) }] {
+            let f = crate::tests::image(|b| draw(b, &n));
+            let mut ink = 0;
+            for y in 0..crate::HEIGHT {
+                for x in 0..crate::WIDTH {
+                    assert!(PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY, "pixel {x},{y} outside the panel");
+                    ink += (f.get(x, y) == stock::RED) as u32;
+                }
+            }
+            assert!(ink > 100, "title + border drawn");
+            for l in lines(&n) {
+                assert!(8 + crate::draw::text_width(l.as_str()) <= PANEL.x1 - PANEL.x0 - 4, "{}", l.as_str());
+            }
+        }
+        assert!(PANEL.y1 < crate::menu::BAR_TOP && PANEL.y0 > crate::draw::KEY_AREA.y0, "clear of the bars");
+    }
+}

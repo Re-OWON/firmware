@@ -1,0 +1,80 @@
+# v3stim seg_single (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
+# trig_sample 1969
+# centre mode pass ratio 1 win_len 300 tb 4
+# seg segments 4 sels 3 1 0
+W 41 0005
+W 42 0005
+W 43 3ac1
+W 44 3ab3
+W 2c 03c3
+W 2d 03c3
+W 24 0000
+W 25 0001
+W 26 007e
+W 27 007d
+W 28 0382
+W 29 0381
+W 2a 7e82
+W 2b 7e82
+W 2e 0000
+W 2f 0000
+W 40 0001
+W 20 0000
+W 21 0000
+W 22 0001
+W 23 0000
+W 1a 0fa0
+W 1b 0002
+W 16 07df
+W 17 0000
+W 18 07e1
+W 19 0000
+W 53 0003
+W 35 000c
+W 36 0000
+W 34 0000
+W 31 0000
+W 32 0001
+W 33 0001
+W 39 0003
+W 3a 0000
+W 3b 0000
+W 3c 0000
+W 3f 0000
+W 51 0001
+W 50 071b
+W 52 012c
+W 61 0000
+W 62 0400
+W 63 0000
+W 64 0000
+W 65 0400
+W 66 0000
+W 60 0000
+W 13 0000
+W 14 0000
+W 12 0001
+W 15 0000
+W 10 0000
+T 300
+W 51 0001
+W 50 05bd
+W 52 03e8
+T 1000
+D 33555
+R 1c
+W 53 0003
+R 54
+R 55
+R 56
+T 1000
+W 53 0001
+R 54
+R 55
+R 56
+T 1000
+W 53 0000
+R 54
+R 55
+R 56
+T 1000

@@ -1,0 +1,66 @@
+//! Saved reference waveforms R1-R4 (TODO 8.x-REF, directions): SYSTEM/NREF.BIN on the user drive = 4 clusters,
+//! cluster n = slot R(n+1), each one scope_core::refwave record (format there). No A/B copy: a torn slot fails its CRC
+//! and reads as empty. Same file rules as NSETUP.BIN (crate doc): created only by `RefStore::open(.., create = true)`
+//! at boot before USB starts (zero clusters = every slot empty); afterwards only in-place cluster rewrites, re-checked
+//! against a host change (Error::Changed -> one remount + lookup, never a create).
+use fat::{Disk, Entry, Sector, Volume, SECTOR};
+use scope_core::refwave::{self, Info, SLOTS};
+
+use crate::{fixed_file, Error};
+
+pub const PATH: &str = "SYSTEM/NREF.BIN";
+const NAME: &str = "NREF.BIN";
+const _: () = assert!(refwave::CLUSTER == SECTOR);
+
+/// The open NREF.BIN.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefStore {
+    vol: Volume,
+    entry: Entry,
+}
+
+impl RefStore {
+    /// Mount the drive and open SYSTEM/NREF.BIN; with `create` (boot, before USB starts only) make SYSTEM and the file
+    /// when absent (every cluster zeroed = every slot empty). A file of another size or a directory = BadFile (never
+    /// written).
+    pub fn open<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<RefStore, Error<D::Error>> {
+        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, SLOTS as u32, create)?;
+        Ok(RefStore { vol, entry })
+    }
+
+    /// Mount again and find the file (the host changed the drive over USB); never creates it.
+    fn refind<D: Disk>(&mut self, disk: &mut D) -> Result<(), Error<D::Error>> {
+        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, SLOTS as u32)?;
+        Ok(())
+    }
+
+    /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1): one in-place cluster
+    /// rewrite; a host change -> find the file again once and retry.
+    pub fn save_slot<D: Disk>(&mut self, disk: &mut D, record: &Sector, slot: usize) -> Result<(), Error<D::Error>> {
+        if slot >= SLOTS {
+            return Err(Error::Invalid);
+        }
+        match self.vol.write_cluster(disk, PATH, &self.entry, slot as u32, record) {
+            Err(fat::Error::Changed) => {
+                self.refind(disk)?;
+                self.vol.write_cluster(disk, PATH, &self.entry, slot as u32, record)?;
+                Ok(())
+            }
+            r => Ok(r?),
+        }
+    }
+
+    /// Read slot `slot` into `buf` and decode it: Some(info) = a valid record (its words in `buf`, refwave::words),
+    /// None = empty / torn / foreign. The file is re-checked first (a host change -> find it again once).
+    pub fn load_slot<D: Disk>(&mut self, disk: &mut D, buf: &mut Sector, slot: usize) -> Result<Option<Info>, Error<D::Error>> {
+        if slot >= SLOTS {
+            return Ok(None);
+        }
+        match self.vol.check_file(disk, PATH, &self.entry) {
+            Err(fat::Error::Changed) => self.refind(disk)?,
+            r => r?,
+        }
+        self.vol.read(disk, &self.entry, (slot * SECTOR) as u32, buf)?;
+        Ok(refwave::decode(buf))
+    }
+}

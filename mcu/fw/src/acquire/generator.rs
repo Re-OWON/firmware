@@ -1,0 +1,162 @@
+//! The generator and calibration side of the acquisition owner (`Acquire`): the internal-flash calibration master
+//! record with the generator zero trim (GENZ), the generator on / off / retune writes behind the image gate, and the
+//! self-cal correction applied on top of the master (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
+use super::{scope_check, Acquire, Fw};
+use fpgamap::fe::{Cal, MASTER_ADDR, MASTER_LEN};
+use fpgamap::gen;
+use fpgamap::selfcal::Correction;
+
+/// The calibration master record, parsed (None if it does not parse), generator trim not applied.
+fn master_record() -> Option<Cal> {
+    Cal::parse_master(master_bytes())
+}
+
+/// The calibration master record's bytes in the internal flash.
+#[inline(always)]
+fn master_bytes() -> &'static [u8] {
+    // Safety: the calibration master record lies inside the internal flash (read only, never written by this app).
+    #[cfg(not(test))]
+    return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
+    // FWHOST host test double (console_cmd/host_harness.rs): the master record of mcu/testdata/calib_master.bin
+    // (internal flash 0x0807D000.., the master at +0x800, as scope_core fe tests master_record_gives_the_same_cal).
+    #[cfg(test)]
+    return &include_bytes!("../../../testdata/calib_master.bin")[0x800..0x800 + MASTER_LEN];
+}
+
+/// Generator calibration from the internal-flash master record with the GENZ trim `trim`.
+pub fn gen_cal(trim: i32) -> Option<gen::GenCal> {
+    gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(trim))
+}
+
+/// The identity of this unit's calibration master (`settings::master_crc` of its offset DAC tables) that the
+/// settings file binds the self-cal correction to; 0 when the record does not parse (no correction applies then anyway).
+pub fn master_settings_crc() -> u32 {
+    master_record().map_or(0, |c| settings::master_crc(&c))
+}
+
+impl Fw {
+    /// The calibration master record (None if it does not parse).
+    pub(super) fn master(&self) -> Option<Cal> {
+        let trim = self.gen_trim;
+        master_record().map(|mut c| {
+            c.gen_off = c.gen_off.trimmed(trim);
+            c
+        })
+    }
+
+}
+
+impl Acquire {
+    /// The calibration master record (None if it does not parse).
+    pub fn master(&self) -> Option<Cal> {
+        self.fw.master()
+    }
+
+    /// Boot: the stored trim, nothing written (gen_all_off writes the gen-off value next).
+    pub fn load_gen_trim(&mut self, counts: i16) {
+        self.fw.gen_trim = i32::from(counts);
+    }
+
+    /// Set the generator zero trim and apply it at once: gen off -> the trimmed gen-off band ref, gen on -> the live setting
+    /// retuned (same table, settings only). Returns the band ref written (None: no master record / not this map's image).
+    pub fn set_gen_trim(&mut self, fpga: &mut impl fpgamap::Bus, counts: i16) -> Option<u16> {
+        self.fw.gen_trim = i32::from(counts);
+        match self.fw.gen_live {
+            Some(g) => self.retune_gen(fpga, &g).ok().map(|r| r.band_ref),
+            None => {
+                let r = self.master()?.gen_off.band_ref;
+                gen::set_band_ref(fpga, r);
+                Some(r)
+            }
+        }
+    }
+
+    /// Generator calibration from the internal-flash master record.
+    pub fn gen_cal(&self) -> Option<gen::GenCal> {
+        gen_cal(self.fw.gen_trim)
+    }
+
+    /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values incl. the GENZ
+    /// trim). Err = not this map's image (its id, 0xBE) or no usable master record (0).
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn set_gen(&mut self, fpga: &mut impl fpgamap::Bus, g: Option<&gen::Gen>) -> Result<Option<gen::GenRegs>, u16> {
+        self.fw.modrun.dirty(); // the pass syncs the modulation rows to the new output state
+        let mut bus = fpga;
+        scope_check(&mut bus)?;
+        // A file slot is never rendered here (`gen::apply` builds built-in tables only): the pass loads the file
+        // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
+        if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
+            let regs = gen::regs(&self.gen_cal().ok_or(0u16)?, g);
+            self.fw.arb.request(g.shape.file_slot().unwrap_or(1));
+            return Ok(Some(regs));
+        }
+        self.fw.arb.rendered(); // a running load or render ends (the pass aborts it)
+        self.fw.gen_live = g.copied();
+        match g {
+            // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
+            // `render_poll` slices, then `arb_finish` = the end of `gen::apply`), not written in one blocking call
+            Some(g) => {
+                let regs = gen::regs(&self.gen_cal().ok_or(0u16)?, g);
+                self.fw.arb.render();
+                Ok(Some(regs))
+            }
+            None => {
+                gen::stop(&mut bus); // the output stops even without a master record
+                gen::off(&mut bus, &self.master().ok_or(0u16)?.gen_off);
+                Ok(None)
+            }
+        }
+    }
+
+    /// A running generator to a setting with the same table (gen::same_table): settings only, no gap.
+    pub fn retune_gen(&mut self, fpga: &mut impl fpgamap::Bus, g: &gen::Gen) -> Result<gen::GenRegs, u16> {
+        self.fw.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
+        let mut bus = fpga;
+        scope_check(&mut bus)?;
+        // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
+        // screen state holding a sine; a built-in table render in progress feeds the live shape)
+        self.fw.gen_live = Some(match self.fw.gen_live {
+            Some(live) => gen::Gen { shape: live.shape, ..*g },
+            None => *g,
+        });
+        Ok(gen::retune(&mut bus, &self.gen_cal().ok_or(0u16)?, g))
+    }
+
+    /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of `g` and the
+    /// output on (the caller switches it off again when it was off before the selection) (`ArbLoad::finish`); `g` becomes the live setting. Err = not this map's image / no master record (0):
+    /// the caller aborts the job and takes the selection back (pass files `arb_revert`). `on` = false: point 0 and the
+    /// settings only, the output registers stay off.
+    pub fn arb_finish(&mut self, fpga: &mut impl fpgamap::Bus, job: &mut files::arb::ArbLoad, g: &gen::Gen, on: bool) -> Result<gen::GenRegs, u16> {
+        self.fw.modrun.dirty();
+        let mut bus = fpga;
+        scope_check(&mut bus)?;
+        let cal = self.gen_cal().ok_or(0u16)?;
+        let r = job.finish(&mut bus, &cal, g, on).ok_or(0u16)?;
+        self.fw.gen_live = Some(*g);
+        Ok(r)
+    }
+
+    /// The live generator setting (the table a running render feeds).
+    pub fn gen_live(&self) -> Option<gen::Gen> {
+        self.fw.gen_live
+    }
+
+    /// The link to the main-loop pass (the file slot a write asked for, the running-load mirror).
+    pub fn arb_link(&mut self) -> &mut files::arb::Link {
+        &mut self.fw.arb
+    }
+
+    /// A file load runs (generator edits that only write settings wait; a built-in table render does not).
+    pub fn arb_loading(&self) -> bool {
+        self.fw.arb.running()
+    }
+
+    pub fn set_correction(&mut self, c: &Correction) {
+        self.fw.correction = *c;
+    }
+
+    /// The correction in force (the stored one, the running Self-cal's step, or a console `SCAL SET` override).
+    pub fn correction(&self) -> Correction {
+        self.fw.correction
+    }
+}

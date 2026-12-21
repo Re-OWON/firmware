@@ -1,0 +1,157 @@
+//! Host tests of the FFT export (fft_csv::FftCsvIo): a held view (synthetic column codes with a 10 kHz line at 1 MS/s,
+//! 16K points), the file against the columns and the peak table, a CH1+CH2 view, refusals and a trace that changes.
+use super::*;
+use std::string::{String, ToString};
+use std::println;
+use crate::fft_csv::{FftCsvIo, NAME, ROW};
+use fpgamap::fft::{Fft, Source as FftSource};
+use fpgamap::fft_mcu::COLUMNS;
+use fpgamap::fft_view::Trace;
+
+/// 1 MS/s.
+const RATE_MILLI: u64 = 1_000_000_000;
+
+fn view() -> Fft {
+    Fft { on: true, peaks: true, ..Fft::default() }
+}
+
+/// A trace whose columns are code `base` with a line of `top` at column `at`; the run's peak recorded as the label's
+/// (bin of the line, the line's dBFS code with the code offset 3000: the line reads 0 dBFS).
+fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
+    let mut cols = [base; COLUMNS];
+    cols[at] = top;
+    let mut t = Trace::new();
+    t.update(&cols, f.mode, f.avg_k);
+    t.set_offset(3000);
+    let (start, stop) = fpgamap::fft::range_milli_hz(f, RATE_MILLI);
+    let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
+    let bin = (mhz * f.points() as u64 / RATE_MILLI) as u16;
+    t.set_peak((bin, top - 3000));
+    t
+}
+
+fn lines(d: &mut Ram) -> Vec<String> {
+    let f = file(d, NAME).unwrap();
+    let text = String::from_utf8(f).unwrap();
+    text.split_inclusive("\r\n").map(|s| s.to_string()).collect()
+}
+
+fn run(io: &mut FftCsvIo, d: &mut Ram, traces: &[Trace; 2]) -> Outcome {
+    for ms in 6..2000 {
+        if let Some(o) = io.poll(d, traces, ms) {
+            return o;
+        }
+    }
+    panic!("the export did not end");
+}
+
+/// One spectrum: header, 300 column rows (centre frequency rising, level in dBFS tenths), the peak section; the strongest
+/// file row is the peak table's row 1 column and the levels agree within 0.1 dB.
+#[test]
+fn export_writes_the_columns_and_the_peak_table() {
+    let f = view();
+    let traces = [trace(&f, 1500, 100, 3000), Trace::new()];
+    let (mut d, mut io) = (ram(), FftCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 5).is_none());
+    assert_eq!(io.percent(), Some(0));
+    let o = run(&mut io, &mut d, &traces);
+    assert_eq!((o.note, o.name), ("Saved", NAME));
+    assert!(io.idle() && io.percent().is_none());
+    let l = lines(&mut d);
+    assert!(l.iter().all(|x| x.len() == ROW && x.ends_with("\r\n")), "fixed width, CRLF ended");
+    assert_eq!(l[0].trim(), "Hz,CH1 dBFS");
+    let col: Vec<(f64, f64)> = l[1..=COLUMNS]
+        .iter()
+        .map(|x| {
+            let v: Vec<&str> = x.trim().split(',').collect();
+            (v[0].parse().unwrap(), v[1].parse().unwrap())
+        })
+        .collect();
+    assert!(col.windows(2).all(|w| w[0].0 < w[1].0), "frequency rises");
+    let (best, lvl) = col.iter().enumerate().fold((0, f64::MIN), |b, (i, &(_, v))| if v > b.1 { (i, v) } else { b });
+    assert_eq!(best, 100);
+    assert_eq!(l[COLUMNS + 1].trim(), "Peak,Hz,dBFS");
+    let p: Vec<&str> = l[COLUMNS + 2].trim().split(',').collect();
+    assert_eq!(p[0], "1");
+    let (pf, pl): (f64, f64) = (p[1].parse().unwrap(), p[2].parse().unwrap());
+    assert!((pl - lvl).abs() <= 0.2, "peak row {pl} vs column {lvl}");
+    assert!((pf - col[best].0).abs() < 600.0 * 1000.0 / COLUMNS as f64, "peak frequency {pf} in the column {}", col[best].0);
+    assert_eq!(l.len(), 1 + COLUMNS + 2, "header, columns, peak header, one peak (a lone line has no harmonic: no THD)");
+    println!("{}", l[..4].concat().replace("\r\n", "\n"));
+    println!("{}", l[COLUMNS + 1..].concat().replace("\r\n", "\n"));
+}
+
+/// CH1+CH2 with both shown: a level field per lane, the header names both; refusals: FFT off, no spectrum, a running export.
+#[test]
+fn both_lanes_and_refusals() {
+    let f = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
+    let traces = [trace(&f, 1500, 100, 3000), trace(&f, 1400, 200, 2800)];
+    let (mut d, mut io) = (ram(), FftCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 0).is_none());
+    let busy = io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 1).unwrap();
+    assert_eq!((busy.note, busy.name), ("Busy", NAME));
+    assert_eq!(run(&mut io, &mut d, &traces).note, "Saved");
+    let l = lines(&mut d);
+    assert_eq!(l[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
+    assert_eq!(l[1 + 200].trim().split(',').count(), 3);
+    assert_eq!(io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, "No data");
+    assert_eq!(io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note, "No data");
+    assert_eq!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, "No data");
+    assert_eq!(io.request(Some(view()), RATE_MILLI, [true, false], [0, 0], &[Trace::new(), Trace::new()], 0).unwrap().note, "No data");
+}
+
+/// A new FFT run while the file is written (the columns differ from the request's) ends the export "No data".
+#[test]
+fn a_changed_trace_ends_the_export() {
+    let f = view();
+    let traces = [trace(&f, 1500, 100, 3000), Trace::new()];
+    let other = [trace(&f, 1500, 101, 3000), Trace::new()];
+    let (mut d, mut io) = (ram(), FftCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
+    assert!(io.poll(&mut d, &traces, 1).is_none());
+    assert_eq!(run(&mut io, &mut d, &other).note, "No data");
+    assert!(file(&mut d, NAME).is_none(), "the partial file is removed");
+}
+
+/// The dBV Unit: the header and the peak header name dBV and every level is the dBFS export's level plus the channel's
+/// offset (CH1+CH2: each lane its own); the Math source stays dBFS.
+#[test]
+fn dbv_unit_writes_dbv_levels() {
+    let both = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
+    let traces = [trace(&both, 1500, 100, 3000), trace(&both, 1400, 200, 2800)];
+    let export = |f: Fft, off: [i32; 2], ch_on: [bool; 2]| {
+        let (mut d, mut io) = (ram(), FftCsvIo::new());
+        without(&mut d, NAME);
+        assert!(io.request(Some(f), RATE_MILLI, ch_on, off, &traces, 0).is_none());
+        assert_eq!(run(&mut io, &mut d, &traces).note, "Saved");
+        lines(&mut d)
+    };
+    let fs = export(both, [112, 52], [true, true]);
+    let v = export(Fft { dbv: true, ..both }, [112, 52], [true, true]);
+    assert_eq!(fs.len(), v.len());
+    assert_eq!(fs[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
+    assert_eq!(v[0].trim(), "Hz,CH1 dBV,CH2 dBV");
+    assert_eq!(v[COLUMNS + 1].trim(), "Peak,Hz,dBV");
+    let num = |s: &str| s.trim().parse::<f64>().unwrap();
+    let mut seen = [0; 2];
+    for r in 1..=COLUMNS {
+        let (a, b): (Vec<&str>, Vec<&str>) = (fs[r].trim().split(',').collect(), v[r].trim().split(',').collect());
+        for k in 0..2 {
+            assert_eq!(a[1 + k].is_empty(), b[1 + k].is_empty(), "the code floor stays empty");
+            if !a[1 + k].is_empty() {
+                let d = num(b[1 + k]) - num(a[1 + k]);
+                assert!((d - [11.2, 5.2][k]).abs() < 0.11, "row {r} lane {k}: {d}");
+                seen[k] += 1;
+            }
+        }
+    }
+    assert!(seen[0] > 0 && seen[1] > 0);
+    let (pa, pv): (Vec<&str>, Vec<&str>) = (fs[COLUMNS + 2].trim().split(',').collect(), v[COLUMNS + 2].trim().split(',').collect());
+    assert!((num(pv[2]) - num(pa[2]) - 11.2).abs() < 0.11, "the peak row is the first lane's");
+    // Math has no volt scale: dBFS
+    let m = export(Fft { dbv: true, source: FftSource::Math, ..view() }, [112, 52], [true, false]);
+    assert_eq!(m[0].trim(), "Hz,Math dBFS");
+}

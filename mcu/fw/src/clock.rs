@@ -1,0 +1,192 @@
+//! The fw clock driver: the one reader of the DWT cycle counter and the one writer of the watchdog reload.
+//! The DWT counter (enabled by `start_counter`, 120 MHz, wraps every 35.8 s) is the time base of every wait, pass
+//! statistic and the uptime; the free watchdog (started by the bootloader, ~19 s, cannot be stopped) is reloaded by `kick`.
+//! `Clock` is a zero-size `Copy` handle: `new` consumes the FWDGT peripheral, so no other code can reload the watchdog
+//! by handle, and the passes and drivers that need time or a kick are handed a copy.
+//!
+//! `setup_120mhz` sets the 120 MHz system clock from the external crystal, same sequence as the stock app
+//! (stock SystemInit 0x0801FFC4 -> clock set-up 0x0804290C, GD32F30x firmware-library order).
+//! Stock values read from the stock V8.8.2 app image:
+//!   RCU_CFG0: PLLSEL = HXTAL, PREDV0 = /2, PLLMF = 0b10011 (x20), AHB /1, APB2 /1, APB1 /2
+//!   PMU_CTL:  LDOVS = 0b11, then high-driver mode (HDEN, HDS) before switching to the PLL
+//!   -> HXTAL / 2 x 20 = 120 MHz, so the crystal is 12 MHz (INFERRED from the PLL settings; HYPOTHESIS until
+//!      measured, e.g. by the USB clock: 48 MHz USB only works if this is right).
+use gd32f3::gd32f303 as pac;
+
+// Bus frequencies: used by the drivers.
+pub const SYSCLK_HZ: u32 = 120_000_000;
+pub const APB1_HZ: u32 = SYSCLK_HZ / 2;
+
+/// FWDGT reload key (GD32F30x manual, FWDGT_CTL CMD): restarts the countdown.
+const FWDGT_KEY_RELOAD: u16 = 0xAAAA;
+/// Cycle counter ticks per millisecond.
+pub const CYCLES_PER_MS: u32 = SYSCLK_HZ / 1000;
+/// Cycle counter ticks per microsecond.
+const CYCLES_PER_US: u32 = SYSCLK_HZ / 1_000_000;
+
+#[derive(Clone, Copy)]
+pub struct Clock(());
+
+impl Clock {
+    /// Takes the watchdog peripheral (the bootloader started it; it cannot be stopped). The cycle counter reads 0 until `start_counter`.
+    pub fn new(_fwdgt: pac::FWDGT) -> Clock {
+        Clock(())
+    }
+
+    /// Enables the DWT cycle counter (trace on, counter on).
+    pub fn start_counter(&self, cp: &mut cortex_m::Peripherals) {
+        cp.DCB.enable_trace();
+        cp.DWT.enable_cycle_counter();
+    }
+
+    /// The cycle counter (120 MHz, wraps every 35.8 s: compare only with `wrapping_sub`).
+    #[inline(always)]
+    pub fn now_cycles(&self) -> u32 {
+        #[cfg(not(test))]
+        return cortex_m::peripheral::DWT::cycle_count();
+        #[cfg(test)]
+        return host::cycles();
+    }
+
+    /// Microseconds since `start` (a `now_cycles` value; valid for spans below one wrap).
+    #[inline(always)]
+    pub fn us_since(&self, start: u32) -> u32 {
+        self.now_cycles().wrapping_sub(start) / CYCLES_PER_US
+    }
+
+    /// Busy wait of `us` microseconds on the cycle counter (display read-back waits).
+    pub fn wait_us(&self, us: u32) {
+        let start = self.now_cycles();
+        let cycles = us * CYCLES_PER_US;
+        while self.now_cycles().wrapping_sub(start) < cycles {}
+    }
+
+    /// The cycle counter as a plain function (for code that must not depend on the fw: `fpgamap::shadow::Shadow`).
+    pub fn now_cycles_fn(&self) -> fn() -> u32 {
+        #[cfg(not(test))]
+        return cortex_m::peripheral::DWT::cycle_count;
+        #[cfg(test)]
+        return host::cycles;
+    }
+
+    /// Reloads the watchdog: every app loop and wait must call this at least once per ~19 s.
+    #[inline(always)]
+    pub fn kick(&self) {
+        // SAFETY: FWDGT_CTL is write-only; a reload key write has no other effect and cannot race a read-modify-write.
+        #[cfg(not(test))]
+        unsafe { (*pac::FWDGT::ptr()).ctl.write(|w| w.cmd().bits(FWDGT_KEY_RELOAD)) };
+    }
+}
+
+const SCS_IRC8M: u8 = 0b00;
+const SCS_PLL: u8 = 0b10;
+const AHB_DIV1: u8 = 0b0000;
+const AHB_DIV2: u8 = 0b1000;
+const APB_DIV1: u8 = 0b000;
+const APB_DIV2: u8 = 0b100;
+/// PLLMF = 0b10011 = x20 (GD32F30x: 0b10000 = x17 upwards); split over three CFG0 fields.
+const PLLMF_LOW4: u8 = 0b0011;
+const PLLMF_BIT4: bool = true;
+const PLLMF_BIT5: bool = false;
+const LDO_VOLTAGE_HIGH: u8 = 0b11;
+
+/// Bounded wait: the stock app hangs forever when the crystal does not start; we give up and stay
+/// on IRC8M instead, so the app keeps running (watchdog kicked, power held) and can report it.
+const STARTUP_POLLS: u32 = 0x1_0000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClockError {
+    CrystalDidNotStart,
+    PllDidNotLock,
+    HighDriverNotReady,
+    Irc8mDidNotStart,
+    SwitchToIrc8mFailed,
+    SwitchToPllFailed,
+}
+
+fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
+    for _ in 0..STARTUP_POLLS {
+        if ready() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Switch to 120 MHz. On error after the IRC8M switch the system runs on IRC8M (8 MHz) with AHB /1; on
+/// Irc8mDidNotStart / SwitchToIrc8mFailed the previous clock source stays (AHB may be /2).
+pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
+    // The bootloader may already run on the PLL: go back to IRC8M before touching the PLL.
+    // AHB /2 first (library order: avoids a supply dip when the clock steps down and up).
+    rcu.ctl.modify(|_, w| w.irc8men().set_bit());
+    if !wait_until(|| rcu.ctl.read().irc8mstb().bit_is_set()) {
+        return Err(ClockError::Irc8mDidNotStart);
+    }
+    rcu.cfg0.modify(|_, w| unsafe { w.ahbpsc().bits(AHB_DIV2) });
+    rcu.cfg0.modify(|_, w| unsafe { w.scs().bits(SCS_IRC8M) });
+    if !wait_until(|| rcu.cfg0.read().scss().bits() == SCS_IRC8M) {
+        return Err(ClockError::SwitchToIrc8mFailed);
+    }
+    rcu.cfg0.modify(|_, w| unsafe { w.ahbpsc().bits(AHB_DIV1) });
+    rcu.ctl.modify(|_, w| w.pllen().clear_bit());
+
+    rcu.ctl.modify(|_, w| w.hxtalen().set_bit());
+    if !wait_until(|| rcu.ctl.read().hxtalstb().bit_is_set()) {
+        return Err(ClockError::CrystalDidNotStart);
+    }
+
+    rcu.apb1en.modify(|_, w| w.pmuen().set_bit());
+    pmu.ctl.modify(|_, w| unsafe { w.ldovs().bits(LDO_VOLTAGE_HIGH) });
+
+    rcu.cfg0.modify(|_, w| unsafe {
+        w.ahbpsc().bits(AHB_DIV1)
+            .apb2psc().bits(APB_DIV1)
+            .apb1psc().bits(APB_DIV2)
+            .pllsel().set_bit() // PLL source = HXTAL
+            .predv0().set_bit() // HXTAL / 2 into the PLL
+            .pllmf_3_0().bits(PLLMF_LOW4)
+            .pllmf_4().bit(PLLMF_BIT4)
+            .pllmf_5().bit(PLLMF_BIT5)
+    });
+    rcu.ctl.modify(|_, w| w.pllen().set_bit());
+    if !wait_until(|| rcu.ctl.read().pllstb().bit_is_set()) {
+        return Err(ClockError::PllDidNotLock);
+    }
+
+    // 120 MHz needs the high-driver mode of the core supply.
+    pmu.ctl.modify(|_, w| w.hden().set_bit());
+    if !wait_until(|| pmu.cs.read().hdrf().bit_is_set()) {
+        return Err(ClockError::HighDriverNotReady);
+    }
+    pmu.ctl.modify(|_, w| w.hds().set_bit());
+    if !wait_until(|| pmu.cs.read().hdsrf().bit_is_set()) {
+        return Err(ClockError::HighDriverNotReady);
+    }
+
+    rcu.cfg0.modify(|_, w| unsafe { w.scs().bits(SCS_PLL) });
+    if !wait_until(|| rcu.cfg0.read().scss().bits() == SCS_PLL) {
+        return Err(ClockError::SwitchToPllFailed);
+    }
+    Ok(())
+}
+
+/// FWHOST host test double (pass/host_harness.rs): the DWT counter is a per-thread value the harness sets (`set_ms`);
+/// every read advances it by 1 us so a busy wait ends; the watchdog kick does nothing.
+#[cfg(test)]
+pub(crate) mod host {
+    use std::cell::Cell;
+    std::thread_local!(static CYCLES: Cell<u32> = const { Cell::new(0) });
+    pub(crate) fn cycles() -> u32 {
+        CYCLES.with(|c| {
+            let v = c.get();
+            c.set(v.wrapping_add(super::CYCLES_PER_US));
+            v
+        })
+    }
+    pub(crate) fn set_ms(ms: u32) {
+        CYCLES.with(|c| c.set(ms.wrapping_mul(super::CYCLES_PER_MS)));
+    }
+    pub(crate) fn clock() -> super::Clock {
+        super::Clock(())
+    }
+}

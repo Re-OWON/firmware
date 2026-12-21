@@ -1,0 +1,1071 @@
+//! Display window + render model: the acquisition setting -> read-out window (0x50..0x54)
+//! and the XY block rows (0x60..0x66, docs/46). Pure arithmetic, host-tested.
+//!
+//! Screen: 300 trace columns (render cols 0..299 = graticule x 10..311), 12 divisions of 25 columns (docs/39-compose grid
+//! lines every 25). S = samples on screen = 12 x samples/div (exact rational from acq.rs rates).
+//!
+//! Sources (stock V8.8.2 app, disassembled):
+//! - F = samples per column, float 0x20001BE0; zip 0x08039BA8: 1.2<F<1.3 -> 7, 2.4<F<2.6 -> 3, 12.4<F<12.6 -> 13,
+//!   F < 2 -> 1, else trunc(F); interp 0x08039C4C (G = columns per sample, 0x20001BE4): G < 0.9 -> 1, ~1.25 -> 7,
+//!   ~2.5 -> 3, ~6.25 -> 6, ~12.5 -> 13, else trunc(G); len 0x0803B288: 300, 600 when F >= 2;
+//! - trigger at the centre (own rule on the v3 FPGA): win_start = the trigger sample (`Acq::trig_sample`,
+//!   where our recorder puts the trigger element in the record) - half the window's span, so the trigger sample is the
+//!   first sample of column 150 as drawn (INTERP windows: the sub-sample alignment of `trig_align` puts the drawn edge,
+//!   measured by a line fit as the unit check does, at column 149.96-150.20, spread <= 1.08 column over the 77 INTERP
+//!   settings; tested tolerance: mean within 1.0 column of 150, spread <= 1.1, `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting`
+//!   and `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` in fpgamap spans.rs); 0x50 = win_start (the FPGA reads first = (sample domain ? 2 x end : end) - depth +
+//!   0x50, docs/35-readout 'window', no lead added);
+//! - horizontal (trigger) position (HDS300 manual p13): a time offset of the trigger right of the screen
+//!   centre; the window moves within the record by that many samples (`Window::at`), clamped so the read-out window
+//!   stays inside the record (`Window::pan_range_ps` = today's range of one record)., pan first, split
+//!   the rest: `Window::h_range_ps` = every h-pos whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)] with the
+//!   window inside the record (K4 zip-10: -10.00 / +9.968 div); inside the pan range `Acq::split` = 0 (pre_len N/2 + 15,
+//!   post_len N/2 + 17, every 0x16-0x19 / 0x50 word as before), beyond it the excess e samples (even in SINGLE / PEAK)
+//!   go to the pre/post split (`Window::split_for`: pre_len + e, post_len - e, sum N + 32). The stock numeric range is OPEN.
+//! - render: cols 0/299 (0x080421DC), y = clamp(((s + off) x scale >> 10) + pos) (0x080232BC), style 1 = vectors by
+//!   default (<stock variable>, 0x0801E6EC), xy 0.
+//!
+//! Deviations from stock (judged by visible impact vs the true signal, not bit equality):
+//! - stock's codes for non-integer ratios (zip 7/3/13, interp 7/3/6/13 at 1.25/2.5/6.25/12.5) are no integer ratios of
+//!   the interface (0x51/0x54 = plain samples per group / outputs per sample); ours = the integer ratio below the
+//!   exact one plus a window length that spans exactly S samples (render spreads WIN_LEN points over the columns,
+//!   docs/38-render), so the time scale is exact at every timebase.
+
+use crate::acq::{tb_ns, Acq, AcqDerived};
+
+
+/// Trace columns on screen.
+pub const COLS: u32 = 300;
+
+/// Horizontal divisions on screen.
+pub const DIVS: u32 = 12;
+
+/// Read-out FIFO limit of one window (docs/35-readout 'ready': min(0x20 + 1, 1000)).
+pub const WIN_MAX: u16 = 1000;
+
+/// Q10 display gain 1.0 (stock register 0x6C, ../docs/10).
+pub const Y_SCALE_ONE: u16 = 0x400;
+
+/// Read-out mode of a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Every sample one point (1 <= samples per column < 2).
+    Pass,
+    /// (max, min) per `zip` samples (samples per column >= 2).
+    Zip(u16),
+    /// `interp` points per sample (samples per column < 1).
+    Interp(u16),
+}
+
+/// Record format of a take (fpga iface FMT_*): SINGLE = one channel interleaved (2 samples per element, the window
+/// counts samples); PEAK = one (min, max) pair per channel and element (sample domain as SINGLE: the window counts
+/// samples, a pair = 2 of them; ZIP windows only, Acq::peak_active).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fmt {
+    Dual,
+    Single,
+    Peak,
+}
+
+impl Fmt {
+    /// Format of the records `acq` produces (PEAK where Acq::peak_active).
+    pub fn of(acq: &Acq) -> Fmt {
+        let r = acq.regs();
+        if r.mode.is_peak() {
+            Fmt::Peak
+        } else if r.interleave {
+            Fmt::Single
+        } else {
+            Fmt::Dual
+        }
+    }
+}
+
+/// Clean read-out window registers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Window {
+    pub mode: Mode,
+    /// Window start = the first sample the FPGA reads (record relative, signed; 0x50 = this; SINGLE: samples).
+    pub win_start: i32,
+    /// Points in the window (spread over COLS columns).
+    pub win_len: u16,
+}
+
+// Window arithmetic is i32 and the FPGA masks win_start to the record ring (readout.py:87), so the 16-bit register
+// word carries every depth up to 65536 (the const assert on `Depth::ALL` is in acq).
+const PS: u128 = 1_000_000_000_000; // rate_milli_sps x tb_ns / PS = samples per div
+
+/// The centred record of `acq`, its window's shift range and its split bounds (`Window::split_for`, `h_range_ps`).
+/// The centred record is derived once (`Acq::derive`) and also returned (its rate, its sample domain).
+fn centred_ranges(acq: &Acq) -> (Acq, AcqDerived, (i32, i32), (i32, i32)) {
+    let c = acq.centred();
+    let d = c.derive();
+    let shift = Window::of_derived(&c, &d).shift_range(&c);
+    (c, d, shift, d.split_bounds)
+}
+
+/// Samples on the screen (`DIVS` divisions) x PS, exact, at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
+fn screen_samples_x_ps(acq: &Acq, rate_milli_sps: u64) -> u128 {
+    DIVS as u128 * rate_milli_sps as u128 * tb_ns(acq.tb_index()) as u128
+}
+
+/// The screen holds at least 2 samples per column at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`, derived once by
+/// the caller): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap (`Acq::peak_active`).
+pub(crate) fn zip_fits_rate(acq: &Acq, rate_milli_sps: u64) -> bool {
+    screen_samples_x_ps(acq, rate_milli_sps) >= 2 * COLS as u128 * PS
+}
+/// rate_milli_sps x ps / FS = samples.
+pub const FS: i128 = 1_000_000_000_000_000;
+
+impl Window {
+    /// Window for an acquisition setting: the screen spans exactly DIVS divisions, the trigger at the centre column.
+    pub fn of(acq: &Acq) -> Window {
+        Window::of_derived(acq, &acq.derive())
+    }
+
+    /// `Window::of` with the values of `acq` derived once (`d` = `acq.derive()`).
+    fn of_derived(acq: &Acq, d: &AcqDerived) -> Window {
+        let s = screen_samples_x_ps(acq, d.rate_milli_sps());
+        let cols = COLS as u128;
+        let round = |num: u128, den: u128| ((num + den / 2) / den) as u16;
+        let (mode, win_len) = if s >= 2 * cols * PS {
+            let zip = s / (cols * PS); // floor(F) >= 2
+            (Mode::Zip(zip as u16), 2 * round(s, zip * PS))
+        } else if s >= cols * PS {
+            (Mode::Pass, round(s, PS))
+        } else {
+            let interp = (cols * PS).div_ceil(s); // ceil(G) >= 2
+            (Mode::Interp(interp as u16), round(s * interp, PS))
+        };
+        let mut w = Window { mode, win_start: 0, win_len };
+        // trigger sample = the first sample of column 150: half the window's own span (S within one point) before it
+        w.win_start = d.trig_sample - w.half_span() as i32;
+        w
+    }
+
+    /// Samples of the window's first half, rounded up: ceil(span_samples / 2) (exact rational, INTERP spans may be
+    /// fractional). Sample win_start + half_span is the first one at or right of column 150.
+    pub fn half_span(&self) -> u32 {
+        let n = self.win_len as u32;
+        match self.mode {
+            Mode::Pass => n.div_ceil(2),
+            Mode::Zip(z) => (n / 2 * z as u32).div_ceil(2),
+            Mode::Interp(i) => n.div_ceil(2 * i as u32),
+        }
+    }
+
+    /// First element (SINGLE: sample) the FPGA reads, relative to the record start (0x50 = this).
+    pub fn first(&self) -> i32 {
+        self.win_start
+    }
+
+    /// Window with the trigger `h_pos_ps` right of the screen centre (negative = left), clamped to `h_range_ps`.
+    pub fn at(acq: &Acq, h_pos_ps: i64) -> Window {
+        let d = acq.derive();
+        Window::of_derived(acq, &d).panned_at(acq, d.rate_milli_sps(), d.peak_active(), h_pos_ps)
+    }
+
+    /// This window moved by `h_pos_ps` (positive = older samples come into view), clamped so the read-out window stays
+    /// inside the record.
+    pub fn panned(self, acq: &Acq, h_pos_ps: i64) -> Window {
+        self.panned_at(acq, acq.rate_milli_sps(), acq.peak_active(), h_pos_ps)
+    }
+
+    /// `panned` with `acq`'s rate (`Acq::rate_milli_sps`) and `Acq::peak_active` derived once by the caller.
+    fn panned_at(self, acq: &Acq, rate_milli_sps: u64, peak_active: bool, h_pos_ps: i64) -> Window {
+        let mut w = self;
+        let (lo, hi) = w.shift_range(acq);
+        let d = shift_samples_at(rate_milli_sps, h_pos_ps).clamp(lo as i128, hi as i128);
+        w.win_start -= d as i32;
+        if peak_active {
+            w.win_start &= !1;
+        }
+        w
+    }
+
+    /// `Acq::split` for the horizontal position `h_pos_ps` (pan first, split the rest): 0 while the
+    /// centred record's window pans to it (`shift_range` of `Acq::centred`, today's range: every 0x16-0x19 / 0x50 word as
+    /// before); beyond it the excess samples, rounded away from 0 to even in SINGLE / PEAK (the window then pans one
+    /// sample less, it stays inside the record), within `Acq::split_bounds`. `Window::at` of the split setting puts the
+    /// trigger h_pos right of the centre: the window rests at the record start (right) / end (left).
+    pub fn split_for(acq: &Acq, h_pos_ps: i64) -> i32 {
+        let (_, cd, (lo, hi), (min, max)) = centred_ranges(acq);
+        let d = shift_samples_at(cd.rate_milli_sps(), h_pos_ps);
+        let e = if d > hi as i128 {
+            d - hi as i128
+        } else if d < lo as i128 {
+            d - lo as i128
+        } else {
+            return 0;
+        };
+        let e = e.clamp(min as i128, max as i128) as i32;
+        // dom 2: away from 0 to even (the bounds are even)
+        if cd.sample_dom() == 2 && e & 1 != 0 { e + e.signum() } else { e }
+    }
+
+    /// Roll (scan, `Acq::roll`) window while running: the read-out window ends at the record end, so the last point is
+    /// the newest element and the trace grows from the right edge; h_pos is ignored while rolling (a held roll record
+    /// pans by h_pos through `at`, as any held record).
+    pub fn roll(acq: &Acq) -> Window {
+        let mut w = Window::of(acq);
+        w.win_start = acq.depth.samples() as i32 - w.span() as i32;
+        if acq.peak_active() {
+            // PEAK: a (min, max) pair boundary (bit 0 cleared, one sample earlier at most: the window stays inside)
+            w.win_start &= !1;
+        }
+        w
+    }
+
+    /// Roll render (docs/38 roll row, roll review, deep-depth): window points before the first written element
+    /// of a FILLING roll (or held roll) record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written
+    /// part = the last `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
+    /// Acq::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A saturates at 0xFFFF). Rounded
+    /// up: a point that reaches into the stale part is never drawn.
+    pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
+        let depth = acq.depth.samples();
+        let filled = acq.roll_filled(take_len);
+        self.points_of((depth - filled) as i64 - self.first() as i64)
+    }
+
+    /// Window points that cover `samples` of the window's span (clamped to 0..=span), rounded up: a point that reaches
+    /// into the part is counted (`roll_miss`, `cut_mask`).
+    fn points_of(&self, samples: i64) -> u32 {
+        let span = self.span().max(1) as i64;
+        (samples.clamp(0, span) as u64 * self.win_len as u64).div_ceil(span as u64) as u32
+    }
+
+    /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded up (`screen_skip`,
+    /// `screen_cut`).
+    fn to_screen(&self, window_points: u32, points: usize) -> usize {
+        (window_points as usize * points).div_ceil(self.win_len.max(1) as usize)
+    }
+
+    /// Window points to leave out of a held non-roll deep record (`Acq::deep`, one store) cut by a stop
+    /// request, as (head, tail). The recorder ends such a record at the stop as far as written (map_rev 5) and the
+    /// FPGA places the window from its nominal end (start + take_len + take_short, readout.py), so in record samples
+    /// (0 .. depth, the nominal end = depth) the written part is [depth - dom x (take_len + take_short), depth - dom x
+    /// take_short) (dom = `Acq::sample_dom`). Window points before it (head: the store before an unwrapped record's
+    /// start) and after it (tail: take_short elements never written) are stale store bytes. Rounded up like `roll_miss`:
+    /// a point that reaches into a stale part is never drawn; head + tail <= win_len. (0, 0) for a complete record
+    /// (take_short 0, take_len x dom >= depth), for every non-deep record and in roll (`roll_miss` there).
+    /// ZIP: whole pairs. The two points of a (max, min) pair read the same bin of `zip` samples, so one unwritten
+    /// sample in the bin makes both points stale: head and tail count whole pairs and are even.
+    pub fn cut_mask(&self, acq: &Acq, take_len: u16, take_short: u16) -> (u32, u32) {
+        let Some((lo, hi)) = cut_samples(acq, take_len, take_short) else {
+            return (0, 0);
+        };
+        let (f, span) = (self.first() as i64, self.span().max(1) as i64);
+        let n = self.win_len as u32;
+        let points = |samples: i64| match self.mode {
+            // pairs: bins of z samples, 2 points each
+            Mode::Zip(z) => 2 * ((samples.clamp(0, span) + z as i64 - 1) / z as i64) as u32,
+            _ => self.points_of(samples),
+        };
+        let head = points(lo - f).min(n);
+        (head, points(f + span - hi).min(n - head))
+    }
+
+    /// `cut_mask` on a `points`-point read-out (`screen_points`): window point j covers the screen points k with
+    /// k * win_len / points == j, so (head, tail) window points = the first ceil(head * points / win_len) and the last
+    /// ceil(tail * points / win_len) screen points (rounded up: no screen point of a stale window point is emitted).
+    /// ZIP: whole pairs; both counts are rounded up to even (the SCPI block of a cut ZIP record has an even length, no
+    /// lone max of a bin whose min was never written), `points` is even there.
+    pub fn screen_cut(&self, acq: &Acq, take_len: u16, take_short: u16, points: usize) -> (usize, usize) {
+        let (head, tail) = self.cut_mask(acq, take_len, take_short);
+        let even = |count: usize| if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count };
+        let h = even(self.to_screen(head, points)).min(points);
+        (h, even(self.to_screen(tail, points)).min(points - h))
+    }
+
+    /// Leading screen points of a `points`-point read-out (`screen_points`) that map to the roll's stale window points
+    /// (`roll_miss`): point k maps to window point k * win_len / points, so the points k < miss * points / win_len (rounded
+    /// up) are not data of this record. a running roll read-out leaves them out.
+    pub fn screen_skip(&self, acq: &Acq, take_len: u16, points: usize) -> usize {
+        self.to_screen(self.roll_miss(acq, take_len), points).min(points)
+    }
+
+    /// Allowed trigger shift in samples: the read-out window (from `first`) stays inside the record; lo <= 0 <= hi for
+    /// the centred record (a window that does not fit centred = (0, 0)). A split record (`Acq::split`)
+    /// centres its window on a trigger sample off the record centre, so its range may lie on one side of 0 (the
+    /// window does not fit centred on that trigger, it fits shifted).
+    fn shift_range(&self, acq: &Acq) -> (i32, i32) {
+        let span = self.span() as i32;
+        let depth = acq.depth.samples() as i32;
+        let f = self.first();
+        let (lo, hi) = (f + span - depth, f);
+        if lo > hi || (acq.split == 0 && (lo > 0 || hi < 0)) {
+            (0, 0)
+        } else {
+            (lo, hi)
+        }
+    }
+
+    /// Allowed horizontal position in ps (lo <= 0 <= hi) for the setting `acq`, truncated toward 0:
+    /// every position whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)] (`Acq::split_bounds`) with the
+    /// read-out window inside the record = today's pan range of the centred record widened by the split bounds. The
+    /// record's own `split` does not enter (`pan_range_ps` is that record's range).
+    pub fn h_range_ps(acq: &Acq) -> (i64, i64) {
+        let (c, _, (lo, hi), (min, max)) = centred_ranges(acq);
+        samples_ps(&c, lo + min, hi + max)
+    }
+
+    /// Horizontal positions in ps (lo <= 0 <= hi, truncated toward 0) the record of `acq` (its own `split`) shows by
+    /// panning its window alone: a held record keeps its split, so h_pos clamps to this.
+    pub fn pan_range_ps(acq: &Acq) -> (i64, i64) {
+        // Window::of centres the window on this record's trigger sample: a shift d = the trigger d right of the centre
+        let (lo, hi) = Window::of(acq).shift_range(acq);
+        samples_ps(acq, lo, hi)
+    }
+
+    /// Register values: (zip, interp); the unused one = 1 (stock writes 1 when off).
+    pub fn ratios(&self) -> (u16, u16) {
+        match self.mode {
+            Mode::Pass => (1, 1),
+            Mode::Zip(z) => (z, 1),
+            Mode::Interp(i) => (1, i),
+        }
+    }
+
+    /// MCU interpolation: the PASS take holding the samples an INTERP window interpolates, and the ratio. The readout reads
+    /// INTERP 3 samples earlier than PASS (fpga readout.py back 3 + 1 vs 1, both formats count samples), so the source
+    /// = start - 3, ceil(win_len / i) + 7 samples, plus trig_align::SPARE samples on each side (the sub-sample trigger
+    /// alignment's shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the nominal skip
+    /// (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the next win_len = the FPGA's INTERP window. None for PASS / ZIP.
+    pub fn interp_source(&self) -> Option<(Window, u16)> {
+        use crate::trig_align::SPARE;
+        match self.mode {
+            Mode::Interp(i) => {
+                let (start, len) = (self.win_start - 3 - SPARE as i32, self.win_len.div_ceil(i) + 7 + 2 * SPARE);
+                Some((Window { mode: Mode::Pass, win_start: start, win_len: len }, i))
+            }
+            _ => None,
+        }
+    }
+
+    /// Record samples the window reads (rounded up).
+    pub fn span(&self) -> u32 {
+        let n = self.win_len as u32;
+        match self.mode {
+            Mode::Pass => n,
+            Mode::Zip(z) => n.div_ceil(2) * z as u32,
+            Mode::Interp(i) => n.div_ceil(i as u32),
+        }
+    }
+
+    /// Samples the window spans (rounded): the length check against S (host tests only).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn span_samples(&self) -> f64 {
+        match self.mode {
+            Mode::Pass => self.win_len as f64,
+            Mode::Zip(z) => self.win_len as f64 / 2.0 * z as f64,
+            Mode::Interp(i) => self.win_len as f64 / i as f64,
+        }
+    }
+}
+
+/// Vertical mapping of one channel: y = clamp(((s + off) x scale >> 10) + pos), +y up from the centre (docs/38-render).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChanY {
+    /// ADC zero offset (calibration; 0 until set).
+    pub off: i16,
+    /// Q10 gain (Y_SCALE_ONE live; stock rescales a stopped trace on a V/div change).
+    pub scale: u16,
+    /// Position in pixels (25 per division).
+    pub pos: i16,
+}
+
+impl Default for ChanY {
+    fn default() -> Self {
+        ChanY { off: 0, scale: Y_SCALE_ONE, pos: 0 }
+    }
+}
+
+/// XY block rows (interface v3 has no FPGA trace render; the MCU draws the traces).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Render {
+    pub y: [ChanY; 2],
+    /// true = vectors (stock default), false = dots.
+    pub vectors: bool,
+    pub xy: bool,
+}
+
+impl Default for Render {
+    fn default() -> Self {
+        Render { y: [ChanY::default(); 2], vectors: true, xy: false }
+    }
+}
+
+/// `h_pos_ps` in samples of `acq`, rounded half away from 0 (the window shift of `Window::panned`).
+#[cfg(test)]
+fn shift_samples(acq: &Acq, h_pos_ps: i64) -> i128 {
+    shift_samples_at(acq.rate_milli_sps(), h_pos_ps)
+}
+
+/// `shift_samples` at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
+fn shift_samples_at(rate_milli_sps: u64, h_pos_ps: i64) -> i128 {
+    let d = h_pos_ps as i128 * rate_milli_sps as i128;
+    if d >= 0 { (d + FS / 2) / FS } else { -((-d + FS / 2) / FS) }
+}
+
+/// Sample shifts (lo, hi) of `acq` in ps, truncated toward 0 (stays inside the samples).
+fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
+    let rate = acq.rate_milli_sps().max(1) as i128;
+    let ps = |n: i32| (n as i128 * FS / rate) as i64;
+    (ps(lo), ps(hi))
+}
+
+/// Points of the stock SCPI screen record (`:DATa:WAVe:SCReen:CHn?`, docs/16-usb-scpi: 600 bytes; HEAD FULLSCREEN/DATALEN).
+pub const SCREEN_POINTS: usize = 600;
+
+/// The written samples [lo, hi) of a held non-roll deep record (`Acq::deep`) in record samples (0..
+/// depth, the nominal end = depth): hi = depth - dom x take_short, lo = hi - dom x take_len (dom = `Acq::sample_dom`;
+/// TAKE_LEN 0x5A / TAKE_SHORT 0x5C, valid from take ready). Not clamped: lo < 0 = the record wrapped (complete). None
+/// for a record that is not deep (slots: never cut). The one cut rule `Window::cut_mask` (display, SCPI screen, CSV)
+/// and take::Plan::set_cut (measure, FFT) share.
+pub fn cut_samples(acq: &Acq, take_len: u16, take_short: u16) -> Option<(i64, i64)> {
+    let d = acq.derive();
+    if !d.deep() {
+        return None;
+    }
+    let dom = d.sample_dom() as i64;
+    let hi = acq.depth.samples() as i64 - dom * take_short as i64; // first sample after the written part
+    Some((hi - dom * take_len as i64, hi)) // (first written sample, hi)
+}
+
+/// The window a read-out takes for the display window `display`: INTERP = its PASS source (`interp_source`: the v3
+/// FPGA has no INTERP read-out, the MCU interpolates), else the window itself.
+pub fn take_window(display: &Window) -> Window {
+    display.interp_source().map_or(*display, |(source, _)| source)
+}
+
+/// FIFO pops of a READY take of `take_window(win)`: its win_len (INTERP: the source's), at most WIN_MAX.
+pub fn take_pops(win: &Window) -> u16 {
+    take_window(win).win_len.clamp(1, WIN_MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::acq::AcqMode;
+
+    use crate::acq::{Depth, POST_ADD, TIMEBASES};
+
+    fn all_acq() -> impl Iterator<Item = Acq> {
+        (0..TIMEBASES as u8).flat_map(|tb| {
+            Depth::ALL.into_iter().flat_map(move |depth| {
+                [[true, true], [true, false], [false, true]].into_iter().map(move |ch_on| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+            })
+        })
+    }
+
+    /// `Window::of` / `panned` / `at` / `split_for` / `cut_samples` as they were before `Acq::derive`
+    /// (the getters per call), the reference `derived_windows_equal_the_per_call_ones` compares against.
+    mod pre_c14 {
+        use super::super::*;
+
+        pub fn of(acq: &Acq) -> Window {
+            let s = DIVS as u128 * acq.rate_milli_sps() as u128 * tb_ns(acq.tb_index()) as u128;
+            let cols = COLS as u128;
+            let round = |num: u128, den: u128| ((num + den / 2) / den) as u16;
+            let (mode, win_len) = if s >= 2 * cols * PS {
+                let zip = s / (cols * PS);
+                (Mode::Zip(zip as u16), 2 * round(s, zip * PS))
+            } else if s >= cols * PS {
+                (Mode::Pass, round(s, PS))
+            } else {
+                let interp = (cols * PS).div_ceil(s);
+                (Mode::Interp(interp as u16), round(s * interp, PS))
+            };
+            let mut w = Window { mode, win_start: 0, win_len };
+            w.win_start = acq.trig_sample() - w.half_span() as i32;
+            w
+        }
+
+        pub fn panned(w: Window, acq: &Acq, h_pos_ps: i64) -> Window {
+            let mut w = w;
+            let (lo, hi) = w.shift_range(acq);
+            let d = shift_samples(acq, h_pos_ps).clamp(lo as i128, hi as i128);
+            w.win_start -= d as i32;
+            if acq.peak_active() {
+                w.win_start &= !1;
+            }
+            w
+        }
+
+        pub fn split_for(acq: &Acq, h_pos_ps: i64) -> i32 {
+            let c = acq.centred();
+            let (lo, hi) = of(&c).shift_range(&c);
+            let (min, max) = c.split_bounds();
+            let d = shift_samples(&c, h_pos_ps);
+            let e = if d > hi as i128 {
+                d - hi as i128
+            } else if d < lo as i128 {
+                d - lo as i128
+            } else {
+                return 0;
+            };
+            let e = e.clamp(min as i128, max as i128) as i32;
+            if c.sample_dom() == 2 && e & 1 != 0 { e + e.signum() } else { e }
+        }
+
+        pub fn h_range_ps(acq: &Acq) -> (i64, i64) {
+            let c = acq.centred();
+            let (lo, hi) = of(&c).shift_range(&c);
+            let (min, max) = c.split_bounds();
+            samples_ps(&c, lo + min, hi + max)
+        }
+
+        pub fn cut_samples(acq: &Acq, take_len: u16, take_short: u16) -> Option<(i64, i64)> {
+            if !acq.deep() {
+                return None;
+            }
+            let dom = acq.sample_dom() as i64;
+            let hi = acq.depth.samples() as i64 - dom * take_short as i64;
+            Some((hi - dom * take_len as i64, hi))
+        }
+    }
+
+    /// The windows built from one `Acq::derive` equal the per-call ones of before over the setting
+    /// matrix (channels x depth x timebase x Peak / HiRes x segments x split) at h positions across and beyond the range.
+    #[test]
+    fn derived_windows_equal_the_per_call_ones() {
+        let mut n = 0u32;
+        for base in all_acq() {
+            for mode in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
+                for seg_choice in [0u8, 3] {
+                    for split in [0, 3, -40, 1000] {
+                        let a = Acq { mode, seg_choice, split, ..base };
+                        assert_eq!(Window::of(&a), pre_c14::of(&a), "{a:?}");
+                        assert_eq!(Window::h_range_ps(&a), pre_c14::h_range_ps(&a), "{a:?}");
+                        assert_eq!(cut_samples(&a, 100, 7), pre_c14::cut_samples(&a, 100, 7), "{a:?}");
+                        let (lo, hi) = pre_c14::h_range_ps(&a);
+                        for h in [0, lo, hi, lo / 3, hi / 3, lo.saturating_mul(2), hi.saturating_mul(2), 40_000_000, -40_000_001] {
+                            let want = pre_c14::panned(pre_c14::of(&a), &a, h);
+                            assert_eq!(Window::at(&a, h), want, "{a:?} h={h}");
+                            assert_eq!(Window::of(&a).panned(&a, h), want, "{a:?} h={h}");
+                            assert_eq!(Window::split_for(&a, h), pre_c14::split_for(&a, h), "{a:?} h={h}");
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 10_000, "n {n}");
+    }
+
+    fn screen_samples(a: &Acq) -> f64 {
+        DIVS as f64 * a.rate_milli_sps() as f64 * tb_ns(a.tb_index()) as f64 / 1e12
+    }
+
+    /// The window spans S samples within half a point, fits the FIFO and the record, mode follows F.
+    #[test]
+    fn window_spans_the_screen() {
+        for a in all_acq() {
+            let w = Window::of(&a);
+            let s = screen_samples(&a);
+            let f = s / COLS as f64;
+            let (zip, interp) = w.ratios();
+            match w.mode {
+                Mode::Zip(z) => assert!(z >= 2 && (z as f64) <= f && f < z as f64 + 1.0, "{a:?} {w:?}"),
+                Mode::Pass => assert!((1.0..2.0).contains(&f), "{a:?} {w:?}"),
+                // max 40 = two channels at 5 ns (7.5 samples; stock writes 40 too), resample.py r > 31 path
+                Mode::Interp(i) => assert!(i >= 2 && i <= 40 && 1.0 / f <= i as f64, "{a:?} {w:?}"),
+            }
+            assert!(zip == 1 || interp == 1);
+            assert!(w.win_len >= COLS as u16 && w.win_len <= WIN_MAX, "{a:?} {w:?}");
+            let per_point = s / w.win_len as f64 * if let Mode::Zip(_) = w.mode { 2.0 } else { 1.0 };
+            assert!((w.span_samples() - s).abs() <= per_point.max(zip as f64), "{a:?} {w:?} S={s}");
+            // read-out window inside the record: first >= record start, first + span <= record end
+            assert!(w.first() >= 0 && w.first() + w.span() as i32 <= a.depth.samples() as i32, "{a:?} {w:?}");
+        }
+    }
+
+    /// The trigger sample `Acq::trig_sample` on the v3 FPGA: N/2 - 25 DUAL, N/2 - 32 SINGLE, K64 32736.
+    #[test]
+    fn trig_sample_of_the_recorder() {
+        for a in all_acq() {
+            let n = a.depth.samples() as i32;
+            // / + 1 for a SINGLE record whose ring holds more samples than the depth (every depth
+            // below 32768 samples: slot ring 32768; K32 and K64 fill their ring: the lane-blind window, no + 1)
+            let want = if Fmt::of(&a) == Fmt::Single { n / 2 - 32 + (n < 32768) as i32 } else { n / 2 - 25 };
+            assert_eq!(a.trig_sample(), want, "{a:?}");
+        }
+        // the 4K case (K4 = 4000 samples), CH1 only at 5 ns/div (SINGLE): 1968 -> 1969, lane-blind window 1968
+        let k4 = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert_eq!((Fmt::of(&k4), k4.lane_shift(), k4.trig_sample()), (Fmt::Single, 1, 1969));
+        assert_eq!(k4.trig_sample() - k4.lane_shift(), 4000 / 2 - 32);
+        assert_eq!(Acq { tb: 16, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.trig_sample(), 32736);
+    }
+
+    /// The trigger sample is the first sample of column 150 (column c(x) = (x - first) x 300 /
+    /// span_samples: c(trig) >= 150 > c(trig - 1); where a sample is <= 1 column wide that is c(trig) in [150, 151));
+    /// h_pos over h_range_ps (pan, then the recorder split) moves it by h x rate (below).
+    #[test]
+    fn trigger_at_centre() {
+        let col = |w: &Window, x: i32| (x - w.first()) as f64 * COLS as f64 / w.span_samples();
+        let mut narrow = 0;
+        for a in all_acq() {
+            let w = Window::of(&a);
+            let t = a.trig_sample();
+            let (c, c_prev) = (col(&w, t), col(&w, t - 1));
+            assert!(c >= 150.0 && c_prev < 150.0, "{a:?} {w:?} column {c} (sample before {c_prev})");
+            if c - c_prev <= 1.0 {
+                narrow += 1;
+                assert!(c < 151.0, "{a:?} {w:?} column {c}");
+            }
+        }
+        assert!(narrow > 0);
+        // Over the whole `h_range_ps` (both ends, the pan range ends, points between) of every setting
+        // (Sample and Peak chosen), the split of `split_for` set in the setting: the trigger column moved = h x rate
+        // within 1 sample (2 in SINGLE / PEAK, one element = 2 samples); the read-out window inside [0, depth];
+        // pre_len + post_len == depth + 32; post_len inside the recorder field (DUAL < 65536, SINGLE / PEAK < 131072);
+        // the trigger sample >= 0, computed here in i64 (a u32 term underflows once post_len > depth), = `trig_sample` less the lane term.
+        let (mut split_cases, mut total) = (0, 0);
+        for a0 in all_acq().flat_map(|a| [Acq { mode: AcqMode::Sample, ..a }, Acq { mode: AcqMode::Peak, ..a }]) {
+            let w = Window::of(&a0);
+            let c = col(&w, a0.trig_sample());
+            let n = a0.depth.samples() as i64;
+            let rate = a0.rate_milli_sps() as f64;
+            let (lo, hi) = Window::h_range_ps(&a0);
+            let (plo, phi) = Window::pan_range_ps(&a0);
+            assert!(lo <= plo && plo <= 0 && 0 <= phi && phi <= hi, "{a0:?} h {lo}..{hi} pan {plo}..{phi}");
+            for h in [lo, lo / 2, lo / 7, plo, plo / 2, 0, phi / 2, phi, hi / 7, hi / 2, hi] {
+                let a = Acq { split: Window::split_for(&a0, h), ..a0 };
+                let (r, p) = (a.regs(), Window::at(&a, h));
+                let dom = a.sample_dom() as i64;
+                total += 1;
+                split_cases += (a.split != 0) as u32;
+                let moved = (col(&p, a.trig_sample()) - c) * w.span_samples() / COLS as f64;
+                let want = h as f64 * rate / 1e15;
+                assert!((moved - want).abs() <= dom as f64, "{a:?} h={h}: moved {moved} want {want}");
+                assert!(p.first() >= 0 && p.first() as i64 + p.span() as i64 <= n, "{a:?} h={h} {p:?}");
+                assert_eq!(r.pre_len as i64 + r.post_len as i64, n + 32, "{a:?} h={h}");
+                assert!((r.post_len as i64) < if dom == 1 { 65536 } else { 131072 }, "{a:?} h={h} {r:?}");
+                let trig = n - dom * (r.post_len as i64 / dom + POST_ADD as i64 + 1);
+                assert!(trig >= 0 && trig + a.lane_shift() as i64 == a.trig_sample() as i64, "{a:?} h={h} trig {trig}");
+            }
+        }
+        assert!(split_cases > 0 && total > split_cases, "{split_cases} of {total} cases beyond the pan range");
+    }
+
+    /// Regression: every setting of `all_acq()` (Sample and Peak chosen) at every h inside the old range
+    /// (`pan_range_ps` of the centred record) gives the values before the change: `split_for` = 0 and `AcqRegs` =
+    /// pre_len N/2 + 15, post_len N/2 + 17 (the rest as the centred record), the trigger sample the old term N - dom x
+    /// (post_len / dom + POST_ADD + 1), and `Window::at` = the old pan (window of the centred record shifted by the
+    /// rounded sample offset, clamped to [first + span - N, first], (0, 0) where the centred window does not fit,
+    /// PEAK on a pair boundary), all written out here from the code of the commit before the change.
+    #[test]
+    fn inside_the_old_range_nothing_changes() {
+        let mut cases = 0;
+        for a0 in all_acq().flat_map(|a| [Acq { mode: AcqMode::Sample, ..a }, Acq { mode: AcqMode::Peak, ..a }]) {
+            let n = a0.depth.samples();
+            let r0 = a0.regs();
+            let dom = r0.sample_dom();
+            assert_eq!((r0.pre_len, r0.post_len), (n / 2 + 15, n / 2 + 17), "{a0:?}");
+            assert_eq!(a0.trig_sample(), (n - dom * (r0.post_len / dom + POST_ADD + 1)) as i32 + a0.lane_shift(), "{a0:?}");
+            let (plo, phi) = Window::pan_range_ps(&a0);
+            let base = Window::of(&a0);
+            let (f, span) = (base.first(), base.span() as i32);
+            let (lo, hi) = if f + span - n as i32 > 0 || f < 0 { (0, 0) } else { (f + span - n as i32, f) };
+            // the old h_range_ps: the same shifts in ps, truncated toward 0
+            let ps = |k: i32| (k as i128 * FS / a0.rate_milli_sps().max(1) as i128) as i64;
+            assert_eq!((plo, phi), (ps(lo), ps(hi)), "{a0:?}");
+            for h in [plo, plo / 2, plo / 7, 0, phi / 7, phi / 2, phi] {
+                let a = Acq { split: Window::split_for(&a0, h), ..a0 };
+                assert_eq!(a.split, 0, "{a0:?} h={h}");
+                assert_eq!(a.regs(), r0, "{a0:?} h={h}");
+                let d = h as i128 * a0.rate_milli_sps() as i128;
+                let d = (if d >= 0 { (d + FS / 2) / FS } else { -((-d + FS / 2) / FS) }).clamp(lo as i128, hi as i128);
+                let mut old = base;
+                old.win_start -= d as i32;
+                if a0.peak_active() {
+                    old.win_start &= !1;
+                }
+                assert_eq!(Window::at(&a, h), old, "{a0:?} h={h}");
+                assert_eq!(Window::at(&a0, h), old, "{a0:?} h={h}");
+                cases += 1;
+            }
+        }
+        assert!(cases > 1000, "{cases}");
+        // frozen: 200 us/div, K4, both channels = 250 samples/div (1.25 MSa/s), zip 10, trigger sample 1975: the old range
+        // was -2.10 / +1.90 div (window start 1000 / 0)
+        let k4 = Acq { tb: 14, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert_eq!(Window::pan_range_ps(&k4), (-420_000_000, 380_000_000));
+        assert_eq!(Window::at(&k4, -420_000_000).first(), 1000);
+        assert_eq!(Window::at(&k4, 380_000_000).first(), 0);
+        assert_eq!((k4.regs().pre_len, k4.regs().post_len), (2015, 2017));
+    }
+
+    /// Stock values where stock uses plain integers: 4K at tb >= 7 = 250 samples/div -> zip 10, len 600; the 5 ns
+    /// timebase at 250 MSa/s = 15 samples -> interp 20. The start is our own (trigger sample - half the span).
+    #[test]
+    fn stock_points() {
+        let a = Acq { tb: 20, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert_eq!(Window::of(&a), Window { mode: Mode::Zip(10), win_start: a.trig_sample() - 1500, win_len: 600 });
+        let a = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let w = Window::of(&a);
+        assert_eq!(a.rate_milli_sps(), 250_000_000_000);
+        assert_eq!(w, Window { mode: Mode::Interp(20), win_start: a.trig_sample() - 8, win_len: 300 });
+    }
+
+    /// Non-integer ratios (stock code 7/3/13 cases) keep the exact time scale: F = 12.5 -> zip 12, 625 pairs x 2.
+    #[test]
+    fn non_integer_ratio_exact() {
+        let mut hits = 0;
+        for a in all_acq() {
+            let s = screen_samples(&a);
+            let f = s / COLS as f64;
+            if (f - 12.5).abs() < 1e-9 {
+                hits += 1;
+                assert_eq!(Window::of(&a).mode, Mode::Zip(12));
+                assert_eq!(Window::of(&a).win_len, 626);
+            }
+        }
+        assert!(hits > 0, "no F = 12.5 setting");
+    }
+
+    /// Deep-depth windows (of / at / panned / roll), h_pos at both h_range_ps ends, stay inside the
+    /// record on first(): K32 (the deep-depth rows) and every all_acq() entry.
+    #[test]
+    fn k32_windows_stay_inside_the_record() {
+        for a in all_acq() {
+            let depth = a.depth.samples() as i32;
+            let (lo, hi) = Window::h_range_ps(&a);
+            let inside = |w: Window| {
+                assert!(w.first() >= 0 && w.first() + w.span() as i32 <= depth, "{a:?} {w:?}");
+            };
+            inside(Window::of(&a));
+            inside(Window::roll(&a));
+            for h in [lo, 0, hi] {
+                inside(Window::at(&a, h));
+                inside(Window::of(&a).panned(&a, h));
+            }
+        }
+    }
+
+    #[test]
+    fn roll_window_ends_at_the_newest_element() {
+        let (mut zip, mut pass) = (0, 0);
+        for a in all_acq() {
+            let w = Window::roll(&a);
+            assert_eq!(w.first() + w.span() as i32, a.depth.samples() as i32, "{a:?} {w:?}");
+            assert_eq!((w.mode, w.win_len), { let c = Window::of(&a); (c.mode, c.win_len) });
+            match w.mode {
+                Mode::Zip(_) => zip += 1,
+                Mode::Pass => pass += 1,
+                _ => {}
+            }
+        }
+        assert!(zip > 0 && pass > 0, "zip {zip} pass {pass}");
+    }
+
+    #[test]
+    fn h_position_moves_the_window_inside_the_record() {
+        for a in all_acq() {
+            let c = Window::of(&a);
+            assert_eq!(Window::at(&a, 0), c);
+            let (lo, hi) = Window::pan_range_ps(&a);
+            assert!(lo <= 0 && hi >= 0);
+            let depth = a.depth.samples() as i32;
+            for h in [lo, hi, i64::MIN / 4, i64::MAX / 4] {
+                let w = Window::at(&a, h);
+                assert_eq!((w.mode, w.win_len), (c.mode, c.win_len), "shift keeps the scale");
+                if lo < hi {
+                    let first = w.first();
+                    assert!(first >= 0 && first as f64 + w.span_samples() <= depth as f64 + 1.0,
+                        "{a:?} h={h} first={first}");
+                }
+            }
+            // Trigger right = window starts earlier, by the offset in samples.
+            if hi > 0 {
+                let w = Window::at(&a, hi);
+                assert!(w.win_start < c.win_start);
+                let d = (c.win_start - w.win_start) as f64;
+                let want = hi as f64 * a.rate_milli_sps() as f64 / 1e15;
+                assert!((d - want).abs() <= 1.0, "{a:?} d={d} want={want}");
+            }
+        }
+        // 500 us/div 4K: 500 kSa/s (S = 3000, centred start 499): 40 us = 20 samples.
+        let a = Acq { tb: 15, depth: Depth::K4, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert_eq!(Window::at(&a, 40_000_000).win_start, Window::of(&a).win_start - 20);
+    }
+
+    /// An active PEAK window (Fmt::Peak) starts on a (min, max) pair: win_start even for h_pos sweeps
+    /// over h_range_ps (and beyond) at three timebases and the PEAK depths, panned / roll too; every window stays
+    /// inside the record and moves with h_pos within one pair.
+    #[test]
+    fn peak_windows_start_on_a_pair() {
+        let mut seen_odd = 0;
+        for depth in [Depth::K4, Depth::K8, Depth::K32] {
+            for tb in [12u8, 15, 22] {
+                let a = Acq { tb, depth, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+                assert!(a.peak_active() && Fmt::of(&a) == Fmt::Peak, "{a:?}");
+                let sample = Acq { mode: AcqMode::Sample, ..a };
+                let n = depth.samples() as i32;
+                let (lo, hi) = Window::pan_range_ps(&a);
+                assert!(lo < 0 && hi > 0, "{a:?}");
+                let rate = a.rate_milli_sps() as f64;
+                let c = Window::of(&a);
+                for k in -24..=24i64 {
+                    let h = if k < 0 { lo / 20 * -k } else { hi / 20 * k };
+                    for w in [Window::at(&a, h), Window::roll(&a).panned(&a, h), Window::of(&a).panned(&a, h)] {
+                        assert_eq!(w.win_start & 1, 0, "{a:?} h={h} {w:?}");
+                        assert!(w.first() >= 0 && w.first() + w.span() as i32 <= n, "{a:?} h={h} {w:?}");
+                    }
+                    let w = Window::at(&a, h);
+                    if (lo..=hi).contains(&h) {
+                        let moved = (c.win_start - w.win_start) as f64;
+                        assert!((moved - h as f64 * rate / 1e15).abs() <= 2.0, "{a:?} h={h}: moved {moved}");
+                    }
+                    // the Sample window of the same setting may start odd: the clear is what makes it even
+                    seen_odd += (Window::at(&sample, h).win_start & 1) as u32;
+                }
+                let r = Window::roll(&a);
+                assert_eq!(r.win_start & 1, 0, "{r:?}");
+                assert!(r.first() + r.span() as i32 <= n && r.first() + r.span() as i32 >= n - 1, "{a:?} {r:?}");
+            }
+        }
+        assert!(seen_odd > 0, "no odd Sample start: the sweep tests nothing");
+    }
+
+    /// The roll window is never INTERP (the CSV and the read-out keep raw samples), at every depth / channel set.
+    #[test]
+    fn roll_window_is_never_interp() {
+        for tb in crate::acq::ROLL_FROM_TB..crate::acq::TIMEBASES as u8 {
+            for depth in Depth::ALL {
+                for ch_on in [[true, false], [false, true], [true, true]] {
+                    let a = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+                    if depth == Depth::K64 && ch_on == [true, true] {
+                        continue;
+                    }
+                    assert!(!matches!(Window::roll(&a).mode, Mode::Interp(_)), "{a:?}");
+                }
+            }
+        }
+    }
+
+    /// `cut_mask` table over K32 DUAL, K32 PEAK and K64 SINGLE, take_short 0 / half the post part /
+    /// saturated, take_len full / partial / 0, windows centred and at both h_pos ends: every window point it keeps lies
+    /// inside the written samples (no stale point reaches an output), at most one written point is masked at each edge,
+    /// a complete record masks nothing, a saturated short masks the whole window. Non-deep records: (0, 0), among them
+    /// the records that fit one slot exactly (S16K DUAL / SINGLE / PEAK, K32 SINGLE: `cut_samples`
+    /// None, nothing masked).
+    #[test]
+    fn cut_mask_keeps_only_written_points() {
+        let k32 = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let k32p = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        let k64 = Acq { tb: 10, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert!(k32p.peak_active() && Fmt::of(&k32p) == Fmt::Peak, "{k32p:?}");
+        assert_eq!((Fmt::of(&k32), Fmt::of(&k64)), (Fmt::Dual, Fmt::Single));
+        let mut cases = 0;
+        for a in [k32, k32p, k64] {
+            assert!(a.deep(), "{a:?}");
+            let depth = a.depth.samples() as i64;
+            let dom = a.sample_dom() as i64;
+            let cap = (depth / dom) as u16; // elements of a full deep record
+            let post = (depth - a.trig_sample() as i64) / dom; // elements from the trigger to the nominal end
+            let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+            for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
+                assert_eq!(w.cut_mask(&a, cap, 0), (0, 0), "complete record {a:?} {w:?}");
+                let n = w.win_len as u32;
+                let span = w.span() as i64;
+                // window point j covers the samples [s0(j), s1(j))
+                let s0 = |j: u32| w.first() as i64 + (j as i64 * span) / n as i64;
+                let s1 = |j: u32| w.first() as i64 + ((j as i64 + 1) * span + n as i64 - 1) / n as i64;
+                for short in [0u16, (post / 2) as u16, 0xFFFF] {
+                    for len in [cap, cap / 2, 1000, 1, 0] {
+                        let (head, tail) = w.cut_mask(&a, len, short);
+                        let ctx = std::format!("{a:?} {w:?} len {len} short {short} -> ({head}, {tail})");
+                        assert!(head + tail <= n, "{ctx}");
+                        let hi = depth - dom * short as i64;
+                        let lo = hi - dom * len as i64;
+                        for j in head..n - tail {
+                            assert!(s0(j) >= lo && s1(j) <= hi, "{ctx}: point {j} stale");
+                        }
+                        if head > 1 {
+                            assert!(s0(head - 2) < lo, "{ctx}: head too wide");
+                        }
+                        if tail > 1 {
+                            assert!(s1(n - tail + 1) > hi, "{ctx}: tail too wide");
+                        }
+                        if short == 0xFFFF || len == 0 {
+                            assert_eq!(head + tail, n, "{ctx}: nothing written in the window");
+                        }
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 3 * 3 * 3 * 5);
+        let k4 = Acq { tb: 10, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert_eq!(Window::of(&k4).cut_mask(&k4, 10, 100), (0, 0), "slot record: no cut");
+        // Records that fit one slot are never deep (S16K DUAL / SINGLE / PEAK, K32 SINGLE)
+        let single = |depth| {
+            (0..crate::acq::TIMEBASES as u8).map(|tb| Acq { tb, depth, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+                .find(|a| a.regs().interleave).unwrap()
+        };
+        let s16p = Acq { tb: 16, depth: Depth::S16K, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        assert!(s16p.peak_active(), "{s16p:?}");
+        let slot_fit = [Acq { tb: 10, depth: Depth::S16K, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }, single(Depth::S16K), s16p,
+                        single(Depth::K32)];
+        for a in slot_fit {
+            assert!(!a.deep(), "{a:?}");
+            let cap = (a.depth.samples() / a.sample_dom()) as u16;
+            let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+            for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
+                for short in [0u16, 100, 0xFFFF] {
+                    for len in [cap, cap / 2, 1000, 1, 0] {
+                        assert_eq!(cut_samples(&a, len, short), None, "{a:?}");
+                        assert_eq!(w.cut_mask(&a, len, short), (0, 0), "{a:?} {w:?} len {len} short {short}: slot record cut");
+                    }
+                }
+            }
+        }
+        // screen read-out mapping: every screen point of a masked window point is left out; all masked = all points
+        let w = Window::of(&k32);
+        // written part = the middle half of the window
+        let span = w.span() as i32;
+        let short = ((k32.depth.samples() as i32 - w.first() - 3 * span / 4) / k32.sample_dom() as i32) as u16;
+        let len = ((span / 2) / k32.sample_dom() as i32) as u16;
+        let (h, t) = w.cut_mask(&k32, len, short);
+        let (sh, st) = w.screen_cut(&k32, len, short, SCREEN_POINTS);
+        let n = w.win_len as usize;
+        assert!(h > 0 && t > 0 && sh + st <= SCREEN_POINTS, "{h} {t} {sh} {st}");
+        for k in 0..SCREEN_POINTS {
+            let j = k * n / SCREEN_POINTS;
+            if j < h as usize || j >= n - t as usize {
+                assert!(k < sh || k >= SCREEN_POINTS - st, "screen point {k} of masked window point {j} emitted");
+            }
+        }
+        let (fh, ft) = w.screen_cut(&k32, 0, 0xFFFF, SCREEN_POINTS);
+        assert_eq!(fh + ft, SCREEN_POINTS);
+    }
+
+    /// Deep-depth roll at K32, `roll_miss` in u32 for take_len 0, 100, 32768 and 0xFFFF (saturated, above the depth).
+    #[test]
+    fn roll_miss_at_k32() {
+        let a = Acq { tb: crate::acq::ROLL_FROM_TB, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert!(a.roll(crate::acq::Sweep::Auto, false));
+        let w = Window::roll(&a);
+        assert_eq!(w.first() as u32 + w.span(), 32768, "{w:?}");
+        let (span, n) = (w.span() as u64, w.win_len as u64);
+        assert_eq!(w.roll_miss(&a, 0), w.win_len as u32);
+        assert_eq!(w.roll_miss(&a, 100) as u64, ((span - 100) * n).div_ceil(span));
+        assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0);   // 0x8000 = the whole K32 record written
+        assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
+    }
+
+    /// Deep-depth roll at K64 (packed SINGLE, interleave 1 at every timebase): domain 2, filled = min(2 x take_len,
+    /// 65536); the whole record (take_len 32768 elements) leaves nothing missing.
+    #[test]
+    fn roll_miss_at_k64() {
+        let a = Acq { tb: crate::acq::ROLL_FROM_TB, depth: Depth::K64, ch_on: [false, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert!(a.roll(crate::acq::Sweep::Auto, false) && a.regs().interleave && a.regs().sample_div > 1);
+        let w = Window::roll(&a);
+        assert_eq!(w.first() as u32 + w.span(), 65536, "{w:?}");
+        let (span, n) = (w.span() as u64, w.win_len as u64);
+        assert_eq!(w.roll_miss(&a, 0), w.win_len as u32);
+        assert_eq!(w.roll_miss(&a, 100) as u64, ((span - 200) * n).div_ceil(span));   // 100 elements = 200 samples
+        assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0);
+        assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
+    }
+
+    /// A cut ZIP record's window points are masked in whole (max, min) pairs.
+    /// Over `zip_cut_cases` (K32 DUAL / PEAK, K64 SINGLE, every ZIP timebase, windows centred and at both h_pos ends,
+    /// odd / half / saturated take_short): every window point `cut_mask` keeps reads a bin [first + p x zip, first + (p
+    /// + 1) x zip) inside the written samples (tested against the bin, not against `cut_mask`), head and tail are even,
+    /// and so are the screen counts of `screen_cut` for the 600 screen points, whose kept points read written bins too.
+    /// A lone max whose min half was never written fails here.
+    #[test]
+    fn cut_mask_zip_masks_whole_pairs() {
+        let (mut cases, mut cut_win_not_600, mut odd_short) = (0, 0, 0);
+        for c in zip_cut_cases::all() {
+            let n = c.win.win_len as usize;
+            let (head, tail) = c.win.cut_mask(&c.acq, c.take_len, c.take_short);
+            let ctx = std::format!("{:?} {:?} len {} short {} -> ({head}, {tail})", c.acq, c.win, c.take_len, c.take_short);
+            assert!(head as usize + tail as usize <= n, "{ctx}");
+            assert!(head % 2 == 0 && tail % 2 == 0, "{ctx}: odd count (whole pairs only)");
+            for j in head as usize..n - tail as usize {
+                assert!(c.point_written(j), "{ctx}: point {j} reads bin {:?} outside {:?}", c.pair_bin(j), c.written);
+            }
+            // nothing more than the stale pairs is masked: the pair just inside each edge reads a written bin
+            if head >= 2 {
+                assert!(!c.point_written(head as usize - 2), "{ctx}: head too wide");
+            }
+            if tail >= 2 {
+                assert!(!c.point_written(n - tail as usize + 1), "{ctx}: tail too wide");
+            }
+            let (sh, st) = c.win.screen_cut(&c.acq, c.take_len, c.take_short, SCREEN_POINTS);
+            assert!(sh % 2 == 0 && st % 2 == 0 && sh + st <= SCREEN_POINTS, "{ctx}: screen ({sh}, {st}) odd");
+            for k in sh..SCREEN_POINTS - st {
+                assert!(c.point_written(k * n / SCREEN_POINTS), "{ctx}: screen point {k} reads a stale bin");
+            }
+            cases += 1;
+            cut_win_not_600 += (n != 600 && (head, tail) != (0, 0)) as u32;
+            odd_short += (c.take_short % 2 == 1 && c.take_short != 0xFFFF) as u32;
+        }
+        assert!(cases > 1000 && cut_win_not_600 > 0 && odd_short > 0, "{cases} {cut_win_not_600} {odd_short}");
+    }
+}
+
+/// Host-test table shared by the window, span and CSV tests of a cut ZIP record: K32 DUAL,
+/// K32 PEAK and K64 SINGLE at every timebase whose window is ZIP (`Window::of`, centred and at both h_pos ends)
+/// x take_short 0 / 1 (odd) / half the post part / half + 1 / saturated x take_len full / half / odd / 1000 / 1 / 0.
+#[cfg(any(test, feature = "test-support"))]
+pub mod zip_cut_cases {
+    extern crate std;
+    use super::*;
+    use crate::acq::{AcqMode, Depth, TIMEBASES};
+
+    pub struct Case {
+        pub acq: Acq,
+        pub win: Window,
+        pub take_len: u16,
+        pub take_short: u16,
+        /// the written record samples [lo, hi) (`cut_samples`)
+        pub written: (i64, i64),
+    }
+
+    impl Case {
+        /// The record samples [b0, b1) of the (max, min) pair that window point `j` belongs to (b1 - b0 = the zip
+        /// ratio): both points of a pair read the same bin, so one unwritten sample makes both stale.
+        pub fn pair_bin(&self, j: usize) -> (i64, i64) {
+            let Mode::Zip(z) = self.win.mode else { panic!("{:?}: not a ZIP window", self.win) };
+            let b0 = self.win.first() as i64 + (j / 2) as i64 * z as i64;
+            (b0, b0 + z as i64)
+        }
+
+        /// Window point `j` reads a bin that lies fully inside the written samples.
+        pub fn point_written(&self, j: usize) -> bool {
+            let (b0, b1) = self.pair_bin(j);
+            b0 >= self.written.0 && b1 <= self.written.1
+        }
+    }
+
+    pub fn all() -> std::vec::Vec<Case> {
+        let mut cases = std::vec::Vec::new();
+        for tb in 0..TIMEBASES as u8 {
+            let k32 = Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            let k32p = Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+            let k64 = Acq { tb, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            for acq in [k32, k32p, k64] {
+                if !acq.deep() || (acq.mode.is_peak() && !acq.peak_active()) || !matches!(Window::of(&acq).mode, Mode::Zip(_)) {
+                    continue;
+                }
+                let dom = acq.sample_dom() as i64;
+                let cap = (acq.depth.samples() as i64 / dom) as u16;
+                let post = ((acq.depth.samples() as i64 - acq.trig_sample() as i64) / dom) as u16;
+                let (lo_ps, hi_ps) = Window::h_range_ps(&acq);
+                for win in [Window::of(&acq), Window::at(&acq, lo_ps), Window::at(&acq, hi_ps)] {
+                    for take_short in [0u16, 1, post / 2, post / 2 + 1, 0xFFFF] {
+                        for take_len in [cap, cap / 2, cap / 2 + 1, 1000, 1, 0] {
+                            let written = cut_samples(&acq, take_len, take_short).unwrap();
+                            cases.push(Case { acq, win, take_len, take_short, written });
+                        }
+                    }
+                }
+            }
+        }
+        cases
+    }
+}

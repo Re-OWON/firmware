@@ -1,0 +1,296 @@
+//! The DMM session: chip link state, the last frame, local hold, the SCPI range goal and the sequencing that drives
+//! them (`enter` / `leave` / `start_timeout` / `frame` / `goal_step`), and the chip plan slot (`queue` / `next_plan`:
+//! one queued plan, held back while the leave plan runs). The firmware owns the chip link (USART, switch lines, plan
+//! timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session` and maps keys to
+//! plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
+
+use crate::{Plan, Reading, State, Stats, Variant};
+
+/// Chip link after the DMM mode entry (`crate::mode_plan`, stock <stock routine>(1)). The stock entry has no answer
+/// handshake (it clears the pending-start flag <stock variable>; 0xBB / 0xEE count only after the 0xCC start
+/// <stock routine>), so the first frame is the only sign of life; what the meter shows is `Meter`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    /// Not in DMM mode.
+    Off,
+    /// Entry plan running / no frame yet.
+    Starting,
+    /// No frame in time after the entry plan (own design: the stock shows nothing). A later frame recovers.
+    Failed,
+    /// Frames arrive.
+    Running,
+}
+
+/// What the DMM screen and `:DMM:MEAS?` show: from the link and the frames since the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meter {
+    /// Not in DMM mode.
+    Off,
+    /// No frame since the entry yet.
+    Starting,
+    /// No frame in time since the entry.
+    Failed,
+    /// Frames arrive but the latest one measures nothing (`Reading::measuring`, e.g. the start state
+    /// 30 00 00 00 00 20 00): shown as text, never as a value.
+    Streaming,
+    /// `Session::shown` holds a measuring reading (the latest one, or the held one).
+    Measuring,
+}
+
+/// Note of an entry without any frame in time.
+pub const START_FAILED_NOTE: &str = "DMM did not start";
+
+/// DMM session state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub link: Link,
+    /// Last decoded frame (drives the plans: the chip's own function / input).
+    pub last: Option<Reading>,
+    /// Local display hold (C9): the shown reading stays `shown` while set.
+    pub hold: bool,
+    shown: Option<Reading>,
+    /// The latest frame that measured (the page without a value names its function, `Session::last_function`). Reset by
+    /// `enter` only; `leave` keeps it. Not read by `state()`, the plans or the soft keys.
+    last_measuring: Option<Reading>,
+    pub variant: Variant,
+    /// One-line note (refused key, link error); cleared by the next key.
+    pub note: &'static str,
+    /// Frames received since the start (link activity on the screen).
+    pub frames: u32,
+    /// `:DMM:RANGe <name>`: the manual range asked for, reached frame by frame (`goal_step`).
+    pub range_goal: Option<RangeGoal>,
+    /// The chip plan waiting for the link (a DMM key, an SCPI set, the automatic RANGE press): `queue`, `next_plan`.
+    plan: Option<Plan>,
+    /// The leave plan runs on the link (`leave_running`); the link closes when it is done (`close_due`).
+    leaving: bool,
+    /// Min / Max / Average of the measuring frames (`Stats`; off until the Return key).
+    pub stats: Stats,
+}
+
+/// A manual range reached by RANGE presses, closed loop on the frames (own design: the stock press counts per range
+/// are unknown, docs/29-dmm HYPOTHESIS): press while the frame shows auto range or another range index, then wait
+/// `wait` frames for the chip to show the result; give up after `presses`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeGoal {
+    /// Range name index (Reading::range_index).
+    pub index: u8,
+    pub presses: u8,
+    pub wait: u8,
+}
+
+/// Frames skipped after a press / an input switch before the next look (the chip's frame after the key).
+pub const GOAL_SETTLE_FRAMES: u8 = 2;
+/// Presses before giving up: auto -> manual, then up to the 7 Ohm ranges once around.
+pub const GOAL_PRESSES: u8 = 10;
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Session {
+    /// The session with its statistics cleared: what is left of it when the statistics are kept as a change key (the
+    /// screen's `Drawn`).
+    pub fn without_stats(&self) -> Session {
+        Session { stats: Stats::new(), ..*self }
+    }
+
+    pub const fn new() -> Self {
+        Session {
+            link: Link::Off,
+            last: None,
+            hold: false,
+            shown: None,
+            last_measuring: None,
+            variant: Variant { count2400: false, cap_20mf: false },
+            note: "",
+            frames: 0,
+            range_goal: None,
+            plan: None,
+            leaving: false,
+            stats: Stats::new(),
+        }
+    }
+
+    /// REL shown / reported: the chip's frame flag (b7 bit 6, stock stock decompile) only. 8.5-DMM Fable no app-kept
+    /// REL state until the unit check(d) shows whether a REL press changes the reading on this chip.
+    pub fn rel_active(&self) -> bool {
+        self.last.is_some_and(|r| r.rel)
+    }
+
+    /// The chip takes keys: it sent a frame since the entry (keys, SCPI sets and queries).
+    pub fn chip_up(&self) -> bool {
+        self.link != Link::Off && self.frames > 0
+    }
+
+    /// What the screen / `:DMM:MEAS?` show.
+    pub fn meter(&self) -> Meter {
+        match self.link {
+            Link::Off => Meter::Off,
+            _ if self.shown.is_some() => Meter::Measuring,
+            _ if self.frames > 0 => Meter::Streaming,
+            Link::Failed => Meter::Failed,
+            Link::Starting | Link::Running => Meter::Starting,
+        }
+    }
+
+    /// Chip function + input of the last frame.
+    pub fn state(&self) -> Option<State> {
+        self.last.and_then(|r| r.state())
+    }
+
+    /// Entering DMM mode: the stock mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC. Drops a queued
+    /// plan and a running leave.
+    pub fn enter(&mut self) -> Plan {
+        *self = Session { variant: self.variant, link: Link::Starting, ..Session::new() };
+        crate::mode_plan()
+    }
+
+    /// Leaving DMM mode: the same stock mode key plan; the chip stays powered. Drops a queued plan; the fw reports
+    /// whether the link took the plan (`leave_running`).
+    pub fn leave(&mut self) -> Plan {
+        self.link = Link::Off;
+        self.plan = None;
+        crate::mode_plan()
+    }
+
+    /// The link took (true) or refused (false) the `leave` plan: while it runs, no queued plan starts.
+    pub fn leave_running(&mut self, running: bool) {
+        self.leaving = running;
+    }
+
+    /// The leave plan is done (the link is idle): true once = the fw closes the link (receive ring off).
+    pub fn close_due(&mut self, link_busy: bool) -> bool {
+        let due = self.leaving && !link_busy;
+        if due {
+            self.leaving = false;
+        }
+        due
+    }
+
+    /// A DMM key / an SCPI set asks for chip steps: the plan replaces a queued one.
+    pub fn queue(&mut self, p: Plan) {
+        self.plan = Some(p);
+    }
+
+    /// The queued plan (not taken).
+    pub fn queued(&self) -> Option<Plan> {
+        self.plan
+    }
+
+    /// Drop the queued plan (`*RST` in the SCPI copy).
+    pub fn drop_plan(&mut self) {
+        self.plan = None;
+    }
+
+    /// The plan the idle link runs now (taken from the slot); none while the link is busy or the leave plan runs.
+    pub fn next_plan(&mut self, link_busy: bool) -> Option<Plan> {
+        if self.leaving || link_busy {
+            return None;
+        }
+        self.plan.take()
+    }
+
+    /// One frame from the link (`frame`): its automatic RANGE press is queued unless a plan already waits.
+    pub fn frame_in(&mut self, payload: &[u8]) {
+        if let Some(kick) = self.frame(payload) {
+            if self.plan.is_none() {
+                self.plan = Some(kick);
+            }
+        }
+    }
+
+    /// The session copy an SCPI message reads and steers (fw scpi_link): no plan queued in it yet.
+    pub fn remote_copy(&self) -> Session {
+        Session { plan: None, ..*self }
+    }
+
+    /// The SCPI copy back after a message that changed the DMM: its state, and its plan replaces a queued one (as a
+    /// DMM key does); without a plan the queued one stays. The leave state stays the link's.
+    pub fn remote_apply(&mut self, remote: Session) {
+        *self = Session { plan: remote.plan.or(self.plan), leaving: self.leaving, ..remote };
+    }
+
+    /// No frame in time after the entry plan (fw `START_TIMEOUT_MS`).
+    pub fn start_timeout(&mut self) {
+        if self.link == Link::Starting {
+            self.link = Link::Failed;
+            self.note = START_FAILED_NOTE;
+        }
+    }
+
+    /// One frame payload. Returns the automatic RANGE press (mV / mA input left at range 0) when one is due.
+    /// A frame sets `Link::Running` (out of Starting / Failed). A frame that measures nothing (`Reading::measuring`)
+    /// shows no value and triggers no press.
+    pub fn frame(&mut self, payload: &[u8]) -> Option<Plan> {
+        let r = crate::decode(payload)?;
+        self.frames = self.frames.wrapping_add(1);
+        if self.link != Link::Off {
+            self.link = Link::Running;
+        }
+        if self.note == START_FAILED_NOTE {
+            self.note = "";
+        }
+        self.last = Some(r);
+        if r.measuring() {
+            self.last_measuring = Some(r);
+        }
+        if !self.hold {
+            self.shown = r.measuring().then_some(r);
+        }
+        self.stats.add(&r, self.variant);
+        if !r.measuring() {
+            return None;
+        }
+        if r.range_kick() {
+            return Some(crate::kick_plan());
+        }
+        self.goal_step(&r)
+    }
+
+    /// The next RANGE press toward `range_goal` (None: waiting, reached, given up, or no goal).
+    pub fn goal_step(&mut self, r: &Reading) -> Option<Plan> {
+        let g = self.range_goal.as_mut()?;
+        if g.wait > 0 {
+            g.wait -= 1;
+            return None;
+        }
+        if !r.auto && r.range_index(self.variant) == g.index {
+            self.range_goal = None;
+            return None;
+        }
+        let plan = crate::range_plan(r.state()).filter(|_| g.presses > 0);
+        match plan {
+            Some(_) => {
+                g.presses -= 1;
+                g.wait = GOAL_SETTLE_FRAMES;
+            }
+            None => {
+                self.range_goal = None;
+                self.note = "Range not reached";
+            }
+        }
+        plan
+    }
+
+    /// Display hold (C9, local): released = the latest reading shows again (none when it measures nothing).
+    pub fn set_hold(&mut self, on: bool) {
+        self.hold = on;
+        if !on {
+            self.shown = self.last.filter(Reading::measuring);
+        }
+    }
+
+    /// The reading on the screen (frozen while held).
+    pub fn shown(&self) -> Option<Reading> {
+        self.shown
+    }
+
+    /// The function the page without a value names: the latest measuring frame, offered only while the latest frame
+    /// (which measures nothing) is on the same input; another input (or a frame without one) offers nothing.
+    pub fn last_function(&self) -> Option<Reading> {
+        let m = self.last_measuring?;
+        (self.last?.input == m.input).then_some(m)
+    }
+}

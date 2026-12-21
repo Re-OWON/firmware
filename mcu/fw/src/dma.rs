@@ -1,0 +1,170 @@
+//! DMA0 channel 0, memory-to-memory mode (no peripheral request line: the EXMC FPGA bus has none), 16-bit both sides.
+//! Users: FPGA register bursts (one fixed EXMC register address <-> an incrementing RAM buffer): phase 3 frame/palette
+//! pushes (write), deep-memory / sample reads (read). Polled, every wait bounded (a stuck transfer returns an error and the
+//! channel is switched off). One transfer at a time; every transfer borrows its buffer until it has ended.
+//! `push_while` / `read_while` = a transfer that runs while the CPU works (draws the next band, consumes the last piece).
+
+use core::sync::atomic::{compiler_fence, Ordering};
+use gd32f3::gd32f303 as pac;
+
+use crate::fpga_bus::FpgaBus;
+
+/// Largest transfer (CNT is 16 bit).
+pub const MAX_HALFWORDS: usize = 0xFFFF;
+/// Polling bound: ~ 16 x the slowest case (65535 EXMC halfword reads at the measured 23 HCLK = 192 ns each =
+/// 12.6 ms; one poll >= 8 cycles: 3M polls >= 200 ms).
+const WAIT_LOOPS: u32 = 3_000_000;
+/// CHxCTL PWIDTH / MWIDTH = 0b01: 16 bit.
+const WIDTH_16: u8 = 0b01;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DmaError {
+    /// Empty or longer than MAX_HALFWORDS.
+    Length,
+    /// Bus error flag (ERRIF0) set.
+    Bus,
+    /// No FTFIF0 within WAIT_LOOPS.
+    Timeout,
+}
+
+pub struct Dma {
+    dma: pac::DMA0,
+    /// A started transfer not yet ended by `finish` (band push).
+    busy: bool,
+}
+
+impl Dma {
+    pub fn new(dma: pac::DMA0, rcu: &pac::RCU) -> Self {
+        rcu.ahben.modify(|_, w| w.dma0en().set_bit());
+        dma.ch0ctl.reset();
+        Dma { dma, busy: false }
+    }
+
+    /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no register write; the passes that start a
+    /// transfer are not built in the host test (main.rs `main_pass`).
+    #[cfg(test)]
+    pub(crate) fn host(dma: pac::DMA0) -> Self {
+        Dma { dma, busy: false }
+    }
+
+    /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
+    pub fn read_register(&mut self, _bus: &mut impl fpgamap::Bus, reg: u8, buffer: &mut [u16]) -> Result<(), DmaError> {
+        self.read_fixed16(FpgaBus::address(reg), buffer)
+    }
+
+    /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
+    pub fn write_register(&mut self, _bus: &mut impl fpgamap::Bus, buffer: &[u16], reg: u8) -> Result<(), DmaError> {
+        self.write_fixed16(buffer, FpgaBus::address(reg))
+    }
+
+    /// Raw form (RAM and reserved-address probes only, console `DMA` / `XE`): halfwords from the fixed address `register` into `buffer` (incrementing).
+    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    pub fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
+        self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
+    }
+
+    /// `buffer` (incrementing) into the fixed address `register`.
+    pub fn write_fixed16(&mut self, buffer: &[u16], register: *mut u16) -> Result<(), DmaError> {
+        self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
+    }
+
+    /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the fixed address `register` and runs
+    /// `during` (which may poll `transfer_ended` and gets the bus the burst holds for its duration) while the DMA reads them, then waits for the end (bounded). `bytes` is
+    /// borrowed until the transfer has ended, so `during` cannot write it. A transfer still running is finished first.
+    /// `during` does not run when the start fails (odd length / address, empty, a failed earlier transfer).
+    pub fn push_while<B: fpgamap::Bus, R>(&mut self, bus: &mut B, bytes: &[u8], register: u8, during: impl FnOnce(&Dma, &mut B) -> R) -> Result<R, DmaError> {
+        self.finish()?;
+        if bytes.as_ptr() as usize % 2 != 0 || bytes.len() % 2 != 0 {
+            return Err(DmaError::Length);
+        }
+        self.start(FpgaBus::address(register) as u32, bytes.as_ptr() as u32, bytes.len() / 2, true)?;
+        self.busy = true;
+        let result = during(self, bus);
+        self.finish()?;
+        Ok(result)
+    }
+
+    /// Reads `buffer.len()` halfwords from the fixed address `register` (a FIFO: every read pops) into `buffer`
+    /// (incrementing) and runs `during` while the DMA fills it, then waits for the end (bounded). `buffer` is borrowed
+    /// until the transfer has ended, so `during` cannot read it. A transfer still running is finished first.
+    /// `during` does not run when the start fails.
+    pub fn read_while<B: fpgamap::Bus, R>(&mut self, bus: &mut B, register: u8, buffer: &mut [u16], during: impl FnOnce(&Dma, &mut B) -> R) -> Result<R, DmaError> {
+        self.finish()?;
+        self.start(FpgaBus::address(register) as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)?;
+        self.busy = true;
+        let result = during(self, bus);
+        self.finish()?;
+        Ok(result)
+    }
+
+    /// Bus error test (console XE): one halfword from a reserved address (0x3000_0000: no slave on the GD32F303 bus matrix;
+    /// checked on the device: LOOP? 'last bus' after XE)
+    /// into RAM = a real bus error (ERRIF0) through the normal wait path; nothing reaches the FPGA.
+    pub fn fault_probe(&mut self) -> Result<(), DmaError> {
+        let mut sink = [0u16; 1];
+        self.read_fixed16(0x3000_0000 as *const u16, &mut sink)
+    }
+
+    /// The started transfer has ended (complete or bus error); true when none runs.
+    pub fn transfer_ended(&self) -> bool {
+        let f = self.dma.intf.read();
+        !self.busy || f.ftfif0().bit_is_set() || f.errif0().bit_is_set()
+    }
+
+    /// End the started transfer (bounded wait); Ok when none runs.
+    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    pub fn finish(&mut self) -> Result<(), DmaError> {
+        if !core::mem::take(&mut self.busy) {
+            return Ok(());
+        }
+        self.wait()
+    }
+
+    /// PADDR = the fixed register (PNAGA 0), MADDR = the buffer (MNAGA 1); DIR 0 = PADDR -> MADDR, 1 = MADDR -> PADDR.
+    fn run(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
+        self.finish()?;
+        self.start(fixed, memory, len, to_fixed)?;
+        self.wait()
+    }
+
+    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    fn start(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
+        if len == 0 || len > MAX_HALFWORDS {
+            return Err(DmaError::Length);
+        }
+        let d = &self.dma;
+        d.ch0ctl.reset();
+        d.intc.write(|w| w.gifc0().set_bit());
+        d.ch0paddr.write(|w| unsafe { w.bits(fixed) });
+        d.ch0maddr.write(|w| unsafe { w.bits(memory) });
+        d.ch0cnt.write(|w| unsafe { w.bits(len as u32) });
+        compiler_fence(Ordering::SeqCst);
+        d.ch0ctl.write(|w| unsafe {
+            w.m2m().set_bit().pwidth().bits(WIDTH_16).mwidth().bits(WIDTH_16).pnaga().clear_bit().mnaga().set_bit()
+        });
+        d.ch0ctl.modify(|_, w| w.dir().bit(to_fixed).chen().set_bit());
+        Ok(())
+    }
+
+    /// Poll the running transfer to its end (bounded), then switch the channel off.
+    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    fn wait(&mut self) -> Result<(), DmaError> {
+        let d = &self.dma;
+        let mut result = Err(DmaError::Timeout);
+        for _ in 0..WAIT_LOOPS {
+            let f = d.intf.read();
+            if f.errif0().bit_is_set() {
+                result = Err(DmaError::Bus);
+                break;
+            }
+            if f.ftfif0().bit_is_set() {
+                result = Ok(());
+                break;
+            }
+        }
+        d.ch0ctl.reset();
+        d.intc.write(|w| w.gifc0().set_bit());
+        compiler_fence(Ordering::SeqCst);
+        result
+    }
+}

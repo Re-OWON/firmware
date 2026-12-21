@@ -1,0 +1,92 @@
+//! Console domain handler: paged shadow / FFT dumps (cold: memory.x slow block by module pattern).
+//! The reply text is `console::reply::pages` (plain values in, text pinned by the host tests there).
+use crate::{shadow};
+use console::{Action, PageCmd};
+use crate::pass::state::AcqState;
+use console::reply::pages as reply;
+
+/// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
+/// FFT result (SHADOWF?).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(super) fn console_pages(cmd: PageCmd, acq: &AcqState) -> Action {
+    // the 10 plot columns of a page: lane A top / bottom, lane B top / bottom
+    let page_cols = |sp: &[&[fpgamap::spans::Span]; 2], page: u8| -> [reply::SpanCols; 10] {
+        core::array::from_fn(|i| {
+            let c = page as usize * 10 + i;
+            (sp[0][c].top, sp[0][c].bottom, sp[1][c].top, sp[1][c].bottom)
+        })
+    };
+    match cmd {
+        PageCmd::ShadowSpans(page) => {
+            // B3: only the finished run of the shown record
+            match acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1) {
+                None => reply::none("SHADOWS"),
+                Some(gen) => reply::spans("SHADOWS", gen, page, &page_cols(&[&acq.shadow.spans()[0], &acq.shadow.spans()[1]], page)),
+            }
+        }
+        PageCmd::ShadowSeen(page) => {
+            // only the last SHADOW? compare of the shown record (cleared by a shadow start)
+            match acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).and_then(|c| acq.shadow.seen(c.1).map(|sp| (c.1, sp))) {
+                None => reply::none("SHADOWC"),
+                Some((gen, sp)) => reply::spans("SHADOWC", gen, page, &page_cols(&[&sp[0], &sp[1]], page)),
+            }
+        }
+        PageCmd::ShadowRaw(page) => raw_page(page, acq),
+        PageCmd::ShadowFft(page) => fft_page(page, acq),
+    }
+}
+
+/// SHADOWR?: one raw FFT input page of the shown run. Own frame (its page buffer stays out of console_pages's frame).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn raw_page(page: u8, acq: &AcqState) -> Action {
+    // B3: only the finished RAW run of the shown record
+    let gen = acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1);
+    match gen.zip(acq.shadow.raw_page(page as usize)) {
+        None => reply::none("SHADOWR"),
+        Some((g, codes)) => reply::raw(g, page, &codes),
+    }
+}
+
+/// SHADOWF?: the FFT result: the summary (no page) of the newest finished FFT run of the shown record, also while
+/// a loop run is Running; the column pages of the shown run (run-bound). Own frame.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn fft_page(page: Option<u8>, acq: &AcqState) -> Action {
+    let (setup, rec) = (acq.app.acq_setup(), acq.acquire.engine.record());
+    let Some(page) = page else {
+        return fft_summary_reply(acq.shadow.latest_fft(setup.as_ref(), rec).as_ref());
+    };
+    // B3: only the finished run of the shown record
+    let gen = acq.shadow.current(setup.as_ref(), rec).map(|c| c.1);
+    acq.shadow.fft_with(|f| fft_page_reply(gen.and(f), page))
+}
+
+/// The `SHADOWF` summary line of `latest`; `-` = no finished FFT run of the shown record.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn fft_summary_reply(latest: Option<&shadow::LatestFft>) -> Action {
+    let Some(l) = latest else { return reply::none("SHADOWF") };
+    reply::fft_summary(&reply::FftSummary {
+        gen: l.gen, n: l.take.size.n() as usize, src: l.take.summary_src(), window: l.window, peak_bin: l.peak_bin,
+        peak_code: l.peak_code, kept: l.kept,
+        view: l.view.map(|(c, m)| reply::FftView {
+            start_bin: c.start_bin, zoom: c.zoom, mode: c.mode as u8, avg_k: c.avg_k, linear: c.linear, ref_code: c.ref_code,
+            gain: c.gain,
+            shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }.clamped_start(c.points()),
+            marker: m,
+        }),
+    })
+}
+
+/// One page of 30 display columns of the shown run's FFT; `-` = no finished FFT run of the shown record. Own frame:
+/// the FFT shadow (640 B) stays in the handler's.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn fft_page_reply(fft: Option<&shadow::FftShadow>, page: u8) -> Action {
+    match fft {
+        None => reply::none("SHADOWF"),
+        Some(f) => reply::fft_columns(page, f.spectrum.cols.iter().skip(page as usize * 30).take(30).copied()),
+    }
+}

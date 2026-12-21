@@ -1,0 +1,23 @@
+[package]
+name = "ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "HDS307S UI: screens, menus, drawn into the 320x240 4 bpp overlay frame in FPGA upload order (embedded-graphics target); no_std. Host tests: cargo test -p ui --target x86_64-unknown-linux-gnu"
+
+[dependencies]
+dmm = { path = "../dmm" }
+fpgamap = { path = "../fpgamap" }
+embedded-graphics = "0.8.2"
+
+[features]
+# UI-FRESH: today's (stock-look) chrome + palette instead of the default fresh look (user 12-17: "keep the Stock UI in
+# parallel as a build flag"); forwarded by fw, app and uirender, selects fpgamap::glass::UI_PALETTE.
+ui-stock = ["fpgamap/ui-stock"]
+# One `Screen` fixture for the host `uirender` (the tests have it without); never enabled for the firmware.
+host-fixture = []
+
+[dev-dependencies]
+fpga-model = { path = "../fpga-model" }
+# the span port model for the compose test of the uploaded trace (S3-TRACE-UPLOAD D17)
+fpgamap = { path = "../fpgamap", features = ["span-port-model", "host-collect"] }

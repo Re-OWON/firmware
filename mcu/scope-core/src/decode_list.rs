@@ -1,0 +1,323 @@
+//! The one result list of a held-record decode: `Entry` = one decoded item of any protocol (UART byte,
+//! I2C address / data, SPI word, CAN identifier / field, LIN break / PID / data / checksum), 12 B; `EntryList` = at most
+//! `MAX_ENTRIES` of them, owned by `decode_job::DecodeJob` (not by a decoder: one list whichever protocol runs).
+//!
+//! Sample indices count from the first sample fed (the shown window's first: decode_job module doc).
+//! RAM: `Entry` 12 B, `EntryList` 776 B (64 x 12 + the count, fill half, shown count, the event list page and its
+//! entry counter), test `ram_size`.
+//!
+//! Halves: a live decode (RUN) fills one half of the same bytes (`LIVE_ENTRIES`) while the other half
+//! keeps the last finished live list (`shown`), so the bus row never goes blank between two live decodes; a held
+//! decode uses all `MAX_ENTRIES` (`clear`).
+//!
+//! Event list pages (`clear_paged`): a held whole-record decode lists entry numbers
+//! [page x MAX_ENTRIES, + MAX_ENTRIES) of the record and counts every entry (`seen`, the list total) instead of
+//! stopping at a full list; the next page is the same decode again (no list of the whole record in RAM).
+
+/// Most entries of one decode (design.md 3.13: result list 64 entries).
+pub const MAX_ENTRIES: usize = 64;
+
+/// Most entries of one live decode (one half of the list).
+pub const LIVE_ENTRIES: usize = MAX_ENTRIES / 2;
+
+/// What an entry is; `Entry::value` per kind. The decoders use these and may add kinds (the view draws
+/// the value by kind).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Kind {
+    /// A data word: UART byte, I2C data byte, SPI word, CAN / LIN data byte. value = the word.
+    Data,
+    /// I2C address byte. value = the 7-bit address and the R/W bit as the decoder packs them.
+    Address,
+    /// I2C START / repeated START (value 0).
+    Start,
+    /// I2C STOP (value 0).
+    Stop,
+    /// CAN identifier (11 or 29 bits: value < 2^29) or LIN identifier (6 bits, without the parity bits).
+    Id,
+    /// CAN control field (DLC).
+    Control,
+    /// CAN CRC / LIN checksum. value = the received check word.
+    Check,
+    /// LIN break (value 0).
+    Break,
+    /// LIN sync byte (value 0x55 when good).
+    Sync,
+    /// CAN ACK slot. value 1 = acknowledged (a dominant slot), 0 = not (`Fault::NoAck`).
+    Ack,
+    /// CAN error mark: a frame the decoder gives up on (`Fault::Stuff` / `Form` / `Fd`); value 0, spans the
+    /// offending bit.
+    Error,
+    /// DMX512 start code (the byte after the break; value = the code, 0x00 = dimmer data).
+    Code,
+    /// 1-Wire reset: value 1 = a presence pulse followed, 0 = none (`Fault::NoAck`).
+    Reset,
+    /// NEC IR address (value = 8 bits, or 16 for the extended address).
+    Device,
+    /// NEC IR command byte (fault `Checksum` = the inverted byte after it does not match).
+    Command,
+    /// NEC IR repeat code (value 0).
+    Repeat,
+}
+
+/// Why an entry is flagged (drawn red). The decoders of may add faults (NAK, CRC / checksum, stuff bit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Fault {
+    None,
+    Parity,
+    Framing,
+    /// SPI: a word cut short by a clock pause (decode_spi: value = the bits shifted in so far).
+    Partial,
+    /// I2C: the 9th bit of the byte was high (no acknowledge).
+    Nak,
+    /// I2C: a START / STOP came inside a byte (value = the bits received so far, LSB = last bit received).
+    Misplaced,
+    /// LIN: the sync byte after the break is not 0x55, or missing.
+    Sync,
+    /// LIN: the protected identifier's parity bits are wrong.
+    PidParity,
+    /// LIN: the checksum matches neither the classic nor the enhanced sum.
+    Checksum,
+    /// CAN: six equal bits in the stuffed part of the frame.
+    Stuff,
+    /// CAN: the received CRC differs from the computed one (on the `Kind::Check` entry).
+    Crc,
+    /// CAN: a fixed-form bit has the wrong level (CRC or ACK delimiter dominant).
+    Form,
+    /// CAN: nobody acknowledged (the ACK slot is recessive).
+    NoAck,
+    /// CAN: an FD frame (FDF recessive); the frame is not decoded (one entry, then the decoder waits for idle).
+    Fd,
+}
+
+impl Fault {
+    /// The fault ladder of a framed byte: `Framing` without its stop bit, else `bad` unless the protocol check `ok` holds.
+    pub const fn of(stop: bool, ok: bool, bad: Fault) -> Fault {
+        if !stop {
+            Fault::Framing
+        } else if !ok {
+            bad
+        } else {
+            Fault::None
+        }
+    }
+}
+
+/// One decoded item: `start` = its first sample, `end()` = its last sample, `value` (up to 29 bits: a CAN extended
+/// identifier) read by `kind`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub start: u32,
+    pub value: u32,
+    /// end - start, saturated: an item longer than 65535 samples (only when its last sample lies past a 64K record's
+    /// end, a frame end computed from the bit period) ends at start + 65535; the plot clips at the window's end anyway.
+    len: u16,
+    pub kind: Kind,
+    pub fault: Fault,
+}
+
+const EMPTY: Entry = Entry::new(Kind::Data, 0, 0, 0, Fault::None);
+
+impl Entry {
+    /// An entry from `start` to `end` (end >= start; an end before start gives a one-sample entry).
+    pub const fn new(kind: Kind, start: u32, end: u32, value: u32, fault: Fault) -> Entry {
+        let d = end.saturating_sub(start);
+        let len = if d > u16::MAX as u32 { u16::MAX } else { d as u16 };
+        Entry { start, value, len, kind, fault }
+    }
+
+    /// A UART byte (`Kind::Data`).
+    pub const fn uart(start: u32, end: u32, byte: u8, fault: Fault) -> Entry {
+        Entry::new(Kind::Data, start, end, byte as u32, fault)
+    }
+
+    /// The last sample of the item.
+    pub const fn end(&self) -> u32 {
+        self.start.saturating_add(self.len as u32)
+    }
+
+    /// The value's low byte (a UART / data byte).
+    pub const fn byte(&self) -> u8 {
+        self.value as u8
+    }
+}
+
+/// The decode's result list: entries in decode order, at most `MAX_ENTRIES`.
+pub struct EntryList {
+    list: [Entry; MAX_ENTRIES],
+    /// Entries filled from `lo`.
+    n: u8,
+    /// First index of the part being filled (0 = whole list or the low half, LIVE_ENTRIES = high half).
+    lo: u8,
+    /// Entries the part being filled holds (MAX_ENTRIES held, LIVE_ENTRIES live).
+    cap: u8,
+    /// Entries of the last finished live half (the half at `lo ^ LIVE_ENTRIES`).
+    shown: u8,
+    /// The event list page listed (`clear_paged`); None = the bus row's list (the first entries, then full).
+    page: Option<u8>,
+    /// Entries a paged decode produced so far, all pages (saturating): the event list total once the decode is done.
+    seen: u16,
+}
+
+impl Default for EntryList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl EntryList {
+    pub const fn new() -> EntryList {
+        EntryList { list: [EMPTY; MAX_ENTRIES], n: 0, lo: 0, cap: MAX_ENTRIES as u8, shown: 0, page: None, seen: 0 }
+    }
+
+    /// Empty the list, all MAX_ENTRIES to fill (held; no live half shown; the old entries stay unread); not paged.
+    pub fn clear(&mut self) {
+        (self.n, self.lo, self.cap, self.shown, self.page, self.seen) = (0, 0, MAX_ENTRIES as u8, 0, None, 0);
+    }
+
+    /// Empty the list for event list page `page` (None = `clear`): the decode keeps entries number
+    /// page x MAX_ENTRIES .. + MAX_ENTRIES and counts all of them (`seen`); the list never reports full.
+    pub fn clear_paged(&mut self, page: Option<u8>) {
+        self.clear();
+        self.page = page;
+    }
+
+    /// The event list page being listed (None = not paged).
+    pub fn page(&self) -> Option<u8> {
+        self.page
+    }
+
+    /// Entry number of `entries()[0]` (0 when not paged).
+    pub fn first_number(&self) -> u16 {
+        self.page.map_or(0, |p| p as u16 * MAX_ENTRIES as u16)
+    }
+
+    /// Entries the paged decode produced so far (0 when not paged).
+    pub fn seen(&self) -> u16 {
+        self.seen
+    }
+
+    /// Start filling the live half that is not shown (LIVE_ENTRIES entries); the shown half stays.
+    pub fn begin_half(&mut self) {
+        if self.cap != LIVE_ENTRIES as u8 {
+            (self.lo, self.cap, self.shown) = (0, LIVE_ENTRIES as u8, 0);
+        }
+        self.n = 0;
+    }
+
+    /// The filled half becomes the shown one (`shown`); the next `begin_half` fills the other.
+    /// p99: true = the shown entries changed (false also when not live), so the bus row's redraw follows the
+    /// content, not each live decode (a steady signal decodes to the same entries every 100 ms).
+    pub fn publish_half(&mut self) -> bool {
+        if self.cap != LIVE_ENTRIES as u8 {
+            return false;
+        }
+        let lo = self.lo as usize;
+        let same = self.list[lo..lo + self.n as usize] == *self.shown();
+        (self.shown, self.lo, self.n) = (self.n, self.lo ^ LIVE_ENTRIES as u8, 0);
+        !same
+    }
+
+    /// The last finished live half (empty while none, or after `clear`).
+    pub fn shown(&self) -> &[Entry] {
+        let at = (self.lo ^ LIVE_ENTRIES as u8) as usize;
+        &self.list[at..at + self.shown as usize]
+    }
+
+    /// Append `e`; false = the list was full (nothing stored). Paged: `e` is counted and stored only when its number
+    /// falls on the page (true either way: the decode goes on to the record's end).
+    pub fn push(&mut self, e: Entry) -> bool {
+        if self.page.is_some() {
+            let at = self.seen;
+            self.seen = self.seen.saturating_add(1);
+            if at < self.first_number() || self.n >= self.cap {
+                return true;
+            }
+        } else if self.is_full() {
+            return false;
+        }
+        self.list[(self.lo + self.n) as usize] = e;
+        self.n += 1;
+        true
+    }
+
+    /// Remove and return the last entry of the part being filled (a decoder folding its last entries into one).
+    pub fn pop(&mut self) -> Option<Entry> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        Some(self.list[(self.lo + self.n) as usize])
+    }
+
+    /// The entries filled (held: the list; live: the half being filled).
+    pub fn entries(&self) -> &[Entry] {
+        &self.list[self.lo as usize..(self.lo + self.n) as usize]
+    }
+
+    /// Add `by` to every entry's sample indices (a decode read that started `by` samples into the window).
+    pub fn shift(&mut self, by: u32) {
+        for e in &mut self.list[self.lo as usize..(self.lo + self.n) as usize] {
+            e.start = e.start.saturating_add(by);
+        }
+    }
+
+    /// The list is full: a decoder stops listing (its `overflow`), the job stops reading. Never for a paged list
+    /// (every entry of the record is counted).
+    pub fn is_full(&self) -> bool {
+        self.page.is_none() && self.n >= self.cap
+    }
+}
+
+// RAM bound, checked for the build target too.
+const _: () = assert!(core::mem::size_of::<Entry>() <= 12);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ram_size() {
+        assert_eq!(core::mem::size_of::<Entry>(), 12);
+        assert_eq!(core::mem::size_of::<EntryList>(), 776);
+    }
+
+    /// A paged list keeps its page's entries, counts all, never reports full; pages concatenate to the whole.
+    #[test]
+    fn paged_list_keeps_its_page_and_counts_all() {
+        let all: Vec<Entry> = (0..150u32).map(|i| Entry::uart(i * 10, i * 10 + 9, i as u8, Fault::None)).collect();
+        let mut joined = Vec::new();
+        for page in 0..4u8 {
+            let mut l = EntryList::new();
+            l.clear_paged(Some(page));
+            for &e in &all {
+                assert!(l.push(e) && !l.is_full());
+            }
+            assert_eq!((l.page(), l.seen(), l.first_number()), (Some(page), 150, page as u16 * 64));
+            joined.extend_from_slice(l.entries());
+        }
+        assert_eq!(joined, all);
+        let mut l = EntryList::new();
+        l.clear_paged(Some(1));
+        l.clear();
+        assert_eq!((l.page(), l.seen(), l.first_number()), (None, 0, 0));
+    }
+
+    #[test]
+    fn entry_fields_and_list() {
+        let e = Entry::new(Kind::Id, 10, 300, (1 << 29) - 1, Fault::None);
+        assert_eq!((e.start, e.end(), e.value, e.kind), (10, 300, (1 << 29) - 1, Kind::Id));
+        assert_eq!(Entry::uart(5, 5 + 70_000, 0x41, Fault::Parity).end(), 5 + 65_535);
+        assert_eq!(Entry::uart(9, 3, 0x41, Fault::None).end(), 9);
+        let mut l = EntryList::new();
+        for i in 0..MAX_ENTRIES as u32 {
+            assert!(l.push(Entry::uart(i, i + 1, i as u8, Fault::None)));
+        }
+        assert!(l.is_full() && !l.push(EMPTY));
+        assert_eq!(l.entries().len(), MAX_ENTRIES);
+        assert_eq!(l.entries()[63].byte(), 63);
+        l.clear();
+        assert!(l.entries().is_empty());
+    }
+}

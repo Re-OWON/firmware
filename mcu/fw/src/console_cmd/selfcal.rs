@@ -1,0 +1,196 @@
+//! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
+use crate::{Hw, acquire};
+use console::{Action, SelfcalCmd};
+use crate::pass::selfcal::{selfcal_cancel, selfcal_tag};
+use crate::pass::shadow::{scan_gate_now, scan_preempt};
+use crate::pass::state::{AcqState, app_view, FileState, Pass, UiState};
+
+/// Console lines of self-cal and the capture phase.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // ms: only SCAL CLEAR (debug-deep) stamps the save
+pub(super) fn console_selfcal(
+    cmd: SelfcalCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, t: Pass
+) -> Action {
+    let Pass { ms, .. } = t;
+    match cmd {
+        #[cfg(feature = "debug-deep")]
+        SelfcalCmd::SelfCalClear => {
+            // back to the factory master (a bad Done is otherwise only replaced by
+            // another Done; factory reset keeps the correction). A running cal ends first.
+            selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal);
+            files.saver.update(ms, |s| s.selfcal = None);
+            acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
+            if acq.app.acq_setup().is_some() {
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
+            }
+            console::reply::selfcal::cleared(files.saver.has_store())
+        }
+        SelfcalCmd::SelfCalQuery(None) => {
+            use console::reply::selfcal::{query, End, EndMeas, Pos, Step};
+            let pos = |m: &fpgamap::selfcal::SelfCal| {
+                let (range, point, iter) = m.position();
+                Pos { range, point, iter }
+            };
+            let (run, shown) = match acq.app.selfcal().run() {
+                Some(r) => (Some((r.model().percent(), pos(r.model()))), Some(r.model())),
+                None => (None, acq.app.selfcal().last().map(|l| &l.model)),
+            };
+            // where the last run ended (reached correction there, failing channel); idle only.
+            let end = match (acq.app.selfcal().run(), acq.app.selfcal().last()) {
+                (None, Some(l)) => {
+                    let p = pos(&l.model);
+                    let c = l.model.current();
+                    let (rg, pt) = (p.range as usize % 16, p.point as usize);
+                    let m = l.m.map(|m| m.map(|m| EndMeas { mean_milli_code: m.mean_milli_code, p2p: m.p2p, base: m.base, top: m.top }));
+                    Some(End { pos: p, fail_ch: l.fail_ch, corr: [c.cell(0, rg, pt), c.cell(1, rg, pt)], m })
+                }
+                _ => None,
+            };
+            // Steps (oldest first): r p iterations, both means (mc), corrections before>after.
+            let steps = shown.iter().flat_map(|m| m.trace()).map(|t| Step {
+                range: t.range, point: t.point, iter: t.iter, mean_mc: t.mean_mc, before: t.before, after: t.after,
+            });
+            // steps done of total: the running model's, else the last run's (0 of total before any run)
+            let prog = shown.map(|m| m.progress()).unwrap_or((0, fpgamap::selfcal::PROGRESS_TOTAL));
+            query(run, selfcal_tag(ui), files.saver.saved.selfcal.is_some(), end.as_ref(), prog, steps)
+        }
+        SelfcalCmd::SelfCalQuery(Some((ch, end))) => {
+            // The correction in force: the running model's, else the applied one (the stored one, or
+            // a console SCAL SET override in RAM).
+            selfcal_end_reply(acq.app.selfcal().run().map(|r| r.model().current()), &acq.acquire, ch, end)
+        }
+        SelfcalCmd::SelfCalSet { ch, range, end, code } => {
+            // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
+            let cell = fpgamap::selfcal::Cell { ch, range, end };
+            if acq.app.selfcal().run().is_some() {
+                console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running)
+            } else {
+                selfcal_set_cell(cell, code, acq, &mut hw.fpga) // a running acquisition restarts: a running autoset ends
+            }
+        }
+        SelfcalCmd::FeQuery => console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()),
+        SelfcalCmd::PhaseQuery => phase_reply(&acq.acquire),
+        #[cfg(feature = "debug-deep")]
+        SelfcalCmd::PhaseLog(page) => phase_log_reply(&acq.acquire, page),
+        SelfcalCmd::PhaseSet(p) => {
+            acq.acquire.engine.set_phase(&mut hw.fpga, p);
+            phase_reply(&acq.acquire)
+        }
+        SelfcalCmd::PhaseScan => {
+            // the gate first: a refusal changes nothing (PHASE?, Self-cal, acq_setup, STOPPED)
+            if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(app::scangate::ScanEntry::PhaseScan, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga) {
+                console::reply(why)
+            } else {
+                scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
+                acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
+                selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
+                match outcome {
+                    acquire::Outcome::Started => phase_reply(&acq.acquire),
+                    acquire::Outcome::NoCal => console::reply::selfcal::phase_err(None),
+                    acquire::Outcome::NotClean(id, rev) => console::reply::selfcal::phase_err(Some((id, rev))),
+                }
+            }
+        }
+        #[cfg(not(feature = "debug-deep"))]
+        _ => Action::None, // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
+    }
+}
+
+/// `PHASE <p> <how>[ check <clean|glitch|unproven>] [att <n> settle <records>[ noready][ budget] void <phase|-> ms <ms>
+/// trim <milli a>/<milli b> steps <n>[ centrebudget]]` (how: scan / fallback / set / unsettled / stored; check = the
+/// stored-phase check of this configuration; the bracket = the last scan's or check's trace: budget = the scan's total
+/// or the check's settle + judge budget ran out, centrebudget = the check's centring budget ran out) or `PHASE none`
+/// before the first one.
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
+    use console::reply::selfcal::{phase, Phase, PhaseTrace};
+    let Some((p, how)) = ac.engine.phase().state() else {
+        return phase(None);
+    };
+    let how = match how {
+        acquire::How::Scan => "scan",
+        acquire::How::Fallback => "fallback",
+        acquire::How::Set => "set",
+        acquire::How::Unsettled => "unsettled",
+        acquire::How::Stored => "stored",
+        acquire::How::None => "?",
+    };
+    // The configuration key the phase was chosen on (image id / build / caps, hex) and what the
+    // stored phase was at that choice: match (used, after its check), mismatch (another key: scanned), none
+    let key = ac.phase_key().map(|(k, used)| {
+        let used = match used {
+            acquire::KeyUse::Match => "match",
+            acquire::KeyUse::Mismatch => "mismatch",
+            acquire::KeyUse::None => "none",
+        };
+        ([k.image, k.build, k.caps], used)
+    });
+    let trace = ac.engine.phase().trace().map(|(att, settle, no_ready, budget_out, void, ms)| {
+        let (ta, tb, steps, centre_budget_out) = ac.engine.phase().trim();
+        PhaseTrace { att, settle, no_ready, budget_out, void, ms, trim: [ta, tb], steps, centre_budget_out }
+    });
+    phase(Some(&Phase { phase: p, how, check: ac.engine.phase().check_result(), key, trace }))
+}
+
+/// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
+/// glitches; negative samples of 1024 per lane).
+#[cfg_attr(target_os = "none", optimize(size))]
+#[cfg(feature = "debug-deep")]
+pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {
+    let count = ac.engine.phase().log_count();
+    let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);
+    let entries = (first..(first + 12).min(count))
+        .filter_map(|n| ac.phase_log(n))
+        .map(|(phase, glitch, a, b, ms)| console::reply::selfcal::PlogEntry { phase, glitch, a, b, ms });
+    console::reply::selfcal::plog(page, count, first, entries)
+}
+
+/// Console `SCAL? <1|2> <LO|HI>`: one end point of one channel over the 16 ranges, from `running` (a Self-cal run's
+/// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): placed by the memory.x cold block.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn selfcal_end_reply(running: Option<&fpgamap::selfcal::Correction>, ac: &acquire::Acquire, ch: u8, end: u8) -> Action {
+    let corr = running.copied().unwrap_or_else(|| ac.correction());
+    console::reply::selfcal::end_codes(ch, end, &fpgamap::selfcal::end_codes(&corr, ch, end))
+}
+
+/// Console `SCAL SET` (review 2026-12-11): one cell of the correction in force set to `code` and applied by a
+/// restart of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored correction's
+/// path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns the reply (or ERR). Own frame (the master record copy; toolchain/flash/stack_frames.sh); cold (console only): own
+/// section, out of the fast-flash hot text.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn selfcal_set_cell(
+    cell: fpgamap::selfcal::Cell,
+    code: i16,
+    acq: &mut AcqState,
+    fpga: &mut impl fpgamap::Bus,
+) -> Action {
+    let ac = &mut acq.acquire;
+    use console::reply::selfcal::{set, SetOutcome};
+    use fpgamap::selfcal::CellRefusal;
+    let Some(master) = ac.master() else {
+        return set(SetOutcome::NoCal);
+    };
+    let in_force = ac.correction();
+    let was = in_force.cell(cell.ch as usize % 2, cell.range as usize % 16, cell.end as usize);
+    match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
+        Ok(c) => {
+            ac.set_correction(&c);
+            if acq.app.acq_setup().is_some() {
+                let (app, mut ports) = app_view!(acq, &mut *fpga);
+                let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends too
+            }
+            set(SetOutcome::Applied { ch: cell.ch, range: cell.range, end: cell.end, code, was })
+        }
+        Err(CellRefusal::NoSuchCell) => {
+            set(SetOutcome::NoSuchCell { min: fpgamap::fe::RANGE_MIN, max: fpgamap::fe::RANGE_MAX })
+        }
+        Err(CellRefusal::NoSpan) => set(SetOutcome::NoSpan { range: cell.range, end: cell.end }),
+        Err(CellRefusal::Code { limit }) => set(SetOutcome::Code { range: cell.range, end: cell.end, code, limit }),
+    }
+}

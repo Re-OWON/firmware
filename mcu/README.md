@@ -1,0 +1,221 @@
+# mcu/ - the MCU firmware (Rust)
+
+The application firmware of the HDS307S's GigaDevice GD32F303 (Cortex-M4F, 512 KB flash, 64 KB SRAM), written from
+scratch in Rust (`no_std`). It runs as the app behind the unchanged stock bootloader and drives the FPGA of `fpga/`
+over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
+USBTMC and a CDC console, mass storage), saved settings.
+
+All paths below are relative to `hds307s/`; commands run from `hds307s/` unless they say `cd mcu`.
+
+## Where it runs (flash layout, details docs/17)
+
+| range | content |
+|---|---|
+| 0x08000000-0x0800C7FF | stock bootloader (+ a small patch at 0x08008800, `toolchain/flash/blpatch/`); never written by the app |
+| 0x0800C800-0x0807CFFF | this app (0x70800 B max; the bootloader erases exactly this range) |
+| 0x0807D000-0x0807D7FF | status page: the app writes only the update / rescue flag word, read-modify-write of the whole page |
+| 0x0807D800-0x0807FFFF | identity + calibration master: read-only for the app |
+| SRAM 0x20000000-0x2000FEFF | MPU stack guard at the base, stack, then the statics up to the top (memory.x `.stack`); 0x2000FF00-0x2000FFEF survives a system reset; 0x2000FFF0-FFFF kept free for the SWD reset trampoline |
+Defined in `mcu/fw/memory.x`. The GD32F303 runs zero-wait only below 0x08040000, so the hot code and tables go into a
+fast section that must end there (checked by `toolchain/flash/stack_frames.sh`).
+
+## Crates
+
+Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate workspace.
+| crate | role | depends on | `no_std` | tested how |
+|---|---|---|---|---|
+| `fw` (`hds307s-fw`) | the firmware binary: boot, main loop, drivers (EXMC, USB composite, SPI flashes, DMA, keys, DMM UART), glue of all crates (the library crate `app` is named directly; the fw module of the main-loop passes is `src/pass/`) | all crates below | yes (binary) | builds for the target; on the unit; stack / fast-flash check |
+| `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Reg32` | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
+| `scope-core` | model and pure analysis, no bus access, no row address; register values and the generated field packers (`regs::gen_mode` / `fe_ch` / `ser_cfg`) only, held by mcu_arch check 3 (no path to `fpgamap`, so `Bus` is not in reach): acquisition / front-end / trigger / window settings, the held-record take plan and its readers, measurements, channel math (`chan_math`), hold modes (`hold`), MCU FFT, UART decode, autoset, self-calibration, reference-waveform format, span types, the generator model (`gen`, `gen_settings`, `wave_math`: shapes, calibration record, register values, modulation steps, file preview), the key focus model, the one `crc32` | `libm` | yes | host tests per module (`cargo test -p scope-core`), test data below |
+| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition start / stop / phase scan, front-end writes, take reads, the shadow step machine `shadow` generic over `Bus + Burst`, spans upload `FrameUpload`, generator bus sequences (table upload `Upload`, `apply` / `retune` / `stop`, the modulation writes `mod_hw` / `mod_trigger`; the generator model `gen` incl. the pure modulation steps `mod_step` / `burst_regs` and `TablePreview`, and `gen_settings::GenSettings`, are `scope-core`, re-exported), slot switch, image check, CSV; `glass`: the overlay frame's register side = palette, band upload, backlight, progress word, pixel read-back, screenshot `shot` / `shot_stream`, `compose`, `trace_compare`, `frame_dump`, the `BandFrame` trait `ui::Frame` implements); the `WriteRegs` / `WriteFe` / `HeldRecord` traits write the `scope-core` values to the bus; re-exports `regs` and the Bus-free `scope-core` modules | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
+| `app` | application layer (MCU-ARCH D4): key policy (`controls`: menu choices / arrows / chords -> Setup), SCPI command tree (`scpi_tree`), the one `Command` -> `App::apply(cmd, &mut impl Bus, ports)` path keys and SCPI share (`command`, with the `Acquisition` / `FftView` ports), the SCPI snapshot link (`scpi_link`), the pass logic without registers: `keyrep` (held-key repeat), `timers` (auto power-off / uptime), `low_battery`, `loophold` (shadow-loop hold), `scangate` (phase-scan entry gate), `diag` (LOOP? statistics), `shadow` (`ShadowLoop` / `ShadowFft` console arguments); its `tests/mcu_arch.rs` runs the architecture gate | `ui`, `fpgamap`, `scpi`, `dmm` | yes | host tests |
+| `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `dmm` | yes | host tests |
+| `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
+| `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`Mmio` on the chip, a model in the host tests) | - | yes | host tests on the register model |
+| `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
+| `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
+| `dmm` | DMM model: frame reader / decode, range plans, OL (contract docs/29-dmm) | - | yes | host tests vs a chip model |
+| `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
+| `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG; `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
+
+Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, COMMIT
+groups) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
+-> `ui` overlay -> FPGA compositor -> LCD (docs/30-take-plan).
+
+## Layers and rules (MCU-ARCH, `process/reviews/2026-12-12-mcu-arch-fable.md`)
+
+```
+front-ends   keys (keypad + app::keyrep)   SCPI tree (scpi engine)   console parser
+                   \                      |                     /   (diagnostic arms go straight to drivers / diag)
+app          Command -> App::apply(cmd, &mut impl Bus, ports); App = user / acquisition Setup, screen mode, last measurements,
+             AUTO passes, Trigger Center wait, DMM request, GenSettings; controls, scpi_tree, scpi_link, keyrep, timers,
+             low_battery, loophold, scangate, diag (host-tested)
+services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass) + pure analysis
+             settings / fat, dmm, usbtmc, scpi, console (parse + reply text)
+tasks (fw)   Shadow (fpgamap::shadow + fw ARENA / FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
+drivers (fw) fpga_bus + dma, spi flashes, adc, keypad, usb (crate usbd), gpio, clocks, uptime
+main.rs      boot, build the state structs, the fixed schedule of pass functions (<= 800 lines)
+```
+
+The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
+`toolchain/check/mcu_arch.sh`, which the host test `mcu/app/tests/mcu_arch.rs` runs):
+
+1. Only `mcu/fw` names `gd32f3` / `cortex_m` (script check 2).
+2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
+   PAC block by value; `fw/src/pass/{diag,modes,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
+   `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)
+   (`pass/state.rs`: clock + uptime, flash + port A) and the single drivers they use (`&mut Dma`, `&mut DmmLink`, `&mut Keypad`,
+   `&PortB` / `&PortC` / `&PortE` / `&Rcu`, the battery ADC); `main` cuts these from `Hw` per call (macros `time!` / `store!`).
+3. One `Bus` trait: `regs::Bus` (re-exported as `fpgamap::Bus`; plus `Burst`, the FIFO read into a slice); `usbd::Hardware` is the USB register
+   access, not a second FPGA bus.
+4. Front-ends produce `Command`s, never call `acquire::*` or write registers: the keys and the SCPI tree go through
+   `App::apply` (the GEN screen keys: `Command::GenKey`; console `GEN`: `Command::GenConsole`, `pass/keys.rs:gen_key`, `console_gen`).
+   (not yet: the console's diagnostic arms go straight to drivers by design. Direct
+   `restart` / `start_shown` calls outside `App::apply`: `main.rs:main`, `app/keys.rs:pass_menu_act`, `app/acq.rs:autoset_pass` (2),
+   `app/selfcal.rs:selfcal_apply`, `selfcal_set_cell`, `selfcal_end`, `console_cmd/shadow.rs:console_shadow`,
+   `console_cmd/keys.rs:console_keys`, `console_cmd/selfcal.rs:console_selfcal` (2), `console_cmd/flash.rs:console_flash`.)
+5. A `static` in `fw` carries a one-line reason: ISR-shared, debugger-read, buffer >= 1 KB, taken-flag, static-lifetime (a value an API borrows as `&'static`; script check 5; the
+   statics of other crates, e.g. `SPANS_FRAME` in `fpgamap/src/shadow.rs`, are not scanned).
+6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode_uart`, `wave_math`, `chan_math`, `hold`) do not name `Bus`
+   (script check 3).
+7. Console reply text is built in `console` (host-tested): the fw handlers return `console::Action` / `Line` values and
+   format nothing themselves.
+8. No `<file>.rs:<line>` reference in a comment (script check 4).
+9. Placement by the `memory.x` module pattern, not by attribute: no `link_section` in `fpgamap`, `ui`, `scope-core`, `console`,
+   `scpi`, `fw/src/pass`, `fw/src/console_cmd` (script check 6; see "Hot / cold flash placement"). `memory.x` has no `.text.slow.*`
+   input any more: the cold block names modules (`scpi_tree`, `console_cmd`, `core::fmt`, ...), symbol-specific fns of hot
+   modules (the former `.text.slow.<name>` fns of ui / fpgamap / scope-core, `app::controls` key policy) and the generic
+   instances `Scpi::run`, `Shadow::fft_with`, `CsvIo::end_early` / `remove_pass`. Kept attributes are fw drivers only:
+   `fw/src/{fpga_reload, settings_io, spi1_flash, ref_io}.rs` (`.text.slow.*`, 15, placement by tail order; driver files
+   may place themselves) and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, data). Check 6 reads the release ELF
+   (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `Shadow::poll`,
+   `Sweep::step`, usb, `draw_screen`, main, SIN_Q) above it.
+
+The task layer: `Shadow`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait` are structs with a `poll` / `step`;
+`fw/src/task.rs` names the `Task` trait. Each poll keeps its own arguments by decision (review 2026-12-15-mcu-app D1): no common
+`poll(&mut self, ctx)` and no task ctx struct.
+
+## State structs and the loop schedule (`fw/src/pass/state.rs`, `fw/src/main.rs`)
+
+`Hw` (drivers and the peripheral blocks the loop still names) and `State` are defined in `main.rs`; `Hw` stays a local of `main`. The state is cut by owner into six
+structs held in the one `OWNERS` static (installed once by `main` through `boot::init_*`, then used only by the
+single-threaded main loop); a pass function gets `State { hw, acq, ui, usb, files, power, diag }` and the `Pass { now, ms }` time.
+
+| struct | owns |
+|---|---|
+| `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine, calibration record, `Shadow` + its loop state, loop hold, Self-cal run, FFT shadow switches |
+| `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
+| `UsbState` | USB device and its classes (USBTMC, CDC serial, mass storage), `Console`, SCPI engine + `Instrument`, CDC buffers and transmit queue, `ScreenWait`, pending reboot |
+| `FileState` | settings `Saver`, `RefIo`, `ShotIo`, `CsvIo` |
+| `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
+| `DiagState` | LOOP? pass statistics and shadow step times, FPGA event counters |
+
+Each loop pass runs these functions in this order (details: `main.rs` header): `pass_power` (kick, time, power key, battery),
+`pass_keys` (key scan -> `menu_key`), `pass_timed` (menu timeout, loop hold), `pass_measure` (measure tick),
+`pass_events` (FPGA events register), `pass_tasks` (Trigger Center, Self-cal, autoset, scanned phase, reboot),
+`pass_usb_poll` (USB device poll, CDC bytes), `console_dispatch` (console lines: one match over the nested `console::Action`
+domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (USBTMC + SCPI, shadow run steps, span upload),
+`pass_menu_act` (mass storage, menu actions), `pass_files` (settings / reference / screenshot / CSV saves), `pass_draw`
+(band sweep). Every step is bounded; the watchdog is kicked in `pass_power` and inside the long waits.
+
+## Hot / cold flash placement (`fw/memory.x`, MCU-STRUCT)
+
+The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name pattern (rule 9), not by
+attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-core`, `regs`, `app::controls`, `ui`, `core`, `libm`, drawing,
+`Shadow::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
+0x08040000 with >= 8192 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
+`ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `fpgamap::csv`, `console_cmd` (all handlers), `console::reply`,
+`app::scpi_link`, the cold `app::controls` functions, the SCPI run (`scpi_run`) and the console FFT borrow (`fft_with`).
+A new cold module gets its pattern in the cold block of `memory.x`. `toolchain/flash/stack_frames.sh` fails when the margin
+is below 8192 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
+(`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `fpgamap::csv`, `core::fmt`) lies below it, a frame is > 1 KB
+(`main` <= 2 KB).
+
+## How the firmware talks to the FPGA
+
+The register interface is docs/46 (interface v3), the one FPGA map. The crate `regs` (`fpgamap::regs`) is generated at every
+build that changes an input: `mcu/regs/build.rs` runs `python3 -I -B mcu/regs/gen_regs.py <OUT_DIR>/regs.rs`,
+which reads `fpga/hds307s/regmap_v3.py` (no committed copy, so the MCU map is always the FPGA map of the same tree;
+the build needs python3). The firmware enables scope features only on an FPGA image whose 0xBE reads 0x53C3 and
+whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` scope_image). Write order rules (COMMIT groups, APPLY rows): docs/46 §0.
+
+## Build, test, check, package, flash
+
+Host tests (desktop):
+
+    cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw && cd ..
+
+Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;
+`/usr/bin/cargo` has no such target):
+
+    (cd mcu && ~/.cargo/bin/cargo build --release -p hds307s-fw)
+
+Output: `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` (ELF).
+
+Stack-frame + fast-flash check of the release ELF (exit 1 on a frame > 1 KB outside the allowed list, or a hot section
+ending above 0x08040000):
+
+    sh toolchain/flash/stack_frames.sh
+
+Update package (app-only `.upp` on the stock V8.8.2 header; release builds only, asserts the 0x70800 B limit):
+
+    python3 -I toolchain/package/package.py mcu/target/thumbv7em-none-eabihf/release/hds307s-fw toolchain/ext/stock/Scope.upp OUT.upp
+
+The scope's bootloader installs a package named `Scope.upp` from the user drive.
+
+Flash over SWD (ST-Link + openocd; a step with the physical device - read docs/17 and the header of
+`toolchain/flash/swd_app_flash.py` first). The real flash refuses an image without a `--dry` run of the same image in
+the last 30 minutes:
+
+    python3 -I toolchain/flash/swd_app_flash.py --dry mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
+    python3 -I toolchain/flash/swd_app_flash.py mcu/target/thumbv7em-none-eabihf/release/hds307s-fw
+
+The normal flash is a bundle (RULES H-BUNDLE: one FPGA image at SPI1 offset 0 + the app, one commit): `toolchain/flash/bundle_build.py`
+then `toolchain/flash/bundle_flash.py BUNDLE [--dry] [--slot A|B] [--app-first] [--no-bat]` (usually through
+`toolchain/flash/app_flash_tmux.sh`, see `process/next_session.md` RECIPES). Slot A (offset 0) is the power-on image and
+the one the tool writes; B (`fpgamap/src/image.rs` SLOT_B) holds the frozen failsafe golden reached through the 0x0D0000
+record (RULES 'Slot policy', V2206): the tool checks B + record CRCs around every slot-A write and writes B only with
+`--slot B --unfreeze-b`.
+
+These commands are taken from the script headers and `toolchain/README.md`; that file is the reference for the whole
+toolchain.
+
+## Test data (`mcu/testdata/`)
+
+| file | what | read by |
+|---|---|---|
+| `reported.bin` | dump of the unit's SPI0 user drive (stock FAT12 drive) | `fat`, `settings` host tests |
+| `TABLE.BIN` | the stock calibration / settings working copy from that drive | `fat`, `scope-core` / `fpgamap` (`fe.rs`, `gen.rs`, `start.rs`, `selfcal.rs`) tests |
+| `calib_master.bin` | internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs` tests, `fpgamap/tests/unit_vectors.rs` `fe_unit_vectors` |
+| `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `fpgamap/src/gen.rs` test `arb_vs_stock` |
+Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
+Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from `toolchain/testgen/` (own design; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted S4-7 D1).
+Stock-derived data (`awgu/`) came from emulating the stock firmware; the front-end emulator generators are
+removed (FE-GOLDEN D9): the front end is checked against the unit instead. `fpgamap/tests/vectors/fe_*.txt` = unit records of
+`work/main/fe_unit.py` (settings read back, gen stimulus, `SHADOWM?` numbers, raw codes, the `FE?` words, the `SCAL?` correction);
+host test `fe_unit_vectors` (`fpgamap/tests/unit_vectors.rs`) re-judges each row's D3 bound and asserts `front_end(selfcal::corrected(master, correction),
+settings)` == the row's `FE?` words. `../tools/rtl/gen/awg_fwtables.py` (stock arb tables) stays outside `hds307s/` as reference:
+nothing in `hds307s/` runs stock code.
+
+## Reference waveforms R1-R4 (`SYSTEM/NREF.BIN`)
+
+- File: 4 x 4096 B clusters on the user drive, cluster n = slot R(n+1); made only at boot before USB starts (zeroed =
+  all empty), later only in-place cluster rewrites on a user Save. No A/B copy: a torn slot fails its CRC = empty.
+- Slot record (LE, `fpgamap::refwave`): 0..4 "NREF", 4..6 version, 6 source channel, 7 V/div index, 8 time/div index,
+  9 probe index, 10..610 the 300 column words `{top, bottom}` (FPGA REF layer word), 610..614 CRC-32 of 0..610, rest 0xFF.
+- Display = a call, not a state: On loads the slot from the file and uploads it to the FPGA REF RAM (empty slot -> Off +
+  "R<n>: No waveform saved"); Off = one ref_show write. Every slot is Off at boot and after every FPGA image load; the
+  MCU keeps no REF word copy (the file is the copy, `mcu/fw/src/ref_io.rs`).
+
+## Rules the code enforces
+
+- Architecture gate: `sh toolchain/check/mcu_arch.sh` (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
+  `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, no `link_section` where
+  `memory.x` has a pattern); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
+- Flash size: the app must fit 0x70800 B (`package.py` asserts it); the hot section must end below 0x08040000
+  (`stack_frames.sh`).
+- Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
+  `stack_frames.sh`, which also checks the stack total). The stack lies below the statics: an overflow never reaches them.
+- Device-facing names: USB product string "HDS307S newmcu rescue" and `*IDN?` = `OWON,HDS307S,<serial>,newmcu-<version>`
+  (docs/16) are product names; host tools match them.

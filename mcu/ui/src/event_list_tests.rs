@@ -1,0 +1,198 @@
+//! Host tests of the decode event list table (event_list.rs): rows, the inverted selection, red faults, the states
+//! without a page, and the arrow keys of the open list (Menu::key). Rendered through `tests::image`.
+extern crate std;
+use crate::draw::{Area, CELL_H};
+use crate::event_list::{draw, ListView, PANEL, ROWS, ROW0_TOP};
+use crate::menu::{Act, Event, Key};
+use crate::menu_harness::Menu;
+use crate::{stock, Code};
+use fpgamap::decode_job::Page;
+use fpgamap::decode_menu::{self, DecodeItem};
+use fpgamap::decode_table::Cursor;
+use fpgamap::decode_uart::{Entry, Fault};
+
+const RATE: u32 = 1_000_000;
+
+/// 12 UART entries of one byte each, sample 100 apart; entry 2 has a framing fault, entry 10 a parity fault.
+fn entries() -> std::vec::Vec<Entry> {
+    (0..12u32)
+        .map(|i| {
+            let fault = match i {
+                2 => Fault::Framing,
+                10 => Fault::Parity,
+                _ => Fault::None,
+            };
+            Entry::uart(100 * i + 50, 100 * i + 90, 0x41 + i as u8, fault)
+        })
+        .collect()
+}
+
+fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
+    ListView {
+        options: decode_menu::DEFAULT | 1, // on, Hex
+        cursor: Cursor { sel },
+        page,
+        trig_sample: 500,
+        rate_milli_sps: RATE as u64 * 1000,
+    }
+}
+
+fn page(es: &[Entry], total: u16) -> Page<'_> {
+    Page { first: 0, entries: es, total, sample_rate: RATE, offset: 0 }
+}
+
+fn render(v: &ListView<'_>) -> std::boxed::Box<crate::Image> {
+    crate::tests::image(|b| {
+        b.clear(Code::KEY);
+        draw(b, v);
+    })
+}
+
+fn row(r: usize) -> Area {
+    let y0 = ROW0_TOP + r as i32 * CELL_H;
+    Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0, y1: y0 + CELL_H - 1 }
+}
+
+fn count(img: &crate::Image, a: Area, c: Code) -> usize {
+    (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as usize, y as usize) == c).count()
+}
+
+/// The rows: the selected one is a white bar (dark text), the others sit on the panel colour with white text, a fault
+/// entry is red; the first ROWS entries show, the title carries "1/12  Page 1/1".
+#[test]
+fn rows_selection_and_faults() {
+    let es = entries();
+    let img = render(&view(Some(page(&es, 12)), 0));
+    let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
+    assert_eq!(edge(0), Code::WHITE, "selected row = white bar");
+    for r in 1..ROWS {
+        assert_eq!(edge(r), stock::PANEL, "row {r} on the panel colour");
+    }
+    assert!(count(&img, row(0), Code::BLACK) > 8, "dark text on the bar");
+    assert!(count(&img, row(1), Code::WHITE) > 8, "white text, row 1");
+    assert_eq!(count(&img, row(1), stock::RED), 0, "row 1 has no fault");
+    assert!(count(&img, row(2), stock::RED) > 8, "framing fault in red");
+    assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
+    // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
+    assert_eq!(img.get((PANEL.x1 - 2) as usize, (row(ROWS - 1).y1 + 1 + CELL_H) as usize), Code::KEY, "nothing below the panel");
+}
+
+/// A selected fault row: red text on the white bar; the screen moves in whole screens (entry 10 = the second screen's
+/// row 2, entry 8 on top).
+#[test]
+fn selected_fault_and_the_second_screen() {
+    let es = entries();
+    let img = render(&view(Some(page(&es, 12)), 10));
+    let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
+    assert_eq!(edge(2), Code::WHITE, "entry 10 = row 2 of the screen from entry 8");
+    assert_eq!(edge(0), stock::PANEL);
+    assert!(count(&img, row(2), stock::RED) > 8, "parity fault, red on the bar");
+    // entries 8 .. 11 fill rows 0 .. 3, rows 4.. are empty panel
+    assert!(count(&img, row(3), Code::WHITE) > 8);
+    assert_eq!(count(&img, row(4), Code::WHITE), 0, "no 13th entry");
+}
+
+/// While the job re-decodes for another page: "Decoding..." (orange) and no row; no frames: the grey line.
+#[test]
+fn decoding_and_empty_states() {
+    let es = entries();
+    let img = render(&view(None, 3));
+    assert!(count(&img, row(0), stock::ORANGE) > 8, "Decoding...");
+    assert_eq!(img.get((PANEL.x1 - 2) as usize, (row(3).y0 + 1) as usize), stock::PANEL, "no selection bar");
+    let img = render(&view(Some(page(&es[..0], 0)), 0));
+    assert!(count(&img, row(0), stock::LIGHT_GREY) > 8, "No frames decoded");
+    assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
+}
+
+/// Different times give different pixels in the Time column (the trigger at sample 500: entry 0 at -450 us, entry 11
+/// at +640 us); the Data column follows the Format (Hex "41" vs Dec "65").
+#[test]
+fn time_and_format_columns_change_the_pixels() {
+    let es = entries();
+    let a = render(&view(Some(page(&es, 12)), 0));
+    let mut v = view(Some(page(&es, 12)), 0);
+    v.options = DecodeItem::Format.put(v.options, 2);
+    let b = render(&v);
+    let differs = |x: &crate::Image, y: &crate::Image| {
+        (PANEL.y0..=PANEL.y1).any(|yy| (PANEL.x0..=PANEL.x1).any(|xx| x.get(xx as usize, yy as usize) != y.get(xx as usize, yy as usize)))
+    };
+    assert!(differs(&a, &b), "Dec differs from Hex");
+}
+
+fn press(m: &mut Menu, keys: &[Key]) -> Event {
+    static T: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+    let mut ev = Event::Ignored;
+    for k in keys {
+        ev = m.key(*k, T.fetch_add(10_000, core::sync::atomic::Ordering::Relaxed));
+    }
+    ev
+}
+
+/// Decode page 2 List On: the arrows are table keys (Up / Down row, Left / Right page, Left+Right jump), also with the
+/// menu closed; with List off they are not.
+#[test]
+fn arrows_move_the_table_with_list_on() {
+    let mut m = Menu::new();
+    // Measure, F4 (next page), F1 Decode: F1 UART on, page 2 (F4 = Next), F2 = List
+    press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4]);
+    assert!(!m.user.decode_list());
+    assert_ne!(press(&mut m, &[Key::Down]), Event::Do(Act::ListDown), "List off: not a table key");
+    press(&mut m, &[Key::F2]);
+    assert!(m.user.decode_list());
+    assert_eq!(press(&mut m, &[Key::Down]), Event::Do(Act::ListDown));
+    assert_eq!(press(&mut m, &[Key::Up]), Event::Do(Act::ListUp));
+    assert_eq!(press(&mut m, &[Key::Left]), Event::Do(Act::ListPageUp));
+    assert_eq!(press(&mut m, &[Key::Right]), Event::Do(Act::ListPageDown));
+    assert_eq!(press(&mut m, &[Key::LeftRight]), Event::Do(Act::ListJump));
+    // menu closed: still the table's
+    press(&mut m, &[Key::Return, Key::Return]);
+    assert!(!m.is_open());
+    assert_eq!(press(&mut m, &[Key::Down]), Event::Do(Act::ListDown));
+    // the cursor itself is the owner's (fw list_act): the menu keeps what it is given
+    m.menu.set_list_cursor(Cursor { sel: 300 });
+    assert_eq!(m.menu.list_cursor().sel, 300);
+    assert_eq!(m.menu.list_cursor().page() as usize, 300 / fpgamap::decode_list::MAX_ENTRIES);
+}
+
+/// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done page, the scope screen in
+/// RUN draws no table (the panel rows equal those of List Off: the bus row only), held (the STOP marker) draws it; the
+/// redraw key follows (screen::Drawn::decode): RUN <-> STOP dirties every band of the panel. The cursor is the menu's
+/// and stays as it was (the next held record shows the same selection).
+#[test]
+fn table_only_over_a_held_record() {
+    use crate::screen::{self, Decoded, Overlay, Screen};
+    let mut on = Menu::new();
+    press(&mut on, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return]);
+    assert!(on.user.decode_list() && !on.is_open());
+    on.menu.set_list_cursor(Cursor { sel: 3 });
+    let mut off = Menu::new();
+    press(&mut off, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::Return, Key::Return]);
+    assert!(!off.user.decode_list() && decode_menu::is_on(off.user.decode()) && !off.is_open());
+    let es = entries();
+    let fx = crate::fixture::Fixture::default();
+    let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };
+    let v_on = Screen { decode, ..fx.screen(screen::Page::Scope, &on.menu, &on.user, Overlay::None) };
+    let v_off = Screen { decode, ..fx.screen(screen::Page::Scope, &off.menu, &off.user, Overlay::None) };
+    let shot = |v: &Screen<'_>, held: bool| crate::tests::image(|b| screen::draw(b, v, held));
+    let panel_px = |img: &crate::Image| {
+        (PANEL.y0..=PANEL.y1).flat_map(|y| (0..crate::WIDTH).map(move |x| (x, y as usize))).map(|(x, y)| img.get(x, y)).collect::<std::vec::Vec<_>>()
+    };
+    let inner = Area { x0: PANEL.x0 + 1, x1: PANEL.x1 - 1, y0: PANEL.y0 + 1, y1: ROW0_TOP - 2 };
+    // RUN: the panel rows as with List Off, no panel fill
+    let (run_on, run_off) = (shot(&v_on, false), shot(&v_off, false));
+    assert!(panel_px(&run_on) == panel_px(&run_off), "RUN draws no event list table");
+    // held: the opaque panel with the title over the plot
+    let (held_on, held_off) = (shot(&v_on, true), shot(&v_off, true));
+    assert!(panel_px(&held_on) != panel_px(&held_off), "held draws the table");
+    assert!(count(&held_on, inner, stock::PANEL) > count(&run_on, inner, stock::PANEL) + 1000, "the panel fill is drawn when held");
+    // not running (no acquisition setup): no held record, no table
+    let idle = Screen { running: false, ..v_on };
+    assert!(panel_px(&shot(&idle, true)) == panel_px(&shot(&Screen { running: false, ..v_off }, true)));
+    // the redraw: RUN <-> STOP repaints the panel bands with List On (the table appears / goes)
+    let panel = crate::band_mask(PANEL.y0, PANEL.y1);
+    let (run, held) = (screen::Drawn::of(&v_on, false), screen::Drawn::of(&v_on, true));
+    assert_eq!(screen::dirty(&run, &held) & panel, panel, "RUN -> STOP: the table drawn");
+    assert_eq!(screen::dirty(&held, &run) & panel, panel, "STOP -> RUN: the table taken away");
+    // the cursor is kept across RUN (the menu's, untouched by the screen)
+    assert_eq!(on.menu.list_cursor().sel, 3);
+}

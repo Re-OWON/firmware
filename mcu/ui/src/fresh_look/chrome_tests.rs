@@ -1,0 +1,747 @@
+//! Tests pinning the fresh look's geometry and colours (test rule: file-gated to the default build, lib.rs).
+
+extern crate std;
+use crate::tests::image;
+use crate::*;
+
+/// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
+#[test]
+fn roll_hides_the_trigger_markers() {
+    use crate::main_screen::{draw, MainView, STOCK_REFERENCE};
+    let on = image(|b| draw(b, &STOCK_REFERENCE));
+    let off = image(|b| draw(b, &MainView { trig_pos_shown: false, ..STOCK_REFERENCE }));
+    let (t, k) = (STOCK_REFERENCE.trig_time_col as usize, STOCK_REFERENCE.trig_col_bar as usize);
+    assert_eq!(on.get(t, 24), carbon::ORANGE);
+    assert_eq!(on.get(k, 6), carbon::ORANGE);
+    assert_ne!(off.get(t, 24), carbon::ORANGE);
+    assert_ne!(off.get(k, 6), carbon::ORANGE);
+    // The edge icon's arrowhead sits on the vertical (TRIG cell: icon at (244, 226); rising rows
+    // y+3 / y+4 / y+5 of widths 1 / 3 / 5, falling mirrored): col 245 = x+1 is inked on row y+5 rising, row y+4 falling
+    let falling = image(|b| draw(b, &MainView { rising: false, ..STOCK_REFERENCE }));
+    // The edge icon is in the trigger source colour (STOCK_REFERENCE: CH1), not ORANGE
+    assert_eq!((falling.get(245, 230), falling.get(245, 231)), (carbon::CH1, carbon::GROUND), "falling arrowhead");
+    assert_eq!((on.get(245, 230), on.get(245, 231)), (carbon::GROUND, carbon::CH1), "rising arrowhead");
+    // The WAIT pill (STOCK_REFERENCE) is outlined: ORANGE border, cut corners, GROUND inside
+    for (x, y) in [(2, 9), (41, 9), (20, 2)] {
+        assert_eq!(on.get(x, y), carbon::ORANGE, "wait pill border ({x}, {y})");
+    }
+    for (x, y) in [(2, 2), (41, 16), (3, 3)] {
+        assert_eq!(on.get(x, y), carbon::GROUND, "wait pill corner / inside ({x}, {y})");
+    }
+}
+
+/// Focus (design.md 3.1.1) in the fresh look: the focused status cell body is filled with its identity colour, the
+/// others stay GROUND; HOR / TRIG focus also chip the delay (identity colour).
+#[test]
+fn focus_fills_exactly_its_cell() {
+    use crate::main_screen::focus_demo;
+    use fpgamap::focus::Focus;
+    // one body pixel without text per cell (x0 + 76, row 238) and the delay chip (227, 3)
+    let probe = |f: Focus| {
+        let img = image(|b| focus_demo(b, f));
+        ([1usize, 81, 161, 241].map(|x0| img.get(x0 + 76, 238)), img.get(227, 3))
+    };
+    let g = carbon::GROUND;
+    assert_eq!(probe(Focus::Channel(0)), ([carbon::CH1, g, g, g], g));
+    assert_eq!(probe(Focus::Channel(1)), ([g, carbon::CH2, g, g], g));
+    assert_eq!(probe(Focus::Fft), ([g, carbon::CH2, g, g], g));
+    assert_eq!(probe(Focus::Horizontal), ([g, g, carbon::GREY2, g], carbon::GREY2));
+    assert_eq!(probe(Focus::Trigger), ([g, g, g, carbon::ORANGE], carbon::ORANGE));
+    assert_eq!(probe(Focus::Cursor), ([g, g, g, g], g));
+    // One focus colour per cell role, the focused cell body (cell 2 HOR, cell 3 TRIG) == its delay chip
+    for (f, cell) in [(Focus::Horizontal, 2), (Focus::Trigger, 3)] {
+        let (bodies, chip) = probe(f);
+        assert_eq!(bodies[cell], chip, "{f:?}: focused cell body == delay chip");
+    }
+    // The focused CH cell keeps its tag in the identity colour on a GROUND box (cols x0+2..=x0+10,
+    // rows y0+4..=y0+16, x0 = 1, y0 = 221), the value stays black; the tag ink of "1" / "2" / "M" is centred inside the
+    // box with one blank box column each side (cols x0+3..=x0+9)
+    let img = image(|b| focus_demo(b, Focus::Channel(0)));
+    assert_eq!(img.get(1 + 2, 221 + 4), g, "tag box corner");
+    let tag_ink = (1 + 2..=1 + 10).flat_map(|x| (221 + 4..=221 + 16).map(move |y| (x, y))).filter(|&(x, y)| img.get(x, y) == carbon::CH1).count();
+    assert!(tag_ink >= 1, "CH1 tag ink inside the box");
+    // The focused TRIG cell (x0 = 241) keeps its edge icon in the source colour on the same GROUND box
+    let img = image(|b| focus_demo(b, Focus::Trigger));
+    assert_eq!(img.get(241 + 2, 221 + 4), g, "TRIG edge icon box corner");
+    let icon_ink = (241 + 2..=241 + 10).flat_map(|x| (221 + 4..=221 + 16).map(move |y| (x, y))).filter(|&(x, y)| img.get(x, y) == carbon::CH1).count();
+    assert!(icon_ink >= 1, "CH1 edge icon ink inside the box");
+    for tag in ["1", "2", crate::main_screen::MATH_TAG] {
+        let pen = crate::main_chrome::tab_tag_pen(crate::face::T2.s, tag, (2, 10));
+        let (lo, hi) = crate::main_chrome::ink_cols(crate::face::T2.s, tag);
+        assert!(pen + lo >= 3 && pen + hi <= 9, "tag {tag:?} ink {}..={} within x0+3..=x0+9", pen + lo, pen + hi);
+    }
+}
+
+/// Slot fit (A1b asserted): the widest text of every formatted slot of the fresh chrome
+/// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
+/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_parts`, two tiers: M number + S unit, whole
+/// S text; the unit is smaller than the number, user 12-17). Every
+/// overflow is printed one per line (`SLOT-FIT overflow ...`, `cargo test -- --nocapture`), then the count is asserted
+/// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
+#[test]
+fn slot_fit_records_overflows() {
+    use crate::face::T2;
+    use crate::main_screen::{chrome3, look_eng4, timebase_text};
+    use crate::text::Text24;
+    use std::collections::BTreeMap;
+    use std::string::String;
+    use std::vec::Vec;
+
+    struct Slot {
+        name: &'static str,
+        face: &'static crate::face::PFont,
+        /// Pen start and last column of the slot (columns relative to the cell for the status cells, as the chrome draws them).
+        lo: i32,
+        hi: i32,
+        /// Drawn through `main_chrome::value_parts` (M number + S unit; the whole S text when that split overflows).
+        split: bool,
+        shapes: BTreeMap<String, (i32, String)>,
+    }
+    let slot = |name, face, lo, hi, split| Slot { name, face, lo, hi, split, shapes: BTreeMap::new() };
+    let (level_lo, level_hi) = crate::main_chrome::LEVEL_SLOT;
+    let (scale_lo, hor_lo) = (crate::main_chrome::SCALE_X, crate::main_chrome::HOR_VALUE_X);
+    let mut slots = [
+        // the channel V/div scale ends before the coupling icon (x0+64)
+        slot("scale x0+12..x0+63", T2.m, scale_lo, scale_lo + crate::main_chrome::SCALE_ROOM - 1, true),
+        slot("level x0+12..x0+61", T2.m, level_lo, level_hi, true),
+        slot("rate 46..97", T2.s, 46, 97, false),
+        slot("delay 235..282", T2.s, 235, 282, false),
+        // the timebase ends at x0+60, clear of the "Sa" tag at x0+62
+        slot("timebase x0+14..x0+60", T2.m, hor_lo, hor_lo + crate::main_chrome::HOR_VALUE_ROOM - 1, true),
+        // the Math trace's scale: no coupling icon, so its slot runs to the cell end x0+77 (`cell_x`)
+        slot("math scale x0+12..x0+77", T2.m, scale_lo, scale_lo + crate::main_chrome::MATH_SCALE_ROOM - 1, true),
+    ];
+    let mut put = |k: usize, text: &str| {
+        let s = &mut slots[k];
+        // A glyphless character or a touching pair panics
+        let w = if s.split {
+            let (number, unit) = crate::main_chrome::value_parts(text, s.hi - s.lo + 1);
+            crate::face_clean::assert_text(T2.m, number);
+            if !unit.is_empty() {
+                crate::face_clean::assert_text(T2.s, unit);
+            }
+            T2.m.width(number) + T2.s.width(unit)
+        } else {
+            crate::face_clean::assert_text(s.face, text);
+            s.face.width(text)
+        };
+        let shape: String = text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
+        let e = s.shapes.entry(shape).or_insert((-1, String::new()));
+        if w > e.0 {
+            *e = (w, text.into());
+        }
+    };
+    let e3 = |v: i64, exp: i32, unit: &str| {
+        let mut t = Text24::new();
+        let _ = chrome3(&mut t, v, exp, unit);
+        String::from(t.as_str())
+    };
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    // scale: the probe-tip V/div (1X, 10X); Math scales (Add / Sub: the coarser lane; Mul: the product, V^2)
+    for &v in &vdivs {
+        for p in [1u64, 10] {
+            put(0, &e3((v * p) as i64, -6, "V"));
+            for &w in &vdivs {
+                for q in [1u64, 10] {
+                    put(5, &e3((v.max(w * q / p.max(1)) * p) as i64, -6, "V"));
+                    put(5, &e3((v * p * w * q) as i64, -12, "V^2"));
+                }
+            }
+        }
+    }
+    // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen position) of 25 per
+    // division x V/div x probe, negative with its minus sign
+    for &v in &vdivs {
+        for p in [1i64, 10] {
+            for px in -250i64..=250 {
+                put(1, &e3(px * (v as i64) * p / 25, -6, "V"));
+            }
+        }
+    }
+    // sample rate: every used rate divider (the interleave index at twice the clock rate)
+    for i in 0..fpgamap::acq::RATE_DIV.len() {
+        let div = fpgamap::acq::RATE_DIV[i] as u64;
+        if div != 0 {
+            let per_clk = if i as u8 == fpgamap::acq::RATE_INTERLEAVE { 2 } else { 1 };
+            let mut t = Text24::new();
+            let _ = chrome3(&mut t, (125_000_000_000 * per_clk / div) as i64, -3, "Sa/s");
+            put(2, t.as_str());
+        }
+    }
+    // trigger delay: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e = 0..=14 (up to 1e18 ps)
+    for e in 0..=14u32 {
+        for m in 1i64..=9999 {
+            for sign in [1i64, -1] {
+                let mut t = Text24::new();
+                let _ = look_eng4(&mut t, sign * m * 10i64.pow(e), -12, "s");
+                put(3, t.as_str());
+            }
+        }
+    }
+    for label in fpgamap::acq::TB_LABEL {
+        // the label as `live` writes it (`timebase_text`: the look's micro)
+        let mut t = Text24::new();
+        let _ = timebase_text(&mut t, label);
+        let l = t.as_str();
+        put(4, l);
+        // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62); measured
+        // as drawn (M number + S unit)
+        let (number, unit) = crate::main_chrome::value_parts(l, crate::main_chrome::HOR_VALUE_ROOM);
+        let end = crate::main_chrome::HOR_VALUE_X + T2.m.width(number) + T2.s.width(unit);
+        assert!(end <= 60 + 1, "timebase label {l:?} ends at x0+{} > x0+60", end - 1);
+    }
+    let mut n = 0;
+    for s in &slots {
+        let room = s.hi - s.lo + 1;
+        let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
+        std::println!("SLOT-FIT {} room {} widest {} shapes {}", s.name, room, widest, s.shapes.len());
+        for (shape, (w, text)) in &s.shapes {
+            if *w > room {
+                n += 1;
+                std::println!("SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {}", s.name, text, shape, w, room, w - room);
+            }
+        }
+    }
+    std::println!("SLOT-FIT overflows {n}");
+    assert_eq!(n, 0, "SLOT-FIT overflows (see the SLOT-FIT overflow lines with --nocapture)");
+}
+
+/// The live input of the marker tests: CH1 and CH2 on at `pos`, trigger on `src` at `level` px, 10 V/div.
+fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::LiveInput {
+    use crate::main_screen::{Coupling, LiveChannel, LiveInput, PowerInput};
+    let ch = |pos_px| LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 10_000_000, amp: false, pos_px };
+    LiveInput {
+        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_lp: false,
+        ets: fpgamap::hold::EtsState::Off,
+        running: true,
+        stopped: false,
+        auto_sweep: true,
+        single: false,
+        triggered: false,
+        roll: false,
+        tb_label: "500us",
+        ch: [ch(pos[0]), ch(pos[1])],
+        rate_milli_sps: 250_000_000,
+        trig_source: src,
+        rising: true,
+        trig_level_px: level,
+        trig_ac: false,
+        trig_mean_px: 0,
+        focus: fpgamap::focus::Focus::Channel(0),
+        h_pos_ps: 0,
+        tb_ps: 500_000_000,
+        record: (4000, 499, 3000),
+        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        math: None,
+    }
+}
+
+/// .1 (F3): through `main_screen::live` + `draw`, every channel position and the trigger level at
+/// both clamp ends (top and bottom, either trigger source): no zero or level marker pixel in the marker columns (0..=9,
+/// 311..=319) outside the plot rows 19..=220, and the marker reaches the clamp end (its tab on the first / last trace
+/// row). Marker pixels = the pixels that differ from the same view with every marker at the screen centre.
+#[test]
+fn markers_stay_in_the_plot_at_both_clamp_ends() {
+    use crate::cursor::{ROW_MAX, ROW_MIN};
+    use crate::draw::KEY_AREA;
+    use crate::main_screen::{draw, live, LiveText, MainView, TextBlocks};
+    const FAR: i32 = 10_000;
+    let mut t = LiveText::new();
+    let mut checked = 0;
+    for pos0 in [-FAR, FAR] {
+        for pos1 in [-FAR, FAR] {
+            for src in 0..2usize {
+                for level in [-2 * FAR, 2 * FAR] {
+                    let v = live(&marker_input([pos0, pos1], src, level), &mut t, TextBlocks::ALL);
+                    let mut centred = MainView { trig_level_row: 120, ..v };
+                    for ch in &mut centred.ch {
+                        ch.zero_row = 120;
+                    }
+                    let (img, reference) = (image(|b| draw(b, &v)), image(|b| draw(b, &centred)));
+                    for x in (0..=9).chain(311..=319) {
+                        for y in (0..KEY_AREA.y0).chain(KEY_AREA.y1 + 1..240) {
+                            assert_eq!(img.get(x as usize, y as usize), reference.get(x as usize, y as usize),
+                                "marker pixel ({x}, {y}) outside the plot: pos {pos0} {pos1} src {src} level {level}");
+                        }
+                    }
+                    // each marker's tab reaches its clamp end: CH zero tab col 0, level tab col 319
+                    let end = |p: i32| if p > 0 { ROW_MIN } else { ROW_MAX };
+                    // (both at the same end: the tabs stack, CH1 above CH2, so the outer tab reaches
+                    // the end and the other sits one tab pitch inside it)
+                    let pitch = 2 * crate::main_chrome::ZERO_MARKER_HALF + 1;
+                    let (row0, row1) = match (pos0 == pos1, pos0 > 0) {
+                        (false, _) => (end(pos0), end(pos1)),
+                        (true, true) => (ROW_MIN, ROW_MIN + pitch),
+                        (true, false) => (ROW_MAX - pitch, ROW_MAX),
+                    };
+                    assert_eq!(img.get(0, row0 as usize), carbon::CH1, "CH1 tab at its clamp end");
+                    assert_eq!(img.get(0, row1 as usize), carbon::CH2, "CH2 tab at its clamp end");
+                    assert_eq!(img.get(319, end(level) as usize), carbon::ORANGE, "level tab at its clamp end");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 16);
+}
+
+/// .2 (F6), every CH tag ("1", "2", the Math "M") inks only cols 1..=7 of its zero marker
+/// (tag ink = the pixels that differ from the same marker with a blank tag); the "M" ink spans exactly cols 1..=7 and
+/// cols 0 and 8 hold the channel colour on every "M" ink row (a blank column each side of the glyph, inside the marker).
+#[test]
+fn zero_marker_tag_ink_inside_the_tab() {
+    use crate::main_screen::{draw, live, LiveText, TextBlocks, MATH_TAG};
+    let mut t = LiveText::new();
+    let v = live(&marker_input([0, 0], 0, 25), &mut t, TextBlocks::ALL);
+    // both zero rows are equal, so the tabs are stacked: CH2's tab centre is the zero row + 6 (ZERO_TAB_PITCH 11, gap 0)
+    let tab_row = v.ch[1].zero_row + 6;
+    for tag in ["1", "2", MATH_TAG] {
+        let mut tagged = v;
+        tagged.ch[1].tag = tag;
+        let mut blank = v;
+        blank.ch[1].tag = " ";
+        let (img, reference) = (image(|b| draw(b, &tagged)), image(|b| draw(b, &blank)));
+        let (mut ink, mut lo, mut hi) = (0, usize::MAX, 0);
+        for y in (tab_row - 8) as usize..=(tab_row + 8) as usize {
+            let mut ink_row = false;
+            for x in 0..20usize {
+                if img.get(x, y) != reference.get(x, y) {
+                    assert!((1..=7).contains(&x), "tag {tag:?} ink at col {x} outside the cols 1..=7");
+                    (ink, lo, hi, ink_row) = (ink + 1, lo.min(x), hi.max(x), true);
+                }
+            }
+            if ink_row && tag == MATH_TAG {
+                for x in [0, 8] {
+                    assert_eq!(img.get(x, y), carbon::CH2, "\"M\" ink row {y}: col {x} is the channel colour");
+                }
+            }
+        }
+        assert!(ink > 0, "tag {tag:?} draws ink");
+        if tag == MATH_TAG {
+            assert_eq!((lo, hi), (1, 7), "\"M\" ink spans cols 1..=7");
+        }
+    }
+    // The level marker's "T" (7 columns, H1 S) inks cols 312..=318 of the tab 312..=319,
+    // so col 319 is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows level-4..=level+4, the cut corners
+    // rows level-5 and level+5 only: the frame line pixel is not orange); both sides of the T are ORANGE on the T's top-bar row.
+    let img = image(|b| draw(b, &v));
+    let level = v.trig_level_row;
+    let orange = |x: i32, y: i32| img.get(x as usize, y as usize) == carbon::ORANGE;
+    let ink_rows: std::vec::Vec<i32> = (level - 5..=level + 5).filter(|&y| (312..=318).any(|x| !orange(x, y))).collect();
+    let (top, bottom) = (*ink_rows.first().expect("level tag ink"), *ink_rows.last().unwrap());
+    for y in level - 5..=level + 5 {
+        assert!(orange(319, y), "tab col 319 row {y} not orange (blank column right of the T)");
+        assert_eq!(orange(311, y), (level - 4..=level + 4).contains(&y), "pointer col 311 row {y}");
+        for x in (310..=311).filter(|&x| !(x == 311 && (level - 4..=level + 4).contains(&y))) {
+            assert!(!orange(x, y), "col {x} row {y} orange outside the pointer");
+        }
+        assert!(orange(312, y) || ink_rows.contains(&y), "tab col 312 row {y}");
+    }
+    let ink_cols: std::vec::Vec<i32> = (310..=319).filter(|&x| (level - 5..=level + 5).any(|y| !orange(x, y) && orange(319, y) && (312..=318).contains(&x))).collect();
+    assert_eq!((*ink_cols.first().unwrap(), *ink_cols.last().unwrap()), (312, 318), "T ink cols {ink_cols:?}");
+    assert!(orange(311, top) && orange(319, top), "T top-bar row {top}: both sides of the T orange");
+    assert!((level - 4..=level + 4).contains(&top) && (level - 4..=level + 4).contains(&bottom), "T rows {top}..={bottom} inside the pointer rows");
+    // The host AC-coupling mask uses LEVEL_MARKER_COLS; every marker column lies inside it, and its ends are drawn.
+    let (c0, c1) = crate::main_chrome::LEVEL_MARKER_COLS;
+    let cols: std::vec::Vec<i32> = (300..=319).filter(|&x| (level - 5..=level + 5).any(|y| orange(x, y))).collect();
+    assert_eq!((cols[0], *cols.last().unwrap()), (c0, c1), "level marker cols {cols:?} vs LEVEL_MARKER_COLS");
+}
+
+///  (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm of the zero texts):
+/// the fresh chrome unit rule, number + prefix + unit with no gap and micro = U+03BC, through `live()` for the chrome
+/// texts (scale, level, rate, delay, timebase) and the Math scale (lower-case kilo).
+/// (user 12-17 "The V next to the number looks too Big"): the bottom status cells draw the number in the M face and the
+/// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
+/// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
+#[test]
+fn fresh_chrome_unit_rule() {
+    use crate::main_screen::{draw, live, LiveText, MainView, Pill, TextBlocks};
+    let mut inp = marker_input([0, 0], 0, 25);
+    inp.ch[0].vdiv_uv = 1_000_000;
+    let mut t = LiveText::new();
+    let texts = |inp: &crate::main_screen::LiveInput, t: &mut LiveText| {
+        let v = live(inp, t, TextBlocks::ALL);
+        [v.ch[0].scale, v.trig_level, v.sample_rate, v.trig_delay, v.timebase].map(std::string::String::from)
+    };
+    // (V/div uV, level px, rate mSa/s, delay ps) -> [scale, level, rate, delay, timebase]
+    let table: [((u64, i32, u64, i64), [&str; 5]); 5] = [
+        ((1_000_000, 25, 250_000_000, 0), ["1.00V", "1.00V", "250kSa/s", "0.000s", "500μs"]),
+        ((1_000_000, 10, 250_000_000, 500_000_000), ["1.00V", "400mV", "250kSa/s", "500.0μs", "500μs"]),
+        ((1_000_000, 0, 1_250_000_000, -1_000_000_000), ["1.00V", "0.00V", "1.25MSa/s", "-1.000ms", "500μs"]),
+        ((10_000_000, -25, 250_000, 2_500_000_000_000), ["10.0V", "-10.0V", "250Sa/s", "2.500s", "500μs"]),
+        ((500_000, 5, 250_000_000, 40_000_000), ["500mV", "100mV", "250kSa/s", "40.00μs", "500μs"]),
+    ];
+    for ((vdiv, level, rate, delay), want) in table {
+        inp.ch[0].vdiv_uv = vdiv;
+        (inp.trig_level_px, inp.rate_milli_sps, inp.h_pos_ps) = (level, rate, delay);
+        assert_eq!(texts(&inp, &mut t), want.map(std::string::String::from), "vdiv {vdiv} level {level} rate {rate} delay {delay}");
+    }
+    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2, in the CH2 chrome box and in `math_scale_text`.
+    inp.math = Some(fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000));
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).ch[1].scale, "10.0kV^2");
+    let mut m = crate::text::Text24::new();
+    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000)).unwrap();
+    assert_eq!(m.as_str(), "10.0kV^2");
+    // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
+    use crate::face::{self, T2};
+    use crate::main_chrome::{value_parts, HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
+    let level_room = LEVEL_SLOT.1 - LEVEL_SLOT.0 + 1;
+    assert_eq!(value_parts("1.00V", SCALE_ROOM), ("1.00", "V"));
+    assert_eq!(value_parts("500μs", HOR_VALUE_ROOM), ("500", "μs"));
+    assert_eq!(value_parts("400mV", level_room), ("400", "mV"));
+    inp.ch[0].vdiv_uv = 1_000_000;
+    (inp.trig_level_px, inp.rate_milli_sps, inp.h_pos_ps) = (10, 250_000_000, 0);
+    inp.focus = fpgamap::focus::Focus::Cursor; // no focused cell: the values are drawn in white on GROUND
+    let v = live(&inp, &mut t, TextBlocks::ALL);
+    assert_eq!((v.ch[0].scale, v.timebase, v.trig_level), ("1.00V", "500μs", "400mV"));
+    let view = image(|b| draw(b, &v));
+    let base = |y0: i32| y0 + 15; // m_base of the cells at row 221
+    // (cell x0, slot start, text, room): CH1 scale, HOR timebase, TRIG level
+    for (x0, lo, text, room) in [(1, SCALE_X, "1.00V", SCALE_ROOM), (161, HOR_VALUE_X, "500μs", HOR_VALUE_ROOM), (241, LEVEL_SLOT.0, "400mV", level_room)] {
+        let (number, unit) = value_parts(text, room);
+        let pen = x0 + lo + T2.m.width(number);
+        let reference = image(|f| {
+            face::text(f, T2.s, unit, pen, base(221), Code::WHITE);
+        });
+        let as_m = image(|f| {
+            face::text(f, T2.m, unit, pen, base(221), Code::WHITE);
+        });
+        let (mut ink, mut m_differs) = (0, false);
+        for x in pen..pen + T2.s.width(unit) {
+            for y in 221..240 {
+                let white = |i: &crate::Image| i.get(x as usize, y as usize) == Code::WHITE;
+                assert_eq!(white(&view), white(&reference), "{text:?} unit pixel ({x}, {y}) is not the S face");
+                ink += white(&reference) as usize;
+                m_differs |= white(&as_m) != white(&reference);
+            }
+        }
+        assert!(ink > 0 && m_differs, "{text:?} unit ink {ink}: S reference must carry ink and differ from the M face");
+    }
+    // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
+    let img = image(|b| draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::STOCK_REFERENCE }));
+    let ink: std::vec::Vec<i32> = (2..=41).filter(|&x| (3..=15).any(|y| img.get(x as usize, y as usize) != carbon::GREEN)).collect();
+    let (first, last) = (*ink.first().expect("pill ink"), *ink.last().unwrap());
+    assert_eq!((first - 2, 41 - last), (8, 8), "Auto ink cols {first}..={last} in the 2..=41 pill");
+}
+
+/// (fresh_unit run F 1218_1134: the Wait rim outside the stock `mode` slot = 148 px host mismatch): the
+/// host scope mask uses STATE_PILL; every pixel that differs between the Trig / Wait / Stop pills lies inside it, and the
+/// differing pixels reach all four of its edges.
+#[test]
+fn state_pill_rect_covers_every_pill_state() {
+    use crate::main_screen::{draw, MainView, Pill};
+    let (x0, x1, y0, y1) = crate::main_chrome::STATE_PILL;
+    let draw_state = |pill, mode| image(|b| draw(b, &MainView { pill, mode, ..crate::main_screen::STOCK_REFERENCE }));
+    let imgs = [draw_state(Pill::Trig, "Trig"), draw_state(Pill::Wait, "Auto"), draw_state(Pill::Stop, "Stop")];
+    let (mut lo_x, mut hi_x, mut lo_y, mut hi_y) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for y in 0..240usize {
+        for x in 0..320usize {
+            if imgs.iter().any(|i| i.get(x, y) != imgs[0].get(x, y)) {
+                let (xi, yi) = (x as i32, y as i32);
+                assert!((x0..=x1).contains(&xi) && (y0..=y1).contains(&yi), "pill state pixel ({x},{y}) outside STATE_PILL");
+                (lo_x, hi_x, lo_y, hi_y) = (lo_x.min(xi), hi_x.max(xi), lo_y.min(yi), hi_y.max(yi));
+            }
+        }
+    }
+    assert_eq!((lo_x, hi_x, lo_y, hi_y), (x0, x1, y0, y1), "pill state pixels span vs STATE_PILL");
+}
+
+/// (pages_png run F 1218_1134: the USB plug on external power = 107 px host mismatch): the host GEN mask uses
+/// POWER_ICONS; every pixel that differs between power states (USB, battery bars, charging, low-battery warn) lies inside it.
+#[test]
+fn power_icons_rect_covers_every_power_state() {
+    use crate::main_screen::{draw, MainView, PowerShown};
+    let (x0, x1, y0, y1) = crate::main_chrome::POWER_ICONS;
+    let base = crate::main_screen::STOCK_REFERENCE;
+    let at = |external, battery_bars, low_battery_warn| {
+        image(|b| draw(b, &MainView { power: PowerShown { external, battery_bars, low_battery_warn, ..base.power }, ..base }))
+    };
+    let imgs = [at(false, 0, false), at(true, 4, false), at(true, 2, false), at(false, 1, true)];
+    let mut n = 0;
+    for y in 0..240usize {
+        for x in 0..320usize {
+            if imgs.iter().any(|i| i.get(x, y) != imgs[0].get(x, y)) {
+                n += 1;
+                assert!((x0..=x1).contains(&(x as i32)) && (y0..=y1).contains(&(y as i32)), "power state pixel ({x},{y}) outside POWER_ICONS");
+            }
+        }
+    }
+    assert!(n > 0, "the power states must differ somewhere");
+}
+
+/// (shot-issues): every level text shape of the format range (as `slot_fit_records_overflows`
+/// enumerates them) is drawn by `value_parts` in the M number + S unit split (never the whole-S
+/// fallback, so the face does not flip as the level knob turns) with at least 3 blank columns between the text's pen
+/// end and the coupling icon; the widest split text fills the slot exactly (49 columns) and the icon keeps the 7 px
+/// right cell margin of the channel cells.
+#[test]
+fn trig_level_text_keeps_gap_to_coupling_icon() {
+    use crate::face::T2;
+    use crate::main_chrome::{value_parts, LEVEL_SLOT, TRIG_ICON_X};
+    use crate::main_screen::chrome3;
+    use crate::text::Text24;
+    use std::string::String;
+    use std::vec::Vec;
+
+    let (lo, hi) = LEVEL_SLOT;
+    let room = hi - lo + 1;
+    let icon_width = 7; // `coupling_icon`: 7 columns
+    let cell_width = 78; // `cell_x`: x0..=x0+77
+    assert_eq!(cell_width - (TRIG_ICON_X + icon_width), 7, "right margin like the channel cells (icon at x0+64)");
+    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
+    let (mut min_gap, mut widest_split, mut whole_s_texts) = (i32::MAX, 0, 0);
+    for &v in &vdivs {
+        for p in [1i64, 10] {
+            for px in -250i64..=250 {
+                let mut t = Text24::new();
+                let _ = chrome3(&mut t, px * (v as i64) * p / 25, -6, "V");
+                let text = String::from(t.as_str());
+                let (number, unit) = value_parts(&text, room);
+                let width = T2.m.width(number) + T2.s.width(unit);
+                let gap = TRIG_ICON_X - (lo + width);
+                assert!(text.ends_with('V'), "level {text:?}: every level text ends in the unit V");
+                // the pen gap counts from the end of V's blank right bearing: pen gap 2 = 3 blank ink columns
+                assert!(gap >= 2, "level {text:?}: pen gap {gap} px (< 3 blank ink columns) to the coupling icon (M {number:?} + S {unit:?}, width {width})");
+                min_gap = min_gap.min(gap);
+                if number.is_empty() {
+                    whole_s_texts += 1;
+                }
+                widest_split = widest_split.max(width);
+            }
+        }
+    }
+    std::println!("TRIG-LEVEL min gap {min_gap} widest split {widest_split} (room {room}) whole-S texts {whole_s_texts}");
+    assert_eq!(whole_s_texts, 0, "every level text is drawn in the M number + S unit split");
+    assert_eq!(min_gap, 2, "pen gap 2 = 3 blank ink columns between the level text's V and the coupling icon");
+    assert_eq!((widest_split, room), (50, 50), "widest split text \"-20.0mV\" fills the slot (last pen column = V's blank bearing)");
+}
+
+
+/// (shot-issues): the main view with both channels on, CH1's zero row `a`, CH2's `b`, CH2 tagged
+/// `tag2`; `on` = which channels are shown.
+fn zero_pair_view(a: i32, b: i32, tag2: &'static str, on: [bool; 2]) -> crate::main_screen::MainView<'static> {
+    use crate::main_screen::{live, LiveText, TextBlocks};
+    let t = std::boxed::Box::leak(std::boxed::Box::new(LiveText::new()));
+    let mut v = live(&marker_input([0, 0], 0, 25), t, TextBlocks::ALL);
+    v.ch[0].zero_row = a;
+    v.ch[1].zero_row = b;
+    v.ch[1].tag = tag2;
+    v.ch[0].on = on[0];
+    v.ch[1].on = on[1];
+    v
+}
+
+/// Pixels of the left marker strip (cols 0..=9, trace-area rows) where `v` drawn with channel k's tag differs from the
+/// same view with that tag blank: the tag's ink.
+fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
+    use crate::cursor::{ROW_MAX, ROW_MIN};
+    let mut blank = v;
+    blank.ch[k].tag = " ";
+    let (img, reference) = (image(|f| crate::main_screen::draw(f, &v)), image(|f| crate::main_screen::draw(f, &blank)));
+    let mut ink = 0;
+    for x in 0..=9usize {
+        for y in ROW_MIN as usize..=ROW_MAX as usize {
+            ink += (img.get(x, y) != reference.get(x, y)) as usize;
+        }
+    }
+    ink
+}
+
+/// Two zero rows 0, 5 and 10 apart (the tabs would overlap), with the "2" and the Math "M" tag, and
+/// both clamped to the top or bottom of the trace area: both tabs show in full (11 rows of their colour in cols 0..=7),
+/// both tags ink exactly as when drawn alone, each pointer (col 9) sits on its own zero row (equal rows: CH1's tip,
+/// CH2's pointer just below it), the bevel col 8 holds the channel colour on rows tab-4..=tab+4, and every marker pixel stays in cols 0..=9.
+#[test]
+fn near_zero_markers_stack_both_tabs() {
+    use crate::cursor::{ROW_MAX, ROW_MIN};
+    use crate::main_chrome::ZERO_MARKER_HALF;
+    use crate::main_screen::{draw, MATH_TAG};
+    let (top, bottom) = (ROW_MIN + ZERO_MARKER_HALF, ROW_MAX - ZERO_MARKER_HALF);
+    let cases = [(100, 100), (100, 105), (100, 110), (105, 100), (top, top), (bottom, bottom), (top, top + 3)];
+    let ident = [carbon::CH1, carbon::CH2];
+    for (a, b) in cases {
+        for tag2 in ["2", MATH_TAG] {
+            let v = zero_pair_view(a, b, tag2, [true, true]);
+            let img = image(|f| draw(f, &v));
+            let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
+            for x in 0..crate::WIDTH as usize {
+                for y in ROW_MIN as usize..=ROW_MAX as usize {
+                    if img.get(x, y) != none.get(x, y) {
+                        assert!(x <= 9, "rows {a},{b}: marker pixel at col {x} row {y} in the plot");
+                    }
+                }
+            }
+            for k in 0..2 {
+                let tab_rows = (ROW_MIN..=ROW_MAX).filter(|&y| (0..=7usize).any(|x| img.get(x, y as usize) == ident[k]));
+                let first = tab_rows.clone().next().expect("tab rows");
+                assert_eq!(tab_rows.count(), 11, "rows {a},{b} tag {tag2:?}: ch{k} tab rows shown");
+                // The bevel col 8 holds the own colour on rows tab-4..=tab+4 and not on tab-5 and tab+5
+                for y in first..first + 11 {
+                    let bevel = (first + 1..=first + 9).contains(&y);
+                    assert_eq!(img.get(8, y as usize) == ident[k], bevel, "rows {a},{b} tag {tag2:?}: ch{k} bevel col 8 row {y}");
+                }
+                let mut on = [false, false];
+                on[k] = true;
+                let alone = zero_tag_ink(zero_pair_view(a, b, tag2, on), k);
+                assert!(alone > 0);
+                assert_eq!(zero_tag_ink(v, k), alone, "rows {a},{b} tag {tag2:?}: ch{k} tag ink");
+            }
+            let tip = |row: i32| img.get(9, row as usize);
+            if a == b {
+                assert_eq!(tip(a), carbon::CH1, "equal rows {a}: CH1 tip");
+                assert_eq!(img.get(9, a as usize + 1), carbon::CH2, "equal rows {a}: CH2 pointer below the tip");
+            } else {
+                assert_eq!(tip(a), carbon::CH1, "rows {a},{b}: CH1 tip");
+                assert_eq!(tip(b), carbon::CH2, "rows {a},{b}: CH2 tip");
+            }
+        }
+    }
+}
+
+/// Zero rows 11 or more apart keep today's pixels: CH1's marker drawn alone, CH2's drawn over it.
+#[test]
+fn distant_zero_markers_unchanged() {
+    use crate::main_screen::{draw, MATH_TAG};
+    for (a, b) in [(100, 111), (111, 100), (100, 112), (60, 160)] {
+        for tag2 in ["2", MATH_TAG] {
+            let both = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, true])));
+            let one = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, false])));
+            let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));
+            let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
+            for x in 0..=9usize {
+                for y in 0..crate::HEIGHT as usize {
+                    let today = if two.get(x, y) != none.get(x, y) { two.get(x, y) } else { one.get(x, y) };
+                    assert_eq!(both.get(x, y), today, "rows {a},{b} tag {tag2:?}: col {x} row {y}");
+                }
+            }
+        }
+    }
+}
+
+/// The HOR cell shows the Acquisition mode in effect ("Sa" / "Pk" / "HR", `acq_tag`): per mode a label is
+/// drawn, inside the slot x0+62..=x0+75 of the HOR cell (x0 = 161, y0 = 221), ink rows y0+6..=y0+13 and clear of the
+/// timebase value; the three differ; in the focused cell the ink is black.
+#[test]
+fn hor_cell_shows_the_acquisition_mode() {
+    use crate::main_screen::{acq_tag, draw, MainView, STOCK_REFERENCE};
+    use fpgamap::start::AcqMode;
+    let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
+    assert_eq!(modes.map(|m| acq_tag(m, false)), ["Sa", "Pk", "HR"]);
+    let (x0, y0) = (161usize, 221usize);
+    let (lo, hi) = (x0 + 62, x0 + 75);
+    for focused in [false, true] {
+        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..STOCK_REFERENCE } } else { STOCK_REFERENCE };
+        let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
+        let mut seen: std::vec::Vec<std::vec::Vec<(usize, usize)>> = std::vec::Vec::new();
+        for m in modes {
+            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, false), ..base }));
+            let mut ink = std::vec::Vec::new();
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    if img.get(x, y) != blank.get(x, y) {
+                        ink.push((x, y));
+                        assert!((lo..=hi).contains(&x) && (y0 + 6..=y0 + 13).contains(&y), "{m:?} focused={focused}: ink at ({x}, {y}) outside the tag slot");
+                        if focused {
+                            assert_eq!(img.get(x, y), Code::BLACK, "{m:?}: black ink in the focused cell");
+                        }
+                    }
+                }
+            }
+            assert!(!ink.is_empty(), "{m:?} focused={focused}: no tag drawn");
+            seen.push(ink);
+        }
+        assert!(seen[0] != seen[1] && seen[0] != seen[2] && seen[1] != seen[2], "the labels draw the same pixels");
+    }
+}
+
+/// With the acquisition low-pass on (`acq_tag(mode, true)` = the mode tag plus one trailing space, `acq_tag_lp`) the HOR
+/// tag draws the mode text raised (ink rows y0+4..=y0+11, row y0+12 blank in the slot x0+62..=x0+75, y0 = 221) and
+/// the low-pass icon under it, exactly: hline x0+62..=x0+68 at y0+13, px (x0+69, y0+14), px (x0+70, y0+15), hline
+/// x0+71..=x0+75 at y0+16; black in the focused cell; no ink elsewhere in the slot columns; the plain tag is unchanged.
+#[test]
+fn hor_cell_shows_the_low_pass() {
+    use crate::main_screen::{acq_tag, acq_tag_lp, draw, MainView, STOCK_REFERENCE};
+    use fpgamap::start::AcqMode;
+    let (x0, y0) = (161usize, 221usize);
+    let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
+    assert_eq!(modes.map(|m| acq_tag(m, true)), ["Sa ", "Pk ", "HR "]);
+    assert!(modes.iter().all(|&m| acq_tag_lp(acq_tag(m, true)) && !acq_tag_lp(acq_tag(m, false))));
+    let mut icon: std::vec::Vec<(usize, usize)> = (x0 + 62..=x0 + 68).map(|x| (x, y0 + 13)).collect();
+    icon.extend([(x0 + 69, y0 + 14), (x0 + 70, y0 + 15)]);
+    icon.extend((x0 + 71..=x0 + 75).map(|x| (x, y0 + 16)));
+    for focused in [false, true] {
+        let base = if focused { MainView { focus: fpgamap::focus::Focus::Horizontal, ..STOCK_REFERENCE } } else { STOCK_REFERENCE };
+        let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
+        for m in modes {
+            let plain = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, false), ..base }));
+            let img = image(|b| draw(b, &MainView { acq_tag: acq_tag(m, true), ..base }));
+            let (mut ink, mut text_rows) = (std::vec::Vec::new(), std::vec::Vec::new());
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    if img.get(x, y) != blank.get(x, y) {
+                        assert!((x0 + 62..=x0 + 75).contains(&x), "{m:?} focused={focused}: ink at ({x}, {y}) outside the tag columns");
+                        if focused {
+                            assert_eq!(img.get(x, y), Code::BLACK, "{m:?}: black ink in the focused cell");
+                        }
+                        if (y0 + 13..=y0 + 16).contains(&y) {
+                            ink.push((x, y));
+                        } else {
+                            assert!((y0 + 4..=y0 + 11).contains(&y), "{m:?} focused={focused}: ink at ({x}, {y}) outside the tag rows y0+4..=y0+11");
+                            text_rows.push(y);
+                        }
+                    }
+                }
+            }
+            assert_eq!(ink, icon, "{m:?} focused={focused}: the icon pixels");
+            assert!(!text_rows.is_empty(), "{m:?} focused={focused}: no tag text");
+            assert_eq!((text_rows.iter().min(), text_rows.iter().max()), (Some(&(y0 + 4)), Some(&(y0 + 11))), "{m:?} focused={focused}: tag text rows");
+            assert!((x0 + 62..=x0 + 75).all(|x| img.get(x, y0 + 12) == blank.get(x, y0 + 12)), "{m:?} focused={focused}: row y0+12 not blank");
+            assert!(img.get(x0 + 62, y0 + 13) != plain.get(x0 + 62, y0 + 13), "{m:?} focused={focused}: differs from the plain tag");
+        }
+    }
+}
+
+/// F5-ETS D6: with Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass on: no LP
+/// icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2 (the mode tag's grey) while the
+/// bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE after a timeout (more pixels); the timebase of an ETS
+/// setting ("5ns" .. "50ns") is drawn as without ETS; Off = the mode tag as before.
+#[test]
+fn hor_cell_shows_the_ets_state() {
+    use super::main_chrome::ets_tag;
+    use crate::main_screen::{draw, MainView, STOCK_REFERENCE};
+    use fpgamap::hold::EtsState;
+    let (x0, y0) = (161usize, 221usize);
+    for tb in ["5ns", "10ns", "20ns", "50ns", "1.0ms"] {
+        let base = MainView { timebase: tb, ..STOCK_REFERENCE };
+        let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
+        let (off, plain) = (image(|b| draw(b, &MainView { ets: EtsState::Off, ..base })), image(|b| draw(b, &base)));
+        assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| off.get(x, y) == plain.get(x, y))), "{tb}: Off = the mode tag");
+        let mut sets = std::vec::Vec::new();
+        for st in [EtsState::Fill, EtsState::Lock, EtsState::Timeout] {
+            let (_, c) = ets_tag(st).unwrap();
+            for lp_tag in ["Sa", "Sa "] {
+                let img = image(|b| draw(b, &MainView { ets: st, acq_tag: lp_tag, ..base }));
+                let mut ink = std::vec::Vec::new();
+                for y in 0..HEIGHT {
+                    for x in 0..WIDTH {
+                        if img.get(x, y) != blank.get(x, y) {
+                            assert!((x0 + 50..=x0 + 76).contains(&x) && (y0 + 6..=y0 + 13).contains(&y), "{tb} {st:?}: ink at ({x}, {y})");
+                            assert_eq!(img.get(x, y), c, "{tb} {st:?}: ink colour at ({x}, {y})");
+                            ink.push((x, y));
+                        }
+                    }
+                }
+                assert!(!ink.is_empty(), "{tb} {st:?}: no tag");
+                sets.push(ink);
+            }
+            assert_eq!(sets[sets.len() - 1], sets[sets.len() - 2], "{tb} {st:?}: the low-pass does not change the ETS tag");
+        }
+        assert_eq!(sets[0], sets[2], "{tb}: fill and lock = the same text");
+        assert!(sets[4].len() > sets[0].len(), "{tb}: the timeout tag carries the '?'");
+    }
+    let colours = [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|s| ets_tag(s).unwrap().1);
+    assert_eq!(colours[0], crate::carbon::GREY2, "filling = the dim grey of the mode tag");
+    assert!(colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2]);
+    assert_eq!((ets_tag(EtsState::Fill).unwrap().0, ets_tag(EtsState::Timeout).unwrap().0), ("ETS", "ETS?"));
+}

@@ -1,0 +1,174 @@
+//! Host tests of the decode event list export (decode_csv::DecodeCsvIo): a held 64K UART record listed page by page
+//! (one re-decode per page, the job fed by the test as the fw's shadow passes do), the file against the frames the
+//! generator wrote, the pages' seams (the carried line), refusals, and a record that changes during the export.
+use super::*;
+use std::string::ToString;
+use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
+use fpgamap::acq::Depth;
+use fpgamap::decode_job::{DecodeJob, Key};
+use fpgamap::decode_list::MAX_ENTRIES;
+use fpgamap::decode_menu::{DecodeItem, DEFAULT};
+use fpgamap::window::{Mode, Window};
+
+const RATE: u32 = 1_000_000;
+
+fn lvl(b: bool) -> u16 {
+    (if b { 50i8 } else { -50 }) as i16 as u16
+}
+
+/// A 64K UART record (115200 8N1 at 1 MS/s, byte k = k as u8 back to back, one idle bit between): the record and the
+/// frames' bytes (as decode_job's uart_64k test record).
+fn uart_64k() -> (Vec<u16>, usize) {
+    const BAUD: u64 = 115_200;
+    let (rate, n) = (RATE as u64, 65_536u64);
+    let mut bits = vec![true; 20];
+    let mut frames = 0;
+    for k in 0usize.. {
+        let start_bit = bits.len() as u64;
+        if (start_bit + 12) * rate / BAUD >= n {
+            break;
+        }
+        frames += 1;
+        bits.push(false);
+        bits.extend((0..8).map(|i| (k as u8) >> i & 1 == 1));
+        bits.extend([true, true]);
+    }
+    ((0..n).map(|i| lvl(*bits.get((i * BAUD / rate) as usize).unwrap_or(&true))).collect(), frames)
+}
+
+fn options() -> fpgamap::decode_menu::DecodeOptions {
+    DecodeItem::Baud.put(DecodeItem::OnOff.put(DEFAULT, 1), 7)
+}
+
+fn key() -> Key {
+    Key::new(5, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE).listing(Depth::K64)
+}
+
+/// The held runs the job asks for, fed from `rec` (as decode_job's tests: 64-sample pieces); the runs taken.
+fn feed(j: &mut DecodeJob, want: Option<Key>, rec: &[u16]) -> usize {
+    let mut runs = 0;
+    while let Some(t) = j.run_take(want, 0) {
+        j.run_begin(0, t);
+        for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
+            j.feed(p);
+        }
+        j.run_end(0, 0);
+        runs += 1;
+        assert!(runs < 100);
+    }
+    runs
+}
+
+/// A job with page 0 of the record done.
+fn job(rec: &[u16]) -> DecodeJob {
+    let mut j = DecodeJob::new();
+    assert_eq!(feed(&mut j, Some(key()), rec), 2, "Range + decode");
+    assert!(j.page().is_some());
+    j
+}
+
+/// Passes of the export (the job fed between them, as the shadow does) until it ends.
+fn export(io: &mut DecodeCsvIo, d: &mut Ram, j: &mut DecodeJob, rec: &[u16], mut ms: u32) -> Outcome {
+    for _ in 0..4000 {
+        if let Some(o) = io.poll(d, j, ms) {
+            return o;
+        }
+        feed(j, Some(key()), rec);
+        ms += 1;
+    }
+    panic!("the export did not end");
+}
+
+/// Every frame of the record is a line in order: the file is ROW-byte lines, the header, then entry i with index i + 1,
+/// the time rising from the trigger, the Data column = byte i (Hex), no error; the seams between pages carry the
+/// right entries; the count = the frames the generator wrote.
+#[test]
+fn export_lists_every_frame_of_a_64k_record() {
+    let (rec, frames) = uart_64k();
+    assert!(frames > 5 * MAX_ENTRIES, "{frames} frames: many pages");
+    let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
+    without(&mut d, NAME);
+    let setup = Setup::default();
+    assert!(io.request(&j, options(), Some(&setup), 100).is_none());
+    assert_eq!(io.percent(), Some(0));
+    let o = export(&mut io, &mut d, &mut j, &rec, 110);
+    assert_eq!((o.note, o.name), ("Saved", NAME));
+    assert!(io.idle() && io.percent().is_none());
+    let f = file(&mut d, NAME).unwrap();
+    assert_eq!(f.len(), (1 + frames) * ROW);
+    let text = std::str::from_utf8(&f).unwrap();
+    let lines: Vec<&str> = text.split_inclusive("\r\n").collect();
+    assert_eq!(lines.len(), 1 + frames);
+    assert!(lines.iter().all(|l| l.len() == ROW && l.ends_with("\r\n")), "fixed width, CRLF ended");
+    assert_eq!(lines[0].trim_end(), fpgamap::decode_table::CSV_HEADER.trim_end());
+    let mut last_ps = i64::MIN;
+    for (i, l) in lines[1..].iter().enumerate() {
+        let f: Vec<&str> = l.trim_end().split(',').collect();
+        assert_eq!(f.len(), 5, "line {i}: {l:?}");
+        assert_eq!(f[0].trim(), (i + 1).to_string(), "index at line {i}");
+        let ps: i64 = f[1].replace('.', "").parse().unwrap();
+        assert!(ps > last_ps, "line {i}: time rises");
+        last_ps = ps;
+        assert_eq!((f[2], f[4]), ("Data", ""), "line {i}");
+        assert_eq!(u8::from_str_radix(f[3].trim_start_matches("0x"), 16).unwrap(), i as u8, "byte of frame {i}: {}", f[3]);
+    }
+}
+
+/// An export with the job on another page than 0 (the table's cursor page) waits for the pages it needs; no list or no
+/// entries, a running export and an unstarted acquisition are refused at once.
+#[test]
+fn refusals_and_the_page_wait() {
+    let (rec, _) = uart_64k();
+    let setup = Setup::default();
+    let (mut d, mut io) = (ram(), DecodeCsvIo::new());
+    let mut j = job(&rec);
+    assert!(j.set_page(3));
+    assert_eq!(feed(&mut j, Some(key()), &rec), 1);
+    assert!(io.request(&j, options(), Some(&setup), 0).is_none(), "the cursor's page is the list's: any done page starts");
+    let busy = io.request(&j, options(), Some(&setup), 1).unwrap();
+    assert_eq!((busy.note, busy.name), ("Busy", NAME));
+    assert_eq!(export(&mut io, &mut d, &mut j, &rec, 10).note, "Saved");
+    // nothing started / a flat window job (no list)
+    assert_eq!(io.request(&j, options(), None, 0).unwrap().note, "No data");
+    let mut flat = DecodeJob::new();
+    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, "No list");
+    let w = Key::new(5, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE);
+    assert_eq!(feed(&mut flat, Some(w), &rec), 2);
+    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, "No list");
+}
+
+/// The record changes while the export runs (another key: a new record, no list page): the export ends "No data" once the
+/// page wait runs out, the partly written file removed.
+#[test]
+fn a_changed_record_ends_the_export() {
+    let (rec, _) = uart_64k();
+    let setup = Setup::default();
+    let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&j, options(), Some(&setup), 0).is_none());
+    // a few clusters written, then the job's key moves to a window key of another record (no list)
+    let mut ms = 1;
+    for _ in 0..40 {
+        assert!(io.poll(&mut d, &mut j, ms).is_none());
+        feed(&mut j, Some(key()), &rec);
+        ms += 1;
+        if io.percent().is_some_and(|p| p > 0) {
+            break;
+        }
+    }
+    assert!(io.percent().is_some_and(|p| p > 0), "writing");
+    let other = Key::new(6, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE);
+    let mut o = None;
+    for _ in 0..40 {
+        feed(&mut j, Some(other), &rec);
+        o = io.poll(&mut d, &mut j, ms);
+        if o.is_some() {
+            break;
+        }
+        ms += crate::decode_csv::PAGE_WAIT_MS / 8;
+    }
+    let o = o.expect("ended");
+    assert_eq!((o.note, o.name), ("No data", NAME));
+    assert!(file(&mut d, NAME).is_none(), "partial file removed");
+    assert!(io.idle());
+}

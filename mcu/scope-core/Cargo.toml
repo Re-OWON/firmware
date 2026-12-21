@@ -1,0 +1,35 @@
+[package]
+name = "scope-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Model and pure analysis of the HDS307S app, no bus access, no row address (generated field packers only)"
+
+[dependencies]
+libm = "0.2.16"
+regs = { path = "../regs" }
+
+[features]
+# test helpers (readout::test_claim, window::zip_cut_cases, the fft_ref module) for the host tests of fpgamap and the fft_ref example, never in the fw
+test-support = []
+# the FFT-PERF cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm, work/main/fft_cycles.py), never in the fw
+cycle-proxy = []
+
+# the f64 reference FFT module (fft_ref.rs) is host only
+[[example]]
+name = "fft_ref"
+required-features = ["test-support"]
+
+# the FFT cycle proxy (thumbv7em, qemu-arm user mode; work/main/fft_cycles.py)
+[[example]]
+name = "fft_cycles"
+required-features = ["cycle-proxy"]
+
+# the PEAK Timing measure cycle proxy (thumbv7em, qemu-arm user mode; work/main/timing_cycles.py)
+[[example]]
+name = "timing_cycles"
+required-features = ["cycle-proxy"]
+
+# the host UART decoder on a sample record (toolchain/unit/uart_csv.py --selftest, GEN-UARTCSV)
+[[example]]
+name = "uart_dec"

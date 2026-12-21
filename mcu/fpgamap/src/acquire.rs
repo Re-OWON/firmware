@@ -1,0 +1,350 @@
+//! Acquisition owner on the interface v3 FPGA image (moved from the fw's acquire.rs): the image gate
+//! of a start, the start sequence with the capture phase of the loaded configuration (`phase::Choice`), the RUN/STOP state
+//! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
+//! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
+//! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
+use crate::fe::{Cal, Fe};
+use crate::phase::{self, Choice, ScanHost};
+use scope_core::phase::{PhaseKey, Stored};
+use crate::readout::{Holder, ReadOut};
+use crate::start::Setup;
+use crate::{image, regs, Bus};
+pub use scope_core::acquire::RecordView;
+
+/// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the
+/// read-back; `shot_release` resumes it). Every `start` -> `Running`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RunState {
+    /// Running (the RUN/STOP key not pressed since the last start or resume).
+    Running,
+    /// Running for the user (top bar), the recorder stopped by a screenshot: `shot_release` resumes it.
+    ShotHold,
+    /// Stopped by the RUN/STOP key. `shot` = pressed while a screenshot held the recorder and that screenshot is not yet
+    /// released: a RUN/STOP resume before the release returns to `ShotHold` (the release then resumes again).
+    Stopped { shot: bool },
+}
+
+impl RunState {
+    pub fn stopped(self) -> bool {
+        matches!(self, RunState::Stopped { .. })
+    }
+}
+
+/// Result of `Acquire::start`.
+pub enum Outcome {
+    /// Not the image of this fw's register map, or no image answers (read image id 0xBE, map_rev 0x04 of
+    /// image::Loaded): nothing written.
+    NotClean(u16, u16),
+    /// The calibration record did not parse (`StartPort::cal`): nothing written.
+    NoCal,
+    Started,
+}
+
+/// The fw side of a start (fw acquire.rs: `Fw`).
+pub trait StartPort {
+    /// The calibration in use (master record with the self-cal correction for the 20 MHz limit state `bw_limit` per
+    /// channel, Setup::bw_limit); None = it does not parse (Outcome::NoCal).
+    fn cal(&self, bw_limit: [bool; 2]) -> Option<Cal>;
+    /// The stored phase's use for configuration `key` (fw: settings::stored_phase_for).
+    fn stored(&self, key: PhaseKey) -> Stored;
+    /// The read-out arbiter: a pending phase choice claims it (Holder::Scan).
+    fn readout(&self) -> &ReadOut;
+    /// Watchdog kick during a scan.
+    fn kick(&self);
+    /// The scan's time base and log.
+    fn host(&self) -> &dyn ScanHost;
+}
+
+/// The FPGA running trigger mean of channel `ch` (0 = CH1, TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point read as its
+/// integer part (floor).
+pub fn trig_mean<B: Bus>(bus: &mut B, ch: usize) -> i8 {
+    (bus.read_signed(regs::TRIG_MEAN_CH[ch]) >> 8) as i8
+}
+
+/// `Acquire::seg_pick` before any `select_segment`.
+const NO_PICK: u8 = 0xFF;
+
+/// Acquisition owner (fw: inside `acquire::Acquire`, main loop only).
+pub struct Acquire {
+    /// The front-end words of the last front_end() write (start): console `FE?`.
+    pub last_fe: Option<Fe>,
+    /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed point read as its high byte = floor; one mean period = 2^22
+    /// clocks): the AC trigger level reference. Read by read_trig_means() every measure period.
+    trig_mean: [i32; 2],
+    triggered: bool,
+    /// Shadow checks: record generation, bumped by every start(), RUN/STOP press and screenshot stop / resume
+    /// (shot_hold / shot_release): results computed from a held record (shadow.rs) belong to it only while this is unchanged (a RUN -> STOP with the same setup holds a new record).
+    record_gen: u32,
+    run: RunState,
+    /// Capture phase of the loaded FPGA configuration (phase::Choice: chosen at the first start() after a configuration).
+    choice: Choice,
+    /// The configuration the current phase was chosen on (console PHASE?), None before the first choice.
+    loaded: Option<PhaseKey>,
+    /// A clean scan's (configuration, phase) not yet taken for the settings (take_scan).
+    scanned: Option<(PhaseKey, u8)>,
+    /// The segment `select_segment` chose (SEG_SEL is write-only), `NO_PICK` after any other bump of the
+    /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
+    seg_pick: u8,
+}
+
+impl Acquire {
+    pub const fn new() -> Self {
+        Acquire { last_fe: None, trig_mean: [0; 2], triggered: false, record_gen: 0, run: RunState::Running, choice: Choice::new(),
+                  loaded: None, scanned: None, seg_pick: NO_PICK }
+    }
+
+    /// A new record generation; it ends the segment pick.
+    fn bump_gen(&mut self) {
+        self.record_gen = self.record_gen.wrapping_add(1);
+        self.seg_pick = NO_PICK;
+    }
+
+    /// The RUN/STOP state and the record generation as a copy (see `RecordView`).
+    pub fn record(&self) -> RecordView {
+        RecordView { stopped: self.run.stopped(), gen: self.record_gen }
+    }
+
+    pub fn run_state(&self) -> RunState {
+        self.run
+    }
+
+    /// True while the started acquisition is held by the RUN/STOP key.
+    pub fn is_stopped(&self) -> bool {
+        self.run.stopped()
+    }
+
+    /// Write `setup` and start the acquisition if the image
+    /// of this map is loaded. A fresh configuration chooses its phase first (phase::Choice::chosen).
+    pub fn start<B: Bus, P: StartPort + ?Sized>(&mut self, bus: &mut B, port: &P, setup: &Setup) -> Outcome {
+        self.bump_gen();
+        // A forced scan (rescan_phase) is spent by this start even if it returns early: no pending scan for a later start().
+        // BUNDLE gate; on a Match the one reader has read build 0x06 and caps 0x05 too (the configuration key)
+        let image = image::Loaded::read(&mut *bus);
+        let (true, Some(build), Some(caps)) = (image.is_match(), image.build, image.caps) else {
+            self.choice.drop_forced_scan();
+            return Outcome::NotClean(image.id, image.map_rev);
+        };
+        let Some(cal) = port.cal(setup.bw_limit) else {
+            self.choice.drop_forced_scan();
+            return Outcome::NoCal;
+        };
+        let loaded = &mut self.loaded;
+        let key_of = |_: &mut B| {
+            let key = PhaseKey { image: image.id, build, caps };
+            *loaded = Some(key);
+            port.stored(key)
+        };
+        let mut kick = || port.kick();
+        // A pending choice (fresh configuration, forced scan) reads records: it claims the read-out (readout,
+        // Holder::Scan) around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted shadow run)
+        // chooses nothing, as the gate's Skip: no scan setup, no take, the phase register and the stored phase kept;
+        // the choice stays pending for a later start and a forced scan is spent (no scan pending for another path).
+        let p = match self.choice.state() {
+            Some((p, _)) => Some(p),
+            None => match port.readout().claim(Holder::Scan) {
+                Some(mut claim) => {
+                    let mut env = phase::ScanEnv { cal: &cal, setup, kick: &mut kick, host: port.host() };
+                    Some(self.choice.chosen(&mut *bus, &mut claim, &mut env, key_of))
+                }
+                None => {
+                    self.choice.drop_forced_scan();
+                    None
+                }
+            },
+        };
+        if let (Some(phase), Some(key)) = (self.choice.take_scanned(), self.loaded) {
+            self.scanned = Some((key, phase));
+        }
+        self.last_fe = Some(write_start(bus, &cal, setup));
+        if let Some(p) = p {
+            phase::apply(&mut *bus, p);
+        }
+        self.run = RunState::Running; // a restart runs a new acquisition: nothing for shot_release to resume
+        Outcome::Started
+    }
+
+    /// A clean scan's (configuration, phase) not yet stored (once: cleared here).
+    pub fn take_scan(&mut self) -> Option<(PhaseKey, u8)> {
+        self.scanned.take()
+    }
+
+    /// The configuration of the last phase choice (console PHASE?); None before the first.
+    pub fn loaded_key(&self) -> Option<PhaseKey> {
+        self.loaded
+    }
+
+    /// The phase choice of the loaded configuration (console PHASE?: state, check, trace, trim, log count).
+    pub fn phase(&self) -> &Choice {
+        &self.choice
+    }
+
+    /// The next start() scans the phase (Self-cal with the inputs open, console PHASE SCAN), the stored phase is replaced
+    /// by a clean result. Called only past `console::scan_gate` (Go), directly before its start(): the forced scan is
+    /// one-shot and start() drops it also on its NotClean / NoCal returns, so a refused start leaves no scan pending for a
+    /// later start() from another path. A held record is NOT kept over the scan (start() runs: Running); the gate
+    /// refuses PHASE SCAN under STOP and over a finished Single instead.
+    pub fn rescan_phase(&mut self) {
+        self.choice.rescan();
+    }
+
+    /// A new FPGA configuration is loaded (RELOAD): the next start() chooses the phase again (stored + check, or scan).
+    pub fn forget_phase(&mut self) {
+        self.choice.forget();
+    }
+
+    /// Console PHASE n (0..PERIOD-1, unit diagnosis): apply now and keep it until the next configuration.
+    pub fn set_phase<B: Bus>(&mut self, bus: &mut B, p: u8) {
+        self.choice.set(bus, p);
+    }
+
+    pub fn read_trig_means<B: Bus>(&mut self, bus: &mut B) {
+        for (ch, m) in self.trig_mean.iter_mut().enumerate() {
+            *m = trig_mean(bus, ch) as i32;
+        }
+    }
+
+    /// FPGA status trigger wait state (docs/46 status [3:2], the stock 0x3C trig_state) != 0 = real source edges within
+    /// the auto timeout (top bar Trig / Ready / Auto, stock app 0x080217b0). Read every measure period; true = changed
+    /// since the last read.
+    pub fn read_trig_state<B: Bus>(&mut self, bus: &mut B) -> bool {
+        let t = bus.read_row(regs::STATUS) & regs::status::TRIG_WAIT != 0;
+        core::mem::replace(&mut self.triggered, t) != t
+    }
+
+    pub fn triggered(&self) -> bool {
+        self.triggered
+    }
+
+    pub fn trig_means(&self) -> [i32; 2] {
+        self.trig_mean
+    }
+
+    /// On a held record (RUN/STOP stopped, or a Single record finished: FPGA status stopped) a horizontal
+    /// position change from the shown setup `shown` to `user` only moves the readout window over the kept record, which
+    /// keeps its pre/post split (user h_pos clamps to the record's own range; `start::pan`);
+    /// Some(the new shown setup) = done that way (no restart, the record stays). HYPOTHESIS: the readout re-renders the
+    /// held record from the new WIN_START (unit check: pan after STOP). A running roll ignores h_pos
+    /// (start::display_window: the window stays at the record end, no restart). None = running: the caller restarts.
+    pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &mut Setup) -> Option<Setup> {
+        let held = self.held(&mut *bus, shown);
+        crate::start::pan(bus, shown, user, held, &self.record())
+    }
+
+    /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual 'Single: When a trigger is
+    /// detected, a waveform is sampled and then stopped' -> top bar 'Stop', as seen on the device).
+    /// The decision is `start::held` (roll review): a STOP is acknowledged at once (held on the next status
+    /// read) when the record in flight is abandoned (slot mode, RULES) or a roll; a deep record (one store)
+    /// finishes first and is held once the recorder is idle (FPGA row). Until the acknowledge the record counts as
+    /// running. The read-out serves the held record by itself (docs/46 0x15:
+    /// the readout holds while run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.
+    pub fn held<B: Bus>(&self, bus: &mut B, setup: &Setup) -> bool {
+        crate::start::held(&self.record(), setup, bus.read_row(regs::STATUS))
+    }
+
+    /// Show segment `k` of the held segmented record `setup` (`start::select_segment`) and bump the record
+    /// generation once. False (nothing written, no bump) unless the record is held, segmented and `k` is finished.
+    pub fn select_segment<B: Bus>(&mut self, bus: &mut B, setup: &Setup, k: u8, claim: &mut crate::readout::Claim<'_>) -> bool {
+        if setup.acq().segments() <= 1 || !self.held(&mut *bus, setup) || !crate::start::select_segment(bus, k, claim) {
+            return false;
+        }
+        self.bump_gen();
+        self.seg_pick = k;
+        true
+    }
+
+    /// The segmented record `setup` as `:ACQuire:SEGMents:COUNt?` / `INDex?` / `TIME?` read it:
+    /// (finished segments, the segment shown, its trigger time in core clocks). The shown segment is the picked one
+    /// while this record generation is, else the newest finished (SEG_SEL after a start, stop or resume). The time
+    /// is read only while held (SEG_SEL is the shown segment then; while filling it is not) and is 0 otherwise.
+    /// (0, 0, 0) for a record that is not segmented.
+    pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> (u8, u8, u64) {
+        if setup.acq().segments() <= 1 {
+            return (0, 0, 0);
+        }
+        self.segment_view_held(bus, |bus| self.held(bus, setup))
+    }
+
+    /// `segment_view` of a record the caller knows is segmented, with its held state from `held` (read only when a
+    /// segment finished): the fw's draw pass passes the STATUS read it already made (one poll).
+    pub fn segment_view_held<B: Bus>(&self, bus: &mut B, held: impl FnOnce(&mut B) -> bool) -> (u8, u8, u64) {
+        let count = crate::start::segment_count(bus);
+        let index = if self.seg_pick != NO_PICK { self.seg_pick } else { count.saturating_sub(1) };
+        let time = if count > 0 && held(&mut *bus) { crate::start::segment_time_clocks(bus) } else { 0 };
+        (count, index, time)
+    }
+
+    /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished Single) -> running (re-arms
+    /// the Single in one press). Returns the new stopped state. The stop abandons the record in flight and freezes the last
+    /// finished one except in deep mode and roll (`start::stop`). The resume re-arms a held record shown with its
+    /// own split with the split of h_pos (`start::resume_setup`): `setup` (the shown one) follows.
+    /// The screenshot hold carries over (RunState::Stopped { shot }).
+    pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &mut Setup) -> bool {
+        // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
+        let stop = !(self.run.stopped() || self.held(&mut *bus, setup));
+        self.bump_gen();
+        if stop {
+            crate::start::stop(&mut *bus, setup);
+        } else {
+            crate::start::resume_setup(&mut *bus, setup);
+        }
+        let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
+        self.run = match (stop, shot) {
+            (true, _) => RunState::Stopped { shot },
+            (false, true) => RunState::ShotHold,
+            (false, false) => RunState::Running,
+        };
+        stop
+    }
+
+    /// Screenshot (seen on the device: a free-running trace read back window by window over seconds = rows of different
+    /// records, a mosaic): Save -> File -> Image stops a running recorder for the read-back, so the file shows the record on
+    /// screen at the key press. The user's RUN/STOP state (top bar) is not touched. The stop is the RUN/STOP
+    /// one (`start::stop`): the record in flight is abandoned and the last finished record read back. Roll and deep
+    /// mode (one store) are not stopped (start::shot_stops, a stop request would cut the deep record in
+    /// flight, recorder.py FILL); the held screen uploads keep the picture and the record runs on.
+    /// The stop (and the release's resume) bumps the record generation like RUN/STOP, so a shadow run
+    /// in flight aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM drop the read-out's claim
+    /// (fpga readout.py:167-169), its next CMD_REWINDOW is then ignored (readout.py:117 `cmd_rewindow & claimed`), READY
+    /// stays from the previous window and the plan's pops of the new window empty the FIFO (events bit 3).
+    pub fn shot_hold<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>) {
+        if let Some(s) = setup {
+            if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {
+                crate::start::stop(&mut *bus, s);
+                self.run = RunState::ShotHold;
+                self.bump_gen();
+            }
+        }
+    }
+
+    /// End of a screenshot (saved or refused): resume what shot_hold stopped, unless the user stopped it meanwhile
+    /// (RUN/STOP) or a restart (start()) already runs a new acquisition.
+    pub fn shot_release<B: Bus>(&mut self, bus: &mut B) {
+        match self.run {
+            RunState::ShotHold => {
+                crate::start::resume(bus);
+                self.run = RunState::Running;
+                self.bump_gen();
+            }
+            RunState::Stopped { shot: true } => self.run = RunState::Stopped { shot: false },
+            RunState::Running | RunState::Stopped { shot: false } => {}
+        }
+    }
+}
+
+/// The register writes of start::start, in their own frame: inlined into start() the frame was 1116 B, over the
+/// fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
+#[inline(never)]
+fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> Fe {
+    crate::start::start(bus, cal, setup)
+}
+
+/// FORCE key / `:TRIGger:FORCe` (docs/46 0x30 cmd_force): one trigger event now, whatever the input; the armed
+/// record finishes as if its trigger came (a Normal sweep without a qualifying edge shows a record).
+#[cfg(test)]
+pub fn force_trigger<B: Bus>(bus: &mut B) {
+    bus.strobe(regs::CMD_FORCE);
+}
+
+#[cfg(test)]
+#[path = "acquire_tests.rs"]
+mod tests;

@@ -1,0 +1,1110 @@
+//! CSV export, Save -> File -> Wave csv (HDS300 manual 'File' menu: "Store the waveform of the source in a csv file named by the
+//! specified file name"). Two paths, one text format (`Csv::write`, rows by `Csv::row`):
+//!  - display window (every save except below; deep-depth): <= WIN_MAX read-out points in RAM (`WindowRows`); the
+//!    text is a pure function of `Csv`, so the firmware sizes the file first (`len`) and then writes it cluster by
+//!    cluster (`fill`), formatting from the start each time: no text buffer, only the samples;
+//!  - whole record (depth K32 / K64, the record held, a record taken): every written sample of the
+//!    source lane, 32768 / 65536 rows (PEAK: one row per pair), never in RAM: `RecordExport` reads the held record
+//!    twice through the FIFO (size, then text), one cluster and <= PASS_POPS pops per main-loop pass, a row cursor
+//!    carrying a row split across two clusters (no re-format from byte 0).
+//!
+//! Layout = stock V8.8.2 export (stock app: builder 0x08023CD4, label table 0x08048268, row format '%d,%.2f' 0x080242B4, CRLF
+//! 0x080240EC): nine 'label,value' header lines, a blank line, 'index,CHn_Voltage(V)', one 'index,volts' row per
+//! read-out point. OWN (stock value formats not traced; not an exact stock copy, tool-facing columns kept):
+//! the header values, '?' for a missing measurement, and the decimals: 2 as stock, more when one ADC code is below
+//! 0.01 V (5 mV/div = 0.2 mV per code -> 4), so the rows keep the trace resolution.
+
+use crate::WriteRegs;
+use core::fmt::{self, Write};
+
+/// Stock header labels (0x08048268, in this order).
+pub const LABELS: [&str; 9] = [
+    "Channel\t\t\t  :",
+    "Frequency\t\t\t  :",
+    "Period \t\t\t  :",
+    "PK-PK\t\t\t\t  :",
+    "Average\t\t\t  :",
+    "Vertical pos\t\t  :",
+    "Probe attenuation\t  :",
+    "Voltage per ADC value:",
+    "Time interval\t\t  :",
+];
+
+/// One waveform export. Samples are signed ADC codes (read-out FIFO, docs/46 0x5E/0x5F), 0 = the screen centre; GND
+/// sits at the trace position, so a row prints `code * uv_per_code - pos_uv`.
+#[derive(Clone, Copy)]
+pub struct Csv<'a> {
+    /// Source channel 0 = CH1, 1 = CH2.
+    pub ch: usize,
+    pub freq_milli_hz: Option<u64>,
+    pub period_ps: Option<u64>,
+    pub pkpk_uv: Option<i64>,
+    pub mean_uv: Option<i64>,
+    /// Trace position (screen offset) in uV = pos code * uv_per_code (GND's code above the centre).
+    pub pos_uv: i64,
+    /// Probe factor shown (10X probe only, feature decision).
+    pub probe: u16,
+    /// A current probe (user::AMP): the values are amperes, the header names 'Current(A)'.
+    pub amp: bool,
+    /// Volts per code in uV (V/div / 25 px per div; every VDIV_UV entry divides evenly).
+    pub uv_per_code: u64,
+    /// Time between two rows in ps (window span / points).
+    pub interval_ps: u64,
+    pub samples: &'a [i8],
+}
+
+/// Counts the bytes and copies the ones inside [offset, offset + out.len()).
+struct Sink<'b> {
+    pos: u32,
+    offset: u32,
+    out: &'b mut [u8],
+    copied: usize,
+}
+
+impl Write for Sink<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        for &b in s.as_bytes() {
+            if let Some(i) = self.pos.checked_sub(self.offset) {
+                if let Some(d) = self.out.get_mut(i as usize) {
+                    *d = b;
+                    self.copied += 1;
+                }
+            }
+            self.pos += 1;
+        }
+        Ok(())
+    }
+}
+
+/// Signed fixed point (dyn: one copy for every writer, files::fft_csv too): `v` in units of 10^-`scale` printed with `dec` decimals (rounded half away from zero).
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn fixed(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> fmt::Result {
+    let div = 10u64.pow(scale - dec);
+    let q = (v.unsigned_abs() + div / 2) / div;
+    let p = 10u64.pow(dec);
+    let sign = if v < 0 && q != 0 { "-" } else { "" };
+    if dec == 0 {
+        write!(w, "{}{}", sign, q)
+    } else {
+        write!(w, "{}{}.{:0width$}", sign, q / p, q % p, width = dec as usize)
+    }
+}
+
+/// Time in ps with a unit (2 decimals): nS / uS / mS / S (stock unit spelling 'uS', 0x08024128).
+fn time(w: &mut impl Write, ps: u64) -> fmt::Result {
+    scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS"), (12, "S")])
+}
+
+fn freq(w: &mut impl Write, milli_hz: u64) -> fmt::Result {
+    scaled(w, milli_hz, &[(3, "Hz"), (6, "KHz"), (9, "MHz")])
+}
+
+/// 2 decimals in the first unit whose ROUNDED value stays below 1000 (999.999 us -> '1.00mS', not
+/// '1000.00uS'); the last unit takes the rest.
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+fn scaled(w: &mut impl Write, v: u64, units: &[(u32, &str)]) -> fmt::Result {
+    let v = v.min(i64::MAX as u64);
+    let last = units.len() - 1;
+    let &(scale, unit) = units
+        .iter()
+        .enumerate()
+        .find(|&(i, &(scale, _))| {
+            let div = 10u64.pow(scale - 2);
+            i == last || (v + div / 2) / div < 100_000
+        })
+        .map(|(_, u)| u)
+        .unwrap_or(&units[last]);
+    fixed(w, v as i64, scale, 2)?;
+    w.write_str(unit)
+}
+
+impl Csv<'_> {
+    /// Decimals of the volts column: 2 (stock), more while one code is below one unit of the last digit (max 6).
+    pub fn decimals(&self) -> u32 {
+        let mut d = 2;
+        while d < 6 && self.uv_per_code < 10u64.pow(6 - d) {
+            d += 1;
+        }
+        d
+    }
+
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    fn volts(&self, w: &mut impl Write, uv: i64) -> fmt::Result {
+        fixed(w, uv, 6, self.decimals())?;
+        w.write_str(if self.amp { "A" } else { "V" })
+    }
+
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    fn write(&self, w: &mut impl Write) -> fmt::Result {
+        let ch = (self.ch & 1) + 1;
+        let opt = |w: &mut _, v: Option<i64>| match v {
+            Some(uv) => self.volts(w, uv),
+            None => Write::write_str(w, "?"),
+        };
+        write!(w, "{},CH{}\r\n", LABELS[0], ch)?;
+        write!(w, "{},", LABELS[1])?;
+        match self.freq_milli_hz {
+            Some(f) => freq(w, f)?,
+            None => w.write_str("?")?,
+        }
+        write!(w, "\r\n{},", LABELS[2])?;
+        match self.period_ps {
+            Some(t) => time(w, t)?,
+            None => w.write_str("?")?,
+        }
+        write!(w, "\r\n{},", LABELS[3])?;
+        opt(w, self.pkpk_uv)?;
+        write!(w, "\r\n{},", LABELS[4])?;
+        opt(w, self.mean_uv)?;
+        write!(w, "\r\n{},", LABELS[5])?;
+        self.volts(w, self.pos_uv)?;
+        write!(w, "\r\n{},{}X\r\n{},", LABELS[6], u32::from(self.probe), LABELS[7])?;
+        fixed(w, self.uv_per_code.min(i64::MAX as u64) as i64, 6, 6)?;
+        write!(w, "V/A\r\n{},", LABELS[8])?;
+        time(w, self.interval_ps)?;
+        write!(w, "\r\n\r\nindex,CH{}_{}\r\n", ch, if self.amp { "Current(A)" } else { "Voltage(V)" })?;
+        let dec = self.decimals();
+        for (i, &s) in self.samples.iter().enumerate() {
+            self.row(w, i as u32, s, dec)?;
+        }
+        Ok(())
+    }
+
+    /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF; the one row format of both export
+    /// paths (`write` and `RecordExport`).
+    // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    fn row(&self, w: &mut impl Write, i: u32, code: i8, dec: u32) -> fmt::Result {
+        write!(w, "{},", i)?;
+        fixed(w, code as i64 * self.uv_per_code as i64 - self.pos_uv, 6, dec)?;
+        w.write_str("\r\n")
+    }
+
+    /// Bytes of the whole file.
+    pub fn len(&self) -> u32 {
+        let mut s = Sink { pos: 0, offset: u32::MAX, out: &mut [], copied: 0 };
+        let _ = self.write(&mut s);
+        s.pos
+    }
+
+    /// Copy file bytes [offset, offset + out.len()) into `out`; returns the bytes copied (< out.len() at the end).
+    pub fn fill(&self, offset: u32, out: &mut [u8]) -> usize {
+        let mut s = Sink { pos: 0, offset, out, copied: 0 };
+        let _ = self.write(&mut s);
+        s.copied
+    }
+}
+
+/// Points, rows and row interval of the display-window CSV (deep-depth the file is the display window, <= WIN_MAX
+/// points; every save except a held K32 / K64 record, which exports the whole record: `RecordExport`).
+/// Zip windows hold min/max pairs, one
+/// row per pair; the interval = the screen span (DIVS divisions) / rows. INTERP windows: the v3 FPGA reads them as
+/// PASS (no INTERP read-out), so the file holds the window's raw samples (span(), from WIN_START), one row each at the
+/// sample interval (unit rows = win_len at span / win_len labelled 300 raw samples as 60 ns at 5 ns/div).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRows {
+    pub n: usize,
+    pub zip: bool,
+    pub rows: usize,
+    pub interval_ps: u64,
+}
+
+impl WindowRows {
+    /// The rows of a roll record that hold written samples (review): the first `miss` window points
+    /// (`Window::roll_miss`, rounded up) are stale data of an earlier fill, so a running (or held) roll record exports
+    /// only the rest. A zip row = a pair of points, dropped when either point is stale. `rows` = the row samples of the
+    /// whole window (`self.rows` of them); the index column of the file counts from the first valid row.
+    /// `head` / `tail` = the read points to leave out before / after the written part (`mask`: a roll's
+    /// `miss` = head, a cut deep record's `Window::cut_mask`); a zip row with one stale point is dropped whole.
+    pub fn valid_samples<'a>(&self, rows: &'a [i8], head: u32, tail: u32) -> &'a [i8] {
+        let points = |p: u32| if self.zip { p.div_ceil(2) } else { p } as usize;
+        let end = self.rows.min(rows.len());
+        let start = points(head).min(end);
+        &rows[start..end - points(tail).min(end - start)]
+    }
+
+    /// The read points of this CSV take of display window `win` that hold no written sample, as (head, tail) for
+    /// `valid_samples` (`Partial::mask` of the written part `part`, `take::read_part` at the take's READY): a roll
+    /// record (running or held) = (`Window::roll_miss`, 0); a held deep record cut by a stop request = `Window::cut_mask`
+    /// (a complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
+    /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that PASS window.
+    // Cold (once per CSV save): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
+    #[inline(never)]
+    pub fn mask(&self, acq: &crate::acq::Acq, win: &crate::window::Window, part: crate::take::Partial) -> (u32, u32) {
+        use crate::window::{Mode, Window};
+        let read = match win.mode {
+            Mode::Interp(_) if !matches!(part, crate::take::Partial::Roll { .. }) => {
+                Window { mode: Mode::Pass, win_start: win.first(), win_len: self.n as u16 }
+            }
+            _ => *win,
+        };
+        part.mask(acq, &read)
+    }
+}
+
+pub fn window_rows(acq: &crate::acq::Acq) -> WindowRows {
+    use crate::window::{Mode, Window, DIVS, WIN_MAX};
+    let win = Window::of(acq);
+    if let Mode::Interp(_) = win.mode {
+        let n = (win.span() as usize).clamp(1, WIN_MAX as usize);
+        let sample_ps = (crate::window::FS / acq.rate_milli_sps().max(1) as i128) as u64;
+        return WindowRows { n, zip: false, rows: n, interval_ps: sample_ps };
+    }
+    let n = (win.win_len as usize).clamp(1, WIN_MAX as usize);
+    let zip = matches!(win.mode, Mode::Zip(_)) && n >= 2;
+    let rows = if zip { n / 2 } else { n };
+    let span_ps = DIVS as u64 * crate::acq::tb_ns(acq.tb_index()) * 1000;
+    WindowRows { n, zip, rows, interval_ps: span_ps / rows as u64 }
+}
+
+/// FIFO pops per main-loop pass of a whole-record export (`RecordExport::count` / `fill`; the window path's WIN_MAX
+/// pops of one pass, csv_io).
+pub const PASS_POPS: u32 = crate::window::WIN_MAX as u32;
+/// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21 characters), CRLF.
+pub const ROW_MAX: usize = 32;
+/// Total-save deadline: a save still running this long after its request ends as 'Busy' (fw
+/// csv_io.rs, the partial file removed as on every early end), so no step can hold the take for ever. The longest
+/// K64 export (read 1 at PASS_POPS a pass + one cluster a pass of ROW_MAX rows) stays below it at 300 ms a pass
+/// (test `save_deadline_covers_a_k64_export`; HYPOTHESIS: a pass with one 4 KB sector write is well under 300 ms,
+/// unit check LOOP? during an export).
+pub const SAVE_DEADLINE_MS: u32 = 180_000;
+
+/// The save started at `started_ms` is past SAVE_DEADLINE_MS at `ms` (wrapping ms counter).
+#[inline]
+pub fn save_overdue(started_ms: u32, ms: u32) -> bool {
+    ms.wrapping_sub(started_ms) >= SAVE_DEADLINE_MS
+}
+
+/// One row's text (`Csv::row` into a fixed buffer; a longer row cannot happen, `ROW_MAX`).
+#[derive(Clone, Copy)]
+struct RowBuf {
+    b: [u8; ROW_MAX],
+    n: usize,
+}
+
+impl Write for RowBuf {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.n + s.len();
+        self.b.get_mut(self.n..end).ok_or(fmt::Error)?.copy_from_slice(s.as_bytes());
+        self.n = end;
+        Ok(())
+    }
+}
+
+/// Whole-record CSV of a held K32 / K64 record (review 2026-12-12-deep-export-fable). The record
+/// is read from the FPGA twice and never stored (no RAM for 32768 / 65536 samples): read 1 sizes the file (`count`),
+/// read 2 formats it cluster by cluster (`fill`) with a row cursor (next row + the bytes of a row split across two
+/// clusters), so a cluster costs the same at every file offset. Text = `Csv::write` of the record's rows (same header,
+/// `Csv::row` rows, index from 0); the header's 'Time interval' = one row's time (`record_interval_ps`).
+/// Bus protocol: `take` = take::record_window(depth) + one CMD_TAKE (window::take_record: a hold with no record
+/// takes nothing); `ready` (READY of the take; TAKE_LEN / TAKE_SHORT give the written part, `record_part`); `count`
+/// reads [0, hi) (the samples before `lo` popped and dropped) and ends with take::part_window(lo, hi - lo) + one
+/// CMD_REWINDOW; `ready` again; `fill` reads the rows; `end` = the one CMD_RELEASE (only while claimed) and the display
+/// window written back. At most PASS_POPS pops per `count` call and per `fill` of one 4096-byte cluster: a row is >= 8
+/// bytes (<= 512 rows), and with PEAK pairs (2 pops a row) only rows 0-9 are that short (worst case 820 pops; test
+/// `record_fill_pops_per_cluster`).
+#[derive(Clone, Copy)]
+pub struct RecordExport {
+    lane: crate::regs::Fifo,
+    /// PEAK record: (min, max) pairs, one row per pair = their mean.
+    pairs: bool,
+    roll: bool,
+    acq: crate::acq::Acq,
+    dec: u32,
+    /// Written samples [lo, hi) of the record (`record_part`, from the first READY).
+    lo: u32,
+    hi: u32,
+    rows: u32,
+    /// Next row of the current read (count: rows sized; fill: rows formatted).
+    row: u32,
+    /// Pops of read 1 still to drop (the samples before `lo`).
+    skip: u32,
+    /// File bytes: read 1 = sized so far, read 2 = handed out by `fill`.
+    bytes: u32,
+    /// Header bytes (from the first READY).
+    header: u32,
+    /// The row split at the last cluster end and how much of it is out.
+    carry: RowBuf,
+    carry_at: usize,
+    phase: Phase,
+    claimed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// CMD_TAKE written, READY not seen.
+    Taken,
+    /// Read 1: sizing the file.
+    Count,
+    /// CMD_REWINDOW written, READY not seen.
+    Rewound,
+    /// Read 2: rows into the clusters.
+    Write,
+}
+
+/// The time of one row of a whole-record export: one sample (1 / rate); a PEAK pair = two samples, so
+/// rows x interval = the record time.
+pub fn record_interval_ps(acq: &crate::acq::Acq) -> u64 {
+    (crate::window::FS * pops_per_row(acq.peak_active()) as i128 / acq.rate_milli_sps().max(1) as i128) as u64
+}
+
+/// Record samples (FIFO pops) of one whole-record export row: a PEAK (min, max) pair (`pairs`) = 2, else 1.
+#[inline(always)]
+pub const fn pops_per_row(pairs: bool) -> u32 {
+    if pairs { 2 } else { 1 }
+}
+
+/// The written samples [lo, hi) of a taken record: `part` = its written part at READY (`take::read_part`,
+/// `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a deep record cut by a stop request =
+/// `window::cut_samples` clamped to the record, the rules of take::Plan::set_roll_take_len / set_cut; every other
+/// record = all of it). PEAK: whole pairs (record sample 0 starts a (min, max) pair, docs/35-readout.md:20).
+pub fn record_part(acq: &crate::acq::Acq, part: crate::take::Partial) -> (u32, u32) {
+    let (lo, hi) = part.samples(acq);
+    if acq.peak_active() {
+        let hi = hi & !1;
+        (lo.next_multiple_of(2).min(hi), hi)
+    } else {
+        (lo, hi)
+    }
+}
+
+impl RecordExport {
+    /// Export of the held record of `acq` (`roll` = Acq::roll of the setup), source channel `ch`. The header is the
+    /// caller's `Csv` (passed to `ready` / `count` / `fill`, the same each time: `samples` empty, `interval_ps` =
+    /// `record_interval_ps`, `ch` = this `ch`).
+    pub fn new(acq: &crate::acq::Acq, roll: bool, ch: usize) -> RecordExport {
+        RecordExport {
+            lane: crate::window::lane_fifo(ch),
+            pairs: acq.peak_active(),
+            roll,
+            acq: *acq,
+            dec: 2,
+            lo: 0,
+            hi: acq.depth.samples(),
+            rows: 0,
+            row: 0,
+            skip: 0,
+            bytes: 0,
+            header: 0,
+            carry: RowBuf { b: [0; ROW_MAX], n: 0 },
+            carry_at: 0,
+            phase: Phase::Taken,
+            claimed: false,
+        }
+    }
+
+    /// Rows of the file (known from the first READY).
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+
+    /// The record is claimed (taken, not released).
+    pub fn claimed(&self) -> bool {
+        self.claimed
+    }
+
+    /// Whole-record PASS window + CMD_TAKE (window::take_record, `scan` = the setup's SCAN row): false = no record
+    /// held, nothing taken (the caller ends with `end`: the display window back).
+    #[inline(never)]
+    pub fn take<B: crate::Bus>(&mut self, bus: &mut B, scan: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+        crate::take::record_window(self.acq.depth.samples()).write(bus);
+        self.claimed = crate::window::take_record(bus, scan, claim);
+        self.claimed
+    }
+
+    /// READY of the take (the first time: TAKE_LEN / TAKE_SHORT -> the rows) or of the re-window; true once there.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn ready<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> bool {
+        if self.phase == Phase::Count || self.phase == Phase::Write {
+            return true;
+        }
+        if !crate::window::ready(bus) {
+            return false;
+        }
+        if self.phase == Phase::Taken {
+            let (lo, hi) = record_part(&self.acq, crate::take::read_part(bus, &self.acq, self.roll));
+            let rows = (hi - lo) / pops_per_row(self.pairs);
+            // no row: no read at all (the file = the header)
+            (self.lo, self.hi, self.rows, self.skip) = (lo, hi, rows, if rows == 0 { 0 } else { lo });
+            (self.header, self.dec) = (csv.len(), csv.decimals());
+            self.bytes = self.header;
+            self.phase = Phase::Count;
+        } else {
+            self.phase = Phase::Write;
+        }
+        true
+    }
+
+    /// One row code: one pop; a PEAK pair = the mean of its two pops (rounded half up, the ZIP row rule of csv_io).
+    #[inline(always)]
+    fn code<B: crate::Bus>(&mut self, bus: &mut B) -> i8 {
+        let a = crate::meas_stream::code(bus.pop(self.lane)); // sign-extended 8 -> 16 (0x5E / 0x5F)
+        if !self.pairs {
+            return a;
+        }
+        let b = crate::meas_stream::code(bus.pop(self.lane));
+        (a as i16 + b as i16 + 1).div_euclid(2) as i8
+    }
+
+    /// Row `self.row` of `code` into the carry buffer.
+    #[inline(always)]
+    fn format(&mut self, csv: &Csv, code: i8) {
+        self.carry.n = 0;
+        let _ = csv.row(&mut self.carry, self.row, code, self.dec); // fits ROW_MAX
+        self.carry_at = 0;
+        self.row += 1;
+    }
+
+    /// Read 1, one pass (<= PASS_POPS pops): Some(file bytes) once every row is sized; the re-window of the written
+    /// part is then out (none for a record with no row: `fill` gives the header alone).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn count<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> Option<u32> {
+        if self.phase != Phase::Count || !self.claimed {
+            return None;
+        }
+        let per_row = pops_per_row(self.pairs);
+        let mut pops = 0;
+        while self.skip > 0 && pops < PASS_POPS {
+            let _ = bus.pop(self.lane);
+            (self.skip, pops) = (self.skip - 1, pops + 1);
+        }
+        while self.skip == 0 && self.row < self.rows && pops + per_row <= PASS_POPS {
+            let code = self.code(bus);
+            self.format(csv, code);
+            self.bytes += self.carry.n as u32;
+            pops += per_row;
+        }
+        if self.skip > 0 || self.row < self.rows {
+            return None;
+        }
+        let len = self.bytes;
+        (self.row, self.bytes, self.carry.n, self.carry_at) = (0, 0, 0, 0);
+        if self.rows == 0 {
+            self.phase = Phase::Write;
+        } else {
+            crate::take::part_window(self.lo, self.hi - self.lo).write(bus);
+            crate::window::rewindow(bus);
+            self.phase = Phase::Rewound;
+        }
+        Some(len)
+    }
+
+    /// Read 2: the next file bytes into `out` (one cluster); returns the bytes written (< out.len() only at the end).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn fill<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv, out: &mut [u8]) -> usize {
+        if self.phase != Phase::Write || !self.claimed {
+            return 0;
+        }
+        let mut n = if self.bytes < self.header { csv.fill(self.bytes, out) } else { 0 };
+        loop {
+            let k = (self.carry.n - self.carry_at).min(out.len() - n);
+            out[n..n + k].copy_from_slice(&self.carry.b[self.carry_at..self.carry_at + k]);
+            (n, self.carry_at) = (n + k, self.carry_at + k);
+            if n == out.len() || self.row >= self.rows {
+                break;
+            }
+            let code = self.code(bus);
+            self.format(csv, code);
+        }
+        self.bytes += n as u32;
+        n
+    }
+
+    /// End of the export on every exit: CMD_RELEASE once (while claimed), then `display` (the display window the fw
+    /// writes for the shown setup, start::display_window) written back.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn end<B: crate::Bus>(&mut self, bus: &mut B, display: Option<&crate::window::Window>) {
+        if self.claimed {
+            crate::window::release(bus);
+            self.claimed = false;
+        }
+        if let Some(w) = display {
+            w.write(bus);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use crate::acq::AcqMode;
+    use std::string::String;
+
+    /// The written part a take of `acq` (`roll`) reads when TAKE_LEN = `take_len`, TAKE_SHORT = `take_short`.
+    fn part(acq: &crate::acq::Acq, roll: bool, take_len: u16, take_short: u16) -> crate::take::Partial {
+        crate::take::Partial::of(acq, roll, |r| if r == crate::take::TakeReg::Len { take_len } else { take_short })
+    }
+
+    fn text(c: &Csv) -> String {
+        let mut b = std::vec![0u8; c.len() as usize];
+        assert_eq!(c.fill(0, &mut b), b.len());
+        String::from_utf8(b).unwrap()
+    }
+
+    fn base(samples: &[i8]) -> Csv<'_> {
+        Csv {
+            ch: 0,
+            freq_milli_hz: Some(1_000_000),
+            period_ps: Some(1_000_000_000),
+            pkpk_uv: Some(2_000_000),
+            mean_uv: Some(-12_345),
+            pos_uv: 0,
+            probe: 10,
+            amp: false,
+            uv_per_code: 40_000,
+            interval_ps: 400_000_000,
+            samples,
+        }
+    }
+
+    #[test]
+    fn stock_layout_and_rows() {
+        let s = [0i8, 25, -25, 127, -128, -1];
+        let t = text(&base(&s));
+        let lines: std::vec::Vec<&str> = t.split("\r\n").collect();
+        assert_eq!(lines[0], "Channel\t\t\t  :,CH1");
+        assert_eq!(lines[1], "Frequency\t\t\t  :,1.00KHz");
+        assert_eq!(lines[2], "Period \t\t\t  :,1.00mS");
+        assert_eq!(lines[3], "PK-PK\t\t\t\t  :,2.00V");
+        assert_eq!(lines[4], "Average\t\t\t  :,-0.01V");
+        assert_eq!(lines[5], "Vertical pos\t\t  :,0.00V");
+        assert_eq!(lines[6], "Probe attenuation\t  :,10X");
+        assert_eq!(lines[7], "Voltage per ADC value:,0.040000V/A");
+        assert_eq!(lines[8], "Time interval\t\t  :,400.00uS");
+        assert_eq!(lines[9], "");
+        assert_eq!(lines[10], "index,CH1_Voltage(V)");
+        assert_eq!(&lines[11..17], ["0,0.00", "1,1.00", "2,-1.00", "3,5.08", "4,-5.12", "5,-0.04"]);
+        assert_eq!(lines[17], "", "file ends with CRLF");
+        assert_eq!(lines.len(), 18);
+        assert!(t.ends_with("5,-0.04\r\n"));
+    }
+
+    #[test]
+    fn missing_measurements_and_ch2() {
+        let c = Csv { ch: 1, freq_milli_hz: None, period_ps: None, pkpk_uv: None, mean_uv: None, ..base(&[1]) };
+        let t = text(&c);
+        assert!(t.contains("Frequency\t\t\t  :,?\r\nPeriod \t\t\t  :,?\r\nPK-PK\t\t\t\t  :,?\r\nAverage\t\t\t  :,?\r\n"));
+        assert!(t.starts_with("Channel\t\t\t  :,CH2\r\n"));
+        assert!(t.ends_with("index,CH2_Voltage(V)\r\n0,0.04\r\n"));
+    }
+
+    #[test]
+    fn rows_count_from_gnd() {
+        // trace moved up 25 codes (1 div at 40 mV/code): code 25 = GND = 0 V, code 0 = -1 V.
+        let t = text(&Csv { pos_uv: 1_000_000, ..base(&[25, 0, 50, -103]) });
+        assert!(t.contains("Vertical pos\t\t  :,1.00V\r\n"));
+        assert!(t.ends_with("0,0.00\r\n1,-1.00\r\n2,1.00\r\n3,-5.12\r\n"), "{t}");
+    }
+
+    #[test]
+    fn decimals_follow_the_code_size() {
+        // 5 mV/div: 200 uV per code -> 4 decimals; 50 mV/div: 2 mV -> 3; 0.5 V/div: 20 mV -> 2 (stock)
+        for (uv, d) in [(200u64, 4u32), (2_000, 3), (20_000, 2), (400_000, 2), (1, 6)] {
+            assert_eq!(Csv { uv_per_code: uv, ..base(&[]) }.decimals(), d, "{uv}");
+        }
+        let t = text(&Csv { uv_per_code: 200, ..base(&[-3, 3]) });
+        assert!(t.ends_with("0,-0.0006\r\n1,0.0006\r\n"));
+        assert!(t.contains("Voltage per ADC value:,0.000200V/A\r\n"));
+    }
+
+    #[test]
+    fn units_and_rounding() {
+        let mut s = String::new();
+        time(&mut s, 4_000).unwrap(); // 4 ns
+        s.push(' ');
+        time(&mut s, 999_999_999).unwrap(); // rounds to 1000.00 uS -> next unit
+        s.push(' ');
+        time(&mut s, 999_994_999).unwrap(); // stays 999.99 uS
+        s.push(' ');
+        freq(&mut s, 999_996).unwrap(); // 999.996 Hz rounds up -> KHz
+        s.push(' ');
+        time(&mut s, 5_000_000_000_000).unwrap();
+        s.push(' ');
+        freq(&mut s, 999).unwrap();
+        s.push(' ');
+        freq(&mut s, 12_345_678_901).unwrap();
+        assert_eq!(s, "4.00nS 1.00mS 999.99uS 1.00KHz 5.00S 1.00Hz 12.35MHz");
+        let mut n = String::new();
+        fixed(&mut n, -4, 6, 2).unwrap(); // -0.000004 -> no '-0.00'
+        assert_eq!(n, "0.00");
+    }
+
+    #[test]
+    fn fill_windows_match_the_whole_text() {
+        let s: std::vec::Vec<i8> = (0..1000).map(|i| (i % 256) as u8 as i8).collect();
+        let c = base(&s);
+        let whole = text(&c).into_bytes();
+        assert_eq!(whole.len() as u32, c.len());
+        let mut joined = std::vec::Vec::new();
+        let mut off = 0u32;
+        loop {
+            let mut cl = [0u8; 4096];
+            let n = c.fill(off, &mut cl);
+            joined.extend_from_slice(&cl[..n]);
+            off += 4096;
+            if n < 4096 {
+                break;
+            }
+        }
+        assert_eq!(joined, whole);
+        assert!(c.len() < 4 * 4096, "1000 points fit 4 clusters: {}", c.len());
+    }
+
+    /// A running roll record exports its written rows only. The stale rows (an earlier fill, here code 127 =
+    /// '5.08') never reach the text: take_len 0 = no data row, partial = the written tail, full = every row; Zip pairs
+    /// are dropped whole.
+    #[test]
+    fn roll_record_exports_written_rows_only() {
+        use crate::acq::{Acq, Depth};
+        use crate::window::Window;
+        let mut seen_partial = false;
+        for (tb, depth) in [(crate::acq::ROLL_FROM_TB, Depth::K32), (crate::acq::TIMEBASES as u8 - 1, Depth::K32)] {
+            let a = Acq { tb, depth, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            assert!(a.roll(crate::acq::Sweep::Auto, false));
+            let (wr, win) = (window_rows(&a), Window::roll(&a));
+            for take_len in [0u16, 1, 100, 20_000, 32_768] {
+                let miss = win.roll_miss(&a, take_len);
+                let stale_rows = (if wr.zip { miss.div_ceil(2) } else { miss } as usize).min(wr.rows);
+                let rows: std::vec::Vec<i8> = (0..wr.rows).map(|i| if i < stale_rows { 127 } else { 1 }).collect();
+                let kept = wr.valid_samples(&rows, miss, 0);
+                assert_eq!(kept.len(), wr.rows - stale_rows, "tb {tb} take_len {take_len}");
+                let t = text(&base(kept));
+                assert!(!t.contains("5.08"), "stale row in the file: tb {tb} take_len {take_len}");
+                let data: std::vec::Vec<&str> = t.split("\r\n").skip(11).filter(|l| !l.is_empty()).collect();
+                assert_eq!(data.len(), kept.len());
+                assert!(data.iter().all(|l| l.ends_with(",0.04")), "{data:?}");
+                seen_partial |= !kept.is_empty() && kept.len() < wr.rows;
+            }
+            // a full record keeps every row; saturated take_len 0xFFFF too
+            assert_eq!(wr.valid_samples(&std::vec![1i8; wr.rows], win.roll_miss(&a, 0xFFFF), 0).len(), wr.rows);
+        }
+        assert!(seen_partial, "no partially written case: the test checks nothing");
+        // zip pair: one stale point drops its whole pair (odd miss rounds up)
+        let zip = WindowRows { n: 8, zip: true, rows: 4, interval_ps: 1 };
+        assert_eq!(zip.valid_samples(&[9, 9, 1, 1], 3, 0), &[1, 1]);
+        assert_eq!(zip.valid_samples(&[9, 1, 1, 1], 1, 0), &[1, 1, 1]);
+        assert_eq!(zip.valid_samples(&[9, 9, 9, 9], 8, 0), &[] as &[i8]);
+        // a tail drops the last rows the same way
+        assert_eq!(zip.valid_samples(&[9, 1, 1, 9], 1, 1), &[1, 1]);
+        assert_eq!(zip.valid_samples(&[1, 1, 1, 9], 0, 3), &[1, 1]);
+        assert_eq!(zip.valid_samples(&[9, 9, 9, 9], 5, 5), &[] as &[i8]);
+    }
+
+    /// A cut ZIP record's CSV keeps exactly the rows (one row = one (max, min) pair) whose
+    /// bin [first + r x zip, first + (r + 1) x zip) lies inside the written samples, over `window::zip_cut_cases`
+    /// (every ZIP timebase of K32 DUAL / PEAK and K64 SINGLE, win_len 600 and others, odd / half / saturated take_short);
+    /// the bin is tested against `cut_samples`, not against `cut_mask`.
+    #[test]
+    fn cut_zip_record_exports_whole_bins_only() {
+        use crate::window::zip_cut_cases;
+        let mut cases = 0;
+        for c in zip_cut_cases::all() {
+            let wr = window_rows(&c.acq);
+            assert!(wr.zip && wr.rows * 2 == c.win.win_len as usize, "{:?}", c.win);
+            let rows: std::vec::Vec<i8> = (0..wr.rows).map(|r| if c.point_written(2 * r) { 1 } else { 127 }).collect();
+            let (head, tail) = wr.mask(&c.acq, &c.win, part(&c.acq, false, c.take_len, c.take_short));
+            let kept = wr.valid_samples(&rows, head, tail);
+            let ctx = std::format!("{:?} {:?} len {} short {} -> ({head}, {tail})", c.acq, c.win, c.take_len, c.take_short);
+            assert!(kept.iter().all(|&code| code == 1), "{ctx}: stale row kept");
+            let written = rows.iter().filter(|&&code| code == 1).count();
+            assert_eq!(kept.len(), written, "{ctx}: {} of {written} written rows kept", kept.len());
+            assert!(!text(&base(kept)).contains("5.08"), "{ctx}: stale row in the file");
+            cases += 1;
+        }
+        assert!(cases > 1000, "{cases}");
+    }
+
+    /// The CSV of a held non-roll deep record cut by a stop request holds its written rows only. Table
+    /// K32 DUAL, K32 PEAK and K64 SINGLE at every timebase where the record is deep (PASS, ZIP and INTERP windows) x
+    /// windows centred and at both h_pos ends x take_short 0 / half the post part / saturated x take_len full / half /
+    /// 1000 / 1 / 0: a row whose read point reaches a sample outside `window::cut_samples` [lo, hi) is code 127
+    /// ('5.08') and never reaches the text; the kept rows are contiguous; a complete record keeps every row.
+    /// The records that fit one slot (S16K DUAL / SINGLE / PEAK, K32 SINGLE) are not deep: no cut
+    /// (`cut_samples` None), no row masked.
+    #[test]
+    fn cut_deep_record_exports_written_rows_only() {
+        use crate::acq::{Acq, Depth};
+        use crate::window::{Mode, Window};
+        let (mut cases, mut partial, mut interp) = (0, 0, 0);
+        for tb in 0..crate::acq::TIMEBASES as u8 {
+            let k32 = Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            let k32p = Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+            let k64 = Acq { tb, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            for a in [k32, k32p, k64] {
+                if !a.deep() || (a.mode.is_peak() && !a.peak_active()) {
+                    continue;
+                }
+                let depth = a.depth.samples() as i64;
+                let dom = a.sample_dom() as i64;
+                let cap = (depth / dom) as u16;
+                let post = ((depth - a.trig_sample() as i64) / dom) as u16;
+                let wr = window_rows(&a);
+                let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+                for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
+                    // read point j covers the record samples [s0(j), s1(j)): INTERP = the raw sample first + j
+                    let (first, n) = (win.first() as i64, wr.n as i64);
+                    let span = if let Mode::Interp(_) = win.mode { n } else { win.span() as i64 };
+                    let s0 = |j: i64| first + j * span / n;
+                    let s1 = |j: i64| first + ((j + 1) * span + n - 1) / n;
+                    interp += matches!(win.mode, Mode::Interp(_)) as u32;
+                    for short in [0u16, post / 2, 0xFFFF] {
+                        for len in [cap, cap / 2, 1000, 1, 0] {
+                            let (lo, hi) = crate::window::cut_samples(&a, len, short).unwrap();
+                            let stale = |j: i64| s0(j) < lo || s1(j) > hi;
+                            let row_stale = |r: usize| {
+                                if wr.zip { stale(2 * r as i64) || stale(2 * r as i64 + 1) } else { stale(r as i64) }
+                            };
+                            let rows: std::vec::Vec<i8> = (0..wr.rows).map(|r| if row_stale(r) { 127 } else { 1 }).collect();
+                            let (head, tail) = wr.mask(&a, &win, part(&a, false, len, short));
+                            let kept = wr.valid_samples(&rows, head, tail);
+                            let ctx = std::format!("{a:?} {win:?} len {len} short {short} -> ({head}, {tail})");
+                            assert!(kept.iter().all(|&c| c == 1), "{ctx}: stale row kept");
+                            let t = text(&base(kept));
+                            assert!(!t.contains("5.08"), "{ctx}: stale row in the file");
+                            let written = rows.iter().filter(|&&c| c == 1).count();
+                            // at most one written row dropped at each edge (rounding of the point mask)
+                            assert!(kept.len() + 2 >= written || written == 0, "{ctx}: {} of {written} kept", kept.len());
+                            if (short, len) == (0, cap) {
+                                assert_eq!(kept.len(), wr.rows, "{ctx}: complete record");
+                            }
+                            partial += (!kept.is_empty() && kept.len() < wr.rows) as u32;
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(cases >= 3 * 3 * 5 * 3 && partial > 0 && interp > 0, "cases {cases} partial {partial} interp {interp}");
+        // Records that fit one slot are never deep (S16K DUAL / SINGLE / PEAK, K32 SINGLE)
+        let single = |depth| {
+            (0..crate::acq::TIMEBASES as u8).map(|tb| Acq { tb, depth, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+                .find(|a| a.regs().interleave).unwrap()
+        };
+        let s16p = Acq { tb: 16, depth: Depth::S16K, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        assert!(s16p.peak_active(), "{s16p:?}");
+        let slot_fit = [Acq { tb: 10, depth: Depth::S16K, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }, single(Depth::S16K), s16p,
+                        single(Depth::K32)];
+        for a in slot_fit {
+            assert!(!a.deep(), "{a:?}");
+            let cap = (a.depth.samples() / a.sample_dom()) as u16;
+            let wr = window_rows(&a);
+            let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+            for win in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
+                for short in [0u16, 100, 0xFFFF] {
+                    for len in [cap, cap / 2, 1000, 1, 0] {
+                        assert_eq!(crate::window::cut_samples(&a, len, short), None, "{a:?}");
+                        assert_eq!(wr.mask(&a, &win, part(&a, false, len, short)), (0, 0), "{a:?} {win:?} len {len} short {short}");
+                    }
+                }
+            }
+        }
+        // a roll record keeps its roll mask (head only, from take_len)
+        let r = Acq { tb: crate::acq::ROLL_FROM_TB, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let (wr, win) = (window_rows(&r), Window::roll(&r));
+        assert_eq!(wr.mask(&r, &win, part(&r, true, 100, 0xFFFF)), (win.roll_miss(&r, 100), 0));
+    }
+
+    /// Deep-depth a K32 zip window exports the display window: rows = win_len / 2, and the row interval = zip
+    /// samples at the K32 rate (exact at every K32 zip timebase); the same for K64 (one channel).
+    #[test]
+    fn k32_zip_window_rows() {
+        use crate::acq::{Acq, Depth};
+        use crate::window::{Mode, Window};
+        let mut seen = 0;
+        for tb in 0..crate::acq::TIMEBASES as u8 {
+            for (depth, ch_on) in [(Depth::K32, [true, true]), (Depth::K32, [true, false]), (Depth::K64, [false, true])] {
+                let a = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+                let w = Window::of(&a);
+                let Mode::Zip(z) = w.mode else { continue };
+                let r = window_rows(&a);
+                assert!(r.zip && r.rows == w.win_len as usize / 2 && r.rows <= 500, "{a:?} {r:?}");
+                let zip_ps = z as u128 * 1_000_000_000_000_000 / a.rate_milli_sps() as u128;
+                assert_eq!(r.interval_ps as u128, zip_ps, "{a:?} {r:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    /// Unit an INTERP timebase exports the raw samples of the window (the FPGA reads it as PASS) at
+    /// the sample interval: at 5 ns/div K4 CH1 only (250 MSa/s) rows x interval is within one sample (4 ns) of the
+    /// screen's 60 ns; the same for every INTERP acquisition (one sample of the 12-division span).
+    #[test]
+    fn interp_window_rows_are_samples() {
+        use crate::acq::{tb_ns, Acq, Depth};
+        use crate::window::{Mode, Window, DIVS};
+        let a = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let r = window_rows(&a);
+        assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (15, 15, false, 4000), "{r:?}");
+        let mut seen = 0;
+        for tb in 0..crate::acq::TIMEBASES as u8 {
+            for depth in Depth::ALL {
+                for ch_on in [[true, true], [true, false], [false, true]] {
+                    let a = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+                    let Mode::Interp(_) = Window::of(&a).mode else { continue };
+                    let r = window_rows(&a);
+                    let sample_ps = 1_000_000_000_000_000 / a.rate_milli_sps();
+                    let span_ps = DIVS as u64 * tb_ns(a.tb_index()) * 1000;
+                    assert_eq!((r.n, r.interval_ps), (r.rows, sample_ps), "{a:?}");
+                    assert!((r.rows as u64 * r.interval_ps).abs_diff(span_ps) <= sample_ps, "{a:?} {r:?}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 2);
+    }
+
+    /// The whole-record export reads through the shared take model (fpga-model Take): one record per lane held
+    /// (STOPPED | DONE_ANY), each claim / re-window pops from the written window start, a pop without a READY claim
+    /// fails the test; the CMD_TAKE / CMD_REWINDOW / CMD_RELEASE writes and the FIFO pops are counted.
+    type RecBus = fpga_model::RegFile<fpga_model::Take>;
+
+    fn rec_bus(a: std::vec::Vec<i8>, b: std::vec::Vec<i8>, take_len: u16, take_short: u16) -> RecBus {
+        use crate::regs::status::{DONE_ANY, STOPPED};
+        let mut t = fpga_model::Take::held(fpga_model::Take::codes([&a, &b]), STOPPED | DONE_ANY);
+        (t.from_window, t.take_len, t.take_short) = (true, take_len, take_short);
+        fpga_model::RegFile::with(t)
+    }
+
+    /// The window rows as written (ZIP, WIN_START, WIN_LEN).
+    fn window(bus: &RecBus) -> (u16, u16, u16) {
+        let w = bus.written();
+        (w.or(crate::regs::addr::ZIP, 0), w.or(crate::regs::addr::WIN_START, 0), w.or(crate::regs::addr::WIN_LEN, 0))
+    }
+
+    /// One whole-record save as csv_io runs it (take, READY, read 1 per pass, re-window READY, one cluster per pass,
+    /// end), on `bus`; `stop_after` = the record changes after that many clusters (csv_io: same_record false -> end).
+    struct Saved {
+        file: std::vec::Vec<u8>,
+        len: u32,
+        rows: u32,
+        max_count_pops: u32,
+        max_fill_pops: u32,
+        pops_after_end: u32,
+    }
+
+    fn save(bus: &mut RecBus, acq: &crate::acq::Acq, roll: bool, csv: Csv<'static>, stop_after: Option<u32>) -> Saved {
+        use crate::window::Window;
+        let display = Window::of(acq);
+        display.write(bus);
+        let before = window(bus);
+        let csv = Csv { interval_ps: record_interval_ps(acq), samples: &[], ..csv };
+        let mut r = RecordExport::new(acq, roll, csv.ch);
+        assert!(r.take(bus, roll, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+        assert_ne!(window(bus), before, "the take reads through the record window");
+        assert!(r.ready(bus, &csv));
+        let mut max_count_pops = 0;
+        let len = loop {
+            let p = bus.pops;
+            let got = r.count(bus, &csv);
+            max_count_pops = max_count_pops.max(bus.pops - p);
+            if let Some(len) = got {
+                break len;
+            }
+        };
+        assert!(r.ready(bus, &csv));
+        let (mut file, mut max_fill_pops, mut cluster) = (std::vec::Vec::new(), 0, 0);
+        while cluster < len.div_ceil(4096) {
+            if stop_after == Some(cluster) {
+                break;
+            }
+            let mut sector = [0u8; 4096];
+            let p = bus.pops;
+            let n = r.fill(bus, &csv, &mut sector);
+            max_fill_pops = max_fill_pops.max(bus.pops - p);
+            file.extend_from_slice(&sector[..n]);
+            cluster += 1;
+        }
+        r.end(bus, Some(&display));
+        assert!(!r.claimed());
+        // nothing pops after the end (a later pass of a stale save)
+        let p = bus.pops;
+        let mut sector = [0u8; 4096];
+        assert_eq!((r.fill(bus, &csv, &mut sector), r.count(bus, &csv)), (0, None));
+        assert_eq!(window(bus), before, "display window rows written back");
+        Saved { file, len, rows: r.rows(), max_count_pops, max_fill_pops, pops_after_end: bus.pops - p }
+    }
+
+    fn ramp(n: usize, seed: usize) -> std::vec::Vec<i8> {
+        let mut v: std::vec::Vec<i8> = (0..n).map(|i| ((i * 7 + seed) % 256) as u8 as i8).collect();
+        (v[1], v[n - 2]) = (-128, 127); // both sign extremes
+        v
+    }
+
+    /// A complete K32 DUAL (CH2 source) and K64 SINGLE record: the clusters joined equal
+    /// byte for byte the text of `Csv { samples }` over the record, the length read = that length, rows = record
+    /// length; 'Time interval' = 1 / rate; FIFO pops = 2 x rows (read 1 sizes, read 2 writes); one CMD_TAKE, one
+    /// CMD_REWINDOW, one CMD_RELEASE; the display window rows the same after the save as before.
+    #[test]
+    fn record_export_is_the_csv_text_of_the_record() {
+        use crate::acq::{Acq, Depth};
+        let k32 = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let k64 = Acq { tb: 12, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        for (acq, ch, interval) in [(k32, 1usize, "Time interval\t\t  :,"), (k64, 0, "Time interval\t\t  :,")] {
+            let n = acq.depth.samples() as usize;
+            let (a, b) = (ramp(n, 3), ramp(n, 101));
+            let samples = if ch == 0 { a.clone() } else { b.clone() };
+            let mut bus = rec_bus(a, b, 0xFFFF, 0);
+            let csv = Csv { ch, ..base(&[]) };
+            let s = save(&mut bus, &acq, false, csv, None);
+            let want = text(&Csv { ch, interval_ps: record_interval_ps(&acq), ..base(&samples) });
+            assert_eq!(s.len as usize, want.len(), "{acq:?}: length read");
+            assert!(s.file == want.as_bytes(), "{acq:?}: text differs");
+            assert_eq!(s.rows as usize, n, "{acq:?}");
+            assert_eq!(want.split("\r\n").skip(11).filter(|l| !l.is_empty()).count(), n);
+            assert_eq!(bus.pops, 2 * n as u32, "{acq:?}: pops = 2 x rows");
+            assert_eq!((bus.writes_to(crate::regs::addr::CMD_TAKE), bus.writes_to(crate::regs::addr::CMD_REWINDOW), bus.writes_to(crate::regs::addr::CMD_RELEASE)), (1, 1, 1), "{acq:?}");
+            assert!(s.max_count_pops <= PASS_POPS && s.max_fill_pops <= PASS_POPS, "{acq:?}");
+            // 'Time interval' = 1 / sample rate
+            let ps = record_interval_ps(&acq);
+            assert_eq!(ps as u128 * acq.rate_milli_sps() as u128, crate::window::FS as u128, "{acq:?}: exact 1 / rate");
+            let mut line = String::from(interval);
+            time(&mut line, ps).unwrap();
+            assert!(want.contains(&(line.clone() + "\r\n")), "{acq:?}: {line}");
+        }
+        // the two sample interval texts
+        let mut t = String::new();
+        time(&mut t, record_interval_ps(&k32)).unwrap();
+        t.push(' ');
+        time(&mut t, record_interval_ps(&k64)).unwrap();
+        assert_eq!(t, "8.00nS 16.00nS"); // K32 DUAL 125 MSa/s, K64 SINGLE 62.5 MSa/s at these timebases
+        assert_eq!((k32.rate_milli_sps(), k64.rate_milli_sps()), (125_000_000_000, 62_500_000_000));
+    }
+
+    /// A record of `n` samples: code 127 ('5.08' at 40 mV per code) outside the written samples [lo, hi), a ramp
+    /// within [-100, 100] inside.
+    fn written_record(n: usize, lo: usize, hi: usize) -> std::vec::Vec<i8> {
+        (0..n).map(|i| if (lo..hi).contains(&i) { (((i * 13) % 201) as i16 - 100) as i8 } else { 127 }).collect()
+    }
+
+    /// A held K32 record exports its written samples only, index from 0: a deep record cut by a stop
+    /// request (`window::cut_samples` [lo, hi)) and a held roll record (`Plan::set_roll_take_len`: its last
+    /// `roll_filled` samples); rows = written samples, the text = `Csv` over exactly those samples, no stale row.
+    #[test]
+    fn record_export_cut_and_roll_rows_are_the_written_samples() {
+        use crate::acq::{Acq, Depth};
+        let cut = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let roll = Acq { tb: crate::acq::ROLL_FROM_TB, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        assert!(cut.deep() && !cut.peak_active() && roll.roll(crate::acq::Sweep::Auto, false));
+        // (acq, roll, take_len, take_short, written [lo, hi))
+        let depth = 32768usize;
+        let cases = [
+            (cut, false, 20_000u16, 1_000u16, (depth - 21_000, depth - 1_000)),
+            (roll, true, 5_000, 0, (depth - 5_000, depth)),
+        ];
+        for (acq, is_roll, len, short, (lo, hi)) in cases {
+            assert_eq!(record_part(&acq, part(&acq, is_roll, len, short)), (lo as u32, hi as u32));
+            let rec = written_record(depth, lo, hi);
+            let mut bus = rec_bus(rec.clone(), rec.clone(), len, short);
+            let s = save(&mut bus, &acq, is_roll, base(&[]), None);
+            assert_eq!(s.rows as usize, hi - lo, "{acq:?}: rows = written samples");
+            let want = text(&Csv { interval_ps: record_interval_ps(&acq), ..base(&rec[lo..hi]) });
+            assert!(s.file == want.as_bytes() && s.len as usize == want.len(), "{acq:?}");
+            assert!(!want.contains("5.08") && want.contains("\r\n0,"), "{acq:?}: stale row or index not from 0");
+            // read 1 pops up to hi (the samples before lo dropped), read 2 the rows
+            assert_eq!(bus.pops as usize, hi + (hi - lo), "{acq:?}");
+        }
+        // the record_part rule = the Plan's rules (set_roll_take_len / set_cut): clamped, saturated take_len
+        assert_eq!(record_part(&cut, part(&cut, false, 0xFFFF, 0)), (0, 32768), "complete deep record");
+        assert_eq!(record_part(&cut, part(&cut, false, 0, 0xFFFF)), (0, 0), "nothing written");
+        assert_eq!(record_part(&roll, part(&roll, true, 0xFFFF, 0)), (0, 32768), "full roll record");
+        // nothing written: the file is the header, no pop, no re-window
+        let mut bus = rec_bus(std::vec![1; depth], std::vec![1; depth], 0, 0);
+        let s = save(&mut bus, &roll, true, base(&[]), None);
+        assert_eq!((s.rows, bus.pops, bus.writes_to(crate::regs::addr::CMD_REWINDOW), bus.writes_to(crate::regs::addr::CMD_RELEASE)), (0, 0, 0, 1));
+        assert!(s.file == text(&Csv { interval_ps: record_interval_ps(&roll), ..base(&[]) }).as_bytes());
+    }
+
+    /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, docs/35-readout.md:20,
+    /// meas_stream::Timing::with_pairs) exports one row per pair = the pair mean (rounded half up, the ZIP row rule):
+    /// rows = depth / 2, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
+    #[test]
+    fn record_export_peak_rows_are_pair_means() {
+        use crate::acq::{Acq, Depth};
+        let a = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        assert!(a.peak_active() && a.deep() && a.sample_dom() == 2, "{a:?}");
+        let depth = a.depth.samples() as usize;
+        let rec: std::vec::Vec<i8> =
+            (0..depth).map(|i| { let k = (i / 2 % 120) as i8; if i % 2 == 0 { -k } else { k + 1 } }).collect();
+        let means: std::vec::Vec<i8> =
+            rec.chunks(2).map(|p| (p[0] as i16 + p[1] as i16 + 1).div_euclid(2) as i8).collect();
+        let mut bus = rec_bus(rec.clone(), rec.clone(), 0xFFFF, 0);
+        let s = save(&mut bus, &a, false, base(&[]), None);
+        assert_eq!(s.rows as usize, depth / 2);
+        let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&means) });
+        assert!(s.file == want.as_bytes() && s.len as usize == want.len());
+        assert_eq!(bus.pops as usize, 2 * depth, "two pops a row, two reads");
+        let record_ps = depth as u128 * crate::window::FS as u128 / a.rate_milli_sps() as u128;
+        assert_eq!(s.rows as u128 * record_interval_ps(&a) as u128, record_ps, "rows x interval = record time");
+        // cut PEAK: [lo, hi) in whole pairs
+        for (len, short) in [(5_001u16, 333u16), (100, 0), (0xFFFF, 7)] {
+            let (lo, hi) = record_part(&a, part(&a, false, len, short));
+            assert!(lo % 2 == 0 && hi % 2 == 0 && lo <= hi, "{len} {short}: {lo} {hi}");
+            let mut bus = rec_bus(rec.clone(), rec.clone(), len, short);
+            let s = save(&mut bus, &a, false, base(&[]), None);
+            let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&means[lo as usize / 2..hi as usize / 2]) });
+            assert!(s.file == want.as_bytes() && s.rows == (hi - lo) / 2, "{len} {short}");
+        }
+    }
+
+    /// The record changes after cluster 3 (csv_io: `start::same_record` false in a write pass): the
+    /// save ends with one CMD_RELEASE, the display window back, and no further pop.
+    #[test]
+    fn record_export_abort_releases_once_and_pops_no_more() {
+        use crate::acq::{Acq, Depth};
+        let a = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let mut bus = rec_bus(ramp(32768, 0), ramp(32768, 1), 0xFFFF, 0);
+        let s = save(&mut bus, &a, false, base(&[]), Some(3));
+        assert_eq!(s.file.len(), 3 * 4096);
+        assert_eq!(bus.writes_to(crate::regs::addr::CMD_RELEASE), 1);
+        assert_eq!(s.pops_after_end, 0);
+        assert!(bus.pops < 2 * 32768);
+    }
+
+    /// Pass limit: the shortest rows (code 0 at 0 V, 2 decimals: '0,0.00') and the shortest header
+    /// ('?' measurements) give the most pops per cluster; PEAK takes two pops a row. Both reads stay <= PASS_POPS per
+    /// pass, also at K64.
+    #[test]
+    fn record_fill_pops_per_cluster() {
+        use crate::acq::{Acq, Depth};
+        let peak = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
+        let k64 = Acq { tb: 12, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+        let short = Csv { freq_milli_hz: None, period_ps: None, pkpk_uv: None, mean_uv: None, ..base(&[]) };
+        for (a, pops_per_row) in [(peak, 2u32), (k64, 1)] {
+            assert_eq!(a.peak_active(), pops_per_row == 2);
+            let n = a.depth.samples() as usize;
+            let mut bus = rec_bus(std::vec![0; n], std::vec![0; n], 0xFFFF, 0);
+            let s = save(&mut bus, &a, false, short, None);
+            assert!(s.max_count_pops <= PASS_POPS && s.max_fill_pops <= PASS_POPS, "{a:?}: {} {}", s.max_count_pops, s.max_fill_pops);
+            assert!(s.max_fill_pops >= pops_per_row * 4096 / 12, "{a:?}: {}", s.max_fill_pops);
+            std::println!("{a:?}: max pops per pass: read 1 {}, read 2 (one cluster) {}", s.max_count_pops, s.max_fill_pops);
+            assert_eq!(s.file.len() as u32, s.len);
+        }
+    }
+
+    /// The total-save deadline ends a save at SAVE_DEADLINE_MS after its request (also across the
+    /// ms counter wrap), and the longest K64 export (worst-case rows of ROW_MAX bytes, header <= one cluster, read 1,
+    /// the Wait / Rewind / Open / Free passes) fits in it at 300 ms a pass.
+    #[test]
+    fn save_deadline_covers_a_k64_export() {
+        assert!(!save_overdue(1_000, 1_000 + SAVE_DEADLINE_MS - 1));
+        assert!(save_overdue(1_000, 1_000 + SAVE_DEADLINE_MS));
+        let start = u32::MAX - 5_000;
+        assert!(!save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS - 1)));
+        assert!(save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS)));
+        assert!(save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS + 60_000)));
+        let rows = crate::acq::Depth::K64.samples();
+        let count = rows.div_ceil(PASS_POPS);
+        let write = (4096 + rows * ROW_MAX as u32).div_ceil(4096);
+        let passes = count + write + 4;
+        std::println!("K64 export: {passes} passes ({count} read 1, {write} clusters), {} ms a pass at the deadline", SAVE_DEADLINE_MS / passes);
+        assert!(passes * 300 <= SAVE_DEADLINE_MS, "{passes} passes");
+    }
+}
+

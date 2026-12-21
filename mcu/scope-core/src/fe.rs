@@ -1,0 +1,671 @@
+//! Front-end model: channel settings + calibration record -> the front-end registers (FE_CH1/2 0x28/0x29,
+//! OFFSET_CH1/2 0x2A/0x2B, frontend arithmetic 0x40-0x4B; docs/46, docs/32-frontend). Pure arithmetic,
+//! host-tested with hand-computed own-spec rows (trim and skew arithmetic).
+//!
+//! Sources (the stock V8.8.2 app, run in an emulator; stock functions are named by address below, `f16544` = the stock
+//! app function at 0x08016544; record = settings/calibration block, TABLE.BIN layout, RAM 0x20001C60, ../docs/15;
+//! channel struct = record + 0x10 + 48 ch: +0 on, +4 pos (i32), +8 coupling (i32), +0x20 range):
+//! - V/div = 25 x u32 0x08047F94[range] uV; per-range byte triples 0x08047FD4 (HDS307S table): atten relay, gain
+//!   code, trigger hysteresis (counts);
+//! - offset DAC 0x08023574: (pos + 3X) (hi - lo) / 6X + lo, X = 25 px/div (0x200002DC, RW-data init), lo/hi =
+//!   u16 record + 0x3EA / + 0x42A + 32 ch + 2 range (DAC at pos -3X / +3X), signed division truncating;
+//! - ADC trims/clamps (same fn): t = c0 + ((|pos + 75| (c8 - c0)) / 2) / 75, c0/c8 = i16 record + 0x6A0 / + 0x6A8;
+//!   only ch1 on: B = t, A = 0, clamps from 0x7F - t; only ch2 on: A = -t, B = 0, clamps from 0x7F + t; else 0, +-0x7F;
+//! - gain 0x08023344 (HDS307S path): g = u16 record + 0x46A + 32 ch + 2 range; one channel on: both groups get its g,
+//!   the other group g -+ skew (i16 record + 0x858); both on: own g, 0x400 when GND coupled (0x08015EBC);
+//! - coupling code (0x29 field) setting 0 -> 1, 1 -> 0, 2 -> 2; one channel on: both fields = its code; GND position
+//!   (0x37/0x38, 0x08012A54): one on = both its pos, both on = own pos.
+//!
+//! Deviations from stock (judged by visible impact, not bit equality):
+//! - both channels off: stock takes gain from the channel being set but coupling/GND position from ch2; no trace is
+//!   shown, so this model uses the both-on rules there (tests check only DAC + trims for that state).
+//! - no offset drift term: the stock drift function f16544(3 + ch, 0) is disabled on this device's record (model
+//!   gate), and the (e) unit record (fe_1214_180945) measured zero shift <= 0.05 code over a 58-count
+//!   sensor move, so the term (the drift types, the record fields +0x270 / +0x84C / +0x850) is not modelled.
+
+
+/// Screen pixels per vertical division (stock X, 0x200002DC = 25 after the C-runtime data init).
+pub const PX_PER_DIV: i32 = 25;
+
+/// Position range end: pos in [-POS_SPAN, POS_SPAN] maps the offset DAC lo..hi (3 divisions).
+pub const POS_SPAN: i32 = 3 * PX_PER_DIV;
+
+/// Ranges on the HDS307S: 4 = 10 mV/div .. 13 = 10 V/div (calibration entries exist only for these).
+pub const RANGE_MIN: u8 = 4;
+
+pub const RANGE_MAX: u8 = 13;
+
+/// V/div in uV per range (stock 25 x u32 0x08047F94[range]).
+pub const VDIV_UV: [u32; 16] = [
+    5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
+    10_000_000, 10_000_000, 10_000_000,
+];
+
+/// V/div in uV at the BNC of `range` (an index past the table clamps to the last entry).
+#[inline(always)]
+pub fn vdiv_uv(range: u8) -> u32 {
+    VDIV_UV[(range as usize).min(VDIV_UV.len() - 1)]
+}
+
+/// Per-range relay/PGA bits (stock 0x08047FD4, HDS307S table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RangeBits {
+    /// Attenuator relay (stock 0x2A bit per channel): 1 from 500 mV/div up.
+    pub atten: u8,
+    /// PGA gain code (stock 0x58, 3 bits per channel).
+    pub gain_code: u8,
+    /// Trigger comparator hysteresis in ADC counts (+- this around the level; stock 0x33..0x36).
+    pub trig_hyst: u8,
+}
+
+const fn rb(atten: u8, gain_code: u8, trig_hyst: u8) -> RangeBits {
+    RangeBits { atten, gain_code, trig_hyst }
+}
+
+/// Indexed by range 0..=14.
+pub const RANGE_BITS: [RangeBits; 15] = [
+    rb(0, 3, 100), rb(0, 3, 50), rb(0, 3, 20), rb(0, 3, 6), rb(0, 3, 6), rb(0, 0, 6), rb(0, 2, 6), rb(0, 6, 6),
+    rb(0, 4, 6), rb(1, 3, 6), rb(1, 0, 6), rb(1, 1, 6), rb(1, 6, 6), rb(1, 4, 6), rb(1, 1, 6),
+];
+
+/// Input coupling = the stock channel setting value (channel struct +8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Coupling {
+    /// setting 0 (HYPOTHESIS name: DC, the power-up default).
+    Dc,
+    /// setting 1 (HYPOTHESIS name: AC).
+    Ac,
+    /// setting 2: input grounded (gain forced 0x400 with both channels on).
+    Gnd,
+}
+
+impl Coupling {
+    /// Stock 0x29 field code.
+    pub fn code(self) -> u8 {
+        match self {
+            Coupling::Dc => 1,
+            Coupling::Ac => 0,
+            Coupling::Gnd => 2,
+        }
+    }
+
+    pub fn from_setting(v: u8) -> Option<Coupling> {
+        match v {
+            0 => Some(Coupling::Dc),
+            1 => Some(Coupling::Ac),
+            2 => Some(Coupling::Gnd),
+            _ => None,
+        }
+    }
+}
+
+/// One channel's user settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Channel {
+    pub on: bool,
+    pub coupling: Coupling,
+    /// RANGE_MIN..=RANGE_MAX (clamped).
+    pub range: u8,
+    /// Vertical position in screen pixels, -POS_SPAN..=POS_SPAN (clamped).
+    pub pos: i32,
+    /// CH page 2 Invert On (runtime only, not in the settings record): `front_end` negates the channel's ADC
+    /// group gain(s) and mirrors its offset DAC / ADC trim / clamp words to -pos, so every consumer of the FPGA
+    /// samples (trigger, record, measure, FFT, CSV) sees the inverted trace and the zero marker row (pos) stays.
+    pub invert: bool,
+}
+
+/// Front-end calibration (from the settings/calibration record).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cal {
+    /// Offset DAC code at pos = -POS_SPAN, per channel and range.
+    pub dac_lo: [[u16; 16]; 2],
+    /// Offset DAC code at pos = +POS_SPAN.
+    pub dac_hi: [[u16; 16]; 2],
+    /// ADC gain word per channel and range.
+    pub gain: [[u16; 16]; 2],
+    /// Interleave ADC offset at pos = -POS_SPAN / +POS_SPAN (single-channel mode).
+    pub adc_ofs_lo: i16,
+    pub adc_ofs_hi: i16,
+    /// Gain difference of the second ADC group in single-channel mode.
+    pub gain_skew: i16,
+    /// Generator output-stage band PWMs with the generator off (stock gen-off routine 0x0802AD68).
+    pub gen_off: GenOff,
+}
+
+/// Generator band PWM values with the generator off (stock gen-off 0x0802AD68 + apply 0x0801E70C, offset 0 mV):
+/// band_word (0x54) = record + 0x65E (RAM 0x200022BE) only on an "_LS" model, else the stock default 0x0A8C (f16e00);
+/// band_ref (0x56) = the offset-0 point of the record's offset line: (-F0 * (FC - F4)) / (F8 - F0) + F4 with F0 = -1000,
+/// F8 = +1000 (set by the gen-off routine), F4 = i32 + 0x694, FC = i32 + 0x69C (RAM 0x200022F4 / FC; C division).
+/// Measured on the device: F4 8477, FC 5087 -> 0x1A7E; idle output -9.2 mV, -0.596 mV per count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GenOff {
+    pub band_word: u16,
+    pub band_ref: u16,
+}
+
+impl GenOff {
+    /// Stock default band word (non-"_LS" models) and the stock line end points of the offset (mV).
+    pub const DEFAULT_BAND_WORD: u16 = 0x0A8C;
+    const F0_MV: i32 = -1000;
+    const F8_MV: i32 = 1000;
+
+    /// band_ref moved by `counts` (zero trim: console GENZ, stored in NSETUP.BIN), clamped to the 16-bit PWM word.
+    pub fn trimmed(self, counts: i32) -> GenOff {
+        GenOff { band_ref: (self.band_ref as i32 + counts).clamp(0, 0xFFFF) as u16, ..self }
+    }
+}
+
+/// Record offsets (TABLE.BIN layout; record base = stock RAM 0x20001C60).
+const OFS_DAC_LO: usize = 0x3EA;
+
+const OFS_DAC_HI: usize = 0x42A;
+
+const OFS_GAIN: usize = 0x46A;
+
+const OFS_ADC_LO: usize = 0x6A0;
+
+const OFS_ADC_HI: usize = 0x6A8;
+
+const OFS_SKEW: usize = 0x858;
+
+const OFS_MODEL: usize = 0x22C;
+
+const OFS_GEN_BAND1: usize = 0x65E;
+
+const OFS_GEN_F4: usize = 0x694;
+
+const OFS_GEN_FC: usize = 0x69C;
+
+/// The master record in MCU internal flash (0x0807D800, 0x674 B, ../docs/15) = RAM 0x20001E50.. = TABLE.BIN offset 0x1F0..
+/// (every calibration field above identical in the device's flash and drive dumps).
+pub const MASTER_ADDR: u32 = 0x0807_D800;
+
+pub const MASTER_LEN: usize = 0x674;
+
+/// TABLE.BIN offset of the internal master copy (the generator record `gen::GenCal` shares it).
+pub const MASTER_SHIFT: usize = 0x1F0;
+
+impl Cal {
+    /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
+    /// either order).
+    pub fn dac_span(&self, ch: usize, r: usize) -> i64 {
+        self.dac_hi[ch][r] as i64 - self.dac_lo[ch][r] as i64
+    }
+
+    /// Parse a TABLE.BIN-layout record; None if it is too short.
+    pub fn parse(rec: &[u8]) -> Option<Cal> {
+        Cal::parse_shifted(rec, 0)
+    }
+
+    /// Parse the internal-flash master record (MASTER_ADDR, MASTER_LEN bytes).
+    #[cfg_attr(target_os = "none", optimize(size))] // flash-600: boot only
+    pub fn parse_master(rec: &[u8]) -> Option<Cal> {
+        Cal::parse_shifted(rec, MASTER_SHIFT)
+    }
+
+    fn parse_shifted(rec: &[u8], shift: usize) -> Option<Cal> {
+        if rec.len() + shift < OFS_SKEW + 2 {
+            return None;
+        }
+        let u = |o: usize| u16::from_le_bytes([rec[o - shift], rec[o - shift + 1]]);
+        let i = |o: usize| i32::from_le_bytes([rec[o - shift], rec[o - shift + 1], rec[o - shift + 2], rec[o - shift + 3]]);
+        let table = |base: usize| {
+            let mut t = [[0u16; 16]; 2];
+            for (ch, row) in t.iter_mut().enumerate() {
+                for (r, v) in row.iter_mut().enumerate() {
+                    *v = u(base + 32 * ch + 2 * r);
+                }
+            }
+            t
+        };
+        let m = &rec[OFS_MODEL - shift..OFS_MODEL - shift + 32];
+        let len = m.iter().position(|&b| b == 0).unwrap_or(m.len());
+        let has_ls = (4..len).any(|i| m.get(i..i + 3) == Some(b"_LS".as_slice()));
+        let (f4, fc) = (i(OFS_GEN_F4), i(OFS_GEN_FC));
+        let zero = (-GenOff::F0_MV).wrapping_mul(fc.wrapping_sub(f4)) / (GenOff::F8_MV - GenOff::F0_MV);
+        Some(Cal {
+            dac_lo: table(OFS_DAC_LO),
+            dac_hi: table(OFS_DAC_HI),
+            gain: table(OFS_GAIN),
+            adc_ofs_lo: u(OFS_ADC_LO) as i16,
+            adc_ofs_hi: u(OFS_ADC_HI) as i16,
+            gain_skew: u(OFS_SKEW) as i16,
+            gen_off: GenOff {
+                band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
+                band_ref: zero.wrapping_add(f4) as u16,
+            },
+        })
+    }
+}
+
+/// Front-end register values (stock 16-bit words; the interface rows take the low bits, see W_SLICES in regs.rs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fe {
+    pub coupling_code: [u8; 2],
+    pub atten: [u8; 2],
+    pub gain_code: [u8; 2],
+    pub offset: [u16; 2],
+    /// Per ADC group (A = stock 0x59 side, B = 0x5A side).
+    pub gain: [u16; 2],
+    pub adc_ofs: [u16; 2],
+    pub clamp_hi: [u16; 2],
+    pub clamp_lo: [u16; 2],
+    pub gnd_pos: [u16; 2],
+}
+
+/// The channel whose settings drive both ADC groups (exactly one channel on), else None.
+fn single(ch: &[Channel; 2]) -> Option<usize> {
+    match (ch[0].on, ch[1].on) {
+        (true, false) => Some(0),
+        (false, true) => Some(1),
+        _ => None,
+    }
+}
+
+/// Precomputed clamp rows of both ADC groups (Fe::v3_clamp_rows): 10-bit two's complement thresholds, {over [15:8], under [7:0]}.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct V3Clamp {
+    pub over_thr: [u16; 2],
+    pub under_thr: [u16; 2],
+    pub clamp_vals: [u16; 2],
+}
+
+/// Sign-extend the low `bits` of `v` (the FPGA's view of a masked row).
+fn sext(v: u32, bits: u32) -> i32 {
+    let sh = 32 - bits;
+    ((v << sh) as i32) >> sh
+}
+
+/// Symmetric clamp pair: the smaller magnitude wins for both signs (stock 0x0802366E).
+fn symmetric(hi: i32, lo: i32) -> (i32, i32) {
+    if hi.abs() > lo.abs() {
+        (-lo, lo)
+    } else {
+        (hi, -hi)
+    }
+}
+
+/// Signed 16-bit wrap (stock sxth).
+fn s16(v: i32) -> i32 {
+    v as i16 as i32
+}
+
+/// Compute every front-end word from the settings.
+#[cfg_attr(target_os = "none", optimize(size))] // flash-600: per setting change
+pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
+    let range = |c: usize| ch[c].range.clamp(RANGE_MIN, RANGE_MAX) as usize;
+    // The screen position: the zero marker row and the GND-coupling sample.
+    let screen_pos = |c: usize| ch[c].pos.clamp(-POS_SPAN, POS_SPAN);
+    // The position the analog side (offset DAC, ADC trim, clamps) works at: mirrored to -pos for an inverted
+    // channel, so the negated gain brings 0 V back to code pos (the non-inverted sample at -pos, negated about code 0).
+    let pos = |c: usize| if ch[c].invert { -screen_pos(c) } else { screen_pos(c) };
+    let solo = single(ch);
+    let mut fe = Fe { clamp_hi: [0x7F; 2], clamp_lo: [(-0x7F_i32) as u16; 2], ..Fe::default() };
+    for c in 0..2 {
+        let r = range(c);
+        fe.atten[c] = RANGE_BITS[r].atten;
+        fe.gain_code[c] = RANGE_BITS[r].gain_code;
+        let lo = cal.dac_lo[c][r] as i32;
+        let span = cal.dac_span(c, r) as i32;
+        fe.offset[c] = s16((pos(c) + POS_SPAN) * span / (2 * POS_SPAN) + lo) as u16;
+        // Both groups follow the single active channel; otherwise each group its own channel.
+        let src = solo.unwrap_or(c);
+        fe.coupling_code[c] = ch[src].coupling.code();
+        fe.gnd_pos[c] = screen_pos(src) as u16;
+    }
+    match solo {
+        Some(s) => {
+            let g = cal.gain[s][range(s)] as i32;
+            let skew = cal.gain_skew as i32;
+            fe.gain[s] = g as u16;
+            fe.gain[1 - s] = (if s == 0 { g + skew } else { g - skew }) as u16;
+            let (c0, c8) = (cal.adc_ofs_lo as i32, cal.adc_ofs_hi as i32);
+            let t = s16(c0 + ((pos(s) + POS_SPAN).abs() * (c8 - c0) / 2) / POS_SPAN);
+            let (hi, lo) = if s == 0 {
+                fe.adc_ofs = [0, t as u16];
+                (s16(0x7F - t).min(0x7F), s16(-0x7F - t).max(-0x7F))
+            } else {
+                fe.adc_ofs = [(-t) as u16, 0];
+                (s16(t + 0x7F).min(0x7F), s16(t - 0x7F).max(-0x7F))
+            };
+            let (hi, lo) = symmetric(hi, lo);
+            fe.clamp_hi = [hi as u16; 2];
+            fe.clamp_lo = [lo as u16; 2];
+        }
+        None => {
+            for c in 0..2 {
+                fe.gain[c] = if ch[c].coupling == Coupling::Gnd { 0x400 } else { cal.gain[c][range(c)] };
+            }
+        }
+    }
+    // An inverted channel's ADC group(s) get the negated gain (signed 12-bit row, gain_a / gain_b: the
+    // calibrated |gain| < 0x800, so -gain fits); with one channel on both groups follow it.
+    for g in 0..2 {
+        if ch[solo.unwrap_or(g)].invert {
+            fe.gain[g] = (fe.gain[g] as i16).wrapping_neg() as u16;
+        }
+    }
+    fe
+}
+
+impl Fe {
+    /// Clean FE_CHn word (FrontEnd); bandwidth limit = the caller's setting.
+    pub fn front_end_word(&self, c: usize, bw_limit: bool) -> FrontEnd {
+        FrontEnd { coupling: self.coupling_code[c], atten: self.atten[c] == 1, bw_limit, gain: self.gain_code[c] }
+    }
+
+    /// Interface v3 clamp rows (docs/46 §4): the clamp precomputed in the pad domain, per ADC group:
+    /// over_thr = min(hi, 127) - ofs, under_thr = max(lo, -128) - ofs (signed 10), clamp_vals = {clip8(hi), clip8(lo)}.
+    /// The FPGA takes pad > over_thr -> clip8(hi), pad < under_thr -> clip8(lo), else pad + ofs: the same value as the
+    /// two-step clamp of the same Fe words (ofs = the 8-bit ADC_OFS row, hi/lo = the 9-bit CLAMP rows; host test k5_tests).
+    pub fn v3_clamp_rows(&self) -> V3Clamp {
+        let mut r = V3Clamp::default();
+        for g in 0..2 {
+            let ofs = sext(self.adc_ofs[g] as u32, 8);
+            let (hi, lo) = (sext(self.clamp_hi[g] as u32, 9), sext(self.clamp_lo[g] as u32, 9));
+            r.over_thr[g] = ((hi.min(127) - ofs) as u16) & 0x3FF;
+            r.under_thr[g] = ((lo.max(-128) - ofs) as u16) & 0x3FF;
+            r.clamp_vals[g] = ((hi.clamp(-128, 127) as u8 as u16) << 8) | lo.clamp(-128, 127) as u8 as u16;
+        }
+        r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+
+    #[test]
+    fn pos_zero_is_mid_dac_and_ends_hit_lo_hi() {
+        let cal = Cal::parse(TABLE).unwrap();
+        let mut ch = [Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false }; 2];
+        ch[1].on = false;
+        let (lo, hi) = (cal.dac_lo[0][10] as i32, cal.dac_hi[0][10] as i32);
+        assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo + (hi - lo) / 2);
+        ch[0].pos = -POS_SPAN;
+        assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo);
+        ch[0].pos = POS_SPAN + 40; // clamped
+        assert_eq!(front_end(&cal, &ch).offset[0] as i32, hi);
+    }
+
+
+    #[test]
+    fn master_record_gives_the_same_cal() {
+        let master = include_bytes!("../../testdata/calib_master.bin");
+        // calib_master.bin = internal flash 0x0807D000.. (status record, then the master at +0x800).
+        let rec = &master[0x800..0x800 + MASTER_LEN];
+        assert_eq!(Cal::parse_master(rec), Cal::parse(TABLE));
+        assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
+    }
+
+    #[test]
+    fn vdiv_and_range_bits() {
+        assert_eq!(VDIV_UV[RANGE_MIN as usize], 10_000);
+        assert_eq!(VDIV_UV[10], 1_000_000);
+        assert_eq!(VDIV_UV[RANGE_MAX as usize], 10_000_000);
+        assert_eq!(RANGE_BITS[10], rb(1, 0, 6));
+        assert_eq!((RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(), 5);
+    }
+
+    /// Own-spec rows for the arithmetic the unit's record cannot exercise (TABLE.BIN has adc_ofs_lo = adc_ofs_hi = 1,
+    /// skew 0), computed by hand from the spec, not taken from the stock firmware:
+    /// - trim t = c0 + ((|pos + 75| x (c8 - c0)) / 2) / 75 (truncating): c0 at pos -75, c8 at pos +75, the midpoint at 0;
+    /// - CH1 solo: adc_ofs = [0, t]; CH2 solo: adc_ofs = [-t, 0];
+    /// - clamps: CH1 hi = 0x7F - t, lo = -0x7F - t; CH2 hi = t + 0x7F, lo = t - 0x7F (each held to +-0x7F); then the pair
+    ///   is made symmetric about 0 by the smaller magnitude, which is 127 - |t| here;
+    /// - gain: the solo channel's g on its own group, the other group g + skew (CH1 solo) or g - skew (CH2 solo).
+    /// c0 = -3, c8 = 9 (c8 - c0 = 12), skew = 5, CH1 g = 768, CH2 g = 640, both channels at range 10.
+    #[test]
+    fn trim_and_skew_arithmetic() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        cal.adc_ofs_lo = -3;
+        cal.adc_ofs_hi = 9;
+        cal.gain_skew = 5;
+        cal.gain[0][10] = 768;
+        cal.gain[1][10] = 640;
+        // (solo channel, pos, adc_ofs [A, B], clamp magnitude, gain [A, B])
+        let rows: [(usize, i32, [i16; 2], i16, [i16; 2]); 8] = [
+            // CH1 solo: gain [768, 768 + 5]
+            (0, -75, [0, -3], 124, [768, 773]), // |0| -> t = -3 = c0; hi 130 -> 127, lo -124 -> pair 124
+            (0, 75, [0, 9], 118, [768, 773]),   // 150 x 12 / 2 / 75 = 12 -> t = 9 = c8; hi 118, lo -136 -> -127 -> 118
+            (0, 0, [0, 3], 124, [768, 773]),    // 75 x 12 / 2 / 75 = 6 -> t = 3 = midpoint; hi 124, lo -130 -> -127 -> 124
+            (0, -50, [0, -1], 126, [768, 773]), // 25 x 12 / 2 / 75 = 2 -> t = -1; hi 128 -> 127, lo -126 -> 126
+            (0, 50, [0, 7], 120, [768, 773]),   // 125 x 12 / 2 / 75 = 10 -> t = 7; hi 120, lo -134 -> -127 -> 120
+            // CH2 solo: gain [640 - 5, 640]
+            (1, -75, [3, 0], 124, [635, 640]),  // t = -3 -> adc_ofs A = 3; hi 124, lo -130 -> -127 -> 124
+            (1, 75, [-9, 0], 118, [635, 640]),  // t = 9 -> A = -9; hi 136 -> 127, lo -118 -> 118
+            (1, 0, [-3, 0], 124, [635, 640]),   // t = 3 -> A = -3; hi 130 -> 127, lo -124 -> 124
+        ];
+        for (solo, pos, adc_ofs, clamp, gain) in rows {
+            let ch: [Channel; 2] = core::array::from_fn(|c| Channel {
+                on: c == solo,
+                coupling: Coupling::Dc,
+                range: 10,
+                pos: if c == solo { pos } else { 40 },
+                invert: false,
+            });
+            let fe = front_end(&cal, &ch);
+            let w = |v: [i16; 2]| [v[0] as u16, v[1] as u16];
+            let msg = format!("solo CH{} pos {pos}", solo + 1);
+            assert_eq!(fe.adc_ofs, w(adc_ofs), "adc_ofs {msg}");
+            assert_eq!(fe.clamp_hi, [clamp as u16; 2], "clamp_hi {msg}");
+            assert_eq!(fe.clamp_lo, [(-clamp) as u16; 2], "clamp_lo {msg}");
+            assert_eq!(fe.gain, w(gain), "gain {msg}");
+        }
+    }
+
+    #[test]
+    fn gen_off_from_record() {
+        // This device's record (TABLE.BIN = master, F4 8477 / FC 5087): stock gen-off values 0x0A8C / 0x1A7E (emulated).
+        let want = GenOff { band_word: 0x0A8C, band_ref: 0x1A7E };
+        assert_eq!(Cal::parse(TABLE).unwrap().gen_off, want);
+        assert_eq!(Cal::parse_master(&TABLE[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off, want);
+        // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates like C (toward 0).
+        let mut r = TABLE.to_vec();
+        r[OFS_GEN_F4..OFS_GEN_F4 + 4].copy_from_slice(&9000i32.to_le_bytes());
+        r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4000i32.to_le_bytes());
+        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6500);
+        r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4001i32.to_le_bytes());
+        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6501); // 1000 * -4999 / 2000 = -2499 (C truncation; floor = -2500)
+        // "_LS" model: band word from the record (+ 0x65E), else the stock default.
+        r[OFS_GEN_BAND1..OFS_GEN_BAND1 + 2].copy_from_slice(&0x1234u16.to_le_bytes());
+        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x0A8C);
+        r[OFS_MODEL..OFS_MODEL + 32].fill(0);
+        r[OFS_MODEL..OFS_MODEL + 11].copy_from_slice(b"HDS2102S_LS");
+        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x1234);
+        // Debug trim: signed counts, clamped to the 16-bit word.
+        assert_eq!(want.trimmed(-15).band_ref, 0x1A6F);
+        assert_eq!(want.trimmed(-0x10000).band_ref, 0);
+        assert_eq!(want.trimmed(0x10000).band_ref, 0xFFFF);
+    }
+
+}
+
+#[cfg(test)]
+mod k5_tests {
+    use super::*;
+
+    /// Two-step clamp (the earlier FPGA form): clamp to [lo, hi], then to -128..127, of pad + ofs.
+    fn two_step_clamp(pad: i32, ofs: i32, hi: i32, lo: i32) -> i32 {
+        (pad + ofs).min(hi).max(lo).clamp(-128, 127)
+    }
+
+    /// Interface v3 FPGA clamp (docs/46 §4): two compares against the precomputed rows.
+    fn v3_clamp(pad: i32, ofs: i32, r: &V3Clamp, g: usize) -> i32 {
+        let (over, under) = (sext(r.over_thr[g] as u32, 10), sext(r.under_thr[g] as u32, 10));
+        if pad > over {
+            (r.clamp_vals[g] >> 8) as u8 as i8 as i32
+        } else if pad < under {
+            r.clamp_vals[g] as u8 as i8 as i32
+        } else {
+            (((pad + ofs) as u8) as i8) as i32
+        }
+    }
+
+    /// Every pad and ofs, hi/lo over the 9-bit row range edges + a stride (lo <= hi: the only fw values): v3 == two-step.
+    #[test]
+    fn v3_rows_match_two_step_clamp() {
+        let mut lim: Vec<i32> = vec![-256, -255, -200, -129, -128, -127, -126, -1, 0, 1, 126, 127, 128, 129, 200, 255];
+        lim.extend((-256..256).step_by(17));
+        let mut n = 0u64;
+        for ofs in -128..=127 {
+            for &hi in &lim {
+                for &lo in lim.iter().filter(|&&l| l <= hi) {
+                    let fe = Fe {
+                        adc_ofs: [ofs as u16, ofs as u16],
+                        clamp_hi: [hi as u16, (hi as u16) & 0x1FF],
+                        clamp_lo: [lo as u16, (lo as u16) & 0x1FF],
+                        ..Fe::default()
+                    };
+                    let r = fe.v3_clamp_rows();
+                    for pad in -128..=127 {
+                        let want = two_step_clamp(pad, ofs, hi, lo);
+                        for g in 0..2 {
+                            assert_eq!(v3_clamp(pad, ofs, &r, g), want, "pad {pad} ofs {ofs} hi {hi} lo {lo} g {g}");
+                        }
+                        n += 1;
+                    }
+                }
+            }
+        }
+        assert!(n > 10_000_000, "{n}");
+    }
+
+    /// The rows the fw computes for real channel settings fit their fields (10-bit thresholds, lo <= hi).
+    #[test]
+    fn v3_rows_of_compute_fit() {
+        let fe = Fe { adc_ofs: [0x0F, 0xF1], clamp_hi: [0x70, 0x7F], clamp_lo: [0x190, 0x181], ..Fe::default() };
+        let r = fe.v3_clamp_rows();
+        assert_eq!(r.over_thr, [0x70 - 0x0F, 0x7F + 0x0F]);
+        assert_eq!(r.under_thr, [((-0x70 - 0x0F) as u16) & 0x3FF, ((-0x7F + 0x0F) as u16) & 0x3FF]);
+        assert_eq!(r.clamp_vals, [0x7090, 0x7F81]);
+    }
+}
+
+#[cfg(test)]
+mod invert_tests {
+    use super::*;
+
+    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+
+    /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes (fpgamap::fe
+    /// WriteFe::write: masks below) = fpga/hds307s/frontend.py sample_path: offset + v3 clamp (:47-51), signed 12-bit
+    /// gain x clamped in the signed MULT18 (:53-55), product bits 18:10 (:66), saturation to 8 bits (:63, :67), GND
+    /// coupling = the gnd_pos row (:64, :69).
+    fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
+        let k5 = fe.v3_clamp_rows();
+        let ofs = sext(fe.adc_ofs[g] as u32 & 0xFF, 8);
+        let (over, under) = (sext(k5.over_thr[g] as u32, 10), sext(k5.under_thr[g] as u32, 10));
+        let clamped = if pad > over {
+            (k5.clamp_vals[g] >> 8) as u8 as i8 as i32
+        } else if pad < under {
+            k5.clamp_vals[g] as u8 as i8 as i32
+        } else {
+            (pad + ofs) as u8 as i8 as i32
+        };
+        let product = clamped * sext(fe.gain[g] as u32 & 0xFFF, 12);
+        let scaled = sext((product >> 10) as u32 & 0x1FF, 9);
+        let saturated = scaled.clamp(-128, 127);
+        if fe.coupling_code[g] == Coupling::Gnd.code() { sext(fe.gnd_pos[g] as u32 & 0xFF, 8) } else { saturated }
+    }
+
+    /// For every range, position and channel combination (one channel on = both groups, both on = own group), the
+    /// model output with Invert equals the non-inverted output of the mirrored position (same offset DAC, trim and
+    /// clamp words: the same analog pad code for the same input) mirrored about the zero code within 1 code, for every
+    /// pad code inside the clamp (and outside: the clamp values mirror too); the zero marker row (gnd_pos = pos) and
+    /// the GND-coupling sample are unchanged.
+    #[test]
+    fn invert_mirrors_the_sample_about_zero() {
+        let cal = Cal::parse(TABLE).unwrap();
+        let (mut inside, mut checked) = (0u64, 0u64);
+        for on in [[true, false], [false, true], [true, true]] {
+            for inv in [[true, false], [false, true], [true, true]] {
+                for range in RANGE_MIN..=RANGE_MAX {
+                    for pos in -POS_SPAN..=POS_SPAN {
+                        let ch = |c: usize, pos: i32, invert: bool| Channel { on: on[c], coupling: Coupling::Dc, range, pos, invert };
+                        let pos2 = -pos / 3;
+                        let inverted = front_end(&cal, &[ch(0, pos, inv[0]), ch(1, pos2, inv[1])]);
+                        let plain = front_end(&cal, &[ch(0, pos, false), ch(1, pos2, false)]);
+                        let mirror_pos = |c: usize, p: i32| if inv[c] { -p } else { p };
+                        let mirrored = front_end(&cal, &[ch(0, mirror_pos(0, pos), false), ch(1, mirror_pos(1, pos2), false)]);
+                        assert_eq!(inverted.offset, mirrored.offset);
+                        assert_eq!(
+                            (inverted.adc_ofs, inverted.clamp_hi, inverted.clamp_lo),
+                            (mirrored.adc_ofs, mirrored.clamp_hi, mirrored.clamp_lo)
+                        );
+                        assert_eq!(inverted.gnd_pos, plain.gnd_pos, "zero marker row");
+                        let k5 = inverted.v3_clamp_rows();
+                        for g in 0..2 {
+                            // the channel driving group g: the single one on, else its own
+                            let src = match (on[0], on[1]) {
+                                (true, false) => 0,
+                                (false, true) => 1,
+                                _ => g,
+                            };
+                            for pad in -128..=127 {
+                                let (i, m) = (sample(&inverted, g, pad), sample(&mirrored, g, pad));
+                                let want = if inv[src] { -m } else { m };
+                                assert!((i - want).abs() <= 1, "on {on:?} inv {inv:?} r {range} pos {pos} g {g} pad {pad}: {i} vs {want}");
+                                let (over, under) = (sext(k5.over_thr[g] as u32, 10), sext(k5.under_thr[g] as u32, 10));
+                                inside += (under..=over).contains(&pad) as u64;
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(inside > checked / 2, "inside {inside} of {checked}");
+        // GND coupling: the sample is the zero marker row with Invert too
+        let ch = |invert| Channel { on: true, coupling: Coupling::Gnd, range: 10, pos: 30, invert };
+        let (fi, fp) = (front_end(&cal, &[ch(true), ch(false)]), front_end(&cal, &[ch(false), ch(false)]));
+        assert_eq!((sample(&fi, 0, 77), sample(&fp, 0, 77)), (30, 30));
+    }
+
+    /// The zero sits at code pos with Invert: the inverted output at the pad code where the mirrored non-inverted
+    /// channel reads -pos (its 0 V point) is pos within 1 code; the gain row is the 12-bit two's complement negation.
+    #[test]
+    fn invert_keeps_the_zero_code_and_negates_the_gain_row() {
+        let cal = Cal::parse(TABLE).unwrap();
+        let mut zeros = 0;
+        for pos in [-POS_SPAN, -40, 0, 25, POS_SPAN] {
+            let ch = |pos, invert| {
+                let off = Channel { on: false, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
+                [Channel { on: true, pos, invert, ..off }, off]
+            };
+            let (inverted, mirrored) = (front_end(&cal, &ch(pos, true)), front_end(&cal, &ch(-pos, false)));
+            for g in 0..2 {
+                assert_eq!(sext(inverted.gain[g] as u32 & 0xFFF, 12), -(mirrored.gain[g] as i16 as i32));
+                if let Some(zero_pad) = (-128..=127).find(|&p| sample(&mirrored, g, p) == -pos) {
+                    assert!((sample(&inverted, g, zero_pad) - pos).abs() <= 1, "pos {pos} g {g}");
+                    zeros += 1;
+                }
+            }
+        }
+        assert!(zeros >= 6, "{zeros}");
+    }
+}
+
+/// FE_CH1 / FE_CH2 word: all four quantities apply at once. Field layout = regmap_v3.FIELDS (generated
+/// `regs::fe_ch`; the bit ranges below are that table's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrontEnd {
+    /// [1:0] 2 = GND, 1 = DC, 0 = AC (stock setting 0/1/2 in menu order DC/AC/Ground, ../docs/28 -> 0x29 code
+    /// 1/0/2; HYPOTHESIS names), see Coupling::code.
+    pub coupling: u8,
+    /// [2] attenuator relay.
+    pub atten: bool,
+    /// [3] bandwidth limit.
+    pub bw_limit: bool,
+    /// [6:4] gain code.
+    pub gain: u8,
+}
+
+impl FrontEnd {
+    /// The packed word (generated packer `regs::fe_ch::pack`: each field masked to its width).
+    pub const fn word(&self) -> u16 {
+        regs::fe_ch::pack(self.coupling as u16, self.atten as u16, self.bw_limit as u16, self.gain as u16)
+    }
+}

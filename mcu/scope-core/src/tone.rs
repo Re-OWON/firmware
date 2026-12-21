@@ -1,0 +1,263 @@
+//! Tone bin (S7 M1 frequency response, M3 phase / delay): one single-bin DFT (Goertzel bin, computed as a direct
+//! correlation) of a record lane at a known frequency, the generator's. It runs inside the measure take's read 0
+//! (meas_stream::Levels::with_tone: the same pops, no sample copy, no new buffer), so CH1 and CH2 of one shown record
+//! each give one complex bin; gain, phase and delay are ratios of the two bins.
+//!
+//! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase step; the sine
+//! comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18, rounded), so host and target give
+//! bit-identical sums (integer only). Integer cycles: only the first `len` samples count, `len` = the longest prefix
+//! holding a whole number of periods (floor(N r) / r), so the DC level and the negative-frequency image cancel to
+//! within one sample's share and no window is needed. A sine of amplitude A on the bin gives |X| = A len 32768 / 2.
+//!
+//! Limits (`Cfg::of`): >= MIN_CYCLES periods in the record and r <= MAX_STEP (0.4 cycles / sample: well below
+//! Nyquist, no alias of the tone itself); else no bin ('-'). A peak-detect record (min / max pairs) has no sample
+//! rate in the DFT sense: the caller passes no tone.
+
+use crate::fft_mcu::{cos_q, sin_q, QN};
+
+/// Fewest whole periods a bin is computed over.
+pub const MIN_CYCLES: u64 = 2;
+/// Largest phase step: 0.4 cycles per sample (Q32).
+pub const MAX_STEP: u64 = (4u64 << 32) / 10;
+/// Smallest squared bin magnitude a ratio is formed from: a tone of 1/4 code amplitude (|X| = A 32768 / 2 = 4096), below
+/// which the 8-bit quantisation and noise dominate.
+const MIN_MAG2: f32 = 4096.0 * 4096.0;
+/// Samples summed in i32 before the i64 add: |x cos| <= 128 x 32768 = 2^22, 256 of them < 2^31.
+const INNER: usize = 256;
+
+/// The phase step f / rate in Q32 (cycles per sample x 2^32) from the tone `f_uhz` and the rate in uHz, in u64 only: both
+/// shifted right until the rate fits 31 bits (a relative error of 2^-31, one step LSB). u64::MAX = above 0.4 cycles per
+/// sample (more than MAX_STEP; the shifted numerator would overflow) or no rate.
+pub fn step_q32(f_uhz: u64, rate_uhz: u64) -> u64 {
+    if rate_uhz == 0 || f_uhz.saturating_mul(5) > rate_uhz.saturating_mul(2) {
+        return u64::MAX;
+    }
+    let sh = (64 - rate_uhz.leading_zeros()).saturating_sub(31);
+    ((f_uhz >> sh) << 32) / (rate_uhz >> sh).max(1)
+}
+
+/// The tone of one measure read: phase step (Q32 cycles per sample) and the number of samples summed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cfg {
+    pub step: u32,
+    pub len: u32,
+}
+
+impl Cfg {
+    /// The tone at `f_uhz` (uHz) in a record of `n` samples at `rate_milli_sps`; None = fewer than MIN_CYCLES
+    /// periods, above MAX_STEP or no rate.
+    pub fn of(f_uhz: u64, rate_milli_sps: u64, n: u32) -> Option<Cfg> {
+        if rate_milli_sps == 0 || f_uhz == 0 {
+            return None;
+        }
+        let rate_uhz = rate_milli_sps.checked_mul(1000)?;
+        let step = step_q32(f_uhz, rate_uhz);
+        if step == 0 || step > MAX_STEP {
+            return None;
+        }
+        // whole periods and their length from the exact ratio (the rounded step would lose one at an exact fit); u64
+        // only (records <= 2^16 samples at <= 25 MHz in uHz: n f < 2^62)
+        let cycles = (n as u64).checked_mul(f_uhz)? / rate_uhz;
+        if cycles < MIN_CYCLES {
+            return None;
+        }
+        let len = (cycles * rate_uhz / f_uhz).min(n as u64) as u32;
+        Some(Cfg { step: step as u32, len })
+    }
+}
+
+/// The finished bin of one lane: X / len = re + j im (Q15 products per sample: codes x 32768, |re|, |im| <= 2^22,
+/// rounded), at phase step `step` (never 0: Cfg::of). 12 B with the Option (the step's niche): LevelResult carries
+/// one per copy (AcqState budget, fw pass/state.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bin {
+    pub re: i32,
+    pub im: i32,
+    pub step: core::num::NonZeroU32,
+}
+
+impl Bin {
+    /// |X|^2 (Q15 code^2; no square root: the ratios and the amplitude test work on the squares).
+    pub fn mag2(&self) -> f32 {
+        let (re, im) = (self.re as f32, self.im as f32);
+        re * re + im * im
+    }
+}
+
+/// The running correlation of one lane's read 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Acc {
+    cfg: Cfg,
+    phase: u32,
+    n: u32,
+    re: i64,
+    im: i64,
+}
+
+impl Acc {
+    pub fn new(cfg: Cfg) -> Acc {
+        Acc { cfg, phase: 0, n: 0, re: 0, im: 0 }
+    }
+
+    /// Adds the next pops (FIFO words: the low byte is the signed code, meas_stream::code); past `len` nothing counts.
+    pub fn add(&mut self, pops: &[u16]) {
+        let room = (self.cfg.len - self.n) as usize;
+        let pops = &pops[..pops.len().min(room)];
+        let step = self.cfg.step;
+        for chunk in pops.chunks(INNER) {
+            let (mut re, mut im) = (0i32, 0i32);
+            let mut ph = self.phase;
+            for &p in chunk {
+                let x = crate::meas_stream::code(p) as i32;
+                let j = (ph.wrapping_add(1 << 17) >> 18) as usize & (QN - 1);
+                re += x * cos_q(j);
+                im -= x * sin_q(j);
+                ph = ph.wrapping_add(step);
+            }
+            self.phase = ph;
+            self.re += re as i64;
+            self.im += im as i64;
+        }
+        self.n += pops.len() as u32;
+    }
+
+    /// The bin, once all `len` samples were added (None = a short read).
+    // Cold (once per lane and take; fw memory.x names it): kept out of the hot Levels::finish.
+    #[inline(never)]
+    pub fn finish(&self) -> Option<Bin> {
+        let len = self.cfg.len as i64;
+        // rounded to nearest (len >= 2 periods > 0)
+        let norm = |v: i64| ((v + v.signum() * len / 2) / len) as i32;
+        let step = core::num::NonZeroU32::new(self.cfg.step)?;
+        (self.n == self.cfg.len).then_some(Bin { re: norm(self.re), im: norm(self.im), step })
+    }
+}
+
+/// Both bins of one record at one tone, each with its scale (uV per code at the probe tip: V/div x probe / codes per
+/// div); None = a missing bin, bins of different tones / lengths, or a tone below MIN_MAG2.
+fn pair(a: Option<Bin>, b: Option<Bin>) -> Option<(Bin, Bin)> {
+    let (a, b) = (a?, b?);
+    (a.step == b.step && a.mag2() >= MIN_MAG2 && b.mag2() >= MIN_MAG2).then_some((a, b))
+}
+
+/// Gain of CH2 over CH1 in milli-dB: 20 log10(|X2| scale2 / (|X1| scale1)), `scale` = uV per code of each channel.
+pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i32> {
+    let (a, b) = pair(ch1, ch2)?;
+    // 20 log10(r) = 10 log10(r^2): the squares, no square root
+    let [ka, kb] = scale.map(|k| k.min(u32::MAX as u64) as u32 as f32);
+    let ratio2 = (b.mag2() * (kb * kb)) / (a.mag2() * (ka * ka));
+    Some(libm::roundf(10.0 * core::f32::consts::LOG10_E * libm::logf(ratio2) * 1000.0) as i32)
+}
+
+/// Phase of CH2 relative to CH1 in milli-degrees, (-180000, 180000]: arg(X2 conj X1); positive = CH2 leads.
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn phase_mdeg(ch1: Option<Bin>, ch2: Option<Bin>) -> Option<i32> {
+    let (a, b) = pair(ch1, ch2)?;
+    // X2 conj(X1) in f32 (the products of two i64 sums overflow i64)
+    let (ar, ai, br, bi) = (a.re as f32, a.im as f32, b.re as f32, b.im as f32);
+    let (re, im) = (br * ar + bi * ai, bi * ar - br * ai);
+    let mdeg = libm::roundf(libm::atan2f(im, re) * (180_000.0 / core::f32::consts::PI)) as i32;
+    Some(if mdeg <= -180_000 { mdeg + 360_000 } else { mdeg })
+}
+
+/// CH1 -> CH2 delay in ps at the tone `f_uhz`: the phase lag of CH2 as time, -phase / (360 f), within half a period
+/// (positive = CH2 later).
+pub fn delay_ps(ch1: Option<Bin>, ch2: Option<Bin>, f_uhz: u64) -> Option<i64> {
+    let mdeg = phase_mdeg(ch1, ch2)?;
+    if f_uhz == 0 {
+        return None;
+    }
+    // t = -mdeg / 360000 / f; ps = 1e12 t = -mdeg 1e12 / (360 f_mHz) (f in mHz: below 1e-7 relative error, i64 fits)
+    let f_mhz = (f_uhz / 1000).max(1) as i64;
+    Some(-(mdeg as i64) * 1_000_000_000_000 / (360 * f_mhz))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Codes of A cos(2 pi f n / rate + phi) + dc + a small deterministic noise (+-`noise` codes), as FIFO pops.
+    fn sine(n: usize, f_hz: f64, rate: f64, amp: f64, phi_deg: f64, dc: f64, noise: i32) -> Vec<u16> {
+        let mut seed = 12345u32;
+        (0..n)
+            .map(|k| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                let nz = if noise > 0 { (seed >> 16) as i32 % (2 * noise + 1) - noise } else { 0 };
+                let v = amp * (2.0 * core::f64::consts::PI * f_hz * k as f64 / rate + phi_deg.to_radians()).cos() + dc;
+                (v.round() as i32 + nz).clamp(-128, 127) as i8 as u8 as u16
+            })
+            .collect()
+    }
+
+    fn bin(pops: &[u16], f_hz: f64, rate: f64) -> Option<Bin> {
+        let cfg = Cfg::of((f_hz * 1e6) as u64, (rate * 1e3) as u64, pops.len() as u32)?;
+        let mut a = Acc::new(cfg);
+        // in uneven pieces, as the measure pops arrive
+        for piece in pops.chunks(777) {
+            a.add(piece);
+        }
+        a.finish()
+    }
+
+    /// Gain within 0.1 dB and phase within 1 degree over tones, record lengths, amplitudes, DC and noise.
+    #[test]
+    fn synthetic_sine_gain_and_phase() {
+        let rate = 1.0e6;
+        let cases = [
+            // (n, f, amp1, amp2, phi2 - phi1, dc, noise)
+            (600usize, 10_000.0, 100.0, 50.0, -45.0, 0.0, 0),
+            (4096, 1_234.5, 90.0, 9.0, 30.0, 10.0, 1),
+            (8192, 97_000.0, 100.0, 100.0, -170.0, -5.0, 2),
+            (65535, 333.3, 60.0, 120.0, 90.0, 3.0, 2),
+            (65535, 399_000.0, 100.0, 25.0, -90.0, 0.0, 1),
+            (1000, 2_500.0, 100.0, 70.7, 179.0, 0.0, 0),
+        ];
+        for (n, f, a1, a2, dphi, dc, nz) in cases {
+            let c1 = sine(n, f, rate, a1, 20.0, dc, nz);
+            let c2 = sine(n, f, rate, a2, 20.0 + dphi, -dc, nz);
+            let (b1, b2) = (bin(&c1, f, rate), bin(&c2, f, rate));
+            let want_mdb = 20.0 * (a2 / a1).log10() * 1000.0;
+            let g = gain_mdb(b1, b2, [1, 1]).unwrap();
+            assert!((g as f64 - want_mdb).abs() <= 100.0, "n {n} f {f}: gain {g} mdB, want {want_mdb:.0}");
+            let p = phase_mdeg(b1, b2).unwrap();
+            let mut err = (p as f64 - dphi * 1000.0).rem_euclid(360_000.0);
+            if err > 180_000.0 {
+                err -= 360_000.0;
+            }
+            assert!(err.abs() <= 1000.0, "n {n} f {f}: phase {p} mdeg, want {dphi}");
+        }
+    }
+
+    /// The channel scales enter the ratio: CH2 at 2x the V/div of CH1 with the same codes reads +6.02 dB.
+    #[test]
+    fn scales_and_delay() {
+        let (rate, f) = (1.0e6, 1_000.0);
+        let c1 = sine(8192, f, rate, 100.0, 0.0, 0.0, 0);
+        let c2 = sine(8192, f, rate, 100.0, -45.0, 0.0, 0);
+        let (b1, b2) = (bin(&c1, f, rate), bin(&c2, f, rate));
+        let g = gain_mdb(b1, b2, [40_000, 80_000]).unwrap();
+        assert!((g - 6021).abs() <= 100, "{g}");
+        // -45 deg at 1 kHz = CH2 125 us later
+        let d = delay_ps(b1, b2, 1_000_000_000).unwrap();
+        assert!((d - 125_000_000).abs() <= 125_000_000 / 45, "{d}");
+    }
+
+    /// No bin: too few periods, above 0.4 cycles / sample, a short read; no ratio from a flat lane or mixed tones.
+    #[test]
+    fn limits() {
+        assert_eq!(Cfg::of(1_000_000, 1_000_000_000, 1000), None, "1 Hz at 1 MSa/s in 1000 samples: < 2 periods");
+        assert_eq!(Cfg::of(450_000_000_000, 1_000_000_000, 1000), None, "0.45 cycles / sample");
+        let cfg = Cfg::of(10_000_000_000, 1_000_000_000, 600).unwrap();
+        assert_eq!(cfg.len, 600, "6 whole periods of 100 samples");
+        let mut a = Acc::new(cfg);
+        a.add(&[0; 100]);
+        assert_eq!(a.finish(), None, "short read");
+        a.add(&[0; 600]);
+        let flat = a.finish();
+        assert!(flat.is_some());
+        let tone = bin(&sine(600, 10_000.0, 1.0e6, 100.0, 0.0, 0.0, 0), 10_000.0, 1.0e6);
+        assert_eq!(gain_mdb(tone, flat, [1, 1]), None, "flat CH2");
+        let other = bin(&sine(600, 20_000.0, 1.0e6, 100.0, 0.0, 0.0, 0), 20_000.0, 1.0e6);
+        assert_eq!(phase_mdeg(tone, other), None, "two tones");
+    }
+}

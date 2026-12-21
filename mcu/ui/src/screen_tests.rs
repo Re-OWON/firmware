@@ -1,0 +1,1355 @@
+//! ui::screen::draw against the composition the firmware's draw_screen made earlier (`legacy`: the
+//! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
+//! byte equal.
+
+use crate::screen::{self, Overlay, Page, Screen};
+use crate::*;
+use fpgamap::start::Setup;
+extern crate std;
+use std::boxed::Box;
+
+struct Own {
+    menu: crate::menu_harness::Menu, // the menu + its choices (the fw: Menu + App::settings)
+    fx: crate::fixture::Fixture,
+}
+
+impl core::ops::Deref for Own {
+    type Target = crate::fixture::Fixture;
+    fn deref(&self) -> &crate::fixture::Fixture {
+        &self.fx
+    }
+}
+
+impl core::ops::DerefMut for Own {
+    fn deref_mut(&mut self) -> &mut crate::fixture::Fixture {
+        &mut self.fx
+    }
+}
+
+fn own() -> Own {
+    Own { menu: crate::menu_harness::Menu::default(), fx: crate::fixture::Fixture::default() }
+}
+
+fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<'a>) -> Screen<'a> {
+    Screen { trig_means: [3, -4], ..o.fx.screen(page, &o.menu.menu, &o.menu.user, overlay) }
+}
+
+/// The scope branch of the old fw draw_screen, call for call.
+fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
+    let Screen { menu, user, cursors, shown, .. } = *v;
+    let mut text = main_screen::LiveText::new();
+    let held = v.running && held;
+    let live = main_screen::live(&screen::live_input(menu, user, shown, v.running, held, v.power, v.triggered, v.trig_means), &mut text, main_screen::TextBlocks::ALL);
+    // The look's status cells over an open menu (fresh: above the tray; stock: none)
+    let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
+    main_screen::draw(frame, &live);
+    let cursor_kind = cursor::Kind::from_menu(user);
+    let (range_top, ref_top) = screen::left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
+    let label = screen::fft_label_table(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table);
+    fft_label::draw(frame, label.as_ref(), range_top);
+    let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
+    fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label);
+    let last_row = fft_label::last_row(label.as_ref(), math_label.is_some());
+    cursor::draw_stacked(frame, cursors, cursor_kind, &screen::cursor_scale(user, shown), user.get(menu::Setting::CursorActive), v.cursor_focus, last_row);
+    let refs = &v.refs;
+    if refs.mask() != 0 || refs.missing().is_some() {
+        main_screen::ref_info(frame, refs, ref_top);
+    }
+    let src = user.measure_source();
+    let (values_ch, values) = v.meas_values;
+    let mv = measure_view::MeasureView { mask: user.measures_shown(), ch: src, values: (*values_ch == src).then_some(values), probe: user.measure_probe() };
+    measure_view::draw(frame, &mv, screen::meas_bottom(menu));
+    if user.get(menu::Setting::Counter) == 1 {
+        measure_view::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
+    }
+    decode_view::draw(frame, &decode_view::view(menu, user, v.decode.entries, v.decode.idle, v.decode.per_px_q8));
+    if menu.is_open() {
+        main_screen::menu_cells(frame, &live);
+    }
+    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft_cfg)));
+    menu::selfcal_panel(frame, menu::selfcal_running(menu));
+    match v.overlay {
+        Overlay::About(a) => about::draw(frame, &a),
+        Overlay::Image(n) => fpga_image::draw(frame, &n),
+        Overlay::None => {}
+    }
+    v.note.draw(frame);
+}
+
+fn render(f: impl FnMut(&mut Frame)) -> Box<Image> {
+    let mut img = Box::new(Image::new());
+    img.render(&mut Frame::new(), f);
+    img
+}
+
+fn same_as_legacy(v: &Screen<'_>, held: bool) {
+    let old = render(|f| legacy(f, v, held));
+    let new = render(|f| screen::draw(f, v, held));
+    assert!(old.as_bytes() == new.as_bytes(), "ui::screen::draw differs from the legacy composition");
+}
+
+#[test]
+fn scope_screen_equals_the_legacy_composition() {
+    let o = own();
+    same_as_legacy(&view(&o, Page::Scope, Overlay::None), false);
+    same_as_legacy(&view(&o, Page::Scope, Overlay::None), true);
+}
+
+#[test]
+fn scope_screen_with_menu_cursors_counter_and_note_equals_the_legacy_composition() {
+    let mut o = own();
+    o.menu.set(menu::Setting::CursorType, 1);
+    o.menu.set(menu::Setting::Counter, 1);
+    o.menu.set(menu::Setting::MeasureOn, 1);
+    o.menu.key(menu::Key::Measure, 0);
+    assert!(o.menu.is_open());
+    same_as_legacy(&view(&o, Page::Scope, Overlay::None), false);
+    o.menu.key(menu::Key::Cursor, 0);
+    same_as_legacy(&view(&o, Page::Scope, Overlay::None), true);
+}
+
+#[test]
+fn overlays_equal_the_legacy_composition_and_about_beats_nothing() {
+    let o = own();
+    let a = about::About { model: "HDS307S", serial: "0", firmware: "t", image_id: 0x1234, v3: Some((1, 2)), on_ms: 5000 };
+    let n = fpga_image::ImageNote { missing: false, ready: 1, id: 7, map_rev: 3, expect: fpgamap::image::EXPECTED };
+    same_as_legacy(&view(&o, Page::Scope, Overlay::About(a)), false);
+    same_as_legacy(&view(&o, Page::Scope, Overlay::Image(n)), false);
+    let plain = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), false));
+    let with = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::Image(n)), false));
+    assert!(plain.as_bytes() != with.as_bytes(), "the image panel is drawn");
+}
+
+#[test]
+fn other_pages_draw_their_own_screen() {
+    let o = own();
+    let gv = view(&o, Page::Gen, Overlay::None);
+    let gen = render(|f| gen_screen::draw(f, &gen_screen::view(&o.gen, &o.gen_ui).with_power(crate::main_screen::PowerShown::of(gv.power))));
+    assert!(gen.as_bytes() == render(|f| screen::draw(f, &gv, false)).as_bytes());
+    let dv = view(&o, Page::Dmm, Overlay::None);
+    let dmm = render(|f| dmm_screen::draw(f, &dmm_screen::view(&o.dmm_ui).with_power(crate::main_screen::PowerShown::of(dv.power))));
+    assert!(dmm.as_bytes() == render(|f| screen::draw(f, &dv, false)).as_bytes());
+    let test = render(|f| (screens::ALL[0].1)(f));
+    assert!(test.as_bytes() == render(|f| screen::draw(f, &view(&o, Page::Test(0), Overlay::None), false)).as_bytes());
+    // an out-of-range test screen index is the live screen
+    let live = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), false));
+    assert!(live.as_bytes() == render(|f| screen::draw(f, &view(&o, Page::Test(usize::MAX), Overlay::None), false)).as_bytes());
+}
+
+#[test]
+fn meas_bottom_is_above_the_open_menu_bar() {
+    let mut m = crate::menu_harness::Menu::default();
+    assert_eq!(screen::meas_bottom(&m), cursor::ROW_MAX - 1);
+    m.key(menu::Key::Measure, 0);
+    assert_eq!(screen::meas_bottom(&m), menu::BAR_TOP - 2);
+}
+
+#[test]
+fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
+    let m = crate::menu_harness::Menu::default();
+    let s = Setup::default();
+    let sc = screen::cursor_scale(&m.user, &s);
+    assert_eq!(sc.vdiv_uv, [screen::tip_vdiv_uv(&m.user, &s, 0), screen::tip_vdiv_uv(&m.user, &s, 1)]);
+    assert_eq!(sc.trig_col, cursor::COL_MIN + 150);
+    let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
+    assert_eq!(sc.zero_row, [centre - s.ch[0].pos, centre - s.ch[1].pos]);
+}
+
+#[test]
+fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
+    let m = crate::menu_harness::Menu::default();
+    let s = Setup::default();
+    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let run = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    assert!(run.running && !run.stopped);
+    let stop = screen::live_input(&m, &m.user, &s, true, true, p, false, [7, 9]);
+    assert!(!stop.running && stop.stopped);
+    let none = screen::live_input(&m, &m.user, &s, false, true, p, false, [7, 9]);
+    assert!(!none.running && !none.stopped);
+    assert_eq!(run.trig_mean_px, [7, 9][(s.trig_source & 1) as usize]);
+}
+
+/// I2C-ARB: with the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane (I2C: the data
+/// lane CH2) although the edge Source item says CH1; the lane swap bit moves it to CH1; Edge keeps the Source item.
+#[test]
+fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
+    use fpgamap::acq::{TrigKind, TrigQual};
+    use fpgamap::decode_menu::{self as dm, Protocol};
+    let m = crate::menu_harness::Menu::default();
+    let mut s = Setup::default();
+    s.ch[0].pos = 25;
+    s.ch[1].pos = 0;
+    s.trig_source = 0;
+    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
+    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(Default::default(), i2c, true);
+    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (1, 9, 0));
+    s.trig_qual = s.trig_qual.with_serial(Default::default(), dm::with_lanes_swapped(i2c, true), true);
+    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
+    s.trig_qual.kind = TrigKind::Edge;
+    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
+    s.trig_source = 1;
+    let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
+    assert_eq!((v.trig_source, v.trig_mean_px), (1, 9));
+}
+
+#[test]
+fn fft_label_is_none_without_a_config() {
+    assert!(screen::fft_label(&Setup::default(), None, None, [None; 2], [1, 1]).is_none());
+}
+
+// ---- ui::screen::dirty, one test per widget band (a change marks its band, nothing else)
+
+fn drawn(v: &Screen<'_>) -> screen::Drawn {
+    screen::Drawn::of(v, false)
+}
+
+fn rows(r: (i32, i32)) -> BandMask {
+    band_mask(r.0, r.1)
+}
+
+fn about(on_ms: u64) -> about::About<'static> {
+    about::About { model: "HDS307S", serial: "1", firmware: "fw", image_id: 0x55, v3: None, on_ms }
+}
+
+/// `Drawn` is a hand mirror of `Screen`, and a `Screen` field left out of `Drawn::of` means stale
+/// bands with no compiler error. This exhaustive pattern (no `..`) stops compiling when a field is added to `Screen`; the
+/// author then decides here which `Drawn` member mirrors it (or why none does) and extends `screen::dirty`.
+#[test]
+fn every_screen_field_is_accounted_for_in_drawn() {
+    let o = own();
+    let v = view(&o, Page::Scope, Overlay::None);
+    let Screen {
+        page: _,            // Drawn::page
+        menu: _,            // Drawn::menu
+        user: _,            // Drawn::user (+ fft_items from fft_cfg)
+        cursors: _,         // Drawn::cursors
+        shown: _,           // Drawn::shown
+        running: _,         // Drawn::running, held
+        cursor_focus: _,    // Drawn::cursor_focus
+        gen: _,             // Drawn::gen
+        gen_ui: _,          // Drawn::gen_ui
+        arb_table: _,       // not mirrored: the GEN preview is drawn with gen_ui / gen (their change redraws it)
+        gen_preview: _,     // not mirrored: a function of gen (filled from it before the draw; its change redraws it)
+        dmm_ui: _,          // Drawn::dmm_ui
+        counter_freq: _,    // Drawn::counter
+        mask: _,            // Drawn::mask
+        meas_values: _,     // Drawn::meas
+        meas_stats: _,      // Drawn::stats, trend (the change stamps)
+        power: _,           // Drawn::power
+        triggered: _,       // Drawn::triggered
+        trig_means: _,      // Drawn::trig_mean
+        ets: _,             // Drawn::ets
+        fft_cfg: _,         // Drawn::fft, fft_items
+        fft_peak: _,        // Drawn::fft
+        fft_lanes: _,       // Drawn::fft
+        fft_table: _,       // Drawn::fft (the label key includes the peak table)
+        refs: _,            // Drawn::refs
+        overlay: _,         // Drawn::overlay
+        note: _,            // Drawn::note
+        decode: _,          // Drawn::decode
+    } = v;
+}
+
+#[test]
+fn dirty_same_values_mark_nothing() {
+    let o = own();
+    for page in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)] {
+        assert_eq!(screen::dirty(&drawn(&view(&o, page, Overlay::None)), &drawn(&view(&o, page, Overlay::None))), 0);
+    }
+}
+
+#[test]
+fn dirty_note_marks_the_note_band_on_every_page() {
+    let mut o = own();
+    for page in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)] {
+        o.note = note::Note::default();
+        let a = drawn(&view(&o, page, Overlay::None));
+        o.note.no_signal(0);
+        assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), band_mask(note::BAND.y0, note::BAND.y1), "{page:?}");
+    }
+}
+
+#[test]
+fn dirty_counter_marks_its_line() {
+    let mut o = own();
+    o.menu.set(menu::Setting::Counter, 1);
+    let v = view(&o, Page::Scope, Overlay::None);
+    let w = Screen { counter_freq: Some(2_000_000), ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), rows(measure_view::COUNTER_ROWS));
+    // Counter off: the line is not drawn, its value is no change
+    o.menu.set(menu::Setting::Counter, 0);
+    let v = view(&o, Page::Scope, Overlay::None);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v })), 0);
+}
+
+#[test]
+fn dirty_measure_values_mark_the_readout_rows() {
+    let mut o = own();
+    o.menu.user.set_show(1); // statsband the rows of the lines shown (two types = two lines)
+    o.menu.user.set_measures(0b11);
+    let a = drawn(&view(&o, Page::Scope, Overlay::None));
+    o.meas.0 = 1; // the other channel's values = '-'
+    let want = rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2));
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), want);
+}
+
+#[test]
+fn dirty_power_symbol_marks_the_top_bar_only_on_a_shown_change() {
+    let o = own();
+    let v = view(&o, Page::Scope, Overlay::None);
+    let mv = |mv: u32| Screen { power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power }, ..v };
+    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(main_screen::battery_bars(3900), main_screen::battery_bars(3901));
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3901))), 0);
+    let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&ext)), rows(screen::TOP_BAR_ROWS));
+    // The low-battery warning is part of the shown state (its threshold may differ from a bar threshold)
+    let w = crate::power_floor::MEASUREMENT_WARN_MV;
+    assert_ne!(main_screen::PowerShown::of(mv(w - 1).power), main_screen::PowerShown::of(mv(w).power));
+    assert_eq!(screen::dirty(&drawn(&mv(w)), &drawn(&mv(w - 1))), rows(screen::TOP_BAR_ROWS));
+}
+
+#[test]
+fn dirty_about_panel_marks_the_panel_per_minute() {
+    let o = own();
+    let a = drawn(&view(&o, Page::Scope, Overlay::About(about(0))));
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::About(about(59_999))))), 0);
+    let panel = band_mask(about::PANEL.y0, about::PANEL.y1);
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::About(about(60_000))))), panel);
+    // opening / closing a panel: everything under it
+    assert_eq!(screen::dirty(&drawn(&view(&o, Page::Scope, Overlay::None)), &a), ALL_BANDS);
+}
+
+#[test]
+fn dirty_menu_bar_items_mark_the_bar() {
+    let mut o = own();
+    o.menu.key(menu::Key::Ch1, 0);
+    assert!(o.menu.is_open());
+    let a = drawn(&view(&o, Page::Scope, Overlay::None));
+    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), rows(screen::MENU_ROWS));
+    // a closed menu: a new uptime minute is not drawn (no Turned-on item shown)
+    let mut c = own();
+    let a = drawn(&view(&c, Page::Scope, Overlay::None));
+    c.menu.set_on_ms(120_000);
+    assert_eq!(screen::dirty(&a, &drawn(&view(&c, Page::Scope, Overlay::None))), 0);
+    // a menu value: the chrome / readouts read it anywhere
+    c.menu.set(menu::Setting::MeasureSource, 1);
+    assert_eq!(screen::dirty(&a, &drawn(&view(&c, Page::Scope, Overlay::None))), ALL_BANDS);
+}
+
+#[test]
+fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
+    let mut o = own();
+    o.menu.key(menu::Key::Ch1, 0);
+    assert!(o.menu.is_open());
+    let a = drawn(&view(&o, Page::Dmm, Overlay::None));
+    // a menu-Bar-only change (the Upgrade item): the bar rows
+    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    let v = view(&o, Page::Dmm, Overlay::None);
+    assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
+    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
+    let mv = |mv: u32| Screen { power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power }, ..v };
+    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
+    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    // both at once: the union
+    assert_eq!(screen::dirty(&a, &drawn(&mv(3300))), rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS));
+}
+
+#[test]
+fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
+    let mut o = own();
+    o.menu.key(menu::Key::Ch1, 0);
+    assert!(o.menu.is_open());
+    let a = drawn(&view(&o, Page::Gen, Overlay::None));
+    // a menu-Bar-only change (the Upgrade item): the bar rows
+    o.menu.set_upgrade(menu::UpgradeState::Armed);
+    let v = view(&o, Page::Gen, Overlay::None);
+    assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
+    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
+    let mv = |mv: u32| Screen { power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power }, ..v };
+    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
+    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    // both at once: the union
+    assert_eq!(screen::dirty(&a, &drawn(&mv(3300))), rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS));
+}
+
+#[test]
+fn dirty_chrome_inputs_mark_every_band() {
+    let mut o = own();
+    let a = drawn(&view(&o, Page::Scope, Overlay::None));
+    let v = view(&o, Page::Scope, Overlay::None);
+    for w in [Screen { cursor_focus: true, ..v }, Screen { page: Page::Dmm, ..v }] {
+        assert_eq!(screen::dirty(&a, &drawn(&w)), ALL_BANDS);
+    }
+    // The Run / Stop / Trig'd marks are the top bar's alone
+    for w in [Screen { running: false, ..v }, Screen { triggered: false, ..v }] {
+        assert_eq!(screen::dirty(&a, &drawn(&w)), rows(screen::TOP_BAR_ROWS));
+    }
+    assert_eq!(screen::dirty(&a, &drawn(&v)), 0);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&v)), 0);
+    o.shown.trig_level_px += 1;
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), ALL_BANDS);
+}
+
+// ---- running / held / triggered mark the top bar rows, proven against the rendered bands
+
+/// Assert every band whose image differs between the two passes is set in `screen::dirty` of their `Drawn`s (a band
+/// draw is pure: Frame::begin clears); returns (dirty mask, mask of the bands whose image differs).
+fn assert_dirty_covers(what: &str, old: &Screen<'_>, old_held: bool, new: &Screen<'_>, new_held: bool) -> (BandMask, BandMask) {
+    let (ha, hb) = (band_hashes(old, old_held), band_hashes(new, new_held));
+    let dirty = screen::dirty(&screen::Drawn::of(old, old_held), &screen::Drawn::of(new, new_held));
+    let mut differ: BandMask = 0;
+    for b in 0..BANDS {
+        if ha[b] != hb[b] {
+            differ |= 1 << b;
+        }
+    }
+    assert_eq!(differ & !dirty, 0, "{what}: bands drawn differently but not marked: differ {differ:#x} dirty {dirty:#x}");
+    (dirty, differ)
+}
+
+/// The scope-page contexts of the proof: each name -> its setup (`Own`), `ctx_view` adds the
+/// view-only parts (FFT / REF / About overlay).
+fn status_contexts() -> std::vec::Vec<(&'static str, Own)> {
+    use crate::menu::Key;
+    let mut out = std::vec::Vec::new();
+    out.push(("plain", own()));
+    let mut menu_open = own();
+    menu_open.menu.key(Key::System, 0);
+    menu_open.menu.key(Key::F1, 10);
+    assert!(menu_open.menu.is_open());
+    out.push(("menu open", menu_open));
+    let mut noted = own();
+    noted.note.no_signal(0);
+    out.push(("note shown", noted));
+    let mut all = own();
+    all.menu.user.set_show(3); // measure All
+    all.menu.set(menu::Setting::Counter, 1);
+    out.push(("measure All + counter", all));
+    let mut stats = own();
+    stats.menu.user.set_show(2);
+    stats.menu.user.set_measures(0b11_1111);
+    out.push(("measure Stats", stats));
+    let mut time = own();
+    time.menu.set(menu::Setting::CursorType, 3);
+    out.push(("cursors + FFT + REF", time));
+    let mut ac = own();
+    ac.menu.set(menu::Setting::TriggerCoupling, 1);
+    out.push(("AC trigger", ac));
+    let mut dec = own();
+    decode_on(&mut dec);
+    out.push(("decode on", dec));
+    out.push(("About overlay", own()));
+    out
+}
+
+fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
+    use fpgamap::fft::Fft;
+    use fpgamap::refwave::Info;
+    match name {
+        "cursors + FFT + REF" => {
+            let mut refs = refs::RefShown::new();
+            (refs.mask, refs.info[0]) = (0b0001, Some(Info { source: 0, range: 9, tb: 15, probe: 1 }));
+            Screen { fft_cfg: Some(Fft { on: true, ..Fft::default() }), fft_peak: Some(((1000u16, 100i16), true)), refs, ..view(o, Page::Scope, Overlay::None) }
+        }
+        "About overlay" => view(o, Page::Scope, Overlay::About(about(0))),
+        _ => view(o, Page::Scope, Overlay::None),
+    }
+}
+
+#[test]
+fn dirty_covers_every_changed_band_on_status_flips() {
+    for (name, o) in status_contexts() {
+        let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
+        // (what, old (view, held), new (view, held)): each single flag both ways, then triggered + held together
+        let flips: [(&str, (Screen<'_>, bool), (Screen<'_>, bool)); 10] = [
+            ("triggered off", (base, false), (Screen { triggered: false, ..base }, false)),
+            ("triggered on", (Screen { triggered: false, ..base }, false), (base, false)),
+            ("held on", (base, false), (base, true)),
+            ("held off", (base, true), (base, false)),
+            ("running off", (base, false), (Screen { running: false, ..base }, false)),
+            ("running on", (Screen { running: false, ..base }, false), (base, false)),
+            ("running off while held", (base, true), (Screen { running: false, ..base }, true)),
+            ("running on while held", (Screen { running: false, ..base }, true), (base, true)),
+            ("triggered off + held on", (base, false), (Screen { triggered: false, ..base }, true)),
+            ("triggered on + held off", (Screen { triggered: false, ..base }, true), (base, false)),
+        ];
+        for (what, (a, ah), (b, bh)) in flips {
+            let (dirty, differ) = assert_dirty_covers(&std::format!("{name}: {what}"), &a, ah, &b, bh);
+            if name == "plain" {
+                // the plain screen: exactly the top bar rows, and the flips are visible there (not a vacuous pass)
+                assert_eq!(dirty, rows(screen::TOP_BAR_ROWS), "{what}");
+                // fresh look: Run vs Stop-less Running (held off) draws the same top strip; the held flips show it
+                let invisible_in_fresh = what.starts_with("running") && !what.contains("held") && !cfg!(feature = "ui-stock");
+                assert!(invisible_in_fresh || differ != 0, "{what}: the flip must change some band");
+                assert_eq!(differ & !dirty, 0, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn dirty_trigger_mean_counts_only_with_ac_trigger() {
+    let mut o = own();
+    let v = view(&o, Page::Scope, Overlay::None);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), 0); // DC: not drawn
+    o.menu.set(menu::Setting::TriggerCoupling, 1);
+    let v = view(&o, Page::Scope, Overlay::None);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), ALL_BANDS);
+}
+
+#[test]
+fn dirty_other_pages_ignore_scope_values() {
+    let mut o = own();
+    for page in [Page::Dmm, Page::Gen, Page::Test(0)] {
+        let a = drawn(&view(&o, page, Overlay::None));
+        o.shown.trig_level_px += 1;
+        o.meas.0 ^= 1;
+        assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), 0, "{page:?}");
+    }
+}
+
+// ---- The held record's decode list on the bus row
+
+/// Measure > Decode (F4) > UART (F1), menu closed: the bus row is drawn.
+fn decode_on(o: &mut Own) {
+    use crate::menu::Key;
+    for (i, k) in [Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return].into_iter().enumerate() {
+        o.menu.key(k, 1000 * (i as u32 + 1));
+    }
+    assert!(fpgamap::decode_menu::is_on(o.menu.decode()) && !o.menu.is_open());
+}
+
+#[test]
+fn held_decode_entries_draw_boxes_at_their_span_columns() {
+    use fpgamap::decode_uart::{Entry, Fault};
+    let mut o = own();
+    decode_on(&mut o);
+    // both right of the label panel ("UART 9600 8N1" to COL_MIN + 79, drawn over any box under it)
+    let es = [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
+    // 4 window samples per plot column: entry columns COL_MIN + start / 4 ..= COL_MIN + end / 4
+    let dec = screen::Decoded { entries: &es, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None };
+    let with = render(|f| screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true));
+    let without = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), true));
+    let px = |img: &Image, x: i32, y: i32| img.get(x as usize, y as usize);
+    let (top, mid) = (decode_view::ROW_TOP, decode_view::ROW_TOP + 6);
+    for (e, c) in es.iter().zip([stock::MAGENTA, stock::RED]) {
+        let (x0, x1) = (cursor::COL_MIN + e.start as i32 / 4, cursor::COL_MIN + e.end() as i32 / 4);
+        // the outline: top row from the chamfer in, the side lines at the span's end columns
+        for (x, y) in [(x0 + 2, top), (x1 - 2, top), (x0, mid), (x1, mid)] {
+            assert_eq!(px(&with, x, y), c, "{e:?} at ({x}, {y})");
+            assert_ne!(px(&without, x, y), c, "no list: ({x}, {y}) not drawn");
+        }
+        // nothing of the box one column outside its span
+        assert_ne!(px(&with, x0 - 1, mid), c, "{e:?}");
+        assert_ne!(px(&with, x1 + 1, mid), c, "{e:?}");
+    }
+    // the screen draw equals the legacy composition with a list too
+    same_as_legacy(&Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true);
+}
+
+#[test]
+fn dirty_decode_list_marks_the_bus_row() {
+    let mut o = own();
+    decode_on(&mut o);
+    let v = view(&o, Page::Scope, Overlay::None);
+    let es = [fpgamap::decode_uart::Entry::uart(0, 40, 1, fpgamap::decode_uart::Fault::None)];
+    let w = Screen { decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None }, ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM));
+}
+
+#[test]
+fn dirty_decode_idle_reason_marks_the_bus_row() {
+    use fpgamap::decode_job::Idle;
+    let mut o = own();
+    decode_on(&mut o);
+    // RUN has a key (no idle reason)
+    let v = Screen { decode: screen::Decoded { idle: None, ..screen::Decoded::NONE }, ..view(&o, Page::Scope, Overlay::None) };
+    let peak = Screen { decode: screen::Decoded { idle: Some(Idle::Peak), ..v.decode }, ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&peak)), band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM));
+    // RUN -> hold: no visible change, no redraw
+    let hold = Screen { decode: screen::Decoded { idle: Some(Idle::LoopHold), ..v.decode }, ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&hold)), 0);
+}
+
+/// Measure Source Math: the readout source index, probe and unit; the Math item Off measures nothing (no unit,
+/// `measure_math` false) while the Source stays Math (the readout then shows '-', measure::source_value).
+#[test]
+fn math_measure_source_follows_the_math_item() {
+    let mut m = crate::menu_harness::Menu::default();
+    let s = Setup::default();
+    m.user.set(menu::Setting::Ch1Probe, 1); // 10X on CH1: the Math unit carries it, the readout applies none
+    m.user.set(menu::Setting::MeasureSource, 2);
+    assert_eq!(m.user.measure_source(), fpgamap::measure::SOURCE_MATH);
+    assert!(!m.user.measure_math() && m.user.math_unit(&s).is_none(), "Math item Off: nothing measured");
+    assert_eq!(m.user.measure_probe(), 1);
+    m.user.set_math(1); // A+B
+    assert!(m.user.measure_math());
+    let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c) as u32;
+    assert_eq!(m.user.math_unit(&s), Some(fpgamap::chan_math::Unit::Uv(tip(0).max(tip(1)))), "coarser tip V/div");
+    m.user.set(menu::Setting::MeasureSource, 0);
+    assert_eq!((m.user.measure_source(), m.user.measure_probe()), (0, 10), "CH1 keeps its own probe factor");
+    // the readout of the Math source does not show the values stored for CH1 (source index 0)
+    let mut o = own();
+    o.menu.user.set(menu::Setting::MeasureSource, 2);
+    o.menu.user.set_show(1); // a type is shown (nothing shown = nothing marked)
+    o.menu.user.set_measures(0b1);
+    o.meas = (0, [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT]);
+    let v = view(&o, Page::Scope, Overlay::None);
+    let other = (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let w = Screen { meas_values: &other, ..v };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), 0, "values of another source are not drawn: '-' either way");
+    let math = (fpgamap::measure::SOURCE_MATH, other.1);
+    let x = Screen { meas_values: &math, ..v };
+    assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
+}
+
+/// Five statistics pushes inside one 500 ms readout tick (the fw pushes every fresh 100 ms tick) mark
+/// the Stats rows dirty once, at the latch; Trend labels follow the same stamp.
+#[test]
+fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
+    let mut o = own();
+    o.menu.user.set_show(2);
+    o.menu.user.set_measures(0b1_0101); // statsband three types = six Stats lines shown
+    let rows_of = |o: &Own| rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2 * 3));
+    let before = drawn(&view(&o, Page::Scope, Overlay::None));
+    let vals = [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT];
+    for _ in 0..5 {
+        o.stats.push(&vals);
+        assert_eq!(screen::dirty(&before, &drawn(&view(&o, Page::Scope, Overlay::None))), 0, "a push alone marks nothing");
+    }
+    o.stats.latch_shown();
+    let after = drawn(&view(&o, Page::Scope, Overlay::None));
+    assert_eq!(screen::dirty(&before, &after), rows_of(&o), "the 500 ms latch marks the Stats rows once");
+    o.stats.latch_shown();
+    assert_eq!(screen::dirty(&after, &drawn(&view(&o, Page::Scope, Overlay::None))), 0, "no push since: nothing");
+    o.menu.user.set_trend(true);
+    let t0 = drawn(&view(&o, Page::Scope, Overlay::None));
+    o.stats.push(&vals);
+    assert_eq!(screen::dirty(&t0, &drawn(&view(&o, Page::Scope, Overlay::None))), 0, "Trend labels wait for the latch too");
+    o.stats.latch_shown();
+    assert_eq!(
+        screen::dirty(&t0, &drawn(&view(&o, Page::Scope, Overlay::None))),
+        rows_of(&o) | rows(measure_view::TREND_ROWS)
+    );
+}
+
+/// Statsband a Stats stamp change marks the rows of the lines shown, not the six-type panel; a change of
+/// the type count (the user settings differ) repaints at least the rows of the larger panel.
+#[test]
+fn dirty_stats_marks_only_the_shown_lines() {
+    let mut o = own();
+    o.menu.user.set_show(2);
+    o.menu.user.set_measures(0b1); // one type
+    let bottom = screen::meas_bottom(&o.menu.menu);
+    assert_eq!(bottom, 218, "menu closed: the panel ends above the trace area bottom");
+    let vals = [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT];
+    let before = drawn(&view(&o, Page::Scope, Overlay::None));
+    o.stats.push(&vals);
+    o.stats.latch_shown();
+    let after = drawn(&view(&o, Page::Scope, Overlay::None));
+    let bands_24_27: BandMask = 0b1111 << 24;
+    assert_eq!(rows(measure_view::rows_lines(bottom, 2)), bands_24_27, "rows 195-218 = bands 24-27");
+    assert_eq!(screen::dirty(&before, &after), bands_24_27, "one type: bands 24-27 only");
+    // a value change of the On readout (Show = On) marks one line per type
+    o.menu.user.set_show(1);
+    let on0 = drawn(&view(&o, Page::Scope, Overlay::None));
+    let other = (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let w = Screen { meas_values: &other, ..view(&o, Page::Scope, Overlay::None) };
+    assert_eq!(screen::dirty(&on0, &drawn(&w)), rows(measure_view::rows_lines(bottom, 1)), "On readout, one type: one line");
+    // six types -> one type: the user settings differ, every row of the 6-type panel is marked
+    let mut six = own();
+    six.menu.user.set_show(2);
+    six.menu.user.set_measures(0b11_1111);
+    let mut one = own();
+    one.menu.user.set_show(2);
+    one.menu.user.set_measures(0b1);
+    let panel6 = rows(measure_view::rows_lines(bottom, measure_view::STATS_LINES));
+    let m = screen::dirty(&drawn(&view(&six, Page::Scope, Overlay::None)), &drawn(&view(&one, Page::Scope, Overlay::None)));
+    assert_eq!(m & panel6, panel6, "6 -> 1 types: every row of the 6-type panel is marked");
+}
+
+// ---- statsband2 the row guards change no band image ----
+
+/// FNV-1a of each of the 30 band images of `v`.
+fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
+    let img = render(|f| screen::draw(f, v, held));
+    let mut out = [0u64; BANDS];
+    for (b, h) in out.iter_mut().enumerate() {
+        *h = img.as_bytes()[b * BAND_BYTES..(b + 1) * BAND_BYTES].iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
+    }
+    out
+}
+
+/// The screen test corpus of plain / held / voltage cursors focused / time cursors / FFT label / FFT + cursors + REF
+/// info lines / REF "missing" line only. Each entry is (name, band hashes).
+#[cfg_attr(not(feature = "ui-stock"), allow(dead_code))]
+pub(crate) fn corpus_hashes() -> std::vec::Vec<(&'static str, [u64; BANDS])> {
+    use fpgamap::fft::Fft;
+    use fpgamap::refwave::Info;
+    let fft = Some(Fft { on: true, size: fpgamap::fft::Size::K8, ..Fft::default() });
+    let peak = Some(((1000u16, 100i16), true));
+    let mut refs = refs::RefShown::new();
+    refs.mask = 0b0101;
+    (refs.info[0], refs.info[2]) = (Some(Info { source: 0, range: 9, tb: 15, probe: 1 }), Some(Info { source: 1, range: 3, tb: 7, probe: 0 }));
+    let mut missing = refs::RefShown::new();
+    missing.not_shown(1, refs::Missing::Empty);
+    let mut out = std::vec::Vec::new();
+    let o = own();
+    out.push(("plain", band_hashes(&view(&o, Page::Scope, Overlay::None), false)));
+    out.push(("held", band_hashes(&view(&o, Page::Scope, Overlay::None), true)));
+    let mut volt = own();
+    volt.menu.set(menu::Setting::CursorType, 1);
+    out.push(("volt cursors focused", band_hashes(&Screen { cursor_focus: true, ..view(&volt, Page::Scope, Overlay::None) }, false)));
+    let mut time = own();
+    time.menu.set(menu::Setting::CursorType, 3);
+    out.push(("time cursors", band_hashes(&view(&time, Page::Scope, Overlay::None), false)));
+    out.push(("fft", band_hashes(&Screen { fft_cfg: fft, fft_peak: peak, ..view(&o, Page::Scope, Overlay::None) }, false)));
+    out.push(("fft + time cursors + refs", band_hashes(&Screen { fft_cfg: fft, fft_peak: peak, refs, ..view(&time, Page::Scope, Overlay::None) }, false)));
+    out.push(("volt cursors + refs", band_hashes(&Screen { refs, ..view(&volt, Page::Scope, Overlay::None) }, false)));
+    out.push(("refs missing only", band_hashes(&Screen { refs: missing, ..view(&o, Page::Scope, Overlay::None) }, false)));
+    out
+}
+
+
+/// Screen rows (inclusive) that can hold a formatted text of `v`: the top and bottom bar texts, the label block (FFT or
+/// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
+fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
+    let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
+    let label = screen::fft_label_table(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table);
+    if label.is_some() {
+        let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
+        rows.push((range_top, range_top + main_screen::RANGE_H - 1));
+    }
+    // One last row (single spectrum, both spectra, Math label) for the block and the dodged box
+    let last_row = fft_label::last_row(label.as_ref(), screen::math_label(v.user, v.shown, v.fft_cfg.is_some_and(|f| f.on)).is_some());
+    if let Some(last) = last_row {
+        rows.push((fft_label::ROW_TOP, last));
+    }
+    let kind = cursor::Kind::from_menu(v.user);
+    if kind != cursor::Kind::None {
+        let h = 12 * cursor::readout_lines(kind);
+        let top = cursor::readout_top(v.cursors, kind, h);
+        rows.push((top, top + h - 1));
+        if let Some(last) = last_row.filter(|_| kind == cursor::Kind::Time) {
+            // The box dodged under the label block
+            rows.push((last + 1, last + h));
+        }
+    }
+    let lines = main_screen::ref_info_lines(&v.refs);
+    let ref_top = screen::left_tops(v.user, v.cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs).1;
+    for i in 0..lines {
+        let y = ref_top + main_screen::REF_INFO_PITCH * i as i32;
+        rows.push((y, y + main_screen::REF_INFO_PITCH - 1));
+    }
+    rows
+}
+
+/// A band that hits no text row of `v` formats nothing (0 `eng` calls: main_screen `eng`, cursor `eng`, fft_label
+/// `freq`); a band with the top or bottom bar texts formats some.
+fn check_formats_only_text_bands(name: &str, v: &Screen<'_>) {
+    let rows = text_rows(v);
+    let mut frame = Frame::new();
+    let (mut silent, mut busy) = (0, 0);
+    for b in 0..BANDS {
+        frame.begin(b);
+        text::eng_count::reset();
+        screen::draw(&mut frame, v, false);
+        let calls = text::eng_count::get();
+        if rows.iter().any(|&(y0, y1)| frame.rows_hit(y0, y1)) {
+            busy += 1;
+        } else {
+            silent += 1;
+            assert_eq!(calls, 0, "{name}: band {b} hits no text row but formatted {calls} values");
+        }
+        if frame.rows_hit(main_screen::TOP_BAR_TEXT_ROWS.0, main_screen::TOP_BAR_TEXT_ROWS.1) || frame.rows_hit(main_screen::BOTTOM_BAR_TEXT_ROWS.0, main_screen::BOTTOM_BAR_TEXT_ROWS.1) {
+            assert!(calls > 0, "{name}: band {b} holds bar texts but formatted none");
+        }
+    }
+    assert!(silent > 0 && busy > 0, "{name}: the corpus screen must have both kinds of band ({silent} silent, {busy} busy)");
+}
+
+fn view_with<'a>(o: &'a Own, fft_cfg: Option<fpgamap::fft::Fft>, refs: refs::RefShown) -> Screen<'a> {
+    Screen { fft_cfg, fft_peak: Some(((1000u16, 100i16), true)), refs, ..view(o, Page::Scope, Overlay::None) }
+}
+
+#[test]
+fn bands_without_text_rows_format_no_values() {
+    use fpgamap::fft::Fft;
+    let o = own();
+    check_formats_only_text_bands("plain", &view(&o, Page::Scope, Overlay::None));
+    let mut volt = own();
+    volt.menu.set(menu::Setting::CursorType, 1);
+    check_formats_only_text_bands("volt cursors", &view(&volt, Page::Scope, Overlay::None));
+    let mut time = own();
+    time.menu.set(menu::Setting::CursorType, 3);
+    let fft = Some(Fft { on: true, ..Fft::default() });
+    let mut refs = refs::RefShown::new();
+    (refs.mask, refs.info[0]) = (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+    check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
+}
+
+/// The cursor readout box, the FFT range text and the REF info lines never share a
+/// pixel: every combination of (no / voltage / time cursors, with the voltage lines at the top, middle, bottom) x FFT
+/// on / off x (no / two shown / "missing" REF lines). Each text is drawn alone into a blank frame at the place
+/// `screen::left_tops` gives (the same call the screen draw makes); the box is its `readout_area` (top left).
+#[test]
+fn readout_box_range_text_and_ref_lines_share_no_pixel() {
+    let fft = fpgamap::fft::Fft { on: true, ..Default::default() };
+    let mut two = refs::RefShown::new();
+    two.mask = 0b0101;
+    (two.info[0], two.info[2]) = (Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }), Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }));
+    let mut missing = refs::RefShown::new();
+    missing.not_shown(1, refs::Missing::Empty);
+    let blank = render(|_| {});
+    let changed = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
+        (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| img.get(x, y) != blank.get(x, y)).collect()
+    };
+    let mut checked = 0;
+    for (ctype, kind) in [(0, cursor::Kind::None), (1, cursor::Kind::Volt(0)), (3, cursor::Kind::Time)] {
+        // voltage line pairs: default (upper / lower), both at the top, around the middle, both at the bottom
+        for rows in [None, Some([30, 40]), Some([100, 110]), Some([200, 210]), Some([30, 210])] {
+            let mut o = own();
+            o.menu.set(menu::Setting::CursorType, ctype);
+            if let Some(r) = rows {
+                o.cursors.rows = r;
+            }
+            let (c, user) = (&o.cursors, &o.menu.user);
+            for fft_on in [false, true] {
+                for refs in [&refs::RefShown::new(), &two, &missing] {
+                    let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
+                    let label = screen::fft_label(&o.shown, fft_on.then_some(fft), Some(((1000u16, 100i16), true)), [None; 2], [1, 1]);
+                    // the range text alone: the label's own block at the top right is not part of the left stack
+                    let range = changed(&render(|f| fft_label::draw(f, label.as_ref(), range_top))).into_iter().filter(|&(x, _)| x < 160).collect::<std::collections::BTreeSet<_>>();
+                    let refl = changed(&render(|f| main_screen::ref_info(f, refs, ref_top)));
+                    let area = cursor::readout_area(c, kind, &screen::cursor_scale(user, &o.shown), false, None);
+                    let boxp: std::collections::BTreeSet<(usize, usize)> = area.map(|a| (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x as usize, y as usize))).collect()).unwrap_or_default();
+                    let ctx = std::format!("cursor type {ctype} rows {:?} fft {fft_on} refs {}", c.rows, main_screen::ref_info_lines(refs));
+                    assert_eq!(range.is_empty(), !fft_on, "{ctx}: range ink");
+                    assert_eq!(refl.is_empty(), main_screen::ref_info_lines(refs) == 0, "{ctx}: ref ink");
+                    assert_eq!(boxp.is_empty(), kind == cursor::Kind::None, "{ctx}: box");
+                    assert!(range.is_disjoint(&boxp), "{ctx}: range text overlaps the readout box");
+                    assert!(refl.is_disjoint(&boxp), "{ctx}: REF info lines overlap the readout box");
+                    assert!(range.is_disjoint(&refl), "{ctx}: range text overlaps the REF info lines");
+                    // a REF line below a top box starts right under it, not 4 lines down regardless of the kind
+                    if let (Some(a), false) = (area, refl.is_empty()) {
+                        if a.y0 <= main_screen::REF_INFO_ROW && !fft_on {
+                            assert_eq!(ref_top, a.y1 + 1, "{ctx}");
+                        }
+                    }
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 5 * 2 * 3);
+}
+
+/// Time cursors whose active line is inside the box's top-left columns dodge
+/// the readout box to the top right (`cursor::readout_dodges`); a label block may sit there: the FFT label (rows 33..56),
+/// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the span3 Math label (one line, rows
+/// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
+/// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
+/// `screen::draw` gives it: `cursor::readout_area`, checked against the pixels `cursor::draw_stacked` paints) shares
+/// no pixel with the label block or the REF lines, starts on the row after the block, and is really dodged. The old
+/// placement (box at the top of the trace area, `cursor::draw_stacked`) is checked to overlap the label block: the test
+/// fails there; the old fixed top (row 57, the two-line FFT block's next row) fails the both-spectra and Math cases.
+#[test]
+fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Label {
+        None,
+        Fft,
+        FftBoth,
+        Math,
+    }
+    let mut two = refs::RefShown::new();
+    two.mask = 0b0101;
+    (two.info[0], two.info[2]) = (Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }), Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }));
+    let blank = render(|_| {});
+    let ink = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
+        (0..HEIGHT).flat_map(|y| (0..WIDTH).map(move |x| (x, y))).filter(|&(x, y)| img.get(x, y) != blank.get(x, y)).collect()
+    };
+    let rect = |a: crate::draw::Area| -> std::collections::BTreeSet<(usize, usize)> {
+        (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x as usize, y as usize))).collect()
+    };
+    let mut checked = 0;
+    for active in [0u8, 1, 2] {
+        for case in [Label::None, Label::Fft, Label::FftBoth, Label::Math] {
+            let mut o = own();
+            o.menu.set(menu::Setting::CursorType, 3);
+            o.menu.set(menu::Setting::CursorActive, active);
+            if case == Label::Math {
+                // Math A+B on with caps span3 (the trace on span lane 2) draws the one-line Math label
+                o.menu.user.set_math(1);
+                o.menu.user.set_span3(true);
+            }
+            // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
+            let mut fft = fpgamap::fft::Fft { on: true, ..Default::default() };
+            if case == Label::FftBoth {
+                fft.source = fpgamap::fft::Source::Both { next_ch2: false };
+            }
+            let lanes = if case == Label::FftBoth { [Some((100u16, -64i16)), Some((200u16, -128i16))] } else { [None; 2] };
+            let fft_on = matches!(case, Label::Fft | Label::FftBoth);
+            // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_dodges)
+            o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
+            let (c, user) = (&o.cursors, &o.menu.user);
+            let scale = screen::cursor_scale(user, &o.shown);
+            let kind = cursor::Kind::Time;
+            assert!(cursor::readout_dodges(c, kind, &scale, active), "active {active}: the test case must dodge");
+            let label = screen::fft_label(&o.shown, fft_on.then_some(fft), Some(((1000u16, 100i16), true)), lanes, [1, 1]);
+            let math = screen::math_label(user, &o.shown, fft_on);
+            assert_eq!(label.is_some_and(|l| l.both), case == Label::FftBoth, "{case:?}: the label shows both spectra");
+            assert_eq!(math.is_some(), case == Label::Math, "{case:?}: the Math label");
+            let last_row = fft_label::last_row(label.as_ref(), math.is_some());
+            for refs in [&refs::RefShown::new(), &two] {
+                let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
+                let block: std::collections::BTreeSet<_> = ink(&render(|f| {
+                    fft_label::draw(f, label.as_ref(), range_top);
+                    fft_label::draw_math(f, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math);
+                }))
+                .into_iter()
+                .filter(|&(x, _)| x >= 160)
+                .collect();
+                let refl = ink(&render(|f| main_screen::ref_info(f, refs, ref_top)));
+                let area = cursor::readout_area(c, kind, &scale, true, last_row).unwrap();
+                let boxp = rect(area);
+                let ctx = std::format!("active {active} {case:?} refs {}", main_screen::ref_info_lines(refs));
+                assert_eq!(block.is_empty(), case == Label::None, "{ctx}: label block ink");
+                // the pixels the draw really paints: the box fills (most of) the area the test judges, at the top right
+                let img = render(|f| cursor::draw_stacked(f, c, kind, &scale, active, false, last_row));
+                let painted = boxp.iter().filter(|&&(x, y)| img.get(x, y) == stock::PANEL).count();
+                assert!(painted > 100 && area.x0 > WIDTH as i32 / 2, "{ctx}: the box is not drawn dodged at {area:?}");
+                assert!(block.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the label block");
+                assert!(refl.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the REF info lines");
+                if let Some(last) = last_row {
+                    assert_eq!(area.y0, last + 1, "{ctx}: the box starts right below the label block");
+                    assert!(block.iter().all(|&(_, y)| y as i32 <= last), "{ctx}: the label ink ends on the block's last row");
+                    // the old placement (top of the trace area) hits the label block: what this test exists to catch
+                    let old = cursor::readout_area(c, kind, &scale, true, None).unwrap();
+                    assert!(!block.is_disjoint(&rect(old)), "{ctx}: the old placement must overlap the label block");
+                }
+                let expected_top = match case {
+                    Label::None => None,
+                    Label::Fft => Some(57),
+                    Label::FftBoth => Some(69),
+                    Label::Math => Some(45),
+                };
+                assert_eq!(last_row.map(|l| l + 1), expected_top, "{ctx}: dodged box top");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 3 * 4 * 2);
+}
+
+/// The System (DMM, GEN) and Save (GEN) overlays draw the menu bar over rows 209..239 of the mode screen; closing
+/// restores the mode screen's own bar; opening, an item step and closing mark every band.
+#[test]
+fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
+    let bar_diff = |a: &Image, b: &Image| {
+        (softkeys::MENU_Y0..240).map(|y| (0..320usize).filter(|&x| a.get(x, y as usize) != b.get(x, y as usize)).count()).sum::<usize>()
+    };
+    for (page, gen_screen, key) in [(Page::Dmm, false, menu::Key::System), (Page::Gen, true, menu::Key::System), (Page::Gen, true, menu::Key::Save)] {
+        let mut o = own();
+        let closed = render(|f| screen::draw(f, &view(&o, page, Overlay::None), false));
+        let before = drawn(&view(&o, page, Overlay::None));
+        assert_eq!(o.menu.overlay_key(key, 0, gen_screen), menu::Event::Redraw);
+        let open = render(|f| screen::draw(f, &view(&o, page, Overlay::None), false));
+        let d = bar_diff(&closed, &open);
+        assert!(d >= 150, "{page:?} {key:?}: {d} bar px differ (bound 150)");
+        assert_eq!(screen::dirty(&before, &drawn(&view(&o, page, Overlay::None))), ALL_BANDS, "open marks every band");
+        let mid = drawn(&view(&o, page, Overlay::None));
+        o.menu.overlay_key(if key == menu::Key::Save { menu::Key::F3 } else { menu::Key::F1 }, 10, gen_screen);
+        assert_eq!(screen::dirty(&mid, &drawn(&view(&o, page, Overlay::None))), ALL_BANDS, "an item press redraws");
+        o.menu.close();
+        assert!(!o.menu.is_open());
+        o.menu.user = menu::UserSettings::new(); // the File no. step above is a setting, not part of the frame check
+        let after = render(|f| screen::draw(f, &view(&o, page, Overlay::None), false));
+        assert!(closed.as_bytes() == after.as_bytes(), "{page:?} {key:?}: closed frame restored");
+    }
+}
+
+/// Math A+B with caps span3: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math
+/// label shows "Math A+B <unit>" top right in the lane-2 colour (stock::ORANGE = palette register 10 = palette_10, the
+/// compositor's lane-2 colour); without span3 the CH2 box shows "M" + the math scale (unchanged) and no label.
+/// The FFT view on: no Math label (its label owns those rows).
+#[test]
+fn span3_math_keeps_the_ch2_box_and_draws_the_math_label() {
+    let mut m = crate::menu_harness::Menu::default();
+    let s = Setup::default();
+    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    m.user.set_math(1);
+    let one = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
+    assert!(one.math.is_some(), "one owner: the CH2 box shows the math scale");
+    assert_eq!(screen::math_label(&m.user, &s, false), None);
+    m.user.set_span3(true);
+    assert_eq!(m.user.math(), 1, "the span3 bit leaves the Math option");
+    let three = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
+    assert_eq!(three.math, None, "span3: the CH2 box keeps CH2");
+    let unit = screen::math_label(&m.user, &s, false);
+    assert_eq!(unit, m.user.math_unit(&s));
+    assert!(unit.is_some());
+    assert_eq!(screen::math_label(&m.user, &s, true), None, "FFT view on: no Math label");
+    fn tag(inp: &main_screen::LiveInput) -> std::string::String {
+        let mut t = main_screen::LiveText::new();
+        main_screen::live(inp, &mut t, main_screen::TextBlocks::ALL).ch[1].tag.into()
+    }
+    assert_eq!(tag(&one), main_screen::MATH_TAG);
+    assert_eq!(tag(&three), "2");
+    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit));
+    let mut ink = 0;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let c = img.get(x, y);
+            if c == crate::fft_label::MATH_INK {
+                ink += 1;
+                assert!((crate::fft_label::ROW_TOP as usize..=crate::fft_label::ROW_TOP as usize + 11).contains(&y), "row {y}");
+                assert!(x > 160 && x < crate::draw::KEY_AREA.x1 as usize, "col {x}");
+            }
+        }
+    }
+    assert!(ink > 40, "the label is drawn ({ink} px)");
+    assert_eq!(crate::fft_label::MATH_INK, stock::ORANGE);
+    assert_eq!(fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()), Some(fpgamap::glass::STOCK_PALETTE[10]));
+    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None));
+    assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| none.get(x, y) == Code::KEY)));
+}
+
+// ---- the GEN page's band clip changes no band image ----
+
+/// The corpus: every GEN shape (Sine, Square, Ramp, Pulse with edges and the row window scrolled, a built-in Arb,
+/// a file ARB with its table loaded and without) and the open Save / System menus over the GEN page.
+fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
+    use fpgamap::gen::{self, Arb, Gen, Shape};
+    let with = |shape: Shape, f_uhz: u64| {
+        let mut o = own();
+        let Own { fx, .. } = &mut o;
+        fx.gen_ui.take(&mut fx.gen, Some(&Gen { shape, f_uhz, ..Gen::default() }));
+        o
+    };
+    let mut out = std::vec::Vec::new();
+    out.push(("sine", with(Shape::Sine, 1_000_000_000)));
+    out.push(("square", with(Shape::Square { duty: 300 }, 1_000_000_000)));
+    out.push(("ramp", with(Shape::Ramp { symmetry: 250 }, 1_000_000_000)));
+    out.push(("pulse", with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000)));
+    let mut p = with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000);
+    for _ in 0..6 {
+        let Own { fx, .. } = &mut p;
+        fx.gen_ui.key(&mut fx.gen, menu::Key::F4);
+    }
+    out.push(("pulse_scrolled", p));
+    out.push(("arb_builtin", with(Shape::Arb(Arb::ALL[2]), 1_000_000_000)));
+    let mut loaded = with(Shape::File(3), 1_000_000_000);
+    for i in 0..gen::TABLE_LEN {
+        loaded.arb_table.sample(i, gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
+    }
+    loaded.arb_table.done(3);
+    out.push(("arb_loaded", loaded));
+    out.push(("arb_not_loaded", with(Shape::File(3), 1_000_000_000)));
+    for (name, key) in [("menu_save", menu::Key::Save), ("menu_system", menu::Key::System)] {
+        let mut o = with(Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, 10_000_000_000);
+        assert_eq!(o.menu.overlay_key(key, 0, true), menu::Event::Redraw);
+        out.push((name, o));
+    }
+    out
+}
+
+/// The GEN page rendered band by band (screen::draw, the fw's per-band call) hashes as the pre-change render; the
+/// FNV-1a values were taken from the unclipped drawing (master ca8d32688).
+/// Stock look only (stock pixels; the fresh look: fresh_look/gen_page_tests.rs band_draw_equals_full_draw).
+#[cfg(feature = "ui-stock")]
+#[test]
+fn gen_page_band_images_are_unchanged_by_the_band_clip() {
+    let fnv = |img: &Image| img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
+    let got: std::vec::Vec<(&str, u64)> = gen_corpus().iter().map(|(n, o)| (*n, fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false))))).collect();
+    assert_eq!(got.as_slice(), GEN_GOLD.as_slice());
+}
+#[cfg(feature = "ui-stock")]
+const GEN_GOLD: [(&str, u64); 10] = [
+    ("sine", 0xc8a3f3af32f6fff6),
+    ("square", 0xd2ea92c8c87ad11b),
+    ("ramp", 0x551f6e330b17c03f),
+    ("pulse", 0x8d6c83ba0c4f7618),
+    ("pulse_scrolled", 0x89e26bf671e0bf0f),
+    ("arb_builtin", 0x19ab3ea5c7eb5f0f),
+    ("arb_loaded", 0xa8cfea2144f6666b),
+    ("arb_not_loaded", 0xa173109848d4cd2d),
+    ("menu_save", 0x35b6ef4a5b998762),
+    ("menu_system", 0xf01759314e5ee21b),
+];
+
+/// A band outside the preview box (rows 22..=101) takes 0 preview samples (gen::Sampler::at / table columns,
+/// counted); a band inside (the fixture's cache is empty) fills one period (`gen::PREVIEW_COLS`), a loaded file ARB
+/// reads the box's 300 table columns, a file ARB without its table none (the note).
+#[test]
+fn gen_bands_outside_the_preview_take_no_samples() {
+    use crate::gen_screen::{sample_count, PREVIEW};
+    for (name, o) in gen_corpus() {
+        let v = view(&o, Page::Gen, Overlay::None);
+        let mut f = Box::new(Frame::new());
+        let mut inside = 0;
+        for b in 0..BANDS {
+            f.begin(b);
+            sample_count::take();
+            screen::draw(&mut f, &v, false);
+            let n = sample_count::take();
+            let (y0, y1) = ((b * BAND_ROWS) as i32, ((b + 1) * BAND_ROWS - 1) as i32);
+            if y1 < PREVIEW.y0 || y0 > PREVIEW.y1 {
+                assert_eq!(n, 0, "{name} band {b}: rows {y0}..={y1} outside the preview");
+            } else {
+                inside += 1;
+                let w = (PREVIEW.x1 - PREVIEW.x0 + 1) as u32;
+                let fill = fpgamap::gen::PREVIEW_COLS as u32;
+                assert_eq!(n, if name == "arb_not_loaded" { 0 } else if name == "arb_loaded" { w } else { fill }, "{name} band {b}");
+            }
+        }
+        assert_eq!(inside, (PREVIEW.y1 / BAND_ROWS as i32 - PREVIEW.y0 / BAND_ROWS as i32 + 1) as usize, "{name}");
+    }
+}
+
+// ---- the GEN preview cache ----
+
+/// With the preview cache filled for the shown setting (as the fw's pass_draw does before the sweep), every band of
+/// the GEN page takes 0 `gen::Sampler::at` and the page renders as the gold; an unchanged setting refills nothing,
+/// a change of the table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`), a change
+/// that keeps the table (a Sine's frequency) with none; a file ARB takes none (its table preview is drawn).
+#[test]
+fn gen_preview_cache_takes_no_sample_per_band() {
+    use crate::gen_screen::sample_count;
+    use fpgamap::gen::{Gen, Shape, PREVIEW_COLS};
+    let fnv = |img: &Image| img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
+    let bands = |o: &Own, name: &str| {
+        let v = view(o, Page::Gen, Overlay::None);
+        let mut f = Box::new(Frame::new());
+        for b in 0..BANDS {
+            f.begin(b);
+            sample_count::take_at();
+            screen::draw(&mut f, &v, false);
+            assert_eq!(sample_count::take_at(), 0, "{name} band {b}: Sampler::at in the band draw");
+        }
+    };
+    for (name, mut o) in gen_corpus() {
+        sample_count::take_at();
+        o.fx.gen_preview.update(&o.fx.gen);
+        let n = sample_count::take_at();
+        let file = matches!(o.fx.gen.shape(), Shape::File(_));
+        assert_eq!(n, if file { 0 } else { PREVIEW_COLS as u32 }, "{name}: fill");
+        assert!(n <= 150, "{name}: fill {n}");
+        bands(&o, name);
+        // the cached curve renders as the sampled one (gold)
+        let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+        // (against the sampled render of this look; ui-stock pins that one to GEN_GOLD)
+        let keep = o.fx.gen_preview;
+        o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
+        let gold = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+        o.fx.gen_preview = keep;
+        sample_count::take_at();
+        assert_eq!(got, gold, "{name}: cached render");
+        // unchanged setting: no refill
+        o.fx.gen_preview.update(&o.fx.gen);
+        assert_eq!(sample_count::take_at(), 0, "{name}: unchanged setting refilled");
+    }
+    // setting changes: (from, to, refills)
+    let pulse = |f_uhz| Gen { shape: Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 }, f_uhz, ..Gen::default() };
+    let sine = |f_uhz| Gen { shape: Shape::Sine, f_uhz, ..Gen::default() };
+    let ramp = Gen { shape: Shape::Ramp { symmetry: 250 }, ..Gen::default() };
+    for (from, to, refill) in [
+        (sine(1_000_000_000), sine(5_000_000_000), false),
+        (sine(1_000_000_000), ramp, true),
+        (pulse(10_000_000_000), pulse(20_000_000_000), true),
+        (ramp, pulse(10_000_000_000), true),
+    ] {
+        let mut o = own();
+        let Own { fx, .. } = &mut o;
+        fx.gen_ui.take(&mut fx.gen, Some(&from));
+        fx.gen_preview.update(&fx.gen);
+        fx.gen_ui.take(&mut fx.gen, Some(&to));
+        sample_count::take_at();
+        fx.gen_preview.update(&fx.gen);
+        let n = sample_count::take_at();
+        assert_eq!(n, if refill { PREVIEW_COLS as u32 } else { 0 }, "{from:?} -> {to:?}");
+        assert!(n <= 150);
+        bands(&o, "changed");
+        // the refilled curve is the new setting's: the render equals the uncached one
+        let mut fresh = own();
+        let Own { fx, .. } = &mut fresh;
+        fx.gen_ui.take(&mut fx.gen, Some(&to));
+        let draw = |o: &Own| fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false)));
+        assert_eq!(draw(&o), draw(&fresh), "{from:?} -> {to:?}: render");
+    }
+}
+
+/// (fresh-batch review): the changed-band count of each status-only update on the scope screen, as
+/// `BAND-COUNT <case> <n>/<BANDS>` lines, `n` = `screen::dirty(old, new).count_ones()`. Each UI merge quotes the lines of
+/// both looks; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
+///
+/// Run (both looks; main quotes the lines at each UI merge):
+///   cd hds307s/mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count
+///   cd hds307s/mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock -- --nocapture band_count
+///
+/// HYPOTHESIS: "status-only" = a change of a state the user reads off one widget (trigger state, Run/Stop marker, power
+/// symbol, menu-bar minute, note line, measure / counter value), not a change of a setting or of the waveform area.
+#[test]
+fn band_count_status_only_scope() {
+    // (case, ceiling fresh look, ceiling ui-stock look): today's measured count is the ceiling
+    const CEILING: [(&str, u32, u32); 10] = [
+        ("trigger_trigd_to_auto", 3, 3),
+        ("trigger_auto_to_trigd", 3, 3),
+        ("run_stop_held_marker", 3, 3),
+        ("run_to_stop", 3, 3),
+        ("battery_bars", 3, 3),
+        ("usb_power", 3, 3),
+        ("menu_bar_minute_tick_menu_open", 7, 4),
+        ("note_set", 3, 3),
+        ("note_cleared", 3, 3),
+        ("counter_value", 3, 3),
+    ];
+    let mut o = own();
+    let mut counts: [u32; CEILING.len()] = [0; CEILING.len()];
+    fn plain(o: &Own) -> Screen<'_> {
+        view(o, Page::Scope, Overlay::None)
+    }
+
+    // trigger state: the Trig'd lamp follows `triggered` (Auto / Ready = not triggered)
+    let a = drawn(&Screen { triggered: true, ..plain(&o) });
+    let b = drawn(&Screen { triggered: false, ..plain(&o) });
+    counts[0] = screen::dirty(&a, &b).count_ones();
+    counts[1] = screen::dirty(&b, &a).count_ones();
+    // Run / Stop: the held marker (a running screen held by the pass) and the Stop state itself
+    let v = plain(&o);
+    counts[2] = screen::dirty(&screen::Drawn::of(&v, false), &screen::Drawn::of(&v, true)).count_ones();
+    counts[3] = screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v })).count_ones();
+    // battery bars / USB power
+    let mv = |mv: u32| Screen { power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power }, ..v };
+    counts[4] = screen::dirty(&drawn(&v), &drawn(&mv(3300))).count_ones();
+    counts[5] = screen::dirty(&drawn(&v), &drawn(&Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v })).count_ones();
+    // the menu bar's "Turned on" minute with a menu open
+    o.menu.key(menu::Key::System, 0);
+    o.menu.key(menu::Key::F1, 10); // System > Display
+    o.menu.key(menu::Key::F4, 11); // page 2: the page with the Turned-on item
+    assert!(o.menu.shows_turned_on());
+    let before = drawn(&plain(&o));
+    o.menu.set_on_ms(120_000);
+    counts[6] = screen::dirty(&before, &drawn(&plain(&o))).count_ones();
+    // note line set / cleared
+    let mut o = own();
+    let before = drawn(&plain(&o));
+    o.note.no_signal(0);
+    let with_note = drawn(&plain(&o));
+    counts[7] = screen::dirty(&before, &with_note).count_ones();
+    counts[8] = screen::dirty(&with_note, &before).count_ones();
+    // measure counter value
+    o.note = note::Note::default();
+    o.menu.set(menu::Setting::Counter, 1);
+    let v = plain(&o);
+    counts[9] = screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v })).count_ones();
+
+    for ((case, fresh, stock), n) in CEILING.iter().zip(counts) {
+        let ceiling = if cfg!(feature = "ui-stock") { stock } else { fresh };
+        std::println!("BAND-COUNT {case} {n}/{BANDS}");
+        assert!(n <= *ceiling, "{case}: {n} bands changed, ceiling {ceiling}");
+    }
+}
+
+/// The one page rule (fw with_screen + shown_note): a test screen in range beats every mode; none or out
+/// of range = the mode's live page.
+#[test]
+fn page_test_screen_beats_mode() {
+    use fpgamap::instrument::Mode;
+    let n = crate::screens::ALL.len();
+    for mode in [Mode::Osc, Mode::Dmm, Mode::Gen] {
+        let live = match mode {
+            Mode::Osc => Page::Scope,
+            Mode::Dmm => Page::Dmm,
+            Mode::Gen => Page::Gen,
+        };
+        assert_eq!(screen::page(Some(0), mode), Page::Test(0));
+        assert_eq!(screen::page(Some(n - 1), mode), Page::Test(n - 1));
+        assert_eq!(screen::page(Some(n), mode), live, "out of range: the mode's page");
+        assert_eq!(screen::page(Some(usize::MAX), mode), live);
+        assert_eq!(screen::page(None, mode), live);
+    }
+}
+
+/// The one overlay rule (fw with_screen + the SETUP2? / SETUP3? code): About beats the image panel (the
+/// panel is not asked then), the image panel beats none; codes 0 / 1 / 2.
+#[test]
+fn overlay_about_beats_image() {
+    use crate::fpga_image::ImageNote;
+    use screen::OverlayKind;
+    let note = ImageNote { missing: true, ready: 0, id: 0, map_rev: 0, expect: fpgamap::image::EXPECTED };
+    let about = || about::About { model: "m", serial: "s", firmware: "f", image_id: 1, v3: None, on_ms: 7 };
+    let k = screen::overlay_kind(true, || panic!("image asked while About is open"));
+    assert_eq!((k, k.code()), (OverlayKind::About, 1));
+    assert_eq!(k.overlay(about), Overlay::About(about()));
+    let k = screen::overlay_kind(false, || Some(note));
+    assert_eq!((k, k.code()), (OverlayKind::Image(note), 2));
+    assert_eq!(k.overlay(|| panic!("About built for the image panel")), Overlay::Image(note));
+    let k = screen::overlay_kind(false, || None);
+    assert_eq!((k, k.code()), (OverlayKind::None, 0));
+    assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
+}
+
+/// `Drawn` holds change keys, not the S7 views' values (D9): its size is what `Drawn::update` holds twice on its fw stack
+/// frame (stack_frames.sh: update <= 960 B with s7-m1 and s7-m56 merged). Host sizes (816 with s7-m2's `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings of f4-mcu-b, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
+#[test]
+fn drawn_holds_keys_not_view_values() {
+    assert!(core::mem::size_of::<screen::Drawn>() <= 832, "Drawn {} B", core::mem::size_of::<screen::Drawn>());
+}
+
+#[test]
+fn dirty_dmm_stats_change_marks_the_dmm_page() {
+    let mut o = own();
+    let a = drawn(&view(&o, Page::Dmm, Overlay::None));
+    assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Dmm, Overlay::None))), 0);
+    o.dmm_ui.stats.toggle(); // Return: Min / Max / Avg on
+    let b = drawn(&view(&o, Page::Dmm, Overlay::None));
+    assert_eq!(screen::dirty(&a, &b), crate::ALL_BANDS);
+}
+
+#[test]
+fn dirty_fft_peak_table_change_marks_every_band() {
+    use fpgamap::{fft::Fft, fft_peaks, fft_view::Trace};
+    let o = own();
+    let cfg = Fft { on: true, peaks: true, ..Default::default() };
+    let rate = o.fx.screen(Page::Scope, &o.menu.menu, &o.menu.user, Overlay::None).shown.acq().rate_milli_sps();
+    let table = |line: usize| {
+        let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];
+        cols[line] = 3000;
+        let mut t = Trace::new();
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0);
+        t.set_offset(0);
+        Some((0, fft_peaks::build(&t, &cfg, rate)))
+    };
+    let at = |fft_table| drawn(&Screen { fft_cfg: Some(cfg), fft_table, ..view(&o, Page::Scope, Overlay::None) });
+    let a = at(table(100));
+    assert!(a.fft_key().is_some());
+    assert_eq!(screen::dirty(&a, &at(table(100))), 0);
+    assert_eq!(screen::dirty(&a, &at(table(200))), crate::ALL_BANDS);
+    assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
+}
+
+/// F5-ETS D6: the live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
+/// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
+#[test]
+fn live_input_ets_state() {
+    use fpgamap::hold::EtsState;
+    use main_screen::PowerInput;
+    let p = PowerInput { battery_mv: Some(3900), external: false, low_battery_off: false };
+    let mut m = crate::menu_harness::Menu::default();
+    let s = Setup::default();
+    assert_eq!(screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]).ets, EtsState::Off);
+    m.user.set(menu::Setting::Acquisition, fpgamap::hold::ACQ_ETS);
+    assert!(m.user.ets());
+    assert_eq!(screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]).ets, EtsState::Fill);
+    let o = own();
+    let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v })), ALL_BANDS);
+}

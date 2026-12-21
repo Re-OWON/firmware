@@ -1,0 +1,131 @@
+//! Slot-A write window (recovery review, process/reviews/2026-12-12-bundle-recovery-fable.md): between the first
+//! `S1E` of slot A and the matching `S1CRC?` the image at offset 0 is incomplete, so the app must not power off (key or
+//! auto power-off): a power loss there leaves no configurable image at 0 (docs/18). Pure logic; the fw (main.rs) feeds
+//! the console commands and the millisecond clock and asks `power_off_blocked` before it releases the power hold.
+//!
+//! Rule:
+//! - an erase of a 64 KiB block below SLOT_A_END opens the window and marks the block as erased since the last close;
+//! - an `S1W` (program) refreshes the idle timer;
+//! - an `S1CRC?` whose range [address, address + len) covers every marked block closes the window (a CRC over part of
+//!   the marked blocks leaves it open: it is the end-of-write check of the whole image the tool runs, not a per-block one);
+//! - safety timeout: a window with no S1E / S1W for TIMEOUT_MS closes itself (an aborted tool run must not lock the power
+//!   key forever); the console / key paths see it closed from the next `power_off_blocked` call on;
+//! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays intact there.
+//! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway) and a reset.
+
+use fpgamap::image::{BLOCK, SLOT_A_END};
+
+/// Slot-A blocks (12 x 64 KiB).
+const BLOCKS: u32 = SLOT_A_END / BLOCK;
+/// Idle time (no S1E / S1W) after which an open window closes itself.
+pub const TIMEOUT_MS: u32 = 10 * 60_000;
+
+#[derive(Clone, Copy, Default)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub struct SlotAWindow {
+    /// Bit n = slot-A block n erased since the last close; the window is open while any bit is set.
+    erased: u16,
+    /// Time of the last S1E / S1W of the open window.
+    last_ms: u32,
+}
+
+impl SlotAWindow {
+    pub const fn new() -> Self {
+        SlotAWindow { erased: 0, last_ms: 0 }
+    }
+
+    /// An S1E of `address` reached the flash (not refused before the bus access).
+    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
+    #[inline(never)]
+    pub fn erase(&mut self, address: u32, now_ms: u32) {
+        if address < SLOT_A_END {
+            self.erased |= 1 << (address / BLOCK);
+            self.last_ms = now_ms;
+        }
+    }
+
+    /// An S1W reached the flash: while the window is open it counts as activity.
+    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
+    #[inline(never)]
+    pub fn program(&mut self, now_ms: u32) {
+        if self.erased != 0 {
+            self.last_ms = now_ms;
+        }
+    }
+
+    /// An `S1CRC? <address> <len>` was answered: it closes the window when its range covers every erased block.
+    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
+    #[inline(never)]
+    pub fn crc(&mut self, address: u32, len: u32) {
+        let end = u64::from(address) + u64::from(len);
+        let mut covered = true;
+        for b in 0..BLOCKS {
+            if self.erased & 1 << b != 0 {
+                let (lo, hi) = (u64::from(b * BLOCK), u64::from((b + 1) * BLOCK));
+                covered &= u64::from(address) <= lo && end >= hi;
+            }
+        }
+        if covered {
+            self.erased = 0;
+        }
+    }
+
+    /// True while the app must refuse the power key and the auto power-off. Closes a timed-out window first.
+    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
+    #[inline(never)]
+    pub fn power_off_blocked(&mut self, now_ms: u32) -> bool {
+        if self.erased != 0 && now_ms.wrapping_sub(self.last_ms) >= TIMEOUT_MS {
+            self.erased = 0;
+        }
+        self.erased != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_refuses_power_off_until_the_covering_crc() {
+        let mut w = SlotAWindow::new();
+        assert!(!w.power_off_blocked(0));
+        // slot B / the gap never open it
+        w.erase(0x0D_0000, 10);
+        w.erase(0x10_0000, 10);
+        assert!(!w.power_off_blocked(20));
+        // first S1E of slot A opens it; erases of blocks 0 and 2, S1W keeps it alive
+        w.erase(0, 1_000);
+        w.erase(0x02_0000, 2_000);
+        w.program(3_000);
+        assert!(w.power_off_blocked(3_001));
+        // a CRC over part of the erased blocks, or one that misses a block, leaves it open
+        w.crc(0, 0x01_0000);
+        assert!(w.power_off_blocked(4_000));
+        w.crc(0x01_0000, 0x10_0000);
+        assert!(w.power_off_blocked(4_000));
+        // the CRC over blocks 0..3 covers both: closed, power-off allowed again
+        w.crc(0, 0x03_0000);
+        assert!(!w.power_off_blocked(5_000));
+        // a CRC outside any window changes nothing; the next S1E opens a new one
+        w.crc(0, 0x0C_0000);
+        w.erase(0x0B_0000, 6_000);
+        assert!(w.power_off_blocked(6_001));
+        w.crc(0, 0xB_0000 + 0x1_0000);
+        assert!(!w.power_off_blocked(6_002));
+    }
+
+    #[test]
+    fn window_times_out_after_ten_idle_minutes() {
+        let mut w = SlotAWindow::new();
+        w.erase(0, 100);
+        assert!(w.power_off_blocked(100 + TIMEOUT_MS - 1));
+        // S1W restarts the idle time
+        w.program(100 + TIMEOUT_MS - 1);
+        assert!(w.power_off_blocked(100 + 2 * TIMEOUT_MS - 2));
+        assert!(!w.power_off_blocked(100 + 2 * TIMEOUT_MS - 1));
+        // closed for good until the next S1E, also across the u32 ms wrap
+        assert!(!w.power_off_blocked(100 + 2 * TIMEOUT_MS));
+        w.erase(0x04_0000, u32::MAX - 5);
+        assert!(w.power_off_blocked(10));
+    }
+}

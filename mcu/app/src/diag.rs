@@ -1,0 +1,197 @@
+//! Main-loop time histogram + stack high-water mark, read by `LOOP?`.
+//! Targets they check: pass p99 <= 10 ms, max <= 30 ms outside the exception set (save, self-cal, slot write);
+//! stack free >= 8192 B above the MPU guard under save + USB + SCPI (end-of-run b7_mcu `LOOP?`; S4 ram-floor review).
+//! Pure logic (host tests in loop_gate_tests.rs and the inline fault_record_tests); the fw main loop feeds `record` once per pass and scans the painted stack.
+
+/// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.
+pub const EDGES_US: [u32; 11] = [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 100_000];
+pub const BINS: usize = EDGES_US.len() + 1;
+
+/// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills `_stack_end`..`_stack_start` with it.
+pub const PAINT: u32 = 0xCCCC_CCCC;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoopStat {
+    pub bins: [u32; BINS],
+    /// passes in the bins (exempt passes excluded)
+    pub count: u32,
+    pub max_us: u32,
+    /// passes that contained an exception-set action (not in the bins)
+    pub exempt: u32,
+    pub exempt_max_us: u32,
+}
+
+pub fn bin_of(us: u32) -> usize {
+    EDGES_US.iter().position(|&e| us < e).unwrap_or(BINS - 1)
+}
+
+impl LoopStat {
+    pub const fn new() -> Self {
+        LoopStat { bins: [0; BINS], count: 0, max_us: 0, exempt: 0, exempt_max_us: 0 }
+    }
+
+    pub fn record(&mut self, us: u32, exempt: bool) {
+        if exempt {
+            self.exempt = self.exempt.saturating_add(1);
+            self.exempt_max_us = self.exempt_max_us.max(us);
+        } else {
+            let b = &mut self.bins[bin_of(us)];
+            *b = b.saturating_add(1);
+            self.count = self.count.saturating_add(1);
+            self.max_us = self.max_us.max(us);
+        }
+    }
+
+    /// Passes (exempt ones excluded) that took 5000 us or more since the start / LOOP CLEAR: the bins from the one holding 5000 us on
+    /// (LOOP? `over5ms`; DONE-4 judges over5ms / n <= 1 %, the same quantity as p99 <= 5000 without the bin-edge rounding).
+    pub fn over5ms(&self) -> u32 {
+        self.bins[bin_of(5_000)..].iter().fold(0u32, |a, &n| a.saturating_add(n))
+    }
+
+    /// Conservative p-th percentile (per mille, 990 = p99): the upper edge of the bin holding it, so the true value is
+    /// below the result; the last (open) bin and an empty histogram give None (no bound).
+    pub fn percentile_bound_us(&self, per_mille: u32) -> Option<u32> {
+        if self.count == 0 {
+            return None;
+        }
+        // rank = ceil(count * p / 1000): the pass that must lie at or below the bound
+        let rank = ((self.count as u64 * per_mille as u64 + 999) / 1000).max(1);
+        let mut seen = 0u64;
+        for (i, &n) in self.bins.iter().enumerate() {
+            seen += n as u64;
+            if seen >= rank {
+                return EDGES_US.get(i).copied();
+            }
+        }
+        None
+    }
+}
+
+/// Shadow step tags with own statistics (LOOP STEPS / NS / SUMS); a higher tag counts in the last slot.
+pub const STEP_TAGS: usize = 21;
+
+/// Shadow step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span upload), read by
+/// `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS` (count), `LOOP SUMS` (sum).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepStats {
+    pub max_us: u32,
+    pub max_tag: u8,
+    pub step_us: [u32; STEP_TAGS],
+    pub step_n: [u32; STEP_TAGS],
+    pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min (loop-rate hand-back), the mean would drift low
+}
+
+impl StepStats {
+    pub const fn new() -> Self {
+        StepStats { max_us: 0, max_tag: 0, step_us: [0; STEP_TAGS], step_n: [0; STEP_TAGS], step_sum_us: [0; STEP_TAGS] }
+    }
+
+    /// One step of `tag` took `us`.
+    #[inline]
+    pub fn record(&mut self, tag: u8, us: u32) {
+        if us > self.max_us {
+            (self.max_us, self.max_tag) = (us, tag);
+        }
+        let t = (tag as usize).min(STEP_TAGS - 1);
+        self.step_n[t] = self.step_n[t].wrapping_add(1);
+        self.step_sum_us[t] = self.step_sum_us[t].saturating_add(us as u64);
+        self.step_us[t] = self.step_us[t].max(us);
+    }
+
+    /// Mean step time of `tag` since LOOP CLEAR (0 before its first step): the expected cost of its next step
+    /// (shadow_loop::step_again, the pass fit).
+    #[inline]
+    pub fn mean_us(&self, tag: u8) -> u32 {
+        let t = (tag as usize).min(STEP_TAGS - 1);
+        self.step_sum_us[t].checked_div(self.step_n[t] as u64).map_or(0, |m| m.min(u32::MAX as u64) as u32)
+    }
+}
+
+impl Default for StepStats {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Words never written since the reset = the painted run from the lowest stack word upward (the stack grows down, so
+/// the deepest use ends the run). `words` = the stack from its lowest scanned address up.
+pub fn painted_words(words: impl IntoIterator<Item = u32>) -> usize {
+    words.into_iter().take_while(|&w| w == PAINT).count()
+}
+
+/// Words of the crash record (fw `FAULT_RECORD`): kind, pc, lr, xpsr, CFSR, HFSR, ICSR, MMFAR, frame SP.
+pub const FAULT_RECORD_WORDS: usize = 9;
+/// CFSR MMFSR bit MSTKERR: the exception entry could not stack the frame (MPU, e.g. into the stack guard).
+pub const CFSR_MSTKERR: u32 = 1 << 4;
+/// CFSR BFSR bit STKERR: the exception entry could not stack the frame (bus fault).
+pub const CFSR_STKERR: u32 = 1 << 12;
+
+/// System control registers read at crash time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FaultStatus {
+    pub cfsr: u32,
+    pub hfsr: u32,
+    /// ICSR (active vector).
+    pub icsr: u32,
+    /// MMFAR: the faulting data address; valid only with CFSR MMARVALID (bit 7).
+    pub mmfar: u32,
+}
+
+/// True when the exception entry failed to stack the frame: the frame words at the frame address are then not the
+/// faulting context but whatever the RAM held before.
+pub fn frame_unstacked(cfsr: u32) -> bool {
+    cfsr & (CFSR_MSTKERR | CFSR_STKERR) != 0
+}
+
+/// Record of a fault with a stacked exception frame (HardFault). Layout: [kind, pc, lr, xpsr, CFSR, HFSR, ICSR, MMFAR,
+/// frame SP]. When stacking failed (`frame_unstacked`) pc, lr and xpsr are written 0 (unreliable, not the faulting
+/// context); the frame SP (= SP at exception entry minus the frame) and MMFAR still locate the fault.
+pub fn frame_record(kind: u32, frame_pc_lr_xpsr: [u32; 3], frame_sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
+    let [pc, lr, xpsr] = if frame_unstacked(st.cfsr) { [0; 3] } else { frame_pc_lr_xpsr };
+    [kind, pc, lr, xpsr, st.cfsr, st.hfsr, st.icsr, st.mmfar, frame_sp]
+}
+
+/// Record of a crash without a frame (unhandled interrupt: `detail` = interrupt number in the xpsr word; panic: 0).
+/// pc and lr are 0; `sp` = the stack pointer at the crash.
+pub fn plain_record(kind: u32, detail: u32, sp: u32, st: FaultStatus) -> [u32; FAULT_RECORD_WORDS] {
+    [kind, 0, 0, detail, st.cfsr, st.hfsr, st.icsr, st.mmfar, sp]
+}
+
+#[cfg(test)]
+mod fault_record_tests {
+    use super::*;
+
+    const ST: FaultStatus = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
+
+    #[test]
+    fn frame_record_keeps_the_frame_when_stacked() {
+        // CFSR 0x82 = DACCVIOL + MMARVALID: the frame was stacked, pc/lr/xpsr are the faulting context.
+        let r = frame_record(1, [0x0800_1234, 0x0800_2001, 0x6100_0000], 0x2000_05a0, ST);
+        assert_eq!(r, [1, 0x0800_1234, 0x0800_2001, 0x6100_0000, 0x82, 0x4000_0000, 3, 0x2000_0100, 0x2000_05a0]);
+    }
+
+    #[test]
+    fn frame_record_zeroes_the_frame_on_mstkerr_and_stkerr() {
+        // CFSR 0x92 = MMARVALID + MSTKERR + DACCVIOL.
+        for cfsr in [0x92, 0x1000, 0x1092] {
+            let st = FaultStatus { cfsr, ..ST };
+            let r = frame_record(1, [0xdead_beef, 0xdead_beef, 0xdead_beef], 0x2000_05a8, st);
+            assert_eq!(r[1..4], [0, 0, 0], "cfsr {cfsr:#x}");
+            assert_eq!((r[4], r[7], r[8]), (cfsr, 0x2000_0100, 0x2000_05a8));
+        }
+    }
+
+    #[test]
+    fn frame_unstacked_bits() {
+        assert!(!frame_unstacked(0x82));
+        assert!(frame_unstacked(CFSR_MSTKERR));
+        assert!(frame_unstacked(CFSR_STKERR));
+    }
+
+    #[test]
+    fn plain_record_keeps_the_detail_even_with_a_stacking_error() {
+        let st = FaultStatus { cfsr: 0x92, ..ST };
+        let r = plain_record(2, 0xffff_ffff, 0x2000_1000, st);
+        assert_eq!(r, [2, 0, 0, 0xffff_ffff, 0x92, 0x4000_0000, 3, 0x2000_0100, 0x2000_1000]);
+    }
+}

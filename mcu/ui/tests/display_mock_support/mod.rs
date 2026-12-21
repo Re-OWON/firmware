@@ -1,0 +1,182 @@
+//! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay + read-back, the picture helpers.
+#![allow(dead_code, unused_imports)]
+extern crate std;
+use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use fpgamap::Bus as _;
+use fpga_model::{Behaviour, Written};
+use fpgamap::glass::display::*;
+use ui::{code_rgb565, screens, Frame, Image, BAND_WORDS, FRAME_WORDS, HEIGHT, UI_PALETTE, WIDTH};
+use std::boxed::Box;
+use std::cell::Cell;
+use std::collections::VecDeque;
+use std::string::String;
+use std::vec::Vec;
+/// Colour the FPGA layers show under the key in the mock composite (not a palette colour).
+pub const FPGA_LAYER: u16 = 0x0841;
+pub const PIXELS: usize = WIDTH * HEIGHT;
+
+/// The FPGA overlay + read-back behind the register file (module doc): the writes and the register values are the
+/// model's log and `written`.
+pub struct Screen {
+    pub now: u32,
+    pub overlay: Vec<u16>,
+    pub ovl_ptr: usize,
+    pub composite: Vec<u16>,
+    pub stale_us: u32,
+    pub fill_us: u32,
+    pub never_ready: bool,
+    /// The FIFO delivers the word of this pixel twice (a duplicated 0xA3 word: later pixels shift by one).
+    pub dup_at: Option<usize>,
+    pub start: Option<u32>,
+    pub prev_done: bool,
+    pub filled: bool,
+    pub fifo: VecDeque<u16>,
+}
+
+/// The register file shared by reference (fpga-model Shared), so tests keep reading it while `&Mock` is lent as the
+/// bus and the wait closures advance its time.
+pub type Mock = fpga_model::Shared<Screen>;
+
+pub fn mock(frame: &Image) -> Mock {
+    let composite = (0..PIXELS).map(|p| code_rgb565(frame.get(p % WIDTH, p / WIDTH)).unwrap_or(FPGA_LAYER)).collect();
+    Mock::with(Screen {
+        now: 0,
+        overlay: std::vec![0; FRAME_WORDS],
+        ovl_ptr: 0,
+        composite,
+        stale_us: 3,
+        fill_us: 40,
+        never_ready: false,
+        dup_at: None,
+        start: None,
+        prev_done: false,
+        filled: false,
+        fifo: VecDeque::new(),
+    })
+}
+
+impl Screen {
+    pub fn wait(&mut self, us: u32) {
+        self.now += us;
+    }
+
+    pub fn since_start(&self) -> Option<u32> {
+        self.start.map(|t| self.now - t)
+    }
+
+    /// The scan fills the FIFO once `fill_us` passed (whether or not anyone polls).
+    pub fn scan(&mut self, written: &Written) {
+        if self.filled || self.never_ready || self.since_start().map_or(true, |t| t < self.fill_us) {
+            return;
+        }
+        let addr = (written.or(SHOT_ADDR_LO, 0) as usize) | (written.or(SHOT_ADDR_HI, 0) as usize) << 16;
+        self.fifo.clear();
+        let mut p = addr;
+        while self.fifo.len() < 1920 {
+            self.fifo.push_back(self.composite.get(p).copied().unwrap_or(0));
+            if Some(p) == self.dup_at && self.fifo.len() < 1920 {
+                self.fifo.push_back(self.composite[p]);
+            }
+            p += 1;
+        }
+        self.filled = true;
+    }
+}
+
+impl Behaviour for Screen {
+    fn read(&mut self, reg: u8, written: &Written) -> Option<u16> {
+        self.scan(written);
+        match reg {
+            SHOT_READY => Some(match self.since_start() {
+                None => 0,
+                Some(t) if t < self.stale_us => self.prev_done as u16,
+                Some(_) => self.filled as u16,
+            }),
+            SHOT_FIFO => Some(self.fifo.pop_front().unwrap_or(0)),
+            _ => None,
+        }
+    }
+
+    fn write(&mut self, reg: u8, value: u16, _: &Written) {
+        match (reg, value) {
+            // compose.py (interface v3): 0x03 = word address of the next 0x01 word, + 1 per word, 19199 -> 0
+            (OVERLAY_PTR, p) => self.ovl_ptr = p as usize,
+            (OVERLAY_DATA, w) => {
+                let p = self.ovl_ptr;
+                self.overlay[p] = w;
+                self.ovl_ptr = if p == FRAME_WORDS - 1 { 0 } else { p + 1 };
+            }
+            (SHOT_STROBE, 1) => {
+                self.prev_done = self.prev_done || self.filled;
+                self.filled = false;
+                self.fifo.clear();
+                self.start = Some(self.now);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The screen drawn band by band into an Image (the render the fw's band sweep corresponds to).
+pub fn image(mut draw: impl FnMut(&mut Frame)) -> Box<Image> {
+    let mut img = Box::new(Image::new());
+    let mut band = Box::new(Frame::new());
+    img.render(&mut band, &mut draw);
+    img
+}
+
+pub fn main_frame() -> Box<Image> {
+    image(ui::main_screen::reference)
+}
+
+pub fn key_pixels(f: &Image) -> u32 {
+    (0..PIXELS).filter(|p| code_rgb565(f.get(p % WIDTH, p / WIDTH)).is_none()).count() as u32
+}
+
+/// Capture compare with the expected overlay redrawn band by band from `draw` (as the firmware does).
+pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
+    let kicks = Cell::new(0);
+    let mut band = Box::new(Frame::new());
+    let r = capture_compare(&mut { m }, &mut *band, &mut |b| draw(b), |us| m.borrow_mut().wait(us), 50_000, 0, &mut || kicks.set(kicks.get() + 1), None);
+    (r, kicks.get())
+}
+
+/// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then refuses), the
+/// result, the kicks; chunks never exceed CHUNK.
+pub fn stream_shot(m: &Mock, take: usize) -> (Vec<u8>, Result<(), (usize, fpgamap::glass::shot_stream::Abort)>, u32) {
+    struct Host {
+        bytes: Vec<u8>,
+        take: usize,
+        kicks: u32,
+    }
+    impl fpgamap::glass::shot_stream::Port for Host {
+        fn send(&mut self, b: &[u8]) -> bool {
+            assert!(!b.is_empty() && b.len() <= fpgamap::glass::shot_stream::CHUNK);
+            if self.bytes.len() + b.len() > self.take {
+                return false;
+            }
+            self.bytes.extend_from_slice(b);
+            true
+        }
+        fn kick(&mut self) {
+            self.kicks += 1;
+        }
+    }
+    let mut host = Host { bytes: Vec::new(), take, kicks: 0 };
+    let r = fpgamap::glass::shot_stream::capture(&mut { m }, &|us| m.borrow_mut().wait(us), &mut host);
+    (host.bytes, r, host.kicks)
+}
+
+/// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back shows it.
+pub fn composed_main() -> Vec<u16> {
+    use fpgamap::spans::{Span, SPAN_COLS};
+    let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
+    for c in 0..300 {
+        spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
+        spans[1][c] = Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
+    }
+    let layers = fpgamap::glass::compose::Layers { spans: &spans, refs: fpgamap::glass::compose::NO_REFS, grid_solid: false, lane2: None };
+    let image = main_frame();
+    (0..PIXELS).map(|p| layers.pixel(image.get(p % WIDTH, p / WIDTH).value(), p % WIDTH, p / WIDTH)).collect()
+}
+

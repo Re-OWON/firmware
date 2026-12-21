@@ -1,0 +1,69 @@
+#!/bin/sh
+# Stack frame rule (mcu/fw/src/stack_guard.rs: frames <= 1 KB keep an overflow close to the MPU guard at the RAM base,
+# where it faults and is recorded; the statics lie above the stack, an overflow never reaches them). Lists every function whose `sub sp` exceeds LIMIT in the release fw ELF and exits 1
+# when one is not in ALLOWED (main = the bottom frame, entered with the whole stack free; further allowances by name).
+# Gate (block MCU-STRUCT D3, replaces the TODO FASTFLASH-FRAME trigger): exit 1 also when main's frame > MAINMAX
+# (2048 B), when the fast-flash margin < MARGIN (4096 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH),
+# or when a hot symbol (fft_mcu SIN_Q, main, Shadow::poll, Sweep::step) lies at or above HOT_END. The cold list (every
+# pattern of the memory.x cold block) is checked by mcu_arch.sh check 6, run at the end of this script; mcu/fw/memory.x
+# header has the whole hot / cold placement rule. Flash map constants (APP_BASE, STATUS_PAGE, HOT_END, FLASH_END):
+# toolchain/flash/flashmap.py (memory.x FLASH line + chip facts), the one source of every address in this script.
+# Prints the 10 largest fast-region symbols.
+# Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
+[ -n "$1" ] && ELF=$(realpath "$1")
+cd "$(dirname "$0")/../.." || exit 1   # hds307s/ (STACKFRAMES-CWD: relative paths below)
+eval "$(python3 -I toolchain/flash/flashmap.py --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..
+ELF=${ELF:-mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
+# stale-ELF guard (V3236 RECUR): a failed build leaves the old ELF; refuse it when any mcu source/manifest is newer.
+if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" \) -newer "$ELF" -print -quit)" ]; then
+  echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
+LIMIT=1024
+ALLOWED='__cortex_m_rt_main|hds307s_fw::pass::boot::new_app'  # new_app: boot only, once, before the pass loop (stack nearly empty); 1308 B under app opt-level z (S7-FB D2)
+MAINMAX=2048
+MARGIN=4096 # statsband2 review D3/D6 (V2605): per-band draw code moved hot; was 8192
+STACKMIN=14272  # = 65280 - 49972 (S4-1 D1 statics budget) - 1024 guard (S4 ram-floor review D2)
+arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" -v mmax=$MAINMAX '
+  /^[0-9a-f]+ <.*>:$/ { fn = $0; next }
+  /sub(\.w|w)?[ \t]+sp, (sp, )?#[0-9]+/ {
+    match($0, /#[0-9]+/); n = substr($0, RSTART + 1, RLENGTH - 1) + 0
+    if (fn ~ /__cortex_m_rt_main/ && n > mf) mf = n   # main frame at any size (was only > lim: printed 0 B for 872, V5029)
+    if (n > lim) { tag = (fn ~ ok) ? "allowed" : "OVER"; if (tag == "OVER") bad++; printf "%s %d %s\n", tag, n, substr(fn, 1, 120) }
+  }
+  END { print (bad ? "FAIL" : "PASS"), bad + 0, "frame(s) >", lim
+        print (mf > mmax ? "FAIL main frame" : "PASS main frame"), mf + 0, "B (limit", mmax, "B)"
+        exit (bad || mf > mmax ? 1 : 0) }'
+rc=$?
+# Fast-flash check (mcu/fw/memory.x): GD32F303 runs zero-wait only below HOT_END; the hot section
+# (.rodata_fast = tables + hot crates + main loop) must end there with >= MARGIN B margin (below it: move cold code to
+# .text.slow.* or the memory.x slow block first, ex-row FW-SIZE-AUDIT V1805). Prints the slow-region code size.
+arm-none-eabi-objdump -h "$ELF" | awk -v mg=$MARGIN -v hot=$HOT_END '$2==".rodata_fast"{e=strtonum("0x"$4)+strtonum("0x"$3)} $2==".text"{t=strtonum("0x"$4)+strtonum("0x"$3)}
+  END { ok = (e > 0 && e + mg <= hot); printf "%s fast-flash hot end 0x%08x (limit 0x%08x, margin %d B >= %d), slow code %d B\n", (ok ? "PASS" : "FAIL"), e, hot, hot - e, mg, (t > hot ? t - hot : 0); exit (ok ? 0 : 1) }' || rc=1
+# Total-flash check: the app region ends at STATUS_PAGE (mcu/fw/memory.x FLASH end); the image (all LOAD sections with
+# contents whose LMA lies in APP_BASE..FLASH_END: code, tables, the .data load image) must end >= MARGIN B below it.
+# .data is boot-once state only when it stays small: big zero / MaybeUninit statics belong in .bss, initialised in place by a
+# cold boot fn (a large initialised static is a flash copy of its whole size).
+arm-none-eabi-objdump -h "$ELF" | awk -v mg=$MARGIN -v base=$APP_BASE -v fend=$FLASH_END -v sp=$STATUS_PAGE '$1 ~ /^[0-9]+$/ { n = $2; sz = strtonum("0x"$3); lma = strtonum("0x"$5); next }
+  /CONTENTS/ && /LOAD/ && sz > 0 && lma >= base && lma < fend { if (lma + sz > e) e = lma + sz; if (n == ".data") d = sz }
+  END { ok = (e > 0 && e + mg <= sp); printf "%s total-flash end 0x%08x (limit 0x%08x, margin %d B >= %d), .data %d B\n", (ok ? "PASS" : "FAIL"), e, sp, sp - e, mg, d; exit (ok ? 0 : 1) }' || rc=1
+# Hot symbols must be fast too (a linker glob that stops matching shrinks the section silently); the two
+# methods may be inlined (absent = ok), SIN_Q and main must exist.
+arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cortex_m_rt_main$|6Shadow4poll|5Sweep4step|5Frame4text$|10draw_stats$|4pass6screen11sweep_track$/ { n++; if (strtonum("0x"$1) >= hot) { bad++; print "SLOW", $3 } }
+  /10scope_core7fft_mcu5SIN_Q$/ { s=1 } /cortex_m_rt_main$/ { m=1 } /5Frame4text$/ { t=1 }
+  END { ok = (!bad && s && m && t); print (ok ? "PASS" : "FAIL"), "hot symbols fast:", n + 0, "checked"; exit (ok ? 0 : 1) }' || rc=1
+# Cold list: every pattern of the memory.x cold block is checked by mcu_arch.sh check 6 below (no hand-kept subset here, B01).
+printf '10 largest fast-region symbols (< 0x%08x), size B, address, name:\n' $HOT_END
+arm-none-eabi-nm -C -S --size-sort "$ELF" | awk -v hot=$HOT_END 'strtonum("0x"$1) < hot && NF >= 4 { print strtonum("0x"$2), $1, substr($0, index($0, $4), 100) }' | tail -10 | sort -rn
+# Stack total (stack floor, STACK-BELOW-STATICS, ram-floor D2; mcu/fw/memory.x .stack, mcu/fw/src/stack_guard.rs): the stack lies
+# below the statics, the MPU guard (_stack_guard_size B) sits at the RAM base = _stack_end; the usable stack (LOOP? total)
+# = _stack_start - (_stack_end + guard size). Every statics byte cut is a stack byte (no 1 KB steps). FAIL (exit 1) when
+# total < STACKMIN or the guard base is not the RAM base 0x20000000.
+arm-none-eabi-nm "$ELF" | awk -v min=$STACKMIN '$3=="_stack_end"{e=strtonum("0x"$1)} $3=="_stack_start"{t=strtonum("0x"$1)}
+  $3=="_stack_guard_size"{g=strtonum("0x"$1)}
+  END { tot = t - (e + g)
+        ok = (e == 0x20000000 && t > 0 && g >= 32 && tot >= min)
+        printf "%s stack: guard base _stack_end 0x%08x + %d B, _stack_start 0x%08x, stack total %d B (limit >= %d B, margin %d B)\n", (ok ? "PASS" : "FAIL"), e, g, t, tot, min, tot - min; exit (ok ? 0 : 1) }' || rc=1
+# Hot path: no slow-flash callee reachable from screen::draw / Sweep::step outside the allow-list (statsband2 review D4)
+python3 toolchain/flash/hot_calls.py "$ELF" --memx mcu/fw/memory.x || rc=1   # + HOT-ALLOWLIST: the memory.x allow-list block must equal the walk
+# MCU arch gate incl. check 6 (placement on this fresh release ELF; the host test skips check 6)
+sh toolchain/check/mcu_arch.sh || rc=1
+exit $rc

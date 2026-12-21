@@ -1,0 +1,95 @@
+`timescale 1ns/1ps
+// Co-simulation wrapper of this design's top (fpga/build/top/top.v, module `top`; Verilated by cosim/build.sh) with the
+// port list of the stock cosim wrapper, so toolchain/cosim/cosim_c.cpp (bus timing, ramp, LCD capture) links unchanged.
+// Bus bits = MCU data bits: `top` has no D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge
+// uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz, dac 125 MHz,
+// lcd 6.49 MHz, fe 10 MHz (docs/31).
+// ADC source = the recovered wrapper's ramp: on every falling core edge rca counts (while ramp_on), adc a = rv,
+// adc b = rv + bofs (or ~rv when binv). ADC source select adc_loop (0 = the ramp, power-up default of cosim_c.cpp cs_init;
+// 1 = DAC loopback, cs_adc_src / replay.py op 'A loop'): adc a = adc b = the DAC code's top 8 bits as a two's
+// complement ADC code, the code taken from the pin-ordered DAC register dac_w through gen.py PIN_OF_BIT (pin carrying
+// code bit k = 0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11), sampled on the same falling core edge as the ramp.
+// Formats: the DAC code is offset binary (mid code 8192 = 0 V; fpga/hds307s/gen.py dac output stage, bias = bit 13
+// inverted), the ADC pins carry two's complement (../docs/14 'ADC input stage': the offset adds to a signed value;
+// frontend.py pad is signed 8), so the loop inverts the MSB: ADC = (code >> 6) - 128, DAC mid code -> ADC 0.
+// HYPOTHESIS (no board document of the generator-to-input path): code 0..16383 maps to ADC -128..127 linearly with the
+// 6 low bits dropped, same polarity, no analog gain / offset / bandwidth model; the loop is a stimulus path, not a
+// board model. LCD pins: lcd_q = {de, vsync, hsync, rgb[15:0]} plus a pixel-clock copy.
+module cosim_top (
+  input [7:0] mcu_a,
+  input mcu_ne0, input mcu_nwe, input mcu_noe, input mcu_drive,
+  input [15:0] mcu_d,
+  output [15:0] bus_q,
+  input ramp_on, input [4:0] rampsh, input [7:0] bofs, input binv,
+  input adc_loop,
+  output reg [31:0] rca,
+  output [19:0] lcd_q, output lcd_pclk_q,
+  output [31:0] probe0,
+  output [31:0] probe1
+);
+  reg clk_core = 0, clk_dac = 0, clk_lcd = 0, clk_fe = 0;
+  always #4 clk_core = ~clk_core;
+  always #4 clk_dac = ~clk_dac;
+  always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz
+  always #50 clk_fe = ~clk_fe;
+  wire [15:0] d_out;
+  wire d_oe;
+  assign bus_q = mcu_drive ? mcu_d : d_out;   // MCU sees the FPGA output while it does not drive
+  reg [7:0] adc_a = 0, adc_b = 0;
+  wire [15:0] rgb;
+  wire [13:0] dac_w;
+  wire hsync, vsync, de;
+  assign lcd_q = {1'b0, de, vsync, hsync, rgb};
+  assign lcd_pclk_q = clk_lcd;
+`ifdef PROBE0
+  assign probe0 = `PROBE0;
+`else
+  assign probe0 = {31'd0, d_oe};
+`endif
+`ifdef WRLOG   // diagnosis: every store write (core clock): ns, byte address, data lanes 3..0, wide; first WRLOG lines
+  integer wrlog_n = 0;
+  always @(posedge clk_core) if (d.store_wr__we && wrlog_n < `WRLOG) begin
+    $display("WR %0t %h %h %0d", $time, d.store_wr__addr, d.store_wr__data, d.store_wr__wide); wrlog_n = wrlog_n + 1;
+  end
+`endif
+`ifdef RDLOG   // diagnosis: host readout store reads of channel 2 (0x4C): RA = accepted request (byte address), RD = its data
+  integer rdlog_n = 0;
+  always @(posedge clk_core) if (rdlog_n < `RDLOG) begin
+    if (d.readout.rd__valid && d.readout.rd__ready && d.readout.grant) begin
+      $display("RA %0t %h", $time, d.readout.rd__addr); rdlog_n = rdlog_n + 1;
+    end
+    if (d.readout.rd__rvalid && d.readout.tag3) $display("RD %0t %h", $time, d.readout.rd__rdata);
+    // channel 2 resampler output (FIFO push side) and the host pops of 0x4C (FIFO read side)
+    if (d.readout.resample1.o_valid) $display("RS %0t %h", $time, d.readout.resample1.o_data);
+    if (d.readout.fifo_ch2__pop && d.readout.fifo_ch2__valid) $display("PO %0t %h", $time, d.readout.fifo_ch2__data);
+  end
+`endif
+`ifdef PROBE1
+  assign probe1 = `PROBE1;
+`else
+  assign probe1 = {18'd0, dac_w};     // DAC register in pin order
+`endif
+  top d (
+    .clk({clk_fe, clk_lcd, clk_dac, clk_core}),   // DOMAINS order core, dac, lcd, fe = bits 0..3
+    .adc__a(adc_a), .adc__b(adc_b),
+    .exmc__ncs(mcu_ne0), .exmc__nwe(mcu_nwe), .exmc__noe(mcu_noe), .exmc__addr(mcu_a), .exmc__d_in(mcu_d),
+    .exmc__d_out(d_out), .exmc__d_oe(d_oe),
+    .timebase(),                                   // out: Top's own core timebase (top.py; read by the chip's unit bank)
+    .dac(dac_w), .lcd__rgb(rgb), .lcd__hsync(hsync), .lcd__vsync(vsync), .lcd__de(de),
+    .ser__clk(), .ser__data(), .ser__latch(),
+    .board__coupling(), .board__atten(), .board__bw_limit(), .board__gain(),
+    .board__aux_sw(), .board__ofs_pwm(), .board__backlight(), .board__buzzer(), .board__adc_mux(), .board__adc_clk0_inv(),
+    .board__toggle_1k(), .gen_pins__band_pwm(), .gen_pins__gen_off(), .cmd(), .top_settings(), .gen_on());
+  initial rca = 0;
+  wire [31:0] rsh = rca >> rampsh;
+  wire [7:0] rv = rsh[7:0];
+  wire [7:0] rvb = binv ? ~rv : rv + bofs;
+  // DAC code bits 13..6 = dac_w pins 11, 2, 8, 3, 9, 4, 12, 5 (gen.py PIN_OF_BIT[13..6]); bit 13 inverted = offset
+  // binary -> two's complement (header)
+  wire [7:0] lv = {~dac_w[11], dac_w[2], dac_w[8], dac_w[3], dac_w[9], dac_w[4], dac_w[12], dac_w[5]};
+  always @(negedge clk_core) begin
+    if (ramp_on) rca <= rca + 1;
+    adc_a <= adc_loop ? lv : rv;
+    adc_b <= adc_loop ? lv : rvb;
+  end
+endmodule

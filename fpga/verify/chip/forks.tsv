@@ -1,0 +1,35 @@
+# nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, toolchain/package/s7pkg.sh,
+# toolchain/nextpnr_eg4/regress_td.sh, eg4_nlflow.sh) and chip/bitgen_own_cmp.py. TAB separated; the first non-# line
+# is the header. Binary = toolchain/ext/nextpnr-eg4/snap/<bin> (lineage <bin>.src must name <tar>), chip database =
+# snap/<dbn>. Each fork = its predecessor + the change in the note column; the older entries stay selectable for
+# comparisons, recorded runs on them are judged from their logs, not re-run.
+# pkg=1: toolchain/package/s7pkg.sh may package a run of this fork; hold=1: it also needs the P14M2 hold gate;
+# fable=TOKEN: a V-line 'FABLE TOKEN ADOPT' in the process V-log is needed before an image (rule: Fable reviews a fork change).
+# heap_up=1: upstream HeAP flags (no timeout flag unless PNR_HEAP_DIV); gsac=1: uarch heapcfg default gsac (no -o heapcfg);
+# knee=1: pnr.sh adds -o predict=250,92,91,4,40,38 (the fork has no knee default built in); default=1: the PNR_FORK default.
+# tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src (f92_<fork>_uarch = a source tar; fd9_timing.patch / fd4_router2.patch = the
+# patch names written in the gf-side .src files of w17fd34*), NOT a repo file; do not rename a token without rewriting the .src on gf. fd4_router2.patch is a historic lineage token (17 gf snap/w17fd34*.src files record it; the patch file is gone, nextpnr_eg4_core.patch is the only patch) and STAYS.
+fork	dbn	bin	tar	pkg	hold	fable	heap_up	gsac	knee	default	note
+m1	db-f92g1	w17m1i	f92_m1i_uarch	1	0	-	0	0	0	0	-
+p14	db-f92g1	w17p14	f92_p14_uarch	0	0	-	0	0	0	0	m1i + check signatures without LSFXMUXk=LUTG (td_signature_chk) + fci / DPRAM check rules (td_fallback_ok)
+p14b	db-f92g1	w17p14b	f92_p14b_uarch	0	0	-	0	0	0	0	+ a PAD without TD IOPATH data gets no arc and a 'td_pad_nodata' warning (gate in pnr.sh)
+p14d	db-f92g1	w17p14d	f92_p14d_uarch	0	0	-	0	0	0	0	+ a connected PAD output without a TD class warns td_pad_nodata (silent before); a load-free output net is skipped (e.g. IDDR q1)
+p14e	db-f92g1	w17p14e	f92_p14e_uarch	1	0	-	0	0	0	0	+ IDDR / ODDR SRMODE ASYNC for ASYNCRST DISABLE too, as TD does
+p14r	db-f92h1	w17p14r	f92_p14r_uarch	1	1	-	0	0	0	0	+ post-route hold repair [hold]; db-f92h1 = db-f92g1 + iospine-column spine split (IOL clock without vpbx_gclk, checked against TD)
+fd34	db-f92h2	w17fd34	fd9_timing.patch	0	0	-	0	0	0	0	w17p14r source + fd3_eg4 / fd4_router2 / fd9_timing patches (fd9 = opt-in EG4_CONS_CRIT, no measurable effect); db-f92h2 = the tree's eg4_chipdb.py + LSLICE ripple arcs
+fd34b	db-f92h2	w17fd34b	fd9_timing.patch	1	1	-	0	0	0	0	+ uarch [ripls] cross-half arcs only in MODE RIPPLE (else false timing loops)
+fd34d	db-f92h2	w17fd34d	fd4_router2.patch	1	1	-	1	0	0	0	+ dead preroute/walled code removed, heapcfg default gsa, IOCLK clko reach check in site_valid; upstream HeAP flags (no timeout flag); fd9 is not in this lineage
+fd34e	db-f92h2	w17fd34e	fd4_router2.patch	1	1	-	1	0	0	0	+ uarch placer delay estimate default = a fit to TD (371,77,71); -o predict=base = fd34d behaviour
+fd34f	db-f92h2	w17fd34f	fd4_router2.patch	1	1	FD34F	1	0	1	0	+ -o predict=C,KX,KY,B,K2X,K2Y (knee model; fork default = fd34e)
+fd34fhd	db-f92h2	w17fd34fhd	fd4_router2.patch	0	0	-	1	0	1	0	diagnosis only, never an image: fd34f + HEAPDIAG log (EG4_HEAP_DIAG=<cell type>)
+fd34fha	db-f92h2	w17fd34fha	fd4_router2.patch	0	0	-	1	0	1	0	diagnosis only, never an image: fd34fhd + EG4_HEAP_ANCHOR=<cell type>:<factor> legal-anchor weight
+fd34h	db-f92h2	w17fd34h	fd4_router2.patch	1	1	FD34H	1	0	0	0	fd34f + uarch predict default = median (L1) knee 250,92,91,4,40,38 fitted on our routed data (no PNR_PREDICT needed), strict -o predict parser, td_relkey fci 'REG0=0|1' (as dec_sdf)
+fd34m	db-f92h2	w17fd34m	fd4_router2.patch	1	1	FD34M	1	0	0	0	+ hold_reroute dedupe fix (bucket >= need own key)
+fd34n	db-f92h2	w17fd34n	fd4_router2.patch	1	1	FD34N	1	1	0	0	+ uarch heapcfg default gsac (no -o heapcfg needed)
+fd34o	db-f92h2	w17fd34o	fd4_router2.patch	1	1	FD34O	1	1	0	1	+ PLL clkc premux-only global entry (default)
+t1r	db-f92h2	w17t1r4	nextpnr_eg4_core.patch	0	1	T1R	1	1	0	0	fresh build (toolchain/nextpnr_eg4/fork_build.sh): upstream nextpnr 445e2a6 + nextpnr_eg4_core.patch only (no extra parallel_refine hunk of the old shared tree, V3233) + T1R-FIXES D1-D7 + T1R-D3-LEFT td_load trailing-token check (w17t1r4) (core.patch hunks, uarch cleanups); behaviour = fd34o by intent: compare with fork_compare.sh; pkg=0 until the compare is IDENTICAL and Fable reviewed (FABLE T1R ADOPT)
+opts	db-f92h2	w17opts1	nextpnr_eg4_core.patch	0	1	OPTS	1	1	0	0	T1R-OPTS-REST: t1r + eg4.cc options reads via opt_has/opt_str facade; behaviour = t1r by intent (fork_compare)
+t1rx	db-f92h2	w17t1rx	nextpnr_eg4_core.patch	0	1	T1RX	1	1	0	0	T1R-LATER batch: opts + T1R-17 td fallback max + T1R-25-MSG router2 stop restored (own msg, router2/stopIter/stopOverused) + T1R-CLK-OPEN pair_clock_ok one rule + T1R-DFF-RAW ctrl_norm compare; behaviour may differ from opts (bitstream Y): fork_compare + regress_td
+t1ry	db-f92h2	w17t1ry	nextpnr_eg4_core.patch	0	1	T1RY	1	1	0	0	t1rx + T1R-PACK-FOLD (DFF const fold only for the no-op polarity) + T1R-RELKEY (full bus bit index, 0 values change); behaviour may differ from opts (bitstream Y): fork_compare + regress_td
+b16	db-f92h2	w17b16	nextpnr_eg4_core.patch	0	1	B16	1	1	0	0	t1ry + CODE-AUDIT B16 (eg4.cc lut_fold_n/slice_budget/lut_input_index, debug env hooks removed); must equal t1ry: fork_compare 1 t1ry b16 IDENTICAL
+oreg	db-f92h2	w17oreg	nextpnr_eg4_core.patch	0	1	-	1	1	0	0	b16 lineage (core patch) + uarch 9fbbc1cd1 OUTREG rule: BRAM32K clk->do 590 ps for any REGMODE OUTREG cfg in td_cell_arc (V5125); not default

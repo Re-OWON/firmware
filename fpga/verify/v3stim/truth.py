@@ -1,0 +1,1386 @@
+"""Stimulus-truth rows (local or build host, light): judges the v3 replay pickles (fpga/build/v3stim/v3/<name>.pkl, run.sh) against the cosim ADC ramp itself
+(cosim_top.v: value = (rca >> sh)[7:0], rca +1 per core clock), not against a stock or v2 stream. Rows:
+  MONO   every lane follows the rising ramp: pair maxima and pair minima never fall except at a ramp wrap
+         (a drop > half the lane's code span); a take word = 16-bit signed code after the front-end gain.
+  ORDER  PEAK lists: every pair of a ZIP take is (max, min) (first >= second), pairs that straddle a wrap excluded;
+         the raw PASS take 1 of centre_peak_zip is the record's PEAK element order (min, max) (fpga frontend.py rec
+         lanes low, high; readout.py FMT_PEAK words in that order): first <= second.
+  SCALE  the horizontal scale is the time base only: mean code step per word (wrap steps excluded, so the lane gain
+         cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
+  RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
+         (an output code held k ramp codes by the gain < 1 counts as k = round(run / median run); first/last run excluded).
+  DEEP32 deep32 (tests.rs, deep-depth D16): K32 dual (W 1a 8000); MONO on both takes, no TRIG (take 0 = display window,
+         take 1 = raw record window 15360 + 2048 across element 16384 = the record centre, not the trigger); RATE on
+         take 1 as the record row.
+  DEEP64 deep64 (tests.rs, deep-depth D23): K64 CH1 at 1 ms/div (W 1a 0000, packed SINGLE reload 24); as DEEP32 (take 1 =
+         samples 31744 + 2048 across sample 32768 = the record centre, not the trigger (that is 32736, ADJ-CENTRE F4);
+         every word one group-a interval sample, so RATE on all words).
+  MERGE  record_single (ramp bofs 64): SINGLE takes carry CH1 merged on both FIFOs (a, b, a, b per element), FIFO_A =
+         FIFO_B. Pair phase per take (NEXT-IMAGE D3b): word 0 = pair sample a (phase 0) or b (phase 1: a lane-0 trigger
+         record with a ring above the depth starts its window one sample before the pair-aligned one, readout.py
+         Readout first_cin); the phase = the sign of the median non-wrapping word-pair difference (b - a = +bofs x gain);
+         a phase-1 take is judged from word 1. Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap
+         inside every element reads as phase 1 here (sh 3: one ramp code spans several elements), so MERGE no longer
+         tells the pair order; the pair-order check is the LANESEQ row (sh 0, every word against the a, b model), the
+         trigger-lane placement the LANE row's.
+  TRIG   triggered, not free-running: take 0 = take 1 within 1 code + one word's mean step (sampling phase) on the 9 pairs around the record centre (the takes
+         start at different ramp phases, so equality needs the level trigger); single_fast (ramp sh 3, list header
+         '# ramp sh 3') also needs a moving ramp there (centre pair span > 0). Lists with a '# ramp bofs' header: n/a (INFO).
+  ROLL   roll (tests.rs, roll review D7; not a MONO / TRIG list: untriggered, the window part before take_len is stale):
+         every take READY < 1 ms (a FILLING take waits for nothing); takes 0 -> 1 while filling: take_len grows; the
+         STATUS read right after stop()'s RUN 0 write (<= 16 clocks = 128 ns) has STOPPED [0]; the two held takes 2, 3
+         (3 ms apart): equal take_len and data, take_len >= take 1; resume() = stop release: take 4 < take 2 (a new
+         roll record), take 5 > take 4; SCAN 0 written without a record-start event (APPLY): take 6 > take 5 (same record).
+  TRIGPOS centre_* lists (tests.rs, ADJ-CENTRE D7/D8: falling trigger on the default ramp, Normal sweep; MONO, no TRIG):
+         take 1 = PASS window of 1000 samples from trig_sample - 500 (header '# trig_sample N' = mcu Acq::trig_sample);
+         per lane the single step below -half span at index w: (trig_sample - 500) + w + 1 = trig_sample within 1
+         sample (DUAL) / 2 samples (SINGLE = W 22 0001, PEAK = W 23 0001). PEAK (centre_peak_zip, PEAK-FABLE D14): the
+         (min, max) pair holding the wrap reads (bottom, top), so the take drops into it and out of it again: up to two
+         drops within 2 samples, the first one counts.
+  CENTRE centre_* lists: the wrap column in take 0 (header '# centre mode M ratio R win_len N'): ZIP = the first (max,
+         min) pair with max - min > half span or whose min lies more than half span below the previous pair's max (the
+         wrap on a pair boundary), column = pair x 300 / (n / 2); PASS = first point after the drop, point x 300 / n;
+         INTERP (take 0 = the interp_source PASS take) = (index - 3 - SPARE) x ratio x 300 / win_len. Target column 150
+         (centre_hpos: h_pos +2 div = trigger 2 div right of the centre, mcu Window::at, = 200) within max(1 column,
+         1 sample in columns; SINGLE and PEAK 2 samples). centre_peak_zip = the fw's PEAK start (falling, Normal, K4,
+         500 us/div: ramp period ~2097 samples < the 3000-sample display take, whose first wrap is the trigger one).
+  centre_hpos_min / centre_hpos_max (H-POS-RANGE D9: K4 DUAL, tb 13 = zip 10, h_pos at the D1 end where post_len is
+         minimum 0 (trigger sample 3992) / maximum 3992 (trigger sample 0)): the same TRIGPOS rule with the extra headers
+         '# take1 start S' (the PASS take clamped into the record; default trig_sample - 500), '# take_len_min N' (depth
+         in elements = samples, DUAL), '# centre target C|none' (the trigger marker column of the display take, mcu
+         Window::at; none = the trigger lies outside the shown window, here both lists: min at +9.97 div, max at
+         -10 div, the window rests at the record start / end; then no CENTRE row, an INFO line instead) and
+         '# hpos h_pos_ps P post_len Q pre_len R split X' (information). TRIGPOS at trigger index 0 of the take (max:
+         trigger sample 0, no sample before it in the record): no wrap in the take, and the lane floor (take minimum)
+         within one code of the floor of take 1 of centre_dual_zip (post-wrap bottom, same front end); WEAK: that only
+         bounds the trigger to within ~1 code (~40 samples) after the wrap. TAKELEN (lists with take_len_min): every
+         take's take_len >= N; a take that completes (READY, no BAD take) = the record armed and finished (DONE).
+  SEG*   seg_dual / seg_single (tests.rs, S4-6 D5: segmented K4 DUAL 8 / SINGLE 4 segments, PASS centre list): CENTRE
+         + TRIGPOS of the fill takes, SEGCOUNT, SEGPOS per hold take of a segment, SEGTIME (whole ramp periods, increasing),
+         SEGREWIN (one 0x5B inside a hold claim = the same segment record); rules in seg_rows.
+  TQ*    trig_pulse / trig_timeout / trig_runt / trig_slope / trig_window (tests.rs, item-5 D8: one list per non-edge
+         trigger type with a holdoff, segmented K4, fast ramp; no MONO / TRIG): TQPOS the trigger sample lies the
+         docs/33 §2.1 event delay after the last ramp wrap (tq_window; thresholds on the front-end raw code, fe_code), TQHOLD consecutive SEG_TIME gaps in
+         (holdoff, holdoff + one ramp period] (docs/33 §1 holdoff); rules in tq_rows.
+  NONE rows row_* (tests.rs, process-cut D5: each list = the bus log of the fpgamap function the fw uses for the row):
+         DONEANY TRIGWAIT EVRECDONE EVTAKE EVUNDER EVCOMMIT (row_status_events), TRIGMEAN (row_trig_mean), CMDFORCE
+         (row_cmd_force), REFPTR (row_ref_ptr), STATS (row_stats), TAKESHORT (row_take_short); rules in none_rows.
+  SPAN row (NEXT-IMAGE D2, row_span3): SPAN3EVENT; rules in span_rows (its LCD checks SPAN3EMPTY / SPAN3LANES = UIFRAME of ui_full / ui_trace).
+  UI rows ui_* (NATIVE-COSIM D3 / D7, tests.rs ui_lists: the fw's palette / overlay / span / screenshot writes, replay.py 'L' LCD pin
+         captures + 'Q' / 'N' read-back pops): 'UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)' per capture against
+         v3/<list>_<n>.rgb565 (+ <list>_<n>.png in the pickle dir), 'UISHOT <list> PASS|FAIL popped=<n>/76800 diff=.. first=..' (ui_shot);
+         rules in ui_rows.
+  SER rows ser_* (tests.rs, NI10-F4-V3STIM: UART 8N1 115200 frames in a generator table, replay.py 'A loop' = DAC looped
+         to both ADC inputs; Normal, CH1, serial type; ser_uart = fw start() one-byte rows, ser_uart2 = engine v2 two-byte
+         rows): SERHIT the take completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
+         restarted at the last segment's start edge) after the start edge of a frame (message) decoded from the take as the
+         header's want bytes, within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
+         cycles, 1 after the force, and the forced take decodes the near-miss frames; rules in ser_rows.
+  GEN rows row_gen_* (tests.rs, process-cut D5 gen: gen::Upload of a clean-jump staircase, gen::mod_hw, gen::mod_trigger;
+         replay.py 'S' DAC samples decoded with gen.py PIN_OF_BIT): GENTABLE (row_gen_table), GENBURST (row_gen_burst),
+         GENMANUAL (row_gen_manual); expected codes from the list's own upload + settings through the docs/42 §1 output
+         stage, burst rules docs/42 §3; rules in gen_rows.
+  LANE   lane_single_s0 / lane_single_s1 (tests.rs, NEXT-IMAGE D3a: SINGLE 250 MSa/s K4, CH1 falling, Normal; ramp sh 0,
+         s1 '# ramp bofs 1' = the merged a, b stream of s0 one sample earlier, so the wrap edge falls on pair sample 0
+         (group a) in s0 and on pair sample 1 (group b) in s1, trigger.py stage 1): both lists write the same registers,
+         2 PASS takes of 1000 samples from the even start at or below trig_sample - 500 each (header '# take1 start';
+         trig_sample = Acq::trig_sample, K4 1969 since NEXT-IMAGE D5: + 1 for a SINGLE record whose ring holds more samples
+         than the depth, the D3b lane carry-in). Per take and FIFO the window index of the first word
+         after the wrap drop (step below -half span) nearest index trig_sample - start: that index trig_sample - start in
+         all 8 (2 lists x 2 takes x 2 FIFOs; NEXT-IMAGE code review D6: all 8 equal but off by one = FAIL) = the trigger
+         sample sits at its window index whatever the pair position. A readout that places the SINGLE window from the
+         trigger element only (no lane) reads the s1 edge one index later: FAIL.
+  LANESEQ the same 2 lists (NEXT-IMAGE code review D7): every word of both takes and both FIFOs equals the model. Merged
+         sample r (pair sample a at even r, b at odd r; cosim_top.v adc a = rv, adc b = rv + bofs) carries the pad code
+         x(r) = ((r + bofs) // 2) % 256 - 128; the offset is fixed by the wrap index, not fitted: window word i =
+         r = i - (trig_sample - start) - bofs, so word trig_sample - start is the first sample after the wrap (r = -bofs,
+         pad code -128). Scaled as the pickles are: fe_code of the list's own 0x24..0x2D rows for the word's pad group
+         (a at even r, b at odd r; a list without those rows = the pad code). An a / b swap inside every element or a
+         window one sample early / late: FAIL.
+Prints one line per row 'ROW <name> <list> PASS|FAIL <detail>'. Last line: VERDICT v3stim-truth PASS|FAIL rows=p/n.
+Self-test: python3 -I truth.py --selftest = truth_selftest.py (synthetic pickles per row family; cases listed there).
+Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR]"""
+import os
+import pickle
+import statistics
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
+from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
+
+ROWS = []
+
+
+def row(name, lst, ok, detail):
+    ROWS.append(ok)
+    print("ROW %s %s %s %s" % (name, lst, "PASS" if ok else "FAIL", detail))
+
+
+def lanes(take):
+    return [[s16(x) for x in ln] for ln in take["lanes"]]
+
+
+def span(v):
+    return max(v) - min(v)
+
+
+def falls(seq, half):
+    """Drops of a ramp-following sequence that are not wraps (drop <= half the span)."""
+    return sum(1 for a, b in zip(seq, seq[1:]) if 0 < a - b <= half)
+
+
+def mean_step(v):
+    half = span(v) / 2
+    # wrap steps excluded both ways: the wrap drop, and the rise after a PEAK pair that straddles the wrap
+    # (max = top, min = wrapped bottom, then the next max is back near the bottom)
+    st = [b - a for a, b in zip(v, v[1:]) if abs(b - a) <= half]
+    return sum(st) / len(st)
+
+
+def reload_of(text):
+    w = {}
+    for ln in text.splitlines():
+        p = ln.split()
+        if len(p) == 3 and p[0] == "W":
+            w[int(p[1], 16)] = int(p[2], 16)
+    return w.get(0x20, 0) | w.get(0x21, 0) << 16
+
+
+def rates(take, group_a):
+    """samples per ramp code per lane (median run length unit; a code held k ramp codes = k)"""
+    got = []
+    for v in lanes(take):
+        v = v[0::2] if group_a else v   # SINGLE: group a only = one sample per element
+        runs = []
+        s = 0
+        for i in range(1, len(v) + 1):
+            if i == len(v) or v[i] != v[i - 1]:
+                runs.append(i - s)
+                s = i
+        runs = runs[1:-1]
+        med = statistics.median(runs)
+        codes = sum(max(1, round(r / med)) for r in runs)
+        got.append(sum(runs) / codes)
+    return got
+
+
+def merge_phase(v):
+    """MERGE pair phase of one SINGLE take (module doc, NEXT-IMAGE D3b): 0 = word 0 is pair sample a, 1 = word 0 is pair
+    sample b of the element before (readout.py Readout first_cin = 0: a lane-0 trigger record, ring above the depth).
+    The non-wrapping word pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
+    half = span(v) / 2
+    d = [y - x for x, y in zip(v[0::2], v[1::2]) if abs(y - x) <= half]
+    return 0 if not d or statistics.median(d) > 0 else 1
+
+
+def merge_judge(d):
+    """MERGE (module doc) of one record_single* pickle: (ok, detail)"""
+    bofs = d["stim"].get("bofs", 0)
+    bad, good = [], []
+    for k, tl in enumerate(lanes(t) for t in d["takes"]):
+        ph = merge_phase(tl[0])
+        v = tl[0][ph:]
+        ab = [b - a for a, b in zip(v[0::2], v[1::2])]
+        med = statistics.median(ab)
+        nb = sum(1 for x in ab if 2 < abs(x - med) < span(tl[0]) / 2)
+        if tl[0] != tl[1] or nb or not bofs:
+            bad.append("t%d lanes equal %s, phase %d, b-a median %s, off %d" % (k, tl[0] == tl[1], ph, med, nb))
+        good.append("t%d phase %d b-a median %s" % (k, ph, med))
+    return not bad, "; ".join(bad) if bad else "FIFO_A = FIFO_B = a,b merged: " + ", ".join(good)
+
+
+def ramp_sh(d):
+    return d["stim"]["sh"]
+
+
+def judge(dd):
+    OUT_DIR[0] = dd
+    load = {}
+    for f in sorted(os.listdir(dd)):
+        if f.endswith(".pkl"):
+            with open(os.path.join(dd, f), "rb") as fh:
+                load[f[:-4]] = pickle.load(fh)
+    for a, want, got in regmap_check():
+        row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
+    for name, d in load.items():
+        if any(t is None for t in d["takes"]):
+            row("TAKES", name, False, "BAD take in pickle")
+            continue
+        if skip_reason("generic", name, d["stim"]):
+            continue
+        peak = any(ln.split()[:3] == ["W", "23", "0001"] for ln in d["list"].splitlines())
+        lv = [lanes(t) for t in d["takes"]]
+        if name != "single":                      # single (tb 3, sh 11): ramp flat over the record
+            bad = []
+            for k, tl in enumerate(lv):
+                for li, v in enumerate(tl):
+                    n = falls(v[0::2], span(v) / 2) + falls(v[1::2], span(v) / 2)
+                    if n:
+                        bad.append("t%d l%d %d" % (k, li, n))
+            row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
+        if peak:
+            bad = []
+            for k, tl in enumerate(lv):
+                raw = name.startswith("centre_") and k == 1      # raw PASS take: the element order (min, max)
+                for li, v in enumerate(tl):
+                    half = span(v) / 2
+                    prs = [(a, b) for a, b in zip(v[0::2], v[1::2]) if abs(a - b) <= half]
+                    nb = sum(1 for a, b in prs if (a > b if raw else a < b))
+                    if nb:
+                        bad.append("t%d l%d %d/%d %s" % (k, li, nb, len(prs), "max-first" if raw else "min-first"))
+            row("ORDER", name, not bad, "out-of-order pairs " + (", ".join(bad) if bad else "0"))
+        why = skip_reason("trig", name, d["stim"])
+        if why:
+            if why.startswith("INFO "):
+                print("INFO TRIG %s n/a: %s" % (name, why[5:]))
+            continue
+        cen = len(lv[0][0]) // 2 & ~1
+        # a word next to a wrap (same-lane step > 128 into or out of it, in either take) is not comparable at sub-element
+        # phase (e.g. take 1 four codes after take 0, inside tol, but the wrap between them: -77 wrapped vs 119 clipped);
+        # >= 8 compared words per lane
+        def wrap_at(v, i):
+            return any(abs(v[j] - v[j - 2]) > 128 for j in (i, i + 2) if 2 <= j < len(v))
+        cmp_w = [[(a, b) for i, (a, b) in enumerate(zip(x, y)) if cen - 8 <= i < cen + 10 and not wrap_at(x, i)
+                  and not wrap_at(y, i)] for x, y in zip(lv[0], lv[1])]
+        diffs = [max((abs(a - b) for a, b in c), default=9999) if len(c) >= 8 else 9999 for c in cmp_w]
+        moving = [abs(v[cen] - v[cen + 1]) for v in lv[0][:1]]
+        need_move = name == "single_fast"
+        tol = 1 + int(max(mean_step(v[0::2]) for v in lv[0]))   # + one element of trigger-to-sample phase
+        ok = max(diffs) <= tol and (not need_move or moving[0] > 0)
+        row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around word %d%s"
+            % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else ""))
+    if "boot" in load:
+        ref = [mean_step(v) for v in lanes(load["boot"]["takes"][0])]
+        for name in ("peak", "deep", "hpos"):
+            if name in load:
+                r = [mean_step(v) / b for v, b in zip(lanes(load[name]["takes"][0]), ref)]
+                row("SCALE", name, all(abs(x - 1) <= 0.03 for x in r),
+                    "step/word vs boot = %s" % ", ".join("%.3f" % x for x in r))
+    for sname in ("record_single", "record_single_full"):   # SINGLE: both FIFOs = CH1 merged a, b, a, b (b = ramp + bofs)
+        if sname in load:
+            ok, det = merge_judge(load[sname])
+            row("MERGE", sname, ok, det)
+    for name in ("record", "record_single", "record_single_full"):
+        if name not in load:
+            continue
+        d = load[name]
+        want = (1 << ramp_sh(d)) / (reload_of(d["list"]) + 1)
+        got = rates(d["takes"][0], name.startswith("record_single"))
+        row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
+            "samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
+    for dname in ("deep32", "deep64"):            # take 1 = 2048 raw words across element 16384 (deep64: packed
+        if dname in load and len(load[dname]["takes"]) == 2:   # SINGLE, every word one interval sample)
+            d = load[dname]
+            want = (1 << ramp_sh(d)) / (reload_of(d["list"]) + 1)
+            got = rates(d["takes"][1], False)
+            row("RATE", dname, all(abs(g / want - 1) <= 0.01 for g in got),
+                "record take across element 16384: samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
+    # APPLY row (docs/46 §4 row 0x10): APPLY writes without ARM keep the running records old (take 2), the
+    # next ARM applies (take 3)
+    if "k2_noarm" in load:
+        d = load["k2_noarm"]
+        parts = d["list"].split("\nT ")                # list text before take i = parts[0..i]
+        ok, det = len(d["takes"]) == 3, []
+        for i in (1, 2):
+            if not ok:
+                break
+            pre = "\nT ".join(parts[:i + 1])           # APPLY contract: the reload as of the last ARM (0x10) before take i
+            if pre.rfind("\nW 10 ") < 0:
+                ok = False
+                det.append("no ARM before take %d" % (i + 1))
+                break
+            want = (1 << ramp_sh(d)) / (reload_of(pre[:pre.rfind("\nW 10 ")]) + 1)
+            got = rates(d["takes"][i], False)
+            ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
+            det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
+        row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
+    if "roll" in load and all(t is not None for t in load["roll"]["takes"]):
+        roll_row(load["roll"])
+    for prefix, fn in FAMILIES:                   # the per-list families, in table order; lists of a family by name
+        for name in sorted(n for n in load if n.startswith(prefix)):
+            fn(name, load[name], load)
+    if any(n.startswith("lane_") for n in load):
+        lane_row(load)
+        lane_seq_row(load)
+    p = sum(ROWS)
+    print("VERDICT v3stim-truth %s rows=%d/%d" % ("PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS)))
+    return p == len(ROWS)
+
+
+def centre_headers(text):
+    """tests.rs centre_* list headers: '# trig_sample N', '# centre mode M ratio R win_len N tb T'; single = W 22 0001,
+    peak = W 23 0001"""
+    h = dict(single=False, peak=False)
+    for ln in text.splitlines():
+        p = ln.split()
+        if p[:2] == ["#", "trig_sample"]:
+            h["trig_sample"] = int(p[2])
+        elif p[:3] == ["#", "centre", "target"]:
+            h["target"] = None if p[3] == "none" else float(p[3])
+        elif p[:2] == ["#", "centre"]:
+            kv = dict(zip(p[2::2], p[3::2]))
+            h.update(mode=kv["mode"], ratio=int(kv["ratio"]), win_len=int(kv["win_len"]))
+        elif p[:3] == ["#", "take1", "start"]:
+            h["start"] = int(p[3])
+        elif p[:2] == ["#", "take_len_min"]:
+            h["take_len_min"] = int(p[2])
+        elif p[:3] == ["W", "22", "0001"]:
+            h["single"] = True
+        elif p[:3] == ["W", "23", "0001"]:
+            h["peak"] = True
+    return h
+
+
+INTERP_SPARE = 4   # mcu/scope-core/src/trig_align.rs SPARE: the INTERP source take starts 3 + SPARE samples before win_start
+
+
+def wrap_column(v, h):
+    """column (0..300) of the ramp wrap in a display take lane, None = no wrap (CENTRE row rules, module doc)"""
+    half, n = span(v) / 2, len(v)
+    if h["mode"] == "zip":
+        pairs = [(max(a, b), min(a, b)) for a, b in zip(v[0::2], v[1::2])]
+        for k, (mx, mn) in enumerate(pairs):
+            if mx - mn > half or (k and mn < pairs[k - 1][0] - half):
+                return k * 300 / (n / 2)
+        return None
+    for i in range(1, n):
+        if v[i] - v[i - 1] < -half:
+            return i * 300 / n if h["mode"] == "pass" else (i - 3 - INTERP_SPARE) * h["ratio"] * 300 / h["win_len"]
+    return None
+
+
+def lane_unit(v):
+    """one output code of a lane: the smallest nonzero step between neighbouring words"""
+    return min((abs(b - a) for a, b in zip(v, v[1:]) if a != b), default=1)
+
+
+LANE_LISTS = (("lane_single_s0", 0), ("lane_single_s1", 1))   # (list, ramp bofs) = pair sample 0 / 1
+
+
+def lane_drop(v, near):
+    """window index of the first word after a wrap drop (step below -half span) nearest `near`; None = no drop"""
+    half = span(v) / 2
+    ds = [i + 1 for i in range(len(v) - 1) if v[i + 1] - v[i] < -half]
+    return min(ds, key=lambda i: abs(i - near)) if ds else None
+
+
+def lane_row(load):
+    """LANE (module doc): the wrap edge on pair sample 0 (s0) and 1 (s1) sits at one window index."""
+    det, pos = [], []
+    for name, bofs in LANE_LISTS:
+        d = load.get(name)
+        if d is None or any(t is None for t in d["takes"]) or len(d["takes"]) != 2:
+            det.append("%s missing / BAD take" % name)
+            pos.append(None)
+            continue
+        if d["stim"].get("sh") != 0 or d["stim"].get("bofs", 0) != bofs:
+            det.append("%s stimulus sh %s bofs %s (want sh 0 bofs %d)" % (name, d["stim"].get("sh"), d["stim"].get("bofs"), bofs))
+            pos.append(None)
+            continue
+        h = {}
+        for ln in d["list"].splitlines():
+            p = ln.split()
+            if ln.startswith("# trig_sample "):
+                h["t"] = int(p[2])
+            elif ln.startswith("# take1 start "):
+                h["s"] = int(p[3])
+        near = h["t"] - h["s"]
+        ps = [lane_drop(v, near) for take in d["takes"] for v in lanes(take)]
+        pos += [(p, near) for p in ps]
+        det.append("%s %s (trig_sample at %d)" % (name, ps, near))
+    # D6: every edge at its list's trig_sample - start (one index alone would pass a window shifted in all 8)
+    ok = bool(pos) and all(x is not None and x[0] == x[1] for x in pos) and len(set(pos)) == 1
+    row("LANE", "lane_single", ok, "edge index per take x FIFO: " + "; ".join(det))
+
+
+def list_regs(text):
+    """the list's register writes 'W <reg> <value>' (hex), last write wins"""
+    w = {}
+    for ln in text.splitlines():
+        p = ln.split()
+        if len(p) == 3 and p[0] == "W":
+            w[int(p[1], 16)] = int(p[2], 16)
+    return w
+
+
+def lane_model(w, near, bofs, n):
+    """LANESEQ (module doc): the n expected window words of a LANE list, offset fixed by the wrap index near"""
+    out = []
+    for i in range(n):
+        r = i - near - bofs
+        x = ((r + bofs) // 2) % 256 - 128
+        c = fe_code(w, "a" if r % 2 == 0 else "b", x)
+        out.append(x if c is None else c)
+    return out
+
+
+def lane_seq_row(load):
+    """LANESEQ (module doc): every word of both takes x FIFOs of both LANE lists against the a, b model"""
+    det, ok = [], True
+    for name, bofs in LANE_LISTS:
+        d = load.get(name)
+        if d is None or len(d["takes"]) != 2 or any(t is None for t in d["takes"]) \
+                or d["stim"].get("sh") != 0 or d["stim"].get("bofs", 0) != bofs:
+            det.append("%s missing / BAD take / stimulus" % name)
+            ok = False
+            continue
+        h = {}
+        for ln in d["list"].splitlines():
+            p = ln.split()
+            if ln.startswith("# trig_sample "):
+                h["t"] = int(p[2])
+            elif ln.startswith("# take1 start "):
+                h["s"] = int(p[3])
+        near, w = h["t"] - h["s"], list_regs(d["list"])
+        part = []
+        for k, take in enumerate(d["takes"]):
+            for f, v in enumerate(lanes(take)):
+                e = lane_model(w, near, bofs, len(v))
+                bad = [i for i in range(len(v)) if v[i] != e[i]]
+                if bad or not v:
+                    ok = False
+                    i = bad[0] if bad else 0
+                    part.append("t%d f%d %d/%d off, first word %d got %s want %s" % (
+                        k, f, len(bad), len(v), i, v[i:i + 4], e[i:i + 4]))
+                else:
+                    part.append("t%d f%d %d words" % (k, f, len(v)))
+        det.append("%s (word 0 = pair sample %s): %s" % (name, "ab"[(-near - bofs) % 2], ", ".join(part)))
+    row("LANESEQ", "lane_single", ok, "; ".join(det))
+
+
+def centre_rows(name, d, ref=None):
+    """TRIGPOS + CENTRE (+ TAKELEN) of one centre_* list (module doc); ref = the centre_dual_zip pickle (lane floors)"""
+    h = centre_headers(d["list"])
+    if "trig_sample" not in h or "mode" not in h or len(d["takes"]) != 2:
+        row("TRIGPOS", name, False, "headers %s, takes %d (want 2)" % (sorted(h), len(d["takes"])))
+        row("CENTRE", name, False, "headers %s, takes %d (want 2)" % (sorted(h), len(d["takes"])))
+        return
+    t, k = h["trig_sample"], 2 if h["single"] or h["peak"] else 1
+    start = h.get("start", t - 500)
+    floors = [min(v) for v in lanes(ref["takes"][1])] if ref and len(ref["takes"]) == 2 else None
+    ok, got = True, []
+    for li, v in enumerate(lanes(d["takes"][1])):
+        w = [i for i in range(len(v) - 1) if v[i + 1] - v[i] < -span(v) / 2]
+        if h["peak"] and len(w) == 2 and w[1] - w[0] <= 2:   # into and out of the (bottom, top) wrap pair
+            w = w[:1]
+        if t == start:   # trigger = the take's first sample: no wrap in it, its floor = the post-wrap floor of the ramp
+            if floors is None or w:
+                ok = False
+                got.append("l%d %d wraps, %s" % (li, len(w), "no centre_dual_zip floor" if floors is None else "want 0"))
+                continue
+            dv = abs(min(v) - floors[li])
+            ok = ok and dv <= lane_unit(v)
+            got.append("l%d first sample at sample %d, floor %+d codes off centre_dual_zip" % (li, start, min(v) - floors[li]))
+            continue
+        if len(w) != 1:
+            ok = False
+            got.append("l%d %d wraps" % (li, len(w)))
+            continue
+        pos = start + w[0] + 1
+        ok = ok and abs(pos - t) <= k
+        got.append("l%d wrap at sample %d (%+d)" % (li, pos, pos - t))
+    row("TRIGPOS", name, ok, "trig_sample %d: %s (tol %d)" % (t, ", ".join(got), k))
+    if "take_len_min" in h:
+        tl = [x.get("take_len") for x in d["takes"]]
+        row("TAKELEN", name, all(x is not None and x >= h["take_len_min"] for x in tl),
+            "take_len %s >= depth %d, READY: armed and done" % (tl, h["take_len_min"]))
+    n = len(d["takes"][0]["lanes"][0])
+    span_samples = {"zip": n / 2 * h["ratio"], "pass": n, "interp": h["win_len"] / h["ratio"]}[h["mode"]]
+    tol = max(1.0, k * 300 / span_samples)
+    target = h["target"] if "target" in h else 200 if name == "centre_hpos" else 150
+    if target is None:
+        print("INFO CENTRE %s n/a: the trigger lies outside the shown window (header '# centre target none')" % name)
+        return
+    cols = [wrap_column(v, h) for v in lanes(d["takes"][0])]
+    ok = all(c is not None and abs(c - target) <= tol for c in cols)
+    row("CENTRE", name, ok, "%s %s: wrap column %s, target %d (tol %.2f)"
+        % (h["mode"], "PEAK" if h["peak"] else "SINGLE" if h["single"] else "DUAL", ["no wrap" if c is None else "%.2f" % c for c in cols],
+           target, tol))
+
+
+SEG_PERIOD = 1 << 19          # default ramp period in core clocks (cosim_top.v (rca >> 11)[7:0], sh 11)
+TAKE_READY = 0x10             # STATUS 0x0E bit 4 take_ready (replay.py ADDR ready)
+
+
+def seg_headers(text):
+    """tests.rs seg_* list headers: '# seg segments N sels k ..', '# seg rewindow off O len L'"""
+    h = {}
+    for ln in text.splitlines():
+        p = ln.split()
+        if p[:3] == ["#", "seg", "segments"]:
+            h["segments"], h["sels"] = int(p[3]), [int(x) for x in p[5:]]
+        elif p[:3] == ["#", "seg", "rewindow"]:
+            h["rw_off"], h["rw_len"] = int(p[4]), int(p[6])
+    return h
+
+
+def seg_reads(d):
+    """the list's R ops in order, each pickle read with the SEG_SEL (W 53) written last before it"""
+    out, sel = [], None
+    rd = iter(d.get("reads", []))
+    for ln in d["list"].splitlines():
+        p = ln.split()
+        if p[:2] == ["W", "53"]:
+            sel = int(p[2], 16)
+        elif p[:1] == ["R"]:
+            r = next(rd, None)
+            if r is not None:
+                out.append(dict(r, sel=sel))
+    return out
+
+
+def seg_wrap_pos(v, start, peak=False):
+    """trigger sample of a PASS take lane from `start`: the sample after the single drop below -half span (TRIGPOS)"""
+    w = [i for i in range(len(v) - 1) if v[i + 1] - v[i] < -span(v) / 2]
+    if peak and len(w) == 2 and w[1] - w[0] <= 2:
+        w = w[:1]
+    return start + w[0] + 1 if len(w) == 1 else None
+
+
+def seg_rows(name, d):
+    """S4-6 D5 segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
+    CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the newest finished segment);
+    SEGCOUNT the SEG_COUNT read after the sequence wait = 2^n (headers '# seg segments N'); SEGPOS every hold take of
+    a segment (sels header; SEG_SEL k, hold take = recorder.py seg_hold_take answers table entry k, the readout reads
+    segment k's ring at byte k x (65536 >> n), iface.record_words) has its ramp wrap at trig_sample within 1 sample (DUAL)
+    / 2 (SINGLE), i.e. a written, triggered record at the segment's ring position (an unwritten segment = flat, no wrap);
+    WEAK: the ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong but
+    written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo, 0x55 mid, 0x56 hi [7:0])
+    at SEG_SEL k: k = 0 reads 0 (S4-6 D2); else a whole number m of ramp periods (every segment triggers on a ramp wrap,
+    the falling level crossing) within 2 sample intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the
+    first sample after its wrap; a SINGLE element = 2 samples), m >= k, m strictly increasing with k (segments fill in
+    order, one trigger each); SEGREWIN (header '# seg rewindow off O len L'): the raw claim's STATUS read has
+    take_ready, the STATUS read after the 0x5B write has it again, and the L FIFO A / B words popped after the
+    re-window equal words O .. O + L - 1 of the last hold take (the same segment record, no new take)."""
+    h, hc = seg_headers(d["list"]), centre_headers(d["list"])
+    tk, sels = d["takes"], h.get("sels", [])
+    if "segments" not in h or "trig_sample" not in hc or len(tk) != 2 + len(sels):
+        row("SEGCOUNT", name, False, "headers %s, takes %d (want 2 + %d hold takes)" % (sorted(h), len(tk), len(sels)))
+        return
+    centre_rows(name, dict(d, takes=tk[:2]))
+    rd = seg_reads(d)
+    cnt = [r["value"] for r in rd if r["reg"] == 0x1C]
+    row("SEGCOUNT", name, cnt == [h["segments"]], "SEG_COUNT reads %s, want [%d]" % (cnt, h["segments"]))
+    t, k = hc["trig_sample"], 2 if hc["single"] or hc["peak"] else 1
+    start = t - 500
+    ok, got = True, []
+    for j, sel in enumerate(sels):
+        pos = [seg_wrap_pos(v, start, hc["peak"]) for v in lanes(tk[2 + j])]
+        ok = ok and all(p is not None and abs(p - t) <= k for p in pos)
+        got.append("seg %d %s" % (sel, ["no single wrap" if p is None else "%+d" % (p - t) for p in pos]))
+    row("SEGPOS", name, ok, "trig_sample %d (tol %d): %s" % (t, k, "; ".join(got)))
+    tol = 2 * (reload_of(d["list"]) + 1)
+    tri = [r for r in rd if r["reg"] in (0x54, 0x55, 0x56)]
+    ok, got, ms = len(tri) == 3 * len(sels) and len(tri) > 0, [], {}
+    for i in range(0, len(tri) - 2, 3):
+        lo, mid, hi = tri[i:i + 3]
+        sel = lo["sel"]
+        if [lo["reg"], mid["reg"], hi["reg"]] != [0x54, 0x55, 0x56] or not (lo["sel"] == mid["sel"] == hi["sel"]):
+            ok = False
+            got.append("bad read triple at %d" % i)
+            continue
+        val = (hi["value"] & 0xFF) << 32 | mid["value"] << 16 | lo["value"]
+        m = round(val / SEG_PERIOD)
+        res = val - m * SEG_PERIOD
+        good = val == 0 if sel == 0 else (abs(res) <= tol and m >= sel)
+        ok = ok and good
+        ms[sel] = m
+        got.append("seg %d %d clocks = %d periods %+d" % (sel, val, m, res))
+    order = [ms[s] for s in sorted(ms)]
+    if any(b <= a for a, b in zip(order, order[1:])):
+        ok = False
+        got.append("periods not increasing with the segment")
+    row("SEGTIME", name, ok, "tol %d clocks: %s" % (tol, "; ".join(got)))
+    if "rw_off" in h:
+        after = [r for r in rd if r["after_takes"] == len(tk)]
+        st = [r["value"] for r in after if r["reg"] == 0x0E]
+        pops = [[s16(r["value"]) for r in after if r["reg"] == f] for f in (0x5E, 0x5F)]
+        o, n = h["rw_off"], h["rw_len"]
+        want = [v[o:o + n] for v in lanes(tk[-1])]
+        ok = len(st) == 2 and all(x & TAKE_READY for x in st) and pops == want and all(len(p) == n for p in pops)
+        row("SEGREWIN", name, ok, "STATUS %s; re-window words %s the last hold take's words %d..%d"
+            % (["0x%04x" % x for x in st], "equal" if pops == want else "differ from (%s vs %s)" % (pops, want), o, o + n - 1))
+
+
+STOP_READ_NS = 128            # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
+
+
+def roll_row(d):
+    t, why = d["takes"], []
+    if len(t) != 7:
+        row("ROLL", "roll", False, "takes %d != 7" % len(t))
+        return
+    n = [x["take_len"] for x in t]
+    slow = [k for k, x in enumerate(t) if x["t_ready_ns"] >= 1e6]
+    if slow:
+        why.append("READY >= 1 ms at takes %s" % slow)
+    if not n[1] > n[0]:
+        why.append("filling: take_len %d -> %d does not grow" % (n[0], n[1]))
+    st = [r for r in d.get("reads", []) if r["reg"] == 0x0E and r["after_takes"] == 2]
+    if len(st) != 1 or not st[0]["value"] & 1 or st[0]["after_write_ns"] > STOP_READ_NS:
+        why.append("STATUS after stop %s" % ["0x%04x %.0f ns" % (r["value"], r["after_write_ns"]) for r in st])
+    if n[2] != n[3] or t[2]["lanes"] != t[3]["lanes"] or n[2] < n[1]:
+        why.append("held takes %d / %d (data %s, take 1 %d)" % (n[2], n[3], "equal" if t[2]["lanes"] == t[3]["lanes"]
+                                                                  else "differ", n[1]))
+    if not n[4] < n[2]:
+        why.append("stop release: take_len %d not below the held %d" % (n[4], n[2]))
+    if not n[5] > n[4]:
+        why.append("after resume: take_len %d -> %d does not grow" % (n[4], n[5]))
+    if not n[6] > n[5]:
+        why.append("SCAN 0 without a record start: take_len %d -> %d (restarted or stopped)" % (n[5], n[6]))
+    row("ROLL", "roll", not why, "; ".join(why) if why else "take_len %s, STATUS 0x%04x %.0f ns after RUN 0"
+        % (n, st[0]["value"], st[0]["after_write_ns"]))
+
+
+def list_rows(text):
+    """last written value per register row of a list ('W rr vvvv')"""
+    w = {}
+    for ln in text.splitlines():
+        p = ln.split()
+        if len(p) == 3 and p[0] == "W":
+            w[int(p[1], 16)] = int(p[2], 16)
+    return w
+
+
+def fe_code(w, g, x):
+    """The raw-stream code of ADC pad code x on pad group g ('a' / 'b'): the trigger compares the `raw` stream (docs/33
+    head + §2), which is the front-end sample after offset + clamp + gain + saturation (docs/32 §2 arithmetic pipeline,
+    fpga frontend.py sample_path; rows docs/46 §4 / regmap_v3: 0x24/0x25 adc_ofs, 0x26/0x27 over_thr, 0x28/0x29
+    under_thr (signed 10), 0x2A/0x2B clamp_vals {over [15:8], under [7:0]}, 0x2C/0x2D gain (signed 12, 1024 = 1.0),
+    0x41/0x42 fe_ch [1:0] = 2 GND). None = a GND lane or a list without the front-end rows."""
+    i = 0 if g == "a" else 1
+    if 0x2C + i not in w or (w.get(0x41 + i, 0) & 3) == 2:
+        return None
+
+    def sx(v, bits):
+        v &= (1 << bits) - 1
+        return v - (1 << bits) if v >> (bits - 1) else v
+    vals = w.get(0x2A + i, 0)
+    if x > sx(w.get(0x26 + i, 0), 10):
+        c = s8(vals >> 8)
+    elif x < sx(w.get(0x28 + i, 0), 10):
+        c = s8(vals)
+    else:
+        c = s8(x + s8(w.get(0x24 + i, 0)))           # offset_sum[0:8]
+    sc = sx((c * sx(w.get(0x2C + i, 0), 12)) >> 10, 9)   # product bits 18:10 (floor)
+    return max(-128, min(127, sc))                   # saturate (overflow of the signed 9-bit product slice)
+
+
+def tq_window(w, sh, binv):
+    """docs/33 §2.1 (types, zones, thresholds): (first, last) clock after the ramp wrap (ADC code -128) where the type's
+    event lies on a rising sawtooth of 2^sh clocks per ADC code (first clock at code x = (x + 128) << sh), or a reason
+    string when the rows do not fire on this stimulus. The zones compare the `raw` stream = the front-end output code
+    (fe_code: offset + clamp + gain, docs/32 §2), not the ADC code: a gain < 1 (cosim lists 0x2C 0x3C3 = 0.94) moves a
+    threshold crossing to a later ADC code (hi 12 -> ADC code 13: floor(13 x 963 / 1024) = 12, floor(12 x 963 / 1024) =
+    11). Rows (fpgamap acq.rs TrigRegs write, docs/46 window 0x30-0x3F): CH1 hi 0x35, lo 0x36, slope 0x32 (1 =
+    falling), time 0x39/0x3A, type word 0x3F ([2:0] type, [3] shorter). binv: SINGLE stream (a, b) of pad codes
+    (x, -1 - x) (cosim ADC b = ~ramp). The ramp codes of tests.rs v3stim_scenarios tq_window are ADC codes at gain 1
+    (cross-checked there against fpga_model::trigger, no front end); this rule adds the front end."""
+    hi, lo = s8(w.get(0x35, 0)), s8(w.get(0x36, 0))
+    time = w.get(0x39, 0) | w.get(0x3A, 0) << 16
+    tw = w.get(0x3F, 0)
+    kind, shorter, falling = tw & 7, bool(tw & 8), bool(w.get(0x32, 0) & 1)
+    codes = range(-128, 128)
+    fa = {x: fe_code(w, "a", x) for x in codes}
+    fb = {x: fe_code(w, "b", -1 - x) for x in codes}
+    if None in fa.values() or (binv and None in fb.values()):
+        return "no front-end rows (0x2C/0x2D) or a GND lane"
+
+    def c(x):
+        return (x + 128) << sh
+
+    def first(f, pred):
+        # first ramp code whose front-end code satisfies pred (the ramp rises; gain > 0 keeps fa rising, fb falling)
+        return next((x for x in codes if pred(f[x])), None)
+
+    def cond(el):
+        return el < time if shorter else el > time
+    x_hi = first(fa, lambda v: v >= hi)
+    if (kind, falling, binv) == (1, True, False):    # pulse width: low pulse from the wrap back to idle at >= hi
+        if x_hi is None or fa[-128] > lo:
+            return "no low pulse (wrap code %d, hi %d)" % (fa[-128], hi)
+        return (c(x_hi), c(x_hi)) if cond(c(x_hi)) else "pulse width %d not %s %d" % (
+            c(x_hi), "<" if shorter else ">", time)
+    if (kind, falling, binv) == (2, False, False):   # timeout: idle from the wrap until >= hi; fires once the time has
+        if x_hi is None or fa[-128] > lo:            # passed, same stay
+            return "no idle stay (wrap code %d, hi %d)" % (fa[-128], hi)
+        return (time, c(x_hi) - 1) if time < c(x_hi) else "idle stay %d <= time %d" % (c(x_hi), time)
+    if (kind, falling, binv) == (3, False, True):    # runt: samples a, b per clock; ends at the first b <= lo; the stay
+        x_e = first(fb, lambda v: v <= lo)           # since the last a <= lo must stay below hi (b at that clock, a at
+        x_a = max((x for x in codes if fa[x] <= lo), default=None)   # the end clock) and reach lo + 4 (RUNT_DEPTH)
+        peak = None if x_e is None or x_a is None else max(fb[x_a], fa[x_e])
+        ok = peak is not None and x_a < x_e and lo + 4 <= peak < hi
+        return (c(x_e), c(x_e)) if ok else "no runt (hi %d lo %d)" % (hi, lo)
+    if (kind, falling, binv) == (4, False, False):   # slope: first sample above lo to the first at >= hi
+        x_lo = first(fa, lambda v: v > lo)
+        if x_hi is None or x_lo is None or fa[-128] > lo:
+            return "no slope (wrap code %d, hi %d lo %d)" % (fa[-128], hi, lo)
+        el = c(x_hi) - c(x_lo)
+        return (c(x_hi), c(x_hi)) if cond(el) else "slope time %d not %s %d" % (el, "<" if shorter else ">", time)
+    if (kind, falling, binv) == (5, True, False):    # window, falling: inside set at the first sample in [lo+4, hi-4]
+        x_w = first(fa, lambda v: v >= lo + 4)
+        ok = x_w is not None and fa[x_w] <= hi - 4 and fa[-128] < lo + 4
+        return (c(x_w), c(x_w)) if ok else "band %d < 8" % (hi - lo)
+    return "no docs/33 rule for type %d falling %s binv %s" % (kind, falling, binv)
+
+
+def tq_rows(name, d):
+    """item-5 D8 trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp sh N',
+    trig_runt SINGLE '# ramp binv 1'; take 0 = run take, takes 1.. = hold takes of segments 3 0 1 2, each a PASS window
+    over the whole record; header '# trig_sample N').
+    TQPOS (docs/33 §2.1): in every take the trigger sample (index trig_sample) lies tq_window clocks after the last ramp
+    wrap before it (lane 0: DUAL every word, SINGLE the a words = even words; wrap = drop > half the span), x samples per
+    clock ((1 + interleave 0x22) / (reload + 1)), within 3 samples (sampling phase of the wrap and of the event, SINGLE
+    lane). TQHOLD (docs/33 §1 holdoff row, §2.1 Holdoff): SEG_COUNT = 4; SEG_TIME (0x54/0x55/0x56[7:0], segment 0 = 0)
+    of consecutive segments k-1, k differ by more than the holdoff H (0x3B/0x3C) and at most H + one ramp period
+    (256 << sh; the next qualifying event after the holdoff), within 2 x (reload + 1) + 4 clocks; the holdoff
+    is above the segment re-arm (asserted in tests.rs), so without it the spacing would be <= the re-arm."""
+    text, tk = d["list"], d["takes"]
+    w = list_rows(text)
+    sh, binv = d["stim"].get("sh", 11), bool(d["stim"].get("binv", 0))
+    rel = w.get(0x20, 0) | w.get(0x21, 0) << 16
+    spc = (1 + (w.get(0x22, 0) & 1)) / (rel + 1)
+    t = next((int(ln.split()[2]) for ln in text.splitlines() if ln.startswith("# trig_sample ")), None)
+    win = tq_window(w, sh, binv)
+    if t is None or isinstance(win, str) or len(tk) != 5:
+        row("TQPOS", name, False, "trig_sample %s, rule %s, takes %d (want 5)" % (t, win, len(tk)))
+        return
+    lo_s, hi_s = win[0] * spc - 3, win[1] * spc + 3
+    ok, got = True, []
+    for k, tl in enumerate(lanes(x) for x in tk):
+        v = tl[0][0::2] if binv else tl[0]
+        step = 2 if binv else 1
+        e = t // step
+        half = span(v) / 2
+        wraps = [i for i in range(1, e + 1) if v[i - 1] - v[i] > half]
+        off = (e - wraps[-1]) * step + t % step if wraps else None
+        good = off is not None and lo_s <= off <= hi_s
+        ok = ok and good
+        got.append("t%d %s" % (k, "no wrap" if off is None else off))
+    row("TQPOS", name, ok, "type word 0x%x: trigger %s samples after the wrap, want %.1f..%.1f" %
+        (w.get(0x3F, 0), ", ".join(got), lo_s, hi_s))
+    rd = d.get("reads", [])
+    cnt = [r["value"] for r in rd if r["reg"] == 0x1C]
+    tri = [r["value"] for r in rd if r["reg"] in (0x54, 0x55, 0x56)]
+    sels = [3, 0, 1, 2]
+    hold = w.get(0x3B, 0) | w.get(0x3C, 0) << 16
+    period, tol = 256 << sh, 2 * (rel + 1) + 4
+    if cnt != [4] or len(tri) != 12:
+        row("TQHOLD", name, False, "SEG_COUNT %s (want [4]), %d SEG_TIME reads (want 12)" % (cnt, len(tri)))
+        return
+    ts = {s: (tri[3 * i + 2] & 0xFF) << 32 | tri[3 * i + 1] << 16 | tri[3 * i] for i, s in enumerate(sels)}
+    gaps = [ts[k] - ts[k - 1] for k in (1, 2, 3)]
+    ok = ts[0] == 0 and all(hold - tol < g <= hold + period + tol for g in gaps)
+    row("TQHOLD", name, ok, "holdoff %d clocks, period %d: segment gaps %s (want %d..%d, tol %d), seg 0 time %d" %
+        (hold, period, gaps, hold, hold + period, tol, ts[0]))
+
+
+# process-cut D5: the item-5 (a) NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
+# function the fw uses; R reads in list order). Bits: docs/46 §3 (status 0x0E, events 0x0F).
+ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x0C
+EV_RECORD_DONE, EV_TAKE_READY, EV_UNDERRUN, EV_OVERRUN, EV_COMMIT = 0x01, 0x02, 0x08, 0x10, 0x20
+STATS_WINDOW = 1 << 23        # docs/37 counter: window = 2 ticks = 2^23 core clocks
+MEAN_RAMP = -1                # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
+# none_rows TAKESHORT (RTL source, not a run): recorder.py:24-25 PRE_ADD / POST_ADD, iface.py:40 ARM_MARGIN,
+# recorder.py:449 need_reached lags the ring by <= 2 elements, docs/46-register-map.md:169 0x5A (DUAL deep store: at
+# most 32768 elements = recorder.py:106 capacity of the 64 KB ring at 2 bytes per element)
+PRE_ADD, POST_ADD, ARM_MARGIN, ARM_LAG, DEEP_CAP = 16, 7, 8, 2, 32768
+
+
+def reads_of(d, reg):
+    return [r["value"] for r in d.get("reads", []) if r["reg"] == reg]
+
+
+# ---- the LCD pins of the compositor (compose.py), decoded from replay.py 'L' captures -------------------------------------
+# lcd_q (cosim_top.v lcd_q) = {1'b0, de, vsync, hsync, rgb[15:0]}: rgb = bits 15:0, hsync 16, vsync 17, de 18, sync active low
+# (compose.py stage 4: hsync.eq(~hs3), vsync.eq(~vs3)); a frame = the pixel clocks between two vsync falling edges, a picture
+# row = one de run (compose.py: picture lines 17..256, 320 columns)
+
+
+def lcd_frame(words):
+    """the first complete frame of a pin capture -> rows of RGB565 (one list per de run), None when no two vsync edges"""
+    v = [(w >> 17) & 1 for w in words]
+    edges = [i for i in range(1, len(v)) if v[i - 1] == 1 and v[i] == 0]
+    if len(edges) < 2:
+        return None
+    rows, run, pd = [], None, 0
+    for w in words[edges[0]:edges[1]]:
+        de = (w >> 18) & 1
+        if de:
+            if not pd:
+                run = []
+                rows.append(run)
+            run.append(w & 0xFFFF)
+        pd = de
+    return rows
+
+
+def span_rows(name, d):
+    """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [10:9], column [8:0]} + span_data,
+    cmd_span_swap, two EVENTS reads around span_ptr lane 3; the LCD checks of this list are the ui_* lists, UIFRAME):
+      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 3):
+                  [4] = 1 (docs/46 row 0x68: an absent lane sets event [4])."""
+    ev = reads_of(d, 0x0F)
+    row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
+        "events after the swap / after span_ptr lane 3: %s" % ["0x%02x" % e for e in ev])
+
+
+# ---- ui_* lists (NATIVE-COSIM): the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the top ------------
+# Expected frame of the n-th 'L' capture of <list> = EXP_DIR/<list>_<n>.rgb565 (RGB565 big-endian, 320 x 240 row-major,
+# glass::compose::Layers::row over the overlay words the list wrote); PNG of the decoded LCD pins = OUT_DIR/<list>_<n>.png.
+EXP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3")
+OUT_DIR = [None]
+UI_W, UI_H = 320, 240
+
+
+def write_png(path, rows):
+    """RGB565 rows -> a truecolour PNG (stdlib zlib / struct only)"""
+    import struct
+    import zlib
+    raw = bytearray()
+    for r in rows:
+        raw.append(0)
+        for w in r:
+            raw += bytes(((w >> 11 & 31) * 255 // 31, (w >> 5 & 63) * 255 // 63, (w & 31) * 255 // 31))
+
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", len(rows[0]), len(rows), 8, 2, 0, 0, 0))
+    with open(path, "wb") as fh:
+        fh.write(png + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
+
+
+def frame_diff(got, want):
+    """(differing pixels of 76800, first (x, y, got, want) or None); got = rows (None = no frame), want = 240 rows"""
+    if got is None or len(got) != UI_H or any(len(r) != UI_W for r in got):
+        return UI_W * UI_H, None
+    bad = [(x, y, got[y][x], want[y][x]) for y in range(UI_H) for x in range(UI_W) if got[y][x] != want[y][x]]
+    return len(bad), (bad[0] if bad else None)
+
+
+def first_text(first):
+    return "none" if first is None else "(%d,%d,0x%04x,0x%04x)" % first
+
+
+def read_expected(name, n):
+    try:
+        raw = open(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, n)), "rb").read()
+    except OSError:
+        return None
+    if len(raw) != UI_W * UI_H * 2:
+        return None
+    w = [raw[i] << 8 | raw[i + 1] for i in range(0, len(raw), 2)]
+    return [w[y * UI_W:(y + 1) * UI_W] for y in range(UI_H)]
+
+
+def ui_rows(name, d, load=None):
+    """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file pixel for pixel; diff=<k>/76800
+    and the first differing pixel (x, y, rtl, expected); the decoded frame is written as <list>_<n>.png. UISHOT <list>: the
+    words popped from the 0xA3 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
+    frames = []
+    for n, c in enumerate(d.get("lcd", [])):
+        got = lcd_frame(c["words"])
+        frames.append(got)
+        want = read_expected(name, n)
+        if want is None:
+            diff, first = UI_W * UI_H, None
+            detail = "no expected frame file %s_%d.rgb565" % (name, n)
+        else:
+            diff, first = frame_diff(got, want)
+            detail = ""
+        if got is not None and len(got) == UI_H and all(len(r) == UI_W for r in got) and OUT_DIR[0]:
+            write_png(os.path.join(OUT_DIR[0], "%s_%d.png" % (name, n)), got)
+        ROWS.append(diff == 0)
+        print("UIFRAME %s %d %s diff=%d/76800 first=%s%s" % (name, n, "PASS" if diff == 0 else "FAIL", diff, first_text(first),
+                                                              " " + detail if detail else ""))
+    shot = [w for p in d.get("pops", []) if p["reg"] == 0xA3 for w in p["words"]]
+    if shot:
+        lcd = frames[-1] if frames else None
+        want = None if lcd is None or len(lcd) != UI_H or any(len(r) != UI_W for r in lcd) else lcd
+        if len(shot) != UI_W * UI_H or want is None:
+            diff, first = UI_W * UI_H, None
+        else:
+            diff, first = frame_diff([shot[y * UI_W:(y + 1) * UI_W] for y in range(UI_H)], want)
+        ok = diff == 0
+        ROWS.append(ok)
+        print("UISHOT %s %s popped=%d/76800 diff=%d/76800 first=%s" % (name, "PASS" if ok else "FAIL", len(shot), diff,
+                                                                        first_text(first)))
+
+
+def none_rows(name, d):
+    """row_status_events (base start, Auto, DUAL, ramp sh 11, one display take; window::ready = one STATUS read; four
+    events::EventCounts::poll reads, each followed by a clear write of every defined bit):
+      DONEANY   STATUS [1] done_any = 1 after the take (a finished record exists).
+      TRIGWAIT  STATUS [3:2] != 0 (the ramp crosses the level once per 4.2 ms period, inside the 0.537 s auto timeout).
+      EVRECDONE poll 1 [0] record done = 1.
+      EVTAKE    poll 1 [1] take ready = 1 (the take), poll 2 [1] = 0 (no take since the clear).
+      EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the release = an empty FIFO).
+      EVCOMMIT  poll 3 [5] = 0, poll 4 [5] = 1 (GEN_PHASE_LO then SAMPLE_RELOAD_LO: a COMMIT group broken by another
+                group's word, docs/46 §0).
+    row_trig_mean (base start, ramp sh 11, 80 ms > two mean periods of 2^22 clocks, trigger.py mean_bits):
+      TRIGMEAN  0x3D and 0x3E = 8.8 fixed point (trigger.py mean = total[nb-8:nb+8] since 8da33f8df; the low byte is
+                the fraction, Acquire::read_trig_means takes the integer part = the high byte, i16 >> 8). The mean window
+                (2^22 clocks) holds 2^22 / (256 << sh) whole ramp periods, each code 2^sh clocks, so total = 2^14 x S
+                whatever the phase, S = the sum of the front-end output over the 256 pad codes (fe_code: offset, clamp,
+                gain of the list's 0x24..0x2D rows; bofs / binv permute the codes), and the 16-bit read = S exactly
+                (list gains 0x3C3 / 0x3BB: S = -247 / -246 = 0xFF09 / 0xFF0A). Integer part (high byte) = -1 each.
+      TRIGWAIT  STATUS [3:2] != 0 (Acquire::read_trig_state = true).
+    row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force, 'P' pops it):
+      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [3:2] = 3 (trigger.py trig_wait: the
+                source CH1's enable on both bits while `waiting`, i.e. inside the 2^26-clock power-up timeout = 537 ms;
+                the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 3 (a forced event is no
+                `edge`: since_edge keeps counting, docs/46 0x3F 'the qualified event restarts the auto timeout'); the
+                one pending take completes with samples (no BAD take; judge()).
+    row_ref_ptr (refwave::upload slot 3: ref_ptr 900 + 300 words, the stream wraps 1199 -> 0):
+      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after ref_ptr 1200 [4] = 1
+                (docs/46 §3: a pointer row written beyond its stream).
+    row_stats (base start DUAL, 220 ms = 3.3 counter windows; stats_regs snap + read_stats ch 0, 1 = 8 reads: events
+    hi, lo, ticks hi, lo per channel):
+      STATS     per channel: events in {floor(2^23 / P) - 1, floor(2^23 / P)}, ticks = events x P within 2 x (reload + 1)
+                + 4 clocks (docs/37 counter), P = the ramp period 256 << sh clocks.
+    row_take_short (K32 DUAL deep, tb 18 = reload 249; start::stop 53 ms after the arm, then window::take,
+    start::screen_cut_read = R 0x5A, R 0x5C inside the claim, 'P' pops; then start::resume and the same for the next record):
+      TAKESHORT cut record (docs/46-register-map.md:141 0x14: a deep record in flight ends at the request as DONE as far as
+                written; :171 0x5C): 0 < take_short < post, and take_len + take_short = the nominal span start -> trigger
+                + post (recorder.py:456 end_next = trig idx + post, :463-464 short = end_idx - last_idx with the trigger
+                got; readout.py:320-322 take_short = info short, valid as take_len) with start -> trigger in [need,
+                need + ARM_LAG + one ramp period in elements + 8]: the arm needs need = pre + PRE_ADD + ARM_MARGIN
+                elements in the ring (recorder.py:93 need, :446 need_next) and the ramp crosses the level once per
+                period 256 << sh clocks (replay.py RAMP); post = post_len + POST_ADD (recorder.py:447 post_next), pre /
+                post / reload from the list's writes (0x16-0x19, 0x20/0x21); take_len < DEEP_CAP (not wrapped).
+                Complete record after resume: take_short 0 (recorder.py:302 live.short = 0 unless cut) and take_len =
+                min(DEEP_CAP, span) (recorder.py:107 count saturates at capacity). Both: R 0x5A = the 'P' take's own
+                take_len read (same claim). The cut point itself is cosim timing, so only the invariant is judged."""
+    st, ev = reads_of(d, 0x0E), reads_of(d, 0x0F)
+    if name == "row_status_events":
+        if len(st) != 1 or len(ev) != 4:
+            row("STATEV", name, False, "%d STATUS / %d events reads (want 1 / 4)" % (len(st), len(ev)))
+            return
+        s = st[0]
+        evs = "events polls " + " ".join("0x%02x" % e for e in ev)
+        row("DONEANY", name, s & ST_DONE_ANY != 0, "STATUS 0x%04x after the take" % s)
+        row("TRIGWAIT", name, s & ST_TRIG_WAIT != 0, "STATUS 0x%04x after the take" % s)
+        row("EVRECDONE", name, ev[0] & EV_RECORD_DONE != 0, evs)
+        row("EVTAKE", name, ev[0] & EV_TAKE_READY != 0 and ev[1] & EV_TAKE_READY == 0, evs)
+        row("EVUNDER", name, ev[1] & EV_UNDERRUN == 0 and ev[2] & EV_UNDERRUN != 0, evs)
+        row("EVCOMMIT", name, ev[2] & EV_COMMIT == 0 and ev[3] & EV_COMMIT != 0, evs)
+    elif name == "row_trig_mean":
+        rd = reads_of(d, 0x3D) + reads_of(d, 0x3E)
+        w = list_rows(d["list"])
+        fe = [[fe_code(w, g, x) for x in range(-128, 128)] for g in ("a", "b")]
+        want = [sum(c) if None not in c else None for c in fe]           # the 8.8 mean = S (docstring)
+        ok = len(rd) == 2 and None not in want and [s16(v) for v in rd] == want \
+            and [s16(v) >> 8 for v in rd] == [MEAN_RAMP, MEAN_RAMP]
+        row("TRIGMEAN", name, ok, "trig_mean ch1, ch2 %s = integer %s (want %s, integer %d each)"
+            % (["0x%04x" % v for v in rd], [s16(v) >> 8 for v in rd],
+               ["0x%04x" % (x & 0xFFFF) if x is not None else None for x in want], MEAN_RAMP))
+        row("TRIGWAIT", name, len(st) == 1 and st[0] & ST_TRIG_WAIT != 0, "STATUS %s" % ["0x%04x" % s for s in st])
+    elif name == "row_cmd_force":
+        ok = len(st) == 2 and st[0] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_TRIG_WAIT \
+            and st[1] & (ST_DONE_ANY | ST_TRIG_WAIT) == ST_DONE_ANY | ST_TRIG_WAIT \
+            and len(d["takes"]) == 1 and d["takes"][0] is not None and all(d["takes"][0]["lanes"])
+        row("CMDFORCE", name, ok, "STATUS before / after the force %s, takes %d" %
+            (["0x%04x" % s for s in st], len(d["takes"])))
+    elif name == "row_ref_ptr":
+        ok = len(ev) == 2 and ev[0] & EV_OVERRUN == 0 and ev[1] & EV_OVERRUN != 0
+        row("REFPTR", name, ok, "events after the upload / after ref_ptr 1200: %s" % ["0x%02x" % e for e in ev])
+    elif name == "row_take_short":
+        tl, ts = reads_of(d, 0x5A), reads_of(d, 0x5C)
+        if len(tl) != 2 or len(ts) != 2 or len(d["takes"]) != 2:
+            row("TAKESHORT", name, False, "%d take_len / %d take_short reads, %d takes (want 2 / 2 / 2)" %
+                (len(tl), len(ts), len(d["takes"])))
+            return
+        w = list_rows(d["list"])
+        pre = (w.get(0x16, 0) | w.get(0x17, 0) << 16) & 0x1FFFF          # recorder.py pre_elems (DUAL: pre_len[0:17])
+        post = ((w.get(0x18, 0) | w.get(0x19, 0) << 16) & 0xFFFF) + POST_ADD   # post_elems (post_len[0:16]) + POST_ADD
+        div = (w.get(0x20, 0) | w.get(0x21, 0) << 16) + 1                 # core clocks per element (sample reload + 1)
+        need = pre + PRE_ADD + ARM_MARGIN
+        per_el = -(-(256 << d["stim"].get("sh", 11)) // div)
+        lead_hi = need + ARM_LAG + per_el + 8
+        lead = tl[0] + ts[0] - post
+        cut_ok = 0 < ts[0] < post and need <= lead <= lead_hi and tl[0] < DEEP_CAP
+        full_ok = ts[1] == 0 and min(DEEP_CAP, need + post) <= tl[1] <= min(DEEP_CAP, lead_hi + post)
+        same = [t["take_len"] for t in d["takes"]] == tl
+        row("TAKESHORT", name, cut_ok and full_ok and same,
+            "cut: take_len %d take_short %d (post %d, start -> trigger %d, want %d..%d); complete: take_len %d "
+            "take_short %d (want %d..%d, 0); take take_len %s" %
+            (tl[0], ts[0], post, lead, need, lead_hi, tl[1], ts[1], min(DEEP_CAP, need + post),
+             min(DEEP_CAP, lead_hi + post), [t["take_len"] for t in d["takes"]]))
+    elif name == "row_stats":
+        rd = [r["value"] for r in d.get("reads", [])]
+        w = list_rows(d["list"])
+        rel = w.get(0x20, 0) | w.get(0x21, 0) << 16
+        per = 256 << d["stim"].get("sh", 11)
+        want = STATS_WINDOW // per
+        tol = 2 * (rel + 1) + 4
+        if len(rd) != 8:
+            row("STATS", name, False, "%d stats reads (want 8)" % len(rd))
+            return
+        got, ok = [], True
+        for ch in (0, 1):
+            h = rd[4 * ch:4 * ch + 4]
+            events = (h[0] << 16 | h[1]) & ((1 << 26) - 1)
+            ticks = (h[2] << 16 | h[3]) & ((1 << 27) - 1)
+            ok = ok and events in (want - 1, want) and abs(ticks - events * per) <= tol
+            got.append("ch%d events %d ticks %d" % (ch + 1, events, ticks))
+        row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
+            (", ".join(got), want - 1, want, per, tol))
+
+
+# gen_rows (process-cut D5 gen; RTL interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit
+# k), regmap_v3.py gen_data (point address wraps at 1024) / gen_ptr (address 0), gen_core.py PHASE_BITS 40, DAC clock
+# 125 MHz (docs/42 §1 DAC row)
+GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
+GEN_POINTS, GEN_PHASE_BITS, DAC_NS = 1024, 40, 8
+
+
+def gen_code(raw):
+    """probe1 word (DAC register in pin order) -> 14-bit code"""
+    return sum(((raw >> p) & 1) << k for k, p in enumerate(GEN_PIN_OF_BIT))
+
+
+def gen_raw(code):
+    return sum(((code >> k) & 1) << p for k, p in enumerate(GEN_PIN_OF_BIT))
+
+
+def gen_stage(wave, gain, offset):
+    """docs/42 §1 output stage: clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383)"""
+    return min(16383, max(0, (((wave - 8192) * gain) >> 16) + 8192 + offset))
+
+
+def gen_list(text):
+    """the list's table (W 8d = point address 0, W 8e = point at the address, then + 1 mod 1024) and per 'S n gap' op:
+    n, gap and the last value of every row written before it"""
+    pts, addr, w, blocks = [None] * GEN_POINTS, 0, {}, []
+    for ln in text.splitlines():
+        p = ln.split()
+        if p[:1] == ["W"]:
+            r, v = int(p[1], 16), int(p[2], 16)
+            if r == 0x8D:
+                addr = 0
+            elif r == 0x8E:
+                pts[addr], addr = v & 0x3FFF, (addr + 1) % GEN_POINTS
+            w[r] = v
+        elif p[:1] == ["S"]:
+            blocks.append(dict(n=int(p[1]), gap=float(p[2]), rows=dict(w)))
+    return pts, blocks
+
+
+def gen_levels(pts):
+    """runs of equal points from point 0 in table order: [(value, points)]; None if point 0 is not a run start or the
+    run values are not distinct (the order rule needs each level once per cycle)"""
+    if None in pts or pts[-1] == pts[0]:
+        return None
+    lv = []
+    for v in pts:
+        if lv and lv[-1][0] == v:
+            lv[-1][1] += 1
+        else:
+            lv.append([v, 1])
+    return lv if len({v for v, _ in lv}) == len(lv) else None
+
+
+def gen_block(pts, b, raw):
+    """one S block -> dict: runs [(level index | None, first sample, samples)], level count m, cycle P (ns), dwell (ns)
+    per level, settings; expected codes = the table levels through gen_stage with the rows written before the block"""
+    lv = gen_levels(pts)
+    r = b["rows"]
+    gain, off = r.get(0x88, 0), r.get(0x8F, 0) & 0x3FFF
+    off = off - 0x4000 if off & 0x2000 else off                         # gen_offset 14-bit signed (regmap_v3.py 0x8F)
+    step = r.get(0x84, 0) | r.get(0x85, 0) << 16 | (r.get(0x86, 0) & 0xFF) << 32
+    if lv is None or not step or not r.get(0x80, 0) & 1:
+        return None
+    codes = [gen_stage(v, gain, off) for v, _ in lv]
+    if len(set(codes)) != len(codes):
+        return None
+    of = {c: j for j, c in enumerate(codes)}
+    p_ns = (1 << GEN_PHASE_BITS) / step * DAC_NS
+    runs = []
+    for i, x in enumerate(raw):
+        j = of.get(gen_code(x))
+        if runs and runs[-1][0] == j:
+            runs[-1][2] += 1
+        else:
+            runs.append([j, i, 1])
+    return dict(runs=runs, m=len(lv), p_ns=p_ns, dwell=[k * p_ns / GEN_POINTS for _, k in lv], gap=b["gap"],
+                mode=r.get(0x87, 0) & 0xF, count=r.get(0x8A, 0), period=r.get(0x8B, 0) | r.get(0x8C, 0) << 16)
+
+
+def gen_bursts(g, start_idle=False):
+    """docs/42 §3 burst gate on one block: idle = a point-0 run longer than one played point-0 dwell (the gate holds
+    phase 0); a burst = the runs between two idle runs; its start = its first non-point-0 sample - the point-0 dwell
+    (a burst starts at phase 0, the idle level and its own first point-0 dwell are one run), its end = the next idle
+    run's first sample. start_idle: the block continues an idle state (its first point-0 run is idle at any length).
+    Returns (bursts [(start ns, end ns, full cycles, order ok)], lead samples before the first idle run, trailing
+    non-idle samples after the last idle run, unknown-code samples)"""
+    gap, m, runs = g["gap"], g["m"], g["runs"]
+    lim = g["dwell"][0] + gap + DAC_NS
+    idle = [k for k, (j, i, n) in enumerate(runs)
+            if j == 0 and (n * gap > lim or (start_idle and k == 0))]
+    unknown = sum(n for j, i, n in runs if j is None)
+    if not idle:
+        return [], sum(n for _, _, n in runs), 0, unknown
+    out = []
+    for a, b in zip(idle, idle[1:]):
+        mid = runs[a + 1:b]
+        seq = [0] + [j for j, _, _ in mid] + [0]
+        order = all(j is not None for j in seq) and all(y == (x + 1) % m for x, y in zip(seq, seq[1:]))
+        t0 = (runs[a + 1][1] + 1) * gap - g["dwell"][0]
+        t1 = (runs[b][1] + 1) * gap
+        out.append((t0, t1, sum(j == m - 1 for j, _, _ in mid), order))
+    return out, runs[idle[0]][1], sum(n for _, _, n in runs[idle[-1] + 1:]), unknown
+
+
+def gen_rows(name, d):
+    """row_gen_table (gen::Upload start / sample x 8192 / finish of the 8-level staircase tests.rs level(i), File slot,
+    976.5625 kHz = phase step 2^33 = 128 DAC clocks per cycle, then 'S 300 8'):
+      GENTABLE  every sample is a table level through the docs/42 §1 output stage (gain 0x88, offset 0x8F, levels =
+                the uploaded points, distinct point 0), consecutive levels follow the table order (level j -> j + 1, the
+                last -> point 0), every level seen, every inner run lasts its points x P / 1024 within one sample gap
+                + 1 DAC clock (P = 2^40 / phase step DAC clocks); sample count = the S op's n.
+    row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period 0x8B/0x8C DAC clocks, gen_mode 0x87 = 1; 'D 2' = the
+    words handed over (docs/42 §2 ~70 DAC clocks), 'S 2600 8'):
+      GENBURST  docs/42 §3: the block starts idle (gate on: no plain playback left), >= 2 complete bursts, each exactly N full cycles in table order from point 0 back to the idle point-0
+                level, N x P long within 2 DAC clocks + one gap; successive starts one period apart within 2 DAC clocks
+                + one gap; every sample a table level; no point-0 run is missing between bursts (no idle = no burst).
+    row_gen_manual (gen::mod_hw with the manual start, gen_mode 3; 'D 2', 'S 800 8'; gen::mod_trigger toggles [3]
+    before each later S block):
+      GENMANUAL block 0: idle throughout (> one period: no automatic start); each later block (one W
+                87 before it flipping [3], [1:0] kept): starts idle, exactly one burst of N cycles (as GENBURST), idle
+                to the block end (no second start in more than one period)."""
+    pts, blocks = gen_list(d["list"])
+    sm = d.get("samples", [])
+    tag = {"row_gen_table": "GENTABLE", "row_gen_burst": "GENBURST", "row_gen_manual": "GENMANUAL"}.get(name, "GEN?")
+    if len(sm) != len(blocks) or any(len(s["raw"]) != b["n"] for s, b in zip(sm, blocks)):
+        row(tag, name, False, "sample blocks %s, list S ops %s (replay.py S conservation)" %
+            ([len(s["raw"]) for s in sm], [b["n"] for b in blocks]))
+        return
+    gs = [gen_block(pts, b, s["raw"]) for b, s in zip(blocks, sm)]
+    if not gs or None in gs:
+        row(tag, name, False, "table / settings not judgeable (point 0 not distinct, step 0 or gen_on 0)")
+        return
+    tol = 2 * DAC_NS + gs[0]["gap"]
+
+    def burst_ok(g, bl):
+        return all(c == g["count"] and o and abs(t1 - t0 - g["count"] * g["p_ns"]) <= tol for t0, t1, c, o in bl)
+
+    def fmt(bl):
+        return ["%.0f+%.0f ns %d cyc%s" % (t0, t1 - t0, c, "" if o else " ORDER") for t0, t1, c, o in bl]
+
+    if name == "row_gen_table":
+        g = gs[0]
+        runs, gap = g["runs"], g["gap"]
+        unknown = sum(n for j, _, n in runs if j is None)
+        seq = [j for j, _, _ in runs]
+        order = unknown == 0 and all(y == (x + 1) % g["m"] for x, y in zip(seq, seq[1:]))
+        dw = [(j, n * gap, g["dwell"][j]) for j, _, n in runs[1:-1] if j is not None]
+        dwell_ok = all(abs(t - want) <= gap + DAC_NS for _, t, want in dw)
+        ok = order and dwell_ok and set(seq) == set(range(g["m"]))
+        row("GENTABLE", name, ok, "%d samples, %d unknown codes, level sequence %s, inner dwell ns %s (want %s)" %
+            (len(sm[0]["raw"]), unknown, seq[:20], sorted({round(t) for _, t, _ in dw}),
+             sorted({round(x) for x in g["dwell"]})))
+    elif name == "row_gen_burst":
+        g = gs[0]
+        bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
+        starts = [t0 for t0, _, _, _ in bl]
+        sp = [b - a for a, b in zip(starts, starts[1:])]
+        mode_ok = g["mode"] & 3 == 1 and g["count"] >= 1
+        ok = mode_ok and unknown == 0 and lead == 0 and len(bl) >= 2 and burst_ok(g, bl) and \
+            all(abs(x - g["period"] * DAC_NS) <= tol for x in sp)
+        row("GENBURST", name, ok, "mode %d count %d period %d clk (P %.0f ns): bursts %s, start spacing %s ns, lead %d, "
+            "trailing %d, unknown %d" % (g["mode"], g["count"], g["period"], g["p_ns"], fmt(bl),
+                                          [round(x) for x in sp], lead, trail, unknown))
+    elif name == "row_gen_manual":
+        det, ok = [], gs[0]["mode"] & 3 == 3
+        for k, g in enumerate(gs):
+            bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
+            if k == 0:
+                good = unknown == 0 and not bl and trail == 0 and lead == 0
+            else:
+                prev, cur = gs[k - 1]["mode"], g["mode"]
+                good = unknown == 0 and lead == 0 and trail == 0 and len(bl) == 1 and burst_ok(g, bl) and \
+                    (prev ^ cur) == 8 and cur & 3 == 3
+            ok = ok and good
+            det.append("block %d mode %d: bursts %s lead %d trailing %d unknown %d%s" %
+                       (k, g["mode"], fmt(bl), lead, trail, unknown, "" if good else " BAD"))
+        row("GENMANUAL", name, ok, "; ".join(det))
+    else:
+        row(tag, name, False, "no rule")
+
+
+# ser_rows (NI10-F4-V3STIM; tests.rs v3stim_scenarios ser_*): headers '# trig_sample N', '# ser uart period T frame F
+# want b1 [b2]', '# ser stim m1 m2 ..' (table messages, bytes joined by '+'). Lane 0 = CH1 (DUAL), samples per clock
+# (1 + interleave 0x22) / (reload + 1) as tq_rows. Hit point (docs/33 §2.2 mode 0, trigser.py): samples at (T >> 1) +
+# i x T clocks after the start edge (seg: restarted at the last byte's start edge), the hit at the last one (i = F - 1)
+# + a few clocks of pipeline; tolerance T / 4 clocks (table point quantization + pipeline + sample spacing; one bit
+# cell off = T, a frame off >= F T).
+def ser_headers(text):
+    h = {}
+    for ln in text.splitlines():
+        p = ln.split()
+        if p[:3] == ["#", "ser", "uart"]:
+            h.update(period=int(p[4]), frame=int(p[6]), want=[int(x, 16) for x in p[8:]])
+        elif p[:3] == ["#", "ser", "stim"]:
+            h["stim"] = [[int(b, 16) for b in m.split("+")] for m in p[3:]]
+        elif p[:2] == ["#", "trig_sample"]:
+            h["trig_sample"] = int(p[2])
+    return h
+
+
+def uart_frames(v, tb):
+    """8N1 frames of one lane: [(start edge in samples, byte | None)]: a fall through the mid threshold (half way
+    between the last high and the first low sample) while not inside a frame, bits read at the cell centres
+    e + (k + 0.5) tb; byte None when the start bit is not low or the stop bit not high. Decoding starts after the
+    first idle run of > 10 bit cells (a frame holds at most 9 high cells in a row: data ff + stop), so a take that
+    begins inside a frame is not read from a data bit as a start bit (ser_uart2: '-- eb' before the sync)"""
+    th = (max(v) + min(v)) / 2
+    hi = [x > th for x in v]
+    run, i = 0, 0
+    while i < len(v) and not (run > 10 * tb and not hi[i]):
+        run = run + 1 if hi[i] else 0
+        i += 1
+    out, i = [], max(i, 1)
+    while i < len(v):
+        if hi[i - 1] and not hi[i]:
+            e = i - 0.5
+            c = [int(round(e + (k + 0.5) * tb)) for k in range(10)]
+            if c[-1] >= len(v):
+                break
+            b = [hi[x] for x in c]
+            out.append((e, sum(b[1 + k] << k for k in range(8)) if not b[0] and b[9] else None))
+            i = c[-1]
+        i += 1
+    return out
+
+
+def ser_rows(name, d):
+    text = d["list"]
+    h, w = ser_headers(text), list_rows(text)
+    if not {"period", "frame", "want", "stim", "trig_sample"} <= set(h):
+        row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "headers %s" % sorted(h))
+        return
+    rel = w.get(0x20, 0) | w.get(0x21, 0) << 16
+    spc = (1 + (w.get(0x22, 0) & 1)) / (rel + 1)
+    t, f, want, t0 = h["period"], h["frame"], h["want"], h["trig_sample"]
+    stim_bytes = {b for m in h["stim"] for b in m}
+    tk = d["takes"]
+    if len(tk) != 1 or tk[0] is None or not all(tk[0]["lanes"]):
+        row("SERHIT" if not name.endswith("_miss") else "SERMISS", name, False, "takes %s (want one with samples)" %
+            [None if x is None else x["take_len"] for x in tk])
+        return
+    fr = uart_frames(lanes(tk[0])[0], t * spc)
+    got = [b for _, b in fr]
+    clean = len(fr) > 0 and all(b in stim_bytes for b in got)
+    if name.endswith("_miss"):
+        st = [r["value"] for r in d.get("reads", []) if r["reg"] == 0x0E]
+        pairs = [got[k - len(want) + 1:k + 1] for k in range(len(want) - 1, len(got))]
+        ok = len(st) == 2 and st[0] & ST_DONE_ANY == 0 and st[1] & ST_DONE_ANY != 0 and clean and want not in pairs \
+            and set(got) == stim_bytes
+        row("SERMISS", name, ok, "STATUS before / after the force %s; forced take frames %s (stimulus %s, want %s absent)"
+            % (["0x%04x" % x for x in st], " ".join("--" if b is None else "%02x" % b for b in got),
+               " ".join("+".join("%02x" % b for b in m) for m in h["stim"]), "+".join("%02x" % b for b in want)))
+        return
+    off = ((t >> 1) + (f - 1) * t) * spc
+    tol = t / 4 * spc
+    k = min(range(len(fr)), key=lambda j: abs(t0 - (fr[j][0] + off))) if fr else None
+    dev = None if k is None else t0 - (fr[k][0] + off)
+    msg = None if k is None or k < len(want) - 1 else got[k - len(want) + 1:k + 1]
+    near = k is not None and all(fr[j][0] - fr[j - 1][0] <= (f + 3) * t * spc for j in range(k - len(want) + 2, k + 1))
+    ok = clean and k is not None and abs(dev) <= tol and msg == want and near
+    row("SERHIT", name, ok, "trig_sample %d: message %s ends %s samples before it (frame start %s + %.1f), deviation %s "
+        "(tol %.1f samples = T / 4, T %d clocks, %.4f samples per clock); take frames %s" %
+        (t0, None if msg is None else "+".join("--" if b is None else "%02x" % b for b in msg),
+         None if k is None else "%.1f" % (t0 - fr[k][0]), None if k is None else "%.1f" % fr[k][0], off,
+         None if dev is None else "%.1f" % dev, tol, t, spc, " ".join("--" if b is None else "%02x" % b for b in got)))
+
+
+def centre_family(name, d, load):
+    if all(t is not None for t in d["takes"]):
+        centre_rows(name, d, load.get("centre_dual_zip"))
+
+
+def row_family(name, d, load):
+    (gen_rows if name.startswith("row_gen_") else span_rows if name == "row_span3" else none_rows)(name, d)
+
+
+# Per-list row families (judge(), after the generic MONO / ORDER / TRIG / SCALE / MERGE / RATE / APPLY rows):
+# (list name prefix, rows(name, pickle, all pickles)). The roll list (ROLL) and the lane_ pair (LANE / LANESEQ, both
+# lists at once) are judged apart. OWN_ONLY: list prefixes that get no generic rows (their family rows only).
+FAMILIES = (
+    ("centre_", centre_family),                               # CENTRE / CENTREPEAK / TRIGPOS (centre_rows)
+    ("seg_", lambda name, d, load: seg_rows(name, d)),        # SEGPOS / SEGTIME / SEGREWIN ...
+    ("trig_", lambda name, d, load: tq_rows(name, d)),        # TQPOS / TQHOLD
+    ("row_", row_family),                                     # row_gen_* GEN rows, row_span3 SPAN, others none_rows
+    ("ui_", lambda name, d, load: ui_rows(name, d, load)),    # UIFRAME / UISHOT
+    ("ser_", lambda name, d, load: ser_rows(name, d)),        # SERHIT / SERMISS
+)
+OWN_ONLY = ("trig_", "row_", "lane_", "ui_", "ser_")
+
+# The generic-row skips of judge() in one table: (stage, match, pattern, reason). stage "generic" = no MONO / ORDER / TRIG
+# rows at all; stage "trig" = MONO / ORDER yes, TRIG pair row no. match: "name" = the list name is one of the patterns,
+# "prefix" = it starts with one, "bofs" = the list's '# ramp bofs' stimulus is non-zero. A reason starting 'INFO ' is
+# printed ('INFO TRIG <name> n/a: ...', %(bofs)d = the stimulus bofs); the others skip silently.
+JUDGE_SKIPS = (
+    ("generic", "name", ("roll",), "own rows only (ROLL)"),
+    ("generic", "prefix", OWN_ONLY, "own rows only (TQPOS / TQHOLD; none_rows; LANE)"),
+    ("trig", "name", ("deep32", "deep64"), "take 0 = display window, take 1 = raw record window: no TRIG pair "
+                                           "(TRIGPOS / CENTRE / SEG* rows)"),
+    ("trig", "prefix", ("centre_", "seg_"), "take 0 = display window, take 1 = raw record window: no TRIG pair "
+                                            "(TRIGPOS / CENTRE / SEG* rows)"),
+    # merged CH1 = a, b, a, b of two ramps bofs codes apart -> over ~1/4 of each ramp period one of a/b is below the
+    # trigger low level and the other above the high level, so the trigger legally fires as soon as it is armed
+    # (record_single_full: t0 a=-47 b=15, t1 a=98 b=-81 at the trigger element). Not a TRIG list.
+    ("trig", "bofs", (), "INFO bofs %(bofs)d stimulus straddles the trigger band (MERGE list)"),
+)
+
+
+def skip_reason(stage, name, stim):
+    """The JUDGE_SKIPS reason (text) when the list `name` with stimulus dict `stim` is skipped at `stage`, else None."""
+    for st, match, pats, why in JUDGE_SKIPS:
+        if st == stage and (name in pats if match == "name" else name.startswith(pats) if match == "prefix"
+                            else bool(stim.get("bofs", 0))):
+            return why % {"bofs": stim.get("bofs", 0)}
+    return None
+
+# Register addresses judged as literals (list rows 'W aa vvvv', pickle reads r["reg"], fe_code / tq_window / gen rows):
+# the judge stays an independent oracle (no address imported from the RTL map), but regmap_check() asserts at every
+# judge() that each literal still names this row in fpga/hds307s/regmap_v3.py V3 (X2-19): a moved row = a REGMAP FAIL
+# row instead of a judge reading the wrong register. _b rows = the CH2 / lane b copy (address + 1 in fe_code).
+REG_ROWS = {
+    0x0E: "status", 0x0F: "events", 0x10: "cmd_arm", 0x16: "pre_len_lo", 0x17: "pre_len_hi", 0x18: "post_len_lo",
+    0x19: "post_len_hi", 0x1C: "seg_count", 0x20: "sample_reload_lo", 0x21: "sample_reload_hi", 0x22: "interleave",
+    0x23: "peak", 0x24: "adc_ofs_a", 0x25: "adc_ofs_b", 0x26: "over_thr_a", 0x27: "over_thr_b", 0x28: "under_thr_a",
+    0x29: "under_thr_b", 0x2A: "clamp_vals_a", 0x2B: "clamp_vals_b", 0x2C: "gain_a", 0x2D: "gain_b",
+    0x32: "trig_slope", 0x35: "trig_hi_ch1", 0x36: "trig_lo_ch1", 0x39: "trig_time_lo", 0x3A: "trig_time_hi",
+    0x3B: "trig_holdoff_lo", 0x3C: "trig_holdoff_hi", 0x3D: "trig_mean_ch1", 0x3E: "trig_mean_ch2", 0x3F: "trig_type",
+    0x41: "fe_ch1", 0x42: "fe_ch2", 0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
+    0x5A: "take_len", 0x5C: "take_short", 0x5E: "fifo_a", 0x5F: "fifo_b", 0x80: "gen_on", 0x84: "gen_phase_lo",
+    0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
+    0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8D: "gen_ptr", 0x8E: "gen_data", 0x8F: "gen_offset",
+}
+
+
+_RM = []
+
+
+def regmap_check(rows=None):
+    """[(address, expected row, regmap_v3 row)] of every REG_ROWS literal whose regmap_v3.V3 row name differs"""
+    if not _RM:                                   # loaded once (by path: no package import, the judge runs anywhere)
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hds307s", "regmap_v3.py")
+        spec = importlib.util.spec_from_file_location("truth_regmap_v3", p)
+        _RM.append(importlib.util.module_from_spec(spec))
+        spec.loader.exec_module(_RM[0])
+    rm = _RM[0]
+    return [(a, n, rm.V3.get(a, ("absent",))[0]) for a, n in sorted((rows or REG_ROWS).items())
+            if rm.V3.get(a, ("absent",))[0] != n]
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--selftest"]:
+        import tempfile
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
+        import truth_selftest
+        sys.exit(0 if truth_selftest.selftest(tempfile.mkdtemp()) else 1)
+    sys.exit(0 if judge(sys.argv[1] if len(sys.argv) > 1 else "fpga/build/v3stim/v3") else 1)

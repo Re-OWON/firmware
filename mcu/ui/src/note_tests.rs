@@ -1,0 +1,438 @@
+//! Host tests of the note line (ui/src/note.rs, UX design §3.4): per text, the state that produces it -> the note
+//! string and tone, and the rows drawn: only inside the note band, nothing of the trace area outside it changes.
+extern crate std;
+use crate::gen_screen::{Field, GenUi};
+use crate::gen_tests::Rig;
+use crate::draw::KEY_AREA;
+use crate::menu::Key;
+use crate::note::*;
+use crate::tests::image;
+use crate::{stock, Code, Frame, HEIGHT, WIDTH};
+use std::vec::Vec;
+
+/// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
+fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
+    [
+        ("scope", std::boxed::Box::new(crate::main_screen::reference)),
+        ("gen", std::boxed::Box::new(|f: &mut Frame| crate::gen_screen::draw(f, &crate::gen_screen::view(&crate::gen_screen::GenSettings::new(), &GenUi::new())))),
+        ("dmm", std::boxed::Box::new(|f: &mut Frame| crate::dmm_screen::draw(f, &crate::dmm_screen::view(&dmm::Session::new())))),
+    ]
+}
+
+/// The note shows `want` in `tone`; with it drawn, every changed pixel of every screen lies inside the note's own
+/// rectangle (the `BAND` rows, centred, at most MAX_CHARS wide), the text ink has the tone's colour (`tone_ink`), the
+/// fresh look frames the box with LINE (stock: no frame), and the band is part of the trace area (so nothing outside it,
+/// bars included, is touched).
+/// The unit gap and the Ohm text of the GEN limit notes per look (fresh: touching, the omega; stock: a space, "Ohm").
+#[cfg(not(feature = "ui-stock"))]
+const GAP: &str = "";
+#[cfg(feature = "ui-stock")]
+const GAP: &str = " ";
+#[cfg(not(feature = "ui-stock"))]
+const OHM: &str = "\u{3a9}";
+#[cfg(feature = "ui-stock")]
+const OHM: &str = "Ohm";
+
+fn check(note: &Note, want: &str, tone: Tone) {
+    assert_eq!(note.text(), Some(want));
+    assert_eq!(note.tone(), tone);
+    assert!(want.len() <= MAX_CHARS, "{want}");
+    let area = note.area().expect("area while shown");
+    assert_eq!((area.y0, area.y1), (BAND.y0, BAND.y1));
+    assert!(area.x0 >= KEY_AREA.x0 && area.x1 <= KEY_AREA.x1, "inside the trace area columns: {area:?}");
+    assert!(BAND.y0 > KEY_AREA.y0 && BAND.y1 < KEY_AREA.y1);
+    assert_eq!(area.x0 + area.x1 + 1, WIDTH as i32, "centred");
+    let ink = tone_ink(tone);
+    for (name, draw) in screens() {
+        let base = image(|f| draw(f));
+        let with = image(|f| {
+            draw(f);
+            note.draw(f);
+        });
+        let mut changed: Vec<(i32, i32)> = Vec::new();
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                if base.get(x, y) != with.get(x, y) {
+                    changed.push((x as i32, y as i32));
+                }
+            }
+        }
+        assert!(!changed.is_empty(), "{name}: {want} draws nothing");
+        assert!(changed.iter().all(|&(x, y)| area.contains(x, y)), "{name}: {want} draws outside its band");
+        let inked = (area.x0..=area.x1)
+            .flat_map(|x| (BAND.y0..=BAND.y1).map(move |y| (x, y)))
+            .filter(|&(x, y)| with.get(x as usize, y as usize) == ink)
+            .count();
+        assert!(inked > 20, "{name}: {want} has no {ink:?} ink ({inked})");
+        // fresh: the border is the LINE frame; inside it (stock: the whole box) the PANEL fill (+ ink): no other colour
+        for x in area.x0..=area.x1 {
+            for y in BAND.y0..=BAND.y1 {
+                let c = with.get(x as usize, y as usize);
+                let on_border = x == area.x0 || x == area.x1 || y == BAND.y0 || y == BAND.y1;
+                if FRAMED && on_border {
+                    assert_eq!(c, crate::carbon::LINE, "{name}: {want} frame pixel {x},{y}");
+                } else {
+                    assert!(c == stock::PANEL || c == ink, "{name}: {want} pixel {x},{y} = {c:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The ink of each tone: white information and hint, red failure; the same in both looks.
+fn tone_ink(tone: Tone) -> Code {
+    match tone {
+        Tone::Info | Tone::Hint => Code::WHITE,
+        Tone::Error => stock::RED,
+    }
+}
+
+/// The fresh note box has a 1-px LINE frame; the stock one none (its text cell may ink its edge rows).
+const FRAMED: bool = cfg!(not(feature = "ui-stock"));
+
+/// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not saved, write
+/// error, Self-cal fail); a refused key or a limit is a white hint that lasts as long as an error (ERROR_MS); Self-cal
+/// results stay until the next key.
+#[test]
+fn tone_table_every_put_site() {
+    type Put = fn(&mut Note);
+    const UNTIL_KEY: Option<u32> = None;
+    let table: [(&str, Put, Tone, Option<u32>); 28] = [
+        ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
+        ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
+        ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
+        ("No drive", |n| n.no_drive(0), Tone::Error, Some(ERROR_MS)),
+        ("Saved WAVE3.CSV", |n| assert!(n.file_result(0, "Saved", "WAVE3.CSV")), Tone::Info, Some(INFO_MS)),
+        ("Full", |n| assert!(n.file_result(0, "Full", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("No drive", |n| assert!(n.file_result(0, "No drive", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Busy - retry", |n| assert!(n.file_result(0, "Busy", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("Write error - not saved", |n| assert!(n.file_result(0, "Error", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("WAVE3.CSV exists", |n| assert!(n.file_result(0, "Exists", "WAVE3.CSV")), Tone::Error, Some(ERROR_MS)),
+        ("No file", |n| assert!(n.file_result(0, "No file", "ARB3.CSV")), Tone::Hint, Some(ERROR_MS)),
+        ("Battery low - not saved", |n| n.battery_low(0), Tone::Error, Some(ERROR_MS)),
+        ("USB host writing - retry", |n| n.usb_host_writing(0), Tone::Error, Some(ERROR_MS)),
+        ("Done", |n| assert!(n.selfcal_result(0, "Done")), Tone::Info, UNTIL_KEY),
+        ("Inputs not idle - disconnect them", |n| assert!(n.selfcal_result(0, "Fail sig")), Tone::Error, UNTIL_KEY),
+        ("Inputs not idle - disconnect them", |n| assert!(n.selfcal_result(0, "Fail clip")), Tone::Error, UNTIL_KEY),
+        ("Offset out of range", |n| assert!(n.selfcal_result(0, "Fail rng")), Tone::Error, UNTIL_KEY),
+        ("Did not converge", |n| assert!(n.selfcal_result(0, "Fail conv")), Tone::Error, UNTIL_KEY),
+        ("No acquisition - retry", |n| assert!(n.selfcal_result(0, "No acq")), Tone::Error, UNTIL_KEY),
+        ("Cancelled", |n| assert!(n.selfcal_result(0, "Cancel")), Tone::Info, UNTIL_KEY),
+        ("Max 2.500", |n| n.gen_limit(0, 2500, Some(50)), Tone::Hint, Some(ERROR_MS)),
+        ("Max 5.000", |n| n.gen_limit(0, 5000, None), Tone::Hint, Some(ERROR_MS)),
+        ("Max offset 1.250", |n| n.gen_offset_limit(0, 1250), Tone::Hint, Some(ERROR_MS)),
+        ("Max 25.000", |n| n.gen_freq_max(0, 25_000_000_000_000, "Sine"), Tone::Hint, Some(ERROR_MS)),
+        ("Min 0.1", |n| n.gen_freq_min(0), Tone::Hint, Some(ERROR_MS)),
+        ("Scope key - Mode to the scope", |n| n.scope_key(0, Key::Ch1), Tone::Hint, Some(ERROR_MS)),
+        ("No signal", |n| n.no_signal(0), Tone::Hint, Some(ERROR_MS)),
+        ("Upgrade armed", |n| n.upgrade_armed(0), Tone::Info, Some(INFO_MS)),
+    ];
+    let mut seen = std::vec::Vec::new();
+    for (text, put, tone, time) in table {
+        let mut n = Note::new();
+        put(&mut n);
+        let shown = n.text().expect("shown");
+        assert!(shown.starts_with(text), "{shown:?} vs {text:?}");
+        assert_eq!(n.tone(), tone, "{text}");
+        seen.push(tone);
+        if tone == Tone::Error {
+            assert_ne!(tone_ink(tone), Code::WHITE);
+        }
+        match time {
+            Some(ms) => {
+                assert!(!n.expire(ms - 1), "{text}: still shown at {}", ms - 1);
+                assert!(n.expire(ms), "{text}: gone at {ms}");
+            }
+            None => assert!(!n.expire(1_000_000), "{text}: stays until the next key"),
+        }
+    }
+    for t in [Tone::Info, Tone::Hint, Tone::Error] {
+        assert!(seen.contains(&t), "{t:?} has a put site");
+    }
+}
+
+/// Every scope key on DMM / GEN shows the same refusal text (there used to be two).
+#[test]
+fn scope_key_one_refusal_text() {
+    for k in [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor] {
+        let mut n = Note::new();
+        n.scope_key(0, k);
+        check(&n, "Scope key - Mode to the scope", Tone::Hint);
+    }
+}
+
+#[test]
+fn setting_saved_to_s3() {
+    let mut n = Note::new();
+    n.setting_saved(0, 2);
+    check(&n, "Saved to S3", Tone::Info);
+}
+
+#[test]
+fn setting_recalled_s3() {
+    let mut n = Note::new();
+    n.setting_recalled(0, 2);
+    check(&n, "Recalled S3", Tone::Info);
+}
+
+#[test]
+fn setting_s3_is_empty() {
+    let mut n = Note::new();
+    n.setting_empty(0, 2);
+    check(&n, "S3 is empty", Tone::Hint);
+}
+
+#[test]
+fn file_saved_wave3_csv_and_image() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "Saved", "WAVE3.CSV"));
+    check(&n, "Saved WAVE3.CSV", Tone::Info);
+    assert!(n.file_result(0, "Saved", "IMAGE3.BMP"));
+    check(&n, "Saved IMAGE3.BMP", Tone::Info);
+}
+
+#[test]
+fn file_battery_low_not_saved() {
+    let mut n = Note::new();
+    n.battery_low(0);
+    check(&n, "Battery low - not saved", Tone::Error);
+}
+
+#[test]
+fn file_usb_host_writing_retry() {
+    let mut n = Note::new();
+    n.usb_host_writing(0);
+    check(&n, "USB host writing - retry", Tone::Error);
+}
+
+/// The Up+Down Trigger Center chord without a signal: a white hint "No signal" on the note line, tag "NoSig" (console NOTE?),
+/// drawn only inside the band.
+#[test]
+fn trigger_centre_chord_no_signal() {
+    let mut n = Note::new();
+    n.no_signal(0);
+    check(&n, "No signal", Tone::Hint);
+    assert_eq!(n.tag(), "NoSig");
+    assert!(n.expire(ERROR_MS));
+    assert_eq!((n.text(), n.tag()), (None, ""));
+}
+
+/// A change deferred on a held record (SCPI-MENU-CHOICES D2): a white hint, no tag.
+#[test]
+fn stopped_applies_at_run_hint() {
+    let mut n = Note::new();
+    n.stopped_applies_at_run(0);
+    check(&n, "Stopped: applies at Run", Tone::Hint);
+    assert_eq!(n.tag(), "");
+}
+
+#[test]
+fn file_full_and_no_drive() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "Full", "WAVE3.CSV"));
+    check(&n, "Full", Tone::Error);
+    assert!(n.file_result(0, "No drive", "WAVE3.CSV"));
+    check(&n, "No drive", Tone::Error);
+}
+
+#[test]
+fn file_results_without_a_design_text_are_not_routed() {
+    let mut n = Note::new();
+    for r in ["No data", "ERR caps", "Running"] {
+        assert!(!n.file_result(0, r, "WAVE3.CSV"), "{r}");
+        assert_eq!(n.text(), None, "{r}");
+    }
+}
+
+/// Gen > Type ARB<n> without ARB<n>.CSV.
+#[test]
+fn file_no_file() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "No file", "ARB3.CSV"));
+    check(&n, "No file", Tone::Hint);
+}
+
+#[test]
+fn file_busy_retry() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "Busy", "WAVE3.CSV"));
+    check(&n, "Busy - retry", Tone::Error);
+}
+
+#[test]
+fn file_write_error_not_saved() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "Error", "WAVE3.CSV"));
+    check(&n, "Write error - not saved", Tone::Error);
+}
+
+#[test]
+fn file_exists() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, "Exists", "IMAGE3.BMP"));
+    check(&n, "IMAGE3.BMP exists", Tone::Error);
+}
+
+#[test]
+fn gen_offset_limit() {
+    let mut n = Note::new();
+    n.gen_offset_limit(0, 1250);
+    check(&n, &std::format!("Max offset 1.250{GAP}V at this amplitude"), Tone::Hint);
+}
+
+#[test]
+fn gen_freq_max_for_sine() {
+    let mut n = Note::new();
+    n.gen_freq_max(0, 25_000_000_000_000, "Sine");
+    check(&n, &std::format!("Max 25.000{GAP}MHz for Sine"), Tone::Hint);
+    // the real top of each shape (fpgamap gen.rs max_uhz): sine 30 MHz, square 6, ramp 1
+    n.gen_freq_max(0, 6_000_000_000_000, "Square");
+    check(&n, &std::format!("Max 6.000{GAP}MHz for Square"), Tone::Hint);
+}
+
+#[test]
+fn gen_freq_min() {
+    let mut n = Note::new();
+    n.gen_freq_min(0);
+    check(&n, &std::format!("Min 0.1{GAP}Hz"), Tone::Hint);
+}
+
+#[test]
+fn selfcal_done() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, "Done"));
+    check(&n, "Done", Tone::Info);
+    assert_eq!(n.tag(), "Done");
+}
+
+#[test]
+fn selfcal_inputs_not_idle() {
+    let mut n = Note::new();
+    for tag in ["Fail sig", "Fail clip"] {
+        assert!(n.selfcal_result(0, tag));
+        check(&n, "Inputs not idle - disconnect them", Tone::Error);
+        assert_eq!(n.tag(), tag);
+    }
+}
+
+#[test]
+fn selfcal_offset_out_of_range() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, "Fail rng"));
+    check(&n, "Offset out of range", Tone::Error);
+}
+
+#[test]
+fn selfcal_did_not_converge() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, "Fail conv"));
+    check(&n, "Did not converge", Tone::Error);
+}
+
+#[test]
+fn selfcal_no_acquisition_retry() {
+    let mut n = Note::new();
+    for tag in ["No data", "No cal", "No acq"] {
+        assert!(n.selfcal_result(0, tag));
+        check(&n, "No acquisition - retry", Tone::Error);
+    }
+}
+
+#[test]
+fn selfcal_cancelled() {
+    let mut n = Note::new();
+    assert!(n.selfcal_result(0, "Cancel"));
+    check(&n, "Cancelled", Tone::Info);
+    assert!(!n.selfcal_result(0, "Running"), "state words are not results");
+}
+
+/// GEN: Up on the Amplitude field at the limit -> "Max 2.500Vpp at 50Ω" (stock "Max 2.500 Vpp at 50 Ohm"; the key's state, not a typed text).
+#[test]
+fn gen_limit_refused_step() {
+    let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm load: 2.500 Vpp at the load
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Ampl);
+    g.set(Field::Ampl, 2500);
+    assert_eq!(g.limit_refused(), None);
+    g.key(Key::Up);
+    let (mv, ohm) = g.limit_refused().expect("refused");
+    let mut n = Note::new();
+    n.gen_limit(0, mv, ohm);
+    check(&n, &std::format!("Max 2.500{GAP}Vpp at 50{GAP}{OHM}"), Tone::Hint);
+    // the next key clears the refusal; a step below the limit is no refusal
+    g.key(Key::Down);
+    assert_eq!(g.limit_refused(), None);
+    // High Z: the same pattern at the open-circuit amplitude
+    g.set_high_z(true);
+    g.set(Field::Ampl, 5000);
+    g.key(Key::Up);
+    let (mv, ohm) = g.limit_refused().expect("refused at High Z");
+    n.gen_limit(0, mv, ohm);
+    check(&n, &std::format!("Max 5.000{GAP}Vpp at High Z"), Tone::Hint);
+}
+
+#[test]
+fn gen_down_and_other_fields_are_no_limit_refusal() {
+    let mut g = Rig::new();
+    g.key(Key::F4);
+    g.set(Field::Ampl, 2500);
+    g.key(Key::Down);
+    assert_eq!(g.limit_refused(), None);
+    g.key(Key::F4); // Offset row: no design text for its limit
+    g.set(Field::Offset, 1250);
+    g.key(Key::Up);
+    assert_eq!(g.limit_refused(), None);
+}
+
+#[test]
+fn upgrade_armed() {
+    let mut n = Note::new();
+    n.upgrade_armed(0);
+    check(&n, "Upgrade armed: switch off and on to update", Tone::Info);
+}
+
+#[test]
+fn timing_info_3s_error_5s_selfcal_until_key() {
+    let mut n = Note::new();
+    n.setting_saved(1000, 0);
+    assert!(!n.expire(1000 + INFO_MS - 1));
+    assert!(n.text().is_some());
+    assert!(n.expire(1000 + INFO_MS), "info goes after 3 s");
+    assert_eq!(n.text(), None);
+    assert!(!n.expire(1000 + INFO_MS), "gone once");
+    n.battery_low(5000);
+    assert!(!n.expire(5000 + INFO_MS), "an error outlasts 3 s");
+    assert!(n.expire(5000 + ERROR_MS), "error goes after 5 s");
+    n.selfcal_result(10, "Done");
+    assert!(!n.expire(10u32.wrapping_add(1_000_000)), "a Self-cal result stays");
+    assert!(n.clear(), "any key clears it");
+    assert_eq!((n.text(), n.tag()), (None, ""));
+    assert!(!n.clear());
+    // the ms counter wraps
+    n.setting_saved(u32::MAX - 10, 0);
+    assert!(!n.expire(u32::MAX));
+    assert!(n.expire(INFO_MS - 11));
+}
+
+#[test]
+fn note_shows_nothing_when_empty() {
+    let n = Note::new();
+    assert_eq!((n.text(), n.area()), (None, None));
+    let base = image(crate::main_screen::reference);
+    let with = image(|f| {
+        crate::main_screen::reference(f);
+        n.draw(f);
+    });
+    assert_eq!(base.as_bytes(), with.as_bytes());
+}
+
+#[test]
+fn sleeptest_line_with_seconds_or_bare_stays_until_key() {
+    let mut n = Note::new();
+    n.sleeptest(0, "2/6 ADC SLEEP", 60);
+    assert_eq!(n.text(), Some("2/6 ADC SLEEP 60s"));
+    assert!(!n.expire(1_000_000), "the state line stays");
+    n.sleeptest(0, "SLEEPTEST DONE", 0);
+    assert_eq!(n.text(), Some("SLEEPTEST DONE"));
+    assert!(n.clear());
+}

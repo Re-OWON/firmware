@@ -1,0 +1,508 @@
+//! SCPI / IEEE 488.2 command engine of the HDS307S app; `no_std`, no allocation. Transport-independent: a transport
+//! (USBTMC, debug console) hands in one program message (the final terminator may stay or be removed) and gets the
+//! response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`), `Device` (the IEEE 488.2
+//! common commands the app implements), `Node` tables (the command tree, defined by the app in `app/src/scpi_tree/`),
+//! `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own. Spec: `docs/16-usb-scpi`.
+//! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
+//!
+//! Program message = units separated by ';'. A unit is a common command (`*IDN?`) or a header path of keywords separated
+//! by ':' (leading ':' = from the root; without it the path continues at the parent of the previous unit's leaf, SCPI-99
+//! 6.2.4 compound rule, set by the parsed header whatever the handler returns; common commands leave that path
+//! unchanged), optional '?', then parameters after whitespace, separated by ','. A '\n' outside a string or block ends a
+//! program message (488.2 7.5): the path returns to the root. Keyword match: the short form (leading capitals + digits
+//! of the table keyword) or the long form, case-insensitive.
+//!
+//! Responses: text responses of one message are joined by ';' and the message ends with '\n'. A handler that calls
+//! `Response::raw()` before writing (stock binary replies such as a length prefix + samples) gets no ';' before it and
+//! no '\n' after it when it is the last response. On `Err` from `execute` (transport full) the transport discards the
+//! partial output.
+//!
+//! Parameters: numbers, character data (mnemonics), strings ("..." / '...', doubled quote = one quote) and definite
+//! arbitrary blocks `#<n><len><bytes>`; an indefinite (`#0`), truncated or bare `#` block is error -161 (the stock app
+//! freezes on a bare '#'; this engine answers with an error instead).
+//! Errors go to a 16-entry queue (overflow: the newest entry becomes -350) and set the ESR bit of their class.
+//! Status byte (488.2 11.2): EAV bit 2 (error queue not empty), MAV bit 4 (from the transport), ESB bit 5, RQS bit 6.
+#![no_std]
+
+#[cfg(any(test, feature = "test-support"))]
+extern crate std;
+
+use core::fmt::{self, Write};
+
+mod error;
+mod params;
+mod session;
+pub use error::{Error, ErrorQueue};
+pub use params::{cmp_pow10, definite_block_len, Dec, Param, Params};
+pub use session::{Reply, ScpiSession, Transport};
+
+/// ESR bits (IEEE 488.2 11.5.1).
+pub const ESR_OPC: u8 = 1 << 0;
+pub const ESR_QYE: u8 = 1 << 2;
+pub const ESR_DDE: u8 = 1 << 3;
+pub const ESR_EXE: u8 = 1 << 4;
+pub const ESR_CME: u8 = 1 << 5;
+/// Status byte bits (IEEE 488.2 11.2.2; EAV = SCPI-99 9.1).
+pub const STB_EAV: u8 = 1 << 2;
+pub const STB_MAV: u8 = 1 << 4;
+pub const STB_ESB: u8 = 1 << 5;
+pub const STB_RQS: u8 = 1 << 6;
+
+/// The transport's response sink: bytes, not text (binary replies). `Full` = no room; the message is dropped.
+pub trait Output {
+    fn write_bytes(&mut self, bytes: &[u8]) -> Result<(), Full>;
+    /// Bytes `write_bytes` still takes (a handler whose reply exceeds the transport buffer suspends before it is full
+    /// and continues once the partial reply left: `Response::room`). Default: unbounded.
+    fn room(&self) -> usize {
+        usize::MAX
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Full;
+
+/// What a handler gets besides the device: its parameters and the error queue (`:SYSTem:ERRor?`).
+pub struct Call<'a> {
+    pub params: Params<'a>,
+    pub errors: &'a mut ErrorQueue,
+}
+
+/// Handler of a command (set) form. Take every parameter (or call `params.done()`) before changing the device:
+/// leftover items are -108 after the handler ran.
+pub type SetFn<D> = for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call) -> Result<(), Error>;
+/// Handler of a query form: writes the response data (no separators, no terminator) with `write!` or `bytes()`.
+/// A failed write may be returned with `?` (fmt::Error -> -400); the engine sees the overflow itself.
+pub type QueryFn<D> = for<'v> fn(&mut <D as Device>::Run<'v>, &mut Call, &mut Response) -> Result<(), Error>;
+
+/// Ready query handler for `:SYSTem:ERRor[:NEXT]?`: oldest error, or `0,"No error"`.
+pub fn system_error_next<D: Device>(_: &mut D::Run<'_>, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    let e = call.errors.pop();
+    write!(out, "{},\"{}\"", i32::from(e.code()), e.message())?;
+    Ok(())
+}
+
+/// One keyword of the command tree. `keyword` uses SCPI notation: the capital letters (and digits) form the short form.
+pub struct Node<D: Device> {
+    pub keyword: &'static str,
+    pub set: Option<SetFn<D>>,
+    pub query: Option<QueryFn<D>>,
+    pub children: &'static [Node<D>],
+}
+
+/// A command tree's device. `Run<'v>` = what the handlers (and the common commands) get for one engine run (execute /
+/// resume): built by the caller around the run, it may borrow the caller's state for that run only (a safe read view). A device without borrows: `type Run<'v> = Self`.
+pub trait Device: 'static {
+    type Run<'v>: Common;
+}
+
+/// The instrument side of the IEEE 488.2 common commands (on a run's device, `Device::Run`).
+pub trait Common {
+    /// `*IDN?` response: manufacturer,model,serial,version.
+    fn identify(&mut self, out: &mut dyn Write) -> fmt::Result;
+    /// `*RST`: default settings.
+    fn reset(&mut self);
+    /// `*TST?`: 0 = passed.
+    fn self_test(&mut self) -> i32 {
+        0
+    }
+    /// `*TRG`: one trigger (a device without a triggerable function: -113, as any undefined header).
+    fn trigger(&mut self) -> Result<(), Error> {
+        Err(Error::UNDEFINED_HEADER)
+    }
+}
+
+pub struct Scpi<D: Device> {
+    tree: &'static [Node<D>],
+    /// The unit a handler suspended at (`Error::SUSPEND`); the transport keeps the message and the partial response.
+    resume: Option<ResumeAt<D>>,
+    pub errors: ErrorQueue,
+    esr: u8,
+    ese: u8,
+    sre: u8,
+}
+
+/// The response message of one `execute`. Implements `fmt::Write` for text; `bytes()` for binary data.
+pub struct Response<'a> {
+    out: &'a mut dyn Output,
+    /// The previous response was text (a ';' goes before the next text response, '\n' after the last).
+    last_text: bool,
+    /// The current response has not written yet and owes the ';' before its first byte.
+    separator_due: bool,
+    raw: bool,
+    failed: bool,
+    /// The current response wrote bytes (a handler suspending after a partial reply continues it: no second ';').
+    wrote: bool,
+}
+
+impl Response<'_> {
+    /// Bytes the next write takes (the owed ';' counted); usize::MAX on an unbounded transport.
+    pub fn room(&self) -> usize {
+        self.out.room().saturating_sub(usize::from(self.separator_due))
+    }
+
+    /// Marks the current response as raw (binary, stock framing): no ';' before it, no '\n' after it.
+    /// Call before the first write.
+    pub fn raw(&mut self) {
+        self.separator_due = false;
+        self.raw = true;
+    }
+
+    /// Writes response bytes.
+    pub fn bytes(&mut self, b: &[u8]) -> Result<(), Error> {
+        self.put(b).map_err(|_| Error::QUERY)
+    }
+
+    fn put(&mut self, b: &[u8]) -> Result<(), Full> {
+        if self.failed {
+            return Err(Full);
+        }
+        if core::mem::take(&mut self.separator_due) {
+            self.send(b";")?;
+        }
+        self.send(b)?;
+        self.wrote = true;
+        Ok(())
+    }
+
+    fn send(&mut self, b: &[u8]) -> Result<(), Full> {
+        let r = self.out.write_bytes(b);
+        self.failed |= r.is_err();
+        r
+    }
+
+    fn begin(&mut self) {
+        self.separator_due = self.last_text;
+        self.raw = false;
+        self.wrote = false;
+    }
+
+    fn end(&mut self) {
+        // A response that wrote nothing still counts as a (empty) text response unless it is raw.
+        self.separator_due = false;
+        self.last_text = !self.raw;
+    }
+}
+
+impl Write for Response<'_> {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.put(s.as_bytes()).map_err(|_| fmt::Error)
+    }
+}
+
+/// SCPI keyword match: `input` equals the long form or the short form of `pattern`, ignoring case.
+pub fn keyword_matches(pattern: &str, input: &str) -> bool {
+    let short_len = pattern.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
+    // A keyword like "CH1" is all short form; trailing digits after lower case ("MEASurement2") are not used by the tree.
+    input.eq_ignore_ascii_case(pattern) || input.eq_ignore_ascii_case(&pattern[..short_len])
+}
+
+impl<D: Device> Scpi<D> {
+    pub const fn new(tree: &'static [Node<D>]) -> Self {
+        Scpi { tree, resume: None, errors: ErrorQueue::new(), esr: 0, ese: 0, sre: 0 }
+    }
+
+    pub fn push_error(&mut self, e: Error) {
+        self.esr |= e.esr_bit();
+        self.errors.push(e);
+    }
+
+    /// Event status register (not cleared; `*ESR?` clears).
+    #[cfg(test)]
+    pub fn esr(&self) -> u8 {
+        self.esr
+    }
+
+    /// Status byte for `*STB?` and USB488 READ_STATUS_BYTE; `mav` = the transport holds an unread response.
+    pub fn status_byte(&self, mav: bool) -> u8 {
+        let mut stb = 0;
+        if !self.errors.is_empty() {
+            stb |= STB_EAV;
+        }
+        if mav {
+            stb |= STB_MAV;
+        }
+        if self.esr & self.ese != 0 {
+            stb |= STB_ESB;
+        }
+        if stb & self.sre & !STB_RQS != 0 {
+            stb |= STB_RQS;
+        }
+        stb
+    }
+
+    /// Device clear (USBTMC INITIATE_CLEAR, 488.2 5.8): input/output state of the transport is dropped by the
+    /// transport; a suspended message is dropped here (the fw ends the read-out it waits for).
+    pub fn device_clear(&mut self) {
+        self.resume = None;
+    }
+
+    /// A message is suspended (`Run::Suspended`): its transport keeps the message and the partial response, no other
+    /// message executes until `resume` completes it (or `device_clear` drops it). Test-only: the fw tracks the
+    /// suspension itself.
+    #[cfg(test)]
+    pub fn suspended(&self) -> bool {
+        self.resume.is_some()
+    }
+
+    /// Executes one program message. Err only when `out` is full (the transport drops the partial output; a
+    /// suspension is dropped with it). `Run::Suspended`: a handler waits for fw data, call `resume` with the same
+    /// message and output once it is there.
+    pub fn execute(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output) -> Result<Run, Full> {
+        self.resume = None;
+        self.run(device, message, out, ResumeAt { offset: 0, base: self.tree, last_text: false })
+    }
+
+    /// Continues a suspended message at the unit that suspended (that unit runs again). Without a suspension:
+    /// `Run::Complete`, nothing written.
+    pub fn resume(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output) -> Result<Run, Full> {
+        match self.resume.take() {
+            Some(at) if at.offset <= message.len() => self.run(device, message, out, at),
+            _ => Ok(Run::Complete),
+        }
+    }
+
+    // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash region (see fw/memory.x).
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size (its z callees in app shrink with it: net -222 B)
+    fn run(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output, at: ResumeAt<D>) -> Result<Run, Full> {
+        let mut responses =
+            Response { out, last_text: at.last_text, separator_due: false, raw: false, failed: false, wrote: false };
+        // Children list where a relative header starts (compound rule).
+        let mut base: &'static [Node<D>] = at.base;
+        let mut rest = &message[at.offset..];
+        let mut skip_to_terminator = false;
+        loop {
+            let (unit, next, terminator) = split_unit(rest);
+            let unit = params::trim_start(unit);
+            if !unit.is_empty() && !skip_to_terminator {
+                // a suspending handler that wrote nothing re-runs as if it came first; one that wrote part of its
+                // reply (the transport sends it meanwhile) continues it without a second ';'
+                let mut here = ResumeAt {
+                    offset: message.len() - rest.len(),
+                    base,
+                    last_text: responses.last_text,
+                };
+                match self.unit(device, unit, &mut base, &mut responses) {
+                    Ok(()) => {}
+                    Err(UnitError::Scpi(Error::SUSPEND)) => {
+                        here.last_text &= !responses.wrote;
+                        self.resume = Some(here);
+                        return Ok(Run::Suspended);
+                    }
+                    Err(UnitError::Scpi(e)) => {
+                        self.push_error(e);
+                        // IEEE 488.2 6.1.6.1.3: after a command error the rest of the message is not executed.
+                        if e.code() >= -199 && e.code() <= -100 {
+                            skip_to_terminator = true;
+                        }
+                    }
+                    Err(UnitError::Out) => return Err(Full),
+                }
+                if responses.failed {
+                    return Err(Full);
+                }
+            }
+            if terminator {
+                self.end_message(&mut responses)?;
+                base = self.tree;
+                skip_to_terminator = false;
+            }
+            match next {
+                Some(n) => rest = n,
+                None => break,
+            }
+        }
+        self.end_message(&mut responses)?;
+        Ok(Run::Complete)
+    }
+
+    /// Ends one program message: '\n' after the last response when it was text.
+    fn end_message(&self, responses: &mut Response) -> Result<(), Full> {
+        if responses.last_text {
+            responses.send(b"\n")?;
+        }
+        responses.last_text = false;
+        Ok(())
+    }
+
+    /// One message unit. `base` is updated as soon as the header resolves (before the handler runs).
+    fn unit(
+        &mut self,
+        device: &mut D::Run<'_>,
+        unit: &[u8],
+        base: &mut &'static [Node<D>],
+        responses: &mut Response,
+    ) -> Result<(), UnitError> {
+        let header_len = unit.iter().position(|b| b.is_ascii_whitespace()).unwrap_or(unit.len());
+        let header = core::str::from_utf8(&unit[..header_len]).map_err(|_| Error::SYNTAX)?;
+        let params = Params::parse(&unit[header_len..])?;
+        let (header, query) = match header.strip_suffix('?') {
+            Some(h) => (h, true),
+            None => (header, false),
+        };
+        if let Some(common) = header.strip_prefix('*') {
+            return self.common(device, common, query, &params, responses);
+        }
+        let (mut list, path) = match header.strip_prefix(':') {
+            Some(p) => (self.tree, p),
+            None => (*base, header),
+        };
+        if path.is_empty() {
+            return Err(Error::COMMAND_HEADER.into());
+        }
+        let mut node: Option<&'static Node<D>> = None;
+        let mut parent_list = list;
+        for keyword in path.split(':') {
+            if keyword.is_empty() || !keyword.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                return Err(Error::COMMAND_HEADER.into());
+            }
+            let found = list.iter().find(|n| keyword_matches(n.keyword, keyword)).ok_or(Error::UNDEFINED_HEADER)?;
+            parent_list = list;
+            list = found.children;
+            node = Some(found);
+        }
+        let node = node.ok_or(Error::UNDEFINED_HEADER)?;
+        let handler_set = if query { None } else { Some(node.set.ok_or(Error::UNDEFINED_HEADER)?) };
+        let handler_query = if query { Some(node.query.ok_or(Error::UNDEFINED_HEADER)?) } else { None };
+        // SCPI-99 6.2.4: the next relative header starts here, whatever the handler returns.
+        *base = parent_list;
+        let mut call = Call { params, errors: &mut self.errors };
+        if let Some(handler) = handler_query {
+            responses.begin();
+            let r = handler(device, &mut call, responses);
+            responses.end();
+            if responses.failed {
+                return Err(UnitError::Out);
+            }
+            r?;
+        } else if let Some(handler) = handler_set {
+            handler(device, &mut call)?;
+        }
+        call.params.done()?;
+        Ok(())
+    }
+
+    fn common(
+        &mut self,
+        device: &mut D::Run<'_>,
+        name: &str,
+        query: bool,
+        params: &Params,
+        responses: &mut Response,
+    ) -> Result<(), UnitError> {
+        let eq = |s: &str| name.eq_ignore_ascii_case(s);
+        let takes_value = !query && (eq("ESE") || eq("SRE"));
+        if !takes_value {
+            // No common command here takes parameters: reject before anything executes.
+            params.done()?;
+        }
+        if query {
+            let value: i32 = if eq("ESR") {
+                i32::from(core::mem::take(&mut self.esr))
+            } else if eq("ESE") {
+                i32::from(self.ese)
+            } else if eq("SRE") {
+                i32::from(self.sre)
+            } else if eq("STB") {
+                i32::from(self.status_byte(false))
+            } else if eq("OPC") {
+                1
+            } else if eq("TST") {
+                device.self_test()
+            } else if eq("IDN") {
+                responses.begin();
+                let r = device.identify(responses);
+                responses.end();
+                return r.map_err(|_| UnitError::Out);
+            } else {
+                return Err(Error::UNDEFINED_HEADER.into());
+            };
+            responses.begin();
+            let r = write!(responses, "{}", value);
+            responses.end();
+            return r.map_err(|_| UnitError::Out);
+        }
+        if takes_value {
+            let mut params = *params;
+            let v = params.integer()?;
+            params.done()?;
+            let v = u8::try_from(v).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
+            if eq("ESE") {
+                self.ese = v;
+            } else {
+                // bit 6 (RQS) of the SRE is ignored (488.2 11.3.2.3)
+                self.sre = v & !STB_RQS;
+            }
+        } else if eq("RST") {
+            device.reset();
+        } else if eq("TRG") {
+            device.trigger()?;
+        } else if eq("CLS") {
+            self.errors.clear();
+            self.esr = 0;
+        } else if eq("OPC") {
+            self.esr |= ESR_OPC;
+        } else if eq("WAI") {
+            // Commands execute sequentially: nothing pending to wait for.
+        } else {
+            return Err(Error::UNDEFINED_HEADER.into());
+        }
+        Ok(())
+    }
+}
+
+/// What `execute` / `resume` did with the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Run {
+    Complete,
+    /// A handler returned `Error::SUSPEND`: the message continues with `resume`.
+    Suspended,
+}
+
+/// Engine state at the start of a unit (the resume point of a suspended message).
+struct ResumeAt<D: Device> {
+    offset: usize,
+    base: &'static [Node<D>],
+    last_text: bool,
+}
+
+enum UnitError {
+    Scpi(Error),
+    Out,
+}
+
+impl From<Error> for UnitError {
+    fn from(e: Error) -> Self {
+        UnitError::Scpi(e)
+    }
+}
+
+/// Splits at the first ';' or '\n' outside quotes and outside a definite block.
+/// Returns (unit, rest after the separator, separator was '\n').
+fn split_unit(message: &[u8]) -> (&[u8], Option<&[u8]>, bool) {
+    let mut i = 0;
+    let mut quote: Option<u8> = None;
+    while i < message.len() {
+        let b = message[i];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'#' => {
+                if let Some(len) = params::definite_block_len(&message[i..]) {
+                    i += len;
+                    continue;
+                }
+            }
+            None if b == b';' || b == b'\n' => return (&message[..i], Some(&message[i + 1..]), b == b'\n'),
+            None => {}
+        }
+        i += 1;
+    }
+    (message, None, false)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(test)]
+mod tests;

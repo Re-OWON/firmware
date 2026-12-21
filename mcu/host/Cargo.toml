@@ -1,0 +1,20 @@
+# Host-side tool of the HDS307S app: PNG render of the no_std UI crate, console-dump decode and bar read (own workspace; usage: see the OPTIONS table in src/main.rs).
+[workspace]
+
+[package]
+name = "uirender"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+png = "0.18.1"
+dmm = { path = "../dmm" }
+console = { path = "../console" }
+ui = { path = "../ui", features = ["host-fixture"] }
+fpgamap = { path = "../fpgamap", features = ["host-collect"] }
+embedded-graphics = "0.8.2"
+
+[features]
+# UI-FRESH: build with the stock-look UI (ui/ui-stock).
+ui-stock = ["ui/ui-stock"]

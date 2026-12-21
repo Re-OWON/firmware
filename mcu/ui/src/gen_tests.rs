@@ -1,0 +1,1143 @@
+//! Host tests of the generator screen (ui/src/gen_screen.rs).
+extern crate std;
+use crate::gen_screen::*;
+use crate::gen_screen::page;
+use crate::menu::Key;
+use crate::Code;
+use fpgamap::gen::{Arb, Gen, Load, Shape};
+
+// GEN page drawing tests of one look (test rule): stock pixels `ui-stock` only, the fresh look's by name.
+#[cfg(feature = "ui-stock")] #[path = "stock_look/gen_draw_tests.rs"] mod stock_draw;
+#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/gen_page_tests.rs"] mod fresh_page;
+
+/// The tests' pair of the app's generator settings (`App::gen`) and the screen state (`App::gen_ui`); the settings
+/// methods are reached through Deref, the screen's take the settings from the pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(crate) struct Rig {
+    pub s: GenSettings,
+    pub ui: GenUi,
+}
+impl core::ops::Deref for Rig {
+    type Target = GenSettings;
+    fn deref(&self) -> &GenSettings {
+        &self.s
+    }
+}
+impl core::ops::DerefMut for Rig {
+    fn deref_mut(&mut self) -> &mut GenSettings {
+        &mut self.s
+    }
+}
+impl Rig {
+    pub(crate) fn new() -> Rig {
+        Rig::default()
+    }
+    pub(crate) fn key(&mut self, key: Key) -> GenEvent {
+        self.ui.key(&mut self.s, key)
+    }
+    pub(crate) fn take(&mut self, g: Option<&Gen>) {
+        self.ui.take(&mut self.s, g)
+    }
+    pub(crate) fn value_text(&self, f: Field) -> (crate::text::Text24, Option<usize>) {
+        self.ui.value_text(&self.s, f)
+    }
+    pub(crate) fn field(&self) -> Field {
+        self.ui.field(&self.s)
+    }
+    pub(crate) fn cursor(&self, f: Field) -> Option<i32> {
+        self.ui.cursor(&self.s, f)
+    }
+    pub(crate) fn limit_refused(&self) -> Option<(i64, Option<u16>)> {
+        self.ui.limit_refused(&self.s)
+    }
+    pub(crate) fn offset_limit_refused(&self) -> Option<i64> {
+        self.ui.offset_limit_refused(&self.s)
+    }
+    pub(crate) fn freq_limit_refused(&self) -> Option<FreqLimit> {
+        self.ui.freq_limit_refused(&self.s)
+    }
+    pub(crate) fn sel_for_test(&mut self, i: u8) {
+        self.ui.sel_for_test(i)
+    }
+    pub(crate) fn draw(&self, f: &mut crate::Frame) {
+        draw(f, &view(&self.s, &self.ui))
+    }
+}
+
+fn val(g: &Rig, f: Field) -> (std::string::String, Option<usize>) {
+    let (t, i) = g.value_text(f);
+    (t.as_str().into(), i)
+}
+
+#[test]
+fn default_is_gen_default() {
+    let g = Rig::new();
+    assert_eq!(g.gen(), Gen::default());
+    assert_eq!(g.field(), Field::Freq);
+    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(0)));
+    assert_eq!(val(&g, Field::Ampl), ("1.000Vpp".into(), Some(0)));
+    assert_eq!(val(&g, Field::Offset), ("0.000V".into(), Some(2)));
+    assert_eq!(val(&g, Field::Ohm), (std::format!("50{}", page::LOAD_UNIT), Some(0)));
+}
+
+#[test]
+fn frequency_digits() {
+    let mut g = Rig::new();
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 2_000_000_000);
+    // Free over all digits, the leading zeros reach up to the cursor.
+    assert_eq!(g.key(Key::Left), GenEvent::Redraw);
+    assert_eq!(val(&g, Field::Freq), ("02.0000kHz".into(), Some(0)));
+    g.key(Key::Left);
+    assert_eq!(g.cursor(Field::Freq), Some(5));
+    g.key(Key::Right);
+    g.key(Key::Up);
+    assert_eq!(g.gen().f_uhz, 12_000_000_000);
+    assert_eq!(val(&g, Field::Freq), ("12.0000kHz".into(), Some(0)));
+    // Down to the 0.1 Hz digit and no lower.
+    for _ in 0..10 {
+        g.key(Key::Right);
+    }
+    assert_eq!(g.cursor(Field::Freq), Some(-1));
+    assert_eq!(val(&g, Field::Freq).1, Some(6));
+    g.key(Key::Down);
+    assert_eq!(g.gen().f_uhz, 11_999_900_000);
+    assert_eq!(val(&g, Field::Freq).0, "11.9999kHz");
+}
+
+#[test]
+fn frequency_limits_follow_the_shape() {
+    let mut g = Rig::new();
+    g.set(Field::Freq, 30_000_000_000_000);
+    assert_eq!(val(&g, Field::Freq).0, "30.000000MHz");
+    g.set(Field::Freq, 40_000_000_000_000);
+    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
+    assert_eq!(g.key(Key::F1), GenEvent::Changed); // Square: 6 MHz
+    assert_eq!(g.gen().shape, Shape::Square { duty: 500 });
+    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
+    g.key(Key::F1); // Ramp: 1 MHz
+    assert_eq!(g.gen().f_uhz, 1_000_000_000_000);
+    g.set(Field::Freq, 0);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    assert_eq!(val(&g, Field::Freq).0, "0000.1Hz");
+}
+
+#[test]
+fn period_view_is_exact() {
+    let mut g = Rig::new();
+    assert_eq!(g.key(Key::F2), GenEvent::Redraw);
+    assert_eq!(g.field(), Field::Period);
+    assert_eq!(val(&g, Field::Period), ("1.000000ms".into(), Some(0)));
+    g.key(Key::Up);
+    assert_eq!(g.get(Field::Period), 2_000_000);
+    assert_eq!(g.gen().f_uhz, 500_000_000);
+    // 3 ms: the frequency is derived (333.333 Hz), the period stays exact.
+    g.key(Key::Up);
+    assert_eq!(g.get(Field::Period), 3_000_000);
+    assert_eq!(g.gen().f_uhz, 333_333_333);
+    // Back to frequency: the same setting.
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Freq);
+    // The cursor (kHz digit) is above the leading digit: leading zero, the prefix of the value.
+    assert_eq!(val(&g, Field::Freq), ("0333.3Hz".into(), Some(0)));
+    g.key(Key::Right);
+    assert_eq!(val(&g, Field::Freq), ("333.3Hz".into(), Some(0)));
+}
+
+#[test]
+fn levels_at_the_load() {
+    let mut g = Rig::new();
+    g.key(Key::F4); // Amplitude row
+    assert_eq!(g.field(), Field::Ampl);
+    // 50 ohm: 5 Vpp open circuit = 2.5 Vpp at the load.
+    for _ in 0..5 {
+        g.key(Key::Up);
+    }
+    assert_eq!(g.gen().ampl_mv, 2500);
+    g.set(Field::Ampl, 1000);
+    // High level: the low level stays.
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::High);
+    assert_eq!(val(&g, Field::High), ("0.500V".into(), Some(2)));
+    g.key(Key::Up);
+    assert_eq!((g.get(Field::High), g.get(Field::Low)), (600, -500));
+    assert_eq!((g.gen().ampl_mv, g.gen().offset_mv), (1100, 50));
+    // Offset row: shifts both, clamped at the peak (1250 mV).
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Offset);
+    g.set(Field::Offset, 2000);
+    assert_eq!((g.get(Field::High), g.get(Field::Low)), (1250, 150));
+    g.set(Field::Offset, -2000);
+    assert_eq!((g.get(Field::High), g.get(Field::Low)), (-150, -1250));
+    assert_eq!(val(&g, Field::Offset).0, "-0.700V");
+    // Amplitude can not grow past the peak with this offset.
+    g.set(Field::Ampl, 5000);
+    assert_eq!(g.get(Field::Low), -1250);
+    // Low level floor: amplitude >= 10 mV.
+    g.set(Field::Low, 0);
+    assert_eq!(g.get(Field::High) - g.get(Field::Low), 10);
+}
+
+#[test]
+fn load_row() {
+    let mut g = Rig::new();
+    g.key(Key::F3); // wraps to the last row = Noise, then Mod, then Load
+    g.key(Key::F3);
+    g.key(Key::F3);
+    assert_eq!(g.field(), Field::Ohm);
+    g.key(Key::Down); // 40 ohm
+    assert_eq!(g.gen().load, Load::Ohm(40));
+    assert_eq!(g.key(Key::F2), GenEvent::Changed);
+    assert_eq!(g.field(), Field::HighZ);
+    assert_eq!(g.gen().load, Load::HighZ);
+    assert_eq!(val(&g, Field::HighZ), ("High Z".into(), None));
+    // High Z: 5 Vpp at the load.
+    g.set(Field::Ampl, 9000);
+    assert_eq!(g.gen().ampl_mv, 5000);
+    // Back to 40 ohm: 5000 x 40 / 90 = 2222 mVpp at most; levels re-clamped.
+    g.key(Key::F2);
+    assert_eq!(g.gen().load, Load::Ohm(40));
+    assert_eq!((g.get(Field::High), g.get(Field::Low)), (1111, -1111));
+    g.set(Field::Ohm, 20_000);
+    assert_eq!(g.gen().load, Load::Ohm(10_000));
+    assert_eq!(val(&g, Field::Ohm).0, std::format!("10000{}", page::LOAD_UNIT));
+}
+
+#[test]
+fn arb_type() {
+    let mut g = Rig::new();
+    for _ in 0..4 {
+        g.key(Key::F1);
+    }
+    assert_eq!(g.kind, Kind::Arb);
+    g.key(Key::F3);
+    g.key(Key::F3);
+    g.key(Key::F3);
+    g.key(Key::F3); // Type (rows: Freq Ampl Offset Type Load Mod Noise; the wrap lands on Noise)
+    assert_eq!(g.field(), Field::Type);
+    assert_eq!(val(&g, Field::Type).0, "AmpALT");
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.gen().shape, Shape::Arb(Arb::AttAlt));
+    g.key(Key::F2);
+    assert_eq!(g.gen().shape, Shape::Arb(Arb::ALL[2]));
+    g.key(Key::Down);
+    g.key(Key::Down);
+    g.key(Key::Down);
+    // The list wraps through UART / LIN / CAN (Type 24..26): below the first entry is CAN (decode_patterns pattern 3)
+    assert_eq!(g.gen().shape, Shape::Bits(3));
+    assert_eq!(g.arb(), 26);
+    for _ in 0..3 {
+        g.key(Key::Down);
+    }
+    assert_eq!(g.gen().shape, Shape::File(8), "then ARB8");
+    for _ in 0..8 {
+        g.key(Key::Down);
+    }
+    assert_eq!(g.gen().shape, Shape::Arb(Arb::ALL[15]));
+    assert_eq!(g.key(Key::Left), GenEvent::Ignored);
+    // Back to Sine (Arb -> DC -> Sine): the row index clamps into the shorter list.
+    g.key(Key::F1);
+    assert_eq!(g.kind, Kind::Dc);
+    g.key(Key::F1);
+    assert_eq!(g.kind, Kind::Sine);
+    assert_eq!(g.field(), Field::Ampl, "the DC list has 2 rows: the selection (Load, row 1) clamps there, then row 1 of Sine");
+}
+
+#[test]
+fn pulse_rows() {
+    let mut g = Rig::new();
+    for _ in 0..3 {
+        g.key(Key::F1);
+    }
+    assert_eq!(g.kind, Kind::Pulse);
+    for _ in 0..3 {
+        g.key(Key::F4);
+    }
+    assert_eq!(g.field(), Field::Width);
+    // 1 kHz: width resolution 1 us (period / 1000), cursor can not go lower.
+    for _ in 0..10 {
+        g.key(Key::Right);
+    }
+    assert_eq!(g.cursor(Field::Width), Some(-6));
+    assert_eq!(val(&g, Field::Width), (if cfg!(feature = "ui-stock") { "500us" } else { "500μs" }.into(), Some(2)));
+    g.key(Key::Up);
+    assert_eq!(g.gen().shape, Shape::Pulse { duty: 501, rise_ns: 0, fall_ns: 0 });
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Duty);
+    assert_eq!(val(&g, Field::Duty), ("50.1%".into(), Some(0)));
+    g.set(Field::Duty, 1000);
+    assert_eq!(g.get(Field::Duty), 999);
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Rise);
+    g.set(Field::Rise, 20);
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Fall);
+    g.key(Key::Up);
+    assert_eq!(g.gen().shape, Shape::Pulse { duty: 999, rise_ns: 20, fall_ns: 1 });
+    // Edges at most half the period.
+    g.set(Field::Fall, 10_000_000);
+    assert_eq!(g.get(Field::Fall), 500_000);
+    // Symmetry of the ramp: F2 does nothing.
+    for _ in 0..5 {
+        g.key(Key::F1); // Pulse -> Arb -> DC -> Sine -> Square -> Ramp
+    }
+    assert_eq!(g.kind, Kind::Ramp);
+    g.sel_for_test(3);
+    assert_eq!(g.field(), Field::Symmetry);
+    assert_eq!(g.key(Key::F2), GenEvent::Ignored);
+    g.key(Key::Down);
+    assert_eq!(g.gen().shape, Shape::Ramp { symmetry: 400 });
+}
+
+#[test]
+fn output_key() {
+    let mut g = Rig::new();
+    assert_eq!(g.key(Key::RunStop), GenEvent::Output(true));
+    assert!(g.on);
+    assert_eq!(g.key(Key::RunStop), GenEvent::Output(false));
+    assert_eq!(g.key(Key::Mode), GenEvent::Ignored);
+    assert_eq!(g.key(Key::Save), GenEvent::Ignored);
+    assert_eq!(g.key(Key::System), GenEvent::Ignored);
+}
+
+/// UX U49: CH1/2, HOR and Cursor on the GEN screen are refused with the scope-key note (the fw shows it on
+/// the note line); the generator setting and the output state do not move.
+#[test]
+fn scope_keys_are_refused_with_a_note() {
+    let mut g = Rig::new();
+    let before = (g.gen(), g.on);
+    for k in [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor] {
+        assert_eq!(g.key(k), GenEvent::Redraw, "{k:?}");
+        assert!(crate::note::scope_key_refused(k), "{k:?}");
+        assert_eq!((g.gen(), g.on), before, "{k:?}");
+    }
+    for k in [Key::Save, Key::System, Key::Mode] {
+        assert_eq!(g.key(k), GenEvent::Ignored, "{k:?}");
+        assert!(!crate::note::scope_key_refused(k), "{k:?}");
+    }
+}
+
+/// Console `GEN` (fw console_gen): the GEN screen takes the setting; `Gen` as the console maps its arguments.
+fn console_gen(shape: Shape, hz: u64, mvpp: u32, offset_mv: i32, load: Load) -> Gen {
+    Gen { shape, f_uhz: hz * 1_000_000, ampl_mv: mvpp, offset_mv, load }
+}
+
+fn console_gen_uhz(shape: Shape, f_uhz: u64, mvpp: u32, offset_mv: i32, load: Load) -> Gen {
+    Gen { shape, f_uhz, ampl_mv: mvpp, offset_mv, load }
+}
+
+#[test]
+fn console_gen_sin_1khz_2vpp_shows_on() {
+    // the unit observation 17:52: GEN SIN 1000 2000 -> the screen showed Output OFF + 1.000 Vpp
+    let mut g = Rig::new();
+    g.take(Some(&console_gen(Shape::Sine, 1000, 2000, 0, Load::Ohm(50))));
+    assert!(g.on);
+    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(0)));
+    assert_eq!(val(&g, Field::Ampl), ("2.000Vpp".into(), Some(0)));
+    assert_eq!(g.gen(), console_gen(Shape::Sine, 1000, 2000, 0, Load::Ohm(50)));
+}
+
+#[test]
+fn console_gen_other_shapes_load_and_off() {
+    let mut g = Rig::new();
+    // another shape / frequency / offset / High Z: the screen = the generator's setting
+    let a = console_gen(Shape::Square { duty: 500 }, 5000, 800, -300, Load::HighZ);
+    g.take(Some(&a));
+    assert!(g.on && g.high_z() && g.kind == Kind::Square);
+    assert_eq!(g.gen(), a);
+    let p = console_gen(Shape::Pulse { duty: 250, rise_ns: 40, fall_ns: 60 }, 20_000, 1000, 200, Load::Ohm(75));
+    g.take(Some(&p));
+    assert!(g.on && !g.high_z() && g.kind == Kind::Pulse);
+    assert_eq!(g.gen(), p);
+    let r = console_gen(Shape::Ramp { symmetry: 500 }, 100, 2400, 0, Load::Ohm(50));
+    g.take(Some(&r));
+    assert_eq!(g.gen(), r);
+    let b = console_gen(Shape::Arb(Arb::ALL[5]), 100, 1000, 0, Load::Ohm(50));
+    g.take(Some(&b));
+    assert_eq!(g.gen(), b);
+    // GEN OFF: output off, the settings stay
+    g.take(None);
+    assert!(!g.on);
+    assert_eq!(g.gen(), b);
+}
+
+#[test]
+fn console_gen_fractional_hz_and_shape_params_read_back_exact() {
+    // What GEN? reads (s.gen()) is what the screen took, fractional Hz and the shape parameters included
+    let mut g = Rig::new();
+    for want in [
+        console_gen_uhz(Shape::Sine, 1_500_000, 1000, 0, Load::Ohm(50)),
+        console_gen_uhz(Shape::Ramp { symmetry: 250 }, 1_000_001, 1000, 0, Load::HighZ),
+        console_gen_uhz(Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, 12_340_000, 1000, -200, Load::Ohm(75)),
+        console_gen_uhz(Shape::Sine, 30_000_000_000_000, 1000, 0, Load::Ohm(50)),
+    ] {
+        g.take(Some(&want));
+        assert_eq!(g.gen(), want);
+    }
+}
+
+#[test]
+fn console_gen_clamps_to_the_screen_limits() {
+    // 20 Vpp at 50 ohm: the screen's limit (what the generator then gets); a failed earlier write's note is gone
+    let mut g = Rig::new();
+    g.ui.note = "No gen cal";
+    g.take(Some(&console_gen(Shape::Sine, 1000, 20_000, 0, Load::Ohm(50))));
+    assert!(g.on);
+    assert_eq!(g.ui.note, "");
+    assert_eq!(i64::from(g.gen().ampl_mv), g.get(Field::Ampl));
+    assert!(g.gen().ampl_mv < 20_000 && g.gen().ampl_mv >= 2_000);
+}
+
+#[test]
+fn console_gen_square_ignores_the_screen_pulse_duty() {
+    // Review a screen duty of 20 % (Pulse) must not leak into a console GEN square (50 %)
+    let mut g = Rig::new();
+    g.take(Some(&console_gen(Shape::Pulse { duty: 200, rise_ns: 40, fall_ns: 60 }, 1000, 1000, 0, Load::HighZ)));
+    assert_eq!(g.get(Field::Duty), 200);
+    let sq = console_gen(Shape::Square { duty: 500 }, 1000, 1000, 0, Load::HighZ);
+    g.take(Some(&sq));
+    assert_eq!(g.gen().shape, Shape::Square { duty: 500 });
+    assert_eq!(g.gen(), sq);
+}
+
+fn press(g: &mut Rig, key: Key, n: usize) {
+    for _ in 0..n {
+        g.key(key);
+    }
+}
+
+/// Design 3.16 T34: 1 kHz -> 10 MHz = Left x4, Up, Right x4, Down = 10 presses (39 before the free cursor).
+#[test]
+fn t34_frequency_entry_is_10_presses() {
+    let mut g = Rig::new();
+    assert_eq!(g.gen().f_uhz, 1_000_000_000);
+    let mut presses = 0;
+    press(&mut g, Key::Left, 4);
+    presses += 4;
+    assert_eq!(g.cursor(Field::Freq), Some(7));
+    // 1 kHz + 10 MHz, the cursor on the 10 MHz digit.
+    g.key(Key::Up);
+    presses += 1;
+    assert_eq!(g.gen().f_uhz, 10_001_000_000_000);
+    press(&mut g, Key::Right, 4);
+    presses += 4;
+    assert_eq!(g.cursor(Field::Freq), Some(3));
+    g.key(Key::Down);
+    presses += 1;
+    assert_eq!(g.gen().f_uhz, 10_000_000_000_000);
+    assert_eq!(presses, 10);
+}
+
+/// Left/Right move over all digits of every numeric field, the digits stay in place (the prefix follows the value).
+#[test]
+fn free_cursor_fixed_digits() {
+    let mut g = Rig::new();
+    // 1 kHz, the cursor on the 10^6 digit: "0001.0000kHz" (design 3.7), the cursor on the first 0.
+    press(&mut g, Key::Left, 3);
+    assert_eq!(val(&g, Field::Freq), ("0001.0000kHz".into(), Some(0)));
+    // The leading zeros reach up to the cursor digit and no further; the prefix stays that of the value.
+    press(&mut g, Key::Right, 1);
+    assert_eq!(val(&g, Field::Freq), ("001.0000kHz".into(), Some(0)));
+    press(&mut g, Key::Right, 2);
+    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(0)));
+    press(&mut g, Key::Right, 1);
+    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(2)));
+    press(&mut g, Key::Left, 1);
+    // Up/Down only the cursor digit: 1 kHz + 10 Hz.
+    press(&mut g, Key::Right, 2);
+    assert_eq!(g.cursor(Field::Freq), Some(1));
+    g.key(Key::Up);
+    assert_eq!(g.gen().f_uhz, 1_010_000_000);
+    // Beyond the ends the cursor stays.
+    press(&mut g, Key::Left, 20);
+    assert_eq!(g.cursor(Field::Freq), Some(7));
+    press(&mut g, Key::Right, 20);
+    assert_eq!(g.cursor(Field::Freq), Some(-1));
+    // The load row: digits 1..10000 Ohm, all free.
+    press(&mut g, Key::F3, 3); // Noise, Mod, Load
+    assert_eq!(g.field(), Field::Ohm);
+    press(&mut g, Key::Left, 9);
+    assert_eq!(g.cursor(Field::Ohm), Some(4));
+    assert_eq!(val(&g, Field::Ohm), (std::format!("00050{}", page::LOAD_UNIT), Some(0)));
+}
+
+#[test]
+fn carry_up_and_borrow_down_across_digits() {
+    let mut g = Rig::new();
+    g.set(Field::Freq, 999_000_000);
+    press(&mut g, Key::Right, 3); // 1 Hz digit
+    assert_eq!(g.cursor(Field::Freq), Some(0));
+    assert_eq!(val(&g, Field::Freq), ("999.0Hz".into(), Some(2)));
+    // 999 Hz + 1 Hz = 1000 Hz: the carry runs through all three digits; the prefix follows the value.
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 1_000_000_000);
+    assert_eq!(val(&g, Field::Freq), ("1.0000kHz".into(), Some(4)));
+    // 1000 Hz - 1 Hz = 999 Hz: the borrow.
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 999_000_000);
+    assert_eq!(val(&g, Field::Freq), ("999.0Hz".into(), Some(2)));
+    // The tens digit: 995 Hz + 10 Hz = 1005 Hz.
+    g.set(Field::Freq, 995_000_000);
+    g.key(Key::Left);
+    g.key(Key::Up);
+    assert_eq!(g.gen().f_uhz, 1_005_000_000);
+    // Period: 9 ms + 1 ms = 10 ms on the ms digit, and back down.
+    g.key(Key::F2);
+    g.set(Field::Period, 9_000_000);
+    assert_eq!(g.field(), Field::Period);
+    assert_eq!(g.cursor(Field::Period), Some(-3));
+    g.key(Key::Up);
+    assert_eq!(g.get(Field::Period), 10_000_000);
+    g.key(Key::Down);
+    assert_eq!(g.get(Field::Period), 9_000_000);
+}
+
+#[test]
+fn clamp_at_the_frequency_limits() {
+    let mut g = Rig::new();
+    // Sine max 30 MHz: 25 MHz + 10 MHz is cut to the limit (a changed setting), the next step is refused.
+    g.set(Field::Freq, 25_000_000_000_000);
+    press(&mut g, Key::Left, 4);
+    assert_eq!(g.cursor(Field::Freq), Some(7));
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 30_000_000_000_000);
+    // Square max 6 MHz: the shape change cuts, Up stays at the limit.
+    g.key(Key::F1);
+    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 6_000_000_000_000);
+    // Minimum 0.1 Hz: Down is refused on the 0.1 Hz digit and on a higher one.
+    g.set(Field::Freq, 0);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    press(&mut g, Key::Right, 20);
+    assert_eq!(g.cursor(Field::Freq), Some(-1));
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    g.key(Key::Left);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.gen().f_uhz, 100_000);
+    // A step across the limit lands on it.
+    g.set(Field::Freq, 500_000);
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 100_000);
+}
+
+#[test]
+fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
+    let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm: 2.500 Vpp at the load
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Ampl);
+    g.set(Field::Ampl, 2000);
+    assert_eq!(g.cursor(Field::Ampl), Some(0));
+    // 2.000 + 1 V is cut to the limit: changed, with the note; the next Up is refused, with the note.
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.get(Field::Ampl), 2500);
+    assert_eq!(g.limit_refused(), Some((2500, Some(50))));
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.get(Field::Ampl), 2500);
+    assert_eq!(g.limit_refused(), Some((2500, Some(50))));
+    // A step that fits sets no note.
+    g.key(Key::Right);
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.get(Field::Ampl), 2400);
+    assert_eq!(g.limit_refused(), None);
+    // The minimum 0.010 Vpp: Down at the lowest digit is refused (no note text for the lower limit).
+    g.set(Field::Ampl, 10);
+    press(&mut g, Key::Right, 5);
+    assert_eq!(g.cursor(Field::Ampl), Some(-3));
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.get(Field::Ampl), 10);
+    assert_eq!(g.limit_refused(), None);
+    // A High Z load: the open-circuit limit (5.000 Vpp).
+    g.set_high_z(true);
+    g.set(Field::Ampl, 4500);
+    press(&mut g, Key::Left, 3);
+    assert_eq!(g.cursor(Field::Ampl), Some(0));
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.get(Field::Ampl), 5000);
+    assert_eq!(g.limit_refused(), Some((5000, None)));
+}
+
+/// Batch2 an Offset step past the level limit sets `offset_limit_refused` (largest offset magnitude = peak -
+/// amplitude / 2), a step that fits and the other fields set none.
+#[test]
+fn clamp_at_the_offset_limit_sets_the_refused_value() {
+    let mut g = Rig::new(); // 2.500 Vpp at 50 Ohm: peak 1.250 V
+    g.set(Field::Ampl, 2000);
+    g.set(Field::Offset, 200);
+    g.key(Key::F4);
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Offset);
+    // Up from 200 mV: 250 mV is the limit.
+    let mut hit = false;
+    for _ in 0..40 {
+        let before = g.get(Field::Offset);
+        g.key(Key::Up);
+        if g.offset_limit_refused().is_some() {
+            hit = true;
+            break;
+        }
+        assert!(g.get(Field::Offset) > before, "a step that fits sets none");
+    }
+    assert!(hit, "no refusal");
+    assert_eq!(g.get(Field::Offset), 250);
+    assert_eq!(g.offset_limit_refused(), Some(250));
+    // The refused repeat keeps it; the next key clears it; Down is the same limit mirrored.
+    g.key(Key::Up);
+    assert_eq!(g.offset_limit_refused(), Some(250));
+    g.set(Field::Offset, -200);
+    let mut seen = false;
+    for _ in 0..40 {
+        g.key(Key::Down);
+        if g.offset_limit_refused().is_some() {
+            seen = true;
+            break;
+        }
+    }
+    assert!(seen);
+    assert_eq!(g.get(Field::Offset), -250);
+    assert_eq!(g.offset_limit_refused(), Some(250));
+    g.key(Key::Left);
+    assert_eq!(g.offset_limit_refused(), None);
+    assert_eq!(g.freq_limit_refused(), None);
+    // Other rows: no offset value.
+    g.key(Key::F3);
+    g.key(Key::F3);
+    assert_eq!(g.field(), Field::Freq);
+    g.key(Key::Up);
+    assert_eq!(g.offset_limit_refused(), None);
+}
+
+/// Batch2 Freq / Period steps clamped at the shape's top frequency or at MIN_UHZ set `freq_limit_refused`
+/// (Period: direction reversed); a step that fits and the other fields set none.
+#[test]
+fn clamp_at_the_frequency_limits_sets_the_refused_limit() {
+    use fpgamap::gen::MIN_UHZ;
+    let mut g = Rig::new();
+    assert_eq!(g.field(), Field::Freq);
+    let max = g.gen().shape.max_uhz();
+    g.set(Field::Freq, 1_000_000_000);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None);
+    g.set(Field::Freq, max as i64 - 1);
+    g.key(Key::Up);
+    assert_eq!(g.get(Field::Freq), max as i64);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
+    g.key(Key::Up); // refused outright: still set
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(max)));
+    g.set(Field::Freq, MIN_UHZ as i64);
+    g.key(Key::Down);
+    assert_eq!(g.get(Field::Freq), MIN_UHZ as i64);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
+    g.key(Key::Left); // the next key clears it
+    assert_eq!(g.freq_limit_refused(), None);
+    // The shape's own top: square 6 MHz
+    g.key(Key::F1);
+    assert_eq!(g.kind, Kind::Square);
+    let sq = g.gen().shape.max_uhz();
+    assert_eq!(sq, 6_000_000_000_000);
+    g.set(Field::Freq, sq as i64);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
+    // Period (F2 on the Freq row): Up = longer = the lowest frequency, Down = shorter = the top.
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Period);
+    g.set(Field::Freq, MIN_UHZ as i64);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Min));
+    g.set(Field::Freq, sq as i64);
+    g.key(Key::Down);
+    assert_eq!(g.freq_limit_refused(), Some(FreqLimit::Max(sq)));
+    g.set(Field::Freq, 1_000_000_000);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None);
+    // Other fields: none (Amplitude row at its limit)
+    g.key(Key::F4);
+    assert_eq!(g.field(), Field::Ampl);
+    g.set(Field::Ampl, 2500);
+    g.key(Key::Up);
+    assert_eq!(g.freq_limit_refused(), None);
+    assert_eq!(g.offset_limit_refused(), None);
+}
+
+/// The Type list has 27 entries (16 built-in names, ARB1..ARB8, then UART / LIN / CAN); the row and the top bar show ARB<n>.
+#[test]
+fn type_list_file_slots_and_top_bar() {
+    let mut g = Rig::new();
+    for _ in 0..4 {
+        g.key(Key::F1);
+    }
+    g.key(Key::F3);
+    g.key(Key::F3);
+    g.key(Key::F3);
+    g.key(Key::F3); // Noise, Mod, Load, Type
+    assert_eq!(g.field(), Field::Type);
+    let mut names = std::vec::Vec::new();
+    for _ in 0..27 {
+        names.push(val(&g, Field::Type).0);
+        g.key(Key::F2); // Next
+    }
+    assert_eq!(names.len(), 27);
+    assert_eq!(&names[..2], ["AmpALT", "AttALT"]);
+    assert_eq!(&names[16..], ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8", "UART", "LIN", "CAN"]);
+    assert_eq!(g.arb(), 0, "the 27th Next wraps to the first entry");
+    // ARB3 = Type 18: the shape is the file slot 3 (never a built-in table), the top bar "Arb ARB3"
+    g.s.set(Field::Type, 18);
+    assert_eq!(g.gen().shape, Shape::File(3));
+    assert_eq!(g.file_slot(), Some(3));
+    assert_eq!(val(&g, Field::Type).0, "ARB3");
+    assert_eq!(view(&g.s, &g.ui).title(), "Arb ARB3");
+    g.s.set(Field::Type, 5);
+    assert_eq!(g.file_slot(), None);
+    assert_eq!(view(&g.s, &g.ui).title(), std::format!("Arb {}", Arb::ALL[5].name()));
+    // a Sine with a file Type is a sine (the Type row is the Arb kind's)
+    g.s.set(Field::Type, 23);
+    g.s.set_kind(Kind::Sine);
+    assert_eq!((g.file_slot(), g.gen().shape, view(&g.s, &g.ui).title()), (None, Shape::Sine, "Sine"));
+    // the console takes a file slot: the Type row follows
+    g.take(Some(&Gen { shape: Shape::File(8), ..Gen::default() }));
+    assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
+}
+
+// ---- the Mod row, the per-mode rows and the 6-row scroll window ----
+
+use fpgamap::gen_settings::ModMode;
+
+fn vw(g: &Rig) -> GenView {
+    view(&g.s, &g.ui)
+}
+/// (label, value) of the visible row `i`.
+fn rowv(g: &Rig, i: usize) -> (std::string::String, std::string::String) {
+    let v = vw(g);
+    let (l, t) = v.row(i);
+    (l.into(), t.into())
+}
+fn is(g: &Rig, i: usize, label: &str, value: &str) {
+    assert_eq!(rowv(g, i), (label.into(), value.into()), "visible row {i}");
+}
+/// A Sine rig with the selection on the Mod row (rows: Freq, Ampl, Offset, Load, Mod).
+fn on_mod() -> Rig {
+    let mut g = Rig::new();
+    g.sel_for_test(4);
+    assert_eq!(g.ui.row(&g.s), Row::Mod);
+    g
+}
+/// The mode set through the Mod row's Up key, the cursor then on the mode's first row.
+fn mode(g: &mut Rig, m: ModMode) {
+    let mut n = 0;
+    while g.modulation.mode != m {
+        assert_eq!(g.key(Key::Up), GenEvent::Changed);
+        n += 1;
+        assert!(n < 6);
+    }
+    g.key(Key::F4);
+}
+
+#[test]
+fn mod_row_follows_load_and_scrolls_the_window() {
+    // Pulse: 6 rows + Mod = 7 > 6: the window scrolls one row when the cursor reaches Mod.
+    let mut g = Rig::new();
+    press(&mut g, Key::F1, 3);
+    assert_eq!(g.kind, Kind::Pulse);
+    assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 0, (false, true)));
+    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+    press(&mut g, Key::F4, 5);
+    is(&g, 5, Field::Ohm.label(), &val(&g, Field::Ohm).0);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (5, (false, true)));
+    g.key(Key::F4); // Mod: the window moves down by one (Noise is below)
+    assert_eq!(g.ui.row(&g.s), Row::Mod);
+    assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 5, (true, true)));
+    is(&g, 0, Field::Ampl.label(), &val(&g, Field::Ampl).0);
+    is(&g, 5, "Mod", "Off");
+    // F4 goes on to Noise, then wraps to the top: the window returns.
+    g.key(Key::F4);
+    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    g.key(Key::F4);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (false, true)));
+    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+    // F3 wraps back to Noise, then Mod.
+    g.key(Key::F3);
+    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    g.key(Key::F3);
+    assert_eq!(g.ui.row(&g.s), Row::Mod);
+    // Going up inside the window does not move it until the cursor leaves it.
+    g.key(Key::F3);
+    g.key(Key::F3);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (2, (true, false)));
+    press(&mut g, Key::F3, 2);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (true, false)));
+    g.key(Key::F3);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (true, true)));
+    g.key(Key::F3);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (false, true)));
+    // The scroll marks and the rows draw.
+    let f = crate::tests::image(|b| g.draw(b));
+    assert!((0..320).any(|x| (0..240).any(|y| f.get(x, y) == page::MARK_INK)));
+    // Pulse + Sweep: 10 rows with Noise; the cursor goes to Mod, then Spacing is two rows below.
+    g.key(Key::F3);
+    g.key(Key::F3);
+    g.key(Key::Up);
+    assert_eq!(g.modulation.mode, ModMode::Sweep);
+    press(&mut g, Key::F4, 2);
+    assert_eq!(g.ui.row(&g.s), Row::Spacing);
+    assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 5, (true, true)));
+    is(&g, 3, "Mod", "Sweep");
+    is(&g, 4, "Stop", &rowv(&g, 4).1);
+    is(&g, 5, "Spacing", "Lin");
+    // A shape change to a shorter menu keeps the cursor on a row (the index: Spacing's, now Noise) (Arb: 5 + Mod + 2 + Noise = 9 rows).
+    g.key(Key::F1);
+    assert_eq!(g.kind, Kind::Arb);
+    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    assert_eq!((vw(&g).sel(), vw(&g).more()), (5, (true, false)));
+}
+
+#[test]
+fn mod_row_cycles_the_modes_and_shows_the_rows_of_each() {
+    let mut g = on_mod();
+    // Off: Mod, then Noise; no per-mode rows.
+    assert_eq!((vw(&g).n_rows(), vw(&g).sel()), (6, 4));
+    is(&g, 4, "Mod", "Off");
+    assert_eq!(vw(&g).alternate(), None);
+    for (m, name, n) in [(ModMode::Sweep, "Sweep", 6), (ModMode::Am, "AM", 6), (ModMode::Fm, "FM", 6), (ModMode::Burst, "Burst", 6)] {
+        assert_eq!(g.key(Key::Up), GenEvent::Changed);
+        assert_eq!(g.modulation.mode, m);
+        assert_eq!(g.ui.row(&g.s), Row::Mod);
+        // Sine: 4 + Mod + the mode's rows (Sweep 2, others 1) in a window of at most 6.
+        assert_eq!(vw(&g).n_rows(), n);
+        let sel = vw(&g).sel();
+        assert_eq!(rowv(&g, sel), ("Mod".into(), name.into()));
+    }
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.modulation.mode, ModMode::Off);
+    assert_eq!(vw(&g).n_rows(), 6);
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.modulation.mode, ModMode::Burst);
+    // Left / Right / F2 on the Mod row do nothing.
+    assert_eq!(g.key(Key::F2), GenEvent::Ignored);
+    assert_eq!(g.key(Key::Left), GenEvent::Ignored);
+    // The old rows up to Load are untouched (6 rows fit: no scrolling).
+    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+}
+
+#[test]
+fn sweep_rows() {
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Sweep);
+    assert_eq!(g.ui.row(&g.s), Row::Stop);
+    assert_eq!(vw(&g).alternate(), Some("Time"));
+    let (l, v) = rowv(&g, vw(&g).sel());
+    assert_eq!((l.as_str(), v.as_str()), ("Stop", "10.000kHz"));
+    // Digit edit: the cursor at 1 kHz, Up +1 kHz; Left moves to the 10 kHz digit.
+    g.key(Key::Up);
+    assert_eq!(g.modulation.f2_hz, 11_000);
+    g.key(Key::Left);
+    g.key(Key::Down);
+    assert_eq!(g.modulation.f2_hz, 1_000);
+    // F2: Time (ms, >= 100 ms).
+    assert_eq!(g.key(Key::F2), GenEvent::Redraw);
+    assert_eq!(vw(&g).alternate(), Some("Stop"));
+    let sel = vw(&g).sel();
+    assert_eq!(rowv(&g, sel), ("Time".into(), "1000ms".into()));
+    g.key(Key::Up);
+    assert_eq!(g.modulation.sweep_time_ms(), 1100);
+    press(&mut g, Key::Down, 20);
+    assert_eq!(g.modulation.sweep_time_ms(), 100);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(rowv(&g, sel), ("Time".into(), "100ms".into()));
+    // Finest digit: 1 ms steps up from the minimum.
+    press(&mut g, Key::Right, 2);
+    g.key(Key::Up);
+    assert_eq!(g.modulation.sweep_time_ms(), 101);
+    // F2 again: back to Stop; the cursor of Stop stayed.
+    g.key(Key::F2);
+    assert_eq!(rowv(&g, sel).0, "Stop");
+    // Spacing: Up / Down toggles Lin / Log.
+    g.key(Key::F4);
+    let sel = vw(&g).sel();
+    assert_eq!(rowv(&g, sel), ("Spacing".into(), "Lin".into()));
+    assert_eq!(vw(&g).alternate(), None);
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert!(g.modulation.log());
+    assert_eq!(rowv(&g, sel), ("Spacing".into(), "Log".into()));
+    g.key(Key::Down);
+    assert!(!g.modulation.log());
+    assert_eq!(g.key(Key::F2), GenEvent::Ignored);
+    // The stop frequency is at most 30 MHz.
+    g.key(Key::F3);
+    g.s.modulation.set_f2_hz(29_999_999);
+    press(&mut g, Key::Left, 7);
+    press(&mut g, Key::Up, 3);
+    assert_eq!(g.modulation.f2_hz, 30_000_000);
+}
+
+#[test]
+fn am_rows() {
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Am);
+    assert_eq!(g.ui.row(&g.s), Row::Depth);
+    assert_eq!(vw(&g).alternate(), Some("Rate"));
+    let sel = vw(&g).sel();
+    assert_eq!(rowv(&g, sel), ("Depth".into(), "50.0%".into()));
+    // 10 % digit: Up x5 = 100.0 %, then the clamp.
+    press(&mut g, Key::Up, 5);
+    assert_eq!(g.modulation.depth, 1000);
+    assert_eq!(rowv(&g, sel), ("Depth".into(), "100.0%".into()));
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    press(&mut g, Key::Down, 20);
+    assert_eq!(g.modulation.depth, 0);
+    assert_eq!(rowv(&g, sel), ("Depth".into(), "00.0%".into())); // the cursor digit (10 %) shows
+    // Rate: 0.1 .. 10.0 Hz.
+    g.key(Key::F2);
+    assert_eq!(vw(&g).alternate(), Some("Depth"));
+    assert_eq!(rowv(&g, sel), ("Rate".into(), "1.0Hz".into()));
+    press(&mut g, Key::Up, 9);
+    assert_eq!(g.modulation.rate_dhz(), 100);
+    assert_eq!(rowv(&g, sel), ("Rate".into(), "10.0Hz".into()));
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.modulation.rate_dhz(), 100);
+    press(&mut g, Key::Down, 20);
+    assert_eq!(g.modulation.rate_dhz(), 1);
+    assert_eq!(rowv(&g, sel), ("Rate".into(), "0.1Hz".into()));
+}
+
+#[test]
+fn fm_rows() {
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Fm);
+    assert_eq!(g.ui.row(&g.s), Row::Deviation);
+    assert_eq!(vw(&g).alternate(), Some("Rate"));
+    let sel = vw(&g).sel();
+    assert_eq!(rowv(&g, sel).0, "Deviation");
+    // Sine 1 kHz: the deviation stays below the carrier (999 Hz), `dev_limit_hz`.
+    let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
+    assert_eq!(lim, 999);
+    g.key(Key::Up);
+    assert_eq!(g.modulation.f2_hz, lim);
+    press(&mut g, Key::Right, 3);
+    g.key(Key::Down);
+    assert_eq!(g.modulation.f2_hz, 998);
+    // A 10 MHz carrier allows more: limit = min(fc, max - fc) = 10 MHz at most.
+    g.s.set(Field::Freq, 10_000_000_000_000); // uHz
+    g.key(Key::Up);
+    assert_eq!(g.modulation.f2_hz, 999);
+    press(&mut g, Key::Left, 3);
+    press(&mut g, Key::Up, 12);
+    assert_eq!(g.modulation.f2_hz, 12_999);
+    let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
+    assert_eq!(lim, 9_999_999); // fc - 0.1 Hz resolution
+    press(&mut g, Key::Left, 4);
+    press(&mut g, Key::Up, 5);
+    assert_eq!(g.modulation.f2_hz, lim);
+    // Rate as in AM.
+    g.key(Key::F2);
+    assert_eq!(rowv(&g, sel), ("Rate".into(), "1.0Hz".into()));
+    press(&mut g, Key::Up, 20);
+    assert_eq!(g.modulation.rate_dhz(), 100);
+}
+
+#[test]
+fn burst_rows_and_manual_at_the_lowest_period_step() {
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Burst);
+    assert_eq!(g.ui.row(&g.s), Row::Cycles);
+    assert_eq!(vw(&g).alternate(), Some("Period"));
+    let sel = vw(&g).sel();
+    assert_eq!(rowv(&g, sel), ("Cycles".into(), "1".into()));
+    press(&mut g, Key::Up, 4);
+    assert_eq!(g.modulation.count, 5);
+    g.key(Key::Down);
+    press(&mut g, Key::Down, 9);
+    assert_eq!(g.modulation.count, 1);
+    press(&mut g, Key::Left, 4);
+    press(&mut g, Key::Up, 9);
+    press(&mut g, Key::Up, 9);
+    assert_eq!(g.modulation.count, u16::MAX);
+    assert_eq!(rowv(&g, sel), ("Cycles".into(), "65535".into()));
+    // More cycles pushed the period to the shortest for 65535 cycles.
+    assert_eq!(g.modulation.burst_period_us(), fpgamap::gen_settings::BURST_US_MAX);
+    let f = g.f_uhz();
+    g.s.modulation.set_count(1, f);
+    g.s.modulation.set_burst_period_us(1_000_000, g.f_uhz());
+    // Period: the default 1 s; Down steps of 1 ms down to the shortest, then Manual.
+    g.key(Key::F2);
+    assert_eq!(vw(&g).alternate(), Some("Cycles"));
+    assert_eq!(rowv(&g, sel).0, "Period");
+    assert!(!g.modulation.manual());
+    g.key(Key::Up);
+    assert_eq!(g.modulation.burst_period_us(), 1_001_000);
+    g.s.modulation.set_burst_period_us(0, g.f_uhz());
+    let min = g.modulation.burst_min_us(g.f_uhz());
+    assert_eq!(g.modulation.burst_period_us(), min);
+    assert!(min >= 1000 && min < 1100, "{min}");
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert!(g.modulation.manual());
+    assert_eq!(rowv(&g, sel), ("Period".into(), "Manual".into()));
+    // Down stays on Manual; Up leaves it at the kept period.
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert!(g.modulation.manual());
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert!(!g.modulation.manual());
+    assert!(g.modulation.burst_period_us() >= min);
+    // More cycles lengthen the shortest period and push the period up.
+    g.key(Key::F2);
+    g.s.modulation.count = 1;
+    g.s.modulation.set_burst_period_us(0, g.f_uhz());
+    press(&mut g, Key::Left, 3);
+    g.s.modulation.count = 9; // raw: the key step below is what must push the period up
+    g.key(Key::Up);
+    assert!(g.modulation.burst_period_us() >= g.modulation.burst_min_us(g.f_uhz()));
+    // The mode's Manual period is shown and does not break the draw.
+    g.key(Key::F2);
+    g.s.modulation.set_manual(true);
+    let _ = crate::tests::image(|b| g.draw(b));
+}
+
+#[test]
+fn no_caps_bit_shows_needs_image_and_refuses_the_mode() {
+    let mut g = on_mod();
+    assert!(g.ui.gen_mod());
+    g.ui.set_gen_mod(false);
+    assert!(!g.ui.gen_mod());
+    is(&g, 4, "Mod", "Needs image");
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert_eq!(g.modulation.mode, ModMode::Off);
+    is(&g, 4, "Mod", "Needs image");
+    assert_eq!((vw(&g).n_rows(), vw(&g).sel()), (5, 4));
+    // A mode set by another path (the old image's setting) shows no per-mode rows.
+    g.s.modulation.mode = ModMode::Sweep;
+    assert_eq!(vw(&g).n_rows(), 5);
+    g.key(Key::F4);
+    assert_eq!(g.ui.row(&g.s), Row::Freq);
+    g.key(Key::F3);
+    assert_eq!(g.ui.row(&g.s), Row::Mod);
+    // The caps bit back: the rows return.
+    g.ui.set_gen_mod(true);
+    is(&g, 4, "Mod", "Sweep");
+    assert_eq!(vw(&g).n_rows(), 6);
+}
+
+
+// ---- the file preview from the loaded table (stock look: stock_look/gen_draw_tests.rs) ----
+
+
+/// A key edit of the carrier (frequency Down = longer carrier period) keeps the burst period >= its
+/// carrier-derived minimum (clamped up, as a Cycles step does), in every mode; the sweep time is left alone.
+#[test]
+fn carrier_key_edit_keeps_burst_period_at_the_minimum() {
+    let mut g = Rig::new();
+    g.s.modulation.mode = ModMode::Burst;
+    let f = g.f_uhz();
+    g.s.modulation.set_count(9, f);
+    g.s.modulation.set_burst_period_us(0, f);
+    let min0 = g.modulation.burst_min_us(f);
+    assert_eq!(g.modulation.burst_period_us(), min0);
+    // 1 kHz -> 900 Hz (digit 100 Hz): 9 cycles take 10 ms instead of 9 ms
+    g.key(Key::Right);
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.gen().f_uhz, 900_000_000);
+    let min1 = g.modulation.burst_min_us(g.f_uhz());
+    assert!(min1 > min0, "{min0} {min1}");
+    assert_eq!(g.modulation.burst_period_us(), min1);
+    // a shorter carrier period leaves the (longer) period alone
+    g.key(Key::Up);
+    g.key(Key::Up);
+    assert_eq!(g.modulation.burst_period_us(), min1);
+    // Sweep mode: the sweep time stays, the (hidden) burst period still follows the carrier
+    g.s.modulation.mode = ModMode::Sweep;
+    g.s.modulation.set_sweep_time_ms(100);
+    let f = g.f_uhz();
+    g.s.modulation.set_burst_period_us(0, f);
+    g.key(Key::Down);
+    assert_eq!(g.modulation.sweep_time_ms(), 100);
+    assert_eq!(g.modulation.burst_period_us(), g.modulation.burst_min_us(g.f_uhz()));
+}
+
+/// The Mod row keys through every mode touch neither the sweep time nor the burst period; a
+/// sub-ms burst period never shows as the sweep time.
+#[test]
+fn mod_row_keeps_sweep_time_and_burst_period() {
+    let mut g = on_mod();
+    let f = g.f_uhz();
+    g.modulation.set_count(1, f);
+    g.modulation.set_burst_period_us(1, f); // 1 cycle of 1 kHz + 1 clock: 1001 us
+    g.modulation.set_sweep_time_ms(2500);
+    assert_eq!(g.modulation.burst_period_us(), 1001);
+    // Off -> Sweep -> AM -> FM -> Burst -> Off (Up wraps), then back down through all
+    for _ in 0..5 {
+        assert_eq!(g.key(Key::Up), GenEvent::Changed);
+        assert_eq!((g.modulation.sweep_time_ms(), g.modulation.burst_period_us()), (2500, 1001), "{:?}", g.modulation.mode);
+    }
+    assert_eq!(g.modulation.mode, ModMode::Off);
+    for _ in 0..4 {
+        g.key(Key::Down);
+    }
+    assert_eq!(g.modulation.mode, ModMode::Sweep);
+    assert_eq!((g.modulation.sweep_time_ms(), g.modulation.burst_period_us()), (2500, 1001));
+}
+
+// ---- the Noise row (gen_mode noise_lvl) ----
+
+/// A Sine rig with the selection on the Noise row (rows: Freq, Ampl, Offset, Load, Mod, Noise).
+fn on_noise() -> Rig {
+    let mut g = Rig::new();
+    g.sel_for_test(5);
+    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    g
+}
+
+#[test]
+fn noise_row_steps_levels_and_shows_mvpp_at_the_load() {
+    let mut g = on_noise();
+    is(&g, 5, "Noise", "Off");
+    assert_eq!(g.noise(), 0);
+    // Up: the 7 levels as the added amplitude (default 1 Vpp at 50 ohm = top band, 369 uV / code open circuit), then wraps to Off
+    for (k, text) in [(1, "2.94 mVpp"), (2, "5.88 mVpp"), (3, "11.8 mVpp"), (4, "23.5 mVpp"), (5, "47.0 mVpp"), (6, "94.1 mVpp"), (7, "188 mVpp")] {
+        assert_eq!(g.key(Key::Up), GenEvent::Changed);
+        assert_eq!(g.noise(), k);
+        is(&g, 5, "Noise", text);
+    }
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    is(&g, 5, "Noise", "Off");
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.noise(), 7);
+    // other keys on the row do nothing
+    assert_eq!((g.key(Key::F2), g.key(Key::Left), g.key(Key::Right)), (GenEvent::Ignored, GenEvent::Ignored, GenEvent::Ignored));
+}
+
+#[test]
+fn noise_row_follows_load_and_amplitude_band() {
+    let mut g = on_noise();
+    g.s.set_noise(7);
+    // High Z: no divider
+    g.s.set_high_z(true);
+    is(&g, 5, "Noise", "376 mVpp");
+    // a small amplitude is on band 0 (60 uV / code open circuit; 100 mVpp at the 50 ohm load = 200 mV open circuit)
+    g.s.set_high_z(false);
+    g.s.set(Field::Ampl, 100);
+    is(&g, 5, "Noise", "30.6 mVpp");
+    // the screen is runtime only: no caps bit, no row
+    g.ui.set_gen_mod(false);
+    assert_eq!(vw(&g).n_rows(), 5);
+}
+
+// ---- the DC kind (GEN-DC) ----
+
+/// DC shows Offset and Load only (no Frequency, Amplitude, Mod or Noise row, even with the modulation block on).
+#[test]
+fn dc_shows_offset_and_load_only() {
+    let mut g = Rig::new();
+    g.ui.set_gen_mod(true);
+    g.ui.set_kind(&mut g.s, Kind::Dc);
+    assert_eq!(vw(&g).n_rows(), 2);
+    is(&g, 0, "Offset", "0.000V");
+    assert_eq!(rowv(&g, 1).0, "Load");
+    assert_eq!(g.s.gen().shape, Shape::Dc);
+    // the selection stays inside the two rows; F4 walks Offset -> Load -> Offset
+    g.key(Key::F4);
+    assert_eq!(g.ui.row(&g.s), Row::Load);
+    g.key(Key::F4);
+    assert_eq!(g.ui.row(&g.s), Row::Offset);
+}

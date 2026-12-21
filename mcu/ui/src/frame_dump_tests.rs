@@ -1,0 +1,355 @@
+//! Tests of fpgamap::glass::frame_dump over the ui screens (the dump of the band renderer, host collector vs `Image::render`).
+
+extern crate std;
+use crate::{Code, Frame, HEIGHT, WIDTH};
+use fpgamap::glass::frame_dump::*;
+use fpgamap::spans::{Span, EMPTY, SPAN_COLS};
+use std::string::String;
+use std::vec::Vec;
+
+/// The whole dump as the fw sends it: rows band by band (`draw` once per band), then the span lines, then the end.
+fn dump(draw: fn(&mut Frame), spans: &[[Span; SPAN_COLS]; 2], progress: Option<u8>, refs: u8) -> Vec<u8> {
+    dump_lanes(draw, spans, None, progress, refs)
+}
+
+/// `dump` with the six `S 3` lines of span lane 2 after the two channel lanes (fw pass/screen frame_dump, caps span3).
+fn dump_lanes(
+    draw: fn(&mut Frame),
+    spans: &[[Span; SPAN_COLS]; 2],
+    lane2: Option<&[Span; SPAN_COLS]>,
+    progress: Option<u8>,
+    refs: u8,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut f = std::boxed::Box::new(Frame::new());
+    let mut sum = 0u32;
+    let mut buf = [0u8; ROW_MAX];
+    for b in 0..crate::BANDS {
+        f.begin(b);
+        draw(&mut f);
+        for y in f.y0()..f.y0() + crate::BAND_ROWS {
+            let n = row(&|x| f.get(x, y).value(), y, &mut buf);
+            sum = sum.wrapping_add(line_sum(&buf[..n]));
+            out.extend_from_slice(&buf[..n]);
+        }
+    }
+    let mut s = [0u8; SPAN_MAX];
+    for ch in 0..2 {
+        for part in 0..SPAN_LINES {
+            let n = span_line(spans, ch, part, &mut s);
+            sum = sum.wrapping_add(line_sum(&s[..n]));
+            out.extend_from_slice(&s[..n]);
+        }
+    }
+    for part in 0..SPAN_LINES {
+        let Some(l2) = lane2 else { break };
+        let n = lane_line(l2, 2, part, &mut s);
+        sum = sum.wrapping_add(line_sum(&s[..n]));
+        out.extend_from_slice(&s[..n]);
+    }
+    let mut e = [0u8; END_MAX];
+    let n = end_line(&End { rows: HEIGHT as u32, sum, progress, refs, lanes_valid: true }, &mut e);
+    out.extend_from_slice(&e[..n]);
+    out
+}
+
+fn collect(text: &[u8]) -> std::boxed::Box<Collector> {
+    let mut c = std::boxed::Box::new(Collector::new());
+    for l in text.split(|&b| b == b'\n') {
+        if c.line(l) {
+            break;
+        }
+    }
+    c
+}
+
+/// A trace pattern: both channels drawn, EMPTY columns, the i8 extremes.
+fn pattern() -> [[Span; SPAN_COLS]; 2] {
+    let mut s = [[EMPTY; SPAN_COLS]; 2];
+    for c in 0..SPAN_COLS {
+        let v = ((c as i32 * 7) % 160) - 80;
+        s[0][c] = Span { top: (v + 3) as i8, bottom: v as i8 };
+        s[1][c] = if c % 37 == 5 { EMPTY } else { Span { top: (40 - v / 2) as i8, bottom: (30 - v / 2) as i8 } };
+    }
+    s[0][0] = Span { top: 127, bottom: -128 };
+    s[0][299] = EMPTY;
+    s
+}
+
+/// Span lane 2 (the Math trace with caps span3): its own pattern, EMPTY every 41st column.
+fn lane2_pattern() -> [Span; SPAN_COLS] {
+    let mut l = [EMPTY; SPAN_COLS];
+    for (c, s) in l.iter_mut().enumerate().filter(|(c, _)| c % 41 != 7) {
+        *s = Span { top: ((c as i32 * 5) % 150 - 60) as i8 + 4, bottom: ((c as i32 * 5) % 150 - 60) as i8 };
+    }
+    l
+}
+
+/// A span3 dump (12 + 6 S lines) is whole, the collector holds lane 2; a two-lane dump (12 S lines, a
+/// non-span3 image: fw sends `lane2` = None) stays whole without it; a partial `S 3` is not a whole dump; the S 3 payload
+/// is in the sum.
+#[test]
+fn three_lane_dump_collects_lane_2() {
+    let (spans, l2) = (pattern(), lane2_pattern());
+    let text = dump_lanes(crate::main_screen::reference, &spans, Some(&l2), None, 0);
+    let c = collect(&text);
+    assert!(c.verdict().is_ok(), "{:?}", c.verdict());
+    assert!(c.has_lane2());
+    assert_eq!((c.spans, c.lane2), (spans, l2));
+    assert_eq!(text.windows(4).filter(|w| *w == b"\nS 3").count(), SPAN_LINES, "six S 3 lines");
+
+
+    let two = collect(&dump(crate::main_screen::reference, &spans, None, 0));
+    assert!(two.verdict().is_ok(), "{:?}", two.verdict());
+    assert!(!two.has_lane2());
+    assert_eq!(two.spans, spans);
+
+    // one S 3 line missing: not whole (Rows), not a silent two-lane picture
+    let at = text.windows(8).position(|w| w == b"S 3 100 ").unwrap();
+    let end = at + text[at..].windows(2).position(|w| w == b"\r\n").unwrap() + 2;
+    let mut cut = text.clone();
+    cut.drain(at..end);
+    let c = collect(&cut);
+    assert!(matches!(c.verdict(), Err(Error::Rows { span_lines: 17, .. })), "{:?}", c.verdict());
+
+    // a flipped S 3 digit: the payload sum catches it
+    let at = text.windows(8).position(|w| w == b"S 3 000 ").unwrap() + 8;
+    let mut flipped = text.clone();
+    flipped[at] = if flipped[at] == b'3' { b'4' } else { b'3' };
+    assert!(matches!(collect(&flipped).verdict(), Err(Error::Sum { .. })));
+}
+
+/// Lane 2 renders under CH1 / CH2, over REF, in palette register 10 (compose.py stage 4), only where the
+/// overlay is the key.
+#[test]
+fn lane_2_draws_in_palette_10_under_the_channels() {
+    use fpgamap::glass::compose::{Layers, NO_REFS};
+    let mut spans = [[EMPTY; SPAN_COLS]; 2];
+    let mut l2 = [EMPTY; SPAN_COLS];
+    l2[10] = Span { top: 20, bottom: 10 };
+    l2[11] = Span { top: 20, bottom: 10 };
+    spans[1][11] = Span { top: 15, bottom: 15 };
+    let l = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: Some(&l2) };
+    let none = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    // plot column 0 = screen x 11, trace y 0 = screen row 119 (compose.rs PLOT_COL0 / CENTRE_ROW)
+    let (px10, px11) = (11 + 10, 11 + 11);
+    let row = |t: i32| (119 - t) as usize;
+    assert_eq!(l.under(px10, row(15)), crate::STOCK_PALETTE[10]);
+    assert_ne!(none.under(px10, row(15)), crate::STOCK_PALETTE[10]);
+    assert_eq!(l.under(px11, row(15)), crate::STOCK_PALETTE[3], "CH2 over lane 2");
+    assert_eq!(l.under(px11, row(12)), crate::STOCK_PALETTE[10]);
+}
+
+/// Every test screen, dumped row by row from the band renderer, decodes to the codes of `Image::render`.
+#[test]
+fn rows_decode_to_the_rendered_codes() {
+    let mut buf = [0u8; ROW_MAX];
+    assert!(ROW_MAX <= 328);
+    for (name, draw) in crate::screens::ALL {
+        let img = crate::tests::image(draw);
+        let mut f = std::boxed::Box::new(Frame::new());
+        for b in 0..crate::BANDS {
+            f.begin(b);
+            draw(&mut f);
+            for y in f.y0()..f.y0() + crate::BAND_ROWS {
+                let n = row(&|x| f.get(x, y).value(), y, &mut buf);
+                assert_eq!(n, ROW_MAX);
+                assert_eq!(&buf[n - 2..n], b"\r\n");
+                let mut codes = [0u8; WIDTH];
+                assert_eq!(decode_row(&buf[..n], &mut codes), Some(y), "{name} row {y}");
+                for (x, c) in codes.iter().enumerate() {
+                    assert_eq!(*c, img.get(x, y).value(), "{name} x {x} y {y}");
+                }
+            }
+        }
+    }
+    // high nibble first: pixels 0 / 1 of a row = the first two digits
+    let mut f = std::boxed::Box::new(Frame::new());
+    f.begin(0);
+    f.set(0, 3, Code::new(0xA));
+    f.set(1, 3, Code::new(0x5));
+    row(&|x| f.get(x, 3).value(), 3, &mut buf);
+    assert_eq!(&buf[..8], b"F 003 a5");
+    let mut codes = [0u8; WIDTH];
+    for bad in [&b"F 00 00"[..], b"X 000 0", &buf[..ROW_MAX - 3]] {
+        assert_eq!(decode_row(bad, &mut codes), None);
+    }
+    for (at, b) in [(10, b'g'), (2, b'2'), (0, b'S')] {
+        let mut wrong = buf;
+        wrong[at] = b; // a non-hex digit / row 243 (with the next line) / not an F tag
+        if at == 2 {
+            wrong[3] = b'4'; // row 243
+        }
+        assert_eq!(decode_row(&wrong, &mut codes), None, "byte {at}");
+    }
+}
+
+/// Span lines round trip, EMPTY spans and the i8 extremes included; malformed lines leave the spans untouched.
+#[test]
+fn span_lines_round_trip() {
+    let s = pattern();
+    let mut got = [[Span { top: 1, bottom: 1 }; SPAN_COLS]; 2];
+    let mut got2 = [Span { top: 1, bottom: 1 }; SPAN_COLS];
+    let mut buf = [0u8; SPAN_MAX];
+    for ch in 0..2 {
+        for part in 0..SPAN_LINES {
+            let n = span_line(&s, ch, part, &mut buf);
+            assert_eq!(n, SPAN_MAX);
+            assert_eq!(decode_span_line(&buf[..n], &mut got, &mut got2), Some((ch, part * SPAN_LINE_COLS)));
+        }
+    }
+    assert_eq!(got, s);
+    assert_eq!(got2, [Span { top: 1, bottom: 1 }; SPAN_COLS], "S 1 / S 2 leave lane 2 alone");
+    // `S 3` = span lane 2 -> lane2, the two channel lanes untouched
+    let l2 = lane2_pattern();
+    for part in 0..SPAN_LINES {
+        let n = lane_line(&l2, 2, part, &mut buf);
+        assert_eq!(decode_span_line(&buf[..n], &mut got, &mut got2), Some((2, part * SPAN_LINE_COLS)));
+    }
+    assert_eq!(got2, l2);
+    assert_eq!(got, s);
+    span_line(&s, 0, 0, &mut buf);
+    assert_eq!(&buf[..12], b"S 1 000 7f80");
+    span_line(&s, 0, 5, &mut buf);
+    assert_eq!(&buf[4..7], b"250");
+    assert_eq!(&buf[SPAN_MAX - 6..SPAN_MAX - 2], b"807f"); // column 299 EMPTY
+    let before = got;
+    let mut bad = buf;
+    bad[2] = b'4';
+    assert_eq!(decode_span_line(&bad, &mut got, &mut got2), None);
+    let mut bad = buf;
+    bad[6] = b'1'; // col0 251
+    assert_eq!(decode_span_line(&bad, &mut got, &mut got2), None);
+    assert_eq!(decode_span_line(&buf[..SPAN_MAX - 4], &mut got, &mut got2), None);
+    assert_eq!(got, before);
+    assert_eq!(got2, l2);
+}
+
+/// The end line round trips; one flipped nibble of an F row or one changed S byte changes the sum (the
+/// collector reports Sum), a missing row is a Rows error, an abort line an Abort.
+#[test]
+fn end_line_and_sum() {
+    let mut e = [0u8; END_MAX];
+    for end in [
+        End { rows: 240, sum: 0xdead_beef, progress: None, refs: 0, lanes_valid: true },
+        End { rows: 240, sum: 0, progress: Some(100), refs: 0xf, lanes_valid: false },
+        End { rows: 7, sum: 1, progress: Some(0), refs: 0x5, lanes_valid: true },
+    ] {
+        let n = end_line(&end, &mut e);
+        assert_eq!(parse_end(&e[..n]), Some(end));
+    }
+    let n = end_line(&End { rows: 240, sum: 0x12ab, progress: Some(42), refs: 0x5, lanes_valid: false }, &mut e);
+    assert_eq!(&e[..n], b"FRAME end rows 240 sum 12ab progress 42 refs 5 lanes 0\r\n");
+    assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress 101 refs 0 lanes 1"), None);
+    assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0 lanes 1 x"), None);
+    assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0 lanes 2"), None);
+    assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0"), None);
+    let n = abort_line(17, &mut e);
+    assert_eq!(&e[..n], b"FRAME abort 17\r\n");
+    assert_eq!(parse_abort(&e[..n]), Some(17));
+
+    let spans = pattern();
+    let text = dump(crate::main_screen::reference, &spans, Some(42), 0x5);
+    let good = collect(&text);
+    let end = good.verdict().expect("whole dump");
+    assert_eq!((end.progress, end.refs), (Some(42), 0x5));
+    assert_eq!(good.spans, spans);
+
+    // flip one nibble of row 100: 'x' -> another digit
+    let at = text.windows(6).position(|w| w == b"F 100 ").unwrap() + 6 + 77;
+    let mut flipped = text.clone();
+    flipped[at] = if flipped[at] == b'3' { b'4' } else { b'3' };
+    assert!(matches!(collect(&flipped).verdict(), Err(Error::Sum { .. })));
+    // one S byte changed
+    let at = text.windows(8).position(|w| w == b"S 2 100 ").unwrap() + 8 + 9;
+    let mut changed = text.clone();
+    changed[at] = if changed[at] == b'0' { b'1' } else { b'0' };
+    assert!(matches!(collect(&changed).verdict(), Err(Error::Sum { .. })));
+    // a missing row
+    let start = text.windows(6).position(|w| w == b"F 017 ").unwrap();
+    let mut missing = text.clone();
+    missing.drain(start..start + ROW_MAX);
+    assert!(matches!(collect(&missing).verdict(), Err(Error::Rows { rows: 239, .. })));
+    // an abort after a cut row; foreign reply lines before the dump are skipped
+    let mut cut = b"KEY SYSTEM menu\r\n".to_vec();
+    cut.extend_from_slice(&text[..start + 100]);
+    cut.extend_from_slice(b"\r\nFRAME abort 17\r\n");
+    assert_eq!(collect(&cut).verdict(), Err(Error::Abort(17)));
+    assert_eq!(collect(&text[..start]).verdict(), Err(Error::NoEnd));
+}
+
+/// Fixture: the dump of screen 0 (all key) with the trace pattern, as the fw would send it; mcu/host
+/// `uirender --frame` renders it and work/main/unit_shot.py's stub run replays it. FRAME_FIXTURE_WRITE=1
+/// rewrites the file.
+#[test]
+fn screen0_fixture() {
+    let text = dump(crate::screens::ALL[0].1, &pattern(), None, 0);
+    assert!(collect(&text).verdict().is_ok());
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/frame_screen0.txt");
+    if std::env::var_os("FRAME_FIXTURE_WRITE").is_some() {
+        std::fs::write(path, &text).unwrap();
+    }
+    let have = std::fs::read(path).expect("fixture (FRAME_FIXTURE_WRITE=1 writes it)");
+    assert!(have == text, "fixture differs: {}", String::from_utf8_lossy(&have[..80.min(have.len())]));
+}
+
+/// Frame-spans (the 15:41 FRAME? failure as a regression test, spans review(d)), form: frame A
+/// uploaded to the span port and shown, the next run starts (own spans cleared), finishes and is uploaded (its
+/// swap pending), a third run starts. The dump made from the shown buffer decodes to the last uploaded frame B (what
+/// the glass shows next), not to the cleared own spans (EMPTY).
+#[test]
+fn dump_of_the_shown_buffer_after_a_run_start_shows_the_last_uploaded_frame() {
+    use fpgamap::span_port::SpanPort;
+    use fpgamap::spans::FrameUpload;
+    let a = pattern();
+    let mut b = a;
+    b.swap(0, 1);
+    let (mut port, mut up) = (SpanPort::bus(), FrameUpload::new());
+    up.start();
+    *up.cur_mut() = a;
+    up.finished(true);
+    assert!(up.pass(&mut port, true).uploaded);
+    port.frame();
+    up.start(); // run 2 start: own spans cleared
+    assert_eq!(*up.cur(), [[EMPTY; SPAN_COLS]; 2]);
+    *up.cur_mut() = b; // run 2 finished ...
+    assert_ne!(b, a);
+    up.finished(true);
+    assert!(up.pass(&mut port, true).uploaded); // ... uploaded: its swap pending
+    up.start(); // run 3 starts
+    assert!(!up.pass(&mut port, true).ran);
+    port.frame();
+    let c = collect(&dump(crate::screens::ALL[0].1, up.shown(), None, 0));
+    assert!(c.verdict().is_ok());
+    assert_eq!(c.spans, b, "the dump shows the last uploaded frame");
+    assert_eq!(c.spans, port.front_spans(), "= the shown spans");
+    assert_ne!(c.spans, *up.cur(), "not the cleared own spans");
+}
+
+/// Unitfix opaque overlay over the whole plot with non-EMPTY spans renders no trace pixel (S lines show only
+/// under key pixels; DMM/GEN screens cover the plot).
+#[test]
+fn opaque_plot_hides_the_spans() {
+    use fpgamap::glass::compose::{Layers, NO_REFS};
+    use fpgamap::glass::code_rgb565;
+    fn opaque(f: &mut Frame) {
+        for y in f.y0()..f.y0() + crate::BAND_ROWS {
+            for x in 0..WIDTH {
+                f.set(x, y, Code::new(2));
+            }
+        }
+    }
+    let spans = pattern();
+    assert!(spans[0].iter().any(|s| *s != EMPTY) && spans[1].iter().any(|s| *s != EMPTY));
+    let c = collect(&dump(opaque, &spans, None, 0));
+    assert!(c.verdict().is_ok());
+    let layers = Layers { spans: &c.spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    let traces = [crate::STOCK_PALETTE[2], crate::STOCK_PALETTE[3]];
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let px = layers.pixel(c.image.get(x, y), x, y);
+            assert_eq!(px, code_rgb565(2).unwrap(), "({x},{y})");
+            assert!(!traces.contains(&px), "trace pixel at ({x},{y})");
+        }
+    }
+}

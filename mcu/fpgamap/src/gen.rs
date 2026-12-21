@@ -1,0 +1,775 @@
+//! Signal generator output sequences over the register bus (FPGA contract docs/29-generator-design + docs/42-gen): the
+//! table upload (`apply`, `Upload`), retune, stop and the modulation writes (`modulate`, `mod_hw`, `mod_trigger`). The output model
+//! (calibration record, settings, register values, shape tables, built-in waveforms, the file-preview table `TablePreview`,
+//! the upload point / clean-jump rule `point`) is `scope_core::gen`, the pure modulation steps (`mod_step` / `burst_regs`)
+//! are `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this file writes the `Bus`.
+
+pub use scope_core::gen::*;
+pub use scope_core::gen_mod::*;
+use crate::{regs, Bus};
+
+/// Generator on with a setting: off while the table loads, then the settings, then on. One blocking call (Pulse 460 ms,
+/// a built-in arbitrary shape 300 ms, Ramp 12 ms); the fw writes built-in tables over passes with
+/// `Upload::render` instead and ends in the same table and register state. This stays the reference of that equality.
+pub fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen) -> GenRegs {
+    debug_assert!(g.shape.file_slot().is_none(), "a file slot is loaded (files::arb), not rendered");
+    let r = regs(cal, g);
+    let f = g.f_clamped();
+    bus.set(regs::GEN_ON, 0);
+    // interface v3 table upload (docs/46 §4): pointer 0, then per point its gen_jump just before its gen_data (+1 each)
+    bus.set_ptr(regs::GEN_PTR, 0);
+    // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
+    let sampler = Sampler::new(g.shape, f);
+    for k in 0..POINTS {
+        let (d, j) = point(|i| sampler.at(i), k);
+        write_point(bus, d, j);
+    }
+    write_settings(bus, &r);
+    bus.set(regs::GEN_OUTPUT, 1); // 1 = output connected
+    bus.set(regs::GEN_ON, 1);
+    r
+}
+
+/// Table points one `Upload::render` slice writes (one pass of a built-in table's upload).
+pub const RENDER_POINTS: usize = 4;
+/// Samples of one `Upload::render` slice.
+pub const RENDER_SAMPLES: usize = RENDER_POINTS * 8;
+
+/// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in RAM: only the
+/// 9-sample window `point` needs. Same words as `apply` (per point gen_jump just before gen_data), other order: pointer
+/// 0, a placeholder at point 0, points 1..1023 as their segment's last sample arrives, then (the point address wraps
+/// at 1024, docs/46 gen_data) the real point 0 in `finish`, which needs the last segment (samples 8184..8191, 0).
+#[derive(Clone, Copy)]
+pub struct Upload {
+    /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [8] = sample 0 (the end of the last segment).
+    win: [u16; 9],
+}
+
+impl Default for Upload {
+    fn default() -> Self {
+        Upload::new()
+    }
+}
+
+impl Upload {
+    pub const fn new() -> Upload {
+        Upload { win: [0; 9] }
+    }
+
+    /// Output stopped (gen_on 0, as `apply`), pointer 0, the placeholder at point 0 (overwritten by `finish`).
+    pub fn start<B: Bus>(&mut self, bus: &mut B) {
+        bus.set(regs::GEN_ON, 0);
+        bus.set_ptr(regs::GEN_PTR, 0);
+        write_point(bus, 0, 0);
+    }
+
+    /// Table sample `i` (callers feed i = 0, 1, .. TABLE_LEN - 1 in order) = `v`; at i = 8k (k >= 1) point k is written.
+    pub fn sample<B: Bus>(&mut self, bus: &mut B, i: usize, v: u16) {
+        let r = i % 8;
+        if i == 0 {
+            self.win[8] = v;
+        } else if r == 0 {
+            Self::put(bus, &self.win, i / 8, v);
+        }
+        self.win[r] = v;
+    }
+
+    /// The next slice of a built-in table: samples `at..` (at most `RENDER_SAMPLES` = `RENDER_POINTS`
+    /// points, so one pass's bus writes and sample evaluations are bounded) of `g`'s shape, fed in order as the file
+    /// reader does; returns the next `at` (TABLE_LEN = all fed: `finish` follows). The first slice follows `start`, and
+    /// `finish` ends as `apply` does. `g` must be the same table for every slice of one render.
+    pub fn render<B: Bus>(&mut self, bus: &mut B, g: &Gen, at: usize) -> usize {
+        debug_assert!(g.shape.file_slot().is_none(), "a file slot is loaded (files::arb), not rendered");
+        let sampler = Sampler::new(g.shape, g.f_clamped());
+        let end = (at + RENDER_SAMPLES).min(TABLE_LEN);
+        for i in at..end {
+            self.sample(bus, i, sampler.at(i));
+        }
+        end
+    }
+
+    /// Point `k` of the window (`end` = the segment's last sample, 8k mod TABLE_LEN), gen_jump then gen_data.
+    fn put<B: Bus>(bus: &mut B, win: &[u16; 9], k: usize, end: u16) {
+        let start = (k + POINTS - 1) % POINTS * 8;
+        let (d, j) = point(
+            |x| match (x + TABLE_LEN - start) % TABLE_LEN {
+                8 => end,
+                o => win[o],
+            },
+            k,
+        );
+        write_point(bus, d, j);
+    }
+
+    /// All TABLE_LEN samples fed: point 0 (the address wrapped to 0), then the settings of `g` and, with `on`, the
+    /// output on, as `apply` ends. `on` = false leaves GEN_ON / GEN_OUTPUT untouched: a file load for a generator that
+    /// was off stays off (no on / off blink on the output).
+    pub fn finish<B: Bus>(&mut self, bus: &mut B, cal: &GenCal, g: &Gen, on: bool) -> GenRegs {
+        Self::put(bus, &self.win, 0, self.win[8]);
+        let r = regs(cal, g);
+        write_settings(bus, &r);
+        if on {
+            bus.set(regs::GEN_OUTPUT, 1);
+            bus.set(regs::GEN_ON, 1);
+        }
+        r
+    }
+}
+
+fn write_settings<B: Bus>(bus: &mut B, r: &GenRegs) {
+    bus.set(regs::GEN_BAND_WORD, r.band_word);
+    bus.set(regs::GEN_BAND_REF, r.band_ref);
+    bus.set(regs::GEN_GAIN, r.gain);
+    regs::GEN_PHASE.write(bus, r.phase);
+}
+
+/// One table point (interface v3, docs/46 §4): its gen_jump just before its gen_data (the pointer +1 each).
+fn write_point<B: Bus>(bus: &mut B, data: u16, jump: u8) {
+    bus.set(regs::GEN_JUMP, u16::from(jump));
+    bus.push(regs::GEN_DATA, data);
+}
+
+/// A running generator to a setting with the same table (`same_table`; e.g. arbitrary-wave digit edits): band, offset, gain
+/// and phase step only; the output stays on (no table upload, no off/on gap).
+pub fn retune<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen) -> GenRegs {
+    let r = regs(cal, g);
+    write_settings(bus, &r);
+    r
+}
+
+/// Output stopped (no record needed: before any record lookup); `off` adds the gen-off band levels.
+/// Write the generator band reference code alone (the trimmed gen-off band ref, `GenCal::offset_code`).
+pub fn set_band_ref<B: Bus>(bus: &mut B, code: u16) {
+    bus.set(regs::GEN_BAND_REF, code);
+}
+
+pub fn stop<B: Bus>(bus: &mut B) {
+    bus.set(regs::GEN_ON, 0);
+    bus.set(regs::GEN_OUTPUT, 0); // 0 = disconnected
+}
+
+/// Generator off (the fw's boot / RELOAD state): output off, band PWMs at the record's gen-off values.
+pub fn off<B: Bus>(bus: &mut B, gen_off: &crate::fe::GenOff) {
+    stop(bus);
+    bus.set(regs::GEN_BAND_WORD, gen_off.band_word);
+    bus.set(regs::GEN_BAND_REF, gen_off.band_ref);
+}
+
+
+/// One modulation step on the running generator: GEN_GAIN and / or the phase-step commit only. Band, offset,
+/// table and output rows stay as `apply` / `retune` left them (with gen_mode[2] keep set the phase runs on).
+pub fn modulate<B: Bus>(bus: &mut B, phase_step: Option<u64>, gain: Option<u16>) {
+    if let Some(g) = gain {
+        bus.set(regs::GEN_GAIN, g);
+    }
+    if let Some(p) = phase_step {
+        regs::GEN_PHASE.write(bus, p);
+    }
+}
+
+/// The modulation rows for `m` on the generator `g` (None = output off). Without `caps` (the image has no
+/// gen_mod rows) nothing is written. Burst: gen_burst_count, period lo, period hi first, gen_mode last (the mode
+/// word starts the gate on the new values); Sweep / AM / FM: gen_mode = keep only; Off or output off: gen_mode = 0.
+/// Returns the gen_mode word written (None = nothing written).
+pub fn mod_hw<B: Bus>(bus: &mut B, caps: bool, g: Option<&Gen>, m: &GenMod, trig_toggle: bool) -> Option<u16> {
+    if !caps {
+        return None;
+    }
+    let mode = match g {
+        Some(g) if m.mode == ModMode::Burst => {
+            let r = burst_regs(g, m, trig_toggle);
+            bus.set(regs::GEN_BURST_COUNT, r.count);
+            bus.set(regs::GEN_BURST_PERIOD_LO, r.period_lo);
+            bus.set(regs::GEN_BURST_PERIOD_HI, r.period_hi);
+            r.mode
+        }
+        Some(g) => burst_regs(g, m, false).mode,
+        None => 0,
+    };
+    bus.set(regs::GEN_MODE, mode);
+    Some(mode)
+}
+
+/// One manual burst start: gen_mode with bit [3] = `trig_toggle` (the caller flips it per trigger), the burst
+/// and manual bits kept. Only Burst with the manual start and the caps bit; false = nothing written.
+pub fn mod_trigger<B: Bus>(bus: &mut B, caps: bool, m: &GenMod, trig_toggle: bool) -> bool {
+    if !caps || m.mode != ModMode::Burst || !m.manual() {
+        return false;
+    }
+    bus.set(regs::GEN_MODE, regs::gen_mode::pack(1, 1, 0, u16::from(trig_toggle), u16::from(m.noise())));
+    true
+}
+
+/// The modulation run (8 B, fw `Acquire` holds it; the modulation's only state besides the settings): the
+/// time origin of sweep / AM / FM and the MOD_* bits. The settings `m` are the App's (`GenSettings::modulation`), the
+/// carrier `live` the live output (fw `gen_live`), `loading` = a file load runs (it owns the generator rows).
+#[derive(Default)]
+pub struct ModRun {
+    /// uptime ms of the last hardware sync (`sync`): position 0 of the sweep / AM / FM period.
+    t0_ms: u32,
+    /// MOD_CAPS | MOD_DIRTY | MOD_RUN | MOD_ARMED | MOD_TRIG.
+    flags: u8,
+}
+
+const MOD_CAPS: u8 = 1; // the loaded image has the gen_mod rows (caps [6]); without it no write reaches 0x87 / 0x8A..=0x8C
+const MOD_DIRTY: u8 = 2; // a generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync: the pass syncs
+const MOD_RUN: u8 = 4; // Sweep / AM / FM with the output on: one step per pass
+const MOD_ARMED: u8 = 8; // gen_mode was written non-zero (Off then writes 0 once)
+const MOD_TRIG: u8 = 16; // gen_mode[3] as last written (the manual trigger flips it)
+
+impl ModRun {
+    /// A generator write since the last sync: the pass syncs the modulation rows to the new output state.
+    pub fn dirty(&mut self) {
+        self.flags |= MOD_DIRTY;
+    }
+
+    /// Image load: the image's gen_mod caps bit; every row is at its power-up value (gen_mode 0), the pass syncs.
+    pub fn set_caps(&mut self, has: bool) {
+        self.flags = if has { MOD_CAPS | MOD_DIRTY } else { MOD_DIRTY };
+    }
+
+    /// The loaded image has the gen_mod rows.
+    pub fn caps(&self) -> bool {
+        self.flags & MOD_CAPS != 0
+    }
+
+    /// Once per pass: one flag test unless a sync is due or Sweep / AM / FM runs (Off, output off, Burst and no caps
+    /// bit leave both bits clear after the sync). `cal` = the generator calibration (read only when a step is due).
+    #[inline(always)]
+    pub fn pass<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, cal: impl FnOnce() -> Option<GenCal>, loading: bool, m: &GenMod, ms: u32) {
+        if self.flags & (MOD_DIRTY | MOD_RUN) != 0 {
+            self.service(bus, live, cal, loading, m, ms);
+        }
+    }
+
+    /// The pass's modulation work: the sync after a generator write, then the time-based Sweep / AM / FM step (a pure
+    /// function of ms - t0, so stalled passes resync). Nothing while a file load runs (it owns the generator rows).
+    #[inline(never)]
+    fn service<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, cal: impl FnOnce() -> Option<GenCal>, loading: bool, m: &GenMod, ms: u32) {
+        if loading {
+            return;
+        }
+        if !matches!(m.mode, ModMode::Sweep | ModMode::Am | ModMode::Fm) {
+            self.flags |= MOD_DIRTY; // the mode left the stepped set without a generator write
+        }
+        if self.flags & MOD_DIRTY != 0 {
+            self.sync(bus, live, m, ms);
+        }
+        if self.flags & MOD_RUN == 0 {
+            return;
+        }
+        let (Some(g), Some(cal)) = (live, cal()) else {
+            self.flags &= !MOD_RUN;
+            return;
+        };
+        let s = mod_step(&cal, g, m, ms, self.t0_ms);
+        // AM moves the gain only; Sweep / FM the phase step and the flatness gain
+        modulate(bus, (m.mode != ModMode::Am).then_some(s.phase), Some(s.gain));
+    }
+
+    /// The modulation rows to the output state (`mod_hw`): no caps bit or not this map's image = no write; Off or
+    /// output off = gen_mode 0 once (when armed); Sweep / AM / FM = keep + a new time origin; Burst = count, period,
+    /// then gen_mode (the trigger toggle kept, so a rewrite starts no burst).
+    #[inline(never)]
+    fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
+        let mut f = self.flags & !(MOD_DIRTY | MOD_RUN);
+        let live = live.filter(|_| m.mode != ModMode::Off || m.noise() != 0); // plain mode with noise still writes gen_mode
+        if f & MOD_CAPS == 0 || (live.is_none() && f & MOD_ARMED == 0) || !crate::image::Loaded::read(bus).is_match() {
+            self.flags = f;
+            return;
+        }
+        let trig = f & MOD_TRIG != 0 && m.mode == ModMode::Burst;
+        let word = mod_hw(bus, true, live, m, trig).unwrap_or(0);
+        f &= !(MOD_ARMED | MOD_TRIG);
+        if word != 0 {
+            f |= MOD_ARMED;
+        }
+        if word & GEN_MODE_TRIG != 0 {
+            f |= MOD_TRIG;
+        }
+        if live.is_some() && matches!(m.mode, ModMode::Sweep | ModMode::Am | ModMode::Fm) {
+            f |= MOD_RUN;
+            self.t0_ms = ms;
+        }
+        self.flags = f;
+    }
+
+    /// One manual burst start (gen_mode[3] flipped): only with the caps bit, the output on and Burst with the manual
+    /// start; a pending sync runs first. false = nothing written.
+    #[inline(never)]
+    pub fn trigger<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, loading: bool, m: &GenMod, ms: u32) -> bool {
+        if loading || self.flags & MOD_CAPS == 0 {
+            return false;
+        }
+        if self.flags & MOD_DIRTY != 0 {
+            self.sync(bus, live, m, ms);
+        }
+        let f = self.flags;
+        if f & MOD_ARMED == 0 || live.is_none() || !crate::image::Loaded::read(bus).is_match() {
+            return false;
+        }
+        if !mod_trigger(bus, true, m, f & MOD_TRIG == 0) {
+            return false;
+        }
+        self.flags = f ^ MOD_TRIG;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fpga_model::RegFile;
+    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+
+    fn mg(g_f_hz: u64) -> Gen {
+        Gen { shape: Shape::Sine, f_uhz: g_f_hz * 1_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::HighZ }
+    }
+
+    fn cal() -> GenCal {
+        GenCal::parse(TABLE).unwrap()
+    }
+
+    #[test]
+    fn apply_order() {
+        let c = cal();
+        let mut b = RegFile::default();
+        let r = apply(&mut b, &c, &Gen { load: Load::HighZ, ..Gen::default() });
+        let w = b.writes();
+        let pos = |reg: u8| w.iter().position(|&(x, _)| x == reg).unwrap();
+        let data: std::vec::Vec<u16> = w.iter().filter(|&&(x, _)| x == regs::addr::GEN_DATA).map(|&(_, v)| v).collect();
+        assert_eq!(data.len(), POINTS);
+        assert_eq!((data[0], data[256]), (MID, FULL));
+        assert_eq!(w[..2], [(regs::addr::GEN_ON, 0), (regs::addr::GEN_PTR, 0)]);
+        // per point: gen_jump then gen_data, values = gen::point of the shape's table
+        let s = |i| sample(Shape::Sine, Gen::default().f_uhz, i);
+        for k in 0..POINTS {
+            let (d, j) = point(s, k);
+            assert_eq!(w[2 + 2 * k..4 + 2 * k], [(regs::addr::GEN_JUMP, u16::from(j)), (regs::addr::GEN_DATA, d)], "point {k}");
+        }
+        assert_eq!(w[w.len() - 2..], [(regs::addr::GEN_OUTPUT, 1), (regs::addr::GEN_ON, 1)]);
+        let phase = [regs::addr::GEN_PHASE_LO, regs::addr::GEN_PHASE_MID, regs::addr::GEN_PHASE_HI].map(|x| u64::from(w[pos(x)].1));
+        assert_eq!(phase[0] | phase[1] << 16 | phase[2] << 32, r.phase);
+        assert_eq!(w[pos(regs::addr::GEN_GAIN)].1, 10848);
+        // retune: the same settings without the table and without the off/on gap.
+        let mut t = RegFile::default();
+        assert_eq!(retune(&mut t, &c, &Gen { load: Load::HighZ, ..Gen::default() }), r);
+        let settings = [regs::addr::GEN_BAND_WORD, regs::addr::GEN_BAND_REF, regs::addr::GEN_GAIN, regs::addr::GEN_PHASE_LO, regs::addr::GEN_PHASE_MID, regs::addr::GEN_PHASE_HI];
+        assert_eq!(t.writes().iter().map(|&(x, _)| x).collect::<std::vec::Vec<_>>(), settings);
+        assert_eq!(t.writes(), settings.map(|x| w[pos(x)]));
+        let g = Gen::default();
+        assert!(same_table(&g, &Gen { f_uhz: 5, ampl_mv: 7, ..g }));
+        assert!(!same_table(&g, &Gen { shape: Shape::Ramp { symmetry: 500 }, ..g }));
+        let p = Gen { shape: Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 }, ..g };
+        assert!(!same_table(&p, &Gen { f_uhz: 2_000_000_000, ..p }));
+        let mut b = RegFile::default();
+        off(&mut b, &crate::fe::Cal::parse(TABLE).unwrap().gen_off);
+        assert_eq!(b.writes(), [(regs::addr::GEN_ON, 0), (regs::addr::GEN_OUTPUT, 0), (regs::addr::GEN_BAND_WORD, 0x0A8C), (regs::addr::GEN_BAND_REF, 0x1A7E)]);
+    }
+
+    /// The FPGA table after `writes` (docs/46 section 4, fpga/hds307s/gen_core.py Points): gen_ptr sets the point address
+    /// to 0, gen_jump is one-shot for the next gen_data, gen_data stores (data, jump) at the address, then address + 1
+    /// mod 1024.
+    fn table_of(writes: &[(u8, u16)]) -> std::vec::Vec<Option<(u16, u8)>> {
+        let (mut t, mut at, mut jump) = (std::vec![None; POINTS], 0usize, 0u8);
+        for &(reg, v) in writes {
+            match reg {
+                regs::addr::GEN_PTR => at = 0,
+                regs::addr::GEN_JUMP => jump = v as u8,
+                regs::addr::GEN_DATA => {
+                    t[at] = Some((v, jump));
+                    (at, jump) = ((at + 1) % POINTS, 0);
+                }
+                _ => {}
+            }
+        }
+        t
+    }
+
+    /// Wrap proof (a): the streamed upload (placeholder, points 1..1023, point 0 through the address wrap)
+    /// leaves every stored point and jump flag equal to `point` over the same samples, and ends as `apply` does.
+    #[test]
+    fn streamed_upload_wraps_to_point_0() {
+        let c = cal();
+        let g = Gen { load: Load::HighZ, ..Gen::default() };
+        let stair = |i: usize| [0u16, 3000, 16383, 9000][(i * 7 / TABLE_LEN) % 4];
+        let sine = |i| sample(Shape::Sine, 1_000_000, i);
+        let square = |i| sample(Shape::Square { duty: 500 }, 1_000_000, i);
+        for s in [&stair as &dyn Fn(usize) -> u16, &sine, &square] {
+            let mut b = RegFile::default();
+            let mut u = Upload::new();
+            u.start(&mut b);
+            for i in 0..TABLE_LEN {
+                u.sample(&mut b, i, s(i));
+            }
+            let r = u.finish(&mut b, &c, &g, true);
+            let w = b.writes();
+            assert_eq!(w[..4], [(regs::addr::GEN_ON, 0), (regs::addr::GEN_PTR, 0), (regs::addr::GEN_JUMP, 0), (regs::addr::GEN_DATA, 0)]);
+            assert_eq!(w.iter().filter(|&&(x, _)| x == regs::addr::GEN_DATA).count(), POINTS + 1);
+            // points 1..1023 in order, then point 0 last
+            for k in 1..POINTS {
+                let (d, j) = point(s, k);
+                assert_eq!(w[2 + 2 * k..4 + 2 * k], [(regs::addr::GEN_JUMP, u16::from(j)), (regs::addr::GEN_DATA, d)], "point {k}");
+            }
+            let (d0, j0) = point(s, 0);
+            assert_eq!(w[2 + 2 * POINTS..4 + 2 * POINTS], [(regs::addr::GEN_JUMP, u16::from(j0)), (regs::addr::GEN_DATA, d0)]);
+            let t = table_of(&w);
+            for k in 0..POINTS {
+                assert_eq!(t[k], Some(point(s, k)), "stored point {k}");
+            }
+            // the same table and the same settings tail as apply of a shape with these samples
+            assert_eq!(w[w.len() - 2..], [(regs::addr::GEN_OUTPUT, 1), (regs::addr::GEN_ON, 1)]);
+            assert_eq!(r, regs(&c, &g));
+        }
+        // the shapes' tables equal apply's (same table model)
+        let mut a = RegFile::default();
+        apply(&mut a, &c, &g);
+        let mut b = RegFile::default();
+        let mut u = Upload::new();
+        u.start(&mut b);
+        for i in 0..TABLE_LEN {
+            u.sample(&mut b, i, sample(g.shape, g.f_uhz, i));
+        }
+        u.finish(&mut b, &c, &g, true);
+        assert_eq!(table_of(&a.writes()), table_of(&b.writes()));
+        assert_eq!(a.writes()[a.writes().len() - 8..], b.writes()[b.writes().len() - 8..]);
+    }
+
+    /// Every built-in shape fed over slices (`Upload::render`) ends in the table and the registers
+    /// `apply` leaves, and no slice writes more than `RENDER_POINTS` points (one gen_jump + gen_data pair each).
+    #[test]
+    fn rendered_upload_equals_apply() {
+        let c = cal();
+        let mut shapes = std::vec![Shape::Sine, Shape::Square { duty: 300 }, Shape::Ramp { symmetry: 250 }, Shape::Pulse { duty: 500, rise_ns: 40, fall_ns: 100 }];
+        shapes.extend(Arb::ALL.map(Shape::Arb));
+        shapes.extend((0..5).map(Shape::Bits));
+        // a state per register: the last write of every register but the table's own (data / jump / pointer)
+        let regs_of = |w: &[(u8, u16)]| {
+            let mut m = std::collections::BTreeMap::new();
+            for &(reg, v) in w {
+                if !matches!(reg, regs::addr::GEN_DATA | regs::addr::GEN_JUMP | regs::addr::GEN_PTR) {
+                    m.insert(reg, v);
+                }
+            }
+            m
+        };
+        for shape in shapes {
+            let g = Gen { shape, f_uhz: 1_000_000, load: Load::HighZ, ..Gen::default() };
+            let mut a = RegFile::default();
+            let ra = apply(&mut a, &c, &g);
+            let mut b = RegFile::default();
+            let mut u = Upload::new();
+            u.start(&mut b);
+            let (mut at, mut slices, mut worst) = (0, 0, 0);
+            while at < TABLE_LEN {
+                let n = b.writes().len();
+                at = u.render(&mut b, &g, at);
+                worst = worst.max(b.writes().len() - n);
+                slices += 1;
+            }
+            assert!(worst <= 2 * RENDER_POINTS, "{shape:?}: a slice wrote {worst} words");
+            assert_eq!(slices, POINTS / RENDER_POINTS, "{shape:?}");
+            assert_eq!(u.finish(&mut b, &c, &g, true), ra, "{shape:?}");
+            assert_eq!(table_of(&a.writes()), table_of(&b.writes()), "{shape:?} table");
+            assert_eq!(regs_of(&a.writes()), regs_of(&b.writes()), "{shape:?} registers");
+            // the output goes on only at the end, as in apply
+            let w = b.writes();
+            assert_eq!(w[w.len() - 2..], [(regs::addr::GEN_OUTPUT, 1), (regs::addr::GEN_ON, 1)], "{shape:?}");
+            assert_eq!(w.iter().filter(|&&(x, v)| x == regs::addr::GEN_ON && v == 1).count(), 1);
+        }
+    }
+
+    /// The upload's end with the output off writes point 0 and the settings only: no GEN_ON / GEN_OUTPUT write.
+    #[test]
+    fn streamed_upload_can_end_with_the_output_off() {
+        let (c, g) = (cal(), Gen::default());
+        let (mut b, mut u) = (RegFile::default(), Upload::new());
+        u.start(&mut b);
+        for i in 0..TABLE_LEN {
+            u.sample(&mut b, i, sample(g.shape, g.f_uhz, i));
+        }
+        u.finish(&mut b, &c, &g, false);
+        assert_eq!(b.writes().iter().filter(|&&(reg, _)| reg == regs::addr::GEN_DATA).count(), POINTS + 1, "points 1..1023, then point 0");
+        assert!(!b.writes().iter().any(|&(reg, _)| reg == regs::addr::GEN_OUTPUT));
+        assert!(!b.writes().iter().any(|&(reg, v)| reg == regs::addr::GEN_ON && v == 1));
+    }
+
+
+    /// Bus log: burst writes count, period lo, period hi before gen_mode; Off / output off write gen_mode 0;
+    /// a manual trigger writes gen_mode only, bit [3] flipped with burst + manual kept; Sweep / AM / FM = keep.
+    #[test]
+    fn mod_hw_write_order_and_trigger() {
+        use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
+        let g = mg(10_000);
+        let mut m = GenMod::new();
+        m.mode = ModMode::Burst;
+        m.count = 3;
+        m.set_burst_period_us(1000, g.f_uhz);
+        let mut b = RegFile::default();
+        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(GEN_MODE_BURST));
+        assert_eq!(b.writes(), [(GEN_BURST_COUNT, 3), (GEN_BURST_PERIOD_LO, (125_000u32 & 0xFFFF) as u16), (GEN_BURST_PERIOD_HI, (125_000u32 >> 16) as u16), (GEN_MODE, GEN_MODE_BURST)]);
+        // manual: the trigger toggles bit [3] only, nothing but gen_mode written
+        m.set_manual(true);
+        let mut b = RegFile::default();
+        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(GEN_MODE_BURST | GEN_MODE_MANUAL));
+        assert_eq!(b.writes().last(), Some(&(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL)));
+        let mut t = RegFile::default();
+        assert!(mod_trigger(&mut t, true, &m, true));
+        assert!(mod_trigger(&mut t, true, &m, false));
+        assert_eq!(t.writes(), [(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL | GEN_MODE_TRIG), (GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL)]);
+        // no trigger outside Burst + manual
+        let mut t = RegFile::default();
+        m.set_manual(false);
+        assert!(!mod_trigger(&mut t, true, &m, true));
+        m.set_manual(true);
+        m.mode = ModMode::Sweep;
+        assert!(!mod_trigger(&mut t, true, &m, true));
+        assert!(t.writes().is_empty());
+        // Sweep / AM / FM: gen_mode = keep only
+        for mode in [ModMode::Sweep, ModMode::Am, ModMode::Fm] {
+            m.mode = mode;
+            let mut b = RegFile::default();
+            assert_eq!(mod_hw(&mut b, true, Some(&g), &m, true), Some(GEN_MODE_KEEP));
+            assert_eq!(b.writes(), [(GEN_MODE, GEN_MODE_KEEP)]);
+        }
+        // Off, and any mode with the output off: gen_mode = 0 only
+        m.mode = ModMode::Off;
+        let mut b = RegFile::default();
+        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, true), Some(0));
+        m.mode = ModMode::Burst;
+        assert_eq!(mod_hw(&mut b, true, None, &m, true), Some(0));
+        assert_eq!(b.writes(), [(GEN_MODE, 0), (GEN_MODE, 0)]);
+        // modulate: gain and / or the phase commit, nothing else
+        let mut b = RegFile::default();
+        modulate(&mut b, Some(0x12_3456_789A), Some(777));
+        modulate(&mut b, None, Some(778));
+        modulate(&mut b, Some(5), None);
+        modulate(&mut b, None, None);
+        assert_eq!(b.writes(), [
+            (regs::addr::GEN_GAIN, 777), (regs::addr::GEN_PHASE_LO, 0x789A), (regs::addr::GEN_PHASE_MID, 0x3456), (regs::addr::GEN_PHASE_HI, 0x12),
+            (regs::addr::GEN_GAIN, 778), (regs::addr::GEN_PHASE_LO, 5), (regs::addr::GEN_PHASE_MID, 0), (regs::addr::GEN_PHASE_HI, 0),
+        ]);
+    }
+
+    /// Without the caps bit no write reaches 0x87 / 0x8A / 0x8B / 0x8C, whatever the mode, output or trigger.
+    #[test]
+    fn mod_hw_no_caps_no_writes() {
+        use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
+        let g = mg(10_000);
+        let mut b = RegFile::default();
+        for mode in ModMode::ALL {
+            for manual in [false, true] {
+                let mut m = GenMod::new();
+                m.mode = mode;
+                m.set_manual(manual);
+                for out in [Some(&g), None] {
+                    for trig in [false, true] {
+                        assert_eq!(mod_hw(&mut b, false, out, &m, trig), None);
+                        assert!(!mod_trigger(&mut b, false, &m, trig));
+                    }
+                }
+            }
+        }
+        for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
+            assert_eq!(b.writes_to(r), 0, "0x{r:02X}");
+        }
+        assert!(b.writes().is_empty());
+    }
+
+    /// `apply` never renders a file slot (debug_assert).
+    #[test]
+    #[should_panic(expected = "a file slot is loaded")]
+    fn apply_refuses_a_file_slot() {
+        let cal = GenCal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+        let mut bus = RegFile::default();
+        apply(&mut bus, &cal, &Gen { shape: Shape::File(1), ..Gen::default() });
+    }
+
+    /// The image of this map answers (the sync's and the trigger's image gate, `image::Loaded::read`).
+    fn scope() -> RegFile<fpga_model::Answers> {
+        RegFile::with(fpga_model::Answers::new(&[(regs::addr::FPGA_READY, 1), (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3), (regs::addr::MAP_REV, regs::MAP_REV_V3)]))
+    }
+
+    /// The writes of one `modulate` step.
+    fn step_writes(phase: Option<u64>, gain: Option<u16>) -> std::vec::Vec<(u8, u16)> {
+        let mut b = RegFile::default();
+        modulate(&mut b, phase, gain);
+        b.writes()
+    }
+
+    /// ModRun Sweep / AM: no caps = no access; the first pass after the caps syncs (image gate, gen_mode =
+    /// keep, t0 = now) then steps; later passes step only (mod_step of ms - t0, no image read); a generator write
+    /// (dirty) syncs again with a new t0; AM writes the gain only; no calibration ends the run.
+    #[test]
+    fn modrun_sweep_syncs_then_steps() {
+        use regs::addr::{GEN_MODE, IMAGE_ID};
+        let (c, g) = (cal(), mg(10_000));
+        let mut m = GenMod::new();
+        m.mode = ModMode::Sweep;
+        let (mut r, mut b) = (ModRun::default(), scope());
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 5);
+        assert!(b.log().is_empty() && !r.caps());
+        r.set_caps(true);
+        assert!(r.caps());
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 100);
+        let s = mod_step(&c, &g, &m, 100, 100);
+        assert_eq!(b.writes(), [std::vec![(GEN_MODE, GEN_MODE_KEEP)], step_writes(Some(s.phase), Some(s.gain))].concat());
+        assert_eq!(b.reads_of(IMAGE_ID), 1);
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 350);
+        let s = mod_step(&c, &g, &m, 350, 100);
+        assert_eq!(b.writes(), step_writes(Some(s.phase), Some(s.gain)));
+        assert_eq!(b.reads_of(IMAGE_ID), 0);
+        r.dirty();
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 400);
+        let s = mod_step(&c, &g, &m, 400, 400);
+        assert_eq!(b.writes(), [std::vec![(GEN_MODE, GEN_MODE_KEEP)], step_writes(Some(s.phase), Some(s.gain))].concat());
+        m.mode = ModMode::Am;
+        r.dirty();
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 500);
+        let s = mod_step(&c, &g, &m, 500, 500);
+        assert_eq!(b.writes(), [std::vec![(GEN_MODE, GEN_MODE_KEEP)], step_writes(None, Some(s.gain))].concat());
+        // no calibration: no step, the run ends (the next pass does nothing)
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || None, false, &m, 600);
+        r.pass(&mut b, Some(&g), || -> Option<GenCal> { panic!("no step is due") }, false, &m, 700);
+        assert!(b.log().is_empty());
+    }
+
+    /// ModRun: a file load blocks every pass access; Off (or output off) after an armed run writes gen_mode 0
+    /// once, then nothing; a foreign image gets no write and no run until the next generator write.
+    #[test]
+    fn modrun_loading_off_and_image_gate() {
+        use regs::addr::{GEN_MODE, IMAGE_ID};
+        let g = mg(10_000);
+        let no_step = || -> Option<GenCal> { panic!("no step is due") };
+        let mut m = GenMod::new();
+        m.mode = ModMode::Fm;
+        let (mut r, mut b) = (ModRun::default(), scope());
+        r.set_caps(true);
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 0);
+        assert_eq!(b.writes()[0], (GEN_MODE, GEN_MODE_KEEP));
+        b.clear_log();
+        r.pass(&mut b, Some(&g), no_step, true, &m, 10);
+        assert!(b.log().is_empty());
+        r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 20);
+        assert!(!b.writes().is_empty() && b.writes_to(GEN_MODE) == 0);
+        // Off, then the output off (a generator write, live None): gen_mode 0 once, then no access
+        for (mode, live) in [(ModMode::Off, Some(&g)), (ModMode::Sweep, None)] {
+            m.mode = ModMode::Fm;
+            r.dirty();
+            r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 30); // armed
+            m.mode = mode;
+            r.dirty();
+            b.clear_log();
+            r.pass(&mut b, live, no_step, false, &m, 40);
+            assert_eq!(b.writes(), [(GEN_MODE, 0)]);
+            b.clear_log();
+            r.pass(&mut b, live, no_step, false, &m, 50);
+            assert!(b.log().is_empty());
+        }
+        // a foreign image: the gate reads, nothing is written, no step until a generator write
+        b.rows.answer(IMAGE_ID, 0x1234);
+        r.dirty();
+        b.clear_log();
+        r.pass(&mut b, Some(&g), no_step, false, &m, 60);
+        r.pass(&mut b, Some(&g), no_step, false, &m, 70);
+        assert!(b.writes().is_empty());
+        assert_eq!(b.reads_of(IMAGE_ID), 1);
+    }
+
+    /// The noise level rides on every gen_mode write (gen_mode [6:4]): each mode's word carries it, the manual trigger
+    /// keeps it, output off writes 0, and plain mode (Off) with the output on writes the level alone (and 0 once when it
+    /// returns to 0).
+    #[test]
+    fn noise_level_rides_on_every_gen_mode_write() {
+        use regs::addr::GEN_MODE;
+        let g = mg(10_000);
+        let nl = |k: u16| regs::gen_mode::pack(0, 0, 0, 0, k);
+        let mut m = GenMod::new();
+        m.set_noise(5);
+        for (mode, base) in [(ModMode::Off, 0), (ModMode::Sweep, GEN_MODE_KEEP), (ModMode::Am, GEN_MODE_KEEP), (ModMode::Fm, GEN_MODE_KEEP), (ModMode::Burst, GEN_MODE_BURST)] {
+            m.mode = mode;
+            let mut b = RegFile::default();
+            assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(base | nl(5)), "{mode:?}");
+        }
+        assert_eq!(nl(5), 5 << 4);
+        // the manual trigger keeps burst + manual + level, the toggle set
+        m.mode = ModMode::Burst;
+        m.set_manual(true);
+        let mut b = RegFile::default();
+        assert!(mod_trigger(&mut b, true, &m, true));
+        assert_eq!(b.writes(), [(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL | GEN_MODE_TRIG | nl(5))]);
+        // output off: 0
+        let mut b = RegFile::default();
+        assert_eq!(mod_hw(&mut b, true, None, &m, false), Some(0));
+        // ModRun plain mode: the level alone, a level change writes again, level 0 writes 0 once
+        let (mut r, mut b) = (ModRun::default(), scope());
+        let mut m = GenMod::new();
+        r.set_caps(true);
+        r.pass(&mut b, Some(&g), || None, false, &m, 0);
+        assert_eq!(b.writes_to(GEN_MODE), 0, "no noise, plain: no gen_mode write");
+        for k in [3u16, 7] {
+            m.set_noise(k.into());
+            r.dirty();
+            b.clear_log();
+            r.pass(&mut b, Some(&g), || None, false, &m, 10);
+            assert_eq!(b.writes(), [(GEN_MODE, nl(k))]);
+        }
+        m.set_noise(0);
+        r.dirty();
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || None, false, &m, 20);
+        assert_eq!(b.writes(), [(GEN_MODE, 0)]);
+    }
+
+    /// ModRun Burst: a trigger syncs a pending write first (count, period, gen_mode), then flips gen_mode[3]
+    /// per trigger; a resync keeps the toggle (no burst start); no trigger while loading, without caps, with the
+    /// output off or without the manual start.
+    #[test]
+    fn modrun_burst_trigger_toggles() {
+        use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
+        let g = mg(10_000);
+        let mut m = GenMod::new();
+        m.mode = ModMode::Burst;
+        m.count = 3;
+        m.set_burst_period_us(1000, g.f_uhz);
+        m.set_manual(true);
+        let (mut r, mut b) = (ModRun::default(), scope());
+        assert!(!r.trigger(&mut b, Some(&g), false, &m, 0));
+        assert!(b.log().is_empty());
+        r.set_caps(true);
+        assert!(!r.trigger(&mut b, Some(&g), true, &m, 0));
+        assert!(b.log().is_empty());
+        let (bm, t) = (GEN_MODE_BURST | GEN_MODE_MANUAL, GEN_MODE_TRIG);
+        let br = burst_regs(&g, &m, false);
+        assert!(r.trigger(&mut b, Some(&g), false, &m, 0));
+        assert_eq!(b.writes(), [(GEN_BURST_COUNT, br.count), (GEN_BURST_PERIOD_LO, br.period_lo), (GEN_BURST_PERIOD_HI, br.period_hi), (GEN_MODE, bm), (GEN_MODE, bm | t)]);
+        b.clear_log();
+        assert!(r.trigger(&mut b, Some(&g), false, &m, 1));
+        assert!(r.trigger(&mut b, Some(&g), false, &m, 2));
+        assert_eq!(b.writes(), [(GEN_MODE, bm), (GEN_MODE, bm | t)]);
+        // a resync (generator write) keeps the toggle; the pass then rests
+        r.dirty();
+        b.clear_log();
+        r.pass(&mut b, Some(&g), || -> Option<GenCal> { panic!("no step in Burst") }, false, &m, 3);
+        assert_eq!(b.writes().last(), Some(&(GEN_MODE, bm | t)));
+        b.clear_log();
+        assert!(r.trigger(&mut b, Some(&g), false, &m, 4));
+        assert_eq!(b.writes(), [(GEN_MODE, bm)]);
+        // the output off: the sync writes gen_mode 0, no trigger
+        r.dirty();
+        b.clear_log();
+        assert!(!r.trigger(&mut b, None, false, &m, 5));
+        assert_eq!(b.writes(), [(GEN_MODE, 0)]);
+        // no manual start: the sync writes the rows, no trigger write
+        m.set_manual(false);
+        r.dirty();
+        b.clear_log();
+        assert!(!r.trigger(&mut b, Some(&g), false, &m, 6));
+        assert_eq!(b.writes().last(), Some(&(GEN_MODE, GEN_MODE_BURST)));
+        assert_eq!(b.writes_to(GEN_MODE), 1);
+    }
+}

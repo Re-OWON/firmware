@@ -1,0 +1,325 @@
+//! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the 0xA0-0xA5 read-back,
+//! and the one window-code buffer those readers share. Before, every reader asked the others'
+//! `active()` flags in its own ad-hoc condition; now a reader `claim`s a `Holder` and the take sequences
+//! (`window::take`, `window::take_record`, `start::take_record`, `csv::RecordExport::take`, `take::write_step`,
+//! `phase::measure`) require `&mut Claim`, so a reader that forgot to claim does not compile. A claim is released when
+//! it is dropped.
+//!
+//! The table (`rule`, one row per requester; "refuses" = the claim fails while that holder holds; "preempts" = the
+//! caller aborts that holder first, then claims, as the key / SCPI paths did with `Shadow::abort`; a claim made while a
+//! preempted holder still holds fails like a refusal). Derived from the ad-hoc exclusion the sites had:
+//!
+//! | requester (site)                                   | refused by                               | preempts           |
+//! |----------------------------------------------------|------------------------------------------|--------------------|
+//! | `Screen`   SCPI CHn? (usb_io, scpi_sync csv flag)  | Csv                                      | Shadow, ShadowLoop |
+//! | `Csv`      CSV save (keys.rs, csv_io::request)     | Screen, Csv                              | Shadow, ShadowLoop |
+//! | `Shot`     SHOT save (keys.rs, screen.rs)          | Shot, Csv                                | -                  |
+//! | `RefSave`  REF save waiting (ref_io)               | -                                        | -                  |
+//! | `Shadow`   console SHADOW start / key run          | Screen, Csv                              | Shadow, ShadowLoop |
+//! | `ShadowLoop` loop run (usb_io retry)               | Shadow, ShadowLoop, Screen, Csv, RefSave | -                  |
+//! | `Console`  RTAKE / RDUMP / SHADOW DEPTH            | Screen, Csv, Shadow                      | ShadowLoop         |
+//! | `Scan`     PHASE SCAN / RELOAD / Self-cal Done     | Screen, Csv, Shot                        | Shadow, ShadowLoop |
+//!
+//! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase choice of a start
+//! (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries also query the gate (`refusing`) first
+//! and preempt the shadow before the restart. The window buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the
+//! two refuse each other (host test `window_users_exclude_each_other`).
+//!
+//! The shadow loop (on from boot) ends a run and starts the next one in the same pass, also on a held
+//! record, so a ShadowLoop claim is held at every console dispatch: a Console that it refused got `read-out busy` for
+//! as long as the loop ran (unit: minutes, in RUN and STOP). Console now preempts the loop run as the SCPI screen
+//! read-out does (`claim_preempting`); a console SHADOW single run (`Shadow`) ends by itself and still refuses.
+
+use core::cell::{Cell, UnsafeCell};
+
+/// A reader of the record FIFOs / read-back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Holder {
+    Screen,
+    Csv,
+    Shot,
+    RefSave,
+    Shadow,
+    ShadowLoop,
+    Console,
+    Scan,
+}
+
+/// Every holder, in the order `refusing` reports the first refuser.
+pub const HOLDERS: [Holder; 8] =
+    [Holder::Screen, Holder::Csv, Holder::Shot, Holder::RefSave, Holder::Shadow, Holder::ShadowLoop, Holder::Console, Holder::Scan];
+
+/// What a requester does to a holder that holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// Both may hold.
+    Coexist,
+    /// The claim fails while it holds.
+    Refuse,
+    /// The requester aborts it first (caller), then claims.
+    Preempt,
+}
+
+/// The preempt table (module doc): what `req` does to `held`.
+pub const fn rule(req: Holder, held: Holder) -> Rule {
+    use Holder::*;
+    use Rule::*;
+    match (req, held) {
+        (Screen, Csv) => Refuse,
+        (Screen, Shadow | ShadowLoop) => Preempt,
+        (Csv, Screen | Csv) => Refuse,
+        (Csv, Shadow | ShadowLoop) => Preempt,
+        (Shot, Shot | Csv) => Refuse,
+        (Shadow, Screen | Csv) => Refuse,
+        (Shadow, Shadow | ShadowLoop) => Preempt,
+        (ShadowLoop, Shadow | ShadowLoop | Screen | Csv | RefSave) => Refuse,
+        (Console, Screen | Csv | Shadow) => Refuse,
+        (Console, ShadowLoop) => Preempt,
+        (Scan, Screen | Csv | Shot) => Refuse,
+        (Scan, Shadow | ShadowLoop) => Preempt,
+        _ => Coexist,
+    }
+}
+
+/// Holders that use the window-code buffer.
+const fn owns_window(h: Holder) -> bool {
+    matches!(h, Holder::Screen | Holder::Csv)
+}
+
+const fn bit(h: Holder) -> u16 {
+    1 << h as u8
+}
+
+/// The arbiter and the window-code buffer (~1 KB, a static of the fw: main's frame is 5.2 KB, stack rule).
+pub struct ReadOut {
+    held: Cell<u16>,
+    codes: UnsafeCell<[i8; crate::window::WIN_MAX as usize]>,
+}
+
+impl ReadOut {
+    pub const fn new() -> Self {
+        ReadOut { held: Cell::new(0), codes: UnsafeCell::new([0; crate::window::WIN_MAX as usize]) }
+    }
+
+    /// `h` holds.
+    pub fn is_held(&self, h: Holder) -> bool {
+        self.held.get() & bit(h) != 0
+    }
+
+    /// `h` holds and the table makes `req` refuse it (the gate queries of the scan entries, the key and console
+    /// refusals; the same test as `claim` minus the preempt rows).
+    pub fn blocked_by(&self, req: Holder, h: Holder) -> bool {
+        self.is_held(h) && rule(req, h) == Rule::Refuse
+    }
+
+    /// The first holder that refuses `req` now (`blocked_by`).
+    pub fn refusing(&self, req: Holder) -> Option<Holder> {
+        HOLDERS.into_iter().find(|&h| self.blocked_by(req, h))
+    }
+
+    /// The holder `req` has to abort before it can claim (the first held one the table preempts).
+    pub fn preempts(&self, req: Holder) -> Option<Holder> {
+        HOLDERS.into_iter().find(|&h| self.is_held(h) && h != req && rule(req, h) == Rule::Preempt)
+    }
+
+    /// Claim for `holder`: None while a holder refuses it, one it preempts still holds, or it holds already.
+    pub fn claim(&self, holder: Holder) -> Option<Claim<'_>> {
+        let blocked = HOLDERS.into_iter().any(|h| self.is_held(h) && (h == holder || rule(holder, h) != Rule::Coexist));
+        if blocked {
+            return None;
+        }
+        self.held.set(self.held.get() | bit(holder));
+        Some(Claim { owner: self, holder })
+    }
+
+    /// Claim for `holder` after the holder it preempts (`preempts`) is aborted by `abort` (the caller drops that claim,
+    /// e.g. fw `Shadow::abort` for a loop run); Err(the first holder in the way: a refuser, a preempted one `abort`
+    /// left holding, or `holder` itself) for the busy reply.
+    pub fn claim_preempting(&self, holder: Holder, abort: impl FnOnce(Holder)) -> Result<Claim<'_>, Holder> {
+        if let Some(h) = self.refusing(holder) {
+            return Err(h);
+        }
+        if let Some(h) = self.preempts(holder) {
+            abort(h);
+        }
+        self.claim(holder).ok_or_else(|| self.refusing(holder).or(self.preempts(holder)).unwrap_or(holder))
+    }
+}
+
+impl Default for ReadOut {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl core::fmt::Debug for ReadOut {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "ReadOut({:#06x})", self.held.get())
+    }
+}
+
+/// A held claim; released on drop. The take sequences require `&mut Claim`.
+#[derive(Debug)]
+pub struct Claim<'a> {
+    owner: &'a ReadOut,
+    holder: Holder,
+}
+
+impl<'a> Claim<'a> {
+    pub fn holder(&self) -> Holder {
+        self.holder
+    }
+
+    /// The window-code buffer (Screen and Csv claims only: the table keeps the two apart).
+    pub fn codes(&mut self) -> &mut [i8; crate::window::WIN_MAX as usize] {
+        assert!(owns_window(self.holder), "{:?} has no window buffer", self.holder);
+        // SAFETY: only a Screen or Csv claim gets here, they refuse each other and a holder claims once, so this is the
+        // only live claim with the buffer; the returned `&mut` is tied to this `&mut self`, as every `view` slice is
+        // to a `&self` of it, so neither outlives the claim nor overlaps the other (main loop only, no interrupts).
+        unsafe { &mut *self.owner.codes.get() }
+    }
+
+    /// The first `n` codes written through `codes` (the CSV save's rows, the SCPI reply of a screen read-out), borrowed
+    /// from this claim: no `codes` call and no release while the slice lives.
+    pub fn view(&self, n: usize) -> &[i8] {
+        assert!(owns_window(self.holder), "{:?} has no window buffer", self.holder);
+        // SAFETY: as `codes` (this claim owns the buffer, no other claim can write it); the slice borrows `self`, so
+        // `codes` (`&mut self`) and the release (drop) of this claim wait for its end.
+        unsafe { &(&*self.owner.codes.get())[..n] }
+    }
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        self.owner.held.set(self.owner.held.get() & !bit(self.holder));
+    }
+}
+
+/// A fresh arbiter that lives for the program (host tests).
+#[cfg(any(test, feature = "test-support"))]
+pub fn leaked() -> &'static ReadOut {
+    std::boxed::Box::leak(std::boxed::Box::new(ReadOut::new()))
+}
+
+/// A claim of `holder` on a fresh arbiter (host tests of take sequences).
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_claim(holder: Holder) -> Claim<'static> {
+    leaked().claim(holder).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::vec::Vec;
+
+    /// Every (requester, holder) pair: the claim result is the table row; a holder with its claim dropped is free again.
+    #[test]
+    fn every_holder_pair() {
+        for req in HOLDERS {
+            for held in HOLDERS {
+                let ro = ReadOut::new();
+                let first = ro.claim(held).unwrap();
+                let second = ro.claim(req);
+                let expect_ok = req != held && rule(req, held) == Rule::Coexist;
+                assert_eq!(second.is_some(), expect_ok, "{req:?} while {held:?} holds");
+                drop(second);
+                assert_eq!(ro.refusing(req), (rule(req, held) == Rule::Refuse).then_some(held));
+                assert_eq!(ro.blocked_by(req, held), rule(req, held) == Rule::Refuse);
+                assert_eq!(ro.preempts(req), (req != held && rule(req, held) == Rule::Preempt).then_some(held));
+                drop(first);
+                assert!(ro.claim(req).is_some(), "{req:?} free after {held:?} dropped");
+            }
+        }
+    }
+
+    /// The table, written out (module doc).
+    #[test]
+    fn table_rows() {
+        use Holder::*;
+        let of = |req: Holder, r: Rule| HOLDERS.into_iter().filter(|&h| rule(req, h) == r).collect::<Vec<_>>();
+        assert_eq!(of(Screen, Rule::Refuse), [Csv]);
+        assert_eq!(of(Csv, Rule::Refuse), [Screen, Csv]);
+        assert_eq!(of(Shot, Rule::Refuse), [Csv, Shot]);
+        assert_eq!(of(RefSave, Rule::Refuse), []);
+        assert_eq!(of(Shadow, Rule::Refuse), [Screen, Csv]);
+        assert_eq!(of(ShadowLoop, Rule::Refuse), [Screen, Csv, RefSave, Shadow, ShadowLoop]);
+        assert_eq!(of(Console, Rule::Refuse), [Screen, Csv, Shadow]);
+        assert_eq!(of(Console, Rule::Preempt), [ShadowLoop]);
+        assert_eq!(of(Scan, Rule::Refuse), [Screen, Csv, Shot]);
+        for r in [Screen, Csv, Shadow, Scan] {
+            assert_eq!(of(r, Rule::Preempt), [Shadow, ShadowLoop], "{r:?}");
+        }
+        for r in [Shot, RefSave, ShadowLoop] {
+            assert!(of(r, Rule::Preempt).is_empty(), "{r:?}");
+        }
+    }
+
+    /// The window buffer is shared by Screen and Csv: they never hold together.
+    #[test]
+    fn window_users_exclude_each_other() {
+        let ro = ReadOut::new();
+        let mut c = ro.claim(Holder::Csv).unwrap();
+        assert!(ro.claim(Holder::Screen).is_none());
+        c.codes()[0] = 7;
+        assert_eq!(c.view(1), [7]);
+        drop(c);
+        let mut s = ro.claim(Holder::Screen).unwrap();
+        assert!(ro.claim(Holder::Csv).is_none());
+        s.codes()[1] = -3;
+        assert_eq!(s.view(2), [7, -3]);
+    }
+
+    /// The shadow loop starts its next run in the pass its last one ended, so a loop claim is held at
+    /// every console dispatch. The console read-out (fw console_cmd record.rs `record_dump`) preempts it and gets the
+    /// read-out; before, `ShadowLoop` refused `Console` and RDUMP? answered `read-out busy` for as long as the loop ran.
+    #[test]
+    fn console_read_out_preempts_the_running_loop() {
+        use core::cell::RefCell;
+        let ro = leaked();
+        // the loop run of the pass (pass/shadow.rs pass_usb_loop_run: start after every ended run)
+        let run: RefCell<Option<Claim<'static>>> = RefCell::new(None);
+        for pass in 0..3 {
+            *run.borrow_mut() = Some(ro.claim(Holder::ShadowLoop).expect("the loop restarts"));
+            // the console dispatch of this pass
+            let mut aborted = None;
+            let got = ro.claim_preempting(Holder::Console, |h| {
+                aborted = Some(h);
+                *run.borrow_mut() = None; // Shadow::abort drops the run's claim
+            });
+            assert_eq!(got.as_ref().map(Claim::holder), Ok(Holder::Console), "pass {pass}: RDUMP? gets the read-out");
+            assert_eq!(aborted, Some(Holder::ShadowLoop));
+            assert!(run.borrow().is_none(), "the loop run was aborted");
+        }
+        // a console SHADOW single run and the window users still refuse, named for the busy reply; nothing aborted
+        for held in [Holder::Shadow, Holder::Screen, Holder::Csv] {
+            let ro = ReadOut::new();
+            let _h = ro.claim(held).unwrap();
+            assert_eq!(ro.claim_preempting(Holder::Console, |h| panic!("{h:?} aborted")).err(), Some(held));
+        }
+        // an abort that leaves the loop holding: busy, named
+        let ro = ReadOut::new();
+        let _loop = ro.claim(Holder::ShadowLoop).unwrap();
+        assert_eq!(ro.claim_preempting(Holder::Console, |_| {}).err(), Some(Holder::ShadowLoop));
+    }
+
+    #[test]
+    #[should_panic(expected = "no window buffer")]
+    fn only_window_users_get_the_buffer() {
+        let ro = ReadOut::new();
+        let mut c = ro.claim(Holder::Shot).unwrap();
+        c.codes();
+    }
+
+    /// The scan's claim: refused under the screen wait, the CSV save and the screenshot; coexists with a
+    /// waiting REF save and a console read.
+    #[test]
+    fn scan_claim_under_each_holder() {
+        use Holder::*;
+        for (held, ok) in [(Screen, false), (Csv, false), (Shot, false), (RefSave, true), (Console, true)] {
+            let ro = ReadOut::new();
+            let _held = ro.claim(held).unwrap();
+            assert_eq!(ro.claim(Scan).is_some(), ok, "Scan while {held:?} holds");
+        }
+    }
+}

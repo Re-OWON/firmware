@@ -1,0 +1,3 @@
+# Host workspace (mcu/Cargo.toml note): overrides the parent's thumbv7em build target.
+[build]
+target = "x86_64-unknown-linux-gnu"

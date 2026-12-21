@@ -1,0 +1,49 @@
+# 37 - Streaming stats
+
+Specifies the streaming stats: per channel the signal extremes per read-back tick and a reciprocal frequency counter on
+own Schmitt edges, all on the full-rate `raw` stream (the frequency must not depend on the time base).
+
+- **Code:** `fpga/hds307s/stats.py`.
+- **Verification:** `fpga/verify/stats/verify.sh`.
+- **Stock behaviour it is modelled on:** the stock firmware's readers of the extremes (0x62/0x63/0x65/0x66,
+  0xDA-0xDD) and of the frequency counter (0x41-0x48, 32-bit reads), and ../docs/14 "Measurement registers"
+  (0x65/0x66 = CH2 max/min, +127/-128 on a full ramp); provenance per row in §1 'Src'. The recovered RTL is not stock
+  evidence here.
+- MCU registers: docs/46 §4 rows 0xEF-0xFF (`regmap_v3.STATUS_FIELDS`). Register numbers below are stock word
+  addresses (docs/31), behaviour references: the stock words win_max/win_min = 0x62/0x63 (CH2 0x65/0x66),
+  ext_max/ext_min = 0xDA/0xDB (CH2 0xDC/0xDD), events hi/lo = 0x42/0x41 (CH2 0x44/0x43), ticks hi/lo = 0x46/0x45 (CH2
+  0x48/0x47) are the v3 rows 0xF0-0xF7 (CH2 0xF8-0xFF).
+
+## 1. Contract
+| Item | Rule | Regs | Src |
+|---|---|---|---|
+| samples | `raw` every clock: DUAL lane0 = CH1, lane1 = CH2; SINGLE lane0, lane1 = CH1 n, n+1 (CH2 none) | - | OWN |
+| tick | free 22-bit counter, one-clock tick at 0 (2^22 clocks = 33.6 ms, chosen) | - | OWN |
+| extremes | per channel running signed max/min, restart at the tick; finished values = tick pair (edge level); read-back pair = the loaded record extremes (`load` input), held between loads, init 0; the tick copies into the read-back pair only in scan (0x26 = 1; stock roll window HYPOTHESIS); no sample in the period -> 0 (the firmware computes Vpp = 0x62 - 0x63) | R 0x62/0x63 (CH1 max/min), 0x65/0x66 (CH2), sign-extended 16 bit; R 0xDA/0xDB (CH1 max/min), 0xDC/0xDD (CH2) = the tick pair, every tick, never loaded (stock on the unit: DA/DB follow the input while waiting with the record frozen, 0x62/0x63 hold), sign-extended 16 bit | stock firmware + stock simulation (0x65/0x66) |
+| edge level | per channel from the previous tick period: mid = (max + min) / 2, hysteresis = p2p / 8; p2p < 16 -> no events (HYPOTHESIS: stock = trigger window) | - | OWN |
+| event | Schmitt state set at v > mid + hyst, cleared at v < mid - hyst; event = each set (rising edge); SINGLE: both lanes in order (up to 2 per clock) | - | OWN |
+| snapshot | cmd_stats_snap (v3 0xEF, `cmd.stats_snap`): the strobe registered once, then every read row of both channels copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window; no facade snapshot | W 0xEF; every R row above | OWN (A6) |
+| counter | per channel (chosen): window = 2 ticks (2^23 clocks = 67 ms); the first event starts it, ticks +1 per clock (stops at bit 26), each later event: events + n, last = ticks; window end -> latch {events, last}, restart; no event after the first -> the window extends until one comes or ticks stop (low frequencies); no event at all -> 0 / 0. The firmware computes f = events x 1e9 / (ticks x k) | R 0x41/0x42 CH1 events (26 bit: low / high word), 0x43/0x44 CH2; 0x45/0x46 CH1 ticks (27 bit), 0x47/0x48 CH2 | stock firmware; window OWN |
+The `load` input is driven only by the measurement engine (facade STOCK-COMPAT, docs/31 §12), which no interface-v3
+image contains: in a v3 image the read-back pair changes only through the scan-mode tick copy. Every row the MCU reads
+(docs/46 0xF0-0xFF) is the snapshot of the last cmd_stats_snap (power-up 0): the firmware writes 0xEF, then reads.
+
+## 2. New inside
+- One channel class used twice; the event detector takes 1 or 2 samples per clock (Schmitt state through both lanes in
+  the same clock, 8-bit compares only).
+- Counters 26/27/22 bit on eg4 `carry()`; the levels are registered at the tick (one clock after the extremes latch).
+  The extremes take the clock's samples through one registered reduce stage first; the period boundary is delayed
+  with it.
+
+## 3. Not kept
+Stock event sources (trigger-window crossings, CH1 edge/level mode bit), the alternate CH1/CH2 cycle of the stock unit.
+
+## 4. Verification: `fpga/verify/stats/verify.sh`
+Testbench on the emitted `stats` (full-size tick and window, ~140M clocks): DUAL squares CH1 P=1000 / CH2 P=1250 clocks,
+then SINGLE (CH1 period 1600 samples, CH2 none -> 0 / 0); expected ticks = events x P, events = floor(2^23 / P) or one
+less, extremes in both formats, each read after a cmd_stats_snap. Snapshot rows: (a) every row reads 0 before the first
+strobe; (b) after a strobe the events / ticks / extremes expectations hold; (c) no strobe over two windows (> one
+counter window) while the period changes: every row bit-identical; (d) the next strobe shows the new values; (e) CH1 /
+CH2 periods swapped at every window end, 12 strobes over 4 windows: CH1 and CH2 events + ticks of one strobe belong to
+one window (ticks = events x P for both, both sets seen). Damages that must FAIL: CH1 ticks count 2 per clock; snapshot
+follows live (snapshot enable forced 1: row (c)).

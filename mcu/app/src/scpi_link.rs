@@ -1,0 +1,91 @@
+//! The SCPI front-end: a message's queued `Op`s -> `Command`s in message order, each
+//! the way the key path does it (cold: slow flash by the memory.x `3app9scpi_link` pattern).
+use crate::command::{App, Command, Ports};
+use crate::controls::RemoteEvent;
+use crate::scpi_tree::{Instrument, Mode, Op};
+use ui::menu::UserSettings;
+use ui::refs::RefMenuWrite;
+
+/// What the fw does after the App ops of a message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Applied {
+    /// The first SCPI error of an op.
+    pub failed: Option<scpi::Error>,
+    /// A self-cal start was queued (fw: the System menu action).
+    pub selfcal: bool,
+    /// Manual burst triggers the message asked (`*TRG`, `:FUNCtion:BURSt:TRIGger`; fw: one gen_mode[3] toggle each,
+    /// after the generator op of the message applied).
+    pub gen_trigs: u8,
+    /// A `:DMM` handler changed the DMM state / plan (fw: DMM_UI, DMM_PENDING).
+    pub dmm: bool,
+    /// A setting change waits for RUN on a held record (fw: the note line "Stopped: applies at Run").
+    pub stop_note: bool,
+}
+
+/// The ops of the message `i` just ran, in message order: a running autoset ends first (back to the user's setup
+/// unless the message carries a SetUser); Mode like the Mode key; a pending Trigger Center chord ends silently on a
+/// remote stop or the first setup / menu change; menu values (`menu_synced` = the fw's follow-ups of
+/// a menu change); a SetUser restarts a running acquisition; the generator like gen_key (same table = retune); Run/Stop
+/// to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw handles a running self-cal
+/// before and the self-cal start and the DMM state after (`Applied`).
+pub fn scpi_apply<P: Ports>(
+    app: &mut App,
+    ports: &mut P,
+    i: &mut Instrument,
+    mut menu_synced: impl FnMut(&UserSettings) -> RefMenuWrite,
+    ms: u32,
+) -> Applied {
+    let dmm = core::mem::take(&mut i.dmm_changed);
+    let mut done = Applied { failed: None, selfcal: false, gen_trigs: 0, dmm, stop_note: false };
+    app.stop_note = false;
+    // the tags walked in place, each state tag applying its kind's staged payload (no copy of the queue)
+    let p = i.pending();
+    if p.ops().is_empty() {
+        return done;
+    }
+    let setup = p.ops().contains(&Op::User);
+    let _ = app.apply(Command::AutosetEndRemote { setup }, ports);
+    let mut setup_change_sent = false;
+    for &op in p.ops() {
+        if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
+            setup_change_sent = true;
+            let _ = app.apply(Command::Remote(RemoteEvent::SetupChange), ports);
+        }
+        match op {
+            Op::Menu => {
+                let _ = app.apply(Command::MenuValues(p.menu()), ports);
+                let w = menu_synced(app.settings());
+                app.apply_ref_menu(w);
+            }
+            Op::SelfCal => done.selfcal = true,
+            Op::GenTrig => done.gen_trigs = done.gen_trigs.saturating_add(1),
+            Op::RunStop(stop) => {
+                let _ = app.apply(Command::RunStop { stop }, ports);
+                let event = if stop { RemoteEvent::Stop } else { RemoteEvent::Run };
+                let _ = app.apply(Command::Remote(event), ports);
+            }
+            Op::Autoset => {
+                if app.mode() == Mode::Osc {
+                    let _ = app.apply(Command::Autoset { ms }, ports);
+                }
+            }
+            Op::Mode(m) => {
+                let _ = app.apply(Command::Mode(m), ports);
+            }
+            Op::User => {
+                let _ = app.apply(Command::SetUser(*p.user()), ports);
+            }
+            Op::Segment(k) => {
+                let e = app.apply(Command::SelectSegment { k }, ports).error;
+                done.failed = done.failed.or(e);
+            }
+            Op::Gen => {
+                let e = app.apply(Command::Gen(*p.gen()), ports).error;
+                done.failed = done.failed.or(e);
+            }
+        }
+    }
+    i.clear_pending();
+    done.stop_note = app.take_stop_note();
+    done
+}

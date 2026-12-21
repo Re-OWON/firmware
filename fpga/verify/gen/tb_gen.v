@@ -1,0 +1,357 @@
+// gen (signal generator) block tb (docs/42 §3): emitted `gen` = the outer contract (gen.py: settings hand-over to the
+// DAC domain, table upload, gain, band PWMs) around the gen_core waveform core (gen_core.py; it has no tb of its own, the
+// pattern / ramp / jump rows below exercise it). Rows: power-up mid code (table only, no test sawtooth), a 1024-point
+// upload through gen_ptr (restart) + gen_data words (constant table -> constant code), gen_jump words (the jump
+// rule of mcu/fpgamap/src/gen.rs point() on the held table), gain / gen_on through the settings hand-over, band PWM duty,
+// gen_off pin, the output gate (mid code after 1023 points, the table after point 1023, still the table after a gen_ptr
+// restart; the gate was also status [5] gen_complete until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py
+// gen: settings fields, WS_* stream addresses).
+// S4-5 rows (gen_mode / burst, caps gen_mod; review 2026-12-13-s4-5-gen D4) on a ramp table pat[k] = 16 k + 8 (clean jump
+// into point 0, so the last segment plays flat): burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period exact to
+// the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = the phase sweep runs: 4 samples per
+// cycle auto rows only, no N = 65535),
+// idle code = point 0, manual toggle 0->1 and 1->0 = one burst each, a toggle while running ignored, count 0 = no
+// burst; keep phase (gen_mode [2]): a frequency change mid-cycle and across a phase hi-word boundary plays every clock
+// with the old or the new step only (no phase restart, no mixed step). Expected burst samples = the gen_core Timebase
+// model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at inc = 2^(40-L)), then point 0.
+`timescale 1ns/1ps
+`include "fields.vh"
+module tb_gen;
+  reg clk = 0, dac_clk = 0;
+  reg [`SETTINGS_W-1:0] settings = 0;
+  reg wv = 0; reg [7:0] wa = 0; reg [15:0] wd = 0;
+  wire [13:0] dac; wire [1:0] band; wire gen_off;
+  gen dut(.clk(clk), .rst(1'b0), .dac_clk(dac_clk), .dac_rst(1'b0), .settings(settings),
+    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .dac(dac), .pins__band_pwm(band), .pins__gen_off(gen_off));
+  always #4 clk = ~clk;            // core 125 MHz
+  // dac: default 4.3 ns half period (own rate, CDC exercised); +DAC_HALF=4 +DAC_PHASE=<ns> = the scope's case (same 125 MHz,
+  // static phase; verify.sh sweeps the phase, every phase must pass the uploads)
+  real dac_half = 4.3, dac_phase = 0;
+  initial begin
+    if ($value$plusargs("DAC_HALF=%f", dac_half)) ;
+    if ($value$plusargs("DAC_PHASE=%f", dac_phase)) ;
+    #(dac_phase);
+    forever #(dac_half) dac_clk = ~dac_clk;
+  end
+
+  integer ok = 0, bad = 0, i, n, n2, mn, mx;
+  integer k0, align;                         // arbitrary-pattern check
+  reg [15:0] lfsr = 16'hACE1;
+  reg [13:0] pat [0:1023];
+  integer got [0:2999];
+  integer u, dj; reg [13:0] win [0:8];
+  reg jflag [0:1023];                        // gen_jump sent before point u (segment ending at u is a clean step)
+  reg [8*96-1:0] win_label;
+  reg [13:0] cap [0:8999]; integer off, p, kk, ff, njump, nramp, lo14, hi14;
+  task check(input [255:0] what, input integer got, input integer exp);
+    if (got == exp) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD %0s got %0h exp %0h", what, got, exp); end
+  endtask
+
+  function [13:0] code_of(input [13:0] pins);   // pin order -> code (gen.PIN_OF_BIT)
+    code_of = {pins[11], pins[2], pins[8], pins[3], pins[9], pins[4], pins[12], pins[5], pins[10], pins[6], pins[13],
+               pins[7], pins[1], pins[0]};
+  endfunction
+  wire [13:0] code = code_of(dac);
+  function [13:0] n13(input [13:0] p);   // gain path (gen.py): ((p - 8192) x 0xFFFF) >> 16 (floor) + 8192, offset 0
+    integer t; begin t = ($signed({18'd0, p}) - 8192) * 65535; n13 = (t >>> 16) + 8192; end
+  endfunction
+
+  task send(input [7:0] a, input [15:0] d);
+    begin @(posedge clk); wv <= 1; wa <= a; wd <= d; @(posedge clk); wv <= 0; repeat (14) @(posedge clk); end
+  endtask
+  task restart; begin @(posedge clk); wv <= 1; wa <= `WS_GEN_PTR; wd <= 0; @(posedge clk); wv <= 0; repeat (16) @(posedge clk); end endtask
+  task fill(input [13:0] v); for (u = 0; u < 1024; u = u + 1) pat[u] = v; endtask
+  // gen_jump before a point whose held step from the previous point is >= 64 codes (a fall one less) = clean jump at
+  // position 7 (gen.rs point() on the held table); smooth = no jumps; restart = a gen_ptr stream word
+  task upload_nat(input smooth, input with_restart);
+    begin if (with_restart) restart;
+      for (u = 0; u < 1024; u = u + 1) begin
+        dj = $signed({1'b0, pat[u]}) - $signed({1'b0, pat[(u + 1023) % 1024]});
+        jflag[u] = !smooth && (dj >= 64 || dj <= -65);
+        if (jflag[u]) send(`WS_GEN_JUMP, 16'h000F);
+        send(`WS_GEN_DATA, {2'b00, pat[u]});
+      end
+    end
+  endtask
+  task upload; upload_nat(0, 1); endtask
+  task settle; repeat (120) @(posedge dac_clk); endtask  // word-serial hand-over: one refresh ~90 dac clocks
+
+  // ---- NI10-F3 noise (gen_mode [6:4] noise_lvl): capture stats of `nclk` DAC codes at level `lvl` (settings hand-over done)
+  integer nz_c, nz_sum, nz_min, nz_max, nz_chg, nz_top, nz_bot, nz_prev, nz_i, nz_lim;
+  task noise_cap(input integer lvl, input integer nclk);
+    begin `F_GEN_MODE = lvl << 4; settle; settle;
+      nz_sum = 0; nz_min = 1 << 20; nz_max = -(1 << 20); nz_chg = 0; nz_top = 0; nz_bot = 0; nz_prev = code;
+      for (nz_i = 0; nz_i < nclk; nz_i = nz_i + 1) begin
+        @(posedge dac_clk); nz_c = code;      // integer: signed compares against the start values
+        nz_sum = nz_sum + nz_c; nz_chg = nz_chg + (nz_c != nz_prev); nz_prev = nz_c;
+        nz_min = (nz_c < nz_min) ? nz_c : nz_min; nz_max = (nz_c > nz_max) ? nz_c : nz_max;
+        nz_top = nz_top + (nz_c == 16383); nz_bot = nz_bot + (nz_c == 0);
+      end
+    end
+  endtask
+
+  // ---- S4-5 burst / keep helpers
+  integer tclk = 0; always @(negedge dac_clk) tclk = tclk + 1;   // DAC clock count (period rows; negedge: no race)
+  integer bk, bwait, berr, bfirst, bidle, kd, kg, klast, kknown, knew, kold, kerr, kidx, quick, bprev;
+  function [13:0] ramp_code(input integer k, input integer L);   // sample k of a burst, inc = 2^(40-L), fraction 0
+    ramp_code = n13(16 * (((k << (13 - L)) % 8192) >> 3) + 8);
+  endfunction
+  // one burst: wait <= maxwait clocks for the first non-idle sample (= burst sample 1), then samples 1 .. N 2^L - 1
+  // exact, then `idle` clocks at point 0. tog_at >= 0: flip gen_mode [3] at burst sample tog_at (while running).
+  // Out: bfirst = tclk of sample 1, berr = mismatches (timeout = 1)
+  task burst_run(input integer nc, input integer L, input integer maxwait, input integer idle, input integer tog_at);
+    begin berr = 0; bwait = 0;
+      while (code == ramp_code(0, L) && bwait < maxwait) begin @(posedge dac_clk); bwait = bwait + 1; end
+      if (bwait >= maxwait) begin berr = 1; $display("INFO burst N=%0d L=%0d: no start in %0d clocks", nc, L, maxwait); end
+      else begin
+        bfirst = tclk;
+        for (bk = 1; bk < (nc << L); bk = bk + 1) begin
+          if (bk == tog_at) `F_GEN_MODE = `F_GEN_MODE ^ 4'h8;
+          if (code != ramp_code(bk, L)) begin
+            if (berr < 3) $display("INFO burst N=%0d L=%0d sample %0d: code %0d exp %0d", nc, L, bk, code, ramp_code(bk, L));
+            berr = berr + 1; end
+          @(posedge dac_clk);
+        end
+        for (bk = 0; bk < idle; bk = bk + 1) begin
+          if (code != ramp_code(0, L)) begin
+            if (berr < 3) $display("INFO burst N=%0d L=%0d idle %0d: code %0d", nc, L, bk, code);
+            berr = berr + 1; end
+          @(posedge dac_clk);
+        end
+      end
+    end
+  endtask
+  // index of a ramp code (v = 2 index + 8 even; n13 = v - 1 above 8192); -1 = last segment / not a ramp code
+  function integer idx_of(input [13:0] c);
+    integer v; begin v = c[0] ? c + 1 : c; idx_of = (v < 8 || v >= 16376) ? -1 : (v - 8) / 2; end
+  endfunction
+  // keep phase: `n` clocks at step `old` (table addresses per clock), the phase register set to `newinc` (= `new`
+  // addresses) at clock `at`. Every known index advances by g x old or g x new (g = clocks since the last known one),
+  // never old after new, old + new allowed across one unknown sample; both steps seen
+  task keep_run(input [39:0] newinc, input integer old, input integer new, input integer at, input integer n);
+    begin kerr = 0; kknown = 0; knew = 0; kold = 0; kg = 0;
+      for (i = 0; i < n; i = i + 1) begin
+        if (i == at) `F_GEN_PHASE = newinc;
+        @(posedge dac_clk); kidx = idx_of(code); kg = kg + 1;
+        if (kidx >= 0) begin
+          if (kknown) begin
+            kd = (kidx - klast + 8192) % 8192;
+            if (kd == (kg * old) % 8192 && !knew) kold = kold + 1;
+            else if (kd == (kg * new) % 8192) knew = knew + 1;
+            else if (kg == 2 && kd == old + new && !knew) knew = knew + 1;
+            else begin
+              if (kerr < 3) $display("INFO keep %0d->%0d clock %0d: index %0d -> %0d (%0d clocks)", old, new, i, klast, kidx, kg);
+              kerr = kerr + 1; end
+          end
+          kknown = 1; klast = kidx; kg = 0;
+        end
+      end
+      if (kold < 20 || knew < 20) begin kerr = kerr + 1; $display("INFO keep %0d->%0d: old steps %0d new steps %0d", old, new, kold, knew); end
+    end
+  endtask
+
+  initial begin #40_000_000; $display("BAD watchdog"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+
+  initial begin
+    repeat (20) @(posedge clk);
+    // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
+    `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;
+    n = 0; for (i = 0; i < 4096; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h2000); end
+    check("power-up: no upload yet -> mid code 0x2000", n, 0);
+
+    // ---- upload a constant 0x1234 table (1024 points; one word every 16 core clocks)
+    // output gate: mid code after points 0..1022, the table after point 1023 (gen_on 1, constant table: any phase)
+    fill(14'h1234); restart;
+    for (u = 0; u < 1023; u = u + 1) send(`WS_GEN_DATA, {2'b00, pat[u]});
+    settle; repeat (8) @(posedge clk);
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h2000); end
+    check("output gate closed (mid code) after 1023 points", n, 0);
+    send(`WS_GEN_DATA, {2'b00, pat[1023]}); settle; repeat (8) @(posedge clk);
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h1234); end
+    check("output gate open (table) after point 1023", n, 0);
+    `F_GEN_PHASE = 40'h00_0040_0000; settle; settle;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h1234); end
+    check("table const 0x1234 x 0xFFFF (centred gain; stock gives 0x1233)", n, 0);
+    // a restart (gen_ptr) + 0x2468 replaces the table; the output gate stays open over the restart (sticky)
+    restart; settle; repeat (8) @(posedge clk);
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h1234); end
+    check("output gate still open (table) after a gen_ptr restart", n, 0);
+    fill(14'h2468); upload; settle; settle;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h2467); end
+    check("gen_ptr restarts the upload: table 0x2468", n, 0);
+    // no busy state: gen_data words without gen_ptr after a complete table write go to the wrapped point address 0
+    fill(14'h1111); upload_nat(1, 0); settle; settle;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != n13(14'h1111)); end
+    check("gen_data after a complete table writes from point 0 (wrap)", n, 0);
+    // last segment: point 1023 interpolates to point 0. Ramp pat[k] = 16 k, smooth (no jumps), phase_inc 2^27 (40-bit
+    // phase; 8 interpolation addresses per point) = one table address per dac clock: after point 1023 the codes
+    // are 16368 - 2046 f (f = 0..7), then point 0
+    // (gen_ptr restart mid-table: point 0 first uploaded as 5000, three points rewritten without restart, then a
+    // restart + point 0 = 0; a dead restart puts the 0 at point 3 and point 0 stays 5000)
+    for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16;
+    pat[0] = 14'd5000; upload_nat(1, 1);
+    for (u = 0; u < 3; u = u + 1) send(`WS_GEN_DATA, {2'b00, pat[u]}); restart; send(`WS_GEN_DATA, 16'h0000);
+    `F_GEN_PHASE = 40'h00_0800_0000; settle; settle;
+    align = -1;
+    for (i = 0; i < 9000; i = i + 1) begin
+      @(posedge dac_clk); for (k0 = 0; k0 < 8; k0 = k0 + 1) win[k0] = win[k0 + 1]; win[8] = code;
+      if (i >= 8) begin
+        n = 0; for (k0 = 0; k0 < 9; k0 = k0 + 1) n = n + (win[k0] != n13(k0 < 8 ? 16368 - 2046 * k0 : 0));
+        if (n == 0) align = i;
+      end
+    end
+    check("last segment point 1023 -> point 0 (16368 - 2046 f)", align >= 0, 1);
+    `F_GEN_PHASE = 40'h00_0040_0000; fill(14'h2468); upload; settle; settle;
+    // gain 0x8000 on the constant table: ((0x2468 - 8192) x 0x8000) >> 16 + 8192
+    `F_GEN_GAIN = 16'h8000; settle; settle;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h2234); end
+    check("table 0x2468 x gain 0x8000 = 0x2234", n, 0);
+    `F_GEN_GAIN = 16'hFFFF; settle; settle;
+
+    // ---- arbitrary pattern: a 1024-point table at phase_inc = 2^30 (40-bit phase, 8 interpolation addresses per point)
+    // plays one point per DAC clock; the pattern has full-scale toggles, a one-point impulse and a step (clean jumps) plus pseudo-random points.
+    // Every DAC clock for 3000 clocks: code == point (x gain 0xFFFF, floor) at one fixed alignment.
+    for (i = 0; i < 1024; i = i + 1) begin
+      lfsr = lfsr[0] ? (lfsr >> 1) ^ 16'hB400 : lfsr >> 1;
+      pat[i] = (i >= 100 && i < 116) ? ((i & 1) ? 14'h3FFF : 14'h0000) :   // max-rate toggle
+               (i == 300) ? 14'h3FFF : (i > 290 && i < 310) ? 14'h0000 :    // one-point impulse
+               (i >= 500 && i < 520) ? 14'h0800 : (i >= 520 && i < 540) ? 14'h3800 : lfsr[13:0];   // step
+    end
+    pat[1023] = pat[0]; upload;
+    `F_GEN_PHASE = 40'h00_4000_0000; settle; settle;
+    for (i = 0; i < 3000; i = i + 1) begin @(posedge dac_clk); got[i] = code; end
+    align = -1;
+    for (k0 = 0; k0 < 1024 && align < 0; k0 = k0 + 1) begin
+      n = 0; for (i = 0; i < 3000; i = i + 1) n = n + (got[i] != n13(pat[(k0 + i) % 1024]));
+      if (n == 0) align = k0;
+    end
+    $display("INFO pattern at 2^30: alignment %0d (code[0] %0h)", align, got[0]);
+    check("1024-point pattern at phase_inc 2^30 = one point per DAC clock (3000 clocks)", align >= 0, 1);
+    // jumps: the same table at one address per dac clock (8 addresses per point), 9000 clocks. Find the address offset
+    // where every fraction-0 code = n13(point);
+    // there a jump segment (step position 7) plays its lower point flat for all 8 fractions, any other segment stays
+    // within n13 of its two points; both kinds must occur (non-vacuous). pat[1023] = pat[0]: last segment flat.
+    `F_GEN_PHASE = 40'h00_0800_0000; settle; settle;
+    for (i = 0; i < 9000; i = i + 1) begin @(posedge dac_clk); cap[i] = code; end
+    align = -1;
+    for (off = 0; off < 8192 && align < 0; off = off + 1) begin
+      n = 0; njump = 0; nramp = 0;
+      for (i = 0; i < 9000 && n == 0; i = i + 1) begin
+        p = (off + i) % 8192; kk = p >> 3; ff = p & 7;
+        lo14 = pat[kk]; hi14 = pat[(kk + 1) % 1024];
+        if (ff == 0 || jflag[(kk + 1) % 1024]) n = n + (cap[i] != n13(pat[kk]));
+        else n = n + (cap[i] < n13(lo14 < hi14 ? lo14 : hi14) || cap[i] > n13(lo14 < hi14 ? hi14 : lo14));
+        if (ff == 7 && jflag[(kk + 1) % 1024]) njump = njump + 1;
+        if (ff == 4 && !jflag[(kk + 1) % 1024] && hi14 - lo14 >= 16) nramp = nramp + 1;
+      end
+      if (n == 0) align = off;
+    end
+    $display("INFO jumps: offset %0d, jump segments %0d, rising ramps %0d", align, njump, nramp);
+    check("jumps: clean step at position 7, other segments interpolate in range", align >= 0 && njump > 0 && nramp > 0, 1);
+    `F_GEN_PHASE = 40'h00_0040_0000;
+
+    // ---- gen_on off -> mid-scale
+    `F_GEN_ON = 0; settle; check("gen_on 0", code, 14'h2000);
+    `F_GEN_ON = 1; settle;
+
+    // ---- band PWMs (core): duty over one period 12500; gen_off pin
+    check("gen_off pin while gen_output 1", gen_off, 0);
+    `F_GEN_BAND_WORD = 1250; `F_GEN_BAND_REF = 12499; `F_GEN_OUTPUT = 0; repeat (12510) @(posedge clk);
+    n = 0; n2 = 0;
+    for (i = 0; i < 12500; i = i + 1) begin @(posedge clk); n = n + band[0]; n2 = n2 + band[1]; end
+    check("band word duty", n, 1250); check("band ref duty", n2, 12499); check("gen_off pin while gen_output 0", gen_off, 1);
+
+    // ---- S4-5: burst gate, keep phase (gen_mode, caps gen_mod). Ramp table, clean jump into point 0
+    quick = $test$plusargs("QUICK");
+    for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
+    upload_nat(0, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; settle; settle;
+    // idle: burst on, count 3, period 2^32 (no start in the test) -> point 0
+    `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 32'hFFFF_FFFF; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_MODE = 4'h1;
+    settle; settle;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != n13(8)); end
+    check("burst idle: code = table point 0 (n13(8))", n, 0);
+    // auto bursts: N = 1, 3 at 4 (L = 2) and 1024 (L = 10) samples per cycle; period = N 2^L + 300 clocks, 3 bursts each
+    for (kk = 0; kk < (quick ? 2 : 4); kk = kk + 1) begin     // +QUICK: 4 samples/cycle only
+      n2 = (kk & 1) ? 3 : 1; p = (kk < 2) ? 2 : 10;
+      `F_GEN_MODE = 4'h0; settle; settle;
+      `F_GEN_PHASE = 40'h1 << (40 - p); `F_GEN_BURST_COUNT = n2; `F_GEN_BURST_PERIOD = (n2 << p) + 300; settle; settle;
+      `F_GEN_MODE = 4'h1; settle;
+      n = 0; mn = 0;
+      for (ff = 0; ff < 3; ff = ff + 1) begin
+        burst_run(n2, p, 2 * ((n2 << p) + 300), 250, -1); n = n + berr;
+        if (ff > 0 && bfirst - bprev != (n2 << p) + 300) begin
+          mn = mn + 1; $display("INFO period N=%0d L=%0d: %0d clocks", n2, p, bfirst - bprev); end
+        bprev = bfirst;
+      end
+      $sformat(win_label, "auto burst N=%0d at %0d samples/cycle: exact samples + point 0 after", n2, 1 << p);
+      check(win_label, n, 0);
+      $sformat(win_label, "auto burst N=%0d at %0d samples/cycle: period = %0d DAC clocks", n2, 1 << p, (n2 << p) + 300);
+      check(win_label, mn, 0);
+    end
+    // manual trigger: no burst without a toggle; 0->1 and 1->0 one burst each; count 0 = no burst
+    `F_GEN_MODE = 4'h0; settle; settle;
+    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400; settle; settle;
+    `F_GEN_MODE = 4'h3; settle;
+    n = 0; for (i = 0; i < 3000; i = i + 1) begin @(posedge dac_clk); n = n + (code != n13(8)); end
+    check("manual: no burst without a toggle (period 400 ignored)", n, 0);
+    `F_GEN_MODE = 4'hB; burst_run(3, 2, 400, 3000, -1);
+    check("manual: toggle 0->1 = one burst of 3 cycles, then idle 3000 clocks", berr, 0);
+    `F_GEN_MODE = 4'h3; burst_run(3, 2, 400, 3000, -1);
+    check("manual: toggle 1->0 = one burst of 3 cycles, then idle 3000 clocks", berr, 0);
+    // a toggle while running (sample 40 of 800; arrives within one refresh) is ignored: the burst ends exact, no 2nd
+    `F_GEN_BURST_COUNT = 200; settle; settle;
+    `F_GEN_MODE = 4'hB; burst_run(200, 2, 400, 3000, 40);
+    check("manual: toggle while running ignored (200 cycles exact, no second burst)", berr, 0);
+    `F_GEN_BURST_COUNT = 0; settle; settle;
+    `F_GEN_MODE = `F_GEN_MODE ^ 4'h8;
+    n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != n13(8)); end
+    check("manual: count 0 = no burst on a toggle", n, 0);
+    if (!quick) begin
+      `F_GEN_BURST_COUNT = 16'hFFFF; settle; settle;
+      `F_GEN_MODE = `F_GEN_MODE ^ 4'h8; burst_run(65535, 2, 400, 1000, -1);
+      check("manual: N = 65535 at 4 samples/cycle exact (262140 samples), then point 0", berr, 0);
+    end
+    // keep phase: plain playback (no burst) at 31 addresses per clock, then 33 (phase hi word 0x00 -> 0x01, mid
+    // 0xF800 -> 0x0800), then 35 (mid only); each change mid-cycle at an arbitrary clock
+    `F_GEN_MODE = 4'h4; settle; `F_GEN_PHASE = 40'h00_F800_0000; settle; settle;
+    keep_run(40'h01_0800_0000, 31, 33, 777, 3000);
+    check("keep phase: 31 -> 33 addresses/clock across the hi word: no restart, no mixed step", kerr, 0);
+    keep_run(40'h01_1800_0000, 33, 35, 1234, 3000);
+    check("keep phase: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step", kerr, 0);
+    // ---- NI10-F3: additive noise on a constant table (code 8192 without noise). Level k: every code within
+    // +-(510 >> (7 - k)) + 1 of 8192, the spread uses at least half of that, the mean stays within a quarter of it,
+    // consecutive codes differ at most clocks (successive samples uncorrelated); level 0: every code exactly 8192
+    fill(14'h2000); upload_nat(1, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; `F_GEN_BURST_COUNT = 1; settle; settle;
+    noise_cap(0, 2000);
+    check("noise level 0: 2000 clocks all exactly 8192", (nz_min == 8192) && (nz_max == 8192), 1);
+    for (kk = 1; kk <= 7; kk = kk + 1) begin
+      noise_cap(kk, 2000); nz_lim = (510 >> (7 - kk)) + 1;
+      $sformat(win_label, "noise level %0d: codes within 8192 +- %0d", kk, nz_lim);
+      check(win_label, (nz_min >= 8192 - nz_lim) && (nz_max <= 8192 + nz_lim), 1);
+      $sformat(win_label, "noise level %0d: spread >= %0d (min %0d max %0d)", kk, nz_lim / 2, nz_min, nz_max);
+      check(win_label, (nz_max - nz_min) >= nz_lim / 2, 1);
+      $sformat(win_label, "noise level %0d: mean within %0d of 8192 (sum %0d)", kk, nz_lim / 4, nz_sum - 2000 * 8192);
+      check(win_label, ((nz_sum - 2000 * 8192) / 2000 <= nz_lim / 4) && ((2000 * 8192 - nz_sum) / 2000 <= nz_lim / 4), 1);
+    end
+    $display("INFO noise level 7: min %0d max %0d, %0d of 2000 clocks change", nz_min, nz_max, nz_chg);
+    check("noise level 7: successive codes differ in most clocks (>= 1500 of 2000)", nz_chg >= 1500, 1);
+    // saturation: table at full scale / zero at level 7 (+-510): no wrap, the rails are reached
+    fill(14'h3FFF); upload_nat(1, 1); settle; settle;
+    noise_cap(7, 2000);
+    check("noise level 7 at full scale: saturates at 16383 (no wrap), reaches the rail", (nz_min >= 16383 - 520) && (nz_top > 0), 1);
+    check("noise level 7 at full scale: not every clock on the rail", nz_top < 1990, 1);
+    fill(14'h0000); upload_nat(1, 1); settle; settle;
+    noise_cap(7, 2000);
+    check("noise level 7 at zero: saturates at 0 (no wrap), reaches the rail", (nz_max <= 520) && (nz_bot > 0), 1);
+    // level back to 0 after noise: the burst stream is exact again (clock-for-clock the noise-free stream)
+    for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
+    upload_nat(0, 1); `F_GEN_MODE = 4'h0; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400; settle; settle;
+    `F_GEN_MODE = 4'h3; settle;
+    `F_GEN_MODE = 4'hB; burst_run(3, 2, 400, 3000, -1);
+    check("noise level 0 after noise: manual burst of 3 cycles exact, then point 0", berr, 0);
+    `F_GEN_MODE = 4'h0; settle;
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
+    $finish;
+  end
+endmodule

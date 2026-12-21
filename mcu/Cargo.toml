@@ -1,0 +1,51 @@
+# HDS307S MCU application (Rust, from scratch). Embedded crates only in this workspace;
+# the host crate (UI/logic rendered to PNG) = mcu/host, its own workspace so the target in .cargo/config.toml stays simple.
+[workspace]
+resolver = "2"
+members = ["app", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "ui", "usbd", "usbtmc"]
+
+# SB-C5: usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
+# diff vs upstream = capacity 16 -> 1 (device.rs Config + the language-id buffer 32 -> 2 B, device_builder.rs docs).
+[patch.crates-io]
+usb-device = { path = "vendor/usb-device" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = true        # symbols stay in the ELF only; the flashed .bin carries none
+panic = "abort"
+
+# FLASH-RESERVE D2 (review 2026-12-17-flash-total-low-fable): cold crates at opt-level "z" (size), kept only while
+# stack_frames.sh passes and the total margin gains >= 1500 B.
+[profile.release.package.console]
+opt-level = "z"
+[profile.release.package.scpi]
+opt-level = "z"
+[profile.release.package.files]
+opt-level = "z"
+[profile.release.package.fat]
+opt-level = "z"
+[profile.release.package.settings]
+opt-level = "z"
+[profile.release.package.app]
+opt-level = "z"
+[profile.release.package.dmm]
+opt-level = "z"
+[profile.release.package.usbd-storage]
+opt-level = "z"
+
+[profile.release.package.ui]
+opt-level = "z"
+[profile.release.package.hds307s-fw]
+# FB2-FW-OPTZ: "z" (FS2-FWS had "s": at z the hot path Shadow::poll<FifoIo> ran minsize, no inlining + outliner, the FFT
+# rate cause R1). Each fn instantiated in fw takes fw's level, so the per-sample / per-step path carries
+# #[optimize(speed)] at its definition: fpgamap Shadow::poll, pops::pop_burst / pop_lane / pop_math / pop_pairs /
+# feed_timing, spans::display_lane_at / display_math_piece / display_math_interp, scope_core meas_stream Timing::add_pairs,
+# fw pass_shadow (step loop) and pass_power (loop timing; app::diag must-inline helpers, hot_calls.py --inline).
+# The other per-pass fw fns stay minsize (once per pass): speed on all 24 pass fns cost ~12 KB (trial: total margin 1500 B).
+# The FFT steps (scope_core fft_mcu, own speed marks) build identical at s or z. Total margin 4340 -> 7988 B.
+opt-level = "z"
+[profile.dev]
+opt-level = 1
+panic = "abort"

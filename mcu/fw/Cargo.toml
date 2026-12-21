@@ -1,0 +1,43 @@
+[package]
+name = "hds307s-fw"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)
+dmm = { path = "../dmm" }
+fat = { path = "../fat" }
+files = { path = "../files" }   # the file-save step machines (CSV), host-tested (ARCH-REVIEW-2 D23)
+filereply = { path = "../filereply" }   # files -> console line mapping, host-tested (C12-FW-MAP)
+fpgamap = { path = "../fpgamap" }
+app = { path = "../app" }   # the application layer (crate mcu/app)
+settings = { path = "../settings" }
+ui = { path = "../ui" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = { version = "0.7", features = ["paint-stack"] }   # stack high-water mark (console LOOP?)
+gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303", "rt"] }
+usbd = { path = "../usbd" }   # own GD32F303 USBD bus driver (from stm32-usbd 0.8.0), row TMC-EP0-CADENCE
+# control-buffer-256: the configuration descriptor (CDC+IAD, MSC, USBTMC) exceeds the default 128 B control buffer;
+# an overflow there is not stalled by usb-device 0.3.3 (accept_in returns early) = host -110 timeouts.
+usb-device = { version = "0.3.3", features = ["control-buffer-256"] }
+usbd-serial = "0.2.2"
+usbd-storage = { version = "3.0.0", features = ["scsi", "bbb"] }
+scpi = { path = "../scpi" }
+usbtmc = { path = "../usbtmc" }
+
+[features]
+default = ["debug-cmds", "debug-deep"]  # FS2-D10 (user 12-20 "keep Them in"): the deep tail is back in the default image
+# The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = today's
+# command set; `--no-default-features` (keep ui-stock if wanted) builds the image without them.
+debug-cmds = ["console/debug-cmds"]
+# The deep tail of the debug set (the command list and the rule: console/Cargo.toml debug-deep). Default on since FS2-D10
+# (user 12-20 "keep Them in"); `--no-default-features --features debug-cmds` builds without the deep tail. Implies debug-cmds.
+debug-deep = ["debug-cmds", "console/debug-deep"]
+# UI-FRESH: build with the stock-look UI (ui/ui-stock).
+ui-stock = ["ui/ui-stock"]
+
+# FWHOST: host test harness only (pass/host_harness.rs; never in the fw image)
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+fpga-model = { path = "../fpga-model" }
+critical-section = "1"   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)

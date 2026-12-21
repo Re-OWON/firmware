@@ -1,0 +1,283 @@
+// compose (compositor) block tb (docs/39 §4): emitted `compose`; the tb uploads palette, overlay (overlay_data 0x01),
+// REF 0/1 (ref_data 0x72, ref rows 0x73-0x7B), progress bar (0x7D) and the live spans as the MCU does (span_ptr 0x68,
+// span_data 0x69 on the write stream; cmd_span_swap 0x6A = command span_swap), then compares every DE pixel of one LCD frame and the 1920 words of one screenshot with the
+// docs/39 §1 model. Span rows (docs/39 §4): (a) one pointer write + 600 data words fill both lanes (lane crossing at
+// column 299), shown from the next frame start; (b) span_pending = 1 from the strobe until the swap, span_swap one clock
+// per swap at a frame start; (c) a second 0x6A while pending changes nothing (one swap, the same picture); (d) the next
+// pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
+// column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
+// for overlay_ptr 19200, ref_ptr 1200, span_ptr column 300 and lane 3, not for 19199 / 1199 / 299 nor a full overlay upload.
+`timescale 1ns/1ps
+`include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
+module tb_compose;
+  reg clk = 0, lcd_clk = 0;
+  reg [`SETTINGS_W-1:0] settings = 0;
+  reg [`CMD_W-1:0] cmd = 0;
+  reg xy = 0, xyw = 0, xyb = 0, xy_m = 0; reg [15:0] xya = 0;
+  reg wv = 0, pop = 0; reg [7:0] wa = 0; reg [15:0] wd = 0;
+  wire frame, shot_valid, hs, vs, de, span_swap, stream_overrun; wire [15:0] shot_data, rgb;
+  wire [`STATUS_W-1:0] status;
+  wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows 0x0E / 0xA4
+  compose dut(.clk(clk), .rst(1'b0), .lcd_clk(lcd_clk), .lcd_rst(1'b0),
+    .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
+    .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot__pop(pop), .shot__data(shot_data),
+    .shot__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
+    .settings(settings), .cmd(cmd), .status(status),
+    .span_swap(span_swap), .stream_overrun(stream_overrun));
+  always #4 clk = ~clk;          // core
+  always #20 lcd_clk = ~lcd_clk; // lcd (faster than 6.49 MHz: same clock counts, shorter sim)
+
+  // settings record (fields.vh): palette_0..13 and ref first/last pairs are contiguous -> indexed by their first field
+  `define PAL(i)   settings[`F_PALETTE_0_LSB + 16 * (i) +: 16]
+  `define REF_P(n) settings[`F_REF_FIRST_0_LSB + 9 * (n) +: 9]   // n = 2 x slot + (0 first, 1 last)
+  localparam SHOT_START = 35620;               // row 111 col 100: crosses the progress bar rows (not in the shot)
+
+  // ---- model (docs/39 §1) -------------------------------------------------------------------------------------------
+  function [3:0] code_at(input integer c, input integer r);
+    code_at = (((c / 40) + (r / 30)) % 3 == 0) ? (c + r) % 16 : 0;
+  endfunction
+  function [15:0] pal(input [3:0] code);
+    pal = code == 1 ? 16'hFFFF : code < 3 ? 16'h0000 : 16'h1000 + 16'h0111 * (code - 3);
+  endfunction
+  function integer r_top(input integer ch, input integer c);     // MCU spans (c = column + pass shift)
+    r_top = ch == 0 ? (c % 60) - 30 + 3 : ch == 1 ? 10 - (c % 50) + 6 : (c % 45) - 22 + 9;
+  endfunction
+  function integer r_bot(input integer ch, input integer c);
+    r_bot = ch == 0 ? (c % 60) - 30 : ch == 1 ? 10 - (c % 50) : (c % 45) - 22;
+  endfunction
+  function ch_empty(input integer c);
+    ch_empty = c % 37 == 0;
+  endfunction
+  function [15:0] ref_word(input integer n, input integer c);
+    begin
+      ref_word[15:8] = n == 0 ? 178 + c % 10 : 70 + c % 15;
+      ref_word[7:0] = n == 0 ? 175 + c % 10 : 68 + c % 15;
+    end
+  endfunction
+  // XY plane: 200 rows x 100 bit columns, bit column = 2 screen columns, box cols 61..260 rows 19..218
+  function xy_dot(input integer pr, input integer pc);
+    xy_dot = (pr + 2 * pc) % 7 == 0 || (pr == 199 && pc == 99);
+  endfunction
+  // the shown span picture `pic`: 1 = pass 1 (shift 0 everywhere), 2 = pass 2 (shift 7), 3 = pass 1 with lane 1
+  // columns 150..299, all of lane 2 and lane 0 columns 0..1 from pass 3 (shift 13: the back buffer held pass 1)
+  integer pic = 1, ok = 0, bad = 0;
+  function integer pic_sh(input integer ch, input integer c);
+    pic_sh = pic == 2 ? 7 : (pic == 3 && ((ch == 1 && c >= 150) || ch == 2 || (ch == 0 && c < 2))) ? 13 : 0;
+  endfunction
+  function [15:0] span_word(input integer ch, input integer c, input integer sh);
+    span_word = ch_empty(c + sh) ? 16'h807F : ((r_top(ch, c + sh) & 255) << 8) | (r_bot(ch, c + sh) & 255);
+  endfunction
+  function [15:0] model(input integer c, input integer r, input bar_on);
+    integer pc, y, refrow, n, q0, q1, q2; reg [15:0] w; reg grid, solid, xt, yt;
+    begin
+      pc = c - 11; y = 119 - r; refrow = 247 - r; solid = 0; q0 = pc + pic_sh(0, pc); q1 = pc + pic_sh(1, pc); q2 = pc + pic_sh(2, pc);
+      grid = c >= 11 && c <= 310 && r >= 19 && r <= 219;
+      if (bar_on && c >= 106 && c <= 210 && r >= 111 && r <= 127)
+        model = (r >= 114 && r <= 124 && c >= 109 && c <= 108 + 50) ? 16'h42F0 :
+                (c >= 108 && c <= 208 && r >= 112 && r <= 125) ? 16'h0001 : 16'h1904;
+      else if (code_at(c, r) != 0) model = pal(code_at(c, r));
+      else if (xy_m && c >= 61 && c <= 260 && r >= 19 && r <= 218 && xy_dot(r - 19, (c - 61) / 2)) model = 16'hA3DF;
+      else if (pc >= 0 && pc < 300 && grid && !ch_empty(q0) && r_bot(0, q0) <= y && y <= r_top(0, q0)) model = pal(5);
+      else if (pc >= 0 && pc < 300 && grid && !ch_empty(q1) && r_bot(1, q1) <= y && y <= r_top(1, q1)) model = pal(6);
+      else if (pc >= 0 && pc < 300 && grid && !ch_empty(q2) && r_bot(2, q2) <= y && y <= r_top(2, q2)) model = pal(13);   // lane 2 = palette_10
+      else begin
+        model = 16'h0000; w = 0;
+        for (n = 0; n < 2; n = n + 1) begin
+          w = ref_word(n, pc);
+          if (pc >= 0 && pc < 300 && grid && pc >= (n ? 100 : 10) && pc <= (n ? 299 : 250)
+              && w[7:0] <= refrow && refrow <= w[15:8]) model = 16'hB9F7;
+        end
+        if (model == 0) begin
+          // stock graticule (as the stock bitstream draws it, ../docs/28): frame 10/311 x 19/220, ticks 2 deep, axes 3 wide, dots
+          xt = c >= 15 && c <= 305 && (c - 10) % 5 == 0; yt = r >= 24 && r <= 214 && (r - 19) % 5 == 0;
+          if (((c == 10 || c == 311) && r >= 19 && r <= 220) || ((r == 19 || r == 220) && c >= 10 && c <= 311)
+              || (xt && (r == 20 || r == 21 || r == 218 || r == 219)) || (yt && (c == 11 || c == 12 || c == 309 || c == 310)))
+            model = 16'h4A69;
+          else if ((xt && r >= 118 && r <= 120) || (yt && c >= 159 && c <= 161)
+                   || (!solid && ((c >= 35 && c <= 285 && (c - 10) % 25 == 0 && yt) || (r >= 44 && r <= 194 && (r - 19) % 25 == 0 && xt))))
+            model = 16'hF81F;
+        end
+      end
+    end
+  endfunction
+
+  // ---- MCU writes ---------------------------------------------------------------------------------------------------
+  task wstream(input [7:0] a, input [15:0] d);
+    begin
+      @(posedge clk) begin wv <= 1; wa <= a; wd <= d; end
+      @(posedge clk) wv <= 0;
+      repeat (18) @(posedge clk);
+    end
+  endtask
+  // span upload as the MCU writes it: span_ptr {lane, column}, then n data words (column + 1, 299 -> next lane 0 -> 1 -> 2 -> 0, column 0)
+  task span_words(input integer lane, input integer col, input integer n, input integer sh);
+    integer j, ln, cc;
+    begin
+      wstream(`WS_SPAN_PTR, lane * 512 + col); ln = lane; cc = col;
+      for (j = 0; j < n; j = j + 1) begin
+        wstream(`WS_SPAN_DATA, span_word(ln, cc, sh));
+        if (cc == 299) begin cc = 0; ln = ln == 2 ? 0 : ln + 1; end else cc = cc + 1;
+      end
+    end
+  endtask
+  // cmd_span_swap (0x6A) as the facade sends it: one clock of command span_swap, then the bus write gap
+  task swap_cmd;
+    begin
+      @(posedge clk) cmd[`C_CMD_SPAN_SWAP] <= 1;
+      @(posedge clk) cmd[`C_CMD_SPAN_SWAP] <= 0;
+      repeat (18) @(posedge clk);
+    end
+  endtask
+  // swap strobe + row (b): pending from the strobe until the swap, the swap within a few lcd clocks of a frame start;
+  // `extra` = a second strobe while pending (row (c))
+  integer n_swap = 0, n_over = 0; realtime t_frame = 0, t_swap = 0; reg pend_drop;
+  always @(frame) t_frame = $realtime;
+  always @(posedge clk) begin if (span_swap) begin n_swap = n_swap + 1; t_swap = $realtime; end
+    if (stream_overrun) n_over = n_over + 1; end
+  task span_swap_row(input extra);
+    integer n0;
+    begin
+      n0 = n_swap; pend_drop = 0;
+      swap_cmd;
+      if (span_pending === 1'b1) ok = ok + 1; else begin bad = bad + 1; $display("BAD span_pending not set after 0x6A"); end
+      if (extra) swap_cmd;                             // (c): while pending, ignored
+      while (n_swap == n0) begin @(posedge clk); #1; if (n_swap == n0 && !span_swap && span_pending !== 1'b1) pend_drop = 1; end
+      repeat (2) @(posedge clk); #1;
+      if (!pend_drop && span_pending === 1'b0) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD span_pending: dropped before the swap %0d / still set after it %0d", pend_drop, span_pending); end
+      @(frame); #1;                                    // the frame toggle of the swap frame start
+      if (t_frame - t_swap < 400 && t_frame - t_swap > -400) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD span_swap at %0t not at a frame start (frame toggle %0t)", t_swap, t_frame); end
+    end
+  endtask
+  task over_row(input [7:0] a, input integer v, input integer exp);
+    integer n0;
+    begin
+      n0 = n_over; wstream(a, v);
+      if (n_over - n0 == exp) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD stream_overrun 0x%h = %0d: %0d pulse clocks, exp %0d", a, v, n_over - n0, exp); end
+    end
+  endtask
+
+  integer i, k, c, r, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
+  reg [15:0] word, exp;
+  reg vs_d = 1, hs_d = 1, capture = 0;
+  // LCD pixel checker: frame = vsync falling edge to the next, pixel index over DE clocks
+  always @(negedge lcd_clk) begin
+    hcount = hcount + 1;
+    if (!hs && hs_d) begin
+      if (capture && hlast != 0 && hcount - hlast != 375) begin bad = bad + 1; $display("BAD hsync period %0d", hcount - hlast); end
+      hlast = hcount;
+    end
+    hs_d = hs;
+    if (!vs && vs_d) begin
+      // frame length 375 x 264 clocks (as stock: 375 clocks per line, 264 lines; docs/39 §1, ../docs/27)
+      if (vlast != 0) begin if (hcount - vlast == 375 * 264) ok = ok + 1;
+        else begin bad = bad + 1; $display("BAD vsync period %0d", hcount - vlast); end end
+      vlast = hcount;
+      if (capture) begin
+        if (idx != 76800) begin bad = bad + 1; $display("BAD frame pixels %0d", idx); end
+        capture = 0; check = 0;
+      end
+      if (check) capture = 1;
+      frames = frames + 1; idx = 0;
+    end
+    vs_d = vs;
+    if (de) begin
+      if (capture) begin
+        exp = model(idx % 320, idx / 320, 1);
+        if (rgb === exp) ok = ok + 1;
+        else begin bad = bad + 1; if (bad < 20) $display("BAD lcd col %0d row %0d got %h exp %h", idx % 320, idx / 320, rgb, exp); end
+      end
+      idx = idx + 1;
+    end
+  end
+
+  initial begin
+    check = 0; idx = 0;
+    for (i = 0; i < 13; i = i + 1) `PAL(i) = 16'h1000 + 16'h0111 * i;
+    `PAL(13) = 16'hF81F; `F_GRID_SOLID = 0;
+    `F_PROGRESS = (50 << 1) | 1;
+    repeat (10) @(posedge clk);
+    // overlay upload, overlay_ptr (0x03): pointer at an arbitrary word (12345), words to 19199, wrap 19199 -> 0, words
+    // 0..12344; band words 8000..8159 first with inverted codes, then rewritten after a pointer write (dirty band)
+    wstream(`WS_OVERLAY_PTR, 12345);
+    for (k = 0; k < 19200; k = k + 1) begin
+      r = (12345 + k) % 19200;
+      for (i = 0; i < 4; i = i + 1)
+        word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320) ^ ((r >= 8000 && r < 8160) ? 4'hF : 4'h0);
+      wstream(`WS_OVERLAY_DATA, word);
+    end
+    if (n_over == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD stream_overrun on a full overlay upload"); end
+    wstream(`WS_OVERLAY_PTR, 8000);
+    for (r = 8000; r < 8160; r = r + 1) begin
+      for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);
+      wstream(`WS_OVERLAY_DATA, word);
+    end
+    // REF 0 / 1 (300 words each), shown REF 0 on columns 10..250, REF 1 on 100..299. ref_ptr (0x70) = slot x 300 +
+    // column: from 150 (slot 0) across the slot end (299 -> slot 1 column 0), then 1199 (slot 3 column 299, not shown)
+    // and the wrap 1199 -> 0 for slot 0 columns 0..149
+    wstream(`WS_REF_PTR, 150);
+    for (c = 150; c < 300; c = c + 1) wstream(`WS_REF_DATA, ref_word(0, c));
+    for (c = 0; c < 300; c = c + 1) wstream(`WS_REF_DATA, ref_word(1, c));
+    wstream(`WS_REF_PTR, 1199);
+    wstream(`WS_REF_DATA, 16'h0000);
+    for (c = 0; c < 150; c = c + 1) wstream(`WS_REF_DATA, ref_word(0, c));
+    `F_REF_SHOW = 3; `REF_P(0) = 10; `REF_P(1) = 250; `REF_P(2) = 100; `REF_P(3) = 299;
+    if (n_over == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD stream_overrun on REF uploads / wraps"); end
+    // (a) live spans: one pointer write + 900 words (lane 0 columns 0..299, crossing to lane 1, then lane 2 at 299), (b) swap strobe
+    span_words(0, 0, 900, 0);
+    span_swap_row(0);
+    @(frame); @(frame);                // the swap frame has passed: check the next whole frame
+    check = 1;
+    wait (capture); wait (!capture);
+    $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
+    // screenshot: 0xA5 = 1, 0xA1 = pixel address, 0xA0 strobe, poll 0xA4, 1920 reads of 0xA3 (pop each)
+    `F_SHOT_ENABLE = 1; `F_SHOT_START = SHOT_START;
+    @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+    @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD 0xA4 ready right after 0xA0"); end
+    wait (shot_ready);   // read row 0xA4 shot_ready (the shot data 0xA3 is the shot FIFO port)
+    for (k = 0; k < 1920; k = k + 1) begin
+      repeat (16) @(posedge clk);
+      exp = model((SHOT_START + k) % 320, (SHOT_START + k) / 320, 0);
+      if (shot_data === exp && shot_valid) ok = ok + 1;
+      else begin bad = bad + 1; if (bad < 40) $display("BAD shot %0d got %h exp %h", k, shot_data, exp); end
+      @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
+    end
+    // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
+    for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
+    @(posedge clk) xyw <= 0;
+    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    $display("INFO xy off ok=%0d bad=%0d", ok, bad);
+    xy = 1; xy_m = 1;
+    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    $display("INFO xy on ok=%0d bad=%0d", ok, bad);
+    xy = 0; xy_m = 0;
+    // (d) pass 2 goes to the other (back) buffer: the shown picture stays pass 1 until its swap
+    span_words(0, 0, 900, 7);
+    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    $display("INFO pass 2 before its swap (pass 1 shown) ok=%0d bad=%0d", ok, bad);
+    // (c) a second strobe while pending: ignored (one swap, pass 2 shown, no swap after it)
+    span_swap_row(1); pic = 2;
+    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    if (n_swap == 2 && span_pending === 1'b0) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD swaps %0d (exp 2), pending %0d after the ignored strobe", n_swap, span_pending); end
+    $display("INFO pass 2 ok=%0d bad=%0d", ok, bad);
+    // (e) pointer in the middle: lane 1 column 150, 452 words (to lane 1 column 299, all of lane 2, then lane 0 columns
+    // 0..1) into the back buffer, which still holds pass 1
+    span_words(1, 150, 452, 13);
+    span_swap_row(0); pic = 3;
+    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    if (n_swap == 3) ok = ok + 1; else begin bad = bad + 1; $display("BAD swaps %0d exp 3", n_swap); end
+    $display("INFO pass 3 (pointer lane 1 column 150) ok=%0d bad=%0d", ok, bad);
+    // (f) stream overrun: a pointer row beyond its stream, one clock; the last value inside never
+    over_row(`WS_OVERLAY_PTR, 19199, 0); over_row(`WS_OVERLAY_PTR, 19200, 1);
+    over_row(`WS_REF_PTR, 1199, 0); over_row(`WS_REF_PTR, 1200, 1);
+    over_row(`WS_SPAN_PTR, 299, 0); over_row(`WS_SPAN_PTR, 300, 1); over_row(`WS_SPAN_PTR, 512 + 299, 0);
+    over_row(`WS_SPAN_PTR, 512 + 300, 1);
+    over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 1);   // lane 2 ok, lane 3 beyond
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
+    $finish;
+  end
+  initial begin #600000000; $display("BAD timeout"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+endmodule

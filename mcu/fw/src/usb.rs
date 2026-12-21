@@ -1,0 +1,120 @@
+//! USB device peripheral (USBD) binding for the own usbd crate (derived from stm32-usbd). The GD32F30x USBD has the
+//! STM32F103 USBFS register block. Facts from the stock app (stock app 0x08021DF4 USB init): USBDPSC = 0b010 (/2.5: 120 MHz -> 48 MHz); the D+ pull-up
+//! is switched by PB1 (push-pull out, set before USBD init, cleared after; low = connected; inferred from the order of
+//! the writes, confirmed on the device: enumerated with this polarity).
+
+use gd32f3::gd32f303 as pac;
+use crate::ports::{PortB, Rcu};
+use pac::interrupt;
+
+/// The USBD block: shared by the bus (main) and the USBD_LP interrupt entry. Packet RAM 512 B, Word16x1 (stock app
+/// packet-RAM read routine 0x080434BC: address = 0x40006000 + offset*2, ldrh with a 4-byte step).
+// static: ISR-shared: the USB peripheral handle used by the USB interrupt and the main loop
+#[cfg(not(test))]
+pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
+/// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
+#[cfg(not(test))]
+pub(crate) type UsbHw = usbd::Mmio;
+// static: static-lifetime (UsbBusT borrows it as &'static, like the target ISR-shared one); FWHOST host test double: no host attached (registers read 0, writes are dropped); built, never polled
+#[cfg(test)]
+pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(HostUsbd);
+#[cfg(test)]
+pub(crate) type UsbHw = HostUsbd;
+/// FWHOST host test double of the USBD block (pass/host_harness.rs builds the USB classes on it, never polls them).
+#[cfg(test)]
+pub(crate) struct HostUsbd;
+#[cfg(test)]
+impl usbd::Hardware for HostUsbd {
+    fn read_register(&self, _offset: usize) -> u16 { 0 }
+    fn write_register(&self, _offset: usize, _value: u16) {}
+    fn read_packet_ram(&self, _address: usize) -> u16 { 0 }
+    fn write_packet_ram(&self, _address: usize, _value: u16) {}
+    fn enable_clock(&self) {}
+    fn startup_delay(&self) {}
+}
+
+/// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz), the stock value.
+const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
+
+/// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is enabled and the block reset.
+fn enable_clock() {
+    let rcu = unsafe { &*pac::RCU::ptr() };
+    cortex_m::interrupt::free(|_| {
+        rcu.cfg0.modify(|_, w| unsafe {
+            w.usbdpsc_1_0().bits(USBDPSC_DIV2_5_LOW_BITS).usbdpsc_2().clear_bit()
+        });
+        rcu.apb1en.modify(|_, w| w.usbden().set_bit());
+        rcu.apb1rst.modify(|_, w| w.usbdrst().set_bit());
+        rcu.apb1rst.modify(|_, w| w.usbdrst().clear_bit());
+    });
+}
+
+/// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us; 120 MHz core -> 240 cycles = 2 us).
+fn startup_delay() {
+    cortex_m::asm::delay(240);
+}
+
+/// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events into the usbd
+/// latches (registers + atomics only; no usb-device or class object here). `UsbDevice::poll` in the main loop reads
+/// the latches (a status ZLP is acknowledged here within the interrupt latency, so a SETUP that
+/// follows within a long main pass is not stored unflagged, variant S, unit log ep0_probe_1211_0818).
+#[cfg(not(test))] // FWHOST: target only
+#[interrupt]
+fn USBD_LP_CAN0_RX0() {
+    USBD.on_interrupt();
+}
+
+/// Unmask the USBD interrupt and enable interrupts (PRIMASK, set by handover `__pre_init`, is cleared here: this is the
+/// app's first interrupt source). Call after the `UsbDevice` build (bus enabled, CTL interrupt enables set) and before
+/// the pull-up attach. Every other NVIC line stays disabled (handover::quiesce_bootloader_state).
+pub fn enable_interrupt() {
+    // SAFETY: the handler only touches the USBD registers and the usbd atomics; no main-loop critical section relies
+    // on PRIMASK staying set (all use interrupt::free / critical_section).
+    unsafe {
+        cortex_m::peripheral::NVIC::unmask(pac::Interrupt::USBD_LP_CAN0_RX0);
+        cortex_m::interrupt::enable();
+    }
+}
+
+const PULL_UP_PIN: u32 = 1;
+const PULL_UP_PIN_MASK: u32 = 1 << PULL_UP_PIN;
+/// Configuration nibble MD = 0b11 (output 50 MHz), CTL = 0b00 (push-pull).
+const PULL_UP_CONFIG: u32 = 0b0011;
+
+/// PB1 = D+ pull-up switch. Set the level before configuring the pin so it never glitches.
+/// PB1 = GPIOB CTL0 bits 7:4, MD = 0b11 (output 50 MHz), CTL = 0b00 (push-pull).
+pub fn pull_up_init_disconnected(rcu: &Rcu, gpiob: &PortB) {
+    rcu.enable_gpiob();
+    gpiob.set_pins(PULL_UP_PIN_MASK);
+    gpiob.set_pin_config(PULL_UP_PIN, PULL_UP_CONFIG);
+}
+
+/// Pull-up on: the host sees the device attach.
+pub fn pull_up_connect(gpiob: &PortB) {
+    gpiob.clear_pins(PULL_UP_PIN_MASK);
+}
+
+/// Pull-up off: the host sees the device detach.
+pub fn pull_up_disconnect(gpiob: &PortB) {
+    gpiob.set_pins(PULL_UP_PIN_MASK);
+}
+
+/// Hold the pull-up released 100 ms (kicking the watchdog before and after) so the host sees a disconnect.
+pub fn hold_detached(kick: &mut dyn FnMut()) {
+    kick();
+    cortex_m::asm::delay(12_000_000);
+    kick();
+}
+
+/// Detach: pull-up off, held released 100 ms (`hold_detached`).
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn detach(gpiob: &PortB, kick: &mut dyn FnMut()) {
+    pull_up_disconnect(gpiob);
+    hold_detached(kick);
+}
+
+/// Detach, then reset the chip (console REBOOT after the reply went out).
+pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut()) -> ! {
+    detach(gpiob, kick);
+    cortex_m::peripheral::SCB::sys_reset();
+}

@@ -1,0 +1,814 @@
+//! Automatic measurements (manual p19) from the MCU's own take of the newest record plus the FPGA reciprocal counter
+//! (docs/46 stats rows 0xEF-0xFF, docs/37). Interface v3 has no FPGA measure engine (docs/46 §3): the levels (extremes,
+//! top / base, exact sum and sum of squares) and the timing (rising edges, widths, 10 % / 90 % edge times) come from
+//! `meas_stream` on the record the shadow loop takes (fw shadow.rs, ../docs/30-take-plan); the FPGA keeps only the
+//! frequency counter (events / ticks, independent of the timebase).
+//! Times of the take are in 1/256 measure steps, one step = one per-channel sample, so the step period is
+//! 1 / Acq::rate_milli_sps. Amplitudes are ADC codes (1 code = 1 screen px, crate::fe::PX_PER_DIV codes per division),
+//! screen-centre relative; level values count from the channel's GND marker (`Setup::ch[c].pos`).
+//! Deviations from stock (judged by visible impact, not bit equality): integer rounding instead of the stock float math.
+use crate::meas_stream::{LevelResult, Sums, TimingResult, SUB};
+
+const FS_PER_MILLI: u64 = 1_000_000_000_000_000; // 1e15: ps x mSa/s
+
+/// One channel's FPGA counter of the last snap_stats (docs/37 'counter').
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatsRaw {
+    /// Rising events in the counter window after the first (26 bit) and clocks from the first to the last (27 bit).
+    pub events: u32,
+    pub ticks: u32,
+}
+
+/// FPGA core clock of the stats counter ticks (docs/37 'counter': f = events x 1e9 / (ticks x 8 ns)).
+pub const COUNTER_CLOCK_HZ: u64 = 125_000_000;
+
+/// Frequency in mHz of the reciprocal counter (stats events / ticks, docs/37: rising events
+/// after the first over the clocks between the first and the last; SINGLE counts both lanes, ticks stay clocks).
+/// Independent of the timebase (window ~67 ms, longer for slow signals); None without two events.
+pub fn counter_milli_hz(s: &StatsRaw) -> Option<u64> {
+    if s.events == 0 || s.ticks == 0 {
+        return None;
+    }
+    // events < 2^26: events x 1.25e11 < 8.4e18 fits u64
+    Some(s.events as u64 * (COUNTER_CLOCK_HZ * 1000) / s.ticks as u64)
+}
+
+/// A take time in 1/256 measure steps -> ps at `rate_milli_sps`; None for a negative time, no rate or past u64.
+/// u64 only (no u128 division in the hot flash): the step is a whole number of ps at every rate (8000 x div / samples
+/// per clock, acq::Acq::rate_milli_sps), and an 8191-step time at the slowest step (4e12 ps) x 256 still fits.
+pub fn sub_steps_ps(sub: i64, rate_milli_sps: u64) -> Option<u64> {
+    if sub < 0 || rate_milli_sps == 0 {
+        return None;
+    }
+    Some((sub as u64).checked_mul(FS_PER_MILLI / rate_milli_sps)? / SUB as u64)
+}
+
+/// Period in ps (>= 2 rising edges in the record).
+pub fn period_ps(t: &TimingResult, rate_milli_sps: u64) -> Option<u64> {
+    sub_steps_ps(t.period()?, rate_milli_sps).filter(|&p| p > 0)
+}
+
+/// Mean interval length in ps (widths, 10 % / 90 % edge times); None without a complete interval.
+pub fn interval_ps(s: Sums, rate_milli_sps: u64) -> Option<u64> {
+    sub_steps_ps(s.mean()?, rate_milli_sps)
+}
+
+/// Milli-codes relative to the trace position -> uV at `vdiv_uv` per division.
+pub fn milli_code_to_uv(milli_code: i64, vdiv_uv: u64) -> i64 {
+    milli_code * vdiv_uv as i64 / (crate::fe::PX_PER_DIV as i64 * 1000)
+}
+
+/// Window of the FPGA running mean (TRIG_MEAN_CH1 / _CH2, fpga/hds307s/trigger.py): 2^22 clocks of 8 ns, every
+/// full-rate sample (the raw stream after offset, clamp, gain, saturation = the record's code domain), floored to a
+/// signed 8-bit code.
+pub const RUN_MEAN_PS: u64 = 33_554_432_000;
+const _: () = assert!(RUN_MEAN_PS == (1 << 22) * 8_000);
+
+/// Half-width widening (milli-codes) of the running-mean bound for a periodic record of `pkpk` codes and period
+/// `period_ps`: the window holds a partial period r < P, adding at most a x b x P / pkpk <= pkpk x P / 4 code-ps
+/// (a = top - mean, b = mean - base) to its sum; checked on the device. Capped at 2^28 (beyond any code; also
+/// where pkpk x 1000 x P leaves u64).
+pub fn run_mean_margin_milli(pkpk: u8, period_ps: u64) -> i32 {
+    const CAP: u64 = 1 << 28;
+    let margin = (pkpk as u64 * 1000).checked_mul(period_ps).map_or(CAP, |n| n.div_ceil(4 * RUN_MEAN_PS));
+    margin.min(CAP) as i32
+}
+
+/// One channel's measurement of one record: the MCU take (levels, timing) + the FPGA counter at that time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Update {
+    /// Record levels (take read 0): extremes, top / base, exact sum and sum of squares of the codes.
+    pub levels: LevelResult,
+    /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
+    pub timing: Option<TimingResult>,
+    /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this record (fw shadow.rs:
+    /// a held record keeps the mean of its first take); None = not captured.
+    pub run_mean: Option<i8>,
+    /// FPGA reciprocal counter of the last snap.
+    pub stats: StatsRaw,
+}
+
+impl Update {
+    /// From one channel's take results of the newest record, its running mean and its counter; None without levels
+    /// (no finished read 0).
+    pub fn of(levels: Option<LevelResult>, timing: Option<TimingResult>, run_mean: Option<i8>, stats: StatsRaw) -> Option<Update> {
+        levels.filter(|l| l.n > 0).map(|levels| Update { levels, timing, run_mean, stats })
+    }
+
+    /// Mean in milli-codes relative to the GND marker `pos` (px = codes): the take mean, bounded by the running mean
+    /// when the record has a period. The record is decimated from the same clock as a phase-locked input (e.g. the
+    /// own generator): a period of a whole number of samples puts the edges at one fixed phase in every record, so
+    /// the exact take sum is off by (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes,
+    /// review 2026-12-11 meas-alias-v3) and no averaging helps. The running mean sums every full-rate sample, so the
+    /// true mean lies in [rm, rm + 1) codes, widened by run_mean_margin_milli. No period (DC, no edges) or no running
+    /// mean = the take mean as is (no such bias without edges).
+    // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).
+    #[inline(never)]
+    pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: usize) -> i32 {
+        self.mean_milli_code_at(setup.acq().rate_milli_sps(), setup.ch[ch & 1].pos)
+    }
+
+    /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
+    #[inline(never)]
+    pub fn mean_milli_code_at(&self, rate_milli_sps: u64, pos: i32) -> i32 {
+        let take = self.levels.mean_milli(pos);
+        let (Some(rm), Some(period)) = (self.run_mean, self.period_ps(rate_milli_sps)) else { return take };
+        let margin = run_mean_margin_milli(self.levels.pkpk(), period);
+        let lo = (rm as i32 - pos) * 1000 - margin;
+        take.clamp(lo, lo + 1000 + 2 * margin)
+    }
+
+    /// Frequency in mHz from the record's rising edges (rate / period, in u64); None without two.
+    pub fn freq_milli_hz(&self, rate_milli_sps: u64) -> Option<u64> {
+        let p = self.timing?.period()?;
+        (p > 0).then(|| rate_milli_sps * SUB as u64 / p as u64)
+    }
+
+    pub fn period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
+        period_ps(&self.timing?, rate_milli_sps)
+    }
+
+    /// Duty cycle in 1/1000 from the mean high and low widths.
+    pub fn duty_permille(&self) -> Option<u32> {
+        self.timing?.duty_permille()
+    }
+}
+
+/// The automatic measurement types (manual p19; order = ui::menu::MEASURE_TYPES, the menu Type option index).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Freq,
+    Period,
+    /// Top - base.
+    Amp,
+    Min,
+    Max,
+    PkPk,
+    Mean,
+    Rms,
+    Rise,
+    Fall,
+    PosWidth,
+    NegWidth,
+    /// CH2 / CH1 at the generator frequency (tone.rs; milli-dB), whatever the Source.
+    Gain,
+    /// Phase of CH2 relative to CH1 at the generator frequency (milli-degrees; positive = CH2 leads).
+    Phase,
+    /// CH1 -> CH2 delay from that phase (ps, signed: positive = CH2 later; within half a period).
+    Delay,
+    /// High width / period in 1/1000 (the stream's mean high and low widths); appended after the pair types so
+    /// every bit of a saved measures mask keeps its type.
+    Duty,
+}
+
+impl Kind {
+    /// Number of measurement types (`ALL.len()`; the per-kind arrays and the ui drift test use it).
+    pub const COUNT: usize = 16;
+
+    /// The position of `self` in `ALL` (= the ui::menu::MEASURE_TYPES index, bit k of the measures mask).
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub const ALL: [Kind; Kind::COUNT] = [
+        Kind::Freq,
+        Kind::Period,
+        Kind::Amp,
+        Kind::Min,
+        Kind::Max,
+        Kind::PkPk,
+        Kind::Mean,
+        Kind::Rms,
+        Kind::Rise,
+        Kind::Fall,
+        Kind::PosWidth,
+        Kind::NegWidth,
+        Kind::Gain,
+        Kind::Phase,
+        Kind::Delay,
+        Kind::Duty,
+    ];
+
+    /// A two-channel kind (CH2 against CH1, `pair_value`): not a value of one Source.
+    pub const fn is_pair(self) -> bool {
+        matches!(self, Kind::Gain | Kind::Phase | Kind::Delay)
+    }
+}
+
+/// One measured value: levels in uV at the BNC (the caller applies the probe factor), times in ps, frequency in mHz.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Value {
+    Uv(i64),
+    Ps(u64),
+    MilliHz(u64),
+    /// Gain in milli-dB.
+    MilliDb(i64),
+    /// Phase in milli-degrees.
+    MilliDeg(i64),
+    /// A signed time (Delay) in ps.
+    SignedPs(i64),
+    /// Duty in 1/1000 (shown as percent).
+    Permille(i64),
+}
+
+/// The value of measurement `k` on channel `ch` from its last update; None = no value ('-' on the screen: no edges,
+/// no complete interval). Levels count from the channel's GND marker (codes are screen-centre relative, the offset DAC
+/// carries the position).
+pub fn value(u: &Update, setup: &crate::start::Setup, ch: usize, k: Kind) -> Option<Value> {
+    let c = ch & 1;
+    let vdiv = crate::fe::vdiv_uv(setup.ch[c].range) as u64;
+    value_scaled(u, setup.acq().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
+}
+
+/// The value of measurement `k` of the Math stream (take::MATH_LANE): ground 0, 1 div = `unit`. Add / Sub: uV
+/// at the probe tip (the unit includes the probe factor: show it with probe 1). Mul: V^2, which `Value` cannot express:
+/// the level kinds are None, the time kinds are as for a channel.
+pub fn math_value(u: &Update, setup: &crate::start::Setup, unit: crate::chan_math::Unit, k: Kind) -> Option<Value> {
+    let vdiv = match unit {
+        crate::chan_math::Unit::Uv(v) => Some(v as u64),
+        crate::chan_math::Unit::Uv2(_) => None,
+    };
+    value_scaled(u, setup.acq().rate_milli_sps(), 0, vdiv, k)
+}
+
+/// The readout value of measurement `k` of the Measure Source `source` (0 / 1 = CH1 / CH2, `SOURCE_MATH` = the
+/// Math stream; `u` = that source's update, None = nothing measured: '-' for every kind; `math_unit` = the Math item's
+/// unit, None = the Math item is Off: '-').
+pub fn source_value(source: usize, u: Option<&Update>, setup: &crate::start::Setup, math_unit: Option<crate::chan_math::Unit>, k: Kind) -> Option<Value> {
+    let u = u?;
+    if source == SOURCE_MATH { math_value(u, setup, math_unit?, k) } else { value(u, setup, source, k) }
+}
+
+/// The Measure Source index of the Math stream (ui Source options CH1, CH2, Math).
+pub const SOURCE_MATH: usize = 2;
+
+/// The value core: ground `pos` (codes), `vdiv_uv` = uV per division (None = no level unit: the level kinds are None).
+fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) -> Option<Value> {
+    let level = |milli_codes: i64| vdiv_uv.map(|v| Value::Uv(milli_code_to_uv(milli_codes, v)));
+    let codes = |n: i64| level(n * 1000);
+    let l = &u.levels;
+    let gnd = pos as i64;
+    match k {
+        Kind::Freq => Some(Value::MilliHz(u.freq_milli_hz(rate)?)),
+        Kind::Period => Some(Value::Ps(u.period_ps(rate)?)),
+        Kind::Amp => codes(l.top as i64 - l.base as i64),
+        Kind::Min => codes(l.min as i64 - gnd),
+        Kind::Max => codes(l.max as i64 - gnd),
+        Kind::PkPk => codes(l.pkpk() as i64),
+        Kind::Mean => level(u.mean_milli_code_at(rate, pos) as i64),
+        Kind::Rms => level(l.rms_milli(pos) as i64),
+        Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise, rate)?)),
+        Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall, rate)?)),
+        Kind::PosWidth => Some(Value::Ps(interval_ps(u.timing?.high, rate)?)),
+        Kind::NegWidth => Some(Value::Ps(interval_ps(u.timing?.low, rate)?)),
+        Kind::Duty => Some(Value::Permille(u.duty_permille()? as i64)),
+        Kind::Gain | Kind::Phase | Kind::Delay => None,
+    }
+}
+
+/// The value of a two-channel kind (`Kind::is_pair`) from both channels' updates of one record (their tone bins,
+/// tone.rs): Gain = CH2 / CH1 with each channel's V/div x `probe`, Phase, Delay at the bins' tone. None = a channel
+/// off or without a bin, or not a pair kind.
+// Cold (once per readout refresh): own section, see fw memory.x.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub fn pair_value(meas: &[Option<Update>; 2], setup: &crate::start::Setup, probe: [u64; 2], k: Kind) -> Option<Value> {
+    let bin = |c: usize| meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone);
+    let (a, b) = (bin(0), bin(1));
+    match k {
+        Kind::Gain => {
+            let scale = [0, 1].map(|c| crate::fe::vdiv_uv(setup.ch[c].range) as u64 * probe[c].max(1));
+            Some(Value::MilliDb(crate::tone::gain_mdb(a, b, scale)? as i64))
+        }
+        Kind::Phase => Some(Value::MilliDeg(crate::tone::phase_mdeg(a, b)? as i64)),
+        Kind::Delay => {
+            // the tone back from the bin's phase step: f = step rate / 2^32 (uHz)
+            let (step, rate_uhz) = (a?.step.get() as u64, setup.acq().rate_milli_sps() * 1000);
+            let f_uhz = ((step * (rate_uhz >> 20)) >> 12) + ((step * (rate_uhz & 0xF_FFFF)) >> 32);
+            Some(Value::SignedPs(crate::tone::delay_ps(a, b, f_uhz)?))
+        }
+        _ => None,
+    }
+}
+
+/// Console report of one update (fw `MEAS? <1|2>`, one line <= 158 bytes): f = frequency mHz, T = period ps, d = duty
+/// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x `probe`, the menu PROBE factor 1 / 10), lv = top /
+/// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
+/// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
+/// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period.
+/// '-' = no value.
+// Cold (console MEAS? only): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+pub fn report<W: core::fmt::Write>(w: &mut W, ch: usize, u: &Update, setup: &crate::start::Setup, probe: u64) -> core::fmt::Result {
+    let rate = setup.acq().rate_milli_sps();
+    let vdiv = crate::fe::vdiv_uv(setup.ch[ch & 1].range) as u64 * probe;
+    let opt = |w: &mut W, key: &str, v: Option<u64>| match v {
+        Some(v) => write!(w, " {}={}", key, v),
+        None => write!(w, " {}=-", key),
+    };
+    let l = &u.levels;
+    write!(w, "MEAS{}", (ch & 1) + 1)?;
+    opt(w, "f", u.freq_milli_hz(rate))?;
+    opt(w, "T", u.period_ps(rate))?;
+    opt(w, "d", u.duty_permille().map(u64::from))?;
+    write!(
+        w,
+        " m={} r={} lv={}/{} mm={}/{} pp={} n={} ev={} tk={}",
+        // m and r relative to the GND marker (Seen on the device with the stock-layout engine: the sum is
+        // screen-relative, the RMS around the trace position; autoset::ch_meas, csv_io use the same reference).
+        milli_code_to_uv(u.mean_gnd_milli_code(setup, ch) as i64, vdiv),
+        // RMS in milli-codes around the GND marker (as the stock RMS: around the trace position)
+        milli_code_to_uv(l.rms_milli(setup.ch[ch & 1].pos) as i64, vdiv),
+        i32::from(l.top),
+        i32::from(l.base),
+        i32::from(l.min),
+        i32::from(l.max),
+        u32::from(l.pkpk()),
+        u.timing.map_or(0, |t| t.rising),
+        u.stats.events,
+        u.stats.ticks
+    )?;
+    match u.run_mean {
+        Some(rm) => write!(w, " rm={}", i32::from(rm))?,
+        None => write!(w, " rm=-")?,
+    }
+    write!(w, " g={}", setup.ch[ch & 1].pos)
+}
+
+/// A value as one i64 for the statistics: uV at the BNC, ps, mHz (all far below i64::MAX in range).
+pub fn raw(v: Value) -> i64 {
+    match v {
+        Value::Uv(x) => x,
+        Value::Ps(x) | Value::MilliHz(x) => x.min(i64::MAX as u64) as i64,
+        Value::MilliDb(x) | Value::MilliDeg(x) | Value::SignedPs(x) | Value::Permille(x) => x,
+    }
+}
+
+/// Statistics of one measurement type over the finished runs (None values are not counted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KindStats {
+    /// The value of the last finished run (None = that run had no value for this type).
+    pub cur: Option<i64>,
+    sum: i64,
+    pub min: i64,
+    pub max: i64,
+    /// Finished runs with a value.
+    pub count: u32,
+}
+
+impl KindStats {
+    const EMPTY: KindStats = KindStats { cur: None, sum: 0, min: 0, max: 0, count: 0 };
+
+    /// Mean over the counted runs, rounded half away from zero; None while count is 0.
+    pub fn mean(&self) -> Option<i64> {
+        if self.count == 0 {
+            return None;
+        }
+        let n = self.count as i64;
+        let half = n / 2;
+        Some(if self.sum >= 0 { self.sum.saturating_add(half) / n } else { self.sum.saturating_sub(half) / n })
+    }
+}
+
+/// The statistics of the `Kind::COUNT` kinds of the Source channel (all accumulate; the panels show the chosen ones). Reset
+/// by `track` on a Setup or Source change and by `clear` (Clear all = factory setting). The sum saturates (ps sums of
+/// > 9e6 runs of 1 s would pass i64).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stats {
+    kinds: [KindStats; Kind::COUNT],
+    /// Changes on every push / reset: the redraw key of the Stats panel.
+    stamp: u32,
+    /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
+    /// do not redraw the Stats rows each time.
+    shown_stamp: u32,
+    key: Option<(crate::start::Setup, u8)>,
+}
+
+impl Stats {
+    pub const fn new() -> Stats {
+        Stats { kinds: [KindStats::EMPTY; Kind::COUNT], stamp: 0, shown_stamp: 0, key: None }
+    }
+
+    pub fn kind(&self, k: usize) -> &KindStats {
+        &self.kinds[k.min(Kind::COUNT - 1)]
+    }
+
+    pub fn stamp(&self) -> u32 {
+        self.stamp
+    }
+
+    /// The stamp as of the last `latch_shown` / `clear`: the redraw key of the Stats panel and the Trend labels.
+    pub fn shown_stamp(&self) -> u32 {
+        self.shown_stamp
+    }
+
+    /// The panels show the values of now: the next redraw key changes iff a push or reset happened since the last latch.
+    pub fn latch_shown(&mut self) {
+        self.shown_stamp = self.stamp;
+    }
+
+    /// The Source channel the statistics belong to (None before the first `track`).
+    pub fn channel(&self) -> Option<usize> {
+        self.key.map(|k| k.1 as usize)
+    }
+
+    /// Reset all statistics (Clear all).
+    pub fn clear(&mut self) {
+        self.kinds = [KindStats::EMPTY; Kind::COUNT];
+        self.stamp = self.stamp.wrapping_add(1);
+        self.shown_stamp = self.stamp; // a reset shows at once
+    }
+
+    /// Follow the shown measurement: a Setup or Source (channel) different from the last call resets; true = reset.
+    pub fn track(&mut self, setup: &crate::start::Setup, ch: usize) -> bool {
+        let key = Some((*setup, ch.min(2) as u8)); // 2 = the Math source
+        if self.key == key {
+            return false;
+        }
+        self.key = key;
+        self.clear();
+        true
+    }
+
+    /// One finished run's values.
+    pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT]) {
+        for (s, v) in self.kinds.iter_mut().zip(values) {
+            s.cur = v.map(raw);
+            if let Some(x) = s.cur {
+                if s.count == 0 {
+                    s.min = x;
+                    s.max = x;
+                } else {
+                    s.min = s.min.min(x);
+                    s.max = s.max.max(x);
+                }
+                s.sum = s.sum.saturating_add(x);
+                s.count = s.count.saturating_add(1);
+            }
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+    }
+}
+
+impl Default for Stats {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The kinds of one `SHADOWM? <ch> stats <page>` reply: page p = the chosen types (bit k of `mask`) number 3p..3p+2.
+pub fn stats_page(mask: u16, page: usize) -> impl Iterator<Item = usize> {
+    (0..Kind::COUNT).filter(move |k| mask & 1 << k != 0).skip(page * 3).take(3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    extern crate std;
+    use std::vec::Vec;
+
+    fn levels(min: i8, max: i8, top: i8, base: i8, n: u32, sum: i64, sq: u64) -> LevelResult {
+        LevelResult { n, min, max, top, base, sum, sq, tone: None }
+    }
+
+    #[test]
+    fn counter_frequency_from_events_and_ticks() {
+        let s = |events, ticks| StatsRaw { events, ticks };
+        assert_eq!(counter_milli_hz(&s(0, 0)), None, "no event at all");
+        assert_eq!(counter_milli_hz(&s(5, 0)), None);
+        assert_eq!(counter_milli_hz(&s(0, 1000)), None);
+        // docs/37 tb: P = 1000 clocks -> 125 kHz; 1 kHz: 66 events over 66 x 125000 clocks
+        assert_eq!(counter_milli_hz(&s(8388, 8_388_000)), Some(125_000_000));
+        assert_eq!(counter_milli_hz(&s(66, 66 * 125_000)), Some(1_000_000));
+        // 10 MHz: 838860 events of 12.5 clocks
+        assert_eq!(counter_milli_hz(&s(838_860, 10_485_750)), Some(10_000_000_000));
+        // widest counters do not overflow
+        assert_eq!(counter_milli_hz(&s(0x3FF_FFFF, 0x7FF_FFFF)), Some(62_499_999_534));
+    }
+
+    #[test]
+    fn times_from_sub_steps() {
+        let rate = 1_000_000_000_000; // 1 GSa/s in mSa/s: step = 1000 ps
+        assert_eq!(sub_steps_ps(256, rate), Some(1000));
+        assert_eq!(sub_steps_ps(128, rate), Some(500), "1/256-step resolution kept");
+        assert_eq!(sub_steps_ps(-1, rate), None);
+        assert_eq!(sub_steps_ps(256, 0), None);
+        // the step is a whole number of ps at every timebase, one or two channels, every depth (u64 math exact)
+        for tb in 0..crate::acq::TIMEBASES as u8 {
+            for (on, depth) in [([true, true], crate::acq::Depth::K4), ([true, false], crate::acq::Depth::K8)] {
+                let mut s = crate::start::Setup { tb, depth, ..Default::default() };
+                s.ch[0].on = on[0];
+                s.ch[1].on = on[1];
+                let r = s.acq().rate_milli_sps();
+                assert_eq!(FS_PER_MILLI % r, 0, "tb {tb} rate {r}");
+            }
+        }
+        // slowest rate (0.25 Sa/s = 250 mSa/s), longest record: no overflow
+        assert_eq!(sub_steps_ps(8191 * 256, 250), Some(8191 * 4_000_000_000_000));
+        let t = TimingResult { rising: 11, first_rise: 0, last_rise: 10 * 100 * 256, ..Default::default() };
+        assert_eq!(period_ps(&t, rate), Some(100_000), "10 periods of 100 steps");
+        assert_eq!(period_ps(&TimingResult { rising: 1, ..t }, rate), None, "one edge: no period");
+        assert_eq!(interval_ps(Sums { sum: 3 * 100 * 256, count: 3 }, rate), Some(100_000));
+        assert_eq!(interval_ps(Sums { sum: 300, count: 0 }, rate), None);
+    }
+
+    /// No levels (read 0 not finished, empty record) = no update: the readout shows '-', not a zero level.
+    #[test]
+    fn update_needs_levels() {
+        assert_eq!(Update::of(None, None, None, StatsRaw::default()), None);
+        assert_eq!(Update::of(Some(levels(0, 0, 0, 0, 0, 0, 0)), None, Some(0), StatsRaw::default()), None);
+        let l = levels(-1, 1, 1, -1, 2, 0, 2);
+        assert_eq!(Update::of(Some(l), None, Some(-3), StatsRaw::default()).map(|u| (u.levels, u.run_mean)), Some((l, Some(-3))));
+    }
+
+    #[test]
+    fn report_fits_one_console_line() {
+        struct Buf(std::string::String);
+        impl core::fmt::Write for Buf {
+            fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                self.0.push_str(s);
+                Ok(())
+            }
+        }
+        // Worst case: every field at its widest (extremes -128, 8191-step record of 1-step periods, longest widths,
+        // 26/27-bit counters, 10 V/div, slowest and fastest timebases, probe 10X).
+        let n = 8191u32;
+        let l = levels(-128, -128, -128, -128, n, -128 * n as i64, 128 * 128 * n as u64);
+        let wide = Sums { sum: n as i64 * 256, count: 1 };
+        let t = TimingResult { rising: n, first_rise: 0, last_rise: n as i64 * 256, high: wide, low: Sums { sum: 1, count: n },
+                               rise: wide, fall: wide };
+        let u = Update { levels: l, timing: Some(t), run_mean: Some(-128), stats: StatsRaw { events: 0x3FF_FFFF, ticks: 0x7FF_FFFF } };
+        let mut worst = 0;
+        for tb in 0..35 {
+            for range in [crate::fe::RANGE_MIN, crate::fe::RANGE_MAX] {
+                for pos in [-128, 127] {
+                    let mut setup = crate::start::Setup::default();
+                    setup.tb = tb;
+                    setup.ch[1].range = range;
+                    setup.ch[1].pos = pos;
+                    for probe in [1, 10] {
+                        let mut b = Buf(std::string::String::new());
+                        report(&mut b, 1, &u, &setup, probe).unwrap();
+                        worst = worst.max(b.0.len());
+                    }
+                }
+            }
+        }
+        assert!(worst <= 158, "{worst}"); // console::LINE_CAP 160 incl. "\r\n"
+        let flat = Update { levels: levels(0, 0, 0, 0, 100, 0, 0), timing: None, run_mean: None, stats: StatsRaw::default() };
+        let mut b = Buf(std::string::String::new());
+        report(&mut b, 0, &flat, &crate::start::Setup::default(), 1).unwrap();
+        assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
+        // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
+        let mut s = crate::start::Setup::default();
+        s.ch[0].pos = -(crate::fe::PX_PER_DIV as i32);
+        let vdiv = crate::fe::VDIV_UV[s.ch[0].range as usize] as i64;
+        let mut b = Buf(std::string::String::new());
+        report(&mut b, 0, &flat, &s, 1).unwrap();
+        assert!(b.0.contains(&std::format!(" m={} ", vdiv)), "{}", b.0);
+        // menu PROBE 10X -> m at the probe tip = 10 x the BNC value.
+        let mut b = Buf(std::string::String::new());
+        report(&mut b, 0, &flat, &s, 10).unwrap();
+        assert!(b.0.contains(&std::format!(" m={} ", 10 * vdiv)), "{}", b.0);
+    }
+
+    #[test]
+    fn values_per_kind() {
+        // GND marker 1 div below centre; square of 400 samples: top +25 (40 %) / base -25 (60 %) codes, extremes
+        // +27 / -26, 4 periods of 100 steps, high 40 / low 60 steps, edges 2 steps each.
+        let mut s = crate::start::Setup::default();
+        s.ch[1].pos = -25;
+        let rate = s.acq().rate_milli_sps();
+        let step_ps = 1_000_000_000_000_000 / rate;
+        let n = 400u32;
+        let sum = 160 * 25 - 240 * 25; // mean -5 codes
+        let raw_sq = (160 * 25 * 25 + 240 * 25 * 25) as u64; // sum of v^2
+        let l = levels(-26, 27, 25, -25, n, sum, raw_sq);
+        let st = |steps: i64, count: u32| Sums { sum: steps * 256 * count as i64, count };
+        let t = TimingResult { rising: 5, first_rise: 0, last_rise: 400 * 256, high: st(40, 4), low: st(60, 4), rise: st(2, 4),
+                               fall: st(2, 4) };
+        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
+        let vdiv = crate::fe::VDIV_UV[s.ch[1].range as usize] as i64;
+        let v = |k| value(&u, &s, 1, k);
+        assert_eq!(v(Kind::Freq), Some(Value::MilliHz(rate / 100)));
+        assert_eq!(v(Kind::Period), Some(Value::Ps(100 * step_ps)));
+        assert_eq!(v(Kind::Amp), Some(Value::Uv(2 * vdiv)));
+        assert_eq!(v(Kind::Max), Some(Value::Uv(52 * vdiv / 25)), "GND-relative: 27 + 25 codes");
+        assert_eq!(v(Kind::Min), Some(Value::Uv(-vdiv / 25)));
+        assert_eq!(v(Kind::PkPk), Some(Value::Uv(53 * vdiv / 25)), "record max - min");
+        assert_eq!(v(Kind::Mean), Some(Value::Uv(20 * vdiv / 25)), "mean -5 codes = 20 codes above GND");
+        // RMS around GND: sqrt(0.4 x 50^2) = 31.62 codes
+        assert_eq!(v(Kind::Rms), Some(Value::Uv(milli_code_to_uv(31_622, vdiv as u64))));
+        assert_eq!(v(Kind::Rise), Some(Value::Ps(2 * step_ps)));
+        assert_eq!(v(Kind::PosWidth), Some(Value::Ps(40 * step_ps)));
+        assert_eq!(v(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
+        assert_eq!(u.duty_permille(), Some(400));
+        assert_eq!(v(Kind::Duty), Some(Value::Permille(400)), "Duty = the stream's duty_permille");
+        // No edges (flat record: no timing): no time values; levels stay.
+        let flat = Update { levels: levels(3, 3, 3, 3, n, 3 * n as i64, 9 * n as u64), timing: None, run_mean: None, stats: StatsRaw::default() };
+        for k in [Kind::Freq, Kind::Period, Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth] {
+            assert_eq!(value(&flat, &s, 0, k), None, "{k:?}");
+        }
+        assert_eq!(value(&flat, &s, 0, Kind::Rms), Some(Value::Uv(milli_code_to_uv(3000, crate::fe::VDIV_UV[s.ch[0].range as usize] as u64))));
+        assert_eq!(Kind::ALL.len(), Kind::COUNT);
+        assert!(Kind::ALL.iter().enumerate().all(|(i, k)| k.index() == i), "index = the position in ALL");
+    }
+
+    /// The Math source's values: ground 0 (the channel positions do not shift them), 1 div = the Math unit; AxB
+    /// (V^2: no Value) keeps the time kinds only; Math Off (no unit) and no update = '-'.
+    #[test]
+    fn math_source_values() {
+        use crate::chan_math::Unit;
+        let mut s = crate::start::Setup::default();
+        s.ch[0].pos = -25; // not used by the Math stream
+        let rate = s.acq().rate_milli_sps();
+        let step_ps = 1_000_000_000_000_000 / rate;
+        let n = 400u32;
+        // the square of values_per_kind (top +25, base -25, extremes +27 / -26, mean -5 codes), ground 0 for Math
+        let l = levels(-26, 27, 25, -25, n, 160 * 25 - 240 * 25, (160 * 25 * 25 + 240 * 25 * 25) as u64);
+        let st = |steps: i64, count: u32| Sums { sum: steps * 256 * count as i64, count };
+        let t = TimingResult { rising: 5, first_rise: 0, last_rise: 400 * 256, high: st(40, 4), low: st(60, 4), rise: st(2, 4),
+                               fall: st(2, 4) };
+        let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
+        let vdiv = 2_000_000u32; // the unit: 2 V per math division (Add / Sub at the probe tip)
+        let m = |k| math_value(&u, &s, Unit::Uv(vdiv), k);
+        assert_eq!(m(Kind::Amp), Some(Value::Uv(2 * vdiv as i64)));
+        assert_eq!(m(Kind::Max), Some(Value::Uv(27 * vdiv as i64 / 25)), "ground 0: no position offset");
+        assert_eq!(m(Kind::Min), Some(Value::Uv(-26 * vdiv as i64 / 25)));
+        assert_eq!(m(Kind::PkPk), Some(Value::Uv(53 * vdiv as i64 / 25)));
+        assert_eq!(m(Kind::Mean), Some(Value::Uv(-5 * vdiv as i64 / 25)), "mean -5 codes around ground 0");
+        assert_eq!(m(Kind::Rms), Some(Value::Uv(milli_code_to_uv(l.rms_milli(0) as i64, vdiv as u64))));
+        assert_eq!(m(Kind::Freq), Some(Value::MilliHz(rate / 100)));
+        assert_eq!(m(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
+        // AxB: V^2 has no Value variant: level kinds None, time kinds as for a channel
+        let mul = |k| math_value(&u, &s, Unit::Uv2(4_000_000_000_000), k);
+        for k in [Kind::Amp, Kind::Min, Kind::Max, Kind::PkPk, Kind::Mean, Kind::Rms] {
+            assert_eq!(mul(k), None, "{k:?}");
+        }
+        assert_eq!(mul(Kind::Period), Some(Value::Ps(100 * step_ps)));
+        assert_eq!(mul(Kind::PosWidth), Some(Value::Ps(40 * step_ps)));
+        // the source selector: Math Off (no unit) and no update show '-', a channel source ignores the unit
+        let unit = Some(Unit::Uv(vdiv));
+        assert_eq!(source_value(SOURCE_MATH, Some(&u), &s, unit, Kind::PkPk), m(Kind::PkPk));
+        assert_eq!(source_value(SOURCE_MATH, Some(&u), &s, None, Kind::PkPk), None, "Math item Off");
+        assert_eq!(source_value(SOURCE_MATH, Some(&u), &s, None, Kind::Freq), None, "Math item Off: no times either");
+        assert_eq!(source_value(SOURCE_MATH, None, &s, unit, Kind::PkPk), None, "no Math run yet");
+        assert_eq!(source_value(0, Some(&u), &s, None, Kind::Max), value(&u, &s, 0, Kind::Max));
+    }
+
+    /// The update of a clipped square phase-locked to the sample clock (meas-alias-v3 review section 4): 4000 samples
+    /// of `high` x code 119 then `low` x code -120 per period, through meas_stream Levels / Timing as the fw take.
+    fn phase_locked_square(high: usize, low: usize, run_mean: Option<i8>) -> Update {
+        use crate::meas_stream::{Levels, Levels2, Timing};
+        let period: Vec<u16> = (0..high + low).map(|i| if i < high { 119i8 as u8 as u16 } else { -120i8 as u8 as u16 }).collect();
+        let pops: Vec<u16> = period.iter().copied().cycle().take(4000).collect();
+        let mut lv = Levels::default();
+        pops.chunks(64).for_each(|c| lv.add(c));
+        let levels = lv.finish();
+        let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
+            let mut t = Timing::new(l2);
+            pops.chunks(64).for_each(|c| t.add(c));
+            t.finish()
+        });
+        Update::of(levels, timing, run_mean, StatsRaw::default()).unwrap()
+    }
+
+    /// meas-alias-v3 the exact take mean of a square with a whole number of samples per period is biased by the
+    /// duty step (20 kHz at 500 kSa/s: 13 / 12 samples -> +4.28 codes on screen, 50.24 mV at 200 mV/div, GND at -2);
+    /// the running-mean bound (rm = -1) brings it to its edge. B15 rows: 20k 16 720 uV, 4k 4 432 uV (both at an edge),
+    /// 10k 12 000 uV (25 / 25, inside). Without a period or a running mean the take mean stays.
+    #[test]
+    fn mean_bounded_phase_locked_square() {
+        let mut s = crate::start::Setup { tb: 15, ..Default::default() };
+        s.ch[0].range = 8;
+        s.ch[0].pos = -2;
+        assert_eq!(s.acq().rate_milli_sps(), 500_000_000, "500 kSa/s");
+        assert_eq!(crate::fe::VDIV_UV[8], 200_000);
+        let mean_uv = |u: &Update| milli_code_to_uv(u.mean_gnd_milli_code(&s, 0) as i64, 200_000);
+
+        // 20 kHz: the bias reproduced unbounded (no running mean), then bounded.
+        let raw = phase_locked_square(13, 12, None);
+        assert_eq!(raw.levels.mean_milli(0), 4280);
+        assert_eq!(raw.duty_permille(), Some(520));
+        assert_eq!(raw.period_ps(s.acq().rate_milli_sps()), Some(50_000_000));
+        assert_eq!(raw.levels.pkpk(), 239);
+        assert_eq!(raw.mean_gnd_milli_code(&s, 0), 6280);
+        assert_eq!(mean_uv(&raw), 50_240);
+        assert_eq!(run_mean_margin_milli(239, 50_000_000), 90);
+        let k20 = phase_locked_square(13, 12, Some(-1));
+        assert_eq!(k20.mean_gnd_milli_code(&s, 0), 2090, "(rm - g + 1) code + margin");
+        assert_eq!(mean_uv(&k20), 16_720);
+        assert_eq!(value(&k20, &s, 0, Kind::Mean), Some(Value::Uv(16_720)), "the readout uses the same bound");
+        // 4 kHz: 62 / 63 of 125, margin 446 -> the lower edge.
+        let k4 = phase_locked_square(62, 63, Some(-1));
+        assert_eq!(k4.levels.mean_milli(0), -1456);
+        assert_eq!(run_mean_margin_milli(239, 250_000_000), 446);
+        assert_eq!(k4.mean_gnd_milli_code(&s, 0), 554);
+        assert_eq!(mean_uv(&k4), 4_432);
+        // 10 kHz: 25 / 25, the take mean inside the bound.
+        let k10 = phase_locked_square(25, 25, Some(-1));
+        assert_eq!(k10.duty_permille(), Some(500));
+        assert_eq!(mean_uv(&k10), 12_000);
+
+        // No period (flat record, no edges): the take mean as is, whatever the running mean.
+        let flat = Update::of(Some(levels(30, 30, 30, 30, 4000, 30 * 4000, 900 * 4000)), None, Some(-1), StatsRaw::default()).unwrap();
+        assert_eq!(flat.mean_gnd_milli_code(&s, 0), 32_000);
+        // A 1 s period (2 edges 500 000 steps apart): a margin beyond any code, no overflow, the take mean stays.
+        let slow_t = TimingResult { rising: 2, first_rise: 0, last_rise: 500_000 * SUB as i64, ..k20.timing.unwrap() };
+        let slow = Update { timing: Some(slow_t), ..k20 };
+        assert_eq!(slow.period_ps(s.acq().rate_milli_sps()), Some(1_000_000_000_000));
+        assert_eq!(run_mean_margin_milli(239, 1_000_000_000_000), 1_780_689);
+        assert_eq!(slow.mean_gnd_milli_code(&s, 0), 6280);
+        assert_eq!(run_mean_margin_milli(255, u64::MAX), 1 << 28, "capped, no overflow");
+    }
+
+    fn vals(f: Option<u64>, v: Option<i64>) -> [Option<Value>; Kind::COUNT] {
+        let mut a = [None; Kind::COUNT];
+        a[0] = f.map(Value::MilliHz);
+        a[6] = v.map(Value::Uv);
+        a
+    }
+
+    #[test]
+    fn stats_exact_on_a_fixed_sequence() {
+        let mut s = Stats::new();
+        for (f, v) in [(Some(1000), Some(-5)), (None, Some(10)), (Some(3000), Some(-4)), (Some(2000), None)] {
+            s.push(&vals(f, v));
+        }
+        let f = s.kind(0);
+        assert_eq!((f.cur, f.mean(), f.min, f.max, f.count), (Some(2000), Some(2000), 1000, 3000, 3), "None not counted");
+        let v = s.kind(6);
+        assert_eq!((v.cur, v.mean(), v.min, v.max, v.count), (None, Some(0), -5, 10, 3), "sum 1 / 3 = 0, last run None");
+        assert_eq!(s.kind(3).mean(), None);
+        assert_eq!(s.kind(3).count, 0);
+        let mut n = Stats::new();
+        n.push(&vals(None, Some(-5)));
+        n.push(&vals(None, Some(-6)));
+        assert_eq!(n.kind(6).mean(), Some(-6), "-11 / 2 = -5.5 rounds away from zero");
+        n.push(&vals(None, Some(i64::MAX)));
+        n.push(&vals(None, Some(i64::MAX)));
+        assert!(n.kind(6).mean().is_some(), "the sum saturates, no overflow");
+    }
+
+    #[test]
+    fn stats_reset_rows() {
+        let mut s = Stats::new();
+        let setup = crate::start::Setup::default();
+        assert!(s.track(&setup, 0), "first call = new key");
+        s.push(&vals(Some(5), None));
+        assert!(!s.track(&setup, 0));
+        assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
+        assert!(s.track(&setup, 1), "Source change resets");
+        assert_eq!((s.kind(0).count, s.kind(0).cur), (0, None));
+        s.push(&vals(Some(5), None));
+        let mut other = setup;
+        other.trig_source ^= 1;
+        assert!(s.track(&other, 1), "Setup change resets");
+        assert_eq!(s.kind(0).count, 0);
+        let st = s.stamp();
+        s.push(&vals(Some(7), None));
+        assert_ne!(s.stamp(), st);
+        s.clear();
+        assert_eq!((s.kind(0).count, s.kind(0).min, s.kind(0).max), (0, 0, 0), "Clear all");
+    }
+
+    #[test]
+    fn stats_pages() {
+        assert_eq!(stats_page(0b1111_1111, 0).collect::<std::vec::Vec<_>>(), [0, 1, 2]);
+        assert_eq!(stats_page(0b1010_0101, 1).collect::<std::vec::Vec<_>>(), [7]);
+        assert_eq!(stats_page(0b1, 1).count(), 0);
+    }
+
+    /// pair_value: CH2 against CH1 from the two updates' bins (CH2 = half amplitude, +90 degrees at 1 kHz): Gain
+    /// -6.02 dB, Phase +90 deg, Delay -250 us; a channel off, a missing bin, or a single-channel kind gives None;
+    /// the probe factor scales the channel's amplitude (CH2 x10 probe = +14 dB).
+    #[test]
+    fn pair_value_from_two_updates() {
+        let mut setup = crate::start::Setup::default();
+        setup.ch[0].on = true;
+        setup.ch[1].on = true;
+        let step = crate::bode::step_of(1_000_000_000, setup.acq().rate_milli_sps()) as u32;
+        let step = core::num::NonZeroU32::new(step).unwrap();
+        let upd = |re, im| {
+            let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
+            l.tone = Some(crate::tone::Bin { re, im, step });
+            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
+        };
+        let meas = [upd(16384, 0), upd(0, 8192)];
+        let at = |meas: &[Option<Update>; 2], probe: [u64; 2], k| pair_value(meas, &setup, probe, k);
+        let Some(Value::MilliDb(g)) = at(&meas, [1, 1], Kind::Gain) else { panic!() };
+        assert!((g + 6021).abs() <= 2, "{g}");
+        let Some(Value::MilliDeg(p)) = at(&meas, [1, 1], Kind::Phase) else { panic!() };
+        assert!((p - 90_000).abs() <= 10, "{p}");
+        let Some(Value::SignedPs(d)) = at(&meas, [1, 1], Kind::Delay) else { panic!() };
+        assert!((d + 250_000_000).abs() <= 250_000, "{d} ps");
+        let Some(Value::MilliDb(g10)) = at(&meas, [1, 10], Kind::Gain) else { panic!() };
+        assert!((g10 - g - 20_000).abs() <= 2, "CH2 x10 probe: +20 dB");
+        assert_eq!(at(&[meas[0], None], [1, 1], Kind::Gain), None, "no CH2 update");
+        assert_eq!(at(&meas, [1, 1], Kind::Freq), None, "not a pair kind");
+        let mut weak = meas;
+        weak[1] = upd(0, 1);
+        assert_eq!(at(&weak, [1, 1], Kind::Phase), None, "tone below the minimum amplitude");
+        setup.ch[1].on = false;
+        assert_eq!(pair_value(&meas, &setup, [1, 1], Kind::Gain), None, "CH2 off");
+    }
+}

@@ -1,0 +1,285 @@
+//! Frequency response (S7 M1, "Bode"): the generator steps over log-spaced frequencies; at each the measure read 0
+//! of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend lane at a fixed range (no
+//! autoscale). Ratio only: the plot is CH2 against CH1, whatever the generator's own level; the generator clamps
+//! at MAX_HZ. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this module is
+//! the plan.
+//!
+//! A point counts after SETTLE fresh measure updates whose two bins are at the point's tone (`tone::Bin::step` = the
+//! point's phase step at the record's rate: a record of the previous tone, or one bined with the previous tone, does
+//! not count); after GIVE_UP fresh updates without that it is a gap (too few periods in the record, above 0.4 x the
+//! sample rate, a channel off or flat), drawn at the bottom edge of the plot.
+
+/// The Start options (Hz; the menu's Start item).
+pub const START_HZ: [u32; 5] = [10, 100, 1_000, 10_000, 100_000];
+/// The Stop options (Hz; the last = the generator's sine limit).
+pub const STOP_HZ: [u32; 6] = [1_000, 10_000, 100_000, 1_000_000, 10_000_000, MAX_HZ];
+/// The Points options: each divides the 300 trace columns (one point = 300 / n columns).
+pub const POINTS: [u16; 4] = [50, 100, 150, 300];
+/// Option counts of the items Start, Stop, Points (user::UserSettings::set_bode clamps to them).
+pub const OPTION_COUNTS: [u8; 3] = [START_HZ.len() as u8, STOP_HZ.len() as u8, POINTS.len() as u8];
+/// Highest sweep frequency.
+pub const MAX_HZ: u32 = 25_000_000;
+/// The plot's fixed range (milli-dB): +20 dB at the top, -60 dB at the bottom = 10 dB per division.
+pub const PLOT_MDB: (i32, i32) = (-60_000, 20_000);
+/// The Trend ring's kind tag of the sweep's points (hold::Hold::trend_push; not a measure kind index).
+pub const TREND_KIND: u8 = 0xB0;
+/// Fresh updates at the point's tone before one counts (the first may hold a record begun before the step).
+pub const SETTLE: u8 = 2;
+/// Fresh updates after a point's step without a counted value: the point is a gap.
+pub const GIVE_UP: u8 = 12;
+/// Trace columns of the plot.
+const COLS: u16 = 300;
+
+/// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t ln(stop / start)): the
+/// exp / log pair is shared with the GEN arb math, so the sweep pulls no powf (and with it no software sqrt) into the image.
+// Cold (once per sweep point): own symbol, see fw memory.x.
+#[inline(never)]
+pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
+    if n < 2 || i == 0 {
+        return start_hz as u64 * 1_000_000;
+    }
+    if i + 1 >= n {
+        return stop_hz as u64 * 1_000_000;
+    }
+    let ratio = stop_hz as f32 / start_hz as f32;
+    // f32 (no double arithmetic in the image): whole Hz and the fraction in uHz
+    let hz = start_hz as f32 * libm::expf(i as f32 / (n - 1) as f32 * libm::logf(ratio));
+    let whole = hz as u32;
+    whole as u64 * 1_000_000 + ((hz - whole as f32) * 1e6) as u32 as u64
+}
+
+/// The tone's Q32 phase step at `rate_milli_sps` (tone::Cfg::of's step).
+pub fn step_of(f_uhz: u64, rate_milli_sps: u64) -> u32 {
+    u32::try_from(crate::tone::step_q32(f_uhz, rate_milli_sps.saturating_mul(1000))).unwrap_or(u32::MAX)
+}
+
+/// One plotted point: `value` milli-dB clamped to PLOT_MDB (a gap = the bottom), repeated over `cols` columns;
+/// `first` = the plot restarts with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub value: i32,
+    pub cols: u16,
+    pub first: bool,
+}
+
+/// What the app does after a fresh update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing: the point is not in yet.
+    Wait,
+    /// Plot `point`, then set the generator to `next` uHz (None = the sweep ended: the generator back to the
+    /// frequency it had at Go, `Sweep::restore_uhz`).
+    Point { point: Point, next: Option<u64> },
+}
+
+/// The sweep state (in the app's state; 24 B).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sweep {
+    start_hz: u32,
+    stop_hz: u32,
+    /// The generator frequency at Go (restored at the end / Stop).
+    restore_uhz: u64,
+    n: u16,
+    i: u16,
+    /// Fresh updates since the point's step (all) / with both bins at the point's tone.
+    seen: u8,
+    matched: u8,
+    active: bool,
+    /// The plot owns the Trend lane (from Go until Trend goes off or the next Go).
+    plot: bool,
+}
+
+impl Default for Sweep {
+    fn default() -> Self {
+        Sweep::new()
+    }
+}
+
+impl Sweep {
+    pub const fn new() -> Sweep {
+        Sweep { start_hz: 0, stop_hz: 0, restore_uhz: 0, n: 0, i: 0, seen: 0, matched: 0, active: false, plot: false }
+    }
+
+    /// Go with the menu's option indices (Start, Stop, Points) and the generator's frequency now: the first point's
+    /// frequency (uHz). None = Stop not above Start (nothing starts).
+    pub fn start(&mut self, opts: [u8; 3], gen_uhz: u64) -> Option<u64> {
+        let start_hz = START_HZ[(opts[0] as usize).min(START_HZ.len() - 1)];
+        let stop_hz = STOP_HZ[(opts[1] as usize).min(STOP_HZ.len() - 1)].min(MAX_HZ);
+        if stop_hz <= start_hz {
+            return None;
+        }
+        let n = POINTS[(opts[2] as usize).min(POINTS.len() - 1)];
+        *self = Sweep { start_hz, stop_hz, restore_uhz: gen_uhz, n, i: 0, seen: 0, matched: 0, active: true, plot: true };
+        Some(self.point_uhz())
+    }
+
+    /// The sweep runs.
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    /// The plot owns the Trend lane (running or finished, until `release`).
+    pub fn plot(&self) -> bool {
+        self.plot
+    }
+
+    /// Trend off (or a new owner of lane 1): the plot gives the lane back.
+    pub fn release(&mut self) {
+        self.plot = false;
+    }
+
+    /// Ends a running sweep early (Stop): the frequency to restore (None = not running).
+    pub fn stop(&mut self) -> Option<u64> {
+        let was = self.active;
+        self.active = false;
+        was.then_some(self.restore_uhz)
+    }
+
+    /// The generator frequency at Go.
+    pub fn restore_uhz(&self) -> u64 {
+        self.restore_uhz
+    }
+
+    /// The current point's frequency (uHz).
+    pub fn point_uhz(&self) -> u64 {
+        freq_uhz(self.start_hz, self.stop_hz, self.n, self.i)
+    }
+
+    /// Points a finished or stopped sweep put in the plot (0 = none yet / running / plot released): the rows of the
+    /// Bode export (files::bode_csv).
+    pub fn done_points(&self) -> u16 {
+        if self.plot && !self.active {
+            self.i
+        } else {
+            0
+        }
+    }
+
+    /// Trend ring columns one point of this sweep takes (the export reads point k at ring word k x this).
+    pub fn cols(&self) -> u16 {
+        COLS / self.n.max(1)
+    }
+
+    /// Frequency of point `i` of this sweep (uHz).
+    pub fn freq_uhz_at(&self, i: u16) -> u64 {
+        freq_uhz(self.start_hz, self.stop_hz, self.n, i)
+    }
+
+    /// (point index, points) for a progress readout.
+    pub fn progress(&self) -> (u16, u16) {
+        (self.i, self.n)
+    }
+
+    /// A fresh measure update: `steps` = the tone step of CH1's and CH2's bins (None = no bin), `rate_milli_sps` of
+    /// the record, `gain_mdb` = the gain of this update (tone::gain_mdb; None = no ratio).
+    pub fn measured(&mut self, steps: [Option<u32>; 2], rate_milli_sps: u64, gain_mdb: Option<i32>) -> Step {
+        if !self.active {
+            return Step::Wait;
+        }
+        let want = step_of(self.point_uhz(), rate_milli_sps);
+        let at_tone = steps.iter().all(|s| *s == Some(want));
+        self.seen = self.seen.saturating_add(1);
+        if at_tone {
+            self.matched += 1;
+        }
+        let value = match gain_mdb.filter(|_| at_tone && self.matched >= SETTLE) {
+            Some(g) => g.clamp(PLOT_MDB.0, PLOT_MDB.1),
+            None if self.seen >= GIVE_UP => PLOT_MDB.0,
+            None => return Step::Wait,
+        };
+        let point = Point { value, cols: COLS / self.n, first: self.i == 0 };
+        self.i += 1;
+        self.seen = 0;
+        self.matched = 0;
+        let next = if self.i < self.n {
+            Some(self.point_uhz())
+        } else {
+            self.active = false;
+            None
+        };
+        Step::Point { point, next }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+
+    /// Every sweep point (all Start x Stop x Points options) is within 2 ppm of the `powf` form (the f32 pow of the
+    /// ratio, then the same whole Hz / uHz split); the end points are exact.
+    #[test]
+    fn exp_log_form_matches_powf() {
+        let pow_form = |start: u32, stop: u32, n: u16, i: u16| -> f64 {
+            let hz = start as f32 * libm::powf(stop as f32 / start as f32, i as f32 / (n - 1) as f32);
+            let whole = hz as u32;
+            whole as f64 * 1e6 + ((hz - whole as f32) * 1e6) as u32 as f64
+        };
+        let (mut worst, mut points) = (0.0f64, 0u32);
+        for start in START_HZ {
+            for stop in STOP_HZ.into_iter().filter(|&f| f > start) {
+                for n in POINTS {
+                    assert_eq!(freq_uhz(start, stop, n, 0), start as u64 * 1_000_000);
+                    assert_eq!(freq_uhz(start, stop, n, n - 1), stop as u64 * 1_000_000);
+                    for i in 1..n - 1 {
+                        let (got, want) = (freq_uhz(start, stop, n, i) as f64, pow_form(start, stop, n, i));
+                        let ppm = (got - want).abs() / want * 1e6;
+                        worst = worst.max(ppm);
+                        points += 1;
+                        assert!(ppm <= 2.0, "{start}..{stop} n {n} i {i}: {got} vs {want} = {ppm} ppm");
+                    }
+                }
+            }
+        }
+        std::println!("{points} sweep points, worst {worst:.3} ppm");
+    }
+
+    #[test]
+    fn log_points_and_columns() {
+        assert_eq!(freq_uhz(100, 100_000, 4, 0), 100_000_000);
+        let f1 = freq_uhz(100, 100_000, 4, 1);
+        assert!((f1 as i64 - 1_000_000_000).abs() < 1_000_000, "{f1}");
+        assert_eq!(freq_uhz(100, 100_000, 4, 3), 100_000_000_000);
+        assert!(POINTS.iter().all(|&n| COLS % n == 0), "every Points option divides the columns");
+        assert!(STOP_HZ.iter().all(|&f| f <= MAX_HZ));
+    }
+
+    /// The points come in order once SETTLE updates at the point's tone arrived; a stale tone never counts; a point
+    /// without a value is a gap after GIVE_UP; the last point ends the sweep.
+    #[test]
+    fn sweep_steps() {
+        let rate = 1_000_000_000; // 1 MSa/s
+        let mut s = Sweep::new();
+        assert_eq!(s.start([2, 0, 0], 7_000_000), None, "Stop 1 kHz <= Start 1 kHz");
+        let f0 = s.start([1, 1, 3], 7_000_000).unwrap(); // 100 Hz .. 10 kHz, 300 points
+        assert_eq!(f0, 100_000_000);
+        let st = |f| Some(step_of(f, rate));
+        // the previous tone's bins: no count
+        assert_eq!(s.measured([st(7_000_000), st(7_000_000)], rate, Some(-3000)), Step::Wait);
+        assert_eq!(s.measured([st(f0), st(f0)], rate, Some(-3000)), Step::Wait, "first at the tone: settles");
+        let Step::Point { point, next } = s.measured([st(f0), st(f0)], rate, Some(-3000)) else { panic!() };
+        assert_eq!(point, Point { value: -3000, cols: 1, first: true });
+        let f1 = next.unwrap();
+        assert!(f1 > f0);
+        // a gap: GIVE_UP updates without bins
+        for _ in 0..GIVE_UP - 1 {
+            assert_eq!(s.measured([None, None], rate, None), Step::Wait);
+        }
+        let Step::Point { point, .. } = s.measured([None, None], rate, None) else { panic!() };
+        assert_eq!((point.value, point.first), (PLOT_MDB.0, false));
+        // clamp to the range, run to the end
+        let mut last = None;
+        while s.active() {
+            let f = s.point_uhz();
+            if let Step::Point { point, next } = s.measured([st(f), st(f)], rate, Some(99_000)) {
+                assert_eq!(point.value, PLOT_MDB.1);
+                last = Some(next);
+            }
+        }
+        assert_eq!(last, Some(None), "the last point ends the sweep");
+        assert_eq!(s.progress(), (300, 300));
+        assert!(s.plot(), "the plot stays");
+        assert_eq!(s.restore_uhz(), 7_000_000);
+        assert_eq!(s.stop(), None, "not running");
+    }
+}

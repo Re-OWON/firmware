@@ -1,0 +1,21 @@
+#!/bin/bash
+# One place-and-route seed of chip/pnr.sh (build host, cwd = hds307s/; called by pnr.sh, not by hand):
+#   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ NAME.out / .args)
+# flow_build.sh under timeout 3000, then the decoded STA at the stock clock names (sta.txt / sta.tsv); pll_post.py (pnr.sh)
+# reruns it with the decoded PLL output names and rebuilds sta_r.tsv / newfail.txt.
+# env (pnr.sh): NPNR DB META TDF YOSYS ABC PNR_LUT, opt. SYNTH_CACHE
+P=fpga/build/pnr; NAME=$1; SEED=$2; shift 2
+export TIMEBIN=$(type -P time || echo toolchain/nextpnr_eg4/notime.sh)
+export NPNR_ARGS="--sdc $P/clocks.sdc --seed $SEED -o pad_clk=fpga/verify/chip/pad_clk.txt -o td_timing=$TDF --tmg-ripup $*"
+O=$P/runs/$NAME; mkdir -p $O
+echo "commit $(git rev-parse --short HEAD 2>/dev/null) bin $NPNR nl $P/chip_nl.v seed $SEED args $*" | tee $O.args
+timeout 3000 bash fpga/verify/chip/flow_build.sh $P/chip_nl.v $O $NAME > $O.out 2>&1; rc=$?
+echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E 'overused=0' $O/pnr.log | tail -1 | grep -oE 'iter=[0-9]+')"
+grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
+[ -f $P/hdssim/hds_$NAME.v ] || exit 1
+T=toolchain/nextpnr_eg4/timing
+python3 $T/dec_sdf.py write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
+python3 $T/sta_dec.py $P/hdssim/hds_$NAME.v $O/dec.sdf --clock clk_cap125_ps=125 --clock clk_dac125_ps=125 \
+  --clock clk_125_pll0ref=125 --clock clk_lcd_pix=6.49 --clock clk_10m=10 --tsv $O/sta.tsv > $O/sta.txt 2>&1
+grep -E "^clk_" $O/sta.txt | head -6
+python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json 2>&1 | tail -1

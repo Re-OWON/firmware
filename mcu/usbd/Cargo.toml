@@ -1,0 +1,15 @@
+[package]
+name = "usbd"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "GD32F303 USBD bus driver for usb-device, derived from stm32-usbd 0.8.0 (MIT). Register and packet-RAM access behind the `Hardware` trait (`Mmio` on the chip, a model in the host tests). Host tests: cargo test -p usbd --target x86_64-unknown-linux-gnu"
+
+[dependencies]
+critical-section = "1"
+usb-device = "0.3.3"
+
+[dev-dependencies]
+# host tests: a std critical section (the fw gets its own from cortex-m critical-section-single-core)
+critical-section = { version = "1", features = ["std"] }

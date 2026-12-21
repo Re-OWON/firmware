@@ -1,0 +1,325 @@
+//! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`, `PHASE`,
+//! `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in hds307s/toolchain/unit/rawrec.py,
+//! pinned against the former fw text by its selftest). Each doc names the record and the host text.
+use super::raw::{rec, words};
+use crate::Action;
+
+/// A signed field as its record word (sign-extended).
+fn sw(v: impl Into<i32>) -> u32 {
+    v.into() as u32
+}
+
+/// `%SCALCLR <has store>` (host text `SCAL cleared` + ` (no store)` when no settings store exists).
+pub fn cleared(has_store: bool) -> Action {
+    words("SCALCLR", &[u32::from(has_store)])
+}
+
+/// The position of a Self-cal model: range, point (0 / 1), iterations per channel.
+#[derive(Clone, Copy)]
+pub struct Pos {
+    pub range: u8,
+    pub point: u8,
+    pub iter: [u8; 2],
+}
+
+/// One channel's last measurement of a finished run (fpgamap::selfcal::Sample).
+#[derive(Clone, Copy)]
+pub struct EndMeas {
+    pub mean_milli_code: i32,
+    pub p2p: u8,
+    pub base: i8,
+    pub top: i8,
+}
+
+/// Where the last run ended (idle only): position, the failing channel (0-based), the correction reached there
+/// (`corr` = both channels at that range / point) and each channel's last measurement.
+pub struct End {
+    pub pos: Pos,
+    pub fail_ch: Option<u8>,
+    pub corr: [i16; 2],
+    pub m: [Option<EndMeas>; 2],
+}
+
+/// One step of the model's trace (fpgamap::selfcal::Trace; mean_mc `i32::MIN` = no result).
+pub struct Step {
+    pub range: u8,
+    pub point: u8,
+    pub iter: [u8; 2],
+    pub mean_mc: [i32; 2],
+    pub before: [i16; 2],
+    pub after: [i16; 2],
+}
+
+/// `%SCAL <flags> <run pos> <prog> <note> [<end pos> <corr1> <corr2> [<m1 mean> <m1 p2p|base|top>] [<m2 ..>]] [<step> ...]`
+/// (raw record): flags bit 0 run, 1 stored, 2 end, 3 fail_ch, 4 / 5 m1 / m2 known, bits 8..15 percent, 16..23 fail_ch; pos =
+/// range | point << 8 | iter a << 16 | iter b << 24; prog = done | total << 16; note a text field; m = p2p | base << 8 | top << 16
+/// (i8 bytes); a step = its pos word, both means, before a, after a, before b, after b.
+/// Host text: `SCAL run <pct>% r<r> p<p> i<a>,<b>` (`run`) or `SCAL idle`, then ` note=<tag> stored=<0|1>`, ` end ...` when idle
+/// with a last run, then ` busy=<0|1> prog=<done>/<total>` (busy 1 = a Self-cal run is in flight; prog = the run's steps done of
+/// its total, idle: the last run's, `0/<total>` before any run; always printed, so a cut trace never loses it), then the trace steps ` |r<r>p<p>i<a>,<b> <mean|-> <mean|-> <before>><after>,<before>><after>`.
+/// The line is cut at LINE_CAP like every reply (a long trace loses its tail).
+pub fn query(run: Option<(u8, Pos)>, note: &str, stored: bool, end: Option<&End>, prog: (u16, u16), steps: impl Iterator<Item = Step>) -> Action {
+    let pw = |p: &Pos| u32::from(p.range) | u32::from(p.point) << 8 | u32::from(p.iter[0]) << 16 | u32::from(p.iter[1]) << 24;
+    let mut flags = u32::from(run.is_some()) | u32::from(stored) << 1;
+    if let Some(e) = end {
+        flags |= 4 | u32::from(e.fail_ch.is_some()) << 3 | u32::from(e.m[0].is_some()) << 4 | u32::from(e.m[1].is_some()) << 5;
+        flags |= u32::from(e.fail_ch.unwrap_or(0)) << 16;
+    }
+    let (pct, rpos) = run.map_or((0, 0), |(pct, p)| (u32::from(pct), pw(&p)));
+    rec("SCAL", |r| {
+        r.ws(&[flags | pct << 8, rpos, u32::from(prog.0) | u32::from(prog.1) << 16]);
+        r.text(note);
+        if let Some(e) = end {
+            r.ws(&[pw(&e.pos), sw(e.corr[0]), sw(e.corr[1])]);
+            for m in e.m.iter().flatten() {
+                r.ws(&[m.mean_milli_code as u32, u32::from(m.p2p) | u32::from(m.base as u8) << 8 | u32::from(m.top as u8) << 16]);
+            }
+        }
+        for t in steps {
+            r.ws(&[u32::from(t.range) | u32::from(t.point) << 8 | u32::from(t.iter[0]) << 16 | u32::from(t.iter[1]) << 24,
+                   t.mean_mc[0] as u32, t.mean_mc[1] as u32, sw(t.before[0]), sw(t.after[0]), sw(t.before[1]), sw(t.after[1])]);
+        }
+    })
+}
+
+/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW> <code> ...`): one cell of one channel over the ranges
+/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_POINT, the 20 MHz limit cell).
+pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> Action {
+    rec("SCALC", |r| {
+        r.ws(&[u32::from(ch), u32::from(end)]);
+        for code in codes {
+            r.w(sw(*code));
+        }
+    })
+}
+
+/// How a `SCAL SET` ended (fw selfcal_set_cell; `end` 0 = LO, `ch` 0-based).
+pub enum SetOutcome {
+    /// Applied: the cell, the new code and the one it had.
+    Applied { ch: u8, range: u8, end: u8, code: i16, was: i16 },
+    /// A Self-cal run is active.
+    Running,
+    /// No master calibration record.
+    NoCal,
+    /// Range outside `min..=max`.
+    NoSuchCell { min: u8, max: u8 },
+    /// The cell has no DAC span.
+    NoSpan { range: u8, end: u8 },
+    /// Code outside `-limit..limit`.
+    Code { range: u8, end: u8, code: i16, limit: i16 },
+}
+
+/// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
+/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>); host text `SCAL SET <ch> r<r> <LO|HI|BW> <code> was <was>
+/// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
+pub fn set(o: SetOutcome) -> Action {
+    match o {
+        SetOutcome::Applied { ch, range, end, code, was } => {
+            words("SCALSET", &[0, u32::from(ch), u32::from(range), u32::from(end), sw(code), sw(was)])
+        }
+        SetOutcome::Running => words("SCALSET", &[1]),
+        SetOutcome::NoCal => words("SCALSET", &[2]),
+        SetOutcome::NoSuchCell { min, max } => words("SCALSET", &[3, u32::from(min), u32::from(max)]),
+        SetOutcome::NoSpan { range, end } => words("SCALSET", &[4, u32::from(range), u32::from(end)]),
+        SetOutcome::Code { range, end, code, limit } => words("SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)]),
+    }
+}
+
+/// `%FE <cpl 1> <cpl 2> <atten ..> <gcode ..> <ofs ..> <gain A> <B> <adc_ofs ..> <clamp_hi ..> <clamp_lo ..> <gnd ..>` or `%FE`
+/// (no write yet); host text `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
+/// clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal Fe words: per channel cpl / atten / gcode / ofs, per ADC group the rest), or `FE ERR no write yet`.
+pub fn fe(f: Option<&scope_core::fe::Fe>) -> Action {
+    match f {
+        Some(f) => words("FE", &[
+            u32::from(f.coupling_code[0]), u32::from(f.coupling_code[1]), u32::from(f.atten[0]), u32::from(f.atten[1]),
+            u32::from(f.gain_code[0]), u32::from(f.gain_code[1]), u32::from(f.offset[0]), u32::from(f.offset[1]),
+            u32::from(f.gain[0]), u32::from(f.gain[1]), u32::from(f.adc_ofs[0]), u32::from(f.adc_ofs[1]),
+            u32::from(f.clamp_hi[0]), u32::from(f.clamp_hi[1]), u32::from(f.clamp_lo[0]), u32::from(f.clamp_lo[1]),
+            u32::from(f.gnd_pos[0]), u32::from(f.gnd_pos[1]),
+        ]),
+        None => words("FE", &[]),
+    }
+}
+
+/// The trace of the last phase scan / check (fpgamap phase choice trace + trim).
+pub struct PhaseTrace {
+    pub att: u8,
+    pub settle: u32,
+    pub no_ready: bool,
+    pub budget_out: bool,
+    pub void: Option<u8>,
+    pub ms: u32,
+    /// Trim milli a / b, centring steps, and whether the centring budget ran out.
+    pub trim: [i32; 2],
+    pub steps: u8,
+    pub centre_budget_out: bool,
+}
+
+/// What `PHASE?` reports of the capture phase.
+pub struct Phase<'a> {
+    pub phase: u8,
+    /// `scan` / `fallback` / `set` / `unsettled` / `stored` / `?`.
+    pub how: &'a str,
+    /// `clean` / `glitch` / `unproven` of the stored-phase check.
+    pub check: Option<&'a str>,
+    /// The configuration key (image id, build, caps) and what the stored phase was at that choice (`match` / `mismatch` / `none`).
+    pub key: Option<([u16; 3], &'a str)>,
+    pub trace: Option<PhaseTrace>,
+}
+
+/// `%PHASE <flags> [<phase> <how> [<check>] [<stored> <image> <build> <caps>] [<att> <settle> <void> <ms> <trim a> <trim b> <steps>]]`
+/// (raw record; how / check / stored string tokens): flags bit 0 known, 1 check, 2 key, 3 trace, 4 noready, 5 budget, 6 void
+/// known, 7 centrebudget. Host text `PHASE <p> <how>[ check <c>][ key <image>/<build>/<caps> stored <u>][ att <n> settle <n>[ noready]
+/// [ budget] void <p|-> ms <ms> trim <a>/<b> steps <n>[ centrebudget]]` or `PHASE none` before the first one.
+pub fn phase(p: Option<&Phase>) -> Action {
+    rec("PHASE", |r| {
+        let Some(p) = p else {
+            r.w(0);
+            return;
+        };
+        let t = p.trace.as_ref();
+        let fl = |b: Option<bool>, n: u32| u32::from(b.unwrap_or(false)) << n;
+        r.ws(&[1 | u32::from(p.check.is_some()) << 1 | u32::from(p.key.is_some()) << 2 | u32::from(t.is_some()) << 3
+               | fl(t.map(|t| t.no_ready), 4) | fl(t.map(|t| t.budget_out), 5) | fl(t.map(|t| t.void.is_some()), 6)
+               | fl(t.map(|t| t.centre_budget_out), 7), u32::from(p.phase)]);
+        r.tok(p.how);
+        if let Some(c) = p.check {
+            r.tok(c);
+        }
+        if let Some((k, used)) = p.key {
+            r.tok(used);
+            r.ws(&[u32::from(k[0]), u32::from(k[1]), u32::from(k[2])]);
+        }
+        if let Some(t) = t {
+            r.ws(&[u32::from(t.att), t.settle, u32::from(t.void.unwrap_or(0)), t.ms, t.trim[0] as u32, t.trim[1] as u32, u32::from(t.steps)]);
+        }
+    })
+}
+
+/// `%PHERR` or `%PHERR <id> <rev>` (host text `PHASE ERR calibration record` (`id` None) or `PHASE ERR image id <hex4>
+/// map_rev <n>`): a `PHASE SCAN` restart refused.
+pub fn phase_err(not_clean: Option<(u16, u16)>) -> Action {
+    match not_clean {
+        None => words("PHERR", &[]),
+        Some((id, rev)) => words("PHERR", &[u32::from(id), u32::from(rev)]),
+    }
+}
+
+/// One record of the phase log: phase, glitches, negative samples of lanes a / b (of 1024), ms.
+pub struct PlogEntry {
+    pub phase: u8,
+    pub glitch: bool,
+    pub a: u16,
+    pub b: u16,
+    pub ms: u32,
+}
+
+/// `%PLOG <page> <count> <first> [<phase | glitch << 8> <a | b << 16> <ms>] ...` (raw record; host text
+/// `PLOG <page> n <records> from <first>: <phase>[g]:<a>/<b>@<ms> ...`, 12 records per page).
+pub fn plog(page: u8, count: u32, first: u32, entries: impl Iterator<Item = PlogEntry>) -> Action {
+    rec("PLOG", |r| {
+        r.ws(&[u32::from(page), count, first]);
+        for e in entries {
+            r.ws(&[u32::from(e.phase) | u32::from(e.glitch) << 8, u32::from(e.a) | u32::from(e.b) << 16, e.ms]);
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reply::text;
+    use crate::Action;
+
+    /// The record fits a line (not cut).
+    fn fits(a: Action) {
+        match a {
+            Action::Reply(l) => assert!(!l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP, "{} B", l.as_bytes().len()),
+            _ => panic!("not a reply"),
+        }
+    }
+
+    // The host text of each record below: hds307s/toolchain/unit/rawrec.py selftest (same raw literals, the former fw text).
+    #[test]
+    fn scal_records() {
+        assert_eq!(text(cleared(true)), "%SCALCLR 1\r\n");
+        assert_eq!(text(cleared(false)), "%SCALCLR 0\r\n");
+        let step = |r| Step { range: r, point: 1, iter: [3, 2], mean_mc: [-120, i32::MIN], before: [5, -6], after: [7, -8] };
+        let pos = Pos { range: 9, point: 1, iter: [2, 3] };
+        assert_eq!(text(query(Some((42, pos)), "Cancel", true, None, (14, 30), [step(9)].into_iter())),
+                   "%SCAL 2a03 3020109 1e000e 6 Cancel 2030109 -78 -80000000 5 7 -6 -8\r\n");
+        let end = End { pos, fail_ch: Some(1), corr: [10, -11], m: [Some(EndMeas { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None] };
+        assert_eq!(text(query(None, "-", false, Some(&end), (30, 30), core::iter::empty())), "%SCAL 1001c 0 1e001e 1 - 3020109 a -b -5 6fc03\r\n");
+        assert_eq!(text(query(None, "-", false, None, (0, 30), core::iter::empty())), "%SCAL 0 0 1e0000 1 -\r\n");
+        // a note with a space and a recorded step (rawrec.py CASES)
+        let fail = End { pos: Pos { range: 4, point: 0, iter: [1, 1] }, fail_ch: Some(0), corr: [5, 4],
+                         m: [Some(EndMeas { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }), Some(EndMeas { mean_milli_code: -75068, p2p: 2, base: -3, top: 5 })] };
+        let rec_step = Step { range: 4, point: 0, iter: [0, 0], mean_mc: [-75273, -75068], before: [0, 0], after: [0, 0] };
+        assert_eq!(text(query(None, "Fail sig", true, Some(&fail), (30, 30), [rec_step].into_iter())),
+                   "%SCAL 3e 0 1e001e 8 Fail sig 1010004 5 4 -12609 4fe03 -1253c 5fd02 4 -12609 -1253c 0 0 0 0\r\n");
+        // the trace holds 8 steps (fpgamap::selfcal::TRACE_LEN): a run in flight with 8 converging steps fits LINE_CAP
+        let real = |r| Step { range: r, point: 1, iter: [3, 3], mean_mc: [-50, 50], before: [-10, 10], after: [-10, 10] };
+        fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(real)));
+        // 8 steps of 4-digit means / 3-digit corrections: the former text was cut here, the record fits
+        let big = |r| Step { range: r, point: 1, iter: [9, 9], mean_mc: [-1234, 1234], before: [-100, 100], after: [-100, 100] };
+        fits(query(Some((99, pos)), "Cancel", true, None, (20, 30), (6..14).map(big)));
+        // the end block of a failed run with the widest values
+        let wm = Some(EndMeas { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
+        let we = End { pos: Pos { range: 13, point: 1, iter: [u8::MAX; 2] }, fail_ch: Some(1), corr: [i16::MIN; 2], m: [wm, wm] };
+        fits(query(None, "Cancel", true, Some(&we), (30, 30), core::iter::empty()));
+    }
+
+    #[test]
+    fn scal_end_set_records() {
+        let codes = [-1i16, 0, 5, 1000, -1000, 7, 8, 9, 10, 11];
+        assert_eq!(text(end_codes(0, 0, &codes)), "%SCALC 0 0 -1 0 5 3e8 -3e8 7 8 9 a b\r\n");
+        assert_eq!(text(end_codes(1, 1, &[1, 2])), "%SCALC 1 1 1 2\r\n");
+        assert_eq!(text(end_codes(0, 2, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
+        fits(end_codes(1, 1, &[i16::MIN; 16]));
+        assert_eq!(text(set(SetOutcome::Applied { ch: 0, range: 7, end: 1, code: -30, was: 4 })), "%SCALSET 0 0 7 1 -1e 4\r\n");
+        assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
+        assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
+        assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
+        assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: 0 })), "%SCALSET 4 5 0\r\n");
+        assert_eq!(text(set(SetOutcome::Code { range: 5, end: 0, code: 999, limit: 500 })), "%SCALSET 5 5 0 3e7 1f4\r\n");
+        fits(set(SetOutcome::Code { range: u8::MAX, end: 1, code: i16::MIN, limit: i16::MIN }));
+    }
+
+    #[test]
+    fn fe_records() {
+        let f = scope_core::fe::Fe {
+            coupling_code: [1, 2], atten: [3, 4], gain_code: [5, 6], offset: [7, 8], gain: [9, 10], adc_ofs: [11, 12],
+            clamp_hi: [13, 14], clamp_lo: [65535, 16], gnd_pos: [17, 18],
+        };
+        assert_eq!(text(fe(Some(&f))), "%FE 1 2 3 4 5 6 7 8 9 a b c d e ffff 10 11 12\r\n");
+        assert_eq!(text(fe(None)), "%FE\r\n");
+    }
+
+    #[test]
+    fn phase_records() {
+        assert_eq!(text(phase(None)), "%PHASE 0\r\n");
+        let mut p = Phase { phase: 17, how: "scan", check: None, key: None, trace: None };
+        assert_eq!(text(phase(Some(&p))), "%PHASE 1 11 scan\r\n");
+        p.check = Some("clean");
+        p.key = Some(([0x00ab, 0x1234, 0x0007], "match"));
+        p.trace = Some(PhaseTrace { att: 2, settle: 6, no_ready: true, budget_out: true, void: Some(3), ms: 480, trim: [-12, 15], steps: 4, centre_budget_out: true });
+        assert_eq!(text(phase(Some(&p))), "%PHASE ff 11 scan clean match ab 1234 7 2 6 3 1e0 -c f 4\r\n");
+        p.trace = Some(PhaseTrace { att: 1, settle: 2, no_ready: false, budget_out: false, void: None, ms: 9, trim: [0, 0], steps: 0, centre_budget_out: false });
+        assert_eq!(text(phase(Some(&p))), "%PHASE f 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n");
+        let w = Phase { phase: u8::MAX, how: "unsettled", check: Some("unproven"), key: Some(([u16::MAX; 3], "mismatch")),
+                        trace: Some(PhaseTrace { att: u8::MAX, settle: u32::MAX, no_ready: true, budget_out: true, void: Some(u8::MAX), ms: u32::MAX,
+                                                 trim: [i32::MIN; 2], steps: u8::MAX, centre_budget_out: true }) };
+        fits(phase(Some(&w)));
+        assert_eq!(text(phase_err(None)), "%PHERR\r\n");
+        assert_eq!(text(phase_err(Some((0xab, 3)))), "%PHERR ab 3\r\n");
+    }
+
+    #[test]
+    fn plog_records_and_worst_case() {
+        let e = |g| PlogEntry { phase: 17, glitch: g, a: 12, b: 1023, ms: 4500 };
+        assert_eq!(text(plog(1, 40, 28, [e(false), e(true)].into_iter())), "%PLOG 1 28 1c 11 3ff000c 1194 111 3ff000c 1194\r\n");
+        assert_eq!(text(plog(0, 0, 0, core::iter::empty())), "%PLOG 0 0 0\r\n");
+        let w = || PlogEntry { phase: u8::MAX, glitch: true, a: 1024, b: 1024, ms: 99_999_999 };
+        fits(plog(21, u32::MAX, u32::MAX, (0..12).map(|_| w())));
+    }
+}

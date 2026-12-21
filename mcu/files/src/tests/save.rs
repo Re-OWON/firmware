@@ -1,0 +1,260 @@
+//! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs) on the RAM drive
+//! of tests/mod.rs (refused lends, no drive) and fpga-model register files.
+use super::{file, ram, readout, without, Ram};
+use crate::refs::{RefIo, ShadowRun};
+use crate::shot::ShotIo;
+use crate::{Outcome, LEND_DEADLINE_MS, SECTOR};
+use fat::Volume;
+use fpgamap::glass::shot::{Shot, FILE_BYTES};
+use fpgamap::refwave::{self, COLS, SLOTS};
+use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use fpgamap::spans::{Span, SPAN_COLS};
+use fpgamap::start::Setup;
+use fpgamap::user::{Setting, UserSettings};
+extern crate std;
+use std::vec::Vec;
+
+// ---- screenshot ---------------------------------------------------------------------------------------------------
+
+/// The glass read-back as fpgamap::glass::readback::ReadBack drives it (protocol in that module's doc, repo root
+/// docs/14-fpga-behaviour.md 'Stale ready'): the 0xA0 strobe requests the window at 0xA1 | 0xA2 << 16; the first 0xA4
+/// read after it is 0 (the stale "done" gone), then 1; 0xA3 pops the window's words in order. Pixel p = `pixel(p)`.
+#[derive(Default)]
+struct Glass {
+    start: usize,
+    popped: usize,
+    ready_reads: u32,
+}
+
+fn pixel(p: usize) -> u16 {
+    (p as u32).wrapping_mul(40503) as u16 ^ (p >> 7) as u16
+}
+
+impl fpga_model::Behaviour for Glass {
+    fn write(&mut self, reg: u8, _: u16, w: &fpga_model::Written) {
+        if reg == SHOT_STROBE {
+            self.start = w.or(SHOT_ADDR_LO, 0) as usize | (w.or(SHOT_ADDR_HI, 0) as usize) << 16;
+            self.popped = 0;
+            self.ready_reads = 0;
+        }
+    }
+    fn read(&mut self, reg: u8, _: &fpga_model::Written) -> Option<u16> {
+        if reg == SHOT_READY {
+            self.ready_reads += 1;
+            return Some((self.ready_reads > 1) as u16);
+        }
+        (reg == SHOT_FIFO).then(|| {
+            self.popped += 1;
+            pixel(self.start + self.popped - 1)
+        })
+    }
+}
+
+type GlassBus = fpga_model::RegFile<Glass>;
+
+/// The BMP fpgamap::glass::shot builds from the same read-back (Shot::fill per cluster, cut to FILE_BYTES).
+fn bmp() -> Vec<u8> {
+    let mut b = GlassBus::with(Glass::default());
+    let mut shot = Shot::new();
+    shot.start(&mut b, 0);
+    let mut out = Vec::new();
+    for n in 0..FILE_BYTES.div_ceil(SECTOR) {
+        let mut s = [0u8; fat::SECTOR];
+        shot.fill(&mut b, n, &mut s, |_| {}, fpgamap::glass::readback::READY_TIMEOUT_US).unwrap();
+        out.extend_from_slice(&s);
+    }
+    out.truncate(FILE_BYTES as usize);
+    out
+}
+
+fn run_shot(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram, mut ms: u32, step_ms: u32) -> (Outcome, u32) {
+    for _ in 0..10_000 {
+        if let Some(o) = io.poll(b, ms, |_| {}, d) {
+            assert!(!io.active());
+            return (o, ms);
+        }
+        ms += step_ms;
+    }
+    panic!("the shot never answered");
+}
+
+/// Every free cluster taken: files of halving length until one cluster no longer fits.
+fn fill_up(d: &mut Ram) {
+    let v = Volume::mount(d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let (mut len, mut i) = (16u32 << 20, 0);
+    while len >= SECTOR {
+        match v.create_len(d, &mut s, "", &std::format!("FILL{i}.BIN"), len) {
+            Ok(_) => i += 1,
+            Err(_) => len /= 2,
+        }
+    }
+}
+
+#[test]
+fn shot_writes_the_fpgamap_bmp() {
+    let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
+    without(&mut d, "IMAGE2.BMP");
+    io.request(1, readout());
+    assert!(io.active());
+    let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
+    assert_eq!((o.note, o.name), ("Saved", "IMAGE2.BMP"));
+    let f = file(&mut d, "IMAGE2.BMP").unwrap();
+    assert_eq!(&f[..2], b"BM");
+    assert!(f == bmp(), "the file = Shot::fill of the read-back");
+    assert!(d.changed >= 2, "UNIT ATTENTION on create and at the end");
+    // a second shot rewrites the file in place
+    io.request(1, readout());
+    assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, "Saved");
+    assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp());
+}
+
+#[test]
+fn shot_lend_refused_past_the_deadline_is_busy() {
+    let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
+    let image = d.d.clone();
+    d.refuse = true;
+    io.request(0, readout());
+    let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
+    assert_eq!((o.note, o.name), ("Busy", "IMAGE1.BMP"));
+    assert_eq!(ms, LEND_DEADLINE_MS);
+    assert!(d.d == image, "no lend, no write");
+}
+
+#[test]
+fn shot_no_drive_exists_full() {
+    let ro = readout();
+    let (mut b, mut d, mut io) = (GlassBus::with(Glass::default()), ram(), ShotIo::new());
+    d.present = false;
+    io.request(9, ro); // past image8: IMAGE8.BMP
+    let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
+    assert_eq!((o.note, o.name), ("No drive", "IMAGE8.BMP"));
+    d.present = true;
+    without(&mut d, "IMAGE4.BMP");
+    let v = Volume::mount(&mut d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    v.mkdir(&mut d, &mut s, "", "IMAGE4.BMP").unwrap();
+    io.request(3, ro);
+    let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
+    assert_eq!((o.note, o.name), ("Exists", "IMAGE4.BMP"));
+    without(&mut d, "IMAGE5.BMP");
+    fill_up(&mut d);
+    let image = d.d.clone();
+    io.request(4, ro);
+    assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, "Full");
+    assert!(d.d == image, "nothing written");
+}
+
+// ---- reference slots ----------------------------------------------------------------------------------------------
+
+/// A shadow loop as fpgamap::shadow::Shadow shows it to a Save (refs.rs `impl ShadowRun for Shadow`: a run in
+/// flight, the finished run's setup from Outcome::Spans, the finished spans).
+struct Run {
+    active: bool,
+    setup: Option<Setup>,
+    spans: [[Span; SPAN_COLS]; 2],
+}
+
+impl ShadowRun for Run {
+    fn active(&self) -> bool {
+        self.active
+    }
+    fn finished(&self) -> Option<&Setup> {
+        self.setup.as_ref()
+    }
+    fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
+        &self.spans
+    }
+}
+
+fn run_of(setup: &Setup) -> Run {
+    let mut spans = [[Span { top: 0, bottom: 0 }; SPAN_COLS]; 2];
+    for (c, s) in spans[0].iter_mut().enumerate() {
+        *s = Span { top: (c % 50) as i8, bottom: -((c % 40) as i8) };
+    }
+    Run { active: false, setup: Some(*setup), spans }
+}
+
+/// The v3 image of this map (fpgamap acquire_tests.rs `fpga`): scope_image true, REF rows writable.
+fn ref_fpga() -> fpga_model::RegFile<fpga_model::Answers> {
+    use fpgamap::regs;
+    fpga_model::RegFile::with(fpga_model::Answers::new(&[
+        (regs::addr::FPGA_READY, 1),
+        (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3),
+        (regs::addr::MAP_REV, regs::MAP_REV_V3),
+    ]))
+}
+
+fn ref_io(d: &mut Ram) -> RefIo {
+    let mut io = RefIo::new();
+    let mut buf = [0u8; fat::SECTOR];
+    io.open(d, &mut buf);
+    io
+}
+
+/// The words of `slot` read back from NREF.BIN by a RefIo opened afresh (None: empty slot).
+fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
+    let mut words: fpgamap::shadow::RefWords = [[0u16; COLS]; SLOTS];
+    let refs = ref_io(d).ref_words_into_arena(1 << slot, Ok(&mut words), d).unwrap();
+    refs[slot].map(|w| w.to_vec())
+}
+
+#[test]
+fn ref_save_to_a_slot_and_load_back() {
+    let (mut d, mut f) = (ram(), ref_fpga());
+    let mut io = ref_io(&mut d);
+    let mut u = UserSettings::new();
+    u.set(Setting::RefSlot, 2);
+    let setup = Setup::default();
+    let run = run_of(&setup);
+    io.request_save(&u, 0, readout());
+    assert!(io.save_waiting());
+    // a run in flight: the save waits
+    let busy = Run { active: true, ..run_of(&setup) };
+    assert_eq!(io.poll_save(&busy, Some(&setup), &u, 5, &mut d, &mut f).map(|e| e.note), None);
+    let end = io.poll_save(&run, Some(&setup), &u, 10, &mut d, &mut f).expect("the save ended");
+    assert_eq!(end.note, "Saved");
+    end.menu.expect("the saved slot is shown").apply(&mut u);
+    assert!(!io.save_waiting());
+    assert_eq!(io.shown().mask(), 1 << 2, "the recall path shows the saved slot");
+    let info = io.shown().info(2).unwrap();
+    assert_eq!((info.source, info.range, info.tb), (0, setup.ch[0].range, setup.tb));
+    assert_eq!(u.get(Setting::RefDisplay), 1, "the menu value = the mask bit");
+    let want: Vec<u16> = run.spans[0].iter().take(COLS).map(|&s| refwave::word(s)).collect();
+    assert_eq!(slot_words(&mut d, 2), Some(want), "the slot read back = the spans' words");
+    assert_eq!(slot_words(&mut d, 1), None, "another slot stays empty");
+}
+
+#[test]
+fn ref_save_no_drive_busy_no_wave() {
+    let setup = Setup::default();
+    let run = run_of(&setup);
+    let u = UserSettings::new();
+    // no drive: no store at open
+    let (mut d, mut f) = (ram(), ref_fpga());
+    d.present = false;
+    let mut io = ref_io(&mut d);
+    io.request_save(&u, 0, readout());
+    assert_eq!(io.poll_save(&run, Some(&setup), &u, 0, &mut d, &mut f).map(|e| e.note), Some("No drive"));
+    // a host transfer holds the block: next pass until SAVE_WAIT_MS (1000 ms), then "USB busy", nothing written
+    d.present = true;
+    let mut io = ref_io(&mut d);
+    let image = d.d.clone();
+    d.refuse = true;
+    io.request_save(&u, 0, readout());
+    assert_eq!(io.poll_save(&run, Some(&setup), &u, 999, &mut d, &mut f).map(|e| e.note), None);
+    assert_eq!(io.poll_save(&run, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note), Some("USB busy"));
+    assert!(d.d == image);
+    d.refuse = false;
+    assert_eq!(slot_words(&mut d, 0), None);
+    // the finished run is of another setup / the source channel is off: "No wave"
+    let mut other = setup;
+    other.ch[0].on = false;
+    io.request_save(&u, 0, readout());
+    assert_eq!(io.poll_save(&run, Some(&other), &u, 0, &mut d, &mut f).map(|e| e.note), Some("No wave"));
+    // a run in flight past SAVE_WAIT_MS: "No wave"
+    io.request_save(&u, 0, readout());
+    let busy = Run { active: true, ..run_of(&setup) };
+    assert_eq!(io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note), Some("No wave"));
+    assert_eq!(slot_words(&mut d, 0), None);
+}

@@ -1,0 +1,166 @@
+//! Keypad debounce: the fw keypad (fw keypad.rs `Keypad::poll`) completes one scan word every three
+//! main-loop passes (one phase per pass, each phase at least `PHASE_MS`), so the scan period is the pass time x 3. A
+//! fixed count of equal scans made the press and release latency scale with the pass time: 3 scans at 5 ms passes =
+//! 30..45 ms per edge, and a quick tap (press or gap shorter than that) was lost. The debounce is a time span instead: a
+//! word is accepted once it was read in `MIN_SCANS` consecutive scans spanning at least `DEBOUNCE_MS` (first sighting
+//! to now). At 1 ms phases (3 ms scans) that is the third equal scan, as before; at longer passes the second one.
+
+/// Shortest span (ms) from the first sighting of a word to its acceptance (contact bounce of the panel keys is shorter).
+pub const DEBOUNCE_MS: u32 = 6;
+/// Equal consecutive scans needed at least (one scan alone is never accepted, whatever its age).
+pub const MIN_SCANS: u8 = 2;
+/// Settle time of one scan phase (fw keypad.rs `PHASE_CYCLES` = 1 ms at 120 MHz).
+pub const PHASE_MS: u32 = 1;
+
+/// The debounced keypad word (bit = 0: line low; `idle` = no key).
+#[derive(Clone, Copy, Debug)]
+pub struct Debounce {
+    candidate: u16,
+    first_ms: u32,
+    scans: u8,
+    /// Debounced word.
+    pub word: u16,
+}
+
+impl Debounce {
+    pub const fn new(idle: u16) -> Debounce {
+        Debounce { candidate: idle, first_ms: 0, scans: 0, word: idle }
+    }
+
+    /// One complete scan `word` at `now_ms`; Some(word) when the debounced word changes to it.
+    pub fn scan(&mut self, word: u16, now_ms: u32) -> Option<u16> {
+        if word != self.candidate {
+            (self.candidate, self.first_ms, self.scans) = (word, now_ms, 1);
+            return None;
+        }
+        self.scans = self.scans.saturating_add(1);
+        if word == self.word || self.scans < MIN_SCANS || now_ms.wrapping_sub(self.first_ms) < DEBOUNCE_MS {
+            return None;
+        }
+        self.word = word;
+        Some(word)
+    }
+}
+
+/// Stock key table (index = key code; 0 = idle).
+const KEY_PATTERNS: [u16; 21] = [
+    0x3FF, 0x37B, 0x3BB, 0x3DB, 0x3EB, 0x377, 0x3B7, 0x3D7, 0x3E7, 0x2FF, 0x1FF, 0x3BE, 0x3BD, 0x37E, 0x3DE, 0x3EE, 0x3ED,
+    0x37D, 0x3DD, 0x35E, 0x3BC,
+];
+
+/// Key word -> key code (its index in the table), None = unknown pattern.
+pub fn decode(word: u16) -> Option<u8> {
+    KEY_PATTERNS.iter().position(|&p| p == word).map(|i| i as u8)
+}
+/// Key code (1..) -> menu key: checked key by key on the device (panel labels from the manual; SAVE/SYSTEM order
+/// corrected by the user). Codes 19/20 = the two-key chords: 0x35E = Left 0x37E & Right 0x3DE, 0x3BC = Up 0x3BE & Down 0x3BD.
+fn menu_key(code: u8) -> Option<ui::menu::Key> {
+    use ui::menu::Key::*;
+    const KEYS: [ui::menu::Key; 20] = [F1, F2, F3, F4, Mode, Chan, Hor, Return, System, Save, Up, Down, Left, Right, Measure, Auto, Trigger, RunStop, LeftRight, UpDown];
+    KEYS.get(usize::from(code).checked_sub(1)?).copied()
+}
+/// The `Held` input of the per-pass keyrep update: the debounced scan, or while a console `KEY <name> HOLD <ms>` is
+/// active that key instead (physical keys idle). Not inlined: main's inlining budget is tight (stack_frames.sh margin).
+#[inline(never)]
+pub fn held(code: Option<u8>, hold: &crate::keyrep::ConsoleHold, now_ms: u32) -> crate::keyrep::Held {
+    use crate::keyrep::Held;
+    let scanned = match code {
+        Some(0) => Held::Idle,
+        Some(c) => menu_key(c).map_or(Held::Unknown, Held::Key),
+        None => Held::Unknown,
+    };
+    hold.held(scanned, now_ms)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::vec::Vec;
+
+    const IDLE: u16 = 0x3FF;
+    /// F4 (`KEY_PATTERNS` entry 4): row bits 0..3 = 0xB, column bits 4..7 = 0xE.
+    const F4: u16 = 0x3EB;
+
+    /// The fw scan timing (keypad.rs `Keypad::poll`): one phase per main-loop pass once `PHASE_MS` passed since the
+    /// last one; phases Direct -> Rows (row bits read) -> Columns (column bits read, word complete). `down(t)` = the key
+    /// is closed at ms t. Returns the times of the accepted presses (idle -> F4).
+    fn run(pass_ms: u32, end_ms: u32, down: impl Fn(u32) -> bool) -> Vec<u32> {
+        let mut d = Debounce::new(IDLE);
+        let (mut phase, mut phase_at, mut rows_down) = (0u8, 0u32, false);
+        let mut presses = Vec::new();
+        let mut t = 0;
+        while t < end_ms {
+            if t.wrapping_sub(phase_at) >= PHASE_MS {
+                phase_at = t;
+                match phase {
+                    0 => phase = 1, // Direct: no direct key (F4 is a matrix key)
+                    1 => {
+                        rows_down = down(t);
+                        phase = 2;
+                    }
+                    _ => {
+                        let cols_down = down(t);
+                        let word = (if rows_down { 0x30B } else { 0x30F }) | (if cols_down { 0x0E0 } else { 0x0F0 });
+                        let was = d.word;
+                        if d.scan(word, t) == Some(F4) && was == IDLE {
+                            presses.push(t);
+                        }
+                        phase = 0;
+                    }
+                }
+            }
+            t += pass_ms;
+        }
+        presses
+    }
+
+    /// At 5 ms passes (LOOP? max 4706 us on the GEN screen) a held F4 is accepted on its second full
+    /// scan (<= 2 scans + one partial = 40 ms after the press), not the third (45 ms and more).
+    #[test]
+    fn press_latency_at_5ms_passes() {
+        let p = run(5, 300, |t| t >= 1);
+        assert_eq!(p.len(), 1);
+        assert!(p[0] <= 1 + 40, "F4 accepted at {} ms", p[0]);
+    }
+
+    /// Quick F3/F4 taps (35 ms down, 35 ms up) at 5 ms passes are each one press, none lost.
+    #[test]
+    fn quick_taps_counted_at_5ms_passes() {
+        let taps = 6;
+        let p = run(5, 70 * taps + 100, |t| t >= 10 && t < 10 + 70 * taps && (t - 10) % 70 < 35);
+        assert_eq!(p.len() as u32, taps, "presses at {p:?}");
+    }
+
+    /// Fast passes keep the 1 ms phase timing: the press is accepted on the third equal scan (6 ms after the first).
+    #[test]
+    fn fast_passes_keep_three_scans() {
+        let p = run(1, 100, |t| t >= 10);
+        assert_eq!(p, [18]); // the 3-scan rule gave 18 too
+    }
+
+    /// Contact bounce (2 ms on / 2 ms off for 20 ms) is no press until the contact is stable for DEBOUNCE_MS.
+    #[test]
+    fn bounce_is_not_a_press() {
+        let p = run(1, 200, |t| (t >= 10 && t < 30 && (t / 2) % 2 == 0) || t >= 30);
+        assert_eq!(p.len(), 1);
+        assert!(p[0] >= 30 + DEBOUNCE_MS, "accepted at {} ms", p[0]);
+        // A single scan is never accepted, however long the pass.
+        let mut d = Debounce::new(IDLE);
+        assert_eq!(d.scan(F4, 0), None);
+        assert_eq!(d.scan(IDLE, 100), None);
+        assert_eq!(d.scan(F4, 200), None);
+        assert_eq!(d.scan(F4, 300), Some(F4));
+    }
+
+    /// Every entry of the stock key table decodes to its own index (21 entries: idle, 18 keys, 2 chords); a word
+    /// outside the table is None; codes 1..=20 name a menu key (not idle, not past the table).
+    #[test]
+    fn key_table_decodes_and_maps() {
+        for (code, &word) in KEY_PATTERNS.iter().enumerate() {
+            assert_eq!(decode(word), Some(code as u8));
+            assert_eq!(menu_key(code as u8).is_some(), code != 0, "code {code}");
+        }
+        assert_eq!((decode(0x000), menu_key(21)), (None, None));
+    }
+}

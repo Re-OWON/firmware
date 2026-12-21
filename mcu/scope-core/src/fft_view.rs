@@ -1,0 +1,547 @@
+//! FFT view on the MCU (../docs/30-take-plan §6; spec = the FPGA view, fpga/hds307s/fft.py y path + trace state,
+//! fftview.py spans + peak marker; docs/45 §11-§13): the 300 column codes of `fft_mcu::Run::view(.., fpga =
+//! true)` -> per-column trace state (normal / average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the
+//! column spans of the composite FFT trace + the peak marker tick.
+
+use crate::fft::{Fft, Mode, Window};
+use crate::fft_mcu::COLUMNS;
+use crate::spans::{Span, EMPTY};
+
+/// Power code bits of the FPGA core (fft.py CODE = 12 for 18-bit data): column codes are clamped to 0..CODE_MAX.
+pub const CODE_MAX: i32 = (1 << 12) - 1;
+/// Flat-top ref offset (fft.py: ref_code - 155 with flat-top, coherent gain 0.431).
+pub const FLATTOP_REF: i32 = 155;
+/// Peak marker tick height above the peak column's top (fftview.py MARK_ROWS, 1/3 div).
+pub const MARK_ROWS: i32 = 8;
+/// Linear map: 2^(-f/128) x 2^12 (fft.py LIN_T).
+const LIN_T: [u16; 128] = lin_t();
+
+const fn lin_t() -> [u16; 128] {
+    // round(4096 x 2^(-f/128)) without float in const fn: 2^(-f/128) = exp2 by repeated squaring of the Q30 root
+    // R = 2^(-1/128); exact to the f64 table (test lin_t_matches_f64).
+    const R_Q30: u64 = 1_067_942_999; // round(2^30 x 2^(-1/128))
+    let mut t = [0u16; 128];
+    let mut v: u64 = 1 << 30;
+    let mut f = 0;
+    while f < 128 {
+        t[f] = ((v * 4096 + (1 << 29)) >> 30) as u16;
+        v = (v * R_Q30 + (1 << 29)) >> 30;
+        f += 1;
+    }
+    t
+}
+
+/// Fraction bits of the per-column trace state (s = code x 2^4 in a u16, 12 + 4 bits; the average weight k is
+/// clamped to 0..=AVG_K_MAX, so the average stalls under 1 code = 0.05 dB). Two traces cost one of the old 12 + 6 bit ones.
+pub const FRAC_BITS: u32 = 4;
+/// Largest average weight k of `Trace::update` (the fraction bits).
+const AVG_K_MAX: u8 = FRAC_BITS as u8;
+
+/// Per-column trace state s = code x 2^4 (12 + 4 bits).
+#[derive(Clone, Debug)]
+pub struct Trace {
+    s: [u16; COLUMNS],
+    /// The peak of the run that last updated this trace (Run::peak_dbfs: bin, dBFS code). `peak_bin` also
+    /// carries the trace state (no own bool, static RAM): NO_PEAK = no update since the restart, NO_PEAK_YET =
+    /// updated, no peak recorded yet.
+    peak_bin: u16,
+    peak_code: i16,
+    /// The column codes' level offset over dBFS in codes (Run::fpga_code_offset of the run that last updated).
+    offset: i16,
+}
+
+/// `Trace::peak_bin` of a trace without a run since its restart.
+const NO_PEAK: u16 = 0xFFFF;
+/// `Trace::peak_bin` of an updated trace whose run peak is not recorded yet (`set_peak` follows `update`).
+const NO_PEAK_YET: u16 = 0xFFFE;
+
+impl Trace {
+    /// Empty state (the first update is a first run).
+    pub const fn new() -> Self {
+        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, offset: 0 }
+    }
+
+    /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start changed, after a skip.
+    /// A marker or linear toggle does not restart (../docs/30-take-plan §6 'Trace mode').
+    pub fn restart(&mut self) {
+        self.peak_bin = NO_PEAK;
+    }
+
+    /// Record the peak (bin, dBFS code) of the run that just updated the trace (the code is FLOOR_CODE with no bin above the floor).
+    pub fn set_peak(&mut self, (bin, code): (u16, i16)) {
+        self.peak_bin = bin.min(NO_PEAK_YET - 1);
+        self.peak_code = code;
+    }
+
+    /// Record the column codes' level offset over dBFS (Run::fpga_code_offset) of the run that just updated the trace.
+    pub fn set_offset(&mut self, offset: i16) {
+        self.offset = offset;
+    }
+
+    /// The column codes' level offset over dBFS (`set_offset`).
+    pub const fn code_offset(&self) -> i32 {
+        self.offset as i32
+    }
+
+    /// Level of column `c` as a dBFS power code (1/64 octave, 0 = 0 dBFS); None = at or below the code floor (the
+    /// FPGA-unit column code clamps at 0).
+    pub fn dbfs_code(&self, c: usize) -> Option<i32> {
+        let code = self.code(c);
+        (code > 0).then(|| code - self.offset as i32)
+    }
+
+    /// The peak of the last run of this trace; None before the first run after a restart.
+    pub const fn peak(&self) -> Option<(u16, i16)> {
+        if self.peak_bin >= NO_PEAK_YET { None } else { Some((self.peak_bin, self.peak_code)) }
+    }
+
+    /// One run's columns (FPGA units, `Run::view(.., true)`): first / normal s = c x 16; average s += (c x 16 - s) >>
+    /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16).
+    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8) {
+        let first = !self.is_valid();
+        for (s, &c) in self.s.iter_mut().zip(cols) {
+            let c4 = ((c as i32).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
+            *s = match mode {
+                _ if first => c4,
+                Mode::Average => (*s as i32 + ((c4 as i32 - *s as i32) >> avg_k.min(AVG_K_MAX))) as u16,
+                Mode::MaxHold => (*s).max(c4),
+                Mode::Normal => c4,
+            };
+        }
+        if first {
+            self.peak_bin = NO_PEAK_YET;
+        }
+    }
+
+    /// True once an update ran since the last `restart` (a lane of a CH1+CH2 view draws only a valid trace).
+    pub const fn is_valid(&self) -> bool {
+        self.peak_bin != NO_PEAK
+    }
+
+    /// Column code (s >> 4) of column `c`.
+    pub fn code(&self, c: usize) -> i32 {
+        (self.s[c] >> FRAC_BITS) as i32
+    }
+
+    /// Plot rows -100..99 of every column.
+    pub fn rows(&self, f: &Fft) -> [i8; COLUMNS] {
+        let mut y = [0i8; COLUMNS];
+        for (c, y) in y.iter_mut().enumerate() {
+            *y = row(self.code(c), f);
+        }
+        y
+    }
+}
+
+/// ref_code with the flat-top offset (fft.py ref_eff; the MCU codes carry no block exponent).
+fn ref_eff(f: &Fft) -> i32 {
+    f.ref_code as i32 - if f.window == Window::FlatTop { FLATTOP_REF } else { 0 }
+}
+
+/// Plot row of a column code: dB y = clamp(((code - ref_eff) x gain) >> 16, -100, 99); linear e = ref_eff - code,
+/// lin = LIN_T[e mod 128] >> (e div 128) (e < 0 -> 4096, shift >= 13 -> 0), y = min((lin x gain) >> 16, 199) - 100.
+pub fn row(code: i32, f: &Fft) -> i8 {
+    let gain = (f.gain & 0x1_FFFF) as i64;
+    let r = ref_eff(f);
+    if f.linear {
+        let e = r - code;
+        let lin = if e < 0 {
+            4096
+        } else if e >> 7 >= 13 {
+            0
+        } else {
+            (LIN_T[(e & 127) as usize] >> (e >> 7)) as i64
+        };
+        (((lin * gain) >> 16).min(199) - 100) as i8
+    } else {
+        (((code - r) as i64 * gain) >> 16).clamp(-100, 99) as i8
+    }
+}
+
+/// Column spans of the trace (fftview.py): column c draws y(c - 1) -> y(c), top = max, bottom = min; column 0 = y.
+pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
+    let mut out = [(0i8, 0i8); COLUMNS];
+    for c in 0..COLUMNS {
+        let p = if c == 0 { y[0] } else { y[c - 1] };
+        out[c] = (y[c].max(p), y[c].min(p));
+    }
+    out
+}
+
+/// Peak marker (docs/45 §11): the column of the largest y (first wins) and its tick span (min(top + 8, 99), bottom),
+/// replacing that column's span; None with the marker off.
+pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
+    if !f.marker {
+        return None;
+    }
+    let c = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
+    let (top, bottom) = spans[c];
+    Some((c, ((top as i32 + MARK_ROWS).min(99) as i8, bottom)))
+}
+
+/// True when `b` restarts the trace state vs `a` (../docs/30-take-plan §6 'Trace mode'): settings bits 0-7 / 9-14 (on, window,
+/// source, size, zoom, mode, average k) or the start bin changed; marker (bit 8), linear (bit 15), ref and gain do not.
+pub fn restarts(a: &Fft, b: &Fft) -> bool {
+    // with CH1+CH2 the channel bit is the alternating turn, not a setting (`Source::setting`)
+    let key = |f: &Fft| (f.on, f.window, f.source.setting(), f.size, f.zoom.min(3),
+                         f.mode, f.avg_k.min(AVG_K_MAX), f.start_bin);
+    key(a) != key(b)
+}
+
+/// The composite's CH2 spans while the FFT is on (docs/45 §2 'Display': the FFT replaces the CH2 trace): plot columns
+/// 0..300 = `spans` of the trace rows with the marker tick in its column, columns past the plot EMPTY. Returns the
+/// marker column.
+pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
+    let y = trace.rows(f);
+    let s = spans(&y);
+    let m = marker(&y, &s, f);
+    for (c, o) in out.iter_mut().enumerate() {
+        *o = match (s.get(c), m) {
+            (Some(_), Some((mc, (top, bottom)))) if mc == c => Span { top, bottom },
+            (Some(&(top, bottom)), _) => Span { top, bottom },
+            (None, _) => EMPTY,
+        };
+    }
+    m.map(|(c, _)| c)
+}
+
+/// The config a kept / deferred result is DRAWN with: the trace-defining fields (window, source,
+/// size, zoom, mode, avg k, start) stay those the result was taken with (`captured`), while marker, linear / dB, ref
+/// and gain come from the current view config at draw time, so a change of any of those four shows on the next drawn
+/// frame without a new FFT (none of them restarts the trace, `restarts`). `current` None or off = `captured`.
+pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
+    match current.filter(|c| c.on) {
+        Some(c) => Fft { marker: c.marker, linear: c.linear, ref_code: c.ref_code, gain: c.gain, ..*captured },
+        None => *captured,
+    }
+}
+
+/// The composite's lanes 0 and 1 of a CH1+CH2 view: lane i = the spectrum of trace i in its own channel colour, EMPTY
+/// while that channel is off or its trace has no run yet The peak marker (one marker) is on the first shown lane.
+/// Returns the marker column.
+pub fn view_spans_both(traces: &[Trace; 2], f: &Fft, ch_on: [bool; 2], out: &mut [[Span; crate::spans::SPAN_COLS]; 2]) -> Option<usize> {
+    let shown = [0, 1].map(|i| ch_on[i] && traces[i].is_valid());
+    let first = if shown[0] { 0 } else { 1 };
+    let mut marker = None;
+    for (i, lane) in out.iter_mut().enumerate() {
+        if !shown[i] {
+            lane.fill(EMPTY);
+            continue;
+        }
+        let m = view_spans(&traces[i], &Fft { marker: f.marker && i == first, ..*f }, lane);
+        marker = marker.or(m);
+    }
+    marker
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fft::Source;
+
+    fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
+        Fft { window, ref_code, gain, linear, marker: true, ..Fft::default() }
+    }
+
+    #[test]
+    fn lin_t_matches_f64() {
+        for (f, &t) in LIN_T.iter().enumerate() {
+            assert_eq!(t as f64, (4096.0 * 2f64.powf(-(f as f64) / 128.0)).round(), "f {f}");
+        }
+    }
+
+    /// dB rows vs the f64 map: floor((code - ref) x gain / 2^16) clamped; flat-top lowers the ref by 155 codes.
+    #[test]
+    fn db_rows() {
+        for (win, gain) in [(Window::Rect, 1u32 << 16), (Window::Hann, 0x0_8000), (Window::FlatTop, 0x1_4CCD)] {
+            let f = fft(win, 3000, gain, false);
+            let r = 3000 - if win == Window::FlatTop { 155 } else { 0 };
+            for code in (0..=CODE_MAX).step_by(7) {
+                let want = ((code - r) as f64 * gain as f64 / 65536.0).floor().clamp(-100.0, 99.0);
+                assert_eq!(row(code, &f) as f64, want, "{win:?} code {code}");
+            }
+            assert_eq!(row(r, &f), 0);
+        }
+    }
+
+    /// Linear rows vs floor(4096 x 2^(-(ref - code)/128) x gain / 2^16): within 1 row (LIN_T rounding + the shift);
+    /// above the ref = full (4096).
+    #[test]
+    fn linear_rows() {
+        let gain = 199 * 16; // 4096 x gain >> 16 = 199 rows at the ref
+        let f = fft(Window::Hann, 2500, gain, true);
+        for code in 0..=CODE_MAX {
+            let e = (2500 - code) as f64;
+            let lin = if e < 0.0 { 4096.0 } else { 4096.0 * 2f64.powf(-e / 128.0) };
+            let want = (lin * gain as f64 / 65536.0).floor().min(199.0) - 100.0; // >> 16 floors, as the FPGA
+            assert!((row(code, &f) as f64 - want).abs() <= 1.0, "code {code}: {} vs {want:.2}", row(code, &f));
+        }
+        assert_eq!(row(2500, &f), 99);
+        assert_eq!(row(2500 - 13 * 128, &f), -100);
+    }
+
+    fn cols(v: i16) -> [i16; COLUMNS] {
+        [v; COLUMNS]
+    }
+
+    /// Average: the state follows s += (c - s) / 2^k as the f64 recursion within 1/16 code per step (floor); k above
+    /// AVG_K_MAX acts as AVG_K_MAX; first run = c; restart = c again.
+    #[test]
+    fn average_tracks_f64() {
+        for k in 0..=AVG_K_MAX {
+            let mut t = Trace::new();
+            let mut want = 1000.0f64;
+            t.update(&cols(1000), Mode::Average, k);
+            assert_eq!(t.code(0), 1000);
+            for i in 0..40 {
+                let c = if i < 20 { 2000 } else { 1500 };
+                t.update(&cols(c), Mode::Average, k);
+                want += (c as f64 - want) / 2f64.powi(k as i32);
+                let got = t.s[5] as f64 / 16.0;
+                assert!((got - want).abs() <= (i + 1) as f64 / 16.0 + 1e-9, "k {k} step {i}: {got} vs {want}");
+            }
+            t.restart();
+            t.update(&cols(300), Mode::Average, k);
+            assert_eq!(t.code(299), 300);
+        }
+    }
+
+    /// The Average mode (k 3, the menu's) over 32 runs of noisy columns has a smaller column spread than Normal
+    /// of the same runs, and a k above the state's fraction bits acts as AVG_K_MAX.
+    #[test]
+    fn average_has_smaller_spread_than_normal() {
+        let mut x = 12345u32;
+        let mut noise = move || {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            1000 + ((x >> 16) % 201) as i16 - 100
+        };
+        let (mut avg, mut norm) = (Trace::new(), Trace::new());
+        for _ in 0..32 {
+            let mut c = [0i16; COLUMNS];
+            c.iter_mut().for_each(|v| *v = noise());
+            avg.update(&c, Mode::Average, 3);
+            norm.update(&c, Mode::Normal, 0);
+        }
+        let spread = |t: &Trace| {
+            let v: Vec<f64> = (0..COLUMNS).map(|c| t.s[c] as f64 / 16.0).collect();
+            let m = v.iter().sum::<f64>() / v.len() as f64;
+            (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len() as f64).sqrt()
+        };
+        assert!(spread(&avg) < spread(&norm) / 2.0, "average {} normal {}", spread(&avg), spread(&norm));
+        // a k above the fraction bits acts as AVG_K_MAX: the same inputs give the same state
+        let (mut k4, mut k7) = (Trace::new(), Trace::new());
+        let mut x = 777u32;
+        for _ in 0..8 {
+            let mut c = [0i16; COLUMNS];
+            c.iter_mut().for_each(|v| { x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); *v = 1000 + ((x >> 16) % 201) as i16; });
+            k4.update(&c, Mode::Average, AVG_K_MAX);
+            k7.update(&c, Mode::Average, 7);
+        }
+        assert!((0..COLUMNS).all(|c| k4.s[c] == k7.s[c]));
+    }
+
+    /// A trace keeps the peak of its own runs; a restart drops it.
+    #[test]
+    fn trace_peak_per_trace_and_restart() {
+        let mut t = [Trace::new(), Trace::new()];
+        assert_eq!(t[0].peak(), None);
+        t[0].update(&[5; COLUMNS], Mode::Normal, 0);
+        t[0].set_peak((100, -64));
+        t[1].update(&[5; COLUMNS], Mode::Normal, 0);
+        t[1].set_peak((0, -1000));
+        assert_eq!((t[0].peak(), t[1].peak()), (Some((100, -64)), Some((0, -1000))));
+        t[0].restart();
+        assert_eq!((t[0].peak(), t[1].peak().is_some()), (None, true));
+    }
+
+    /// A CH1+CH2 view draws trace 0 on lane 0 and trace 1 on lane 1; an off channel or a trace restarted (no
+    /// run yet) gives an EMPTY lane; the one marker sits on the first shown lane.
+    #[test]
+    fn both_lanes_and_one_marker() {
+        let f = Fft { source: Source::Both { next_ch2: false }, marker: true, ..Fft::default() };
+        let mut t = [Trace::new(), Trace::new()];
+        let mut c0 = cols(500);
+        c0[10] = 900;
+        t[0].update(&c0, Mode::Normal, 0);
+        t[1].update(&cols(700), Mode::Normal, 0);
+        let mut out = [[EMPTY; crate::spans::SPAN_COLS]; 2];
+        let m = view_spans_both(&t, &f, [true, true], &mut out);
+        assert_eq!(m, Some(10));
+        let mut want0 = [EMPTY; crate::spans::SPAN_COLS];
+        let mut want1 = [EMPTY; crate::spans::SPAN_COLS];
+        view_spans(&t[0], &f, &mut want0);
+        view_spans(&t[1], &Fft { marker: false, ..f }, &mut want1);
+        assert!(out[0] == want0 && out[1] == want1);
+        assert_ne!(out[0][0], out[1][0]);
+        // CH1 off: lane 0 EMPTY, the marker moves to lane 1 (its peak = column 0, all columns equal)
+        let m = view_spans_both(&t, &f, [false, true], &mut out);
+        assert!(out[0].iter().all(|s| *s == EMPTY) && out[1][0] != EMPTY);
+        assert_eq!(m, Some(0));
+        // both traces restarted by a view change (restarts): nothing shown
+        t.iter_mut().for_each(Trace::restart);
+        let _ = Trace::restart;
+        view_spans_both(&t, &f, [true, true], &mut out);
+        assert!(out.iter().all(|l| l.iter().all(|s| *s == EMPTY)));
+    }
+
+    /// With CH1+CH2 the turn (`Source::Both::next_ch2`) alternates per finished run and is no trace setting; the other
+    /// source switches (and the CH1+CH2 option itself) restart.
+    #[test]
+    fn turn_is_no_trace_setting() {
+        let a = Fft { source: Source::Both { next_ch2: false }, ..Fft::default() };
+        let b = a.next_turn();
+        assert!(b.source == Source::Both { next_ch2: true } && !restarts(&a, &b) && !restarts(&b, &b.next_turn()));
+        assert!(restarts(&a, &Fft { source: Source::Ch1, ..a }));
+        assert!(restarts(&Fft { source: Source::Ch1, ..Fft::default() }, &Fft { source: Source::Ch2, ..Fft::default() }));
+    }
+
+    /// Two sources that do not restart the trace (`restarts` false) draw the same finished takes (the
+    /// shadow keeps its trace across them), for every pair of `Source` values and every `FftSource`.
+    #[test]
+    fn no_restart_means_same_draws() {
+        use crate::take::FftSource;
+        let all = [Source::Ch1, Source::Ch2, Source::Math, Source::Both { next_ch2: false }, Source::Both { next_ch2: true }];
+        let mut quiet = 0;
+        for a in all {
+            for b in all {
+                let (fa, fb) = (Fft { source: a, ..Fft::default() }, Fft { source: b, ..Fft::default() });
+                if !restarts(&fa, &fb) {
+                    quiet += 1;
+                    for t in [FftSource::Ch1, FftSource::Ch2, FftSource::Math] {
+                        assert_eq!(a.draws(t), b.draws(t), "{a:?} -> {b:?}, {t:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(quiet, 5 + 2, "5 identical pairs plus the two CH1+CH2 turns");
+    }
+
+    /// Max hold keeps the column maximum; normal follows; negative / over-range codes clamp to 0 / 4095.
+    #[test]
+    fn max_hold_normal_clamp() {
+        let mut t = Trace::new();
+        let mut a = cols(100);
+        a[7] = 900;
+        t.update(&a, Mode::MaxHold, 0);
+        t.update(&cols(400), Mode::MaxHold, 0);
+        assert_eq!((t.code(7), t.code(8)), (900, 400));
+        t.update(&cols(50), Mode::Normal, 0);
+        assert_eq!((t.code(7), t.code(8)), (50, 50));
+        t.update(&cols(-4252), Mode::Normal, 0);
+        assert_eq!(t.code(0), 0);
+        t.update(&cols(i16::MAX), Mode::Normal, 0);
+        assert_eq!(t.code(0), CODE_MAX);
+    }
+
+    /// Spans join neighbours; the marker = first largest y, tick top + 8 clamped at 99; off -> None.
+    #[test]
+    fn spans_and_marker() {
+        let mut y = [-100i8; COLUMNS];
+        y[10] = 40;
+        y[11] = 20;
+        y[200] = 40;
+        y[250] = 95;
+        y[251] = 95;
+        let s = spans(&y);
+        assert_eq!((s[0], s[10], s[11], s[12]), ((-100, -100), (40, -100), (40, 20), (20, -100)));
+        let f = fft(Window::Hann, 0, 0, false);
+        assert_eq!(marker(&y, &s, &f), Some((250, (99, -100))));
+        y[250] = 30;
+        y[251] = 30;
+        let s = spans(&y);
+        assert_eq!(marker(&y, &s, &f), Some((10, (48, -100))));
+        assert_eq!(marker(&y, &s, &Fft { marker: false, ..f }), None);
+    }
+
+    /// Composite CH2 spans: trace rows -> spans, marker tick in its column, EMPTY past the plot; restart rule.
+    #[test]
+    fn view_spans_and_restart() {
+        let f = Fft { ref_code: 0, gain: 1 << 16, marker: true, ..Fft::default() };
+        let mut cols = [0i16; COLUMNS];
+        cols[7] = 50;
+        cols[8] = 20;
+        let mut t = Trace::new();
+        t.update(&cols, Mode::Normal, 0);
+        let mut out = [EMPTY; 320];
+        assert_eq!(view_spans(&t, &f, &mut out), Some(7));
+        assert_eq!((out[0], out[6]), (Span { top: 0, bottom: 0 }, Span { top: 0, bottom: 0 }));
+        assert_eq!((out[7], out[8], out[9]), (Span { top: 58, bottom: 0 }, Span { top: 50, bottom: 20 }, Span { top: 20, bottom: 0 }));
+        assert!(out[300..].iter().all(|s| *s == EMPTY));
+        assert_eq!(view_spans(&t, &Fft { marker: false, ..f }, &mut out), None);
+        assert_eq!(out[7], Span { top: 50, bottom: 0 });
+        for g in [Fft { marker: false, ..f }, Fft { linear: true, ..f }, Fft { ref_code: 9, gain: 5, ..f }] {
+            assert!(!restarts(&f, &g), "{g:?}");
+        }
+        for g in [Fft { on: true, ..f }, Fft { window: Window::Rect, ..f }, Fft { source: Source::Ch2, ..f }, Fft { size: crate::fft::Size::K4, ..f }, Fft { size: crate::fft::Size::K8, ..f },
+                  Fft { zoom: 1, ..f }, Fft { mode: Mode::Average, ..f }, Fft { avg_k: 2, ..f }, Fft { start_bin: 1, ..f }] {
+            assert!(restarts(&f, &g), "{g:?}");
+        }
+    }
+
+    /// A kept / deferred result is drawn with the CURRENT marker, linear / dB, ref and gain (one test per
+    /// field); the trace-defining fields stay those of the capture.
+    fn kept_cols() -> Trace {
+        let mut cols = [0i16; COLUMNS];
+        for (c, v) in cols.iter_mut().enumerate() {
+            *v = 1500 + (c as i16 * 7) % 400;
+        }
+        cols[120] = 2400;
+        let mut t = Trace::new();
+        t.update(&cols, Mode::Normal, 0);
+        t
+    }
+
+    fn base_cfg() -> Fft {
+        Fft { on: true, window: Window::Hann, marker: true, linear: false, ref_code: 2500, gain: 0x1_0000, ..Fft::default() }
+    }
+
+    /// Draw `captured` with `current` and compare with a fresh draw by the current config (what a new FFT would show).
+    fn check_current(captured: Fft, current: Fft) {
+        let t = kept_cols();
+        let (mut kept, mut fresh) = ([EMPTY; 320], [EMPTY; 320]);
+        let m_kept = view_spans(&t, &drawn_cfg(&captured, Some(&current)), &mut kept);
+        let m_fresh = view_spans(&t, &current, &mut fresh);
+        assert_eq!(m_kept, m_fresh);
+        assert!(kept == fresh, "spans differ from the current-config draw");
+        // the premise: the capture's own draw differs (the test can fail)
+        let mut old = [EMPTY; 320];
+        let m_old = view_spans(&t, &captured, &mut old);
+        assert!(m_old != m_fresh || old != fresh, "capture and current draw equal: the field has no visible effect");
+    }
+
+    #[test]
+    fn kept_draw_takes_marker_from_current() {
+        let a = base_cfg();
+        check_current(a, Fft { marker: false, ..a });
+        check_current(Fft { marker: false, ..a }, a);
+    }
+
+    #[test]
+    fn kept_draw_takes_linear_from_current() {
+        let a = base_cfg();
+        check_current(a, Fft { linear: true, ..a });
+        check_current(Fft { linear: true, ..a }, a);
+    }
+
+    #[test]
+    fn kept_draw_takes_ref_from_current() {
+        let a = base_cfg();
+        check_current(a, Fft { ref_code: 2200, ..a });
+    }
+
+    #[test]
+    fn kept_draw_takes_gain_from_current() {
+        let a = base_cfg();
+        check_current(a, Fft { gain: 0x0_8000, ..a });
+    }
+
+    /// Trace-defining fields of the current config never leak into a kept draw; no current config = the capture.
+    #[test]
+    fn kept_draw_keeps_capture_for_the_rest() {
+        let a = base_cfg();
+        let cur = Fft { window: Window::FlatTop, mode: Mode::MaxHold, avg_k: 3, zoom: 2, start_bin: 40, marker: false, ..a };
+        let d = drawn_cfg(&a, Some(&cur));
+        assert_eq!((d.window, d.mode, d.avg_k, d.zoom, d.start_bin, d.marker), (a.window, a.mode, a.avg_k, a.zoom, a.start_bin, false));
+        assert_eq!(drawn_cfg(&a, None), a);
+    }
+}

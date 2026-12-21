@@ -1,0 +1,702 @@
+//! Host tests: `cargo test -p scpi --target x86_64-unknown-linux-gnu` (mcu/).
+
+use super::*;
+use std::string::String;
+use std::vec::Vec;
+
+mod garbage_tests;
+mod session;
+
+use crate::test_support::Sink;
+
+#[derive(Default)]
+struct Dev {
+    scale: f64,
+    display: bool,
+    resets: u32,
+    upload: Vec<u8>,
+    text: String,
+    last_suffix: String,
+    count: i32,
+    /// SLOW? answers only when set (taken), else suspends.
+    ready: bool,
+    waits: u32,
+}
+
+impl Device for Dev {
+    type Run<'v> = Dev;
+}
+
+impl Common for Dev {
+    fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
+        out.write_str("OWON,HDS307S,0,1.0")
+    }
+    fn reset(&mut self) {
+        self.resets += 1;
+        self.scale = 1.0;
+    }
+}
+
+fn set_scale(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    let p = c.params.required()?;
+    let Param::Number { value, suffix } = p else { return Err(Error::DATA_TYPE) };
+    let value = value.to_f64();
+    if !(0.0..=100.0).contains(&value) {
+        return Err(Error::DATA_OUT_OF_RANGE);
+    }
+    d.scale = value;
+    d.last_suffix = suffix.into();
+    Ok(())
+}
+fn get_scale(d: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
+    write!(out, "{}", d.scale)?;
+    Ok(())
+}
+fn set_disp(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    let on = c.params.boolean()?;
+    c.params.done()?;
+    d.display = on;
+    Ok(())
+}
+fn get_disp(d: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
+    out.write_char(if d.display { '1' } else { '0' })?;
+    Ok(())
+}
+fn set_upload(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.upload = c.params.block()?.into();
+    Ok(())
+}
+fn set_text(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    let p = c.params.required()?;
+    let mut buf = [0u8; 32];
+    d.text = p.string_into(&mut buf)?.into();
+    Ok(())
+}
+fn set_count(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.count = c.params.integer()?;
+    Ok(())
+}
+fn set_depmem(d: &mut Dev, c: &mut Call) -> Result<(), Error> {
+    d.count = c.params.choice(&["4K", "40K", "10X", "AUTO"])? as i32;
+    Ok(())
+}
+fn get_wave(_: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
+    out.raw();
+    out.bytes(&[4, 0, 0, 0])?;
+    out.bytes(&[0x80, 0xff, b'\n', 0])
+}
+fn get_slow(d: &mut Dev, _: &mut Call, out: &mut Response) -> Result<(), Error> {
+    if !core::mem::take(&mut d.ready) {
+        d.waits += 1;
+        return Err(Error::SUSPEND);
+    }
+    out.raw();
+    out.bytes(&[2, 0, 0, 0, 7, 9])
+}
+fn get_freq(_: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Error> {
+    let ch = c.params.choice(&["CH1", "CH2"])?;
+    write!(out, "{}", 1000 * (ch + 1))?;
+    Ok(())
+}
+
+static CH1: [Node<Dev>; 2] = [
+    Node { keyword: "SCALe", set: Some(set_scale), query: Some(get_scale), children: &[] },
+    Node { keyword: "DISPlay", set: Some(set_disp), query: Some(get_disp), children: &[] },
+];
+static ERR: [Node<Dev>; 1] = [Node { keyword: "NEXT", set: None, query: Some(system_error_next::<Dev>), children: &[] }];
+static SYST: [Node<Dev>; 1] = [Node { keyword: "ERRor", set: None, query: Some(system_error_next::<Dev>), children: &ERR }];
+static DATA: [Node<Dev>; 5] = [
+    Node { keyword: "SLOW", set: None, query: Some(get_slow), children: &[] },
+    Node { keyword: "UPLoad", set: Some(set_upload), query: None, children: &[] },
+    Node { keyword: "COUNt", set: Some(set_count), query: None, children: &[] },
+    Node { keyword: "DEPMem", set: Some(set_depmem), query: None, children: &[] },
+    Node { keyword: "WAVE", set: None, query: Some(get_wave), children: &[] },
+];
+static MEAS: [Node<Dev>; 1] = [Node { keyword: "FREQuency", set: None, query: Some(get_freq), children: &[] }];
+static DISP: [Node<Dev>; 1] = [Node { keyword: "TEXT", set: Some(set_text), query: None, children: &[] }];
+static TREE: [Node<Dev>; 6] = [
+    Node { keyword: "CH1", set: None, query: None, children: &CH1 },
+    Node { keyword: "SYSTem", set: None, query: None, children: &SYST },
+    Node { keyword: "DATA", set: None, query: None, children: &DATA },
+    Node { keyword: "MEASurement", set: None, query: None, children: &MEAS },
+    Node { keyword: "DISPlay", set: None, query: None, children: &DISP },
+    Node { keyword: "ROOTonly", set: None, query: None, children: &[] },
+];
+
+struct T {
+    s: Scpi<Dev>,
+    d: Dev,
+}
+
+impl T {
+    fn new() -> Self {
+        T { s: Scpi::new(&TREE), d: Dev::default() }
+    }
+    fn run(&mut self, msg: &str) -> String {
+        let mut out = Sink::new();
+        self.s.execute(&mut self.d, msg.as_bytes(), &mut out).unwrap();
+        String::from_utf8(out.0).unwrap()
+    }
+    /// Pops every queued error code.
+    fn errors(&mut self) -> Vec<i16> {
+        let mut v = Vec::new();
+        while !self.s.errors.is_empty() {
+            v.push(self.s.errors.pop().code());
+        }
+        v
+    }
+}
+
+#[test]
+fn idn_and_common() {
+    let mut t = T::new();
+    assert_eq!(t.run("*IDN?"), "OWON,HDS307S,0,1.0\n");
+    assert_eq!(t.run("*idn?"), "OWON,HDS307S,0,1.0\n");
+    assert_eq!(t.run("*OPC?"), "1\n");
+    assert_eq!(t.run("*RST"), "");
+    assert_eq!(t.d.resets, 1);
+    assert_eq!(t.d.scale, 1.0);
+    assert_eq!(t.run("*OPC;*ESR?"), "1\n");
+    assert_eq!(t.run("*ESR?"), "0\n", "ESR? clears");
+    assert!(t.errors().is_empty());
+}
+
+#[test]
+fn short_long_case() {
+    let mut t = T::new();
+    for (cmd, v) in [(":CH1:SCALe 2", 2.0), (":ch1:scal 3", 3.0), ("CH1:SCALE 4", 4.0), (":Ch1:ScAl 5", 5.0)] {
+        t.run(cmd);
+        assert_eq!(t.d.scale, v, "{cmd}");
+    }
+    assert_eq!(t.run(":CH1:SCALE?"), "5\n");
+    t.run(":CH1:SCA 6");
+    assert_eq!(t.errors(), [-113], "neither short nor long form");
+    assert_eq!(t.d.scale, 5.0);
+}
+
+#[test]
+fn compound_paths() {
+    let mut t = T::new();
+    assert_eq!(t.run(":CH1:SCAL 2;DISP ON;SCAL?;DISP?"), "2;1\n");
+    // a common command leaves the path unchanged
+    assert_eq!(t.run(":CH1:SCAL 7;*OPC;SCAL?"), "7\n");
+    // ':' returns to the root; a relative header after it continues there
+    assert_eq!(t.run(":CH1:DISP OFF;:DISP:TEXT 'x';TEXT 'y'"), "");
+    assert_eq!(t.d.text, "y");
+    assert!(!t.d.display);
+    // a new message starts at the root again
+    assert_eq!(t.run("SCAL?"), "");
+    assert_eq!(t.errors(), [-113]);
+    assert_eq!(t.run("*IDN?;:CH1:SCAL?;*OPC?"), "OWON,HDS307S,0,1.0;7;1\n");
+}
+
+#[test]
+fn error_queue_and_esr() {
+    let mut t = T::new();
+    assert_eq!(t.run(":SYST:ERR?"), "0,\"No error\"\n");
+    t.run(":FOO:BAR");
+    assert_eq!(t.run("*ESR?"), "32\n", "CME");
+    assert_eq!(t.run(":SYSTem:ERRor:NEXT?;:SYST:ERR?"), "-113,\"Undefined header\";0,\"No error\"\n");
+    t.run(":CH1:SCAL 1000");
+    assert_eq!(t.run("*ESR?"), "16\n", "EXE");
+    assert_eq!(t.run(":SYST:ERR?"), "-222,\"Data out of range\"\n");
+    t.run("*CLS");
+    t.run(":FOO");
+    t.run("*CLS");
+    assert_eq!(t.run("*ESR?;:SYST:ERR?"), "0;0,\"No error\"\n");
+}
+
+#[test]
+fn queue_overflow() {
+    let mut t = T::new();
+    for _ in 0..20 {
+        t.run(":FOO");
+    }
+    let e = t.errors();
+    assert_eq!(e.len(), 16);
+    assert!(e[..15].iter().all(|c| *c == -113));
+    assert_eq!(e[15], -350);
+}
+
+#[test]
+fn command_error_stops_message_execution_error_does_not() {
+    let mut t = T::new();
+    assert_eq!(t.run(":FOO;*OPC?"), "", "command error: rest not executed");
+    assert_eq!(t.errors(), [-113]);
+    assert_eq!(t.run(":CH1:SCAL 1000;*OPC?"), "1\n", "execution error: rest executed");
+    assert_eq!(t.errors(), [-222]);
+}
+
+#[test]
+fn parameter_errors() {
+    let mut t = T::new();
+    t.run(":CH1:SCAL");
+    assert_eq!(t.errors(), [-109]);
+    t.run(":CH1:SCAL 1,2");
+    assert_eq!(t.errors(), [-108]);
+    t.run(":CH1:SCAL \"x\"");
+    assert_eq!(t.errors(), [-104]);
+    t.run("*IDN? 5");
+    assert_eq!(t.errors(), [-108]);
+    t.run("*RST 5");
+    assert_eq!(t.errors(), [-108]);
+    t.run(":CH1:SCAL 1,,2");
+    assert_eq!(t.errors(), [-102]);
+    t.run(":CH1:SCAL 1,");
+    assert_eq!(t.errors(), [-102]);
+    t.run(":CH1:SCAL 1 2");
+    assert_eq!(t.errors(), [-102]);
+    t.run(":CH1:SCAL 1.2.3");
+    assert_eq!(t.errors(), [-120]);
+    t.run(":CH1:SCAL @");
+    assert_eq!(t.errors(), [-102]);
+    t.run(":DISP:TEXT \"open");
+    assert_eq!(t.errors(), [-150]);
+    t.run(":CH1:SCAL? 1");
+    assert_eq!(t.errors(), [-108]);
+    // syntax is checked before the handler runs: nothing executed
+    t.d.scale = 3.0;
+    t.run(":CH1:SCAL 9,,");
+    assert_eq!(t.d.scale, 3.0);
+    assert_eq!(t.errors(), [-102]);
+    // no set form / no query form
+    t.run(":MEAS:FREQ CH1");
+    t.run(":DATA:UPL?");
+    t.run(":CH1");
+    assert_eq!(t.errors(), [-113, -113, -113]);
+    // header syntax
+    t.run(":CH1::SCAL 1");
+    t.run(":");
+    assert_eq!(t.errors(), [-110, -110]);
+}
+
+#[test]
+fn numbers() {
+    let mut t = T::new();
+    for (p, v, suf) in [
+        ("2", 2.0, ""),
+        ("+2.5", 2.5, ""),
+        ("-0", 0.0, ""),
+        (".5", 0.5, ""),
+        ("5.", 5.0, ""),
+        ("1.5E1", 15.0, ""),
+        ("25e-1", 2.5, ""),
+        ("10mV", 10.0, "mV"),
+        ("10 MV", 10.0, "MV"),
+        ("1e", 1.0, "e"),
+        ("3 V/div", 3.0, "V/div"),
+        ("60%", 60.0, "%"),
+        ("60 %", 60.0, "%"),
+        ("#H3F", 63.0, ""),
+        ("#h3f", 63.0, ""),
+        ("#Q17", 15.0, ""),
+        ("#B101", 5.0, ""),
+    ] {
+        t.d.scale = -1.0;
+        let msg = std::format!(":CH1:SCAL {p}");
+        t.run(&msg);
+        assert_eq!(t.d.scale, v, "{p}");
+        assert_eq!(t.d.last_suffix, suf, "{p}");
+    }
+    assert!(t.errors().is_empty());
+    t.run(":CH1:SCAL #HFG");
+    t.run(":CH1:SCAL -");
+    assert_eq!(t.errors(), [-120, -120]);
+}
+
+#[test]
+fn dangling_exponent_starts_suffix() {
+    let mut t = T::new();
+    for (p, v, suf) in [("1EV", 1.0, "EV"), ("2.5e", 2.5, "e")] {
+        t.d.scale = -1.0;
+        t.run(&std::format!(":CH1:SCAL {p}"));
+        assert_eq!(t.d.scale, v, "{p}");
+        assert_eq!(t.d.last_suffix, suf, "{p}");
+    }
+}
+
+#[test]
+fn integer_rounding() {
+    let mut t = T::new();
+    for (p, v) in [("2.5", 3), ("2.4", 2), ("-2.5", -3), ("-2.4", -2), ("7", 7)] {
+        t.run(&std::format!(":DATA:COUN {p}"));
+        assert_eq!(t.d.count, v, "{p}");
+    }
+    t.run(":DATA:COUN 1e12");
+    assert_eq!(t.errors(), [-222]);
+}
+
+#[test]
+fn booleans_and_choices() {
+    let mut t = T::new();
+    for (p, v) in [("ON", true), ("off", false), ("1", true), ("0", false), ("0.4", false), ("-1", true)] {
+        t.run(&std::format!(":CH1:DISP {p}"));
+        assert_eq!(t.d.display, v, "{p}");
+    }
+    t.run(":CH1:DISP MAYBE");
+    t.run(":CH1:DISP 'ON'");
+    assert_eq!(t.errors(), [-224, -104]);
+    assert_eq!(t.run(":MEAS:FREQ? CH2;FREQ? ch1"), "2000;1000\n");
+    t.run(":MEAS:FREQ? CH3");
+    t.run(":MEAS:FREQ?");
+    assert_eq!(t.errors(), [-224, -109]);
+}
+
+#[test]
+fn strings() {
+    let mut t = T::new();
+    t.run(":DISP:TEXT \"a\"\"b;c\"");
+    assert_eq!(t.d.text, "a\"b;c", "quote doubled, ';' inside a string");
+    t.run(":DISP:TEXT 'it''s'");
+    assert_eq!(t.d.text, "it's");
+    t.run(":DISP:TEXT \"\"");
+    assert_eq!(t.d.text, "");
+    t.run(":DISP:TEXT \"0123456789012345678901234567890123456789\"");
+    assert_eq!(t.errors(), [-150], "longer than the handler buffer");
+}
+
+/// The stock app freezes on a bare '#': every '#' form must answer here.
+#[test]
+fn hash_never_hangs() {
+    let mut t = T::new();
+    t.run(":DATA:UPL #15hello");
+    assert_eq!(t.d.upload, b"hello");
+    // payload may hold ';', quotes and '#'
+    assert_eq!(t.run(":DATA:UPL #16a;'\"#b;*IDN?"), "OWON,HDS307S,0,1.0\n");
+    assert_eq!(t.d.upload, b"a;'\"#b");
+    t.run(":DATA:UPL #210abcdefghij");
+    assert_eq!(t.d.upload, b"abcdefghij");
+    t.run(":DATA:UPL #10");
+    assert_eq!(t.d.upload, b"");
+    assert!(t.errors().is_empty());
+    for bad in ["#", " #", "#;*OPC", "#0", ":DATA:UPL #", ":DATA:UPL #0abc", ":DATA:UPL #19abc", ":DATA:UPL #2x1abc",
+        ":DATA:UPL #", ":CH1:SCAL #", ":CH1:SCAL #H", "##", "*IDN?#"]
+    {
+        let out = t.run(bad);
+        assert_eq!(out, "", "{bad}");
+        let e = t.errors();
+        assert_eq!(e.len(), 1, "{bad}: {e:?}");
+        assert!(e[0] <= -100 && e[0] >= -199, "{bad}: {e:?}");
+    }
+    // and the engine keeps answering afterwards
+    assert_eq!(t.run("*IDN?"), "OWON,HDS307S,0,1.0\n");
+}
+
+#[test]
+fn hash_error_codes() {
+    let mut t = T::new();
+    for (m, code) in [(":DATA:UPL #", -161), (":DATA:UPL #0abc", -161), (":DATA:UPL #19abc", -161), (":CH1:SCAL #H", -120),
+        ("#", -110), (":DATA:UPL 5", -104)]
+    {
+        t.run(m);
+        assert_eq!(t.errors(), [code], "{m}");
+    }
+}
+
+#[test]
+fn block_len() {
+    assert_eq!(definite_block_len(b"#15hello"), Some(8));
+    assert_eq!(definite_block_len(b"#15hello;rest"), Some(8));
+    assert_eq!(definite_block_len(b"#15hell"), None);
+    assert_eq!(definite_block_len(b"#0"), None);
+    assert_eq!(definite_block_len(b"#"), None);
+    assert_eq!(definite_block_len(b"#9999999999"), None);
+    assert_eq!(definite_block_len(b"#2"), None);
+    assert_eq!(definite_block_len(b"x15hello"), None);
+}
+
+#[test]
+fn whitespace_and_empty() {
+    let mut t = T::new();
+    assert_eq!(t.run(""), "");
+    assert_eq!(t.run("   "), "");
+    assert_eq!(t.run(";;"), "");
+    assert_eq!(t.run("  *IDN?  ;  :CH1:SCAL   4 ; SCAL? "), "OWON,HDS307S,0,1.0;4\n");
+    assert_eq!(t.run(":CH1:SCAL\t5"), "");
+    assert_eq!(t.d.scale, 5.0);
+    assert!(t.errors().is_empty());
+}
+
+/// Transport buffer smaller than the response: execute reports it, the engine state stays sane.
+#[test]
+fn output_overflow() {
+    let mut t = T::new();
+    for (msg, cap) in [(&b"*IDN?"[..], 4), (b":SYST:ERR?", 4), (b":CH1:SCAL?;SCAL?", 3), (b"*STB?", 1)] {
+        let mut out = Sink::with_cap(cap);
+        assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Err(Full), "{msg:?}");
+    }
+    assert!(t.errors().is_empty(), "overflow is not an SCPI error");
+    assert_eq!(t.run("*IDN?"), "OWON,HDS307S,0,1.0\n");
+}
+
+#[test]
+fn non_ascii_header() {
+    let mut t = T::new();
+    let mut out = Sink::new();
+    t.s.execute(&mut t.d, b":CH\xff:SCAL 1", &mut out).unwrap();
+    t.s.execute(&mut t.d, b"\x00", &mut out).unwrap();
+    assert!(out.0.is_empty());
+    assert_eq!(t.errors(), [-102, -110]);
+}
+
+/// The compound path follows the parsed header even when the handler fails.
+#[test]
+fn path_set_on_handler_error() {
+    let mut t = T::new();
+    t.run(":CH1:SCAL 99999;DISP ON");
+    assert!(t.d.display, "DISP resolved under CH1");
+    assert_eq!(t.errors(), [-222]);
+    t.d.display = false;
+    // -108 is a command error: the rest of the message does not run (488.2 6.1.6.1.3)
+    t.run(":CH1:SCAL 1,2;DISP ON");
+    assert!(!t.d.display);
+    assert_eq!(t.errors(), [-108]);
+}
+
+/// Binary replies (stock length prefix + samples) go out byte-exact, without ';' / '\n'.
+#[test]
+fn raw_binary_response() {
+    let mut t = T::new();
+    let mut out = Sink::new();
+    t.s.execute(&mut t.d, b":DATA:WAVE?", &mut out).unwrap();
+    assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
+    let mut out = Sink::new();
+    t.s.execute(&mut t.d, b"*OPC?;:DATA:WAVE?", &mut out).unwrap();
+    assert_eq!(out.0, [b'1', 4, 0, 0, 0, 0x80, 0xff, b'\n', 0], "text then raw: no ';', no final '\\n'");
+    let mut out = Sink::new();
+    t.s.execute(&mut t.d, b":DATA:WAVE?;*OPC?", &mut out).unwrap();
+    assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'\n'], "raw then text");
+}
+
+/// '\n' ends a program message: path back to the root, responses terminated, command-error skip ends.
+#[test]
+fn newline_terminates_message() {
+    let mut t = T::new();
+    assert_eq!(t.run(":CH1:SCAL 2\nSCAL?\n*OPC?"), "1\n");
+    assert_eq!(t.errors(), [-113], "SCAL? after \\n starts at the root");
+    assert_eq!(t.run(":CH1:SCAL?\n:CH1:DISP?\n"), "2\n0\n");
+    assert_eq!(t.run(":FOO;*OPC?\n*OPC?"), "1\n", "command error skips to the terminator only");
+    assert_eq!(t.errors(), [-113]);
+    assert_eq!(t.run(":DISP:TEXT 'a\nb'"), "");
+    assert_eq!(t.d.text, "a\nb");
+}
+
+/// Trailing whitespace belongs to a block payload at the end of a message.
+#[test]
+fn block_payload_trailing_whitespace() {
+    let mut t = T::new();
+    t.run(":DATA:UPL #14ab \n");
+    assert_eq!(t.d.upload, b"ab \n");
+    t.run(":DATA:UPL #13ab ");
+    assert_eq!(t.d.upload, b"ab ");
+    assert_eq!(t.run(":DATA:UPL #12\n\n;*OPC?"), "1\n");
+    assert_eq!(t.d.upload, b"\n\n");
+    assert!(t.errors().is_empty());
+}
+
+/// Stock-style values with a suffix select a choice by their text.
+#[test]
+fn choice_by_text() {
+    let mut t = T::new();
+    for (p, v) in [("4K", 0), ("4k", 0), ("40K", 1), ("10X", 2), ("AUTO", 3), ("auto", 3)] {
+        t.run(&std::format!(":DATA:DEPM {p}"));
+        assert_eq!(t.d.count, v, "{p}");
+    }
+    t.run(":DATA:DEPM 8K");
+    t.run(":DATA:DEPM '4K'");
+    t.run(":DATA:DEPM");
+    assert_eq!(t.errors(), [-224, -104, -109]);
+}
+
+/// Parameters checked before the action (handlers call done(); common commands always).
+#[test]
+fn excess_params_do_not_execute() {
+    let mut t = T::new();
+    t.run("*RST 5");
+    assert_eq!(t.d.resets, 0);
+    t.run("*CLS 1");
+    t.run(":CH1:DISP ON,1");
+    assert!(!t.d.display);
+    assert_eq!(t.errors(), [-108, -108, -108]);
+}
+
+/// 488.2 mandatory common commands + status byte.
+#[test]
+fn status_byte_and_enables() {
+    let mut t = T::new();
+    assert_eq!(t.run("*STB?;*ESE?;*SRE?;*TST?"), "0;0;0;0\n");
+    t.run(":FOO");
+    assert_eq!(t.s.status_byte(false), STB_EAV);
+    assert_eq!(t.s.status_byte(true), STB_EAV | STB_MAV);
+    t.run("*ESE 32;*SRE 36");
+    assert_eq!(t.run("*ESE?;*SRE?"), "32;36\n");
+    // ESR CME & ESE -> ESB; ESB|EAV & SRE -> RQS
+    assert_eq!(t.run("*STB?"), "100\n");
+    t.run("*SRE 255");
+    assert_eq!(t.run("*SRE?"), "191\n", "RQS bit not settable");
+    t.run("*ESR?");
+    assert_eq!(t.s.status_byte(false), STB_EAV | STB_RQS);
+    t.run("*CLS");
+    assert_eq!(t.s.status_byte(false), 0);
+    t.run("*ESE 256");
+    t.run("*ESE");
+    t.run("*WAI");
+    assert_eq!(t.errors(), [-222, -109]);
+}
+
+// Own decimal conversion vs core's parse (correctly rounded).
+#[test]
+fn decimal_value_matches_core() {
+    use crate::params::decimal_value;
+    use std::format;
+    use std::string::ToString;
+    let fixed = [
+        "0", "-0", "+1", "1.5", "0.1", "-0.001", "1E3", "1e-3", "2.5E+2", ".5", "5.", "007.250", "123456789012345678",
+        "1234567890123456789012", "0.000000000000000000000123", "9007199254740993", "1E22", "1E23", "1E-22", "1E-23",
+        "4.9E-324", "1.7976931348623157E308", "1E309", "1E-400", "3.14159265358979323846", "500E-6", "1E99999999",
+    ];
+    let check = |t: &str| {
+        let want: f64 = t.parse().unwrap();
+        let got = decimal_value(t.as_bytes()).unwrap().0.to_f64();
+        if want == 0.0 || want.is_infinite() || got == want {
+            assert!(got == want || (want == 0.0 && got.abs() < 1e-300), "{t}: {got:e} vs {want:e}");
+        } else {
+            let rel = ((got - want) / want).abs();
+            assert!(rel < 1e-15, "{t}: {got:e} vs {want:e} rel {rel:e}");
+        }
+    };
+    for t in fixed {
+        check(t);
+    }
+    // fast path: <= 15 digits, |exp| <= 22 -> bit-exact
+    let mut x = 0x2545_f491_4f6c_dd1du64;
+    for _ in 0..20000 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let mant = x % 1_000_000_000_000_000;
+        let frac = (x >> 50) as usize % 8;
+        let exp = ((x >> 40) % 45) as i32 - 22;
+        let ms = mant.to_string();
+        let t = if frac > 0 && frac < ms.len() {
+            format!("{}.{}E{}", &ms[..ms.len() - frac], &ms[ms.len() - frac..], exp)
+        } else {
+            format!("{ms}E{exp}")
+        };
+        let want: f64 = t.parse().unwrap();
+        let got = decimal_value(t.as_bytes()).unwrap().0.to_f64();
+        let e10 = exp - if frac > 0 && frac < ms.len() { frac as i32 } else { 0 };
+        if (-22..=22).contains(&e10) {
+            assert_eq!(got.to_bits(), want.to_bits(), "{t}");
+        } else {
+            assert!(((got - want) / want).abs() < 1e-15 || want == 0.0, "{t}: {got:e} vs {want:e}");
+        }
+    }
+}
+
+#[test]
+fn scaled_applies_suffix_multipliers() {
+    let v = |t: &str, units: &[&str]| Params::parse(t.as_bytes()).unwrap().scaled(units);
+    let near = |got: Result<Dec, Error>, want: f64| {
+        let g = got.unwrap().to_f64();
+        assert!(((g - want) / want).abs() < 1e-12, "{g:e} vs {want:e}");
+    };
+    near(v("1V", &["V"]), 1.0);
+    near(v("500mV", &["V"]), 0.5);
+    near(v("500MV", &["V"]), 0.5); // 488.2: M = milli
+    near(v("2", &["V"]), 2.0);
+    near(v("1ms", &["S"]), 1e-3);
+    near(v("5ns", &["S"]), 5e-9);
+    near(v("200us", &["S"]), 200e-6);
+    near(v("1kHz", &["HZ"]), 1e3);
+    near(v("1MHz", &["HZ"]), 1e6); // exception: MHZ = mega
+    near(v("1MAHZ", &["HZ"]), 1e6);
+    near(v("1MOHM", &["OHM"]), 1e6);
+    near(v("1Vpp", &["V", "VPP"]), 1.0);
+    near(v("10mVpp", &["V", "VPP"]), 10e-3);
+    near(v("1m", &["V"]), 1e-3);
+    assert_eq!(v("1X", &["V"]), Err(Error::ILLEGAL_PARAMETER_VALUE));
+    assert_eq!(v("ON", &["V"]), Err(Error::DATA_TYPE));
+}
+
+/// A suspending handler stops the message at its unit; resume re-runs that unit with the earlier
+/// responses kept, the relative header base restored and the later units run once.
+#[test]
+fn suspend_resume_keeps_order_and_base() {
+    let mut t = T::new();
+    let mut out = Sink::new();
+    let msg = b":CH1:SCAL?;:DATA:SLOW?;WAVE?;:CH1:SCAL 3;SCAL?";
+    assert_eq!(t.s.execute(&mut t.d, msg, &mut out), Ok(Run::Suspended));
+    assert!(t.s.suspended());
+    assert_eq!((t.d.waits, t.d.scale), (1, 0.0));
+    let before = out.0.clone();
+    // not ready yet: suspends again, nothing written
+    assert_eq!(t.s.resume(&mut t.d, msg, &mut out), Ok(Run::Suspended));
+    assert_eq!((t.d.waits, out.0.len()), (2, before.len()));
+    t.d.ready = true;
+    assert_eq!(t.s.resume(&mut t.d, msg, &mut out), Ok(Run::Complete));
+    assert!(!t.s.suspended());
+    assert_eq!((t.d.waits, t.d.scale), (2, 3.0));
+    let mut want = before.clone();
+    want.extend_from_slice(&[2, 0, 0, 0, 7, 9, 4, 0, 0, 0, 0x80, 0xff, b'\n', 0]);
+    // relative header SCAL? after :CH1:SCAL 3 -> CH1 base; text after raw: no ';'
+    want.extend_from_slice(b"3\n");
+    assert_eq!(out.0, want);
+    assert_eq!(t.errors(), Vec::<i16>::new());
+    // the same unit again in a new message suspends again (no stale ready)
+    let mut out = Sink::new();
+    assert_eq!(t.s.execute(&mut t.d, b"DATA:SLOW?", &mut out), Ok(Run::Suspended));
+}
+
+/// Device clear drops a suspended message; resume then completes with nothing written.
+#[test]
+fn device_clear_drops_suspension() {
+    let mut t = T::new();
+    let mut out = Sink::new();
+    assert_eq!(t.s.execute(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Suspended));
+    t.s.device_clear();
+    assert!(!t.s.suspended());
+    t.d.ready = true;
+    assert_eq!(t.s.resume(&mut t.d, b":DATA:SLOW?;:CH1:SCAL 5", &mut out), Ok(Run::Complete));
+    assert_eq!((out.0.len(), t.d.scale), (0, 0.0));
+}
+
+// Dec::ratio against host u128 division (exact rational rounded half away from zero), and Dec::cmp_value against the
+// rational order.
+#[test]
+fn dec_ratio_and_order_exact() {
+    let mut x = 0x1234_5678_9abc_def1u64;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    for _ in 0..200_000 {
+        let digits = 1 + (next() % 19) as u32;
+        let mant = next() % 10u64.pow(digits);
+        let neg = next() & 1 == 1;
+        let exp = (next() % 30) as i32 - 19;
+        let k = (next() % 7) as i32 - 3;
+        let num = 1 + next() % (1 << 20);
+        let den = 1 + next() % (1 << 40);
+        let cap = [1u64, 100, 1 << 32, 9_000_000_000_000_000_000 >> 20][(next() % 4) as usize];
+        let d = Dec { neg, mant, exp };
+        let e = exp + k;
+        let (n, dd) = if e >= 0 {
+            (u128::from(mant) * u128::from(num) * 10u128.pow(e as u32), u128::from(den))
+        } else {
+            (u128::from(mant) * u128::from(num), u128::from(den) * 10u128.pow((-e) as u32))
+        };
+        let q = ((2 * n + dd) / (2 * dd)).min(u128::from(cap)) as i64;
+        assert_eq!(d.ratio(num, k, den, cap), if neg { -q } else { q }, "{d:?} x {num} e{k} / {den} cap {cap}");
+        // order against a second value with nearby exponent
+        let o = Dec { neg: next() & 1 == 1, mant: next() % 10u64.pow(1 + (next() % 19) as u32), exp: exp + (next() % 5) as i32 - 2 };
+        let base = d.exp.min(o.exp);
+        let val = |v: Dec| -> i128 {
+            let m = v.mant as i128 * 10i128.pow((v.exp - base) as u32);
+            if v.neg { -m } else { m }
+        };
+        assert_eq!(d.cmp_value(o), val(d).cmp(&val(o)), "{d:?} vs {o:?}");
+    }
+}

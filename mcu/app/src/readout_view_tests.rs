@@ -1,0 +1,223 @@
+use super::*;
+use fpgamap::{meas_stream::LevelResult, measure::StatsRaw};
+
+fn levels(n: u32) -> LevelResult {
+    LevelResult { n, min: -10, max: 30, top: 30, base: -10, sum: 5 * n as i64, sq: 100 * n as u64, tone: None }
+}
+fn update(n: u32, events: u32) -> Option<Update> {
+    Update::of(Some(levels(n)), None, Some(2), StatsRaw { events, ticks: 125_000 })
+}
+fn setup(ch1: bool, ch2: bool) -> Setup {
+    let mut s = Setup::default();
+    s.ch[0].on = ch1;
+    s.ch[1].on = ch2;
+    s
+}
+fn math_take(n: u32) -> MeasShadow {
+    MeasShadow { levels: Some(levels(n)), timing: None, run_mean: None, math: true }
+}
+/// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item on).
+fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
+    let mut s = UserSettings::new();
+    s.set(Setting::MeasureOn, 1);
+    s.set(Setting::MeasureSource, source);
+    s.set_math(math);
+    s.set_measures(mask);
+    s
+}
+const MAX: u16 = 1 << 4;
+const MEAN: u16 = 1 << 6;
+
+struct Shown(ReadoutShown);
+impl std::ops::Deref for Shown {
+    type Target = ReadoutShown;
+    fn deref(&self) -> &ReadoutShown { &self.0 }
+}
+impl std::ops::DerefMut for Shown {
+    fn deref_mut(&mut self) -> &mut ReadoutShown { &mut self.0 }
+}
+impl Shown {
+    fn new() -> Shown {
+        Shown(ReadoutShown { meas_values: (9, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() })
+    }
+    fn tick(&mut self, s: &UserSettings, ml: &[Option<Update>; 2], mt: Option<&MeasShadow>, setup: &Setup, ms: u32, fresh: bool) {
+        self.0.readout(s, ml, mt, setup, ms, fresh);
+    }
+}
+
+#[test]
+fn math_source_needs_item_both_channels_and_levels() {
+    let ml = [update(10, 0), update(10, 0)];
+    let (t, none) = (math_take(10), math_take(0));
+    let on = setup(true, true);
+    let math_on = settings(MAX, 2, 1);
+    let got = source_update(2, &math_on, &on, &ml, Some(&t)).expect("math take read");
+    assert_eq!((got.levels, got.run_mean, got.stats), (levels(10), None, StatsRaw::default()));
+    assert_eq!(source_update(2, &settings(MAX, 2, 0), &on, &ml, Some(&t)), None, "Math item Off");
+    assert_eq!(source_update(2, &math_on, &setup(true, false), &ml, Some(&t)), None, "CH2 off");
+    assert_eq!(source_update(2, &math_on, &setup(false, true), &ml, Some(&t)), None, "CH1 off");
+    assert_eq!(source_update(2, &math_on, &on, &ml, None), None, "no Math run yet");
+    assert_eq!(source_update(2, &math_on, &on, &ml, Some(&none)), None, "no levels");
+}
+
+#[test]
+fn channel_source_reads_its_meas_last_while_on() {
+    let ml = [update(10, 0), update(20, 0)];
+    let t = math_take(30);
+    let s = setup(true, false);
+    let st = settings(MAX, 0, 1);
+    assert_eq!(source_update(0, &st, &s, &ml, Some(&t)), ml[0], "CH1 on, Math take ignored");
+    assert_eq!(source_update(1, &st, &s, &ml, Some(&t)), None, "CH2 off");
+    assert_eq!(source_update(0, &st, &s, &[None, None], None), None, "nothing measured");
+}
+
+#[test]
+fn stats_push_only_on_fresh_with_all_kinds() {
+    let (s, ml, st) = (setup(true, true), [update(10, 0), None], settings(MAX, 0, 0));
+    let mut sh = Shown::new();
+    sh.tick(&st, &ml, None, &s, 0, false);
+    assert!((0..Kind::COUNT).all(|k| sh.meas_stats.kind(k).count == 0), "no push without a fresh run");
+    sh.tick(&st, &ml, None, &s, 0, true);
+    for kind in Kind::ALL {
+        let k = kind.index();
+        assert_eq!(sh.meas_stats.kind(k).count, measure::source_value(0, ml[0].as_ref(), &s, None, kind).is_some() as u32, "kind {k}");
+    }
+    assert_eq!(sh.meas_stats.kind(Kind::Max.index()).count, 1);
+    sh.tick(&st, &[None, None], None, &s, 0, true);
+    let k = sh.meas_stats.kind(Kind::Max.index());
+    assert_eq!((k.count, k.cur), (1, None), "no value: cur cleared, not counted");
+    sh.tick(&settings(MAX, 1, 0), &ml, None, &s, 0, true);
+    assert_eq!(sh.meas_stats.kind(Kind::Max.index()).count, 0, "a Source change resets the statistics");
+}
+
+#[test]
+fn math_source_values_follow_the_math_item() {
+    let (s, t) = (setup(true, true), math_take(10));
+    let (mut with, mut without) = (Shown::new(), Shown::new());
+    with.tick(&settings(MAX, 2, 1), &[None, None], Some(&t), &s, 500, true);
+    without.tick(&settings(MAX, 2, 0), &[None, None], Some(&t), &s, 500, true);
+    assert_eq!(with.meas_stats.kind(Kind::Max.index()).count, 1);
+    assert_eq!(without.meas_stats.kind(Kind::Max.index()).count, 0, "Math item Off: every value '-'");
+    assert_eq!((with.meas_values.0, without.meas_values.0), (2, 2), "the Source stays Math");
+    assert_eq!(without.meas_values.1[Kind::Max.index()], None);
+    assert!(with.meas_values.1[Kind::Max.index()].is_some());
+}
+
+#[test]
+fn show_latch_every_500_ms_while_something_is_shown() {
+    let (s, ml) = (setup(true, true), [update(10, 0), None]);
+    let mut sh = Shown::new();
+    sh.tick(&settings(0, 0, 0), &ml, None, &s, 10_000, true);
+    assert_eq!(sh.meas_shown_at, 0, "nothing chosen, no Trend: no latch");
+    let st = settings(MAX, 0, 0);
+    sh.tick(&st, &ml, None, &s, 499, true);
+    assert_eq!(sh.meas_shown_at, 0);
+    sh.tick(&st, &ml, None, &s, 500, true);
+    let latched = sh.meas_stats.shown_stamp();
+    sh.tick(&st, &ml, None, &s, 999, true);
+    assert_eq!((sh.meas_shown_at, sh.meas_stats.shown_stamp()), (500, latched), "100 ms pushes do not move the shown stamp");
+    let mut tr = settings(0, 0, 0);
+    tr.set_trend(true);
+    sh.tick(&tr, &ml, None, &s, 1000, false);
+    assert_eq!((sh.meas_shown_at, sh.meas_stats.shown_stamp() != latched), (1000, true), "the Trend alone latches");
+    sh.meas_shown_at = u32::MAX - 100;
+    sh.tick(&st, &ml, None, &s, 398, false);
+    assert_eq!(sh.meas_shown_at, u32::MAX - 100, "wraps with the ms counter");
+    sh.tick(&st, &ml, None, &s, 399, false);
+    assert_eq!(sh.meas_shown_at, 399);
+}
+
+#[test]
+fn chosen_kinds_only_are_stored() {
+    let (s, ml) = (setup(true, true), [update(10, 0), None]);
+    let st = settings(MAX | MEAN, 0, 0);
+    let mut sh = Shown::new();
+    sh.tick(&st, &ml, None, &s, 500, false);
+    assert_eq!(sh.meas_values.0, 0);
+    for kind in Kind::ALL {
+        let k = kind.index();
+        let want = if (MAX | MEAN) & 1 << k != 0 { measure::source_value(0, ml[0].as_ref(), &s, None, kind) } else { Some(Value::Uv(7)) };
+        assert_eq!(sh.meas_values.1[k], want, "kind {k}");
+    }
+    sh.tick(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
+    assert_eq!(sh.meas_values.1[Kind::Max.index()], None, "a chosen kind without an update shows '-'");
+    assert_ne!(sh.meas_values.1[Kind::Mean.index()], None, "an unchosen kind stays");
+}
+
+fn trend_hold() -> std::boxed::Box<Hold> {
+    let mut h = std::boxed::Box::new(Hold::new());
+    h.set_trend_owner(true);
+    h
+}
+fn freq_stats(values: &[Option<Value>]) -> Stats {
+    let mut stats = Stats::new();
+    for v in values {
+        let mut all = [None; Kind::COUNT];
+        all[Kind::Freq.index()] = *v;
+        stats.push(&all);
+    }
+    stats
+}
+
+#[test]
+fn trend_follows_the_lowest_chosen_kind_and_its_range() {
+    let mut tr = settings(1 << 11 | 1 << 2 | 1, 0, 0);
+    tr.set_trend(true);
+    let mut h = trend_hold();
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500))]), &tr, true);
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [1500], "Freq (bit 0) in Hz, rounded");
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]), &tr, true);
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [1500, 3000], "a fresh run adds a point");
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]), &tr, false);
+    assert_eq!(h.trend_points().count(), 2, "no fresh run: no point");
+}
+
+#[test]
+fn trend_restart_range_and_gating() {
+    let mut tr = settings(1, 0, 0);
+    let mut h = trend_hold();
+    let one = freq_stats(&[Some(Value::MilliHz(2_000_000))]);
+    trend(&mut h, &one, &tr, true);
+    assert_eq!(h.trend_points().count(), 0, "Trend off: untouched");
+    tr.set_trend(true);
+    trend(&mut h, &one, &tr, true);
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(2_000_000)), None]), &tr, true);
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [2000], "a run without a value pushes nothing");
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(5_000_000))]), &tr, true);
+    assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "count 1 = the statistics were reset: the ring restarts");
+    let mut off = trend_hold();
+    off.set_trend_owner(false);
+    trend(&mut off, &one, &tr, true);
+    assert_eq!(off.trend_points().count(), 0, "not the Trend owner");
+    let mut none = settings(0, 0, 0);
+    none.set_trend(true);
+    trend(&mut h, &one, &none, true);
+    assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
+}
+
+#[test]
+fn counter_reads_trigger_source_every_500_ms_while_on() {
+    let ml = [update(10, 3), update(10, 7)];
+    let mut s = setup(true, true);
+    s.trig_source = 1;
+    let mut on = UserSettings::new();
+    on.set(Setting::Counter, 1);
+    let f1 = measure::counter_milli_hz(&ml[1].unwrap().stats);
+    assert!(f1.is_some());
+    let mut shown = (0, 0, None);
+    counter(&mut shown, &on, &s, &ml, 499);
+    assert_eq!(shown, (0, 0, None), "not yet");
+    counter(&mut shown, &on, &s, &ml, 500);
+    assert_eq!(shown, (500, 1, f1));
+    counter(&mut shown, &UserSettings::new(), &s, &[None, None], 5000);
+    assert_eq!(shown, (500, 1, f1), "Counter off");
+    s.ch[1].on = false;
+    counter(&mut shown, &on, &s, &ml, 1000);
+    assert_eq!(shown, (1000, 1, None), "trigger source channel off");
+    s.trig_source = 0;
+    s.ch[0].on = true;
+    counter(&mut shown, &on, &s, &ml, 1500);
+    assert_eq!(shown, (1500, 0, measure::counter_milli_hz(&ml[0].unwrap().stats)));
+    counter(&mut shown, &on, &s, &[None, None], 2000);
+    assert_eq!(shown, (2000, 0, None), "no measurement yet");
+}

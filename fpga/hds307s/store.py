@@ -1,0 +1,62 @@
+# Sample store (spec docs/34, interface docs/31 §4): 16 BRAM32K (4 rows x 4 columns of 4096 x 8), byte address b:
+# column = b[1:0], row = b[15:14], RAM address = b[13:2]. One write port (recorder, registered twice before the RAMs),
+# one read port per reader (iface.READERS), time-multiplexed (reader n served when the turn counter is n). Clock domain:
+# core. Read data leaves each RAM through the RAM's own output register (BRAM32K OUTREG = T3). Verification: through
+# the recorder / readout / xy verifications (fpga/verify/<blk>/ emit the store next to the block).
+from amaranth.hdl import *
+from amaranth.lib import wiring
+from amaranth.lib.wiring import In, Out
+
+from .iface import *
+from .eg4 import bram32k_x8_outreg
+
+ROWS, COLS = 4, 4
+
+
+class Store(wiring.Component):
+    def __init__(self):
+        super().__init__({
+            "wr": In(StoreWrite),
+            **{f"rd_{n}": In(StoreRead) for n in READERS},
+        })
+
+    def elaborate(self, platform):
+        m = Module()
+        # ---- write: stage 1 = the port registered, stage 2 = per column enable/address/byte -------------------------
+        we1, wide1, addr1, data1 = Signal(name="we1"), Signal(name="wide1"), Signal(STORE_ADDR_BITS, name="addr1"), Signal(32, name="data1")
+        m.d.sync += [we1.eq(self.wr.we), addr1.eq(self.wr.addr), data1.eq(self.wr.data), wide1.eq(self.wr.wide)]
+        col_we = [[Signal(name=f"we_r{r}c{c}") for c in range(COLS)] for r in range(ROWS)]
+        col_addr = [Signal(12, name=f"waddr_c{c}") for c in range(COLS)]
+        col_data = [Signal(8, name=f"wdata_c{c}") for c in range(COLS)]
+        for c in range(COLS):
+            # wide (PEAK, addr[1:0] = 0): lane c -> column c; narrow (addr[0] = 0): lanes 0/1 -> columns addr[1]*2 + 0/1
+            lane = Mux(wide1, c, c & 1)
+            hit = wide1 | (addr1[1] == (c >> 1))
+            m.d.sync += [col_addr[c].eq(addr1[2:14]), col_data[c].eq(data1.word_select(lane, 8))]
+            for r in range(ROWS):
+                m.d.sync += col_we[r][c].eq(we1 & hit & (addr1[14:16] == r))
+
+        # ---- read: turn counter -> request accepted (T0) -> address registered (T1) -> RAM read latch (T2) -> the RAM's
+        # output register (T3, BRAM32K OUTREG: the long route to the row mux starts at a register) -> row mux registered
+        # = rvalid/rdata (T4 = STORE_READ_LAT) ------------------------------------------------------------------------
+        readers = [getattr(self, f"rd_{n}") for n in READERS]
+        turn = Signal(range(N_READERS))
+        m.d.sync += turn.eq(Mux(turn == N_READERS - 1, 0, turn + 1))
+        for n, p in enumerate(readers):
+            m.d.comb += p.ready.eq(turn == n)
+        raddr = Signal(12)
+        rid = [Signal(N_READERS, name=f"rid{k}") for k in range(STORE_READ_LAT)]     # one-hot reader per stage
+        rrow_d = [Signal(2, name=f"rrow{k}") for k in range(STORE_READ_LAT)]
+        sel_addr = Array(p.addr for p in readers)[turn]
+        m.d.sync += [raddr.eq(sel_addr[2:14]),
+                     rid[0].eq(Cat(*[p.valid & p.ready for p in readers])), rrow_d[0].eq(sel_addr[14:16])]
+        for k in range(1, STORE_READ_LAT):
+            m.d.sync += [rid[k].eq(rid[k - 1]), rrow_d[k].eq(rrow_d[k - 1])]
+        # the 16 RAMs: T2 + T3 inside each (eg4.bram32k_x8_outreg); dob = the word of raddr two clocks after T1
+        dob = [[bram32k_x8_outreg(m, f"ram_r{r}c{c}", col_addr[c], col_data[c], col_we[r][c], raddr)
+                for c in range(COLS)] for r in range(ROWS)]
+        rdata = Signal(32)
+        m.d.sync += rdata.eq(Array(Cat(*dob[r]) for r in range(ROWS))[rrow_d[2]])
+        for n, p in enumerate(readers):
+            m.d.comb += [p.rvalid.eq(rid[STORE_READ_LAT - 1][n]), p.rdata.eq(rdata)]
+        return m

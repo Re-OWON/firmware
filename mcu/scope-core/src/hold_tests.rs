@@ -1,0 +1,577 @@
+//! Host tests of the display hold (review 2026-12-13-s4-1-math-fable.md).
+
+use super::*;
+
+extern crate std;
+use std::vec::Vec;
+
+/// Deterministic noise (LCG), uniform in -r..=r.
+struct Noise(u32);
+
+impl Noise {
+    fn next(&mut self, r: i32) -> i32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((self.0 >> 8) % (2 * r as u32 + 1)) as i32 - r
+    }
+}
+
+fn frame_of(f: impl Fn(usize, usize) -> Span) -> Frame {
+    let mut fr = [[EMPTY; SPAN_COLS]; 2];
+    for (lane, l) in fr.iter_mut().enumerate() {
+        for (c, s) in l.iter_mut().enumerate() {
+            *s = f(lane, c);
+        }
+    }
+    fr
+}
+
+fn row(y: i32) -> Span {
+    Span { top: y as i8, bottom: y as i8 }
+}
+
+/// A running record of generation 1 at `ms`.
+fn running(ms: u32) -> Feed {
+    Feed { key: 7, gen: 1, stopped: false, single: false, stepped: false, ms, lane1: LaneOwner::Ch2 }
+}
+
+fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
+    let mut h = std::boxed::Box::new(Hold::new());
+    h.set_mode(mode);
+    h
+}
+
+/// RAM review the hold state is <= 2400 B of words + tags, so ShadowBufs grows by <= 2432 B; Mask
+/// adds 12 B (limit 48 B); Acquisition ETS (F5-ETS review D8) adds <= 64 B (2444 + 64).
+#[test]
+fn hold_state_size() {
+    let n = core::mem::size_of::<Hold>();
+    std::println!("size_of Hold = {n} B");
+    assert!(n <= 2444 + 64, "{n}");
+}
+
+/// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16 state in 1/64 row
+/// rounds each step (<= 1/128 row), so its distance to the exact recursion stays <= 8/64 row in the worst case (a
+/// constant input inside the rounding dead band: e' = 15/16 e + r, |r| <= 1/2 unit); over a noisy input the mean
+/// distance is within 1/64 row.
+#[test]
+fn average_tracks_f64_recursion() {
+    let mut h = hold(HoldMode::Average);
+    let mut noise = Noise(1);
+    let mut exact = [0f64; SPAN_COLS];
+    let (mut worst, mut sum, mut n) = (0f64, 0f64, 0u32);
+    for rec in 0..400 {
+        // records 0..100: a constant step (dead band case), then +-20 rows of noise about row 10
+        let xs: Vec<i32> = (0..SPAN_COLS).map(|c| if rec < 100 { (c % 7) as i32 } else { 10 + noise.next(20) }).collect();
+        let mut fr = frame_of(|lane, c| if lane == 0 { row(xs[c]) } else { EMPTY });
+        if rec == 0 {
+            // the first record starts the average at its rows: start the exact recursion there too
+            for c in 0..SPAN_COLS {
+                exact[c] = xs[c] as f64;
+            }
+        } else {
+            for c in 0..SPAN_COLS {
+                exact[c] += (xs[c] as f64 - exact[c]) / 16.0;
+            }
+        }
+        h.apply(&mut fr, running(rec * 10));
+        for c in 0..SPAN_COLS {
+            let (top, bottom) = avg_word(h.lane0[c]);
+            assert!(top >= bottom);
+            let e = (top as f64 / 64.0 - exact[c]).abs();
+            worst = worst.max(e);
+            if rec >= 100 {
+                sum += e;
+                n += 1;
+            }
+            // the shown row is the rounded state
+            assert_eq!(fr[0][c].top, avg_row(top));
+        }
+    }
+    let mean = sum / n as f64;
+    std::println!("Average vs f64: worst {:.4} row, mean over noise {:.4} row", worst, mean);
+    assert!(worst <= 8.0 / 64.0, "worst {worst}");
+    assert!(mean <= 1.0 / 64.0, "mean {mean}");
+}
+
+/// +-3 rows (= codes at 1 V/div) of record-to-record noise on a 1-sample-per-column trace: the band the column
+/// covers over 16 successive shown records falls >= 3x after 64 records of Average.
+#[test]
+fn average_noise_band_falls() {
+    let band = |mode: HoldMode| -> f64 {
+        let mut h = hold(mode);
+        let mut noise = Noise(5);
+        let (mut hi, mut lo) = ([i8::MIN; SPAN_COLS], [i8::MAX; SPAN_COLS]);
+        let mut total = 0f64;
+        for rec in 0..64 + 64u32 {
+            let mut fr = frame_of(|_, _| EMPTY);
+            for s in fr[0].iter_mut() {
+                *s = row(noise.next(3));
+            }
+            h.apply(&mut fr, running(rec * 10));
+            if rec < 64 {
+                continue;
+            }
+            for c in 0..SPAN_COLS {
+                hi[c] = hi[c].max(fr[0][c].top);
+                lo[c] = lo[c].min(fr[0][c].bottom);
+            }
+            if (rec - 64) % 16 == 15 {
+                total += (0..SPAN_COLS).map(|c| (hi[c] as i32 - lo[c] as i32 + 1) as f64).sum::<f64>() / SPAN_COLS as f64;
+                (hi, lo) = ([i8::MIN; SPAN_COLS], [i8::MAX; SPAN_COLS]);
+            }
+        }
+        total / 4.0
+    };
+    let (normal, average) = (band(HoldMode::Normal), band(HoldMode::Average));
+    std::println!("noise band over 16 records: Normal {normal:.2} rows, Average {average:.2} rows");
+    assert!(normal >= 3.0 * average, "Normal {normal} Average {average}");
+}
+
+/// Envelope of a sine whose phase steps by 1/32 period per record covers the amplitude band in every column.
+#[test]
+fn envelope_fills_amplitude_band() {
+    let mut h = hold(HoldMode::Envelope);
+    let amp = 60.0;
+    let y = |c: usize, rec: u32| (amp * (2.0 * core::f64::consts::PI * (c as f64 / 75.0 + rec as f64 / 32.0)).sin()).round() as i32;
+    let mut fr = frame_of(|_, _| EMPTY);
+    for rec in 0..32 {
+        fr = frame_of(|lane, c| if lane == 0 { row(y(c, rec)) } else { EMPTY });
+        h.apply(&mut fr, running(rec * 10));
+    }
+    for c in 0..SPAN_COLS {
+        assert!(fr[0][c].top >= 59 && fr[0][c].bottom <= -59, "column {c}: {:?}", fr[0][c]);
+        assert!(fr[1][c].is_empty());
+    }
+}
+
+/// Persist: a span is shown while younger than 2 s and gone once older than 4 s (model time, a record every 100 ms).
+#[test]
+fn persist_drops_old_span() {
+    for start in [0u32, 50, 1999, 3000, u32::MAX - 2500] {
+        let mut h = hold(HoldMode::Persist);
+        let mut gone_at = None;
+        for k in 0..80u32 {
+            let ms = start.wrapping_add(k * 100);
+            // record 5 (first span at row 50) only; all others at row 0
+            let mut fr = frame_of(|lane, _| if lane == 0 { row(if k == 5 { 50 } else { 0 }) } else { EMPTY });
+            h.apply(&mut fr, running(ms));
+            let age = (k as i32 - 5) * 100;
+            let shown = fr[0][0].top == 50;
+            if (0..2000).contains(&age) {
+                assert!(shown, "start {start}: age {age} ms not shown");
+            }
+            if age >= 4000 {
+                assert!(!shown, "start {start}: age {age} ms still shown");
+            }
+            if age > 0 && !shown && gone_at.is_none() {
+                gone_at = Some(age);
+            }
+            assert_eq!(fr[0][0].bottom, 0, "the newer rows stay");
+        }
+        std::println!("start {start}: span gone at age {:?} ms", gone_at);
+    }
+}
+
+/// Reset rules: a mode change, a Setup change and RUN after STOP restart the hold; a held record shows it frozen.
+#[test]
+fn reset_and_freeze_rules() {
+    let mut h = hold(HoldMode::Envelope);
+    let feed_row = |h: &mut Hold, y: i32, f: Feed| {
+        let mut fr = frame_of(|lane, _| if lane == 0 { row(y) } else { EMPTY });
+        h.apply(&mut fr, f);
+        fr[0][0]
+    };
+    assert_eq!(feed_row(&mut h, 10, running(0)), row(10));
+    assert_eq!(feed_row(&mut h, -10, running(10)), Span { top: 10, bottom: -10 });
+    // STOP: the held record (new generation) shows the envelope unchanged, whatever its rows
+    let stop = Feed { gen: 2, stopped: true, ..running(20) };
+    assert_eq!(feed_row(&mut h, 40, stop), Span { top: 10, bottom: -10 });
+    assert_eq!(feed_row(&mut h, 40, stop), Span { top: 10, bottom: -10 });
+    // RUN after STOP: restarts
+    assert_eq!(feed_row(&mut h, 3, Feed { gen: 3, ..running(30) }), row(3));
+    assert_eq!(feed_row(&mut h, 5, Feed { gen: 3, ..running(40) }), Span { top: 5, bottom: 3 });
+    // Setup change: restarts
+    assert_eq!(feed_row(&mut h, 1, Feed { key: 8, gen: 4, ..running(50) }), row(1));
+    // mode change: restarts; Normal passes the frame unchanged
+    h.set_mode(HoldMode::Persist);
+    assert_eq!(feed_row(&mut h, 2, Feed { key: 8, gen: 4, ..running(60) }), row(2));
+    h.set_mode(HoldMode::Normal);
+    assert_eq!(feed_row(&mut h, 9, Feed { key: 8, gen: 4, ..running(70) }), row(9));
+    assert_eq!(h.column(0, 0), None);
+    // Single: one feed per generation, the re-runs of the held record show it frozen
+    h.set_mode(HoldMode::Envelope);
+    let single = |gen, ms| Feed { key: 8, gen, single: true, ..running(ms) };
+    assert_eq!(feed_row(&mut h, 4, single(5, 80)), row(4));
+    assert_eq!(feed_row(&mut h, 20, single(5, 90)), row(4));
+    assert_eq!(feed_row(&mut h, 20, single(6, 100)), Span { top: 20, bottom: 4 });
+    // a Setup change on a held record (pan): restarts, the frame passes until a running record feeds
+    let pan = Feed { key: 9, gen: 7, stopped: true, ..running(110) };
+    assert_eq!(feed_row(&mut h, 30, pan), row(30));
+}
+
+/// The Trend owner takes lane 1's half: the hold leaves lane 1 as drawn, lane 0 is still held; leaving resets.
+#[test]
+fn trend_owns_lane1_half() {
+    let mut h = hold(HoldMode::Envelope);
+    h.set_trend_owner(true);
+    h.trend_push(2, -5, false);
+    let mut fr = frame_of(|_, _| row(7));
+    h.apply(&mut fr, running(0));
+    let mut fr = frame_of(|_, _| row(-7));
+    h.apply(&mut fr, running(10));
+    assert_eq!(fr[0][0], Span { top: 7, bottom: -7 });
+    assert_eq!(fr[1][0], row(-7));
+    assert_eq!(h.trend_points().collect::<Vec<_>>(), [-5]);
+    h.set_trend_owner(false);
+    assert!(!h.trend_owner() && h.trend_points().count() == 0);
+    let mut fr = frame_of(|_, _| row(1));
+    h.apply(&mut fr, running(20));
+    assert_eq!(fr[1][0], row(1));
+}
+
+fn trend_hold(range: (i32, i32)) -> Hold {
+    let mut h = Hold::new();
+    h.set_trend_owner(true);
+    h.set_trend_range(Some(range));
+    h
+}
+
+fn trend_lane(h: &Hold) -> [Span; SPAN_COLS] {
+    let mut lane = [row(0); SPAN_COLS];
+    h.draw_trend(&mut lane);
+    lane
+}
+
+/// A ramp of 300 values gives monotonic span rows across the columns, from the low to the high trace row.
+#[test]
+fn trend_ramp_is_monotonic() {
+    let mut h = trend_hold((0, 299));
+    for v in 0..300 {
+        h.trend_push(0, v, v == 0);
+    }
+    let lane = trend_lane(&h);
+    assert_eq!(lane[0], row(TREND_ROW_LOW));
+    assert_eq!(lane[299].top, TREND_ROW_HIGH as i8);
+    for c in 1..SPAN_COLS {
+        assert!(lane[c].top >= lane[c - 1].top && lane[c].bottom >= lane[c - 1].bottom, "col {c}");
+    }
+}
+
+/// A value step gives one step column (the tall span joining the two levels); the others are one row.
+#[test]
+fn trend_step_is_one_step_column() {
+    let mut h = trend_hold((0, 100));
+    for i in 0..300 {
+        h.trend_push(0, if i < 200 { 0 } else { 100 }, i == 0);
+    }
+    let lane = trend_lane(&h);
+    let tall: Vec<usize> = (0..SPAN_COLS).filter(|&c| lane[c].top != lane[c].bottom).collect();
+    assert_eq!(tall, [200]);
+    assert_eq!(lane[200], Span { top: TREND_ROW_HIGH as i8, bottom: TREND_ROW_LOW as i8 });
+    assert_eq!(lane[199], row(TREND_ROW_LOW));
+    assert_eq!(lane[201], row(TREND_ROW_HIGH));
+}
+
+/// RAM review the statistics min/max widen after 150 points -> all 300 columns are redrawn on the new scale
+/// (from the raw ring); a ring not yet full draws only its points.
+#[test]
+fn trend_widen_redraws_all_columns() {
+    let mut h = trend_hold((0, 100));
+    for _ in 0..150 {
+        h.trend_push(0, 100, false);
+    }
+    let before = trend_lane(&h);
+    assert_eq!(before[149], EMPTY);
+    assert_eq!(before[150], row(TREND_ROW_HIGH));
+    h.set_trend_range(Some((0, 200))); // the maximum widened to 200
+    let mid = trend_lane(&h);
+    assert!((150..300).all(|c| mid[c] == row(0)), "100 of 0..200 = the middle row, all 150 columns redrawn");
+    for _ in 0..150 {
+        h.trend_push(0, 200, false);
+    }
+    let after = trend_lane(&h);
+    assert!((0..150).all(|c| after[c] == row(0)), "the first 150 points on the new scale");
+    assert_eq!(after[150], Span { top: TREND_ROW_HIGH as i8, bottom: 0 });
+    assert!((151..300).all(|c| after[c] == row(TREND_ROW_HIGH)));
+}
+
+/// A push of another type, or after a statistics reset, restarts the ring; no range draws nothing.
+#[test]
+fn trend_ring_restarts() {
+    let mut h = trend_hold((0, 10));
+    h.trend_push(0, 3, true);
+    h.trend_push(0, 4, false);
+    h.trend_push(5, 9, false);
+    assert_eq!(h.trend_points().collect::<Vec<_>>(), [9]);
+    h.trend_push(5, 1, true);
+    assert_eq!(h.trend_points().collect::<Vec<_>>(), [1]);
+    h.set_trend_range(None);
+    assert!(trend_lane(&h).iter().all(|s| s.is_empty()));
+}
+
+/// The fingerprint ignores the held split (STOP) and changes with a user setting.
+#[test]
+fn setup_key_rules() {
+    let s = crate::start::Setup::default();
+    assert_eq!(setup_key(&s), setup_key(&crate::start::Setup { rec_split: crate::start::RecSplit::some(12), ..s }));
+    assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { tb: s.tb + 1, ..s }));
+    assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { h_pos_ps: 1, ..s }));
+}
+
+/// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at the i32 range.
+#[test]
+fn trend_scaled_units() {
+    assert_eq!(trend_scaled(0, 1_000_000_000_000), 1_000_000_000); // 1 GHz
+    assert_eq!(trend_scaled(1, 1_500), 2); // 1.5 ns
+    assert_eq!(trend_scaled(6, -2_500_000), -2_500_000); // -2.5 V
+    assert_eq!(trend_scaled(2, i64::MAX), i32::MAX);
+    assert_eq!(trend_scaled(10, 5_000_000_000_000_000), i32::MAX);
+}
+
+// ---- Mask ----
+
+type Cols = Vec<(usize, Span)>;
+
+/// Lane 0 drawn at the given (column, span)s, everything else undrawn; lane 1 = `l1` in every column.
+fn cols(drawn: &[(usize, Span)], l1: Span) -> Frame {
+    frame_of(|lane, c| match lane {
+        0 => drawn.iter().find(|(dc, _)| *dc == c).map_or(EMPTY, |(_, s)| *s),
+        _ => l1,
+    })
+}
+
+fn span(top: i32, bottom: i32) -> Span {
+    Span { top: top as i8, bottom: bottom as i8 }
+}
+
+/// Mask with its band taken from `src` (entered from Normal: the first frame after entry, not counted).
+fn mask_from(src: Frame, lane1: LaneOwner) -> std::boxed::Box<Hold> {
+    let mut h = hold(HoldMode::Mask);
+    let mut fr = src;
+    h.apply(&mut fr, Feed { lane1, ..running(0) });
+    assert_eq!(fr, src, "Mask shows the frame unchanged");
+    assert_eq!(h.mask_counts(), (0, 0), "the band's source frame is not counted");
+    h
+}
+
+/// Feeds one frame; returns whether it was counted as failed.
+fn test_frame(h: &mut Hold, fr: Frame, feed: Feed) -> bool {
+    let (_, failed) = h.mask_counts();
+    let mut f = fr;
+    h.apply(&mut f, feed);
+    assert_eq!(f, fr, "Mask shows the frame unchanged");
+    h.mask_counts().1 != failed
+}
+
+/// The band = the source widened by 2 columns and 5 rows each way, clamped at the screen edges (columns 0 / 299,
+/// rows Y_TOP / Y_BOTTOM); columns out of reach of any drawn source column have no band.
+#[test]
+fn mask_widening_at_screen_edges() {
+    let src = cols(&[(0, row(Y_TOP)), (150, span(10, 0)), (SPAN_COLS - 1, row(Y_BOTTOM))], EMPTY);
+    let h = mask_from(src, LaneOwner::Ch2);
+    for c in 0..=2 {
+        assert_eq!(h.mask_band(0, c), Some(span(Y_TOP, Y_TOP - 5)), "col {c}");
+    }
+    assert_eq!(h.mask_band(0, 3), None);
+    for c in 148..=152 {
+        assert_eq!(h.mask_band(0, c), Some(span(15, -5)), "col {c}");
+    }
+    assert_eq!((h.mask_band(0, 147), h.mask_band(0, 153)), (None, None));
+    for c in SPAN_COLS - 3..SPAN_COLS {
+        assert_eq!(h.mask_band(0, c), Some(span(Y_BOTTOM + 5, Y_BOTTOM)), "col {c}");
+    }
+    assert_eq!(h.mask_band(0, SPAN_COLS - 4), None);
+    // the union over the window: two neighbours of different rows
+    let h = mask_from(cols(&[(100, row(20)), (103, row(-20))], EMPTY), LaneOwner::Ch2);
+    assert_eq!(h.mask_band(0, 101), Some(span(25, -25)));
+    assert_eq!(h.mask_band(0, 98), Some(span(25, 15)));
+    assert_eq!(h.mask_band(0, 105), Some(span(-15, -25)));
+    assert_eq!(h.column(0, 100), None, "Mask draws no held column");
+}
+
+/// Pass inside the band (also at its edges); one row above / below or one column beside it fails.
+#[test]
+fn mask_pass_fail_by_one_row_and_column() {
+    let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
+    let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
+    assert!(!test_frame(&mut h, cols(&ramp, EMPTY), running(10)), "the source frame passes");
+    let shifted = |dy: i32| cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY);
+    assert!(!test_frame(&mut h, shifted(5), running(20)), "5 rows up passes");
+    assert!(!test_frame(&mut h, shifted(-5), running(30)), "5 rows down passes");
+    assert!(test_frame(&mut h, shifted(6), running(40)), "one row above fails");
+    assert!(test_frame(&mut h, shifted(-6), running(50)), "one row below fails");
+    assert_eq!(h.mask_counts(), (5, 2));
+    // one column: a single drawn source column at 150 (row 0) bands columns 148..=152
+    let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
+    assert!(!test_frame(&mut h, cols(&[(148, span(5, -5)), (152, span(5, -5))], EMPTY), running(10)));
+    assert!(test_frame(&mut h, cols(&[(153, row(0))], EMPTY), running(20)), "one column right fails");
+    assert!(test_frame(&mut h, cols(&[(147, row(0))], EMPTY), running(30)), "one column left fails");
+    assert!(test_frame(&mut h, cols(&[(150, span(6, 0))], EMPTY), running(40)), "one row over the top fails");
+    assert_eq!(h.mask_counts(), (4, 3));
+}
+
+/// Undrawn columns of the tested frame are ignored: an empty frame passes, a partial trace inside the band passes.
+#[test]
+fn mask_empty_columns_ignored() {
+    let line: Cols = (0..SPAN_COLS).map(|c| (c, row(0))).collect();
+    let mut h = mask_from(cols(&line, EMPTY), LaneOwner::Ch2);
+    assert!(!test_frame(&mut h, cols(&[], EMPTY), running(10)));
+    assert!(!test_frame(&mut h, cols(&[(7, row(3)), (200, row(-5))], EMPTY), running(20)));
+    assert_eq!(h.mask_counts(), (2, 0));
+}
+
+/// A held record (STOP-held, the re-runs of a Single record) is never counted, whatever it shows; RUN after STOP keeps
+/// the band and the counts; a new Single record counts.
+#[test]
+fn mask_held_record_not_counted() {
+    let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
+    let bad = cols(&[(10, row(50))], EMPTY);
+    assert!(test_frame(&mut h, bad, Feed { gen: 2, ..running(10) }));
+    assert_eq!(h.mask_counts(), (1, 1));
+    let stop = Feed { gen: 3, stopped: true, ..running(20) };
+    test_frame(&mut h, bad, stop);
+    test_frame(&mut h, bad, stop);
+    assert_eq!(h.mask_counts(), (1, 1), "STOP-held");
+    // RUN after STOP: the band stays
+    assert!(!test_frame(&mut h, cols(&[(150, row(5))], EMPTY), Feed { gen: 4, ..running(30) }));
+    assert_eq!(h.mask_counts(), (2, 1));
+    assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
+    let single = |gen, ms| Feed { gen, single: true, ..running(ms) };
+    assert!(test_frame(&mut h, bad, single(5, 40)));
+    test_frame(&mut h, bad, single(5, 50));
+    assert_eq!(h.mask_counts(), (3, 2), "a Single record counts once");
+    assert!(!test_frame(&mut h, cols(&[], EMPTY), single(6, 60)));
+    assert_eq!(h.mask_counts(), (4, 2));
+}
+
+/// Lane 1 is tested while Ch2 or Math owns it (the owner the band was taken from); not for the FFT view nor while
+/// Trend owns lane 1 (its half is the ring: no band).
+#[test]
+fn mask_lane1_owners_and_trend() {
+    let (on, off) = (row(0), row(60));
+    // Ch2: lane 1 tested
+    let mut h = mask_from(cols(&[], on), LaneOwner::Ch2);
+    assert_eq!(h.mask_band(1, 0), Some(span(5, -5)));
+    assert!(!test_frame(&mut h, cols(&[], on), running(10)));
+    assert!(test_frame(&mut h, cols(&[], off), running(20)));
+    // the FFT view owns lane 1: not tested; Math over a band taken from CH2: not tested
+    assert!(!test_frame(&mut h, cols(&[], off), Feed { lane1: LaneOwner::Fft, ..running(30) }));
+    assert!(!test_frame(&mut h, cols(&[], off), Feed { lane1: LaneOwner::Math, ..running(40) }));
+    // Math: tested against its own band
+    let mut h = mask_from(cols(&[], on), LaneOwner::Math);
+    assert!(test_frame(&mut h, cols(&[], off), Feed { lane1: LaneOwner::Math, ..running(10) }));
+    // Trend owns lane 1: no band for lane 1, lane 1 never tested; lane 0 still is
+    let mut h = std::boxed::Box::new(Hold::new());
+    h.set_trend_owner(true);
+    h.trend_push(0, 1234, true);
+    h.set_mode(HoldMode::Mask);
+    let mut fr = cols(&[(150, row(0))], on);
+    h.apply(&mut fr, Feed { lane1: LaneOwner::Trend, ..running(0) });
+    assert_eq!(h.mask_band(1, 150), None);
+    assert_eq!(h.trend_points().collect::<Vec<_>>(), [1234], "the ring is untouched");
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], off), Feed { lane1: LaneOwner::Trend, ..running(10) }));
+    assert!(test_frame(&mut h, cols(&[(150, row(9))], on), Feed { lane1: LaneOwner::Trend, ..running(20) }));
+    assert_eq!(h.mask_counts(), (2, 1));
+}
+
+/// A Setup change leaves Mask: mode Normal, "Mask off" taken once; Mask is not re-entered before it is taken.
+#[test]
+fn mask_setup_change_leaves_mask() {
+    let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], EMPTY), running(10)));
+    let mut fr = cols(&[(10, row(50))], EMPTY);
+    h.apply(&mut fr, Feed { key: 8, ..running(20) });
+    assert_eq!(h.mode(), HoldMode::Normal);
+    assert_eq!(h.mask_counts(), (1, 0), "the frame of the new setup is not tested");
+    assert_eq!(h.mask_band(0, 150), None);
+    h.set_mode(HoldMode::Mask); // the menu still says Mask
+    assert_eq!(h.mode(), HoldMode::Normal);
+    assert!(h.take_mask_off());
+    assert!(!h.take_mask_off());
+    h.set_mode(HoldMode::Mask);
+    assert_eq!(h.mode(), HoldMode::Mask);
+    assert_eq!(h.mask_counts(), (0, 0));
+}
+
+/// Entering Mask from a fed Envelope takes the envelope union per column (widened); its setup key is kept.
+#[test]
+fn mask_from_envelope_union() {
+    let mut h = hold(HoldMode::Envelope);
+    for (y, ms) in [(10, 0), (-10, 10)] {
+        let mut fr = cols(&[(100, row(y))], row(y));
+        h.apply(&mut fr, running(ms));
+    }
+    h.set_mode(HoldMode::Mask);
+    assert_eq!(h.mask_band(0, 102), Some(span(15, -15)));
+    assert_eq!(h.mask_band(1, 0), Some(span(15, -15)));
+    assert_eq!(h.mask_counts(), (0, 0));
+    assert!(!test_frame(&mut h, cols(&[(102, span(15, -15))], row(-15)), running(20)), "the next frame is tested");
+    assert!(test_frame(&mut h, cols(&[(102, row(16))], EMPTY), running(30)));
+    assert_eq!(h.mask_counts(), (2, 1));
+    // the envelope's setup: a frame of another setup leaves Mask
+    let mut fr = cols(&[], EMPTY);
+    h.apply(&mut fr, Feed { key: 8, ..running(40) });
+    assert_eq!(h.mode(), HoldMode::Normal);
+}
+
+/// On fail = Stop asks for the RUN/STOP stop at the first failing frame (once), and tests nothing more until
+/// it is taken; On fail = Count never asks.
+#[test]
+fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
+    let ramp: Cols = (0..SPAN_COLS).map(|c| (c, row(c as i32 % 40 - 20))).collect();
+    let shifted = |dy: i32| cols(&ramp.iter().map(|&(c, s)| (c, row(s.top as i32 + dy))).collect::<Cols>(), EMPTY);
+    let mut h = mask_from(cols(&ramp, EMPTY), LaneOwner::Ch2);
+    assert!(h.mask_ref_lane().is_some(), "the band is there after the first frame");
+    assert!(test_frame(&mut h, shifted(6), running(10)));
+    assert!(!h.take_stop(), "Count: no stop");
+    h.set_on_fail_stop(true);
+    assert!(!test_frame(&mut h, shifted(0), running(20)), "a passing frame asks nothing");
+    assert!(!h.take_stop());
+    assert!(test_frame(&mut h, shifted(6), running(30)), "the first failing frame");
+    assert!(!test_frame(&mut h, shifted(-6), running(40)), "the frame after it is not tested");
+    assert_eq!(h.mask_counts(), (3, 2));
+    assert!(h.take_stop(), "stop asked");
+    assert!(!h.take_stop(), "once");
+    assert!(test_frame(&mut h, shifted(6), running(50)), "tested again after the stop is taken (RUN)");
+    assert_eq!(h.mask_counts(), (4, 3));
+}
+
+/// The widened band of one recorded frame equals the independent Python oracle in every column
+/// (work/main/s4_3_oracle.py, written from the spec clause; source = a recorded unit WAVE1.CSV, lane 0).
+#[test]
+fn mask_band_equals_oracle() {
+    let parse = |t: &str| -> Vec<Option<Span>> {
+        t.lines()
+            .map(|l| {
+                let mut it = l.split(' ').map(|v| v.parse::<i8>().unwrap());
+                (l != "-").then(|| Span { top: it.next().unwrap(), bottom: it.next().unwrap() })
+            })
+            .collect()
+    };
+    let src = parse(include_str!("../../testdata/mask_frame_spans.txt"));
+    let want = parse(include_str!("../../testdata/mask_band.txt"));
+    assert_eq!((src.len(), want.len()), (SPAN_COLS, SPAN_COLS));
+    let h = mask_from(frame_of(|lane, c| if lane == 0 { src[c].unwrap_or(EMPTY) } else { EMPTY }), LaneOwner::Ch2);
+    let bad: Vec<usize> = (0..SPAN_COLS).filter(|&c| h.mask_band(0, c) != want[c]).collect();
+    assert!(bad.is_empty(), "{} of {} columns differ, first {:?}", bad.len(), SPAN_COLS, &bad[..bad.len().min(5)]);
+    assert!((0..SPAN_COLS).all(|c| h.mask_band(1, c).is_none()), "undrawn lane 1 has no band");
+}
+
+/// `Hold::init` (in place, fpgamap ShadowBufs::init) writes the state `Hold::new` builds: on a slot filled with 0xA5.
+#[test]
+fn init_matches_new() {
+    let mut slot = core::mem::MaybeUninit::<Hold>::uninit();
+    // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is sound.
+    let a = unsafe {
+        slot.as_mut_ptr().cast::<u8>().write_bytes(0xA5, core::mem::size_of::<Hold>());
+        Hold::init(slot.as_mut_ptr());
+        slot.assume_init_ref()
+    };
+    let b = Hold::new();
+    assert!(a.lane0 == b.lane0 && a.lane1 == b.lane1 && a.trend_owner == b.trend_owner && a.trend_len == b.trend_len);
+    assert!(a.trend_kind == b.trend_kind && a.trend_range == b.trend_range && a.mode == b.mode && a.fresh == b.fresh);
+    assert!(a.stopped_seen == b.stopped_seen && a.frozen == b.frozen && a.key == b.key && a.fed_gen == b.fed_gen);
+    assert!(a.gen_start_ms == b.gen_start_ms && a.last_ms == b.last_ms && a.mask_tested == b.mask_tested && a.mask_failed == b.mask_failed);
+    assert!(a.mask_off == b.mask_off && a.stop == b.stop && a.lane1_fed == b.lane1_fed && a.mask_lane1 == b.mask_lane1);
+    assert_eq!(std::format!("{:?}", a.ets), std::format!("{:?}", b.ets));
+}

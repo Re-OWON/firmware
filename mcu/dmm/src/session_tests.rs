@@ -1,0 +1,359 @@
+//! Host tests of the DMM session (dmm session.rs: enter / leave / start_timeout / frame / goal_step / hold / plan slot).
+extern crate std;
+use crate::session::*;
+use crate::{Func, Reading};
+
+/// Payload b1..b7 (tests' layout): code/range nibbles, count big endian, b4..b7.
+fn pl(code: u8, range: u8, count: u16, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8; 7] {
+    let c = count.to_be_bytes();
+    [code << 4 | range, c[0], c[1], b4, b5, b6, b7]
+}
+/// DC V input, range 2, 1.234 V, auto.
+const DCV: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
+
+fn running() -> Session {
+    let mut d = Session::new();
+    let _ = d.enter();
+    d.link = Link::Running; // as after a first frame, with frames still 0
+    d
+}
+
+#[test]
+fn range_kick_on_low_input_range_0() {
+    let mut d = running();
+    assert_eq!(d.frame(&pl(1, 0, 5, 0x03, 0x02, 0, 0)), Some(crate::kick_plan()));
+    assert_eq!(d.frame(&pl(1, 1, 5, 0x03, 0x02, 0, 0)), None);
+    // short payload: no reading
+    assert_eq!(d.frame(&DCV[..5]), None);
+    assert_eq!(d.frames, 2);
+}
+
+/// 8.5-DMM Fable the two recorded V-input frames. `30 00 00 00 00 20 00` (start state, no AC/DC bit) measures
+/// nothing: no shown value, no state, no press; `31 00 12 0c 01 20 00` (DCV, open leads) measures.
+#[test]
+fn start_state_frame_is_not_measuring() {
+    let zero = [0x30, 0, 0, 0, 0, 0x20, 0];
+    let dcv = [0x31, 0x00, 0x12, 0x0c, 0x01, 0x20, 0x00];
+    let mut d = running();
+    assert_eq!(d.frame(&zero), None);
+    assert!(!d.last.unwrap().measuring());
+    assert_eq!((d.shown(), d.state(), d.meter(), d.frames), (None, None, Meter::Streaming, 1));
+    assert_eq!(d.frame(&dcv), None);
+    let r = d.shown().unwrap();
+    assert!(r.measuring());
+    assert_eq!((r.func, r.count, r.exp, d.meter()), (Some(Func::Dcv), 0x12, 4, Meter::Measuring));
+    // back to the start state: the value goes, no function is carried over
+    let _ = d.frame(&zero);
+    assert_eq!((d.shown(), d.state(), d.meter()), (None, None, Meter::Streaming));
+    // no automatic RANGE press on a non-measuring mV frame (range 0)
+    assert_eq!(d.frame(&[0x10, 0, 0, 0, 0, 0x20, 0]), None);
+    // held: the held reading stays on show
+    let _ = d.frame(&dcv);
+    d.set_hold(true);
+    let _ = d.frame(&zero);
+    assert_eq!((d.shown(), d.meter()), (Some(r), Meter::Measuring));
+    d.set_hold(false);
+    assert_eq!((d.shown(), d.meter()), (None, Meter::Streaming));
+}
+
+/// `enter` resets the session (keeps the variant), starts the link and returns the mode plan; `start_timeout` moves
+/// Starting to Failed only.
+#[test]
+fn enter_resets_and_starts() {
+    let mut d = running();
+    d.variant.count2400 = true;
+    let _ = d.frame(&DCV);
+    d.set_hold(true);
+    d.note = "x";
+    d.range_goal = Some(RangeGoal { index: 1, presses: 3, wait: 0 });
+    assert_eq!(d.enter(), crate::mode_plan());
+    let mut fresh = Session::new();
+    fresh.variant.count2400 = true;
+    fresh.link = Link::Starting;
+    assert_eq!(d, fresh);
+    d.start_timeout();
+    assert_eq!((d.link, d.note, d.meter()), (Link::Failed, START_FAILED_NOTE, Meter::Failed));
+    let _ = d.frame(&DCV); // a late frame recovers
+    assert_eq!((d.link, d.note), (Link::Running, ""));
+    d.start_timeout(); // not Starting any more: no change
+    assert_eq!(d.link, Link::Running);
+}
+
+/// `leave` stops the link and returns the mode plan; the last reading stays.
+#[test]
+fn leave_stops_the_link() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    assert_eq!(d.leave(), crate::mode_plan());
+    assert_eq!(d.link, Link::Off);
+    assert_eq!(d.last.unwrap().count, 1234);
+}
+
+/// A frame sets Running, counts, updates last / shown (not shown while held) and makes the chip take keys
+/// (`chip_up`). The first frame after an entry timeout clears its note.
+#[test]
+fn frame_keeps_link_counts_and_shows() {
+    let mut d = Session::new();
+    let _ = d.enter();
+    assert_eq!((d.meter(), d.chip_up()), (Meter::Starting, false));
+    assert_eq!(d.frame(&DCV), None);
+    assert_eq!((d.link, d.frames, d.meter(), d.chip_up()), (Link::Running, 1, Meter::Measuring, true));
+    assert_eq!(d.shown().unwrap().count, 1234);
+    d.set_hold(true);
+    let _ = d.frame(&pl(3, 2, 999, 0x10, 0x01, 0x20, 0));
+    assert_eq!((d.shown().unwrap().count, d.last.unwrap().count, d.frames), (1234, 999, 2));
+    d.set_hold(false);
+    assert_eq!(d.shown().unwrap().count, 999);
+    // an entry without frames in time: note, keys refused; the first frame clears the note
+    let _ = d.enter();
+    d.start_timeout();
+    assert_eq!((d.note, d.chip_up()), (START_FAILED_NOTE, false));
+    let _ = d.frame(&DCV);
+    assert_eq!((d.note, d.meter(), d.chip_up()), ("", Meter::Measuring, true));
+    let _ = d.leave();
+    assert_eq!((d.meter(), d.chip_up()), (Meter::Off, false));
+}
+
+/// `goal_step`: press toward the goal, settle `GOAL_SETTLE_FRAMES` frames, stop when reached, give up after the presses.
+#[test]
+fn goal_step_presses_settles_reaches_gives_up() {
+    let mut d = running();
+    let manual: Reading = crate::decode(&pl(3, 2, 1234, 0x10, 0x01, 0, 0)).unwrap();
+    assert!(!manual.auto);
+    assert_eq!(d.goal_step(&manual), None, "no goal");
+    let idx = manual.range_index(d.variant);
+    // reached: the goal ends without a press
+    d.range_goal = Some(RangeGoal { index: idx, presses: GOAL_PRESSES, wait: 0 });
+    assert_eq!(d.goal_step(&manual), None);
+    assert_eq!(d.range_goal, None);
+    // another index: one press, then the settle frames
+    d.range_goal = Some(RangeGoal { index: idx.wrapping_add(1), presses: 2, wait: 0 });
+    assert_eq!(d.goal_step(&manual), crate::range_plan(manual.state()));
+    assert!(crate::range_plan(manual.state()).is_some());
+    assert_eq!(d.range_goal, Some(RangeGoal { index: idx.wrapping_add(1), presses: 1, wait: GOAL_SETTLE_FRAMES }));
+    for _ in 0..GOAL_SETTLE_FRAMES {
+        assert_eq!(d.goal_step(&manual), None);
+    }
+    assert_eq!(d.goal_step(&manual), crate::range_plan(manual.state()));
+    for _ in 0..GOAL_SETTLE_FRAMES {
+        assert_eq!(d.goal_step(&manual), None);
+    }
+    // presses used up: given up with a note
+    assert_eq!(d.goal_step(&manual), None);
+    assert_eq!((d.range_goal, d.note), (None, "Range not reached"));
+    // auto range on the goal index still presses (auto -> manual)
+    let auto = crate::decode(&DCV).unwrap();
+    d.range_goal = Some(RangeGoal { index: auto.range_index(d.variant), presses: 1, wait: 0 });
+    assert_eq!(d.goal_step(&auto), crate::range_plan(auto.state()));
+}
+
+/// 8.5-DMM Fable REL comes from the frame flag (b7 bit 6, stock stock decompile) only, no app-kept state, until the
+/// unit check(d).
+#[test]
+fn rel_from_frame_flag_only() {
+    let mut d = running();
+    d.frame(&DCV);
+    assert!(!d.rel_active());
+    d.frame(&pl(3, 2, 0, 0x10, 0x01, 0x20, 0x40));
+    assert!(d.rel_active());
+    d.frame(&DCV);
+    assert!(!d.rel_active());
+    let _ = d.enter();
+    assert!(!d.rel_active());
+}
+
+/// `last_measuring` is set by each measuring frame, never by one that measures nothing; it is offered
+/// (`last_function`) only while the latest frame is on the same input; `state()` ignores it; `enter` resets, `leave` keeps.
+#[test]
+fn last_function_follows_measuring_frames_on_the_same_input() {
+    let zero_v = [0x30, 0, 0, 0, 0, 0x20, 0];
+    let ohm = pl(0xB, 0, 1234, 0x20, 0, 0x30, 0);
+    let mut d = running();
+    assert_eq!(d.last_function(), None);
+    let _ = d.frame(&ohm);
+    // the Ohm reading is on show; the latest frame (itself) is on the Ohm input
+    assert_eq!(d.last_function().map(|r| r.func), Some(Some(Func::Ohm)));
+    // the V-input start frame: another input, nothing offered; the state stays None
+    let _ = d.frame(&zero_v);
+    assert_eq!((d.last_function(), d.state(), d.shown()), (None, None, None));
+    // DC V, then the start frame on the same input: DC V offered, state still None
+    let _ = d.frame(&DCV);
+    let _ = d.frame(&zero_v);
+    assert_eq!(d.last_function().map(|r| r.func), Some(Some(Func::Dcv)));
+    assert_eq!(d.state(), None);
+    let _ = d.leave();
+    assert_eq!(d.last_function().map(|r| r.func), Some(Some(Func::Dcv)), "leave keeps it");
+    let _ = d.enter();
+    assert_eq!(d.last_function(), None, "enter resets it");
+    let mut fresh = Session::new();
+    fresh.link = Link::Starting;
+    assert_eq!(d, fresh);
+}
+
+/// The firmware's redraw key (`ui::dmm_screen::DmmView` equality) holds `last_function()` beside meter / shown / hold /
+/// note / state: two sessions equal in all the others but with a different offered function must differ in it, so the page
+/// redraws when the name appears.
+#[test]
+fn last_function_differs_where_everything_else_is_equal() {
+    let zero_v = [0x30, 0, 0, 0, 0, 0x20, 0];
+    let mut named = running();
+    let _ = named.frame(&DCV);
+    let _ = named.frame(&zero_v);
+    let mut unnamed = running();
+    let _ = unnamed.frame(&zero_v);
+    assert_eq!((named.link, named.shown(), named.hold, named.note, named.state()), (unnamed.link, unnamed.shown(), unnamed.hold, unnamed.note, unnamed.state()));
+    assert_ne!(named.last_function(), unnamed.last_function());
+}
+
+// The chip plan slot and the leave state (DMM-PLAN-IN-SESSION; fw pass::modes::dmm_service runs what they decide).
+
+#[test]
+fn enter_drops_a_queued_plan_and_a_running_leave() {
+    let mut d = running();
+    d.queue(crate::auto_plan());
+    d.leave_running(true);
+    assert_eq!(d.enter(), crate::mode_plan());
+    assert_eq!(d.queued(), None);
+    assert!(!d.close_due(false), "no leave running after an entry");
+    assert_eq!(d.next_plan(false), None);
+}
+
+#[test]
+fn leave_holds_queued_plans_until_the_leave_plan_is_done() {
+    let mut d = running();
+    d.queue(crate::auto_plan());
+    assert_eq!(d.leave(), crate::mode_plan());
+    assert_eq!(d.link, Link::Off);
+    assert_eq!(d.queued(), None, "leave drops the queued plan");
+    d.leave_running(true);
+    // a plan queued while the leave plan runs (e.g. an SCPI set) waits for the close
+    d.queue(crate::kick_plan());
+    assert!(!d.close_due(true), "leave plan still running");
+    assert_eq!(d.next_plan(false), None, "no plan while leaving");
+    assert!(d.close_due(false), "leave plan done: close once");
+    assert!(!d.close_due(false));
+    assert_eq!(d.next_plan(false), Some(crate::kick_plan()));
+    // a refused leave plan: nothing to close, plans run
+    let mut d = running();
+    let _ = d.leave();
+    d.leave_running(false);
+    assert!(!d.close_due(false));
+    d.queue(crate::auto_plan());
+    assert_eq!(d.next_plan(false), Some(crate::auto_plan()));
+}
+
+#[test]
+fn range_key_plan_replaces_a_queued_one_and_waits_for_an_idle_link() {
+    let mut d = running();
+    d.queue(crate::auto_plan());
+    let range = crate::range_plan(crate::decode(&DCV).unwrap().state()).unwrap();
+    d.queue(range);
+    assert_eq!(d.next_plan(true), None, "link busy: stays queued");
+    assert_eq!(d.queued(), Some(range));
+    assert_eq!(d.next_plan(false), Some(range));
+    assert_eq!(d.next_plan(false), None, "taken once");
+}
+
+#[test]
+fn frame_kick_is_queued_only_when_no_plan_waits() {
+    let low = pl(1, 0, 5, 0x03, 0x02, 0, 0); // mV input at range 0: automatic RANGE press
+    let mut d = running();
+    d.frame_in(&low);
+    assert_eq!(d.queued(), Some(crate::kick_plan()));
+    let mut d = running();
+    d.queue(crate::auto_plan());
+    d.frame_in(&low);
+    assert_eq!(d.queued(), Some(crate::auto_plan()), "a key plan is not replaced by the kick");
+}
+
+#[test]
+fn scpi_link_plan_take() {
+    let mut d = running();
+    d.queue(crate::auto_plan());
+    d.leave_running(true);
+    // the SCPI copy starts without a plan
+    let mut r = d.remote_copy();
+    assert_eq!(r.queued(), None);
+    // a message without a plan keeps the queued one; its state comes back
+    r.hold = true;
+    d.remote_apply(r);
+    assert!(d.hold);
+    assert_eq!(d.queued(), Some(crate::auto_plan()));
+    assert!(d.close_due(false), "the leave state stays the link's");
+    // a message plan replaces the queued one (as a DMM key does)
+    let mut r = d.remote_copy();
+    r.queue(crate::kick_plan());
+    d.remote_apply(r);
+    assert_eq!(d.queued(), Some(crate::kick_plan()));
+    // *RST drops only the message's plan
+    let mut r = d.remote_copy();
+    r.queue(crate::auto_plan());
+    r.drop_plan();
+    d.remote_apply(r);
+    assert_eq!(d.queued(), Some(crate::kick_plan()));
+}
+
+// ------------------------------------------------------------------------------------------------- Min / Max / Average
+
+/// DC V frame with `count` at exp 3 (b4 bit 4); `neg` sets b4 bit 0 (decode: `negative`).
+fn dcv(count: u16, neg: bool) -> [u8; 7] {
+    let mut p = pl(3, 2, count, 0x10, 0x01, 0x20, 0);
+    if neg {
+        p[3] |= 0x01; // b4 bit 0 = negative
+    }
+    p
+}
+
+#[test]
+fn stats_off_collects_nothing_and_on_tracks_min_max_avg() {
+    let mut d = running();
+    d.frame(&dcv(1000, false));
+    assert_eq!(d.stats.values(), None);
+    d.stats.toggle();
+    for c in [1000, 3000, 2000] {
+        d.frame(&dcv(c, false));
+    }
+    // keys at 4 decimals: 1.000 V = 10000
+    assert_eq!(d.stats.values(), Some((10000, 30000, 20000)));
+    assert_eq!(d.stats.n, 3);
+    assert_eq!(crate::stats::at_exp(20000, 3), (false, 2000));
+}
+
+#[test]
+fn stats_reset_key_and_quantity_change_restart() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&dcv(1000, false));
+    d.frame(&dcv(3000, false));
+    d.stats.reset();
+    assert!(d.stats.on);
+    assert_eq!(d.stats.values(), None);
+    d.frame(&dcv(500, false));
+    assert_eq!(d.stats.values(), Some((5000, 5000, 5000)));
+    // another input (mV, frame code 1, AC: b5 bit 1) restarts the statistics
+    d.frame(&pl(1, 2, 700, 0x10, 0x02, 0x20, 0));
+    assert_eq!(d.stats.n, 1);
+    // REL change restarts too
+    d.frame(&pl(1, 2, 700, 0x10, 0x02, 0x20, 0x40));
+    assert_eq!(d.stats.n, 1);
+}
+
+#[test]
+fn stats_skip_overload_and_nonmeasuring_and_scale_exp() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&dcv(1234, false)); // exp 3
+    d.frame(&dcv(0xFFFF, false)); // OL
+    d.frame(&pl(3, 2, 9876, 0x00, 0x01, 0x20, 0)); // exp 1: 987.6 V -> key 9876000, same quantity
+    assert_eq!(d.stats.n, 2);
+    let (min, max, _) = d.stats.values().unwrap();
+    assert_eq!((min, max), (12340, 9876000));
+    // shown at the latest exp (1 decimal), rounded half away from zero
+    assert_eq!(crate::stats::at_exp(12340, 1), (false, 12));
+    assert_eq!(crate::stats::at_exp(-15000, 3), (true, 1500));
+    d.frame(&dcv(1234, true));
+    assert_eq!(d.stats.values().unwrap().0, -12340);
+    d.stats.toggle();
+    assert!(!d.stats.on);
+    assert_eq!(d.stats.n, 0);
+}

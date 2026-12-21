@@ -1,0 +1,15 @@
+# Trigger tb build (build host, cwd = hds307s/fpga; run by fpga/verify/trigger/verify.sh): the trigger with small
+# counters (tick 2^6, timeout 2^9, mean 2^8), module `trigger`, status packed as the facade reads it (emit.Packed:
+# 0x3C, 0xB2, 0xB3 words). Writes OUTDIR/trigger.v.
+#   cd fpga && ~/amaranth-venv/bin/python verify/trigger/emit_tb.py OUTDIR
+import os, sys
+sys.path.insert(0, os.getcwd())
+from amaranth.back import verilog
+from hds307s.emit import Packed
+from hds307s.trigger import Trigger
+
+out = sys.argv[1]
+os.makedirs(out, exist_ok=True)
+with open(os.path.join(out, "trigger.v"), "w") as f:
+    f.write(verilog.convert(Packed("trigger", Trigger(tick_bits=6, timeout_bits=9, mean_bits=8)), name="trigger", emit_src=False))
+print("wrote trigger.v (tb build)")

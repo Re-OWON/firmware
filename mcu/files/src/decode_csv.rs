@@ -1,0 +1,214 @@
+//! Measure > Decode > page 2 Export: the decode event list of the held record as DECODE.CSV in the drive root
+//! (fpgamap::decode_table::CSV_HEADER + one `csv_row` per entry, CRLF ended).
+//!
+//! The list is paged by re-decode (fpgamap::decode_job::DecodeJob::set_page: one job page of MAX_ENTRIES entries at a
+//! time, 0 B of list storage), so the export writes page by page and never holds more than the page the job has. Every
+//! line is exactly `ROW` bytes (the header and the entry rows; the entry number is left-padded with spaces, which a
+//! reader's number parse trims, so the Error column keeps its empty = no fault): the file length is known before the
+//! first cluster (FileSave::open asks `Source::len` once) without a counting pass over every page, and the clusters
+//! (SECTOR bytes = MAX_ENTRIES lines) line up with the job pages: file line r (0 = the header) is entry r - 1, so
+//! cluster c holds the entries 64c - 1 .. 64c + 62, which all lie in job page c except the first one, the last entry of
+//! page c - 1: its line is formatted with page c - 1 and kept (`carry`, one line) for the next cluster.
+//!
+//! One step per main-loop pass (the FileSave skeleton: lend, replace, one cluster a pass): before each `poll` the job's
+//! page for the cluster the skeleton writes next is asked and awaited (`DecodeCsvIo::poll`); a changed record (total /
+//! rate / first sample differ from the request's), no page for `PAGE_WAIT_MS`, or `fpgamap::csv::SAVE_DEADLINE_MS` ends
+//! the save early (file removed, note), as the CSV save. The list holds at most `PAGES` x MAX_ENTRIES entries; the rest
+//! of a longer record are counted, not exported.
+use crate::export::{fill_lines, step, Export, Line};
+use crate::{Lend, Outcome, Source, SECTOR};
+use core::fmt::Write;
+use fat::Sector;
+use fpgamap::decode_job::DecodeJob;
+use fpgamap::decode_list::{Entry, MAX_ENTRIES};
+use fpgamap::decode_menu::{self, DecodeOptions, Format};
+use fpgamap::decode_table::{self, PAGES};
+use fpgamap::start::Setup;
+
+/// The export file (one name: the list of the shown record).
+pub const NAME: &str = "DECODE.CSV";
+/// Bytes of every line of the file.
+pub const ROW: usize = 64;
+const LINES: usize = SECTOR as usize / ROW;
+const _: () = assert!(LINES == MAX_ENTRIES && SECTOR as usize % ROW == 0);
+/// Longest wait for one page of the job (re-decode of the held record, the list key kept).
+pub const PAGE_WAIT_MS: u32 = 15_000;
+/// Entries one export lists at most (the job's page count).
+pub const MAX_LISTED: u16 = PAGES * MAX_ENTRIES as u16;
+
+/// What the rows are made from: copied from the record at the request, checked against every page.
+#[derive(Clone, Copy)]
+struct Head {
+    /// Entries exported (the list's total, at most `MAX_LISTED`) and the total the job counted.
+    listed: u16,
+    total: u16,
+    sample_rate: u32,
+    /// Record sample of entry sample 0 (decode_job::Page::offset).
+    offset: u32,
+    /// The trigger's record sample (acq::AcqDerived::trig_sample): time zero.
+    trig_sample: i32,
+    format: Format,
+}
+
+/// The export: its head is what the rows are made from, plus the page wait and the carried line.
+pub type DecodeCsvIo = Export<State>;
+
+pub struct State {
+    head: Head,
+    /// The line of the first entry of the next cluster (formatted with the previous page).
+    carry: [u8; ROW],
+    /// The cluster `poll` waits for and since when (the page wait).
+    at: u32,
+    at_ms: u32,
+}
+
+impl Default for DecodeCsvIo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The header line: the column names, spaces, CRLF.
+fn header_line(out: &mut [u8]) {
+    let mut l = Line::new(ROW);
+    let _ = l.write_str(decode_table::CSV_HEADER.trim_end());
+    l.finish(false, out);
+}
+
+/// Entry `number` (0-based) as its `ROW`-byte line: `csv_row` (the Time from record sample `offset + start`), the index
+/// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
+fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
+    let mut l = Line::new(ROW);
+    if ui::event_list::csv_entry(&mut l, number, e, h.offset, h.format, h.trig_sample, h.sample_rate).is_ok() {
+        l.n -= 2; // the CRLF of the row text: `finish` adds it after the spaces
+    }
+    l.finish(true, out);
+}
+
+/// The file text for the skeleton (FileSave::poll lends the cluster and calls `fill` inside the lend).
+struct Text<'a> {
+    job: &'a DecodeJob,
+    head: &'a Head,
+    carry: &'a mut [u8; ROW],
+}
+
+impl Source for Text<'_> {
+    fn len(&mut self) -> u32 {
+        (1 + self.head.listed as u32) * ROW as u32
+    }
+
+    fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
+        let first = cluster as usize * LINES;
+        let page = self.job.page().filter(|p| p.first as usize == cluster as usize * MAX_ENTRIES);
+        let (head, carry) = (self.head, &self.carry);
+        let n = fill_lines(out, cluster, ROW, 1 + head.listed as usize, &mut |r, dst| {
+            if r == 0 {
+                header_line(dst);
+            } else if r == first {
+                dst.copy_from_slice(&carry[..]);
+            } else if let Some(e) = page.and_then(|p| p.entries.get(r - 1 - p.first as usize)) {
+                entry_line(dst, (r - 1) as u16, e, head);
+            } else {
+                dst.fill(b' '); // not reachable: `poll` lends only with the page of the cluster loaded
+            }
+        });
+        // the next cluster's first line: the last entry of this page
+        let next = first + LINES - 1;
+        if next < head.listed as usize {
+            if let Some(e) = page.and_then(|p| p.entries.get(LINES - 1)) {
+                entry_line(&mut self.carry[..], next as u16, e, head);
+            }
+        }
+        n
+    }
+}
+
+impl DecodeCsvIo {
+    pub const fn new() -> Self {
+        let head = Head { listed: 0, total: 0, sample_rate: 0, offset: 0, trig_sample: 0, format: Format::Hex };
+        Export::with_head(NAME, State { head, carry: [0; ROW], at: 0, at_ms: 0 })
+    }
+
+    /// Start the export of the list `job` shows (its page is done) in the Format of `options`; `setup` = the shown
+    /// acquisition (time zero). The outcome at once when it cannot start: "Busy" (an export runs), "No list" (no done
+    /// list or no entries), "No data" (nothing started).
+    pub fn request(&mut self, job: &DecodeJob, options: DecodeOptions, setup: Option<&Setup>, ms: u32) -> Option<Outcome> {
+        let refuse = if !self.idle() {
+            Some("Busy")
+        } else if let Some(setup) = setup {
+            match job.page().filter(|p| p.total > 0) {
+                Some(p) => {
+                    self.head.head = Head {
+                        listed: p.total.min(MAX_LISTED),
+                        total: p.total,
+                        sample_rate: p.sample_rate,
+                        offset: p.offset,
+                        trig_sample: setup.acq().trig_sample(),
+                        format: decode_menu::format(options),
+                    };
+                    (self.head.at, self.head.at_ms) = (0, ms);
+                    None
+                }
+                None => Some("No list"),
+            }
+        } else {
+            Some("No data")
+        };
+        self.start(ms, refuse)
+    }
+
+    /// One pass: the page of the cluster the skeleton writes next asked of the job and awaited (the skeleton polls only
+    /// with it loaded), then one skeleton step. Some = the export ended.
+    pub fn poll<D: Lend>(&mut self, drive: &mut D, job: &mut DecodeJob, ms: u32) -> Option<Outcome> {
+        if self.idle() {
+            return None;
+        }
+        let mut end = self.overdue(ms);
+        if end.is_none() && self.save.holds() {
+            let c = self.save.next_cluster();
+            if c != self.head.at {
+                (self.head.at, self.head.at_ms) = (c, ms);
+            }
+            end = if ms.wrapping_sub(self.head.at_ms) > PAGE_WAIT_MS {
+                Some("No data")
+            } else {
+                match self.page_for(job, c) {
+                    Page::Ready => None,
+                    Page::Wait => return None,
+                    Page::Changed => Some("No data"),
+                }
+            };
+        }
+        let st = &mut self.head;
+        let mut text = Text { job, head: &st.head, carry: &mut st.carry };
+        step(&mut self.save, drive, ms, end, &mut text)
+    }
+
+    /// The job's page for cluster `c`: asked (a different page re-decodes), `Ready` when it is the done one of this record.
+    fn page_for(&self, job: &mut DecodeJob, c: u32) -> Page {
+        let head = &self.head.head;
+        // the last cluster of a full list holds only the carried line
+        if c as usize * MAX_ENTRIES >= head.listed as usize {
+            return Page::Ready;
+        }
+        if !job.set_page(c as u8) {
+            return Page::Wait;
+        }
+        match job.page() {
+            Some(p) if p.first as usize == c as usize * MAX_ENTRIES => {
+                if (p.total, p.sample_rate, p.offset) == (head.total, head.sample_rate, head.offset) {
+                    Page::Ready
+                } else {
+                    Page::Changed
+                }
+            }
+            _ => Page::Wait,
+        }
+    }
+}
+
+enum Page {
+    Ready,
+    Wait,
+    Changed,
+}

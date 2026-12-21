@@ -1,0 +1,13 @@
+# v3stim row_span3 (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
+W 68 0096
+W 69 3c32
+W 68 0296
+W 69 1e0a
+W 68 0496
+W 69 2814
+W 6a 0001
+D 17000
+R 0f
+W 68 0600
+D 5
+R 0f

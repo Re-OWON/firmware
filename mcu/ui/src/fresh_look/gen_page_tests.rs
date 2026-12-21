@@ -1,0 +1,660 @@
+//! Fresh-look GEN page drawing tests (default build only): the mock r1_6 geometry (`gen_screen::page`
+//! consts) and the states the mock lacks, each named `invented_*` (output note, OUT OFF pill, scroll marks, the
+//! "No table loaded" note), the 6-row window with the digit underline, band draw = full draw, and the record-only
+//! slot-fit list.
+use super::*;
+use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
+use crate::face::{self, T2};
+use crate::gen_screen::page::{
+    value_split, row_rows, MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW, TRAY_PREV_ROW, VALUE_X,
+};
+use crate::main_screen::PowerShown;
+use std::boxed::Box;
+
+fn img(g: &Rig) -> Box<crate::Image> {
+    crate::tests::image(|b| g.draw(b))
+}
+
+/// Pixels of colour `c` in x0..x1, y0..y1 (half-open).
+fn count(f: &crate::Image, (x0, x1): (i32, i32), (y0, y1): (i32, i32), c: Code) -> usize {
+    (x0..x1).flat_map(|x| (y0..y1).map(move |y| (x, y))).filter(|&(x, y)| f.get(x as usize, y as usize) == c).count()
+}
+
+fn pulse() -> Rig {
+    let mut g = Rig::new();
+    press(&mut g, Key::F1, 3);
+    assert_eq!(g.kind, Kind::Pulse);
+    g
+}
+
+#[test]
+fn output_pill_on_and_title() {
+    let mut g = Rig::new();
+    g.on = true;
+    let f = img(&g);
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), GREEN) > 400, "OUT ON pill x 46..101 rows 2..16");
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::BLACK) > 20, "pill text");
+    assert!(count(&f, (TITLE_AT.0, 200), (3, 15), Code::WHITE) > 20, "Sine in the M face");
+    assert_eq!(f.get(0, 100), GROUND);
+}
+
+#[test]
+fn invented_output_off_pill() {
+    let f = img(&Rig::new());
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), SURFACE) > 400, "OUT OFF: SURFACE pill");
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), GREY2) > 20, "GREY2 text");
+}
+
+#[test]
+fn invented_output_note() {
+    let mut g = Rig::new();
+    g.ui.note = "Not clean image";
+    let f = img(&g);
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), RED) > 400, "RED pill");
+    assert!(count(&f, (OUT_PILL.0, OUT_PILL.1 + 1), (2, 17), Code::WHITE) > 20, "OUT OFF in WHITE");
+    assert!(count(&f, (OUT_PILL.1 + 1, NOTE_END.0), (2, 13), RED) > 30, "note right-aligned to x {}, baseline {} (STRIP_BASE)", NOTE_END.0, NOTE_END.1);
+}
+
+/// The Mod row (row 4, y 172..188, as the mock r1_6) with a modulation mode on: label "Mod" GREY2 in the S face at x 16, the
+/// mode name WHITE in the M face at x 120, and the row's pixels differ from the Off row's.
+#[test]
+fn mod_row_shows_the_mode_when_modulation_is_on() {
+    let mut off = Rig::new();
+    off.ui.set_gen_mod(true);
+    let mut on = off;
+    on.s.set_mod_mode(ModMode::Sweep);
+    let (y0, y1) = row_rows(4);
+    assert_eq!((y0, y1), (172, 188), "the mock's fifth row");
+    assert_eq!(vw(&on).row(4), ("Mod", ModMode::Sweep.name()));
+    assert_eq!(vw(&off).row(4), ("Mod", ModMode::Off.name()));
+    let (f_on, f_off) = (img(&on), img(&off));
+    assert!(count(&f_on, (16, 120), (y0, y1), GREY2) > 10, "label Mod in GREY2 left of x 120");
+    assert!(count(&f_on, (VALUE_X, 300), (y0, y1 + 1), Code::WHITE) > 20, "mode name in WHITE from x 120");
+    let differs = (VALUE_X..300).any(|x| (y0..=y1).any(|y| f_on.get(x as usize, y as usize) != f_off.get(x as usize, y as usize)));
+    assert!(differs, "the mode name replaces Off in the value column");
+    // the value split: a number row draws the number in M and prefix + unit in S at the M pen end, a text value whole in M
+    // (the WHITE mask of x 120..300, rows y..=y + 14 equals a reference drawn with `face::text`)
+    let mask = |f: &crate::Image, y: i32| -> std::vec::Vec<bool> {
+        (VALUE_X..300).flat_map(|x| (y..=y + 14).map(move |y| (x, y))).map(|(x, y)| f.get(x as usize, y as usize) == Code::WHITE).collect()
+    };
+    for (i, whole, number, unit) in [(0, "1.0000kHz", "1.0000", "kHz"), (3, "50\u{3a9}", "50", "\u{3a9}"), (4, "Off", "Off", "")] {
+        assert_eq!(vw(&off).row(i).1, whole, "row {i}");
+        assert_eq!(value_split(whole), (number, unit), "row {i}");
+        let (y, _) = row_rows(i);
+        let want = crate::tests::image(|b| {
+            let w = face::text(b, T2.m, number, VALUE_X, y + 14, Code::WHITE);
+            face::text(b, T2.s, unit, VALUE_X + w, y + 14, Code::WHITE);
+        });
+        assert!(mask(&f_off, y) == mask(&want, y), "row {i} {whole:?}: number M + unit S");
+    }
+}
+
+#[test]
+fn invented_scroll_marks() {
+    let mut g = pulse();
+    let marks = |g: &Rig| {
+        let f = img(g);
+        let (a, b) = (row_rows(0), row_rows(5));
+        (count(&f, (MARK_X, 310), (a.0, a.1 + 1), GREY2) > 0, count(&f, (MARK_X, 310), (b.0, b.1 + 1), GREY2) > 0)
+    };
+    assert_eq!(vw(&g).more(), (false, true));
+    assert_eq!(marks(&g), (false, true), "v at x 300 in the last row");
+    press(&mut g, Key::F4, 7);
+    assert_eq!(vw(&g).more(), (true, false));
+    assert_eq!(marks(&g), (true, false), "^ at x 300 in the first row");
+}
+
+#[test]
+fn invented_no_table_note() {
+    let mut g = Rig::new();
+    g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
+    let none = fpgamap::gen::TablePreview::new();
+    let f = crate::tests::image(|b| draw_with(b, &view(&g.s, &g.ui), &none));
+    assert!(count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 30, "note on the midline");
+    assert_eq!(count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREEN), 0, "no curve");
+}
+
+#[test]
+fn preview_curve_in_the_box() {
+    let f = img(&Rig::new());
+    assert_eq!(f.get(PREVIEW.x0 as usize, PREVIEW.y0 as usize), SURFACE);
+    let rows: std::vec::Vec<i32> = (PREVIEW.y0..=PREVIEW.y1).filter(|&y| count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (y, y + 1), GREEN) > 0).collect();
+    let (top, bottom) = (*rows.first().unwrap(), *rows.last().unwrap());
+    assert!(top >= 30 && top <= 31 && bottom == 91, "sine rows 30..=90 (+1 below): {top}..={bottom}");
+}
+
+/// Six rows (Pulse: 6 shape rows + Mod), each selected in turn: the SURFACE_HI row with the GREEN bar, and the digit
+/// underline (rows y + 15..y + 16) under the char at the cursor index k, for every k the Left key reaches.
+#[test]
+fn six_rows_with_the_underline_at_cursor_k() {
+    let mut g = pulse();
+    assert_eq!(vw(&g).n_rows(), 6);
+    for i in 0..6 {
+        let v = vw(&g);
+        assert_eq!(v.sel(), i);
+        let (y, _) = row_rows(i);
+        let f = img(&g);
+        assert_eq!((f.get(ROW_COLS.1 as usize, y as usize), f.get(11, y as usize)), (SURFACE_HI, GREEN), "row {i}");
+        let field = g.field();
+        let mut seen = std::vec::Vec::new();
+        for _ in 0..12 {
+            let (t, k) = g.value_text(field);
+            let Some(k) = k else { break };
+            if seen.contains(&k) {
+                break;
+            }
+            seen.push(k);
+            let s = t.as_str();
+            let x = VALUE_X + T2.m.width(&s[..k]);
+            let w = T2.m.width(&s[k..k + 1]);
+            let f = img(&g);
+            let ul = |x: i32| f.get(x as usize, (y + 15) as usize) == Code::WHITE && f.get(x as usize, (y + 16) as usize) == Code::WHITE;
+            assert!(ul(x) && ul(x + w - 1), "row {i} {s:?} k {k}: underline x {x}..{}", x + w - 1);
+            assert!(!ul(x - 1) && !ul(x + w), "row {i} {s:?} k {k}: one glyph wide");
+            g.key(Key::Left);
+        }
+        assert!(!seen.is_empty() || i == 5, "row {i} has a cursor");
+        g.key(Key::F4);
+    }
+}
+
+#[test]
+fn power_symbol_from_the_view() {
+    let g = Rig::new();
+    let p = PowerShown { external: true, battery_bars: 3, ..PowerShown::default() };
+    let f = crate::tests::image(|b| draw(b, &view(&g.s, &g.ui).with_power(p)));
+    assert_eq!(f.get(290, 4), Code::WHITE, "USB plug");
+    assert_eq!(f.get(298, 7), GREEN, "first bar");
+    assert_eq!(img(&g).get(290, 4), GROUND, "no power state: no plug");
+}
+
+/// Every band (the fw's `view_in` + `draw_cached`) drawn into a band buffer full of junk equals the full draw.
+#[test]
+fn band_draw_equals_full_draw() {
+    let mut g = pulse();
+    g.ui.note = "Not clean image";
+    press(&mut g, Key::F4, 6);
+    let p = PowerShown { external: true, battery_bars: 2, ..PowerShown::default() };
+    let mut cache = PreviewCache::EMPTY;
+    cache.update(&g.s);
+    let table = fpgamap::gen::TablePreview::new();
+    let full = crate::tests::image(|b| draw(b, &view(&g.s, &g.ui).with_power(p)));
+    for b in 0..crate::BANDS {
+        let mut f = Box::new(crate::Frame::new());
+        f.begin(b);
+        for y in f.y0()..f.y0() + crate::BAND_ROWS {
+            for x in 0..crate::WIDTH {
+                f.set(x, y, Code::new(((x * 7 + y * 3) % 16) as u8));
+            }
+        }
+        let v = view_in(&g.s, &g.ui, &f, false).with_power(p);
+        draw_cached(&mut f, &v, &table, &cache);
+        for y in f.y0()..f.y0() + crate::BAND_ROWS {
+            for x in 0..crate::WIDTH {
+                assert_eq!(f.get(x, y), full.get(x, y), "band {b} pixel ({x}, {y})");
+            }
+        }
+    }
+}
+
+/// One GEN slot of the slot-fit record: the face the slot is drawn in, its room, and per text shape (digits as #) the widest
+/// instance with the context it came from (the chrome form of `chrome_tests::slot_fit_records_overflows`).
+struct FitSlot {
+    name: &'static str,
+    face: &'static crate::face::PFont,
+    room: i32,
+    shapes: std::collections::BTreeMap<std::string::String, (i32, std::string::String, std::string::String)>,
+}
+
+struct FitSlots {
+    s: std::vec::Vec<FitSlot>,
+    n: u64,
+}
+
+impl FitSlots {
+    fn new(list: &[(&'static str, &'static crate::face::PFont, i32)]) -> FitSlots {
+        FitSlots {
+            s: list.iter().map(|&(name, face, room)| FitSlot { name, face, room, shapes: Default::default() }).collect(),
+            n: 0,
+        }
+    }
+    fn put(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
+        let w = self.s[k].face.width(text);
+        self.put_w(k, text, w, ctx);
+    }
+    /// `text` of measured width `w` (a slot shared by two faces measures itself).
+    fn put_w(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
+        // A glyphless character or a touching pair panics (width stays record-only)
+        crate::face_clean::assert_text(self.s[k].face, text);
+        self.record(k, text, w, ctx);
+    }
+    /// A row value: the number in the M face and the prefix + unit in the S face (`value_split`), each part asserted in
+    /// its own face, the width the sum of both.
+    fn put_value(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
+        let (number, unit) = value_split(text);
+        crate::face_clean::assert_text(T2.m, number);
+        crate::face_clean::assert_text(T2.s, unit);
+        self.record(k, text, T2.m.width(number) + T2.s.width(unit), ctx);
+    }
+    fn record(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
+        self.n += 1;
+        let shape: std::string::String = text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
+        let e = self.s[k].shapes.entry(shape).or_insert((-1, std::string::String::new(), std::string::String::new()));
+        if w > e.0 {
+            *e = (w, text.into(), ctx());
+        }
+    }
+    /// The chrome form: one line per slot, then one line per overflowing shape, then the count.
+    fn report(&self, tag: &str, t0: std::time::Instant) -> usize {
+        let mut n = 0;
+        for s in &self.s {
+            let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
+            std::println!("SLOT-FIT {tag} {} room {} widest {} shapes {}", s.name, s.room, widest, s.shapes.len());
+            for (shape, (w, text, ctx)) in &s.shapes {
+                if *w > s.room {
+                    n += 1;
+                    std::println!("SLOT-FIT overflow {} text {:?} shape {} width {} room {} over {} at {}", s.name, text, shape, w, s.room, w - s.room, ctx);
+                }
+            }
+        }
+        std::println!("SLOT-FIT overflows {n}");
+        std::println!("SLOT-FIT {tag} instances {} elapsed {} ms", self.n, t0.elapsed().as_millis());
+        n
+    }
+}
+
+/// Repdigits 1..=9 of every digit count 1..=`digits` (the values of a field from its lowest digit to its highest), `neg` also
+/// negated, plus 0 and the two far values the setters clamp to the field's limits.
+fn fit_values(digits: u32, neg: bool) -> std::vec::Vec<i64> {
+    let mut v = std::vec![0i64, 1 << 50, -(1 << 50)];
+    for d in 1..=digits {
+        for k in 1..=9i64 {
+            let r = k * (10i64.pow(d) - 1) / 9;
+            v.push(r);
+            if neg {
+                v.push(-r);
+            }
+        }
+    }
+    v
+}
+
+/// Selection `sel`, alternate bits `alt` (0xFF = every row on its F2 field), window at the top.
+fn fit_at(g: &mut Rig, sel: u8, alt: u8) {
+    let mut st = g.ui.state();
+    (st.sel, st.alt, st.scroll) = (sel, alt, 0);
+    g.ui.set_state(&st);
+}
+
+/// The visible row `sel` points at: (label, value).
+fn fit_cell(g: &Rig) -> (std::string::String, std::string::String) {
+    let v = vw(g);
+    let (l, t) = v.row(v.sel());
+    (l.into(), t.into())
+}
+
+/// The rows of the list: the first index whose row repeats the one before (`row` clamps).
+fn fit_rows(g: &Rig) -> u8 {
+    let mut h = *g;
+    let mut prev = None;
+    for i in 0..16u8 {
+        h.sel_for_test(i);
+        let r = h.ui.row(&h.s);
+        if prev == Some(r) {
+            return i;
+        }
+        prev = Some(r);
+    }
+    16
+}
+
+/// The numeric modulation fields (`gen_screen::MField`, private) and their ranges: lowest digit .. highest digit exponents
+/// (`MField::spec`: min_e, max_e) and the digit count of the stored value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FitM {
+    Stop,
+    Time,
+    Depth,
+    Rate,
+    Dev,
+    Cycles,
+    Period,
+}
+
+impl FitM {
+    /// `MField::of`.
+    fn of(r: Row, alt: bool) -> Option<FitM> {
+        Some(match (r, alt) {
+            (Row::Stop, false) => FitM::Stop,
+            (Row::Stop, true) => FitM::Time,
+            (Row::Depth, false) => FitM::Depth,
+            (Row::Deviation, false) => FitM::Dev,
+            (Row::Depth | Row::Deviation, true) => FitM::Rate,
+            (Row::Cycles, false) => FitM::Cycles,
+            (Row::Cycles, true) => FitM::Period,
+            _ => return None,
+        })
+    }
+    /// (nibble count of the cursor = max_e - min_e, digits of the stored value, F2 partner) per `MField::spec`.
+    fn range(self) -> (u8, u32, bool) {
+        match self {
+            FitM::Stop | FitM::Dev => (7, 9, false),
+            FitM::Time => (5, 7, true),
+            FitM::Depth => (3, 4, false),
+            FitM::Rate => (2, 4, true),
+            FitM::Cycles => (4, 6, false),
+            FitM::Period => (7, 11, true),
+        }
+    }
+    /// The setters of `GenUi::mod_key` (Dev capped by the carrier).
+    fn set(self, s: &mut fpgamap::gen_settings::GenSettings, v: i64) {
+        let f = s.f_uhz();
+        let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(f, s.shape().max_uhz());
+        let md = &mut s.modulation;
+        match self {
+            FitM::Dev => md.set_f2_hz(v.min(i64::from(lim))),
+            FitM::Stop => md.set_f2_hz(v),
+            FitM::Time => md.set_sweep_time_ms(v),
+            FitM::Depth => md.set_depth(v),
+            FitM::Rate => md.set_rate_dhz(v),
+            FitM::Cycles => md.set_count(v, f),
+            FitM::Period => md.set_burst_period_us(v, f),
+        }
+    }
+    fn get(self, md: &fpgamap::gen_settings::GenMod) -> i64 {
+        match self {
+            FitM::Stop | FitM::Dev => i64::from(md.f2_hz),
+            FitM::Time => i64::from(md.sweep_time_ms()),
+            FitM::Depth => i64::from(md.depth),
+            FitM::Rate => i64::from(md.rate_dhz()),
+            FitM::Cycles => i64::from(md.count),
+            FitM::Period => i64::from(md.burst_period_us()),
+        }
+    }
+}
+
+/// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
+/// x 120..299 before the scroll marks, title x 108..286 before the power icons, tray cell 78, note x 102..284; the title and
+/// the note share the top-bar span x 108..284). Every row of every shape (modulation off) and of every modulation mode (Sine
+/// and the lowest-limit shape) with F2 alt on / off shows every value (repdigits 1..9 of each digit count, both signs, the
+/// limits) at every cursor digit; plus the non-numeric texts. Run with `--nocapture` to read the list.
+#[test]
+fn slot_fit_list() {
+    use crate::face::T2;
+    use fpgamap::gen_settings::{type_name, TYPE_COUNT};
+    let t0 = std::time::Instant::now();
+    let mut sl = FitSlots::new(&[
+        ("gen label x16..119", T2.s, 104),
+        ("gen value x120..299", T2.m, 180),
+        ("gen title x108..286", T2.m, 179),
+        ("gen tray cell", T2.s, 78),
+        ("gen note x102..284", T2.s, 182),
+        ("gen title+note x108..284", T2.m, 177),
+    ]);
+    const BIG: i64 = 1 << 50;
+    // The gap between the title and the right-aligned note: one T2.s space.
+    let gap = T2.s.width(" ");
+    let base = |k: Kind, mode: ModMode, oc: u32| {
+        let mut g = Rig::new();
+        g.ui.set_gen_mod(true);
+        g.ui.set_kind(&mut g.s, k);
+        g.s.set_max_oc_mv(oc);
+        g.s.set_mod_mode(mode);
+        g
+    };
+    // The prep per field (Facts: Period max before Width / Rise / Fall; High Z + offset 0 before Ampl; Low at its floor for High,
+    // High at its ceiling for Low; the amplitude at its floor for Offset).
+    let prep = |g: &mut Rig, f: Field| match f {
+        Field::Ampl => {
+            g.s.set_high_z(true);
+            g.s.set(Field::Offset, 0);
+        }
+        Field::High => {
+            g.s.set_high_z(true);
+            g.s.set(Field::Low, -BIG);
+        }
+        Field::Low => {
+            g.s.set_high_z(true);
+            g.s.set(Field::High, BIG);
+        }
+        Field::Offset => {
+            g.s.set_high_z(true);
+            g.s.set(Field::Ampl, 10);
+        }
+        Field::Width | Field::Rise | Field::Fall => g.s.set(Field::Period, BIG),
+        Field::Ohm => g.s.set_high_z(false),
+        _ => {}
+    };
+    // (stored digits, signed) per shape field (`gen_screen::spec`: base, max_e).
+    let plan = |f: Field| match f {
+        Field::Freq => Some((15, false)),
+        Field::Period => Some((11, false)),
+        Field::Ampl | Field::High | Field::Low | Field::Offset => Some((6, true)),
+        Field::Symmetry | Field::Duty => Some((4, false)),
+        Field::Width | Field::Rise | Field::Fall => Some((11, false)),
+        Field::Ohm => Some((6, false)),
+        Field::Type | Field::HighZ => None,
+    };
+
+    // 1. Shape rows, modulation off, every shape, alt on / off, max_oc 5000 and (mV rows only) 10000.
+    for k in Kind::ALL {
+        for oc in [5000u32, 10000] {
+            for alt in [0u8, 0xFF] {
+                let g0 = base(k, ModMode::Off, oc);
+                let mut at0 = g0;
+                fit_at(&mut at0, 0, alt);
+                for sel in 0..fit_rows(&at0) {
+                    let mut g = g0;
+                    fit_at(&mut g, sel, alt);
+                    let row = g.ui.row(&g.s);
+                    let f = g.ui.field_of(&g.s, row);
+                    let mv = matches!(f, Field::Ampl | Field::High | Field::Low | Field::Offset);
+                    if oc != 5000 && !mv {
+                        continue;
+                    }
+                    let ctx = |extra: &str| std::format!("{} {:?} alt {} oc {} {}", k.name(), row, alt != 0, oc, extra);
+                    let (label, _) = fit_cell(&g);
+                    sl.put(0, &label, &|| ctx("label"));
+                    let v = vw(&g);
+                    sl.put(2, v.title(), &|| ctx("title"));
+                    if let Some(a) = v.alternate() {
+                        sl.put(3, a, &|| ctx("tray"));
+                    }
+                    let Some((digits, neg)) = plan(f) else {
+                        // Type: every name (row value and the title "Arb <type>"); the Load row's High Z is listed below.
+                        if f == Field::Type {
+                            for t in 0..TYPE_COUNT as i64 {
+                                let mut h = g;
+                                h.s.set(Field::Type, t);
+                                let (_, val) = fit_cell(&h);
+                                sl.put_value(1, &val, &|| ctx(&std::format!("Type {t}")));
+                                sl.put(2, vw(&h).title(), &|| ctx(&std::format!("Type {t} title")));
+                            }
+                        }
+                        continue;
+                    };
+                    let mut seen = std::vec::Vec::new();
+                    for v in fit_values(digits, neg) {
+                        let mut h = g;
+                        prep(&mut h, f);
+                        h.s.set(f, v);
+                        let got = h.s.get(f);
+                        if seen.contains(&got) {
+                            continue;
+                        }
+                        seen.push(got);
+                        // The cursor digits the field takes (the clamp of `GenUi::cursor`).
+                        let mut cur: std::vec::Vec<i32> = std::vec::Vec::new();
+                        for e in -10..=10i8 {
+                            let mut st = h.ui.state();
+                            st.digit[f as usize] = e;
+                            h.ui.set_state(&st);
+                            let c = h.cursor(f).unwrap_or(0);
+                            if cur.last() != Some(&c) {
+                                cur.push(c);
+                                let (_, val) = fit_cell(&h);
+                                sl.put_value(1, &val, &|| ctx(&std::format!("{:?} v {got} cursor 1e{c}", f)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The fixed tray texts: the F2 title and the one-line F3 / F4 actions.
+    for t in [TRAY_ALTERNATE_TITLE, TRAY_PREV_ROW, TRAY_NEXT_ROW] {
+        sl.put(3, t, &|| std::format!("tray {t}"));
+    }
+    // 2. The Load row's High Z, the Ohm row at both ends is above; the output notes.
+    {
+        let mut g = base(Kind::Sine, ModMode::Off, 5000);
+        g.s.set_high_z(true);
+        fit_at(&mut g, 3, 0);
+        let (l, val) = fit_cell(&g);
+        sl.put(0, &l, &|| "High Z load label".into());
+        sl.put_value(1, &val, &|| "High Z".into());
+    }
+    let notes: [(&str, &str); 3] = [("No gen cal", "real"), ("Not clean image", "real"), ("Busy", "real")];
+    for (n, kind) in notes {
+        sl.put(4, n, &|| std::format!("{kind} note"));
+    }
+    // The title (longest per shape: every Arb type, the others) + each note + the gap against the shared span.
+    let mut titles: std::vec::Vec<std::string::String> = Kind::ALL.iter().map(|k| k.name().into()).collect();
+    for t in 0..TYPE_COUNT as u8 {
+        titles.push(std::format!("{} {}", Kind::Arb.name(), type_name(t)));
+    }
+    for t in &titles {
+        for (n, kind) in notes {
+            let w = T2.m.width(t) + T2.s.width(n) + gap;
+            sl.put_w(5, &std::format!("{t} | {n}"), w, &|| std::format!("{kind} note"));
+        }
+    }
+
+    // 3. Modulation rows: every mode with Sine and the lowest-limit shape (the Dev cap, the burst minimum period move with it).
+    let low = Kind::ALL.iter().copied().min_by_key(|&k| base(k, ModMode::Off, 5000).s.shape().max_uhz()).unwrap();
+    std::println!("SLOT-FIT gen modulation low-limit shape {} top {} uHz", low.name(), base(low, ModMode::Off, 5000).s.shape().max_uhz());
+    for k in [Kind::Sine, low] {
+        for mode in ModMode::ALL {
+            for alt in [0u8, 0xFF] {
+                let g0 = base(k, mode, 5000);
+                let mut at0 = g0;
+                fit_at(&mut at0, 0, alt);
+                for sel in 0..fit_rows(&at0) {
+                    let mut g = g0;
+                    fit_at(&mut g, sel, alt);
+                    let row = g.ui.row(&g.s);
+                    let ctx = |extra: &str| std::format!("{} {} {:?} alt {} {}", k.name(), mode.name(), row, alt != 0, extra);
+                    let (label, val) = fit_cell(&g);
+                    sl.put(0, &label, &|| ctx("label"));
+                    let v = vw(&g);
+                    sl.put(2, v.title(), &|| ctx("title"));
+                    if let Some(a) = v.alternate() {
+                        sl.put(3, a, &|| ctx("tray"));
+                    }
+                    let Some(m) = FitM::of(row, alt != 0) else {
+                        // Mod (the mode name) and Spacing (Lin / Log).
+                        sl.put_value(1, &val, &|| ctx("text"));
+                        if row == Row::Spacing {
+                            let mut h = g;
+                            h.s.modulation.set_log(true);
+                            sl.put_value(1, &fit_cell(&h).1, &|| ctx("Log"));
+                        }
+                        continue;
+                    };
+                    let (nibs, digits, _) = m.range();
+                    let mut seen = std::vec::Vec::new();
+                    for v in fit_values(digits, false) {
+                        let mut h = g;
+                        if m == FitM::Dev {
+                            // The carrier at the middle of its range keeps the largest deviation.
+                            let top = h.s.shape().max_uhz() as i64;
+                            h.s.set(Field::Freq, top / 2);
+                        }
+                        m.set(&mut h.s, v);
+                        let got = m.get(&h.s.modulation);
+                        if seen.contains(&got) {
+                            continue;
+                        }
+                        seen.push(got);
+                        for n in 0..=nibs {
+                            let mut st = h.ui.state();
+                            let b = (mode as usize).saturating_sub(1).min(3);
+                            let sh = if m.range().2 { 4 } else { 0 };
+                            st.mdig[b] = st.mdig[b] & !(15 << sh) | n << sh;
+                            h.ui.set_state(&st);
+                            sl.put_value(1, &fit_cell(&h).1, &|| ctx(&std::format!("{:?} v {got} nibble {n}", m)));
+                        }
+                    }
+                    // Burst Period "Manual".
+                    if m == FitM::Period {
+                        let mut h = g;
+                        h.s.modulation.set_manual(true);
+                        sl.put_value(1, &fit_cell(&h).1, &|| ctx("Manual"));
+                    }
+                }
+            }
+        }
+    }
+    // The Mod row without the image's caps bit.
+    {
+        let mut g = base(Kind::Sine, ModMode::Off, 5000);
+        g.ui.set_gen_mod(false);
+        fit_at(&mut g, 4, 0);
+        sl.put_value(1, &fit_cell(&g).1, &|| "Mod row without the caps bit".into());
+    }
+    assert_eq!(sl.report("gen", t0), 0, "every GEN slot text fits its room (title + real notes in x 108..284)");
+}
+
+/// While a menu is open over the GEN page no row is drawn under the tab chip (rows 184..195,
+/// x 11 ..= `tab_box_x1`) or in the status rows below it (196..214): the window shows `MENU_ROWS` rows, keeps the
+/// selected one (set before the menu opens: the overlay swallows the row keys), puts the "v" mark on its last row, and
+/// the closed frame comes back unchanged. Every shape, Mod off and the Sweep rows (the longest list).
+#[test]
+fn open_menu_draws_no_gen_row_under_the_tab() {
+    use crate::fixture::Fixture;
+    use crate::screen::{self, Overlay, Page};
+    use fpgamap::gen_settings::ModMode;
+    let from = row_rows(page::MENU_ROWS).0;
+    assert_eq!(page::MENU_ROWS, 4, "fresh look: rows 0..3 end at row 171, row 4 would reach 188");
+    for kind in Kind::ALL {
+        for mode in [ModMode::Off, ModMode::Sweep] {
+            for last in [true, false] {
+                let mut g = Rig::new();
+                g.s.set_kind(kind);
+                g.s.modulation.mode = mode;
+                g.ui.set_gen_mod(true);
+                if last {
+                    press(&mut g, Key::F3, 1); // previous row from the first wraps to the last
+                }
+                let ctx = std::format!("{kind:?} {mode:?} last row {last}");
+                let (fx, mut m) = (Fixture { gen: g.s, gen_ui: g.ui, ..Fixture::default() }, crate::menu_harness::Menu::default());
+                let shot = |m: &crate::menu_harness::Menu| crate::tests::image(|b| screen::draw(b, &fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None), false));
+                let closed = shot(&m);
+                assert_eq!(m.overlay_key(crate::menu::Key::System, 0, true), crate::menu::Event::Redraw, "{ctx}");
+                assert!(m.is_open(), "{ctx}");
+                let open = shot(&m);
+                assert!(closed.as_bytes() != open.as_bytes(), "{ctx}: the menu changes the frame");
+                // the chip box: from x 11 along its top row (SURFACE fill, contiguous) to its right edge
+                let tab_end = (11..crate::WIDTH as i32).take_while(|&x| open.get(x as usize, 184) != GROUND).last().expect("tab chip");
+                assert!((40..120).contains(&tab_end), "{ctx}: chip box right edge {tab_end}");
+                for y in from..=214 {
+                    for x in 0..crate::WIDTH as i32 {
+                        let under_chip = (184..=195).contains(&y) && (11..=tab_end).contains(&x);
+                        if !under_chip {
+                            assert_eq!(open.get(x as usize, y as usize), GROUND, "{ctx}: ({x}, {y}) is not GROUND");
+                        }
+                    }
+                }
+                // DC has two rows (Offset, Load): its last row is row 1, and no row hides below the window
+                let sel = row_rows(if last { if kind == Kind::Dc { 1 } else { page::MENU_ROWS - 1 } } else { 0 });
+                assert!(count(&open, (ROW_COLS.0, ROW_COLS.1 + 1), (sel.0, sel.1 + 1), SURFACE_HI) > 1000, "{ctx}: the selected row is drawn");
+                let mark = row_rows(page::MENU_ROWS - 1);
+                assert_eq!(count(&open, (MARK_X, 310), (mark.0, mark.1 + 1), GREY2) > 0, !last && kind != Kind::Dc, "{ctx}: v on the last visible row");
+                m.menu.close();
+                let back = shot(&m);
+                assert!(closed.as_bytes() == back.as_bytes(), "{ctx}: the closed frame is restored");
+            }
+        }
+    }
+}

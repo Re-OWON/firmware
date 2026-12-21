@@ -1,0 +1,219 @@
+//! Host tests of the CSV save (csv::CsvIo): the fpgamap text, an old export replaced, the lend refused / denied, a full
+//! drive, and the whole record (K32 / K64, many clusters). The harness is the parent module's (`Ram`, `bus`, `file`, ...).
+use super::*;
+
+#[test]
+fn csv_save_writes_the_fpgamap_text() {
+    let setup = Setup::default();
+    let codes = codes();
+    let (mut b, mut d, mut io) = (bus(&codes), ram(), CsvIo::new());
+    without(&mut d, "WAVE2.CSV");
+    assert!(io.request(&mut b, readout(), 1, 0, 10, Some(&setup), None, 100, REC).is_none());
+    assert_eq!(io.percent(), Some(0));
+    let mut csv = None;
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 110, 10, |io, _| {
+        if io.percent().is_some() && !io.text().samples.is_empty() {
+            csv.get_or_insert(io.text());
+        }
+    });
+    assert_eq!((o.note, o.name), ("Saved", "WAVE2.CSV"));
+    let csv = csv.expect("rows read in");
+    // the default setup (K4) reads a Zip window: one row per (max, min) pair = the pair's mean, rounded half up
+    let means: Vec<i8> = (0..csv.samples.len()).map(|i| ((codes[2 * i] as i16 + codes[2 * i + 1] as i16 + 1).div_euclid(2)) as i8).collect();
+    assert_eq!(csv.samples, &means[..], "the rows = the popped lane codes, pair means");
+    assert!(csv.len() > 0);
+    assert_eq!(file(&mut d, "WAVE2.CSV").unwrap(), text(&csv));
+    assert!(d.changed >= 2, "UNIT ATTENTION on open and at the end");
+    assert_eq!(io.percent(), None);
+}
+
+#[test]
+fn csv_save_replaces_an_old_export() {
+    let setup = Setup::default();
+    let codes = codes();
+    let (mut b, mut d) = (bus(&codes), ram());
+    for _ in 0..2 {
+        let mut io = CsvIo::new();
+        assert!(io.request(&mut b, readout(), 2, 0, 10, Some(&setup), None, 0, REC).is_none());
+        let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
+        assert_eq!(o.note, "Saved");
+    }
+    assert!(file(&mut d, "WAVE3.CSV").is_some());
+}
+
+#[test]
+fn lend_refused_past_the_deadline_is_busy_and_writes_nothing() {
+    let setup = Setup::default();
+    let (mut b, mut d, mut io) = (bus(&codes()), ram(), CsvIo::new());
+    let image = d.d.clone();
+    d.refuse = true;
+    assert!(io.request(&mut b, readout(), 0, 0, 10, Some(&setup), None, 0, REC).is_none());
+    let (o, ms) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |_, _| {});
+    assert_eq!(o.note, "Busy");
+    // first pass: rows read in; second pass: the first refused lend (ms 100)
+    assert_eq!(ms, 100 + LEND_DEADLINE_MS);
+    assert!(d.d == image, "no lend, no write");
+}
+
+#[test]
+fn lend_refused_mid_file_removes_the_partial_file() {
+    let setup = Setup::default();
+    let (mut b, mut d, mut io) = (bus(&codes()), ram(), CsvIo::new());
+    without(&mut d, "WAVE4.CSV");
+    d.grants = Some(1); // the open; every cluster lend refused
+    assert!(io.request(&mut b, readout(), 3, 0, 10, Some(&setup), None, 0, REC).is_none());
+    let mut removing = 0;
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 100, |io, d| {
+        if d.grants == Some(0) && io.percent().is_none() {
+            // FileSave Remove (the lend deadline passed): the host lets go, the next pass removes the file
+            removing += 1;
+            assert!(file(d, "WAVE4.CSV").is_some(), "the partial file until the granted lend");
+            d.grants = None;
+        }
+    });
+    assert_eq!(removing, 1);
+    assert_eq!(o.note, "Busy");
+    assert!(file(&mut d, "WAVE4.CSV").is_none(), "no partial WAVE4.CSV left");
+}
+
+#[test]
+fn no_drive_no_data_ch_off_and_busy_claim() {
+    let setup = Setup::default();
+    let ro = readout();
+    let (mut b, mut d, mut io) = (bus(&codes()), ram(), CsvIo::new());
+    d.present = false;
+    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none());
+    // a second request while one runs: Busy at once, the running save untouched
+    let busy = io.request(&mut b, ro, 5, 0, 10, Some(&setup), None, 5, REC).expect("refused");
+    assert_eq!((busy.note, busy.name), ("Busy", "WAVE6.CSV"));
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 10, 10, |_, _| {});
+    assert_eq!((o.note, o.name), ("No drive", "WAVE1.CSV"));
+    // no acquisition setup: No data at once (the claim given back: the next request claims)
+    let o = io.request(&mut b, ro, 0, 0, 10, None, None, 0, REC).expect("at once");
+    assert_eq!(o.note, "No data");
+    let mut off = Setup::default();
+    off.ch[1].on = false;
+    let o = io.request(&mut b, ro, 0, 1, 10, Some(&off), None, 0, REC).expect("at once");
+    assert_eq!(o.note, "CH off");
+    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 0, REC).is_none(), "the claim is free again");
+}
+
+#[test]
+fn a_directory_under_the_name_is_exists() {
+    let setup = Setup::default();
+    let (mut b, mut d, mut io) = (bus(&codes()), ram(), CsvIo::new());
+    without(&mut d, "WAVE5.CSV");
+    let v = Volume::mount(&mut d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    v.mkdir(&mut d, &mut s, "", "WAVE5.CSV").unwrap();
+    assert!(io.request(&mut b, readout(), 4, 0, 10, Some(&setup), None, 0, REC).is_none());
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
+    assert_eq!(o.note, "Exists");
+}
+
+#[test]
+fn a_full_drive_is_full_and_keeps_the_old_export() {
+    let setup = Setup::default();
+    let (mut b, mut d, mut io) = (bus(&codes()), ram(), CsvIo::new());
+    without(&mut d, "WAVE7.CSV");
+    let v = Volume::mount(&mut d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    // fill every free cluster: files of halving length until one cluster no longer fits
+    let (mut len, mut i) = (16u32 << 20, 0);
+    while len >= SECTOR {
+        let name = std::format!("FILL{i}.BIN");
+        match v.create_len(&mut d, &mut s, "", &name, len) {
+            Ok(_) => i += 1,
+            Err(_) => len /= 2,
+        }
+    }
+    let image = d.d.clone();
+    assert!(io.request(&mut b, readout(), 6, 0, 10, Some(&setup), None, 0, REC).is_none());
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
+    assert_eq!(o.note, "Full");
+    assert!(d.d == image, "nothing written");
+}
+
+
+fn ramp(n: usize, seed: usize) -> Vec<i8> {
+    let mut v: Vec<i8> = (0..n).map(|i| ((i * 7 + seed) % 256) as u8 as i8).collect();
+    (v[1], v[n - 2]) = (-128, 127);
+    v
+}
+
+const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0 };
+
+/// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = fpgamap::csv text of the whole
+/// source lane over the save's own header, many clusters.
+fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
+    use fpgamap::regs::status::{DONE_ANY, STOPPED};
+    let mut setup = Setup { depth, tb: tb.into(), ..Setup::default() };
+    setup.ch[1].on = dual;
+    let n = setup.acq().depth.samples() as usize;
+    let (a, b) = (ramp(n, 3), ramp(n, 101));
+    let lane = if ch == 0 { a.clone() } else { b.clone() };
+    let mut t = fpga_model::Take::held(fpga_model::Take::codes([&a, &b]), STOPPED | DONE_ANY);
+    (t.from_window, t.take_len, t.take_short) = (true, 0xFFFF, 0);
+    let mut bus = fpga_model::RegFile::with(t);
+    let name = std::format!("WAVE{}.CSV", number + 1);
+    let (mut d, mut io) = (ram(), CsvIo::new());
+    without(&mut d, &name);
+    assert!(io.request(&mut bus, readout(), number, ch, 10, Some(&setup), None, 0, STOPPED_REC).is_none());
+    let header = io.text();
+    let mut ms = 0;
+    let o = loop {
+        ms += 1;
+        assert!(ms < 100_000, "the save never answered");
+        if let Some(o) = io.poll(&mut bus, ms, &mut d, Some(&setup), STOPPED_REC) {
+            break o;
+        }
+    };
+    assert_eq!((o.note, o.name), ("Saved", name.as_str()));
+    let want = text(&fpgamap::csv::Csv { samples: &lane, ..header });
+    let got = file(&mut d, &name).unwrap();
+    assert!(want.len() > 8 * SECTOR as usize, "{depth:?}: a many-cluster file ({} bytes)", want.len());
+    assert_eq!(got.len(), want.len(), "{depth:?}: file length = the text of every record sample");
+    assert!(got == want, "{depth:?}: the clusters joined are the whole record's csv text");
+    assert_eq!(bus.pops, 2 * n as u32, "{depth:?}: one pop to size the file and one to write it, per sample");
+    let w = |reg| bus.writes_to(reg);
+    use fpgamap::regs::addr::{CMD_RELEASE, CMD_REWINDOW, CMD_TAKE};
+    assert_eq!((w(CMD_TAKE), w(CMD_REWINDOW), w(CMD_RELEASE)), (1, 1, 1), "{depth:?}: one take, one re-window, one release");
+    assert_eq!(io.percent(), None);
+    fsck_clean(&name, &d);
+}
+
+#[test]
+fn csv_k32_held_record_is_saved_whole_over_many_clusters() {
+    whole_record(fpgamap::acq::Depth::K32, 10, true, 1, 0);
+}
+
+#[test]
+fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
+    whole_record(fpgamap::acq::Depth::K64, 12, false, 0, 1);
+}
+
+/// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the SAVE lines
+/// recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
+#[test]
+fn csv_save_reply_lines_recorded() {
+    let setup = Setup::default();
+    let codes = codes();
+    let ro = readout();
+    let (mut b, mut d, mut io) = (bus(&codes), ram(), CsvIo::new());
+    without(&mut d, "WAVE2.CSV");
+    assert!(io.request(&mut b, ro, 1, 0, 10, Some(&setup), None, 100, REC).is_none());
+    let busy = io.request(&mut b, ro, 5, 0, 10, Some(&setup), None, 105, REC).expect("refused");
+    assert_eq!(save_fields(&busy), "WAVE6.CSV Busy ms 0 bytes 0");
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 110, 10, |_, _| {});
+    assert_eq!(save_fields(&o), "WAVE2.CSV Saved ms 30 bytes 3434");
+    let o = io.request(&mut b, ro, 0, 0, 10, None, None, 7, REC).expect("at once");
+    assert_eq!(save_fields(&o), "WAVE1.CSV No data ms 0 bytes 0");
+    let mut off = Setup::default();
+    off.ch[1].on = false;
+    let o = io.request(&mut b, ro, 7, 1, 10, Some(&off), None, 9, REC).expect("at once");
+    assert_eq!(save_fields(&o), "WAVE8.CSV CH off ms 0 bytes 0");
+    d.present = false;
+    assert!(io.request(&mut b, ro, 0, 0, 10, Some(&setup), None, 1000, REC).is_none());
+    let (o, _) = run(&mut io, &mut b, &mut d, &setup, 1010, 10, |_, _| {});
+    assert_eq!(save_fields(&o), "WAVE1.CSV No drive ms 20 bytes 0");
+}

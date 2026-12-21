@@ -1,0 +1,591 @@
+//! The arbitrary-wave file reader and load job (files::arb) on the RAM drive; the table each load leaves =
+//! the FPGA table model (docs/46 section 4: gen_ptr -> address 0, gen_jump one-shot, gen_data at the address then
+//! address + 1 mod 1024) compared with gen::point over an in-memory copy of the expected samples.
+extern crate std;
+use super::{file, ram, without, Ram};
+use crate::arb::{samples_of, ArbLoad, ArbPass, Link, Parser, Start, Take, ARB_FILE_NAMES, BAD_FILE, BUSY, NO_FILE};
+use crate::{LEND_DEADLINE_MS, SECTOR};
+use fat::Volume;
+use fpgamap::gen::{self, point, Gen, GenCal, Load, POINTS, TABLE_LEN};
+use fpgamap::regs::addr;
+use std::{format, string::String, vec, vec::Vec};
+
+const TABLE: &[u8] = include_bytes!("../../../testdata/TABLE.BIN");
+const STAIR: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
+const STAIR_POINTS: &str = include_str!("../../../testdata/arb_staircase_points.txt");
+
+type Bus = fpga_model::RegFile;
+
+fn cal() -> GenCal {
+    GenCal::parse(TABLE).unwrap()
+}
+
+fn gen() -> Gen {
+    Gen { load: Load::HighZ, ..Gen::default() }
+}
+
+/// The FPGA table after `writes` (docs/46 section 4; fpga/hds307s/gen_core.py Points: next_index + 1 in POINT_BITS = 10 bits).
+fn table_of(writes: &[(u8, u16)]) -> Vec<Option<(u16, u8)>> {
+    let (mut t, mut at, mut jump) = (vec![None; POINTS], 0usize, 0u8);
+    for &(reg, v) in writes {
+        match reg {
+            addr::GEN_PTR => at = 0,
+            addr::GEN_JUMP => jump = v as u8,
+            addr::GEN_DATA => {
+                t[at] = Some((v, jump));
+                (at, jump) = ((at + 1) % POINTS, 0);
+            }
+            _ => {}
+        }
+    }
+    t
+}
+
+/// Independent mapping (the clause, exact integers): sample i = (v[floor(i N / 8192)] - min) x 16383 / (max - min).
+fn reference(vals: &[i64]) -> Vec<u16> {
+    let n = vals.len() as i128;
+    let (lo, hi) = (*vals.iter().min().unwrap() as i128, *vals.iter().max().unwrap() as i128);
+    (0..TABLE_LEN as i128).map(|i| ((vals[(i * n / TABLE_LEN as i128) as usize] as i128 - lo) * 16383 / (hi - lo)) as u16).collect()
+}
+
+/// The expected table of samples `s`: gen::point over the in-memory copy.
+fn points(s: &[u16]) -> Vec<Option<(u16, u8)>> {
+    (0..POINTS).map(|k| Some(point(|i| s[i], k))).collect()
+}
+
+fn mem_samples(text: &[u8]) -> Result<Vec<u16>, &'static str> {
+    let mut out = vec![0u16; TABLE_LEN];
+    let mut next = 0;
+    samples_of(text, |i, c| {
+        assert_eq!(i, next, "samples in order");
+        out[i] = c;
+        next += 1;
+    })?;
+    assert_eq!(next, TABLE_LEN);
+    Ok(out)
+}
+
+/// `bytes` as root file `name` (replacing it).
+fn put(d: &mut Ram, name: &str, bytes: &[u8]) {
+    without(d, name);
+    let v = Volume::mount(d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let e = v.create_len(d, &mut s, "", name, bytes.len().max(1) as u32).unwrap();
+    if bytes.is_empty() {
+        v.shrink_file(d, &mut s, name, &e, 0).unwrap();
+    }
+    for (c, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
+        let mut b = [0u8; fat::SECTOR];
+        b[..chunk.len()].copy_from_slice(chunk);
+        v.write_cluster(d, name, &e, c as u32, &b).unwrap();
+    }
+    assert_eq!(file(d, name).unwrap(), bytes);
+}
+
+fn lines(vals: &[i64], end: &str) -> Vec<u8> {
+    vals.iter().map(|v| format!("{v}{end}")).collect::<String>().into_bytes()
+}
+
+/// Start slot `slot` and poll every `step_ms` until it ends (finish on Ready); `each` = the drive script per pass.
+fn load(d: &mut Ram, b: &mut Bus, slot: u8, step_ms: u32, mut each: impl FnMut(&mut Ram, u32)) -> (Result<(), &'static str>, u32) {
+    let mut job = ArbLoad::new();
+    assert_eq!(job.start(d, b, slot), Start::Started);
+    assert!(job.active());
+    assert_eq!(job.start(d, b, slot), Start::Busy, "a second start while one runs");
+    let mut ms = 0;
+    for pass in 0..100_000u32 {
+        each(d, pass);
+        match job.poll(d, b, ms) {
+            ArbPass::Pending => {}
+            ArbPass::Ready => {
+                assert!(job.finish(b, &cal(), &gen(), true).is_some());
+                assert!(!job.active());
+                return (Ok(()), ms);
+            }
+            ArbPass::Failed(note) => {
+                assert!(!job.active());
+                return (Err(note), ms);
+            }
+        }
+        ms += step_ms;
+    }
+    panic!("the load never ended");
+}
+
+/// A load of `text` as ARB3.CSV that must succeed with table = point() over `expect`.
+fn loads_to(text: &[u8], expect: &[u16]) {
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB3.CSV", text);
+    let (r, _) = load(&mut d, &mut b, 3, 10, |_, _| {});
+    assert_eq!(r, Ok(()));
+    let w = b.writes();
+    assert_eq!(w[..2], [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "output off while loading");
+    assert_eq!(w[w.len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)], "the new table plays");
+    assert_eq!(w.iter().filter(|&&(x, _)| x == addr::GEN_DATA).count(), POINTS + 1, "placeholder + 1024 points");
+    assert_eq!(table_of(&w), points(expect), "all 1024 stored points and jump flags");
+    assert_eq!(mem_samples(text).unwrap(), expect, "the in-memory reader agrees");
+}
+
+#[test]
+fn arb_load_size() {
+    let n = core::mem::size_of::<ArbLoad>();
+    std::println!("ArbLoad {n} B");
+    assert!(n <= 88 + core::mem::size_of::<fpgamap::gen::TablePreview>());
+}
+
+#[test]
+fn arb_n_2_1000_8192_65536_through_the_drive() {
+    loads_to(b"-3\r\n5\r\n", &reference(&[-3, 5]));
+    for n in [1000usize, 8192, 65536] {
+        let vals: Vec<i64> = (0..n as i64).map(|i| (i * 7919) % 10007 - 5000).collect();
+        loads_to(&lines(&vals, "\r\n"), &reference(&vals));
+    }
+}
+
+#[test]
+fn arb_staircase_equals_the_oracle_points() {
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB1.CSV", STAIR);
+    assert_eq!(load(&mut d, &mut b, 1, 10, |_, _| {}).0, Ok(()));
+    let t = table_of(&b.writes());
+    let got: Vec<String> = t.iter().enumerate().map(|(k, p)| format!("{k} {} {}", p.unwrap().0, p.unwrap().1)).collect();
+    let want: Vec<&str> = STAIR_POINTS.lines().filter(|l| !l.is_empty()).collect();
+    assert_eq!(want.len(), POINTS);
+    for k in 0..POINTS {
+        assert_eq!(got[k], want[k], "line {k}");
+    }
+    // the dump for the oracle (python3 -I work/main/s4_3_oracle.py --check <file>)
+    let path = std::env::temp_dir().join("arb_staircase_rust_points.txt");
+    std::fs::write(&path, got.join("\n") + "\n").unwrap();
+    std::println!("dumped {}", path.display());
+    let mut vals = vec![0i64; 500];
+    vals.extend([30; 300]);
+    vals.extend([100; 200]);
+    assert_eq!(mem_samples(STAIR).unwrap(), reference(&vals));
+}
+
+#[test]
+fn arb_number_forms_lines_and_fields() {
+    let want = reference(&[0, 30, 100, -20]);
+    for text in [
+        &b"0\n30\n100\n-20\n"[..],
+        b"0\r\n30\r\n100\r\n-20",                    // CRLF, no end on the last line
+        b"+0\n3e1\n1.0E+2\n-2e1\n",                   // sign, exponent
+        b"-0\n.3E2\n100.\n-.2e+2\n",                  // fraction forms
+        b"0.000\n0.0030\n1e-2\n-0.002\n",             // all x 1e-4: the same table
+        b"  0\n\t30 \n100V\n-20 mV\n",                // blanks, text after the number
+        b"Header,x\n\nindex,CH1\n,5\n# 7\n0\n30\n100\n-20\n", // lines not starting with a number
+        b"1,0\n2,99,30\n3,100,abc\n4,-20V,\n5e,x\n",  // last numeric field; '5e' = 5 then text: field x not numeric
+        b"0\n30\n100\n-20e\n",                        // 'e' without digits: the mantissa
+        b"0\n000000000030.00000000000\n100\n-20\n",   // leading / trailing zeros past 9 digits
+    ] {
+        let got = mem_samples(text);
+        if text.starts_with(b"1,0") {
+            // the last line '5e,x': first field numeric, 'x' is not: 5 counts -> 5 values
+            assert_eq!(got.unwrap(), reference(&[0, 30, 100, -20, 5]));
+            continue;
+        }
+        assert_eq!(got.unwrap(), want, "{}", String::from_utf8_lossy(text));
+    }
+    // 9 significant digits kept: 1234567891 and 1234567899 read equal
+    assert_eq!(mem_samples(b"1234567891\n1234567899\n"), Err(BAD_FILE));
+    assert_eq!(mem_samples(b"1.5e300\n-2.5e-300\n").unwrap(), reference(&[1, 0]));
+}
+
+#[test]
+fn arb_bad_counts_and_ranges() {
+    for text in [&b""[..], b"5\n", b"header\nx\n", b"7\n7\n7.0\n70e-1\n"] {
+        assert_eq!(mem_samples(text), Err(BAD_FILE), "{}", String::from_utf8_lossy(text));
+    }
+    let vals: Vec<i64> = (0..65_537).map(|i| i % 3).collect();
+    let text = lines(&vals, "\n");
+    assert_eq!(mem_samples(&text), Err(BAD_FILE), "N > 65536");
+    for (name_text, slot) in [(&b""[..], 2u8), (b"5\r\n", 3), (b"7\n7\n", 4), (&text[..], 5)] {
+        let (mut d, mut b) = (ram(), Bus::default());
+        put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
+        let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
+        assert_eq!(r, Err(BAD_FILE));
+        assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "pass 1 fails: no table word");
+    }
+}
+
+#[test]
+fn arb_line_cut_at_every_cluster_boundary() {
+    let text: &[u8] = b"Time,CH1\r\n0.001,-1.25e-3V\r\n0.002,+.5\r\n3,7,abc\r\n12345.678e-2\n-0\r\n";
+    let whole: Vec<_> = {
+        let mut p = Parser::new();
+        let mut v: Vec<_> = text.iter().filter_map(|&b| p.byte(b)).collect();
+        v.extend(p.end());
+        v
+    };
+    assert_eq!(whole.len(), 5);
+    for cut in 1..text.len() {
+        let mut p = Parser::new();
+        let mut v = Vec::new();
+        for part in text.chunks(cut) {
+            v.extend(part.iter().filter_map(|&b| p.byte(b)));
+        }
+        v.extend(p.end());
+        assert_eq!(v, whole, "chunks of {cut}");
+    }
+    // through the drive: a header that shifts every line across the 4096 B cluster ends
+    let mut vals = vec![0i64; 500];
+    vals.extend([30; 300]);
+    vals.extend([100; 200]);
+    for shift in [1usize, 2, 3, 4, 5, 4093, 4095] {
+        let mut t = vec![b'#'; shift];
+        t.extend_from_slice(b"\r\n");
+        t.extend_from_slice(STAIR);
+        loads_to(&t, &reference(&vals));
+        let mut lf = vec![b'h'; shift];
+        lf.push(b'\n');
+        lf.extend(lines(&vals, "\n"));
+        loads_to(&lf, &reference(&vals));
+    }
+}
+
+/// The text fpgamap::csv::Csv writes for `samples` (header + one 'index,volts' row each), cluster by cluster.
+fn csv_text(samples: &[i8]) -> Vec<u8> {
+    let csv = fpgamap::csv::Csv {
+        ch: 0,
+        freq_milli_hz: Some(1_000_000),
+        period_ps: Some(1_000_000_000),
+        pkpk_uv: Some(2_000_000),
+        mean_uv: None,
+        pos_uv: 0,
+        probe: 10,
+        amp: false,
+        uv_per_code: 40_000,
+        interval_ps: 4_000,
+        samples,
+    };
+    let mut out = Vec::new();
+    while out.len() < csv.len() as usize {
+        let mut s = [0u8; fat::SECTOR];
+        let n = csv.fill(out.len() as u32, &mut s);
+        out.extend_from_slice(&s[..n]);
+    }
+    out
+}
+
+#[test]
+fn arb_files_written_by_fpgamap_csv() {
+    // display window (300 rows) and whole record (K64: 65536 rows; RecordExport = the same header + Csv rows)
+    for n in [300usize, 65_536] {
+        let codes: Vec<i8> = (0..n).map(|i| (((i * 37) % 201) as i32 - 100) as i8).collect();
+        let text = csv_text(&codes);
+        assert!(text.starts_with(b"Channel"));
+        // the rows print code x 0.04 V with 2 decimals: the values are code x 4 (x 0.01 V)
+        let vals: Vec<i64> = codes.iter().map(|&c| i64::from(c) * 4).collect();
+        loads_to(&text, &reference(&vals));
+    }
+}
+
+#[test]
+fn arb_job_missing_busy_gone() {
+    let cal = cal();
+    // Missing: no file / no drive / slot out of range: nothing written, idle
+    let (mut d, mut b) = (ram(), Bus::default());
+    without(&mut d, "ARB6.CSV");
+    let mut job = ArbLoad::new();
+    assert_eq!(job.start(&mut d, &mut b, 6), Start::Missing);
+    assert_eq!(job.start(&mut d, &mut b, 0), Start::Missing);
+    assert_eq!(job.start(&mut d, &mut b, 9), Start::Missing);
+    d.present = false;
+    assert_eq!(job.start(&mut d, &mut b, 6), Start::Missing);
+    assert!(!job.active() && b.writes().is_empty());
+    assert_eq!(job.poll(&mut d, &mut b, 0), ArbPass::Pending);
+    // Busy: lends refused for LEND_DEADLINE_MS (the start's lookup refused too: the polls look up)
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB7.CSV", STAIR);
+    d.refuse = true;
+    let (r, ms) = load(&mut d, &mut b, 7, 100, |_, _| {});
+    assert_eq!((r, ms), (Err(BUSY), LEND_DEADLINE_MS));
+    // the host lets go before the deadline: the load goes on
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB7.CSV", STAIR);
+    d.refuse = true;
+    let (r, _) = load(&mut d, &mut b, 7, 100, |d, pass| d.refuse = pass < 20);
+    assert_eq!(r, Ok(()));
+    // the entry gone in pass 2 (table words written): Bad file; the caller re-applies the previous shape (fw
+    // Acquire::set_gen -> gen::apply), which leaves the previous table again
+    let (mut d, mut b) = (ram(), Bus::default());
+    let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
+    put(&mut d, "ARB8.CSV", &lines(&vals, "\n"));
+    let (r, _) = load(&mut d, &mut b, 8, 10, |d, pass| {
+        if pass == 12 {
+            without(d, "ARB8.CSV");
+        }
+    });
+    assert_eq!(r, Err(BAD_FILE));
+    assert!(b.writes().iter().any(|&(x, _)| x == addr::GEN_DATA), "pass 2 had begun");
+    let before = gen();
+    gen::apply(&mut b, &cal, &before);
+    let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(before.shape, before.f_uhz, i)).collect();
+    assert_eq!(table_of(&b.writes()), points(&s), "the previous shape's table again");
+    // the file changed between the passes (other length): Bad file
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB8.CSV", STAIR);
+    let (r, _) = load(&mut d, &mut b, 8, 10, |d, pass| {
+        if pass == 1 {
+            put(d, "ARB8.CSV", b"1\n2\n3\n");
+        }
+    });
+    assert_eq!(r, Err(BAD_FILE));
+    let _ = SECTOR;
+}
+
+/// The link the generator write leaves for the pass (one byte): a request, a re-render, the running mirror.
+#[test]
+fn arb_link_request_rendered_running() {
+    assert_eq!(core::mem::size_of::<Link>(), 1);
+    let mut l = Link::new();
+    assert_eq!(l.take(true), Take::default());
+    // a file slot asked for: no abort when idle, abort when a load runs; the request is cleared by take
+    for slot in 1..=8u8 {
+        l.request(slot);
+        assert_eq!(l.take(false), Take { slot: Some(slot), ..Take::default() });
+        l.request(slot);
+        assert_eq!(l.take(true), Take { abort: true, slot: Some(slot), ..Take::default() });
+        assert_eq!(l.take(true), Take::default());
+    }
+    // a built-in table / output off: aborts a running load, no slot; it supersedes an earlier request of the same pass
+    l.rendered();
+    assert_eq!(l.take(true), Take { abort: true, slot: None, ..Take::default() });
+    l.rendered();
+    assert_eq!(l.take(false), Take::default());
+    l.request(4);
+    l.rendered();
+    assert_eq!(l.take(true), Take { abort: true, slot: None, ..Take::default() });
+    // A built-in table to feed: render flag, aborts a running load / render, superseded by a later
+    // request or output-off write, cleared by take, still one byte
+    l.render();
+    assert_eq!(l.take(false), Take { render: true, ..Take::default() });
+    l.render();
+    assert!(l.pending());
+    assert_eq!(l.take(true), Take { abort: true, render: true, slot: None, stale: false });
+    assert!(!l.pending());
+    l.render();
+    l.request(2);
+    assert_eq!(l.take(false), Take { slot: Some(2), stale: true, ..Take::default() }, "the render was never taken");
+    l.render();
+    l.rendered();
+    assert_eq!(l.take(true), Take { abort: true, ..Take::default() });
+    l.request(2);
+    l.render();
+    assert_eq!(l.take(false), Take { render: true, ..Take::default() });
+    // the later request wins over an earlier render
+    l.rendered();
+    l.request(6);
+    assert_eq!(l.take(true), Take { abort: true, slot: Some(6), ..Take::default() });
+    // the running mirror survives requests and takes
+    assert!(!l.running());
+    l.set_running(true);
+    l.request(2);
+    assert!(l.running());
+    let _ = l.take(true);
+    assert!(l.running());
+    l.rendered();
+    assert!(l.running());
+    l.set_running(false);
+    assert!(!l.running());
+    assert_eq!(NO_FILE, "No file");
+}
+
+/// Review GEN-NEXT-FILE F5 (GEN-TWOKEY-PASS): two Type changes before one files pass (a panel key in `pass_keys`, then
+/// console KEY lines in `console_dispatch`, which runs every buffered line in one pass). ARB1 then ARB2 from built-in 15:
+/// the second request overwrites the first (only slot 2 is taken), the app's revert lands on ARB1, which the table never
+/// got: the take says stale, so the fw replays (requests ARB1, marked `replayed`); ARB1 missing too = the revert of the
+/// revert (built-in 0) replays again (a render), so the row never shows a Type the table does not hold.
+#[test]
+fn arb_link_two_requests_before_one_take_are_stale() {
+    let mut l = Link::new();
+    // one key per pass: never stale
+    l.request(1);
+    assert_eq!(l.take(false), Take { slot: Some(1), ..Take::default() });
+    // two keys before one pass: only the last slot, stale (the fw replays the revert)
+    l.request(1);
+    l.request(2);
+    assert_eq!(l.take(false), Take { slot: Some(2), stale: true, ..Take::default() });
+    // the fw replay: set_gen(ARB1) = a request, then `replayed`; its failure replays too
+    l.request(1);
+    l.replayed();
+    assert_eq!(l.take(false), Take { slot: Some(1), stale: true, ..Take::default() });
+    // the replay of the revert of the revert: built-in 0 = rendered + render; no slot, nothing stale
+    l.rendered();
+    l.render();
+    assert_eq!(l.take(false), Take { render: true, ..Take::default() });
+    // a built-in Type key (render) then ARB3 in the same pass: the render was never taken
+    l.rendered();
+    l.render();
+    l.request(3);
+    assert_eq!(l.take(false), Take { slot: Some(3), stale: true, ..Take::default() });
+    // stale survives an output-off write between the two, cleared by take
+    l.request(1);
+    l.rendered();
+    l.request(2);
+    assert_eq!(l.take(true), Take { abort: true, slot: Some(2), stale: true, ..Take::default() });
+    assert_eq!(l.take(false), Take::default());
+    // `replayed` without a pending slot (the replay wrote the output off): nothing, still one byte
+    l.rendered();
+    l.replayed();
+    assert_eq!(l.take(false), Take::default());
+    assert_eq!(core::mem::size_of::<Link>(), 1);
+}
+
+/// Rule 6: a re-render request during a load aborts it first; afterwards a whole table plays: the built-in shape that was
+/// asked for (a built-in render writes all 1024 points again), or the newly requested file after its own load.
+#[test]
+fn arb_abort_then_a_whole_table_plays() {
+    let cal = cal();
+    let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
+    // `n` points written of the first file (pass 2 begun, not finished), the load aborted by the pass that took the link
+    let partial = |d: &mut Ram, b: &mut Bus| {
+        let mut job = ArbLoad::new();
+        assert_eq!(job.start(d, b, 1), Start::Started);
+        let mut ms = 0;
+        loop {
+            assert_eq!(job.poll(d, b, ms), ArbPass::Pending);
+            let n = b.writes().iter().filter(|&&(x, _)| x == addr::GEN_DATA).count();
+            if n > 100 {
+                break;
+            }
+            ms += 10;
+        }
+        assert!(job.active());
+        job
+    };
+    // (a) a built-in shape: the write (gen::apply, Acquire::set_gen) first, then the pass aborts; no write after the abort
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));
+    let mut job = partial(&mut d, &mut b);
+    let mut link = Link::new();
+    let want = gen();
+    gen::apply(&mut b, &cal, &want);
+    link.rendered();
+    let t = link.take(job.active());
+    assert_eq!(t, Take { abort: true, slot: None, ..Take::default() });
+    job.abort();
+    assert!(!job.active());
+    let n = b.writes().len();
+    assert_eq!(job.poll(&mut d, &mut b, 99), ArbPass::Pending);
+    assert_eq!(b.writes().len(), n, "no write after the abort");
+    let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(want.shape, want.f_uhz, i)).collect();
+    assert_eq!(table_of(&b.writes()), points(&s), "the requested built-in table plays whole");
+    assert_eq!(b.writes()[b.writes().len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)]);
+    // (b) another file slot: abort, start the new load, it ends with its own whole table
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));
+    put(&mut d, "ARB2.CSV", STAIR);
+    let mut job = partial(&mut d, &mut b);
+    let mut link = Link::new();
+    link.request(2);
+    let t = link.take(job.active());
+    assert_eq!(t, Take { abort: true, slot: Some(2), ..Take::default() });
+    job.abort();
+    assert_eq!(job.start(&mut d, &mut b, t.slot.unwrap()), Start::Started);
+    assert_eq!(job.name(), ARB_FILE_NAMES[1]);
+    let mut ms = 0;
+    loop {
+        match job.poll(&mut d, &mut b, ms) {
+            ArbPass::Pending => ms += 10,
+            ArbPass::Ready => break,
+            ArbPass::Failed(n) => panic!("{n}"),
+        }
+    }
+    assert!(job.finish(&mut b, &cal, &gen(), true).is_some());
+    assert_eq!(table_of(&b.writes()), points(&mem_samples(STAIR).unwrap()), "the second file's table, whole");
+    // (c) the file is missing at the request: the start refuses, nothing is written, the previous shape was never touched
+    let (mut d, mut b) = (ram(), Bus::default());
+    without(&mut d, "ARB5.CSV");
+    let mut job = ArbLoad::new();
+    let mut link = Link::new();
+    link.request(5);
+    let t = link.take(job.active());
+    assert_eq!(t, Take { abort: false, slot: Some(5), ..Take::default() });
+    assert_eq!(job.start(&mut d, &mut b, 5), Start::Missing);
+    assert!(b.writes().is_empty() && !job.active());
+}
+
+/// A finished load leaves the table's 150 preview columns and the slot in `ArbLoad::preview`; a load
+/// that fails or is aborted leaves none.
+#[test]
+fn load_leaves_the_preview_table() {
+    use fpgamap::gen::PREVIEW_COLS;
+    let (mut d, mut b) = (ram(), Bus::default());
+    put(&mut d, "ARB3.CSV", STAIR);
+    let mut job = ArbLoad::new();
+    assert_eq!(job.start(&mut d, &mut b, 3), Start::Started);
+    assert_eq!(job.preview().slot(), 0);
+    let mut ms = 0;
+    while job.poll(&mut d, &mut b, ms) == ArbPass::Pending {
+        ms += 10;
+    }
+    assert_eq!(job.preview().slot(), 3);
+    let s = mem_samples(STAIR).unwrap();
+    for c in 0..PREVIEW_COLS {
+        let i = (c * TABLE_LEN).div_ceil(PREVIEW_COLS);
+        assert_eq!(u16::from(job.preview().col(c)), s[i] >> 6, "column {c} = sample {i}");
+    }
+    job.abort();
+    assert_eq!(job.preview().slot(), 0, "aborted: no table");
+    // the file gone in pass 2: failed, no table
+    let (mut d, mut b) = (ram(), Bus::default());
+    let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
+    put(&mut d, "ARB8.CSV", &lines(&vals, "\n"));
+    let mut job = ArbLoad::new();
+    assert_eq!(job.start(&mut d, &mut b, 8), Start::Started);
+    let mut pass = 0;
+    let r = loop {
+        pass += 1;
+        if pass == 12 {
+            without(&mut d, "ARB8.CSV");
+        }
+        match job.poll(&mut d, &mut b, pass * 10) {
+            ArbPass::Pending => {}
+            r => break r,
+        }
+    };
+    assert_eq!(r, ArbPass::Failed(BAD_FILE));
+    assert_eq!(job.preview().slot(), 0);
+}
+
+/// A built-in table through the load job (`render_start` / `render_poll` / `finish`): one slice per
+/// pass, active but not `loading` (settings edits do not wait), the table and registers `gen::apply` leaves, and a
+/// restart (abort + render_start) writes the whole new table again.
+#[test]
+fn arb_render_over_passes_equals_apply() {
+    let (cal, g) = (cal(), Gen { shape: gen::Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, ..gen() });
+    let mut want = Bus::default();
+    let regs = gen::apply(&mut want, &cal, &g);
+    let mut b = Bus::default();
+    let mut job = ArbLoad::new();
+    assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending, "idle: nothing");
+    job.render_start(&mut b);
+    assert!(job.active() && job.rendering() && !job.loading());
+    // a first attempt aborted half way (a new set_gen): the whole table is written again
+    for _ in 0..40 {
+        assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending);
+    }
+    job.abort();
+    assert!(!job.active());
+    job.render_start(&mut b);
+    let (mut passes, mut worst) = (0, 0);
+    loop {
+        let n = b.writes().len();
+        let r = job.render_poll(&mut b, &g);
+        worst = worst.max(b.writes().len() - n);
+        passes += 1;
+        if r == ArbPass::Ready {
+            break;
+        }
+        assert_eq!(r, ArbPass::Pending);
+    }
+    assert_eq!(passes, POINTS / gen::RENDER_POINTS);
+    assert!(worst <= 2 * gen::RENDER_POINTS, "a pass wrote {worst} words");
+    assert_eq!(job.finish(&mut b, &cal, &g, true), Some(regs));
+    assert!(!job.active());
+    assert_eq!(table_of(&b.writes()), table_of(&want.writes()));
+    let w = b.writes();
+    assert_eq!(w[w.len() - 8..], want.writes()[want.writes().len() - 8..], "settings, output on");
+}

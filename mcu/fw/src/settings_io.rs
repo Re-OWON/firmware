@@ -1,0 +1,264 @@
+//! Saved settings on the SPI0 drive (record + A/B logic in crate settings; the drive = drive::Drive): the
+//! debounced saver of the main loop.
+//! Order (settings crate doc): open/create only at boot before the USB pull-up connects; later only in-place rewrites,
+//! with the MSC block buffer lent while no READ/WRITE runs. Save = DEBOUNCE_MS after the last change (and no host
+//! block write meanwhile), at most one debounced write per MIN_INTERVAL_MS, and at once on power-off (the key path,
+//! before PA1 drops) and before a reboot. Every sector write is read back.
+use crate::drive::Drive;
+use fat::Sector;
+use fpgamap::start::Setup;
+use ui::menu::SETTINGS;
+
+pub type State = settings::State<SETTINGS>;
+pub type Saved = settings::Saved<SETTINGS>;
+pub type SlotOp = settings::SlotOp<SETTINGS>;
+
+/// Quiet time after the last change before the record is written (several key presses = one flash write).
+pub const DEBOUNCE_MS: u32 = 3000;
+/// Minimum time between two debounced writes (a PC script changing a setting every few seconds must not
+/// wear the 2 sectors out in weeks); power-off and reboot write at once.
+pub const MIN_INTERVAL_MS: u32 = 60_000;
+
+/// Defaults = Default Setting (stock power-on state): Setup::default() + the menu's power-on values.
+pub fn defaults() -> State {
+    let u = ui::menu::UserSettings::new();
+    State { setup: Setup::default(), menu: u.values(), measures: u.measures() }
+}
+
+/// The factory menu values in saved form: what a record stored with fewer menu values gets for the rest. One shared copy
+/// (not inlined into its two callers) that reuses `defaults`.
+#[inline(never)]
+fn default_menu() -> [u8; SETTINGS] {
+    ui::menu::saved_form(defaults().menu)
+}
+
+/// `st` as the record holds it (ui::menu::saved_form: Reference > Display at 0). Every state entering the Saver goes
+/// through it (note, open, Save Setting), so a REF display change never differs from the stored state.
+fn saved_form(st: State) -> State {
+    State { menu: ui::menu::saved_form(st.menu), ..st }
+}
+
+/// What open() found, for the console line.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opened {
+    /// The newest valid record was loaded.
+    Loaded,
+    /// File present (or just created) without a valid record: defaults.
+    Defaults,
+    /// No usable file (no flash, unsupported volume, a foreign NSETUP.BIN): defaults, never written.
+    NoStore,
+}
+
+impl Opened {
+    /// The variant name for the console `STAT?` line (no `derive(Debug)` text).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Opened::Loaded => "Loaded",
+            Opened::Defaults => "Defaults",
+            Opened::NoStore => "NoStore",
+        }
+    }
+}
+
+/// Why `Saver::load_slot` found no slot content.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LoadError {
+    /// No drive or no store.
+    NoDrive,
+    /// The MSC buffer is lent to a host transfer.
+    UsbBusy,
+    /// The slot sector did not read.
+    ReadError,
+}
+
+impl LoadError {
+    /// The note text (UsbBusy, ReadError: no design text yet).
+    pub const fn note(self) -> &'static str {
+        match self {
+            LoadError::NoDrive => "No drive",
+            LoadError::UsbBusy => "USB busy",
+            LoadError::ReadError => "Read error",
+        }
+    }
+}
+
+pub struct Saver {
+    store: Option<settings::Store>,
+    /// The content as it should be on the drive (current state, self-cal, gen zero, generator state; S1..S8 live on the drive only).
+    pub saved: Saved,
+    /// A Save Setting / Factory slot change not written yet (rides the next save, no debounce).
+    pending: SlotOp,
+    /// ms of the last change not yet written.
+    dirty_at: Option<u32>,
+    /// A flash error on the last write: the change stays pending but is retried only at power-off/reboot or after
+    /// the next change.
+    hold: bool,
+    /// ms of the last debounced write (MIN_INTERVAL_MS).
+    written_at: Option<u32>,
+    /// msc::Disk::blocks_written as last seen: a host write restarts the debounce.
+    host_blocks: u32,
+    pub opened: Opened,
+    pub writes: u32,
+    pub errors: u32,
+}
+
+impl Saver {
+    /// Defaults, no store yet; open() fills it. #[inline(always)]: built in the caller's (main's, bottom) frame.
+    #[inline(always)]
+    pub fn new() -> Saver {
+        Saver {
+            store: None,
+            saved: Saved { current: defaults(), selfcal: None, gen_zero: None, phase: None, gen: None },
+            pending: SlotOp::Keep,
+            dirty_at: None,
+            hold: false,
+            written_at: None,
+            host_blocks: 0,
+            opened: Opened::NoStore,
+            writes: 0,
+            errors: 0,
+        }
+    }
+
+    /// Boot only, before USB connects (may create SYSTEM/NSETUP.BIN). `buf` = the MSC block buffer, not yet lent.
+    /// The record is decoded in place into self.saved (stack guard: no stack frame above 1 KB, see stack_guard.rs; S1..S8 stay on the drive).
+    /// `master` = `acquire::master_settings_crc()`: the stored self-cal loads only against the master it was measured on.
+    pub fn open(&mut self, drive: &mut Drive, buf: &mut Sector, master: u32) {
+        if drive.present() {
+            // Err: no store (never written); self.saved may hold a valid record read before the error.
+            if let Ok((st, found)) = settings::Store::open(drive, buf, true, master, &mut self.saved) {
+                self.store = Some(st);
+                self.opened = if found { Opened::Loaded } else { Opened::Defaults };
+            }
+        }
+        // a record saved with Display On (a pre-8.x-REF build stored it as a plain menu value): kept in saved form, so
+        // the boot's Display Off (ref_io::sync_menu) is no change and writes nothing.
+        self.saved.current = saved_form(self.saved.current);
+    }
+
+    /// A store opened at boot: touch() / note() changes reach NSETUP.BIN (false = RAM only until reboot).
+    pub fn has_store(&self) -> bool {
+        self.store.is_some()
+    }
+
+    pub fn seq(&self) -> u32 {
+        self.store.map_or(0, |s| s.seq())
+    }
+
+    /// Record the running state (called every pass; a difference restarts the debounce) and the generator state
+    /// (`gen`: taken silently, a generator change alone arms no write (flash wear); it rides the next save).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    pub fn note(&mut self, now: State, gen: &fpgamap::gen_settings::GenSettings, ms: u32) {
+        if self.saved.take(saved_form(now), gen.saved_bytes()) {
+            self.touch(ms);
+        }
+    }
+
+    /// Mark a slot/reset change (S1..S8 or the whole content replaced) for the next write.
+    pub fn touch(&mut self, ms: u32) {
+        self.dirty_at = Some(ms);
+        self.hold = false;
+    }
+
+    /// Change the stored content (current state, self-cal, gen zero) and mark it for the next write.
+    pub fn update(&mut self, ms: u32, change: impl FnOnce(&mut Saved)) {
+        change(&mut self.saved);
+        self.touch(ms);
+    }
+
+    /// Save Setting (Put) / console SLOT CLR (Clear) / Factory Setting (ClearAll): the slot change rides the next save, written without the
+    /// debounce. false = refused: no drive, or an earlier slot change it would lose is not written yet (USB busy or a
+    /// flash error); the user retries.
+    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    pub fn slot_op(&mut self, op: SlotOp, ms: u32) -> bool {
+        let replaces = match (self.pending, op) {
+            (SlotOp::Keep, _) | (_, SlotOp::ClearAll) => true,
+            (SlotOp::Put(a, _) | SlotOp::Clear(a), SlotOp::Put(b, _) | SlotOp::Clear(b)) => a == b,
+            _ => false,
+        };
+        if self.store.is_none() || !replaces {
+            return false;
+        }
+        self.pending = match op {
+            SlotOp::Put(i, st) => SlotOp::Put(i, saved_form(st)),
+            other => other,
+        };
+        self.touch(ms);
+        true
+    }
+
+    /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not (`LoadError::note`).
+    pub fn load_slot(&mut self, i: usize, drive: &mut Drive) -> Result<Option<State>, LoadError> {
+        match self.pending {
+            SlotOp::Put(p, st) if p == i => return Ok(Some(st)),
+            SlotOp::Clear(p) if p == i => return Ok(None),
+            SlotOp::ClearAll => return Ok(None),
+            _ => {}
+        }
+        let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
+            return Err(LoadError::NoDrive);
+        };
+        match drive.lend(|d, buf| store.load_slot::<_, SETTINGS>(d, buf, &default_menu(), i)).ok() {
+            None => Err(LoadError::UsbBusy),
+            Some(Ok(st)) => Ok(st),
+            Some(Err(_)) => Err(LoadError::ReadError),
+        }
+    }
+
+    /// Nothing to write (no change since the last write) after taking `host_blocks` (the drive's host block write count):
+    /// the part of `poll` that runs when `dirty_at` is None, so the pass may skip `poll` (same state afterwards).
+    pub fn quiet(&mut self, host_blocks: u32) -> bool {
+        self.host_blocks = host_blocks;
+        self.dirty_at.is_none()
+    }
+
+    /// Write when the debounce and the minimum interval have passed and no host block write came meanwhile, or at
+    /// once with `now_please` (power-off, reboot: the caller aborts any MSC transfer first); only while the
+    /// MSC buffer is free.
+    pub fn poll(&mut self, ms: u32, now_please: bool, drive: &mut Drive) {
+        let host_wrote = drive.blocks_written() != self.host_blocks;
+        self.host_blocks = drive.blocks_written();
+        let (Some(at), Some(store), true) = (self.dirty_at, self.store.as_mut(), drive.present()) else {
+            return;
+        };
+        // a flash error hold waits for touch / now_please; a slot change (Save / Factory) goes out without the debounce.
+        if !now_please && self.hold {
+            return;
+        }
+        if !now_please && matches!(self.pending, SlotOp::Keep) {
+            if host_wrote {
+                // the host may be replacing files (data before the directory entry): wait for quiet.
+                self.dirty_at = Some(ms);
+                return;
+            }
+            if ms.wrapping_sub(at) < DEBOUNCE_MS || self.written_at.is_some_and(|w| ms.wrapping_sub(w) < MIN_INTERVAL_MS) {
+                return;
+            }
+        }
+        let (saved, op) = (&self.saved, &self.pending);
+        let r = drive.lend(|d, buf| store.save(d, buf, &default_menu(), saved, op)).ok();
+        match r {
+            None => {} // MSC transfer in progress: next pass
+            Some(Ok(wrote)) => {
+                self.dirty_at = None;
+                self.pending = SlotOp::Keep;
+                self.writes += wrote as u32;
+                if wrote {
+                    self.written_at = Some(ms);
+                }
+            }
+            Some(Err(settings::Error::Fat(fat::Error::Disk(_)))) => {
+                // Flash error (incl. read-back): keep the change, retry at power-off/reboot or the next change.
+                self.hold = true;
+                self.errors += 1;
+            }
+            Some(Err(_)) => {
+                // A host change (file deleted/replaced over USB) or an invalid record: stop until the next change.
+                self.dirty_at = None;
+                self.pending = SlotOp::Keep;
+                self.errors += 1;
+            }
+        }
+    }
+}

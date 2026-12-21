@@ -1,0 +1,78 @@
+//! Self-cal run state and passes.
+use crate::pass::notes::{note_key_clears, note_show};
+use crate::pass::state::{AcqState, app_view, UiState};
+
+/// The run state lives in the app (app::selfcal); the fw keeps the hardware side (AppPorts), the
+/// stored correction (settings file) and the notes.
+pub(crate) use app::selfcal::SelfCalState;
+
+/// A running self-cal: busy, shows its bar, its passes are left out of the LOOP? maximum.
+impl crate::task::Task for SelfCalState {
+    fn busy(&self) -> bool {
+        self.run().is_some()
+    }
+    fn progress(&self) -> Option<u8> {
+        self.run().map(|r| r.model().percent())
+    }
+    fn exempt(&self) -> bool {
+        self.run().is_some()
+    }
+}
+
+/// Any key (panel or console KEY) cancels a running Self-cal; the key is consumed, the stored correction stays
+/// and the user's acquisition restarts. Returns whether a run was cancelled.
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub(crate) fn key_cancels_selfcal(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    stored: &Option<fpgamap::selfcal::Correction>,
+    fpga: &mut impl fpgamap::Bus,
+) -> bool {
+    note_key_clears(&mut ui.note);
+    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    if !app.selfcal_key_cancel(&mut ports, stored) {
+        return false;
+    }
+    selfcal_note(ui, "Cancel");
+    ui.redraw.request();
+    true
+}
+
+/// A console / recall restart ends a running Self-cal: the stored correction back in RAM
+/// before the caller's restart, note Cancel. No run = no change.
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub(crate) fn selfcal_cancel(bus: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, stored: &Option<fpgamap::selfcal::Correction>) {
+    let (app, mut ports) = app_view!(acq, &mut *bus);
+    if app.selfcal_cancel(&mut ports, stored) {
+        selfcal_note(ui, "Cancel");
+    }
+}
+
+/// After a run: the stored correction in force, the user's acquisition back, the note on the menu item.
+#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+pub(crate) fn selfcal_end(
+    ui: &mut UiState,
+    note: &'static str,
+    stored: &Option<fpgamap::selfcal::Correction>,
+    acq: &mut AcqState,
+    fpga: &mut impl fpgamap::Bus,
+) {
+    let (app, mut ports) = app_view!(acq, &mut *fpga);
+    let _ = app.selfcal_end(&mut ports, stored);
+    selfcal_note(ui, note);
+}
+
+/// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
+pub(crate) fn selfcal_tag(ui: &UiState) -> &'static str {
+    let tag = ui.note.tag();
+    ui.menu.note(ui::menu::Act::SelfCal).unwrap_or(if tag.is_empty() { "-" } else { tag })
+}
+
+/// The run's end on the note line in plain words (until the next key); the item box keeps only its state, so the
+/// "Running" note goes. The short tag stays readable on the console SCAL line (`Note::tag`).
+pub(crate) fn selfcal_note(ui: &mut UiState, tag: &'static str) {
+    ui.menu.clear_note(ui::menu::Act::SelfCal);
+    note_show(&mut ui.note, |n| {
+        n.selfcal_result(0, tag);
+    });
+}

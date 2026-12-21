@@ -1,0 +1,473 @@
+// readout block tb (docs/35 §4; PROCESS-CUT D9): ONE build of the emitted `recorder` + `store` + `readout`, wired as
+// in hds307s/top.py (recorder.slot_host <-> readout.slot, store.rd_host <-> readout.rd, recorder.store_wr -> store.wr;
+// the xy slot / read port idle). No block models another: the take / ack / none / info / seg_* answers are the real
+// recorder's, the store holds what the recorder wrote. The tb is the front end (rec stream: lanes = h(idx)), the
+// trigger (one event per arm rise, 20 elements after it unless evblk), the facade (one settings row feeds both blocks:
+// RUN, SCAN, DEPTH, ZIP; cmd.record_start as tb_recorder) and the firmware (0x58 take, 0x59 release, 0x5B re-window,
+// 0x4B / 0x4C FIFO reads one per 16 clocks, data taken before the pop; status reads).
+// Expected data: `mem` = a byte mirror of the recorder -> store write bus (store.py: narrow = 2 bytes at addr & ~1,
+// wide = 4 bytes); the window placement is the tb's own arithmetic on the info the recorder answered on the slot bus
+// (latched in the clock after the ack = the iface.py SlotPort contract): first = end - depth + win_start, end = start +
+// length + short (elements; SINGLE / PEAK in samples, 2 per element), ring = slot (32 KB at slot x 0x8000), deep (the
+// store) or segment (65536 >> seg_log2 bytes at seg_idx x that). One line per failure ("BAD ..."), counts at the end.
+// Row groups (+rows=<hex mask>, default all): 1 N / A / A2 (first take before any DONE: none + retries; run takes per
+// fmt: NEWER_THAN + mark, take_len, window, release drops 0x3B); 2 B (hold takes, ZIP DUAL / SINGLE / PEAK); 4 E / E1 /
+// E3 / SH (scan FILLING take with the stream paused at the take, a young FILLING record, nones without a trigger, a
+// held SINGLE sweep -> hold take); 8 F / FS / G (deep DUAL record, windows across store byte 0x8000 and the store wrap
+// by re-window; deep record cut by a stop request: take_short = info short, the window placed from the nominal end;
+// SINGLE depth 0 = 65536 samples); 16 RW / RC / RR (re-window on the claimed record, every claim clear term, a
+// re-window / release in the ack clock and in the info_due clock of a real take); 32 Z (segmented memory, DUAL /
+// SINGLE / PEAK, n = 1..4, every segment overfilled (record = the ring), depth = the ring: run take = newest segment,
+// hold take at seg_sel k = segment k, window across the ring end by re-window, seg_time = the recorder's, seg_sel
+// = 2^n -> none until seg_sel is valid again); 64 L (SINGLE trigger lane, NEXT-IMAGE D3b: full-depth windows of slot
+// 4K, deep 64K and segment records triggered on pair sample 0 / 1: only record samples, the trigger at one window index).
+// SINGLE window model (readout.py first_cin): one sample before the pair-aligned start unless the record's trigger lane
+// (info [100]) is 1 or the depth reaches the ring (ring full).
+`timescale 1ns/1ps
+`include "fields.vh"       // readout: F_* on settings, S_* on status, C_* (fpga/verify/native/mk_fields_vh.py readout)
+`include "fields_rec.vh"   // recorder: RF_* on rset, RS_* on rstatus (readout/verify.sh renames them)
+module tb_readout;
+  reg clk = 0, rst = 0;
+  reg [`SETTINGS_W-1:0] settings = 0; reg [`RSETTINGS_W-1:0] rset = 0; reg [`CMD_W-1:0] cmd = 0;
+  // ---- the bus between the blocks (observed, never driven by the tb) ----
+  wire rtake, rrel, rmark, rack, rnone, rslot, rdone, rdslot, rsh; wire [1:0] rkind; wire [100:0] rinfo;
+  wire [15:0] rdno; wire [3:0] rssel, rsidx; wire [2:0] rslog; wire [39:0] rstime;
+  wire hvalid, hready, hrvalid; wire [15:0] haddr; wire [31:0] hrdata;
+  wire swe, swide; wire [15:0] saddr; wire [31:0] sdata;
+  wire arm; wire [`RSTATUS_W-1:0] rstatus; wire record_done;
+  wire xa, xn, xs, xd, xds, xsh; wire [100:0] xinfo; wire [15:0] xdno; wire [2:0] xlog; wire [3:0] xidx; wire [39:0] xtime;
+  wire xrdy, xrvl; wire [31:0] xrdata;
+  // ---- front end / trigger ----
+  reg rvalid_in = 0, freeze = 0, freeze_on_take = 0; reg [16:0] ridx = 0; reg [1:0] fmt = 0;
+  // elane: the event's pair sample (TriggerPort lane, row L)
+  reg ev = 0, elane = 0; reg [16:0] eidx = 0; reg [16:0] hist [0:3]; reg fired = 0, arm_q = 0, evblk = 0; integer armcnt = 0;
+  function [7:0] h(input [16:0] x, input integer l); h = x[7:0] * 8'd7 + l * 61 + x[15:8] + x[16] * 8'd99; endfunction
+  wire [31:0] lanes = {h(ridx, 3), h(ridx, 2), h(ridx, 1), h(ridx, 0)};
+  // ---- firmware side ----
+  reg [1:0] pop = 0;
+  wire [15:0] d1, d2; wire v1, v2; wire [`STATUS_W-1:0] status;
+  wire [15:0] take_len = status[`S_TAKE_LEN_LSB +: 16], take_short = status[`S_TAKE_SHORT_LSB +: 16];   // 0x5A / 0x5C
+  wire [39:0] seg_time = status[`S_SEG_TIME_LSB +: 40];                                                 // 0x54-0x56
+  wire ready = status[`S_TAKE_READY_LSB];                                                               // 0x0E [4]
+  wire stopped = rstatus[`RS_STOPPED_LSB]; wire [4:0] seg_count = rstatus[`RS_SEG_COUNT_LSB +: 5];
+
+  recorder rec(.clk(clk), .rst(rst),
+    .rec__valid(rvalid_in), .rec__elem({fmt, lanes, ridx}),
+    .trig__event(ev), .trig__idx(eidx), .trig__lane(elane), .trig__forced(1'b0), .trig__arm(arm),
+    .store_wr__we(swe), .store_wr__addr(saddr), .store_wr__data(sdata), .store_wr__wide(swide),
+    .slot_xy__take(1'b0), .slot_xy__kind(2'd0), .slot_xy__release(1'b0), .slot_xy__mark(1'b0),
+    .slot_xy__ack(xa), .slot_xy__none(xn), .slot_xy__slot(xs), .slot_xy__info(xinfo),
+    .slot_xy__done(xd), .slot_xy__done_slot(xds), .slot_xy__done_record_no(xdno), .slot_xy__single_hold(xsh),
+    .slot_xy__seg_sel(4'd0), .slot_xy__seg_log2(xlog), .slot_xy__seg_idx(xidx), .slot_xy__seg_time(xtime),
+    .slot_host__take(rtake), .slot_host__kind(rkind), .slot_host__release(rrel), .slot_host__mark(rmark),
+    .slot_host__ack(rack), .slot_host__none(rnone), .slot_host__slot(rslot), .slot_host__info(rinfo),
+    .slot_host__done(rdone), .slot_host__done_slot(rdslot), .slot_host__done_record_no(rdno), .slot_host__single_hold(rsh),
+    .slot_host__seg_sel(rssel), .slot_host__seg_log2(rslog), .slot_host__seg_idx(rsidx), .slot_host__seg_time(rstime),
+    .settings(rset), .cmd(cmd), .status(rstatus), .record_done(record_done));
+  store sto(.clk(clk), .rst(rst),
+    .wr__we(swe), .wr__addr(saddr), .wr__data(sdata), .wr__wide(swide),
+    .rd_xy__valid(1'b0), .rd_xy__addr(16'd0), .rd_xy__ready(xrdy), .rd_xy__rvalid(xrvl), .rd_xy__rdata(xrdata),
+    .rd_host__valid(hvalid), .rd_host__addr(haddr), .rd_host__ready(hready), .rd_host__rvalid(hrvalid), .rd_host__rdata(hrdata));
+  readout dut(.clk(clk), .rst(rst), .slot__take(rtake), .slot__kind(rkind), .slot__release(rrel), .slot__mark(rmark),
+    .slot__ack(rack), .slot__none(rnone), .slot__slot(rslot), .slot__info(rinfo), .slot__done(rdone), .slot__done_slot(rdslot),
+    .slot__done_record_no(rdno), .slot__single_hold(rsh), .slot__seg_sel(rssel), .slot__seg_log2(rslog),
+    .slot__seg_idx(rsidx), .slot__seg_time(rstime), .rd__valid(hvalid), .rd__addr(haddr), .rd__ready(hready),
+    .rd__rvalid(hrvalid), .rd__rdata(hrdata), .fifo_ch1__data(d1), .fifo_ch1__valid(v1), .fifo_ch1__pop(pop[0]),
+    .fifo_ch2__data(d2), .fifo_ch2__valid(v2), .fifo_ch2__pop(pop[1]), .settings(settings), .cmd(cmd), .status(status));
+  always #4 clk = ~clk;
+
+  // facade: one register row feeds every block that reads it; cmd.record_start (facade.py apply_ev) as tb_recorder
+  always @* begin `RF_RUN = `F_RUN; `RF_SCAN = `F_SCAN; `RF_DEPTH = `F_DEPTH; end
+  reg run_m = 0, stop_m = 0;
+  always @(posedge clk) begin run_m <= `RF_RUN; stop_m <= `RF_STOP_REQ; end
+  always @* cmd[`C_RECORD_START] = cmd[`C_CMD_ARM] | (`RF_RUN & ~run_m) | (stop_m & ~`RF_STOP_REQ);
+
+  // store mirror (store.py write lanes) and bus taps
+  reg [7:0] mem [0:65535];
+  integer ok = 0, bad = 0, i, ntake = 0, nrel = 0, nnone = 0, nk2 = 0, ndone = 0, nev = 0;
+  reg [1:0] last_kind = 0; reg got_mark = 0, due_q = 0;
+  reg [100:0] tinfo = 0; reg tslot = 0; reg [2:0] tlog = 0; reg [3:0] tidx = 0;   // the last answered take (info_due)
+  always @(posedge clk) begin
+    if (swe) begin
+      if (swide) begin mem[{saddr[15:2], 2'd0}] <= sdata[7:0]; mem[{saddr[15:2], 2'd1}] <= sdata[15:8];
+                       mem[{saddr[15:2], 2'd2}] <= sdata[23:16]; mem[{saddr[15:2], 2'd3}] <= sdata[31:24]; end
+      else begin mem[{saddr[15:1], 1'b0}] <= sdata[7:0]; mem[{saddr[15:1], 1'b1}] <= sdata[15:8]; end
+    end
+    rvalid_in <= !freeze;
+    if (rvalid_in) ridx <= ridx + 1;
+    hist[0] <= rvalid_in ? ridx + 1 : ridx; hist[1] <= hist[0]; hist[2] <= hist[1]; hist[3] <= hist[2];
+    arm_q <= arm; ev <= 0;
+    if (arm && !arm_q) begin fired <= 0; armcnt <= 0; end else if (arm) armcnt <= armcnt + 1;
+    if (arm && arm_q && !fired && !evblk && armcnt >= 20) begin ev <= 1; eidx <= hist[3]; fired <= 1; end
+    if (ev) nev = nev + 1;
+    if (rdone) ndone = ndone + 1;
+    if (rtake) begin ntake = ntake + 1; last_kind <= rkind; if (rkind == 2) nk2 = nk2 + 1; if (freeze_on_take) freeze <= 1; end
+    if (rrel) nrel = nrel + 1;
+    if (rmark) got_mark = 1;
+    if (rack && rnone) nnone = nnone + 1;
+    due_q <= rack && !rnone;
+    if (due_q) begin tinfo <= rinfo; tslot <= rslot; tlog <= rslog; tidx <= rsidx; end
+  end
+
+  // ---- geometry of the taken record and expected samples ----
+  function integer rbytes(input integer dummy);   // ring bytes of the taken record
+    rbytes = tlog != 0 ? (65536 >> tlog) : (tinfo[83] ? 65536 : 32768);
+  endfunction
+  function integer rbase(input integer dummy);
+    rbase = tlog != 0 ? tidx * (65536 >> tlog) : (tinfo[83] ? 0 : tslot * 32768);
+  endfunction
+  function integer scap(input integer f);         // ring size in the window's domain (DUAL elements, else samples)
+    scap = f == 1 ? rbytes(0) : rbytes(0) / 2;
+  endfunction
+  function integer first(input integer f, input integer ws);   // first window element / sample
+    integer e, d;
+    begin
+      e = tinfo[47:32]; e = e + tinfo[64:48]; e = e + tinfo[99:84]; d = `F_DEPTH;
+      if (f != 0) e = 2 * e;
+      if (f == 1 && !tinfo[100] && (d == 0 ? 65536 : d) < scap(1)) e = e - 1;   // SINGLE lane 0, ring not full (row L)
+      first = ((e - d + ws) % scap(f) + scap(f)) % scap(f);
+    end
+  endfunction
+  function [7:0] smp(input integer f, input integer c, input integer e0, input integer n);
+    integer rb, b, p;
+    begin
+      rb = rbytes(0); b = rbase(0); p = e0 + n;
+      if (f == 2) smp = mem[b + ((p / 2) % (rb / 4)) * 4 + 2 * c + p % 2];
+      else if (f == 1) smp = mem[b + p % rb];
+      else smp = mem[b + (p % (rb / 2)) * 2 + c];
+    end
+  endfunction
+  function integer sx(input [7:0] v); sx = v[7] ? v - 256 : v; endfunction
+  function integer tlen(input integer dummy); tlen = tinfo[64:48] > 65535 ? 65535 : tinfo[64:48]; endfunction
+
+  // ---- firmware helpers ----
+  reg [15:0] got;
+  task rdfifo(input integer c);                   // one firmware read: data before the pop, then 16 clocks
+    begin
+      if (!(c == 0 ? v1 : v2)) begin bad = bad + 1; if (bad < 30) $display("BAD fifo %0d not valid", c); end
+      got = c == 0 ? d1 : d2;
+      @(posedge clk) #1 pop[c] = 1; @(posedge clk) #1 pop[c] = 0; repeat (14) @(posedge clk); #1;
+    end
+  endtask
+  task rdq(input integer c);                      // fast firmware read (row L full-depth windows): wait valid, data, pop
+    integer t; begin t = 0;
+      while (!(c == 0 ? v1 : v2) && t < 4000) begin @(posedge clk) #1; t = t + 1; end
+      if (!(c == 0 ? v1 : v2)) begin bad = bad + 1; if (bad < 30) $display("BAD fifo %0d not valid", c); end
+      got = c == 0 ? d1 : d2;
+      @(posedge clk) #1 pop[c] = 1; @(posedge clk) #1 pop[c] = 0; @(posedge clk) #1;
+    end
+  endtask
+  task req; begin @(posedge clk) #1 got_mark = 0; cmd[`C_CMD_TAKE] = 1; @(posedge clk) #1 cmd[`C_CMD_TAKE] = 0; end endtask
+  task rel; begin @(posedge clk) #1 cmd[`C_CMD_RELEASE] = 1; @(posedge clk) #1 cmd[`C_CMD_RELEASE] = 0; end endtask
+  task rewin; begin @(posedge clk) #1 got_mark = 0; cmd[`C_CMD_REWINDOW] = 1; @(posedge clk) #1 cmd[`C_CMD_REWINDOW] = 0; end endtask
+  task arm_cmd; begin @(posedge clk) #1 cmd[`C_CMD_ARM] = 1; @(posedge clk) #1 cmd[`C_CMD_ARM] = 0; end endtask
+  task wait_ready; integer t; begin t = 0; while (!ready && t < 600000) begin @(posedge clk) #1; t = t + 1; end
+    if (!ready) begin bad = bad + 1; $display("BAD 0x3B never 1"); end end endtask
+  task wait_done(input integer k); integer d0, t; begin d0 = ndone; t = 0;
+    while (ndone < d0 + k && t < 600000) begin @(posedge clk) #1; t = t + 1; end
+    if (ndone < d0 + k) begin bad = bad + 1; $display("BAD no DONE"); end end endtask
+  task set_fmt(input integer f);                  // stream fmt + the recorder's mode rows (fmt change -> new record)
+    begin #1 fmt = f; `RF_INTERLEAVE = f == 1; `RF_PEAK = f == 2; end
+  endtask
+  task fail(input [8*64-1:0] row, input integer c); begin if (c) begin bad = bad + 1; $display("BAD %0s", row); end else ok = ok + 1; end endtask
+  task chkr(input [8*4-1:0] row, input integer c, input integer exp, input integer n);
+    begin if (got !== {{8{exp[7]}}, exp[7:0]}) begin bad = bad + 1;
+      if (bad < 30) $display("BAD %0s ch %0d n %0d got %h exp %h (slot %0d deep %0d log %0d idx %0d start %0d len %0d short %0d)",
+        row, c, n, got, exp & 255, tslot, tinfo[83], tlog, tidx, tinfo[47:32], tinfo[64:48], tinfo[99:84]); end
+      else ok = ok + 1; end
+  endtask
+  task chk_len(input [8*4-1:0] row);              // take_len (0x5A) = the answered record's length (saturated)
+    begin if (take_len !== tlen(0)) begin bad = bad + 1; $display("BAD %0s take_len %0d exp %0d", row, take_len, tlen(0)); end
+      else ok = ok + 1; end
+  endtask
+  integer e0;
+  task win(input [8*4-1:0] row, input integer f, input integer zp, input integer np);   // np points per channel
+    integer c2, q, z2, s2, mx2, mn2;
+    begin
+      e0 = first(f, `F_WIN_START);
+      for (c2 = 0; c2 < 2; c2 = c2 + 1)
+        if (zp == 1) for (q = 0; q < np; q = q + 1) begin rdfifo(c2); chkr(row, c2, smp(f, c2, e0, q), q); end
+        else for (q = 0; q < np / 2; q = q + 1) begin
+          mx2 = -999; mn2 = 999;
+          for (z2 = 0; z2 < zp; z2 = z2 + 1) begin s2 = sx(smp(f, c2, e0, zp * q + z2)); if (s2 > mx2) mx2 = s2; if (s2 < mn2) mn2 = s2; end
+          rdfifo(c2); chkr(row, c2, mx2, 2 * q); rdfifo(c2); chkr(row, c2, mn2, 2 * q + 1);
+        end
+    end
+  endtask
+  task defaults;   // run, DUAL, 3000-element slot records, window 10 / 600 of depth 1000, ZIP 1
+    begin #1 `F_RUN = 1; `F_SCAN = 0; `RF_STOP_REQ = 0; `RF_TRIG_SWEEP = 0; `RF_SEG_LOG2 = 0; `F_SEG_SEL = 0;
+      `F_DEPTH = 1000; `F_WIN_START = 10; `F_WIN_LEN = 600; `F_ZIP = 1; `RF_PRE_LEN = 1500; `RF_POST_LEN = 1500;
+      evblk = 0; freeze = 0; freeze_on_take = 0; set_fmt(0); arm_cmd; wait_done(1); end
+  endtask
+  task xwin(input [8*4-1:0] row, input integer f, input integer t, input integer np);   // re-window so sample np/2 crosses ring position t
+    integer ws, cap;
+    begin
+      cap = scap(f); ws = ((t - np / 2 - first(f, 0)) % cap + cap) % cap;
+      if (ws > (`F_DEPTH == 0 ? 65536 : `F_DEPTH) - `F_WIN_LEN) $display("INFO %0s target %0d out of the window range (ws %0d)", row, t, ws);
+      else begin #1 `F_WIN_START = ws; rewin; wait_ready; win(row, f, 1, np); end
+    end
+  endtask
+
+  integer rows, f, k, r, v, nd, zq, zn, zc, zk, zcross = 0; reg [39:0] zt;
+  integer lw, lr, lofs, lq, lc; integer lt [0:4];
+  task stop_on_bad; begin if (bad != 0) begin $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end end endtask   // a failing run (damage) ends at its row group
+  initial begin
+    if (!$value$plusargs("rows=%h", rows)) rows = 'hffff;
+    for (i = 0; i < 4; i = i + 1) hist[i] = 0;
+    for (i = 0; i < 65536; i = i + 1) mem[i] = 0;
+    repeat (20) @(posedge clk);
+    // N: the first run take after the start, before any DONE: NEWER_THAN answered none, the readout retries, READY at the first DONE
+    #1 `F_RUN = 1; `F_DEPTH = 1000; `F_WIN_START = 10; `F_WIN_LEN = 600; `F_ZIP = 1; `RF_PRE_LEN = 1500; `RF_POST_LEN = 1500;
+    arm_cmd; req; wait_ready;
+    fail("N no none before the first DONE", nnone == 0); fail("N kind / mark", last_kind != 1 || !got_mark);
+    if (rows & 1) begin chk_len("N"); win("N", 0, 1, 100); end
+    rel; repeat (3) @(posedge clk);
+    if (rows & 1) begin
+      // A: run takes per fmt (NEWER_THAN + mark), take_len, 300 points per channel; release -> 0x3B 0
+      for (f = 0; f < 3; f = f + 1) begin
+        set_fmt(f); arm_cmd; wait_done(2); r = nrel;
+        req; wait_ready;
+        fail("A kind (NEWER_THAN while running)", last_kind != 1); fail("A no mark at a run-mode 0x58", !got_mark);
+        fail("A fmt of the record", tinfo[66:65] != f);
+        chk_len("A"); win("A", f, 1, 300);
+        rel; repeat (3) @(posedge clk);
+        fail("A 0x3B after the release", ready); fail("A releases", nrel != r + 1);
+        $display("INFO A fmt %0d ok %0d bad %0d", f, ok, bad);
+      end
+      // A2: SINGLE, odd start: the first sample sits mid-word
+      set_fmt(1); arm_cmd; wait_done(2); #1 `F_WIN_START = 11; req; wait_ready; win("A2", 1, 1, 200); rel; #1 `F_WIN_START = 10;
+      $display("INFO A2 ok %0d bad %0d", ok, bad);
+    end
+    stop_on_bad;
+    if (rows & 2) begin
+      // B: hold (RUN 0, no record ends): DONE_ELSE_FILLING, no mark; ZIP 3 / 5 DUAL, ZIP 10 SINGLE, ZIP 5 PEAK
+      for (f = 0; f < 3; f = f + 1) begin
+        defaults; set_fmt(f); arm_cmd; wait_done(2); #1 `F_RUN = 0; repeat (10) @(posedge clk);
+        for (k = 0; k < (f == 0 ? 2 : 1); k = k + 1) begin
+          #1 `F_ZIP = f == 1 ? 10 : (k ? 5 : 3);
+          req; wait_ready;
+          fail("B kind (DONE_ELSE_FILLING in hold)", last_kind != 3); fail("B mark in hold", got_mark);
+          win("B", f, `F_ZIP, 200); rel;
+        end
+        $display("INFO B fmt %0d ok %0d bad %0d", f, ok, bad);
+      end
+    end
+    stop_on_bad;
+    if (rows & 4) begin
+      // E: scan (scan applied at the next start): FILLING take, no mark, take_len = the length so far; the stream
+      // pauses at the take (the window of a filling record must not move under the reads); E1: a young FILLING record
+      defaults; #1 `F_SCAN = 1; arm_cmd; repeat (6000) @(posedge clk);
+      for (k = 0; k < 2; k = k + 1) begin
+        if (k) begin arm_cmd; repeat (200) @(posedge clk); end
+        #1 freeze_on_take = 1; req; wait_ready;
+        fail("E kind (FILLING in scan)", last_kind != 2); fail("E mark in scan", got_mark);
+        chk_len("E"); win("E", 0, 1, 100);
+        rel; repeat (3) @(posedge clk); chk_len("E held");
+        #1 freeze = 0; freeze_on_take = 0;
+        $display("INFO E%0d length %0d ok %0d bad %0d", k, tinfo[64:48], ok, bad);
+      end
+      // E3: run take without trigger events: nones and retries, never FILLING, mark; READY once events resume
+      defaults; #1 evblk = 1; repeat (4000) @(posedge clk); arm_cmd; nk2 = 0; k = nnone;
+      req; repeat (20000) @(posedge clk); #1;
+      fail("E3 READY without a DONE", ready); fail("E3 no retry", nnone < k + 2);
+      #1 evblk = 0; wait_ready;
+      fail("E3 kind", nk2 != 0 || last_kind != 1); fail("E3 no mark", !got_mark);
+      win("E3", 0, 1, 100); rel;
+      // SH: run + a held SINGLE sweep (0x31 sweep 2, the recorder's single_hold): hold take DONE_ELSE_FILLING, no mark;
+      // the sweep back to AUTO + ARM: NEWER_THAN + mark again
+      defaults; #1 `RF_TRIG_SWEEP = 2; arm_cmd; k = 0;
+      while (!rsh && k < 100000) begin @(posedge clk) #1; k = k + 1; end
+      fail("SH no single_hold", !rsh);
+      req; wait_ready;
+      fail("SH kind (run + single_hold)", last_kind != 3); fail("SH mark with single_hold", got_mark);
+      win("SH", 0, 1, 100); rel; repeat (3) @(posedge clk);
+      #1 `RF_TRIG_SWEEP = 0; arm_cmd; wait_done(1); req; wait_ready;
+      fail("SH after: NEWER_THAN + mark", last_kind != 1 || !got_mark); rel;
+      $display("INFO E / SH ok %0d bad %0d", ok, bad);
+    end
+    stop_on_bad;
+    if (rows & 8) begin
+      // F: deep DUAL record (depth 32000 > a slot: one record over the store); windows across store byte 0x8000 and the wrap
+      defaults; #1 `F_DEPTH = 32000; `RF_PRE_LEN = 30000; `RF_POST_LEN = 10000; arm_cmd; wait_done(1);
+      req; wait_ready; fail("F not a deep record", !tinfo[83]); chk_len("F"); win("F", 0, 1, 100);
+      xwin("F8K", 0, 16384, 100); xwin("Fwr", 0, 32768, 100); rel; repeat (3) @(posedge clk);
+      $display("INFO F deep start %0d len %0d ok %0d bad %0d", tinfo[47:32], tinfo[64:48], ok, bad);
+      // FS: the deep record cut mid-post by a stop request (0x2D 1, then RUN 0): short != 0, take_short = short, the
+      // window placed from the nominal end start + length + short; release 0x2D 0 with RUN 1
+      arm_cmd; k = nev; while (nev == k) @(posedge clk); repeat (3000) @(posedge clk);
+      #1 `RF_STOP_REQ = 1; @(posedge clk) #1 `F_RUN = 0; k = 0;
+      while (stopped !== 1'b1 && k < 4000) begin @(posedge clk) #1; k = k + 1; end
+      repeat (100) @(posedge clk);
+      req; wait_ready;
+      fail("FS not a deep record", !tinfo[83]); fail("FS no short (record not cut)", tinfo[99:84] == 0);
+      chk_len("FS"); fail("FS take_short != info short", take_short !== tinfo[99:84]);
+      win("FS", 0, 1, 100); rel; repeat (3) @(posedge clk);
+      $display("INFO FS short %0d ok %0d bad %0d", tinfo[99:84], ok, bad);
+      #1 `RF_STOP_REQ = 0; `F_RUN = 1;
+      // G: SINGLE depth 0 = 65536 samples: a deep record over the whole store (32768 elements), windows across
+      // sample 32768 (byte 0x8000) and the store wrap 65535 -> 0
+      defaults; set_fmt(1); #1 `F_DEPTH = 0; `RF_PRE_LEN = 66000; `RF_POST_LEN = 4000; arm_cmd; wait_done(1);
+      req; wait_ready; fail("G not a deep record", !tinfo[83]); fail("G length", tinfo[64:48] != 32768);
+      chk_len("G"); win("G", 1, 1, 100); xwin("G32K", 1, 32768, 100); xwin("Gwr", 1, 65536, 100); rel;
+      $display("INFO F / FS / G ok %0d bad %0d", ok, bad);
+    end
+    stop_on_bad;
+    if (rows & 16) begin
+      // RW: a run take READY; new window rows (start 500, ZIP 3, 400 points) + 0x5B: READY drops at once and returns
+      // with that window on the SAME record (no take, no mark, take_len kept); 0x5B back; release; 0x5B unclaimed: nothing
+      defaults; req; wait_ready; fail("RW no mark", !got_mark); win("RW", 0, 1, 100);
+      k = ntake; r = nrel;
+      #1 `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 400;
+      rewin; #1; fail("RW 0x3B still 1 after 0x5B", ready);
+      wait_ready; fail("RW 0x5B took or marked", ntake != k || got_mark); chk_len("RW"); win("RW3", 0, 3, 200);
+      #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 600; rewin; wait_ready; win("RW1", 0, 1, 100);
+      fail("RW second 0x5B took", ntake != k);
+      rel; repeat (3) @(posedge clk); #1; fail("RW release", ready || nrel != r + 1);
+      rewin; repeat (20000) @(posedge clk); #1; fail("RW 0x5B without a claim acted", ready || ntake != k);
+      $display("INFO RW ok %0d bad %0d", ok, bad);
+      // RC: each claim clear term ends the re-window (hold: the take is answered at once). 0x5B in the clock after
+      // cmd_arm / cmd_run_hold, and after an arm in the take_q clock (host_drop_q meets the ack): READY stays 1, no take
+      #1 `F_RUN = 0; repeat (10) @(posedge clk);
+      for (f = 0; f < 2; f = f + 1) begin
+        req; wait_ready; k = ntake;
+        @(posedge clk) #1 if (f == 0) cmd[`C_CMD_ARM] = 1; else cmd[`C_CMD_RUN_HOLD] = 1;
+        @(posedge clk) #1 cmd[`C_CMD_ARM] = 0; cmd[`C_CMD_RUN_HOLD] = 0; cmd[`C_CMD_REWINDOW] = 1;
+        @(posedge clk) #1 cmd[`C_CMD_REWINDOW] = 0;
+        repeat (3) @(posedge clk); #1;
+        if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B right after cmd %0d acted: 0x3B %0d, %0d takes", f, ready, ntake - k); end
+        else ok = ok + 1;
+        rel; repeat (3) @(posedge clk);
+      end
+      req; @(posedge clk) #1 cmd[`C_CMD_ARM] = 1;
+      @(posedge clk) #1 cmd[`C_CMD_ARM] = 0;
+      wait_ready; k = ntake;
+      rewin; repeat (3) @(posedge clk); #1;
+      if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B after an arm in the take_q clock acted: 0x3B %0d, %0d takes", ready, ntake - k); end
+      else ok = ok + 1;
+      rel; repeat (3) @(posedge clk);
+      // RC: 0x5B while a second 0x58 retries on none (run, no trigger events: no newer DONE) does nothing
+      #1 `F_RUN = 1; arm_cmd; req; wait_ready; #1 evblk = 1; repeat (8000) @(posedge clk);
+      nd = ndone; k = nnone; req; repeat (10) @(posedge clk);
+      rewin; repeat (20000) @(posedge clk); #1;
+      if (ready || nnone == k || ndone != nd) begin bad = bad + 1;
+        $display("BAD RC 0x5B during a second 0x58 acted: 0x3B %0d, nones %0d, DONE %0d", ready, nnone - k, ndone - nd); end
+      else ok = ok + 1;
+      #1 evblk = 0; wait_ready; rel; repeat (3) @(posedge clk);
+      $display("INFO RC ok %0d bad %0d", ok, bad);
+      // RR: a re-window / a release in the ack clock (T2) and in the info_due clock (T3) of a real run take of record B
+      // (record A taken before: r_* = A). v 0: re-window in T3 -> the new window of B; v 1: in T2 (no claim yet) ->
+      // dropped, the take's window of B; v 2 / 3: release in T3 / T2 -> no READY, one release, a later 0x5B does
+      // nothing, a plain take works
+      for (v = 0; v < 4; v = v + 1) begin
+        defaults; req; wait_ready; win("RRa", 0, 1, 20); rel; repeat (3) @(posedge clk);
+        r = nrel; req;
+        while (!(rack && !rnone)) @(posedge clk) #1;               // T2
+        if (v == 0 || v == 2) @(posedge clk) #1;                   // T3
+        `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 400;
+        if (v < 2) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_RELEASE] = 1;
+        @(posedge clk) #1 cmd[`C_CMD_REWINDOW] = 0; cmd[`C_CMD_RELEASE] = 0;
+        if (v < 2) begin
+          wait_ready;
+          if (v == 0) win("RR0", 0, 3, 100);
+          else begin #1 `F_WIN_START = 10; `F_ZIP = 1; win("RR1", 0, 1, 100); end
+          rel; repeat (3) @(posedge clk);
+        end else begin
+          repeat (3000) @(posedge clk); #1;
+          if (ready || nrel != r + 1) begin bad = bad + 1; $display("BAD RR v %0d release: 0x3B %0d, %0d releases", v, ready, nrel - r); end
+          else ok = ok + 1;
+          k = ntake; rewin; repeat (3000) @(posedge clk); #1;
+          if (ready || ntake != k) begin bad = bad + 1; $display("BAD RR v %0d 0x5B after the release acted", v); end else ok = ok + 1;
+          req; wait_ready; win("RRp", 0, 3, 100); rel; repeat (3) @(posedge clk);
+        end
+        $display("INFO RR v %0d ok %0d bad %0d", v, ok, bad);
+      end
+    end
+    stop_on_bad;
+    if (rows & 32) begin
+      // Z: segmented memory per fmt and n = 1..4; NORMAL sweep, every segment overfilled (record = the ring), depth = the ring
+      for (zq = 0; zq < 3; zq = zq + 1)
+        for (zn = 1; zn <= 4; zn = zn + 1) begin
+          zc = 1 << zn;
+          defaults; set_fmt(zq); #1 `RF_TRIG_SWEEP = 1; `RF_SEG_LOG2 = zn; `RF_POST_LEN = 100;
+          `RF_PRE_LEN = zq == 1 ? (65536 >> zn) + 400 : (32768 >> zn) + 200;   // > the ring's elements (SINGLE: samples, 2 per element)
+          `F_DEPTH = zq == 1 ? (65536 >> zn) : (32768 >> zn); `F_WIN_START = 0; `F_WIN_LEN = 64;
+          // run take mid-sequence (seg_count = 2^n / 2, RUN 1, not held): NEWER_THAN = the newest segment, idx seg_count - 1 = 2^n / 2 - 1
+          // (the readout's take is a hold take once the sequence ends held: single_hold, rows Zh)
+          arm_cmd; k = 0;
+          while (seg_count != zc / 2 && k < 2000000) begin @(posedge clk) #1; k = k + 1; end
+          req; wait_ready;
+          if (last_kind != 1 || !got_mark || tlog != zn || tidx != zc / 2 - 1) begin bad = bad + 1;
+            $display("BAD Zr fmt %0d n %0d run take kind %0d mark %0d log %0d idx %0d", zq, zn, last_kind, got_mark, tlog, tidx); end else ok = ok + 1;
+          win("Zr", zq, 1, 32); rel; k = 0;
+          while ((seg_count != zc || stopped !== 1'b1) && k < 2000000) begin @(posedge clk) #1; k = k + 1; end
+          fail("Z sequence did not end held", seg_count != zc || stopped !== 1'b1);
+          #1 `F_RUN = 0; zt = 0;
+          for (zk = 0; zk < zc; zk = zk + 1) begin
+            #1 `F_WIN_START = 0; `F_SEG_SEL = zk; req; wait_ready;
+            if (last_kind != 3 || tlog != zn || tidx != zk) begin bad = bad + 1;
+              $display("BAD Zh fmt %0d n %0d seg %0d hold take kind %0d log %0d idx %0d", zq, zn, zk, last_kind, tlog, tidx); end else ok = ok + 1;
+            if (seg_time !== rstime || (zk == 0 ? rstime != 0 : rstime <= zt)) begin bad = bad + 1;
+              $display("BAD Zt fmt %0d n %0d seg %0d seg_time %0d recorder %0d previous %0d", zq, zn, zk, seg_time, rstime, zt); end else ok = ok + 1;
+            zt = rstime;
+            win("Zh", zq, 1, 16);
+            xwin("Zx", zq, scap(zq), 64); if (`F_WIN_START != 0) zcross = zcross + 1;
+            rel; repeat (3) @(posedge clk);
+          end
+          if (zn < 4) begin
+            #1 `F_SEG_SEL = zc; k = nnone; req; repeat (3000) @(posedge clk); #1;
+            fail("Z seg_sel = 2^n answered", ready || nnone == k);
+            #1 `F_SEG_SEL = 0; wait_ready; fail("Z seg_sel back to 0", tidx != 0); rel; repeat (3) @(posedge clk);
+          end
+          $display("INFO Z fmt %0d n %0d crossed %0d ok %0d bad %0d", zq, zn, zcross, ok, bad);
+        end
+      fail("Z windows across the ring end", zcross < 30);
+    end
+    stop_on_bad;
+    if (rows & 64) begin
+      // L (NEXT-IMAGE D3b): SINGLE records triggered on pair sample elane, full-depth window (win_start 0, win_len =
+      // depth), pre / post as the MCU's centred record (N/2 + 15, N/2 + 17): v 0 / 1 slot record depth 4096 (ring 32768
+      // samples) lane 0 / 1; v 2 / 3 deep record depth 0 = 65536 samples = the ring (ring full) lane 0 / 1; v 4 segment 1
+      // of n = 2 (ring 16384 samples, hold take: the segment table's lane) depth 4096 lane 1. Checks: the record answers
+      // the lane; every window sample = the mirror at the model's position (chkr); the window lies inside the written
+      // record (start offset from the record start + depth <= 2 x length: no sample before its start, none after its
+      // end); the trigger sample 2 x trig_elem + lane sits at ONE window index: v 1 = v 4 = v 0 = 2017 (MCU
+      // Acq::trig_sample 4096 - 2 x (1032 + POST_ADD + 1) = 2016, + 1: NEXT-IMAGE D5), v 3 = v 2 + 1 (ring full: the
+      // lane-blind pair-aligned window, the record-end case)
+      for (v = 0; v < 5; v = v + 1) begin
+        defaults; set_fmt(1); elane = v == 4 ? 1 : v % 2;
+        #1 `F_DEPTH = (v == 2 || v == 3) ? 0 : 4096; `F_WIN_START = 0; `F_WIN_LEN = (v == 2 || v == 3) ? 65535 : 4096;
+        `RF_PRE_LEN = (v == 2 || v == 3) ? 32783 : 2063; `RF_POST_LEN = (v == 2 || v == 3) ? 32785 : 2065;
+        if (v == 4) begin
+          `RF_TRIG_SWEEP = 1; `RF_SEG_LOG2 = 2; arm_cmd; k = 0;
+          while ((seg_count != 4 || stopped !== 1'b1) && k < 2000000) begin @(posedge clk) #1; k = k + 1; end
+          fail("L v 4 sequence did not end held", seg_count != 4 || stopped !== 1'b1);
+          #1 `F_RUN = 0; `F_SEG_SEL = 1;
+        end else begin arm_cmd; wait_done(1); end
+        req; wait_ready;
+        lw = `F_DEPTH == 0 ? 65536 : `F_DEPTH; lr = scap(1);
+        if (tinfo[100] !== elane) begin bad = bad + 1; $display("BAD L v %0d record lane %0d exp %0d", v, tinfo[100], elane); end
+        else ok = ok + 1;
+        fail("L record geometry (slot / deep / segment 1 of n 2)", (v == 2 || v == 3) ? !tinfo[83] :
+             (v == 4 ? (tlog != 2 || tidx != 1) : (tinfo[83] || tlog != 0)));
+        e0 = first(1, 0);
+        lofs = ((e0 - 2 * tinfo[47:32]) % lr + lr) % lr;
+        if (lofs + lw > 2 * tinfo[64:48]) begin bad = bad + 1;
+          $display("BAD L v %0d window outside the record: start offset %0d + depth %0d > %0d record samples", v, lofs, lw, 2 * tinfo[64:48]); end
+        else ok = ok + 1;
+        lt[v] = ((2 * tinfo[31:16] + elane - e0) % lr + lr) % lr;
+        for (lq = 0; lq < lw; lq = lq + 1)
+          for (lc = 0; lc < 2; lc = lc + 1) begin rdq(lc); chkr("L", lc, smp(1, lc, e0, lq), lq); end
+        rel; repeat (3) @(posedge clk);
+        $display("INFO L v %0d lane %0d trigger index %0d window offset %0d of %0d ok %0d bad %0d", v, elane, lt[v], lofs,
+                 2 * tinfo[64:48], ok, bad);
+      end
+      #1 elane = 0;
+      if (lt[0] != 2017 || lt[1] != lt[0] || lt[4] != lt[0] || lt[3] != lt[2] + 1) begin bad = bad + 1;
+        $display("BAD L trigger index: slot lane 0 %0d (exp 2017) lane 1 %0d, segment lane 1 %0d, deep lane 0 %0d lane 1 %0d (exp + 1)",
+                 lt[0], lt[1], lt[4], lt[2], lt[3]); end
+      else ok = ok + 1;
+    end
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
+    $finish;
+  end
+endmodule

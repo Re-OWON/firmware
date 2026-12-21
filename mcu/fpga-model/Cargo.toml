@@ -1,0 +1,9 @@
+[package]
+name = "fpga-model"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Host-only recording FPGA register model of the HDS307S app (`regs::Bus`): checks every access against the generated row kinds (regs::ROW_KIND) and answers through pluggable row behaviours. Dev-dependency of host tests only, never a fw dependency. Host tests: cargo test -p fpga-model --target x86_64-unknown-linux-gnu"
+
+[dependencies]
+regs = { path = "../regs" }

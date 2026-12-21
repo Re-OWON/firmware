@@ -1,0 +1,81 @@
+//! Model and pure analysis of the HDS307S app, no bus access, no row address (it depends on the generated table `regs` for packed register
+//! words and values, used only as the field packers `regs::gen_mode` / `fe_ch` / `ser_cfg` (mcu_arch check 3), and not on fpgamap, so `Bus` is not in reach); `no_std`, host-testable.
+//! The bus sequences that drive these models are in fpgamap.
+//! Host tests (cwd `mcu/`): `cargo test -p scope-core --target x86_64-unknown-linux-gnu`.
+#![cfg_attr(not(test), no_std)]
+// Arm DSP intrinsics (fft_mcu::rotate: SMUAD / SMUSDX); the module `core::arch::arm` is gated by the NEON feature.
+#![cfg_attr(target_arch = "arm", feature(stdarch_arm_dsp, stdarch_arm_neon_intrinsics))]
+
+// the test helpers behind `test-support` use `std` (Box::leak) when another crate's host tests enable the feature
+#[cfg(all(feature = "test-support", not(test)))]
+extern crate std;
+
+pub mod acq;
+pub mod acquire;
+pub mod autoset;
+pub mod bode;
+pub mod chan_math;
+pub mod crc;
+pub mod decode_can;
+pub mod decode_i2c;
+/// Held-record decode scheduler: the chunks the fw main loop reads into the decoder.
+pub mod decode_job;
+#[cfg(test)]
+mod decode_garbage_tests;
+pub mod decode_dmx;
+pub mod decode_edges;
+pub mod decode_modbus;
+pub mod decode_nec;
+pub mod decode_onewire;
+pub mod decode_lin;
+/// The one decode result list: 12 B entries of every protocol, 64 of them.
+pub mod decode_list;
+pub mod decode_table;
+pub mod decode_menu;
+pub mod decode_patterns;
+pub mod serial_rows;
+pub mod decode_spi;
+/// UART decode of a held record (design.md 3.13): pure, chunked input, into the job's 64-entry list.
+pub mod decode_uart;
+pub mod fe;
+/// Generator output model (shape tables, register values, calibration record; the bus sequences are `fpgamap::gen`).
+pub mod gen;
+/// Generator modulation (sweep / AM / FM / burst settings and their pure maths; the bus writes are `fpgamap::gen`).
+pub mod gen_mod;
+/// Generator settings model (shape / frequency / levels at the load; the modulation is `gen_mod`).
+pub mod gen_settings;
+pub mod fft;
+pub mod fft_mcu;
+// the host f64 reference FFT (fpgamap's unit-vector test, the fft_ref example): host builds only, never in the fw
+#[cfg(any(test, feature = "test-support"))]
+pub mod fft_ref;
+pub mod fft_peaks;
+pub mod fft_view;
+pub mod hold;
+pub mod focus;
+pub mod instrument;
+pub mod key;
+pub mod interp;
+pub mod meas_stream;
+pub mod num;
+pub mod numfmt;
+pub mod phase;
+pub mod measure;
+pub mod readout;
+pub mod refwave;
+pub mod selfcal;
+/// The console `SHADOW` argument types `ShadowLoop` / `ShadowFft` (parsed by console, acted on by app + fw).
+pub mod shadow_args;
+pub mod spans;
+pub mod start;
+pub mod take;
+pub mod tone;
+pub mod trig_align;
+pub mod user;
+pub mod wave_math;
+pub mod window;
+
+// Current meas_stream.rs / fft_mcu.rs against recorded outputs of their earlier versions (tests/vectors/d7f_*.txt);
+// test builds only.
+#[cfg(test)]
+mod d7f_vectors;

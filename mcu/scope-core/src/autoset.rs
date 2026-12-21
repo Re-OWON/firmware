@@ -1,0 +1,462 @@
+//! The AUTO key (HDS300 manual 'Display unknown signals using automatic Settings': "optimizes position, range,
+//! timebase, and trigger"). Own design (the stock function, not a copy of its code). A bounded multi-pass loop: the app applies
+//! a Setup, waits for settled measure results (measure.rs, per channel), calls `Autoset::step`, and repeats until Done.
+//!
+//! Per pass:
+//! - vertical (each channel that is on): clipped -> range +2 (x4..x5) and measure again; otherwise the smallest range
+//!   where the signal is at most TARGET_DIV divisions tall, position = the signal mean at screen centre (clamped);
+//!   a flat channel (p2p < FLAT_CODES) keeps its range and gets its mean centred;
+//! - trigger: source = the on channel with edges, then the tallest in divisions, rising, Auto, level = that channel's mean,
+//!   trigger time at screen centre, DC level mode;
+//! - timebase from the trigger source's period: the fastest timebase that shows >= MIN_PERIODS periods on the screen;
+//!   no period (no edges, flat or not: a slow signal looks flat in a short record) -> timebase x10 slower up to
+//!   TB_NO_EDGE_MAX, then the default; done when a pass changes nothing or after MAX_PASSES.
+
+use crate::acq::{tb_ns, Slope, TIMEBASES};
+use crate::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};
+use crate::start::Setup;
+use crate::acq::Sweep;
+
+/// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
+pub const TARGET_DIV: u64 = 5;
+/// Below this peak-to-peak (codes) a channel counts as flat (noise is ~2 codes).
+pub const FLAT_CODES: u8 = 8;
+/// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at +119 / -120 (unit
+/// measured on both channels), not at the ADC's -128..127: 120 never flagged the top rail. 2 codes margin, still above the
+/// +-100 px screen edge a fitted signal stays inside.
+pub const CLIP_CODE: i8 = 117;
+/// At least this many periods across the 12 screen divisions.
+pub const MIN_PERIODS: u64 = 2;
+/// No-edge search stops here (tb index; 100 ms/div).
+pub const TB_NO_EDGE_MAX: u8 = 22;
+/// Upper bound of passes (each pass = one restart + settle in the app).
+pub const MAX_PASSES: u8 = 12;
+/// Timebase when no period is found (1 ms/div).
+pub const TB_DEFAULT: u8 = 16;
+
+/// The level results of one channel measure that the autoset and the self-cal both judge (`clipped`, `flat`); the
+/// mean is relative to the reference the producer names (autoset: the GND marker; self-cal: the screen centre).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelSample {
+    /// Mean in milli-codes.
+    pub mean_milli_code: i32,
+    /// Peak-to-peak in codes (record max - min, meas_stream::LevelResult::pkpk).
+    pub p2p: u8,
+    /// Top / base level (signed codes; clipping check).
+    pub top: i8,
+    pub base: i8,
+}
+
+impl LevelSample {
+    /// A level at or beyond CLIP_CODE on either side.
+    pub fn clipped(&self) -> bool {
+        self.top >= CLIP_CODE || self.base <= -CLIP_CODE
+    }
+
+    /// No signal: p2p below FLAT_CODES.
+    pub fn flat(&self) -> bool {
+        self.p2p < FLAT_CODES
+    }
+}
+
+/// One channel's settled measure results at the Setup the pass ran with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChMeas {
+    /// The levels, the mean relative to the GND marker in milli-codes (measure::Update::mean_gnd_milli_code).
+    pub level: LevelSample,
+    /// Period (measure::period_ps at the pass's sample rate), None = no edges.
+    pub period_ps: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Apply this Setup, let the measures settle, call `step` again.
+    Again(Setup),
+    /// Final Setup (apply it; autoset ends).
+    Done(Setup),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Autoset {
+    pass: u8,
+}
+
+impl Autoset {
+    pub fn new() -> Autoset {
+        Autoset { pass: 0 }
+    }
+
+    /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records without a trigger).
+    pub fn begin(user: &Setup) -> Setup {
+        let mut s = *user;
+        s.sweep = Sweep::Auto;
+        s.h_pos_ps = 0;
+        // A slow user timebase would make the first pass wait minutes; the no-edge search goes slower.
+        s.tb = s.tb.min(TB_DEFAULT);
+        s
+    }
+
+    /// One pass: `s` = the Setup the measures `m` were taken with (None = channel off / no result).
+    pub fn step(&mut self, s: &Setup, m: [Option<ChMeas>; 2]) -> Step {
+        self.pass += 1;
+        let mut n = *s;
+        let mut again = false;
+        // V/div of channel `c`'s range when `m` was taken
+        let old_vdiv = |c: usize| vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)) as u64;
+        for c in 0..2 {
+            let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
+            let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
+            if cm.level.clipped() && range < RANGE_MAX {
+                n.ch[c].range = (range + 2).min(RANGE_MAX);
+                n.ch[c].pos = 0;
+                again = true;
+                continue;
+            }
+            let vdiv = old_vdiv(c);
+            // The range also keeps the offset on screen (else small AC on a large DC oscillates).
+            let mean_uv = (cm.level.mean_milli_code as i64).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
+            let vpp_uv = cm.level.p2p as u64 * vdiv / PX_PER_DIV as u64;
+            // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to the offset's
+            // range (a small ripple on a rail shows up there and is fitted next pass).
+            let at_gnd = (cm.level.mean_milli_code as i64).abs() < 2 * FLAT_CODES as i64 * 1000;
+            let new_range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) { range } else { fit_range(vpp_uv, mean_uv) };
+            n.ch[c].range = new_range;
+            n.ch[c].pos = centre_pos(cm.level.mean_milli_code, vdiv, vdiv_uv(new_range) as u64);
+            again |= new_range != range;
+        }
+        // Trigger source: a channel with edges (a period) first, then the taller signal in divisions at the new ranges;
+        // a tie keeps CH1.
+        let rank = |c: usize| {
+            m[c].filter(|cm| s.ch[c].on && !cm.level.flat()).map(|cm| {
+                (cm.period_ps.is_some(), cm.level.p2p as u64 * old_vdiv(c) / vdiv_uv(n.ch[c].range) as u64)
+            })
+        };
+        let src = match (rank(0), rank(1)) {
+            (Some(a), Some(b)) if b > a => 1,
+            (None, Some(_)) => 1,
+            (Some(_), _) => 0,
+            (None, None) => s.trig_source.min(1) as usize,
+        };
+        n.trig_source = src as u8;
+        n.slope = Slope::Rising;
+        n.sweep = Sweep::Auto;
+        n.trig_ac = false;
+        n.h_pos_ps = 0;
+        // Level = the source's mean, relative to its (new) GND marker: mean px at the new range = -pos (centred).
+        n.trig_level_px = match m[src] {
+            Some(cm) if s.ch[src].on => {
+                mean_px(cm.level.mean_milli_code, old_vdiv(src), vdiv_uv(n.ch[src].range) as u64) as i32
+            }
+            _ => 0,
+        };
+        // Timebase from the source's period (only once its range is final: a clipped/re-ranged pass measures again).
+        if !again {
+            if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
+                // `moves` = the timebase is fitted or still searching: a changed one measures again
+                let (tb, moves) = match cm.period_ps {
+                    Some(p) => (fit_tb(p), true),
+                    // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
+                    // square at 10 us/div shows one level), so flat and edge-less records both search slower.
+                    None if s.tb + 3 <= TB_NO_EDGE_MAX => (s.tb + 3, true),
+                    None => (TB_DEFAULT, false),
+                };
+                again = moves && tb != s.tb;
+                n.tb = tb;
+            }
+        }
+        if again && self.pass < MAX_PASSES {
+            Step::Again(n)
+        } else {
+            Step::Done(n)
+        }
+    }
+}
+
+/// Signal + offset room in divisions: POS_SPAN (3 div) of position + 4 div of half screen.
+pub const OFFSET_ROOM_DIV: u64 = (POS_SPAN / PX_PER_DIV) as u64 + 4;
+
+/// Whether a signal of `vpp_uv` around a mean of `mean_uv` (absolute, from GND) fits range `r`: at most TARGET_DIV
+/// divisions tall and its far edge within OFFSET_ROOM_DIV of GND (centred by the position, still on screen).
+pub fn fits(vpp_uv: u64, mean_uv: u64, r: u8) -> bool {
+    let vdiv = vdiv_uv(r) as u64;
+    vpp_uv <= TARGET_DIV * vdiv && mean_uv + vpp_uv / 2 <= OFFSET_ROOM_DIV * vdiv
+}
+
+/// Smallest range that `fits` (RANGE_MAX if none).
+pub fn fit_range(vpp_uv: u64, mean_uv: u64) -> u8 {
+    (RANGE_MIN..=RANGE_MAX).find(|&r| fits(vpp_uv, mean_uv, r)).unwrap_or(RANGE_MAX)
+}
+
+/// A mean of `mean_milli_code` (measured at `vdiv_old`) in screen px at `vdiv_new`, truncated.
+fn mean_px(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i64 {
+    mean_milli_code as i64 * vdiv_old as i64 / vdiv_new as i64 / 1000
+}
+
+/// Position (px of the GND marker) that puts a mean of `mean_milli_code` (measured at `vdiv_old`) at screen centre at
+/// `vdiv_new`, clamped to the position span.
+pub fn centre_pos(mean_milli_code: i32, vdiv_old: u64, vdiv_new: u64) -> i32 {
+    let px = mean_px(mean_milli_code, vdiv_old, vdiv_new);
+    (-px).clamp(-(POS_SPAN as i64), POS_SPAN as i64) as i32
+}
+
+/// Records a pass waits for after applying its Setup (the first may still hold the old setup, the second runs with
+/// the thresholds of the old range; the third is clean).
+pub const SETTLE_RECORDS: u64 = 3;
+/// Measure update period of the app (ms) the settle time adds once.
+pub const SETTLE_UPDATE_MS: u64 = 100;
+
+/// FPGA Auto sweep: a forced record only after 2^26 clocks at 125 MHz (0.537 s) without a trigger edge, + one auto
+/// tick (2^20 clocks, 8.4 ms) (fpga trigger.py timeout_bits 26 / tick_bits 20). A flat input has no edges, so until
+/// then the measure block holds the previous acquisition's results (seen: Self-cal judged the user's trace).
+pub const AUTO_TIMEOUT_MS: u64 = 550;
+
+/// Time (ms) a pass waits after applying `s` before it reads the measure results.
+pub fn settle_ms(s: &Setup) -> u32 {
+    let record_ms = s.acq().record_ms();
+    (SETTLE_RECORDS * record_ms.max(SETTLE_UPDATE_MS) + SETTLE_UPDATE_MS).min(u32::MAX as u64) as u32
+}
+
+/// Time (ms) after applying `s` until the measure results come from a record of `s` even on an edge-less input: the
+/// first record comes only after the FPGA auto timeout, then the settle records (an autoset
+/// pass on a flat input read the previous setup's results after `settle_ms` alone, 400 ms < AUTO_TIMEOUT_MS).
+pub fn fresh_ms(s: &Setup) -> u32 {
+    settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
+}
+
+/// The autoset input of one channel from its latest measure results at Setup `s`.
+pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
+    let l = &u.levels;
+    ChMeas {
+        level: LevelSample { mean_milli_code: u.mean_gnd_milli_code(s, ch), p2p: l.pkpk(), top: l.top, base: l.base },
+        period_ps: u.period_ps(s.acq().rate_milli_sps()),
+    }
+}
+
+/// Fastest timebase whose 12 divisions hold at least MIN_PERIODS periods of `period_ps`.
+pub fn fit_tb(period_ps: u64) -> u8 {
+    (0..TIMEBASES).find(|&tb| crate::window::DIVS as u64 * tb_ns(tb) * 1000 >= MIN_PERIODS * period_ps).unwrap_or(TIMEBASES - 1) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fe::VDIV_UV;
+
+    fn sine(p2p: u8, mean_mc: i32, period_ps: Option<u64>) -> ChMeas {
+        let half = (p2p / 2) as i8;
+        ChMeas { level: LevelSample { p2p, top: half, base: -half, mean_milli_code: mean_mc }, period_ps }
+    }
+
+    /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
+    /// rails measured on the device +119 / -120).
+    fn adc_view(s: &Setup, dc_uv: i64, vpp_uv: i64, period_ps: u64) -> ChMeas {
+        let vdiv = VDIV_UV[s.ch[0].range as usize] as i64;
+        let pos = s.ch[0].pos as i64;
+        let raw = |uv: i64| (uv * PX_PER_DIV as i64 / vdiv + pos).clamp(-120, 119);
+        let (top, base) = (raw(dc_uv + vpp_uv / 2), raw(dc_uv - vpp_uv / 2));
+        let mean_raw = (top + base) / 2;
+        ChMeas {
+            level: LevelSample {
+                p2p: (top - base) as u8,
+                top: top as i8,
+                base: base as i8,
+                mean_milli_code: ((mean_raw - pos) * 1000) as i32,
+            },
+            period_ps: (top - base >= FLAT_CODES as i64).then_some(period_ps),
+        }
+    }
+
+    #[test]
+    fn small_ac_on_large_dc_converges_on_screen() {
+        // 2 V DC + 0.4 Vpp at 1 V/div; 5 V rail + 1 Vpp ripple. Device: 1 Vpp on +1 V from 200 mV/div
+        // pos 0 (top at the +119 rail: was not 'clipped' with CLIP_CODE 120 -> ended at 200 mV/div off screen).
+        let r200 = VDIV_UV.iter().position(|&v| v == 200_000).unwrap() as u8;
+        let def = Setup::default().ch[0].range;
+        for (dc, vpp, r0) in [(2_000_000i64, 400_000i64, def), (5_000_000, 1_000_000, def), (1_000_000, 1_000_000, r200)] {
+            let mut a = Autoset::new();
+            let mut u = Setup::default();
+            u.ch[0].range = r0;
+            u.tb = fit_tb(1_000_000_000); // as on the unit: no timebase change gives the extra pass
+            let mut s = Autoset::begin(&u);
+            s.ch[1].on = false;
+            let mut done = None;
+            for _ in 0..MAX_PASSES {
+                let m = adc_view(&s, dc, vpp, 1_000_000_000);
+                match a.step(&s, [Some(m), None]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => {
+                        done = Some((n, a.pass));
+                        break;
+                    }
+                }
+            }
+            let (n, passes) = done.expect("bounded");
+            assert!(passes < MAX_PASSES, "dc {} hit MAX_PASSES", dc);
+            let v = adc_view(&n, dc, vpp, 1_000_000_000);
+            assert!(v.level.top < CLIP_CODE && v.level.base > -CLIP_CODE, "dc {} clipped {:?}", dc, v);
+            assert!(v.level.top <= 4 * PX_PER_DIV as i8 && v.level.base >= -4 * PX_PER_DIV as i8, "dc {} off screen {:?}", dc, v);
+            assert_eq!(n.tb, fit_tb(1_000_000_000), "dc {} passes {} {:?}", dc, passes, n.ch[0]);
+        }
+    }
+
+    #[test]
+    fn fw_glue_helpers() {
+        // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above GND; p2p = max - min.
+        let mut s = Setup::default();
+        s.ch[0].pos = 10;
+        let l = crate::meas_stream::LevelResult { n: 600, min: 10, max: 50, top: 50, base: 10, sum: 600 * 30, sq: 0, tone: None };
+        let u = crate::measure::Update { levels: l, timing: None, run_mean: None, stats: Default::default() };
+        let c = ch_meas(&u, &s, 0);
+        assert_eq!((c.level.p2p, c.level.top, c.level.base, c.level.mean_milli_code, c.period_ps), (40, 50, 10, 20_000, None));
+        // settle: never below 3 updates + 1, grows with the record time at slow timebases.
+        s.tb = 0;
+        assert_eq!(settle_ms(&s), 400);
+        let mut slow = s;
+        slow.tb = TB_NO_EDGE_MAX;
+        let rec = slow.acq().record_ms();
+        assert!(rec > SETTLE_UPDATE_MS);
+        assert_eq!(settle_ms(&slow) as u64, 3 * rec + SETTLE_UPDATE_MS);
+        // a pass reads only after a forced record of the new setup can have come (flat input)
+        assert_eq!(fresh_ms(&s), 400 + AUTO_TIMEOUT_MS as u32);
+        assert!(fresh_ms(&s) > 537 + 8, "past 2^26 + 2^20 clocks at 125 MHz");
+        assert_eq!(fresh_ms(&slow), settle_ms(&slow) + AUTO_TIMEOUT_MS as u32);
+    }
+
+    /// Autoset keeps the user's Acquisition (Peak stays Peak through begin and the passes).
+    #[test]
+    fn begin_keeps_the_users_peak() {
+        for peak in [false, true] {
+            let user = Setup { mode: if peak { crate::start::AcqMode::Peak } else { crate::start::AcqMode::Sample }, tb: 30, ..Setup::default() };
+            let s = Autoset::begin(&user);
+            assert_eq!(s.mode.is_peak(), peak);
+            let mut a = Autoset::new();
+            match a.step(&s, [None, None]) {
+                Step::Again(n) | Step::Done(n) => assert_eq!(n.mode.is_peak(), peak),
+            }
+        }
+    }
+
+    #[test]
+    fn helpers() {
+        // 2 Vpp -> 500 mV/div (4 div), 3 Vpp -> 1 V/div (5 div = 5 V >= 3 V; 500 mV x 5 = 2.5 V too small).
+        assert_eq!(VDIV_UV[fit_range(2_000_000, 0) as usize], 500_000);
+        assert_eq!(VDIV_UV[fit_range(3_000_000, 0) as usize], 1_000_000);
+        assert_eq!(fit_range(u64::MAX / 8, 0), RANGE_MAX);
+        assert_eq!(fit_range(0, 0), RANGE_MIN);
+        // 1 kHz (1 ms): 2 periods need 12 div >= 2 ms -> 200 us/div (12 x 200 us = 2.4 ms).
+        assert_eq!(crate::acq::TB_LABEL[fit_tb(1_000_000_000) as usize], "200us");
+        assert_eq!(fit_tb(1), 0);
+        // Mean +50 codes at 1 V/div, new 500 mV/div -> +100 px -> pos clamped to -75.
+        assert_eq!(centre_pos(50_000, 1_000_000, 500_000), -POS_SPAN);
+        assert_eq!(centre_pos(-20_000, 1_000_000, 1_000_000), 20);
+    }
+
+    #[test]
+    fn sine_1khz_2vpp_converges() {
+        let mut a = Autoset::new();
+        let mut s = Autoset::begin(&Setup::default());
+        s.ch[1].on = false;
+        // Pass 1 at 1 V/div: 2 Vpp = 50 codes, 1 kHz.
+        let Step::Again(n) = a.step(&s, [Some(sine(50, 0, Some(1_000_000_000))), None]) else { panic!("range changes") };
+        assert_eq!(VDIV_UV[n.ch[0].range as usize], 500_000);
+        assert_eq!(n.tb, s.tb, "timebase waits for the final range");
+        // Pass 2 at 500 mV/div: 100 codes.
+        let Step::Again(n2) = a.step(&n, [Some(sine(100, 0, Some(1_000_000_000))), None]) else { panic!("tb changes") };
+        assert_eq!(crate::acq::TB_LABEL[n2.tb as usize], "200us");
+        // Pass 3: nothing changes -> Done.
+        let Step::Done(f) = a.step(&n2, [Some(sine(100, 0, Some(1_000_000_000))), None]) else { panic!("done") };
+        assert_eq!((f.trig_source, f.slope, f.sweep, f.trig_level_px, f.h_pos_ps), (0, Slope::Rising, Sweep::Auto, 0, 0));
+        assert_eq!(f, n2);
+    }
+
+    #[test]
+    fn clipped_steps_up_and_offset_is_centred() {
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[0].range = 6; // 50 mV/div
+        let clip = ChMeas { level: LevelSample { p2p: 250, top: 127, base: -128, mean_milli_code: 0 }, period_ps: None };
+        let Step::Again(n) = a.step(&s, [Some(clip), None]) else { panic!() };
+        assert_eq!(n.ch[0].range, 8, "x4 up");
+        // At 200 mV/div (8 mV/code): 40 codes p2p = 320 mV with a +20-code mean (+160 mV).
+        let Step::Again(n2) = a.step(&n, [Some(sine(40, 20_000, Some(10_000_000))), None]) else { panic!() };
+        // 320 mVpp -> 100 mV/div (3.2 div); mean 160 mV = 40 px at 100 mV/div -> pos -40, level +40.
+        assert_eq!((VDIV_UV[n2.ch[0].range as usize], n2.ch[0].pos, n2.trig_level_px), (100_000, -40, 40));
+    }
+
+    #[test]
+    fn no_edges_searches_slower_then_default() {
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[1].on = false;
+        s.tb = 16;
+        let slow = sine(100, 0, None);
+        let Step::Again(n) = a.step(&s, [Some(slow), None]) else { panic!() };
+        assert_eq!(n.tb, 19);
+        let Step::Again(n) = a.step(&n, [Some(slow), None]) else { panic!() };
+        assert_eq!(n.tb, 22);
+        let Step::Done(f) = a.step(&n, [Some(slow), None]) else { panic!("search ends at TB_NO_EDGE_MAX") };
+        assert_eq!(f.tb, TB_DEFAULT);
+    }
+
+    #[test]
+    fn flat_record_at_a_fast_timebase_searches_slower() {
+        // Seen on the device: 200 Hz 400 mVpp square from a 20 kHz setup (10 us/div, 1 V/div): the pass record held one
+        // level (p2p 0, mean -5 codes); the old model kept 10 us/div and stopped.
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[1].on = false;
+        s.tb = 9;
+        let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else { panic!("flat searches") };
+        assert_eq!(n.tb, 12);
+        let Step::Again(n) = a.step(&n, [Some(sine(0, -5_000, None)), None]) else { panic!() };
+        assert_eq!(n.tb, 15);
+        let Step::Again(n) = a.step(&n, [Some(sine(10, 0, Some(5_000_000_000))), None]) else { panic!("edges: zoom") };
+        assert_eq!((n.tb, n.ch[0].range < s.ch[0].range), (15, true), "range first, timebase waits");
+        let (Step::Again(f) | Step::Done(f)) = a.step(&n, [Some(sine(100, 0, Some(5_000_000_000))), None]);
+        assert_eq!(f.tb, fit_tb(5_000_000_000), "edges found -> period fit");
+        let mut b = Autoset::new();
+        let mut g = s;
+        g.tb = TB_NO_EDGE_MAX;
+        let Step::Done(d) = b.step(&g, [Some(sine(0, 0, None)), None]) else { panic!("flat at the search end = done") };
+        assert_eq!(d.tb, TB_DEFAULT);
+    }
+
+    #[test]
+    fn flat_channel_keeps_range_and_source_follows_the_signal() {
+        let mut a = Autoset::new();
+        let s = Setup::default();
+        let flat = sine(2, -1_000, None);
+        let (Step::Again(f) | Step::Done(f)) = a.step(&s, [Some(flat), Some(sine(100, 0, Some(1_000_000_000)))]);
+        assert_eq!((f.ch[0].range, f.ch[0].pos, f.trig_source), (s.ch[0].range, 1, 1), "flat CH1: range kept, mean centred");
+    }
+
+    #[test]
+    fn source_is_the_channel_with_edges() {
+        let mut a = Autoset::new();
+        let s = Setup::default();
+        let r = a.step(&s, [Some(sine(20, 0, None)), Some(sine(100, 0, Some(1_000_000)))]);
+        let (Step::Again(n) | Step::Done(n)) = r;
+        assert_eq!(n.trig_source, 1);
+        assert_eq!(n.ch[0].range, s.ch[0].range - 2, "20 codes = 800 mV at 1 V/div -> 200 mV/div (4 div)");
+    }
+
+    #[test]
+    fn passes_are_bounded() {
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[1].on = false;
+        let mut done = false;
+        for i in 0..MAX_PASSES {
+            // Alternating periods: never stable.
+            let p = if i % 2 == 0 { 1_000_000 } else { 1_000_000_000 };
+            match a.step(&s, [Some(sine(100, 0, Some(p))), None]) {
+                Step::Again(n) => s = n,
+                Step::Done(_) => {
+                    done = true;
+                    break;
+                }
+            }
+        }
+        assert!(done, "Done by MAX_PASSES");
+    }
+}

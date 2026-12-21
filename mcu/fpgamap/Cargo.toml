@@ -1,0 +1,27 @@
+[package]
+name = "fpgamap"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, shadow step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
+
+[dependencies]
+libm = "0.2.16"
+regs = { path = "../regs" }
+scope-core = { path = "../scope-core" }
+# the span port test model is a register-model behaviour (span_port.rs); only with the `span-port-model` feature
+fpga-model = { path = "../fpga-model", optional = true }
+
+[dev-dependencies]
+fpga-model = { path = "../fpga-model" }
+scope-core = { path = "../scope-core", features = ["test-support"] }
+
+[features]
+# UI-FRESH: `glass::UI_PALETTE` (boot palette write + code colours) = the stock palette; default = Carbon. Set via ui/ui-stock.
+ui-stock = []
+# spans::upload's test model of the FPGA span port (span_port.rs, a fpga-model behaviour); enabled by the ui
+# dev-dependency, never in the fw (the fw build has no fpga-model)
+span-port-model = ["dep:fpga-model"]
+# the host side of the FRAME? / SCREENSHOT dumps (glass::frame_dump / shot_stream decoders + Collector, glass::lines parsers):
+# enabled by the host crate (uirender) and the ui dev-dependency, never in the fw
+host-collect = []

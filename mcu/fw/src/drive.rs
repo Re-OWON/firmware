@@ -1,0 +1,101 @@
+//! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
+//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = erase +
+//! program + read-back verify) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
+//! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
+//! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
+use crate::gpio::PortA;
+use crate::msc;
+use crate::spi_flash::{FlashError, SpiFlash};
+use fat::Sector;
+
+/// Why `lend` did not run the closure (files::NotLent).
+pub use files::NotLent;
+
+pub struct Drive<'a, 'b> {
+    flash: Option<&'a SpiFlash>,
+    port: &'a PortA,
+    kick: &'a mut dyn FnMut(),
+    /// None during a `lend` (the closure holds the block) and for the boot Drive (no MSC yet).
+    msc: Option<&'a mut msc::Disk<'b>>,
+    /// `medium_changed` while the MSC reference was out: reported when it comes back.
+    changed: bool,
+}
+
+impl<'a, 'b> Drive<'a, 'b> {
+    /// The main loop's Drive (main's locals, borrowed for the call).
+    pub fn new(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut(), msc: &'a mut msc::Disk<'b>) -> Self {
+        Drive { flash, port, kick, msc: Some(msc), changed: false }
+    }
+
+    /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block themselves): `lend` = Busy.
+    pub fn boot(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut()) -> Self {
+        Drive { flash, port, kick, msc: None, changed: false }
+    }
+
+    /// A flash passed its ID check at start (false: every file access notes "No drive").
+    pub fn present(&self) -> bool {
+        self.flash.is_some()
+    }
+
+    /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped (msc::Disk::lend).
+    pub fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
+        if self.flash.is_none() {
+            return Err(NotLent::NoDrive);
+        }
+        let msc = self.msc.take().ok_or(NotLent::Busy)?;
+        let r = msc.lend(|sector| f(self, sector));
+        if core::mem::take(&mut self.changed) {
+            msc.medium_changed();
+        }
+        self.msc = Some(msc);
+        r.ok_or(NotLent::Busy)
+    }
+
+    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
+    pub fn medium_changed(&mut self) {
+        match self.msc.as_deref_mut() {
+            Some(m) => m.medium_changed(),
+            None => self.changed = true,
+        }
+    }
+
+    /// Drop a half-done MSC transfer (msc::Disk::abort: power-off / reboot flush, the power goes anyway).
+    pub fn abort(&mut self) {
+        if let Some(m) = self.msc.as_deref_mut() {
+            m.abort();
+        }
+    }
+
+    /// msc::Disk::blocks_written (host block writes so far; 0 for the boot Drive).
+    pub fn blocks_written(&self) -> u32 {
+        self.msc.as_deref().map_or(0, |m| m.blocks_written)
+    }
+}
+
+/// The host-tested file saves (files crate) see the Drive through files::Lend (the inherent methods above).
+impl files::Lend for Drive<'_, '_> {
+    fn present(&self) -> bool {
+        Drive::present(self)
+    }
+    fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
+        Drive::lend(self, f)
+    }
+    fn medium_changed(&mut self) {
+        Drive::medium_changed(self)
+    }
+}
+
+impl fat::Disk for Drive<'_, '_> {
+    type Error = FlashError;
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), FlashError> {
+        let f = self.flash.ok_or(FlashError::NoDrive)?;
+        // Every fat walk is bounded; a long legal one (65536-entry directory) must not trip the watchdog.
+        (self.kick)();
+        f.read(self.port, addr, buf)
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), FlashError> {
+        let f = self.flash.ok_or(FlashError::NoDrive)?;
+        // write_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
+        f.write_sector(self.port, addr, data, self.kick)
+    }
+}

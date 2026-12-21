@@ -1,0 +1,92 @@
+//! Measure > Bode page 2 Export: the points of the finished (or stopped) sweep as BODE.CSV in the drive root: the header
+//! line `Frequency_Hz,Gain_dB`, then one line per point (Hz with 3 decimals, gain with 3 decimals, CRLF ended).
+//!
+//! Every line is exactly `ROW` bytes (right-padded with spaces before the CRLF, so a reader's number parse trims them):
+//! the file length is known before the first cluster (`Source::len`) and one cluster holds `LINES` lines. The gains are
+//! read from the Trend ring (hold::Hold::trend_points, oldest first; point k is the word k x `Sweep::cols`, every point
+//! fills that many columns) at each cluster, 0 B of copy. A gap point (the plot's bottom value, bode::PLOT_MDB.0: no
+//! tone found; a true gain at or below -60 dB reads the same, the plot clamps both) is a line with an empty gain field.
+//! A new Go during the export (the ring is rewritten), a released plot, or `fpgamap::csv::SAVE_DEADLINE_MS` ends the
+//! save early (file removed, note).
+use crate::export::{step, Export, Line, Rows};
+use crate::{Lend, Outcome, SECTOR};
+use core::fmt::Write;
+use fpgamap::bode::{Sweep, PLOT_MDB};
+use fpgamap::csv::fixed;
+use fpgamap::hold::Hold;
+
+pub const NAME: &str = "BODE.CSV";
+/// Bytes of one line (the header and the point lines).
+pub const ROW: usize = 32;
+const _: () = assert!(SECTOR as usize % ROW == 0);
+const HEADER: &str = "Frequency_Hz,Gain_dB";
+
+/// The export: its head is the points exported (Sweep::done_points at the request).
+pub type BodeCsvIo = Export<u16>;
+
+impl Default for BodeCsvIo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The line of point `k`: `milli` = its frequency (mHz), `mdb` = its ring value (None = no point in the ring). Hz
+/// right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `-0.500` .. `-59.999`, ` 20.000`.
+fn point_line(out: &mut [u8], milli: u64, mdb: Option<i32>) {
+    let mut l = Line::new(ROW);
+    let _ = (|| {
+        fixed(&mut l, milli as i64, 3, 3)?;
+        l.align_right(0, 12);
+        l.write_str(",")?;
+        if let Some(v) = mdb.filter(|&v| v > PLOT_MDB.0) {
+            fixed(&mut l, v as i64, 3, 3)?;
+            l.align_right(13, 9);
+        }
+        Ok::<(), core::fmt::Error>(())
+    })();
+    l.finish(false, out);
+}
+
+impl BodeCsvIo {
+    pub const fn new() -> Self {
+        Export::with_head(NAME, 0)
+    }
+
+    /// Start the export of the sweep's plot. The outcome at once when it cannot start: "Busy" (an export runs), "No data"
+    /// (no finished or stopped sweep whose plot the Trend ring still holds).
+    pub fn request(&mut self, sweep: &Sweep, hold: &Hold, ms: u32) -> Option<Outcome> {
+        let rows = sweep.done_points();
+        let refuse = if !self.idle() {
+            Some("Busy")
+        } else if rows == 0 || !hold.trend_owner() {
+            Some("No data")
+        } else {
+            self.head = rows;
+            None
+        };
+        self.start(ms, refuse)
+    }
+
+    /// One pass: the early-end checks (a new Go rewrites the ring, a released plot), then one skeleton step. Some = the
+    /// export ended.
+    pub fn poll<D: Lend>(&mut self, drive: &mut D, hold: &Hold, sweep: &Sweep, ms: u32) -> Option<Outcome> {
+        if self.idle() {
+            return None;
+        }
+        let end = self.overdue(ms).or_else(|| (self.save.holds() && (sweep.done_points() != self.head || !hold.trend_owner())).then_some("No data"));
+        // the gains are read from the Trend ring at each cluster, 0 B of copy
+        let cols = sweep.cols() as usize;
+        let line = &mut |r: usize, dst: &mut [u8]| {
+            if r == 0 {
+                let mut l = Line::new(ROW);
+                let _ = l.write_str(HEADER);
+                l.finish(false, dst);
+            } else {
+                let k = r - 1;
+                point_line(dst, sweep.freq_uhz_at(k as u16) / 1000, hold.trend_points().nth(k * cols));
+            }
+        };
+        let mut text = Rows { row: ROW, lines: 1 + self.head as usize, line };
+        step(&mut self.save, drive, ms, end, &mut text)
+    }
+}

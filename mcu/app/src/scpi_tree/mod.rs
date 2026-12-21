@@ -1,0 +1,209 @@
+//! The SCPI instrument tree: the stock command set (docs/16-usb-scpi 'Command table') on an instrument
+//! instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument plus safe borrows of
+//! the App and the fw's per-message `Facts`) and push their changes as `Op` tags (state payloads staged once per
+//! kind in `Pending`) in message order; a query reads
+//! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies the queue
+//! after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
+//!
+//! Formats (tool-facing replies of docs/16-usb-scpi kept, the rest not an exact stock copy; C printf notation):
+//! - CHn:SCALe '%.0e' V/div at the probe tip; a set picks the nearest range (log scale). CHn:OFFSet '%.2f' divisions.
+//! - HORizontal:SCALe '%.0e' s/div, nearest timebase on a set; HORizontal:OFFSet '%.2f' divisions (trigger right of
+//!   the centre = positive, HYPOTHESIS: stock sign unchecked).
+//! - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' (stock '0.00pV' for 0; ours '0.00V').
+//! - MEASurement:CHn:<item> '%.4e' in V / s / Hz; no value = 9.9e37 (SCPI NaN, own: stock prints a stale number).
+//! - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF | ohm.
+//!   FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test stimulus bypasses it (console Action::Gen).
+//!
+//! Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload (docs/16-usb-scpi row);
+//! FUNCtion:BUZZer (the app has no buzzer setting).
+//! - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : stock binary framing (4-byte LE length, no '\n'); see head_json,
+//!   screen_q.
+//! - DMM (docs/29-dmm key map; DMM mode with a running link, else -221 / no frame yet -241): CONFigure
+//!   RES|DIOD|CONT|CAP (query VOLT|CURR|RES|DIOD|CONT|CAP), CONFigure:VOLTage|CURRent DC|AC, REL ON|OFF (refused on AC /
+//!   held: -221), AUTo ON|OFF (OFF = one RANGE press to manual, own: stock errors), RANGe <name> (200MV | 2V..1000V |
+//!   200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that input; ON = auto range; own:
+//!   closed loop on the frames, dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm /
+//!   F (no reading / OL = 9.9e37).
+use core::cmp::Ordering;
+use core::fmt::{self, Write};
+use fpgamap::acq::{tb_ns, TB_LABEL, TIMEBASES};
+use crate::command::App;
+use crate::controls::{self, Means};
+use fpgamap::num::div_round;
+use fpgamap::fe::{vdiv_uv, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN};
+use fpgamap::window::SCREEN_POINTS;
+use fpgamap::measure::{self, Update, Value};
+use fpgamap::start::Setup;
+use fpgamap::user;
+use scpi::{cmp_pow10, system_error_next, Call, Common, Dec, Device, Error, Node, Param, Response};
+
+use ::dmm::{RangeGoal, Session, GOAL_PRESSES, GOAL_SETTLE_FRAMES};
+use fpgamap::gen_settings::{Field, GenSettings, Kind, ModMode};
+use ::dmm::{Func, Group, Plan, Reading, State, Target, Unit};
+use ui::menu::{self, Setting, SETTINGS};
+
+// ---- vocabularies (index = menu option order) ----
+
+/// The vocabulary word of menu setting `s` in `menu` (Menu::values order), an option past the vocabulary clamps to the last.
+fn vocab_word<'a>(menu: &[u8; SETTINGS], s: Setting, vocab: &[&'a str]) -> &'a str {
+    vocab[(menu[s as usize] as usize).min(vocab.len() - 1)]
+}
+
+const ON_OFF: &[&str] = &["ON", "OFF"];
+const OFF_ON: &[&str] = &["OFF", "ON"];
+const COUPLING: &[&str] = &["DC", "AC", "GND"];
+/// 1X, 10X, then the current probes by their mV/A scale (menu PROBE options).
+const PROBE: &[&str] = &["1X", "10X", "1MVA", "10MVA", "100MVA", "1000MVA"];
+const CH_SRC: &[&str] = &["CH1", "CH2"];
+const BACKLIGHT: &[&str] = &["30s", "60s", "120s", "Unlimited"];
+const AUTO_DIM: &[&str] = &["Off", "15s", "30s", "60s"];
+const MENU_TIME: &[&str] = &["5s", "10s", "20s", "30s", "60s"];
+const SHUTDOWN: &[&str] = &["10min", "30min", "60min", "Unlimited"];
+const MODES: &[&str] = &["OSC", "DMM", "AG"];
+const ACQ_TYPE: &[&str] = &["SAMPle", "PEAK", "HRES", "ETS"];
+/// `:ACQuire:LPASs` = the acquisition low-pass k (menu Low-pass options: Off, then the corners by the channel count).
+const ACQ_LPASS: &[&str] = &["OFF", "1", "2", "3", "4"];
+const DEPMEM: &[&str] = &["4K", "8K", "32K", "64K"];
+const TRIG_COUPLING: &[&str] = &["DC", "AC"];
+const SWEEP: &[&str] = &["AUTo", "NORMal", "SINGle"];
+/// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in fpgamap::gen::Arb::ALL order (stock names first,
+/// own names for the 8 arbs the stock app lacks), then FILE1..FILE8 (Type 16..23), then UART, LIN, CAN (Type 24..26).
+const FUNCTIONS: &[&str] = &[
+    "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
+    "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2",
+    // The file slots (Type ARB1..ARB8 = ARB1.CSV.. ARB8.CSV in the drive's root)
+    "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8",
+    // The serial test frames (Type UART, LIN, CAN = 24..26: decode_patterns uart_4b, LIN good, CAN good)
+    "UART", "LIN", "CAN",
+    // GEN-DC: Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
+    "DC",
+];
+const SHAPES: usize = 4;
+
+/// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean for ON/OFF.
+macro_rules! menu_node {
+    (@ $flag:expr, $kw:expr, $s:ident, $vocab:expr, $children:expr) => {
+        Node {
+            keyword: $kw,
+            // Cold (SCPI messages only; each inlines menu_set / menu_query): placed by fw/memory.x in the slow region, out of the fast-flash hot
+            // patterns (see fw/memory.x; the hot margin after the PEAK code)
+            set: Some({
+                fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+                    i.menu_set(Setting::$s, $vocab, $flag, call)
+                }
+                set
+            }),
+            query: Some({
+                fn query(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+                    i.menu_query(Setting::$s, $vocab, call, out)
+                }
+                query
+            }),
+            children: $children,
+        }
+    };
+    ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
+        menu_node!(@ false, $kw, $s, $vocab, $children)
+    };
+    ($kw:expr, $s:ident, $vocab:expr) => {
+        menu_node!(@ false, $kw, $s, $vocab, &[])
+    };
+}
+
+/// A menu setting with a two-word ON / OFF vocabulary (`ON_OFF` or `OFF_ON`): the set takes a boolean.
+macro_rules! menu_flag {
+    ($kw:expr, $s:ident, $vocab:expr) => {
+        menu_node!(@ true, $kw, $s, $vocab, &[])
+    };
+}
+
+macro_rules! node {
+    ($kw:expr, $set:expr, $query:expr) => {
+        Node { keyword: $kw, set: $set, query: $query, children: &[] }
+    };
+    ($kw:expr, $set:expr, $query:expr, $children:expr) => {
+        Node { keyword: $kw, set: $set, query: $query, children: $children }
+    };
+}
+
+/// A pure branch node: no set, no query, only children.
+macro_rules! branch {
+    ($kw:expr, $children:expr) => {
+        Node { keyword: $kw, set: None, query: None, children: $children }
+    };
+}
+
+
+mod model;
+mod numfmt;
+#[cfg(test)]
+mod dec_tests;
+mod scope;
+mod gen;
+mod dmm;
+mod screen;
+
+pub use model::*;
+pub(crate) use self::numfmt::*;
+use self::scope::*;
+use self::gen::*;
+use self::dmm::*;
+pub(crate) use self::screen::*;
+
+/// The root of the tree (docs/16-usb-scpi order).
+pub static TREE: [Node<Instrument>; 19] = [
+    branch!("CH1", &CH1),
+    branch!("CH2", &CH2),
+    branch!("HORizontal", &HORIZONTAL),
+    branch!("ACQuire", &ACQUIRE),
+    branch!("DATa", &DATA),
+    branch!("DECode", &DECODE),
+    branch!("TRIGger", &TRIGGER),
+    branch!("MEASurement", &MEASUREMENT),
+    node!("FUNCtion", Some(function_s), Some(function_q), &FUNCTION),
+    node!("CHANnel", Some(channel_s), Some(channel_q), &[]),
+    node!("DMM", Some(dmm_conf_s), Some(dmm_conf_q), &DMM_NODES),
+    node!("MODe", Some(mode_s), Some(mode_q)),
+    node!("MODel", None, Some(model_q)),
+    node!("AUToseton", Some(autoset_s), None),
+    node!("Selfcorrec", Some(selfcal_s), None),
+    branch!("SHUTdown", &SHUTDOWN_CHILDREN),
+    branch!("DISPlay", &DISPLAY),
+    node!("RUNNing", Some(running_s), Some(running_q)),
+    branch!("SYSTem", &SYSTEM),
+];
+
+#[cfg(test)]
+pub(crate) mod fmt_test {
+    pub(crate) use super::{eng3, eng_sig, fixed, sci};
+}
+
+/// Drift test: a SCPI vocabulary that repeats the menu's option labels (own casing, so not derived from them) must keep
+/// the menu setting's option count.
+#[cfg(test)]
+mod vocab_tests {
+    use super::*;
+
+    #[test]
+    fn vocabulary_length_is_the_menu_option_count() {
+        let max = menu::value_max();
+        for (s, vocab) in [
+            (Setting::BacklightTime, BACKLIGHT),
+            (Setting::MenuTime, MENU_TIME),
+            (Setting::AutoDim, AUTO_DIM),
+            (Setting::ShutdownTime, SHUTDOWN),
+            (Setting::RecordLength, DEPMEM),
+            (Setting::Acquisition, ACQ_TYPE),
+            (Setting::AcqLowPass, ACQ_LPASS),
+            (Setting::Ch1Coupling, COUPLING),
+            (Setting::Ch1Probe, PROBE),
+            (Setting::TriggerSource, CH_SRC),
+            (Setting::TriggerCoupling, TRIG_COUPLING),
+            (Setting::TriggerMode, SWEEP),
+            (Setting::Ch1Switch, ON_OFF),
+            (Setting::Ch1Bandwidth, OFF_ON),
+        ] {
+            assert_eq!(vocab.len(), max[s as usize] as usize + 1, "{s:?}");
+        }
+    }
+}
