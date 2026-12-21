@@ -287,8 +287,18 @@ impl EntryList {
         true
     }
 
-    /// Remove and return the last entry of the part being filled (a decoder folding its last entries into one).
+    /// Take back the last `push` (a decoder folding its last entries into one); undo in reverse push order, only after
+    /// a `push` that returned true. Some(entry) = the entry was stored and is gone from the list; None = it was not
+    /// stored (before the window's pre-roll floor, or off the event list page): only the page's count is taken back.
     pub fn pop(&mut self) -> Option<Entry> {
+        if let ListMode::Paged { seen, .. } = &mut self.mode {
+            *seen = seen.saturating_sub(1);
+            let at = *seen as usize;
+            let first = self.page().map_or(0, |p| p as usize * MAX_ENTRIES);
+            if at < first || at - first >= self.n as usize {
+                return None;
+            }
+        }
         if self.n == 0 {
             return None;
         }

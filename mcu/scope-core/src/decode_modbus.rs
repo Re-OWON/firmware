@@ -60,6 +60,10 @@ pub struct Modbus {
     /// Bytes of the frame so far (saturating).
     n: u8,
     st: St,
+    /// The last byte of the frame: value and fault. Its list entry may be gone (the event list page ended before it:
+    /// decode_list `pop` gives None), the Check entry still needs it. Its end is `quiet_from`.
+    last: u8,
+    last_fault: Fault,
 }
 
 impl Modbus {
@@ -71,7 +75,7 @@ impl Modbus {
 
     /// A decoder with no config (a static's initial value: decode_job::DecodeJob::new; `new` replaces it).
     pub const fn empty() -> Modbus {
-        Modbus { s: ByteSampler::empty(), quiet_from: 0, crc: 0xFFFF, n: 0, st: St::Wait }
+        Modbus { s: ByteSampler::empty(), quiet_from: 0, crc: 0xFFFF, n: 0, st: St::Wait, last: 0, last_fault: Fault::None }
     }
 
     /// Samples fed so far.
@@ -121,6 +125,7 @@ impl Modbus {
             (St::Frame, _) => Kind::Data,
         };
         list.push(Entry::new(kind, f.start, f.end, f.byte as u32, fault));
+        (self.last, self.last_fault) = (f.byte, fault);
         self.crc = crc16(self.crc, &[f.byte]);
         self.n = self.n.saturating_add(1);
     }
@@ -131,20 +136,24 @@ impl Modbus {
         if self.n < 4 || list.is_full() {
             return;
         }
-        // A CRC pair across a pre-roll floor (decode_list `EntryList::set_floor`: the window's left edge) lost its low
-        // byte at `push`: the high one goes too (the Check entry starts before the window, as a whole frame would)
-        if let (Some(b), Some(a)) = (list.pop(), list.pop()) {
-            let fault = if a.fault != Fault::None {
-                a.fault
-            } else if b.fault != Fault::None {
-                b.fault
-            } else if self.crc != 0 {
-                Fault::Crc
-            } else {
-                Fault::None
-            };
-            list.push(Entry::new(Kind::Check, a.start, b.end(), a.byte() as u32 | (b.byte() as u32) << 8, fault));
-        }
+        // The CRC pair (the last two bytes) is taken back from the list and listed as one Check entry that starts with
+        // the low byte (the high byte's value, fault and end are kept in `last`: past an event list page's end it was
+        // never stored). A pair across a pre-roll floor (decode_list `EntryList::set_floor`: the window's left edge)
+        // lost its low byte at `push`: the Check, with a start before the window, is dropped whole by `push` (never
+        // one CRC byte as Data). An unstored low byte (off the page) gives a Check off the page as well: only counted.
+        list.pop();
+        let low = list.pop();
+        let (start, low_byte, low_fault) = low.map_or((0, 0, Fault::None), |e| (e.start, e.byte(), e.fault));
+        let fault = if low_fault != Fault::None {
+            low_fault
+        } else if self.last_fault != Fault::None {
+            self.last_fault
+        } else if self.crc != 0 {
+            Fault::Crc
+        } else {
+            Fault::None
+        };
+        list.push(Entry::new(Kind::Check, start, self.quiet_from, low_byte as u32 | (self.last as u32) << 8, fault));
     }
 }
 
@@ -327,6 +336,44 @@ mod tests {
         assert_eq!(whole.len(), 3 * 5);
         for c in [1, 11, 997] {
             assert_eq!(run(&bits, c), whole, "chunk {c}");
+        }
+    }
+
+    /// DECODE-MODBUS-PAGEFULL: one frame stream decoded as event list page `page`: the stored rows are the stored
+    /// rows of the whole-record decode (`want`), the count is its length, whatever page the CRC bytes land on.
+    fn paged(bits: &[bool], page: u8) -> (Vec<Entry>, u16) {
+        let p = pops(bits);
+        let mut r = Range::new();
+        r.add_pops(&p);
+        let mut d = Modbus::new(BAUD, Parity::Even, RATE, r.threshold().unwrap()).unwrap();
+        let mut l = EntryList::new();
+        l.clear_paged(Some(page));
+        d.feed_pops(&mut l, &p);
+        (l.entries().to_vec(), l.seen())
+    }
+
+    #[test]
+    fn crc_bytes_past_a_full_event_list_page() {
+        let body = |len: usize, k: u8| (0..len).map(|i| (i as u8).wrapping_mul(7).wrapping_add(k)).collect::<Vec<u8>>();
+        // frame body lengths (first 0 = none; a frame lists body + 1 Check rows): the second puts its CRC
+        // pair at rows 62/63 (both on the page), 63/64 (one past), 64/65 (both past) of page 0 or of page 1
+        for (first, second) in [(0, 62), (0, 63), (0, 64), (0, 65), (63, 62), (63, 63), (63, 64), (63, 65), (30, 40), (30, 33), (30, 34)] {
+            let mut bits = vec![true; 50];
+            let mut want = vec![];
+            for (n, len) in [first, second].into_iter().enumerate().filter(|&(_, l)| l > 0) {
+                let b = body(len, n as u8);
+                frame(&mut bits, &b, 60);
+                let crc = crc16(0xFFFF, &b) as u32;
+                want.extend(b.iter().enumerate().map(|(i, &x)| {
+                    (if i == 0 { Kind::Device } else if i == 1 { Kind::Command } else { Kind::Data }, x as u32, Fault::None)
+                }));
+                want.push((Kind::Check, crc, Fault::None));
+            }
+            for page in 0..(want.len() as u8).div_ceil(64) {
+                let (got, seen) = paged(&bits, page);
+                let rows = &want[page as usize * 64..want.len().min(page as usize * 64 + 64)];
+                assert_eq!((vals(&got), seen), (rows.to_vec(), want.len() as u16), "frames {first}+{second} page {page}");
+            }
         }
     }
 }
