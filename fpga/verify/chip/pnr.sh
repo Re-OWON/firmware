@@ -8,7 +8,7 @@
 #   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/chip/pnr.sh [SEED...]   (default seeds 1-6)
 # Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every seed passed.
 # Own sources (STOCK-CFG-OWN, no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
-# pins.txt + pads.json -> eg4_bitgen.py --pads), bitstream header toolchain/bitstream/hds307s_header.py, per-seed gate
+# pins.txt + pads.json -> prjeagle.bitgen --pads), bitstream header toolchain/bitstream/hds307s_header.py, per-seed gate
 # chip/pad_table_check.py. toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
 # Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
@@ -138,7 +138,7 @@ echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=ups
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
 DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
 DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=eg4_legalize heapcfg=${PNR_HEAPCFG:-none}"
-# pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> eg4_bitgen.py --pads; STOCK-CFG-OWN D8)
+# pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
 # the image this run builds (two images of one commit differ here only: test flag; build = register 0x06)
