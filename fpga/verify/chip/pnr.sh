@@ -10,7 +10,7 @@
 # Own sources (STOCK-CFG-OWN, no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> eg4_bitgen.py --pads), bitstream header toolchain/bitstream/hds307s_header.py, per-seed gate
 # chip/pad_table_check.py. toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
-# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
+# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Image (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset), HDS_TEST_FLAG=1 =
 # the test-flag image (caps = regmap_v3 IMAGE_CAPS test + TEST_FLAG_CAPS, debug rows), unset = the product image (caps = IMAGE_CAPS product); both reach the log line below
@@ -20,10 +20,18 @@ case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
+# PNR_RECORDED_NL_DIR=DIR (work-tf-d17-gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
+# DIR/chip.v + DIR/chip_nl.v (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
+if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
+  [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
+  cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
+  echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
+else
 (cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
+fi
 # the yosys fork (yosys_fork.sh) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (clk_io) lives beside the emit
+[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (clk_io) lives beside the emit
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
 # and the stock SDC on the hierarchical PLL nets of the chip (u_clk_io.clk_*_pre; with the flat names nothing is constrained)
 sed 's#get_nets clk_#get_nets u_clk_io.clk_#' toolchain/nextpnr_eg4/hds_clocks.sdc > $O/clocks.sdc
@@ -46,6 +54,11 @@ SDC
 . fpga/verify/chip/fork.sh   # the fork table fpga/verify/chip/forks.tsv (one row per fork: DBN, BIN, TAR, knobs, what each adds)
 PNR_FORK=${PNR_FORK:-$(fork_default)}
 fork_resolve $PNR_FORK || { echo "PNR unknown PNR_FORK ($(fork_names))"; exit 1; }
+# a fork built from a ref of the nextpnr fork clone (toolchain/nextpnr_eg4/fork_build.sh REF TAG) has the forks.tsv tar token
+# fork-version=<git describe of the ref>: chk_npnr.sh (flow_build.sh, eg4_nlflow.sh) then demands `$BIN --version` to print exactly that
+# version (a binary of another ref is refused); other rows keep the partfix marker check
+unset NPNR_EXPECT_VERSION
+case "$TAR" in fork-version=*) export NPNR_EXPECT_VERSION=${TAR#fork-version=}; echo "PNR $BIN must be fork version $NPNR_EXPECT_VERSION";; esac
 # the uarch timing tables are generated per run from the current eg4_iopath.json / eg4_checks.json (a stale copy would
 # miss later timing-model changes); pip classes from the run's chipdb meta
 python3 toolchain/nextpnr_eg4/timing/mk_uarch_timing.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json -o $O/td_timing.txt \
@@ -119,7 +132,7 @@ case "${PNR_LUT:=4:6}" in 4|4:5|4:6) export PNR_LUT;; *) echo "PNR PNR_LUT=$PNR_
 # (upstream default)
 export ABC=$(command -v yosys-abc); [ -x "$ABC" ] || { echo "PNR: no yosys-abc"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize.py keeps chains whole
-# + carry taps (EG4 arch support). No -o router2_set: router2 defaults (upstream; same images)
+# + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
 echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=upstream r2=upstream"
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below; the image packaging
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
