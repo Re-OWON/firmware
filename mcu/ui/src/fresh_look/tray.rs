@@ -60,6 +60,7 @@ pub fn ground(f: &mut Frame) {
 #[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 /// Cell `k` (0..=3): box rows TOP+1..=TOP+23, title baseline TOP+10, value baseline TOP+21 (a title without a value:
 /// `TITLE_ONLY_BASE`, value ink), chevron centred on row TOP+12 at x1-8.
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {
     if !f.rows_hit(TOP + 1, TOP + 23) {
         return;
