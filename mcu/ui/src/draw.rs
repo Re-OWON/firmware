@@ -50,6 +50,7 @@ pub(crate) fn outline(f: &mut Frame, a: Area, c: Code) {
     vline(f, a.x1, a.y0, a.y1, c);
 }
 
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     if a.x1 < a.x0 || a.y1 < a.y0 {
         return;
@@ -61,6 +62,7 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
 /// Text with its baseline on `row` in the look's text face: stock FONT_6X12; fresh FACE_S (`face::T2.s`) at the same
 /// baseline (its glyph rows base - 8 ..= base + 2 lie inside the FONT_6X12 cell rows base - 9 ..= base + 2, so every
 /// line pitch and box of the views holds either face).
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
     #[cfg(feature = "ui-stock")]
     f.text(&Text::new(s, Point::new(x, row), MonoTextStyle::new(FONT, c)));
@@ -83,6 +85,7 @@ pub(crate) const CELL_BASE: i32 = 9;
 
 /// Opaque text cell with its top row on `top`: the text over `fill` (stock: FONT_6X12 with background, the cell =
 /// the text width x CELL_H; fresh: the same cell filled, then FACE_S at `top + CELL_BASE`).
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fill: Code) {
     slot_cell(f, s, x, x + text_width(s), top, ink, fill);
 }
@@ -91,6 +94,7 @@ pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fil
 /// the columns of stacked lines line up by themselves). Fresh (proportional face): the value ends at `x_end` (numbers
 /// right-aligned to the slot end): the label up to and with the first ':' at `x`, the rest right-aligned; a text
 /// without ':' is right-aligned whole. A slot narrower than the text grows to the text width.
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
     #[cfg(feature = "ui-stock")]
     {
@@ -111,6 +115,7 @@ pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c:
 
 /// `slot_text` as an opaque cell with its top row on `top` (stock: FONT_6X12 with background at `x`, as
 /// `MonoTextStyleBuilder` + `Baseline::Top`; fresh: the slot `x .. x_end` x CELL_H filled with `fill`, then the text).
+#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn slot_cell(f: &mut Frame, s: &str, x: i32, x_end: i32, top: i32, ink: Code, fill: Code) {
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
