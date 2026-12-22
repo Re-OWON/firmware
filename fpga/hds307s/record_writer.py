@@ -100,31 +100,36 @@ class RecordWriter(wiring.Component):
         ]
 
         # ---- trigger against the stream --------------------------------------------------------------------------------
-        # `behind` = newest element - trigger element. The trigger block keeps it in a range of a few elements and `idx`
-        # rises by 1, so the low bits of both are enough. A `post` that is not larger has its last element in the ring
-        # already: this compare of three bits ends the record at the event, a compare with `end_idx` would come too late.
-        newest_idx = Signal(IDX_BITS)   # of the newest element written
-        behind = Signal(range(-TRIG_AHEAD, TRIG_LATENCY + 1))
-        ahead = behind[-1]
-        size = len(behind) - 1
-        post = Signal(POS_BITS)
-        ends_at_event = Signal()
-        m.d.comb += [
-            behind.eq(Mux(valid, elem.idx, newest_idx)[:len(behind)] - trig.idx[:len(behind)]),
-            ends_at_event.eq(~ahead & (post[size:] == 0) & (post[:size] <= behind[:size])),
-        ]
+        # The trigger block names an element close to the newest one, so the low bits of the numbers are enough. `idx` rises
+        # by 1, so an element that comes with the event is the one after the newest written. Both numbers that the trigger
+        # element is compared with are therefore ready before the event, and one short compare is left for its clock:
+        #   extent.ref   the first element not written yet. The trigger element is before it: it is written
+        #   first_open   `post` elements before that. The trigger element is before it: the last element of the record,
+        #                trig.idx + post, is written, too. The compare with `end_idx` would come too late for it
+        # No event comes more than TRIG_LATENCY elements late, so every larger `post` counts as TRIG_LATENCY + 1.
+        short_post = Signal(range(TRIG_LATENCY + 2))
+        near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 2)).width     # of trig.idx - first_open
+        first_open = Signal(near)
+
+        def trig_before(idx):           # or equal to it, if this clock brings the element `idx`
+            return (trig.idx[:near] - idx[:near])[near - 1] | valid & (trig.idx[:near] == idx[:near])
 
         # ---- elements that are missing before the trigger may be armed; counts for FILL only ---------------------------
+        post = Signal(POS_BITS)
         missing = Signal(POS_BITS + 1)
         last_missing = missing == 1
         with m.If(control.start):
-            m.d.sync += [post.eq(self.lengths.post), missing.eq(self.lengths.pre + TRIG_LATENCY)]
+            m.d.sync += [
+                post.eq(self.lengths.post),
+                short_post.eq(Mux(self.lengths.post > TRIG_LATENCY, TRIG_LATENCY + 1, self.lengths.post)),
+                missing.eq(self.lengths.pre + TRIG_LATENCY),
+            ]
         with m.Elif(take):
             m.d.sync += missing.eq(missing - 1)
 
         # ---- the last element, trig.idx + post -------------------------------------------------------------------------
-        # In POST it is still to come: an event that is not ahead of it, the element of its own clock included, has
-        # `ends_at_event`. `idx` rises by 1, so the first equal one is the last element of the record:
+        # In POST it is still to come: a record that has it at the event, the element of that clock included, goes from ARMED
+        # to ENDED. `idx` rises by 1, so the first equal one is the last element of the record:
         #   post = 0             POST only if the trigger element is ahead; then the trigger element ends the record
         #   event ahead          up to post + TRIG_AHEAD elements are missing, 1 at least
         #   wrap of idx (2^17)   both sides wrap at 2^16, which divides it. No more than 2^15 elements are missing, so 16
@@ -137,12 +142,13 @@ class RecordWriter(wiring.Component):
         # ---- account of the ring ---------------------------------------------------------------------------------------
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
         # that element is still to come, both are the same position, so `ref` never moves after the event.
+        newest_idx = Signal(IDX_BITS)   # of the newest element written
         full = Signal()
         fills_ring = (extent.length[:POS_BITS] | ~elem_mask).all()      # the element takes the last free position
         with m.If(control.start):
             m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0)]
         with m.If(take):
-            m.d.sync += [extent.fmt.eq(elem.fmt), newest_idx.eq(elem.idx)]
+            m.d.sync += [extent.fmt.eq(elem.fmt), newest_idx.eq(elem.idx), first_open.eq(elem.idx + 1 - short_post)]
             with m.If(waiting):
                 m.d.sync += extent.start.eq(position)
             with m.If(full):                                            # the oldest element was overwritten
@@ -156,7 +162,7 @@ class RecordWriter(wiring.Component):
         with m.If(event):
             m.d.sync += [
                 extent.ref.eq(trig.idx & position_mask(extent.fmt)),
-                extent.triggered.eq(~ahead),
+                extent.triggered.eq(trig_before(extent.ref)),
                 extent.lane.eq(trig.lane),
                 self.trace.trig.eq(trig.idx),
             ]
@@ -172,9 +178,6 @@ class RecordWriter(wiring.Component):
             with m.Case(State.FILL):
                 with m.If(take & ~mode.roll & (last_missing | fills_ring)):
                     m.d.sync += state.eq(State.ARMED)
-            with m.Case(State.ARMED):
-                with m.If(event):
-                    m.d.sync += state.eq(Mux(ends_at_event, State.ENDED, State.POST))
             with m.Case(State.POST):
                 with m.If(take & at_end):
                     m.d.sync += state.eq(State.ENDED)
@@ -185,6 +188,8 @@ class RecordWriter(wiring.Component):
             m.d.sync += state.eq(Mux(deep & live, State.ENDED, State.IDLE))
         with m.If(control.drop | fmt_change):
             m.d.sync += state.eq(State.IDLE)
+        with m.If(event):                                               # from ARMED; no event if one of the above ends it
+            m.d.sync += state.eq(Mux(trig_before(first_open), State.ENDED, State.POST))
 
         # ---- outputs ---------------------------------------------------------------------------------------------------
         m.d.sync += progress.event.eq(event)

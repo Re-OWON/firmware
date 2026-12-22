@@ -5,7 +5,7 @@ record_writer.py	extent.ref.eq(trig.idx & position_mask(extent.fmt))	extent.ref.
 # trigger position: `ref` moves on after the event
 record_writer.py	            with m.Else():\n                m.d.sync += extent.ref.eq(after)	            m.d.sync += extent.ref.eq(after)	main	progress.extent.ref
 # trigger element ahead of the stream counts as written
-record_writer.py	extent.triggered.eq(~ahead)	extent.triggered.eq(1)	main	progress.extent.triggered
+record_writer.py	extent.triggered.eq(trig_before(extent.ref))	extent.triggered.eq(1)	main	progress.extent.triggered
 # lane shown before the trigger element is written
 record_writer.py	extent.lane & extent.triggered	extent.lane	main	progress.extent.lane
 # pre length: armed one element early
@@ -15,9 +15,9 @@ record_writer.py	(last_missing | fills_ring)	last_missing	main	trig.arm
 # post length: one element too many
 record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	main	progress.ended
 # post length: a late event with a small `post` misses the end
-record_writer.py	(post[:size] <= behind[:size])	(post[:size] < behind[:size])	main	progress.ended
+record_writer.py	first_open.eq(elem.idx + 1 - short_post)	first_open.eq(elem.idx - short_post)	main	progress.ended
 # late event: the element in the clock of the event is not counted
-record_writer.py	Mux(valid, elem.idx, newest_idx)[:len(behind)]	newest_idx[:len(behind)]	main	progress.ended
+record_writer.py	[near - 1] | valid & (trig.idx[:near] == idx[:near])	[near - 1]	main	progress.ended
 # wrap of the ring: the oldest element stays when the ring is full
 record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	progress.extent.start
 # wrap of the ring: the position runs over the end
