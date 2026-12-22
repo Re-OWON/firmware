@@ -16,7 +16,7 @@ codegen-units = 1
 debug = true        # symbols stay in the ELF only; the flashed .bin carries none
 panic = "abort"
 
-# FLASH-RESERVE D2 (review 2026-12-17-flash-total-low-fable): cold crates at opt-level "z" (size), kept only while
+# Cold crates at opt-level "z" (size), kept only while
 # stack_frames.sh passes and the total margin gains >= 1500 B.
 [profile.release.package.console]
 opt-level = "z"

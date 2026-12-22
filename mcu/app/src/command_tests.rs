@@ -322,7 +322,7 @@ fn run_stop_key_and_scpi_write_the_same() {
     assert_same(&k, &s, "run");
 }
 
-/// A user-function change in STOP keeps STOP (our design, docs/16-usb-scpi.md: the stock behaviour is not recorded).
+/// A user-function change in STOP keeps STOP (our design: the stock behaviour is not recorded).
 /// The held record and its shown Setup stay; `:RUNNing?` stays STOP; RUN starts with the changed user Setup. The SCPI menu
 /// write (`:CH1:COUPling AC`) and the CH1 page-1 Coupling key (KEY CH1 F2 `Set(Ch1Coupling, n)`) alike.
 #[test]
@@ -342,15 +342,15 @@ fn a_setting_change_in_stop_keeps_stop_and_run_starts_with_it() {
         assert!(u.engine.stopped, "{what}: still STOP");
         assert_eq!(u.scpi(":RUNN?").trim(), "STOP", "{what}: :RUNNing? STOP");
         assert_eq!(u.app.acq_setup, shown, "{what}: the held record's Setup stays shown");
-        assert_eq!(u.note.text(), Some("Stopped: applies at Run"), "{what}: the note line says so (D2)");
+        assert_eq!(u.note.text(), Some("Stopped: applies at Run"), "{what}: the note line says so");
         u.key(Key::RunStop);
         assert!(!u.engine.stopped, "{what}: RUN");
         assert_eq!(u.app.acq_setup, Some(u.app.user), "{what}: RUN starts with the changed Setup");
     }
 }
 
-/// D1: a finished Single (held by `stops_by_itself`; the model's `stopped` stands for the held record) re-arms on
-/// `:TRIG:SWE AUTO` then `:TRIG:SWE SING` (next_image.py re-arms each take so): every sweep write is a start, the
+/// A finished Single (held by `stops_by_itself`; the model's `stopped` stands for the held record) re-arms on
+/// `:TRIG:SWE AUTO` then `:TRIG:SWE SING` (the unit script re-arms each take so): every sweep write is a start, the
 /// unit answers `:RUNN?` RUN.
 #[test]
 fn finished_single_sweep_auto_then_single_restarts() {
@@ -370,7 +370,7 @@ fn finished_single_sweep_auto_then_single_restarts() {
     assert_eq!(u.app.acq_setup, Some(u.app.user));
 }
 
-/// D1: STOP, then Single chosen (menu or SCPI) arms.
+/// STOP, then Single chosen (menu or SCPI) arms.
 #[test]
 fn stop_then_sweep_single_arms() {
     let mut u = Unit::boot();
@@ -927,8 +927,8 @@ fn gen_two_type_keys_before_one_pass() {
     assert!(!matches!(u.app.gen_settings().gen().shape, Shape::File(_)), "the replay renders a built-in table");
 }
 
-/// A Type key after a failed slot that lies on the other side of the shown one steps on from the shown one (review
-/// GEN-NEXT-FILE D3): ARB2 fails from ARB1, Down = built-in 15 (not ARB1 again); ARB8 fails from UART (Down), Up = LIN.
+/// A Type key after a failed slot that lies on the other side of the shown one steps on from the shown one
+/// (ARB2 fails from ARB1, Down = built-in 15, not ARB1 again; ARB8 fails from UART (Down), Up = LIN).
 #[test]
 fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     let mut u = Unit::boot();
@@ -960,7 +960,7 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
     assert_eq!(u.app.gen_settings().arb(), 25);
 }
 
-/// Unit V5304 (etsgen_unit_1221_132408 replies.txt: F2 from ARB15 = FILE1, then FILE1 forever): only ARB1.CSV
+/// On the unit (a run of the F2 key from ARB15 gave FILE1, then FILE1 forever): only ARB1.CSV
 /// loads; every other file slot fails, and the fw pass reverts it (fw pass/files.rs `arb_requests`: `Start::Missing`
 /// -> `arb_revert` -> `Command::GenArbRevert`). F2 Next from built-in 15 must still reach every Type entry: ARB1 loads,
 /// ARB2..ARB8 are each tried once (the Type goes back to ARB1, the previous shape keeps playing), then UART LIN CAN and

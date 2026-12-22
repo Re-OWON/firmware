@@ -1,6 +1,6 @@
 //! Low-battery power-off decision (pure; fw feeds it the POWER_POLL_MS battery readings).
 //!
-//! Stock function: battery monitor -> settings save -> power hold (PA1) off (docs/16 'Power-off paths'). Cutoff =
+//! Stock function: battery monitor -> settings save -> power hold (PA1) off (the stock power-off paths). Cutoff =
 //! 3.2 V (project decision), on battery AND on
 //! external power (a weak USB port can still drain the cell). Written rules:
 //! - The decision uses the mean of the last [`WINDOW`] valid readings, so one load dip (relay, backlight, drive write)
@@ -9,7 +9,7 @@
 //!   the unit off (the BATFET / cell protection stay the hardware floor).
 //! - The reading is ~+3 % high (4321-4336 mV on the charger; the unsafe direction for a cutoff): until k is
 //!   measured the mean is divided by [`READING_HIGH_PERMILLE`] (taken as), so the cut happens at a true ~3.2 V.
-//!   k stays this estimate: 8.1-BATK (meter reading) cancelled, user 12-14 "battery calibration doesnt matter!".
+//!   k stays this estimate: a calibration of the meter reading was cancelled (not needed).
 //! - The verdict latches: once `PowerOff`, it stays (the fw shows the note, saves the settings, drops PA1).
 
 pub use ui::power_floor::{flash_floor, measurement_warning, Low, FLASH_MIN_READING_MV, MEASUREMENT_WARN_MV};

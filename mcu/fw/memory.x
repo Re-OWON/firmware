@@ -2,10 +2,10 @@
    0x08000000-0x0800C7FF bootloader (never written by us)
    0x0800C800-0x0807CFFF app region: the bootloader erases exactly this range and writes the app at 0x0800C800
    0x0807D000-0x0807D7FF status page (app record + bootloader parameter block): the app writes only word 2 (updata_flag,
-   rescue ARM) by a full-page RMW in status_page.rs (the only FMC writer, swd_app_flash.py guard)
+   rescue ARM) by a full-page RMW in status_page.rs (the only FMC writer; the SWD flash script guards the same words)
    0x0807D800-0x0807FFFF identity + calibration master: READ-ONLY for the app, never erased
 
-   Placement by module pattern (MCU-ARCH rule 9; mcu_arch.sh check 6): no `link_section` attribute in a module the
+   Placement by module pattern (architecture rule 9, see README; gate check 6): no `link_section` attribute in a module the
    patterns below cover. Input sections go to the first matching statement of this script (ld INSERT semantics), so the
    order is: (1) .preserved (RAM above the statics, survives a reset); (2) .text_fmt_slow = the COLD list, placed after
    .text (above 0x08040000): core::fmt, the cold ui / fpgamap / app modules (scpi_tree, gen_screen, dmm_screen,
@@ -13,12 +13,12 @@
    functions, the SCPI run and the console FFT borrow; (3) .rodata_fast = the HOT zone right after the vector table:
    read-only tables, then the hot crates (fpgamap, scope-core, regs, app::controls, builtins, core, libm, embedded_graphics, ui), the per-pass
    loops (Shadow::poll, Sweep::step, usb_device, main, draw_screen) and the app pass functions (`pass_*`), the USBD
-   interrupt entry. The hot zone must end below 0x08040000 with >= 4096 B margin (statsband2 D3/D6; was 8192) (GD32F303 zero-wait flash is its first
+   interrupt entry. The hot zone must end below 0x08040000 with >= 4096 B margin (was 8192) (GD32F303 zero-wait flash is its first
    256 KB); toolchain/flash/stack_frames.sh checks the margin, the hot symbols and that the checked part of the cold list lies
    above it. New cold code: add its module pattern to the cold block, not a hot-zone entry. No `.text.slow.<name>` link_section
    attribute: no statement here names `.text.slow*` (such an attribute only dodged the hot globs; the last four went in
-   CODE-AUDIT C20, their fns are named in the cold block instead). Cold-only literals and outlined code are placed by
-   `link_cold.py` (cold_auto.x); hand patterns only for code (flash-budget3 D12). */
+   a code audit, their fns are named in the cold block instead). Cold-only literals and outlined code are placed by
+   `link_cold.py` (cold_auto.x); hand patterns only for code. */
 MEMORY
 {
   FLASH : ORIGIN = 0x0800C800, LENGTH = 0x70800
@@ -26,7 +26,7 @@ MEMORY
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
   /* Survives a system reset: the stock bootloader initialises only 0x20000000-0x2000FA67 (scatter table at
      0x08007B8C: RW copy 0x20000000+0xCD4, ZI 0x20000CD4+0xED94 incl. its stack, SP 0x2000FA68; no data pointer above
-     0x2000FA68 in bootloader.bin). 0x2000FFF0-0x2000FFFF = SWD reset trampoline (toolchain/flash/swd_lib.tcl TRAMP), kept free. */
+     0x2000FA68 in bootloader.bin). 0x2000FFF0-0x2000FFFF = SWD reset trampoline of the SWD flash script, kept free. */
   PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xF0
 }
 
@@ -79,11 +79,11 @@ SECTIONS
        scope_core::gen_mod only the free fns (length digits + lower-case name) and POW2_Q16, not the GenMod / ModMode methods */
     *(.text.*_3app9scpi_tree* .text.*2ui10gen_screen* .text.*2ui10dmm_screen* .text.*7fpgamap3gen* .text.*10scope_core3gen* .text.*7fpgamap3csv* .text.*10scope_core7gen_mod[1-9][a-z]* .text.*10scope_core7gen_mod[1-9][0-9][a-z]*);
     *(.rodata.*_3app9scpi_tree* .rodata.*2ui10gen_screen* .rodata.*2ui10dmm_screen* .rodata.*10scope_core3gen* .rodata.*7fpgamap3csv* .rodata.*10scope_core7gen_mod[1-9][a-z]* .rodata.*10scope_core7gen_mod[1-9][0-9][a-z]* .rodata.*10scope_core7gen_mod8POW2_Q16*);
-    /* S4-EXIT-STRUCT D3: ui::screen::draw_gen (the GEN page view, a mode change away from the scope screen) and the cold
+    /* ui::screen::draw_gen (the GEN page view, a mode change away from the scope screen) and the cold
        body of pass::files::pass_files (`files_body` + its helpers: runs only when file work waits, the hot stub
        `pass_files` returns early otherwise) */
     *(.text.*2ui6screen8draw_gen*);
-    /* UI-FAST-MARGIN (fast-flash margin back above the D8 floor): ui::screen::draw_dmm (the DMM page view, mode change away
+    /* fast-flash margin: ui::screen::draw_dmm (the DMM page view, mode change away
        from the scope screen, same rule as draw_gen; hot_calls.py ALLOW names it) */
     *(.text.*2ui6screen8draw_dmm*);
     /* S7 M5 / M6 (fast-flash margin): the FFT peak table (scope_core::fft_peaks::build, ui::screen::fft_table: run only with the
@@ -141,8 +141,8 @@ SECTIONS
     *(.text.*_3app8flashwin*3crc* .text.*_3app8flashwin*5erase* .text.*_3app8flashwin*17power_off_blocked* .text.*_3app8flashwin*7program*);
     /* fpgamap::glass */
     *(.text.*_7fpgamap5glass*10abort_line* .text.*_7fpgamap5glass*5bytes* .text.*_7fpgamap5glass*9end_start* .text.*_7fpgamap5glass*8end_line* .text.*_7fpgamap5glass*5flush* .text.*_7fpgamap5glass*8line_sum* .text.*_7fpgamap5glass*3num* .text.*_7fpgamap5glass*4pair* .text.*_7fpgamap5glass*3put* .text.*_7fpgamap5glass*3row* .text.*_7fpgamap5glass*9span_line*);
-    /* fpgamap::shadow (compare_bufs: the SHADOW? console compare only; SB-C1 split it over the arena, +88 B; timing_state in
-       shadow::pops, raw_store in shadow::fft_state: the `*` after `6shadow` spans the submodule; fft_peak left this list at PASS-DRAW-SLOW V3740: pass_draw's
+    /* fpgamap::shadow (compare_bufs: the SHADOW? console compare only; split over the arena, +88 B; timing_state in
+       shadow::pops, raw_store in shadow::fft_state: the `*` after `6shadow` spans the submodule; fft_peak left this list: pass_draw's
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
     *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
       .text.*_7fpgamap6shadow*12compare_bufs*);
@@ -162,9 +162,9 @@ SECTIONS
     *(.text.*10scope_core11decode_menu*10DecodeItem3put* .text.*10scope_core4user*12UserSettings10set_decode*);
     /* app::controls fft_math_guard (S7-M0 fast-flash margin): one key press (Math off / FFT source), caller is app::command key handling */
     *(.text.*_3app8controls*14fft_math_guard*);
-    /* usb_device UsbDevice::get_descriptor: no glob while the fw crate is at opt-level "z" (FB2-FW-OPTZ; was S7-M0, back with fw
-       at s FS2 V4883): its one caller UsbDevice::poll (instantiated in fw, minsize) inlines it, a glob would match no symbol */
-    /* scope_core::hold widen (S4-3 D1: once per Mask entry, V2625) */
+    /* usb_device UsbDevice::get_descriptor: no glob while the fw crate is at opt-level "z" (the glob returns when fw is back
+       at opt-level s): its one caller UsbDevice::poll (instantiated in fw, minsize) inlines it, a glob would match no symbol */
+    /* scope_core::hold widen (once per Mask entry) */
     *(.text.*10scope_core4hold5widen*);
     /* F5-ETS D8: scope_core::trig_align with_place (+ the inlined ets_place, the 16-tap windowed-sinc bisection): once per
        record, on the trigger lane's read in Acquisition ETS only (fpgamap spans ets_lane); a Sample read never calls it */
@@ -173,7 +173,7 @@ SECTIONS
        phase_of calls it once per trigger-lane read of an aligned INTERP window (a few us per column of glue; the per-point
        8-tap work stays hot in drawn_point). Its closures (crossing_at*) go with it */
     *(.text.*10scope_core10trig_align11crossing_at*);
-    /* scope_core::gen_settings GenSettings::set (S4-9 D9 fast-flash floor): one GEN field per key / SCPI / recall; every
+    /* scope_core::gen_settings GenSettings::set (fast-flash floor): one GEN field per key / SCPI / recall; every
        caller (app::command apply_inner, app::scpi_tree) is a slow-flash fn */
     *(.text.*10scope_core12gen_settings*11GenSettings3set);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
@@ -181,8 +181,8 @@ SECTIONS
        the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
     *(.text.*_7fpgamap5start5start* .text.*_10scope_core5start11same_record*
       .text.*_8settings5check* .text.*_8settings9get_state* .text.*_8settings9put_state*);
-    /* fw pass::keys::menu_act_run (V2625, split V2627 from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
-       action (save / recall / self-cal / file saves). Moved for the fast-flash margin (S4-3 D1 left 3216 B < 4096 B) */
+    /* fw pass::keys::menu_act_run (split from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
+       action (save / recall / self-cal / file saves). Moved for the fast-flash margin (3216 B were left, < 4096 B) */
     *(.text.*4pass4keys12menu_act_run*);
     /* S7-FB-D3 (flash budget): the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is
@@ -231,9 +231,9 @@ SECTIONS
        record); the short-episode i64 form stays hot in Timing::close */
     *(.text.*10scope_core11meas_stream*3Fit8rel_wide*);
     /* scope_core::acq */
-    /* acq peak_fits: hot (reached from screen::draw, statsband2 D4 gate) */
+    /* acq peak_fits: hot (reached from screen::draw) */
     /* scope_core::fft */
-    *(.text.*_10scope_core3fft*11with_option*);   /* option_of: hot (screen::draw, statsband2 D4 gate) */
+    *(.text.*_10scope_core3fft*11with_option*);   /* option_of: hot (screen::draw) */
     /* scope_core::fft_mcu */
     /* fft_mcu Run::peak_dbfs: hot (Shadow::fft_peak per pass while an FFT run is done, PASS-DRAW-SLOW) */
     /* scope_core::focus */
@@ -252,7 +252,7 @@ SECTIONS
     /* ui::note */
     *(.text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*8no_drive* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
     /* scope_core::decode_menu */
-    /* decode_menu label: hot (decode_view::draw per band, statsband2 D4 gate) */
+    /* decode_menu label: hot (decode_view::draw per band) */
     /* scope_core::refwave */
     *(.text.*_10scope_core7refwave*6decode* .text.*_10scope_core7refwave*6encode*);
     /* ui::about */
@@ -261,8 +261,8 @@ SECTIONS
     *(.text.*_2ui10fpga_image*4draw*);
     /* ui::measure_view, fft_label, cursor draw_stacked / readout_area, main_screen ref_info, menu panel / list draw,
        decode_view draw: none cold. Draw functions reached from screen::draw are hot while shown (they run per band per
-       pass; V2602, statsband2 review D3) */
-    /* cold fw pass modules: console command dispatch, SCPI snapshot / apply (MCU-ARCH D1) */
+       pass) */
+    /* cold fw pass modules: console command dispatch, SCPI snapshot / apply */
     *(.text.*11console_cmd* .text.*7console5reply* .text.*4pass9scpi_link*);
     /* FAST-DMMUI-LIT: the console grammar's command / error literals (console crate `lit!`: one named static per literal,
        .rodata.<path> sections; console::args SELFCAL_CELLS, the keyword table console::parse::table::GRAMMAR). A plain literal is anonymous rodata
@@ -294,17 +294,17 @@ SECTIONS
        Gated itself are `5imageINtB..` = still matched. */
     *(.text.*_7fpgamap[0-46-9]* .text.*_7fpgamap5[!i]* .text.*_7fpgamap5i[!m]* .text.*_7fpgamap5image[!5]* .text.*_10scope_core[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls* .text.*17compiler_builtins* .text.mem* .text.__aeabi* .text.__divmoddi4 .text.__udivmoddi4 .text.*4core[0-9]*);
     /* _2uiN: inherent impl methods of the ui crate root (Frame::text / set / fill_solid, mangled _2uiNtB.._5Frame..)
-       miss the [0-9] form (S4-1-LOOP V2602: concrete Frame::text ran from slow flash, text bands 2x slower) */
-    /* _22embedded_graphics_core: Rectangle::intersection / contains (per glyph and per fill_solid, statsband2 F3) */
+       miss the [0-9] form (concrete Frame::text ran from slow flash, text bands 2x slower) */
+    /* _22embedded_graphics_core: Rectangle::intersection / contains (per glyph and per fill_solid) */
     *(.text.*4libm[0-9]* .text.*17embedded_graphics* .text.*22embedded_graphics_core* .text.*_2ui[0-9]* .text.*_2uiN*);
     /* per-pass fw loops: shadow steps (FIFO pops), sweep driver, USB device poll, the main loop, screen draw */
     *(.text.*6Shadow4poll* .text.*5Sweep4step* .text.*10usb_device* .text.*cortex_m_rt_main* .text.*11draw_screen*);
-    /* the main loop pass functions (fw pass modules, MCU-ARCH D1) and their closures */
+    /* the main loop pass functions (fw pass modules) and their closures */
     *(.text.*3app*pass_* .text.*4pass*pass_*);
-    /* SWEEP-TRACK-SLOW (V3677): the per-pass screen helpers of pass_draw / draw_screen, `#[inline(never)]` (own frame): sweep_track
+    /* the per-pass screen helpers of pass_draw / draw_screen, `#[inline(never)]` (own frame): sweep_track
        (Sweep::track inlined, ~0.8 KB) and its overlay inputs image_note / about_input; hot_calls.py roots them */
     *(.text.*4pass6screen11sweep_track* .text.*4pass5image10image_note* .text.*4pass5image11about_input*);
-    /* PASS-DRAW-SLOW (V3740): pass_draw's per-pass callees: held_refresh (every pass) and Dma::run (every band push; Shadow::fft_peak,
+    /* pass_draw's per-pass callees: held_refresh (every pass) and Dma::run (every band push; Shadow::fft_peak,
        every pass via screen_view!, left the cold fpgamap::shadow list above; ~0.3 KB together). Its conditional callees scope_check (progress bar due) and seg_sync
        (idle passes, early return) stay slow (hot_calls.py ALLOW). */
     *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma3run);

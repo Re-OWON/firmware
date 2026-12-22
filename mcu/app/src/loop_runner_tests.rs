@@ -266,7 +266,7 @@ fn compute_in_wait_truth_table() {
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::shadow_loop::PASS_FIT_US + 30);
 }
 
-/// The 8K FFT view cycle in a time model of the fw pass (HYPOTHESIS numbers of work/main/fft_rate_refresh/cause.md:
+/// The 8K FFT view cycle in a time model of the fw pass (HYPOTHESIS numbers from unit runs:
 /// pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8 steps, the carrier's 4 takes with 2.2 /
 /// 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in take 3, PASS_BUDGET_US of work per pass) over the real
 /// `begin` / `compute_in_wait`: the compute in passes of its own at the FFT pops = the ~66 ms cycle of the log;
@@ -444,8 +444,8 @@ fn step_fits_pass() {
     assert!(!step_again(true, 9, 0, 2000, u32::MAX));
 }
 
-/// FFT16-RATE D5: one further deferred compute step per pass. K16 read 0's 8 compute steps (LOOP? tag 18: 11.74 ms
-/// per run on 12-19 unit f18 = 1468 us each, work/main/b7_mcu_f18_1219_2327.log fftrate 16K split) run in 4 passes
+/// One further deferred compute step per pass. K16 read 0's 8 compute steps (LOOP? tag 18: 11.74 ms
+/// per run on a unit run = 1468 us each) run in 4 passes
 /// of two (was 8 passes of one), no pass above PASS_FIT_US of shadow time; a slow first step or the cap ends the pass.
 #[test]
 fn defer_again_chains_one_further_compute_step() {
@@ -475,9 +475,9 @@ fn defer_again_chains_one_further_compute_step() {
     assert!(!defer_again(true, DEFER_TAG, 1, 0, PASS_BUDGET_US, u32::MAX));
 }
 
-/// FFTRATE-CHAIN (review 12-22 D8): an FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
+/// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
 /// them (fw pass/shadow.rs pass_shadow: step_again, else compute_again; a compute step only starts a pass). Step
-/// times = means of the 12-22 unit log work/main/logs/fftsplit_1222_0109.log:23 (LOOP SUMS? ms / LOOP NS? n 209:
+/// times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
 /// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and shadow us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
     use crate::shadow_loop::{compute_again, is_plan_compute, PASS_BUDGET_US};
@@ -586,7 +586,7 @@ fn step_mean_past_u32_sum() {
 }
 
 /// run-rate: the busy part of an idle 500 us/div 4K AUTO run (READY.. Done, step means of LOOP SUMS? / NS?
-/// in work/main/loop_rate_repeat_1214_2134.txt: tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan
+/// of a unit log: tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan
 /// take::Plan: WaitReady, 2 display pops, re-window Take + WaitReady, 4 measure read 0 pops, Release, 16 replays,
 /// Restore, Done) packs into 4 passes under PASS_BUDGET_US / PASS_FIT_US (2.5 ms made 5: +0.5 ms non-shadow work
 /// per run before the next CMD_TAKE), each pass's shadow time within PASS_FIT_US.
@@ -628,7 +628,7 @@ fn take_at_start_fits() {
 }
 
 
-/// (work/main/logs/s2_bmp_1216_1932.log): the log sequence on the shadow over a held FIFO model with the loop on
+/// (a unit log): the log sequence on the shadow over a held FIFO model with the loop on
 /// (boot default, fw pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held record, then a console
 /// `SHADOW` (fw console_cmd/shadow.rs ShadowStart), then the passes of the 10 s `SHADOW?` poll. Each pass as fw
 /// pass/shadow.rs `pass_shadow`: one plan step, then the loop tick and its start. `SHADOW?` reads the outcome between
@@ -732,8 +732,8 @@ fn console_result_pauses_the_loop_until_not_kept() {
     assert!(!LoopRunner::new(ShadowLoop::On(None), 700).console);
 }
 
-/// FFT16-RATE D4 loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from the D1 unit
-/// sums (work/main/fft_rate_refresh/state8.md, work/main/b7_mcu_f16_1219_2148.log): 116 ms/run with both lanes measured
+/// Loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from the unit
+/// sums (two unit runs): 116 ms/run with both lanes measured
 /// each run, of it tag 9 (Timing) 32.5 ms = 2 x 16.25 ms (both lanes' read 1) and tag 8 (levels) 3.86 ms (CH2's read 0;
 /// CH1's levels ride on FFT read 0). A run costs 79.64 ms without a measure take plus the takes of its measured
 /// lanes (take::Plan::measured / levels_lane); the run's renewed lane gets age 0 at its end (fw shadow done).
@@ -777,20 +777,20 @@ fn k16_loop_time_model_measure_thinning() {
     std::println!("K16 model: before {before} us/run (gap {before_gap} ms), after {after} us/run (gap {after_gap} ms)");
     assert_eq!(before, 116_000);
     assert!(before_gap <= 116);
-    // both lanes renewed inside 1 s (unit check D6; model 674 ms); the ms/run of this model (no record period, 3-read
+    // both lanes renewed inside 1 s (unit check; model 674 ms); the ms/run of this model (no record period, 3-read
     // compute) is superseded by k16_loop_time_model_record_period
     assert!((500..1000).contains(&after_gap), "{after_gap}");
 }
 
-/// FFT16-RATE D4 (review 2026-12-19-fft16-structural D4) K16 loop time model with a record-period term: SHADOW DEPTH
+/// K16 loop time model with a record-period term: SHADOW DEPTH
 /// 16384, CH1 + CH2 on, FFT CH1, K16 measure thinning. A run's CMD_TAKE (its first step) claims the next record
 /// boundary (record period P, F1); the READY wait until it runs the pending deferred compute steps (one per pass), the
 /// rest of them run before the run's FFT pops (FftWait); only an unfilled wait is idle. Constants (HYPOTHESIS, fit to
-/// the MEASURED unit 1219_2209 / b7_mcu_f16_1219_220957, work/main/fft_rate_refresh/state8.md D10 + review F1/F2):
+/// the MEASURED unit runs):
 /// P = 16.7 ms; a compute step pass = 1.45 ms (tags 10-17 23.2 ms / 16) + 0.49 ms pass; a plain run's MCU work
 /// 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run +24.0 ms (fit: measure runs
 /// 5P, F1). The inline fit gives plain runs 3P, measure runs 5P, READY wait 8.9 ms/run (8.69 measured), 55.8 +- 2 ms/run
-/// (measured 55.8). The D2 plan (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
+/// (measured 55.8). The deferred plan (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
     use fpgamap::take::{record_window, Config, FftSize, FftSource, FftTake, Plan, Step};
@@ -849,7 +849,7 @@ fn k16_loop_time_model_record_period() {
     let (inline, inline_idle, plain3, meas5) = model(false);
     let (deferred, deferred_idle, _, _) = model(true);
     std::println!("K16 record-period model: inline {inline} us/run (READY idle {inline_idle}, {plain3}% plain 3P, {meas5}% measure 5P), \
-                   D2 deferred {deferred} us/run (idle {deferred_idle})");
+                   deferred {deferred} us/run (idle {deferred_idle})");
     // the fit: plain runs 3P, measure runs 5P (F1), the READY wait (8.69 ms measured), the measured 55.8 ms/run
     assert!(plain3 >= 60 && meas5 >= 8, "{plain3} {meas5}");
     assert!((7_700..9_700).contains(&inline_idle), "{inline_idle}");

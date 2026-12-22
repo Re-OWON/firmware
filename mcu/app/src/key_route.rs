@@ -28,7 +28,7 @@ pub enum KeyRoute {
 }
 
 /// The route of `key` with the About page open (`about`), on the `mode` screen and a menu open over the DMM / GEN
-/// screen (`overlay`, design.md 3.5 "Save and System work in every mode (U49)").
+/// screen (`overlay`, UI design 3.5 "Save and System work in every mode").
 pub const fn key_route(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRoute {
     let gen_save = matches!((mode, key), (Mode::Gen, Key::Save));
     if matches!(key, Key::Shot) {
@@ -80,7 +80,7 @@ impl App {
     /// page and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25); the DMM and GEN
     /// screens take the other keys. The generator output stays as set in every mode (manual p25: watch it on the scope
     /// input). Save (GEN only; DMM Save = the data log) and System open a menu over the DMM / GEN soft-key rows
-    /// (design.md 3.5).
+    /// (UI design 3.5).
     pub fn key_route<P: Ports>(&mut self, ports: &mut P, ui: &mut KeyUi<'_>, key: Key, ms: u32) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again

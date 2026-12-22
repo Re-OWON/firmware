@@ -728,7 +728,7 @@ impl App {
     /// the latest measure results into the model, restart with its next Setup; the final one becomes the user Setup and
     /// its trigger choices go into the settings (`UserSettings::set_trigger`), from which the Setup's menu fields are derived
     /// again (`put_choices`). Nothing measured (no channel on) = back to the user Setup.
-    /// true = it restarted (redraw). Was fw app/acq.rs autoset_pass.
+    /// true = it restarted (redraw). Was the fw autoset pass.
     pub fn autoset_step<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         let (Some(r), Some(setup)) = (self.autoset.as_mut(), self.acq_setup) else {
             self.autoset = None;

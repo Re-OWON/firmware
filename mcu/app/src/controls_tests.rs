@@ -191,7 +191,7 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
     let one = at("1.0ms", Sweep::Normal);
     assert_eq!(centre_wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
     assert_eq!(centre_wait_ms(&at("1.0us", Sweep::Normal)), 1000);
-    assert!(centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700, /* 1640: D5 said 1600, record is 320 ms */ "{}", centre_wait_ms(&at("20ms", Sweep::Auto)));
+    assert!(centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700, /* 1640: the plan said 1600, the record is 320 ms */ "{}", centre_wait_ms(&at("20ms", Sweep::Auto)));
     let s = at("100ms", Sweep::Normal);
     assert!(centre_wait_ms(&s) as u64 >= 2 * s.acq().record_ms() + 1000, "{}", centre_wait_ms(&s));
     assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
@@ -579,7 +579,7 @@ fn chord_routing() {
     for f in [Focus::Channel(0), Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor] {
         assert_eq!(chord(f, ChordKey::LeftRight), Chord::HorCentre, "Left+Right in {f:?}");
     }
-    // (design.md 3.1.1): Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
+    // (UI design 3.1.1): Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
     // FFT Left+Right = start to 0 Hz
     assert_eq!(chord(Focus::Cursor, ChordKey::UpDown), Chord::CursorCentre);
     assert_eq!(chord(Focus::Fft, ChordKey::UpDown), Chord::FftRefDefault);
@@ -617,7 +617,7 @@ fn trigger_focus_left_changes_h_position_equal_to_hor_focus_for_repeats_0_11_21(
     assert_eq!(u.h_pos_ps, 0);
 }
 
-// ---- the stored focus, one test per row of design.md 3.1.1 (:118-131) ----
+// ---- the stored focus, one test per row of UI design 3.1.1 ----
 fn fs(f: Focus) -> FocusState {
     FocusState::POWER_UP.after(match f {
         Focus::Channel(c) => FocusEvent::ChannelKey(c),
@@ -786,7 +786,7 @@ fn fft_left_pans_the_start_frequency_down_while_zoomed() {
     assert!(!fft_arrow(&mut small, Arrow::Right, 0));
 }
 
-/// FFT-VIEW-16K D7: at 16K the bins are B = 8192, so zoom x8 pans to start 7168 (no 12-bit start mask).
+/// At 16K the bins are B = 8192, so zoom x8 pans to start 7168 (no 12-bit start mask).
 #[test]
 fn fft_pan_at_16k_zoom_x8_reaches_start_7168() {
     let mut f = Fft { size: fpgamap::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
@@ -797,7 +797,7 @@ fn fft_pan_at_16k_zoom_x8_reaches_start_7168() {
     assert_eq!((f.start_bin, fft::shown_start_bin(&f)), (7168, 7168));
 }
 
-/// FFT-VIEW-16K D7: the 16K view gives the S16K record depth and Sample acquisition (menu_choices then put_choices).
+/// The 16K view gives the S16K record depth and Sample acquisition (menu_choices then put_choices).
 #[test]
 fn fft_16k_view_gives_depth_s16k_and_sample_mode() {
     struct View(Option<Fft>);
@@ -831,7 +831,7 @@ fn fft_up_down_chord_sets_the_reference_level_to_default() {
     assert!(!fft_ref_to_default(&mut f), "already default");
 }
 
-/// Review 2026-12-13-b6-fftmenu Up+Down in the linear unit returns to the linear default (the window's 0 dBFS code),
+/// Up+Down in the linear unit returns to the linear default (the window's 0 dBFS code),
 /// not the dB 0 (every column at or above the reference = full scale: a flat line on the top row). A tone column and the
 /// floor draw on different rows after the chord.
 #[test]

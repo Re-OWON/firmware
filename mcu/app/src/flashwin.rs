@@ -1,4 +1,4 @@
-//! Slot-A write window (recovery review, process/reviews/2026-12-12-bundle-recovery-fable.md): between the first
+//! Slot-A write window: between the first
 //! `S1E` of slot A and the matching `S1CRC?` the image at offset 0 is incomplete, so the app must not power off (key or
 //! auto power-off): a power loss there leaves no configurable image at 0 (docs/18). Pure logic; the fw (main.rs) feeds
 //! the console commands and the millisecond clock and asks `power_off_blocked` before it releases the power hold.

@@ -179,7 +179,7 @@ pub enum ChordKey {
     UpDown,
 }
 
-/// What a chord does with the focus (design.md:145 / :451).
+/// What a chord does with the focus (UI design).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chord {
     /// Hor Center (`hor_centre`).
@@ -197,7 +197,7 @@ pub enum Chord {
     None,
 }
 
-/// design.md 3.1.1 table: Left+Right = Hor Center in every focus except FFT (start frequency to 0 Hz); Up+Down = the
+/// UI design 3.1.1 table: Left+Right = Hor Center in every focus except FFT (start frequency to 0 Hz); Up+Down = the
 /// channel position to 0 (channel focus), Trigger Center (Trigger focus), the active cursor line(s) to the centre (Cursor
 /// focus), the reference level to default (FFT focus), nothing in the HOR focus.
 pub const fn chord(focus: Focus, key: ChordKey) -> Chord {
@@ -220,7 +220,7 @@ pub const FFT_REF_MAX: u16 = 4095;
 
 /// The reference level "Up+Down in FFT focus" returns to: the view's unit + window default (`Fft::default_ref`, the one
 /// rule `Fft::with_unit` also uses): dB 0, linear = the window's 0 dBFS code (the dB 0 in the linear unit clipped every
-/// column to the top row, review 2026-12-13-b6-fftmenu).
+/// column to the top row).
 pub fn fft_ref_default(f: &Fft) -> u16 {
     f.default_ref()
 }
@@ -230,7 +230,7 @@ pub fn fft_pan_step(f: &Fft) -> u32 {
     (fft::span_bins(f) / 48).max(1)
 }
 
-/// One arrow press in the FFT focus (design.md 3.1.1 FFT row): Up / Down = the reference level up / down (one
+/// One arrow press in the FFT focus (UI design 3.1.1 FFT row): Up / Down = the reference level up / down (one
 /// `FFT_REF_STEP` x `step_mult(repeat)`, 0..=`FFT_REF_MAX`); Right / Left = the start frequency up / down by
 /// `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the whole spectrum (zoom > x1) and kept in
 /// 0..=B - span. true = `f` changed.
@@ -316,7 +316,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             let step = if key == Arrow::Up { step } else { -step };
             s.trig_level_px = (s.trig_level_px + step).clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
         }
-        // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike (design.md:145).
+        // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike (UI design).
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
             // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one sample, and the position
             // snapped to whole samples: the marker / T: then match the trace shift (at 5 ns/div a
@@ -338,7 +338,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
 
 // ---- key policy over the App's ports (was in command.rs): focus, arrows, chords, menu choices, the FFT view ----
 
-/// What the arrows act on: the stored focus (design.md 3.1.1; set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows).
+/// What the arrows act on: the stored focus (UI design 3.1.1; set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows).
 pub fn focus(menu: &Menu, settings: &UserSettings) -> Focus {
     menu.focus(settings)
 }
@@ -407,7 +407,7 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
 }
 
 /// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus table follows its On/Off (design.md 3.1.1). the Source Math goes through `fft_math_guard`
+/// focus table follows its On/Off (UI design 3.1.1). the Source Math goes through `fft_math_guard`
 /// (the menu path's one rule), so the console view with Math off ends at CH1 like the menu's.
 pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, math_on: bool, view: &Fft, shadow: &mut V) {
     shadow.set_fft_view(view);
@@ -415,7 +415,7 @@ pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, math_on: bool, view:
     menu.fft_switched(view.on);
 }
 
-/// (design.md 3.1.1 FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow
+/// (UI design 3.1.1 FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow
 /// (reference level, start frequency; controls::fft_arrow / fft_ref_to_default / fft_start_to_zero). true = the config
 /// changed (redraw; a start change restarts the trace through set_fft_view).
 pub fn fft_key<V: FftView + ?Sized>(focus: Focus, key: Key, chord: Option<Chord>, repeat: u16, view: &mut V) -> bool {

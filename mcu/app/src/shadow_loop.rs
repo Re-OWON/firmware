@@ -83,7 +83,7 @@ pub struct LoopRunner {
     /// Ok runs that carried the FFT take (SHADOW LOOP? 'fft').
     pub fft: u32,
     /// Deferred FFT compute: the gaps between ok run ends (SHADOW LOOP? 'gapmax' ms, 'gap60' = gaps > GAP_LONG_MS; an
-    /// 8K FFT-view cycle can exceed 60 ms, so gap60 is a diagnostic: no unit row judges it, V4693). A
+    /// 8K FFT-view cycle can exceed 60 ms, so gap60 is a diagnostic: no unit row judges it). A
     /// DMM / GEN stay is no gap (crate::loophold::RunGaps::restart).
     pub gaps: crate::loophold::RunGaps,
     /// Trace frames uploaded / dropped since the loop was switched (SHADOW LOOP? 'up' / 'drop'; loop
@@ -247,7 +247,7 @@ pub const PASS_BUDGET_US: u32 = 3_000;
 
 /// Shadow time a pass may reach with a further step (loop-p99, PLAN loop p99 <= 5 ms): a step is
 /// chained only when the pass's shadow time plus that step's expected cost stays within this; the rest of a pass
-/// (draw, console, span upload) is ~0.5 ms on the idle unit (12-14: 20 s / 8159 passes minus the LOOP SUMS? shadow
+/// (draw, console, span upload) is ~0.5 ms on the idle unit (measured: 20 s / 8159 passes minus the LOOP SUMS? shadow
 /// sums), so 3.5 ms keeps a pass below the 5 ms bin edge with margin. A step that does not fit runs first next pass.
 pub const PASS_FIT_US: u32 = 3_500;
 
@@ -262,8 +262,8 @@ pub const fn step_again(advanced: bool, next_tag: u8, pass_us: u32, budget_us: u
 /// Deferred FFT compute steps per pass: the first (`LoopRunner::begin`) and one further (`defer_again`).
 pub const DEFER_CHAIN_MAX: u8 = 2;
 
-/// FFT16-RATE D5: one further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47 ms
-/// (LOOP? tag 18, 11.74 ms/run on 12-19 unit f18) that ran one per pass: 16 compute passes of ~0.5 ms non-shadow
+/// One further deferred FFT compute step in the same pass. A K16 run has 8 compute steps of ~1.47 ms
+/// (LOOP? tag 18, 11.74 ms/run on a unit run) that ran one per pass: 16 compute passes of ~0.5 ms non-shadow
 /// work each (state8 F2). Chained when the last step was a deferred compute step, another is pending, fewer than
 /// DEFER_CHAIN_MAX ran in this pass (`defer_n`), the pass is below `budget_us` and the pass's shadow time plus the
 /// tag's expected cost (`est_us`: the mean of DEFER_TAG) fits PASS_FIT_US, as `step_again`.
@@ -284,9 +284,9 @@ pub const fn is_plan_compute(tag: u8) -> bool {
     tag >= COMPUTE_BASE_TAG && tag < fpgamap::shadow::DEFER_TAG
 }
 
-/// FFTRATE-CHAIN (review 12-22 D8): one further plan compute step in the same pass, as `defer_again` does for the
+/// One further plan compute step in the same pass, as `defer_again` does for the
 /// deferred ones. An FFT run's compute steps (LOOP? tags 10..17) ran one per pass, ~0.8 ms of non-shadow work each
-/// (unit 12-22 work/main/logs/fftsplit_1222_0109.log, LOOP STEPS? max 106 / 2609 / 2621 / 1411 / 1324 / 1324 / 1259 /
+/// (unit log, LOOP STEPS? max 106 / 2609 / 2621 / 1411 / 1324 / 1324 / 1259 /
 /// 1012 us). Chained when the switch is on (`on`, console `SHADOW CHAIN 0|1`, default 1), the last step was a plan
 /// compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX ran in this pass (`compute_n`), the
 /// pass is below `budget_us` and the pass's shadow time plus the next tag's mean (`est_us`) fits PASS_FIT_US, as

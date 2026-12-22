@@ -23,14 +23,14 @@ impl App {
         outcome
     }
 
-    /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves the pre/post split,
-    /// H-POS-RANGE D5). A held record (RUN/STOP stopped or a finished Single) stays held: a
+    /// A changed user Setup restarts a running acquisition with it (also an h_pos change that moves the pre/post split)
+    /// A held record (RUN/STOP stopped or a finished Single) stays held: a
     /// horizontal-position-only change pans it (window registers) instead of re-arming (the record keeps its split and
-    /// `user` h_pos clamps to its range, H-POS-RANGE D4, Ports::pan); any other change keeps the held record and its
+    /// `user` h_pos clamps to its range, Ports::pan); any other change keeps the held record and its
     /// shown Setup and RUN starts with the user's Setup (`run_stop_shown`; a pan-only change resumes with the new split,
     /// fw acquire::run_stop). The exception is the trigger sweep: a `sweep` difference between the shown and the user
     /// Setup restarts even a held record (AUTO/NORMAL/SINGLE is the arm command: a finished Single is re-armed by
-    /// choosing Single again, SCPI-MENU-CHOICES D1). Shared by the keys and SCPI.
+    /// choosing Single again). Shared by the keys and SCPI.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
         let Some(shown) = self.acq_setup else { return };
@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(ac.starts, 1);
     }
 
-    /// D1: a sweep difference restarts a held record (a finished Single re-armed by choosing Single); another
+    /// A sweep difference restarts a held record (a finished Single re-armed by choosing Single); another
     /// deferred field (coupling here) does not.
     #[test]
     fn restart_with_pans_after_a_deferred_change() {

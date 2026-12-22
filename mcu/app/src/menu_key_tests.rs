@@ -100,7 +100,7 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     assert_ne!(s.trig_level_px, level, "trigger level moved");
 }
 
-/// (fw-block review 2026-12-12): `set_values` (SCPI menu change, settings recall, Factory default) with Type None while
+/// `set_values` (SCPI menu change, settings recall, Factory default) with Type None while
 /// the stored focus is CURSOR: the arrows go to the focus before, not nowhere.
 #[test]
 fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it() {
@@ -255,7 +255,7 @@ mod route {
         }
     }
 
-    /// (design.md 3.5): with an overlay open every key but Shot / Mode (and the About close) goes to the overlay
+    /// (UI design 3.5): with an overlay open every key but Shot / Mode (and the About close) goes to the overlay
     /// on DMM and GEN; the scope route is unchanged by the flag.
     #[test]
     fn overlay_open_takes_every_key_on_dmm_and_gen() {

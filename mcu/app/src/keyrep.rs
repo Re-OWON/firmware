@@ -16,7 +16,7 @@ pub const REPEAT_DELAY_MS: u32 = 500;
 /// Repeat period after the first repeat.
 pub const REPEAT_PERIOD_MS: u32 = 100;
 
-/// Held-arrow step multiplier by the repeat number (design.md 3.1.4); defined in fpgamap (channel position and trigger
+/// Held-arrow step multiplier by the repeat number (UI design 3.1.4); defined in fpgamap (channel position and trigger
 /// level use it there), shared here with the cursor lines.
 pub use fpgamap::focus::step_mult;
 

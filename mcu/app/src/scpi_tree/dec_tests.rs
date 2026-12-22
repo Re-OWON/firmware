@@ -1,4 +1,4 @@
-//! Old f64 parameter path against the decimal one (review 2026-12-20-flash-save-fable D7) over every numeric setter's
+//! Old f64 parameter path against the decimal one over every numeric setter's
 //! accepted grid: exact counts, the half-count midpoints between them (the rounding edges), SI-prefixed forms,
 //! geometric midpoints of the nearest-candidate setters, random 1..19 digit inputs and the f64 range ends. The old
 //! side is the f64 code as it was (`scpi::params` decimal_value / scaled / integer / boolean and the setter

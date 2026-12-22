@@ -113,8 +113,8 @@ impl Default for StepStats {
     }
 }
 
-/// The stages of one main-loop pass (fw main.rs `main_pass`, in call order), each with own cycle sums (`LOOP STAGES?`,
-/// FFTRATE-STAGES: which stage holds the non-shadow pass time). The host text names (toolchain/unit/rawrec.py
+/// The stages of one main-loop pass (fw main.rs `main_pass`, in call order), each with own cycle sums (`LOOP STAGES?`).
+/// The stage tells which part holds the non-shadow pass time. The host text names (a unit script's
 /// `STAGE_NAMES`) follow this order: power keys timed meas events tasks upoll cons usvc shadow ures menu files draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

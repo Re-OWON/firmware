@@ -638,7 +638,7 @@ fn dmm_nodes() {
 }
 
 
-/// The stock HEAD reply (V8.8.2 run in an emulator, toolchain/cosim/scpi_rig.py; 589 B JSON, prefix 4d020000).
+/// The stock HEAD reply (V8.8.2 run in an emulator; 589 B JSON, prefix 4d020000).
 const STOCK_HEAD: &str = concat!(
     r#"{"TIMEBASE":{"SCALE":"1.0ms","HOFFSET":0},"SAMPLE":{"FULLSCREEN":600,"SLOWMOVE":-1,"DATALEN":600,"#,
     r#""SAMPLERATE":"250KSa/s","TYPE":"SAMPle","DEPMEM":"4K"},"CHANNEL":[{"NAME":"CH1","DISPLAY":"ON","COUPLING":"DC","#,
@@ -784,7 +784,7 @@ fn head_json_has_the_stock_shape() {
 
 /// Stock V8.8.2 (emulated) answers every channel value at the
 /// probe tip: 1X 1 V/div, then PROBe 10X (range kept) -> :CH1:SCALe? 1e+01, HEAD SCALE "10.0 V"; SCALe 1V at 10X ->
-/// 1e+00 and "1.00 V". Host tools scale HEAD SCALE without the probe factor (../tools/owon_rigol_shim.py).
+/// 1e+00 and "1.00 V". Host tools scale HEAD SCALE without the probe factor.
 #[test]
 fn probe_tip_convention() {
     let mut b = Bench::new();
@@ -955,7 +955,7 @@ fn acquire_mode_hres_set_query() {
 }
 
 /// F5-ETS D2: `:ACQuire:MODe ETS` reaches the 4th Acquisition option (hold::ACQ_ETS): the user setting is ETS, the bus
-/// runs as Sample (the Setup mode), the query answers ETS; D8: a Hold mode then sets Acquisition back to Sample.
+/// runs as Sample (the Setup mode), the query answers ETS; a Hold mode then sets Acquisition back to Sample.
 #[test]
 fn acquire_mode_ets_set_query() {
     let mut b = Bench::new();
@@ -1660,7 +1660,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.no_error();
 }
 
-/// DECODE-SCPI-UNIT (V5407): `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
+/// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
 /// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc OUTPUT_SIZE, console
 /// TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply. Every page 0..4 now arrives whole in
 /// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `decode_drain`), each page <= 4080 B.

@@ -109,7 +109,7 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
     let r = dmm_reading(i)?;
-    // REL state = the frame flag only (8.5-DMM Fable, until the unit check(d)).
+    // REL state = the frame flag only (until the unit check(d)).
     if i.dmm.rel_active() != on {
         let p = ::dmm::rel_plan(r.state(), i.dmm.hold).ok_or(Error::SETTINGS_CONFLICT)?;
         dmm_run(i, p);
@@ -251,7 +251,7 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 }
 
 /// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.9e37 without one (overload,
-/// no unit, or a frame that measures nothing: 8.5-DMM Fable).
+/// no unit, or a frame that measures nothing).
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;

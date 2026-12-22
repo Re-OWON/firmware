@@ -3,7 +3,7 @@ name = "app"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "HDS307S application layer (MCU-ARCH D4): the key policy (controls), the SCPI command tree on the instrument model (scpi_tree) and the one Command -> App::apply path the key and SCPI front-ends share; no_std, host-tested. Host tests: cargo test -p app --target x86_64-unknown-linux-gnu"
+description = "HDS307S application layer: the key policy (controls), the SCPI command tree on the instrument model (scpi_tree) and the one Command -> App::apply path the key and SCPI front-ends share; no_std, host-tested. Host tests: cargo test -p app --target x86_64-unknown-linux-gnu"
 
 [dependencies]
 dmm = { path = "../dmm" }
