@@ -125,9 +125,10 @@ pub(crate) fn pass_measure(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui:
     }
     mask_tick(fpga, acq, ui);
     if let Some(setup) = *acq.app.acq_setup() {
+        ui.readout.counter_hold.track(&setup, acq.app.settings(), ms);
         if ms.wrapping_sub(acq.meas_at) >= MEAS_PERIOD_MS {
             acq.meas_at = ms;
-            let fresh = pass_measure_update(fpga, acq, &setup);
+            let fresh = pass_measure_update(fpga, acq, &mut ui.readout.counter_hold, &setup);
             acq.acquire.engine.read_trig_means(fpga);
             // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
             // Trig / Ready / Auto follow the FPGA trigger state the same way.
@@ -151,7 +152,7 @@ pub(crate) fn pass_measure(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui:
             if !acq.app.bode_plot() {
                 readout_view::trend(acq.shadow.hold(), &ui.readout.meas_stats, settings, fresh);
             }
-            readout_view::counter(&mut ui.readout.counter_shown, acq.app.settings(), &setup, &meas_last, ms);
+            readout_view::counter(&mut ui.readout.counter_shown, &ui.readout.counter_hold, acq.app.settings(), &setup, &meas_last, ms);
             bode_tick(fpga, acq, ui, fresh);
             if fresh {
                 acq.app.autoset_measured();
@@ -188,7 +189,7 @@ fn bode_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState,
 /// The measure tick's new values: `meas_last` from the newest loop take and the stats snap; true = a new take
 /// (autoset / self-cal count it). Own frame: the latest-take copy stays out of pass_measure's.
 #[inline(never)]
-fn pass_measure_update(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, setup: &fpgamap::start::Setup) -> bool {
+fn pass_measure_update(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, hold: &mut readout_view::CounterHold, setup: &fpgamap::start::Setup) -> bool {
     // levels + timing = the shadow loop's take of the newest record of this setup and record generation
     // (None until one finished: '-') with the running mean captured at its take (the mean bound, not
     // acquire::trig_means read below: that follows the live input); the counter pair from one stats snap
@@ -196,7 +197,7 @@ fn pass_measure_update(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, setup: 
     let latest = acq.shadow.latest_meas(Some(setup), acq.acquire.engine.record()).filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     for ch in 0..2 {
-        let stats = fpgamap::stats_regs::read_stats(&mut *fpga, ch);
+        let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
         // a Math run measured the Math stream: no channel result (its readout: app::readout_view::readout)
         let take = latest.as_ref().filter(|l| !l.ch[0].math).map(|l| &l.ch[ch]);
         acq.app.set_meas(ch, take.filter(|_| setup.ch[ch].on)
