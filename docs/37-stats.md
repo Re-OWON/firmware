@@ -19,17 +19,20 @@ own Schmitt edges, all on the full-rate `raw` stream (the frequency must not dep
 |---|---|---|---|
 | samples | `raw` every clock: DUAL lane0 = CH1, lane1 = CH2; SINGLE lane0, lane1 = CH1 n, n+1 (CH2 none) | - | OWN |
 | tick | free 22-bit counter, one-clock tick at 0 (2^22 clocks = 33.6 ms, chosen) | - | OWN |
-| extremes | per channel running signed max/min, restart at the tick; finished values = tick pair (merged into the edge-level block); read-back pair = the loaded record extremes (`load` input), held between loads, init 0; the tick copies into the read-back pair only in scan (0x26 = 1; stock roll window HYPOTHESIS); no sample in the period -> 0 (the firmware computes Vpp = 0x62 - 0x63) | R 0x62/0x63 (CH1 max/min), 0x65/0x66 (CH2), sign-extended 16 bit; R 0xDA/0xDB (CH1 max/min), 0xDC/0xDD (CH2) = the tick pair, every tick, never loaded (stock on the unit: DA/DB follow the input while waiting with the record frozen, 0x62/0x63 hold), sign-extended 16 bit | stock firmware + stock simulation (0x65/0x66) |
+| extremes | per channel running signed max/min, restart at the end of a level block; finished values = block pair (edge level only, no read row); read-back pair = the loaded record extremes (`load` input), held between loads, init 0; the tick copies into the read-back pair only in scan (0x26 = 1; stock roll window HYPOTHESIS); no sample in the period -> 0 (the firmware computes Vpp = 0x62 - 0x63) | R 0x62/0x63 (CH1 max/min), 0x65/0x66 (CH2), sign-extended 16 bit; R 0xDA/0xDB (CH1 max/min), 0xDC/0xDD (CH2) = the tick pair, every tick, never loaded (stock on the unit: DA/DB follow the input while waiting with the record frozen, 0x62/0x63 hold), sign-extended 16 bit | stock firmware + stock simulation (0x65/0x66) |
 | edge level | per channel from the extremes of the previous level block = 8 ticks (2^25 clocks = 268 ms, `LEVEL_TICKS`), loaded once per block and held for the next: mid = (max + min) / 2, hysteresis = p2p / 8; p2p < 16 -> no events (HYPOTHESIS: stock = trigger window) | - | OWN |
 | event | Schmitt state set at v > mid + hyst, cleared at v < mid - hyst; event = each set (rising edge); SINGLE: both lanes in order (up to 2 per clock) | - | OWN |
 | snapshot | cmd_stats_snap (v3 0xEF, `cmd.stats_snap`): the strobe registered once, then every read row of both channels copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window; no facade snapshot | W 0xEF; every R row above | OWN (A6) |
 | counter | per channel (chosen): window = 2 ticks (2^23 clocks = 67 ms); the first event starts it, ticks +1 per clock (stops at bit 26), each later event: events + n, last = ticks; window end -> latch {events, last}, restart; no event after the first -> the window extends until one comes or ticks stop (low frequencies); no event at all -> 0 / 0. The firmware computes f = events x 1e9 / (ticks x k) | R 0x41/0x42 CH1 events (26 bit: low / high word), 0x43/0x44 CH2; 0x45/0x46 CH1 ticks (27 bit), 0x47/0x48 CH2 | stock firmware; window OWN |
-**Lower frequency limit and settling** (derived; bench rows (f) of §4 for 2-20 Hz):
+**Lower frequency limit and settling** (bench rows (f) of §4: 2-20 Hz squares of 50 % duty, 5 Hz sine; the limits themselves are
+derived, no bench row):
 - A signal needs both of its levels inside every 8-tick block, and the next event must come before `ticks` stops at 2^26
-  clocks (16 ticks). For a square of 50 % duty both limits are the same period: 537 ms = 1.86 Hz. At another duty the
-  longer flat part must also stay below 268 ms to give levels in every block.
+  clocks (16 ticks). For a square of 50 % duty both limits are the same period: 537 ms = 1.86 Hz (derived; lowest bench row 2 Hz). At another duty the
+  longer flat part must also stay below 268 ms to give levels in every block
+  (derived, no bench row).
 - A sine is exact while its period fits into one block (above 3.73 Hz). Between 1.86 and 3.73 Hz the extremes, and with
-  them the crossing points, differ from block to block: single readings are off by a few percent.
+  them the crossing points, differ from block to block: single readings are off by a few percent (derived,
+  no bench row).
 - Below 14.9 Hz the period is longer than the 2-tick counter window. A window without any event reads 0 / 0, so between
   the exact readings the rows read 0 / 0 for part of the time, the more the lower the frequency (calculated: 10 Hz about
   30 %, 5 Hz about 80 %, 3 Hz about 90 % of the windows). The rows cannot tell this from no signal.
@@ -45,9 +48,11 @@ image contains: in a v3 image the read-back pair changes only through the scan-m
 ## 2. New inside
 - One channel class used twice; the event detector takes 1 or 2 samples per clock (Schmitt state through both lanes in
   the same clock, 8-bit compares only).
-- Level block: a 3-bit tick counter shared by both channels, and per channel a running max/min pair (16 FF) that each
-  finished tick pair is merged into.
-- Counters 26/27/22 bit on eg4 `carry()`; the levels load 4 clocks after the last tick of a block.
+- Level block: a 3-bit tick counter shared by both channels; the running max/min pair of each channel restarts once per
+  block instead of once per tick (no further state).
+- Without valid levels the Schmitt state waits high, so the first event after they load is a real rising edge (a fall,
+  then a rise), not the level of the signal at that clock. Checked by the first strobe after the boot in §4.
+- Counters 26/27/22 bit on eg4 `carry()`; the levels follow the last tick of a block after 4 clocks.
   The extremes take the clock's samples through one registered reduce stage first; the period boundary is delayed
   with it.
 
@@ -65,4 +70,5 @@ one window (ticks = events x P for both, both sets seen); (f) slow signals: squa
 on both channels, 48 snapshots each. Row (f) runs on a scaled tick (timebase steps by 1024, all periods divided by 1024;
 the 2^26 stop of `ticks` is not scaled and not reached). Every reading must be exact, or 0 / 0 below 14.9 Hz, with at
 least one exact. Damages that must FAIL: CH1 ticks count 2 per clock; snapshot
-follows live (snapshot enable forced 1: row (c)); edge levels from one tick (level block of 1 tick: rows (f)).
+follows live (snapshot enable forced 1: row (c)); edge levels from one tick (level block of 1 tick: rows (f)); Schmitt
+state not held high without levels (a false first event: the first strobe after the boot).

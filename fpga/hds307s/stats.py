@@ -21,15 +21,15 @@ MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
 
 class ChannelStats:
     """extremes + Schmitt edges + reciprocal counter of one channel; `samples` = [(valid, signed 8-bit value)] in order"""
-    def __init__(self, m, c, samples, tick, window_end, block_merge, block_first, level_load):
+    def __init__(self, m, c, samples, block_end, window_end):
         n = lambda s: f"ch{c + 1}_{s}"
-        # ---- extremes per tick period ---------------------------------------------------------------------------------
+        # ---- extremes per level block ---------------------------------------------------------------------------------
         run_max, run_min = Signal(signed(8), name=n("run_max"), init=-128), Signal(signed(8), name=n("run_min"), init=127)
         run_seen = Signal(name=n("run_seen"))
         # the clock's samples reduced first and registered (no compare chain over samples + run value in one
-        # clock); the period runs one clock later as a whole (tick delayed with it), so its extremes are unchanged
+        # clock); the block runs one clock later as a whole (its end delayed with it), so its extremes are unchanged
         beat_max, beat_min = Signal(signed(8), name=n("beat_max"), init=-128), Signal(signed(8), name=n("beat_min"), init=127)
-        beat_seen, tick_q = Signal(name=n("beat_seen")), Signal(name=n("tick_q"))
+        beat_seen, block_end_q = Signal(name=n("beat_seen")), Signal(name=n("block_end_q"))
         # one or two samples; the pair compare runs beside the validity muxes (no compare -> mux -> compare chain)
         assert len(samples) in (1, 2)
         (o0, x0), (o1, x1) = samples[0], samples[-1]
@@ -42,40 +42,26 @@ class ChannelStats:
             bmx = Mux(o0 & o1, Mux(x1_above, x1, x0), Mux(o1, x1, Mux(o0, x0, -128)))
             bmn = Mux(o0 & o1, Mux(x1_below, x1, x0), Mux(o1, x1, Mux(o0, x0, 127)))
             bseen = o0 | o1
-        m.d.sync += [beat_max.eq(bmx), beat_min.eq(bmn), beat_seen.eq(bseen), tick_q.eq(tick)]
+        m.d.sync += [beat_max.eq(bmx), beat_min.eq(bmn), beat_seen.eq(bseen), block_end_q.eq(block_end)]
         # signed compares as the sign of a 9-bit carry difference (as LUT logic: 10 levels into max/min, 9.1 ns)
         beat_above = less_than(m, n("beat_above"), run_max, beat_max, 8)     # beat_max > run_max
         beat_below = less_than(m, n("beat_below"), beat_min, run_min, 8)     # beat_min < run_min
         # no beat_seen term: an unseen beat holds -128 / 127, whose borrow is never set (beat_max > run_max false), so each
-        # run bit = LUT4 (tick_q, borrow, beat, run) behind the carry (otherwise beat_max -> run_max took 3 LUT levels
+        # run bit = LUT4 (block_end_q, borrow, beat, run) behind the carry (otherwise beat_max -> run_max took 3 LUT levels
         # and missed timing)
         mx = Mux(beat_above, beat_max, run_max)
         mn = Mux(beat_below, beat_min, run_min)
         seen = run_seen | beat_seen
-        # tick pair = the previous tick period's extremes (merged into the level block below; no read row)
-        # stock 0xDA-0xDD = the tick pair itself, every tick, never loaded (as in the stock design on the device: stock 0xDA/0xDB
-        # follow the input in WAIT with the record frozen while stock 0x62/0x63 hold)
-        tick_max, tick_min = Signal(signed(8), name=n("tick_max")), Signal(signed(8), name=n("tick_min"))
-        with m.If(tick_q):
+        # block pair = the finished block's extremes, held until the next block ends (no read row)
+        block_max, block_min = Signal(signed(8), name=n("block_max")), Signal(signed(8), name=n("block_min"))
+        with m.If(block_end_q):
             m.d.sync += [run_max.eq(-128), run_min.eq(127), run_seen.eq(0),
-                         tick_max.eq(Mux(seen, mx, 0)), tick_min.eq(Mux(seen, mn, 0))]
+                         block_max.eq(Mux(seen, mx, 0)), block_min.eq(Mux(seen, mn, 0))]
         with m.Else():
             m.d.sync += [run_max.eq(mx), run_min.eq(mn), run_seen.eq(seen)]
 
-        # ---- extremes of the level block: each finished tick pair merged in one clock after it (block_merge); the
-        # block's first pair replaces the previous block. Both hold until the next tick's merge
-        block_max, block_min = Signal(signed(8), name=n("block_max")), Signal(signed(8), name=n("block_min"))
-        tick_above = less_than(m, n("tick_above"), block_max, tick_max, 8)   # tick_max > block_max
-        tick_below = less_than(m, n("tick_below"), tick_min, block_min, 8)   # tick_min < block_min
-        with m.If(block_merge):
-            with m.If(block_first | tick_above):
-                m.d.sync += block_max.eq(tick_max)
-            with m.If(block_first | tick_below):
-                m.d.sync += block_min.eq(tick_min)
-
-        # ---- edge level from the finished block: p2p and max + min registered one clock after the block extremes, the
-        # levels one clock later (p2p -> mid -> level as LUT ripple in one clock took 8.8 ns), loaded once per block
-        # (level_load) and held for the next one
+        # ---- edge level from the finished block: p2p and max + min registered one clock after the block pair, the levels
+        # one clock later (p2p -> mid -> level as LUT ripple in one clock took 8.8 ns); the pair holds, so they hold too
         p2p = Signal(9, name=n("p2p"))                  # max - min (>= 0 once max >= min)
         sum_q = Signal(signed(9), name=n("max_plus_min"))
         ordered = Signal(name=n("max_above_min"))
@@ -86,10 +72,9 @@ class ChannelStats:
         edges_ok = Signal(name=n("edges_ok"))
         mid = sum_q >> 1
         hyst = p2p[3:9]
-        thr_hi_next, thr_lo_next = carry(m, n("thr_hi_next"), mid + hyst, 9), carry(m, n("thr_lo_next"), mid - hyst, 9)
-        with m.If(level_load):
-            m.d.sync += [thr_hi.eq(thr_hi_next.as_signed()), thr_lo.eq(thr_lo_next.as_signed()),
-                         edges_ok.eq((p2p >= MIN_P2P) & ordered)]
+        m.d.sync += [thr_hi.eq(carry(m, n("thr_hi_next"), mid + hyst, 9).as_signed()),
+                     thr_lo.eq(carry(m, n("thr_lo_next"), mid - hyst, 9).as_signed()),
+                     edges_ok.eq((p2p >= MIN_P2P) & ordered)]
 
         # ---- Schmitt edges through the clock's samples ------------------------------------------------------------------
         # per-sample threshold flags registered first (9-bit x > thr compares inside the Schmitt chain took 10.0 ns): the
@@ -107,7 +92,9 @@ class ChannelStats:
             m.d.comb += r.eq(v & ~s & above)
             rises.append(r)
             s = Mux(v, Mux(s, ~below, above), s)
-        m.d.sync += sch.eq(s)
+        # without valid levels the state waits high: the first event after they load needs a fall first, so it is a real
+        # rising edge (from a low state a signal that is high at the load gave an event in the middle of its period)
+        m.d.sync += sch.eq(s | ~edges_ok)
         # edge count registered (no compare/Schmitt chain in front of the event carry); the counter below runs two
         # clocks later as a whole (flags + count; window_end delayed with it), so its counts are unchanged
         n_ev = Signal(2, name=n("n_events"))
@@ -162,20 +149,15 @@ class Stats(wiring.Component):
             m.d.sync += odd_tick.eq(~odd_tick)
         window_end = tick & odd_tick                        # frequency window = 2 ticks
 
-        # level block: LEVEL_TICKS ticks, the same for both channels. Clocks after `tick`: 1 the tick pair loads (tick_q
-        # of the channel), 2 the pair merges into the block, 3 p2p / sum follow, 4 the finished block's levels load and
-        # the block counter steps (so block_tick is constant over the merge and the load of one tick)
+        # level block = LEVEL_TICKS ticks, the same for both channels
         block_tick = Signal(range(LEVEL_TICKS), name="block_tick")
-        tick_delay = Signal(4, name="tick_delay")
-        m.d.sync += tick_delay.eq(Cat(tick, tick_delay[:3]))
-        with m.If(tick_delay[3]):
+        with m.If(tick):
             m.d.sync += block_tick.eq(block_tick + 1)
-        level_block = dict(block_merge=tick_delay[1], block_first=block_tick == 0,
-                           level_load=tick_delay[3] & (block_tick == LEVEL_TICKS - 1))
+        block_end = tick & (block_tick == LEVEL_TICKS - 1)
 
         l0, l1 = b.lane[0].as_signed(), b.lane[1].as_signed()
-        ch1 = ChannelStats(m, 0, [(Const(1), l0), (b.single, l1)], tick, window_end, **level_block)
-        ch2 = ChannelStats(m, 1, [(~b.single, l1)], tick, window_end, **level_block)
+        ch1 = ChannelStats(m, 0, [(Const(1), l0), (b.single, l1)], block_end, window_end)
+        ch2 = ChannelStats(m, 1, [(~b.single, l1)], block_end, window_end)
 
         # ---- snapshot (docs/46 0xEF cmd_stats_snap): the strobe registered once (snap_q, no bus decode in front of the
         # row enables), then every row of both channels copied in that one clock. The sources are registers that load in
