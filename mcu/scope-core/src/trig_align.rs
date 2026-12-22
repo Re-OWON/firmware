@@ -66,7 +66,8 @@ impl Edge {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Align {
     pub edge: Option<Edge>,
-    /// The trigger lane (0 = CH1, 1 = CH2): the FIFO `edge` is on in a paired (Math) read.
+    /// The trigger lane (0 = CH1, 1 = CH2): the byte of the FIFO word `edge` is on. In SINGLE both places hold the one
+    /// channel.
     pub lane: u8,
     pub skip: Option<u16>,
 }

@@ -13,13 +13,10 @@ use crate::{regs, Bus};
 
 /// A held record (roll review): stopped by the RUN/STOP key (`stopped`), or a finished Single or segment sequence
 /// (`stops_by_itself`, the recorder holds after the last segment), and the FPGA status
-/// says stopped (`status` = register STATUS, docs/46 status [0]). Our recorder acknowledges a stop request
-/// (recorder.py stopped) with the recorder idle (or in the GRACE clocks after a DONE) or in a scan fill. `stop`
-/// abandons the record in flight in slot mode (RULES), so a triggered (non-roll) STOP is seen on the next
-/// status read; in deep mode (one store) the recorder ends the record in flight at the stop request as DONE as far as
-/// written (map_rev 5: <= 16 core clocks, done_any 1; the cut part = TAKE_LEN / TAKE_SHORT,
-/// `Window::cut_mask`), so it is held on the next status read too; in roll the scan fill acknowledges at once. Until the
-/// acknowledge the record counts as running.
+/// says stopped (`status` = register STATUS, docs/46 status [0]): no record is in flight any more (docs/47 sections 3
+/// and 4, the stop rules). `stop` drops the record in flight of a normal record or a sequence. A deep record ends at the
+/// stop request with what was written (`TakenRecord`, `Window::cut_mask`), in roll no more elements are written. So all
+/// of them are held on the next status read. Until then the record counts as running.
 pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
     (rec.stopped || stops_by_itself(setup)) && status & regs::status::STOPPED != 0
 }
@@ -95,14 +92,13 @@ pub fn force<B: Bus>(bus: &mut B) {
 /// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the read-out keeps serving the
 /// newest finished record (checked on the device with a register script).
 ///
-/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1. HYPOTHESIS (RTL read, recorder.py:380 and :434; unit
-/// check pending): with RUN 0 and no stop request the recorder abandons the record in flight
-/// (`~run & ~stop_req`), the STOP_REQ 1 write then finds it idle and the status acknowledges at once (`stop_req & idle`),
-/// so the read-out serves the last finished record without waiting for the post-trigger fill. Not CMD_ARM: that applies
-/// the pending settings and clears the Single hold.
+/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1. HYPOTHESIS (docs/47 section 4, unit check pending):
+/// `run` falls while there is no stop request, so the record in flight is dropped, also one that has its trigger; the
+/// STOP_REQ 1 write then finds no record in flight and the status says stopped. The read-out serves the last finished
+/// record without a wait for the elements after the trigger. Not CMD_ARM: that applies the pending settings and clears
+/// the Single hold.
 /// Otherwise (deep, roll): STOP_REQ 1 first, then RUN 0, CMD_RUN_HOLD: only the stop rules govern (a deep record ends
-/// at once as DONE as far as written, (none written yet: no record); a scan record freezes; recorder.py
-/// FILL).
+/// at once with what was written, without an element there is no record; the live record of a roll stays readable).
 /// Segmented: the abandon form, then the hold shows the newest finished segment (SEG_SEL = SEG_COUNT - 1,
 /// read after the abandon: the count is final; a hold take of SEG_SEL >= SEG_COUNT would give no record).
 pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
@@ -131,8 +127,8 @@ pub fn resume<B: Bus>(bus: &mut B) {
 }
 
 /// RUN/STOP key (or a finished Single re-armed) on the shown setup `shown`: a held record shown with
-/// its own split (`rec_split`, h_pos panned past it) re-arms with the split of h_pos: the record shape (pre_len /
-/// post_len, each low word then high word) and the display window of the setup without `rec_split`, then `resume`
+/// its own split (`rec_split`, h_pos panned past it) re-arms with the split of h_pos: the record shape (PRE,
+/// POST) of the setup without `rec_split`, then `resume`
 /// (CMD_ARM applies them). `shown` becomes that setup. Without `rec_split` = `resume`.
 /// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it), as `start`.
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &mut Setup) {
@@ -163,7 +159,7 @@ pub fn segment_time_clocks<B: Bus>(bus: &mut B) -> u64 {
 }
 
 /// Select segment `k` of a held segmented record (playback through the held-record path): SEG_SEL = k, the
-/// read-out's claim released, a hold take (the readout serves segment SEG_SEL, readout.py), and the caller bumps the
+/// read-out's claim released, a hold take (it reads the ring SEG_SEL, docs/47 section 5), and the caller bumps the
 /// record generation once (`Acquire::select_segment`), so the shadow run in flight aborts and spans, measure, FFT,
 /// decode and CSV take segment k with no new buffer. No CMD_ARM: the held sequence stays. False (nothing written) when
 /// `k` is not a finished segment (>= SEG_COUNT). `held` = `held` of the shown setup, checked by the caller.
@@ -520,7 +516,7 @@ mod tests {
 
     #[test]
     fn stop_then_resume_sequences() {
-        // slot mode, triggered: the abandon form (recorder.py:380 and:434)
+        // slot mode, triggered: the abandon form
         let mut bus = RegFile::default();
         stop(&mut bus, &Setup::default());
         assert_eq!(bus.writes(), [(regs::addr::RUN, 0), (regs::addr::CMD_RUN_HOLD, 0), (regs::addr::STOP_REQ, 1)], "hold first, then the stop request");
