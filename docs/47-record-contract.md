@@ -164,7 +164,7 @@ SINGLE or if this was the last ring of a sequence.
 **Commands**
 | Command | Effect |
 |---|---|
-| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold` and every `fresh` are cleared, the settings are applied, the next record begins with DROP |
+| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold`, `unshown` and every `fresh` are cleared, the settings are applied, the next record begins with DROP |
 | run 1 -> 0 without a stop request | the record in flight is dropped; a sequence ends |
 | stop request, normal | a triggered record finishes, any other is dropped, AUTO included (stop rule below) |
 | stop request, deep | the record ends at once with what was written. With no element written there is no record |
