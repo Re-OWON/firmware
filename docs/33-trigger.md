@@ -116,7 +116,7 @@ idle count K), 0x4B ser_cfg2 ([1:0] N - 1 high bits, [3:2] framing), 0x39/0x3A t
 Modes (cfg [5:4]):
 - 0 async: start = the data edge in the slope direction (the falling bit of the slope row, as for the edge type) while no frame runs and the idle rule below holds; sample i at
   (T >> 1) + i x T clocks after the start clock (the middle of bit cell i, the start bit = cell 0), T = the bit period in
-  8 ns clocks (16 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns / D9).
+  8 ns clocks (16 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns).
 - 1 I2C: start = data falls while the clock channel is high (this clock and the one before; a repeated START restarts the
   frame); samples at the clock's rising edges. DUAL beats only (data = one channel, clock = the other).
 - 2 SPI: start = the first clock edge of the selected polarity with no frame running and the idle rule on the clock; that
@@ -125,7 +125,9 @@ Idle rule: the idle count steps on the line's sample grid, (T >> 1) + i x T cloc
 change (data in modes 0 / 1, clock in mode 2) and saturates at 15; a start needs count >= K, i.e. the line unchanged for
 more than (T >> 1) + (K - 1) T clocks = K bit cells seen at their centres = >= K - 0.5 bit periods (not K: UART with K = 1
 and back-to-back bytes has its next start bit edge exactly one bit after the last stop-bit change at +-2 % baud error).
-Power-up counts as idle since ever.
+A write to any trigger row counts as such a change at the first beat of the new settings, so rest before the write
+opens no frame: after a write the line has to rest for K cells again. The same holds after power-up and while the engine
+is stopped.
 Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
 the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
 as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the first beat of the new

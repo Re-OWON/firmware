@@ -58,7 +58,9 @@ trigser.py	stuff_bit.eq(is_can & (run_length == self.STUFF_RUN))	stuff_bit.eq(0)
 # serial, CAN: a stuff error does not drop the frame
 trigser.py	Mux(stuff_bit, equal, at_end)	~stuff_bit & at_end	ref	ref type 6
 # serial, CAN: a frame starts after the idle count of ser_cfg instead of 6 bits
-trigser.py	Mux(cfg2.framing == CAN, self.CAN_IDLE, cfg.idle)	cfg.idle	ref	ref type 6
+trigser.py	Mux(framing == CAN, self.CAN_IDLE, cfg.idle)	cfg.idle	ref	ref type 6
+# serial: the framing field acts in the I2C and SPI modes too
+trigser.py	Mux(cfg.mode == ASYNC, cfg2.framing, PLAIN)	cfg2.framing	ref	ref type 6
 # serial, UART pair: the frame does not wait for the second byte
 trigser.py	(left == 0) | (is_pair & (left == byte_last + 1))	left == 0	ref	ref type 6
 # serial, I2C: a repeated START inside a frame does not restart the sample count
@@ -69,7 +71,7 @@ trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_l
 # One damage per check group, "group N" = the rows with written-out expectations in ref_model.py: 1 edge, 2 lane,
 # 3 forced event, 4 runt width, 5 holdoff, 6 type 7, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
 # 10 serial CAN bit grid restart, 11 serial UART pair, 12 holdoff 2^32 - 1,
-# 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20
+# 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20, 18 serial rest before a write
 
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
@@ -105,5 +107,7 @@ trigger.py	self.SETTLE, "source"	self.SETTLE - 1, "source"	ref	group 15
 trigger.py	hi.eq(sum_hi), lo	hi.eq(sat(level_hi + offset)), lo	ref	group 15
 # serial: a bit time of 2^20 loses its top bit
 trigger.py	Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest,	Mux(Const(0), longest,	ref	group 16
+# serial: the rest of the line before a settings write counts for the next frame
+trigser.py	clock_changes, self.d_chg) | abort)	clock_changes, self.d_chg))	ref	group 18
 # timeout: a fired timeout stays due in the stages before the event
 trigger.py	(waited & ~consumed)	waited	ref	ref type 2

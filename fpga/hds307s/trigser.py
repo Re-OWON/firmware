@@ -13,7 +13,8 @@
 #   UART_PAIR  two UART bytes of F = N / 2 bits. After each byte the frame waits for the next start edge, which restarts
 #              the bit grid. From the second byte on the latest two bytes are compared at the end of every byte; the frame
 #              never ends
-# Idle count: steps T/2 + i T clocks after the last change of the line (ASYNC, I2C: data; SPI: clock), saturates at 15.
+# Idle count: steps T/2 + i T clocks after the last change of the line (ASYNC, I2C: data; SPI: clock), saturates at 15. A
+#   settings write counts as such a change: rest seen under the old settings opens no frame.
 # Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD for ASYNC; T >= 4 for SPI (there T only counts the rest of
 # the clock); I2C uses no T; 2 <= N <= 64; the mask is 0 above bit N - 1; K >= 1 for SPI; N even for UART_PAIR.
 # Timing: two samples are at least 2 clocks apart (I2C, SPI: one clock edge of a polarity per 2 beats), so the compare of
@@ -74,6 +75,7 @@ class SerialTrigger(wiring.Component):
         # ---- settings -----------------------------------------------------------------------------------------------
         cfg, cfg2 = data.View(SerCfgRow, self.cfg), data.View(SerCfg2Row, self.cfg2)
         is_async, is_i2c, is_spi = Signal(name="is_async"), Signal(name="is_i2c"), Signal(name="is_spi")
+        framing = Mux(cfg.mode == ASYNC, cfg2.framing, PLAIN)       # the frame types exist for ASYNC only
         is_can, is_pair = Signal(name="is_can"), Signal(name="is_pair")
         clock_falling = Signal()
         idle_min = Signal(4)                 # K
@@ -82,32 +84,35 @@ class SerialTrigger(wiring.Component):
         half_period = Signal(width)          # T/2 - 3: load, expiry and the sample register take 3 clocks
         first_bit, first_care = Signal(name="first_bit"), Signal(name="first_care")               # pattern / mask bit 0: the last sample
         m.d.sync += [is_async.eq(cfg.mode == ASYNC), is_i2c.eq(cfg.mode == I2C), is_spi.eq(cfg.mode == SPI),
-                     is_can.eq(cfg2.framing == CAN), is_pair.eq(cfg2.framing == UART_PAIR),
+                     is_can.eq(framing == CAN), is_pair.eq(framing == UART_PAIR),
                      clock_falling.eq(cfg.spi_falling),
-                     idle_min.eq(Mux(cfg2.framing == CAN, self.CAN_IDLE, cfg.idle)),
+                     idle_min.eq(Mux(framing == CAN, self.CAN_IDLE, cfg.idle)),
                      n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi)),
                      period.eq(self.time - 2), half_period.eq(self.time[1:] - 3),
                      first_bit.eq(self.pattern[0]), first_care.eq(self.mask[0])]
         byte_last = n_last[1:]               # UART_PAIR: F - 1
+        single_bad = Signal()                # I2C, SPI need both channels
+        m.d.sync += single_bad.eq(self.single & ~is_async)
+        abort = self.cfg_chg | ~self.serial | single_bad
 
         # ---- the line -----------------------------------------------------------------------------------------------
         level, clock_level = Signal(name="level"), Signal(name="clock_level")
-        line_changed = Signal()              # the line whose rest is counted
+        line_changed = Signal()              # the line whose rest is counted, or the engine was stopped
         open_edge = Signal()                 # ASYNC, SPI: an edge that can start a frame
         i2c_start = Signal()
         clock_changes = self.c_lvl ^ clock_level
         spi_edge = is_spi & clock_changes & (self.c_lvl ^ clock_falling)
         i2c_edge = is_i2c & clock_changes & self.c_lvl
         m.d.sync += [level.eq(self.d_lvl), clock_level.eq(self.c_lvl),
-                     line_changed.eq(Mux(is_spi, clock_changes, self.d_chg)),
+                     line_changed.eq(Mux(is_spi, clock_changes, self.d_chg) | abort),
                      open_edge.eq((is_async & self.d_start) | spi_edge),
                      i2c_start.eq(is_i2c & level & ~self.d_lvl & clock_level & self.c_lvl)]
 
         # ---- idle count ---------------------------------------------------------------------------------------------
         idle_timer = Signal(width, init=-1)
         idle_step = Signal()
-        idle = Signal(4, init=15)            # power-up: idle since ever
-        idle_ok = Signal(init=1)
+        idle = Signal(4)
+        idle_ok = Signal()
         idle_count = Mux(idle_step & (idle != 15), idle + 1, idle)
         m.d.sync += [idle_timer.eq(down_counter(idle_timer, line_changed, half_period, reload=period)),
                      idle_step.eq(idle_timer[-1] & ~line_changed),
@@ -150,9 +155,6 @@ class SerialTrigger(wiring.Component):
             m.d.sync += left.eq(n_last)
 
         stop = sample & Mux(stuff_bit, equal, at_end)
-        single_bad = Signal()                # I2C, SPI need both channels
-        m.d.sync += single_bad.eq(self.single & ~is_async)
-        abort = self.cfg_chg | ~self.serial | single_bad
         m.d.sync += [running.eq(~abort & (start | (running & ~stop))),
                      between.eq(~abort & ((is_pair & running & stop) | (between & ~open_edge)))]
 
