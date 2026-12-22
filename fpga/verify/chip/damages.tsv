@@ -63,7 +63,7 @@ clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
 # reset of dac and lcd tied 0
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(0)	product	reset: no state change in lcd before release
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain == "ps" else 0)	product	reset: no state change in lcd before release
 # reset of core tied 0
 top.py	ResetInserter({"core": ~released})	ResetInserter({"core": Const(0, 1)})	product	reset: no state change in core before release
 

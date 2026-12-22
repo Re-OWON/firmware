@@ -6,6 +6,9 @@
 # an input that the block itself never reads. The testbenches cover those.
 # A part of the design names its children in `blocks` (instance name -> object) and in `tied` the inputs that are constant
 # by design ("<instance>.<signal>"), in full or in some bits.
+#
+# foreign_ports(): ports of the emitted chip that are no pin. Amaranth makes ports of the clock and the reset of a domain
+# that a part uses and no part above it defines.
 import re
 
 from amaranth.hdl import Signal, Value
@@ -60,3 +63,11 @@ def undriven(text, top_name, top):
                     or name in reset and (bits and constant or value.startswith("{") and re.search(CONST, value)):
                 found.add(module + "." + name)
     return sorted(found - tied)
+
+
+def foreign_ports(text, top_name, pins):
+    """the ports of the emitted module top_name that are not in `pins`, sorted"""
+    header = re.search(r"^module %s ?\((.*?)\);" % re.escape(top_name), text, re.M | re.S)
+    if not header:
+        raise ValueError("no emitted module " + top_name)
+    return sorted({name.strip().lstrip("\\") for name in header[1].split(",")} - set(pins))

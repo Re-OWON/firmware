@@ -4,13 +4,12 @@
 #
 # The chip reads an open primitive input as 1, so every used primitive input is driven. PLL di / daddr stay 0;
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
-from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, ResetSignal, Signal
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, Signal
 from amaranth.hdl import signed
 from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 
-from .clock_table import GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
-from .iface import DOMAINS
+from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 
 PS_TIMEOUT = 64                         # `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a
                                         # step after some 4 clocks (simulation model); the time limit only keeps a
@@ -44,7 +43,7 @@ class Clocks(Elaboratable):
         self.lock = Signal(2)                            # out: bit 0 PLL3, bit 1 PLL0 (asynchronous)
         self.lock_lost = Signal(name="pll_lock_lost")    # out (`ref`): a lock was lost since the release, sticky
         # out, by domain and in its clock: 0 = held in reset, 1 from the release on
-        self.released = {domain: Signal(name=domain + "_released") for domain in (*DOMAINS, "ps")}
+        self.released = {domain: Signal(name=domain + "_released") for domain in DOMAIN_CLOCK}
         self.psdone = Signal(name="pll0_psdone")         # out: PLL0 step done (clk_125_pll0ref)
         self.psstep = Signal(name="pll0_psstep")         # out: PLL0 step request (clk_125_pll0ref)
 
@@ -104,9 +103,6 @@ class Clocks(Elaboratable):
         # with the same edge. They power up 0 = reset, also while the clock stands still
         for domain, released in self.released.items():
             m.submodules["release_" + domain] = FFSynchronizer(running, released, o_domain=domain)
-
-        m.domains += ClockDomain("ps")                      # the PLL phase-shift clock
-        m.d.comb += [ClockSignal("ps").eq(n("clk_125_pll0ref")), ResetSignal("ps").eq(~self.released["ps"])]
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies

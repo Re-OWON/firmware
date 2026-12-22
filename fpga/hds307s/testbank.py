@@ -68,7 +68,8 @@ def init_word(a):
 
 # rows 0x91..0x98: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
 UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
-LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ps": "clk_125_pll0ref", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
+# the domains only the test bank uses; core, dac, lcd and ps are the shared ones of chip.py
+LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
 
 class UnitTestBank(Elaboratable):

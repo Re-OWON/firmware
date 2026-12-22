@@ -11,3 +11,5 @@ recorder.py	rec_deep = Signal(name="rec_deep") if S > 1	rec_deep = Signal() if S
 
 # write ports of the two FIFO memories without a name
 readout.py	wp_, rp_ = write_port(mem, f"fifo{c}_write"),	wp_, rp_ = mem.write_port(),	readout	emit readout FAILED: 6 unnamed signals ($signature__addr
+# a clock domain that two parts use and chip.py does not define
+chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:3]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst

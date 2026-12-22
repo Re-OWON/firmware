@@ -55,7 +55,8 @@ GCLKS = (
     ("gclk_clk_cap125_ps", "clk_cap125_ps_pre", "clk_cap125_ps"),     # `core` (capture)
     ("gclk_clk_dac125_ps", "clk_dac125_ps_pre", "clk_dac125_ps"),     # `dac`
 )
-DOMAIN_CLOCK = {"core": "clk_cap125_ps", "dac": "clk_dac125_ps", "lcd": "clk_lcd_pix"}
+# the clock domains that several parts of the chip share, all defined in chip.py. `ps`: phase stepper, control bits of the ADC clock pads
+DOMAIN_CLOCK = {"core": "clk_cap125_ps", "dac": "clk_dac125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
 
 HIER = "u_clocks"                        # instance name of clocks.py in chip.py = prefix of the nets after flattening
 

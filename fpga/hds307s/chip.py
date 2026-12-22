@@ -42,11 +42,13 @@ class Chip(Elaboratable):
         m.submodules.u_pads = pads = Pads(self.pins, core, clocks.clk)
         self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
         self.tied = ()
-        m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
-        for domain in DOMAINS:           # the shared clock domains belong here: core, clocks, pads and test bank all use them
+        m.d.comb += [core.clk[domain].eq(clocks.clk[DOMAIN_CLOCK[domain]]) for domain in DOMAINS]
+        # The shared clock domains belong here: a domain that one part defines does not exist in the parts beside it, and
+        # its clock and reset would become two more ports of the chip there (port_check.py foreign_ports refuses that)
+        for domain, net in DOMAIN_CLOCK.items():
             # `core` has no domain reset: with some 7000 flip-flops its reset needs a register per block (top.py)
             m.domains += ClockDomain(domain, reset_less=domain == "core")
-            m.d.comb += ClockSignal(domain).eq(core.clk[domain])
+            m.d.comb += ClockSignal(domain).eq(clocks.clk[net])
             if domain != "core":
                 m.d.comb += ResetSignal(domain).eq(~clocks.released[domain])
         m.d.comb += [core.released.eq(clocks.released["core"]), pads.core_released.eq(clocks.released["core"])]
