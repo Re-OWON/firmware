@@ -20,8 +20,8 @@ cmp $TXT $O/trig_s4_4_vectors.txt || { echo "BAD $TXT differs from the output of
 dut() { (cd "$2" && $PY "$ABS/$V/emit_tb.py" "$ABS/$3"); }
 sim() {
   case $1 in
-    block)       run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2" ;;
-    block_short) run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -Ptb_trigger.LONG=0" ;;
+    block)       run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;
+    block_short) run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2 -I $O/ref -Ptb_trigger.LONG=0" ;;
     ref)         TB_CWD=$O/ref run_tb $V/tb_${B}_ref.v "$3" "$2/$B.v" "-I $2 -I $O/ref" ;;   # reads its vectors from $O/ref
   esac
 }

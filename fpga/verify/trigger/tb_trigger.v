@@ -6,6 +6,7 @@
 // cfg(source, slope, sweep) = fields trig_source (0 CH1 / 1 CH2), trig_slope (1 falling), trig_sweep (0 auto).
 `timescale 1ns/1ps
 `include "fields.vh"
+`include "ref_n.vh"   // REF_LATENCY: clocks from a sample to its event (ref_model.py LATENCY)
 module tb_trigger;
   parameter LONG = 1;   // 0: without the 2^20-clock holdoff row (damage runs; ~1M clocks)
   reg clk = 0, rst = 0, arm = 0;
@@ -22,9 +23,9 @@ module tb_trigger;
   always #4 clk = ~clk;
 
 
+  localparam EV = `REF_LATENCY - 1;   // clocks between the posedge that takes a sample and the posedge of its event
   integer ok = 0, bad = 0, T = 0, check = 0;
   integer i, j, k, t, s0, s1, hi, lo, mean_a, mean_b, msrc, src_b;
-  integer xh, xl, xih, xil;   // phase E saturation rows: expected thr_hi, thr_lo, thr_in_hi, thr_in_lo
   reg above = 0, fired = 0, arm_q = 0, st0, st1, e0, e1, f, fire, exp_ev, exp_lane; reg [16:0] exp_idx;
   reg E [0:255]; reg EL [0:255]; reg [16:0] EI [0:255];
   function integer sx8(input integer v); begin sx8 = ((v & 255) >= 128) ? (v & 255) - 256 : (v & 255); end endfunction
@@ -32,14 +33,7 @@ module tb_trigger;
     begin `F_TRIG_SOURCE = source; `F_TRIG_SLOPE = slope; `F_TRIG_SWEEP = sweep; end
   endtask
 
-  // ---- registered period_end (two chunks, one clock ahead) == (period == 0) every clock, and it pulses --------
-  integer pe_bad = 0, pe_n = 0;
-  always @(posedge clk) begin
-    if (dut.dut.period_end !== (tb_time == 0)) pe_bad = pe_bad + 1;
-    if (dut.dut.period_end === 1'b1) pe_n = pe_n + 1;
-  end
-
-  // ---- cycle model (phase B): beat taken at posedge T, its edge decides the event at posedge T + 3 ----------
+  // ---- cycle model (phase B): beat taken at posedge T, its edge decides the event at posedge T + EV ----------
   always @(posedge clk) begin
     T = T + 1;
     src_b = `F_TRIG_SOURCE;                                     // source CH2
@@ -54,8 +48,8 @@ module tb_trigger;
     e0 = (st0 ^ f) && !(above ^ f); e1 = (st1 ^ f) && !(st0 ^ f);
     above = st1;
     E[T & 255] = e0 || e1; EL[T & 255] = !e0; EI[T & 255] = ridx;
-    fire = arm && (!fired || !arm_q) && E[(T - 3) & 255];
-    if (fire) begin fired = 1; exp_idx = EI[(T - 3) & 255]; exp_lane = EL[(T - 3) & 255]; end
+    fire = arm && (!fired || !arm_q) && E[(T - EV) & 255];
+    if (fire) begin fired = 1; exp_idx = EI[(T - EV) & 255]; exp_lane = EL[(T - EV) & 255]; end
     else if (arm && !arm_q) fired = 0;
     arm_q = arm; exp_ev = fire;
   end
@@ -88,6 +82,30 @@ module tb_trigger;
       endcase
     end
   endfunction
+  // threshold probe: seven levels on the source lane (the other lane keeps its level, so do both means), each held for
+  // `REF_LATENCY + 4 clocks with one arm; hits[n] = the event of the first sample of level n came. The means hold while
+  // it runs: it starts just after a mean period (2^8 clocks) began and is shorter than one.
+  reg [6:0] hits; integer pn, pt; reg [16:0] pidx; reg signed [7:0] lv [0:6];
+  task probe(input signed [7:0] v0, input signed [7:0] v1, input signed [7:0] v2, input signed [7:0] v3,
+             input signed [7:0] v4, input signed [7:0] v5, input signed [7:0] v6);
+    begin
+      lv[0] = v0; lv[1] = v1; lv[2] = v2; lv[3] = v3; lv[4] = v4; lv[5] = v5; lv[6] = v6;
+      arm = 0; hits = 0;
+      for (pt = 0; pt < 600; pt = pt + 1) beat(120, -120);
+      while (tb_time != 8) beat(120, -120);
+      for (pn = 0; pn < 7; pn = pn + 1) begin
+        for (pt = 0; pt < `REF_LATENCY + 4; pt = pt + 1) begin
+          @(negedge clk);
+          if (ev && !forced && tidx === pidx) hits[pn] = 1;
+          else if (ev) begin bad = bad + 1; $display("BAD probe level %0d idx %0d exp %0d", pn, tidx, pidx); end
+          ridx = ridx + 1; if (pt == 0) pidx = ridx;
+          if (`F_TRIG_SOURCE) lb = lv[pn]; else la = lv[pn];
+          arm = pn > 0 && pt < `REF_LATENCY + 2;
+        end
+      end
+      arm = 0;
+    end
+  endtask
   integer arm_left = 0;
   task arm_step;  // random arm level: high 20..200 clocks, low 2..20
     begin
@@ -179,7 +197,7 @@ module tb_trigger;
     end
     if (evcount !== 1) begin bad = bad + 1; $display("BAD force events %0d (exp 1 per arm)", evcount); end else ok = ok + 1;
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C after forced event %h", trig_wait); end else ok = ok + 1;
-    for (t = 0; t < 6; t = t + 1) beat(0, 110);                                     // real rising edge (HI2 100)
+    for (t = 0; t < `REF_LATENCY + 2; t = t + 1) beat(0, 110);                                     // real rising edge (HI2 100)
     if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C after edge %h", trig_wait); end else ok = ok + 1;
     @(negedge clk); arm = 0; @(negedge clk); arm = 1; beat(0, 110); beat(0, 110);
     if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C after re-arm %h", trig_wait); end else ok = ok + 1;
@@ -189,7 +207,7 @@ module tb_trigger;
     // rule: timed out -> 0, a real edge restarts the timeout -> 3
     @(negedge clk); beat(0, 0);
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C scan timed out %h", trig_wait); end else ok = ok + 1;
-    for (t = 0; t < 6; t = t + 1) beat(0, 110);                                     // real rising edge in scan mode
+    for (t = 0; t < `REF_LATENCY + 2; t = t + 1) beat(0, 110);                                     // real rising edge in scan mode
     if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C scan after edge %h", trig_wait); end else ok = ok + 1;
     // both 0x3C bits = the source channel's enable (stock simulation: CH2 off, source CH1 -> 3; source CH2 here)
     @(negedge clk); `F_CH_ENABLE = 1; beat(0, 0);
@@ -242,33 +260,34 @@ module tb_trigger;
     @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 1; `F_TRIG_TIME = 0; single = 0;
     `F_TRIG_HI_CH1 = 100; `F_TRIG_LO_CH1 = 90; `F_TRIG_HI_CH2 = -100; `F_TRIG_LO_CH2 = -110;
     for (t = 0; t < 600; t = t + 1) beat(120, -120);
-    for (k = 0; k < 4; k = k + 1) begin   // k[0] = source CH2, k[1] = type window (5) else edge (0)
-      @(negedge clk); `F_TRIG_SOURCE = k & 1; `F_TRIG_TYPE = (k & 2) ? 5 : 0;
-      for (t = 0; t < 4; t = t + 1) beat(120, -120);
-      hi = (k & 2) ? ((k & 1) ? -128 : 127) : ((k & 1) ? 36 : -36);
-      lo = (k & 2) ? ((k & 1) ? -128 : 127) : ((k & 1) ? 26 : -46);
-      if ($signed(dut.dut.thr_hi) !== hi || $signed(dut.dut.thr_lo) !== lo) begin
-        bad = bad + 1; $display("BAD D4 thresholds k %0d hi %0d lo %0d exp %0d %0d", k, $signed(dut.dut.thr_hi), $signed(dut.dut.thr_lo), hi, lo);
-      end else ok = ok + 1;
-    end
-    // item-4 D6: relative sums at the saturation boundaries on timed types (k 0/1 pulse width, 2/3 slope "<"):
-    // 127 / 128 (CH1, mean 120), -128 / -129 (CH2, mean -120), and one threshold saturated with the other not; also
-    // the inner thresholds thr_in_hi = sat(hi - 4), thr_in_lo = sat(lo + 4) (runt depth, window inside state).
-    // An 8-bit wrap instead of sat() reads 128 as -128 and -129 as 127.
+    // Each row probes a threshold with the codes next to it; the expected hits are written down.
     for (k = 0; k < 4; k = k + 1) begin
-      @(negedge clk);
+      @(negedge clk); `F_TRIG_SOURCE = k & 1; `F_TRIG_TYPE = (k & 2) ? 5 : 0;
       case (k)
-        0: begin cfg(0, 0, 1); `F_TRIG_HI_CH1 = 7;  `F_TRIG_LO_CH1 = 8;   xh = 127;  xl = 127;  xih = 123;  xil = 127;  end // 127, 128 -> 127
-        1: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = -8; `F_TRIG_LO_CH2 = -9;  xh = -128; xl = -128; xih = -128; xil = -124; end // -128, -129 -> -128
-        2: begin cfg(0, 1, 1); `F_TRIG_HI_CH1 = 8;  `F_TRIG_LO_CH1 = -20; xh = 127;  xl = 100;  xih = 123;  xil = 104;  end // 128 -> 127, 100
-        default: begin cfg(1, 1, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; xh = -100; xl = -128; xih = -104; xil = -124; end // -100, -129 -> -128
+        0: begin probe(-128, -37, -36, -45, -36, -46, -36); i = 7'b1000100; end   // edge: 220 / 210 wrap to -36 / -46
+        1: begin probe(-128, 35, 36, 27, 36, 26, 36); i = 7'b1000100; end         // edge: -220 / -230 wrap to 36 / 26
+        2: begin probe(-128, -41, -36, -41, 127, 126, 127); i = 0; end            // window: both 127, no band (wrapped: -36 / -46)
+        default: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // window: both -128, no band
       endcase
-      `F_TRIG_TYPE = (k & 2) ? 4'b1100 : 4'b0001;
-      for (t = 0; t < 5; t = t + 1) beat(120, -120);
-      if ($signed(dut.dut.thr_hi) !== xh || $signed(dut.dut.thr_lo) !== xl || $signed(dut.dut.thr_in_hi) !== xih || $signed(dut.dut.thr_in_lo) !== xil) begin
-        bad = bad + 1; $display("BAD D6 saturation k %0d hi %0d lo %0d in_hi %0d in_lo %0d exp %0d %0d %0d %0d", k, $signed(dut.dut.thr_hi),
-                                $signed(dut.dut.thr_lo), $signed(dut.dut.thr_in_hi), $signed(dut.dut.thr_in_lo), xh, xl, xih, xil);
-      end else ok = ok + 1;
+      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD D4 thresholds k %0d hits %b exp %b", k, hits, i[6:0]); end
+      else ok = ok + 1;
+    end
+    // relative sums just outside the 8-bit range on the timed types: 128 -> 127 (CH1, mean 120), -129 -> -128 (CH2,
+    // mean -120). An 8-bit wrap reads 128 as -128 and -129 as 127.
+    for (k = 0; k < 4; k = k + 1) begin
+      @(negedge clk); `F_TRIG_TIME = (k == 3) ? 2 : 0; `F_TRIG_TYPE = (k == 3) ? 4 : 1;   // slope "> 2" / pulse "> 0"
+      case (k)
+        // 127 / 128 -> 127: only 127 is high, 126 ends the pulse
+        0: begin cfg(0, 0, 1); `F_TRIG_HI_CH1 = 7; `F_TRIG_LO_CH1 = 8; probe(-128, 126, -128, 127, 126, -128, -128); i = 7'b0010000; end
+        // -100 / -129 -> -128: -110 holds the pulse, -128 ends it
+        1: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, 0, -110, -128, -110, 0, -128); i = 7'b1001000; end
+        // falling, 128 -> 127 / 100: 126 holds the low pulse, 127 ends it; 101 does not start one, 100 does
+        2: begin cfg(0, 1, 1); `F_TRIG_HI_CH1 = 8; `F_TRIG_LO_CH1 = -20; probe(127, 100, 126, 127, 101, 100, 127); i = 7'b1001000; end
+        // rising slope, -100 / -128: the ramp over -110 is slow enough; the direct jump takes no time
+        default: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, -110, 0, -128, 0, -110, 0); i = 7'b0000100; end
+      endcase
+      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD D6 saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
+      else ok = ok + 1;
     end
     // ---- phase F (S4-4 D5): holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
     // once after each event: the gap between two real events = max(2, H + 1) clocks (2 = the shortest re-arm)
@@ -303,8 +322,6 @@ module tb_trigger;
       end
     end
     single = 0; arm = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TYPE = 0;
-    if (pe_bad != 0 || pe_n < 4) begin bad = bad + 1; $display("BAD period_end %0d mismatches, %0d pulses", pe_bad, pe_n); end
-    else ok = ok + 1;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

@@ -9,8 +9,10 @@
 #   OUT/ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (item-4 D4, last in the file; tb parameter LONG)
 #   TXT (data only)                                  for the MCU fpga-model replay (S4-4 D7)
 #   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT]        (cwd hds307s/; no amaranth needed)
-# Clock convention (= tb_trigger.v phase A model): clock entry t is driven before posedge t (beat, arm, cmd_force,
-# settings); the event register after posedge t belongs to beat t - 3 (Trigger.LATENCY 4), with idx = (t - 3) mod 2^17.
+# Clock convention: clock entry t is driven before posedge t (beat, arm, cmd_force, settings). Every expected trigger
+# position is the index of a sample (beat); its event is seen after posedge beat + EV, with idx = beat mod 2^17. EV comes
+# from the one constant LATENCY below: a trigger with another latency needs only that number changed (for tb_trigger.v
+# too, through ref_n.vh). The MCU file TXT has a fixed format (event clock = beat + TXT_EV) and does not follow it.
 # Settings are changed only at a vector start with arm low; each vector starts with flat / high / low samples so every
 # counter of the RTL restarts under the new settings (the RTL limits settle within 3 clocks).
 import os
@@ -22,13 +24,19 @@ from signs import s8                                     # noqa: E402  (fpga/ver
 
 SEED = 0x5440
 RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold (S4-4 runt-neg D3)
+LATENCY = 4                 # clocks from a sample at the trigger's input to its event at the output (Trigger.LATENCY)
+EV = LATENCY - 1            # clock entry of the event - clock entry of its sample
+SER_LATE = 2                # serial trigger: the reported position is this many beats after the frame's last sample
+FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
+TXT_EV = 3                  # the same as EV in the MCU file, part of its format
 NEVER = -(1 << 40)          # "no change yet": elapsed time beyond any 32-bit limit
 
 
 class Model:
     """beat-level trigger model; step() takes one clock entry and returns (ev, lane, forced) of that clock"""
 
-    def __init__(self, depth=RUNT_DEPTH, tmo_level=True, win_depth=RUNT_DEPTH, cfg_fresh=True):
+    def __init__(self, depth=RUNT_DEPTH, tmo_level=True, win_depth=RUNT_DEPTH, cfg_fresh=True, ev=EV):
+        self.ev = ev
         # TODO row TRIG-TIMER-STATE: a timed end measured from a start in an earlier beat, and a due timeout, count only
         # if that start (the type's timer restart) lies at least 2 beats after the last change of the timed setting
         # (type class, '<' of types 1 / 4, slope, limit; the RTL limit register settles there) or in this beat
@@ -170,10 +178,10 @@ class Model:
         s = dict(s, hi=s["hi2"] if src else s["hi1"], lo=s["lo2"] if src else s["lo1"])
         self.q.append(self.beat(t, xs, s))
         self.ser_input(e, s)
-        if t >= 2 and self.ser.step(*self.ser_in[t - 2], s, self.ser_key[t] != self.ser_key[t - 1]):
-            self.ser_hits.append(t - 2)
-            self.q[t] = (True, 0, None)          # trigser hit register -> `edge` with beat t: trig.idx = beat + 2 (c = 2)
-        qv, ql, qstay = self.q[t - 3] if t >= 3 else (False, 1, None)
+        if t >= SER_LATE and self.ser.step(*self.ser_in[t - SER_LATE], s, self.ser_key[t] != self.ser_key[t - 1]):
+            self.ser_hits.append(t - SER_LATE)
+            self.q[t] = (True, 0, None)          # reported as beat t = the last sample's beat + SER_LATE
+        qv, ql, qstay = self.q[t - self.ev] if t >= self.ev else (False, 1, None)
         arm = e["arm"]
         arm_rise = arm and not self.arm_q
         hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1]
@@ -187,7 +195,7 @@ class Model:
                 self.last_real = (t, s["holdoff"])
             if real and qstay is not None and self.tmo_level:
                 # the timeout of this idle stay is delivered: its later beats (already qualified here) no longer qualify
-                for j in range(t - 2, t + 1):
+                for j in range(t - self.ev + 1, t + 1):
                     if self.q[j][2] == qstay:
                         self.q[j] = (False, 1, None)
                 if self.last_ec == qstay:
@@ -565,8 +573,8 @@ class Exact(list):
 
 # item-4 D3 / D4 boundary vectors. Every vector: 12-clock prefix (settings restart), then scenarios, each with a 14-clock
 # idle lead; hi 20 / lo -20, idle -+60, mid 0, active +-60 (falling slope: mirrored). arm is high from 4 clocks before the
-# scenario's first sample change to 1 clock after the nominal event clock (beat + 3), low in between (re-arm >= 5 clocks).
-# The expected clocks are hand-derived from docs/33 §2.1 (event clock = ending beat + 3; elapsed = clock difference of the
+# scenario's first sample change to 1 clock after the nominal event clock (beat + ev), low in between (re-arm >= 5 clocks).
+# The expected beats are hand-derived from docs/33 §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
 # ending and the starting sample, both slots of a clock count as that clock) and listed in BOUND_EXPECT.
 BOUND_LEAD = 14
 
@@ -577,7 +585,7 @@ def _bound_clocks(smp, k, wins, single):
             for i in range(n)]
 
 
-def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect):
+def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
     """type 1 pulse: scens (e, p0, p1) = active from slot p0 of clock c0 until slot p1 of clock c0 + e (elapsed e);
     type 4 slope: (e, pL, pA, jump) = leaves idle in slot pL of clock cL (jump: that sample is already active), first
     active sample in slot pA of clock cL + e (elapsed e; a jump = elapsed 0); type 2 timeout: scens = [pe, ...] the slot of
@@ -593,7 +601,7 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect):
             smp += [act] * (k * ce + pe - len(smp))
             ca = ce + 12
             smp += [idl] * (k * ca - len(smp))
-            wins.append((ce + 1, ce + T + 5))             # the timeout is due at beat ce + T + 1, event clock ce + T + 4
+            wins.append((ce + 1, ce + T + 2 + ev))        # the timeout is due at beat ce + T + 1
             ce = ca + 6
         smp += [ip] * (4 * k)
     else:
@@ -606,7 +614,7 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect):
                 c1 = c0 + e
                 smp += [idl] * (k * c0 + p0 - len(smp)) + [act] * (k * c1 + p1 - (k * c0 + p0))
                 smp += [idl] * (k * (c1 + 1) - len(smp))
-                wins.append((c0 - 4, c1 + 4))
+                wins.append((c0 - 4, c1 + ev + 1))
                 cur = c1 + 1
             else:
                 e, pL, pA, jump = sc
@@ -616,14 +624,14 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect):
                 cA = sA // k
                 smp += [idl] * (sL - len(smp)) + [mid] * (sA - sL)
                 smp += [act] * (k * (cA + 6) - len(smp))
-                wins.append((cL - 4, cA + 4))
+                wins.append((cL - 4, cA + ev + 1))
                 cur = cA + 6
         smp += [idl] * (12 * k) + [ip] * (4 * k)
     s = dict(type=ty, cond=cond, time=T, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=len(vecs) & 1, slope=fall)
     vecs.append((s, _bound_clocks(smp, k, wins, single), label, Exact(expect)))
 
 
-def bound_matrix(vecs, expect):
+def bound_matrix(vecs, expect, ev):
     """D3: pulse (1) and slope (4) x ">" / "<" x DUAL / SINGLE x T 0..3 (rising; falling for T = 1), elapsed around T and 0;
     timeout (2) T 0..2 DUAL / SINGLE"""
     names = {1: "pulse", 4: "slope"}
@@ -647,85 +655,85 @@ def bound_matrix(vecs, expect):
                                     scens.append((e, p0, p1) if ty == 1 else (e, p0, p1, 0))
                             if ty == 4:
                                 scens += [(0, 0, 0, 1), (0, 1, 0, 1)]               # jumps: slot 0 -> 1, slot 1 -> 0 of the next clock
-                        bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect.get(label, []))
+                        bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect.get(label, []), ev)
     for fall, ts in ((0, (0, 1, 2)), (1, (1,))):
         for single in (0, 1):
             for T in ts:
                 label = "bnd_tmo_T%d_%s_%s" % (T, "S" if single else "D", "fall" if fall else "rise")
-                bound_vec(vecs, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0], expect.get(label, []))
+                bound_vec(vecs, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0], expect.get(label, []), ev)
 
 
-def bound_long(vecs, expect):
+def bound_long(vecs, expect, ev):
     """D4: pulse T = 65535 / 65536 / 65537, elapsed T-1, T, T+1, both conditions (DUAL, ~200k clocks per vector), and the
     SINGLE "<" T = 65536 vector with elapsed 0 (same clock) and 1 (slot 1 -> slot 0 of the next clock)"""
     for T in (65535, 65536, 65537):
         for cond in (0, 1):
             label = "bnd_long_pulse_%s_T%d" % ("lt" if cond else "gt", T)
-            bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect.get(label, []))
+            bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect.get(label, []), ev)
     label = "bnd_long_pulse_lt_T65536_S_e0"
-    bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect.get(label, []))
+    bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect.get(label, []), ev)
 
 
-BOUND_EXPECT = {      # label -> real-event clocks (vector-relative), derived by hand from docs/33 §2.1, see above
-    'bnd_long_pulse_gt_T65535': [196664],
-    'bnd_long_pulse_gt_T65536': [196667],
-    'bnd_long_pulse_gt_T65537': [196670],
-    'bnd_long_pulse_lt_T65535': [65563],
-    'bnd_long_pulse_lt_T65536': [65564],
-    'bnd_long_pulse_lt_T65536_S_e0': [29, 45, 60],
-    'bnd_long_pulse_lt_T65537': [65565],
-    'bnd_pulse_gt_T0_D_rise': [30, 47],
-    'bnd_pulse_gt_T0_S_rise': [45, 61, 77, 93],
-    'bnd_pulse_gt_T1_D_fall': [47, 65],
-    'bnd_pulse_gt_T1_D_rise': [47, 65],
-    'bnd_pulse_gt_T1_S_fall': [110, 127, 144, 161],
-    'bnd_pulse_gt_T1_S_rise': [110, 127, 144, 161],
-    'bnd_pulse_gt_T2_D_rise': [65, 84],
-    'bnd_pulse_gt_T2_S_rise': [179, 197, 215, 233],
-    'bnd_pulse_gt_T3_D_rise': [68, 88],
-    'bnd_pulse_gt_T3_S_rise': [252, 271, 290, 309],
+BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), derived by hand from docs/33 §2.1, see above
+    'bnd_long_pulse_gt_T65535': [196661],
+    'bnd_long_pulse_gt_T65536': [196664],
+    'bnd_long_pulse_gt_T65537': [196667],
+    'bnd_long_pulse_lt_T65535': [65560],
+    'bnd_long_pulse_lt_T65536': [65561],
+    'bnd_long_pulse_lt_T65536_S_e0': [26, 42, 57],
+    'bnd_long_pulse_lt_T65537': [65562],
+    'bnd_pulse_gt_T0_D_rise': [27, 44],
+    'bnd_pulse_gt_T0_S_rise': [42, 58, 74, 90],
+    'bnd_pulse_gt_T1_D_fall': [44, 62],
+    'bnd_pulse_gt_T1_D_rise': [44, 62],
+    'bnd_pulse_gt_T1_S_fall': [107, 124, 141, 158],
+    'bnd_pulse_gt_T1_S_rise': [107, 124, 141, 158],
+    'bnd_pulse_gt_T2_D_rise': [62, 81],
+    'bnd_pulse_gt_T2_S_rise': [176, 194, 212, 230],
+    'bnd_pulse_gt_T3_D_rise': [65, 85],
+    'bnd_pulse_gt_T3_S_rise': [249, 268, 287, 306],
     'bnd_pulse_lt_T0_D_rise': [],
     'bnd_pulse_lt_T0_S_rise': [],
     'bnd_pulse_lt_T1_D_fall': [],
     'bnd_pulse_lt_T1_D_rise': [],
-    'bnd_pulse_lt_T1_S_fall': [29],
-    'bnd_pulse_lt_T1_S_rise': [29],
-    'bnd_pulse_lt_T2_D_rise': [30],
-    'bnd_pulse_lt_T2_S_rise': [29, 45, 61, 77, 93],
-    'bnd_pulse_lt_T3_D_rise': [31],
-    'bnd_pulse_lt_T3_S_rise': [29, 45, 61, 77, 93, 110, 127, 144, 161],
-    'bnd_slope_gt_T0_D_rise': [30, 52],
-    'bnd_slope_gt_T0_S_rise': [50, 71, 92, 113],
-    'bnd_slope_gt_T1_D_fall': [52, 75],
-    'bnd_slope_gt_T1_D_rise': [52, 75],
-    'bnd_slope_gt_T1_S_fall': [135, 157, 179, 201],
-    'bnd_slope_gt_T1_S_rise': [135, 157, 179, 201],
-    'bnd_slope_gt_T2_D_rise': [75, 99],
-    'bnd_slope_gt_T2_S_rise': [224, 247, 270, 293],
-    'bnd_slope_gt_T3_D_rise': [78, 103],
-    'bnd_slope_gt_T3_S_rise': [317, 341, 365, 389],
+    'bnd_pulse_lt_T1_S_fall': [26],
+    'bnd_pulse_lt_T1_S_rise': [26],
+    'bnd_pulse_lt_T2_D_rise': [27],
+    'bnd_pulse_lt_T2_S_rise': [26, 42, 58, 74, 90],
+    'bnd_pulse_lt_T3_D_rise': [28],
+    'bnd_pulse_lt_T3_S_rise': [26, 42, 58, 74, 90, 107, 124, 141, 158],
+    'bnd_slope_gt_T0_D_rise': [27, 49],
+    'bnd_slope_gt_T0_S_rise': [47, 68, 89, 110],
+    'bnd_slope_gt_T1_D_fall': [49, 72],
+    'bnd_slope_gt_T1_D_rise': [49, 72],
+    'bnd_slope_gt_T1_S_fall': [132, 154, 176, 198],
+    'bnd_slope_gt_T1_S_rise': [132, 154, 176, 198],
+    'bnd_slope_gt_T2_D_rise': [72, 96],
+    'bnd_slope_gt_T2_S_rise': [221, 244, 267, 290],
+    'bnd_slope_gt_T3_D_rise': [75, 100],
+    'bnd_slope_gt_T3_S_rise': [314, 338, 362, 386],
     'bnd_slope_lt_T0_D_rise': [],
     'bnd_slope_lt_T0_S_rise': [],
-    'bnd_slope_lt_T1_D_fall': [95],
-    'bnd_slope_lt_T1_D_rise': [95],
-    'bnd_slope_lt_T1_S_fall': [29, 221, 241],
-    'bnd_slope_lt_T1_S_rise': [29, 221, 241],
-    'bnd_slope_lt_T2_D_rise': [30, 119],
-    'bnd_slope_lt_T2_S_rise': [29, 50, 71, 92, 113, 313, 333],
-    'bnd_slope_lt_T3_D_rise': [31, 123],
-    'bnd_slope_lt_T3_S_rise': [29, 50, 71, 92, 113, 135, 157, 179, 201, 409, 429],
-    'bnd_tmo_T0_D_rise': [16, 34, 52],
-    'bnd_tmo_T0_S_rise': [16, 34, 52],
-    'bnd_tmo_T1_D_fall': [17, 35, 53],
-    'bnd_tmo_T1_D_rise': [17, 35, 53],
-    'bnd_tmo_T1_S_fall': [17, 35, 53],
-    'bnd_tmo_T1_S_rise': [17, 35, 53],
-    'bnd_tmo_T2_D_rise': [18, 36, 54],
-    'bnd_tmo_T2_S_rise': [18, 36, 54],
+    'bnd_slope_lt_T1_D_fall': [92],
+    'bnd_slope_lt_T1_D_rise': [92],
+    'bnd_slope_lt_T1_S_fall': [26, 218, 238],
+    'bnd_slope_lt_T1_S_rise': [26, 218, 238],
+    'bnd_slope_lt_T2_D_rise': [27, 116],
+    'bnd_slope_lt_T2_S_rise': [26, 47, 68, 89, 110, 310, 330],
+    'bnd_slope_lt_T3_D_rise': [28, 120],
+    'bnd_slope_lt_T3_S_rise': [26, 47, 68, 89, 110, 132, 154, 176, 198, 406, 426],
+    'bnd_tmo_T0_D_rise': [13, 31, 49],
+    'bnd_tmo_T0_S_rise': [13, 31, 49],
+    'bnd_tmo_T1_D_fall': [14, 32, 50],
+    'bnd_tmo_T1_D_rise': [14, 32, 50],
+    'bnd_tmo_T1_S_fall': [14, 32, 50],
+    'bnd_tmo_T1_S_rise': [14, 32, 50],
+    'bnd_tmo_T2_D_rise': [15, 33, 51],
+    'bnd_tmo_T2_S_rise': [15, 33, 51],
 }
 
 
-def gen_directed():
+def gen_directed(ev):
     """S4-4 runt-neg D3 directed runt vectors (after the random ones): (settings, clock entries, label, expect) with
     expect "zero" = no real event, "dither" = no real event although the rule without depth fires, "fire" = real events.
     Sample streams: DUAL one sample per clock (both lanes), SINGLE two per clock (slot 0, slot 1), so pulse ends fall
@@ -745,7 +753,7 @@ def gen_directed():
             put(v, v, 0)
         pairs = [(samples[k], samples[k + 1]) for k in range(0, len(samples) - 1, 2)] if single else [(x, x) for x in samples]
         for k, (a, b) in enumerate(pairs):
-            put(a, b, int(k % 12 != 0))               # re-armed every 12 clocks: every qualifying runt can show
+            put(a, b, int((k - ev + TXT_EV) % 12 != 0))   # re-armed every 12 clocks: every qualifying runt can show
         for _ in range(4):
             put(-128, -128, 0)
         vecs.append((s, clocks, label, expect))
@@ -787,8 +795,7 @@ def gen_directed():
 
     # REVIEW-TARGETS item 3 D3 / D4: timeout (type 2) due as a level. DUAL rising, hi 20 / lo -20, T = 10; the 12-clock
     # prefix as above (arm low); body from clock 12: active (60) clocks 12..17, the edge to idle at beat 18, idle (-60)
-    # to the end -> due from beat 29 = stage 4 clock 32 (beat t - 3 at clock t). Expect = the vector-relative clocks of
-    # the real events (level rule); the pulse rule before it loses the held one.
+    # to the end -> due from beat 29. Expect = the vector-relative beats of the real events (level rule); the pulse rule before it loses the held one.
     def tmo(label, holdoff, active, arm_low, n, expect):
         s = dict(type=2, cond=0, time=10, holdoff=holdoff, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
         clocks = [dict(la=v, lb=v, single=0, arm=0, force=0) for v in [-128] * 6 + [127, 127] + [-128] * 4]
@@ -797,13 +804,13 @@ def gen_directed():
             clocks.append(dict(la=v, lb=v, single=0, arm=int(not any(a <= k < b for a, b in arm_low)), force=0))
         clocks += [dict(la=-128, lb=-128, single=0, arm=0, force=0)] * 4
         vecs.append((s, clocks, label, expect))
-    # D3 tmo_late_arm: one edge to idle, idle to the end; arm low clocks 26..36 (expiry seen at 32, +5), high from 37:
-    # the timeout fires once at the first armed clock 37 (idx = beat 34)
-    tmo("tmo_late_arm", 0, [(12, 18)], [(26, 37)], 80, [37])
-    # D4 tmo_in_holdoff: holdoff 40; stay 1 fires at 32 (real, loads the holdoff: free from clock 73); arm low 34..35
-    # only (the re-arm after that event, high otherwise); active 38..41, edge to idle at beat 42 -> due at clock 56,
-    # inside the holdoff -> fires once when the holdoff ends, clock 73 (idx = beat 70)
-    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(34, 36)], 100, [32, 73])
+    # D3 tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
+    # the timeout fires once at the first armed clock, for the beat that is there then (34)
+    tmo("tmo_late_arm", 0, [(12, 18)], [(23 + ev, 34 + ev)], 80, [34])
+    # D4 tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 41 beats later); arm
+    # low for 2 clocks after that event (the re-arm, high otherwise); active 38..41, edge to idle at beat 42 -> due at
+    # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 70
+    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 70])
 
     # item-4 D2 window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
     # = [-2, 2], 5 codes; mcu/scope-core acq.rs band_codes). Per vector one threshold X (hi or lo) is crossed 3 times
@@ -812,8 +819,8 @@ def gen_directed():
     # construction, not from the model: rising (leave) = one event at the FIRST sample at / past X after the inner band,
     # falling (enter) = one event at the FIRST inner sample after the outside; 0 events of the other direction.
     # Clock plan: every sample change on an even body clock (DUAL: a sample held 2 clocks; SINGLE: the pair (a, b) then
-    # (b, b)), arm high on odd vector clocks only, so each qualified beat b (body clock, vector clock 12 + b) fires at
-    # vector clock 12 + b + 3 (arm rise there: one event per arm rise never hides a second qualified beat).
+    # (b, b)), arm high on every other clock, the one in which an even beat is decided (arm rise there: one event per arm
+    # rise never hides a second qualified beat).
     wrnd = random.Random(SEED + 2)
     W_HI, W_LO = 6, -6
 
@@ -834,12 +841,12 @@ def gen_directed():
     def wvec(label, thr, fall, single):
         out_sign = 1 if thr == "hi" else -1
         x = W_HI if thr == "hi" else W_LO
-        smp, ev = [x + out_sign * 20] * 4, []                       # start outside on X's side (no inside: no event)
+        smp, at = [x + out_sign * 20] * 4, []                       # start outside on X's side (no inside: no event)
         for _ in range(3):
             for leave in (False, True):
                 part, k = wcross(x, out_sign, leave)
                 if leave != bool(fall):                              # rising = leave events, falling = enter events
-                    ev.append(len(smp) + k)
+                    at.append(len(smp) + k)
                 smp += part
         smp += [x + out_sign * 20] * (len(smp) & 1)                  # even count (SINGLE pairs)
         s = dict(type=5, cond=0, time=0, holdoff=0, hi1=W_HI, lo1=W_LO, hi2=W_HI, lo2=W_LO, source=len(vecs) & 1,
@@ -848,42 +855,41 @@ def gen_directed():
         if single:
             pairs = [(smp[k], smp[k + 1]) for k in range(0, len(smp), 2)]
             body = [p for a, b in pairs for p in ((a, b), (b, b))]
-            beats = [2 * (i // 2) for i in ev]                       # sample i is in pair i // 2 at body clock 2 (i // 2)
+            beats = [2 * (i // 2) for i in at]                       # sample i is in pair i // 2 at body clock 2 (i // 2)
         else:
             body = [(v, v) for v in smp for _ in (0, 1)]
-            beats = [2 * i for i in ev]
+            beats = [2 * i for i in at]
         for k, (a, b) in enumerate(body):
-            clocks.append(dict(la=a, lb=b, single=single, arm=(12 + k) & 1, force=0))
+            clocks.append(dict(la=a, lb=b, single=single, arm=(12 + k + ev + 1) & 1, force=0))
         clocks += [dict(la=-128, lb=-128, single=single, arm=0, force=0)] * 4
-        vecs.append((s, clocks, label, ("window", [12 + b + 3 for b in beats])))
+        vecs.append((s, clocks, label, ("window", [12 + b for b in beats])))
     for single in (0, 1):
         for thr in ("hi", "lo"):
             for fall in (0, 1):
                 wvec("window dither +-1 at %s %s %s" % (thr, "falling (enter)" if fall else "rising (leave)",
                                                         "SINGLE" if single else "DUAL"), thr, fall, single)
     # item-4 D3-D4 boundary
-    bound_matrix(vecs, BOUND_EXPECT)
+    bound_matrix(vecs, BOUND_EXPECT, ev)
     return vecs
 
 
 def cfg_change_vectors():
     """TRIG-TIMER-STATE: pairs of consecutive vectors A, B on ONE model (state carries from A into B):
-    [(label, (sA, clocksA), (sB, clocksB), expect = B's real event clocks, hand-derived)]. B has no prefix and other
+    [(label, (sA, clocksA), (sB, clocksB), expect = the beats of B's real events, hand-derived)]. B has no prefix and other
     timed settings than A; A runs with arm low, B arms at its clock 0 (a rise); no timer restart in B's clocks 0-1.
     hi 20 / lo -20, active 60, idle -60.
     cfg_lt (stale '<', condition + limit write): A = pulse '>' 200, edge to active at A clock 6, active to A's end;
       B = pulse '<' 100: B's first edge to idle at clock 10 (elapsed 40 < 100 from the stale start) must not qualify;
-      the 2nd pulse (active 20..29, edge to idle at 30, elapsed 10 < 100) = the one event, clock 33 (beat + 3).
+      the 2nd pulse (active 20..29, edge to idle at 30, elapsed 10 < 100) = the one event, beat 30.
     cfg_gt (stale '>', limit-only write): A = pulse '>' 5, edge to active at A clock 6, active 60 clocks; B = pulse
       '>' 50: B's first edge to idle at clock 10 (elapsed 64 > 50 from the stale start) must not qualify; the 2nd
-      pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, clock 83.
+      pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, beat 80.
     cfg_tmo (stale timeout, limit-only write): A = timeout T = 10, edge to idle at A clock 14, A ends at clock 19 idle
       (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire;
-      the first event is the timeout of B's own stay: edge to idle at clock 16, due at beat 16 + 3 + 1 = 20, event
-      clock 23 (beat + 3, as tmo_late_arm).
+      the first event is the timeout of B's own stay: edge to idle at clock 16, due at beat 16 + 3 + 1 = 20.
     cfg_ty (stale start, type-only write: the limit T - 1 = 9 stays): A = timeout T = 10, edge to active at A clock 6,
       active to A's end; B = pulse '>' 10: B's first edge to idle at clock 10 (elapsed 40 > 10 from the stale start)
-      must not qualify; the 2nd pulse (active 20..39, edge to idle at 40, elapsed 20 > 10) = the one event, clock 43."""
+      must not qualify; the 2nd pulse (active 20..39, edge to idle at 40, elapsed 20 > 10) = the one event, beat 40."""
     def clocks(levels, arm):
         return [dict(la=v, lb=v, single=0, arm=arm, force=0) for v in levels]
     sa = dict(type=1, cond=0, time=200, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
@@ -897,12 +903,17 @@ def cfg_change_vectors():
         (dict(ta, time=3), clocks([-60] * 10 + [60] * 6 + [-60] * 40 + [-128] * 4, 1))
     ty_a, ty_b = (ta, clocks([-128] * 6 + [60] * 30, 0)), \
         (dict(ta, type=1), clocks([60] * 10 + [-60] * 10 + [60] * 20 + [-60] * 10 + [-128] * 4, 1))
-    return [("cfg_lt", lt_a, lt_b, [33]), ("cfg_gt", gt_a, gt_b, [83]), ("cfg_tmo", tm_a, tm_b, [23]),
-            ("cfg_ty", ty_a, ty_b, [43])]
+    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [20]),
+            ("cfg_ty", ty_a, ty_b, [40])]
+
+
+def real_beats(m, clocks, s):
+    """the beats (vector-relative) of the real (not forced) events of model m over these clock entries"""
+    return [t - m.ev for t, e in enumerate(clocks) if (lambda r: r[0] and not r[2])(m.step(e, s))]
 
 
 def cfg_change_check():
-    """per pair: B's real event clocks with the fresh-start gate (= the hand-derived list) and without (a stale event)"""
+    """per pair: the beats of B's real events with the fresh-start gate (= the hand-derived list) and without (a stale event)"""
     rows, fails = [], []
     for label, (sa, ca), (sb, cb), expect in cfg_change_vectors():
         at = []
@@ -910,9 +921,9 @@ def cfg_change_check():
             m = Model(cfg_fresh=gate)
             for e in ca:
                 m.step(e, sa)
-            at.append([t for t, e in enumerate(cb) if (lambda r: r[0] and not r[2])(m.step(e, sb))])
+            at.append(real_beats(m, cb, sb))
         good = at[0] == expect and at[1] != at[0]
-        rows.append("%s: B real events at clocks %s (stale timer state %s) %s" % (label, at[0], at[1],
+        rows.append("%s: B real events at beats %s (stale timer state %s) %s" % (label, at[0], at[1],
                                                                                  "ok" if good else "WRONG"))
         if not good:
             fails.append(label)
@@ -923,41 +934,37 @@ def directed_check(vecs):
     """the directed vectors on fresh models with / without the runt depth: real events per vector vs the expectation"""
     fails, rows = [], []
     for s, clocks, label, expect in vecs:
-        if isinstance(expect, tuple):       # window dither: exactly these real event clocks; without hysteresis more
+        if isinstance(expect, tuple):       # window dither: exactly these beats; without hysteresis more
             at = []
             for wd in (RUNT_DEPTH, 0):
-                m = Model(win_depth=wd)
-                at.append([t for t, e in enumerate(clocks) if (lambda r: r[0] and not r[2])(m.step(e, s))])
+                at.append(real_beats(Model(win_depth=wd), clocks, s))
             good = at[0] == expect[1] and len(at[1]) > len(at[0])
-            rows.append("%s: real events at clocks %s (without hysteresis %d events) %s" % (
+            rows.append("%s: real events at beats %s (without hysteresis %d events) %s" % (
                 label, at[0], len(at[1]), "ok" if good else "WRONG expect %s" % expect[1]))
             if not good:
                 fails.append(label)
             continue
-        if isinstance(expect, Exact):       # item-4 D3 / D4: exactly these real event clocks, hand-derived from docs/33
-            m = Model()
-            at = [t for t, e in enumerate(clocks) if (lambda r: r[0] and not r[2])(m.step(e, s))]
+        if isinstance(expect, Exact):       # item-4 D3 / D4: exactly these beats, hand-derived from docs/33
+            at = real_beats(Model(), clocks, s)
             good = at == list(expect)
-            rows.append("%s: real events at clocks %s, hand-derived %s %s" % (
+            rows.append("%s: real events at beats %s, hand-derived %s %s" % (
                 label, at if len(at) < 12 else str(at[:11])[:-1] + ", ...]", list(expect) if len(expect) < 12 else "...",
                 "ok" if good else ("DISPUTED: " + expect.disputed if expect.disputed else "WRONG")))
             if not good and not expect.disputed:
                 fails.append(label)
             continue
-        if isinstance(expect, list):        # timeout level rule: exactly these real event clocks; the pulse rule fewer
+        if isinstance(expect, list):        # timeout level rule: exactly these beats; the pulse rule fewer
             at = []
             for level in (True, False):
-                m = Model(tmo_level=level)
-                at.append([t for t, e in enumerate(clocks) if (lambda r: r[0] and not r[2])(m.step(e, s))])
+                at.append(real_beats(Model(tmo_level=level), clocks, s))
             good = at[0] == expect and len(at[1]) < len(at[0])
-            rows.append("%s: real events at clocks %s (pulse rule %s) %s" % (label, at[0], at[1], "ok" if good else "WRONG"))
+            rows.append("%s: real events at beats %s (pulse rule %s) %s" % (label, at[0], at[1], "ok" if good else "WRONG"))
             if not good:
                 fails.append(label)
             continue
         n = []
         for depth in (RUNT_DEPTH, 0):
-            m = Model(depth)
-            n.append(sum(1 for e in clocks if (lambda r: r[0] and not r[2])(m.step(e, s))))
+            n.append(len(real_beats(Model(depth), clocks, s)))
         good = {"zero": n[0] == 0, "dither": n[0] == 0 and n[1] > 0, "fire": n[0] > 0}[expect]
         rows.append("%s: %d events (without depth %d) %s" % (label, n[0], n[1], "ok" if good else "WRONG"))
         if not good:
@@ -965,101 +972,269 @@ def directed_check(vecs):
     return rows, fails
 
 
-def main():
-    out = sys.argv[1]
-    txt = sys.argv[2] if len(sys.argv) > 2 else None
-    os.makedirs(out, exist_ok=True)
-    rnd = random.Random(SEED)
-    vecs = gen_vectors(rnd)
-    directed = gen_directed()
-    drows, dfails = directed_check(directed)
-    vecs += [(s, clocks) for s, clocks, _, _ in directed]
-    crows, cfails = cfg_change_check()                    # TRIG-TIMER-STATE pairs (before the LONG vectors)
-    drows += crows
-    dfails += cfails
-    for _, va, vb, _ in cfg_change_vectors():
-        vecs += [va, vb]
-    short_clocks = sum(len(c) for _, c in vecs)           # the LONG vectors (item-4 D4, ~200k clocks each) come last
-    longv = []
-    bound_long(longv, BOUND_EXPECT)
-    lrows, lfails = directed_check(longv)
-    drows += lrows
-    dfails += lfails
-    vecs += [(s, clocks) for s, clocks, _, _ in longv]
-    serv = ser_vectors()                                  # type 6 (S4-8 D7): after the LONG vectors, a fresh model
-    nser = len(vecs)                                      # (tb: one rst clock before REF_SER_START)
-    vecs += [(s, clocks) for _, s, clocks, _ in serv]
-    m = Model()
-    sev = [[] for _ in serv]                              # type 6: event beats (vector-relative, event clock - 5)
-    t0s, ser_start = [], None
-    clk_hex, set_hex, lines = [], [], []
-    stats = {}
-    lines += ["# trigger reference vectors (S4-4 D6), generated by fpga/verify/trigger/ref_model.py (seed 0x%04X); data only" % SEED,
-              "# V n t type cond(1 = '<') time holdoff source slope hi1 lo1 hi2 lo2 single : settings from clock t on (arm low)",
-              "# la lb arm force : the next clock entry (t counts these lines from 0; driven before posedge t; beat idx = t mod 2^17)",
-              "# E t idx lane forced : trig event after posedge t (beat t - 3, idx = (t - 3) mod 2^17); no E line = no event",
-              "# replay in order from power-up (state carries across vectors); level mode absolute, sweep normal (force = the",
-              "# 0x30 strobe one clock earlier), ch_enable 3; DUAL: both slots = lane a (source 0) / lane b (source 1); SINGLE:",
-              "# slot 0 = la, slot 1 = lb; zone high x >= hi, low x <= lo (and not high), else mid"]
+# ---- literal rows: check groups with written-out expected events --------------------------------------------------
+# The expected beats and lanes below are written down from the stimulus, never taken from Model. main() stops when the
+# model gives anything else, and the testbench compares the RTL with the same events. A mismatch prints
+# "BAD group <number>" besides the "BAD ref type" line.
+G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX = range(1, 13)
+LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
+
+
+def literal(out, group, label, body, expect, single=0, arm_low=None, force=(), quiet=0, **settings):
+    """append (settings, clock entries, group, label, events). body: per beat one level (DUAL, on the source's lane; the
+    other lane carries the inverted signal) or a pair (SINGLE). expect: [(body beat, lane)] of real events or
+    [(body beat, lane, 1)] of forced ones. arm is high over the body and low for one clock after each expected event
+    (arm_low: these body clocks instead), so every further event would show. quiet: clocks added at the end."""
+    s = dict(type=0, cond=0, time=0, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
+    s.update(settings)
+    events = [(LIT_LEAD + e[0], e[1], e[2] if len(e) > 2 else 0) for e in expect]
+    low = [b + EV + 1 for b, _, _ in events] if arm_low is None else [LIT_LEAD + k for k in arm_low]
+    levels = [-128] * 6 + [127, 127] + [-128] * (LIT_LEAD - 8) + list(body) + [body[-1]] * (EV + 4 + quiet)
+    clocks = []
+    for i, v in enumerate(levels):
+        a, b = v if isinstance(v, tuple) else ((v, v) if single or i < LIT_LEAD else ((-v, v) if s["source"] else (v, -v)))
+        clocks.append(dict(la=a, lb=b, single=single, arm=int(i >= LIT_LEAD and i not in low),
+                           force=int(i - LIT_LEAD in force)))
+    out.append((s, clocks, group, label, events))
+
+
+def runs(*parts):
+    """a body from (level or pair, number of beats) parts"""
+    return [v for v, n in parts for _ in range(n)]
+
+
+def literal_rows():
+    out = []
+    forced = lambda f: (f + FORCE_DELAY - EV, 0, 1)       # the forced event of a strobe in body clock f
+    # hysteresis edge (types 0 and 7), thresholds 20 / -20: 19 is not high, 20 is; -19 does not re-arm the edge, -20 does
+    for ty, group in ((0, G_EDGE), (7, G_TYPE7)):
+        for src in (0, 1):
+            for fall in (0, 1):
+                sg = -1 if fall else 1
+                lv = lambda *parts: runs(*((sg * v, n) for v, n in parts))
+                head = [(60, 4)] if fall else []           # falling: the prefix ends low, so go high first (no event)
+                o = 4 * fall
+                body = runs(*head) + lv((-60, 4), (60, 6), (-60, 6), (19, 4), (20, 4), (-19, 4), (20, 4), (-20, 4), (20, 4))
+                literal(out, group, "edge type %d source %d %s" % (ty, src, "falling" if fall else "rising"), body,
+                        [(o + 4, 0), (o + 20, 0), (o + 36, 0)], type=ty, source=src, slope=fall)
+    # lane = the slot of the sample that ends the event (SINGLE)
+    I, A, M = -60, 60, 0
+    for sg in (1, -1):
+        pr = lambda *parts: runs(*(((sg * a, sg * b), n) for a, b, n in parts))
+        fall = int(sg < 0)
+        lead = [(60, 60)] * 4 if fall else []
+        o = len(lead)
+        literal(out, G_LANE, "lane edge", lead + pr((I, I, 4), (A, A, 4), (I, I, 4), (I, A, 1), (A, A, 3), (I, I, 4), (A, I, 1), (I, I, 4)),
+                [(o + 4, 0), (o + 12, 1), (o + 20, 0)], single=1, slope=fall)
+        # pulse "> 2": ends in slot 0 / in slot 1. Falling: the lead-in ends low (more than 2 clocks), so the first
+        # high sample ends a low pulse
+        literal(out, G_LANE, "lane pulse", lead + pr((I, I, 4), (A, A, 6), (I, I, 4), (A, A, 6), (A, I, 1), (I, I, 4)),
+                [(0, 0)] * fall + [(o + 10, 0), (o + 20, 1)], single=1, slope=fall, type=1, time=2)
+        # slope "> 2": reaches active in slot 0 / in slot 1
+        literal(out, G_LANE, "lane slope", lead + pr((I, I, 4), (M, M, 5), (A, A, 3), (I, I, 4), (M, M, 5), (M, A, 1), (A, A, 3)),
+                [(o + 9, 0), (o + 21, 1)], single=1, slope=fall, type=4, time=2)
+    # forced event: one per arm, none while arm is low, lane 0
+    literal(out, G_FORCE, "force", [I] * 50, [forced(10), forced(22), forced(36)], force=(10, 14, 22, 30, 36),
+            arm_low=[20, 28, 29, 30, 31, 32, 33])
+    # force and a real event in the same clock: the event is the real one
+    literal(out, G_FORCE, "force with edge", runs(((I, I), 10), ((I, A), 1), ((A, A), 10)), [(10, 1)], single=1,
+            force=(10 + EV - FORCE_DELAY,))
+    # a forced event passes the holdoff (40) and does not restart it: 35 beats after the real event is too early, 42 is not
+    literal(out, G_FORCE, "force in holdoff", runs((I, 10), (A, 3), (I, 32), (A, 3), (I, 4), (A, 3), (I, 5)),
+            [(10, 0), forced(26), (52, 0)], force=(26,), holdoff=40, quiet=40)
+    # runt: the stay between the thresholds must last 2 clocks
+    for sg in (1, -1):
+        fall = int(sg < 0)
+        lead = [60] * 4 if fall else []
+        o = len(lead)
+        literal(out, G_RUNT, "runt width", lead + runs(*((sg * v, n) for v, n in (
+            (I, 4), (M, 1), (I, 5), (M, 2), (I, 6), (M, 3), (I, 5), (M, 2), (A, 3), (I, 4)))),
+            [(o + 12, 0), (o + 21, 0)], type=3, slope=fall)
+        pr = lambda *parts: runs(*(((sg * a, sg * b), n) for a, b, n in parts))
+        # SINGLE: slot 1 of clock 4 to slot 0 of clock 6 (2 clocks); 12 to 13 (1); 20 to slot 1 of 22 (2); within 28 (0)
+        literal(out, G_RUNT, "runt width SINGLE", [(60, 60)] * o + pr(
+            (I, I, 4), (I, M, 1), (M, M, 1), (I, I, 6), (M, M, 1), (M, I, 1), (I, I, 6), (M, M, 2), (M, I, 1), (I, I, 5),
+            (M, I, 1), (I, I, 4)), [(o + 6, 0), (o + 22, 1)], single=1, type=3, slope=fall)
+    # pulse width = from reaching the upper threshold to reaching the lower one: beats 7 to 16 = 9
+    for T, ev in ((8, [(16, 0)]), (9, [])):
+        literal(out, G_SLOW, "pulse with slow edges > %d" % T, runs((I, 4), (M, 3), (A, 4), (M, 5), (I, 5)), ev, type=1, time=T)
+    # long time limits, short signals: "shorter than" fires, "longer than" and timeout do not
+    for T in (1 << 17, 1 << 20, 1 << 24, 1 << 31, (1 << 32) - 1):
+        for cond in (1, 0):
+            literal(out, G_LONG_T, "pulse T %d cond %d" % (T, cond), runs((I, 4), (A, 6), (I, 10)), [(10, 0)] if cond else [],
+                    type=1, cond=cond, time=T)
+            literal(out, G_LONG_T, "slope T %d cond %d" % (T, cond), runs((I, 4), (M, 5), (A, 10)), [(9, 0)] if cond else [],
+                    type=4, cond=cond, time=T)
+        literal(out, G_LONG_T, "timeout T %d" % T, runs((I, 4), (A, 6), (I, 30)), [], type=2, time=T)
+    # holdoff: an edge in every clock (slot 1): the next event comes H + 1 beats later (at least 2: arm must go low once)
+    for H, gap in ((0, 2), (1, 2), (2, 3), (3, 4), (17, 18), (300, 301), (5000, 5001)):
+        literal(out, G_HOLDOFF, "holdoff %d" % H, runs(((I, I), 8), ((I, A), 3 * gap + 1), ((I, I), 1)),
+                [(8 + n * gap, 1) for n in range(4)], single=1, holdoff=H, quiet=H)
+    return out
+
+
+def literal_last():
+    """holdoff 2^32 - 1: only the first of eight edges fires. It blocks every later event, so it is the last vector"""
+    out = []
+    literal(out, G_HOLD_MAX, "holdoff 2^32 - 1", runs(((-60, -60), 8), *(((-60, 60), 1), ((-60, -60), 7)) * 8), [(8, 1)],
+            single=1, holdoff=(1 << 32) - 1)
+    return out
+
+
+def ser_rows():
+    """serial rows with several frames per vector: [(group, label, settings, clock entries, hits)]; hits = the beats of the
+    last samples = start edge + T // 2 + (samples since that edge) * T"""
+    H, L = 100, -100
+    v = []
+    bits = lambda x, n: [x >> (n - 1 - i) & 1 for i in range(n)]
+    pat = lambda b: sum(x << (len(b) - 1 - i) for i, x in enumerate(b))
+    uart = lambda b: [0] + [b >> i & 1 for i in range(8)] + [1]
+
+    def line(frames, Tb, lead):
+        """frames = [(bits, pause in bit periods)] -> (samples, start edge of each frame)"""
+        smp, at = [H] * lead, []
+        for b, pause in frames:
+            at.append(len(smp))
+            smp += [H if x else L for x in b for _ in range(Tb)] + [H] * (pause * Tb)
+        return [(x, 0) for x in smp + [H] * (2 * Tb)], at
+    # one event per matching byte, none for the byte in between; 63 clocks per bit = 2 Mbaud, the shortest in use
+    T = 63
+    p, at = line([(uart(b), g) for b, g in ((0xA5, 0), (0xA5, 0), (0x3C, 0), (0xA5, 1))], T, 200)
+    v.append((G_SER_NEXT, "uart 4 bytes", ser_settings(T, 1, pat(uart(0xA5)), 0x3FF, 9 | 1 << 7), ser_clocks(p, 0),
+              [at[i] + T // 2 + 9 * T for i in (0, 1, 3)]))
+    # resync (CAN 11-bit frame, 10 idle bits before it): a sender 5 % slow or fast. Every falling edge restarts the bit
+    # grid, so the last sample counts from the last falling edge. Without resync the sampling runs off: no event
+    logical = [0] + bits(0x0F8, 11) + [0, 0, 0] + bits(1, 4) + bits(0x83, 8)
+    stuffed, idx = can_stuff(logical)
+    last = idx[-1]
+    j = max(i for i in range(1, last + 1) if stuffed[i] == 0 and stuffed[i - 1] == 1)      # last falling edge
+    cfg, cfg2 = 26 % 16 | 10 << 7, 26 >> 4 | 1 << 2
+    for Tb in (66, 60):
+        p, at = line([(stuffed, 12), (stuffed, 12)], Tb, 900)
+        for on in (1, 0):
+            v.append((G_RESYNC, "can sender %d clocks per bit, resync %d" % (Tb, on),
+                      ser_settings(T, 1, pat(logical), (1 << 27) - 1, cfg, cfg2 | on << 9), ser_clocks(p, 0),
+                      [a + j * Tb + T // 2 + (last - j) * T for a in at] if on else []))
+    # pair slide: the byte pair 0x4B 0xD2 anywhere in a byte stream (bytes 1-2 and 4-5). Without slide the stream is
+    # cut into pairs from the first byte on: only bytes 4-5 are one of them
+    stream = [(uart(b), g) for b, g in ((0x33, 2), (0x4B, 0), (0xD2, 2), (0x33, 1), (0x4B, 2), (0xD2, 2))]
+    p, at = line(stream, T, 200)
+    cfg, cfg2 = 19 % 16 | 1 << 7, 19 >> 4 | 10 << 3
+    for on, ends in ((1, (2, 5)), (0, (5,))):
+        v.append((G_SLIDE, "uart pair slide %d" % on, ser_settings(T, 1, pat(uart(0x4B) + uart(0xD2)), (1 << 20) - 1, cfg,
+                  cfg2 | on << 10), ser_clocks(p, 0), [at[i] + T // 2 + 9 * T for i in ends]))
+    return v
+
+
+def write_txt(path, vecs):
+    """the replay file of the MCU's fpga-model: the vectors without the literal and serial rows, on the fixed TXT_EV"""
+    lines = ["# trigger reference vectors (S4-4 D6), generated by fpga/verify/trigger/ref_model.py (seed 0x%04X); data only" % SEED,
+             "# V n t type cond(1 = '<') time holdoff source slope hi1 lo1 hi2 lo2 single : settings from clock t on (arm low)",
+             "# la lb arm force : the next clock entry (t counts these lines from 0; driven before posedge t; beat idx = t mod 2^17)",
+             "# E t idx lane forced : trig event after posedge t (beat t - 3, idx = (t - 3) mod 2^17); no E line = no event",
+             "# replay in order from power-up (state carries across vectors); level mode absolute, sweep normal (force = the",
+             "# 0x30 strobe one clock earlier), ch_enable 3; DUAL: both slots = lane a (source 0) / lane b (source 1); SINGLE:",
+             "# slot 0 = la, slot 1 = lb; zone high x >= hi, low x <= lo (and not high), else mid"]
+    m = Model(ev=TXT_EV)
     for n, (s, clocks) in enumerate(vecs):
-        if n == nser:
-            ser_start, m = len(clk_hex), Model()
-        if n >= nser:
-            t0s.append(m.t)
-        sp, sm = s.get("ser_pattern", 0), s.get("ser_mask", 0)     # 64 bits each: [15:0] at 128 / 144, [63:16] at 192 / 240
-        set_hex.append("%072x" % ((sp & 0xFFFF) << 128 | (sm & 0xFFFF) << 144 | s.get("ser_cfg", 0) << 160
-                                  | s.get("ser_cfg2", 0) << 172 | (sp >> 16) << 192 | (sm >> 16) << 240
-                                  | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
-                                  | (s["lo1"] & 255) << 76 | (s["hi2"] & 255) << 84 | (s["lo2"] & 255) << 92
-                                  | s["source"] << 100 | s["slope"] << 101))
-        if n >= nser:                                     # type 6: hex only (the TXT is the S4-4 MCU replay)
-            for e in clocks:
-                t = m.t
-                ev, lane, forced = m.step(e, s)
-                clk_hex.append("%010x" % ((e["la"] & 255) | (e["lb"] & 255) << 8 | e["single"] << 16 | e["arm"] << 17
-                                         | (t == t0s[-1]) << 19 | ev << 20 | lane << 21 | forced << 22 | n << 24))
-                if ev and not forced:
-                    sev[n - nser].append(t - t0s[-1] - 5)
-            continue
         lines.append("V %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
             n, m.t, s["type"], s["cond"], s["time"], s["holdoff"], s["source"], s["slope"], s["hi1"], s["lo1"], s["hi2"],
             s["lo2"], clocks[0]["single"]))
-        key = (s["type"], s["cond"], clocks[0]["single"])
-        for i, e in enumerate(clocks):
+        for e in clocks:
             t = m.t
             ev, lane, forced = m.step(e, s)
-            w = (e["la"] & 255) | (e["lb"] & 255) << 8 | e["single"] << 16 | e["arm"] << 17 | e["force"] << 18 \
-                | (i == 0) << 19 | ev << 20 | lane << 21 | forced << 22 | n << 24
-            clk_hex.append("%010x" % w)
             lines.append("%d %d %d %d" % (e["la"], e["lb"], e["arm"], e["force"]))
             if ev:
-                lines.append("E %d %d %d %d" % (t, (t - 3) & 0x1FFFF, lane, forced))
-                r = stats.setdefault(key, [0, 0])
-                r[forced] += 1
-    for i, (lab, _, clocks, hits) in enumerate(serv):     # type 6: engine hits = expectation; event = the first hit
-        t0 = t0s[i]
-        got = [b - t0 for b in m.ser_hits if t0 <= b < t0 + len(clocks)]
-        good = got == hits and sev[i] == hits[:1]
-        drows.append("ser %-22s hits %s events %s exp %s %s" % (lab, got, sev[i], hits, "ok" if good else "WRONG"))
-        if not good:
-            dfails.append("ser " + lab)
-    if len(set_hex) > 65536:                              # F4-MCU-A: 16 bit vector field (was [31:24], 256)
+                lines.append("E %d %d %d %d" % (t, (t - TXT_EV) & 0x1FFFF, lane, forced))
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def base_vectors(ev):
+    """the random, directed, settings change and LONG vectors for one event clock offset:
+    (vectors in replay order, index of the first LONG one, directed rows, LONG rows)"""
+    vecs = gen_vectors(random.Random(SEED))
+    directed, longv = gen_directed(ev), []
+    vecs += [(s, clocks) for s, clocks, _, _ in directed]
+    for _, va, vb, _ in cfg_change_vectors():
+        vecs += [va, vb]
+    first_long = len(vecs)
+    bound_long(longv, BOUND_EXPECT, ev)                    # ~200k clocks each
+    return vecs + [(s, clocks) for s, clocks, _, _ in longv], first_long, directed, longv
+
+
+def set_word(s, group):
+    sp, sm = s.get("ser_pattern", 0), s.get("ser_mask", 0)     # 64 bits each: [15:0] at 128 / 144, [63:16] at 192 / 240
+    return "%074x" % (group << 288 | (sp & 0xFFFF) << 128 | (sm & 0xFFFF) << 144 | s.get("ser_cfg", 0) << 160
+                      | s.get("ser_cfg2", 0) << 172 | (sp >> 16) << 192 | (sm >> 16) << 240
+                      | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
+                      | (s["lo1"] & 255) << 76 | (s["hi2"] & 255) << 84 | (s["lo2"] & 255) << 92
+                      | s["source"] << 100 | s["slope"] << 101)
+
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(out, exist_ok=True)
+    base, first_long, directed, longv = base_vectors(EV)
+    drows, dfails = directed_check(directed + longv)
+    crows, cfails = cfg_change_check()                    # settings change pairs
+    drows += crows
+    dfails += cfails
+    # replay order: (settings, clock entries, check group, label, expected events or None). The serial vectors start from
+    # a fresh model (the testbench: one rst clock before REF_SER_START); LONG = 0 skips the LONG vectors before them
+    plan = [(s, c, 0, "", None) for s, c in base[:first_long]] + literal_rows()
+    short_clocks = sum(len(v[1]) for v in plan)
+    plan += [(s, c, 0, "", None) for s, c in base[first_long:]]
+    nser = len(plan)
+    serv = [(0, lab, s, c, h) for lab, s, c, h in ser_vectors()] + ser_rows()
+    for group, lab, s, clocks, hits in serv:
+        for b in hits:                                    # arm low for one clock after each expected event
+            if b + SER_LATE + EV + 1 < len(clocks):
+                clocks[b + SER_LATE + EV + 1]["arm"] = 0
+        plan.append((s, clocks, group, "ser " + lab, [(b + SER_LATE, 0, 0) for b in hits]))
+    plan += literal_last()
+    m = Model()
+    ser_start, clk_hex, set_hex, stats, group_events, total = None, [], [], {}, {}, 0
+    for n, (s, clocks, group, label, expect) in enumerate(plan):
+        if n == nser:
+            ser_start, m = len(clk_hex), Model()
+        t0, got = m.t, []
+        set_hex.append(set_word(s, group))
+        key = (s["type"], s["cond"], clocks[0]["single"])
+        for i, e in enumerate(clocks):
+            ev, lane, forced = m.step(e, s)
+            clk_hex.append("%010x" % ((e["la"] & 255) | (e["lb"] & 255) << 8 | e["single"] << 16 | e["arm"] << 17
+                                      | e["force"] << 18 | (i == 0) << 19 | ev << 20 | lane << 21 | forced << 22 | n << 24))
+            if ev:
+                got.append((i - EV, lane, forced))
+                if group == 0 and s["type"] < 6:
+                    stats.setdefault(key, [0, 0])[forced] += 1
+        total += len(got)
+        group_events[group] = group_events.get(group, 0) + len(got)
+        if expect is not None:
+            good = got == expect
+            show = lambda ev: "[%s]" % ", ".join("%d/%d%s" % (b, l, "f" if f else "") for b, l, f in ev)
+            drows.append("%s: events (beat/lane) %s, written %s %s" % (label, show(got), show(expect), "ok" if good else "WRONG"))
+            if not good:
+                dfails.append(label)
+    if len(set_hex) > 65536:                              # 16 bit vector field
         sys.exit("ref_model: %d vectors > 65536 (ref_clk.hex [39:24])" % len(set_hex))
     with open(os.path.join(out, "ref_clk.hex"), "w") as f:
         f.write("\n".join(clk_hex) + "\n")
     with open(os.path.join(out, "ref_set.hex"), "w") as f:
         f.write("\n".join(set_hex) + "\n")
     with open(os.path.join(out, "ref_n.vh"), "w") as f:
-        f.write("`define REF_CLOCKS %d\n`define REF_VECS %d\n`define REF_SHORT_CLOCKS %d\n`define REF_SER_START %d\n" % (
-            len(clk_hex), len(set_hex), short_clocks, ser_start))
-    if txt:
-        with open(txt, "w") as f:
-            f.write("\n".join(lines) + "\n")
+        f.write("`define REF_CLOCKS %d\n`define REF_VECS %d\n`define REF_SHORT_CLOCKS %d\n`define REF_SER_START %d\n"
+                "`define REF_LATENCY %d\n" % (len(clk_hex), len(set_hex), short_clocks, ser_start, LATENCY))
+    if len(sys.argv) > 2:
+        write_txt(sys.argv[2], (base if EV == TXT_EV else base_vectors(TXT_EV)[0]))
     thin = [k for k in sorted(set((t, c, sg) for t in range(6) for c in (0, 1) for sg in (0, 1)))
             if stats.get(k, [0, 0])[0] < 3]
     print("ref_model: %d vectors, %d clocks, real events per (type, cond, single): %s" % (
         len(set_hex), len(clk_hex), " ".join("%d%d%d=%d/%d" % (k + tuple(v)) for k, v in sorted(stats.items()))))
-    print("ref_model directed (S4-4 runt-neg D3, timeout level rule, item-4 D2 window dither, cfg change):\n  " + "\n  ".join(drows))
+    print("ref_model rows with written expectations:\n  " + "\n  ".join(drows))
+    print("ref_model: %d expected events = the checks of the full ref run; per group %s" % (
+        total, " ".join("%d=%d" % g for g in sorted(group_events.items()))))
     if dfails:
         sys.exit("ref_model: directed vectors wrong: %s" % dfails)
     if thin:
