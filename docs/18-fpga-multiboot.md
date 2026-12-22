@@ -100,6 +100,17 @@ reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never 
 map_rev / build word (`FPGA?`) and shows the mismatch/missing state when they are not its own.
 Console: `RELOAD` (= A), `RELOAD A`, `RELOAD B`.
 
+### Reload after a lost PLL lock (`fpgamap/src/lock.rs`, `mcu/fw/src/pass/image.rs` `lock_poll`)
+
+Register 0x4A (docs/46) reads 1 after a PLL of the running image lost its lock and stays 1 until the FPGA is loaded again.
+State machines in the image may have taken a bad clock edge, and no register shows which, so the app loads the image again
+instead of clearing anything. It reads 0x4A every `POLL_MS` (500 ms), only while the running image is its own.
+- First loss since the app started: the switch sequence above with slot A, then every setting is written again. The
+  generator output stays off, as after every reload, and the note on the screen says so when it was on.
+- The reload waits while a file save reads the record out, and while slot A is being written (its image is incomplete then).
+- Lost again after that reload, or the reload did not start: only a note (switch off and on). A cause that a reload does not
+  remove would otherwise make the scope reload without end.
+
 ### Image rows: `scope_image`
 
 `image.rs` `scope_image` reads reg 0x49 and the image id / map_rev; an image whose (id, map_rev) is not the app's, or no
