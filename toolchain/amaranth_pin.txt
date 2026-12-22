@@ -1,16 +1,17 @@
-# The pinned Amaranth fork (github.com/Re-OWON/amaranth): upstream v0.5.10 plus two small fixes, branch reowon,
+# The pinned Amaranth fork (github.com/Re-OWON/amaranth): upstream main 90449f1 plus two small fixes, branch reowon-main,
 # one commit each: missing clock domains are created in sorted order (the port order of a converted block no longer depends
 # on PYTHONHASHSEED), and the name tracer reads STORE_FAST_STORE_FAST (Python 3.13+: `a, b = x(), y()` keeps the name b).
 # toolchain/amaranth-fork.patch = git diff base_commit..commit.
-# fpga/hds307s/emit.py reads the data lines (all lines that do not start with #) and refuses any other Amaranth: the fork
-# reports the version of its base release, so emit compares `version` and the commit that pip recorded for the install.
+# fpga/hds307s/emit.py reads the data lines (all lines that do not start with #) and refuses any other Amaranth: its
+# version only counts commits, so emit compares `version` and the commit that pip recorded for the install.
 # Install:
 #   pip install "amaranth @ git+<url>@<commit>"
+# pip derives the version from the upstream tag v0.6.0.dev0: a copy of the fork needs that tag, else the install fails.
 # Change the pin = re-install on every host and re-prove the emit sums.
-tag=reowon-v0.5.10-1
-commit=a56f3f79e48e8c997abda878a245069d6f5beba3
-base=v0.5.10
-base_commit=4ce62de58b3235cb9a39721bf151cd0f02a5532f
-patch_sha256=648351b695e91fde951b8b5c20a09f3f946d0a4cf5d86f67118177ea022c3c3f
-version=0.5.10
+tag=reowon-90449f1-1
+commit=e0f792ac9d61f3e93797addc9da25e99820cc610
+base=main
+base_commit=90449f1e6d5abdfb8cac7519ac7b34d83a9f42b7
+patch_sha256=7fad2b98efe61139cad5284b39992e965b30d35c90de0ac5b9a32b087dde3db1
+version=0.6.0.dev142
 url=https://github.com/Re-OWON/amaranth.git

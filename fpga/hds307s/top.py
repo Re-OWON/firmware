@@ -60,12 +60,15 @@ class ImageSpec:
 class Top(wiring.Component):
     tied = ("store.rd_xy__addr", "store.rd_host__addr")      # both readers fetch groups of 4 words: address bits 1:0 = 0
 
-    def __init__(self, spec):
+    def __init__(self, spec, own_domains=True):
         """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its kind (0x05),
-        build word (0x06)."""
+        build word (0x06). own_domains: the core defines the clock domains `core`, `dac`, `lcd` (DOMAINS) and drives them
+        from `clk` (the core emitted alone); False = a parent defines them (chip.py: its pads and test bank use them too,
+        so they must belong to the parent, not to a sibling)."""
         if not isinstance(spec, ImageSpec):
             raise TypeError("Top(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
+        self.own_domains = own_domains
         super().__init__({"clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
@@ -77,9 +80,10 @@ class Top(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        for d in DOMAINS:
-            m.domains += ClockDomain(d)
-            m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs, driven by chip.py (undriven = constant logic)
+        if self.own_domains:
+            for d in DOMAINS:
+                m.domains += ClockDomain(d)
+                m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs (undriven = constant logic)
         core = lambda blk: DomainRenamer({"sync": "core"})(blk)
         args = {name: {} for name in BLOCKS}
         # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register table)

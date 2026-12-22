@@ -82,7 +82,7 @@ class Clocks(Elaboratable):
         # after 0x49 reads 1. PLL0 is reset only before its start, so the position of the phase stepper stays valid.
         for d in DOMAINS:
             m.d.comb += ResetSignal(d).eq(0)
-        m.domains += ClockDomain("ps", local=True, reset_less=True)     # the PLL phase-shift clock
+        m.domains += ClockDomain("ps", reset_less=True)     # the PLL phase-shift clock
         m.d.comb += ClockSignal("ps").eq(n("clk_125_pll0ref"))
 
         # ---- PLL0 start (`ps` is a PLL3 output and runs without PLL0): pll0_reset only ever falls

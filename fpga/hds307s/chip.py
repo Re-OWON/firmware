@@ -7,10 +7,11 @@
 # Chip(spec): the image (top.ImageSpec, built by emit.py). The unit image also gets the pull-probe input pins (probe.py).
 # Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints clocks.sdc).
 # Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis), fpga/verify/chip/pnr.sh (place and route).
-from amaranth.hdl import Cat, Elaboratable, IOPort, Module, Signal
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Elaboratable, IOPort, Module, Signal
 
 from . import regmap_v3
 from .clock_table import DOMAIN_CLOCK
+from .iface import DOMAINS
 from .clocks import Clocks
 from .pads import Pads
 from .pins import PINS
@@ -37,11 +38,14 @@ class Chip(Elaboratable):
     def elaborate(self, platform):
         m = Module()
         m.submodules.u_clocks = clocks = Clocks(self.pins["clk_in"])
-        m.submodules.u_core = core = Top(self.spec)
+        m.submodules.u_core = core = Top(self.spec, own_domains=False)
         m.submodules.u_pads = pads = Pads(self.pins, core, clocks.clk)
         self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
         self.tied = ()
         m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
+        for domain in DOMAINS:           # the shared clock domains belong here: core, clocks, pads and test bank all use them
+            m.domains += ClockDomain(domain)
+            m.d.comb += ClockSignal(domain).eq(core.clk[domain])
         m.d.comb += [pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.lock_lost)]
         m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
 
