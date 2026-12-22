@@ -13,7 +13,7 @@ from .iface import FMT_PEAK, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWrit
 from .trigger import Trigger
 
 TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
-TRIG_AHEAD = 1                      # most elements by which it is ahead: the element that is still being formed
+TRIG_AHEAD = Trigger.AHEAD          # most elements by which it is ahead: the element that is still being formed
 RING_SELECT_BITS = 4                # address bits that depend on the number of rings: the smallest ring has 4096 bytes
 
 
