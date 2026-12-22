@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""flashmap.py vs its other copies (B01, run by toolchain/check/xlang.sh): the Rust literals STATUS_PAGE (fw status_page.rs)
+"""flashmap.py vs its other copies: the Rust literals STATUS_PAGE (fw status_page.rs)
 and APP_VECTOR_TABLE (fw handover.rs) equal the values flashmap.py derives from memory.x; a memory.x without exactly one
 FLASH line, or a chip-inconsistent one, is refused (negative case on scratch copies)."""
 import os

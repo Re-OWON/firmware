@@ -13,6 +13,8 @@ relative to `hds307s/`; terms are in [GLOSSARY.md](GLOSSARY.md).
    [30-take-plan.md](30-take-plan.md) for the MCU side.
 5. The system documents (05, 09, 16, 17, 18, 29-dmm) when you work on board, USB, flash or DMM topics.
 
+Documents 16, 29-dmm and 48 are listed below but are not part of the published tree.
+
 Register numbers: docs/46 uses the MCU-visible (interface v3) addresses; the block documents 32-45 use stock word
 addresses, which key the facade's shadows (docs/31, introduction).
 

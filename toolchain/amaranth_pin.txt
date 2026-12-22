@@ -1,7 +1,7 @@
 # The pinned Amaranth fork (github.com/Re-OWON/amaranth): upstream v0.5.10 plus two small fixes, branch reowon,
 # one commit each: missing clock domains are created in sorted order (the port order of a converted block no longer depends
 # on PYTHONHASHSEED), and the name tracer reads STORE_FAST_STORE_FAST (Python 3.13+: `a, b = x(), y()` keeps the name b).
-# toolchain/amaranth-fork.patch = git diff base_commit..commit (toolchain/ext is gitignored, so the patch sits here).
+# toolchain/amaranth-fork.patch = git diff base_commit..commit.
 # fpga/hds307s/emit.py reads the data lines (all lines that do not start with #) and refuses any other Amaranth: the fork
 # reports the version of its base release, so emit compares `version` and the commit that pip recorded for the install.
 # Install:

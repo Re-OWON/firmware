@@ -1,8 +1,7 @@
 #!/bin/bash
-# MCU architecture gate (MCU-ARCH review D10, process/reviews/2026-12-12-mcu-arch-fable.md). Host-side (check 6 reads the release ELF, build fw first). Run with the host tests: mcu/app/tests/mcu_arch.rs (cargo test -p app) runs this script and asserts exit 0.
-# Six checks (numbers kept; 3 was `Bus` not named in the pure algorithm files: since ARCH-REVIEW-2 W15 those are in scope-core,
-# which depends on regs (not fpgamap), so the compiler does NOT hold it and 3 greps scope-core instead; 3 is now the forbidden Cargo edges
-# (CODE-AUDIT B41) plus the scope-core regs allowlist, SCOPECORE-NO-REGS), each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
+# MCU architecture gate, host-side (check 6 reads the release ELF, build fw first). mcu/app/tests/mcu_arch.rs (cargo test -p app)
+# runs this script and asserts exit 0. Six checks; check 3 also greps the scope-core sources, because scope-core depends on regs
+# and the compiler does not hold its allowlist. Each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
 # exit 1 if any check fails. Usage: toolchain/check/mcu_arch.sh [-a]   (-a lists every violation)
 #   1 main.rs <= 800 lines
 #   2 `gd32f3|cortex_m` only inside mcu/fw (other crates' src and Cargo.toml)
@@ -13,8 +12,8 @@
 #     in a comment on the same line or in the comment / attribute block directly above it
 #   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no symbol of a memory.x cold-block
 #     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, Shadow::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
-#     (ARCH6-RODATA-COLD: also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
-#     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL, MEMX-CSVIO-GLOB)
+#     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
+#     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL)
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MCU=$ROOT/mcu
@@ -39,11 +38,11 @@ report 1 "main.rs <= 800 lines" $V
 { SRC | grep -v "^$MCU/fw/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*"; } | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
 report 2 "gd32f3|cortex_m outside mcu/fw" $V
 
-# 3: forbidden Cargo edges (CODE-AUDIT B41, X1-19). Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
+# 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
 #   - fpga-model (the register model, a host test double) only in [dev-dependencies], or [dependencies] with `optional = true`
 #     reachable only from the feature `span-port-model` (fpgamap), never in a build of the fw
-#   - console -> app only in [dev-dependencies] (B40: app is a console dev-dependency only; a normal edge is a cycle with fw's layering)
-#   - files -> console only in [dev-dependencies] (CODE-AUDIT C12: files hands plain data, fw console_cmd file_reply formats
+#   - console -> app only in [dev-dependencies] (app is a console dev-dependency only; a normal edge is a cycle with fw's layering)
+#   - files -> console only in [dev-dependencies] (files hands plain data, fw console_cmd file_reply formats
 #     the SAVE and REF? lines)
 #   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src (all files, the inline #[cfg(test)]
 #     modules too; `use regs`, `regs::<ROOT_CONST>`) must be one of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg|ser_cfg2)::`
@@ -86,12 +85,12 @@ for f in $(SRC | grep "^$MCU/fw/"); do
 done
 report 5 "static in fw without a reason line" $V
 
-# 6: placement on the release ELF (ARCH-REVIEW-2 W19b): a symbol matched by a cold-block module pattern of mcu/fw/memory.x
+# 6: placement on the release ELF: a symbol matched by a cold-block module pattern of mcu/fw/memory.x
 # (statements of the .text_fmt_slow output section) lies at or above HOT_END, a hot-list symbol (main loop pass_*,
 # Shadow::poll, Sweep::step, usb_device, draw_screen, main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
 # MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs this script after the fw build.
-# 12-14 MCU-APP passfn: generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
-# V2626: the pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
+# Generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
+# The pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
 # pass closure (files::refs mask_band_show::<..pass_files..>) was a false hot hit.
 # ELF6 / MEMX6 override the files (negative test: ELF6=<elf> MEMX6=<memory.x copy with a wrong pattern>).
 : > $V
@@ -110,7 +109,7 @@ else
     NR == FNR { re[++n] = $0; next }
     { a = hex($1); m = 0; for (i = 1; i <= n; i++) if ($3 ~ re[i]) { c[i]++; if (!m++ && a < Z) print "cold symbol below " H ": " $1 " " substr($3, 1, 110) " (" re[i] ")" } }
     END { for (i = 1; i <= n; i++) if (!c[i]) print "cold .text glob matches no symbol: " re[i] }' $T/cold.re $T/syms >> $V   # MEMX-CSVIO-GLOB: a dead glob = FAIL
-  # ARCH6-RODATA-COLD: the `.rodata.*` globs of the cold block (named statics: the section is `.rodata.<mangled symbol>`, so the
+  # The `.rodata.*` globs of the cold block (named statics: the section is `.rodata.<mangled symbol>`, so the
   # glob matches the symbol name; they are OBJECT symbols in readelf, nm types them `t` as the section is AX). Statement lines only
   # (`*(...)`), so a glob quoted in a multi-line comment is not a pattern. Each matched symbol lies at or above HOT_END; a glob that
   # matches no symbol is reported as a NOTE (an anonymous `.Lanon` literal has no name to match, a renamed module shows up here).
