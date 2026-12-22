@@ -1,0 +1,188 @@
+# Record writer: puts the elements of one record into one ring of the sample store and keeps the account of what the ring
+# holds. The slot manager starts, drops and finishes the records; the writer alone finds the end of a record: the trigger
+# event plus `post` elements, a stop, or a change of the element format. Contract: docs/47 sections 1 to 3 and 4.2.
+# Latency: one register. What the inputs say in one clock shows at all outputs in the next, all together.
+# No delay line: an element is written when it arrives, at position idx mod ring size. The event comes up to TRIG_LATENCY
+# elements late, so the trigger is armed only when the ring holds that many elements more than `pre`.
+# Clock domain: sync. Verification: fpga/verify/record_writer/.
+from amaranth.hdl import *
+from amaranth.lib import enum, wiring
+
+from .frontend import SETTLE_CLOCKS
+from .iface import FMT_PEAK, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
+from .trigger import Trigger
+
+TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
+TRIG_AHEAD = 1                      # most elements by which it is ahead: the element that is still being formed
+RING_SELECT_BITS = 4                # address bits that depend on the number of rings: the smallest ring has 4096 bytes
+
+
+class State(enum.Enum, shape=3):
+    IDLE = 0                        # no record
+    WAIT = 1                        # a record without an element: the front end settles, or no element has come yet
+    FILL = 2                        # fewer elements than the trigger needs before it; a roll record stays here
+    ARMED = 3                       # the trigger may come
+    POST = 4                        # the event has come, elements after it are missing
+    ENDED = 5                       # the last element is written, the manager has to finish the record
+
+
+class RecordWriter(wiring.Component):
+    def __init__(self):
+        super().__init__(RecordWriterPorts)
+
+    def elaborate(self, platform):
+        m = Module()
+        control, mode, progress = self.control, self.control.mode, self.progress
+        valid, elem, trig = self.rec.valid, self.rec.elem, self.trig
+
+        state = Signal(State)
+        extent = Signal(RecordExtent)
+        waiting = state == State.WAIT
+        live = (state == State.FILL) | (state == State.ARMED) | (state == State.POST)
+
+        # ---- what this clock does --------------------------------------------------------------------------------------
+        # Stop rule: only a triggered record of the normal layout goes on. A stop and a drop win over the element and the
+        # event of their clock: these are not looked at, not even for a change of the format.
+        deep = mode.n == 0
+        halt = Signal()
+        blind = Signal()
+        settled = Signal()
+        same_fmt = elem.fmt == extent.fmt
+        take = Signal()             # the element belongs to the record
+        fmt_change = Signal()       # it has another format: the record ends without a result
+        event = Signal()            # the trigger event belongs to the record
+        m.d.comb += [
+            halt.eq(control.stop & (mode.roll | mode.sequence | deep | (state != State.POST))),
+            blind.eq(control.drop | halt),
+            take.eq(valid & ~blind & (waiting & settled | live & same_fmt)),
+            fmt_change.eq(valid & ~blind & live & ~same_fmt),
+            event.eq(trig.event & ~blind & ~fmt_change & (state == State.ARMED)),
+        ]
+
+        # ---- settling time ---------------------------------------------------------------------------------------------
+        # After new settings the front end delivers old samples for SETTLE_CLOCKS clocks, the clock that finds the change
+        # included, and then one element that was begun with them. The time runs with and without a record.
+        settle = Signal(range(SETTLE_CLOCKS))
+        with m.If(control.drop | fmt_change):
+            m.d.sync += [settle.eq(SETTLE_CLOCKS - 1), settled.eq(0)]
+        with m.Elif(settle != 0):
+            m.d.sync += settle.eq(settle - 1)
+        with m.Elif(valid):
+            m.d.sync += settled.eq(1)
+
+        # ---- place in the ring -----------------------------------------------------------------------------------------
+        # A ring is a power of two, so "mod ring size" is a mask and the ring base is joined without an adder. Positions
+        # count elements of 2 bytes, or 4 bytes in PEAK.
+        select_mask, select_base = segment_ring(mode.n, control.ring, RING_SELECT_BITS, (1 << RING_SELECT_BITS) - 1, 0)
+        low_bits = STORE_ADDR_BITS - RING_SELECT_BITS
+        byte_mask = Cat(Const(-1, low_bits), select_mask[:RING_SELECT_BITS])
+        ring_base = Cat(Const(0, low_bits), select_base[:RING_SELECT_BITS])
+
+        def position_mask(fmt):
+            return Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])
+
+        elem_mask = Signal(POS_BITS)
+        position = Signal(POS_BITS)     # of the element
+        after = Signal(POS_BITS)        # of the element that will follow it
+        m.d.comb += [
+            elem_mask.eq(position_mask(elem.fmt)),
+            position.eq(elem.idx & elem_mask),
+            after.eq((elem.idx + 1) & elem_mask),
+        ]
+
+        # ---- store write: address and data go along with every clock, `we` picks the elements --------------------------
+        peak = elem.fmt == FMT_PEAK
+        m.d.sync += [
+            self.store_wr.we.eq(take),
+            self.store_wr.addr.eq(Mux(peak, elem.idx << 2, elem.idx << 1) & byte_mask | ring_base),
+            self.store_wr.data.eq(elem.lane),
+            self.store_wr.wide.eq(peak),
+        ]
+
+        # ---- trigger against the stream --------------------------------------------------------------------------------
+        # `behind` = newest element - trigger element. The trigger block keeps it in a range of a few elements and `idx`
+        # rises by 1, so the low bits of both are enough. A `post` that is not larger has its last element in the ring
+        # already. This compare of three bits keeps the long subtraction `post - behind` out of the path to `ended`.
+        behind = Signal(range(-TRIG_AHEAD, TRIG_LATENCY + 1))
+        ahead = behind[-1]
+        size = len(behind) - 1
+        post = Signal(POS_BITS)
+        ends_at_event = Signal()
+        m.d.comb += [
+            behind.eq(Mux(valid, elem.idx, self.trace.last)[:len(behind)] - trig.idx[:len(behind)]),
+            ends_at_event.eq(~ahead & (post[size:] == 0) & (post[:size] <= behind[:size])),
+        ]
+
+        # ---- elements that are missing: before ARMED for the arming, after the event for the end -----------------------
+        missing = Signal(POS_BITS + 1)
+        last_missing = missing == 1
+        with m.If(control.start):
+            m.d.sync += [post.eq(self.lengths.post), missing.eq(self.lengths.pre + TRIG_LATENCY)]
+        with m.Elif(event):
+            m.d.sync += missing.eq(post - behind)
+        with m.Elif(take):
+            m.d.sync += missing.eq(missing - 1)
+
+        # ---- account of the ring ---------------------------------------------------------------------------------------
+        # `ref` is the position after the newest element until the event, then the position of the trigger element. If
+        # that element is still to come, both are the same position, so `ref` never moves after the event.
+        full = Signal()
+        fills_ring = (extent.length[:POS_BITS] | ~elem_mask).all()      # the element takes the last free position
+        with m.If(control.start):
+            m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0)]
+        with m.If(take):
+            m.d.sync += [extent.fmt.eq(elem.fmt), self.trace.last.eq(elem.idx)]
+            with m.If(waiting):
+                m.d.sync += extent.start.eq(position)
+            with m.If(full):                                            # the oldest element was overwritten
+                m.d.sync += extent.start.eq(after)
+            with m.Else():
+                m.d.sync += [extent.length.eq(extent.length + 1), full.eq(fills_ring)]
+            with m.If(state == State.POST):                             # at the latest the first element after the event
+                m.d.sync += extent.triggered.eq(1)
+            with m.Else():
+                m.d.sync += extent.ref.eq(after)
+        with m.If(event):
+            m.d.sync += [
+                extent.ref.eq(trig.idx & position_mask(extent.fmt)),
+                extent.triggered.eq(~ahead),
+                extent.lane.eq(trig.lane),
+                self.trace.trig.eq(trig.idx),
+            ]
+
+        # ---- state; the later assignment wins --------------------------------------------------------------------------
+        with m.Switch(state):
+            with m.Case(State.IDLE):
+                with m.If(control.start):
+                    m.d.sync += state.eq(State.WAIT)
+            with m.Case(State.WAIT):
+                with m.If(take):
+                    m.d.sync += state.eq(State.FILL)
+            with m.Case(State.FILL):
+                with m.If(take & ~mode.roll & (last_missing | fills_ring)):
+                    m.d.sync += state.eq(State.ARMED)
+            with m.Case(State.ARMED):
+                with m.If(event):
+                    m.d.sync += state.eq(Mux(ends_at_event, State.ENDED, State.POST))
+            with m.Case(State.POST):
+                with m.If(take & last_missing):
+                    m.d.sync += state.eq(State.ENDED)
+            with m.Case(State.ENDED):
+                with m.If(control.finish):
+                    m.d.sync += state.eq(State.IDLE)
+        with m.If(halt & ~mode.roll & (waiting | live)):                # a deep record ends with what it has
+            m.d.sync += state.eq(Mux(deep & live, State.ENDED, State.IDLE))
+        with m.If(control.drop | fmt_change):
+            m.d.sync += state.eq(State.IDLE)
+
+        # ---- outputs ---------------------------------------------------------------------------------------------------
+        m.d.sync += progress.event.eq(event)
+        m.d.comb += [
+            trig.arm.eq(state == State.ARMED),
+            progress.busy.eq(state != State.IDLE),
+            progress.live.eq(live),
+            progress.ended.eq(state == State.ENDED),
+            progress.extent.eq(extent),
+            progress.extent.lane.eq(extent.lane & extent.triggered),
+        ]
+        return m
