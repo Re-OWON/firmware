@@ -148,7 +148,7 @@ class Prefetch(wiring.Component):
     def __init__(self):
         super().__init__({
             "run": In(1),                           # 0: FIFO empty, stands at `first`. Low for at least one clock
-            # the record and the window, stable from 2 clocks before `run` rises until it falls
+            # the record and the window, stable from 2 clocks before `run` rises until it falls; `first` from 1 clock before
             "n": In(range(SEG_LOG2_MAX + 1)), "ring": In(RING_BITS), "fmt": In(2),
             "first": In(16),                        # first sample of the window in the ring, counted per channel; modulo the ring
             "zip_m1": In(16),                       # group size - 1; 0: samples as they are
