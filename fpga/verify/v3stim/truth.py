@@ -30,11 +30,14 @@
   TRIG   triggered, not free-running: take 0 = take 1 within 1 code + one sample's mean step (sampling phase) on the 9 pairs around the record centre (the takes
          start at different ramp phases, so equality needs the level trigger); single_fast (ramp sh 3, list header
          '# ramp sh 3') also needs a moving ramp there (centre pair span > 0). Lists with a '# ramp bofs' header: n/a (INFO).
-  ROLL   roll (tests.rs; not a MONO / TRIG list: untriggered, the window part before take_len is stale):
-         every take READY < 1 ms (a FILLING take waits for nothing); takes 0 -> 1 while filling: take_len grows; the
-         STATUS read right after stop()'s RUN 0 write (<= 16 clocks = 128 ns) has STOPPED [0]; the two held takes 2, 3
-         (3 ms apart): equal take_len and data, take_len >= take 1; resume() = stop release: take 4 < take 2 (a new
-         roll record), take 5 > take 4; SCAN 0 written without a record-start event (APPLY): take 6 > take 5 (same record).
+  ROLL   roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest element is stale):
+         every take is a LIVE snapshot of the endless record (docs/47 sections 3, 7.1): READY < 1 ms (it waits for no
+         finish), take_triggered 0, take_ref = the position after the newest element = take_start + take_len modulo the ring;
+         takes 0 -> 1: take_len grows; the STATUS read right after stop()'s writes stop_req 1, run 0 (<= 16 clocks =
+         128 ns after the last) has STOPPED [0]; the two held takes 2, 3 (3 ms apart): equal take_len and data, take_len >=
+         take 1; resume() = stop release: take 4 < take 2 (a new roll record), take 5 > take 4; roll 0 written without an
+         APPLY event: take 6 > take 5 (same record). Data, only for takes with zip_m1 0: the samples of the window that lie
+         in the record (take_len back from take_ref) follow the ramp (as MONO), and there are >= 8 of them; WEAK: a zip take's samples are not judged.
   EXTENT every take outside roll (docs/47 sections 3, 4, docs/46 rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last APPLY
          event before the take left them): take_triggered (0x5D [15]) = 1; elements after the trigger element,
          take_len - 1 - (take_ref - take_start) modulo the ring, = post exactly; elements before it >= pre, or the ring
@@ -591,46 +594,51 @@ def seg_reads(d):
     return out
 
 
-def seg_wrap_pos(v, start, peak=False):
-    """trigger sample of a PASS take lane from `start`: the sample after the single drop below -half span (TRIGPOS)"""
+def seg_wrap_pos(v, peak=False):
+    """trigger sample of a PASS take lane (window index): the sample after the single drop below -half span (TRIGPOS)"""
     w = [i for i in range(len(v) - 1) if v[i + 1] - v[i] < -span(v) / 2]
     if peak and len(w) == 2 and w[1] - w[0] <= 2:
         w = w[:1]
-    return start + w[0] + 1 if len(w) == 1 else None
+    return w[0] + 1 if len(w) == 1 else None
 
 
 def seg_rows(name, d):
     """segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
-    CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the newest finished segment);
-    SEGCOUNT the SEG_COUNT read after the sequence wait = 2^n (headers '# seg segments N'); SEGPOS every hold take of
-    a segment (sels header; SEG_SEL k, hold take = recorder.py seg_hold_take answers table entry k, the readout reads
-    segment k's ring at byte k x (65536 >> n), iface.record_words) has its ramp wrap at trig_sample within 1 sample (DUAL)
+    CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the next or the unread finished segment);
+    SEGCOUNT the SEG_COUNT read after the sequence wait = 2^ring_log2 = the header '# seg segments N', row sequence 1;
+    SEGPOS every hold take of a segment (sels header; the take gets ring seg_sel, docs/46 row 0x53) has its ramp wrap at
+    sample -win_offset within 1 sample (DUAL)
     / 2 (SINGLE), i.e. a written, triggered record at the segment's ring position (an unwritten segment = flat, no wrap);
     WEAK: the ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong but
-    written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo, 0x55 mid, 0x56 hi [7:0])
-    at SEG_SEL k: k = 0 reads 0; else a whole number m of ramp periods (every segment triggers on a ramp wrap,
+    written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo, 0x55 mid, 0x56 hi [7:0]),
+    copied at the write of SEG_SEL k (docs/47 section 7.2; the list writes 0x53 before each three reads): k = 0 reads 0;
+    else a whole number m of ramp periods (every segment triggers on a ramp wrap,
     the falling level crossing) within 2 sample intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the
     first sample after its wrap; a SINGLE element = 2 samples), m >= k, m strictly increasing with k (segments fill in
-    order, one trigger each); SEGREWIN (header '# seg rewindow off O len L'): the raw claim's STATUS read has
-    take_ready, the STATUS read after the 0x5B write has it again, and the L FIFO A / B words popped after the
-    re-window equal words O .. O + L - 1 of the last hold take (the same segment record, no new take)."""
+    order, one trigger each); SEGREWIN (header '# seg rewindow off O len L', O in samples, L in FIFO words): the raw
+    claim's STATUS read has take_ready, the STATUS read after the 0x5B write has it again, the win_offset at 0x5B is O above
+    the last hold take's, and the L words popped after the re-window equal the last hold take from sample O on (the same
+    segment record, no new take)."""
     h, hc = seg_headers(d["list"]), centre_headers(d["list"])
     tk, sels = d["takes"], h.get("sels", [])
-    if "segments" not in h or "trig_sample" not in hc or len(tk) != 2 + len(sels):
+    rows = take_rows(d["list"])
+    if "segments" not in h or not sels or len(tk) != 2 + len(sels):
         row("SEGCOUNT", name, False, "headers %s, takes %d (want 2 + %d hold takes)" % (sorted(h), len(tk), len(sels)))
         return
     centre_rows(name, dict(d, takes=tk[:2]))
     rd = seg_reads(d)
     cnt = [r["value"] for r in rd if r["reg"] == 0x1C]
-    row("SEGCOUNT", name, cnt == [h["segments"]], "SEG_COUNT reads %s, want [%d]" % (cnt, h["segments"]))
-    t, k = hc["trig_sample"], 2 if hc["single"] or hc["peak"] else 1
-    start = t - 500
+    rings = {1 << r[0x1B] if r[0x1A] & 1 else 0 for r in rows}       # 0 = no sequence
+    row("SEGCOUNT", name, cnt == [h["segments"]] and rings == {h["segments"]},
+        "SEG_COUNT reads %s, rings of the sequence %s, want [%d]" % (cnt, sorted(rings), h["segments"]))
+    k = 2 if hc["single"] or hc["peak"] else 1
     ok, got = True, []
     for j, sel in enumerate(sels):
-        pos = [seg_wrap_pos(v, start, hc["peak"]) for v in lanes(tk[2 + j])]
+        t = trigger_index(rows[2 + j])
+        pos = [seg_wrap_pos(v, hc["peak"]) for v in lanes(tk[2 + j])]
         ok = ok and all(p is not None and abs(p - t) <= k for p in pos)
         got.append("seg %d %s" % (sel, ["no single wrap" if p is None else "%+d" % (p - t) for p in pos]))
-    row("SEGPOS", name, ok, "trig_sample %d (tol %d): %s" % (t, k, "; ".join(got)))
+    row("SEGPOS", name, ok, "wrap minus trigger sample (tol %d): %s" % (k, "; ".join(got)))
     tol = 2 * (reload_of(d["list"]) + 1)
     tri = [r for r in rd if r["reg"] in (0x54, 0x55, 0x56)]
     ok, got, ms = len(tri) == 3 * len(sels) and len(tri) > 0, [], {}
@@ -656,15 +664,51 @@ def seg_rows(name, d):
     if "rw_off" in h:
         after = [r for r in rd if r["after_takes"] == len(tk)]
         st = [r["value"] for r in after if r["reg"] == 0x0E]
-        pops = [[s16(r["value"]) for r in after if r["reg"] == f] for f in (0x5E, 0x5F)]
-        o, n = h["rw_off"], h["rw_len"]
-        want = [v[o:o + n] for v in lanes(tk[-1])]
-        ok = len(st) == 2 and all(x & TAKE_READY for x in st) and pops == want and all(len(p) == n for p in pops)
-        row("SEGREWIN", name, ok, "STATUS %s; re-window words %s the last hold take's words %d..%d"
-            % (["0x%04x" % x for x in st], "equal" if pops == want else "differ from (%s vs %s)" % (pops, want), o, o + n - 1))
+        words = [r["value"] for r in after if r["reg"] == 0x5E]
+        o, n, single = h["rw_off"], h["rw_len"], tk[-1]["fmt"] == "SINGLE"
+        pops = [s8(w >> 8 * b) for w in words for b in (0, 1)] if single else None
+        pops = [pops] if single else [[s8(w) for w in words], [s8(w >> 8) for w in words]]   # docs/47 section 7.3 FIFO
+        want = [v[o:o + (2 * n if single else n)] for v in lanes(tk[-1])]
+        moved = s16(rewindow_offset(d["list"]) - rows[-1][0x50])
+        ok = len(st) == 2 and all(x & TAKE_READY for x in st) and moved == o and pops == want and len(words) == n > 0
+        row("SEGREWIN", name, ok, "STATUS %s; win_offset moved by %d; %d re-window words %s the last hold take from sample %d on"
+            % (["0x%04x" % x for x in st], moved, len(words),
+               "equal" if pops == want else "differ from (%s vs %s)" % (pops, want), o))
+
+
+def rewindow_offset(text):
+    """row 0x50 at the last write of cmd_rewindow 0x5B"""
+    now = at = 0
+    for p in (ln.split() for ln in text.splitlines()):
+        if p[:2] == ["W", "50"]:
+            now = int(p[2], 16)
+        elif p[:2] == ["W", "5b"]:
+            at = now
+    return at
 
 
 STOP_READ_NS = 128            # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
+
+
+def roll_snapshot(k, take, r):
+    """faults of roll take k, made with the rows r, against the LIVE snapshot rules (ROLL, module doc)"""
+    ring = ring_elements(r[0x1B], take["fmt"])
+    why = []
+    if not r[0x13] & 1:
+        why.append("take %d: roll not applied" % k)
+    if take["triggered"] or not 1 <= take["take_len"] <= ring \
+            or (take["take_start"] + take["take_len"] - take["take_ref"]) % ring:
+        why.append("take %d: start %d + len %d, ref %d of ring %d, triggered %d" % (
+            k, take["take_start"], take["take_len"], take["take_ref"], ring, take["triggered"]))
+    if r[0x51] == 0:
+        end = trigger_index(r)                    # window index of take_ref = one past the newest sample
+        begin = max(0, end - take["take_len"] * (2 if take["fmt"] == "SINGLE" else 1))
+        for li, v in enumerate(lanes(take)):
+            part = v[begin:max(0, end)]
+            if len(part) < 8 or falls(part, span(part) / 2):
+                why.append("take %d l%d: %d samples of the record, %d falls" % (
+                    k, li, len(part), falls(part, span(part) / 2) if part else 0))
+    return why
 
 
 def roll_row(d):
@@ -672,6 +716,8 @@ def roll_row(d):
     if len(t) != 7:
         row("ROLL", "roll", False, "takes %d != 7" % len(t))
         return
+    for k, (x, r) in enumerate(zip(t, take_rows(d["list"]))):
+        why += roll_snapshot(k, x, r)
     n = [x["take_len"] for x in t]
     slow = [k for k, x in enumerate(t) if x["t_ready_ns"] >= 1e6]
     if slow:
@@ -689,7 +735,7 @@ def roll_row(d):
     if not n[5] > n[4]:
         why.append("after resume: take_len %d -> %d does not grow" % (n[4], n[5]))
     if not n[6] > n[5]:
-        why.append("SCAN 0 without a record start: take_len %d -> %d (restarted or stopped)" % (n[5], n[6]))
+        why.append("roll 0 without an APPLY event: take_len %d -> %d (restarted or stopped)" % (n[5], n[6]))
     row("ROLL", "roll", not why, "; ".join(why) if why else "take_len %s, STATUS 0x%04x %.0f ns after RUN 0"
         % (n, st[0]["value"], st[0]["after_write_ns"]))
 
