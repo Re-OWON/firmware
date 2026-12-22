@@ -532,6 +532,7 @@ impl DecodeJob {
     }
 
     /// One-lane samples of the run read, in order (any number of calls per read).
+    #[inline(never)] // this crate's code for the per-sample loops, not the size-first caller's (fpgamap shadow `poll`, in fw)
     pub fn feed(&mut self, pops: &[u16]) {
         if self.foreign || matches!(self.phase, Phase::Idle | Phase::Done) {
             return;
@@ -545,6 +546,7 @@ impl DecodeJob {
     }
 
     /// Sample pairs [lane A, lane B] of a two-lane run read, in order (any number of calls per read).
+    #[inline(never)] // as `feed`
     pub fn feed_pairs(&mut self, pairs: &[[u16; 2]]) {
         if self.foreign || matches!(self.phase, Phase::Idle | Phase::Done) {
             return;
