@@ -28,24 +28,24 @@ pub struct LoopStatus<'a> {
     pub ep0_zlp: u32,
     pub ep0_setup: u32,
     pub ep0_out: u32,
-    /// FPGA events register error bits shown (`Events::shown`): fifo underrun / stream overrun / commit error.
-    pub ev: (u32, u32, u32),
+    /// FPGA events register error bits shown (`Events::shown`): fifo underrun / stream overrun.
+    pub ev: (u32, u32),
     /// The fifo underrun sightings by read-out holder (`Events::underrun_by_shown`, names `events::BY_NAMES`).
     pub ev_by: [u32; fpgamap::events::BY_SLOTS],
 }
 
 /// `LOOP?` as the raw record (reply::raw) `%LOOP <last> <p99 known> <count> <p99> <max> <ex> <exmax> <stack free> <of>
-/// <sweep us> <passes> <bands> <band max> <push errors> <shmax> <tag> <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o> <ev c>
+/// <sweep us> <passes> <bands> <band max> <push errors> <shmax> <tag> <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o>
 /// <by per holder ...>` (`last` a string token, `p99 known` 0 = the open last bin); the host (toolchain/unit/rawrec.py) shows
 /// it as the former text `LOOP n <count> p99 <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max ..
-/// push errors .. last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev u/o/c by
+/// push errors .. last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev u/o by
 /// <holder>:<n> ..|by -`.
 pub fn loop_status(v: &LoopStatus) -> Action {
     rec("LOOP", |r| {
         r.tok(v.last_push_error);
         r.ws(&[u32::from(v.p99_us.is_some()), v.count, v.p99_us.unwrap_or(0), v.max_us, v.exempt, v.exempt_max_us, v.stack_free,
                v.stack_total, v.sweep_us, v.sweep_passes, v.sweep_bands, v.sweep_max_band_us, v.push_errors, v.sh_max_us,
-               u32::from(v.sh_max_tag), v.max_pass_sh_us, v.ep0_zlp, v.ep0_setup, v.ep0_out, v.over5ms, v.ev.0, v.ev.1, v.ev.2]);
+               u32::from(v.sh_max_tag), v.max_pass_sh_us, v.ep0_zlp, v.ep0_setup, v.ep0_out, v.over5ms, v.ev.0, v.ev.1]);
         r.ws(&v.ev_by);
     })
 }
@@ -116,7 +116,7 @@ mod tests {
         LoopStatus { count: m, p99_us: Some(100_000), over5ms: m, max_us: m, exempt: m, exempt_max_us: m, stack_free: 65_280, stack_total: 65_280,
                      sweep_us: m, sweep_passes: m, sweep_bands: m, sweep_max_band_us: m, push_errors: m, last_push_error: "timeout",
                      sh_max_us: m, sh_max_tag: 255, max_pass_sh_us: m, ep0_zlp: m, ep0_setup: m, ep0_out: m,
-                     ev: (fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX),
+                     ev: (fpgamap::events::SHOWN_MAX, fpgamap::events::SHOWN_MAX),
                      ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS] }
     }
 
@@ -126,13 +126,13 @@ mod tests {
         let mut v = status(7);
         v.p99_us = None;
         v.last_push_error = "none";
-        v.ev = (0, 1, 2);
+        v.ev = (0, 1);
         v.ev_by = [0; fpgamap::events::BY_SLOTS];
-        assert_eq!(text(loop_status(&v)), "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 2 0 0 0 0 0 0 0 0 0\r\n");
+        assert_eq!(text(loop_status(&v)), "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 0 0 0 0 0 0 0\r\n");
         v.ev_by[2] = 2;
         v.ev_by[fpgamap::events::BY_NONE] = 1;
         v.p99_us = Some(100_000);
-        assert_eq!(text(loop_status(&v)), "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 2 0 0 2 0 0 0 0 0 1\r\n");
+        assert_eq!(text(loop_status(&v)), "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n");
         // every field at its widest fits LINE_CAP (the former text cut its `ev` tail there)
         text(loop_status(&status(0x7fff_ffff)));
     }

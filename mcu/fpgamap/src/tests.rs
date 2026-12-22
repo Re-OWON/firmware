@@ -973,17 +973,14 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     };
     let poll = |b: &mut RegFile<(Answers, Otherwise)>| crate::events::EventCounts::new().poll(b, &crate::readout::ReadOut::new());
     // row_status_events: STATUS 0x0E [1] done_any / [3:2] trig_wait (window::ready reads the whole word), events 0x0F
-    // [0] record done / [1] take ready (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one
-    // pop past the release), [5] commit error (poll 4 after a GEN_PHASE COMMIT group broken by a SAMPLE_RELOAD word)
+    // [0] record done (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one pop past the
+    // release)
     let mut se = ops(&base, &[], &[disp(&base)]);
     se.extend(calls(&mut |b| {
         crate::window::ready(b);
         poll(b);
         poll(b);
         b.pop(crate::regs::FIFO_A);
-        poll(b);
-        b.write_raw(crate::regs::addr::GEN_PHASE_LO, 0);
-        b.write_raw(crate::regs::addr::SAMPLE_RELOAD_LO, base.acq().regs().sample_div as u16);
         poll(b);
     }));
     // row_trig_mean: trig_mean 0x3D/0x3E (Acquire::read_trig_means) after two mean periods (2^22 clocks = 33.6 ms each,

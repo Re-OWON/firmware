@@ -17,7 +17,7 @@ pub(super) fn console_loop(cmd: LoopCmd, acq: &mut AcqState, ui: &mut UiState, d
             // ZLPs acked there, SETUPs, OUT packets without the SETUP flag and count != 0
             let ep0 = usb::USBD.ep0_counters();
             // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
-            // appended at the end): ev <fifo underrun>/<stream overrun>/<commit error>
+            // appended at the end): ev <fifo underrun>/<stream overrun>
             reply::loop_status(&reply::LoopStatus {
                 count: s.count,
                 p99_us: s.percentile_bound_us(990),

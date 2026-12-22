@@ -1,16 +1,16 @@
 //! The FPGA events register (0x0F, docs/46 §3): read once per main-loop pass, the read bits cleared (write 1 clears a
 //! bit), the error events counted..
 //!
-//! Bits 0..2 (record done, take ready, span swap taken) are no errors: they are read and cleared with the rest so the
-//! register stays a rolling 'since the last pass' word, and only the three error bits are counted. The clear writes
+//! Bits 0 and 2 (record done, span swap taken) are no errors: they are read and cleared with the rest so the
+//! register stays a rolling 'since the last pass' word, and only the two error bits are counted. The clear writes
 //! back exactly the bits that were read: an event that sets a bit between the read and the write is kept for the next
 //! pass (a write of 1 to a bit that is 0 changes nothing).
 use crate::readout::{ReadOut, HOLDERS};
 use crate::{regs, Bus};
 
-/// Every defined event bit (record done .. commit error): the mask of the clear write.
-pub const DEFINED: u16 = regs::events::RECORD_DONE | regs::events::TAKE_READY | regs::events::SPAN_SWAP
-    | regs::events::FIFO_UNDERRUN | regs::events::STREAM_OVERRUN | regs::events::COMMIT_ERROR;
+/// Every defined event bit (record done .. stream overrun; bit 1 is free): the mask of the clear write.
+pub const DEFINED: u16 = regs::events::RECORD_DONE | regs::events::SPAN_SWAP
+    | regs::events::FIFO_UNDERRUN | regs::events::STREAM_OVERRUN;
 
 /// Largest count `LOOP?` prints per counter (5 digits: the reply line is nearly full, console::LINE_CAP); a counter at
 /// this value means 'at least'.
@@ -27,7 +27,7 @@ pub const BY_NONE: usize = HOLDERS.len();
 /// `LOOP?` names of the `underrun_by` slots (same order as `Holder`, then none).
 pub const BY_NAMES: [&str; BY_SLOTS] = ["scr", "csv", "shot", "ref", "shd", "shl", "con", "scan", "none"];
 
-/// How many times each error event was read set since boot (`LOOP?` 'ev underrun/overrun/commit').
+/// How many times each error event was read set since boot (`LOOP?` 'ev underrun/overrun').
 /// One count per pass that read the bit set: two events of one kind between two passes count once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventCounts {
@@ -35,8 +35,6 @@ pub struct EventCounts {
     pub fifo_underrun: u32,
     /// bit 4: a pointer row written beyond its stream
     pub stream_overrun: u32,
-    /// bit 5: COMMIT group broken by another group's word
-    pub commit_error: u32,
     /// Bit 0 (record done) sightings: one per pass that read it set, wrapping (the host reads it
     /// before and after an action and judges 'a record finished' by the count rising; the register bit itself is
     /// cleared by `poll` within one pass, so `REG? 15` almost never shows it). Not shown in `LOOP?` (no room): `LOOP EV?`.
@@ -50,12 +48,12 @@ pub struct EventCounts {
 
 impl EventCounts {
     pub const fn new() -> Self {
-        EventCounts { fifo_underrun: 0, stream_overrun: 0, commit_error: 0, record_done: 0, underrun_by: [0; BY_SLOTS] }
+        EventCounts { fifo_underrun: 0, stream_overrun: 0, record_done: 0, underrun_by: [0; BY_SLOTS] }
     }
 
-    /// (underrun, overrun, commit) as `LOOP?` prints them, each at most `SHOWN_MAX`.
-    pub fn shown(&self) -> (u32, u32, u32) {
-        (self.fifo_underrun.min(SHOWN_MAX), self.stream_overrun.min(SHOWN_MAX), self.commit_error.min(SHOWN_MAX))
+    /// (underrun, overrun) as `LOOP?` prints them, each at most `SHOWN_MAX`.
+    pub fn shown(&self) -> (u32, u32) {
+        (self.fifo_underrun.min(SHOWN_MAX), self.stream_overrun.min(SHOWN_MAX))
     }
 
     /// The underrun sightings per holder as `LOOP?` prints them (slots of `BY_NAMES`), each at most `BY_SHOWN_MAX`.
@@ -80,7 +78,6 @@ impl EventCounts {
         self.record_done = self.record_done.wrapping_add(u32::from(seen & regs::events::RECORD_DONE != 0));
         self.fifo_underrun = self.fifo_underrun.saturating_add(u32::from(seen & regs::events::FIFO_UNDERRUN != 0));
         self.stream_overrun = self.stream_overrun.saturating_add(u32::from(seen & regs::events::STREAM_OVERRUN != 0));
-        self.commit_error = self.commit_error.saturating_add(u32::from(seen & regs::events::COMMIT_ERROR != 0));
         seen
     }
 
@@ -117,8 +114,8 @@ mod tests {
 
     #[test]
     fn bits_match_docs_46() {
-        assert_eq!((regs::events::FIFO_UNDERRUN, regs::events::STREAM_OVERRUN, regs::events::COMMIT_ERROR), (1 << 3, 1 << 4, 1 << 5));
-        assert_eq!(DEFINED, 0x3F);
+        assert_eq!((regs::events::FIFO_UNDERRUN, regs::events::STREAM_OVERRUN), (1 << 3, 1 << 4));
+        assert_eq!(DEFINED, 0x1D);
     }
 
     #[test]
@@ -132,30 +129,30 @@ mod tests {
     #[test]
     fn each_error_bit_counts_into_its_own_counter() {
         let mut c = EventCounts::new();
-        for bit in [3u16, 4, 5, 5] {
+        for bit in [3u16, 4, 4] {
             c.poll(&mut model(1 << bit), &ReadOut::new());
         }
-        assert_eq!((c.fifo_underrun, c.stream_overrun, c.commit_error), (1, 1, 2));
+        assert_eq!((c.fifo_underrun, c.stream_overrun), (1, 2));
     }
 
     #[test]
     fn non_error_bits_are_cleared_but_not_counted() {
-        // take ready + span swap: cleared, no counter (record done has its own count, the next test)
-        let (mut c, mut m) = (EventCounts::new(), model(0b000_110));
+        // span swap: cleared, no counter (record done has its own count, the next test)
+        let (mut c, mut m) = (EventCounts::new(), model(0b000_100));
         c.poll(&mut m, &ReadOut::new());
-        assert_eq!((c, clears(&m), m.pending), (EventCounts::new(), vec![0b110], 0));
+        assert_eq!((c, clears(&m), m.pending), (EventCounts::new(), vec![0b100], 0));
         assert!(only_events(&m));
     }
 
     #[test]
     fn record_done_sightings_are_counted_one_per_pass() {
         let mut c = EventCounts::new();
-        for word in [0b000_001, 0, 0b000_111, 0b000_001] {
+        for word in [0b000_001, 0, 0b000_101, 0b000_001] {
             let mut m = model(word);
             c.poll(&mut m, &ReadOut::new());
             assert_eq!(m.pending, 0, "the read bits are cleared");
         }
-        assert_eq!((c.record_done, c.fifo_underrun, c.stream_overrun, c.commit_error), (3, 0, 0, 0));
+        assert_eq!((c.record_done, c.fifo_underrun, c.stream_overrun), (3, 0, 0));
         // wraps (a host difference of two reads stays right across 2^32)
         c.record_done = u32::MAX;
         c.poll(&mut model(1), &ReadOut::new());
@@ -177,7 +174,7 @@ mod tests {
 
     #[test]
     fn undefined_bits_are_neither_counted_nor_written() {
-        let (mut c, mut m) = (EventCounts::new(), model(0xFFC0));
+        let (mut c, mut m) = (EventCounts::new(), model(!DEFINED));
         c.poll(&mut m, &ReadOut::new());
         assert_eq!((c, m.writes().len()), (EventCounts::new(), 0));
     }
@@ -191,8 +188,8 @@ mod tests {
 
     #[test]
     fn shown_counts_stop_at_five_digits() {
-        let c = EventCounts { fifo_underrun: 7, stream_overrun: 99_999, commit_error: u32::MAX, ..EventCounts::new() };
-        assert_eq!(c.shown(), (7, 99_999, 99_999));
+        let c = EventCounts { fifo_underrun: 7, stream_overrun: u32::MAX, ..EventCounts::new() };
+        assert_eq!(c.shown(), (7, 99_999));
     }
 
     #[test]
@@ -228,9 +225,9 @@ mod tests {
         let (mut c, ro) = (EventCounts::new(), ReadOut::new());
         let _shot = ro.claim(Holder::Shot).unwrap();
         c.poll(&mut model(0), &ro);
-        c.poll(&mut model((1 << 4) | (1 << 5) | 0b111), &ro);
+        c.poll(&mut model((1 << 4) | 0b101), &ro);
         assert_eq!(c.underrun_by, [0; BY_SLOTS]);
-        assert_eq!((c.stream_overrun, c.commit_error), (1, 1));
+        assert_eq!((c.stream_overrun, c.record_done), (1, 1));
     }
 
     #[test]

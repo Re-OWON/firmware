@@ -56,13 +56,9 @@ W 10 0000
 T 600
 R 0e
 R 0f
-W 0f 003f
+W 0f 001d
 R 0f
-W 0f 003f
+W 0f 001d
 R 5e
 R 0f
-W 0f 003f
-W 84 0000
-W 20 00fa
-R 0f
-W 0f 003f
+W 0f 001d

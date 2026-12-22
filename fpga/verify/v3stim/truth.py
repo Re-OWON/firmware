@@ -63,7 +63,7 @@
          docs/33 §2.1 event delay after the last ramp wrap (tq_window; thresholds on the front-end raw code, fe_code), TQHOLD consecutive SEG_TIME gaps in
          (holdoff, holdoff + one ramp period] (docs/33 §1 holdoff); rules in tq_rows.
   NONE rows row_* (tests.rs, process-cut D5: each list = the bus log of the fpgamap function the fw uses for the row):
-         DONEANY TRIGWAIT EVRECDONE EVTAKE EVUNDER EVCOMMIT (row_status_events), TRIGMEAN (row_trig_mean), CMDFORCE
+         DONEANY TRIGWAIT EVRECDONE EVUNDER (row_status_events), TRIGMEAN (row_trig_mean), CMDFORCE
          (row_cmd_force), REFPTR (row_ref_ptr), STATS (row_stats), TAKESHORT (row_take_short); rules in none_rows.
   SPAN row (NEXT-IMAGE D2, row_span3): SPAN3EVENT; rules in span_rows (its LCD checks SPAN3EMPTY / SPAN3LANES = UIFRAME of ui_full / ui_trace).
   UI rows ui_* (NATIVE-COSIM D3 / D7, tests.rs ui_lists: the fw's palette / overlay / span / screenshot writes, replay.py 'L' LCD pin
@@ -778,7 +778,7 @@ def tq_rows(name, d):
 # process-cut D5: the item-5 (a) NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
 # function the fw uses; R reads in list order). Bits: docs/46 §3 (status 0x0E, events 0x0F).
 ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x0C
-EV_RECORD_DONE, EV_TAKE_READY, EV_UNDERRUN, EV_OVERRUN, EV_COMMIT = 0x01, 0x02, 0x08, 0x10, 0x20
+EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
 STATS_WINDOW = 1 << 23        # docs/37 counter: window = 2 ticks = 2^23 core clocks
 MEAN_RAMP = -1                # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
 # none_rows TAKESHORT (RTL source, not a run): recorder.py:24-25 PRE_ADD / POST_ADD, iface.py:40 ARM_MARGIN,
@@ -909,15 +909,12 @@ def ui_rows(name, d, load=None):
 
 
 def none_rows(name, d):
-    """row_status_events (base start, Auto, DUAL, ramp sh 11, one display take; window::ready = one STATUS read; four
+    """row_status_events (base start, Auto, DUAL, ramp sh 11, one display take; window::ready = one STATUS read; three
     events::EventCounts::poll reads, each followed by a clear write of every defined bit):
       DONEANY   STATUS [1] done_any = 1 after the take (a finished record exists).
       TRIGWAIT  STATUS [3:2] != 0 (the ramp crosses the level once per 4.2 ms period, inside the 0.537 s auto timeout).
       EVRECDONE poll 1 [0] record done = 1.
-      EVTAKE    poll 1 [1] take ready = 1 (the take), poll 2 [1] = 0 (no take since the clear).
       EVUNDER   poll 2 [3] = 0 (no FIFO read since the clear), poll 3 [3] = 1 (one pop after the release = an empty FIFO).
-      EVCOMMIT  poll 3 [5] = 0, poll 4 [5] = 1 (GEN_PHASE_LO then SAMPLE_RELOAD_LO: a COMMIT group broken by another
-                group's word, docs/46 §0).
     row_trig_mean (base start, ramp sh 11, 80 ms > two mean periods of 2^22 clocks, trigger.py mean_bits):
       TRIGMEAN  0x3D and 0x3E = 8.8 fixed point (trigger.py mean = total[nb-8:nb+8] since 8da33f8df; the low byte is
                 the fraction, Acquire::read_trig_means takes the integer part = the high byte, i16 >> 8). The mean window
@@ -954,17 +951,15 @@ def none_rows(name, d):
                 take_len read (same claim). The cut point itself is cosim timing, so only the invariant is judged."""
     st, ev = reads_of(d, 0x0E), reads_of(d, 0x0F)
     if name == "row_status_events":
-        if len(st) != 1 or len(ev) != 4:
-            row("STATEV", name, False, "%d STATUS / %d events reads (want 1 / 4)" % (len(st), len(ev)))
+        if len(st) != 1 or len(ev) != 3:
+            row("STATEV", name, False, "%d STATUS / %d events reads (want 1 / 3)" % (len(st), len(ev)))
             return
         s = st[0]
         evs = "events polls " + " ".join("0x%02x" % e for e in ev)
         row("DONEANY", name, s & ST_DONE_ANY != 0, "STATUS 0x%04x after the take" % s)
         row("TRIGWAIT", name, s & ST_TRIG_WAIT != 0, "STATUS 0x%04x after the take" % s)
         row("EVRECDONE", name, ev[0] & EV_RECORD_DONE != 0, evs)
-        row("EVTAKE", name, ev[0] & EV_TAKE_READY != 0 and ev[1] & EV_TAKE_READY == 0, evs)
         row("EVUNDER", name, ev[1] & EV_UNDERRUN == 0 and ev[2] & EV_UNDERRUN != 0, evs)
-        row("EVCOMMIT", name, ev[2] & EV_COMMIT == 0 and ev[3] & EV_COMMIT != 0, evs)
     elif name == "row_trig_mean":
         rd = reads_of(d, 0x3D) + reads_of(d, 0x3E)
         w = list_rows(d["list"])

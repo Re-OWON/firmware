@@ -231,12 +231,12 @@ def selftest(tmp):
         ROWS.clear()
         return judge(d)
 
-    # STATUS 0x0E, events polls 0x0F x 2, pop 0x5E, polls x 2
-    se_ok = [0x06, 0x03, 0x01, 0x0000, 0x09, 0x21]
+    # STATUS 0x0E, events polls 0x0F x 2, pop 0x5E, poll
+    se_ok = [0x06, 0x01, 0x01, 0x0000, 0x09]
     out.append(none("se", "row_status_events", se_ok, takes=1))
     out.append(not none("se_doneany", "row_status_events", [0x04] + se_ok[1:], takes=1))       # done_any 0
-    out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x01, 0x21], takes=1))   # pop sets no underrun
-    out.append(not none("se_commit", "row_status_events", se_ok[:5] + [0x01], takes=1))        # no commit error
+    out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x01], takes=1))         # pop sets no underrun
+    out.append(not none("se_recdone", "row_status_events", [0x06, 0x00] + se_ok[2:], takes=1))  # no record done
     # 0xFF89 / 0xFF8A: computed for a gain that rounds to the nearest code, not recorded yet. With the gain that cut
     # 0xFF09 / 0xFF0A: the low bytes 9, 10 recorded by gf s7_v3stim_d3alane1 (V3099 'trig_mean ch1, ch2 [9, 10]'), high
     # byte 0xFF = the bits total[22:30] the pre-8.8 register read as 0xffff (fpga/build/v3stim/v3/row_trig_mean.log

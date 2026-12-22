@@ -228,8 +228,8 @@ pub enum LoopCmd {
     ///     FPGA reload, not binned; stack free = never-written bytes above the MPU guard; ... `ep0 zlp <n> setup <n>
     ///     out <n>` = USBD interrupt EP0 counters since boot: status ZLPs acked in the interrupt, SETUPs, OUT packets
     ///     without the SETUP flag and count != 0; usbd Ep0Counters; `over5ms <n>` = passes of 5000 us or more since
-    ///     the start / LOOP CLEAR (app LoopStat::over5ms; DONE-4: over5ms / n <= 1 %); `ev <u>/<o>/<c>` = FPGA events 0x0F error bits
-    ///     counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun, <c> commit error; each
+    ///     the start / LOOP CLEAR (app LoopStat::over5ms; DONE-4: over5ms / n <= 1 %); `ev <u>/<o>` = FPGA events 0x0F error bits
+    ///     counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
     ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
     ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none
     ///     seen; each up to 99; holders that coexist each count))

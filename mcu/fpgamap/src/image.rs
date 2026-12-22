@@ -462,7 +462,7 @@ mod tests {
                 || (matches!(a, 0xAE | 0xAF | 0xCE) && m == caps::TRIG_SERIAL)
                 // NI10-F4: serial trigger v2 rows ser_cfg2 / ser_pattern_1..3 / ser_mask_1..3
                 || (matches!(a, 0x90 | 0xDA..=0xDF) && m == caps::TRIG_SERIAL2)
-                //  (NI10-F1): the pad-latched sleep row
+                // the sleep row
                 || (a == 0xB9 && m == caps::SLEEP)
         }));
     }

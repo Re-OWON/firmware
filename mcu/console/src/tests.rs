@@ -568,17 +568,16 @@ fn replies_fit_a_line() {
     assert!(write!(a, " shmax {} tag {} maxsh {}", m, 255u8, m).is_ok());
     assert!(write!(a, " ep0 zlp {} setup {} out {} over5ms {}", m, m, m, m).is_ok());
     let shown = fpgamap::events::SHOWN_MAX;
-    // over5ms (19 B at u32::MAX) pushed the all-u32::MAX line from 327 to 346 B: its `ev` tail is cut here, over5ms stays whole
+    // over5ms (19 B at u32::MAX) pushed the all-u32::MAX line from 321 to 340 B: its `ev` tail is cut here, over5ms stays whole
     // (it is the DONE-4 gate and sits before ev); the realistic worst case below keeps ev whole.
-    assert!(write!(a, " ev {}/{}/{}", shown, shown, shown).is_err() && a.is_cut());
+    assert!(write!(a, " ev {}/{}", shown, shown).is_err() && a.is_cut());
     // The ` by <name>:<n>` tail (nonzero slots only) does not fit behind the all-u32::MAX line. The guard is the realistic worst
-    // case: every other counter at 4 digits (below; with over5ms the same line at 5 digits is 340 B and cuts the by tail's last
-    // holders, ev stays whole), every holder + none at BY_SHOWN_MAX (99).
+    // case: every other counter at 4 digits (below; the same line at 5 digits is 334 B and still fits), every holder + none at BY_SHOWN_MAX (99).
     let k = 9_999u32;
     let mut e = Line::new();
     assert!(write!(e, "LOOP n {} p99 {} max {} ex {} exmax {} stack free {} of {}", k, 100_000, k, k, k, 65_280, 65_280).is_ok());
     assert!(write!(e, " sweep us {} passes {} bands {} band max {} push errors {} last {}", k, k, k, k, k, "timeout").is_ok());
-    assert!(write!(e, " shmax {} tag {} maxsh {} ep0 zlp {} setup {} out {} over5ms {} ev {}/{}/{}", k, 255u8, k, k, k, k, k, shown, shown, shown).is_ok());
+    assert!(write!(e, " shmax {} tag {} maxsh {} ep0 zlp {} setup {} out {} over5ms {} ev {}/{}", k, 255u8, k, k, k, k, k, shown, shown).is_ok());
     assert!(fpgamap::events::BY_NAMES.iter().enumerate().all(|(i, n)| write!(e, "{}{}:{}", if i == 0 { " by " } else { " " }, n, fpgamap::events::BY_SHOWN_MAX).is_ok()));
     assert!(write!(e, "\r\n").is_ok() && !e.is_cut());
     // LOOP STEPS? / LOOP NS? / LOOP SUMS? (20 tags each; STEPS + NS in one line was 451 B)
