@@ -143,7 +143,7 @@ def read32s():
     M = []
     for n, (rows, w) in sorted(READ_TWO.items()):
         lo, hi = rows
-        M += ["/// %s: %d-bit value in two read rows, high word 0x%02X read first, then low 0x%02X (regmap_v3.STATUS_FIELDS)." % (n, w, hi, lo),
+        M += ["/// %s: %d-bit value in two read rows, low word 0x%02X read first, then high 0x%02X (regmap_v3.STATUS_FIELDS)." % (n, w, lo, hi),
               "pub const %s: Read32 = Read32 { hi: 0x%02X, lo: 0x%02X, width: %d };" % (n.upper(), hi, lo, w)]
     return M
 

@@ -74,7 +74,7 @@ pub struct Stream(pub(crate) u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommitGroup<const N: usize>(pub(crate) [u8; N]);
 
-/// A value in two read rows (regmap_v3.STATUS_FIELDS with two rows): high row read first, then low; `width` bits.
+/// A value in two read rows (regmap_v3.STATUS_FIELDS with two rows): low row read first, then high; `width` bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Read32 {
     pub(crate) hi: u8,
@@ -342,10 +342,11 @@ pub trait Bus {
     fn write_reload(&mut self, key: u16) {
         self.write_raw(addr::IMAGE_ID, key)
     }
-    /// A two-row value: high row, then low row; masked to its width.
+    /// A two-row value: low row, then high row (the order of every multi-row value); masked to its width. The two reads
+    /// see one value because the block holds it: the stats rows change only at the `CMD_STATS_SNAP` strobe.
     fn read32(&mut self, row: Read32) -> u32 {
-        let h = self.read_raw(row.hi) as u32;
-        ((h << 16) | self.read_raw(row.lo) as u32) & low_bits(row.width)
+        let low = self.read_raw(row.lo) as u32;
+        ((self.read_raw(row.hi) as u32) << 16 | low) & low_bits(row.width)
     }
     /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
@@ -394,7 +395,7 @@ mod tests {
         }
     }
 
-    /// Each kind's method makes the raw accesses of its rows: COMMIT low word first, Read32 high row first + mask.
+    /// Each kind's method makes the raw accesses of its rows: COMMIT low word first, Read32 low row first + mask.
     #[test]
     fn kind_methods_bus_traffic() {
         let mut b = Log::default();
@@ -410,8 +411,8 @@ mod tests {
             ('w', addr::GEN_PHASE_MID, 2),
             ('w', addr::GEN_PHASE_HI, 3),
             ('w', addr::CMD_ARM, 0),
-            ('r', addr::EVENTS_HI_CH1, 0xFFFF),
             ('r', addr::EVENTS_LO_CH1, 0xFFFF),
+            ('r', addr::EVENTS_HI_CH1, 0xFFFF),
             ('r', addr::FIFO_A, 0xFFFF),
         ];
         assert_eq!(b.0, want);
