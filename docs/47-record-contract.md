@@ -1,7 +1,7 @@
 # 47 - Record and read-out contract
 
-The port contract for the recorder, the sample store's readers (host read-out and XY) and the slot hand-over between
-them. It describes the design to be built. The design built today is described in 34-recorder.md and 35-readout.md;
+The port contract for the recorder, the sample store's readers (host read-out and XY) and the hand-over of records
+between them. The port signatures are in `fpga/hds307s/iface.py`. It describes the design to be built. The design built today is described in 34-recorder.md and 35-readout.md;
 section 9 lists how the two differ. Section 11 (XY reader) and section 12 (state after power-up) belong to the contract,
 too; they come last so that the older section numbers stay.
 
@@ -82,7 +82,7 @@ Everything here is in the core clock and as built today (`store.py`, `iface.Stor
 - **A write is visible** to a read that is accepted at least 2 clocks after the clock in which the recorder drives the
   write port. A read accepted earlier may return the old bytes. The slot manager's two clocks (section 4) and the reader's
   own placing of the window take longer than that, so a reader that starts after its grant needs no waiting time.
-- The store does not check who owns a ring. Only the slot port protects a record (section 5).
+- The store does not check who owns a ring. Only the take port protects a record (section 5).
 
 Address of a record's data, with `n` and `ring` of its information:
 
@@ -107,8 +107,8 @@ Settings, copied at the start of each record (all lengths in elements, exact, no
 | Setting | Meaning |
 |---|---|
 | `n`, `sequence`, `roll` | layout and mode |
-| `pre` | elements wanted before the trigger element |
-| `post` | elements wanted after the trigger element; `TRIG_LATENCY` to `capacity - 1` |
+| `pre` (15 bits) | elements wanted before the trigger element |
+| `post` (15 bits) | elements wanted after the trigger element; `TRIG_LATENCY` to `capacity - 1` |
 | `sweep` | AUTO, NORMAL or SINGLE |
 
 Writer states:
@@ -140,7 +140,9 @@ Writer states:
   map, not as a typed number. If `post` is smaller all the same, the trigger position stays exact, the record ends up to
   `TRIG_LATENCY - post` elements late, and a full ring loses that many of its oldest elements.
 
-Record information, one table entry per ring:
+**Record information.** `iface.RecordExtent` holds the first six fields; the segment table keeps one per finished ring.
+`iface.RecordDesc`, which a reader gets, adds `n` and `ring`. These two are not stored: `ring` is the number of the
+entry, and all finished rings have the `n` of the last START, because a new layout clears every `valid`.
 
 | Field | Bits | Meaning |
 |---|---|---|
@@ -150,7 +152,7 @@ Record information, one table entry per ring:
 | `triggered` | 1 | the event has come **and** the trigger element has been written |
 | `lane` | 1 | the trigger's `lane`; 0 without a trigger |
 | `fmt` | 2 | format of the record |
-| `n`, `ring` | 3, 4 | layout and ring number |
+| `n`, `ring` | 3, 4 | layout and ring number (`RecordDesc` only) |
 
 `start` is the next write position if the ring is full, else the position of the first element. There is no field for
 the end and none for missing elements. Each reader needs one of the two ends only: XY starts at `start`, the host
@@ -172,11 +174,21 @@ The same rule covers the cases between a complete record and no trigger at all:
 ## 4. Slot manager
 
 One operation at a time, in this order of priority: FINISH, GRANT, START. An operation takes two clocks: CHOOSE (pick
-the operation and register its operands) and APPLY (write the result). Registers: `valid` per ring, `newest` (ring
-number), `count` (finished rings of a sequence), `hold`, `unshown`, and for each reader `owned`, `ring` and `fresh`.
+the operation and register its operands) and APPLY (write the result). Section 5.1 shows both at the ports.
 
-`fresh` means: a record has finished that this reader has not been given. `valid` means: the ring holds a finished
-record. "The newest record" is always the ring `newest`, and only while its `valid` is 1.
+| State | Meaning |
+|---|---|
+| `valid` per ring | the ring holds a finished record. In a sequence ring `k` is valid exactly when `k < count`, so only the two rings of the other layouts need a bit |
+| `newest` | the ring that finished last. Deep: 0. Two rings: one bit. Sequence: `count - 1` |
+| `count` | finished rings of a sequence |
+| `hold` | no START until the next restart |
+| `unshown` | see below |
+| `owned`, `ring`, `fresh` per reader | the reader owns `ring`; `fresh`: see below |
+
+No record carries a number, and nothing compares the age of two records: `fresh` and `unshown` say all that is needed.
+
+`fresh` means: a record has finished that this reader has not been given. "The newest record" is always the ring
+`newest`, and only while its `valid` is 1.
 
 `unshown` (one bit) means: the last deep record has finished and no reader has been given it. The deep layout has one
 ring, so the next deep record would destroy it. The bit is set at the FINISH of a deep record that is not handed to a
@@ -193,7 +205,8 @@ SINGLE or if this was the last ring of a sequence.
 
 **GRANT.** Give the reader its ring (section 5). If that ring is `newest`, clear the reader's `fresh`.
 
-**START.** Only if `run` = 1, no stop request, `hold` = 0 and the writer is idle.
+**START.** Only if `run` = 1, no stop request, `hold` = 0 and the writer is idle, and never chosen in the clock of a
+restart.
 - Next ring of a running sequence: always allowed.
 - Same layout: the ring that is not `newest`; if a reader owns it, the `newest` ring; if both are owned, wait.
 - New layout, a new sequence, or a deep record after a deep record: only while no ring is owned that the new record
@@ -211,7 +224,7 @@ SINGLE or if this was the last ring of a sequence.
 | run 1 -> 0 without a stop request | the record in flight is dropped; a sequence ends |
 | stop request, normal | a triggered record finishes, any other is dropped, AUTO included (stop rule below) |
 | stop request, deep | the record ends at once with what was written. With no element written there is no record |
-| stop request, sequence | the ring in flight is dropped, `hold` is set, `count` and the finished rings stay |
+| stop request, sequence | the ring in flight is dropped, `hold` is set, `count` and the finished rings stay. A ring whose last element is already written is not dropped: its FINISH follows and `count` includes it |
 | stop request, roll | no more elements are written; the live record stays readable |
 
 `run` and the stop request are levels. The **run/hold command** is a strobe of its own, which the MCU sends after it has
@@ -226,7 +239,9 @@ element `trig.idx + post`: at most `post` elements after the stop, one more if t
 formed. Until then the recorder is not held and not `stopped`: a NEXT request with `fresh` = 0 waits for this FINISH. If
 the record is dropped, both are true at once, and NEXT gets the newest finished record.
 
-`stopped` = `hold`, or a stop request with the writer idle or a frozen roll record.
+**`stopped`** = (`hold` or a stop request) and no record in flight that can still finish. A roll record never finishes, so
+it does not hold `stopped` back. An ended ring that waits for its FINISH does, also when `hold` is already set.
+`run` = 0 alone does not set `stopped`.
 
 ### 4.1 What the host reads of the recorder
 
@@ -252,9 +267,11 @@ the record is dropped, both are true at once, and NEXT gets the newest finished 
 - **Use:** if `stopped` = 1, the bit is 0 and roll is off, no record can come until the next restart. The host then does
   not send a take, because the request would wait forever (`mcu/fpgamap/src/window.rs`, `take_record`). In every other
   case it may ask. In a held sequence the bit is not enough: ring `sel` exists only if `sel < count`.
-- **Order:** `stopped` never shows 1 before the record of that stop shows in the second bit. Both change in the clock of
-  the same FINISH, so both must pass the same number of registers on their way to the status row. Without a restart, the
-  pair `stopped` = 1 and "no record" is therefore final.
+- **Order:** `stopped` = 1 is final. When it shows 1, the record of that stop (if there is one) already shows in the
+  second bit and in `seg_count`, and none of the three changes before the next restart. The manager therefore never
+  raises `stopped` before the other two, and the facade passes all three through the same number of registers.
+- A roll that is stopped before its first element has nothing to show: `stopped` is 1 and a LIVE request waits. A
+  release or an arm ends the request.
 
 ## 5. Slot port (one per reader)
 
