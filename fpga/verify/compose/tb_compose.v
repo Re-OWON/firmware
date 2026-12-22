@@ -333,6 +333,11 @@ module tb_compose;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
     // screenshot: shot_addr_lo / hi = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
+    // before the first strobe after start: nothing to read (the read pointer starts at SHOT_WORDS); the first strobe below
+    // sets that pointer too, so only this look sees its initial value
+    @(posedge clk); #1;
+    if (shot_ready && shot_valid === 1'b0) ok = ok + 1;
+    else begin bad = bad + 1; $display("BAD shot_valid before the first strobe: ready %b valid %b", shot_ready, shot_valid); end
     shot_beyond(76800, 0);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD shot_ready right after shot_strobe"); end
