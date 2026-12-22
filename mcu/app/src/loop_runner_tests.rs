@@ -647,11 +647,17 @@ mod console_shadow {
 
     type Model = fpga_model::RegFile<fpga_model::Take>;
 
-    /// A held record (STOP): CMD_TAKE claims it at once (fpga-model Take::held, as fpgamap shadow_tests `model`).
+    /// A held record (STOP): CMD_TAKE claims it at once (fpga-model Take::held, as files tests `bus`): the ring of the
+    /// S8K setup the tests run with, the trigger at its trigger sample.
     fn model() -> Model {
-        let lane = |l: usize| -> Vec<i8> { (0..65536).map(|k| (((k * 3 + l * 17) % 120) as i32 - 60) as i8).collect() };
+        let acq = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() }.acq();
+        let n = acq.regs().ring_log2();
+        let lane = |l: usize| -> Vec<i8> {
+            (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, n)).map(|k| (((k * 3 + l * 17) % 120) as i32 - 60) as i8).collect()
+        };
         let (a, b) = (lane(0), lane(1));
-        fpga_model::RegFile::with(fpga_model::Take::held(fpga_model::Take::codes([&a, &b]), fpgamap::regs::status::DONE_ANY))
+        let record = fpga_model::Record::new(fpga_model::Fmt::Dual, n, 0, [&a, &b], Some((acq.trig_sample() as usize, 0)));
+        fpga_model::RegFile::with(fpga_model::Take::held(std::vec![record], fpgamap::regs::status::DONE_ANY))
     }
 
     const REC: RecordView = RecordView { stopped: true, gen: 91 };
