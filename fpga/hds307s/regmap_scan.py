@@ -10,7 +10,7 @@ import re
 
 # the modules whose structs the table names: the blocks, the pad layer (packed rows), iface.py (Commands). A struct in a
 # module that is not listed is refused by the table ("no module has a struct")
-STRUCT_MODULES = ("clocks", "compose", "fectl", "frontend", "gen", "iface", "pads", "readout", "recorder", "stats", "trigger",
+STRUCT_MODULES = ("clocks", "compose", "fectl", "frontend", "gen", "iface", "pads", "readout", "record_capture", "stats", "trigger",
                   "trigser", "xy")
 
 
@@ -52,7 +52,7 @@ def _shape(node, constants, where):
 # must contain; empty at present (no block builds a settings name in a loop). Every other field must be read as `.field`
 # or as the quoted name "field" in the block's source (comments and docstrings left out)
 COMPUTED_READS = {}
-BLOCK_SOURCES = {"top": ("clocks", "pads")}  # block name -> module files, where they differ (the pad layer)
+BLOCK_SOURCES = {"recorder": ("top",), "top": ("clocks", "pads")}  # block name -> module files, where they differ (top = the pad layer; the recorder ports are connected in top.py)
 
 
 def unread_settings(native, here):

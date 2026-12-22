@@ -577,8 +577,9 @@ block, and two bus writes are much further apart.
 | `run`, stop request | nobody | at once (section 4) |
 | XY rows | the XY reader, all together | at a frame toggle (section 11) |
 
-`seg_time` follows a change of the `sel` register within 2 clocks, so the MCU can write `sel` and read the time in the
-next bus access.
+`seg_time` follows a change of the `sel` register within 2 clocks. The three rows of the time are copied together in the
+facade, 3 clocks after each write of `sel`, and keep that value until the next write: the MCU writes `sel` (the same value,
+too) and reads the time in the next bus accesses. The words then always belong together.
 
 ### 7.3 Window and FIFO
 
@@ -836,9 +837,10 @@ as the answer when none has finished. The contract has no such kind; list these 
   bound with a margin of 2 and is not reached.
 - Roll with `n` = 0 is not covered by the recorded benches: `tb_recorder.v` and `tb_readout.v` reach roll only with depths
   that fit one of two rings. The contract and the model take `n` = 0 and 1.
-- **Register rows.** The widths are fixed (sections 3 and 7.3). 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
-  `start`, `ref` and `triggered`, the `sequence` bit and the single FIFO row. Today's rows are 0x50 `win_start`, 0x51
-  `zip`, 0x52 `win_len`, 0x5A `take_len`, 0x5C `take_short`, 0x5E and 0x5F (one FIFO row per channel).
+- **Register rows** (closed; 46-register-map.md): `win_offset` 0x50, `zip_m1` 0x51, `win_words` 0x52, `sel` 0x53 `seg_sel`,
+  `seg_time` 0x54-0x56, `length` 0x5A `take_len`, `start` 0x5C `take_start`, `ref` 0x5D bits 14:0 and `triggered` 0x5D
+  bit 15, the FIFO 0x5E `record_fifo`; `roll` 0x13, `pre` 0x16, `post` 0x18, `sequence` 0x1A bit 0, `n` 0x1B `ring_log2`,
+  `count` 0x1C `seg_count`. Event bit 1 is `record_ready`.
 
 ### 10.6 Port values of each clock (`verify/model/vectors.py`)
 The runs of the self-test can write what each port of the recorder's parts shows in each clock. A bench of one part plays

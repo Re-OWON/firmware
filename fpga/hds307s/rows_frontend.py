@@ -12,12 +12,12 @@ ROWS = [
         apply="row", sinks=(setting("frontend", "sample_div"),),
         doc=Follows(0x20)),
     Row(0x22, "interleave", "W",
-        apply="row", sinks=(setting("recorder", "interleave"), setting("frontend", "interleave")),
+        apply="row", sinks=(setting("frontend", "interleave"),),
         doc=("[0] single channel: at reload 0 (250 MSa/s) an element = (group a, group b) of one clock; at "
              "reload != 0 (map_rev 3) = group a at two consecutive interval ends (lane 0 = n, lane 1 = n + "
              "1), one element per 2 intervals")),
     Row(0x23, "peak", "W",
-        apply="row", packed="PeakRow", sinks=(setting("recorder", "peak"), setting("frontend", "peak")),
+        apply="row", packed="PeakRow", sinks=(setting("frontend", "peak"),),
         doc=("[0] PEAK (min/max) acquisition; [4:1] hires_log2 = k: outside PEAK each "
              "stored sample = (sum of the last 2^k corrected samples of its interval + 2^(k-1)) >> k (the window "
              "ends at the element's sample instant; interval < 2^k: the whole interval, same shift); packed "

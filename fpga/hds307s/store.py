@@ -11,6 +11,7 @@ from .iface import *
 from .eg4 import bram32k_x8_outreg
 
 ROWS, COLS = 4, 4
+RAM_LAT = 2                         # raddr -> dob: the RAM and its output register (eg4.bram32k_x8_outreg)
 
 
 class Store(wiring.Component):
@@ -59,7 +60,9 @@ class Store(wiring.Component):
         dob = [[bram32k_x8_outreg(m, f"ram_r{r}c{c}", col_addr[c], col_data[c], col_we[r][c], raddr)
                 for c in range(COLS)] for r in range(ROWS)]
         rdata = Signal(32, reset_less=True)
-        m.d.sync += rdata.eq(Array(Cat(*dob[r]) for r in range(ROWS))[rrow_d[2]])
+        # stage k of rid / rrow_d belongs to the address that was in raddr k clocks ago; rdata is one register behind dob
+        assert STORE_READ_LAT == 1 + RAM_LAT + 1
+        m.d.sync += rdata.eq(Array(Cat(*dob[r]) for r in range(ROWS))[rrow_d[RAM_LAT]])
         for n, p in enumerate(readers):
             m.d.comb += [p.rvalid.eq(rid[STORE_READ_LAT - 1][n]), p.rdata.eq(rdata)]
         return m

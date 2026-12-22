@@ -33,6 +33,7 @@ ROWS = [
     Row(0x0F, "events", "E",
         sinks=(
             event("recorder", "record_done", lsb=0),
+            event("readout", "record_ready", lsb=1),
             event("compose", "span_swap", lsb=2),
             event("facade", "fifo_underrun", lsb=3),
             event("compose", "stream_overrun", lsb=4),

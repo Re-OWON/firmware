@@ -1,20 +1,16 @@
-# XY block: the XY display's dots, computed on the FPGA (interface v3: caps bit 'xy', register window 0xD0-0xD6,
-# docs/46 §4; spec of the y model: docs/38). At each compose frame toggle with xy_on: take a record on the own recorder
-# reader 'xy' (scan ? FILLING : NEWEST_DONE), clear the 200 x 100 bit XY plane (20000 clocks), then one dot per
-# element of the WHOLE record (start_elem .. + length, DUAL only; no window registers, no coupling to readout):
-# y = (s + off) x scale >> 10 + pos per channel (docs/38 y model), dot at column
-# XY_COL0 + y1, row XY_ROW0 - y2, none when either channel is outside -100..+99 (as stock); release the slot.
-# SINGLE / PEAK record or a channel off -> empty plane. The plane itself (BRAM) and the XY layer stay in compose.
-# Clock domain: core. Ports: slot (SlotPort, reader 'xy') + rd (StoreRead), plane (iface.XyPlane) to compose's
-# xy_plane port.
-# Verification: fpga/verify/xy/.
+# XY block (contract: docs/47 section 11; rows: docs/46 window 0xD0; y model: docs/38): one dot per element of a DUAL record
+# into the 200 x 100 bit XY plane of compose. At a frame toggle it asks for a record; at the grant it clears the plane,
+# draws the whole record and gives the ring back.
+#   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1, row XY_ROW0 - y2
+# SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAM and the picture are in compose.
+# Clock domain: core. Verification: fpga/verify/xy/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry_split, mult18
-from .reader import TakenRecord, WordFetch
+from .eg4 import mult18
+from .reader import WordFetch
 
 Y_LIMIT = 100                                   # trace area -100..+99 rows around the centre (docs/38 y row)
 Y_TOP = 99                                      # stock simulation: the stock design clips the top at row 20 = y +99 (bottom row 219 = -100)
@@ -35,15 +31,14 @@ class XySettings(data.Struct):
     xy_off_ch2: signed(16)
     xy_scale_ch2: 16
     xy_pos_ch2: signed(16)
-    scan: 1
+    roll: 1
     ch_enable: 2
 
 
 class Xy(wiring.Component):
-    def __init__(self, slots=SLOTS_MAX):
-        self.slots = slots
+    def __init__(self):
         super().__init__({
-            "slot": Out(SlotPort),
+            "take": Out(TakePort),
             "rd": Out(StoreRead),
             "plane": Out(XyPlane),
             "settings": In(XySettings),
@@ -53,111 +48,92 @@ class Xy(wiring.Component):
         m = Module()
         st = self.settings
 
-        # ---- settings: taken at the frame toggle; load point = the clock after the toggle in IDLE,
-        # used from TAKE on (>= 1 clock later)
-        xy_on = Signal(name="xy_on")
-        scan = Signal(name="scan")                       # 0x13 = 1 (roll): take the FILLING record
-        ch_on = Signal(2, name="ch_on")
-        scale = [Signal(16, name=f"scale{c}") for c in range(2)]
-        pos = [Signal(signed(16), name=f"pos{c}") for c in range(2)]
-        off = [Signal(signed(16), name=f"off{c}") for c in range(2)]
-        frame_seen, frame_toggle, load = Signal(name="frame_seen"), Signal(name="frame_toggle"), Signal(name="load")
-
-        IDLE, TAKE, WAITACK, CLEAR, RUN, FINISH = range(6)
-        state = Signal(range(6), name="state")
+        # ---- settings: copied together at a frame toggle in REST or WAIT
+        settings = Signal(XySettings)
+        scale = [settings.xy_scale_ch1, settings.xy_scale_ch2]
+        pos = [settings.xy_pos_ch1, settings.xy_pos_ch2]
+        off = [settings.xy_off_ch1, settings.xy_off_ch2]
+        frame_seen, frame_toggle = Signal(name="frame_seen"), Signal(name="frame_toggle")
         m.d.sync += frame_seen.eq(self.plane.frame)
         m.d.comb += frame_toggle.eq(self.plane.frame != frame_seen)
-        m.d.sync += load.eq((state == IDLE) & frame_toggle & ~load)
-        with m.If(load):
-            m.d.sync += [xy_on.eq(st.xy_on[0]), scan.eq(st.scan[0]), ch_on.eq(st.ch_enable[0:2]),
-                         scale[0].eq(st.xy_scale_ch1), scale[1].eq(st.xy_scale_ch2),
-                         pos[0].eq(st.xy_pos_ch1), pos[1].eq(st.xy_pos_ch2),
-                         off[0].eq(st.xy_off_ch1), off[1].eq(st.xy_off_ch2)]
 
-        # ---- record (from the take) -----------------------------------------------------------------------------------
-        # the taken record (reader.TakenRecord): store geometry (iface.record_words: slot / deep / segment n),
-        # word address = (wptr & r_amask) | r_abase, r_start, r_len; registered at info_due (the clock after the take's
-        # ack, used from RUN on)
-        rec = TakenRecord(self.slot, self.slots)
-        r_start, r_len = rec.start, rec.length
-        r_draw = Signal(name="r_draw")                   # DUAL record and both channels on: dots, else an empty plane
-        # elements - 1 as registered carry_split stages: load point = WAITACK (r_len), used at the CLEAR end (20000 clocks
-        # later); [17] = 1: an empty record (nothing drawn)
-        len_m1 = carry_split(m, "len_m1", r_len, Const(1, 18), 18, subtract=True)
+        # ---- take: ASK keeps `want` low for the one clock between two requests. While it waits, each frame toggle withdraws the
+        # request and asks again with the new settings; a grant wins over a toggle in its clock
+        REST, ASK, WAIT, CLEAR, DRAW = range(5)
+        state = Signal(range(5))
+        want, kind = Signal(name="want"), Signal(TakeKind, name="kind")
+        record = Signal(RecordDesc)
+        start, length = record.extent.start, record.extent.length
+        m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind), self.plane.xy.eq(settings.xy_on)]
+        # used after CLEAR, 20000 clocks after the grant
+        dots, len_m1 = Signal(name="dots"), Signal(16, name="len_m1")
+        m.d.sync += [dots.eq((record.extent.fmt == FMT_DUAL) & (settings.ch_enable == 0b11)), len_m1.eq(length - 1)]
+
         plane_addr, plane_last = Signal(16, name="plane_addr"), Signal(name="plane_last")
         fin, drain = Signal(name="fin"), Signal(range(DRAIN + 1), name="drain")
-        restart = Signal(name="restart")                 # the CLEAR -> RUN clock: fetch pointer, sample buffer, counter load
-
-        rec.defaults(m, Mux(scan, TAKE_FILLING, TAKE_NEWEST_DONE))
-        m.d.comb += [restart.eq(0), self.slot.seg_sel.eq(0), self.plane.xy.eq(xy_on)]
+        running = Signal(name="running")                 # state == DRAW as its own flop
+        restart = Signal(name="restart")                 # the last clock of CLEAR: sample buffer and counter load
         dot_we, dot_addr = Signal(name="dot_we"), Signal(16, name="dot_addr")
         m.d.comb += [self.plane.xy_we.eq(dot_we), self.plane.xy_addr.eq(dot_addr), self.plane.xy_bit.eq(1)]
-        # info_due = the clock after a take's ack (not none, first CLEAR clock): the record's info / seg_log2 / seg_idx are
-        # valid (iface.SlotPort, recorder answer stage); r_* used from RUN on (>= XY_PLANE CLEAR clocks later)
-        rec.load(m, lambda i: [r_draw.eq((i.fmt == FMT_DUAL) & (ch_on == 0b11))])
         with m.Switch(state):
-            with m.Case(IDLE):
-                with m.If(load):
-                    m.d.sync += state.eq(TAKE)
-            # the take (reader.TakenRecord): xy off -> no take, no claim (the plane is not shown); none = nothing
-            # recorded yet: the shown plane stays
-            rec.take_cases(m, state, TAKE, WAITACK, take_if=xy_on, no_take=[state.eq(IDLE)],
-                           none=[state.eq(IDLE)], taken=[state.eq(CLEAR), plane_addr.eq(0), plane_last.eq(0)])
-            with m.Case(CLEAR):                          # one plane bit per clock (20000 clocks << a frame)
+            with m.Case(REST):
+                with m.If(frame_toggle):
+                    m.d.sync += [state.eq(ASK), settings.eq(self.settings)]
+            with m.Case(ASK):
+                m.d.sync += [state.eq(Mux(settings.xy_on, WAIT, REST)), want.eq(settings.xy_on),
+                             kind.eq(Mux(settings.roll, TakeKind.LIVE, TakeKind.NEWEST))]
+            with m.Case(WAIT):
+                with m.If(self.take.done):
+                    m.d.sync += [state.eq(CLEAR), record.eq(self.take.record), plane_addr.eq(0), plane_last.eq(0)]
+                with m.Elif(frame_toggle):
+                    m.d.sync += [state.eq(ASK), want.eq(0), settings.eq(self.settings)]
+            with m.Case(CLEAR):                          # one plane bit per clock
                 m.d.comb += [self.plane.xy_we.eq(1), self.plane.xy_addr.eq(plane_addr), self.plane.xy_bit.eq(0)]
-                # end compare registered one clock ahead (plane_done pattern); load point = each CLEAR clock
-                m.d.sync += [plane_addr.eq(plane_addr + 1),
-                             plane_last.eq(plane_addr == XY_PLANE - 2)]
+                # end compare registered one clock ahead
+                m.d.sync += [plane_addr.eq(plane_addr + 1), plane_last.eq(plane_addr == XY_PLANE - 2)]
                 with m.If(plane_last):
-                    with m.If(r_draw & ~len_m1[17]):
+                    with m.If(dots):
                         m.d.comb += restart.eq(1)
-                        m.d.sync += [state.eq(RUN), fin.eq(0), drain.eq(DRAIN)]
+                        m.d.sync += [state.eq(DRAW), running.eq(1), fin.eq(0), drain.eq(DRAIN)]
                     with m.Else():
-                        m.d.sync += state.eq(FINISH)
-            with m.Case(RUN):
-                with m.If(fin):                          # all elements emitted: let the dot pipeline drain
+                        m.d.sync += [state.eq(REST), want.eq(0)]
+            with m.Case(DRAW):
+                with m.If(fin):                          # all elements sent: the dot pipeline runs empty
                     m.d.sync += drain.eq(drain - 1)
                     with m.If(drain == 0):
-                        m.d.sync += state.eq(FINISH)
-            with m.Case(FINISH):
-                rec.release(m)
-                m.d.sync += state.eq(IDLE)
+                        m.d.sync += [state.eq(REST), want.eq(0), running.eq(0)]
 
-        # ---- word fetch -> samples (one fetch in flight; a word = 2 DUAL elements = CH1, CH2, CH1, CH2) ---------------
-        running = Signal(name="running")                 # state == RUN as its own flop
-        with m.If(restart):
-            m.d.sync += running.eq(1)
-        with m.Elif(state == FINISH):
-            m.d.sync += running.eq(0)
-        # the word fetch (reader.WordFetch, one fetcher): wptr starts at the record's first word (r_start / 2)
-        fetch = WordFetch(m, rec, self.rd)
-        got = fetch.got[0]
+        # ---- store words -> samples (a word = 2 elements = CH1, CH2, CH1, CH2) ----------------------------------------
+        m.submodules.fetch = fetch = WordFetch()
         sb = [Signal(8, name=f"sb{k}") for k in range(4)]
         si, sn = Signal(3, name="si"), Signal(3, name="sn")      # next sample / samples in the buffer
         first_q = Signal(name="first_q")
-        fetch.request(m, 0, running & ~fin & (si == sn))
-        fetch.run(m, restart, r_start[1:])
+        m.d.comb += [
+            fetch.n.eq(record.n), fetch.ring.eq(record.ring), fetch.start_word.eq(start[1:]),
+            fetch.run.eq(running), fetch.space.eq(~fin & (si == sn)),
+            self.rd.valid.eq(fetch.rd.valid), self.rd.addr.eq(fetch.rd.addr), fetch.rd.ready.eq(self.rd.ready),
+            fetch.rd.rvalid.eq(self.rd.rvalid), fetch.rd.rdata.eq(self.rd.rdata),
+        ]
         emit = Signal(name="emit")                       # one sample into the y pipeline this clock
         m.d.comb += emit.eq(running & ~fin & (si != sn))
         with m.If(restart):
             m.d.sync += [si.eq(0), sn.eq(0), first_q.eq(1)]
-        with m.Else():
-            with m.If(got):
-                # first word of an odd start element: its first element (bytes 0, 1) lies before the record
-                m.d.sync += [sn.eq(4), si.eq(Mux(first_q & r_start[0], 2, 0)), first_q.eq(0)]
-                m.d.sync += [sb[k].eq(self.rd.rdata[k]) for k in range(4)]
-            with m.Elif(emit):
-                m.d.sync += si.eq(si + 1)
+        with m.Elif(fetch.word_valid):
+            # an odd start: the first element of the first word (bytes 0, 1) lies before the record
+            m.d.sync += [sn.eq(4), si.eq(Mux(first_q & start[0], 2, 0)), first_q.eq(0)]
+            m.d.sync += [sb[k].eq(fetch.word[k]) for k in range(4)]
+        with m.Elif(emit):
+            m.d.sync += si.eq(si + 1)
 
-        # elements left - 1 as a down counter split 9 + 9 bits (no 18-bit carry per element): `fin` turns 1 with the CH2
+        # elements left - 1 as a down counter split 9 + 7 bits (no 16-bit carry per element): `fin` turns 1 with the CH2
         # sample that takes it past -1. A CH2 sample comes every >= 2 clocks; hi changes on a lo borrow (next borrow
         # >= 512 elements later), hi_zero registered from hi
-        cnt_lo, cnt_hi = Signal(9, name="cnt_lo"), Signal(9, name="cnt_hi")
+        cnt_lo, cnt_hi = Signal(9, name="cnt_lo"), Signal(7, name="cnt_hi")
         cnt_borrow, cnt_hi_zero = Signal(name="cnt_borrow"), Signal(name="cnt_hi_zero")
         cnt_lo_next = Signal(10)                         # cnt_lo - 1, bit 9 = borrow
         m.d.comb += cnt_lo_next.eq(cnt_lo - 1)
         with m.If(restart):
-            m.d.sync += [cnt_lo.eq(len_m1[0:9]), cnt_hi.eq(len_m1[9:17]), cnt_hi_zero.eq(len_m1[9:17] == 0),
+            m.d.sync += [cnt_lo.eq(len_m1[0:9]), cnt_hi.eq(len_m1[9:]), cnt_hi_zero.eq(len_m1[9:] == 0),
                          cnt_borrow.eq(0)]
         with m.Else():
             m.d.sync += [cnt_borrow.eq(0), cnt_hi_zero.eq(cnt_hi == 0)]

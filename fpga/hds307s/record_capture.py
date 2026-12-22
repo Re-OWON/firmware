@@ -4,13 +4,36 @@
 # No register and no gate here: every signal is driven by one part or by the port of the same name.
 # Clock domain: core. Verification: fpga/verify/record_capture/.
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import connect, flipped
 
 from .iface import READERS, RecordCapturePorts
 from .record_writer import RecordWriter
 from .segment_table import SegmentTable
 from .slot_manager import SlotManager
+
+
+# settings of the recorder, handed over by the facade and connected to the ports in top.py. Each setting is declared here
+# and nowhere else: the register table (rows_*.py) names the field and takes its width, sign and place from this struct
+class RecorderSettings(data.Struct):
+    run: 1
+    stop_req: 1
+    n: 3                                # 2^n rings, 0 .. SEG_LOG2_MAX
+    sequence: 1
+    roll: 1
+    pre: 15
+    post: 15
+    trig_sweep: 2
+    seg_sel: 4
+
+
+# status of the recorder, read by the facade: the fields of the read rows, then the one-clock event pulse
+class RecorderStatus(data.Struct):
+    stopped: 1
+    done_any: 1
+    seg_count: 5
+    seg_time: 40
+    record_done: 1
 
 
 class RecordCapture(wiring.Component):

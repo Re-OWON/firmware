@@ -1,70 +1,59 @@
-# Register rows: read-out window 0x50-0x5F: take window, take / release, segment table, FIFOs.
+# Register rows: read-out window 0x50-0x5F: window, take / release, segment time, FIFO.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
-from hds307s.regtypes import Row, Follows, setting, status, stream, command
+from hds307s.regtypes import Row, Follows, setting, status, command
 
 ROWS = [
-    Row(0x50, "win_start", "W",
-        sinks=(setting("readout", "win_start"),),
-        doc=("take window: first element = (sample domain ? 2 x end : end) - depth + win_start; zip ratio; "
-             "length in points. The FPGA adds no display offset: the MCU sends the final first sample "
-             "(`mcu/fpgamap/src/window.rs`: the trigger sample `Acq::trig_sample` at column 150)")),
-    Row(0x51, "zip", "W",
-        sinks=(setting("readout", "zip"),),
-        doc=Follows(0x50)),
-    Row(0x52, "win_len", "W",
-        sinks=(setting("readout", "win_len"),),
-        doc=Follows(0x50)),
+    Row(0x50, "win_offset", "W",
+        sinks=(setting("readout", "win_offset"),),
+        doc=("first window sample minus trigger sample, in samples per channel, two's complement, modulo the ring. "
+             "Trigger sample = take_ref (DUAL), 2 x take_ref + lane (SINGLE), 2 x take_ref (PEAK). The rows 0x50-0x52 "
+             "are copied at a take and at a re-window (docs/47 section 7.3)")),
+    Row(0x51, "zip_m1", "W",
+        sinks=(setting("readout", "zip_m1"),),
+        doc=("0: samples as they are; else each group of zip_m1 + 1 samples gives its maximum, then its minimum")),
+    Row(0x52, "win_words", "W",
+        sinks=(setting("readout", "win_words"),),
+        doc=("window length in FIFO words, 1 .. 32768. Used for take_ready only, which waits for min(win_words, 1000) "
+             "words; the fetch goes on round the ring")),
     Row(0x53, "seg_sel", "W",
-        sinks=(setting("readout", "seg_sel"),),
-        doc=("segment mode (0x1B >= 1): a hold take (0x58) reads segment seg_sel (none while seg_sel >= 0x1C), "
-             "a run-mode take the newest finished segment (0x1C - 1); 0x54-0x56 = the core clocks (8 ns) from "
-             "segment 0's trigger to segment seg_sel's trigger (segment 0 = 0), 0 while seg_sel >= 0x1C; read "
-             "directly, no take; 40 bits = 0x56 [7:0], 0x55, 0x54 (wraps after 2^40 x 8 ns = 2 h 26 min); "
-             "the MCU resets seg_sel to the newest segment at every start, resume and stop "
-             "(`mcu/fpgamap/src/start.rs`)")),
+        sinks=(setting("recorder", "seg_sel"),),
+        doc=("ring of a held sequence: the ring that a take gets (it waits while seg_sel >= seg_count 0x1C), and the ring of "
+             "the time in 0x54-0x56")),
     Row(0x54, "seg_time_lo", "R",
-        sinks=(status("readout", "seg_time"),),
-        doc=Follows(0x53)),
+        sinks=(status("recorder", "seg_time"),),
+        doc=("40 bits in core clocks (8 ns): trigger of ring 0 to trigger of ring seg_sel; 0 while seg_sel >= seg_count. "
+             "All three rows show the moment of the last write of seg_sel: write seg_sel (the same value, too), then read. "
+             "No take is needed")),
     Row(0x55, "seg_time_mid", "R",
-        sinks=(status("readout", "seg_time"),),
-        doc=Follows(0x53)),
+        sinks=(status("recorder", "seg_time"),),
+        doc=Follows(0x54)),
     Row(0x56, "seg_time_hi", "R", 8,
-        sinks=(status("readout", "seg_time"),),
-        doc=Follows(0x53)),
+        sinks=(status("recorder", "seg_time"),),
+        doc=Follows(0x54)),
     Row(0x58, "cmd_take", "S",
         sinks=(command("readout"),),
-        doc=("take a record for the host / release it")),
+        doc=("give the ring back, if one is taken, and take a record: with roll the one in flight, else the next or the unread "
+             "one, in a hold the newest (sequence: ring seg_sel). It waits until there is one; take_ready then rises")),
     Row(0x59, "cmd_release", "S",
         sinks=(command("readout"),),
-        doc=Follows(0x58)),
+        doc=("give the ring back or withdraw the take; take_ready 0, FIFO empty")),
     Row(0x5A, "take_len", "R",
         sinks=(status("readout", "take_len"),),
-        doc=("element count of the taken record at the take (a FILLING roll or hold take: its length so far), "
-             "saturated at 0xFFFF; valid from take ready (status [4]) to the next take. The MCU masks the "
-             "window points before it. In SINGLE / PEAK the valid samples are 2 x take_len: a full "
-             "65536-sample record (0x1A = 0) reads 32768, and no record of the 64 KB store reaches the "
-             "saturation (at most 32768 elements). A DONE record holds more than 0x1A elements (the ring "
-             "keeps the pre-trigger fill up to the arm, the wait for the trigger and the post part; boot "
-             "cosim: 4116 / 4160 at 0x1A = 4000). After a record start take_len stays 0 until its 36th "
-             "element (SKIP = 35 dropped old-setting elements, docs/34 §2; 7.2 ms at 50 ms/div roll). A deep "
-             "record cut by a stop request: the elements written")),
+        doc=("elements of the taken record, 1 .. 32768. 0x5A, 0x5C and 0x5D are valid from take_ready on and keep their "
+             "values until the next record is granted; for a roll record they are the snapshot of the grant")),
     Row(0x5B, "cmd_rewindow", "S",
         sinks=(command("readout"),),
-        doc=("re-window: with the host take's record claimed (after 0x58 ready, before 0x59), place the "
-             "window rows 0x50-0x52 as now written on that same record and refill the FIFOs (status [4] "
-             "drops, then rises again); no new take and no mark, so a run-mode reader reads one record per "
-             "claim (a second 0x58 waits for a record finished after the first one's release, docs/35 "
-             "'request'). Without a claim: nothing")),
-    Row(0x5C, "take_short", "R",
-        sinks=(status("readout", "take_short"),),
-        doc=("elements between the last written element and the nominal end (trigger + post) of the taken "
-             "record: a deep record cut by a stop request with its trigger got, else 0 (0 for every complete "
-             "record); saturated at 0xFFFF; valid as take_len. The window is placed from the nominal end "
-             "(start + take_len + take_short), so the trigger stays at `Acq::trig_sample`; the MCU masks the "
-             "window points after the written part (take_short) and before it (take_len, "
-             "`mcu/fpgamap/src/window.rs` cut_mask)")),
-    Row(0x5E, "fifo_a", "Q",
-        doc=("read stream per lane, read k returns element k; an underrun sets event [3]")),
-    Row(0x5F, "fifo_b", "Q",
-        doc=Follows(0x5E)),
+        doc=("place the window again on the taken record with the rows 0x50-0x52 as they are now: take_ready falls, the FIFO "
+             "is emptied, take_ready rises. Without a taken record: nothing")),
+    Row(0x5C, "take_start", "R",
+        sinks=(status("readout", "take_start"),),
+        doc=("position of the oldest element in the ring")),
+    Row(0x5D, "take_ref", "R",
+        sinks=(status("readout", "take_ref", lsb=0), status("readout", "take_triggered", lsb=15)),
+        doc=("[14:0] position of the trigger element in the ring; without a trigger the position after the newest element. "
+             "[15] take_triggered")),
+    Row(0x5E, "record_fifo", "Q",
+        doc=("window words, oldest first, low byte first: (CH1, CH2), SINGLE (sample n, sample n + 1); with zip (maximum CH1, "
+             "maximum CH2), then (minimum CH1, minimum CH2), SINGLE (maximum, minimum). A read of the empty FIFO sets "
+             "event [3]")),
 ]

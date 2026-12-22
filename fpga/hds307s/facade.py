@@ -20,8 +20,11 @@ from .iface import *
 from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
 
-FIFO_OF = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
+FIFO_OF = {"record_fifo": "record_fifo", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
 FIFO_SOURCES = tuple(FIFO_OF.values())
+# seg_time has three rows. They all show the time as it was SEG_TIME_LOAD clocks after the last write of seg_sel: the setting
+# has its new value 1 clock after the write, the recorder answers 1 clock later. The next bus access is >= WRITE_GAP_MIN away
+SEG_TIME_LOAD = 3
 # Bus timing in numbers: docs/41 section 2
 WR_SAMPLE = 1                       # clocks after the filtered NWE fall: address/data taken 32-40 ns after NWE low, on the
                                     # edge that raises `wr`
@@ -59,7 +62,7 @@ class Facade(wiring.Component):
         m = Module()
         write, waddr, wdata, rd_start, rd_end = self._bus_capture(m)
         self._settings_and_commands(m, write, waddr, wdata)
-        rd_addr, events = self._read_mux(m, rd_start)
+        rd_addr, events = self._read_mux(m, rd_start, write)
         self._fifo_pops_and_events(m, rd_start, rd_end, rd_addr, events, write, wdata)
         return m
 
@@ -164,13 +167,27 @@ class Facade(wiring.Component):
                      stream_addr.eq(waddr), stream_data.eq(wdata)]
         m.d.comb += [self.wstream.addr.eq(stream_addr), self.wstream.data.eq(stream_data)]
 
-    def _read_mux(self, m, rd_start):
+    def _segment_time(self, m, live, write):
+        """the recorder status with seg_time held from one write of seg_sel to the next (SEG_TIME_LOAD)"""
+        load = Signal(SEG_TIME_LOAD, name="seg_time_load")
+        held = Signal(len(live.seg_time), name="seg_time_held", reset_less=True)
+        m.d.sync += load.eq(Cat(write[rm.ADDR["seg_sel"]], load[:-1]))
+        with m.If(load[-1]):
+            m.d.sync += held.eq(live.seg_time)
+        status = Signal(STATUS["recorder"], name="recorder_status_held")
+        m.d.comb += [status.eq(live), status.seg_time.eq(held)]
+        return status
+
+    def _read_mux(self, m, rd_start, write):
         """read words, the read address and the read mux; returns (rd_addr, events)"""
         x = self.exmc
         # ---- the readable rows {address: word}; every other address reads 0 and never pops a FIFO
         rwords = {}
         for b in self.status_blocks:                 # the status row 0x0E holds bits of several blocks
-            for a, w in pack_words(b, getattr(self, b + "_status")).items():
+            status = getattr(self, b + "_status")
+            if b == "recorder":
+                status = self._segment_time(m, status, write)
+            for a, w in pack_words(b, status).items():
                 rwords[a] = rwords[a] | w if a in rwords else w
         # BRAM outputs registered before the read mux (unregistered, dob -> 9 LUTs -> rd_word took 10.5 ns); one clock more
         # after a pop

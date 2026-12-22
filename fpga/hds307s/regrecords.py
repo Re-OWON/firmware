@@ -11,7 +11,7 @@ from .frontend import FrontendSettings
 from .gen import GenSettings
 from .iface import TopSettings
 from .readout import ReadoutSettings, ReadoutStatus
-from .recorder import RecorderSettings, RecorderStatus
+from .record_capture import RecorderSettings, RecorderStatus
 from .stats import StatsStatus
 from .trigger import TriggerSettings, TriggerStatus
 from .xy import XySettings

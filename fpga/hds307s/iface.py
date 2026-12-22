@@ -54,9 +54,8 @@ TriggerDebug = wiring.Signature({
 })
 
 # ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
-# recorder.py, readout.py, xy.py and reader.py use this section. The section "recorder parts and take port" below holds
-# the ports of the design that replaces them (docs/47); then TAKE_*, RecordInfo, SlotPort, SLOTS_MAX, SLOT_BITS and
-# record_words go.
+# only recorder.py uses this section; the design has the section "recorder parts and take port" below instead. READERS and
+# SEG_LOG2_MAX stay, the rest goes with recorder.py.
 # package parameters: SLOTS_MAX = most slots a Recorder may be built with (power of two; 1 = deep mode, docs/34),
 # READERS = slot/store reader ports in order (a new reader, e.g. a decoder, = one more name here + its top wiring)
 SLOTS_MAX = 2

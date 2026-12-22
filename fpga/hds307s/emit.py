@@ -81,11 +81,12 @@ def classes():
     from .chip import Chip
     from .lowpass import LowPass
     from .resample import Resampler
+    from .prefetch import Prefetch
     from .record_capture import RecordCapture
     from .record_writer import RecordWriter
     from .segment_table import SegmentTable
     from .slot_manager import SlotManager
-    return dict(BLOCKS, lowpass=LowPass, resample=Resampler, top=Top, chip=Chip,
+    return dict(BLOCKS, prefetch=Prefetch, lowpass=LowPass, resample=Resampler, top=Top, chip=Chip,
                 record_capture=RecordCapture, record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable)
 
 
