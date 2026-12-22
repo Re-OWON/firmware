@@ -45,7 +45,7 @@ done
 # unread-settings negative test (regmap_v3.unread_settings, review 12-17 D2): a copied tree where the zip row sinks into
 # the recorder again (it never reads zip: F1-04) must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
-python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/regmap_v3.py"
+python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/rows_readout.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then
   echo "UNREAD damage (recorder zip sink re-added) passed the check: NOT caught"; exit 1
 fi
