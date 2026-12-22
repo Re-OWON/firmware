@@ -198,7 +198,7 @@ HYPOTHESIS (docs/30-amaranth-fpga §4).
 
 **SCPI** - the text command language of the instrument over USB (docs/16, `mcu/scpi`, `mcu/ui/src/scpi_tree.rs`).
 
-**SDC** - timing-constraint file of the FPGA flow (`toolchain/nextpnr_eg4/hds_clocks.sdc`).
+**SDC** - timing-constraint file of the FPGA flow (`clocks.sdc`, written beside the chip netlist from the clock table `fpga/hds307s/clock_table.py`).
 
 **seed / seed spread** - the placement seed of one place-and-route run; spread = max - min of a metric over the seeds
 of one A/B arm (docs/planning/RULES.md T-AB).
