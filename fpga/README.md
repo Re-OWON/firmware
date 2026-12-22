@@ -82,7 +82,7 @@ stepper, `testbank.py` the clocks it counts.
 
 ## Build
 
-0. Python environment: `emit.py` needs the Amaranth fork pinned in `toolchain/amaranth_pin.txt` (upstream 0.5.10 plus two
+0. Python environment: `emit.py` needs the Amaranth fork pinned in `toolchain/amaranth_pin.txt` (upstream main 90449f1 plus two
    small fixes: missing clock domains are created in sorted order, and the name tracer reads `STORE_FAST_STORE_FAST`). On any
    other Amaranth it exits with the install line; the pin file explains it. The other packages: `fpga/requirements.txt`.
 

@@ -86,7 +86,7 @@ contract row. HYPOTHESIS marks every contract item that is not proven by ../docs
 ## 7. Layout and tools
 
 `fpga/hds307s/`: `iface.py` (shared interfaces), one module per block, `top.py`; the emitted Verilog is generated
-(`fpga/build/`), never hand-edited. Amaranth 0.5 on the build host (`~/amaranth-venv`), 0.6-compatible style
+(`fpga/build/`), never hand-edited. Amaranth = the fork of `toolchain/amaranth_pin.txt`, 0.6 style
 (`lib.memory`, `lib.wiring`, explicit domains); every state element is a `Signal(init=...)` with the power-up value of
 the contract. The chip reads an open primitive input as 1 (the OPEN-1 rule, headers of `fpga/hds307s/clocks.py` and `pads.py`): every
 used primitive input is driven explicitly, unused ports stay open as in the stock design. Emit, simulation and synthesis run on the build host through `toolchain/gf.sh`

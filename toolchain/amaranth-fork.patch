@@ -1,8 +1,8 @@
 diff --git a/amaranth/hdl/_ir.py b/amaranth/hdl/_ir.py
-index 57f9d4a6078236f89c34559141a22576646b03dd..b6c137d7050883ee9974b304a5c16e7f6949a424 100644
+index 112c9579132eb2fc4177e72f36042ef12baf8f45..cd0d44e5d7041f9710be5035d5f3c20cc8b10952 100644
 --- a/amaranth/hdl/_ir.py
 +++ b/amaranth/hdl/_ir.py
-@@ -213,7 +213,7 @@ class Fragment:
+@@ -140,7 +140,7 @@ class Fragment:
          collector(self)
  
          new_domains = []
@@ -30,10 +30,10 @@ index 36b6ae745072b48b425f203f0dcf188788d7044b..89f6c6c944be56c1df77e807633cefd1
                  return code._varname_from_oparg(imm)
              else:
 diff --git a/tests/test_hdl_ir.py b/tests/test_hdl_ir.py
-index a4829b2a7ebb007212a30c46030433afc46a2783..1fefc5c5e6f42dea4b03b71dc6fbe20d00987e69 100644
+index 63abbe4090d4b674a2d8afc9dea53cd24dc6d237..bec698a221142687cbfa2af8363c5e649813dd78 100644
 --- a/tests/test_hdl_ir.py
 +++ b/tests/test_hdl_ir.py
-@@ -624,6 +624,23 @@ class FragmentDomainsTestCase(FHDLTestCase):
+@@ -527,6 +527,23 @@ class FragmentDomainsTestCase(FHDLTestCase):
          self.assertEqual(f1.domains["sync"], f2.domains["sync"])
          self.assertEqual(new_domains, [f1.domains["sync"]])
  

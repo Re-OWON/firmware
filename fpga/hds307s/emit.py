@@ -51,7 +51,7 @@ class Packed(wiring.Component):
 
 def require_pinned_amaranth():
     """exit unless the installed Amaranth is the fork pinned in toolchain/amaranth_pin.txt. The fork reports the version of
-    its base release (0.5.10), so the version alone cannot tell it from the stock package: the commit pip recorded for the
+    its base plus the distance in commits, so the version alone cannot tell it from another tree: the commit pip recorded for the
     install (direct_url.json of the distribution) has to be the pinned one as well. Stock Amaranth orders the clock and
     reset ports of undefined clock domains by string hash and leaves some Signal names unset, so its text differs"""
     pin_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "toolchain", "amaranth_pin.txt")
