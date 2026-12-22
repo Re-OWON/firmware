@@ -51,6 +51,7 @@ class Facade(wiring.Component):
         ports.update({"%s_settings" % b: Out(settings_layout(b)) for b in self.settings_blocks})
         ports.update({"%s_status" % b: In(status_layout(b)) for b in self.status_blocks})
         ports.update({f: In(FifoRead) for f in FIFO_SOURCES})
+        ports["trigger_restart"] = Out(1)            # a trigger row was written: high in the first clock of its new value
         super().__init__(ports)
 
     def elaborate(self, platform):
@@ -137,6 +138,10 @@ class Facade(wiring.Component):
             for f, sl in rm.native_sources(b).items():
                 if all(a in reg for a, w in sl):     # a field on absent rows stays 0 (regmap_v3 check: wholly in or out)
                     m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a, w in sl)))
+
+        # a write to any trigger row restarts the trigger's qualifier (docs/33 section 2); ch_enable is no trigger row
+        trigger_rows = {a for f, sl in rm.native_sources("trigger").items() if f != "ch_enable" for a, w in sl}
+        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in sorted(trigger_rows))).any())
 
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():
