@@ -3,7 +3,9 @@ target/
 fpga/build/
 rustc-ice-*.txt
 __pycache__/
-# never in this repo: stock / vendor / device-derived files (scripts/check-no-vendor.sh enforces it)
+# local settings of this machine
+toolchain/local.env
+# never in this repository: stock, vendor and device data (scripts/check-no-vendor.sh)
 *.bba
 *.bin
 *.BIN

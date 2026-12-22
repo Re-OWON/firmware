@@ -1,24 +1,33 @@
-# fw-export: firmware sources (MCU, FPGA, specifications)
+# Replacement firmware for the OWON HDS307S
 
-Own sources of the HDS307S replacement firmware, exported without stock or vendor-derived files.
+Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
+application and the FPGA design. It contains no stock firmware and no vendor files. All paths in the documents are
+relative to this directory.
 
-| dir | what | builds what |
+| directory | contents | result |
 |---|---|---|
-| `mcu/` | Rust workspace (`no_std`, thumbv7em-none-eabihf, GD32F303): crates `fw` (binary), `app`, `ui`, `fpgamap`, `scope-core`, `scpi`, `usbtmc`, `console`, `dmm`, `fat`, `settings`, ... plus `mcu/host` (separate workspace: UI renderer to PNG) | the MCU application image (`cargo build --release -p hds307s-fw` in `mcu/`) |
-| `fpga/` | Amaranth design (`fpga/hds307s/`), one module per block, with block testbenches and checks (`fpga/verify/`) | Verilog of the chip top (`python -m hds307s.emit top <dir>` from `fpga/`) |
-| `docs/` | specifications of the FPGA blocks, the register map (interface v3), the MCU take plan, flash layout | - |
-| `toolchain/flash/` | only what the firmware build needs or checks: `link_cold.py` (the linker wrapper named in `mcu/.cargo/config.toml`), `stack_frames.sh`, `hot_calls.py`, `size_diff.py`, `flashmap.py` | - |
-| `scripts/` | `check-no-vendor.sh` guard | - |
+| `fpga/` | the FPGA design in Amaranth (`fpga/hds307s/`, one module per block) with its testbenches (`fpga/verify/`) | Verilog of the chip; start with `fpga/README.md` |
+| `mcu/` | the MCU application, a Rust workspace (`no_std`, GD32F303) and the host-side screen renderer `mcu/host` | `cd mcu && cargo build --release -p hds307s-fw`; see `mcu/README.md` |
+| `docs/` | specifications of the blocks, register map, flash layout, glossary | |
+| `toolchain/` | the few tools that the builds above call | |
+| `scripts/` | `check-no-vendor.sh`, a guard for commits | |
 
-## Toolchain needs
-- Rust nightly with target `thumbv7em-none-eabihf` (`mcu/rust-toolchain.toml`), Python 3 (`mcu/regs/build.rs` runs `gen_regs.py`, which reads `fpga/hds307s/regmap_v3.py`), git (build id stamp).
-- FPGA emit: Amaranth in a Python venv. The chip flow (yosys, nextpnr, bitstream writer) is NOT part of this repo; the scripts under `fpga/verify/chip/` call the forks `yosys-eg4`, `nextpnr-eg4` and the tool `prjeagle` by name only.
-- Host checks: `cd mcu && cargo check --workspace --exclude fpga-model` (the default target is the MCU; `fpga-model` is host-std).
+## Requirements
 
-## What is not here (and why)
-Stock firmware or bootloader bytes, device dumps and recordings, vendor tool files, images (`.bin` `.bba` `.upp` `.hex`), session / planning files. Consequence: host tests that read such test data (`mcu/testdata/TABLE.BIN`, `reported.bin`, `calib_master.bin`, `awgu/`, recorded vectors) do not build here; `cargo check` of the library and firmware code does. Links in `docs/README.md` to `planning/` and `history/` are dead for the same reason.
+- MCU: the Rust nightly of `mcu/rust-toolchain.toml` with target `thumbv7em-none-eabihf`, Python 3 and git.
+  `cd mcu && cargo check --workspace --exclude fpga-model` checks the code (`fpga-model` runs on the host only).
+- FPGA: Python 3 with the packages of `fpga/requirements.txt`; iverilog for the testbenches.
+
+## What is missing
+
+- The tools that turn the Verilog into a bitstream (forks of yosys and nextpnr, the bitstream writer, the chip data) and
+  the packaging and flashing tools. A bitstream cannot be built from this tree yet.
+- Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
+  `reported.bin`, `calib_master.bin`, `awgu/`, recorded vectors) do not build here.
 
 ## Guard
-`scripts/check-no-vendor.sh --staged` (index), `scripts/check-no-vendor.sh <rev-range>` (a bare `HEAD` checks the whole history), `--selftest`. Install the pre-push hook:
+
+`scripts/check-no-vendor.sh --staged` checks the index, `scripts/check-no-vendor.sh <revisions>` a range (`HEAD` = the
+whole history), `--selftest` the guard itself. As a pre-push hook:
 
     printf '#!/bin/bash\nexec "$(git rev-parse --show-toplevel)/scripts/check-no-vendor.sh" HEAD\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
