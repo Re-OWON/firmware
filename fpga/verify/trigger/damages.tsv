@@ -42,7 +42,7 @@ trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = ty_chg	ref	ref type 1
 # a change of the trigger type does not restart the timer
 trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = lim_chg.any()	ref	ref type 1
 # serial: first sample at the edge instead of half a bit later
-trigser.py	h_ext - 2, w)	t_ext - t_ext - 1, w)	ref	ref type 6
+trigser.py	t_half.eq(h_ext - 2)	t_half.eq(t_ext - t_ext - 1)	ref	ref type 6
 # serial: the mask is ignored for pattern bits 63 to 1
 trigser.py	return (v ^ pattern_q[1:nf]) & mask_q[1:nf]	return (v ^ pattern_q[1:nf])	ref	ref type 6
 # serial: the idle count is ignored

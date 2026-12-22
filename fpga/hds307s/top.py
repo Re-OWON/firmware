@@ -25,7 +25,6 @@ from .gen import Gen
 from .fectl import FeCtl
 from .facade import Facade
 from . import regmap_v3
-from .eg4 import carry
 
 
 # the blocks of the core, by name = module name (design order = the order of the facade's per-block ports; emit.py reads
@@ -212,8 +211,8 @@ class Top(wiring.Component):
         led.assign(m, self.top_settings, ("facade", "top_settings"))
         led.assign(m, self.gen_on, led.port("facade", "gen_settings").gen_on[0])
 
-        # shared core timebase: one free-running counter (adder on carry()), read by trigger and stats (gen, fectl: none)
-        m.d.core += self.timebase.eq(carry(m, "timebase_inc", self.timebase + 1, TIME_BITS))
+        # shared core timebase: one free-running counter, read by trigger and stats (gen, fectl: none)
+        m.d.core += self.timebase.eq(self.timebase + 1)
         for name in ("trigger", "stats"):
             if name in b:
                 led.assign(m, (name, "timebase"), self.timebase[:len(b[name].timebase)])

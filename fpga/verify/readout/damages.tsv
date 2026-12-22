@@ -1,9 +1,9 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
 
 # the window ends one element late
-readout.py	"end_elem_next", r_start + r_span, 18	"end_elem_next", r_start + r_span + 1, 18	main	N ch 0
+readout.py	end_elem.eq(r_start + r_span)	end_elem.eq(r_start + r_span + 1)	main	N ch 0
 # a cut record is placed from its last written element instead of its nominal end
-readout.py	i.length + i.short, ELEM_BITS + 2	i.length + 0, ELEM_BITS + 2	main	FS ch 0
+readout.py	r_span.eq(i.length + i.short)	r_span.eq(i.length + 0)	main	FS ch 0
 # zip factor one too high
 readout.v	= settings[31:16];	= settings[31:16] + 16'h0001;	main	N ch 0
 # CH2 FIFO read does not advance

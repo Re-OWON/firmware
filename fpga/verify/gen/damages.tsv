@@ -19,7 +19,7 @@ gen.py	phase_clear.eq(settings_change & ~s_keep)	phase_clear.eq(settings_change)
 gen.py	phase_load = taps["wrote"] & (taps["wrote_index"] == index_of["word2"])	phase_load = taps["wrote"]	quick	keep phase: 31 -> 33 addresses/clock
 
 # burst period one clock long
-gen_core.py	carry(m, "burst_reload_next", self.period - 1, 32)	carry(m, "burst_reload_next", self.period, 32)	quick	auto burst N=1 at 4 samples/cycle: period
+gen_core.py	reload.eq(self.period - 1)	reload.eq(self.period)	quick	auto burst N=1 at 4 samples/cycle: period
 
 # a start while a burst runs restarts the count
 gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & count_nz	quick	manual: toggle while running ignored
