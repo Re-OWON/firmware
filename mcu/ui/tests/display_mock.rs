@@ -1,7 +1,7 @@
 //! Host tests of `display` against a register mock of the FPGA overlay + read-back.
 //! Mock model (interface v3, register 0x03): 0x03 = word address of the next 0x01 word, each 0x01 word + 1 (19199 -> 0);
-//! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; for `stale_us` after the start 0x64 still
-//! shows the previous request's "done"; the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
+//! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; 0x64 reads 0 from the strobe on (as the compositor's
+//! shot_ready does); the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
 //! (an empty FIFO) and consumes nothing. Time advances only through the test's `wait_us` closure.
 extern crate std;
 #[path = "../../testdata/record.rs"]
@@ -112,24 +112,7 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         assert_eq!((r.mismatched, r.ready_timeouts, r.key), (0, 0, key), "{name}");
         assert_eq!(r.matched + r.key, PIXELS as u32, "{name}");
         assert_eq!(kicks, 40, "watchdog kick per block");
-        assert_eq!((r.ready0_seen, r.ready0_missed), (fpgamap::glass::readback::WINDOWS as u16, 0), "SHOT? ready0 {name}");
     }
-}
-
-/// The ready handshake (fpgamap::glass::readback) waits out a stale "done" of 8 us (a fixed 5 us wait did not); a stale "done"
-/// longer than its STALE_MAX_US = reads from an unfilled FIFO = 0x0000 words. The mock must show that failure (else
-/// the clean test above proves nothing about the stale-ready wait).
-#[test]
-fn stale_ready_is_waited_out_and_a_longer_one_shows_mismatches() {
-    let f = main_frame();
-    let m = mock(&f);
-    m.borrow_mut().stale_us = 8;
-    let (r, _) = shot(&m, ui::main_screen::reference);
-    assert_eq!(r.mismatched, 0);
-    m.borrow_mut().stale_us = 30;
-    let (r, _) = shot(&m, ui::main_screen::reference);
-    assert!(r.mismatched > 1000, "stale ready not modelled: {}", r.mismatched);
-    assert!(r.ready0_missed > 0, "SHOT? ready0 shows the missed ready 0: {}/{}", r.ready0_seen, r.ready0_missed);
 }
 
 #[test]
@@ -323,24 +306,10 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
         }
     }
     let starts = m.borrow().writes().iter().filter(|(r, v)| *r == SHOT_STROBE && *v == 1).count();
-    assert_eq!((s.readback.zero_seen as usize, s.readback.zero_missed), (starts, 0), "each window: stale 1 -> 0 -> ready");
     assert!(starts <= 2 * FILE_CLUSTERS as usize);
     // The first write is a window start, not a strobe.
     let w = m.borrow().writes();
     assert_ne!(w[0].0, SHOT_STROBE);
-}
-
-#[test]
-fn shot_fill_slower_than_the_stale_window_still_waits_for_the_new_ready() {
-    // Damage case for the handshake: with a fixed 5 us wait a stale window of 8 us read the previous "done".
-    let f = main_frame();
-    let m = mock(&f);
-    numbered_composite(&m);
-    m.borrow_mut().stale_us = 8;
-    let (file, s) = run_shot(&m, None).expect("no failure");
-    let o = fpgamap::glass::shot::HEADER_BYTES + (HEIGHT - 1) * WIDTH * 2;
-    assert_eq!(u16::from_le_bytes([file[o], file[o + 1]]), m.borrow().composite[0]);
-    assert_eq!(s.readback.zero_missed, 0);
 }
 
 #[test]
@@ -586,8 +555,7 @@ fn shot_stream_end_abort_and_sum() {
     assert_eq!(collect_stream(&text[..start]).verdict(), Err(Error::NoEnd));
 }
 
-/// Every early end releases 0x65: the host stops taking bytes (row in flight), 0x64 never ready, a window whose
-/// ready 0 was not seen (stale, no end line).
+/// Every early end releases 0x65: the host stops taking bytes (row in flight), 0x64 never ready.
 #[test]
 fn shot_stream_aborts_release_shot_enable() {
     use fpgamap::glass::shot_stream::Abort;
@@ -605,9 +573,5 @@ fn shot_stream_aborts_release_shot_enable() {
     let (got, r, kicks) = stream_shot(&m, usize::MAX);
     assert_eq!((got.len(), r, kicks), (0, Err((0, Abort::Ready)), 2));
     m.borrow_mut().never_ready = false;
-    m.borrow_mut().stale_us = 30; // longer than the handshake's STALE_MAX_US: the ready 0 is never seen
-    let (got, r, _) = stream_shot(&m, usize::MAX);
-    assert_eq!(r, Err((HEIGHT, Abort::Stale)));
-    assert!(!got.windows(9).any(|w| w == b"SHOT end "), "no end line");
 }
 

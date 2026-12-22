@@ -7,7 +7,7 @@
 //! The overlay data / palette / backlight rows are base rows of every interface v3 image (docs/46 §1, fpga compose).
 
 //! Generic over `crate::Bus`: the firmware passes its EXMC `FpgaBus`, host tests a register mock
-//! (mcu/ui/tests/display_mock.rs: upload sink, palette registers, read-back FIFO with the stale-ready window).
+//! (mcu/ui/tests/display_mock.rs: upload sink, palette registers, read-back FIFO).
 use crate::glass::{BandFrame, BANDS, BAND_ROWS, BAND_WORDS, UI_PALETTE};
 use crate::regs::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE};
 use crate::Bus;
@@ -115,7 +115,7 @@ impl ProgressBar {
 // Screen capture = stock 0x080410A0 (stock regs 0xA0..0xA5 = our shot_* rows): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
 // pixel address -> 0xA1 (low 16) + 0xA2 (high 16) (stock 32-bit writer 0x08015626), 0xA0 = 1, poll 0xA4 != 0, read
 // 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. Stock polls 0xA4 without a timeout; here it is bounded.
-// The read loop (with the stale-ready handshake) is crate::glass::readback, shared by all screenshot targets and SHOT? / PIX?.
+// The read loop (with the ready handshake) is crate::glass::readback, shared by all screenshot targets and SHOT? / PIX?.
 use crate::glass::readback::{ReadBack, Window, WINDOWS, WINDOW_PIXELS};
 
 /// Composite read back vs the overlay: every non-key pixel must read its code's colour.
@@ -130,8 +130,8 @@ pub struct ShotCompare {
     pub shift_next: u32,
     /// x, y, read colour, expected colour of the first mismatch.
     pub first: Option<(u16, u16, u16, u16)>,
-    /// Windows whose 0x64 ready 0 was seen / missed (ReadBack::zero_seen / zero_missed; missed = a stuck or stale
-    /// 0x64, the window may hold the previous window's pixels): SHOT? `ready0 <seen>/<missed>`.
+    /// The SHOT? `ready0 <seen>/<missed>` fields: always 0 now, the read-back has no ready-0 handshake (the ready row is
+    /// never stale after the strobe); kept for the console line.
     pub ready0_seen: u16,
     pub ready0_missed: u16,
 }
@@ -230,8 +230,6 @@ pub fn capture_compare<F: BandFrame>(
                 break;
             }
         }
-        r.ready0_seen = rb.zero_seen;
-        r.ready0_missed = rb.zero_missed;
         r
     }
     shared(bus, frame, draw, &wait_us, ready_timeout_us, pace_us, kick, trace)

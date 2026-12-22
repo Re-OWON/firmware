@@ -96,18 +96,18 @@ impl ShotIo {
         if let Phase::Request(n) = self.phase {
             if !drive.present() {
                 self.phase = Phase::Idle;
-                return Some(outcome("No drive", NAMES[n], ms, ms, &self.shot));
+                return Some(outcome("No drive", NAMES[n], ms, ms));
             }
             let r = drive.lend(|d, sector| open(d, sector, NAMES[n]));
             match self.deadline.settle(r, ms) {
                 Err(false) => return None, // MSC transfer in progress: next pass
                 Err(true) => {
                     self.phase = Phase::Idle;
-                    return Some(outcome("Busy", NAMES[n], ms, ms, &self.shot));
+                    return Some(outcome("Busy", NAMES[n], ms, ms));
                 }
                 Ok(Err(note)) => {
                     self.phase = Phase::Idle;
-                    return Some(outcome(note, NAMES[n], ms, ms, &self.shot));
+                    return Some(outcome(note, NAMES[n], ms, ms));
                 }
                 Ok(Ok((volume, entry, created))) => {
                     if created {
@@ -145,14 +145,12 @@ impl ShotIo {
                     }
                 }
             }
-            // a window accepted without seeing ready 0 (0x64 stuck at 1) may hold stale pixels.
-            Poll::Done if self.shot.readback.zero_missed > 0 => "Error",
             Poll::Done => "Saved",
             Poll::Failed(_) => "Error",
         };
         // the host drops a view it read before or during the shot (also after an in-place rewrite).
         drive.medium_changed();
-        let r = outcome(note, o.name, o.started_ms, ms, &self.shot);
+        let r = outcome(note, o.name, o.started_ms, ms);
         self.phase = Phase::Idle;
         Some(r)
     }
@@ -165,6 +163,8 @@ fn open<D: fat::Disk>(d: &mut D, sector: &mut Sector, name: &str) -> Result<(Vol
     volume.open_len(d, sector, name, FILE_BYTES).map(|found| (volume, found.0, found.1)).map_err(crate::note)
 }
 
-fn outcome(note: &'static str, name: &'static str, started_ms: u32, ms: u32, s: &Shot) -> Outcome {
-    Outcome::new(note, name, started_ms, ms, SaveTail::Ready0 { seen: s.readback.zero_seen, missed: s.readback.zero_missed })
+/// The read-back has no ready-0 handshake any more (the ready row is never stale after the strobe): the tail keeps the
+/// console format `ready0 <seen>/<missed>` with 0 / 0.
+fn outcome(note: &'static str, name: &'static str, started_ms: u32, ms: u32) -> Outcome {
+    Outcome::new(note, name, started_ms, ms, SaveTail::Ready0 { seen: 0, missed: 0 })
 }

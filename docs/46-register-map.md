@@ -71,7 +71,7 @@ are in the debug and unit images only, never in the product image.
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |
 <!-- regmap_v3 table base end -->
-0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x65 is for diagnosis (§2), in every image, not base ABI. 0x49, 0x4A and
+0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x64 is for diagnosis (§2), in every image, not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (checked by the chip testbench).
 
 ## 2. Windows

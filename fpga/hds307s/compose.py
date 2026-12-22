@@ -420,7 +420,8 @@ class Compose(wiring.Component):
         progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
         open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
         is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is
-        ignored too: the scan never reaches it, the request would stay open for ever."""
+        ignored too: the scan never reaches it, the request would stay open for ever; it also clears the read pointer, so
+        no word of an older capture reads as valid afterwards."""
         # write lcd, read core; two banks (address bit 10), so that the buffer maps to two 1K x 9 block RAMs
         banks = [block_ram(5, 1024) for _ in range(2)]
         for k, mem in enumerate(banks):
@@ -451,6 +452,8 @@ class Compose(wiring.Component):
         m.d.comb += self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))
         with m.If(accept):
             m.d.sync += rd_ptr.eq(0)
+        with m.Elif(strobe & idle):                              # a start beyond the last pixel: ignored, nothing to read now
+            m.d.sync += rd_ptr.eq(SHOT_WORDS)                    # (a strobe while a request is open: idle = 0, nothing changes)
         with m.Elif(self.shot.pop & self.shot.valid):
             m.d.sync += rd_ptr.eq(rd_ptr + 1)
         reads = [read_port(mem, f"shot{k}_read") for k, mem in enumerate(banks)]

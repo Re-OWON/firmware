@@ -9,7 +9,7 @@ use core::ptr::addr_of_mut;
 use crate::{regs, Bus};
 
 /// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9], column 0}, then one
-/// span_data word per column; the port wraps column 299 to column 0 of the next lane of the group (0 -> 1 -> 2, 4 -> .. -> 7).
+/// span_data word per column; the port wraps column 299 to column 0 of the next lane of the group (0 -> 1 -> 2, 3 -> .. -> 6).
 #[inline(always)]
 pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<Item = u16>) {
     bus.set_ptr(regs::SPAN_PTR, (lane << 9) as u16);
