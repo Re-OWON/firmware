@@ -5,7 +5,9 @@
 # an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = test caps | product caps | caps=0):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
-#                    a refusal by one of TABLE_RULES prints "table check <rule>"
+#                    a refusal by one of TABLE_RULES prints "table check <rule>";
+#                    regrecords.check_records() accepts the typed structs of the blocks (name, width, sign, order of
+#                    every field), a refusal prints "record <block> settings"
 #   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `caps` also holds
 #                    the event bits and sources, the caps bits and the caps names of the product image
 #   field <name>     width and sign of the settings record fields the row feeds
@@ -34,6 +36,7 @@ from amaranth.sim import Simulator
 import sim_dff
 from hds307s import eg4, regmap_v3 as V
 from hds307s import facade as facade_mod
+from hds307s.regrecords import check_records
 
 assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_reg: check the cell model"
 sim_dff.install(eg4)
@@ -504,12 +507,17 @@ def field_checks(rows, bench):
 
 
 def table_check():
-    """regmap_v3.check() as a counted row; without a valid table no facade can be built"""
+    """regmap_v3.check() and regrecords.check_records() as one counted row; when one refuses, no facade can be built"""
     try:
         V.check()
     except AssertionError as e:
         rule = next((t for t in TABLE_RULES if t in str(e)), "")           # the label names the rule that refused
         chk(str(e) or "assertion", "accepted", ("table check " + rule).strip())
+        return False
+    try:
+        check_records()
+    except AssertionError as e:                                            # "<block> settings, field <n>: ..."
+        chk(str(e), "accepted", "record " + str(e).split(":")[0].split(",")[0])
         return False
     chk("accepted", "accepted", "table check")
     return True
