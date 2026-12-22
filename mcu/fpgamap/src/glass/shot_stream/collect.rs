@@ -49,7 +49,7 @@ pub fn parse_end(line: &[u8]) -> Option<End> {
 pub fn parse_abort(line: &[u8]) -> Option<(u32, Abort)> {
     let (mut w, row) = abort_words(line, b"SHOT")?;
     let name = w.next()?;
-    let why = [Abort::Host, Abort::Ready, Abort::Stale].into_iter().find(|a| a.name() == name)?;
+    let why = [Abort::Host, Abort::Ready].into_iter().find(|a| a.name() == name)?;
     w.next().is_none().then_some((row, why))
 }
 

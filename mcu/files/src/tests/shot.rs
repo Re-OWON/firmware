@@ -128,7 +128,7 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
     fsck_clean("after the retry", &d);
 }
 
-/// The outcome fields of the screenshot save (saved, busy past the lend deadline; ready0 is 0/0: no ready-0 handshake any more), as in the SAVE lines
+/// The outcome fields of the screenshot save (saved, busy past the lend deadline; no tail), as in the SAVE lines
 /// recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
 #[test]
 fn shot_save_reply_lines_recorded() {
@@ -137,11 +137,11 @@ fn shot_save_reply_lines_recorded() {
     without(&mut d, "IMAGE7.BMP");
     io.request(6, ro);
     let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10);
-    assert_eq!(save_fields(&o), "IMAGE7.BMP Saved ms 490 ready0 0/0");
+    assert_eq!(save_fields(&o), "IMAGE7.BMP Saved ms 490");
     let mut b = glass(Ready::Normal);
     without(&mut d, "IMAGE3.BMP");
     d.grants = Some(2);
     io.request(2, ro);
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 100);
-    assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300 ready0 0/0");
+    assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300");
 }

@@ -523,7 +523,7 @@ fn shot_stream_end_abort_and_sum() {
     assert_eq!(&b[..n], b"SHOT end rows 240 sum 12ab\r\n");
     assert_eq!(parse_end(&b[..n]), Some(End { rows: 240, sum: 0x12ab }));
     assert_eq!(parse_end(b"SHOT end rows 240 sum 12ab x"), None);
-    for (row, why, text) in [(17, Abort::Host, &b"SHOT abort 17 host\r\n"[..]), (0, Abort::Ready, b"SHOT abort 0 ready\r\n"), (240, Abort::Stale, b"SHOT abort 240 stale\r\n")] {
+    for (row, why, text) in [(17, Abort::Host, &b"SHOT abort 17 host\r\n"[..]), (0, Abort::Ready, b"SHOT abort 0 ready\r\n")] {
         let n = abort_line(row, why, &mut b);
         assert_eq!(&b[..n], text);
         assert_eq!(parse_abort(&b[..n]), Some((row as u32, why)));

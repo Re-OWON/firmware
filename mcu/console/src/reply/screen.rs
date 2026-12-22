@@ -13,10 +13,10 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> Action {
 }
 
 /// `SHOT match .. first ..` (fpgamap::glass::display::ShotCompare) as the record `%SHOT <match> <mismatch> <key> <timeouts> <prev> <next>
-/// <ready0 seen> <ready0 missed> <first: 0|1 x y got exp>`.
+/// <first: 0|1 x y got exp>`.
 pub fn shot(r: &fpgamap::glass::display::ShotCompare) -> Action {
     raw::rec("SHOT", |o| {
-        o.ws(&[r.matched, r.mismatched, r.key, r.ready_timeouts, r.shift_prev, r.shift_next, u32::from(r.ready0_seen), u32::from(r.ready0_missed)]);
+        o.ws(&[r.matched, r.mismatched, r.key, r.ready_timeouts, r.shift_prev, r.shift_next]);
         o.first4(r.first);
     })
 }
@@ -161,7 +161,7 @@ mod tests {
 
     fn compare(m: u32) -> fpgamap::glass::display::ShotCompare {
         fpgamap::glass::display::ShotCompare { matched: m, mismatched: m, key: m, ready_timeouts: m, shift_prev: m, shift_next: m,
-                                   first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)), ready0_seen: u16::MAX, ready0_missed: u16::MAX }
+                                   first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)) }
     }
 
     #[test]
@@ -179,11 +179,9 @@ mod tests {
     fn shot_text_and_worst_case() {
         let mut c = compare(5);
         c.first = None;
-        c.ready0_seen = 1;
-        c.ready0_missed = 0;
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 1 0 0 0 0 0 0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 0 0 0 0 0\r\n");
         c.first = Some((3, 4, 0xf800, 0x07e0));
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 1 0 1 3 4 f800 7e0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 5 5 5 1 3 4 f800 7e0\r\n");
         text(shot(&compare(u32::MAX)));
     }
 

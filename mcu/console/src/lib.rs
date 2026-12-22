@@ -321,11 +321,10 @@ pub enum ScreenCmd {
     /// `SHOT? [pace]`: capture the LCD composite (0x60..0x65) and compare it with the overlay frame;
     /// pace = extra microseconds between two 0x63 reads (read-pace diagnosis).
     ///
-    /// `SHOT? [us] (us <= 10)` -> `SHOT match <n> mismatch <n> key <n> timeouts <n> prev <n> next <n> ready0
-    ///     <seen>/<missed> [first x y got exp]` (display.rs: LCD read-back of regs 0x60..0x65, every non-key overlay
+    /// `SHOT? [us] (us <= 10)` -> `SHOT match <n> mismatch <n> key <n> timeouts <n> prev <n> next <n>
+    ///     [first x y got exp]` (display.rs: LCD read-back of regs 0x60..0x65, every non-key overlay
     ///     pixel vs its code's RGB565; key pixels = FPGA layers, not judged; us = wait between two 0x63 reads;
-    ///     prev/next = mismatches equal to the left/right neighbour's colour; ready0 = windows whose 0x64 ready 0 was
-    ///     seen / missed, missed = stuck or stale 0x64); `ERR SHOT? busy` while a flash screenshot save or a CSV save
+    ///     prev/next = mismatches equal to the left/right neighbour's colour); `ERR SHOT? busy` while a flash screenshot save or a CSV save
     ///     holds the read-out (readback_claim)
     Shot(u32),
     /// `XW <dset> <frames> [<seed>] [N|D]` (bus write timing test; D = DMA push, see XwMode): `frames` random overlay frames (codes 0..15) uploaded at

@@ -186,6 +186,6 @@ fn fsck_clean(what: &str, d: &Ram) {
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
         crate::SaveTail::Bytes(len) => std::format!("{} {} ms {} bytes {}", o.name, o.note, o.ms, len),
-        crate::SaveTail::Ready0 { seen, missed } => std::format!("{} {} ms {} ready0 {}/{}", o.name, o.note, o.ms, seen, missed),
+        crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note, o.ms),
     }
 }
