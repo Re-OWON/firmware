@@ -1,37 +1,104 @@
-# Shared by the block verify.sh (sourced; build host, cwd = hds307s/; after B, O, V, ABS are set): . fpga/verify/lib.sh
-[ -n "$GF_PREFLIGHT" ] || . toolchain/heavy_guard.sh   # review 2026-12-21-desktop-heavy-fable D4: block verify.sh = build host only
-# PY: the amaranth venv python, one definition (AMARANTH_PY overrides it for a local run).
-PY=${AMARANTH_PY:-$HOME/amaranth-venv/bin/python}
-VVP_ARGS=   # vvp plusargs of the next run_tb (a block sets it around its damage runs, e.g. gen +QUICK, frontend +short)
-# synf FILE: prints " synth=FAILED" when the quick synth in FILE never produced numbers (so LUT=0 can not read as a
-# PASS): "yosys FAILED", "YOSYS FORK: missing" (off gf) or no stat line (no "levels=") at all. Prints nothing when fine.
-synf() { if grep -q "yosys FAILED\|YOSYS FORK: missing" "$1" || ! grep -q "levels=" "$1"; then echo " synth=FAILED"; fi; }
-# run_tb TB OUT "SRCS" "ARGS" -> "ok bad" (empty when the compile failed or the tb printed no RESULT line):
-# iverilog TB + SRCS + the EG4 primitives (-I $O: the block's fields.vh; ARGS = extra iverilog args, e.g. a -P tb
-# parameter) into $O/OUT.vvp, vvp it (+ $VVP_ARGS) in $TB_CWD (default hds307s/; trigger's reference tb reads its vector
-# file from $O) into $O/OUT.log (stdbuf -oL: a timeout-cut run keeps its lines, TB-LOGBUF); the first 20 BAD lines go to stderr. The old binary is removed first: a damaged
-# netlist that does not compile must not rerun the previous binary (a stale binary would read as caught).
+# Shared by every fpga/verify/<block>/verify.sh. Run from the directory that holds fpga/ and toolchain/.
+#
+# A verify.sh sets B (block name), O (output directory) and V (its own directory), sources this file, emits the design and
+# defines two functions:
+#   dut VARIANT TREE DIR   emit the module under test of VARIANT from the package TREE/hds307s into DIR
+#   sim VARIANT DIR OUT    run the testbench of VARIANT on the files in DIR, log to $O/OUT.log, print "ok bad"
+#                          (print nothing when the run is void: compile error, timeout, no RESULT line)
+# It then calls `good VARIANT` (undamaged run), `damages` (damage.sh), `synth` and `verdict`. BASE is the directory of
+# generated files that each run starts from (default $O/full).
+#
+# From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per simulation),
+# GF_PREFLIGHT (set: vvp and yosys are stubs, only emits and compiles count).
+ABS=$PWD
+PY=${AMARANTH_PY:-python3}
+BASE=$O/full
+VVP_ARGS=   # vvp plusargs of run_tb
+export PYTHONDONTWRITEBYTECODE=1
+. fpga/verify/ivl.sh
+
+# void_log LOG: the reason why a simulation log is no result, or nothing
+void_log() {
+  if grep -q '^TIMEOUT' "$1"; then echo TIMEOUT; elif ! grep -q '^RESULT ok=[0-9]* bad=[0-9]*$' "$1"; then echo "no RESULT"; fi
+}
+
+# run_vvp BINARY OUT [ARGS]: simulate, print "ok bad"; a run cut by TB_TIMEOUT gets a TIMEOUT line in its log
+run_vvp() {
+  local bin=$ABS/$1 log=$ABS/$O/$2.log rc=0 why; shift 2
+  (cd "${TB_CWD:-.}" && timeout "${TB_TIMEOUT:-3600}" stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
+  [ $rc != 124 ] || echo "TIMEOUT after ${TB_TIMEOUT:-3600} s" >> "$log"
+  grep '^BAD\|^TIMEOUT' "$log" | head -20 >&2 || true
+  why=$(void_log "$log"); [ -z "$why" ] || { echo "void run ($log): $why" >&2; return 0; }
+  sed -n 's/^RESULT ok=\([0-9]*\) bad=\([0-9]*\)$/\1 \2/p' "$log" | tail -1
+}
+
+# run_tb TB OUT "SOURCES" ["IVERILOG ARGS"]: compile TB + SOURCES + the EG4 primitives (include directory $O), simulate
+# with $VVP_ARGS, print "ok bad". A failed compile runs nothing.
 run_tb() {
-  rm -f $O/$2.vvp; ivl -g2005 -I $O $4 -o $O/$2.vvp $1 $3 toolchain/sim/eg4_prims.v \
-    || { echo "BAD iverilog ($2: no RESULT = run void, damage not caught)" >&2; return; }
-  (cd "${TB_CWD:-.}" && stdbuf -oL vvp -n "$ABS/$O/$2.vvp" $VVP_ARGS > "$ABS/$O/$2.log"); grep BAD $O/$2.log | head -20 >&2 || true
-  sed -n 's/^RESULT ok=\([0-9]*\) bad=\([0-9]*\)$/\1 \2/p' $O/$2.log
+  # shellcheck disable=SC2086
+  ivl -g2005 $4 -I "$O" -o "$O/$2.vvp" "$1" $3 toolchain/sim/eg4_prims.v || { echo "void run ($2): iverilog failed" >&2; return 0; }
+  # shellcheck disable=SC2086
+  run_vvp "$O/$2.vvp" "$2" $VVP_ARGS
 }
-# simok OK BAD: true when the run produced a RESULT with ok > 0 and bad = 0.
+
+# simok OK BAD: at least one check ran and none failed
 simok() { [ -n "$1" ] && [ "$1" -gt 0 ] 2> /dev/null && [ "$2" = 0 ]; }
-# synth DIR MOD...: the quick synth (toolchain/nextpnr_eg4/probe.sh) of the emitted DIR -> $O/synth.txt (and the log);
-# sets S (its text), SYNF (synf), LUT FF BRAM B32K MULT (cell sums) and DEPTH (the levels= values, comma-joined).
-synth() {
-  bash toolchain/nextpnr_eg4/probe.sh "$@" | tee $O/synth.txt
-  S=$(cat $O/synth.txt); SYNF=$(synf $O/synth.txt)   # a failed quick synth must not read as 0 cells
-  LUT=$(cnt LUT); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
-  DEPTH=$(echo "$S" | grep -o "levels=[0-9-]*" | cut -d= -f2 | paste -sd,)
+
+# expect_checks NAME OK BAD: print "ok bad"; the checks run must equal the number in checks.tsv (NAME TAB number). A
+# difference is one more bad: a testbench row was skipped, or rows were added and the table needs the new number.
+expect_checks() {
+  local want ok=$2 bad=$3
+  want=$(awk -F'\t' -v n="$1" '$1 == n {print $2}' "$V/checks.tsv")
+  if [ -n "$ok" ] && [ "$((ok + bad))" != "$want" ]; then
+    echo "BAD rows run: $1 has $((ok + bad)) checks, $V/checks.tsv expects ${want:-no number for it}" >&2; bad=$((bad + 1))
+  fi
+  echo "$ok $bad"
 }
+
+# good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void). It takes the same way as a damage run:
+# an unchanged copy of the package is emitted and simulated.
+GOOD=" "
+good() {
+  local d=$O/good_$1 r=$O/good_$1.result t
+  case $GOOD in *" $1 "*) ;; *)
+    GOOD="$GOOD$1 "; : > "$r"; mkdir -p "$d"; cp -r "$BASE/." "$d/"
+    t=$(mktemp -d "$O/src.XXXXXX"); cp -r fpga/hds307s "$t/"
+    if dut "$1" "$t" "$d" > "$O/good_$1.emit" 2>&1; then
+      OK=; BAD=; read -r OK BAD <<< "$(sim "$1" "$d" "good_$1")" || true
+      expect_checks "$1" "$OK" "$BAD" > "$r"
+    else
+      cat "$O/good_$1.emit"; echo "undamaged $1: emit failed"
+    fi
+    read -r OK BAD < "$r" || true
+    echo "undamaged $1: ok=${OK:-none} bad=${BAD:-none}"
+    [ ! -f "$O/good_$1.log" ] || grep '^INFO' "$O/good_$1.log" | head -40 || true ;;
+  esac
+  OK=; BAD=; read -r OK BAD < "$r" || true
+}
+
+# synth DIR MODULE...: quick synthesis (toolchain/nextpnr_eg4/probe.sh) of the emitted DIR; sets LUT FF BRAM B32K MULT
+# (cell sums), DEPTH (logic levels per module) and SYNF (not empty: no usable numbers)
+synth() {
+  quick_synth "$O/synth.txt" "$@"; SYNF=$(synf "$O/synth.txt"); S=$(cat "$O/synth.txt")
+  LUT=$(cnt LUT); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
+  DEPTH=$(echo "$S" | grep -o "levels=[0-9-]*" | cut -d= -f2 | paste -sd,) || true
+}
+# quick_synth FILE DIR MODULE...: the cell counts to FILE. Uses the pinned yosys build when it is there, else yosys from PATH.
+quick_synth() {
+  local out=$1; shift
+  if [ ! -x toolchain/ext/yosys-fork/result/bin/yosys ] && [ -z "${YOSYS_FORK_BIN:-}" ] && command -v yosys > /dev/null; then
+    YOSYS_FORK_BIN=$(command -v yosys); export YOSYS_FORK_BIN
+  fi
+  bash toolchain/nextpnr_eg4/probe.sh "$@" | tee "$out"
+}
+synf() { if grep -q "yosys FAILED\|YOSYS FORK: missing" "$1" || ! grep -q "levels=" "$1"; then echo " synth=FAILED"; fi; }
 cnt() { echo "$S" | grep -oE "[A-Za-z0-9_\$]*($1)[A-Za-z0-9_\$]*=[0-9]+" | awk -F= '{s+=$2} END{print s+0}'; }
-# verdict R "FIELDS": the last line of a block verify.sh (format: fpga/verify/README.md; parsed by toolchain/gate.sh):
-# VERDICT <B> <R> FIELDS LUT=.. FF=.. BRAM=.. B32K=.. MULT=.. depth=..[ synth=FAILED]; a failed quick synth makes the
-# run void, never a PASS (R -> FAIL-synth). Call synth first.
+
+# verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; toolchain/gate.sh reads it) and end the
+# script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth.
 verdict() {
   local r=$1; [ -z "$SYNF" ] || r=FAIL-synth
   echo "VERDICT $B $r $2 LUT=$LUT FF=$FF BRAM=$BRAM B32K=$B32K MULT=$MULT depth=$DEPTH$SYNF"
+  [ "$r" = PASS ] || exit 1
+  exit 0
 }
