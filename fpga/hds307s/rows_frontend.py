@@ -24,13 +24,13 @@ ROWS = [
              "ends at the element's sample instant; interval < 2^k: the whole interval, same shift); packed "
              "SINGLE: lanes = group-a means of intervals n, n + 1; k is ignored in PEAK; trigger and stats see "
              "the plain samples for every k; the MCU writes k = min(floor(log2(interval in clocks)), 15) in HiRes "
-             "and 0 otherwise: 2^k > interval is never written; write-only, reads 0; CHANGE S4-7 D2: new field "
+             "and 0 otherwise: 2^k > interval is never written; write-only, reads 0; new field "
              "[4:1] (map_rev 9; before: [0] only, bits [4:1] ignored) and caps [13] hires (an image without it "
-             "has no [4:1] function, the MCU never writes k > 0 there); [7:5] acq_lp = k 0..4 (caps [2] acq_lp, "
-             "NI10 D5; 5..7 act as 4): k != 0 passes the corrected samples through two cascaded 2^k-sample "
+             "has no [4:1] function, the MCU never writes k > 0 there); [7:5] acq_lp = k 0..4 (caps [2] acq_lp; "
+             "5..7 act as 4): k != 0 passes the corrected samples through two cascaded 2^k-sample "
              "boxcars, rounded, before the trigger tap and the element former (SINGLE: over the 250 MSa/s a/b "
              "sequence, DUAL: per channel), so trigger, stats and record see the filtered samples and shift by the "
-             "same 8 clocks + 2^k - 1 samples; k = 0 = off (the ni9 path); CHANGE NI10 D5: new field [7:5] "
+             "same 8 clocks + 2^k - 1 samples; k = 0 = off (the unfiltered path); new field [7:5] "
              "(before: ignored)")),
     Row(0x24, "adc_ofs_a", "W", 8,
         signed=True, sinks=(setting("frontend", "adc_ofs_a", pos=5),),

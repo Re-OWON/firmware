@@ -12,8 +12,8 @@ ROWS = [
     Row(0x41, "fe_ch1", "W", 7,
         fields=FE_FIELDS, sinks=(setting("frontend", "fe_ch1", pos=3), setting("fectl", "fe_ch1", pos=1)),
         doc=("[1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code "
-             "1/0/2, ../docs/10 0x29 row, FW 0x08012A54; setting names DC/AC/Ground by menu order, docs/28: "
-             "HYPOTHESIS until TODO COUPLING-AC-UNIT), [2] attenuator relay, [3] bandwidth limit, [6:4] gain "
+             "1/0/2, ../docs/10; setting names DC/AC/Ground by menu order, docs/28: "
+             "HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain "
              "code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware "
              "always writes a channel's front end at once and all fields apply immediately (docs/40)")),
     Row(0x42, "fe_ch2", "W", 7,

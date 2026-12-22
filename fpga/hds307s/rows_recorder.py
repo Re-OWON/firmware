@@ -34,7 +34,7 @@ ROWS = [
              "read on after a new take")),
     Row(0x16, "pre_len_lo", "W", 16,
         group="pre_len", apply="row", sinks=(setting("recorder", "pre_len", pos=3),),
-        doc=("32-bit pre-trigger length (COMMIT group). MCU: N/2 + 15 + split (H-POS-RANGE D2, `Acq::split`: "
+        doc=("32-bit pre-trigger length (COMMIT group). MCU: N/2 + 15 + split (`Acq::split`: "
              "0 inside the window's pan range, the h-pos excess beyond it)")),
     Row(0x17, "pre_len_hi", "W", 16,
         group="pre_len", apply="row", sinks=(setting("recorder", "pre_len", pos=3, word=1),),
@@ -52,7 +52,7 @@ ROWS = [
              "store) only when it does not fit one 32 KB slot: DUAL > 16384 elements, SINGLE > 32768 samples, "
              "PEAK > 16384 samples (map_rev 6; an exact fit is a slot record). 0 in SINGLE or PEAK = 65536 "
              "samples = deep (map_rev 3); 0 in DUAL is not deep")),
-    # segmented memory (S4-6 D1/D4, map_rev 8): no caps name (an APPLY row is never caps-gated, check()); caps [7]
+    # segmented memory (map_rev 8): no caps name (an APPLY row is never caps-gated, check()); caps [7]
     # segments only announces it
     Row(0x1B, "seg_log2", "W", 3,
         apply="row", sinks=(setting("recorder", "seg_log2", pos=11),),

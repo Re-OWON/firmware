@@ -132,7 +132,7 @@ for (_b, _f), (_p, _w, _s) in sorted(_fields("R", None).items(), key=lambda kv: 
     STATUS_FIELDS[_f] = (_b, _rows, _s.lsb, _s.width, any(r.signed for r in ROWS if r.addr in _rows))
 del _r, _b, _f, _p, _w, _s, _rows
 # the facade connections of each block, derived from the sinks (facade.py builds its per-block ports from them, top.py
-# wires each block by them; no hand list, PROCESS-CUT D3): SETTINGS_SINKS = blocks with a settings record (NATIVE),
+# wires each block by them; no hand list): SETTINGS_SINKS = blocks with a settings record (NATIVE),
 # COMMAND_SINKS = blocks with a `cmd` port (the S row sinks + APPLY_COMMAND_SINKS), STATUS_SOURCES = blocks with a
 # status record (STATUS_FIELDS, the block EVENT_SOURCES). Block "top" = clocks.py (chip.py connects it): its settings and
 # commands leave the core through Top.top_settings / Top.cmd, not a block port.

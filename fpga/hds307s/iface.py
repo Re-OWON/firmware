@@ -97,7 +97,7 @@ SlotPort = wiring.Signature({
                                     # checked by tb_recorder (record numbering, no DONE in a held slot); synthesis
                                     # drops them in the chip (IFACE-DEAD-BITS)
     "single_hold": In(1),           # SINGLE sweep held after its record: no newer record comes until the re-arm (registered;
-                                    # readout hold = ~run or single_hold, docs/46 §4 register 0x12); also a finished or
+                                    # readout hold = ~run or single_hold, docs/46 §4 row `run`); also a finished or
                                     # stopped segment sequence (S4-6)
     # segmented memory (S4-6 D3, docs/34): seg_sel = the segment a hold take (TAKE_DONE_ELSE_FILLING) wants in segment
     # mode (host: v3 0x53; xy: 0); one clock after ack (as info): seg_log2 = the taken record's segment layout n (0 = a slot / deep record),
