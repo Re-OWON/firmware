@@ -118,7 +118,7 @@ interpolates (the unused interpolation mode is removed).
   event gen_jump). Sinks write a dual-clock RAM whose write port is in `core`;
   no stream crosses a domain as data. Phase clear etc. are events, never level hand-overs.
 - **Other domains:** the facade hands every block its settings in `core`; a block with a second clock (compose: `lcd`)
-  runs the hand-over inside. `cdc.handover_words`: a toggle hand-over, word by word: the sender puts a word and its index on
+  runs the hand-over inside. `cdc.handover_words`: a toggle hand-over of one 16-bit word: the sender puts the word on
   a held bus and flips `req`; the receiver writes its copy and flips `ack`. The bus has no synchroniser; it must arrive
   within 2 periods of the receiving clock after the request (308 ns for `lcd`), checked on the routed design by
   `fpga/verify/chip/cross_bound.py`. A single event crosses with `cdc.pulse_to` (`ps`: the phase stepper, docs/43).
