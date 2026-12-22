@@ -58,12 +58,12 @@ facade.py	wr.eq(sample_at[-1])]	wr.eq(we_start)]	v3	stream row 0x01: stream data
 # A change of ROWS replaces the anchor line of regmap_v3.py (the indexes are derived right after it).
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(addr=next(q.addr for q in ROWS if q.name == "offset_ch1")) if r.name == "offset_ch2" else r for r in ROWS]	rows	table check duplicate row address
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(name="offset_ch1") if r.name == "offset_ch2" else r for r in ROWS]	rows	table check duplicate row name
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=tuple(s._replace(word=0) for s in r.sinks)) if r.name == "gen_burst_period_hi" else r for r in ROWS]	rows	table check not 0..n-1
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_swap = {"gen_burst_period_lo": 0x8C, "gen_burst_period_hi": 0x8B}; ROWS[:] = [r._replace(addr=_swap.get(r.name, r.addr)) for r in ROWS]	rows	map gen_burst_period_lo
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gain_a": "gain_b", "gain_b": "gain_a"}; ROWS[:] = [r._replace(sinks=next(q.sinks for q in ROWS if q.name == _other.get(r.name, r.name))) for r in ROWS]	rows	product write gain_a
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gen_burst_period_lo": 1, "gen_burst_period_hi": 0}; ROWS[:] = [r._replace(sinks=tuple(s._replace(word=_other[r.name]) for s in r.sinks)) if r.name in _other else r for r in ROWS]	rows	table check not adjacent
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(width=r.width - 1) if r.name == "gen_offset" else r for r in ROWS]	rows	record gen settings
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(signed=False) if r.name == "gen_offset" else r for r in ROWS]	rows	record gen settings
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	record xy settings
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(addr=0x8E) if r.name == "gen_burst_period_hi" else r for r in ROWS if r.addr != 0x8E]	rows	table check not adjacent
+gen.py	gen_offset: signed(14)	gen_offset: signed(13)	rows	map gen_offset
+gen.py	gen_offset: signed(14)	gen_offset: 14	rows	map gen_offset
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	table check no row carries
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row") if r.name == "gen_gain" else r for r in ROWS]	rows	map gen_gain
 facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	rows	product power-up run
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
@@ -73,7 +73,8 @@ facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F
 facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	product read unmapped_0x9c
 facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write gen_phase_lo
 eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
-regmap_v3.py	EVENTS = {"record_done": 0, "span_swap": 2,	EVENTS = {"record_done": 2, "span_swap": 0,	rows	map events
+rows_base.py	event("compose", "span_swap", lsb=2)	event("compose", "span_swap", lsb=1)	rows	map events
+rows_base.py	status("trigger", "trig_wait", lsb=2)	status("trigger", "trig_wait", lsb=3)	rows	map status
 regmap_v3.py	"product": 1, "debug": 2	"product": 2, "debug": 1	rows	map image_kind
 facade.py	rm.IMAGE_KINDS[kind], build	rm.IMAGE_KINDS["product"], build	rows	debug read image_kind
-rows_unit_test.py	"ut_rev", "R", 16, images=("unit",)	"ut_rev", "R", 16, images=("units",)	rows	table check unknown image kind
+rows_unit_test.py	"ut_rev", "R", images=("unit",)	"ut_rev", "R", images=("units",)	rows	table check unknown image kind

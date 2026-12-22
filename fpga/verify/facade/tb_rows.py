@@ -6,8 +6,8 @@
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
 #                    a refusal by one of TABLE_RULES prints "table check <rule>"
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `image_kind` also holds
-#                    the event bits and sources, the value of every image kind
+#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `image_kind` also holds the value
+#                    of every image kind
 #   field <name>     width and sign of the settings record fields the row feeds
 #   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or event
 #   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
@@ -43,7 +43,7 @@ COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
-TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent",
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent", "no row carries",
                "unknown image kind")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
@@ -64,22 +64,39 @@ def chk(got, exp, what, detail=""):
 
 # ---- the table by row name -------------------------------------------------------------------------------------------
 def row_fields(r):
-    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the events row lists every event bit as
-    name:bit:block.signal, the image_kind row every image kind as name:value (these numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
-    this cell notices a change of them)"""
-    if r.name == "events":
-        return " ".join("%s:%d:%s" % (n, V.EVENTS[n], ".".join(V.EVENT_SOURCES[n])) for n in sorted(V.EVENTS, key=V.EVENTS.get))
+    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
+    name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
+    a change of them)"""
     if r.name == "image_kind":
         return " ".join("%s:%d" % kv for kv in V.IMAGE_KINDS.items())
     return " ".join("%s:%d:%d" % f for f in r.fields) or "-"
 
 
+def field_shape(row, sink):
+    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock event made there"""
+    role = "Settings" if row.kind == "W" else "Status"
+    return (1, False) if sink.block == "facade" else V.struct_of(sink.block, role)[sink.field]
+
+
+def sink_text(row, sink):
+    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries, counted in addresses from
+    the field's lowest row; width = all bits of the field in the struct of its block; 0:0:0 = no field, the block takes
+    the row itself"""
+    word = width = 0
+    if sink.field:
+        word = row.addr - min(q.addr for q in V.ROWS if q.kind == row.kind
+                              for s in q.sinks if (s.block, s.field) == (sink.block, sink.field))
+        width, _ = field_shape(row, sink)
+    return "%s.%s:%d:%d:%d" % (sink.block, sink.field, word, sink.lsb, width)
+
+
 def table_rows():
-    """regmap_v3.ROWS as text cells: {name: {column: text}}; sinks = block.field:word:lsb:width"""
+    """regmap_v3.ROWS as text cells: {name: {column: text}}"""
     out = {}
     for r in V.ROWS:
-        cells = (r.name, r.kind, r.width, int(r.signed), r.group or "-", r.apply or "-",
-                 " ".join("%s.%s:%d:%d:%d" % (s.block, s.field, s.word, s.lsb, s.width) for s in r.sinks) or "-",
+        signed = r.signed or any(field_shape(r, s)[1] for s in r.sinks if s.field)
+        cells = (r.name, r.kind, r.width, int(signed), r.group or "-", r.apply or "-",
+                 " ".join(sink_text(r, s) for s in r.sinks) or "-",
                  row_fields(r))
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
     return out
@@ -227,14 +244,12 @@ class Bench:
         self.stream_data_at = self.stream_addr_at + len(dut.wstream.addr)
         self.stream_width = (len(dut.wstream.addr), len(dut.wstream.data))
         m.d.comb += [self.settings.eq(Cat(*settings)), self.outputs.eq(Cat(*ports))]
-        # row -> [(lsb in self.settings, width, block.field)], word positions from the widths in rows.tsv
+        # row -> [(lsb in self.settings, width, block.field)]: every row below the highest word carries 16 bits
         self.places = {}
         for r in rows.values():
             for s in r.settings:
-                below = sum(q.width for q in rows.values() for t in q.settings
-                            if (t.block, t.field) == (s.block, s.field) and t.word < s.word)
                 if (s.block, s.field) in self.fields:
-                    self.places.setdefault(r.name, []).append((self.fields[s.block, s.field][0] + below, r.width,
+                    self.places.setdefault(r.name, []).append((self.fields[s.block, s.field][0] + 16 * s.word, r.width,
                                                                "%s.%s" % (s.block, s.field)))
 
     def run(self, *steps):
@@ -494,8 +509,7 @@ def field_checks(rows, bench):
         for s in r.settings:
             what, name = "field " + r.name, "%s.%s" % (s.block, s.field)
             place = bench.fields.get((s.block, s.field))
-            width = sum(q.width for q in rows.values() for t in q.settings if (t.block, t.field) == (s.block, s.field))
-            chk(place and place[1], width, what, name + " width")
+            chk(place and place[1], s.width, what, name + " width")
             if place:
                 shape = Value.cast(getattr(getattr(bench.dut, s.block + "_settings"), s.field)).shape()
                 chk(shape.signed, r.signed, what, name + " signed")
