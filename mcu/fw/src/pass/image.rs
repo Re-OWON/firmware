@@ -31,11 +31,12 @@ pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 
     ui::screen::overlay_kind(about.open, || image_note(image)).code()
 }
 
-/// The screenshot read-back 0xA0-0xA5 exists on the loaded image (caps [11]; a foreign-map image keeps its own).
+/// The screenshot read-back (`shot_*` rows) exists on the loaded image (caps [11]); false on an image that is not this
+/// fw's (no caps word: the addresses may be other rows there).
 // Cold (console / save key path): own section.
 #[inline(never)]
 pub(crate) fn shot_readback(image: &fpgamap::image::Loaded) -> bool {
-    image.caps.map_or(true, fpgamap::image::shot_readback)
+    image.caps.is_some_and(fpgamap::image::shot_readback)
 }
 
 /// The reply of a read-back path on an image without the screenshot buffer (product image, caps [11] clear).
@@ -70,15 +71,13 @@ pub(crate) fn trig_types_menu(image: &fpgamap::image::Loaded, app: &mut app::com
         image.caps.is_none() || image.has(caps::TRIG_TYPES),
         // Caps[14] trig_serial (a foreign-map image has no serial rows)
         image.has(caps::TRIG_SERIAL),
-        // Caps[3] trig_serial2 (serial engine v2 rows 0x90, 0xDA-0xDF)
+        // Caps[3] trig_serial2 (serial engine v2 rows ser_cfg2, ser_pattern_1..3, ser_mask_1..3)
         image.has(caps::TRIG_SERIAL2),
         // Caps[13] hires (a foreign-map image has no hires field)
         image.has(caps::HIRES),
         // Caps[2] acq_lp (the low-pass in row 0x23 [7:5]; a foreign-map image has none)
         image.has(caps::ACQ_LP),
     );
-    // Row 0x90 [9] resync / [10] slide exist from map_rev 12 (ni11: CAN resync, UART pair slide)
-    app.set_serial_rev12(image.map_rev >= 12);
 }
 
 /// The generator modulation follows the loaded image's caps bit gen_mod (a foreign-map image has no caps word

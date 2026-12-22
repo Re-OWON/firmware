@@ -39,7 +39,7 @@ pub struct Setup {
     /// bytes, settings VERSION 5).
     pub trig_qual: TrigQual,
     /// HOR XY mode: the FPGA xy block plots CH1 (X, right) against CH2 (Y, up) over the whole record
-    /// (register 0x60 xy_on). Not in the settings record: it follows the saved menu value (apply_menu).
+    /// (register 0xD0 xy_on). Not in the settings record: it follows the saved menu value (apply_menu).
     pub xy: bool,
     /// Acquisition mode in effect: the menu value with XY and the FFT view off (apply_menu: Sample
     /// there); not in the settings record (it follows the saved menu value, as `xy`). One field for Peak and HiRes: the
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
         assert_eq!(serial_setup(uart & !2).trig_channel(), 0);
         // one home: the channel is the one the register writer puts in the source row
-        assert_eq!(crate::serial_rows::trigger_rows(i2c, SerialValue::default(), true, false).source_ch2, serial_setup(i2c).trig_channel() == 1);
+        assert_eq!(crate::serial_rows::trigger_rows(i2c, SerialValue::default(), true).source_ch2, serial_setup(i2c).trig_channel() == 1);
     }
 
     /// Every other trigger type keeps the Source item's channel, whatever the decode options say.

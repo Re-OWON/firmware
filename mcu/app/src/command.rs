@@ -391,11 +391,6 @@ impl App {
         self.settings.set_acq_lp(acq_lp);
     }
 
-    /// The loaded image's map_rev is >= 12 (fw image load): the serial rows use ser_cfg2 [9] resync / [10] slide.
-    pub fn set_serial_rev12(&mut self, on: bool) {
-        self.settings.set_serial_rev12(on);
-    }
-
     /// The loaded image's 3-span lane-1 owner capability (fw image load, `span3_caps`).
     pub fn set_span3(&mut self, on: bool) {
         self.settings.set_span3(on);

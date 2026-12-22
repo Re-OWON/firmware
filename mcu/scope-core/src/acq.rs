@@ -652,7 +652,7 @@ pub enum TrigKind {
     Slope = 4,
     /// Rising slope: the signal leaves the band; falling: it enters it (time ignored).
     Window = 5,
-    /// Serial pattern trigger (row 0x3F value 6; 7 stays edge): rows 0xAE / 0xAF / 0xCE, `TrigQual::serial`.
+    /// Serial pattern trigger (row 0x3F value 6; 7 stays edge): rows 0x40 / 0x44 / 0x48, `TrigQual::serial`.
     Serial = 6,
 }
 
@@ -697,7 +697,7 @@ pub struct TrigQual {
 /// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven copies of Setup, so a
 /// wider field type would grow it): bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30 data on, 31..39
 /// the data byte, 39..41 R/W (0 either, 1 write, 2 read), 41 the image has engine v2 (caps [3]), 42..58 the Measure >
-/// Decode options (decode_menu, packed), 58 the image is map_rev >= 12 (ser_cfg2 [9] resync, [10] slide). A change of any of them in Mode Serial changes the Setup = a restart that
+/// Decode options (decode_menu, packed). A change of any of them in Mode Serial changes the Setup = a restart that
 /// rewrites the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct SerialWord(pub [u8; 8]);
@@ -710,7 +710,6 @@ const SW_DATA: u32 = 31;
 const SW_RW: u32 = 39;
 const SW_V2: u32 = 41;
 const SW_OPTS: u32 = 42;
-const SW_REV12: u32 = 58;
 
 impl SerialWord {
     pub const ZERO: Self = Self([0; 8]);
@@ -757,17 +756,6 @@ impl SerialWord {
     pub const fn v2(&self) -> bool {
         self.bits() >> SW_V2 & 1 != 0
     }
-
-    /// The image has map_rev >= 12 (row 0x90 [9] resync, [10] slide).
-    pub const fn rev12(&self) -> bool {
-        self.bits() >> SW_REV12 & 1 != 0
-    }
-
-    /// The word with the map_rev >= 12 flag set to `on`.
-    pub const fn with_rev12(self, on: bool) -> Self {
-        let w = self.bits() & !(1 << SW_REV12) | (on as u64) << SW_REV12;
-        Self(w.to_le_bytes())
-    }
 }
 
 impl TrigQual {
@@ -789,12 +777,6 @@ impl TrigQual {
     /// The qualifier with the serial value, decode options and engine v2 flag set.
     pub const fn with_serial(mut self, v: SerialValue, opts: u16, v2: bool) -> Self {
         self.serial_word = SerialWord::new(v, opts, v2);
-        self
-    }
-
-    /// The qualifier with the image's map_rev >= 12 flag set (`SerialWord::with_rev12`).
-    pub const fn with_serial_rev12(mut self, on: bool) -> Self {
-        self.serial_word = self.serial_word.with_rev12(on);
         self
     }
 }

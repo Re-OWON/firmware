@@ -317,7 +317,7 @@ pub struct UserSettings {
     /// Measure > Bode (frequency response): Start (bits 0..2, `bode::START_HZ` index), Stop (bits 3..5,
     /// `bode::STOP_HZ`), Points (bits 6..7, `bode::POINTS`); runtime only (not saved).
     bode: u8,
-    /// Image caps flags and the On fail choice (`ON_FAIL_BIT`), runtime only (not saved): bit 0 `NO_ACQ_LP`, bit 1 `NO_TRIG_SERIAL2`, bit 3 `NO_SERIAL_REV12`.
+    /// Image caps flags and the On fail choice (`ON_FAIL_BIT`), runtime only (not saved): bit 0 `NO_ACQ_LP`, bit 1 `NO_TRIG_SERIAL2`.
     image_bits: u8,
 }
 
@@ -346,9 +346,6 @@ const NO_ACQ_LP: u8 = 1;
 /// extended ID / data byte, UART byte 2, I2C data byte; the CAN rows use the destuffed layout). Clear until the fw
 /// reads the caps word.
 const NO_TRIG_SERIAL2: u8 = 1 << 1;
-/// Bit 3 of `UserSettings::image_bits` = the loaded image's map_rev is below 12 (row 0x90 has no [9] resync / [10] slide:
-/// the serial rows keep the destuff-only CAN layout and the K = F UART pair). Clear until the fw reads map_rev.
-const NO_SERIAL_REV12: u8 = 1 << 3;
 /// Bit 6 of `UserSettings::panel_bits` = the loaded image lacks caps bit 14 `trig_serial` (Mode Serial is
 /// refused). Clear until the fw reads the caps word.
 const NO_TRIG_SERIAL: u8 = 1 << 6;
@@ -604,15 +601,6 @@ impl UserSettings {
         self.image_bits & NO_TRIG_SERIAL2 == 0
     }
 
-    /// The loaded image's map_rev is >= 12 (ser_cfg2 [9] resync, [10] slide); true until the fw reads map_rev.
-    pub fn serial_rev12(&self) -> bool {
-        self.image_bits & NO_SERIAL_REV12 == 0
-    }
-
-    pub fn set_serial_rev12(&mut self, on: bool) {
-        self.image_bits = if on { self.image_bits & !NO_SERIAL_REV12 } else { self.image_bits | NO_SERIAL_REV12 };
-    }
-
     pub fn set_trig_serial2(&mut self, on: bool) {
         self.image_bits = if on { self.image_bits & !NO_TRIG_SERIAL2 } else { self.image_bits | NO_TRIG_SERIAL2 };
         coerce_hires(self);
@@ -772,7 +760,7 @@ impl UserSettings {
                     _ => None,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, self.decode, self.trig_serial2()).with_serial_rev12(self.serial_rev12());
+            c.trig_qual = c.trig_qual.with_serial(v, self.decode, self.trig_serial2());
         }
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();
