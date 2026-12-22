@@ -257,10 +257,11 @@ def selftest(tmp):
     out.append(none("rp", "row_ref_ptr", [0x00, 0x10]))
     out.append(not none("rp_none", "row_ref_ptr", [0x00, 0x00]))                              # overrun of a REF lane not wired
     # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3
-    stv = [0, 16, 0x80, 0, 0, 15, 0x78, 3]
+    stv = [16, 0, 0, 0x80, 15, 0, 3, 0x78]                                                    # low word first
     out.append(none("st", "row_stats", stv))
+    out.append(not none("st_order", "row_stats", [0, 16, 0x80, 0, 0, 15, 0x78, 3]))           # high word first
     out.append(not none("st_zero", "row_stats", [0] * 8))                                     # counter dead
-    out.append(not none("st_ticks", "row_stats", stv[:7] + [0x400]))                           # ticks off by 1024
+    out.append(not none("st_ticks", "row_stats", stv[:6] + [0x403, 0x78]))                     # ticks off by 1024
     # row_take_short (none_rows TAKESHORT; list pre_len 0x400f, post_len 0x4011, reload 249): cut record = need 16423
     # (recorder.py:93 need) + 1000 waiting elements (< one ramp period 2^19 / 250 = 2098, replay.py RAMP) + 8000
     # written after the trigger: take_len 25423 (recorder.py:301 live.length = count), take_short = post 16408 - 8000

@@ -180,9 +180,13 @@ def merge_judge(d):
     for k, tl in enumerate(lanes(t) for t in d["takes"]):
         ph = merge_phase(tl[0])
         v = tl[0][ph:]
+        # b - a has two groups: pairs inside one ramp period and pairs whose b sample has wrapped. Each group is judged
+        # against its own median (one median over both can fall on the edge value of a group: depends on the window start)
         ab = [b - a for a, b in zip(v[0::2], v[1::2])]
-        med = statistics.median(ab)
-        nb = sum(1 for x in ab if 2 < abs(x - med) < span(tl[0]) / 2)
+        half = span(tl[0]) / 2
+        groups = [g for g in ([x for x in ab if abs(x) <= half], [x for x in ab if abs(x) > half]) if g]
+        med = statistics.median(groups[0]) if groups else 0
+        nb = sum(1 for g, m in [(g, statistics.median(g)) for g in groups] for x in g if abs(x - m) > 2)
         if tl[0] != tl[1] or nb or not bofs:
             bad.append("t%d lanes equal %s, phase %d, b-a median %s, off %d" % (k, tl[0] == tl[1], ph, med, nb))
         good.append("t%d phase %d b-a median %s" % (k, ph, med))
@@ -1015,8 +1019,8 @@ def none_rows(name, d):
         got, ok = [], True
         for ch in (0, 1):
             h = rd[4 * ch:4 * ch + 4]
-            events = (h[0] << 16 | h[1]) & ((1 << 26) - 1)
-            ticks = (h[2] << 16 | h[3]) & ((1 << 27) - 1)
+            events = (h[1] << 16 | h[0]) & ((1 << 26) - 1)       # low word first (docs/46)
+            ticks = (h[3] << 16 | h[2]) & ((1 << 27) - 1)
             ok = ok and events in (want - 1, want) and abs(ticks - events * per) <= tol
             got.append("ch%d events %d ticks %d" % (ch + 1, events, ticks))
         row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
