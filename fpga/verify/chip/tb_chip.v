@@ -469,38 +469,73 @@ module tb;
 `ifndef UT
   // ---- LCD pads, sampled at the falling pixel clock edge. The pad order of RGB565 bit 0 .. 15 is typed here: B0..B4 =
   // lcd_3 lcd_4 lcd_8 lcd_7 lcd_14, G0..G5 = lcd_15 lcd_17 lcd_16 lcd_0 lcd_19 lcd_2, R0..R4 = lcd_1 lcd_6 lcd_10 lcd_5 lcd_9;
-  // hsync lcd_12, vsync lcd_11, data enable lcd_13 (docs/09). The frame of the graticule is drawn in 0x4A69; its top edge is
-  // a run of 302 pixels in a line.
+  // hsync lcd_12, vsync lcd_11, data enable lcd_13 (docs/43, pin table). The frame of the graticule is drawn in 0x4A69; its top edge is
+  // a run of 302 pixels in a line. Every line is judged (hsync period and width, 320 pixels of data enable); on the RTL
+  // the pad colour must equal the core colour at every pixel of the picture.
   wire [15:0] lcd_rgb = {lcd_pad[9], lcd_pad[5], lcd_pad[10], lcd_pad[6], lcd_pad[1], lcd_pad[2], lcd_pad[19], lcd_pad[0],
                          lcd_pad[16], lcd_pad[17], lcd_pad[15], lcd_pad[14], lcd_pad[7], lcd_pad[8], lcd_pad[4], lcd_pad[3]};
   wire lcd_hs = lcd_pad[12], lcd_vs = lcd_pad[11], lcd_de = lcd_pad[13];
   integer lcd_pix = 0, lcd_run = 0, lcd_run_max = 0, lcd_hs_low = 0, lcd_hs_len = 0, lcd_hs_t = 0, lcd_hs_period = 0;
-  integer lcd_de_run = 0, lcd_de_bad = 0, lcd_vs_cnt = 0, lcd_vs_len = 0;
+  integer lcd_hs_bad = 0, lcd_hs_lines = 0, lcd_core_bad = 0;
+  integer lcd_de_run = 0, lcd_de_bad = 0, lcd_de_lines = 0, lcd_vs_cnt = 0, lcd_vs_len = 0;
   reg lcd_hs_q = 1, lcd_de_q = 0, lcd_vs_q = 1;
+  reg [15:0] lcd_seen1 = 16'h0000, lcd_seen0 = 16'h0000;       // colour bits seen at 1 / at 0 on a pixel of the picture
   always @(negedge lcd_pclk) begin
     lcd_pix = lcd_pix + 1;
     if (lcd_de === 1'b1 && lcd_rgb === 16'h4A69) begin
       lcd_run = lcd_run + 1; if (lcd_run > lcd_run_max) lcd_run_max = lcd_run;
     end else lcd_run = 0;
+    if (lcd_de === 1'b1) begin
+      lcd_seen1 = lcd_seen1 | lcd_rgb; lcd_seen0 = lcd_seen0 | ~lcd_rgb;
+`ifndef NETLIST
+      if (lcd_rgb !== dut.lcd__rgb) lcd_core_bad = lcd_core_bad + 1;
+`endif
+    end
     if (lcd_hs === 1'b0) lcd_hs_low = lcd_hs_low + 1;
     if (lcd_hs_q === 1'b1 && lcd_hs === 1'b0) begin               // hsync falls: one line
       lcd_hs_period = lcd_pix - lcd_hs_t; lcd_hs_t = lcd_pix; if (lcd_vs === 1'b0) lcd_vs_cnt = lcd_vs_cnt + 1;
+      if (lcd_hs_lines > 0 && lcd_hs_period != 375) lcd_hs_bad = lcd_hs_bad + 1;
+      lcd_hs_low = 1; lcd_hs_lines = lcd_hs_lines + 1;            // lines are judged from the first fall on
     end
-    if (lcd_hs_q === 1'b0 && lcd_hs === 1'b1) begin lcd_hs_len = lcd_hs_low; lcd_hs_low = 0; end
+    if (lcd_hs_q === 1'b0 && lcd_hs === 1'b1 && lcd_hs_lines > 0) begin
+      lcd_hs_len = lcd_hs_low; lcd_hs_low = 0; if (lcd_hs_len != 4) lcd_hs_bad = lcd_hs_bad + 1;
+    end
     if (lcd_vs_q === 1'b1 && lcd_vs === 1'b0) lcd_vs_cnt = 0;      // vsync falls: count the lines it stays low
     if (lcd_vs_q === 1'b0 && lcd_vs === 1'b1) lcd_vs_len = lcd_vs_cnt;
     if (lcd_de === 1'b1) lcd_de_run = lcd_de_run + 1;
-    if (lcd_de_q === 1'b1 && lcd_de === 1'b0) begin if (lcd_de_run != 320) lcd_de_bad = lcd_de_bad + 1; lcd_de_run = 0; end
+    if (lcd_de_q === 1'b1 && lcd_de === 1'b0) begin
+      if (lcd_de_run != 320) lcd_de_bad = lcd_de_bad + 1; else lcd_de_lines = lcd_de_lines + 1;
+      lcd_de_run = 0;
+    end
     lcd_hs_q = lcd_hs; lcd_de_q = lcd_de; lcd_vs_q = lcd_vs;
   end
+  // Five overlay colours (codes 3 .. 7 = palette_0 .. 4) in 20 pixels of picture row 100, set early so that the first
+  // frame shows them: colour bit k is 1 in colour j when bit j of k + 1 is set, so every one of the 16 colour bits has
+  // its own non-zero pattern over the five colours and the black around them, and any two swapped pads differ on screen.
+  integer lc_j, lc_k;
+  reg [15:0] lc_colour;
+  task lcd_colours; begin
+    for (lc_j = 0; lc_j < 5; lc_j = lc_j + 1) begin
+      for (lc_k = 0; lc_k < 16; lc_k = lc_k + 1) lc_colour[lc_k] = ((lc_k + 1) >> lc_j) & 1;
+      wr(`R_PALETTE_0 + lc_j, lc_colour);
+    end
+    wr(`R_OVERLAY_PTR, 16'd8000);                    // word 8000 = pixel 32000 = row 100, column 0
+    for (lc_j = 0; lc_j < 5; lc_j = lc_j + 1) wr(`R_OVERLAY_DATA, {4{lc_j[3:0] + 4'd3}});
+  end endtask
+  // Judged right after the span swap row on the RTL: the picture of the first frame is complete there
   task lcd_rows; begin
-    while (lcd_pix < 20000) #1000;                   // the frame edge is line 36 of 264: 13500 pixel clocks (2.1 ms)
-    $display("INFO LCD pads: frame colour run %0d, hsync low %0d clocks every %0d, de runs off 320: %0d, vsync low %0d lines",
-             lcd_run_max, lcd_hs_len, lcd_hs_period, lcd_de_bad, lcd_vs_len);
-    chk(lcd_run_max >= 100, "LCD pads: no run of the frame colour 4A69 in the board pad order");
-    chk(lcd_hs_len == 4 && lcd_hs_period == 375, "LCD hsync pad: not 4 pixel clocks low every 375");
-    chk(lcd_de_bad == 0 && lcd_pix > 0, "LCD data enable pad: a line does not carry 320 pixels");
+    $display("INFO LCD pads: frame colour run %0d, hsync low %0d clocks every %0d (%0d off), %0d lines of 320 (%0d off), vsync low %0d lines, colour bits seen 1 %b 0 %b, off the core colour %0d",
+             lcd_run_max, lcd_hs_len, lcd_hs_period, lcd_hs_bad, lcd_de_lines, lcd_de_bad, lcd_vs_len, lcd_seen1, lcd_seen0,
+             lcd_core_bad);
+    chk(lcd_run_max == 302, "LCD pads: no run of the frame colour 4A69 in the board pad order");
+    chk(lcd_hs_lines > 0 && lcd_hs_bad == 0 && lcd_hs_len == 4 && lcd_hs_period == 375,
+        "LCD hsync pad: not 4 pixel clocks low every 375");
+    chk(lcd_de_bad == 0 && lcd_de_lines >= 200, "LCD data enable pad: a line does not carry 320 pixels");
     chk(lcd_vs_len == 4, "LCD vsync pad: not low for 4 lines");
+    chk(&lcd_seen1 && &lcd_seen0, "LCD pads: a colour bit pad is stuck, not seen at 0 and at 1");
+`ifndef NETLIST
+    chk(lcd_core_bad == 0, "LCD pads: the pad colour is not the core colour on every pixel");
+`endif
   end endtask
 `endif
 
@@ -535,29 +570,51 @@ module tb;
   always @(out18) n18 = n18 + 1;
   always @(out20) n20 = n20 + 1;
   always @(out35) n35 = n35 + 1;
-  // fe row: coupling [1:0] (the pin is bit 0), atten [2], bw_limit [3], gain [6:4]. Pads of CH1 / CH2: coupling out45 /
-  // out31, attenuator out40 / out32, bandwidth limit out43 / out33, gain bit 0..2 out42 out41 out44 / out37 out36 out34
-  task fe_pads(input [6:0] a, input [6:0] b); begin
-    wr(`R_FE_CH1, {9'h0, a}); wr(`R_FE_CH2, {9'h0, b}); #500;
-    if ({out45, out31, out40, out32, out43, out33} !== {a[0], b[0], a[2], b[2], a[3], b[3]}) b_bad = b_bad + 1;
-    if ({out42, out41, out44, out37, out36, out34} !== {a[4], a[5], a[6], b[4], b[5], b[6]}) b_bad = b_bad + 1;
+  // fe row: coupling [1:0] (the pin is bit 0), atten [2], bw_limit [3], gain [6:4]. The 12 pads, in this order (bit i of a
+  // 12-bit vector): CH1 coupling out45, attenuator out40, bandwidth limit out43, gain bit 0..2 out42 out41 out44; CH2
+  // coupling out31, attenuator out32, bandwidth limit out33, gain bit 0..2 out37 out36 out34. Four patterns: pad i has
+  // the signature FE_SIG[i] = i + 1 (4 bits, never 0, all different) and carries bit j of it in pattern j, so a pad that
+  // is swapped with another one, stuck low or stuck high is wrong in at least one pattern.
+  localparam [47:0] FE_SIG = {4'd12, 4'd11, 4'd10, 4'd9, 4'd8, 4'd7, 4'd6, 4'd5, 4'd4, 4'd3, 4'd2, 4'd1};
+  integer fe_i;
+  reg [11:0] fe_want, fe_got;
+  task fe_pads(input integer j); begin
+    for (fe_i = 0; fe_i < 12; fe_i = fe_i + 1) fe_want[fe_i] = FE_SIG[4 * fe_i + j];
+    wr(`R_FE_CH1, {9'h0, fe_want[5:1], 1'b0, fe_want[0]});
+    wr(`R_FE_CH2, {9'h0, fe_want[11:7], 1'b0, fe_want[6]}); #500;
+    fe_got = {out34, out36, out37, out33, out32, out31, out44, out41, out42, out43, out40, out45};
+    if (fe_got !== fe_want) begin
+      b_bad = b_bad + 1; $display("INFO FE pattern %0d: pads %b, want %b", j, fe_got, fe_want);
+    end
   end endtask
   task ch_pads(input [1:0] en, input [1:0] want); begin   // out38 = not CH2 on, out39 = not CH1 on
     wr(`R_CH_ENABLE, {14'h0, en}); #500; if ({out38, out39} !== want) b_bad = b_bad + 1;
   end endtask
+  // PWM pads {out20 backlight, out47 offset CH2, out28 band word, out29 band ref, out30 gen_off}; gen_off is 1 while
+  // gen_output is 0 (generator disconnected)
+  integer pwm_k, pwm_i;
+  reg [4:0] pwm_bad, pwm_want, pwm_got;
+  task pwm_step(input integer k); begin
+    wr(`R_BACKLIGHT, k == 1 ? 16'hFFFF : 16'h0000); wr(`R_OFFSET_CH2, k == 2 ? 16'hFFFF : 16'h0000);
+    wr(`R_GEN_BAND_WORD, k == 3 ? 16'hFFFF : 16'h0000); wr(`R_GEN_BAND_REF, k == 4 ? 16'hFFFF : 16'h0000);
+    wr(`R_GEN_OUTPUT, k == 5 ? 16'h0001 : 16'h0000); #130000;
+    pwm_want = 5'b00001;
+    if (k >= 1 && k <= 4) pwm_want[5 - k] = 1'b1; else if (k == 5) pwm_want[0] = 1'b0;
+    pwm_got = {out20, out47, out28, out29, out30};
+    for (pwm_i = 0; pwm_i < 5; pwm_i = pwm_i + 1) if (pwm_got[pwm_i] !== pwm_want[pwm_i]) pwm_bad[pwm_i] = 1'b1;
+    if (pwm_got !== pwm_want) $display("INFO PWM step %0d: pads %b, want %b", k, pwm_got, pwm_want);
+  end endtask
   task board_rows; reg bl_bad, ofs_bad, band_bad, off_bad, aux_bad, bz_bad, tg_bad; begin
-    b_bad = 0; fe_pads(7'h1D, 7'h62); fe_pads(7'h22, 7'h5D); fe_pads(7'h4D, 7'h32); fe_pads(7'h00, 7'h00);
+    b_bad = 0; fe_pads(0); fe_pads(1); fe_pads(2); fe_pads(3); wr(`R_FE_CH1, 16'h0000); wr(`R_FE_CH2, 16'h0000);
     chk(b_bad == 0, "FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row");
     b_bad = 0; ch_pads(2'b01, 2'b10); ch_pads(2'b10, 2'b01); ch_pads(2'b11, 2'b00); ch_pads(2'b00, 2'b11);
     chk(b_bad == 0, "out38 / out39 do not follow ch_enable (out38 = not CH2, out39 = not CH1)");
-    // PWM pads at their ends (the period of each is under 130 us): all set high, then all low
-    wr(`R_BACKLIGHT, 16'hFFFF); wr(`R_OFFSET_CH2, 16'hFFFF); wr(`R_GEN_BAND_WORD, 16'hFFFF); wr(`R_GEN_BAND_REF, 16'h0000);
-    wr(`R_GEN_OUTPUT, 16'h0001); #130000;
-    bl_bad = out20 !== 1'b1; ofs_bad = out47 !== 1'b1; band_bad = {out28, out29} !== 2'b10; off_bad = out30 !== 1'b0;
-    wr(`R_BACKLIGHT, 16'h0000); wr(`R_OFFSET_CH2, 16'h0000); wr(`R_GEN_BAND_WORD, 16'h0000); wr(`R_GEN_BAND_REF, 16'hFFFF);
-    wr(`R_GEN_OUTPUT, 16'h0000); #130000;
-    bl_bad = bl_bad | (out20 !== 1'b0); ofs_bad = ofs_bad | (out47 !== 1'b0);
-    band_bad = band_bad | ({out28, out29} !== 2'b01); off_bad = off_bad | (out30 !== 1'b1);
+    // PWM pads at their ends (the period of each is under 130 us), one register per step: step 1 .. 4 sets backlight,
+    // CH2 offset, band word, band ref to FFFF with the others 0, step 5 sets gen_output (out30 = not gen_output); step 0
+    // has all registers 0. Only the pad of the set register may differ from the step 0 level.
+    pwm_bad = 5'b0; for (pwm_k = 0; pwm_k < 6; pwm_k = pwm_k + 1) pwm_step(pwm_k);
+    wr(`R_GEN_OUTPUT, 16'h0000); wr(`R_GEN_BAND_REF, 16'hFFFF);
+    bl_bad = pwm_bad[4]; ofs_bad = pwm_bad[3]; band_bad = |pwm_bad[2:1]; off_bad = pwm_bad[0];
     // running pads: backlight 500 of 1001, aux power, buzzer on for 700 us
     c16 = n16; c18 = n18; c20 = n20; c35 = n35;
     wr(`R_BACKLIGHT, 16'd500); wr(`R_DMM_AUX, 16'h0001); wr(`R_BUZZER, 16'h0001); #700000;
@@ -577,12 +634,15 @@ module tb;
     chk(!aux_bad, "out18 / out19 aux switch: gated clock on out18, pattern bit on out19");
     chk(!bz_bad, "out16 buzzer: no tone with buzzer 1 or a tone / high level with 0");
     chk(!tg_bad, "out35 does not toggle");
+    // the ser2 pads have no frame source in this image (no register starts a frame): all three rest high
     chk(out0 === 1'b1 && out2 === 1'b1 && out26 === 1'b1, "out0 / out2 / out26 (ser2 clk, data, latch) not idle high");
   end endtask
-  // the bus pads are released when no read cycle is on: after one, and for a read strobe with NE0 high
+  // the bus pads are released when no read cycle is on: after one, and for a read strobe with NE0 high at the image ID
+  // and at a register answered by the core
   task bus_release_rows; begin
     chk(bus === 16'hzzzz, "bus pads still driven after a read cycle");
     addr = `R_IMAGE_ID; ncs = 1; noe = 0; #50; chk(bus === 16'hzzzz, "bus pads driven by a read strobe with NE0 high"); noe = 1; #20;
+    addr = `R_STATUS; ncs = 1; noe = 0; #50; chk(bus === 16'hzzzz, "bus pads driven by a status read strobe with NE0 high"); noe = 1; #20;
   end endtask
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
@@ -789,6 +849,7 @@ module tb;
     rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
 `else
+    lcd_colours;
 `ifdef SIGNAL_PATH
     adc_rows; trig_rows; deep_rows;
 `endif
@@ -816,6 +877,7 @@ module tb;
     wr(`R_OVERLAY_PTR, 16'd19200); #200;
     rd(`R_EVENTS, q); chk(q[4] === 1'b1, "events [4] stream_overrun after overlay_ptr 19200");
     wr(`R_EVENTS, 16'hFFFF);
+    lcd_rows;
     // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
     // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
     wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
@@ -908,8 +970,8 @@ module tb;
     wr(`R_IMAGE_ID, 16'h0000); #100;
     chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");
 `endif
-`ifndef UT
-    lcd_rows;
+`ifdef NETLIST
+    lcd_rows;                                        // the netlist has no span swap row: judged at the end
 `endif
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end

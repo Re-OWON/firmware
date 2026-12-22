@@ -80,3 +80,9 @@ pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out4
 
 # trigger position: one element more after the trigger (the step moves one element)
 recorder.py	POST_ADD = 7 	POST_ADD = 8 	product	trigger: the CH1 step is not at the element of the post-trigger length
+
+# board: CH1 coupling and CH1 attenuator pads swapped (both carried the same pattern in the old pad row)
+pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# bus: the data pads are driven by a read strobe while NE0 is high
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high
