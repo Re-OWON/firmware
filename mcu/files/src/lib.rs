@@ -246,7 +246,7 @@ impl FileSave {
 
     /// Progress bar percent: 0 until the file is open, then file bytes written / file bytes (one cluster per pass);
     /// None when idle or removing.
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     pub fn percent(&self) -> Option<u8> {
         match &self.step {
             Step::Idle | Step::Remove { .. } => None,
@@ -276,7 +276,7 @@ impl FileSave {
 
     /// One file step a pass (Open / Free / Write / Remove; Idle and Source: Pending).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
         let name = self.name;
         match self.step {

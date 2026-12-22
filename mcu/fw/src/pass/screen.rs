@@ -143,7 +143,7 @@ pub(crate) use screen_view;
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
 /// (shot_io: one cluster per pass; its end line `SAVE ...`). Reply = the started file (busy: screenshot()).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn screenshot_flash(
     sweep: &mut Sweep,
     frame: &mut ui::Frame,
@@ -327,7 +327,7 @@ pub(crate) fn sweep_step(
 
 /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold; ui::sweep::Sweep::finish: a
 /// push error ends the call, the main loop retries on its next pass).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn sweep_finish(
     sweep: &mut Sweep,
     redraw: &mut ui::sweep::Redraw,

@@ -109,7 +109,7 @@ pub(crate) fn fft_view_store(menu: &mut ui::menu::Menu, math_on: bool, view: &fp
 /// (ui_key: apply_menu -> restart_with; a running self-cal ends first, as SHADOW DEPTH): the menu choices now carry
 /// fft_on, so Peak gives Sample while the view is on. true = restarted (the caller ends a running autoset).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn fft_view_apply(
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
@@ -399,7 +399,7 @@ fn file_act(
 /// Measure > FFT page 3 Export (Act::FftExport): FFT.CSV from the shown view's columns and peak table (files::fft_csv); a note at
 /// once only when it cannot start. Own frame, cold.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn fft_export(acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
@@ -412,7 +412,7 @@ fn fft_export(acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the table cursor within the done page's total,
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use fpgamap::decode_table::Move;
     use ui::menu::Act;

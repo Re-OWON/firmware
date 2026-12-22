@@ -318,7 +318,7 @@ impl Decoder {
         })
     }
 
-    /// The decoder of the four S7 M10 protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x S7-FB-D8), called from
+    /// The decoder of the four S7 M10 protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
     /// `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size

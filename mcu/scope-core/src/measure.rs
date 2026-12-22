@@ -271,7 +271,7 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
 /// off or without a bin, or not a pair kind.
 // Cold (once per readout refresh): own section, see fw memory.x.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn pair_value(meas: &[Option<Update>; 2], setup: &crate::start::Setup, probe: [u64; 2], k: Kind) -> Option<Value> {
     let bin = |c: usize| meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone);
     let (a, b) = (bin(0), bin(1));

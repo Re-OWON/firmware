@@ -89,7 +89,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         self.wait_idle(kick)
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_enable(&self) -> Result<(), NorError> {
         self.select();
         self.transfer(CMD_WRITE_ENABLE);
@@ -100,7 +100,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         Ok(())
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn status(&self) -> u8 {
         self.select();
         self.transfer(CMD_READ_STATUS);
@@ -110,7 +110,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
     }
 
     /// Poll WIP; the watchdog is kicked on every poll.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn wait_idle(&self, kick: &mut dyn FnMut()) -> Result<(), NorError> {
         let start = self.clock.now_cycles();
         while self.status() & STATUS_WIP != 0 {
@@ -122,7 +122,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         Ok(())
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn command_with_address(&self, command: u8, address: u32) {
         self.transfer(command);
         self.transfer((address >> 16) as u8);

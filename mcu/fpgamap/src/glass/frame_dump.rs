@@ -42,7 +42,7 @@ pub const SPAN_MAX: usize = 8 + 4 * SPAN_LINE_COLS + 2;
 /// Format screen row `y` into `out`; `code_at(x)` = the overlay code (0..=15) of pixel (x, y) (the band holding y must be
 /// drawn: rows outside it read as the key); returns the line length (always `ROW_MAX`).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn row(code_at: &dyn Fn(usize) -> u8, y: usize, out: &mut [u8; ROW_MAX]) -> usize {
     out[..2].copy_from_slice(b"F ");
     dec3(&mut out[2..5], y);
@@ -81,7 +81,7 @@ pub fn lane_line(spans: &[Span; SPAN_COLS], lane: usize, part: usize, out: &mut 
 
 /// The sum contribution of one F or S line: F = its payload nibbles, S = its payload bytes; 0 for any other line.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn line_sum(line: &[u8]) -> u32 {
     let line = trim_end(line);
     if line.starts_with(b"F ") && line.len() > 6 {
@@ -112,7 +112,7 @@ pub struct End {
 
 /// Format the end line into `out`; returns its length.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn end_line(end: &End, out: &mut [u8; END_MAX]) -> usize {
     let mut o = Out::new(out);
     o.end_start(b"FRAME", end.rows, end.sum);

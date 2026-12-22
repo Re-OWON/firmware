@@ -76,7 +76,7 @@ const RATE_CAP: u64 = 1 << 40;
 /// halves of |d| so every product fits u64 (rate <= RATE_CAP; a faster rate counts as RATE_CAP). The host test compares
 /// it with the i128 form.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn time_ps(sample: u32, trig_sample: i32, rate_milli_sps: u64) -> i64 {
     let d = sample as i64 - trig_sample as i64;
     let q = d.unsigned_abs();

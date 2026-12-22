@@ -1,4 +1,4 @@
-//! Saved reference waveforms R1-R4 (TODO 8.x-REF, directions): SYSTEM/NREF.BIN on the user drive = 4 clusters,
+//! Saved reference waveforms R1-R4: SYSTEM/NREF.BIN on the user drive = 4 clusters,
 //! cluster n = slot R(n+1), each one scope_core::refwave record (format there). No A/B copy: a torn slot fails its CRC
 //! and reads as empty. Same file rules as NSETUP.BIN (crate doc): created only by `RefStore::open(.., create = true)`
 //! at boot before USB starts (zero clusters = every slot empty); afterwards only in-place cluster rewrites, re-checked

@@ -238,7 +238,7 @@ struct Polls<'a, 'c> {
 }
 
 /// `measure` within the budget (`wait` dyn: one instance per bus, not per caller closure type): the polls it waited are taken from `p.left`.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn take<B: Bus>(bus: &mut B, p: &mut Polls, wait: &mut dyn FnMut(), trace: &mut Trace) -> Option<Record> {
     if p.left == 0 {
         trace.budget_out = true;

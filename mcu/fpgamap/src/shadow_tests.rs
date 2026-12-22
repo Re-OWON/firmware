@@ -1134,7 +1134,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
     assert!(run16(&mut sh, true) == want, "16K spectrum after a pending 8K compute");
 }
 
-/// FFT16-RATE D3 (K16 deferred last-read compute, take::Plan::deferred_read): back-to-back loop runs carrying a 16K
+/// K16 deferred last-read compute (take::Plan::deferred_read): back-to-back loop runs carrying a 16K
 /// take, each started in the pass the run before ended. Run 0 computes inline (nothing to keep); runs 1.. compute
 /// read 0 in their plan and defer read 1's compute; runs 2.. start over the pending read-1 compute of the run before:
 /// their CMD_TAKE (first plan step) runs while that compute is pending, their first FFT Pop does not advance while
@@ -1579,7 +1579,7 @@ fn ready_waits_count_per_take_kind() {
     assert_eq!(sh.ready_cycles(false), [ReadyKind::default(); 2]);
 }
 
-/// FFT16-RATE D4 (K16 measure thinning, take::Config::meas_age): loop runs with a 16K FFT take measure at most one
+/// K16 measure thinning (take::Config::meas_age): loop runs with a 16K FFT take measure at most one
 /// lane, the one whose published value is >= take::MEAS_RENEW_MS old (by poll's ms at the publishing Done), and the
 /// published result carries the other lane's last values (same setup); a new setup carries nothing. Pops per run: the
 /// FFT lane (CH1, levels shared with FFT read 0) adds its Timing read, CH2 its levels + Timing reads.

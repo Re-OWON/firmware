@@ -64,7 +64,7 @@ impl Spi1Flash {
         Spi1Flash { spi, clock }
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read_id(&self, gpiob: &PortB) -> u32 {
         self.with_bus(gpiob, || self.nor(gpiob).read_id())
     }

@@ -60,7 +60,7 @@ impl<D: Device> ScpiSession<D> {
 
     /// Continues the owner's suspended message (`message` and `out` are the owner's). Without an owner: Complete,
     /// nothing runs.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn resume(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Reply) -> Run {
         let Some(owner) = self.owner else { return Run::Complete };
         let r = self.engine.resume(device, message, out);

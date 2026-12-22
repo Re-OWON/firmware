@@ -72,7 +72,7 @@ impl BusStats {
 /// `us <n> n <samples> PB12 <first>><last> e <edges> PB13 ... PB15 ... gap_us <n>` (the S1BUS? body).
 impl fmt::Display for BusStats {
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "us {} n {}", self.us(self.ticks), self.samples)?;
         for (name, p) in PIN_NAMES.iter().zip(self.pins.iter()) {
@@ -87,7 +87,7 @@ impl fmt::Display for BusStats {
 /// sample is taken; the run ends at the first sample at or after `ms`.
 // Cold (console S1E / S1W / S1BUS? only): own section, out of the fast-flash hot zone (fw memory.x).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn sample(
     ms: u32,
     ticks_per_ms: u32,

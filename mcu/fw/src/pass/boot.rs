@@ -122,7 +122,7 @@ fn new_readout(dst: *mut app::readout_view::ReadoutShown) {
 
 /// Screen and key owner: the menu (closed), cursors, timers, the band sweep.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FS2-D1: at crate opt-level z this frame grew past 1024 B (stack_frames.sh)
+#[cfg_attr(target_os = "none", optimize(speed))] // at crate opt-level z this frame grew past 1024 B (stack_frames.sh)
 pub(crate) fn init_ui(slot: &'static mut MaybeUninit<UiState>, frame: &'static mut ui::Frame, frame_back: &'static mut ui::Frame) -> &'static mut UiState {
     // Both band buffers time their Frame::text calls on the DWT cycle counter (LOOP SWEEP? text)
     frame.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
@@ -164,7 +164,7 @@ pub(crate) fn init_ui(slot: &'static mut MaybeUninit<UiState>, frame: &'static m
 /// The user's choices from the saved settings (loaded or default): option values clamped to the menu ranges, Reference >
 /// Display = runtime (8.x-REF Off at boot, not the saved value), the chosen measures.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn loaded_settings(saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) -> ui::menu::UserSettings {
     let mut u = ui::menu::UserSettings::new();
     app::command::load_settings(&mut u, &saver.saved.current, |u| ref_io.sync_menu(u));
@@ -174,7 +174,7 @@ fn loaded_settings(saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) -> ui
 /// Writes the App (saved setup, loaded choices) into `dst`; the settings value and the App temporary live in this frame,
 /// not in `init_acq`'s (the frame limit, stack_frames.sh).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn new_app(dst: *mut app::command::App, saver: &settings_io::Saver, ref_io: &mut ref_io::RefIo) {
     let settings = loaded_settings(saver, ref_io);
     // SAFETY: `dst` is the App field of the owner slot (init_acq), written once, nothing reads it before.

@@ -389,7 +389,7 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
         2 => {
             face::text(f, T2.s, "H", x0 + 3, s_base, ink(GREY2));
             if let Some((tag, c)) = ets_tag(v.ets) {
-                // Acquisition ETS (F5-ETS D6): "ETS" in place of the mode tag, right-aligned on the slot end x0+75, dim
+                // Acquisition ETS: "ETS" in place of the mode tag, right-aligned on the slot end x0+75, dim
                 // (GREY2) while filling, solid (WHITE) when locked, "ETS?" (ORANGE) after a timeout; the timebase slot
                 // ends 2 columns before it
                 let pen = x0 + 76 - T2.s.width(tag);

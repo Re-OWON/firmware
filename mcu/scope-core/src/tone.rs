@@ -150,7 +150,7 @@ pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i
 }
 
 /// Phase of CH2 relative to CH1 in milli-degrees, (-180000, 180000]: arg(X2 conj X1); positive = CH2 leads.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn phase_mdeg(ch1: Option<Bin>, ch2: Option<Bin>) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
     // X2 conj(X1) in f32 (the products of two i64 sums overflow i64)

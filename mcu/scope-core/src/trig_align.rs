@@ -16,7 +16,7 @@
 //! The unit bound (the unit script's alignment judge, tighter than those host tolerances on the mean): spread <= 1.25 and mean within 0.5 column of 150 (whole-output skip =
 //! 1.0 column uniform + 0.25 fit and noise allowance; 1 column = 0.2 ns at 5 ns/div). Sub-output shift rejected: 16-phase
 //! staircase = 2.5 columns at ratio 40, residual +-100 ps, impact none.
-//! ETS (F5-ETS) consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap windowed sinc on
+//! ETS consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap windowed sinc on
 //! the raw samples (within 0.6 column; the drawn skip moves up to +-2.6 columns with the phase at 0.4 cycle per sample)
 //! and the ETS bins take that placement mod the ratio; the drawn skip above stays the Sample / unlocked path.
 //! - Search: the crossing of the trigger slope nearest the trigger sample, positions within +-SPARE samples (the shift
@@ -112,8 +112,8 @@ fn drawn_point(x: &[i8], falling: bool, m: i32, ratio: u16, o: i32) -> Option<i3
 }
 
 /// `crossing_out` from its sample bracket `m` (`bracket`): `phase_of` finds the bracket once for the crossing and
-/// the step check (F5-ETS review D8 flash growth). Never inlined, size-optimised and placed in the cold zone (fw
-/// memory.x, S7-D3-SIZE): the fit's per-column glue is ~0.9 KB of fast flash; its cycles are `drawn_point`'s 8-tap
+/// the step check (flash growth). Never inlined, size-optimised and placed in the cold zone (fw
+/// memory.x): the fit's per-column glue is ~0.9 KB of fast flash; its cycles are `drawn_point`'s 8-tap
 /// points (hot, one copy), the glue is a few instructions per column.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -186,7 +186,7 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     let (lo, hi) = ((trig - SPARE as i32 + 1).max(4), (trig + SPARE as i32).min(x.len() as i32 - 4));
     let at = |m: i32| lo <= m && m <= hi && (sg(x[m as usize - 1]) as i32) < l && sg(x[m as usize]) as i32 >= l;
     // outward from `trig`, the earlier sample first at equal distance (the nearest, ties to the earlier: as a
-    // min-by-distance over the ascending range); a plain loop, not an iterator chain (F5-ETS review D8 flash growth)
+    // min-by-distance over the ascending range); a plain loop, not an iterator chain (flash growth)
     for d in 0..=SPARE as i32 {
         for m in [trig - d, trig + d] {
             if at(m) {
@@ -197,7 +197,7 @@ pub fn bracket(x: &[i8], trig: i32, e: Edge) -> Option<i32> {
     None
 }
 
-/// `skip_of` with the record's phase quality for ETS (hold_ets.rs, F5-ETS review D3): `ok` = a crossing found, the
+/// `skip_of` with the record's phase quality for ETS (hold_ets.rs): `ok` = a crossing found, the
 /// skip not clamped to the spare samples' range and the bracket's step >= hold::ETS_MIN_STEP codes.
 pub fn phase_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool) -> crate::hold::EtsPhase {
     let trig = trig_index(win, acq);
@@ -214,9 +214,9 @@ pub fn phase_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vecto
 
 /// `phase_of`'s phase with the ETS placement (`ets_place`; only on an ETS read: Sample never pays the sinc search);
 /// no placement in range = not ok. Never inlined: once per ETS record, placed in the cold zone with `ets_place`
-/// inlined into it (fw memory.x cold block, F5-ETS review D8: the sinc search is off the fast flash).
+/// inlined into it (fw memory.x cold block, the sinc search is off the fast flash).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per ETS record; size over speed
+#[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
 pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool) -> crate::hold::EtsPhase {
     if !p.ok {
         return p;
@@ -231,7 +231,7 @@ pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, r
 /// Half the taps of `ets_place`'s windowed sinc (16 taps).
 const ETS_TAPS: i32 = 8;
 
-/// The ETS placement skip of one record (hold_ets.rs, F5-ETS review D10 a): the level crossing between the bracket
+/// The ETS placement skip of one record (hold_ets.rs): the level crossing between the bracket
 /// samples x[m - 1], x[m] by a 16-tap windowed-sinc interpolation of the source samples (window (1 - (d / 8)^2)^2),
 /// placed as the drawn skip places a crossing (`nominal_skip` puts the trigger sample at column 150, + 1 column with
 /// vectors, minus the crossing's distance before the trigger sample in outputs). The drawn skip's crossing
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(skip(Some(100), &win3, 3), 2 * SPARE * 3);
     }
 
-    /// F5-ETS D10 a (placement): `with_place` on a 50 MHz sine at 125 MSa/s (0.4 cycle per sample, +-60 codes, ratio 40)
+    /// Placement: `with_place` on a 50 MHz sine at 125 MSa/s (0.4 cycle per sample, +-60 codes, ratio 40)
     /// places the crossing within 0.75 column (0.25 interpolation + 0.5 rounding) of the exact placement
     /// nominal_skip + 1 - frac x ratio at 100 phases, rising and falling; the drawn skip (`phase_of`) is off by more
     /// (the reason for the placement); a non-ok phase stays non-ok.
@@ -439,7 +439,7 @@ mod tests {
         }
     }
 
-    /// F5-ETS D3 (phase side, `phase_of`): a record has a phase only with a crossing found, the skip unclamped and a
+    /// Phase side (`phase_of`): a record has a phase only with a crossing found, the skip unclamped and a
     /// bracket step >= 8 codes; the skip is `skip_of`'s in every case.
     #[test]
     fn d3_phase_of_needs_crossing_unclamped_skip_and_step() {
@@ -470,7 +470,7 @@ mod tests {
         assert!(!phase_of(&late, &win, &acq, ratio, e, true).ok, "clamped skip");
     }
 
-    /// F5-ETS D8 (size cut): `bracket`'s outward loop returns what the earlier iterator form did (the crossing
+    /// Size cut: `bracket`'s outward loop returns what the earlier iterator form did (the crossing
     /// nearest `trig` within the range, ties to the earlier sample) on random records, levels, edges and trigger
     /// positions, short records included.
     #[test]

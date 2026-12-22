@@ -47,7 +47,7 @@ impl App {
 
     // Cold (only while a sweep runs, ends or its plot is released): own symbol, see fw memory.x.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn bode_tick_cold<P: Ports>(&mut self, ports: &mut P, fresh: bool) -> Option<Point> {
         if !self.settings.trend() {
             self.bode.release();

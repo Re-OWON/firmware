@@ -148,9 +148,9 @@ impl Hold {
     }
 
     /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected stay: `ETS?`
-    /// totals since ETS was chosen). One out-of-line copy for its five callers (F5-ETS review D8 flash growth: each
+    /// totals since ETS was chosen). One out-of-line copy for its five callers (flash growth: each
     /// inlined copy carried the histogram clear and both lane fills).
-    #[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     #[inline(never)]
     fn ets_clear(&mut self, state: EtsState) {
         self.ets.state = state;
@@ -175,7 +175,7 @@ impl Hold {
     }
 
     /// Bin `b` of `lane` holds a mean (hit within ETS_AGE fed records).
-    #[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_filled(&self, lane: usize, b: usize) -> bool {
         let w = if lane == 0 { self.lane0[b] } else { self.lane1[b] };
         bin_mean(w) != MEAN_EMPTY && self.ets.stamp.wrapping_sub(w as u16) < ETS_AGE
@@ -186,7 +186,7 @@ impl Hold {
     }
 
     /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`.
-    #[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_feed(&mut self, lane: usize, x: &[i8], ratio: u16, skip: u16) {
         let (stamp, w) = (self.ets.stamp, bin_cols(ratio));
         let words = self.ets_words(lane);
@@ -220,7 +220,7 @@ impl Hold {
     /// case (one residue for most records: no phase). A starved class is not: its bins age out and coverage judges
     /// them; a coherent generator starved one class of the session histogram (row ETS-LOCKLOSS: 1 of 272 records,
     /// the 1/4 lower bound then failed for good once the total passed 160 records, `lockloss_starved_class_keeps_lock`).
-    #[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = self.ets.ratio as u32;
         let mut gap = 0;
@@ -344,7 +344,7 @@ impl Hold {
             } else {
                 // 3:1 towards the bin centre on this column's side (left half: bin b - 1, right half: b + 1); the first
                 // and last column, with no bin on their side, extrapolate 5:-1 from the bin on the other side (one
-                // formula pair for the four cases: F5-ETS review D8 flash growth)
+                // formula pair for the four cases: flash growth)
                 let (side, other) = if c % 2 == 0 { (b.wrapping_sub(1), b + 1) } else { (b + 1, b.wrapping_sub(1)) };
                 if side < n { (3 * m + bin(side)) / 4 } else { (5 * m - if other < n { bin(other) } else { m }) / 4 }
             };
@@ -389,7 +389,7 @@ mod tests {
         h.lane0
     }
 
-    /// F5-ETS D4: a fed source sample s lands in the bin of column (s - 3) x ratio - skip (its phase-0 output); 1 column
+    /// A fed source sample s lands in the bin of column (s - 3) x ratio - skip (its phase-0 output); 1 column
     /// per bin up to ratio 20, 2 above; first hit = the sample, later hits mean += (v - mean) / 4 in 1/64 code; a bin
     /// unhit for 256 fed records is empty.
     #[test]
@@ -433,7 +433,7 @@ mod tests {
         }
     }
 
-    /// F5-ETS D3 (bins side): a stopped record, a not eligible setup (not Single / edge trigger / ...), a ratio below
+    /// Bins side: a stopped record, a not eligible setup (not Single / edge trigger / ...), a ratio below
     /// 5, a record without phase (no crossing, clamped skip, bracket step < 8: `EtsPhase::ok` false, trig_align
     /// `phase_of` tests) and the other lane without a fed trigger-lane read leave the bins unchanged.
     #[test]
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(h.lane1, l1, "once per trigger-lane read");
     }
 
-    /// F5-ETS D6: Fill -> Lock when every bin is filled with balanced residues; a setup_key change and RUN after STOP
+    /// Fill -> Lock when every bin is filled with balanced residues; a setup_key change and RUN after STOP
     /// clear the bins; 256 records without lock = Timeout with clear bins; STOP keeps the shown state.
     #[test]
     fn d6_clear_rules_and_states() {
@@ -522,7 +522,7 @@ mod tests {
         assert!(!g.ets_read(0, &x, ratio, Some((RUN, EtsPhase { skip: 40, place: 40, ok: true }))));
     }
 
-    /// F5-ETS D9: `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram
+    /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram
     /// (entry = (-place) mod ratio x 20 / ratio, the bin class).
     #[test]
     fn d9_report() {
@@ -542,7 +542,7 @@ mod tests {
         assert!(r.filled > 0 && r.filled < 150);
     }
 
-    /// F5-ETS D8: the ETS state adds <= 64 B to the Hold (ShadowBufs) size.
+    /// The ETS state adds <= 64 B to the Hold (ShadowBufs) size.
     #[test]
     fn d8_ets_state_size() {
         let n = core::mem::size_of::<Ets>();
@@ -607,7 +607,7 @@ mod tests {
         assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
     }
 
-    /// F5-ETS D8: choosing ETS sets Hold to Normal; choosing a Hold mode sets Acquisition to Sample.
+    /// Choosing ETS sets Hold to Normal; choosing a Hold mode sets Acquisition to Sample.
     #[test]
     fn d8_ets_and_hold_are_exclusive() {
         use crate::user::{Setting, UserSettings};

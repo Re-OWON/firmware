@@ -131,7 +131,7 @@ fn files_body(
 /// `arb_finish` refuses (no calibration record, an image without the generator) ends the render and the output stays
 /// off with the note (`render_failed`).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn render_step(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState) {
     let Some(g) = acq.acquire.gen_live() else {
         files.arb.abort();
@@ -193,7 +193,7 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
 /// the note "No file" and the selection goes back (`arb_revert`: the previous shape keeps playing; re-rendered when a
 /// load was aborted for it or when the table never got it: `Take::stale`, two Type changes before one pass).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn arb_requests(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32) {
     use files::arb::{Start, BUSY, NO_FILE};
     let take = acq.acquire.arb_link().take(files.arb.active());
@@ -258,7 +258,7 @@ pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, u
 /// output is off until the load ends (`arb_step`); Busy = a load already runs; Missing = no such file (or no drive /
 /// not this map's image): nothing happens, no note (the caller shows "No file").
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn arb_start(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) -> files::arb::Start {
     if files.arb.active() {
         return files::arb::Start::Busy;

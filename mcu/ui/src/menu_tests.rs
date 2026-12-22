@@ -323,7 +323,7 @@ fn set_values_clamps_to_the_menu_ranges() {
     let mut m = Menu::new();
     m.set_values(&[255; SETTINGS]);
     let v = m.values();
-    // Acquisition: Sample / Peak / HiRes / ETS (F5-ETS)
+    // Acquisition: Sample / Peak / HiRes / ETS
     assert_eq!((v[Setting::Acquisition as usize], v[Setting::RecordLength as usize], v[Setting::MenuTime as usize]), (3, 2, 4));
     let ok = Menu::new().values();
     m.set_values(&ok);
@@ -733,7 +733,7 @@ fn acquisition_hires_choice_and_cycle() {
     assert_eq!(choices(&m.values()).mode, fpgamap::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
     m.set(Setting::Acquisition, 0);
     m.key(Key::Hor, 0);
-    // F5-ETS: the 4th option ETS (hold::ACQ_ETS) follows HiRes
+    // The 4th option ETS (hold::ACQ_ETS) follows HiRes
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F1, 10 * t)).collect();
     assert_eq!(seen, [Event::Set(Setting::Acquisition, 1), Event::Set(Setting::Acquisition, 2), Event::Set(Setting::Acquisition, 3), Event::Set(Setting::Acquisition, 0)]);
     // saved / recalled with the other settings: a stored HiRes loads as 2

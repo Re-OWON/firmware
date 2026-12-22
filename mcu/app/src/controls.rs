@@ -109,7 +109,7 @@ pub const CENTRE_WAIT_MS: u32 = 1000;
 /// How long the chord waits in all: `CENTRE_WAIT_MS` plus two records of the Setup's acquisition (the level step
 /// restarted it: the trigger event, then the record itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`
 /// (a flat 1000 ms gave "No signal" before the first record at 100 ms/div and slower).
-#[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
+#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
 pub fn centre_wait_ms(s: &Setup) -> u32 {
     (CENTRE_WAIT_MS as u64 + 2 * s.acq().record_ms()).min(fpgamap::acq::READY_MAX_MS as u64) as u32
 }
@@ -236,7 +236,7 @@ pub fn fft_pan_step(f: &Fft) -> u32 {
 /// 0..=B - span. true = `f` changed.
 // Cold (a key press): placed by fw/memory.x in the slow region, out of the fast-flash hot patterns.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     let was = *f;
     let mult = step_mult(repeat);
@@ -291,7 +291,7 @@ pub fn h_step_mult(repeat: u16) -> i128 {
 /// or for a key without a function).
 // Cold (one call per key press / repeat from the fw key handler, main.rs menu_key): placed by fw/memory.x in the slow region, out of the fast-flash hot patterns.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16) -> bool {
     let was = *s;
     match (focus, key) {
@@ -366,7 +366,7 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// The menu choices the user Setup follows: the shadow record depth (console SHADOW DEPTH) overrides the menu's;
 /// the FFT view transforms Sample records (apply_menu: peak off while it is on); its
 /// record depth = the FFT size (apply_menu), so the record is never deep.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> MenuChoices {
     let mut c = settings.choices();
     if let Some(d) = view.depth() {
@@ -395,7 +395,7 @@ pub fn fft_item_store<V: FftView + ?Sized>(item: MenuItem, back: bool, math_on: 
 
 /// The FFT view's Source Math goes to CH1 when the Math item is off (a menu event that switched Math off, or
 /// lane 1 handed to Trend, leaves no Math stream to transform). true = the view changed.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool {
     let Some(v) = view.fft_view() else { return false };
     let g = MenuItem::guard_math_view(v, math_on);
@@ -438,7 +438,7 @@ pub fn source_extremes(user: &Setup, meas_last: &[Option<Update>; 2]) -> Option<
 
 /// Trigger Center (menu item and the Up+Down chord in the Trigger focus): the level to the middle of the trigger source's
 /// last record extremes (the take's min / max); "No signal" note when the source is off or nothing was acquired.
-#[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
+#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
 pub fn trigger_center(user: &mut Setup, menu: &mut Menu, meas_last: &[Option<Update>; 2], means: Means) -> bool {
     match source_extremes(user, meas_last) {
         Some((min, max)) => trig_centre(user, min, max, means),

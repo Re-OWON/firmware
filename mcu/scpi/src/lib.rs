@@ -263,7 +263,7 @@ impl<D: Device> Scpi<D> {
     }
 
     // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash region (see fw/memory.x).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size (its z callees in app shrink with it: net -222 B)
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size (its z callees in app shrink with it: net -222 B)
     fn run(&mut self, device: &mut D::Run<'_>, message: &[u8], out: &mut dyn Output, at: ResumeAt<D>) -> Result<Run, Full> {
         let mut responses =
             Response { out, last_text: at.last_text, separator_due: false, raw: false, failed: false, wrote: false };

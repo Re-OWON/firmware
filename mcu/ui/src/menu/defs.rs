@@ -618,7 +618,7 @@ pub static TRIGGER: MenuDef = MenuDef {
     ],
 };
 
-/// TRIG > Serial (review f4-mcu-b D6/D7): P1 Protocol | ID Std/Ext (CAN; I2C: R/W in its slot) | Data Off/On;
+/// TRIG > Serial P1 Protocol | ID Std/Ext (CAN; I2C: R/W in its slot) | Data Off/On;
 /// P2 Digit 7 | Digit 6; P3 Digit 5 | Digit 4 | Digit 3; P4 Digit 2 | Digit 1 | Digit 0; P5 Data hi | Data lo. What a
 /// protocol / image does not use is hidden by `serial_page` and the page re-packs; Next skips an empty page.
 pub static TRIG_SERIAL: MenuDef = MenuDef {

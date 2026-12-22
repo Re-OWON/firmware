@@ -486,7 +486,7 @@ pub enum ShadowCmd {
     /// `MASK?`: the Hold mode, the Mask pass/fail counts and On fail.
     MaskQuery,
     /// `ETS?`: the Acquisition ETS state, filled bins / total, fed and rejected records, the residue histogram
-    /// (F5-ETS review D9; `reply::ets_status`).
+    /// (`reply::ets_status`).
     EtsQuery,
     /// `SHADOW DEFER <0|1|2>`: A/B switch of the FFT compute scheduling: 0 = no defer, 1 = defer + a compute step every
     /// pass while the pacer wants the next FFT, 2 = defer + every pass only when overdue (default); deferred: the next
@@ -792,7 +792,7 @@ pub fn reply(text: &str) -> Action {
 }
 
 impl Action {
-    /// A reply line written in place by `fill` (FS2-D9: the reply builders write into the caller's `Action` slot, an
+    /// A reply line written in place by `fill` (the reply builders write into the caller's `Action` slot, an
     /// empty `Line` with no zero-fill; no `Line` built aside and moved in).
     #[inline(always)]
     pub(crate) fn reply_with(fill: impl FnOnce(&mut Line)) -> Action {

@@ -268,7 +268,7 @@ pub(crate) struct DiagState {
 // Rule 4: +24 B (App::gen_console, the registers / refusal of the last console GEN write): bound + 24.
 // +36 B (Acquire::last_fe, Option<Fe> of the last front_end() write, console FE?): bound + 36.
 // +4 B (GenMod 16 -> 20 B: the sweep time and the burst period are two fields): within the bound.
-// +16 B (shadow Results::meas_renewed, 8 B of K16 measure thinning renew times + alignment, FFT16-RATE D4; AcqState
+// +16 B (shadow Results::meas_renewed, 8 B of K16 measure thinning renew times + alignment; AcqState
 // 4312 B): bound + 16.
 // +8 B (S7 M4 sub-sample trigger alignment: shadow Run::align_skip Option<u16>, take::Plan::display_first u8, padding):
 // bound + 8.

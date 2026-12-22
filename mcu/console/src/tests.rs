@@ -910,7 +910,7 @@ fn fixed_text_replies_are_lit() {
     }
 }
 
-/// FS2-D9 keyword table: the first-match edges of the former domain parsers, kept by the row order and `Step::Next`
+/// Keyword table: the first-match edges of the former domain parsers, kept by the row order and `Step::Next`
 /// (a `GEN MOD..` that is no `GEN MOD` form goes on to `GEN `, a bad `SHADOWM?` goes on to the unknown reply, the
 /// two-part `REG` / `SCAL?` arguments keep their unsplit tail, double spaces stay empty words where they were).
 #[test]

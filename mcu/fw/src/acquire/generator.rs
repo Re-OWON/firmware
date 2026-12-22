@@ -79,7 +79,7 @@ impl Acquire {
 
     /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values incl. the GENZ
     /// trim). Err = not this map's image (its id, 0xBE) or no usable master record (0).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_gen(&mut self, fpga: &mut impl fpgamap::Bus, g: Option<&gen::Gen>) -> Result<Option<gen::GenRegs>, u16> {
         self.fw.modrun.dirty(); // the pass syncs the modulation rows to the new output state
         let mut bus = fpga;

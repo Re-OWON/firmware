@@ -273,7 +273,7 @@ impl Choice {
     /// `run` (the scan or the check of a stored phase) on the scan setup (written first), with the waits (one
     /// ScanHost::poll each, `kick` every SCAN_KICK_POLLS) and the trace / log / duration for PHASE? and PHASE LOG?.
     #[inline]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn traced<B: Bus, R>(&mut self, bus: &mut B, env: &mut ScanEnv, run: impl FnOnce(&mut B, &mut dyn FnMut(), ScanCtx) -> R)
                          -> R {
         // `run` goes through a dyn call that stores its result: one traced instance per bus, not per result type.
@@ -284,7 +284,7 @@ impl Choice {
     }
 
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn traced_dyn<B: Bus>(&mut self, bus: &mut B, env: &mut ScanEnv, run: &mut dyn FnMut(&mut B, &mut dyn FnMut(), ScanCtx)) {
         let (cal, setup, host) = (env.cal, env.setup, env.host);
         let kick = &mut *env.kick;

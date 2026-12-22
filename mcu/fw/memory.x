@@ -89,7 +89,7 @@ SECTIONS
     /* S7 M5 / M6 (fast-flash margin): the FFT peak table (scope_core::fft_peaks::build, ui::screen::fft_table: run only with the
        Peaks item On, once per FFT screen update) and the DMM Min / Max / Average statistics (dmm::stats: DMM mode only) */
     *(.text.*10scope_core9fft_peaks* .text.*2ui6screen9fft_table* .text.*3dmm5stats*);
-    /* S7-FB-D9: the label side of the peak table, each runs only with the Peaks item On (the hot passes call `fft_label_table` /
+    /* the label side of the peak table, each runs only with the Peaks item On (the hot passes call `fft_label_table` /
        `draw_table` only when `fft_table` built a table): ui::screen::fft_label_table and fft_label::draw_table (FftLabel::with_table
        and the table row / THD text writers inline into these two; their `FftLabel::line1` title call stays the hot symbol) */
     *(.text.*2ui6screen15fft_label_table* .text.*2ui9fft_label10draw_table*);
@@ -116,7 +116,7 @@ SECTIONS
       .text.*10scope_core7gen_mod*6GenMod19set_burst_period_us*
       .text.*10scope_core12gen_settings*11GenSettings3gen* .text.*10scope_core12gen_settings9load_gate* .text.*10scope_core12gen_settings9type_name*);
     *(.rodata.*10scope_core12gen_settings9type_name*);
-    /* FS2-D5: files::FileSave::poll (one dyn-Source instance since M2): called only from files_body (cold) */
+    /* files::FileSave::poll (one dyn-Source instance since M2): called only from files_body (cold) */
     *(.text.*5files*8FileSave4poll*);
     *(.text.*4pass5files10files_body* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
     /* files::refs RefIo::mask_band_show / mask_band_end: called only from files_body (Mask band upload / take-back, once per Mask
@@ -166,10 +166,10 @@ SECTIONS
        at opt-level s): its one caller UsbDevice::poll (instantiated in fw, minsize) inlines it, a glob would match no symbol */
     /* scope_core::hold widen (once per Mask entry) */
     *(.text.*10scope_core4hold5widen*);
-    /* F5-ETS D8: scope_core::trig_align with_place (+ the inlined ets_place, the 16-tap windowed-sinc bisection): once per
+    /* scope_core::trig_align with_place (+ the inlined ets_place, the 16-tap windowed-sinc bisection): once per
        record, on the trigger lane's read in Acquisition ETS only (fpgamap spans ets_lane); a Sample read never calls it */
     *(.text.*10scope_core10trig_align10with_place*);
-    /* S7-D3-SIZE: scope_core::trig_align crossing_at (the line fit of the drawn edge, ~0.9 KB: sums, band, column walk, i64 solve):
+    /* scope_core::trig_align crossing_at (the line fit of the drawn edge, ~0.9 KB: sums, band, column walk, i64 solve):
        phase_of calls it once per trigger-lane read of an aligned INTERP window (a few us per column of glue; the per-point
        8-tap work stays hot in drawn_point). Its closures (crossing_at*) go with it */
     *(.text.*10scope_core10trig_align11crossing_at*);
@@ -184,15 +184,15 @@ SECTIONS
     /* fw pass::keys::menu_act_run (split from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
        action (save / recall / self-cal / file saves). Moved for the fast-flash margin (3216 B were left, < 4096 B) */
     *(.text.*4pass4keys12menu_act_run*);
-    /* S7-FB-D3 (flash budget): the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
+    /* the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is
-       suspended: the screen read-out resumes). tasks_steps and loop_start left this list for the hot block (FB2-D8: per pass / per take) */
+       suspended: the screen read-out resumes). tasks_steps and loop_start left this list for the hot block (per pass / per take) */
     *(.text.*4pass4keys14keys_press_run* .text.*4pass3acq17tasks_store_phase* .text.*4pass3acq12tasks_reboot*
       .text.*4pass6usb_io15usb_resume_read*);
-    /* S7-FB-D3b: the per-press bodies below keys_press_run, each runs once per accepted key press or menu action, never every pass:
+    /* the per-press bodies below keys_press_run, each runs once per accepted key press or menu action, never every pass:
        key_press (panel + console key), file_act (Save -> File / Shot), setting_act (Save -> Setting / Call / Default / Factory) */
     *(.text.*4pass4keys9key_press* .text.*4pass4keys8file_act* .text.*4pass4keys11setting_act*);
-    /* S7-FB-D8 (flash budget): the four S7 M10 bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
+    /* the four S7 M10 bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
        decode_nec / decode_modbus, and decode_edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
        (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode_job only while that protocol is selected; the five
        older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler / threshold code in decode_uart stays hot.
@@ -200,7 +200,7 @@ SECTIONS
        pass time from the DECODE? reply) */
     *(.text.*_10scope_core10decode_dmx* .text.*_10scope_core14decode_onewire* .text.*_10scope_core10decode_nec*
       .text.*_10scope_core13decode_modbus* .text.*_10scope_core12decode_edges*);
-    /* S7-FB-D8b: the arms of the four new protocols that the hot decode code would inline (flash-margin win-back of the M10 merge):
+    /* the arms of the four new protocols that the hot decode code would inline (flash-margin win-back of the M10 merge):
        decode_job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode_menu label_s7 (bus-row label)
        and entry_text_s7 (box text of the 1-Wire / NEC entry kinds), each `#[inline(never)]`, called from the hot fn only while one of
        the four is selected / shown; and the named page statics of their Decode / Setup menus (ui::menu::defs S7_DEC_*), read only
@@ -210,7 +210,7 @@ SECTIONS
     *(.rodata.*2ui4menu4defs*S7_DEC_*);
     /* UART-BAUD-SIZE: the Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
-    /* S7-FB-D7: the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
+    /* the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
        drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode_table (time / CSV / cursor), the job's list and page
        fns (decode_job Key::listing / listing_part, Page::pages, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
     *(.text.*2ui10event_list* .text.*10scope_core12decode_table* .text.*10scope_core10decode_job*3Key12listing_part*
@@ -308,7 +308,7 @@ SECTIONS
        every pass via screen_view!, left the cold fpgamap::shadow list above; ~0.3 KB together). Its conditional callees scope_check (progress bar due) and seg_sync
        (idle passes, early return) stay slow (hot_calls.py ALLOW). */
     *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma3run);
-    /* FB2-D8 (flash-budget3 F3/D8 placement trial; stays whatever the fftrate result): per-pass / per-take fns that ran from
+    /* per-pass / per-take fns that ran from
        the unlisted .text above 0x08040000: Saver::poll, ReadoutShown::readout (+ closures), readout_view counter / trend,
        pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick / tasks_steps (acq),
        trigger_centre_pending (keys), files Logger::poll, usbd_serial SerialPort::write (its read is inlined into the callers) */
@@ -317,7 +317,7 @@ SECTIONS
       .text.*4pass6timers11timers_poll* .text.*4pass3acq9bode_tick* .text.*4pass3acq9mask_tick* .text.*4pass3acq11tasks_steps*
       .text.*4pass4keys22trigger_centre_pending* .text.*6logger*6Logger4poll* .text.*11usbd_serial11serial_port*E5writeCs*);
     /* USB bus driver (usbd crate) and its interrupt entry */
-    /* FS2-D1 (opt-level z): machine-outlined helpers of hot code (LLVM OUTLINED_FUNCTION_N, shared code sequences) */
+    /* (opt-level z): machine-outlined helpers of hot code (LLVM OUTLINED_FUNCTION_N, shared code sequences) */
     *(.text.OUTLINED_FUNCTION_*);
     *(.text.USBD_LP_CAN0_RX0);
     . = ALIGN(8); /* .text needs 8 */

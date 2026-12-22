@@ -82,7 +82,7 @@ pub struct SelfCalSnap {
 /// The model's step on the averaged samples: None = next step, else (note, Done, failing channel). Own frame (the
 /// master record copy; toolchain/flash/stack_frames.sh).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> Option<(&'static str, bool, Option<u8>)> {
     let Some(master) = ports.cal_master() else {
         return Some(("No cal", false, None));
@@ -126,7 +126,7 @@ impl App {
     /// Start the model's current step (its correction in force); false when the acquisition does not start.
     /// In place (moving the run by value cost a 2660 B frame); own frame (toolchain/flash/stack_frames.sh).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         let Some(r) = self.selfcal.run_mut() else {
             return false;

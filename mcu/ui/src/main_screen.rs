@@ -61,7 +61,7 @@ pub struct MainView<'a> {
     /// Acquisition mode tag of the fresh HOR cell: "Sa" / "Pk" / "HR", with one trailing space while the low-pass is on (`acq_tag`, `acq_tag_lp`, Setup.mode in effect).
     pub acq_tag: &'a str,
     /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of `acq_tag`, dim
-    /// while the bins fill, solid when locked, "ETS?" after a timeout (F5-ETS review D6).
+    /// while the bins fill, solid when locked, "ETS?" after a timeout.
     pub ets: fpgamap::hold::EtsState,
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,

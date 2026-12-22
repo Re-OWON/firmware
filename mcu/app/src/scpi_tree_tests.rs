@@ -954,7 +954,7 @@ fn acquire_mode_hres_set_query() {
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
 }
 
-/// F5-ETS D2: `:ACQuire:MODe ETS` reaches the 4th Acquisition option (hold::ACQ_ETS): the user setting is ETS, the bus
+/// `:ACQuire:MODe ETS` reaches the 4th Acquisition option (hold::ACQ_ETS): the user setting is ETS, the bus
 /// runs as Sample (the Setup mode), the query answers ETS; a Hold mode then sets Acquisition back to Sample.
 #[test]
 fn acquire_mode_ets_set_query() {

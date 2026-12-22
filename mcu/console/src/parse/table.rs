@@ -1,4 +1,4 @@
-//! The console grammar as one keyword table (FS2-D9): every command line form in first-match order, packed at compile
+//! The console grammar as one keyword table: every command line form in first-match order, packed at compile
 //! time into the one named static `GRAMMAR` (its rodata section carries `console::parse`, so mcu/fw/memory.x places it
 //! in the cold block with the other console literals; the `Row` list itself is a `const` and never reaches the image).
 //! The interpreter is `parse::parse_line`; what a row's command does is its arm in `parse::build` (by `code`).

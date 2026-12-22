@@ -35,7 +35,7 @@ fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), u16> {
 }
 
 /// The loaded image is the one of this fw's register map (scope_check), for writes outside the acquisition.
-#[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+#[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
 pub fn scope_image(fpga: &mut impl fpgamap::Bus) -> bool {
     scope_check(&mut *fpga).is_ok()
 }

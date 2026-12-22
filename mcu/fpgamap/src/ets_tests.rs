@@ -141,7 +141,7 @@ fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut f
     (hold, states)
 }
 
-/// F5-ETS D5 (+ D2 per record): at INTERP ratios 5, 10, 20, 40 a sine (period 9.7 samples, +-60 codes) of random
+/// At INTERP ratios 5, 10, 20, 40 a sine (period 9.7 samples, +-60 codes) of random
 /// phase first draws Sample's frame (bins filling), then locks and draws both lanes from the bin means; the bus log of
 /// every ETS read equals Sample's.
 #[test]
@@ -165,7 +165,7 @@ fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
     pts.iter().enumerate().map(|(c, &v)| (v as f64 - truth(c)).abs()).fold(0.0, f64::max)
 }
 
-/// F5-ETS D10 (a): a 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5 ns/div),
+/// Case a: a 50 MHz sine (+-60 codes) at 125 MSa/s (0.4 cycle per sample; CH1 + CH2, ratio 40 = 5 ns/div),
 /// random phase: 150 records after the lock (100 until the lock by coverage, ets-fastlock: it comes ~14 records in, the means need the records to settle) the ETS trace of both lanes is within 2 codes of the true sine at every
 /// column, the real-time (Lanczos) frames of the same records are not. Truth of ETS column c = the sine at
 /// (c + nominal_skip + 1) / ratio + 3 - trig samples after the crossing (the exact placement: crossing at the trigger
@@ -282,7 +282,7 @@ fn lock_by_coverage() {
     assert!(worst <= 12.5, "the first locked ETS trace is {worst:.2} codes from the truth (real-time frame: 16.68, d10a)");
 }
 
-/// F5-ETS D10 (b): a 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
+/// Case b: a 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
 /// the edge (one residue), so ETS never locks and times out; every frame is Sample's, with Sample's bus log.
 #[test]
 fn d10b_2ns_edge_never_locks_and_times_out() {
@@ -294,7 +294,7 @@ fn d10b_2ns_edge_never_locks_and_times_out() {
     assert!(states.contains(&EtsState::Timeout), "no timeout: {:?}", hold.ets_report());
 }
 
-/// F5-ETS D10 (c): a commensurate phase (the 50 MHz sine of a generator on the sampling clock: crossing fractions 0.1
+/// Case c: a commensurate phase (the 50 MHz sine of a generator on the sampling clock: crossing fractions 0.1
 /// and 0.6 only) fills 2 of every 40 columns: ETS never locks and times out, every frame Sample's.
 #[test]
 fn d10c_commensurate_phase_times_out() {

@@ -1,4 +1,4 @@
-//! Reference waveforms R1-R4 (TODO 8.x-REF, directions): the runtime state of what the FPGA REF layer shows.
+//! Reference waveforms R1-R4: the runtime state of what the FPGA REF layer shows.
 //! Display = runtime only: every slot Off after boot and after an FPGA image load (no saved mask); Save -> Reference
 //! writes SYSTEM/NREF.BIN (settings::nref) and then shows the slot through the same recall path as Display On.
 //! The menu's Reference > Display value always equals the mask bit of Reference > Target (`sync_menu`): the fw calls

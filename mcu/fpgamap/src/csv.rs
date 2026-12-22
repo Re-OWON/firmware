@@ -77,7 +77,7 @@ impl Write for Sink<'_> {
 }
 
 /// Signed fixed point (dyn: one copy for every writer, files::fft_csv too): `v` in units of 10^-`scale` printed with `dec` decimals (rounded half away from zero).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fixed(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> fmt::Result {
     let div = 10u64.pow(scale - dec);
     let q = (v.unsigned_abs() + div / 2) / div;
@@ -101,7 +101,7 @@ fn freq(w: &mut impl Write, milli_hz: u64) -> fmt::Result {
 
 /// 2 decimals in the first unit whose ROUNDED value stays below 1000 (999.999 us -> '1.00mS', not
 /// '1000.00uS'); the last unit takes the rest.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn scaled(w: &mut impl Write, v: u64, units: &[(u32, &str)]) -> fmt::Result {
     let v = v.min(i64::MAX as u64);
     let last = units.len() - 1;
@@ -128,13 +128,13 @@ impl Csv<'_> {
         d
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn volts(&self, w: &mut impl Write, uv: i64) -> fmt::Result {
         fixed(w, uv, 6, self.decimals())?;
         w.write_str(if self.amp { "A" } else { "V" })
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write(&self, w: &mut impl Write) -> fmt::Result {
         let ch = (self.ch & 1) + 1;
         let opt = |w: &mut _, v: Option<i64>| match v {
@@ -174,7 +174,7 @@ impl Csv<'_> {
     /// paths (`write` and `RecordExport`).
     // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn row(&self, w: &mut impl Write, i: u32, code: i8, dec: u32) -> fmt::Result {
         write!(w, "{},", i)?;
         fixed(w, code as i64 * self.uv_per_code as i64 - self.pos_uv, 6, dec)?;
@@ -415,7 +415,7 @@ impl RecordExport {
 
     /// READY of the take (the first time: TAKE_LEN / TAKE_SHORT -> the rows) or of the re-window; true once there.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ready<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> bool {
         if self.phase == Phase::Count || self.phase == Phase::Write {
             return true;
@@ -460,7 +460,7 @@ impl RecordExport {
     /// Read 1, one pass (<= PASS_POPS pops): Some(file bytes) once every row is sized; the re-window of the written
     /// part is then out (none for a record with no row: `fill` gives the header alone).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn count<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> Option<u32> {
         if self.phase != Phase::Count || !self.claimed {
             return None;
@@ -494,7 +494,7 @@ impl RecordExport {
 
     /// Read 2: the next file bytes into `out` (one cluster); returns the bytes written (< out.len() only at the end).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fill<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv, out: &mut [u8]) -> usize {
         if self.phase != Phase::Write || !self.claimed {
             return 0;
@@ -517,7 +517,7 @@ impl RecordExport {
     /// End of the export on every exit: CMD_RELEASE once (while claimed), then `display` (the display window the fw
     /// writes for the shown setup, start::display_window) written back.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn end<B: crate::Bus>(&mut self, bus: &mut B, display: Option<&crate::window::Window>) {
         if self.claimed {
             crate::window::release(bus);

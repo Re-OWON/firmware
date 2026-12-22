@@ -52,7 +52,7 @@ pub fn loop_status(v: &LoopStatus) -> Action {
 
 /// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` / `BINS <passes per bin>` /
 /// `BANDS <us per band>`).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn numbers<T: Copy + Into<u32>>(label: &str, values: &[T]) -> Action {
     rec(label, |r| {
         for n in values {

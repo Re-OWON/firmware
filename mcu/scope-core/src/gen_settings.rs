@@ -233,7 +233,7 @@ impl GenSettings {
     }
 
     /// The output setting for gen::apply.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn gen(&self) -> Gen {
         Gen {
             shape: self.shape(),
@@ -413,7 +413,7 @@ impl GenSettings {
         at_load / 2
     }
     /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: callers that edit `modulation` call this).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn reclamp_levels(&mut self) {
         let p = self.peak_mv();
         self.hi_mv = self.hi_mv.min(p);
@@ -428,7 +428,7 @@ impl GenSettings {
     }
 
     /// The largest amplitude (mV) the load and the offset leave (Field::Ampl's clamp).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ampl_max(&self) -> i64 {
         (2 * self.peak_mv() - (self.hi_mv + self.lo_mv).abs()).max(AMPL_MIN_MV)
     }
@@ -575,7 +575,7 @@ impl GenSettings {
     }
 
     /// Set a field (clamped to the shape's / load's limits; dependent values follow).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set(&mut self, f: Field, v: i64) {
         let max_uhz = self.shape().max_uhz();
         match f {

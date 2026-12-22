@@ -16,7 +16,7 @@ pub(crate) enum Lamp {
 /// Backlight duty from the menu Brightness (10 % .. 100 %), written at every sweep start: boot, RELOAD (an FPGA reload
 /// resets 0xAD to off: a dark screen was seen on the device), settings recall and a Brightness change all redraw. Console BL =
 /// until the next redraw.
-#[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+#[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
 pub(crate) fn brightness(settings: &ui::menu::UserSettings, lamp: Lamp) -> u16 {
     let duty = (settings.get(ui::menu::Setting::Brightness) as u16 + 1) * 100;
     match lamp {

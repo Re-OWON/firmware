@@ -186,7 +186,7 @@ fn fat12_set(fat: &mut [u8], c: u16, value: u16) {
 
 impl Volume {
     /// Find the volume: MBR partition 0, else a boot sector at address 0.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn mount<D: Disk>(disk: &mut D) -> Result<Volume, Error<D::Error>> {
         let mut s0 = [0u8; 512];
         disk.read(0, &mut s0)?;
@@ -253,7 +253,7 @@ impl Volume {
         c >= 2 && (c as u32) < self.clusters + 2
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fat_next<D: Disk>(&self, disk: &mut D, c: u16) -> Result<u16, Error<D::Error>> {
         let mut b = [0u8; 2];
         disk.read(self.fat + c as u32 * 3 / 2, &mut b)?;
@@ -305,7 +305,7 @@ impl Volume {
     }
 
     /// Look `name` (11-byte 8.3 form) up in `dir`.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find_in<D: Disk>(&self, disk: &mut D, dir: Dir, name: &[u8; 11]) -> Result<Option<Entry>, Error<D::Error>> {
         // Inner Some(None) = the 0x00 end marker: stop, not found.
         let found = self.walk_dir(disk, dir, |disk, at| {
@@ -324,7 +324,7 @@ impl Volume {
 
     /// Resolve a '/'-separated 8.3 path from the root. None = the root itself ("") or a missing component (a missing
     /// file is not an error: the caller creates it or reports it).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn lookup<D: Disk>(&self, disk: &mut D, path: &str) -> Result<Option<Entry>, Error<D::Error>> {
         let mut dir = Dir::Root;
         let mut last = None;
@@ -344,7 +344,7 @@ impl Volume {
     }
 
     /// The directory at `path` ("" or "/" = root).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn dir<D: Disk>(&self, disk: &mut D, path: &str) -> Result<Dir, Error<D::Error>> {
         match self.lookup(disk, path)? {
             None if path.split('/').all(str::is_empty) => Ok(Dir::Root),
@@ -370,7 +370,7 @@ impl Volume {
     }
 
     /// Read up to buf.len() bytes of file `e` from `offset`; returns the count (0 at/after the end).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read<D: Disk>(&self, disk: &mut D, e: &Entry, offset: u32, buf: &mut [u8]) -> Result<usize, Error<D::Error>> {
         let end = e.size.min(offset.saturating_add(buf.len() as u32));
         let mut pos = offset;
@@ -386,7 +386,7 @@ impl Volume {
     }
 
     /// First free slot of `dir` (deleted or end marker).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn free_slot<D: Disk>(&self, disk: &mut D, dir: Dir) -> Result<u32, Error<D::Error>> {
         let at = self.walk_dir(disk, dir, |disk, at| {
             let mut b = [0u8; 1];
@@ -397,7 +397,7 @@ impl Volume {
     }
 
     /// Allocate `n` contiguous free clusters as one chain (FAT written to every copy); returns the first.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn alloc<D: Disk>(&self, disk: &mut D, buf: &mut Sector, n: u32) -> Result<u16, Error<D::Error>> {
         if n == 0 {
             return Err(Error::OutOfRange);
@@ -424,7 +424,7 @@ impl Volume {
     }
 
     /// Write the 32-byte entry `e` at e.at (read-modify-write of its sector).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn put_entry<D: Disk>(&self, disk: &mut D, buf: &mut Sector, e: &Entry) -> Result<(), Error<D::Error>> {
         let sector = e.at - (e.at - self.base) % SECTOR as u32;
         disk.read(sector, buf)?;
@@ -472,7 +472,7 @@ impl Volume {
     /// (attr & 0x1F == 0, else Exists). Its entry and the long-name entries right before it are marked deleted first
     /// (directory sector), then its chain is freed (FAT, bounded walk): power loss in between leaves lost clusters only
     /// (fsck), never a cross-link.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn remove<D: Disk>(&self, disk: &mut D, buf: &mut Sector, name: &str) -> Result<(), Error<D::Error>> {
         let n = name83(name).ok_or(Error::BadName)?;
         let e = self.find_in(disk, Dir::Root, &n)?.ok_or(Error::NotFound)?;

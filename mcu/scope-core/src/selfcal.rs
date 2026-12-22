@@ -424,7 +424,7 @@ impl SelfCal {
     /// master corrected by `current()`. Own frame (stack frame limit of toolchain/flash/stack_frames.sh).
     #[inline(never)]
     // Cold (Self-cal only, once per measurement update): own section, out of the fast-flash hot patterns (fw/memory.x).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
         let (r, p) = (self.range as usize, self.point as usize);
         let before = [self.corr.cell(0, r, p), self.corr.cell(1, r, p)];

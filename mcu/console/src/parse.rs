@@ -1,4 +1,4 @@
-//! The console grammar interpreter (FS2-D9): `parse_line` walks the one keyword table (parse/table.rs, first match
+//! The console grammar interpreter: `parse_line` walks the one keyword table (parse/table.rs, first match
 //! wins), reads a numeric argument of a DEC / HEX row itself and hands the command code to `build`, one arm per code.
 //! The command forms and replies are documented on the `Action` variants in lib.rs.
 

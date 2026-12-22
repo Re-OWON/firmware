@@ -21,7 +21,7 @@ impl crate::task::Task for SelfCalState {
 
 /// Any key (panel or console KEY) cancels a running Self-cal; the key is consumed, the stored correction stays
 /// and the user's acquisition restarts. Returns whether a run was cancelled.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn key_cancels_selfcal(
     acq: &mut AcqState,
     ui: &mut UiState,
@@ -40,7 +40,7 @@ pub(crate) fn key_cancels_selfcal(
 
 /// A console / recall restart ends a running Self-cal: the stored correction back in RAM
 /// before the caller's restart, note Cancel. No run = no change.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_cancel(bus: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, stored: &Option<fpgamap::selfcal::Correction>) {
     let (app, mut ports) = app_view!(acq, &mut *bus);
     if app.selfcal_cancel(&mut ports, stored) {
@@ -49,7 +49,7 @@ pub(crate) fn selfcal_cancel(bus: &mut impl fpgamap::Bus, acq: &mut AcqState, ui
 }
 
 /// After a run: the stored correction in force, the user's acquisition back, the note on the menu item.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn selfcal_end(
     ui: &mut UiState,
     note: &'static str,

@@ -543,8 +543,8 @@ impl<'a> Shadow<'a> {
     /// (None, Err naming the owner) and no extents are kept (SHADOWC? answers '-'). The fourth value is the shown span
     /// lane 2 for the composed count (`TraceCompare::with_lane2`): Some only while the whole
     /// last upload is held (`shown_lane2_valid`), else None.
-    #[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn compare_bufs(&mut self, gen: u32) -> (&SeenSpans, Option<&mut SeenSpans>, Result<&mut RefWords, &'static str>, Option<&[Span; SPAN_COLS]>) {
         let owner = self.res.arena_owner(self.active());
         self.res.seen_gen = owner.ref_borrow().ok().map(|()| gen);
@@ -617,7 +617,7 @@ impl<'a> Shadow<'a> {
     /// `use_it` on the FFT shadow of the last finished run (main loop only); None = no FFT asked or the run did not
     /// finish. Own frame: the FftShadow (640 B) stays here, the caller gets a borrow.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fft_with<R>(&self, use_it: impl FnOnce(Option<&FftShadow>) -> R) -> R {
         use_it(self.fft().as_ref())
     }

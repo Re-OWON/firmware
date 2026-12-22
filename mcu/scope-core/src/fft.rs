@@ -346,7 +346,7 @@ impl MenuItem {
     /// the linear unit: the reference follows, `Fft::with_window`).
     // Cold (menu key): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub const fn with_option(self, mut f: Fft, option: u8) -> Fft {
         let o = if option < self.options() { option } else { self.options() - 1 };
         match self {

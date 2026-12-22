@@ -1404,7 +1404,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     assert_eq!((calls(), k3), (2, fresh3), "a changed channel on rebuilds");
 }
 
-/// F5-ETS D6: the live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
+/// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
 /// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
 #[test]
 fn live_input_ets_state() {

@@ -107,7 +107,7 @@ pub fn hold_detached(kick: &mut dyn FnMut()) {
 }
 
 /// Detach: pull-up off, held released 100 ms (`hold_detached`).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn detach(gpiob: &PortB, kick: &mut dyn FnMut()) {
     pull_up_disconnect(gpiob);
     hold_detached(kick);

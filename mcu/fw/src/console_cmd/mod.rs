@@ -33,7 +33,7 @@ use {device::console_device, probe::console_probe, flash::console_flash};
 use {loop_stat::console_loop, screen::console_screen, keys::console_keys, selfcal::console_selfcal, shadow::console_shadow, record::console_record, pages::console_pages, scpi::console_scpi};
 
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame complete or when its wait ran
-/// out. Own frame (FS2-D1: its reply line kept console_dispatch above 1024 B at opt-level z).
+/// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -50,7 +50,7 @@ fn frame_hold_serve(hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut
 /// one match over the command domain (`Action`), one handler per domain; a reply line goes to the CDC queue.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn console_dispatch(
     hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
     power: &mut PowerState, diag: &mut DiagState, pending: &mut Pending, t: Pass,
@@ -102,7 +102,7 @@ pub(crate) fn console_dispatch(
 
 /// One CDC byte into the console line editor (STAT? is answered there, from the drive and settings counters).
 #[cfg_attr(target_os = "none", optimize(size))]
-#[inline(never)] // FS2-D1: own frame (parse + reply Line); inlined at opt-level z it pushed console_dispatch past 1024 B
+#[inline(never)] // own frame (parse + reply Line); inlined at opt-level z it pushed console_dispatch past 1024 B
 fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState) -> Action {
     let byte = usb.buffer[usb.cdc_pos];
     usb.cdc_pos += 1;

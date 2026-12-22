@@ -93,7 +93,7 @@ fn scaling(min: &Dec, max: &Dec) -> Option<(i32, i64, i64)> {
 }
 
 /// Sample code 0..=FULL of `v` under `scaling`.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
     ((v.fixed(t) - lo).clamp(0, den) * i64::from(FULL) / den) as u16
 }

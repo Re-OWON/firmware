@@ -159,7 +159,7 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
 /// The note line for a GEN step the limit cut short (design 3.4): amplitude past the load limit, offset past the level
 /// limit (batch2), frequency / period past the shape's top or the lowest frequency. At most one applies.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     use ui::gen_screen::FreqLimit;
     if let Some((max_mv, ohm)) = g.limit_refused(s) {

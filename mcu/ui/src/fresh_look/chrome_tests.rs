@@ -684,7 +684,7 @@ fn hor_cell_shows_the_low_pass() {
     }
 }
 
-/// F5-ETS D6: with Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass on: no LP
+/// With Acquisition ETS the HOR cell shows "ETS" in place of the mode tag (also with the low-pass on: no LP
 /// icon), right-aligned in the cell (ink x0+50..=x0+76, rows y0+6..=y0+13), dim GREY2 (the mode tag's grey) while the
 /// bins fill, WHITE when locked (same pixels), "ETS?" in ORANGE after a timeout (more pixels); the timebase of an ETS
 /// setting ("5ns" .. "50ns") is drawn as without ETS; Off = the mode tag as before.

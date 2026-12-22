@@ -381,7 +381,7 @@ impl UserSettings {
     /// A 64K record length the channels / acquisition no longer allow becomes 32K (`coerce_length`).
     pub fn set(&mut self, s: Setting, v: u8) {
         self.values[s as usize] = v;
-        // Acquisition ETS uses the Hold buffer (hold_ets.rs, F5-ETS review D8): choosing ETS sets Hold to Normal
+        // Acquisition ETS uses the Hold buffer (hold_ets.rs): choosing ETS sets Hold to Normal
         if s == Setting::Acquisition && v == crate::hold::ACQ_ETS {
             self.set_hold(0);
         }
@@ -564,7 +564,7 @@ impl UserSettings {
         const { assert!(crate::hold::HOLD_OPTIONS.len() <= (HOLD_MASK >> HOLD_SHIFT) as usize + 1) };
         let v = if (v as usize) < crate::hold::HOLD_OPTIONS.len() { v } else { 0 };
         self.run_bits = (self.run_bits & !HOLD_MASK) | (v << HOLD_SHIFT);
-        // a Hold mode sets Acquisition ETS to Sample (F5-ETS review D8: one Hold buffer)
+        // A Hold mode sets Acquisition ETS to Sample (one Hold buffer)
         if v != 0 && self.ets() {
             self.values[Setting::Acquisition as usize] = 0;
         }

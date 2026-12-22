@@ -58,7 +58,7 @@ impl Dma {
     }
 
     /// Raw form (RAM and reserved-address probes only, console `DMA` / `XE`): halfwords from the fixed address `register` into `buffer` (incrementing).
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     pub fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
     }
@@ -112,7 +112,7 @@ impl Dma {
     }
 
     /// End the started transfer (bounded wait); Ok when none runs.
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     pub fn finish(&mut self) -> Result<(), DmaError> {
         if !core::mem::take(&mut self.busy) {
             return Ok(());
@@ -127,7 +127,7 @@ impl Dma {
         self.wait()
     }
 
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     fn start(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
         if len == 0 || len > MAX_HALFWORDS {
             return Err(DmaError::Length);
@@ -147,7 +147,7 @@ impl Dma {
     }
 
     /// Poll the running transfer to its end (bounded), then switch the channel off.
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     fn wait(&mut self) -> Result<(), DmaError> {
         let d = &self.dma;
         let mut result = Err(DmaError::Timeout);

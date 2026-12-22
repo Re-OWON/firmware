@@ -87,12 +87,12 @@ struct Text<'a, B> {
 }
 
 impl<B: Bus> Source for Text<'_, B> {
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn len(&mut self) -> u32 {
         // Whole record = read 1's length
         if self.record.is_some() { self.record_len } else { self.csv.len() }
     }
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
         // whole record: read 2, the next cluster from the row cursor (<= 1000 pops); else the window text
         match self.record.as_mut() {
@@ -127,7 +127,7 @@ impl CsvIo {
     }
 
     /// Progress bar percent of the save (FileSave::percent); None when idle.
-    #[inline(always)] // FS2-D1: tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
+    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
     pub fn percent(&self) -> Option<u8> {
         self.save.percent()
     }

@@ -373,10 +373,10 @@ pub fn display_lane_ets<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out
 /// when the lane has the trigger edge, then `Hold::ets_read` feeds the bins; true = the lane was drawn from the bin
 /// means into `cs` (`Hold::ets_points`), false = the caller draws the real-time trace. Not generic over the bus and
 /// never inlined: the fw's one display-lane read (`display_lane_ets`, speed) carries only this call, and the ETS code
-/// builds once at the crate's size level (F5-ETS review D8 flash growth).
+/// builds once at the crate's size level (flash growth).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: ETS-only, once per lane read; size over speed
+#[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(cs: &mut ColumnSpans<'_>, x: &[i8], phase: crate::hold::EtsPhase, edge: Option<trig_align::Edge>,
             win: &crate::window::Window, acq: &crate::acq::Acq, ratio: u16, vectors: bool,
             (hold, lane, run): (&mut crate::hold::Hold, usize, Option<crate::hold::EtsRun>)) -> bool {
@@ -1698,7 +1698,7 @@ mod lane2_tests {
         }
     }
 
-    /// S7-ALIGN G3 (measurement, run by hand): the spread of the unit check's crossing over 19 captures of the D11 edge
+    /// Measurement, run by hand: the spread of the unit check's crossing over 19 captures of the edge
     /// (tb 0, ratio 40, vectors) at random sub-sample phases with Gaussian sample noise `sigma` codes, 4000 sets:
     /// prints the spread's percentiles and the share of sets within 1.0 / 1.16 / 1.25. Measured (release build):
     /// sigma 0: median 0.92, p99 1.03, P(<= 1.0) 0.846; 0.5: 0.95, 1.14, 0.748; 1.0: 0.96, 1.19, 0.662 (P(<= 1.25) 0.998);

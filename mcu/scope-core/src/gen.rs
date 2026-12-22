@@ -189,7 +189,7 @@ impl FlatLimit {
         self.max_mv_for_corr(corr)
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn max_mv_for_corr(&self, corr: i32) -> u32 {
         let fits = |a: u32| band_gain(&self.top, self.flat_mode, corr, a) <= 0xFFFF;
         let top = self.max_mv();
@@ -258,7 +258,7 @@ impl GenCal {
     }
 
     /// Band index for an open-circuit amplitude: the first band whose top point reaches it.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn band(&self, a_mv: u32) -> usize {
         (0..self.n_bands).find(|&k| a_mv <= u32::from(self.bands[k].hi_mv)).unwrap_or(self.n_bands - 1)
     }
@@ -429,7 +429,7 @@ pub fn phase_step(f_uhz: u64) -> u64 {
 
 /// Register values for a setting (frequency clamped to the shape's range, amplitude to the record's).
 // Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     let f = g.f_clamped();
     let a = amp_oc(cal, g);
@@ -460,7 +460,7 @@ pub struct Sampler {
 }
 
 impl Sampler {
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn new(shape: Shape, f_uhz: u64) -> Sampler {
         let n = TABLE_LEN as u32;
         let (rise, fall, fall_start) = match shape {
@@ -477,7 +477,7 @@ impl Sampler {
     }
 
     /// Table sample i (wraps at TABLE_LEN).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn at(&self, i: usize) -> u16 {
         let n = TABLE_LEN as u32;
         let i = (i % TABLE_LEN) as u32;
@@ -685,7 +685,7 @@ impl TablePreview {
     }
 
     /// Table sample `i` = `v` (callers feed i = 0..TABLE_LEN in order).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn sample(&mut self, i: usize, v: u16) {
         let c = usize::from(self.next);
         if c < PREVIEW_COLS && c * TABLE_LEN <= i * PREVIEW_COLS {

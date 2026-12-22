@@ -2235,7 +2235,7 @@ mod tests {
                    [false, true, false, true]);
     }
 
-    /// FFT16-RATE D4: the K16 measure thinning rule (`renew_slot`): only slots measured and >= MEAS_RENEW_MS old, the
+    /// The K16 measure thinning rule (`renew_slot`): only slots measured and >= MEAS_RENEW_MS old, the
     /// oldest first, a tie to the lower slot.
     #[test]
     fn renew_slot_staleness() {
@@ -2305,7 +2305,7 @@ mod tests {
         assert!(cut.fft_skipped() && cut.measured(0) && cut.measured(1));
     }
 
-    /// FFT16-RATE D4: no-FFT runs keep their take list and steps whatever `meas_age` holds (D9: an FFT run, K8 too,
+    /// No-FFT runs keep their take list and steps whatever `meas_age` holds (an FFT run, K8 too,
     /// is thinned; a skipped FFT take is not).
     #[test]
     fn meas_age_leaves_no_fft_unchanged() {
@@ -2325,7 +2325,7 @@ mod tests {
         }
     }
 
-    /// FFT16-RATE D9: an 8K FFT run measures only the due lane (as K16): the take list and the FFT-codes Timing replay
+    /// An 8K FFT run measures only the due lane (as K16): the take list and the FFT-codes Timing replay
     /// (`fft_codes_lane`) follow it: the due lane is the FFT lane = levels on FFT read 0, Timing replayed from the FFT
     /// input codes; the other lane due = its own two reads; none due = Display + FFT only. Without `meas_age` and with
     /// a skipped FFT (cut record) the list is the unthinned one.

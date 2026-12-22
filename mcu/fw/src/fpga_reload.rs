@@ -9,7 +9,7 @@ use crate::ports::PortB;
 
 // Cold (console RELOAD only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn reload(fpga: &mut impl fpgamap::Bus, gpiob: &PortB, target: Target, kick: &mut dyn FnMut()) -> Reloaded {
     crate::spi1_flash::release_pins(gpiob); // the FPGA drives its configuration flash during the reload
     fpgamap::image::reload(&mut *fpga, target, &mut || {

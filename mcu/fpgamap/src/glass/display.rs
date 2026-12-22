@@ -168,7 +168,7 @@ pub fn capture_compare<F: BandFrame>(
     kick: &mut impl FnMut(),
     trace: Option<&mut crate::glass::trace_compare::TraceCompare>,
 ) -> ShotCompare {
-    #[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
+    #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
     #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
     #[allow(clippy::too_many_arguments)]
     fn shared<F: BandFrame, B: Bus>(

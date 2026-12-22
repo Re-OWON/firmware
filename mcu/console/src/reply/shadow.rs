@@ -72,7 +72,7 @@ pub fn mask_status(mode: &str, tested: u32, failed: u32, stop: bool) -> Action {
 
 /// `ETS?` as the record `%ETS <state> <filled> <total> <fed> <rejected> <hist>...` (one word per entry): `ETS state <off|fill|lock|timeout> bins <filled>/<total> fed <n> rejected <n> hist <h0> .. <h19>` (scope-core
 /// hold::Hold::ets_report: the trigger lane's bins, the records fed / rejected since ETS was chosen, the residue
-/// histogram skip mod ratio in 20 entries since the last clear; F5-ETS review D9).
+/// histogram skip mod ratio in 20 entries since the last clear).
 pub fn ets_status(state: &str, filled: u16, total: u16, fed: u32, rejected: u32, hist: &[u16]) -> Action {
     raw::rec("ETS", |r| {
         r.tok(state);
@@ -189,7 +189,7 @@ pub struct Compare {
 /// `SHADOW gen .. composed .. [cfirst ..]` + the REF tail as the record `%SHCMP <gen> <mode kind 0 Pass 1 Zip 2 Interp> <mode n> <start>
 /// <len> <match> <missing x2> <extra x2> <near> <far> <overlay> <timeouts> <first: 0|1 x y got exp> <composed x2> <cfirst: 0|1 x y got exp>` +
 /// the tokens `refs` writes (refs::compare_tail).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn compare(c: &Compare, refs: impl FnOnce(&mut Rec)) -> Action {
     raw::rec("SHCMP", |r| {
         let (kind, n) = match c.mode {
@@ -300,7 +300,7 @@ mod tests {
     use crate::reply::text;
     extern crate std;
 
-    /// F5-ETS D9: the `ETS?` reply carries the state, bins, counts and all 20 histogram entries.
+    /// The `ETS?` reply carries the state, bins, counts and all 20 histogram entries.
     #[test]
     fn ets_status_text() {
         let hist: [u16; 20] = core::array::from_fn(|i| i as u16 * 3);

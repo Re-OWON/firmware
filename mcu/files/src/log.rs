@@ -204,7 +204,7 @@ impl LogWriter {
     }
 
     /// The waiting rows appended at `written` (in the lent block).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn append<D: Lend>(&self, d: &mut D, sector: &mut Sector) -> Result<(), fat::Error<D::Error>> {
         let mut text = [0u8; 12];
         let name = fat::name83_text(&self.entry.name, &mut text);

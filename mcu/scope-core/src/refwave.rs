@@ -99,8 +99,8 @@ fn crc(b: &[u8]) -> u32 {
 /// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY) into `out` (the
 /// whole cluster). false = the record would not decode (a field or span out of range): do not write it.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     out.fill(0xFF);
     out[0..4].copy_from_slice(&MAGIC);
@@ -118,7 +118,7 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
 /// The record's Info when the cluster holds a valid record (magic, version, CRC, every field and word in range); the
 /// words stay in the cluster (`words`): no 600 B copy on the stack.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
     let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
     let ok = b[0..4] == MAGIC

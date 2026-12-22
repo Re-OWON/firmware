@@ -881,7 +881,7 @@ fn gen_type_revert_goes_back_then_to_builtin_0() {
 }
 
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
-/// built-in 0: the next F1 reaches Arb again at built-in 0, not at the failing slot (review GEN-NEXT-FILE D2).
+/// built-in 0: the next F1 reaches Arb again at built-in 0, not at the failing slot.
 #[test]
 fn gen_f1_reaches_arb_after_a_failed_entry() {
     use fpgamap::gen_settings::Kind;
@@ -1280,7 +1280,7 @@ fn settings_setters_match_the_direct_writes() {
     assert_eq!(app.settings().values(), want.values());
 }
 
-/// Review GEN-NEXT-FILE D5 / F3: a failed file selection that came from SCPI (`:FUNCtion FILE<n>` = `Command::Gen`) or the
+/// A failed file selection that came from SCPI (`:FUNCtion FILE<n>` = `Command::Gen`) or the
 /// console (`Command::GenTake`) arms no failed-slot step: the next F2 steps from the shown Type.
 #[test]
 fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {

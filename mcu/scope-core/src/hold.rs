@@ -227,7 +227,7 @@ impl Hold {
     }
 
     /// `Hold::new()` written in place at `p` (fpgamap ShadowBufs::init): the 2 x 1200 B lanes are zeroed in place and
-    /// the other fields written one by one, so no 2.4 KB temporary lands on the caller's stack (F5-ETS D8: the
+    /// the other fields written one by one, so no 2.4 KB temporary lands on the caller's stack (the
     /// value write made fw init_bufs a 2400 B frame, stack_frames limit 1024 B).
     ///
     /// # Safety
@@ -235,7 +235,7 @@ impl Hold {
     pub unsafe fn init(p: *mut Self) {
         use core::ptr::addr_of_mut;
         // Values written as literals, not read from `const { Hold::new() }`: that const put a 2.4 KB mostly-zero
-        // image of Hold in flash (F5-ETS D8 gate: +3 KB in .text_fmt_slow). `init_fields_exhaustive` below fails to
+        // image of Hold in flash (gate: +3 KB in .text_fmt_slow). `init_fields_exhaustive` below fails to
         // build when a field is added; `init_matches_new` checks the values against `new()`.
         // SAFETY: the caller's `p`; each field place is written once.
         unsafe {
@@ -669,11 +669,11 @@ fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_CO
 
 /// A fingerprint of `s` for the Setup-change reset: FNV-1a over its derived `Hash` with `rec_split` cleared (STOP sets
 /// the held split, which is not a user change); an integer (a field, an enum discriminant, a length) is one FNV step
-/// of its value as a word (u64: two), not one per byte (F5-ETS review D8 flash growth: the byte steps of each
+/// of its value as a word (u64: two), not one per byte (flash growth: the byte steps of each
 /// discriminant's 4 bytes made setup_key 594 B). Each step is a bijection of the state, so a change of one field
 /// always changes the key. No formatting code (the memory.x cold list keeps core::fmt out of fast flash).
 /// HYPOTHESIS: a 32-bit collision between two successive setups (a missed reset) does not happen in practice.
-#[cfg_attr(target_os = "none", optimize(size))] // F5-ETS D8: once per finished frame / ETS record; size over speed
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished frame / ETS record; size over speed
 pub fn setup_key(s: &crate::start::Setup) -> u32 {
     use core::hash::{Hash, Hasher};
     struct Fnv(u32);

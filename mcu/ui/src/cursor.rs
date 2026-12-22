@@ -108,7 +108,7 @@ impl Cursors {
 
     /// Up+Down in the Cursor focus (UI design 3.1.1): the active line(s) to the centre of the trace area (voltage
     /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true = a line moved.
-    #[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
+    #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
     pub fn centre(&mut self, kind: Kind, active: u8) -> bool {
         let (pos, to) = match kind {
             Kind::Volt(_) => (&mut self.rows, ROW_CENTRE),

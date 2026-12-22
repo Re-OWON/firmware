@@ -151,7 +151,7 @@ fn isqrt(n: u64) -> u64 {
 }
 
 /// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace without a run.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let mut out = PeakTable::default();
     if !t.is_valid() {

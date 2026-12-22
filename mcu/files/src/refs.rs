@@ -287,7 +287,7 @@ impl RefIo {
     #[unsafe(link_section = ".text.slow.ref_image_loaded")]
     #[inline(never)]
     /// Returns the Display write (the caller applies it).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn image_loaded(&mut self, fpga: &mut impl Bus, u: &UserSettings) -> RefMenuWrite {
         self.save = None;
         let scope = scope_image(fpga);
@@ -301,7 +301,7 @@ impl RefIo {
     /// re-sync (the caller applies it).
     #[unsafe(link_section = ".text.slow.ref_key_event")]
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn key_event(&mut self, event: ui::menu::Event, menu: &Menu, u: &UserSettings, drive: &mut impl Lend, fpga: &mut impl Bus, redraw: &mut ui::sweep::Redraw) -> KeyEvent {
         let slot = (u.get(Setting::RefSlot) as usize).min(SLOTS - 1);
         let io = match event {
@@ -334,7 +334,7 @@ impl RefIo {
     /// line says why.
     #[unsafe(link_section = ".text.slow.ref_show_slot")]
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
         let shown = &mut self.shown;
         let result = match (self.store.as_mut(), drive.present()) {
@@ -361,7 +361,7 @@ impl RefIo {
     /// Hold = Mask has a band (`words`, 300 columns, the first frame's widened span): one upload to R4, no
     /// file access (NREF.BIN is not written). Only the scope image has the REF layer. true = uploaded.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn mask_band_show(&mut self, fpga: &mut impl Bus, words: impl IntoIterator<Item = u16>) -> bool {
         let ok = scope_image(fpga);
         if ok {
@@ -487,7 +487,7 @@ impl RefIo {
     /// <p> crc <hex>]... [ ERR <why>]` from it.
     #[unsafe(link_section = ".text.slow.ref_query")]
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
         let mut q = RefQuery { mask: self.shown.mask(), slots: [None; SLOTS], read: 0, err: None };
         match (self.store.as_mut(), drive.present()) {

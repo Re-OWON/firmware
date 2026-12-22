@@ -41,7 +41,7 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
 }
 
 /// RAM review the hold state is <= 2400 B of words + tags, so ShadowBufs grows by <= 2432 B; Mask
-/// adds 12 B (limit 48 B); Acquisition ETS (F5-ETS review D8) adds <= 64 B (2444 + 64).
+/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B (2444 + 64).
 #[test]
 fn hold_state_size() {
     let n = core::mem::size_of::<Hold>();

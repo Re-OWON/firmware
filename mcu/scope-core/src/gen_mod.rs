@@ -115,7 +115,7 @@ impl GenMod {
     }
     /// Burst cycles 1..=65535; the burst period follows UP to the new minimum at `f_uhz` (more cycles need a longer period;
     /// as a Cycles step on the screen does), in every mode (the period is its own field).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_count(&mut self, n: i64, f_uhz: u64) {
         self.count = n.clamp(1, i64::from(u16::MAX)) as u16;
         self.set_burst_period_us(i64::from(self.burst_us), f_uhz);
@@ -134,7 +134,7 @@ impl GenMod {
         self.burst_us
     }
     /// Burst period in us, clamped to [shortest for `count` cycles at `f_uhz` (+1 clock), BURST_US_MAX].
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_burst_period_us(&mut self, us: i64, f_uhz: u64) {
         let lo = u64::from(self.burst_min_us(f_uhz)).min(u64::from(BURST_US_MAX));
         self.burst_us = us.clamp(lo as i64, i64::from(BURST_US_MAX)) as u32;
@@ -169,7 +169,7 @@ fn fm_deviation(dev_hz: u32, fc_uhz: u64, max_uhz: u64) -> u64 {
 
 /// The frequencies (uHz, lo..=hi) the modulation reaches around the (clamped) carrier fc of a shape with `max_uhz`:
 /// Sweep fc..f2, FM fc -/+ deviation, the other modes the carrier only (AM scales the carrier gain down).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
     let fc = fc_uhz.clamp(MIN_UHZ, max_uhz);
     match m.mode {
@@ -195,7 +195,7 @@ fn amp_oc_mod(cal: &GenCal, g: &Gen, m: &GenMod) -> u32 {
 }
 
 /// Shortest burst period in DAC clocks for `count` cycles at f_uhz, plus one clock.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_min_clocks(count: u16, f_uhz: u64) -> u64 {
     let f = f_uhz.clamp(MIN_UHZ, MAX_UHZ);
     let n = u64::from(count.max(1));
@@ -249,7 +249,7 @@ fn mod_wave(pos: u32, period: u32) -> i64 {
 }
 
 /// log2(f) in Q16 (f >= 1): integer part from the leading bit, fraction by the inverse of the 16-segment table.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn log2_q16(f: u64) -> i64 {
     let f = f.max(1);
     let int = 63 - f.leading_zeros();
@@ -293,7 +293,7 @@ fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u64) -> u64 {
 /// FM: phase = carrier + deviation x s (m.f2_hz = deviation, kept inside the shape's range).
 // Out of line: one call per pass from the fw modulation step (inlined there it cost about 5 KB of flash).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
     let max = g.shape.max_uhz();
     let fc = g.f_clamped();
@@ -337,7 +337,7 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
 
 /// Burst registers: count (>= 1), period in DAC clocks (>= N cycles + 1, <= u32::MAX), mode word.
 /// Burst mode: BURST (+ MANUAL when the manual flag is set). Every other mode: 0. Every mode carries the noise level `m.noise`.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let count = m.count.max(1);
     let min = burst_min_clocks(count, g.f_clamped());

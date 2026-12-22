@@ -84,7 +84,7 @@ pub fn screen_points<B: Bus>(bus: &mut B, ch: usize, display: &Window, points: u
 /// `screen_points` that also leaves out the last `tail` screen points (a cut deep record's points after its written
 /// part, `Window::screen_cut`): `emit` gets exactly `points - skip - tail` codes (skip + tail <= points).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, display: &Window, points: usize, skip: usize, tail: usize,
                                  mut emit: impl FnMut(i8)) {
     let lane = lane_fifo(ch);
@@ -114,7 +114,7 @@ pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, display: &Window, point
 /// Screen read-out take of the display window `display` (`scan` as `take_record`): `display` written (`Window::write`
 /// = the take window), then `take_record`. False = no take (no record held): the display window is written back at once.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn screen_take<B: Bus>(bus: &mut B, display: &Window, scan: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
     display.write(bus);
     let took = take_record(bus, scan, claim);
@@ -132,7 +132,7 @@ pub fn screen_release<B: Bus>(bus: &mut B, display: &Window) {
     restore_display(bus, display);
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn restore_display<B: Bus>(bus: &mut B, display: &Window) {
     if take_window(display) != *display {
         write_own(bus, display);

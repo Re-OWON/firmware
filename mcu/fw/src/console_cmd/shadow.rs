@@ -8,7 +8,7 @@ use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerStat
 use console::reply::shadow as reply;
 
 /// Console lines of the shadow loop: single runs, loop mode, deferral and depth, run query, measurements.
-/// Cold, size (FLASH-S9EXIT): was optimize(speed) only for its frame (FS2-D1: past 1024 B at opt-level z); the
+/// Cold, size (FLASH-S9EXIT): was optimize(speed) only for its frame (past 1024 B at opt-level z); the
 /// frame-heavy arms now have own frames (shadow_query_reply: the composite read-back; shadow_depth_reply: the restart).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -146,7 +146,7 @@ fn shadow_depth_reply(d: u16, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState,
 }
 
 /// `SHADOW?`: the run state, or after finished spans the composite read-back compare (the screen view, the REF words, the
-/// trace compare). Own frame: those locals stay out of console_shadow's (FS2-D1 frame limit, stack_frames.sh).
+/// trace compare). Own frame: those locals stay out of console_shadow's (frame limit, stack_frames.sh).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn shadow_query_reply(
@@ -164,7 +164,7 @@ fn shadow_query_reply(
 }
 
 /// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF words, the trace compare).
-/// Own frame (FLASH-S9EXIT merge gate): with the state replies in one size frame it was 1188 B > 1024 (FS2-D1 limit).
+/// Own frame (FLASH-S9EXIT merge gate): with the state replies in one size frame it was 1188 B > 1024 (limit).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 #[allow(clippy::too_many_arguments)]
@@ -201,7 +201,7 @@ fn shadow_compare_reply(
 }
 
 /// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame (FLASH-S9EXIT merge gate): the record
-/// builder's buffers stay out of the capture frame of shadow_compare_reply (FS2-D1 limit 1024 B).
+/// builder's buffers stay out of the capture frame of shadow_compare_reply (limit 1024 B).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn compare_record(
