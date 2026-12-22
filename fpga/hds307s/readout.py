@@ -18,7 +18,7 @@ PLACE_CLOCKS = 3
 # settings of the readout block, handed over by the facade. Each setting is declared here and nowhere else: the register
 # table (rows_*.py) names the field and takes its width, sign and place from this struct
 class ReadoutSettings(data.Struct):
-    win_offset: 16                      # first window sample - trigger sample, two's complement
+    win_offset: signed(16)              # first window sample - trigger sample, two's complement
     zip_m1: 16
     win_words: 16
     roll: 1

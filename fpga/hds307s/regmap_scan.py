@@ -48,10 +48,7 @@ def _shape(node, constants, where):
     return width, signed
 
 
-# settings fields a block reads under a computed name (a loop builds "name_%d"): block -> the name prefixes its source
-# must contain; empty at present (no block builds a settings name in a loop). Every other field must be read as `.field`
-# or as the quoted name "field" in the block's source (comments and docstrings left out)
-COMPUTED_READS = {}
+# Every settings field must be read as `.field` or as the quoted name "field" in the block's source (comments and docstrings left out)
 BLOCK_SOURCES = {"recorder": ("top",), "top": ("clocks", "pads")}  # block name -> module files, where they differ (top = the pad layer; the recorder ports are connected in top.py)
 
 
@@ -68,8 +65,6 @@ def unread_settings(native, here):
         code = "\n".join(line.split("#")[0] for line in text.splitlines())
         for field, rows in fields:
             if re.search(r"\.%s\b|[\"']%s[\"']" % (re.escape(field), re.escape(field)), code):
-                continue
-            if any(field.startswith(p) and p in code for p in COMPUTED_READS.get(block, ())):
                 continue
             bad.append((block, field))
     return bad

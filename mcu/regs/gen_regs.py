@@ -229,6 +229,15 @@ def bit_modules():
             lsb, w = (pos if isinstance(pos, tuple) else (pos, 1))
             M.append("    pub const %s: u16 = 0x%04X;" % (n.upper(), ((1 << w) - 1) << lsb))
         M += ["}", ""]
+    # a read row besides status that has a field above its value (take_ref 0x5D: take_triggered = bit 15): one module named
+    # like the row, one mask per such field; the row's own constant (ReadRow) is only as wide as its value field
+    for r in V.ROWS:
+        if r.kind == "R" and r.addr != V.ADDR["status"]:
+            extra = [(s.field, s.lsb, V.STATUS_FIELDS[s.field][3]) for s in r.sinks if s.field and s.lsb]
+            if extra:
+                M += ["/// %s (0x%02X): the field(s) above the value of the row (docs/46)." % (r.name, r.addr), "pub mod %s {" % r.name]
+                M += ["    pub const %s: u16 = 0x%04X;" % (n.upper(), ((1 << w) - 1) << lsb) for n, lsb, w in extra]
+                M += ["}", ""]
     return M
 
 

@@ -52,7 +52,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | [1] manual | 0 = a burst starts every gen_burst_period; 1 = each burst command 0xA9 starts one burst |
 | [4:2] noise level | 0 = off; the noise is added in the output stage (docs/46 row 0x87) |
 
-- `gen_burst_count` 1..65535 cycles (0 = the gate never starts). `gen_burst_period` (0x8B lo, 0x8C hi) = 32-bit repeat time in DAC clocks (8 ns .. 34 s). The MCU writes count, period and gen_mode, then
+- `gen_burst_count` 1..65535 cycles (0 = the gate never starts). `gen_burst_period` (0x8B lo, 0x8C hi) = 32-bit reload value = repeat time in DAC clocks - 1 (a burst starts every value + 1 clocks, 8 ns .. 34 s; 0 = every clock). The MCU writes count, period and gen_mode, then
   the apply command.
 - **Idle = table point 0**: the gate holds the phase accumulator at 0, so idle plays point 0 through the normal pipeline
   (interpolation, gain, offset). No output mux, no pipeline alignment; the idle level is the table's point-0 level.
