@@ -181,7 +181,7 @@ def stream_word(ws, row):
 def struct_cat(layout, **fields):
     """the bits of a `layout` (StructLayout) value from one expression per field, by name: one Cat in the layout's bit
     order, each field exactly its width (no signal: View field assignments would emit one slice assign per field
-    instead of one concatenation). Users: compose.py attrs pipeline, recorder.py segment table entry"""
+    instead of one concatenation). Users: gen.py settings word 2, recorder.py segment table entry"""
     assert fields.keys() == {n for n, _ in layout}, f"fields {sorted(fields)} != layout {[n for n, _ in layout]}"
     members = sorted(layout, key=lambda nf: nf[1].offset)
     assert all(len(Value.cast(fields[n])) == f.width for n, f in members), "a field value is not its field's width"
