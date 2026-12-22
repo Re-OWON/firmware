@@ -301,6 +301,7 @@ impl PairStream {
     /// span (`span_code`) as FIFO pops (meas_stream::code reads the low byte), so the existing consumers (fft_mcu::Run::load,
     /// Levels, Timing) take them unchanged: 1 math division = PX_PER_DIV codes, 0 dBFS / full scale = +-128 codes
     /// (+-5.12 div of `Math::unit`), as a channel's ADC span. Returns the pops combined (min(staged, pops)).
+    #[inline(never)] // this crate's code for the per-sample loops, not the size-first caller's (fpgamap shadow `pop_each`, in fw)
     pub fn lane_b_pops(&mut self, pops: &mut [u16]) -> usize {
         debug_assert!(!self.peak && pops.len() == self.n, "lane B chunk != staged lane A chunk");
         let n = self.n.min(pops.len());
