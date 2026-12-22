@@ -52,7 +52,7 @@ stepper, `testbank.py` the clocks it counts.
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
-| `recorder.py` | record slots in the sample store (ring, pre/post trigger, deep mode, roll), take/release for the readers | docs/34 | `fpga/verify/recorder/` |
+| `record_capture.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/34 | (recorder, readout) |
 | `readout.py` | host read-out: takes a record, places the window, fills the two FIFOs the MCU reads | docs/35 | `fpga/verify/readout/` |
 | `resample.py` | pass / zip (max-min) resampler used by readout | docs/35 §2 | (readout) |
@@ -89,7 +89,7 @@ stepper, `testbank.py` the clocks it counts.
 1. Emit one block (a key of the dict returned by `classes()` in `emit.py`) or the core top (`top`), with optional constructor parameters, or the
    chip (`HDS_IMAGE=unit` in front of the command gives the on-device test image):
 
-       (cd fpga && "$AMARANTH_PY" -m hds307s.emit recorder build/emit slots=1)
+       (cd fpga && "$AMARANTH_PY" -m hds307s.emit record_capture build/emit)
        (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
 
 2. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last line

@@ -758,7 +758,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 |---|---|---|
 | delay | an element is written 3 clocks after the arrival of the element 32 later. With one element per clock the last written `idx` is 34 behind the input; with gaps in the stream it is less, down to 32 | `hds307s/recorder.py` `_delay_line`, `_write_stage`; `SD_LAG` in `verify/recorder/tb_recorder.v:207` |
 | LIVE take | the last element is the newest one that had arrived 5 clocks before `info` is valid (one clock after `ack`), minus 32 | `_take_common`, `_reader_answer` |
-| dropped at the start | `SKIP` = 35 delayed elements; `GRACE` = 8 clocks after a finished record | `hds307s/recorder.py` `Recorder` |
+| dropped at the start | `SKIP` = 35 delayed elements; `GRACE` = 8 clocks after a finished record | first-design `recorder.py` (deleted FR2-D7W; the same rules: `record_writer.py`, `slot_manager.py`) |
 | `pre`, `post` | row, or row / 2 in SINGLE and PEAK; arm at `pre + 16 + 8` elements in the ring, last element = trigger + `post + 7` | `_arm_and_lengths` |
 | deep | DUAL depth > 16384; SINGLE depth > 32768 or 0; PEAK depth > 16384 or 0 | `_layout_request` |
 | start ring | a FREE ring, else the oldest one that no reader owns | `_start_rule` |
@@ -786,7 +786,7 @@ The first element may only be earlier in the model.
 ### 10.3 Existing stimuli
 | Bench | Runs | Last line |
 |---|---|---|
-| `verify/recorder/tb_recorder.v` | default; `-Ptb_recorder.SLOTS=1` on the deep build; `-Ptb_recorder.DEEPRT=1` | `RESULT ok=<n> bad=<n>` (`bad=0` = pass) |
+| `verify/recorder/tb_recorder.v` (deleted FR2-D7W, git history) | default; `-Ptb_recorder.SLOTS=1` on the deep build; `-Ptb_recorder.DEEPRT=1` | `RESULT ok=<n> bad=<n>` (`bad=0` = pass) |
 | `verify/readout/tb_readout.v` | default; row groups by `+rows=<hex mask>` | `RESULT ok=<n> bad=<n>` |
 
 `verify/recorder/verify.sh` and `verify/readout/verify.sh` show how the Verilog and `fields.vh` are made and started
@@ -800,7 +800,7 @@ The first element may only be earlier in the model.
 - The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
 
 ### 10.4 The comparison (`verify/model/verify.sh`)
-1. A second top module, `verify/model/tap.v`, reads the bench's signals by their hierarchical names and writes a trace
+1. A second top module, `verify/model/tap.v` (deleted FR2-D7W, git history), reads the bench's signals by their hierarchical names and writes a trace
    file. The benches stay unchanged. Icarus Verilog 13 compiles two top modules with the options of `run_tb`, for the
    three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files.
 2. Trace: element runs (clock, first `idx`, `fmt`, count), events, changes of settings and commands, store write runs,

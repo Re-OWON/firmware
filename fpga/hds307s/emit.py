@@ -1,6 +1,6 @@
 # Verilog emit of one block, the core top or the chip top (build host only; see fpga/README.md):
 #   cd fpga && $AMARANTH_PY -m hds307s.emit <block|top|chip> OUTDIR [name=int ...]
-# block = a key of classes() below. name=int: constructor parameters (e.g. recorder slots=1); default = the values the
+# block = a key of classes() below. name=int: constructor parameters (a class whose __init__ takes them); default = the values the
 # top builds. top / chip: the image is one top.ImageSpec built here from the environment (image_spec; this CLI entry is
 # the only place that reads it): HDS_IMAGE=product|debug|unit (default product; debug = product + unit test bank page 1,
 # unit = product + the whole unit test bank, testbank.py) and HDS_BUILD=<hex> (build word 0x06, 0 when unset).

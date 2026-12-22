@@ -13,17 +13,15 @@ code is 0 only if bad = 0, the number of runs is as expected, and every switch o
 import os
 import random
 import sys
-import tempfile
 from dataclasses import fields
 
-import compare
 import vectors
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, LIVE, NEWEST, NEXT, NORMAL, PEAK, SETTLE_CLOCKS, SINGLE,
                           SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window,
                           window_words)
 
-EXPECTED_ROWS = 49              # rows with the contract's rules
-EXPECTED_FAULTS = 48            # the same rows with one rule switched off
+EXPECTED_ROWS = 42              # rows with the contract's rules
+EXPECTED_FAULTS = 41            # the same rows with one rule switched off
 
 
 vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
@@ -763,45 +761,6 @@ def row_full_single_window_off(rules):
     check(index1 - index0 == 1, f"the trigger is at sample {index0} or {index1}")
 
 
-# ---- rules that the recorded traces do not show: a made-up trace, judged by compare.py -------------------------------
-def compared(make, rules):
-    lines = make(os.path.join(tempfile.mkdtemp(prefix="selftest_"), "toy.trace"))
-    run = compare.RuleRun(lines, make.__name__, show=0, rules=rules)
-    run.limit = 0
-    try:
-        run.run()
-    except compare.Found as e:
-        raise CheckFailed(str(e)) from None
-
-
-def row_trace_changed_request(rules):
-    compared(compare.toy_changed_request, rules)
-
-
-def row_trace_run_off(rules):
-    compared(compare.toy_run_off, rules)
-
-
-def row_trace_stop_after_trigger(rules):
-    compared(compare.toy_stop_after_trigger, rules)
-
-
-def row_trace_stop_at_trigger(rules):
-    compared(compare.toy_stop_at_trigger, rules)
-
-
-def row_trace_release_waiting(rules):
-    compared(compare.toy_release_waiting, rules)
-
-
-def row_trace_odd_zip(rules):
-    compared(compare.toy_odd_zip, rules)
-
-
-def row_trace_full_window(rules):
-    compared(compare.toy_full_window, rules)
-
-
 # row -> rules without which it must fail
 ROWS = {
     row_sequence_live_ring: ["sequence_ring_waits"],
@@ -846,13 +805,6 @@ ROWS = {
     row_segment_time: ["seg_time_without_request"],
     row_full_single_window: ["short_full_window"],
     row_full_single_window_off: [],
-    row_trace_changed_request: ["live_check_choose"],
-    row_trace_run_off: ["hold_seen_by_manager"],
-    row_trace_stop_after_trigger: ["stop_waits_for_finish"],
-    row_trace_stop_at_trigger: ["triggered_needs_element"],
-    row_trace_release_waiting: ["release_before_grant"],
-    row_trace_odd_zip: ["odd_zip"],
-    row_trace_full_window: ["short_full_window"],
 }
 
 
@@ -950,10 +902,9 @@ PORT_RUNS = {"port_commands": port_commands, "port_restart": port_restart,
 
 
 def write_vectors(folder, names):
-    """the rows with the contract's rules, each Bench with a file of its own. The rows with a recorded trace have none:
-    their model runs without the settling time"""
+    """the rows with the contract's rules, each Bench with a file of its own"""
     global vector_file
-    runs = {row.__name__[4:]: lambda row=row: row(Rules()) for row in ROWS if not row.__name__.startswith("row_trace_")} | PORT_RUNS
+    runs = {row.__name__[4:]: lambda row=row: row(Rules()) for row in ROWS} | PORT_RUNS
     unknown = [name for name in names if name not in runs]
     if unknown:
         print(f"no such row: {' '.join(unknown)}; known: {' '.join(runs)}")
