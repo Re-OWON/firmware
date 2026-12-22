@@ -1761,24 +1761,71 @@ mod lane2_tests {
     }
     const SRC_N: usize = 256;
 
-    /// Math: lane 0 = CH1 and lane 1 = CH2 as their own display_lane reads draw them, the Math trace drawn on lane 2,
-    /// for PASS, ZIP and INTERP windows (its values: display_math_bursts_match_per_pop_read and the LPF gain test).
+    /// The CH1 + CH2 trace of the window `win` (equal V/div, zero at the centre: 1 code = 1 px), computed from the
+    /// source samples `a(k)` / `b(k)` (k = the read's pop index), without the readers, the pair stream and ColumnSpans:
+    ///  - PASS: point n = a(n) + b(n); ZIP: the points 2i, 2i + 1 = the sums of the lower and of the upper extremes;
+    ///  - INTERP by r: point n lies (n - win_len / 2) / r samples after the trigger sample, source index
+    ///    3 + SPARE + half_span; both lanes convolved with the 8 taps of phase floor(16 k / r), rounded half up, added;
+    ///  - point n belongs to column floor(300 n / win_len); a column spans its points, with vectors also the point
+    ///    before them, with dots also the point after them (ZIP: only its own points).
+    fn sum_trace(win: &crate::window::Window, vectors: bool, a: impl Fn(i32) -> i32, b: impl Fn(i32) -> i32) -> [Span; SPAN_COLS] {
+        use crate::window::Mode;
+        use scope_core::interp::{COEF, TAPS};
+        let n = win.win_len as i32;
+        let point = |i: i32| match win.mode {
+            Mode::Pass => a(i) + b(i),
+            Mode::Zip(_) => {
+                let (j, k) = (i & !1, i | 1);
+                if i == j { a(j).min(a(k)) + b(j).min(b(k)) } else { a(j).max(a(k)) + b(j).max(b(k)) }
+            }
+            Mode::Interp(ratio) => {
+                let r = ratio as i32;
+                let at = (trig_align::SPARE as i32 + win.half_span() as i32) * r + i - n / 2;
+                let (first, taps) = (at / r, &COEF[(16 * (at % r) / r) as usize]);
+                let lane = |x: &dyn Fn(i32) -> i32| {
+                    let sum: i32 = (0..TAPS).map(|t| taps[t] as i32 * x(first + t as i32)).sum();
+                    (sum as f64 / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
+                };
+                lane(&a) + lane(&b)
+            }
+        };
+        let row: Vec<i8> = (0..n).map(|i| point(i).clamp(-100, 99) as i8).collect();
+        let zip = matches!(win.mode, Mode::Zip(_));
+        core::array::from_fn(|col| {
+            let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
+            let Some(first) = own.next() else { return EMPTY };
+            let last = own.last().unwrap_or(first);
+            let (lo, hi) = match (zip, vectors) {
+                (true, _) => (first, last),
+                (false, true) => ((first - 1).max(0), last),
+                (false, false) => (first, (last + 1).min(n - 1)),
+            };
+            let shown = &row[lo as usize..=hi as usize];
+            Span { top: *shown.iter().max().unwrap(), bottom: *shown.iter().min().unwrap() }
+        })
+    }
+
+    /// Math: lane 0 = CH1 and lane 1 = CH2 as their own display_lane reads draw them, lane 2 = the Math trace, every
+    /// column as `sum_trace` computes it from the input samples, for PASS, ZIP and INTERP windows.
     #[test]
     fn display_math_lane2_keeps_ch2() {
         use crate::acq::{Acq, Depth};
-        use crate::window::Window;
+        use crate::window::{Mode, Window};
         use scope_core::chan_math::{Lane, Math, Op};
-        let fifo = || fpga_model::RegFile::with(fpga_model::Lanes::new(|lane, k| {
-            let v = if lane == 0 { (k as i32 * 7 % 160) - 80 } else { 60 - (k as i32 * 3 % 120) };
+        let (a, b) = (|k: i32| k * 7 % 160 - 80, |k: i32| 60 - k * 3 % 120);
+        let fifo = || fpga_model::RegFile::with(fpga_model::Lanes::new(move |lane, k| {
+            let v = if lane == 0 { a(k as i32) } else { b(k as i32) };
             (v as i8) as u8 as u16
         }));
         let (y1, y2) = (ChanY { off: 0, scale: 1024, pos: 0 }, ChanY { off: 3, scale: 900, pos: -20 });
         let math = Math::new(Op::Add, Lane { pos: 0, vdiv_uv: 1_000_000 }, Lane { pos: 0, vdiv_uv: 1_000_000 });
         let acq_of = |tb: u8| Acq { tb, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let pass_tb = (0..crate::acq::TIMEBASES as u8).find(|&tb| Window::of(&acq_of(tb)).mode == crate::window::Mode::Pass).unwrap();
-        for tb in [0u8, 15, pass_tb] {
+        let mut modes = [0; 3];
+        for tb in [0u8, 3, 15, pass_tb] {
             let acq = acq_of(tb);
             let win = Window::of(&acq);
+            modes[match win.mode { Mode::Pass => 0, Mode::Zip(_) => 1, Mode::Interp(_) => 2 }] += 1;
             let count = win.interp_source().map_or(win.win_len, |(s, _)| s.win_len);
             for vectors in [true, false] {
                 let mut ch1 = [EMPTY; SPAN_COLS];
@@ -1796,11 +1843,13 @@ mod lane2_tests {
                 let part = crate::take::read_part(&mut b2, &acq, false);
                 display_lane(&mut b2, regs::FIFO_A, &mut ch2, y2, vectors, &win, &acq, part, count);
                 assert_eq!(three[0], ch1, "tb {tb}: CH1 lane");
-                assert!(l2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: Math trace on lane 2");
+                assert_eq!(l2, sum_trace(&win, vectors, a, b), "tb {tb} vectors {vectors}: Math trace on lane 2");
+                assert!(l2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: Math trace drawn");
                 assert_eq!(three[1], ch2, "tb {tb}: CH2 stays on lane 1");
                 assert!(ch2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: CH2 drawn");
             }
         }
+        assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
     }
 
     /// S7-LPFZIP D4 + D7: Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
