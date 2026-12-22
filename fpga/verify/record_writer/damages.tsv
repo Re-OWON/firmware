@@ -3,7 +3,7 @@
 # trigger position: the newest element instead of the trigger element
 record_writer.py	extent.ref.eq(trig.idx & position_mask(extent.fmt))	extent.ref.eq(after)	main	ref
 # trigger position: `ref` moves on after the event
-record_writer.py	with m.If(state == State.POST):                             # at	with m.If(C(0, 1)):                             # at	main	ref
+record_writer.py	            with m.Else():\n                m.d.sync += extent.ref.eq(after)	            m.d.sync += extent.ref.eq(after)	main	ref
 # trigger element ahead of the stream counts as written
 record_writer.py	extent.triggered.eq(~ahead)	extent.triggered.eq(1)	main	triggered
 # lane shown before the trigger element is written
@@ -47,6 +47,6 @@ record_writer.py	Mux(peak, elem.idx << 2, elem.idx << 1)	(elem.idx << 1)	main	ad
 # settling time one clock short
 record_writer.py	settle.eq(SETTLE_CLOCKS - 1)	settle.eq(SETTLE_CLOCKS - 2)	main	we
 # extent goes on with the stream after the end
-record_writer.py	            progress.extent.lane.eq(	            progress.extent.start.eq(Mux(state == State.ENDED, after, extent.start)),\n            progress.extent.lane.eq(	main	output follows an input
+record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	ref
 # trig.arm depends on an input
 record_writer.py	trig.arm.eq(state == State.ARMED)	trig.arm.eq((state == State.ARMED) & ~control.drop)	main	output follows an input

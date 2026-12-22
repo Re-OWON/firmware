@@ -7,7 +7,7 @@ set -e
 B=record_writer; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
 VEC=$(mktemp -d "$O/vectors.XXXXXX")   # one set for all runs: it does not depend on the design
-$PY $V/bench_vectors.py "$VEC" > "$VEC/log"; tail -1 "$VEC/log"
+$PY $V/bench_vectors.py "$VEC" > $O/vectors.log; tail -1 $O/vectors.log
 VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full")
 dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
