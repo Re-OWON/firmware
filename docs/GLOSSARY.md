@@ -4,20 +4,20 @@ Project terms and abbreviations used in `hds307s/`, alphabetical. Format: **term
 specified). Paths are relative to `hds307s/`.
 
 **.upp** - the scope's update package (stock format: header + app section + optional FPGA section); the bootloader
-installs a file named `Scope.upp` from the user drive. Built by `toolchain/package/package.py` (app-only), codec
-`toolchain/package/upp.py` (docs/17, mcu/README.md).
+installs a file named `Scope.upp` from the user drive. Built by the package script of the toolchain (app-only), codec
+in the toolchain (docs/17, mcu/README.md).
 
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
-the first interface-v3 flash; frozen as the v2 reference (docs/history/46-register-map-v1-v2.md).
+the first interface-v3 flash; frozen as the v2 reference.
 
 **8.5** - the roadmap stage of MCU-only functions (DMM, SCPI, generator) and the user UX pass (8.5-UX); its open-work
-rows start with `8.5-` (docs/planning/PLAN.md).
+rows start with `8.5-`.
 
 **APPLY rows / apply event** - acquisition settings (docs/46 0x13, 0x16-0x1A, 0x20-0x23) that wait in a facade pending
 copy and reach the blocks only at a record-start bus write (arm, run 0 -> 1, stop release) (docs/46 §0).
 
 **arena** - one MCU RAM area lent to one owner at a time (mass storage block, status copy, FFT and measure scratch,
-...) instead of a static buffer per user (docs/planning/PLAN.md S1-RAM).
+...) instead of a static buffer per user.
 
 **arm** - the record-start command (v3 0x10 cmd_arm); also the recorder -> trigger level that enables one trigger event
 (docs/31 §2, docs/34).
@@ -28,11 +28,10 @@ MCU `fpgamap/src/gen.rs`).
 **band renderer / dirty band** - the MCU draws the overlay in horizontal bands (16, later 8 rows) instead of a full
 frame buffer; a band whose content changed is dirty and only dirty bands are uploaded (`mcu/ui`, docs/46 overlay_ptr).
 
-**BASELINE** - the table of unit check rows B1.. (function, check script, expected value) re-run at stage exits
-(docs/planning/BASELINE.md).
+**BASELINE** - the table of unit check rows B1.. (function, check script, expected value) re-run at stage exits.
 
 **BL-PATCH** - the patched stock bootloader on the unit: power hold (PA1) first, no watchdog while a debugger is
-attached (`toolchain/flash/blpatch/`, docs/17).
+attached (docs/17).
 
 **block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
 one verification directory `fpga/verify/<blk>/` (docs/30-amaranth-fpga §2).
@@ -46,7 +45,7 @@ fill the 64 EMB (embedded memory block) sites.
 its reason.
 
 **cmp2lut** - a synthesis step that maps a compare against a constant to LUT logic instead of a carry chain; our
-yosys flow switches it off (`-nocmp2lut`, `toolchain/README.md` "Synthesis").
+yosys flow switches it off (`-nocmp2lut`).
 
 **colour key** - overlay code 0: where the MCU overlay pixel is 0, the FPGA layers (traces, REF, XY, graticule) show
 (docs/39).
@@ -54,15 +53,14 @@ yosys flow switches it off (`-nocmp2lut`, `toolchain/README.md` "Synthesis").
 **COMMIT group** - registers that together hold one value wider than 16 bits; written low word first, the high word
 commits all words at once (docs/46 §0, `regmap_v3.COMMIT`).
 
-**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`toolchain/cosim/`,
-`fpga/verify/cosim/`, `fpga/verify/v3stim/`).
+**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`fpga/verify/cosim/`, `fpga/verify/v3stim/`).
 
 **CRPR** - clock reconvergence pessimism removal: the clock path shared by launch and capture is not counted as skew
 in a timing check.
 
 **damage** - a deliberate fault injected into the emitted Verilog or the source (by `sed`) that a block testbench must
 detect; every block verification runs at least one and fails if a damage is not caught (`fpga/verify/damage.sh`,
-`fpga/verify/facade/v3_damage.py`).
+`fpga/verify/facade/damages.tsv`).
 
 **debug window** - rows 0x90-0x9F and 0xD8-0xE9 (unit test bank); present only in the images of the kinds the rows name
 (docs/46 §2).
@@ -73,7 +71,7 @@ two record slots (docs/34).
 **DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines (docs/29-dmm,
 `mcu/dmm`).
 
-**DRC** - design rule check of a placed and routed image (`toolchain/nextpnr_eg4/eg4_drc.py`).
+**DRC** - design rule check of a placed and routed image.
 
 **DUAL / SINGLE / PEAK** - the three element formats of the sample stream: two channels; one channel at 250 MSa/s (two
 samples per element); min/max per channel per decimation interval (docs/31 §1).
@@ -102,7 +100,7 @@ must end there (`mcu/fw/memory.x`, `toolchain/flash/stack_frames.sh`).
 **FIXUP** - the list of findings, review items and proof items of the FPGA blocks, worked after all blocks existed;
 now rows of the open-work list.
 
-**fork** - our nextpnr with EG4 (Anlogic) support and the matching yosys scripts (`toolchain/nextpnr_eg4/`).
+**fork** - our nextpnr with EG4 (Anlogic) support and the matching yosys scripts.
 
 **FWDGT** - the GD32 free watchdog timer; the app must kick it, a debugger can hold it (FWDGT_HOLD).
 
@@ -110,18 +108,18 @@ now rows of the open-work list.
 scenarios, equal wherever stock is defined; at interface v3 it is the replay of firmware scenario lists
 (`fpga/verify/cosim/`, `fpga/verify/v3stim/`).
 
-**gate candidate** - the FPGA image meant for a gate; it needs full timing closure (docs/planning/PLAN.md DOD-IMAGE).
+**gate candidate** - the FPGA image meant for a gate; it needs full timing closure.
 
 **GCLK** - a global clock net of the EG4; PLL0..PLL3 are its four PLLs (docs/09).
 
 **gf** - the build host that runs every heavy job (emit, simulation, synthesis, place and route), and
-its runner script `toolchain/gf.sh` (toolchain/README.md).
+its runner script of the toolchain.
 
 **held store** - the stopped (held) record in the FPGA sample store, read by the MCU in takes; read-only for the
-MCU (docs/planning/PLAN.md S3-RAM).
+MCU.
 
 **hold canary** - unit-test image paths with stepped data delay on sibling clock spines that measure the real hold
-margin on silicon (docs/planning/RULES.md F-HOLD).
+margin on silicon.
 
 **HYPOTHESIS** - marker for a meaning or behaviour that is not proven (by the stock firmware, a stock simulation or a
 unit measurement); it stays marked until a test proves or refutes it.
@@ -134,7 +132,7 @@ it tells which unit test rows an image has and nothing else (docs/46 §3).
 
 **interface v3** - the current MCU <-> FPGA register interface (image ID 0x53C4), defined by
 `fpga/hds307s/regmap_v3.py` and explained in docs/46. Two earlier map generations existed during development; they are
-described in docs/history/46-register-map-v1-v2.md; no code uses them any more.
+history and not part of this tree; no code uses them any more.
 
 **map_rev** - register 0x04: the revision of the register table within interface v3 (docs/46 §1).
 
@@ -167,7 +165,7 @@ and shown through the palette (docs/39, `mcu/ui`).
 (docs/44 §3.1).
 
 **quick synthesis** - synthesis of one emitted block with the flow's yosys script for cell counts and logic depth, the
-last step of each block verification (`toolchain/nextpnr_eg4/probe.sh`).
+last step of each block verification.
 
 **reader / take / release** - a block that reads records from the sample store claims a record slot with a take and
 frees it with a release (`iface.READERS`: xy, host; docs/31 §3).
@@ -181,10 +179,10 @@ TDC rows 0x90, 0xD8-0xDF and the pull probe are added (docs/44).
 **REF** - a stored reference trace shown by the compositor (up to 4; docs/39).
 
 **regress_td** - the fork regression: every TD oracle case rebuilt by the fork and compared with TD
-(`toolchain/nextpnr_eg4/regress_td.sh`).
+(the TD regression script).
 
 **rescue** - the minimal firmware mode / console that stays reachable over USB (CDC console "HDS307S newmcu rescue")
-to recover a unit (`mcu/console`; the shared host helpers of the flash tools are in `toolchain/flash/rescue_unit_test.py`).
+to recover a unit (`mcu/console`).
 
 **rider** - a small open item that travels with a roadmap stage and must close before that stage's exit.
 
@@ -194,14 +192,14 @@ to recover a unit (`mcu/console`; the shared host helpers of the flash tools are
 **RTL-IF** - provenance class: taken from the interface of the recovered stock RTL (`../fpga/rtl/human/`); such rows are
 HYPOTHESIS (docs/30-amaranth-fpga §4).
 
-**S4 reserve** - the MCU RAM (up to 8 KB) kept free for the S4 features (docs/planning/RULES.md D-SPLIT).
+**S4 reserve** - the MCU RAM (up to 8 KB) kept free for the S4 features.
 
-**SCPI** - the text command language of the instrument over USB (docs/16, `mcu/scpi`, `mcu/ui/src/scpi_tree.rs`).
+**SCPI** - the text command language of the instrument over USB (`mcu/scpi`, `mcu/app/src/scpi_tree/`).
 
 **SDC** - timing-constraint file of the FPGA flow (`clocks.sdc`, written beside the chip netlist from the clock table `fpga/hds307s/clock_table.py`).
 
 **seed / seed spread** - the placement seed of one place-and-route run; spread = max - min of a metric over the seeds
-of one A/B arm (docs/planning/RULES.md T-AB).
+of one A/B arm.
 
 **shadow** - MCU code that computes what an FPGA block computes, compared result by result before the block is removed
 (docs/30-take-plan).
@@ -210,8 +208,8 @@ of one A/B arm (docs/planning/RULES.md T-AB).
 `fpga/hds307s/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).
 
 **slot A / slot B** - the two SPI1 image areas: A at offset 0 = the one bundle image, loaded by power-on (default); B at
-0x100000 = an on-request A/B test target only (console `RELOAD B`, `bundle_flash.py --slot B`), never a fallback
-(docs/18, `mcu/fpgamap/src/image.rs`, docs/planning/RULES.md H-BUNDLE).
+0x100000 = an on-request A/B test target only (console `RELOAD B`, the bundle flash tool with `--slot B`), never a fallback
+(docs/18, `mcu/fpgamap/src/image.rs`).
 
 **snapshot pair / torn pair** - two 16-bit registers that together hold one 32-bit value, latched by a strobe; a
 torn pair = the two halves read from different moments (docs/46).
@@ -223,7 +221,7 @@ torn pair = the two halves read from different moments (docs/46).
 settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B an A/B target) (docs/05, docs/18).
 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative
-corner (`toolchain/nextpnr_eg4/timing/sta_dec.py`).
+corner.
 
 **status page** - internal flash 0x0807D000-0x0807D7FF: app record (CRC, reset request, update armed) + bootloader
 parameter block (docs/17).
@@ -244,7 +242,7 @@ settings row there.
 (`toolchain/flash/`).
 
 **TD** - Anlogic Tang Dynasty, the vendor FPGA tool (version 5.0.3); used only as an oracle and for its chip database,
-the design is built with the open flow (`toolchain/README.md`).
+the design is built with the open flow.
 
 **TD oracle** - a small design built with TD whose bitstream or timing settles one toolchain question; fork changes copy
 only what an oracle shows.
@@ -267,7 +265,6 @@ and the TDC rows 0x90, 0xD8-0xDF (unit image) (docs/44, docs/46 §3).
 (`fpga/verify/v3stim/`).
 
 **VERDICT** - the last line of every verification script, `VERDICT <name> PASS|FAIL ...`; tools parse it
-(toolchain/README.md).
 
 **XY** - display mode that plots CH2 against CH1 (docs/38 §5).
 

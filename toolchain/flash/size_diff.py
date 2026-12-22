@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --selftest   (S7-FB-D6, flash budget review 2026-12-20)
+"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --selftest
 
---expect-change CRATE[:BYTES] (FS2-TRIAL-GUARD, V5034): a size trial names the crate(s) it changed; exit 3 REFUSE when a
-named crate's changed bytes (sum of |symbol delta|) are below BYTES, default 1 % of the crate's BASE bytes (the V5022 VOID
-trial: ui opt z->s changed one 8 B ui symbol of 63976 B = stale reflinked ui build). A one-function trial gives an explicit
-floor (e.g. ui:32). On REFUSE: touch the crate's src/lib.rs, rebuild, re-run. Size trials quoted in a brief or V-line use it.
+--expect-change CRATE[:BYTES]: a size trial names the crate(s) it changed; exit 3 REFUSE when a
+named crate's changed bytes (sum of |symbol delta|) are below BYTES, default 1 % of the crate's BASE bytes (example: a trial
+of ui opt z->s that changed one 8 B ui symbol of 63976 B = stale reflinked ui build). A one-function trial gives an explicit
+floor (e.g. ui:32). On REFUSE: touch the crate's src/lib.rs, rebuild, re-run. Quoted size trials use it.
 
 First two lines: the hot-end and image-end deltas from the ELF section headers (.rodata_fast end; .rodata end + .data
-size): these move the stack_frames.sh fast / total margins; the symbol tables below are NOT margins (flash-budget3 D1).
+size): these move the stack_frames.sh fast / total margins; the symbol tables below are NOT margins.
 Prints the N (default 30) largest flash symbol growths and shrinks between two release fw ELFs with fast / slow zone and the
-per-crate sum. Main runs it on every S7 feature merge and pastes the top 5 lines in the V-line.
+per-crate sum. Run it on every feature merge and quote the top 5 lines.
 Zones: fast = below HOT_END (flashmap.py, 0x08040000: GD32F303 zero-wait flash), slow = HOT_END .. FLASH_END; RAM symbols
 (address outside flash) are skipped. Symbols come from `arm-none-eabi-nm -C -S --defined-only` (same tool and -C
 demangling as stack_frames.sh); a symbol is keyed by (demangled name, zone), so a move between zones shows as growth
@@ -121,7 +121,7 @@ def parse_sections(text):
 
 def ends(sec):
     """(hot end, image end): hot end = .rodata_fast end; image end = .rodata end + .data size (the .data load image
-    follows .rodata in flash). These ends set the stack_frames.sh fast / total margins (review flash-budget3 D1)."""
+    follows .rodata in flash). These ends set the stack_frames.sh fast / total margins."""
     a, n = sec['.rodata_fast']
     r, rn = sec['.rodata']
     return a + n, r + rn + sec['.data'][1]
@@ -143,7 +143,7 @@ def nm_symbols(elf):
 
 
 def selftest():
-    # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (2026-12-20 master ELF), e.g.
+    # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (a release ELF of master), e.g.
     # `080445ee 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>`, `20006e9a 00004000 b hds307s_fw::pass::state::ARENA`
     hot, fb, fe = 0x08040000, 0x08000000, 0x08080000
     base = '\n'.join([

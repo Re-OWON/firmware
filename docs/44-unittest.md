@@ -20,7 +20,7 @@ registers (OWN).
 |---|---|---|
 | product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
 | debug image (kind 2) | `HDS_TEST_FLAG=1` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
-| unit image (kind 3) | `HDS_REDUCED=1` (place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
+| unit image (kind 3) | `HDS_REDUCED=1` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
 The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 windows `unit_tdc` /
 `unit_probe` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 11); a host decoder refuses another revision.
 
@@ -62,7 +62,7 @@ ADC phase sweep with a signal on the inputs.
 | 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows; earlier map) |
 | 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pull probe rows 0xE0-0xE9 (docs/46 §2) |
 Addresses of revisions 7-9 are the rev-9 layout (page 2 0x04-0x0F, row 5). Revisions 1-6 (test PLLs, DRP self-test, reference-clock tests) are no longer built; their layouts and measured results
-are in [history/44-unittest-revisions.md](history/44-unittest-revisions.md).
+are history and not part of this tree.
 
 ### 3.1 Pull probe
 The probe balls are stock-unconfigured user-IO balls (`probe.py`), inputs only, never driven. Pull per ball: `PULL_SET`
@@ -110,4 +110,4 @@ the band.
 
 ## 4. Not in this tree yet
 The host-side helpers that ran these measurements (phase sweep, TDC decode, probe classification) and the procedure to
-load a test image onto the unit are not part of `hds307s/` yet (`toolchain/README.md` "Not in this tree yet").
+load a test image onto the unit are not part of `hds307s/` yet.

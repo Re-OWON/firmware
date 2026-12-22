@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The GD32F303 flash map in one place (CODE-AUDIT B01: X2-06, X2-15, T3-14, T3-04, X2-20).
+"""The GD32F303 flash map in one place.
 
 APP_BASE, APP_MAX, STATUS_PAGE come from the FLASH line of mcu/fw/memory.x (the linker script is the source; its
 header comment names the layout). HOT_END is a chip fact with no executable statement in memory.x (GD32F303 zero-wait
 flash = its first 256 KB), so it is the one literal here. The Rust copies (status_page.rs STATUS_PAGE, handover.rs
-APP_VECTOR_TABLE) stay literals; flashmap_test.py (run by toolchain/check/xlang.sh) holds them equal to this module.
+APP_VECTOR_TABLE) stay literals; flashmap_test.py holds them equal to this module.
 
 Import: `import flashmap` (toolchain/flash on sys.path). Shell: `eval "$(python3 flashmap.py --sh)"` defines the decimal
 variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; `python3 flashmap.py NAME` prints one as 0x%08x.

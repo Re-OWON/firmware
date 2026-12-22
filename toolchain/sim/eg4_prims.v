@@ -1,15 +1,15 @@
-// Behavioural simulation models for the EG_PHY_* primitives written by toolchain/bitstream/eg4_verilog.py --sim.
-// Own models (TD's are encrypted). Each rule is checked by the oracle tests in repo-root tools/sim/tests
+// Behavioural simulation models for the EG_PHY_* primitives, for netlists that a bitstream decoder writes and for RTL that uses them.
+// Own models (TD's are encrypted). Each rule was checked by oracle tests
 // (TD synthesises RTL -> bitstream -> our decoder -> these models, compared with the RTL in iverilog).
-// Rules (status in ../docs/13-fpga-simulation.md):
+// Rules:
 //   LUT index = {d,c,b,a}; an unconnected LUT data input (1'bz) reads as 1.
 //   RIPPLE: propagate = LUT4, generate = INIT[{0,0,b,a}], sum = p ^ cin, cout = p ? cin : g.
 //   MSLICE: bits 0,1. LSLICE: 4 bits in chain order F0, G0, F1, G1; G's index uses e in place of c.
-//   ce unconnected = enabled; sr unconnected reads 1 = reset ASSERTED behind the SIG mux (silicon test si2, ../docs/26).
+//   ce unconnected = enabled; sr unconnected reads 1 = reset ASSERTED behind the SIG mux (silicon test si2).
 //   Missing CEMUX/SRMUX parameter = use the pin.
 `timescale 1ns/1ps
 
-// unconnected-pin test; Verilator is 2-state, there repo-root tools/sim/hds/mk_vl.py ties unconnected pins to constants
+// unconnected-pin test; Verilator is 2-state, there the netlist must tie unconnected pins to constants
 `ifdef VERILATOR
 `define EG4_Z(x) 1'b0
 `else
@@ -21,8 +21,8 @@ endmodule
 
 // ---------------------------------------------------------------- DFF
 // the open flow's generic FF (eg4_cells_sim.v blackbox, eg4_cells_map.v of the yosys fork), instantiated directly by fpga
-// eg4.keep_reg() (a register copy yosys does not merge). Same semantics as repo-root tools/sim/hds/eg4_map_sim.v DFF (never load
-// both files) plus the open pins: unconnected CE = enabled, unconnected SR = no reset (eg4_cells_map.v); power-up = REGSET
+// eg4.keep_reg() (a register copy yosys does not merge). Do not load it together with another
+// model of DFF. Open pins: unconnected CE = enabled, unconnected SR = no reset (eg4_cells_map.v); power-up = REGSET
 module DFF (input D, input CLK, input CE, input SR, output reg Q);
   parameter DFFMODE = "FF";
   parameter CLKMUX = "CLK";
@@ -247,7 +247,7 @@ module eg4_slice_regs (d, clk, ce, sr, q);
       always @* if (rs) q = RV; else if (open && open_f) q = d;
     end else if (SRMODE == "ASYNC") begin : fa
       // $time > 0: a clock that starts at 1 gives an x->1 edge at time 0, while d and en are still z; it loaded z over the
-      // power-up value (netlist bench of ni12: the flip-flops on exmc_nwe). Silicon powers up at REGSET (docs/26 si1).
+      // power-up value (netlist bench of ni12: the flip-flops on exmc_nwe). Silicon powers up at REGSET (silicon test si1).
       always @(posedge ck or posedge rs) if (rs) q <= RV; else if (en && $time > 0) q <= d;
     end else begin : fs
       always @(posedge ck) if (rs) q <= RV; else if (en && $time > 0) q <= d;
@@ -259,7 +259,7 @@ endmodule
 // do[0] = output data (do[1] second DDR phase), di = input; IO registers modelled for the modes the
 // decoder writes: DO_DFFMODE FF/LATCH on osclk, ODDRMODE DDRX1; input registers (IDDR) via diq.
 module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do, di, diq, clk);
-  input clk;     // local clock pin of the IO tile (decoder pin "clk"; written by eg4_verilog.py --sim only)
+  input clk;     // local clock pin of the IO tile (decoder pin "clk"; only in netlists of the bitstream decoder)
   input ipad;
   output opad;
   inout bpad;
@@ -281,7 +281,7 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
   parameter SRMODE = "ASYNC";
   parameter DO_REGSET = "RESET";
   // remaining TD parameters accepted and ignored for simulation
-  parameter LOCCLK = 1;          // local clock pin connected; read only in the VERILATOR build (mk_vl.py)
+  parameter LOCCLK = 1;          // local clock pin connected; read only in the VERILATOR build
   parameter DEDCLK = "DISABLE";
   parameter GSR = "ENABLE";
   parameter IDDRPIPEMODE = "PIPED";   // bit-less value (NONE carries the bit): cached decodes without the param = PIPED
@@ -346,7 +346,7 @@ module EG_PHY_PAD (ipad, opad, bpad, rst, ce, isclk, ipclk, osclk, opclk, ts, do
   // diq[1] = falling-edge capture; IDDRMODE DDRX1 = TD's EG_LOGIC_IDDR model (H-p16s2-iddr): diq[1] = the
   // falling-edge sample retimed at the next rising edge, IDDRPIPEMODE PIPED: diq[0] one more rising-edge stage
 `ifdef VERILATOR
-  wire loc = LOCCLK;       // set by repo-root tools/sim/hds/mk_vl.py
+  wire loc = LOCCLK;       // the netlist sets it: Verilator cannot see an open pin
 `else
   wire loc = (clk !== 1'bz);
 `endif
@@ -491,7 +491,7 @@ module EG_PHY_BRAM (dia, csa, addra, cea, ocea, clka, wea, rsta, dib, csb, addrb
   // silicon test si4: PDPW8K x18 ignores addr[3:0] on writes (all 16 patterns write both 9-bit
   // halves) and reads (all 16 return the full word): no low-bit gate / X in PDPW mode (x9 alone has addr[0] = write).
   // NOT for GND ties: on the unit a RAM with addr[3:0] on GND (cea writes) was never written; sim cannot see a
-  // GND route vs a 0 signal, so eg4_drc.py R1 flags PDPW8K low address pins on GND instead.
+  // GND route vs a 0 signal, so the netlist check has to flag PDPW8K low address pins on GND.
   // narrow-port helpers: read field / write field of width w at bit position given by the address
   function [8:0] rd(input [8*2-1:0] w, input [12:0] ad, input [8:0] word);
     case (w)
@@ -517,8 +517,8 @@ module EG_PHY_BRAM (dia, csa, addra, cea, ocea, clka, wea, rsta, dib, csb, addrb
   // unused low address bits (x9: [2:0], x4: [1:0], x2: [0], x18/PDPW8K: [3:0]) must be OPEN (= 1) as TD and
   // the stock design leave them; tied to 0 the chip misbehaves (on the HDS307S, GND on [2:0] of the x9
   // frame-buffer RAMs scrambles the LCD; exact silicon function unknown) -> modelled as X on that port.
-  // Open pins: 1'b1 in netlists from eg4_verilog.py, 1'bz in netlists of older decoder versions (iverilog: z accepted).
-  // note for the 2-state sim: mk_vl.py ties open address bits to 1, explicit GND ties stay 0.
+  // Open pins: 1'b1 in netlists of the bitstream decoder, 1'bz in those of its older versions (iverilog: z accepted).
+  // note for the 2-state sim: the netlist ties open address bits to 1, explicit GND ties stay 0.
   // Poisoned port: iverilog X, Verilator 0 (2-state).
   function lowbad(input [8*2-1:0] w, input [12:0] ad);
     lowbad = (w == "9") ? (ad[2:0] !== 3'b111 && ad[2:0] !== 3'bzzz) :
@@ -852,8 +852,8 @@ module EG_PHY_MULT18 (acout, bcout, p, signeda, signedb, a, b, acin, bcin, cea, 
   function mx(input [8*4-1:0] sel, input s);
     mx = (sel == "1") ? 1'b1 : (sel == "0") ? 1'b0 : (sel == "INV") ? ~s : s;
   endfunction
-  // unconnected operand bits read as 1 like every open fabric input (toolchain/bitstream/eg4_chipfacts.py OPEN1; stock
-  // leaves a/b[17:9] open). eg4_verilog.py writes them 1'b1, mk_vl.py ties them 1 for Verilator; z only in older netlists
+  // unconnected operand bits read as 1 like every open fabric input (stock
+  // leaves a/b[17:9] open). The bitstream decoder writes them 1'b1; z only in older netlists
   function [17:0] zz(input [17:0] v);
     integer j;
     for (j = 0; j < 18; j = j + 1) zz[j] = `EG4_Z(v[j]) ? 1'b1 : v[j];
@@ -868,7 +868,7 @@ module EG_PHY_MULT18 (acout, bcout, p, signeda, signedb, a, b, acin, bcin, cea, 
 `ifdef VERILATOR
   // 2-state simulator, no z: an OPEN source pin read 0 = the unconnected cascade input =
   // a silent zero product for RTL that instantiates this cell directly (e.g. gen_top_h). Verilator does model a pullup
-  // on an unconnected input (open -> 1 = TD tri1) while a driven 0 stays 0 (t_si_mult m3). Canary repo-root tools/sim/tests/mult18_vl.sh.
+  // on an unconnected input (open -> 1 = TD tri1) while a driven 0 stays 0 (t_si_mult m3).
   pullup (sourcea); pullup (sourceb);
 `endif
   wire srca = mx(SOURCEAMUX, `EG4_Z(sourcea) ? 1'b1 : sourcea), srcb = mx(SOURCEBMUX, `EG4_Z(sourceb) ? 1'b1 : sourceb);
@@ -987,7 +987,7 @@ module EG_PHY_FIFO (rst, dia, dib, csw, we, clkw, dob, doa, csr, re, clkr, rprst
   endfunction
   wire [13:0] wpn = wp + (wr ? BW : 0), rpn = rp + (rd ? BR : 0);
   wire [13:0] nu = wp - rp;
-  wire [PW-1:0] n = nu / BW;   // fill level in write words (probed by repo-root tools/sim/hds/x_readout.v)
+  wire [PW-1:0] n = nu / BW;   // fill level in write words (a testbench may probe it)
   wire [13:0] wc = wp[12:0] + wp[12:3], rc = rp[12:0] + rp[12:3];   // first cell of the word at the pointer
   integer k;
   // silicon test si15 (FIFO8K x9, rst = rprst from one FF on the FIFO clock): the reset RELEASE is
@@ -1117,7 +1117,7 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
   parameter SYNC_ENABLE = "ENABLE";
   parameter DERIVE_PLL_CLOCKS = "DISABLE";
   parameter GEN_BASIC_CLOCK = "DISABLE";
-  // DRP (HYPOTHESIS H-s7-ut-drp, vendor TD sim_release/eg/eg_phy_pll.v:200-306): 32 x 8 registers, a write on posedge
+  // DRP (HYPOTHESIS H-s7-ut-drp, after the vendor's simulation model of the PLL): 32 x 8 registers, a write on posedge
   // dclk with dcs & dwe (DYNCFG ENABLE), the read address registered on posedge dclk with dcs, do = that register.
   // Registers only (no effect on the clocks). Start values + writable set = silicon map (DRP self-test of docs/44,
   // tpll_a config of the FPGA's PLL): writable (all 8 bits) 1..12, 16, 17;
@@ -1200,7 +1200,7 @@ endmodule
 
 // Internal oscillator. Free-running clock; with STDBY = "ENABLE" a high osc_dis stops it (low).
 // HYPOTHESIS H-osc-freq: the silicon frequency is not known here; the period is the vendor simulation library's
-// (TD sim_release/eg/eg_phy_osc.v: 1.9 ns half period). Only its existence matters to the round-trip regress.
+// (1.9 ns half period). Only its existence matters to the round-trip regress.
 module EG_PHY_OSC (input osc_dis, output osc_clk);
   parameter STDBY = "DISABLE";
   reg run = 1'b0;
@@ -1255,7 +1255,7 @@ module EG_LOGIC_BUFG (o, i);
   assign o = i;
 endmodule
 
-// TD's wrapper (sim_release/eg/eg_logic_clk.v): CSB with ce = 11, sel = {s, ~s}
+// TD's wrapper: CSB with ce = 11, sel = {s, ~s}
 module EG_LOGIC_BUFGMUX (o, i0, i1, s);
   output o;
   input i0, i1, s;

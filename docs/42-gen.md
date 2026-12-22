@@ -6,8 +6,8 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 
 - **Code:** `fpga/hds307s/gen.py` (block) + `fpga/hds307s/gen_core.py` (core).
 - **Verification:** `fpga/verify/gen/verify.sh`.
-- **Stock behaviour it is modelled on:** the stock generator register meanings (../docs/10); RTL-IF only for
-  pin-visible values: docs/09 out28/29/30 (`../fpga/rtl/human/cap_rest_pwm_h.v`).
+- **Stock behaviour it is modelled on:** the stock generator register meanings; RTL-IF only for
+  pin-visible values: docs/09 out28/29/30 (recovered RTL of the PWM block).
 - MCU registers: docs/46 §4 window 0x80-0x8F, commands 0xA8 and 0xA9. Register numbers in the table are stock word addresses (docs/31) unless
   marked v3.
 - The burst rows 0x87, 0x8A-0x8C are in every image (power-up 0 = plain playback).

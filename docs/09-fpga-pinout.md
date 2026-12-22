@@ -2,14 +2,14 @@
 
 The board around the FPGA as decoded from the stock bitstream: ball / pad roles, IO standards, PLL and clock
 network, every stock output pin. It applies to this firmware as the board fact sheet: the design's pin list
-(`fpga/hds307s/pins.py`, `toolchain/data/pins.csv`) and pad electrical settings (docs/43) follow it. Register meanings
+(`fpga/hds307s/pins.py`) and pad electrical settings (docs/43) follow it. Register meanings
 in the pin table are those of the stock design (stock word addresses, docs/31).
 
-Tools: [`toolchain/bitstream/eg4_pins.py`](../toolchain/bitstream/eg4_pins.py) (ball ↔ pad ↔ IO tile ↔ decoded settings).
-Derived tables: [`toolchain/data/pins.csv`](../toolchain/data/pins.csv), TD constraint file [`../fpga/hds307s.adc`](../../fpga/hds307s.adc).
+Tool: the pin decoder of the bitstream tools (ball ↔ pad ↔ IO tile ↔ decoded settings); it is not published.
+Derived tables: the pin table (CSV) and the TD constraint file `hds307s.adc`; both are generated and not published.
 
 ```sh
-python3 toolchain/bitstream/eg4_pins.py toolchain/ext/td503/eagle_20.decrypted.txt toolchain/ext/stock307/tiles/decoded.json --csv toolchain/ext/stock307/pins.csv
+pin decoder <TD device database> <decoded stock tiles> --csv <pin table>
 ```
 
 ## Summary
@@ -22,7 +22,7 @@ python3 toolchain/bitstream/eg4_pins.py toolchain/ext/td503/eagle_20.decrypted.t
 | IO standard | decoder names LVCMOS18 / 4 mA = bits of LVCMOS33 / 8 mA SLOW (96 pads, 'IO standard' below) and LVCMOS33 / 8 mA fast slew (17 DAC/ADC-clock pads) | confirmed (IO matrix + TD oracle, P14b) |
 | Clock input | T7 (PT20B, `gclkiot_4`) → only load: PLL3 reference (netlist) | confirmed (routing) |
 | PLLs | PLL3 from T7, PLL0 cascaded from PLL3 C3; settings below | confirmed (settings, routing); input frequency open |
-| MCU link | EXMC bus: 16 bidir data pads + 11 inputs (8 address + NOE/NWE/NE0), see [../docs/10](../../docs/10-mcu-fpga-interface.md) | likely (both sides agree) |
+| MCU link | EXMC bus: 16 bidir data pads + 11 inputs (8 address + NOE/NWE/NE0), see the MCU-FPGA interface notes | likely (both sides agree) |
 
 ### IO standard (corrected after the TD round trip)
 
@@ -31,9 +31,9 @@ was **wrong**: when TD 5.0.3 encodes LVCMOS33 at 8 mA the bits differ from the o
 values instead (96 pads **LVCMOS18**, outputs 4 mA; 17 fast-slew pads LVCMOS33 8 mA) reproduces every original
 IO bit exactly (../docs/12). So the original pads are bit-identical to TD's LVCMOS18/4 mA (another standard with
 identical bits cannot be ruled out). Odd but true: bank 3 then mixes 1.8 V-coded EXMC pads with two 3.3 V DAC
-pads. Whatever the designer wrote, `toolchain/data/pins.csv` and `../fpga/hds307s.adc` now carry the bit-exact values.
+pads. Whatever the designer wrote, the pin table and `hds307s.adc` now carry the bit-exact values.
 *(LVCMOS18 / 4 mA is the decoder's name for these bits, not the board standard: see 'IO standard' below.
-The round trip set the values as pad parameters from `toolchain/data/pins.csv`; TD takes the standard from the pad, not from
+The round trip set the values as pad parameters from the pin table; TD takes the standard from the pad, not from
 the `.adc` (../docs/12), so the `.adc` only mirrors pins.csv.)*
 
 **IO standard:** TD 5.0.3's LVCMOS18 always sets a
@@ -42,7 +42,7 @@ LVCMOS18/4 mA build of J14 decodes `SLEWRATE=SLOW`, the stock J14 has no slew te
 LVCMOS33 8 mA SLOW has the LVCMOS18/4 mA drive bits and no slew bit (report: "true alias"), so the 96 pads are
 **LVCMOS33 8 mA SLOW**, and every VCCIO group (left 1+2, bottom 3+4, right 5+6, top 7+8) has such drivers -> all
 banks 3.3 V, inputs LVCMOS33 (TD timing: input 1596 ps, not LVCMOS18's 2292; output 4491 ps = tarc_OBI_LVCMOS33_8_SLOW).
-`toolchain/data/pins.csv` keeps the decoder's alias names (they encode the same bits).
+The pin table keeps the decoder's alias names (they encode the same bits).
 
 ## Pin groups
 
@@ -55,11 +55,11 @@ placeholders, the index is **not** a bit number. Phase 4 (netlist) and phase 5 (
 | ADC clock | F1, H3 (bank 5, next to the ADC data) | 3.3 V fast outputs with **DDR output** register (typical clock forwarding) | likely |
 | DAC data | 14 outputs: A4 A5 A6 A7 A8 A9 B5 B6 B8 C4 C7 C9 (bank 4) + A10 B10 (bank 3) | exactly 14 fast-slew 3.3 V outputs = DAC904 width | likely |
 | DAC clock | E7 (bank 4) | fast output with DDR output register, next to DAC data | likely |
-| EXMC data D0–D15 | 16 bidir pads; bit order D0..D15 = C15 C16 E16 F15 C11 A11 B12 A12 C13 A13 B14 C10 E10 B15 A14 B16 | the only bidir pads; all share one tristate control (two copies of one LUT, netlist); the MCU uses EXMC 16-bit ([../docs/10](../../docs/10-mcu-fpga-interface.md)) | likely |
-| EXMC A16–A23, NOE, NWE, NE0 | 11 inputs: A16 E11, A17 D11, A18 D12, A19 G14, A20 F14, A21 F13, A22 E13, A23 H13, NE0 D14, NWE D16, NOE E15 | exactly 8 + 3; per-pin names from the register-decode fit ([../docs/11](../../docs/11-fpga-design.md#mcu-interface-exmc)) | likely |
-| Config SPI (unused) | R11 `cclk`, P10 `d0/din`, T10 `mosi/csi_b`, T3 `cso_b` (banks 7/8) | no load in the design: configuration pins left as inputs after the FPGA has booted from its SPI flash (fits [../docs/10](../../docs/10-mcu-fpga-interface.md): MCU floats PB12–PB15) | likely |
+| EXMC data D0–D15 | 16 bidir pads; bit order D0..D15 = C15 C16 E16 F15 C11 A11 B12 A12 C13 A13 B14 C10 E10 B15 A14 B16 | the only bidir pads; all share one tristate control (two copies of one LUT, netlist); the MCU uses EXMC 16-bit | likely |
+| EXMC A16–A23, NOE, NWE, NE0 | 11 inputs: A16 E11, A17 D11, A18 D12, A19 G14, A20 F14, A21 F13, A22 E13, A23 H13, NE0 D14, NWE D16, NOE E15 | exactly 8 + 3; per-pin names from the register-decode fit | likely |
+| Config SPI (unused) | R11 `cclk`, P10 `d0/din`, T10 `mosi/csi_b`, T3 `cso_b` (banks 7/8) | no load in the design: configuration pins left as inputs after the FPGA has booted from its SPI flash (fits the MCU interface: the MCU floats PB12–PB15) | likely |
 | Clock input | T7 | feeds only the PLL3 reference | confirmed (routing) |
-| LCD | N16 = pixel clock (PLL3 C2 directly), 20 pads registered on PLL3 C4 (~6.49 MHz): H16 H14 R14 K14 H15 M13 M14 G16 M15 J12 P16 N14 M16 L13 L12 J16 K15 L14 L16 K16 | the MCU has no LCD bus and sends the frame buffer to the FPGA ([../docs/10](../../docs/10-mcu-fpga-interface.md)); 20 = RGB565 + HSYNC/VSYNC/DE + 1 ([../docs/11](../../docs/11-fpga-design.md)) | likely (group), pin roles open |
+| LCD | N16 = pixel clock (PLL3 C2 directly), 20 pads registered on PLL3 C4 (~6.49 MHz): H16 H14 R14 K14 H15 M13 M14 G16 M15 J12 P16 N14 M16 L13 L12 J16 K15 L14 L16 K16 | the MCU has no LCD bus and sends the frame buffer to the FPGA; 20 = RGB565 + HSYNC/VSYNC/DE + 1 | likely (group), pin roles open |
 | Control outputs | 27: 13 on PLL0 C1, 6 on PLL3 C0, 8 from register latches / gated logic | relays, gain/offset, backlight PWM, buzzer, … | guess |
 
 ADC note: the MXT2088 is a dual 8-bit ADC, so 16 lines = 2 × 8 bits. Why DDR input registers are used
@@ -87,7 +87,7 @@ Bottom premux uses an output 4, and only PLL3 has CLKC4 enabled, so bottom `PLL0
 | PLL3 reference | pad T7 → `gclkiot_4` → top premux → global clock 1 → `clk0` mux at (40,0) → PLL3 `refclk` | confirmed (routing) |
 | PLL3 feedback | PLL3 CLKC0 → right premux → global clock 9 → `clk1` mux at (40,0) → PLL3 `fbclk` | confirmed (routing) |
 | PLL0 reference | PLL3 CLKC3 → bottom premux → global clock 14 → `clk0` mux at (0,0) → PLL0 `refclk` | confirmed (routing) |
-| PLL0 feedback | PLL0 CLKC0 → left premux → `VTK0` → global clock 8 → `clk1` mux at (0,0) → PLL0 `fbclk` | likely (the `HPSPX8 <- VTK0` select has all-zero bits, see [../docs/08](../../docs/08-eg4-database.md#global-clocks)) |
+| PLL0 feedback | PLL0 CLKC0 → left premux → `VTK0` → global clock 8 → `clk1` mux at (0,0) → PLL0 `fbclk` | likely (the `HPSPX8 <- VTK0` select has all-zero bits) |
 | PLL0 phase shift | `psclk` = PLL3 CLKC3, `psstep`/`psdown` from flip-flops, `reset` from a LUT | confirmed (routing) |
 
 So both PLLs use external feedback through the clock tree from their own CLKC0 (TD `FEEDBK_PATH = "CLKC0_EXT"`, likely),
@@ -95,7 +95,7 @@ and PLL0 runs from a PLL3 output.
 
 ### PLL settings
 
-Decoded from the PLL memory blocks ([../docs/08](../../docs/08-eg4-database.md#pll-memory-blocks-confirmed)). Divider fields
+Decoded from the PLL memory blocks. Divider fields
 read as N−1 (TD parameters are 1–128; likely).
 
 | | PLL0 (x0y0) | PLL3 (x40y0) |
@@ -112,7 +112,7 @@ With PLL0 fed by PLL3 C3: PLL0 VCO = 100 × f_T7 and its four outputs equal PLL3
 logic-controlled phase. This fits the firmware's "clock phase" calibration item (ADC capture phase, guess).
 
 **Frequencies.** The oscillator on T7 is not known. Two hints: the MCU's DDS scale factor is exactly
-2^48 / 125 MHz ([../docs/10](../../docs/10-mcu-fpga-interface.md#generator)), and the ADC runs at 125 MSa/s per channel. Both fit
+2^48 / 125 MHz, and the ADC runs at 125 MSa/s per channel. Both fit
 **f_T7 = 10 MHz** → PLL3 VCO 500 MHz, C1 = C3 = **125 MHz**, C2 = C4 ≈ 6.49 MHz; PLL0 VCO 1 GHz, outputs 125 MHz
 (likely, not measured). Checking the oscillator marking on the board would confirm it.
 
@@ -268,14 +268,14 @@ logic-controlled phase. This fits the firmware's "clock phase" calibration item 
 
 | Net | Ball | Pad | Bank | Dir | Notes |
 |---|---|---|---|---|---|
-| out0 | J14 | PL41C | 1 | OUT | ser2 (0xFC/0xFD) serial clock, clk_10m domain, idle 1 (FACT, ../fpga/rtl/human/cap_rest_c10m_h.v sclk_pin) |
+| out0 | J14 | PL41C | 1 | OUT | ser2 (0xFC/0xFD) serial clock, clk_10m domain, idle 1 (FACT, from the recovered netlist, signal `sclk_pin`) |
 | out2 | K12 | PL41A | 1 | OUT | ser2 (0xFC/0xFD) serial data, 16 bits MSB first (b15 b13 b14 b12..b0; slot 6 'aux' = b6), idle 1 (FACT, cap_rest_c10m_h.v sdata_pin) |
 | out16 | R12 | PL59A | 1 | OUT | buzzer tone (0xAB bit0 enables; high while the free 0..4999 tone counter < 2500: 2 kHz 50 %) (FACT, cap_rest_c10m_h.v buzz_pin) |
-| out18 | T13 | PL59D | 1 | OUT | TO_DFFMODE=LATCH TO_REGSET=SET; 0xAA aux_sw bit 0, cleared while aux_sw_en is low (FACT, ../fpga/rtl/human/cap_rest_regs_h.v aux_sw0_q); aux_sw_en = free 0..2314 counter (clk_cap125_ps) < 1204 (disp_top_h.v:4771): a 54 kHz gate, F31 |
+| out18 | T13 | PL59D | 1 | OUT | TO_DFFMODE=LATCH TO_REGSET=SET; 0xAA aux_sw bit 0, cleared while aux_sw_en is low (FACT, recovered netlist, register `aux_sw0_q`); aux_sw_en = free 0..2314 counter (clk_cap125_ps) < 1204 (recovered netlist): a 54 kHz gate, F31 |
 | out19 | T14 | PL59C | 1 | OUT | SRMODE=ASYNC; 0xAA aux_sw bit 1 (FACT, core_pin_map rf_aux_sw_1[1]) |
 | out20 | F16 | PL20B | 2 | OUT | SRMODE=ASYNC; LCD backlight PWM (FACT, disp_backlight_pwm_out) |
 | out26 | J13 | PL35A | 2 | OUT | SRMODE=ASYNC; ser2 frame: low while a frame is shifted, one clock late (FACT, cap_rest_c10m_h.v frame_pin) |
-| out28 | C5 | PB30D | 4 | OUT | SRMODE=ASYNC; from stock cap_misc x37y11_s3_q_1: PWM, high while counter a (0..12499, period 12500 = 10 kHz) is below register 0x54 (../fpga/rtl/human/cap_rest_pwm_h.v, FACT gates: not cleared at 211, not 0x56[9:6]) |
+| out28 | C5 | PB30D | 4 | OUT | SRMODE=ASYNC; from stock cap_misc x37y11_s3_q_1: PWM, high while counter a (0..12499, period 12500 = 10 kHz) is below register 0x54 (recovered netlist, FACT gates: not cleared at 211, not 0x56[9:6]) |
 | out29 | D5 | PB30C | 4 | OUT | SRMODE=ASYNC; from stock cap_misc x37y11_s3_q_0: PWM, counter a (0..12499) below register 0x56 (cap_rest_pwm_h.v, FACT gates) |
 | out30 | E6 | PB28D | 4 | OUT | SRMODE=ASYNC; 0xB8 gen_off: generator off, written 1 at boot (FACT, core_pin_map rf_gen_off) |
 | out31 | B3 | PR2A | 5 | OUT | 0x29 coupling bit 2 (FACT, rf_coupling_2[2]; CH2 = HYPOTHESIS from bit order, 2 bits per channel) |
