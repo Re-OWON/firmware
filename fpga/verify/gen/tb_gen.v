@@ -385,6 +385,24 @@ module tb_gen;
       if (n == 0) align = off;
     end
     check("interpolation: every address of a random table with random jump words is exact", align >= 0, 1);
+    // the largest steps: points 0 and 16383 in turn. Of 32 segments (16 up, 16 down) 16 are smooth and 16 are clean jumps, two at
+    // each step position; one address per clock, so each segment is played at all 8 fractions
+    restart;
+    for (u = 0; u < 1024; u = u + 1) begin
+      jword[u] = u >> 1; send(`WS_GEN_JUMP, {12'd0, jword[u]}); pat[u] = {14{u[0]}}; send(`WS_GEN_DATA, {2'b00, pat[u]});
+    end
+    settle; settle;
+    for (i = 0; i < 9000; i = i + 1) begin @(posedge clk); cap[i] = code; end
+    align = -1;
+    for (off = 0; off < 256 && align < 0; off = off + 1) begin     // the table repeats every 32 points
+      n = 0;
+      for (i = 0; i < 9000 && n == 0; i = i + 1) begin
+        p = (off + i) % 8192; kk = (p >> 3) + 1;
+        n = n + (cap[i] != n13(wave_of(pat[p >> 3], pat[kk % 1024], jword[kk % 1024], p[2:0])));
+      end
+      if (n == 0) align = off;
+    end
+    check("full-scale steps: points 0 and 16383 in turn, smooth and with a jump, exact at every fraction", align >= 0, 1);
     `F_GEN_PHASE = 40'h00_0040_0000; fill(14'h1234); upload; settle;
 
     // ---- gen_on off -> mid-scale; the DAC clock runs on for 5 clocks with the mid code at the port, then it stops
