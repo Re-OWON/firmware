@@ -4,7 +4,7 @@
 gen.v	14'h30d3	14'h30d2	main	band ref duty
 
 # cmd_gen_restart does not restart the upload
-gen.py	restart_ev = self.cmd.cmd_gen_restart	restart_ev = C(0, 1)	main	last segment point 1023 -> point 0
+gen.py	up.restart.eq(self.cmd.cmd_gen_restart)	up.restart.eq(0)	main	last segment point 1023 -> point 0
 
 # gen_jump ignored
 gen.v	re:^(    jump_s3 <= ).*;$	\g<1>1'h0;	main	jumps: clean step at position 7
@@ -13,7 +13,25 @@ gen.v	re:^(    jump_s3 <= ).*;$	\g<1>1'h0;	main	jumps: clean step at position 7
 gen_core.py	last.eq(remaining == 2)	last.eq(remaining == 1)	quick	auto burst N=3 at 4 samples/cycle: exact samples
 
 # interpolation without its x2 part
-gen_core.py	Mux(eighths_s4[1], magnitude_s4, 0)	0	main	last segment point 1023 -> point 0
+gen_core.py	Cat(eighths_s4, C(0, 14))	Cat(eighths_s4[0], C(0, 1), eighths_s4[2:], C(0, 14))	main	last segment point 1023 -> point 0
+
+# interpolation rounds down
+gen_core.py	Cat(C(1, 1), lower_s7)	Cat(C(0, 1), lower_s7)	quick	interpolation: every address of a random table
+
+# the lower point one clock ahead of the product
+gen_core.py	delayed(m, lower_s3, 4, "sync"	delayed(m, lower_s3, 3, "sync"	quick	interpolation: every address of a random table
+
+# a clean jump one step early
+gen_core.py	fraction_s3 > jump_pos_s3	fraction_s3 >= jump_pos_s3	quick	interpolation: every address of a random table
+
+# a jump word stays for all later points
+gen_core.py	next_index.eq(next_index + 1), next_jump.eq(0)]	next_index.eq(next_index + 1)]	quick	jumps: clean step at position 7
+
+# noise: another bit sequence (x^65 + x^17 + 1)
+gen_core.py	ORDER, TAP, WORD = 65, 18, 32	ORDER, TAP, WORD = 65, 17, 32	quick	noise level 7: every code = the model
+
+# the DAC clock stops together with the applied gen_on, before the mid code
+gen.py	self.dac_clk_on.eq(clk_hold != 0)	self.dac_clk_on.eq(live["gen_on"])	quick	gen_on 0: the DAC clock never stops on another code
 
 # the restart bit ignored: every apply restarts the phase
 gen.py	load & self.wstream.data[0]	load	quick	no restart bit: 31 -> 33 addresses/clock
@@ -24,8 +42,8 @@ gen.py	load & self.wstream.data[0]	C(0, 1)	quick	apply with the restart bit
 # the settings follow their rows without the command
 gen.py	with m.If(load):	with m.If(C(1, 1)):	quick	apply: a row without the command
 
-# the apply pulse crosses too slowly: the next row write is taken
-cdc.py	PulseSynchronizer(i_domain=i_domain, o_domain=domain)	PulseSynchronizer(i_domain=i_domain, o_domain=domain, stages=9)	quick	apply: a row written the shortest write distance
+# the load goes on after its clock: the next row write is taken
+gen.py	load.eq(self.cmd.cmd_gen_apply)	load.eq(self.cmd.cmd_gen_apply | (load & ~self.wstream.valid))	quick	apply: a row written the shortest write distance
 
 # the apply command leaves a burst running
 gen.py	gate_stop.eq(load)	gate_stop.eq(0)	quick	manual: the apply command stops
@@ -46,7 +64,7 @@ gen_core.py	reload.eq(self.period - 1)	reload.eq(self.period)	quick	auto burst N
 gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & count_nz	quick	manual: command while running ignored
 
 # a burst command stays pending: bursts without end
-gen.py	trigger.eq(pulse_to(	trigger.eq(trigger | pulse_to(	quick	manual: two commands in a row
+gen.py	trigger.eq(self.cmd.cmd_gen_burst)	trigger.eq(trigger | self.cmd.cmd_gen_burst)	quick	manual: two commands in a row
 
 # the DAC register starts at code 0
 gen.py	Out(14, init=MID_SCALE_PINS)	Out(14)	quick	DAC code before the first DAC clock

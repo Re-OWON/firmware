@@ -68,9 +68,9 @@ class Pads(wiring.Component):
         super().__init__({
             # core (top.py)
             "adc": Out(AdcIn), "exmc": Out(Exmc), "dac": In(14), "lcd": In(Lcd), "board": In(Board), "gen_pins": In(GenPins),
-            "gen_on": In(1),                             # the generator runs: DAC clock pad on
+            "dac_clk_on": In(1),                         # core: the DAC clock pad runs (gen.py)
             "sleep": In(SleepRow),                       # register 0xB9
-            # clocks and resets (clocks.py); the pad registers use the domains core, ps, dac and lcd of chip.py
+            # clocks and resets (clocks.py); the pad registers use the domains core, ps and lcd of chip.py
             "clk_lcd_out": In(1),                        # goes straight to the pad lcd_pclk
             "lock": In(2),                               # PLL locks, asynchronous
             "lock_lost": In(1),                          # a lock was lost, sticky
@@ -101,21 +101,22 @@ class Pads(wiring.Component):
                                           i_d1=d1, i_d0=d0, i_rst=0)
             m.d.comb += p[pin].eq(q)
 
-        # sleep (settings row 0xB9, power-up 0 = awake): each bit synchronised into the clock of the pads it holds low
-        # (`ps` / `dac` never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
-        adc_asleep, dac_asleep = Signal(name="adc_asleep"), Signal(name="dac_asleep")
+        # sleep (settings row 0xB9, power-up 0 = awake): 1 holds the converter clock pads low from the next edge (both ODDR data
+        # inputs 0); the clocks inside the chip never stop. The bit of the ADC is synchronised into `ps`, the clock of its pads
+        adc_asleep = Signal(name="adc_asleep")
         m.submodules.adc_sleep_sync = FFSynchronizer(self.sleep.sleep_adc, adc_asleep, o_domain="ps")
-        m.submodules.dac_sleep_sync = FFSynchronizer(self.sleep.sleep_dac, dac_asleep, o_domain="dac")
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
         m.submodules.adc_clk0_inv_sync = FFSynchronizer(self.board.adc_clk0_inv, adc_clk0_inv, o_domain="ps")
         oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", "ps", adc_on, 0)
-        dac_clk_on = Signal(name="dac_clk_on")
-        m.submodules.dac_clk_on_sync = FFSynchronizer(self.gen_on, dac_clk_on, o_domain="dac")
-        oddr("pad_iol4_b_x17y0_2", "dac_clk", "dac", dac_clk_on & ~dac_asleep, 0)
+        # DAC: the data pads change at the rising edge of `core`; the clock pad is high in the second half of the clock (d1),
+        # so the DAC takes a word in the middle of the time it stands on the pads
+        dac_clk_run = Signal(name="dac_clk_run")         # its own register, near the pad
+        m.d.core += dac_clk_run.eq(self.dac_clk_on & ~self.sleep.sleep_dac)
+        oddr("pad_iol4_b_x17y0_2", "dac_clk", "core", dac_clk_run, 0)
         for bit in range(14):                            # the same word on both edges
-            oddr("dacq_d%d" % bit, "dac_d%d" % bit, "dac", self.dac[bit], self.dac[bit])
+            oddr("dacq_d%d" % bit, "dac_d%d" % bit, "core", self.dac[bit], self.dac[bit])
         m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)
 
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter that starts at the release from reset, pin =

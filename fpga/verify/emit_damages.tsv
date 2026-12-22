@@ -12,10 +12,10 @@ recorder.py	rec_deep = Signal(name="rec_deep") if S > 1	rec_deep = Signal() if S
 # write ports of the two FIFO memories without a name
 readout.py	wp_, rp_ = write_port(mem, f"fifo{c}_write"),	wp_, rp_ = mem.write_port(),	readout	emit readout FAILED: 6 unnamed signals ($signature__addr
 # a clock domain that two parts use and chip.py does not define
-chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:3]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
+chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:2]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
 
-# a chip-level input left out of the connections of chip.py; only a submodule of the pads reads it
-chip.py	pads.gen_on.eq(core.gen_on), 		chip	undriven inputs (connect them in top.py or chip.py): hds307s_fpga.u_pads.dac_clk_on_sync.gen_on
+# the board inputs of the pads left out of the connections of chip.py; one of them is read only by a submodule of the pads
+chip.py	connect(m, core.board, pads.board)	pass	chip	hds307s_fpga.u_pads.adc_clk0_inv_sync.board__adc_clk0_inv
 
 # a misspelt clock net
 clocks.py	i_fbclk=net["pll0_fb"]	i_fbclk=net["pll0_fbk"]	chip	KeyError: 'pll0_fbk'

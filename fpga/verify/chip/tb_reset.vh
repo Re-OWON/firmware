@@ -10,10 +10,10 @@
   // A register watched here must have a reset. If its block drops it for that register, watch another one of the block.
   // Not watched, because they have no reset: the lock counter (domain ref), the pad registers of the ADC, the reload trigger
   // (clocked by NWE), the synchronizers and the counters of the test bank, which are read as differences.
-  integer held_core = 0, held_dac = 0, held_lcd = 0, held_ps = 0;      // clock edges while the domain is held
+  integer held_core = 0, held_lcd = 0, held_ps = 0;      // clock edges while the domain is held
   reg moved_timebase = 0, moved_frontend = 0, moved_trigger = 0, moved_recorder = 0, moved_store = 0, moved_readout = 0,
       moved_stats = 0, moved_compose = 0, moved_gen = 0, moved_fectl = 0, moved_facade = 0, moved_xy = 0;
-  reg moved_dac = 0, moved_scan = 0, moved_lcd_on = 0, moved_ps = 0;
+  reg moved_scan = 0, moved_lcd_on = 0, moved_ps = 0;
   always @(negedge dut.u_clocks.clk_cap125_ps) if (dut.u_clocks.running === 1'b0) begin
     held_core = held_core + 1;
     if (dut.u_core.timebase !== 0) moved_timebase = 1;
@@ -28,10 +28,6 @@
     if (dut.u_core.fectl.aux_cnt !== 0) moved_fectl = 1;                    // counter
     if (dut.u_core.facade.wr !== 0) moved_facade = 1;                       // the bus write below
     if (dut.u_core.xy.frame_seen !== 0) moved_xy = 1;                       // follows the frame toggle forced below
-  end
-  always @(negedge dut.u_clocks.clk_dac125_ps) if (dut.u_clocks.running === 1'b0) begin
-    held_dac = held_dac + 1;
-    if (dut.u_core.gen.timebase.burst_period_count !== 0) moved_dac = 1;    // counter
   end
   always @(negedge dut.u_clocks.clk_lcd_pix) if (dut.u_clocks.running === 1'b0) begin
     held_lcd = held_lcd + 1;
@@ -57,8 +53,8 @@
     #(400000 - $realtime);
     chk(dut.u_clocks.running === 1'b0, "reset: held until 2048 clocks of both locks");
     wr(`R_GAIN_A, 16'hFFFF); #100;                   // must be lost; `wr` of the facade would follow within 8 core clocks
-    chk(held_core > 1000 && held_dac > 1000 && held_lcd > 1000 && held_ps > 1000,
-        "reset: core, dac, lcd and ps are clocked while they are held");
+    chk(held_core > 1000 && held_lcd > 1000 && held_ps > 1000,
+        "reset: core, lcd and ps are clocked while they are held");
     chk(!moved_timebase, "reset: timebase counts before the release");
     chk(!moved_frontend, "reset: frontend changes before the release");
     chk(!moved_trigger, "reset: trigger changes before the release");
@@ -71,7 +67,6 @@
     chk(!moved_fectl, "reset: fectl changes before the release");
     chk(!moved_facade, "reset: facade takes a bus write before the release");
     chk(!moved_xy, "reset: xy changes before the release");
-    chk(!moved_dac, "reset: dac domain (gen) changes before the release");
     chk(!moved_scan, "reset: lcd domain (compose scan) changes before the release");
     chk(!moved_lcd_on, "reset: lcd domain (LCD-on delay) changes before the release");
     chk(!moved_ps, "reset: ps domain (phase stepper) changes before the release");

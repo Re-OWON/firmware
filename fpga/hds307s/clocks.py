@@ -1,6 +1,6 @@
 # Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the reset generator and the PLL0 phase stepper
 # (cap_phase / cmd_cap_phase: moves the capture clock). Parameters, output nets and buffers: clock_table.py. The core
-# gets its clocks core / dac / lcd and their release from reset from here (chip.py). PLL and buffer instance names are the stock design's.
+# gets its clocks core / lcd / ps and their release from reset from here (chip.py). PLL and buffer instance names are the stock design's.
 #
 # The chip reads an open primitive input as 1, so every used primitive input is driven. PLL di / daddr stay 0;
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.

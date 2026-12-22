@@ -69,8 +69,8 @@ def init_word(a):
 
 
 # rows 0x91..0x98: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
-UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
-# the domains only the test bank uses; core, dac, lcd and ps are the shared ones of chip.py
+UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", None)   # None = no clock behind this row: reads 0
+# the domains only the test bank uses; core, lcd and ps are the shared ones of chip.py
 LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
 
@@ -111,13 +111,16 @@ class UnitTestBank(wiring.Component):
         # ---- clock edge counters (28 bits), page 1 only: one per clock and its row 0x91..0x98 (Gray
         # value registered, read asynchronously); the `core` row reads the core's timebase (core_count), no own counter
         for k, dom in enumerate(UT_CLOCKS):
+            row = entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0])
+            if dom is None:
+                continue
             if dom == "core":
                 cnt = self.core_count
             else:
                 cnt = Signal(CNT_BITS, name="ut_cnt_%s" % dom)
                 m.d[dom] += cnt.eq(cnt + 1)
             top = cnt[CNT_SHIFT:]
-            m.d[dom] += entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
+            m.d[dom] += row.eq(top ^ (top >> 1))
 
         if unit:
             # ---- pull probe: levels 2-FF synchronised in `ps`; 'changed' = any edge after `armed` (sticky), so

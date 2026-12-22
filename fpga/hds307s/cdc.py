@@ -7,7 +7,7 @@ from .clock_table import DOMAIN_MHZ
 from .iface import WRITE_GAP_MIN
 
 # pulse_to: core clocks from the clock edge that raises the event to the `domain` edge that uses the pulse, for a domain at
-# the core rate (dac, ps) or faster, at any phase: 1 (toggle register) + 2 (first synchronizer flip-flop: up to one period
+# the core rate (ps) or faster, at any phase: 1 (toggle register) + 2 (first synchronizer flip-flop: up to one period
 # to the next edge, one more when it just misses it) + 1 (second flip-flop) + 1 (the using register)
 PULSE_LOGIC_CLOCKS = 5
 # On the routed design a crossing path may use two `domain` periods (cross_bound.py allows 16 ns at the core rate), which
@@ -48,7 +48,7 @@ def handover_words(m, words, domain, start):
     Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
     sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
     periods later than req arrives at its first flip-flop: 308 ns for lcd (6.49 MHz). verify/chip/cross_bound.py checks it
-    on the routed design, without the credit for the delay of req; its bound for dac and ps (16 ns) covers the data beside a
+    on the routed design, without the credit for the delay of req; its bound for ps (16 ns) covers the data beside a
     pulse_to.
     Returns the copy words as a data.View of ArrayLayout(16, n) (index `[i]` = the copy of words[i], 16 bits; a word
     shorter than 16 bits is sliced by the caller to its own width)"""

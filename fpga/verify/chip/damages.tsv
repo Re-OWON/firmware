@@ -3,8 +3,8 @@
 # board wiring without the swap of data bits 13 and 14
 tb_chip.v	`define B13 bus[14]\n  `define B14 bus[13]	`define B13 bus[13]\n  `define B14 bus[14]	product	0xBE image ID
 
-# PLL phase select on output 2: the capture phase steps move the DAC clock
-chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps do not move dac_clk
+# PLL phase select on output 2, which is off: the phase steps do not reach the capture clock, which is the DAC clock
+chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps move dac_clk
 
 # addresses of ut_probe_level_0 and ut_probe_level_1 swapped
 chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .*)$	\g<1>1\g<2>\n\g<1>0\g<3>	unit	level 0 = balls 0..15
@@ -88,15 +88,6 @@ facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a,
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "xy" else ResetInserter({"core": ~released})(blk)	product	reset: xy changes before the release
 # timebase without its reset
 top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebase + 1)	product	reset: timebase counts before the release
-# reset of domain dac tied 0
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "dac" else 0)	product	reset: dac domain (gen) changes before the release
-# reset of domain lcd tied 0
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (compose scan) changes before the release
-# reset of domain ps tied 0 (in the emitted text: the bench also reads the net ps_released)
-chip.v	assign ps_rst = ~ ps_released;	assign ps_rst = 1'h0;	product	reset: ps domain (phase stepper) changes before the release
-# LCD-on delay without its reset
-pads.py	name="lcd_on_left", init=LCD_ON_DELAY)	name="lcd_on_left", init=LCD_ON_DELAY, reset_less=True)	product	reset: lcd domain (LCD-on delay) changes before the release
-
 # phase stepper: a fixed gap of 64 clocks, the answer psdone is not used
 clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follows the answer of the last step
 # phase stepper: no time limit, a missing answer stops it for good
@@ -112,6 +103,12 @@ trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the
 
 # LCD: two entries of the RGB pad order swapped (B0 and B1)
 pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
+
+# the DAC clock pad follows the setting row and not the applied one: it stops before the mid code
+top.py	self.dac_clk_on.eq(b.gen.dac_clk_on)	self.dac_clk_on.eq(b.facade.gen_settings.gen_on)	product	mid code is clocked into the DAC at switch-off
+
+# the DAC clock pad stops with the applied setting, before the mid code
+gen.py	DAC_CLK_HOLD = 7	DAC_CLK_HOLD = 1	product	mid code is clocked into the DAC at switch-off
 
 # DAC: two code bits swapped on their pads
 gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order
