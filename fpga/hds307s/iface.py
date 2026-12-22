@@ -168,7 +168,7 @@ WRITE_GAP_MIN = 10
 # shot_strobe 0x60, cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
 # (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
 # the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
-# regrecords.check_records compares the fields with the register table
+# The register table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
 class Commands(data.Struct):
     cmd_arm: 1
     cmd_run_hold: 1
@@ -207,8 +207,8 @@ def struct_cat(layout, **fields):
 
 
 # packed W rows two blocks read (the other packed rows are in their block's module): the row is a settings field of the
-# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up, tiling the stored width;
-# regrecords.check_records compares them with the register table
+# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up; the register table takes their
+# names and places from these structs (Row.packed)
 # peak row 0x23: the recorder reads the peak flag, the frontend all three
 class PeakRow(data.Struct):
     peak: 1
