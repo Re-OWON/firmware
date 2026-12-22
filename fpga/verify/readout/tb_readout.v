@@ -21,6 +21,7 @@
 // hold take at seg_sel k = segment k, window across the ring end by re-window, seg_time = the recorder's, seg_sel
 // = 2^n -> none until seg_sel is valid again); 64 L (SINGLE trigger lane, NEXT-IMAGE D3b: full-depth windows of slot
 // 4K, deep 64K and segment records triggered on pair sample 0 / 1: only record samples, the trigger at one window index).
+// 128 LR (READOUT-LOAD-RACE: a release / re-window / take in every clock of LOAD, the LOAD -> READY clock included).
 // SINGLE window model (readout.py first_cin): one sample before the pair-aligned start unless the record's trigger lane
 // (info [100]) is 1 or the depth reaches the ring (ring full).
 `timescale 1ns/1ps
@@ -209,6 +210,7 @@ module tb_readout;
   endtask
 
   integer rows, f, k, r, v, nd, zq, zn, zc, zk, zcross = 0; reg [39:0] zt;
+  integer lrc, lrk, lrpast, lrin, lrtrans, lrup; reg lrlast;
   integer lw, lr, lofs, lq, lc; integer lt [0:4];
   task stop_on_bad; begin if (bad != 0) begin $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end end endtask   // a failing run (damage) ends at its row group
   initial begin
@@ -380,6 +382,57 @@ module tb_readout;
           req; wait_ready; win("RRp", 0, 3, 100); rel; repeat (3) @(posedge clk);
         end
         $display("INFO RR v %0d ok %0d bad %0d", v, ok, bad);
+      end
+    end
+    stop_on_bad;
+    if (rows & 128) begin
+      // LR: hold takes of one DONE record with the stream frozen; window A = 4 outputs (a short LOAD). Command lrc
+      // (0 release, 1 re-window, 2 take) is sampled lrk clocks after the first clock of LOAD, together with the rows of
+      // window B; lrk runs from 0 until 4 shots in a row found LOAD already left. The command decides the next state in
+      // every clock, also in the one that leaves LOAD (dut.dut.prefilled 1; at least one shot per command must hit it):
+      // take_ready stays 0, release -> IDLE, no READY, a re-window without the claim does nothing, a new take works;
+      // re-window / take -> READY again with window B (no slot take / one slot take). The dut's state and prefilled
+      // only place the shot and name the state after it (0 IDLE, 1 TAKE, 4 CALC, 6 LOAD).
+      defaults; #1 `F_RUN = 0; repeat (100) @(posedge clk); #1 freeze = 1; repeat (100) @(posedge clk);
+      for (lrc = 0; lrc < 3; lrc = lrc + 1) begin
+        lrpast = 0; lrin = 0; lrtrans = 0;
+        for (lrk = 0; lrpast < 4 && lrk < 400; lrk = lrk + 1) begin
+          #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 3; req;
+          i = 0; while (dut.dut.state !== 3'd6 && i < 4000) begin @(posedge clk) #1; i = i + 1; end
+          if (i == 4000) begin bad = bad + 1; $display("BAD LR cmd %0d clock %0d: no LOAD after the take", lrc, lrk); end
+          repeat (lrk) @(posedge clk); #1;
+          if (dut.dut.state !== 3'd6) lrpast = lrpast + 1;
+          else begin
+            lrpast = 0; lrin = lrin + 1; lrlast = dut.dut.prefilled; if (lrlast) lrtrans = lrtrans + 1;
+            k = ntake; r = nrel; `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 7;
+            if (lrc == 0) cmd[`C_CMD_RELEASE] = 1; else if (lrc == 1) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_TAKE] = 1;
+            @(posedge clk) #1 cmd[`C_CMD_RELEASE] = 0; cmd[`C_CMD_REWINDOW] = 0; cmd[`C_CMD_TAKE] = 0;
+            if (ready || dut.dut.state !== (lrc == 0 ? 3'd0 : lrc == 1 ? 3'd4 : 3'd1)) begin bad = bad + 1;
+              $display("BAD LR %0s in LOAD clock %0d (LOAD -> READY clock %0d): state %0d take_ready %0d right after it",
+                       lrc == 0 ? "release" : lrc == 1 ? "re-window" : "take", lrk, lrlast, dut.dut.state, ready); end
+            else begin   // (a lost command: the one BAD line above, no follow-up checks)
+              ok = ok + 1;
+              if (lrc == 0) begin
+                lrup = 0; repeat (200) begin @(posedge clk) #1; if (ready || v1 || v2) lrup = lrup + 1; end
+                rewin; repeat (200) begin @(posedge clk) #1; if (ready || v1 || v2) lrup = lrup + 1; end
+                if (lrup != 0 || nrel != r + 1 || ntake != k) begin bad = bad + 1;
+                  $display("BAD LR release in LOAD clock %0d: take_ready / FIFO valid in %0d clocks, %0d releases, %0d takes",
+                           lrk, lrup, nrel - r, ntake - k); end
+                else ok = ok + 1;
+                req;
+              end
+              wait_ready; repeat (3) @(posedge clk); #1;
+              if (ntake != k + (lrc != 1)) begin bad = bad + 1;
+                $display("BAD LR cmd %0d in LOAD clock %0d: %0d slot takes", lrc, lrk, ntake - k); end
+              else ok = ok + 1;
+              chk_len("LR"); win("LR", 0, 3, 8);
+            end
+          end
+          rel; repeat (20) @(posedge clk);
+        end
+        fail("LR no shot in the LOAD -> READY clock", lrtrans == 0); fail("LR sweep did not end", lrpast < 4);
+        fail("LR LOAD shorter than 4 clocks", lrin < 4);
+        $display("INFO LR cmd %0d: %0d LOAD clocks hit, %0d of them the LOAD -> READY clock, ok %0d bad %0d", lrc, lrin, lrtrans, ok, bad);
       end
     end
     stop_on_bad;
