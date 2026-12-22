@@ -38,7 +38,8 @@ reload trigger.
 - Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
   = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock), C2 125 MHz = `dac`, C3 / C4 off; stock parameters, one GCLK per
-  clock (`clock_table.py`). The three domains `core`, `dac`, `lcd` and the phase
+  clock (`clock_table.py`). Place and route gets the core clock with 7.75 ns instead of 8 ns, a margin; the timing analysis of
+  the finished bitstream judges it at 8 ns. The three domains `core`, `dac`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable.
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
@@ -61,7 +62,7 @@ reload trigger.
   sim model in the toolchain).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers
   (image ID, ready, lock lost, the facade, the test bank).
-- Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: dac, `cdc.handover_words`: lcd) must
+- Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: dac and ps, `cdc.handover_words`: lcd) must
   arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
 - Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_REDUCED=1`) is the product image plus the test bank and the pull probe (docs/44).

@@ -7,8 +7,9 @@
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, Signal
 from amaranth.hdl import signed
 from amaranth.lib import data
-from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
+from amaranth.lib.cdc import FFSynchronizer
 
+from .cdc import pulse_to
 from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 
 PS_TIMEOUT = 64                         # `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a
@@ -122,12 +123,11 @@ class Clocks(Elaboratable):
         m.d.comb += [n("pll0_psclksel", 3).eq(1), ps_answered.eq(ps_done & ~ps_done_before)]
         m.d.ps += [n("pll0_psstep").eq(0), ps_done_before.eq(ps_done),
                    ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
-        sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xB0)
-        m.submodules.ps_load = load = PulseSynchronizer(i_domain="core", o_domain="ps")
-        m.d.comb += load.i.eq(self.cmd_cap_phase)
+        sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xB0): cdc.pulse_to
+        load = pulse_to(m, "ps_load", self.cmd_cap_phase, "ps", i_domain="core")
         ps_flags_old = Signal(name="ps_flags_old")       # the target is new, ps_away and ps_up still belong to the old one
-        m.d.ps += ps_flags_old.eq(load.o)
-        with m.If(load.o):                               # replaces the target, also during a move
+        m.d.ps += ps_flags_old.eq(load)
+        with m.If(load):                                 # replaces the target, also during a move
             m.d.ps += ps_target.eq(Mux(sv[8], -sv[0:8], sv[0:8]))
         with m.If(ps_wait != 0):
             m.d.ps += ps_wait.eq(Mux(ps_answered, 0, ps_wait - 1))

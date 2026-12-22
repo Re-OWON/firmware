@@ -9,7 +9,8 @@
 // for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 3, not for 19199 / 299 nor a full overlay upload.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
-// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works.
+// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works;
+// a start of the settings hand-over (cdc.py handover_words) during a pass, or in the clock of its last word, gives one more pass.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
 module tb_compose;
@@ -186,6 +187,27 @@ module tb_compose;
     end
   endtask
 
+  // settings hand-over: the frame toggle starts it once per frame, so the second start is forced. LCD_SETTINGS has 3 words
+  integer n_sent = 0;
+  always @(dut.dut.hw_req) n_sent = n_sent + 1;
+  task start_pulse;                       // one clock, from falling edge to falling edge
+    begin force dut.dut.frame_event = 1'b1; @(negedge clk) release dut.dut.frame_event; end
+  endtask
+  task second_start(input last);          // last: in the clock of the last word, else after the first word
+    begin
+      @(negedge clk); n_sent = 0; start_pulse;
+      if (last) begin while (!(dut.dut.hw_ptr === 2 && dut.dut.hw_ack_near === dut.dut.hw_req)) @(negedge clk); end
+      else while (dut.dut.hw_ptr !== 1) @(negedge clk);
+      start_pulse; #10000;                // a pass takes ~2 us
+      if (n_sent == 6) ok = ok + 1;
+      else begin
+        bad = bad + 1;
+        if (last) $display("BAD hand-over: a start in the clock of the last word is lost, %0d words sent, expected 6", n_sent);
+        else $display("BAD hand-over: a start during a pass is lost, %0d words sent, expected 6", n_sent);
+      end
+    end
+  endtask
+
   integer i, k, c, r, n, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
   reg [15:0] word, exp;
   reg vs_d = 1, hs_d = 1, de_d = 0, capture = 0, mid_change = 0;
@@ -335,6 +357,8 @@ module tb_compose;
     over_row(`WS_SPAN_PTR, 299, 0); over_row(`WS_SPAN_PTR, 300, 1); over_row(`WS_SPAN_PTR, 512 + 299, 0);
     over_row(`WS_SPAN_PTR, 512 + 300, 1);
     over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 1);   // lane 2 ok, lane 3 beyond
+    // (g) hand-over of the settings: clear of the start that the frame toggle gives
+    @(frame); #10000; second_start(0); second_start(1);
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
