@@ -13,46 +13,42 @@ assert set(regmap_v3.PAD_WRITES) == {REG_SLEEP} and set(SLEEP_FIELDS) == {"sleep
 
 
 class MultibootTrigger(Elaboratable):
-    """The reload trigger: a key written to 0xBE starts the low pulse on rebootn, the next write of any other value (the
-    firmware writes 0) ends it. The key selects the flash address of the image (regmap_v3.RELOAD_SLOTS: slot -> (key,
-    address)); power-up state: rebootn high, slot A.
-
-    The data bus is sampled once per write, at its end, so a transient during a write has no effect.
-    - key_a / key_b: the reload of that slot is requested. A key counts only while no other key is active, so of
-      key_a, key_b and slot at most two bits change on one edge: one key bit is set and `slot` takes its value.
-    - slot: 0 = A, 1 = B; changes only together with a key, holds through the release and every other write.
-    - rebootn = ~(key_a & ~slot | key_b & slot) falls only after both the key and its slot have arrived at the gate, in
-      either order: the path passes only from inactive states to the one active state, so it cannot glitch. A release
-      changes one input of the gate. Without the rule for key_a / key_b above, key B written while key A is active would
-      change three inputs at once, and rebootn could rise and fall again within the edge.
-    The slot goes to the multiboot cell directly and to rebootn through the gate, so the cell has the address first.
+    """The reload trigger 0xBE. Two flip-flops: `slot` (0 = A, 1 = B; drives the address of the image) and `rebootn`
+    (low = reload). Each slot has a key (regmap_v3.RELOAD_SLOTS: slot -> (key, address)); power-up: rebootn high, slot A.
+    A write of
+    - a key of the other slot selects that slot, rebootn is high after it;
+    - the key of the selected slot takes rebootn low = the reload starts;
+    - any other value (the firmware writes 0) takes rebootn high; the slot stays.
+    So the key written twice reloads its slot from either state, and the falling edge of rebootn comes at the earliest one
+    whole bus write after the address has changed. Both outputs come straight from flip-flops (no gate that could
+    glitch); the data bus is sampled once per write, at its end, so a transient during a write has no effect.
 
     HYPOTHESIS (EG_LOGIC_MBOOT DYNAMIC timing): docs/18 Summary (TD manual 7.3.2) says a low pulse on rebootn reloads
-    from {address, 16'h0000}; when the configuration controller samples dynamic_addr is not documented there. The
-    address is stable from before the falling edge until the next key, so every sample point before the fabric reset
-    reads the right slot. Unit check: different images in both slots, console `RELOAD B`, then register 0x06 (build)
-    reads the value of the slot B image.
+    from {address, 16'h0000}; when the configuration controller samples dynamic_addr is not documented there. With the
+    sequence key, key, 0 the address is stable from one write before the falling edge until after the rising edge, so
+    every sample point reads the right slot. Unit check: different images in both slots, console `RELOAD B`, then
+    register 0x06 (build) reads the value of the slot B image.
     """
 
     def __init__(self):
         self.write = Signal(name="mb_write")     # the address is 0xBE and NE0 is low (at the rising edge of NWE)
         self.d_in = Signal(16, name="mb_d")      # bus data, MCU bit order
-        self.rebootn = Signal(init=1, name="mb_rebootn")
-        self.address = Signal(8, name="mb_address")
+        self.rebootn = Signal(init=1, name="mb_rebootn")     # flip-flop, low = reload
+        self.address = Signal(8, name="mb_address")          # flash address of the selected slot, bits 23:16
 
     def elaborate(self, platform):
         m = Module()
         (code_a, address_a), (code_b, address_b) = regmap_v3.RELOAD_SLOTS["A"], regmap_v3.RELOAD_SLOTS["B"]
         assert set(regmap_v3.RELOAD_SLOTS) == {"A", "B"} and address_a == 0      # slot A = the power-up value
-        key_a, key_b, slot = Signal(name="mb_key_a"), Signal(name="mb_key_b"), Signal(name="mb_slot")
-        start_a, start_b = Signal(name="mb_start_a"), Signal(name="mb_start_b")
-        m.d.comb += [start_a.eq((self.d_in == code_a) & ~key_b), start_b.eq((self.d_in == code_b) & ~key_a)]
+        slot = Signal(name="mb_slot")
+        key = Signal(name="mb_key")                      # the bus data is one of the two keys ...
+        key_b = Signal(name="mb_key_b")                  # ... the one of slot B
+        m.d.comb += [key_b.eq(self.d_in == code_b), key.eq((self.d_in == code_a) | key_b)]
         with m.If(self.write):
-            m.d.nwe += [key_a.eq(start_a), key_b.eq(start_b)]
-            with m.If(start_a | start_b):
-                m.d.nwe += slot.eq(start_b)
-        m.d.comb += [self.address.eq(slot.replicate(8) & address_b),
-                     self.rebootn.eq(~((key_a & ~slot) | (key_b & slot)))]
+            m.d.nwe += self.rebootn.eq(~(key & (key_b == slot)))
+            with m.If(key):
+                m.d.nwe += slot.eq(key_b)
+        m.d.comb += self.address.eq(slot.replicate(8) & address_b)
         m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),
                                       i_rebootn=self.rebootn, i_dynamic_addr=self.address)
         return m

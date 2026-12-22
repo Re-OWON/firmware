@@ -22,10 +22,10 @@ chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never change
 chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
 
 # reload trigger: a write of any other key value does not end the pulse of the active key
-multiboot.py	[key_a.eq(start_a), key_b.eq(start_b)]	[key_a.eq(start_a | key_a), key_b.eq(start_b)]	product	slot A release
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & self.rebootn)	product	slot A release
 
 # reload trigger: the slot follows every write to 0xBE, so the release moves the address
-multiboot.py	with m.If(start_a | start_b):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
+multiboot.py	with m.If(key):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock

@@ -107,6 +107,7 @@ module tb;
   // one reload by `key` (address `at`) with the other slot's key on the bus for 4 ns, once in the key write and once
   // in the release write
   task reload_spike(input [15:0] key, input [7:0] at, input [15:0] other, input real t); begin
+    wr(`R_IMAGE_ID, key);                            // selects the slot (the caller comes from the other one)
     reload_k = reload_n;
     wr_spike(`R_IMAGE_ID, key, other, t); #100;
     chk(reload_n == reload_k + 1 && reload_at === at && `MBOOT.rebootn === 1'b0, "reload: other key for 4 ns in the key write");
@@ -338,7 +339,7 @@ module tb;
 `ifndef NETLIST
     chk(`MBOOT.reboots == 0, "0xB007 / 0xB00B (pad-order keys) rebooted");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY); #200;
+    wr(`R_IMAGE_ID, `RELOAD_KEY); #200;                 // slot A is selected at power-up: one write fires
 `ifndef NETLIST
     chk(`MBOOT.reboots == 1, "slot A key did not reboot");
     chk(`MBOOT.addr === `RELOAD_ADDR_A, "slot A key: MBOOT address != slot A");
@@ -348,7 +349,7 @@ module tb;
     chk(`MBOOT.rebootn === 1'b1 && `MBOOT.addr === `RELOAD_ADDR_A,
         "slot A release: rebootn not high / address moved");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY_B); #200;
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #200;   // the first selects slot B, the second fires
 `ifndef NETLIST
     chk(`MBOOT.reboots == 2 && `MBOOT.rebootn === 1'b0,
         "slot B key did not start a rebootn pulse");
@@ -360,7 +361,7 @@ module tb;
         "slot B release: rebootn not high");
     chk(`MBOOT.addr === `RELOAD_ADDR_B, "slot B release: MBOOT address left slot B");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, 16'h0000); #200;   // leave the trigger at slot A
+    wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, 16'h0000); #200;   // leave the trigger at slot A
 `ifndef NETLIST
     chk(`MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.reboots == 3,
         "slot A key after B: address != slot A");
@@ -569,20 +570,20 @@ module tb;
     chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
 `ifndef NETLIST
     // Reload trigger under data bus transients: each slot after the other one, early and late in the write
-    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;     // select slot B
     reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 2.0);
     reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 2.0);
     reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 35.0);
     reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 35.0);
-    // the other key without a release in between ends the pulse and starts none
-    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
-    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
+    // the other key without a release in between ends the pulse and starts none, it only selects its slot
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1,
         "reload: key B while key A is active");
     wr(`R_IMAGE_ID, 16'h0000);
     // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
     force dut.u_clocks.pll3_lock = 1'b0; #100;
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
-    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
     wr(`R_IMAGE_ID, 16'h0000);
     release dut.u_clocks.pll3_lock; #200;
@@ -596,9 +597,9 @@ module tb;
     force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0;
     force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;
     force dut.u_clocks.clk_cap125_ps = 1'b0; force dut.u_clocks.clk_dac125_ps = 1'b0; #100;
-    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload to slot B with all PLL clocks stopped");
-    wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, `RELOAD_KEY); #100;
+    wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); #100;
     chk(reload_n == reload_k + 2 && reload_at === `RELOAD_ADDR_A, "reload to slot A with all PLL clocks stopped");
     wr(`R_IMAGE_ID, 16'h0000); #100;
     chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");

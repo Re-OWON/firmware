@@ -66,7 +66,7 @@ are therefore in the test and unit images only, never in the product image.
 | 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
 | 0x4A | pll_lock_lost | R | bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0 |
 | 0xAD | backlight | W | backlight PWM duty |
-| 0xBE | image_id | R | reads 0x53C3; writing key 0xD007 and releasing reboots the FPGA into slot A, key 0xD00B -> slot B (frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18) |
+| 0xBE | image_id | R | reads 0x53C3; writing key 0xD007 twice, then 0, reboots the FPGA into slot A, key 0xD00B -> slot B (console `RELOAD B`): a key selects its slot, the key of the selected slot fires (multiboot, docs/43, docs/18) |
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, map_rev 11) |
 <!-- regmap_v3 table base end -->

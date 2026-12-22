@@ -70,15 +70,17 @@ inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the batter
 
 ## Reload
 
-Trigger logic inside our image (`fpga/hds307s/multiboot.py`; a transparent latch like the register file's): decode =
-(address 0xBE) & !NE0 & !NWE; the latch takes `D == MBOOT_KEY` while the decode holds; `rebootn = !latch`
-(`EG_LOGIC_MBOOT`, DYNAMIC address, see below). Any other value written to 0xBE releases the latch (rebootn is a low
-**pulse**: the release gives the edge). Two slots (`MultibootTrigger`, keys + addresses from
-`regmap_v3.RELOAD_SLOTS`, shared with the fw as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B): DYNAMIC address
-source; key 0xD007 -> address 0x00 (slot A), key 0xD00B -> 0x10 (slot B, 0x100000); the address latches hold from the
-key write until the next key (across the release), rebootn falls only once the address shows the key's slot. When the
-config controller samples dynamic_addr is a HYPOTHESIS (unit observable: `RELOAD B` with distinct A/B images reads B's
-build word 0x06). Images built before this row ignore key B: `RELOAD B` returns `RELOAD failed no trigger`.
+Trigger logic inside our image (`fpga/hds307s/multiboot.py` `MultibootTrigger`): two flip-flops clocked by the rising
+edge of the write strobe NWE, enabled by (address 0xBE) & !NE0. `slot` drives the DYNAMIC address of `EG_LOGIC_MBOOT`,
+`rebootn` its pulse input (power-up: slot A, rebootn high). Keys and addresses: `regmap_v3.RELOAD_SLOTS`, shared with the
+firmware as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B: 0xD007 -> address 0x00 (slot A), 0xD00B -> 0x10 (slot B,
+0x100000). A write to 0xBE of the key of the other slot selects that slot; of the key of the selected slot takes rebootn
+low; of any other value takes rebootn high (a low **pulse**: the release gives the edge) and keeps the slot. The sequence
+key, key, 0 therefore reloads its slot from either state, and the address is stable for a whole bus write before rebootn
+falls. One key write and a release reload slot A after power-up, but only select slot B. When the configuration
+controller samples dynamic_addr is a HYPOTHESIS (unit observable: `RELOAD B` with distinct A/B images reads B's build
+word 0x06). Images built before key B existed ignore it: `RELOAD B` returns `RELOAD failed no trigger`; the image that
+loads slot B on a single key write accepts the second write as well.
 
 ### MCU prerequisites
 

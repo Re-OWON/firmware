@@ -39,12 +39,12 @@ import sys
 from typing import NamedTuple
 
 IMAGE_ID_V3 = 0x53C3            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-RELOAD_KEY = 0xD007             # 0xBE write that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
+RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
                                 # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
-RELOAD_KEY_B = 0xD00B           # 0xBE write that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads;
+RELOAD_KEY_B = 0xD00B           # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads;
                                 # row RELOAD-B-FPGA); the MCU reads it as regs::RELOAD_KEY_B
-# reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). The key starts the rebootn low pulse, the next 0xBE write
-# (0) ends it; DYNAMIC address source: the FPGA loads from SPI1 offset {address, 16'h0000} (docs/18 Summary): slot A =
+# reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). A key selects its slot; the key of the selected slot
+# starts the rebootn low pulse, the next 0xBE write (0) ends it, so key, key, 0 reloads from either slot; DYNAMIC address source: the FPGA loads from SPI1 offset {address, 16'h0000} (docs/18 Summary): slot A =
 # offset 0 (the power-on image), slot B = 0x100000. multiboot.py MultibootTrigger builds the trigger from this table,
 # gen_regs.py the MCU's slot B constants (regs::RELOAD_KEY_B, regs::RELOAD_SLOT_B).
 RELOAD_SLOTS = {"A": (RELOAD_KEY, 0x00), "B": (RELOAD_KEY_B, 0x10)}
@@ -233,8 +233,8 @@ ROWS = [
         doc=("backlight PWM duty")),
     Row(0xBE, "image_id", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(IMAGE_ID_V3, RELOAD_KEY),
-        doc=("reads 0x%04X; writing key 0x%04X and releasing reboots the FPGA into slot A, key 0x%04X -> slot B "
-             "(frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
+        doc=("reads 0x%04X; writing key 0x%04X twice, then 0, reboots the FPGA into slot A, key 0x%04X -> slot B "
+             "(console `RELOAD B`): a key selects its slot, the key of the selected slot fires (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
     # W row of the pad layer (PAD_WRITES): flip-flops clocked by the write strobe (multiboot.py), so a write of 0 wakes a
     # sleeping image whatever clock is stopped; no facade term (an absent-row read: 0)
     Row(0xB9, "sleep", "W", 2,
