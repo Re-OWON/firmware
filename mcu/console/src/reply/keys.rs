@@ -213,7 +213,7 @@ pub struct Held {
 /// bytes src | range << 8 | tb << 16 | probe << 24> <miss slot> <miss why = ui::refs::Missing index> <mask> <inv c1> <inv c2>
 /// <hold> <rfr> <ui menu list seg overlay selfcal note> <mres failed tested> <pk bin code view> <ln1 bin code> <ln2 bin code>
 /// <cf ch> <cf milli_hz lo hi>` (`has`: bit 0 fft on, bits 1..4 r1..r4 shown, 5 miss, 6 mres, 7 pk, 8 ln1, 9 ln2, 10 cf
-/// value; an absent value's words are 0). The host (hds307s/toolchain/unit/rawrec.py) rebuilds the former text
+/// value; an absent value's words are 0). The host decoder rebuilds the former text
 /// `SETUP2 fft <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb> <probe>> .. r4 .. miss <-|<slot> <why>> mask
 /// <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay 0..2> <selfcal> <note> mres <-|<failed> <tested>> pk
 /// <-|<bin> <code> <view>> ln1 <-|<bin> <code>> ln2 .. cf <ch> <-|<milli_hz>>`.
@@ -293,7 +293,7 @@ pub struct Setup3<'a> {
 /// nt / bx texts, empty when absent; first, so a text ending in blanks is not at the line end) `<has> <mp 6 path numbers>
 /// <on ms lo hi> <up> <sg count max held fin k> <sg ts lo hi> <ab id rev build> <ab ms lo hi> <im missing ready id rev
 /// exp_id exp_rev> <nt tone> <ar slot> <bx act> <im kind>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx, 6 im kind read; an
-/// absent value's words are 0). The host (hds307s/toolchain/unit/rawrec.py) rebuilds the former text `SETUP3 mp <6 path
+/// absent value's words are 0). The host decoder rebuilds the former text `SETUP3 mp <6 path
 /// numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k> <ts> ab <-|<serial> <fw> <id> <-|<rev> <build>> <ms>> im
 /// <-|<missing> <ready> <id> <rev> <exp id> <exp rev> <kind|->> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the
 /// texts quoted there (`"` and `\` escaped by a backslash, at most 44 / 32 written characters: ui::note::MAX_CHARS, the
@@ -357,7 +357,7 @@ pub fn setup3(s: &Setup3) -> Action {
 /// `SETUP?` as the raw record (console reply::raw) `%SETUP <why> <tb> <running> <sweep> <trig 0-based> <lv> <ch1 on range
 /// pos> <ch2 on range pos> <depth> <hpos ps lo hi> <slope> <xy> <mode> <tac> <math> <cpl1> <cpl2> <probe1> <probe2> <dec>
 /// <show> <meas> <msrc> <cnt> <cur type active> <cur A B a b> <trend> <seg>` (`why` a string token, the enums as their
-/// variant index: fpgamap Sweep / Depth / Slope / AcqMode / Coupling). The host (hds307s/toolchain/unit/rawrec.py) rebuilds
+/// variant index: fpgamap Sweep / Depth / Slope / AcqMode / Coupling). The host decoder rebuilds
 /// the former text `SETUP tb <n> running <true|false> sweep <Auto|..> trig <1-based> lv <px> ch1 <on|off> r<range> p<pos> ch2
 /// .. depth <K4|..> hpos <ps> slope <Rising|Falling> xy <0|1> mode <Sample|..> tac <0|1> math <n> cpl1 <Dc|Ac|Gnd> cpl2 ..
 /// probe1 <n> probe2 <n> dec <n> why <w> show <n> meas <n> msrc <n> cnt <0|1> cur <type> <active> <A> <B> <a> <b> trend <0|1>
@@ -488,7 +488,7 @@ mod tests {
     }
 
     // SETUP? / SETUP2? / SETUP3? are raw records (console reply::raw); the former texts of these values (git 6e57dd662) are
-    // pinned in hds307s/toolchain/unit/rawrec.py CASES, rebuilt from these records.
+    // pinned in the host decoder's CASES, rebuilt from these records.
     #[test]
     fn setup_records_and_worst_case() {
         let chan = |on, coupling, range, pos| Channel { on, coupling, range, pos, invert: false };

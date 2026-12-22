@@ -8,13 +8,12 @@ forms and replies are documented on the `Action` variants in `src/lib.rs`; the f
 | Build | Feature set | Grammar |
 |---|---|---|
 | rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] |
-| default image | `debug-cmds` + `debug-deep` (fw default since FS2-D10) | every command |
-| without the deep tail | `--no-default-features --features debug-cmds` | rescue set + the debug set (S7-FB-D5 size, 3488 B less) |
+| default image | `debug-cmds` + `debug-deep` (fw default) | every command |
+| without the deep tail | `--no-default-features --features debug-cmds` | rescue set + the debug set (3488 B less) |
 
-`debug-deep` (default ON again since FS2-D10, user 12-20 "keep Them in", V-line FS2-D10; was default off by flash budget S7-FB-D5, review process/reviews/2026-12-20-flash-budget-fable.md) holds every debug
-command with 0 users under toolchain/ and mcu/host/ in process/reports/flash-reserve-d8-census.md that no work/main regress or
-finish script sends. Rule for a new deep command: the same three checks (rg toolchain/, mcu/host/, the finish / s3_exit run
-paths in work/main). Built without it a deep command answers an `ERR` line (tests: src/tests_deep.rs).
+`debug-deep` (default on; it was off for a time to save flash) holds every debug
+command that no host tool or script uses (none under toolchain/ and mcu/host/, none sent by the unit regress or finish
+scripts). Rule for a new deep command: the same three checks (search toolchain/, mcu/host/, and the unit finish scripts). Built without it a deep command answers an `ERR` line (tests: src/tests_deep.rs).
 
 Commands in debug-deep (in the default image; `ERR` only in a build without the feature):
 

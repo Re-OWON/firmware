@@ -3,7 +3,7 @@
 //! This crate only parses commands into `Action`s and formats reply lines (`Line`); the fw performs the actions: `console_dispatch`
 //! (fw/src/console_cmd/mod.rs, one match over the `Action` domain, one handler per domain; the reply text is built here). Host tests (cwd `mcu/`): `cargo test -p console --target x86_64-unknown-linux-gnu`.
 //! "Shadow" below = the MCU's own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace
-//! render, measure engine or FFT; fpgamap/src/shadow.rs, fpgamap/src/take.rs, design: ../docs/30-take-plan).
+//! render, measure engine or FFT; fpgamap/src/shadow/, fpgamap/src/take.rs, design: docs/30-take-plan.md).
 //! Grammar: every command is documented once, on its variant of `Action` / the domain enums below (argument forms, reply
 //! formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
 //!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? HANG DMM? DMMUI? DMMTX DMMPAT DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
@@ -298,7 +298,7 @@ pub enum ScreenCmd {
     /// `FRAME?` -> the whole screen as lines (fpgamap::glass::frame_dump): 240 x `F <y> <320 hex codes>`, 12 x `S
     ///     <ch> <col0> <50 spans>`, then `FRAME end rows 240 sum <hex> progress <n|-> refs <mask hex> lanes <0|1>` |
     ///     `FRAME abort <row>` (host took no bytes 500 ms / 3 s summed); one handler pass (band sweep finished
-    ///     first), no read-back, no flash; host: mcu/host `uirender --frame`, work/main/unit_shot.py; S
+    ///     first), no read-back, no flash; host: mcu/host `uirender --frame`, the unit-shot script; S
     ///     lines = the last trace frame written to the span port (XY and no setup = EMPTY; at most one LCD frame
     ///     ahead of the glass while a swap is pending); S lines are the span port content; visible only under key
     ///     pixels (not on DMM/GEN/test screens)
@@ -306,13 +306,13 @@ pub enum ScreenCmd {
     /// `SCREENSHOT [FLASH]`: Screenshot(target usb|flash) of the FPGA read-back (usb = console stream, flash = BMP file).
     ///
     /// `SCREENSHOT [FLASH]` -> Screenshot(target usb|flash) of the FPGA read-back of the glass (regs 0x60..0x65,
-    ///     fpgamap::glass::readback; user 12-11), like SHOT? /
+    ///     fpgamap::glass::readback), like SHOT? /
     ///     PIX?; both targets `ERR SCREENSHOT busy` for FLASH while Shot is refused (a Shot save or a CSV save runs),
     ///     for USB only while a Shot save runs (screenshot_busy, checked before the target): SCREENSHOT = usb: 240 x
     ///     `P <y> <pairs cccc rr: RGB565 colour + run 01..ff>`, then `SHOT end rows 240 sum <hex>` | `SHOT abort
     ///     <row> host|ready|stale` (host took no bytes 500 ms / 3 s summed | 0x64 never ready | a window's ready 0
     ///     not seen); one handler pass (band sweep finished first, screen frozen), no flash write
-    ///     (fpgamap::glass::shot_stream; host: mcu/host `uirender --shot`, work/main/unit_shot.py --shot); SCREENSHOT
+    ///     (fpgamap::glass::shot_stream; host: mcu/host `uirender --shot`, the unit-shot script `--shot`); SCREENSHOT
     ///     FLASH = flash: the Save > File > Image path (IMAGE<File no.>.BMP, fpgamap::glass::shot) -> `SCREENSHOT
     ///     flash IMAGE<n>.BMP`, later the `SAVE ...` line of the finished save; on the scope screen a running
     ///     recorder is stopped for the read-back (acquire::shot_hold, both targets: one record over all windows) and
@@ -418,7 +418,7 @@ pub enum SelfcalCmd {
     ///     clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal; the Fe words of the last front_end() write, the
     ///     start, from fw state, no FPGA read; per channel cpl = coupling_code, atten, gcode = gain_code, ofs =
     ///     offset; per ADC group A / B gain, adc_ofs, clamp_hi, clamp_lo, gnd = gnd_pos) | `FE ERR no write yet` (no
-    ///     start since boot); the unit tool work/main/fe_unit.py stores it per take in
+    ///     start since boot); the unit front-end script stores it per take in
     ///     `fpgamap/tests/vectors/fe_*.txt`, host test `fe_unit_vectors` (fpgamap/tests/unit_vectors.rs) re-computes
     ///     it
     FeQuery,
@@ -601,17 +601,17 @@ pub enum FlashCmd {
     /// data = `Console::payload()`.
     Spi1Write(u32),
     /// `RELOAD` / `RELOAD A` (false): reload the FPGA through the loaded image's trigger (the bundle image: offset 0);
-    /// `RELOAD B` (true): the slot B key (A/B tests, user 12-12). BUNDLE, docs/18.
+    /// `RELOAD B` (true): the slot B key (for A/B tests). BUNDLE, docs/18-fpga-multiboot.md.
     ///
     /// `RELOAD [A|B]` -> `RELOAD <A|B> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n>
     ///     <match|mismatch|missing> ACQ started|refused|ERR calibration record` | `RELOAD failed no trigger` (the
     ///     loaded image ignored the key: nothing reloaded) | `RELOAD failed no image answers` (FPGA dead until a
     ///     power cycle; console, mass storage and S1* stay) | `ERR RELOAD read-out busy` | `ERR RELOAD busy` (as
     ///     above; a refusal writes no register). BUNDLE RELOAD = the loaded image's own trigger (the bundle image
-    ///     reloads offset 0); RELOAD B = the slot B key (A/B tests, user 12-12; no image implements it yet -> `RELOAD
+    ///     reloads offset 0); RELOAD B = the slot B key (for A/B tests; no image implements it yet -> `RELOAD
     ///     failed no trigger`). Bounded: the reply comes within fpgamap::image::RETURN_MS (4 s). RELOAD under STOP
     ///     runs: the FPGA reload ends the held record and the acquisition restarts running. Aborts a shadow run
-    ///     first. Gate table (app scangate.rs `scan_gate`, app scangate.rs; fw app/selfcal.rs scan_gate_now; reasons
+    ///     first. Gate table (app/src/scangate.rs `scan_gate`; fw/src/pass/shadow.rs `scan_gate_now`; reasons
     ///     in the order read-out, shot, held; the shadow loop is no input): PHASE SCAN refuses on screen_wait|csv,
     ///     shot, held; RELOAD on screen_wait|csv, shot; the Self-cal Done rescan skips on screen_wait|csv|shot
     ///     (correction stored, stored phase kept) and goes over a held record
@@ -773,7 +773,7 @@ impl Console {
 }
 
 /// The `FFT?` reply: `FFT off`, or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed
-/// by ui::fft_label::FftLabel::query, the same values the screen label and range text show (2026-12-12 next block).
+/// by ui::fft_label::FftLabel::query, the same values the screen label and range text show.
 /// `label` = `FftLabel::new(fft, Acq::rate_milli_sps, shown_peak(..))` (bin, dBFS code; no view = no peak).
 pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> Action {
     Action::reply_with(|out| {

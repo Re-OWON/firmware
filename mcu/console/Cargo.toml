@@ -16,11 +16,11 @@ app = { path = "../app" }
 fpga-model = { path = "../fpga-model" }
 
 [features]
-default = ["debug-cmds", "debug-deep"]  # FS2-D10 (user 12-20 "keep Them in")
-# debug-cmds (DEBUG-FLAG; user 12-11: the debug commands stay in the image; a build without them only when all is fine
+default = ["debug-cmds", "debug-deep"]  # both on: the debug commands stay in the image
+# debug-cmds (the debug commands stay in the image; a build without them only when all is fine
 # + stable, or flash is short): the console grammar beyond the RESCUE SET. The rescue set is what no other path does
 # and stays in every image: the two update paths and their checks, i.e. the app update (Scope.upp on the drive, then
-# ARM / DISARM, REBOOT; FLAG? reads the status page), the FPGA image update (toolchain/flash/bundle_flash.py:
+# ARM / DISARM, REBOOT; FLAG? reads the status page), the FPGA image update (the host bundle flash tool:
 # S1ID?, S1CRC?, S1E, S1W, RELOAD [A|B], FPGA?), and the state a host needs before and after one (ID?, STAT?, BAT?,
 # UP?). Every other command is debug: tests, probes and remote control the user already has on the glass, keys and
 # SCPI over USBTMC (KEY .., ACQ, SCREEN, SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GEN* / GENZ / BL,
@@ -29,10 +29,9 @@ default = ["debug-cmds", "debug-deep"]  # FS2-D10 (user 12-20 "keep Them in")
 # the USB descriptor need them). Off (`--no-default-features` on hds307s-fw): a debug line gets the unknown-command
 # reply. Every dependent names this crate with default-features = false; hds307s-fw forwards its own debug-cmds.
 debug-cmds = []
-# debug-deep (S7-FB-D5, flash budget review process/reviews/2026-12-20-flash-budget-fable.md; the user 12-11 note above
-# allows a debug trim when flash is short): the deep tail of the debug set, off in the default image. It holds every
-# debug command with no user under toolchain/ and mcu/host/ (census process/reports/flash-reserve-d8-census.md) that no
-# work/main regress or finish script sends: KEY?, DMMTX, DMMPAT, GEN TRIG, BL, DSET, XR, LOOP BANDS?, SHOT? <pace>
+# debug-deep (a debug trim when flash is short, see above): the deep tail of the debug set, off in the default image. It holds every
+# debug command that no host tool or script of the project uses (none under toolchain/ and mcu/host/, none sent by the
+# unit regress or finish scripts): KEY?, DMMTX, DMMPAT, GEN TRIG, BL, DSET, XR, LOOP BANDS?, SHOT? <pace>
 # (bare SHOT? stays), SCREENSHOT FLASH (bare SCREENSHOT stays), SCAL CLEAR, PHASE LOG?, SHADOW DEFER, SHADOW SPREAD,
 # S1BUS?. Off: such a line gets the unknown-command reply (the fw keeps its boot defaults, e.g. SHADOW DEFER 2).
 # Implies debug-cmds; hds307s-fw forwards its own debug-deep (`--features debug-deep` = the full grammar).

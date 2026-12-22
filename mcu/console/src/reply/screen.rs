@@ -77,7 +77,7 @@ pub struct XwReport {
 }
 
 /// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts> <prev> <next> <upload_cyc>
-/// <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min ticks_max> <first 0|1 frame x y got exp>` (rawrec.py prints the former text).
+/// <dma 0|1> <push_err> <pairs count zero q_min q_max ticks_min ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the former text).
 pub fn xw(r: &XwReport) -> Action {
     raw::rec("XW", |o| {
         o.ws(&[u32::from(r.dset), r.regs.0, r.regs.1, u32::from(r.frames), r.words, r.bad_frames, r.mismatched, r.timeouts, r.shift_prev, r.shift_next,
@@ -137,7 +137,7 @@ pub enum ReloadAcq {
 
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
 /// `%RELOAD 1 <target> <image tokens> <acq 0 started 1 no calibration 2 refused>`; the image text is `id <hex4> map_rev <n> build <hex4|->
-/// expect <hex4> <n> <state>` (rawrec.py `_image`).
+/// expect <hex4> <n> <state>` (the host decoder `_image`).
 pub fn reload(r: Result<(&str, ImageLoaded, ReloadAcq), &str>) -> Action {
     raw::rec("RELOAD", |o| match r {
         Err(why) => {
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
         assert_eq!(text(xw_wrong_image((0x30e1, 4), (0xffff, 0))), "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n");
         assert_eq!(text(pix(12, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xffff], true)), "%PIX c 1 1 2 3 4 5 6 7 8 9 a b c d e f ffff\r\n");
-        assert_eq!(text(pix(u32::MAX, &[0xffff; 16], false)), "%PIX -1 0 ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff\r\n"); // rawrec.py: ` timeout` tail
+        assert_eq!(text(pix(u32::MAX, &[0xffff; 16], false)), "%PIX -1 0 ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff\r\n"); // the host decoder: ` timeout` tail
     }
 
     #[test]

@@ -43,7 +43,7 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> Action {
 /// `GEN MOD?`: `GEN MOD <OFF|SWEEP|AM|FM|BURST>` then the settings of the active mode
 /// (Off: none): SWEEP `stop <Hz> time <ms> <LIN|LOG>`, AM `depth <0.1 %> rate <0.1 Hz>`, FM `dev <Hz> rate <0.1 Hz>`,
 /// BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` + SWEEP `<stop> <time> <log 0|1>`,
-/// AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period us> <manual 0|1>` (rawrec.py prints the former text).
+/// AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period us> <manual 0|1>` (the host decoder prints the former text).
 pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
     use fpgamap::gen_settings::ModMode;
     raw::rec("GENMOD", |r| {
@@ -63,7 +63,7 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
 /// left out). The values are the arguments of `GEN <shape> <Hz> <mVpp> <offset> <ohm|HZ> [SYM=..] [DUTY=.. RISE=.. FALL=..]`.
 /// `BITS<p>` = decode test bit pattern p (the Types UART / LIN / CAN are BITS0 / BITS1 / BITS3; `GEN BITS<p>` sets it back).
 /// Sent as the record `%GEN <shape kind 0 SIN 1 SQU 2 RAMP 3 PULS 4 ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ>
-/// <sym or duty> <rise ns> <fall ns>` (rawrec.py prints the former text).
+/// <sym or duty> <rise ns> <fall ns>` (the host decoder prints the former text).
 pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> Action {
     use fpgamap::gen::{Arb, Load, Shape};
     raw::rec("GEN", |r| {
@@ -105,7 +105,7 @@ pub struct DmmLink {
 /// absolute worst case, four 12-byte frames with 10-digit times, does not), then one `F<k> <ms>: <hex bytes>` line per
 /// kept raw frame (newest first).
 /// Sent as the record `%DMM <open> <power> <link> <busy> <bytes> <frames> <answers> <ms> <rxprio> <rxovr> <tx>` then per kept raw frame
-/// `<ms> <byte count> <byte>...` (rawrec.py prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
+/// `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
 pub fn dmm(d: &DmmLink, raw: &[(u32, &[u8])]) -> Action {
     raw::rec("DMM", |r| {
         r.ws(&[u32::from(d.open), u32::from(d.power)]);
@@ -371,7 +371,7 @@ mod tests {
         // rx_prio = the 2-bit DMA PRIO field (max 3); 4 kept raw frames (dmm_link::RAW_KEEP) of up to dmm::PAYLOAD_MAX bytes
         let frames = [(u32::MAX, &big[..PAYLOAD_MAX]); 4];
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
-        assert_eq!(t, "%DMM 1 1 Up 1 -1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"); // the host text keeps no ` last` here (rawrec.py selftest: the whole reply is 5 lines)
+        assert_eq!(t, "%DMM 1 1 Up 1 -1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
         // real frames (9 bytes, minutes of uptime): `last` on the first line and all four F lines
         let good = [0x31u8, 0, 0x12, 0x0c, 1, 0x20, 0, 0xaa, 0x55];
         let d2 = DmmLink { open: true, power: true, link: "Up", busy: false, bytes: 123456, frames: 4000, start_answers: 0,

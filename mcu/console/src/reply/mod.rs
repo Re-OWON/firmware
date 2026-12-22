@@ -79,12 +79,12 @@ mod recorded {
     #[test]
     fn five_replies_equal_the_recorded_bytes() {
         // log "CDC S1ID?   -> S1ID c84015"
-        assert_eq!(text(flash::s1id(0xc84015)), "%S1ID c84015\r\n"); // rawrec.py selftest decodes it to the log line
+        assert_eq!(text(flash::s1id(0xc84015)), "%S1ID c84015\r\n"); // the host decoder's selftest decodes it to the log line
         // log "CDC S1CRC? 100000 bee79 -> S1CRC 6c3cb26c"
         assert_eq!(text(flash::s1crc(0x6c3cb26c)), "%S1CRC 6c3cb26c\r\n");
         // log "CDC BAT?    -> BAT mV 4315 raw 3604 vref 1462 (1460..1472) vdda 3361 ext 1"
         let b = device::Battery { mv: 4315, raw: 3604, vref: 1462, vref_min: 1460, vref_max: 1472, vdda_mv: 3361, external_power: true };
-        // the record is decoded back to that log line by toolchain/unit/rawrec.py (selftest case)
+        // the record is decoded back to that log line by the host decoder (selftest case)
         assert_eq!(text(device::battery(Ok(b))), "%BAT 1 10db e14 5b6 5b4 5c0 d21 1\r\n");
         // log "C GEN SIN 1000 2000 0 HZ -> GEN on band 0a8c ref 6767 gain 21693 phase 0000008637bd"
         let g = keys::GenOutcome::On { band_word: 0x0a8c, band_ref: 6767, gain: 21693, phase: 0x8637bd };

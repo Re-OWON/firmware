@@ -1,5 +1,5 @@
 //! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw records (reply::raw;
-//! the host text in hds307s/toolchain/unit/rawrec.py, pinned against the former fw text by its selftest).
+//! the host text in the host decoder, pinned against the former fw text by its selftest).
 use super::raw::{rec, words};
 use crate::Action;
 
@@ -36,7 +36,7 @@ pub struct LoopStatus<'a> {
 
 /// `LOOP?` as the raw record (reply::raw) `%LOOP <last> <p99 known> <count> <p99> <max> <ex> <exmax> <stack free> <of>
 /// <sweep us> <passes> <bands> <band max> <push errors> <shmax> <tag> <maxsh> <zlp> <setup> <out> <over5ms> <ev u> <ev o>
-/// <by per holder ...>` (`last` a string token, `p99 known` 0 = the open last bin); the host (toolchain/unit/rawrec.py) shows
+/// <by per holder ...>` (`last` a string token, `p99 known` 0 = the open last bin); the host decoder shows
 /// it as the former text `LOOP n <count> p99 <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max ..
 /// push errors .. last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev u/o by
 /// <holder>:<n> ..|by -`.
@@ -84,7 +84,7 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> Action {
     })
 }
 
-/// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in toolchain/unit/rawrec.py
+/// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in the host decoder
 /// `STAGE_NAMES`): per main-loop pass stage (app::diag::Stage order) the summed us + calls since LOOP CLEAR.
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn stages(us_n: &[(u32, u32)]) -> Action {
@@ -120,7 +120,7 @@ mod tests {
                      ev_by: [fpgamap::events::BY_SHOWN_MAX; fpgamap::events::BY_SLOTS] }
     }
 
-    // The host text of each record below: hds307s/toolchain/unit/rawrec.py selftest (same raw literals, the former fw text).
+    // The host text of each record below: the host decoder's selftest (same raw literals, the former fw text).
     #[test]
     fn loop_status_record_and_worst_case() {
         let mut v = status(7);

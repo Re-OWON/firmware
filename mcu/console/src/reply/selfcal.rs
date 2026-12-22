@@ -1,5 +1,5 @@
 //! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`, `PHASE`,
-//! `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in hds307s/toolchain/unit/rawrec.py,
+//! `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in the host decoder,
 //! pinned against the former fw text by its selftest). Each doc names the record and the host text.
 use super::raw::{rec, words};
 use crate::Action;
@@ -239,7 +239,7 @@ mod tests {
         }
     }
 
-    // The host text of each record below: hds307s/toolchain/unit/rawrec.py selftest (same raw literals, the former fw text).
+    // The host text of each record below: the host decoder's selftest (same raw literals, the former fw text).
     #[test]
     fn scal_records() {
         assert_eq!(text(cleared(true)), "%SCALCLR 1\r\n");
@@ -251,7 +251,7 @@ mod tests {
         let end = End { pos, fail_ch: Some(1), corr: [10, -11], m: [Some(EndMeas { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None] };
         assert_eq!(text(query(None, "-", false, Some(&end), (30, 30), core::iter::empty())), "%SCAL 1001c 0 1e001e 1 - 3020109 a -b -5 6fc03\r\n");
         assert_eq!(text(query(None, "-", false, None, (0, 30), core::iter::empty())), "%SCAL 0 0 1e0000 1 -\r\n");
-        // a note with a space and a recorded step (rawrec.py CASES)
+        // a note with a space and a recorded step (the host decoder's CASES)
         let fail = End { pos: Pos { range: 4, point: 0, iter: [1, 1] }, fail_ch: Some(0), corr: [5, 4],
                          m: [Some(EndMeas { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }), Some(EndMeas { mean_milli_code: -75068, p2p: 2, base: -3, top: 5 })] };
         let rec_step = Step { range: 4, point: 0, iter: [0, 0], mean_mc: [-75273, -75068], before: [0, 0], after: [0, 0] };

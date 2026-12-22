@@ -129,7 +129,7 @@ fn every_command_maps_to_its_action() {
         // The 20 MHz limit cell (selfcal::BW_POINT = 2)
         assert!(matches!(line(&mut c, b"SCAL? 1 BW", end), Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, 2))))));
         assert!(matches!(line(&mut c, b"SCAL SET 2 4 bw -3", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: 2, code: -3 })));
-        // SCAL SET <1|2> <range> <LO|HI> <code> (review 2026-12-11)
+        // SCAL SET <1|2> <range> <LO|HI> <code>
         assert!(matches!(line(&mut c, b"SCAL SET 1 9 HI -4", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: -4 })));
         assert!(matches!(line(&mut c, b"SCAL SET 1 9 HI 4", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: 4 })));
         assert!(matches!(line(&mut c, b"SCAL SET 1 9 HI +4", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: 4 })));
@@ -161,7 +161,7 @@ fn every_command_maps_to_its_action() {
             Action::Keys(KeyCmd::FftView(Fft { source: Source::Math, .. }))), "source 3 = Math");
         assert!(matches!(line(&mut c, b"FFT 1 RECT 1 0 0 0 M 0 1 0 0 0", end),
             Action::Keys(KeyCmd::FftView(Fft { window: Window::Rect, source: Source::Ch1, mode: Mode::MaxHold, linear: true, marker: false, gain: 0, .. }))));
-        // FFT-VIEW-16K D5/D7: size code 0 = 8K, 4 = 16K (start up to 8191), 5 rejected
+        // FFT view size: size code 0 = 8K, 4 = 16K (start up to 8191), 5 rejected
         assert!(matches!(line(&mut c, b"FFT 1 HANN 1 0 0 0 N 0 0 0 0 3853", end),
             Action::Keys(KeyCmd::FftView(Fft { size: scope_core::fft::Size::K8, .. }))));
         assert!(matches!(line(&mut c, b"FFT 1 HANN 1 4 0 8191 N 0 0 0 0 3853", end),
@@ -363,7 +363,7 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"RELOAD A", end), Action::Flash(FlashCmd::Reload(false))));
         assert!(matches!(line(&mut c, b"RELOAD B", end), Action::Flash(FlashCmd::Reload(true))));
         assert!(matches!(line(&mut c, b"RELOAD C", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SLOT", end), Action::Reply(_)), "SLOT retired (BUNDLE D3)");
+        assert!(matches!(line(&mut c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
         assert!(matches!(line(&mut c, b"S1CRC? 100000 B5425", end), Action::Flash(FlashCmd::Spi1Crc(0x100000, 0xB5425))));
         assert!(matches!(line(&mut c, b"S1CRC? 100000", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1E 1f0000", end), Action::Flash(FlashCmd::Spi1Erase(0x1F0000))));
@@ -685,7 +685,7 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert_eq!(a5(&bus), [1, 0, 1, 0]);
 }
 
-/// `LOOP CLEAR`, `SCREENSHOT FLASH`, `SHOT?`, `LOOP?` gave max 917701 (d9h_save_1211_1722): the save's
+/// `LOOP CLEAR`, `SCREENSHOT FLASH`, `SHOT?`, `LOOP?` gave max 917701 (measured on a unit): the save's
 /// passes were exempt (ex 82, exmax 88960), the SHOT? compare pass was not. Every read-back test command holds its pass.
 #[test]
 fn loop_exempt_covers_every_readback_test_command() {
@@ -740,7 +740,7 @@ fn dset_xr_args() {
                    250_000u32, 250_000u32, 0xffffu16, 0xffffu16, 4_000_000_000u32, u32::MAX, u32::MAX, 249_999u32, 0xffffu16).is_ok());
 }
 
-/// The fw `screenshot` gate (app/screen.rs) feeds `screenshot_busy` with the arbiter's `Shot` holder and
+/// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) feeds `screenshot_busy` with the arbiter's `Shot` holder and
 /// `refusing(Shot)`. A CSV save holds `Csv`: `Shot` refuses it (readout::rule), so the flash target is busy, the USB target
 /// (console read-back only, no Shot claim) is not.
 #[test]

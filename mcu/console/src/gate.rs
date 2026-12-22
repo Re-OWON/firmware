@@ -62,7 +62,7 @@ pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOu
     }
 }
 
-/// The busy gate of SCREENSHOT (fw app/screen.rs `screenshot`): the USB target only reads the glass back to the console, so it
+/// The busy gate of SCREENSHOT (fw/src/console_cmd/screen.rs `screenshot`): the USB target only reads the glass back to the console, so it
 /// is busy only while a flash screenshot save holds the read-back (`shot_held` = the Shot holder); the flash target also
 /// takes the BMP file's frame and needs the read-out arbiter free of a CSV save (`shot_refused` = `refusing(Shot)` is
 /// some: a Shot or Csv holder). Other actions: `shot_held`.

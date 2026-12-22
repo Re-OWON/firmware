@@ -1,4 +1,4 @@
-//! Reset cause of the app start (recovery review, process/reviews/2026-12-12-bundle-recovery-fable.md): the GD32F303
+//! Reset cause of the app start: the GD32F303
 //! RCU_RSTSCK flags, decoded to the suffix of the console `UP?` reply (`UP ms <n> reset <cause>`).
 
 use core::fmt::{self, Write};
