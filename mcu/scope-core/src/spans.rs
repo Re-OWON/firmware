@@ -181,6 +181,13 @@ impl<'a> ColumnSpans<'a> {
         self
     }
 
+    /// The leading and trailing points not drawn (`new` `miss`, `tail`), known only after the lane was begun; before the
+    /// first `push`.
+    pub fn set_mask(&mut self, (miss, tail): (u32, u32)) {
+        debug_assert!(self.n == 0);
+        (self.miss, self.end) = (miss, self.npts.saturating_sub(tail));
+    }
+
     /// The position after the points pushed so far (a window of <= u16::MAX points).
     pub fn pos(&self) -> ColumnPos {
         debug_assert!(self.npts <= u16::MAX as u32 && self.pend.is_none_or(|(c, _)| c + 1 == self.col), "{} {:?}", self.npts, self.pend);

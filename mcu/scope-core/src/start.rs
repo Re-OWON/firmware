@@ -272,15 +272,28 @@ impl Partial {
     }
 
     /// The points of `win` that hold no written sample, as (leading, trailing): a roll record = (`Window::roll_miss`,
-    /// 0), a cut deep record = `Window::cut_mask`, a whole record (0, 0). The display lanes (fpgamap spans) and the
-    /// CSV window rows (fpgamap csv `WindowRows::mask`) leave them empty.
+    /// 0), a cut deep record = `Window::cut_mask`, a whole record (0, 0). An INTERP window of any record = `mask_at`
+    /// without a trigger alignment: the window at the end of the pan range of a whole record has points after the last
+    /// sample. The display lanes (fpgamap spans) and the CSV window rows (fpgamap csv `WindowRows::mask`) leave them
+    /// empty.
     #[inline(always)]
     pub fn mask(self, acq: &Acq, win: &Window) -> (u32, u32) {
+        if let crate::window::Mode::Interp(ratio) = win.mode {
+            return self.mask_at(acq, win, crate::trig_align::nominal_skip(win, ratio));
+        }
         match self {
             Partial::Roll { take_len } => (win.roll_miss(acq, take_len), 0),
             Partial::Cut { lo, hi, .. } => win.cut_mask((lo, hi)),
             Partial::Whole => (0, 0),
         }
+    }
+
+    /// `mask` of an INTERP window whose trace starts after `skip` outputs (`Window::interp_mask`; `skip` of the trigger
+    /// alignment).
+    #[inline(always)]
+    pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
+        let (lo, hi) = self.samples(acq);
+        win.interp_mask((lo as i32, hi as i32), skip)
     }
 
     /// The written samples [lo, hi) of the record of `acq` (0 .. depth): a roll record = its last
@@ -313,14 +326,23 @@ impl Partial {
 /// written part `part` of the taken record (RULES): a RUNNING roll record = the screen points of the
 /// stale part before its last `Acq::roll_filled(take_len)` samples (`Window::screen_skip`, the same part the display
 /// leaves empty), trailing 0; a held (`stopped`) roll record 0, all 600 points; a cut deep record = `Window::screen_cut`
-/// of its display window (a complete one (0, 0)); a whole record (0, 0).
+/// of its display window; a complete or whole record (0, 0): always 600 points, those after its last sample (INTERP
+/// window at the end of the pan range) hold the value of that one. A complete deep SINGLE record counts without its last
+/// sample (`TakenRecord::samples`), so it is cut there.
 pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
     match part {
         Partial::Roll { take_len } if !rec.stopped => {
             (display_window(setup, rec).screen_skip(&setup.acq(), take_len, points), 0)
         }
-        Partial::Cut { lo, hi, .. } => display_window(setup, rec).screen_cut((lo, hi), points),
+        Partial::Cut { lo, hi, .. } => {
+            let acq = setup.acq();
+            if part.samples(&acq) == (0, acq.depth.samples()) {
+                (0, 0)
+            } else {
+                display_window(setup, rec).screen_cut((lo, hi), points)
+            }
+        }
         _ => (0, 0),
     }
 }

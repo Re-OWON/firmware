@@ -622,19 +622,21 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     out
 }
 
-/// The columns of written samples show `code`, those a sample or more away from them are empty. Between the two either.
+impl Border {
+    /// The columns between two samples of the record, without a trigger edge (`between_samples`): the trigger sample of
+    /// the centred window is at column 150, a panned one shows the same place of its window there.
+    fn columns(&self) -> (usize, usize) {
+        let trigger = self.win.win_start + self.acq.trig_sample() - Window::of(&self.acq).win_start;
+        between_samples(&self.win, trigger, None, &self.written)
+    }
+}
+
+/// The columns between two samples of the record show `code`, all others are empty.
 fn check_border(b: &Border, trace: &str, lane: &[Span; SPAN_COLS], code: i8) {
-    let ratio = b.win.interp_source().unwrap().1 as f64;
+    let (from, to) = b.columns();
     for (k, s) in lane.iter().enumerate() {
-        let sample = b.win.win_start as f64 + k as f64 / ratio;
-        let (from, to) = (b.written.start as f64, b.written.end as f64);
-        let what = || format!("{}, ratio {ratio}, {trace}: column {k}, sample {sample}, written {:?}: {s:?} instead of {code}", b.what, b.written);
-        if *s != EMPTY {
-            assert_eq!(*s, Span { top: code, bottom: code }, "{}", what());
-            assert!(sample > from - 1.0 && sample < to + 1.0, "{}", what());
-        } else {
-            assert!(sample < from + 1.0 || sample > to - 1.0, "{}", what());
-        }
+        let want = if (from..to).contains(&k) { Span { top: code, bottom: code } } else { EMPTY };
+        assert_eq!(*s, want, "{}, {:?}, {trace}: column {k}, {from} .. {to} are in the record {:?}", b.what, b.win, b.written);
     }
 }
 
@@ -715,8 +717,93 @@ fn screen_readout_uses_only_samples_of_the_record() {
             window::screen_points_cut(&mut bus, ch, at.single, &b.win, part.samples(&b.acq), window::SCREEN_POINTS, skip, tail, |c| got.push(c));
             let code = if at.single { b.codes[0] } else { b.codes[ch] };
             assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
+            // two points per column; a whole record always gives its 600 points
+            if matches!(part, Partial::Cut { .. }) {
+                let (from, to) = b.columns();
+                assert_eq!((skip, window::SCREEN_POINTS - tail), (2 * from, 2 * to), "{on:?}, {}", b.what);
+            }
             let bad: Vec<_> = got.iter().enumerate().filter(|&(_, c)| *c != code).map(|(k, c)| (skip + k, *c)).collect();
             assert!(bad.is_empty(), "{on:?}, CH{}, {}: {} points not {code}: {:?} ..", ch + 1, b.what, bad.len(), &bad[..bad.len().min(4)]);
         });
     }
+}
+
+/// The columns of a lane that show anything, as (first, one after the last); no gap between them.
+fn drawn(what: &str, lane: &[Span; SPAN_COLS]) -> (usize, usize) {
+    let from = lane.iter().position(|s| *s != EMPTY).unwrap_or(0);
+    let to = lane.iter().rposition(|s| *s != EMPTY).map_or(0, |k| k + 1);
+    assert!(lane[from..to].iter().all(|s| *s != EMPTY), "{what}: a gap in {from} .. {to}");
+    (from, to)
+}
+
+/// The columns whose point lies between two samples of the record [lo, hi), or on one: column k lies
+/// (k + skip) / ratio samples after the first sample drawn without a skip, 4 before the window (the spare samples).
+/// Without an edge the trigger sample, which the window counts from, is at column 150.
+fn between_samples(win: &Window, trigger: i32, skip: Option<u16>, record: &std::ops::Range<i32>) -> (usize, usize) {
+    let ratio = win.interp_source().unwrap().1 as i32;
+    let trigger_out = (trigger - (win.win_start - 4)) * ratio;
+    let first = match skip {
+        Some(s) => s as i32,
+        None => trigger_out - 150,
+    };
+    let inside = |k: &usize| {
+        let out = *k as i32 + first - 4 * ratio + win.win_start * ratio;
+        out >= record.start * ratio && out <= (record.end - 1) * ratio
+    };
+    let all: Vec<usize> = (0..SPAN_COLS).filter(inside).collect();
+    all.first().map_or((0, 0), |&f| (f, all[all.len() - 1] + 1))
+}
+
+/// Which columns are empty at the border of a record, with the shift of the trigger alignment: the edge crosses the
+/// level up to 1.5 samples before its trigger sample or 1 after it, the record ends `after` samples after the trigger.
+/// Lanes in both styles and Math.
+#[test]
+fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
+    let mut bad = Vec::new();
+    let mut shifts = std::collections::BTreeSet::new();
+    let deep = (0..TIMEBASES as u8)
+        .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+        .filter(|a| matches!(Window::of(a).interp_source(), Some((_, 2..))));
+    for a in deep {
+        assert!(a.deep());
+        let (t, win) = (a.trig_sample(), Window::of(&a));
+        let ratio = win.interp_source().unwrap().1;
+        for half_samples in [-3, -1, 0, 1, 2] {
+            for after in [2, 3, 5] {
+                // 20 codes per sample, code 0 at half_samples / 2 from the trigger sample; the lane runs on to the end
+                let code = |k: i32| ((k - t) * 20 - half_samples * 10).clamp(-100, 100) as i8;
+                let ch: Vec<i8> = (0..t + after).map(code).collect();
+                let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 30000, [&ch, &ch], Some((t as usize, 0)));
+                for edge in [None, RISING] {
+                    for (style, vectors) in [("vectors", true), ("join", false)] {
+                        let what = format!("ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, {style}", edge.is_some());
+                        let mut align = Align { edge, lane: 0, skip: None };
+                        let (out, _) = draw_style(&a, false, Take::held(vec![record.clone()], HELD), &win, [true; 2], vectors, &mut align);
+                        let want = between_samples(&win, t, align.skip, &(0..t + after));
+                        if let Some(s) = align.skip {
+                            shifts.insert(s as i32 - 4 * ratio as i32);
+                        }
+                        for l in 0..2 {
+                            let got = drawn(&what, &out[l]);
+                            if got != want {
+                                bad.push(format!("{what}, lane {l}: columns {got:?} instead of {want:?}"));
+                            }
+                        }
+                    }
+                    let what = format!("ratio {ratio}, crossing {half_samples}/2, end {after}, edge {}, math", edge.is_some());
+                    let mut align = Align { edge, lane: 0, skip: None };
+                    let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), &win, sum(), 0, &mut align);
+                    let want = between_samples(&win, t, align.skip, &(0..t + after));
+                    for (l, lane) in out.iter().enumerate() {
+                        let got = drawn(&what, lane);
+                        if got != want {
+                            bad.push(format!("{what}, lane {l}: columns {got:?} instead of {want:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(shifts.len() > 10, "{shifts:?}");
+    assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.join("\n"));
 }

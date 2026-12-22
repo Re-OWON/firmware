@@ -321,11 +321,11 @@ impl FrameUpload {
 pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], out: &mut [[Span; SPAN_COLS]; 2], y: [ChanY; 2], vectors: bool,
                                     win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
                                     align: &mut Align, mut ets: Option<(&mut crate::hold::Hold, crate::hold::EtsRun)>) {
-    let (miss, tail) = part.mask(acq, win);
     let n = win.win_len;
     let x1 = crate::window::COLS as u16 - 1;
     let style = Style::of(vectors, win.mode);
     let Some(ratio) = aligned_ratio(win, count) else {
+        let (miss, tail) = part.mask(acq, win);
         let [o0, o1] = out;
         let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, n as u32, miss).tail(tail));
         let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, n as u32, miss).tail(tail));
@@ -353,8 +353,10 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
         }
         let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
-        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
         let phase = lane_phase(x, win, acq, ratio, vectors, edge, &mut align.skip);
+        // the columns outside the record move with the trace
+        let (miss, tail) = part.mask_at(acq, win, phase.skip);
+        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
             Some((hold, run)) if n as u32 == crate::window::COLS => {
@@ -509,6 +511,11 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
         Some(r) => lane_phase(&buf[(align.lane & 1) as usize][..count as usize], win, acq, r, vectors, align.edge, &mut align.skip).skip,
         None => trig_align::nominal_skip(win, ratio),
     };
+    // the columns outside the record move with the trace
+    let mask = part.mask_at(acq, win, skip);
+    ca.set_mask(mask);
+    cb.set_mask(mask);
+    cm.set_mask(mask);
     let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
     // Math LPF: the filter runs per source sample, its codes (pos added back) interpolated like a lane
     let mut shf = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);

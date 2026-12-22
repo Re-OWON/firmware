@@ -252,8 +252,12 @@ impl Window {
     /// Window points without a written sample, as (head, tail), of a record written in the samples [lo, hi)
     /// (`TakenRecord::samples`): a deep record that a stop request cut, or a full SINGLE ring. Rounded up like
     /// `roll_miss`: a point that reaches into the part without samples is never drawn; head + tail <= win_len. In a ZIP
-    /// window one missing sample of a group makes both points of the pair useless: head and tail count whole pairs.
+    /// window one missing sample of a group makes both points of the pair useless: head and tail count whole pairs. An
+    /// INTERP window = `interp_mask` without a trigger alignment.
     pub fn cut_mask(&self, (lo, hi): (i32, i32)) -> (u32, u32) {
+        if let Mode::Interp(ratio) = self.mode {
+            return self.interp_mask((lo, hi), crate::trig_align::nominal_skip(self, ratio));
+        }
         let (lo, hi) = (lo as i64, hi as i64);
         let (f, span) = (self.first() as i64, self.span().max(1) as i64);
         let n = self.win_len as u32;
@@ -264,6 +268,19 @@ impl Window {
         };
         let head = points(lo - f).min(n);
         (head, points(f + span - hi).min(n - head))
+    }
+
+    /// The points of an INTERP window that do not lie between two samples of its record [lo, hi) or on one, as (head,
+    /// tail), when the trace starts after `skip` outputs (`trig_align::nominal_skip`, or the skip of the trigger
+    /// alignment): point j lies (j + skip) / ratio samples after the first sample of the window less `trig_align::SPARE`.
+    /// head + tail <= win_len; (0, 0) in any other window.
+    #[inline(never)]
+    pub fn interp_mask(&self, (lo, hi): (i32, i32), skip: u16) -> (u32, u32) {
+        let Mode::Interp(ratio) = self.mode else { return (0, 0) };
+        let n = self.win_len as i32;
+        let point_at = |sample: i32| (sample - self.win_start + crate::trig_align::SPARE as i32) * ratio as i32 - skip as i32;
+        let head = point_at(lo).clamp(0, n);
+        (head as u32, (n - 1 - point_at(hi - 1)).clamp(0, n - head) as u32)
     }
 
     /// `cut_mask` on a `points`-point read-out (`screen_points`): window point j covers the screen points k with
@@ -835,7 +852,7 @@ mod tests {
     /// inside the written samples (no stale point reaches an output), at most one written point is masked at each edge,
     /// a complete record masks nothing, a saturated short masks the whole window. Non-deep records: (0, 0), among them
     /// the records that fit one slot exactly (S16K DUAL / SINGLE / PEAK, K32 SINGLE: `cut_samples`
-    /// None, nothing masked).
+    /// None, nothing masked but the points of an INTERP window after the last sample).
     #[test]
     fn cut_mask_keeps_only_written_points() {
         let k32 = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
@@ -900,10 +917,20 @@ mod tests {
             let cap = (a.depth.samples() / a.sample_dom()) as u16;
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
+                // an INTERP window at the end of the record: the points after the last sample, with the trigger sample
+                // (win_start + half_span) at point win_len / 2
+                let after = |&j: &u32| match w.mode {
+                    Mode::Interp(r) => {
+                        let samples_r = (w.half_span() * r as u32) as i64 + j as i64 - w.win_len as i64 / 2;
+                        w.win_start as i64 * r as i64 + samples_r > (a.depth.samples() as i64 - 1) * r as i64
+                    }
+                    _ => false,
+                };
+                let whole = (0, (0..w.win_len as u32).filter(after).count() as u32);
                 for short in [0u16, 100, 0xFFFF] {
                     for len in [cap, cap / 2, 1000, 1, 0] {
                         let part = crate::start::Partial::of(&a, false, || TakenRecord { len, start: short & 0x7FFF, reference: 0, triggered: true });
-                        assert!(a.may_be_cut() || part.mask(&a, &w) == (0, 0), "{a:?} {w:?} len {len}: a record without a cut");
+                        assert!(a.may_be_cut() || part.mask(&a, &w) == whole, "{a:?} {w:?} len {len}: a record without a cut");
                     }
                 }
             }
