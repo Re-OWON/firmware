@@ -159,35 +159,56 @@ fn shadow_query_reply(
         (shadow::Outcome::Failed(e), _) => reply::state("failed", Some(&e)),
         (shadow::Outcome::Waiting, _) => reply::state("waiting", None),
         (shadow::Outcome::Spans { .. }, None) => reply::state("stale", None),
-        (shadow::Outcome::Spans { .. }, Some((win, gen))) => {
-            pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
-            // as Action::Shot: finish a pending sweep, then the composite read-back; the key
-            // pixels feed the trace compare (spans shadow)
-            super::screen::finish_running_sweep(hw, acq, ui, power, files);
-            let mut kick = time!(hw).kick();
-            // 8.x-REF the shown REF slots' words into the arena (no run is active: the
-            // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
-            let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
-            let mask = files.ref_io.shown().mask();
-            let mut drive = store!(hw).drive(&mut kick, &mut usb.disk);
-            let (own, seen, words, lane2) = acq.shadow.compare_bufs(gen);
-            let refs = files.ref_io.ref_words_into_arena(mask, words, &mut drive);
-            let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
-            // The extents share the arena with the REF words: none while it is owned (SHADOWC? '-')
-            let tc = match seen {
-                Some(seen) => fpgamap::glass::trace_compare::TraceCompare::with_seen(own, seen),
-                None => fpgamap::glass::trace_compare::TraceCompare::new(own),
-            };
-            let mut tc = tc.with_refs(*refs.as_ref().unwrap_or(&fpgamap::glass::compose::NO_REFS)).with_lane2(lane2);
-            let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut kick, Some(&mut tc));
-            let t = tc.r;
-            reply::compare(&reply::Compare {
-                gen, mode: win.mode, win_start: win.win_start, win_len: win.win_len, matched: t.matched, missing: t.missing,
-                extra: t.extra, near: t.near, far: t.far, overlay: r.mismatched, timeouts: r.ready_timeouts, first: t.first,
-                composed: t.composed, composed_first: t.composed_first,
-            }, |out| write_compare_refs(out, mask, &refs))
-        }
+        (shadow::Outcome::Spans { .. }, Some((win, gen))) => shadow_compare_reply(hw, acq, ui, usb, files, power, pending, win, gen),
     }
+}
+
+/// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF words, the trace compare).
+/// Own frame (FLASH-S9EXIT merge gate): with the state replies in one size frame it was 1188 B > 1024 (FS2-D1 limit).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+#[allow(clippy::too_many_arguments)]
+fn shadow_compare_reply(
+    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, power: &PowerState,
+    pending: &mut Pending, win: fpgamap::window::Window, gen: u32,
+) -> Action {
+        pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
+        // as Action::Shot: finish a pending sweep, then the composite read-back; the key
+        // pixels feed the trace compare (spans shadow)
+        super::screen::finish_running_sweep(hw, acq, ui, power, files);
+        let mut kick = time!(hw).kick();
+        // 8.x-REF the shown REF slots' words into the arena (no run is active: the
+        // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
+        let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
+        let mask = files.ref_io.shown().mask();
+        let mut drive = store!(hw).drive(&mut kick, &mut usb.disk);
+        let (own, seen, words, lane2) = acq.shadow.compare_bufs(gen);
+        let refs = files.ref_io.ref_words_into_arena(mask, words, &mut drive);
+        let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
+        // The extents share the arena with the REF words: none while it is owned (SHADOWC? '-')
+        let tc = match seen {
+            Some(seen) => fpgamap::glass::trace_compare::TraceCompare::with_seen(own, seen),
+            None => fpgamap::glass::trace_compare::TraceCompare::new(own),
+        };
+        let mut tc = tc.with_refs(*refs.as_ref().unwrap_or(&fpgamap::glass::compose::NO_REFS)).with_lane2(lane2);
+        let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut kick, Some(&mut tc));
+        let t = tc.r;
+        compare_record(&reply::Compare {
+            gen, mode: win.mode, win_start: win.win_start, win_len: win.win_len, matched: t.matched, missing: t.missing,
+            extra: t.extra, near: t.near, far: t.far, overlay: r.mismatched, timeouts: r.ready_timeouts, first: t.first,
+            composed: t.composed, composed_first: t.composed_first,
+        }, mask, &refs)
+}
+
+/// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame (FLASH-S9EXIT merge gate): the record
+/// builder's buffers stay out of the capture frame of shadow_compare_reply (FS2-D1 limit 1024 B).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn compare_record(
+    c: &reply::Compare, mask: u8,
+    refs: &Result<[Option<&[u16; fpgamap::refwave::COLS]>; fpgamap::refwave::SLOTS], &'static str>,
+) -> Action {
+    reply::compare(c, |out| write_compare_refs(out, mask, refs))
 }
 
 /// `SHADOWM? <1|2>`: the measure results of the newest finished run of the shown record (same acquisition
