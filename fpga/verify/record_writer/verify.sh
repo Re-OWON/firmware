@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Record writer: every output in every clock against the record model (docs/47); damages, quick synthesis.
+# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
+# `VERDICT record_writer PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/record_writer/verify.sh
+set -e
+B=record_writer; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
+. fpga/verify/lib.sh; . fpga/verify/damage.sh
+VEC=$(mktemp -d "$O/vectors.XXXXXX")   # one set for all runs: it does not depend on the design
+$PY $V/bench_vectors.py "$VEC" > $O/vectors.log; tail -1 $O/vectors.log
+VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
+(cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full")
+dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
+sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v"; }
+good main; SOK=$OK; SBAD=$BAD
+damages
+synth $O/full $B
+simok "$SOK" "$SBAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL
+verdict $R "sim=$SOK/$SBAD dmg=$DMG"

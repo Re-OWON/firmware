@@ -59,6 +59,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `readout/` | host read-out + resampler (window, zip, FIFO) | `verify.sh` | build host |
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
 | `xy/` | XY plane writer | `verify.sh` | build host |
+| `record_writer/` | record writer: every output in every clock against the record model (`bench_vectors.py` makes the stimulus) | `verify.sh` | build host |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
 | `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | build host |

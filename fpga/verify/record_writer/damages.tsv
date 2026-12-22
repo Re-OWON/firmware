@@ -1,0 +1,52 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# trigger position: the newest element instead of the trigger element
+record_writer.py	extent.ref.eq(trig.idx & position_mask(extent.fmt))	extent.ref.eq(after)	main	ref
+# trigger position: `ref` moves on after the event
+record_writer.py	            with m.Else():\n                m.d.sync += extent.ref.eq(after)	            m.d.sync += extent.ref.eq(after)	main	ref
+# trigger element ahead of the stream counts as written
+record_writer.py	extent.triggered.eq(~ahead)	extent.triggered.eq(1)	main	triggered
+# lane shown before the trigger element is written
+record_writer.py	extent.lane & extent.triggered	extent.lane	main	lane
+# pre length: armed one element early
+record_writer.py	self.lengths.pre + TRIG_LATENCY	self.lengths.pre + TRIG_LATENCY - 1	main	arm
+# pre length: a full ring does not arm
+record_writer.py	(last_missing | fills_ring)	last_missing	main	arm
+# post length: one element too many
+record_writer.py	missing.eq(post - behind)	missing.eq(post - behind + 1)	main	ended
+# post length: a late event with a small `post` misses the end
+record_writer.py	(post[:size] <= behind[:size])	(post[:size] < behind[:size])	main	ended
+# late event: the element in the clock of the event is not counted
+record_writer.py	Mux(valid, elem.idx, self.trace.last)[:len(behind)]	self.trace.last[:len(behind)]	main	ended
+# wrap of the ring: the oldest element stays when the ring is full
+record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	start
+# wrap of the ring: the position runs over the end
+record_writer.py	after.eq((elem.idx + 1) & elem_mask)	after.eq(elem.idx + 1)	main	ref
+# ring base missing
+record_writer.py	& byte_mask | ring_base	& byte_mask	main	addr
+# ring size of a PEAK record in elements of 2 bytes
+record_writer.py	Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])	byte_mask[1:]	main	start
+# stop without a trigger: the record goes on
+record_writer.py	deep | (state != State.POST)	deep	main	busy
+# stop with a trigger: the record is dropped
+record_writer.py	deep | (state != State.POST)	deep | C(1, 1)	main	busy
+# stop in a sequence: a triggered record goes on
+record_writer.py	mode.roll | mode.sequence | deep	mode.roll | deep	main	busy
+# stop of a deep record: no result
+record_writer.py	Mux(deep & live, State.ENDED, State.IDLE)	State.IDLE	main	ended
+# stop of a roll record: elements are still written
+record_writer.py	control.stop & (mode.roll | 	control.stop & ~mode.roll & (	main	we
+# drop and stop do not win over the event
+record_writer.py	trig.event & ~blind & ~fmt_change	trig.event & ~fmt_change	main	event
+# change of the format does not end the record
+record_writer.py	fmt_change.eq(valid & ~blind & live & ~same_fmt)	fmt_change.eq(0)	main	busy
+# PEAK pair: the end of the element is not written
+record_writer.py	self.store_wr.wide.eq(peak)	self.store_wr.wide.eq(0)	main	wide
+# PEAK pair: address of a 2 byte element
+record_writer.py	Mux(peak, elem.idx << 2, elem.idx << 1)	(elem.idx << 1)	main	addr
+# settling time one clock short
+record_writer.py	settle.eq(SETTLE_CLOCKS - 1)	settle.eq(SETTLE_CLOCKS - 2)	main	we
+# extent goes on with the stream after the end
+record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	ref
+# trig.arm depends on an input
+record_writer.py	trig.arm.eq(state == State.ARMED)	trig.arm.eq((state == State.ARMED) & ~control.drop)	main	output follows an input
