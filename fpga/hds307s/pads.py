@@ -92,23 +92,22 @@ class Pads(Elaboratable):
                                           i_d1=d1, i_d0=d0, i_rst=0)
             m.d.comb += p[pin].eq(n(pin + "_ddr"))
 
-        # sleep (0xB9, SleepBits, caps sleep): each bit 2-FF synchronised into the clock of the pads it holds
-        # low (adcpad / dacpad never stop); [1] = 1 -> both ODDR data inputs 0 = the pad low from the next edge
+        # sleep (0xB9, SleepBits, caps sleep): each bit synchronised into the clock of the pads it holds low (adcpad /
+        # dacpad never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
         sleep_present = regmap_v3.has_row(REG_SLEEP, core.caps)
-        adc_awake = Signal(2, name="adc_sleep_s")        # sleep_adc synchronised into the ADC pad clock
-        dac_awake = Signal(2, name="dac_sleep_s")        # sleep_dac synchronised into the DAC pad clock
+        adc_asleep, dac_asleep = Signal(name="adc_asleep"), Signal(name="dac_asleep")
         if sleep_present:
             m.submodules.u_sleep = slp = SleepBits()
-            m.d.adcpad += adc_awake.eq(Cat(slp.adc, adc_awake[0]))
-            m.d.dacpad += dac_awake.eq(Cat(slp.dac, dac_awake[0]))
-        adc_on = ~adc_awake[1]
-        adc_clk0_inv = Signal(2, name="adc_clk0_inv")    # board.adc_clk0_inv synchronised into the ADC pad clock
-        m.d.adcpad += adc_clk0_inv.eq(Cat(core.board.adc_clk0_inv, adc_clk0_inv[0]))
-        oddr("pad_iol4_r_x40y35_3", "adc_clk0", n("clk_125_pll0ref"), ~adc_clk0_inv[1] & adc_on, adc_clk0_inv[1] & adc_on)
+            m.submodules.adc_sleep_sync = FFSynchronizer(slp.adc, adc_asleep, o_domain="adcpad")
+            m.submodules.dac_sleep_sync = FFSynchronizer(slp.dac, dac_asleep, o_domain="dacpad")
+        adc_on = ~adc_asleep
+        adc_clk0_inv = Signal(name="adc_clk0_inv")
+        m.submodules.adc_clk0_inv_sync = FFSynchronizer(core.board.adc_clk0_inv, adc_clk0_inv, o_domain="adcpad")
+        oddr("pad_iol4_r_x40y35_3", "adc_clk0", n("clk_125_pll0ref"), ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", n("clk_125_pll0ref"), adc_on, 0)
-        dac_clk_on = Signal(2, name="dac_clk_on")        # gen_on bit 0 synchronised into the DAC pad clock
-        m.d.dacpad += dac_clk_on.eq(Cat(core.gen_on, dac_clk_on[0]))
-        oddr("pad_iol4_b_x17y0_2", "dac_clk", n("clk_dac125_ps"), dac_clk_on[1] & ~dac_awake[1], 0)
+        dac_clk_on = Signal(name="dac_clk_on")
+        m.submodules.dac_clk_on_sync = FFSynchronizer(core.gen_on, dac_clk_on, o_domain="dacpad")
+        oddr("pad_iol4_b_x17y0_2", "dac_clk", n("clk_dac125_ps"), dac_clk_on & ~dac_asleep, 0)
         for bit in range(14):                            # the same word on both edges
             oddr("dacq_d%d" % bit, "dac_d%d" % bit, n("clk_dac125_ps"), core.dac[bit], core.dac[bit])
         m.d.comb += p["lcd_pclk"].eq(n("clk_lcd_out"))
@@ -154,12 +153,13 @@ class Pads(Elaboratable):
         # 0x4A: answered here for the same reason; the bit only ever rises, so a read needs no synchroniser
         lost_rd = Signal(name="lock_lost_rd")
         m.d.comb += lost_rd.eq((addr == REG_LOCK_LOST) & ~p["exmc_ne0"] & ~p["exmc_noe"])
+        # x.d_oe = every read cycle (ne0 and noe low), whichever part answers
         d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd | lost_rd, Mux(ready_rd, ready, self.lock_lost),
                                           Mux(self.bank_rd, self.bank_d, x.d_out)))
         for bit in range(16):
             pad = PAD_OF_BIT[bit]
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
-                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=id_rd | ready_rd | lost_rd | self.bank_rd | x.d_oe)
+                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=x.d_oe)
 
         # ---- registers clocked by the write strobe (multiboot.py): reload trigger 0xBE, sleep bits 0xB9
         m.domains += ClockDomain("nwe", local=True, reset_less=True)
