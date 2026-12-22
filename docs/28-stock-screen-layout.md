@@ -1,7 +1,7 @@
 # 28 - Screen layout (stock reference and own menu bar)
 
 The screen geometry of the stock app (bands, bars, markers, text, menu tree) as the reference for this firmware's main
-screen (`mcu/ui/src/main_screen.rs`) and soft-key menu (`mcu/ui/src/menu.rs`), plus the own menu-bar design where the
+screen (`mcu/ui/src/main_screen.rs`) and soft-key menu (`mcu/ui/src/menu/mod.rs`), plus the own menu-bar design where the
 stock reference is silent. The look may differ from stock; the information shown is kept.
 
 Measured from the stock app on the stock slot-A FPGA, LCD read-back of a stock screenshot (not in this tree)
@@ -58,16 +58,15 @@ scanned): the HDS300 user manual is the reference for the menu tree and the bar 
 Cap height 8 px (rows 5..12 in a 14-row box fill), advance ~5.5 px ("M:1.0ms" = 7 glyphs in 38 columns):
 a proportional ~6 x 10 face. The new app uses its own fonts (no stock glyph data); width budgets above
 are the constraint. Main screen: embedded-graphics ASCII FONT_6X12.
-Measured stock text (FONT-MODERN D1, uirender --face-sheet STOCK-REF from work/unit/shot_slotA_exmcfix.png, 6 strings; the
---face-sheet tool is retired since CAS-FRESH-RETIRE, last in commit ab6b6b861; the numbers stand as recorded):
+Measured stock text (from a stock screen shot, 6 strings; the tool that measured it is retired; the numbers stand as
+recorded):
 stem 1, cap 8, x-height 6, descender 2, digit ink 5 / advance 6 (tabular), round ink 5 / counter 3, min gap 1,
-one weight, box 14 rows, air 2 px above/below text (run work/main/font_modern_sheet/d9/run.txt).
+one weight, box 14 rows, air 2 px above/below text.
 
 Implementation: `mcu/ui/src/main_screen.rs` (`SCREEN 3` = this reference state); host check
-`cd mcu/host && cargo run --release -- --compare ../../../work/unit/shot_slotA_exmcfix.png main` = every
+`cd mcu/host && cargo run --release -- --compare <stock shot> main` = every
 pixel outside the text/icon slots and the key area equals the stock shot. The stock screenshot is stock data and
-stays outside this tree (`../work/unit/`, not in git; MAP.md: reference material outside): a checkout without it
-cannot run this check.
+is not part of this tree: without it this check cannot run.
 
 ## Menu tree (scope mode, from the HDS300 user manual)
 
@@ -104,10 +103,9 @@ the box fill 16,19,26 (= 0x10A3): the figure's colours map 1:1 onto the stock pa
 
 Own design where the manual is silent (impact, not equality): Measure F3 = type (cycles the 12), F4 = Add/Del of that
 type; Cursor A / B / AB = radio boxes (selected = whole box highlighted); confirm actions show "Again?"; Save > File:
-Type Wave csv / Image bmp, File no. 1..8, Source, Save. Implementation `mcu/ui/src/menu.rs` (`SCREEN 4` = CH1 menu
+Type Wave csv / Image bmp, File no. 1..8, Source, Save. Implementation `mcu/ui/src/menu/mod.rs` (`SCREEN 4` = CH1 menu
 over the main reference), console `KEY <name>` drives it on the unit.
 Console key commands: `KEY <name>` = one press of the named key (as a physical key); `KEY <name> HOLD <ms>` = the key held for
 <ms> (1..10000, else an error line) through the same key-repeat path as a physically held key (repeat every 100 ms after 500 ms,
-step x1 / x5 from 1.0 s / x25 from 2.0 s on the cursor lines, CH position and trigger level), released after <ms>; V2272
-(mcu/console/src/lib.rs `KEY <name> HOLD <ms>`), unit check V2287.
+step x1 / x5 from 1.0 s / x25 from 2.0 s on the cursor lines, CH position and trigger level), released after <ms> (`mcu/console/src/lib.rs`, `KEY <name> HOLD <ms>`); checked on the unit.
 

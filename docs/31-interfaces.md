@@ -80,7 +80,7 @@ parameter, at most `SLOTS_MAX` = 2). Per slot: `state` FREE | FILLING | DONE, `c
 ## 5. Resampler - used by the host read-out
 Stage between a store read port and its consumer: zip (max then min over `zip_ratio` elements). In: element stream +
 `fmt`; out: `valid` + value(s) per output point. One component (`fpga/hds307s/resample.py`, docs/35 §2), PASS and ZIP only: the MCU
-interpolates (S4-7 D1 removed the unused interpolation mode).
+interpolates (the unused interpolation mode is removed).
 
 ## 6. Settings, commands, write streams (mechanism C) - facade -> blocks
 - **Write capture:** EXMC strobes are 2-FF synchronised into `core` and filtered (two equal samples); address/data are

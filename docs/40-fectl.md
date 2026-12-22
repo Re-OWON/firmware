@@ -7,7 +7,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 - **Verification:** `fpga/verify/fectl/verify.sh`.
 - **Stock behaviour it is modelled on:** ../docs/10 "Channels, vertical, front end" + "Other GPIO" (stock firmware
   writers), ../docs/14 (0xFC/0xFD one register); RTL-IF only for pin-visible values the others leave open: the
-  ctrl_out table of docs/09 (from `../fpga/rtl/human/cap_rest_c10m_h.v`, `cap_rest_pwm_h.v`, `disp_lcd_ctl_h.v`).
+  ctrl_out table of docs/09 (from the recovered RTL of the 10 MHz serial block, the PWM block and the LCD control block).
 - MCU registers (docs/46 §4): window 0xA0-0xAF (ch_enable 0xA0, fe_ch1 0xA1, fe_ch2 0xA2, offset_ch1 0xA3, offset_ch2
   0xA4, dmm_aux 0xA5, buzzer 0xA6) and backlight 0xAD. The tables below give the v3 names; the stock word addresses the
   sources quote are history (docs/31).
@@ -22,7 +22,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | buzzer | buzzer bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | buzzer | RTL-IF docs/09 out16 |
 | out35 | free 1 kHz square: toggles at tone counter 0 of 0..5207 (shared with the tone counter), power-up 0 | - | RTL-IF docs/09 out35; role HYPOTHESIS |
 | aux gate | out18 = dmm_aux bit 0 only while a free core counter 0..2314 is < 1204 (54 kHz, 52 %); out19 = bit 1 static | dmm_aux | RTL-IF docs/09 out18 |
-| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26). No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the step-8 firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map (UT-D14 D20) |
+| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26). No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the step-8 firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map |
 | no pin | 0x7F/0xAE (settle, read by the trigger), 0xA6 (progress, read by compose), 0xF9/0xFA (stock display only), 0xFE (the stock FPGA has no decode) | | owner rows only |
 
 ## 2. New inside

@@ -7,7 +7,7 @@ what the board and the firmware need, never a template: no recovered RTL is inst
 - **Code:** `fpga/hds307s/` (one Python module per block, `top.py` wires them, `chip.py` = chip top, `emit.py` writes
   Verilog). Start with `fpga/README.md`.
 - **Verification:** `fpga/verify/<blk>/verify.sh` per block, `fpga/verify/chip/` for the whole chip (testbench, place
-  and route, bitstream, timing); how to run them: `toolchain/README.md` "Recipes".
+  and route, bitstream, timing); how to run them: the recipes of the toolchain (not published).
 - **Specs:** this document (overview), docs/31 (shared interfaces), docs/46 (register map), one document per block
   (table in §2).
 
@@ -54,10 +54,9 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | EG4 primitive helpers | `eg4.py` | - | - | - |
 
 Trace render (docs/38), measurement engine (docs/36) and FFT (docs/45) are MCU work in interface v3 (docs/46 §3): their
-FPGA modules and testbenches are gone (ADAPTER-RETIRE V1816, DEAD-FFT-PORTS); the docs stay as the behaviour reference.
+FPGA modules and testbenches are gone; the docs stay as the behaviour reference.
 
-One register table: `regmap_v3.py` (interface v3, docs/46); the stock register map table and its shadows are gone
-(UT-D14 D21).
+One register table: `regmap_v3.py` (interface v3, docs/46); the stock register map table and its shadows are gone.
 
 Budget (BRAM9K / BRAM32K / MULT18) and register ownership: docs/31 §8 / §9.
 
@@ -86,8 +85,7 @@ contract row. HYPOTHESIS marks every contract item that is not proven by ../docs
 ## 7. Layout and tools
 
 `fpga/hds307s/`: `iface.py` (shared interfaces), one module per block, `top.py`; the emitted Verilog is generated
-(`fpga/build/`), never hand-edited. Amaranth 0.5 on the build host (`~/amaranth-venv`), 0.6-compatible style
+(`fpga/build/`), never hand-edited. Amaranth 0.5 on the build host, 0.6-compatible style
 (`lib.memory`, `lib.wiring`, explicit domains); every state element is a `Signal(init=...)` with the power-up value of
 the contract. The chip reads an open primitive input as 1 (the OPEN-1 rule, headers of `fpga/hds307s/clocks.py` and `pads.py`): every
-used primitive input is driven explicitly, unused ports stay open as in the stock design. Emit, simulation and synthesis run on the build host through `toolchain/gf.sh`
-(`toolchain/README.md`).
+used primitive input is driven explicitly, unused ports stay open as in the stock design. Emit, simulation and synthesis run on the build host through the toolchain's remote job script (not published).

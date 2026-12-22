@@ -21,7 +21,7 @@ Per pad group g (a = ADC data pins of FIFO 0x4B, b = 0x4C; pin order ../docs/14)
 | GND select | coupling code 2: `pos_g[7:0]` (plain position), else the saturated sample | 0x29 bits 1:0 / 3:2, 0x37 / 0x38 | OWN |
 | rate | element every `max(1, div)` clocks (`rate = 125 MSa/s / div`, ../docs/14) | 0x12/0x13 (32 bit) | stock simulation |
 | interleave | 0x14 bit 1 (= 2, 250 MSa/s): both groups carry the one active channel at alternating instants; group a = first | 0x14 | stock firmware (../docs/10) + stock simulation (../docs/14 250 MSa/s) |
-| packed SINGLE | interleave with a divider (v3 0x22 = 1, 0x20/0x21 != 0): an element = two consecutive interval samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals; divider 0 (250 MSa/s) keeps (a, b) per clock | 0x22, 0x20/0x21 | OWN (deep-depth review D19: the groups sit 4 ns apart at a divider, not half an interval) |
+| packed SINGLE | interleave with a divider (v3 0x22 = 1, 0x20/0x21 != 0): an element = two consecutive interval samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals; divider 0 (250 MSa/s) keeps (a, b) per clock | 0x22, 0x20/0x21 | OWN (the groups sit 4 ns apart at a divider, not half an interval) |
 | PEAK | 0x2B = 1: one element = (min, max) per channel over `2 * max(1, div)` clocks (stock: one pair per 2 x divider) | 0x2B | stock simulation (../docs/14 0x2B row) |
 Power-up: every register 0; the `adc_trim_*` shadows power up 0.
 HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 only; the read-out interpolates).
@@ -50,7 +50,7 @@ HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 o
   (bit-identical to before). k is applied with the other acquisition fields at an element end; the pre-scale of the
   beat registered at elem_end uses the next k. PEAK ignores k; packed SINGLE: lanes 0 / 1 = group-a means of intervals n,
   n + 1; `valid` / `idx` / `fmt` and the raw stream are unchanged for every k hires k (with acq_lp != 0 both see the low-passed samples).
-- Acquisition low-pass (NI10 D5, row 0x23 [7:5] acq_lp = k 0..4, 5..7 = 4): k != 0 passes the
+- Acquisition low-pass (row 0x23 [7:5] acq_lp = k 0..4, 5..7 = 4): k != 0 passes the
   corrected samples through two cascaded 2^k-sample boxcars, rounded (u = (4 S1 + 2L) >>> k, out = (sum of the last L u)
   >>> (k + 2)), before the trigger tap (raw), stats and the element former (rec, PEAK, hi-res; `lowpass.py`; the delay lines of 4 and 8 clocks are LUT RAM).
   SINGLE: over the 250 MSa/s sequence a0 b0 a1 b1 .. (no fs/2 image); DUAL: per channel. Latency 8 clocks + group delay

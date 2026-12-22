@@ -3,10 +3,10 @@
 The GD32F303's internal flash as the stock bootloader lays it out, what the bootloader does with an update package, and
 when a unit can no longer receive a file. This firmware runs as the app behind the unchanged stock bootloader:
 `mcu/fw/memory.x` takes its regions from the table below. The scope runs a small bootloader patch
-(`toolchain/flash/blpatch/bl_patch.S`: stubs in the erased bootloader gap at 0x08008800, e.g. the PA1 power hold at
-reset); flashing over SWD is `toolchain/flash/swd_app_flash.py` (`toolchain/README.md`). Sections that described
-patches of the stock app are in [history/17-stock-app-patches.md](history/17-stock-app-patches.md).
-Sources: bootloader and app disassembly of the stock firmware, ../docs/15. Tags: **C** confirmed, **L** likely,
+(a bootloader patch of stubs in the erased bootloader gap at 0x08008800, e.g. the PA1 power hold at
+reset); flashing over SWD is done by a host tool (not published). Sections that described
+patches of the stock app are history and not part of this tree.
+Sources: bootloader and app disassembly of the stock firmware. Tags: **C** confirmed, **L** likely,
 **G** guess.
 
 ## Flash layout (C)

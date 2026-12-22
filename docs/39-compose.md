@@ -8,8 +8,8 @@ scan and timing; the screenshot read port.
 - **Verification:** `fpga/verify/compose/verify.sh`.
 - **Stock behaviour it is modelled on:** ../docs/10 "Display path" (overlay upload, palette, REF, screenshot writers of
   the stock firmware), ../docs/14 "LCD", "Screenshot", ../docs/22 (palette codes); RTL-IF only for pin-visible values
-  the others leave open: `../fpga/rtl/human/disp_pixel.v` (graticule, progress bar, layer order), `disp_ref_draw.v`
-  (REF layer), `disp_glue_lcd_timing_h.v` (vertical timing).
+  the others leave open: the recovered RTL of the pixel block (graticule, progress bar, layer order), the REF draw block
+  (REF layer) and the LCD timing glue (vertical timing).
 - MCU registers: docs/46 §1 (0x01, 0x03 overlay, 0xC0-0xCD palette) and §4 (0x68-0x7D span / REF / grid / progress,
   0xA0-0xA5 screenshot). Register numbers in the table are stock word addresses (docs/31) unless marked v3.
 

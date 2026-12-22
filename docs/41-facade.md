@@ -5,7 +5,7 @@ records, commands and write streams, the read mux (no 32-bit snapshot: cmd_stats
 status and events.
 
 - **Code:** `fpga/hds307s/facade.py` (decode table: `fpga/hds307s/regmap_v3.py`; bit packing: `regrecords.pack_words`).
-- **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + `v3_damage.py` faults
+- **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + the faults of `damages.tsv`
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
 - **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
   timing (../docs/10: address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the converter clock pads, the reload
@@ -107,7 +107,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 ## 4. Verification: `fpga/verify/facade/verify.sh`
 `tb_v3.py` drives `Facade()` under `amaranth.sim`: every row of the table (settings fields, commands, streams,
 COMMIT and APPLY behaviour, status / events, unmapped = 0), then the same testbench against copies of the source with
-injected faults (`v3_damage.py`), each of which must fail; quick synthesis of the emitted facade. Every S row
+injected faults (`damages.tsv`), each of which must fail; quick synthesis of the emitted facade. Every S row
 (`regmap_v3.COMMANDS`) gives exactly one clock of its command, no other command and no stream word; every
 `regmap_v3.WSTREAM` row one stream word at its own address; each of 0xF2-0xF9 reads its stats record field in the docs/46 packing (hi row = bits 31:16, low word at the lower address, the
 extremes sign-extended); events_hi, then a record change, then events_lo reads the new low word (no facade pair
