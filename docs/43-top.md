@@ -55,6 +55,8 @@ PLLs and global clocks, the capture phase stepper, the image ID and the multiboo
 `tb_chip.v` on the emitted chip (PLL model clocks, GD32 bus timing at the pads, writes by v3 name via `mk_map_vh.py`):
 0x49 reads 1, 0xBE reads the image ID (bits 13/14 differ at the pads: the swap is visible), 0xD007 + release -> one
 MBOOT request, offset PWM on out46, lcd_pclk / adc_clk toggle, capture phase sequences -> psstep pulses = |target -
-position| (re-apply 0, sign flips, sweep). Damage: swap off -> FAIL. Known limits: the ODDR d0/d1 edge order of the
+position| (re-apply 0, sign flips, sweep). Signal path (product image): pseudo-random codes at the 16 ADC pins, one
+record, 64 words per channel read over the bus = the codes at the pins, both channels with the same latency; the pin
+order is also checked in the emitted Verilog (`adc_pins_check.py`). Damages: `damages.tsv`. Known limits: the ODDR d0/d1 edge order of the
 model vs the chip (forwarded clocks inverted = stock values kept); the PLL model's phase step (one VCO eighth) is not
 the chip's (unit).
