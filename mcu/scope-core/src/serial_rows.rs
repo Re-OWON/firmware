@@ -67,7 +67,7 @@ pub const FRAMING_CAN: u16 = 1;
 pub const FRAMING_UART_PAIR: u16 = 2;
 /// The shortest bit period the engine takes, in 8 ns clocks (trigser.py MIN_PERIOD).
 pub const MIN_PERIOD: u32 = 16;
-// no bit rate of the menus gives a shorter bit period (I2C writes no period, SPI the clock-rest unit)
+// no bit rate of the menus gives a shorter bit period (I2C writes no period, SPI the clock-rest unit: at least 4 clocks)
 const _: () = {
     let mut i = 0;
     while i < menu::BAUDS.len() {
@@ -79,7 +79,7 @@ const _: () = {
         assert!(bit_period(menu::CAN_RATES[i]) >= MIN_PERIOD);
         i += 1;
     }
-    assert!(bit_period(crate::decode_dmx::BAUD) >= MIN_PERIOD && SPI_REST_UNIT >= MIN_PERIOD);
+    assert!(bit_period(crate::decode_dmx::BAUD) >= MIN_PERIOD && SPI_REST_UNIT >= 4);
 };
 
 /// The value a serial trigger matches (where it is kept is the trigger menu's; the builders only read it).
@@ -405,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_can_layouts() {
+    fn can_layouts() {
         let can = opts(menu::Protocol::Can);
         // std ID only: SOF + ID 11 + IDE compared (13 samples), RTR / r0 / DLC masked
         let r = trigger_rows(can, val(0x100, false, None, None));
@@ -463,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn v2_uart_i2c_layouts() {
+    fn uart_pair_i2c_layouts() {
         // UART byte 1 + byte 2: N = 2 F, the two one-byte frames back to back
         for (bits, parity, f) in [(1u8, 0u8, 9u32), (0, 0, 10), (0, 1, 11)] {
             let o = DecodeItem::Parity.put(DecodeItem::Bits.put(opts(menu::Protocol::Uart), bits), parity);

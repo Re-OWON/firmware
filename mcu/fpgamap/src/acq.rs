@@ -25,7 +25,7 @@ impl crate::WriteRegs for TrigRegs {
     /// time and the holdoff (low word first, the high word commits) and the type word LAST, so a new type never runs
     /// on the old time. The caller writes these at a start only (a change restarts the acquisition: Setup inequality).
     ///
-    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN always destuffed): the source is the decode
+    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN with its stuff-bit framing): the source is the decode
     /// input (the data lane for I2C / SPI), the slope the start edge, `trig_time` the bit period; I2C / SPI take the
     /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
@@ -306,7 +306,7 @@ mod tests {
 
     /// A CAN standard ID writes the CAN framing (0x4B [3:2] = 1).
     #[test]
-    fn can_writes_the_destuffed_layout() {
+    fn can_writes_the_can_framing() {
         use crate::decode_menu::{self as dm, Protocol};
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
