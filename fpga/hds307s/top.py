@@ -35,7 +35,7 @@ BLOCKS = {
     "compose": Compose, "gen": Gen, "fectl": FeCtl, "facade": Facade, "xy": Xy,
 }
 
-# trace render, measure and the FFT view are MCU work (D-ONE-VERSION; docs/46 caps bits 1-2 reserved)
+# trace render, measure and the FFT view are MCU work (D-ONE-VERSION; docs/46: caps bit 1 = sleep, bit 2 = acq_lp, see regmap_v3.CAPS)
 
 
 @dataclass(frozen=True)

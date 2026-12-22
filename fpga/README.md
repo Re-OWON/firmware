@@ -85,7 +85,7 @@ pad domains, `clocks.py` the clock of the phase stepper, `testbank.py` the clock
    small fixes: missing clock domains are created in sorted order, and the name tracer reads `STORE_FAST_STORE_FAST`). On any
    other Amaranth it exits with the install line; the pin file explains it. The other packages: `fpga/requirements.txt`.
 
-1. Emit one block (a key of `CLASSES` in `emit.py`) or the core top (`top`), with optional constructor parameters, or the
+1. Emit one block (a key of the dict returned by `classes()` in `emit.py`) or the core top (`top`), with optional constructor parameters, or the
    chip (`HDS_REDUCED=1` in front of the command gives the on-device test image):
 
        (cd fpga && "$AMARANTH_PY" -m hds307s.emit recorder build/emit slots=1)
