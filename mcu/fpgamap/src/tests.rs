@@ -5,17 +5,17 @@ use super::*;
 use crate::acq::Sweep;
 use crate::fe::FrontEnd;
 use regs::addr::*;
-use regs::{POST_LEN, PRE_LEN, SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
+use regs::{SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
-use fpga_model::{Answers, Behaviour, Lanes, Otherwise, RegFile, Status, Take, Written};
+use fpga_model::{Answers, Behaviour, Otherwise, RegFile, Status, Take, Words, Written};
 
 /// The plain recording register file: writes logged, every read 0.
 type Rec = RegFile;
 
-/// Pops per FIFO lane (FIFO_A, FIFO_B) in the model's log.
-fn pops<B: Behaviour>(b: &RegFile<B>) -> [usize; 2] {
-    [b.reads_of(FIFO_A), b.reads_of(FIFO_B)]
+/// Pops of the record FIFO in the model's log (a word holds one sample of each channel).
+fn pops<B: Behaviour>(b: &RegFile<B>) -> usize {
+    b.reads_of(RECORD_FIFO)
 }
 
 fn slice_mask(reg: u8) -> u16 {
@@ -25,8 +25,8 @@ fn slice_mask(reg: u8) -> u16 {
 #[test]
 fn reg32_low_word_first() {
     let mut b = Rec::default();
-    PRE_LEN.write(&mut b, 0x1234_5678u32);
-    assert_eq!(b.writes(), vec![(0x16, 0x5678), (0x17, 0x1234)]);
+    SAMPLE_RELOAD.write(&mut b, 0x1234_5678u32);
+    assert_eq!(b.writes(), vec![(SAMPLE_RELOAD.lo(), 0x5678), (SAMPLE_RELOAD.hi(), 0x1234)]);
     assert_eq!(SAMPLE_RELOAD.hi(), 0x21);
 }
 
@@ -61,7 +61,7 @@ fn slices_disjoint_and_in_word() {
 /// word of a wide value is a settings row with a write slice.
 #[test]
 fn start_rows_unique_and_wide_values_are_settings() {
-    let rows = [CMD_ARM, RUN, SCAN, STOP_REQ, CMD_RUN_HOLD, PRE_LEN.lo(), PRE_LEN.hi(), POST_LEN.lo(), POST_LEN.hi(), DEPTH,
+    let rows = [CMD_ARM, RUN, ROLL, STOP_REQ, CMD_RUN_HOLD, PRE, POST, RING_LOG2, SEQUENCE,
                 STATUS, SAMPLE_RELOAD.lo(), SAMPLE_RELOAD.hi(), INTERLEAVE, PEAK, CH_ENABLE, FE_CH1, FE_CH2, OFFSET_CH1,
                 OFFSET_CH2, CMD_FORCE, TRIG_SOURCE, TRIG_SLOPE, TRIG_SWEEP, TRIG_LEVEL_MODE, TRIG_HI_CH1, TRIG_LO_CH1,
                 TRIG_HI_CH2, TRIG_LO_CH2, TRIG_MEAN_CH1, TRIG_MEAN_CH2];
@@ -88,7 +88,7 @@ fn unit_test_rows_generated() {
     assert!(ROWS.iter().all(|&(a, m)| m == if (0x91..=0x9F).contains(&a) { debug | unit } else { unit }));
     assert!(ROWS.contains(&(UT_REV, unit)));
     assert!(UNIT_REV > 0, "0 = a full image without the bank");
-    for a in [CMD_ARM, RUN, STATUS, FE_CH1, CMD_TAKE, FIFO_A, IMAGE_ID, MAP_REV, CMD_STATS_SNAP] {
+    for a in [CMD_ARM, RUN, STATUS, FE_CH1, CMD_TAKE, RECORD_FIFO, IMAGE_ID, MAP_REV, CMD_STATS_SNAP] {
         assert!(!ROWS.iter().any(|r| r.0 == a), "0x{a:02X}");
     }
 }
@@ -132,43 +132,57 @@ fn phase_glitch_limit() {
     assert_eq!(phase::glitches([0xff88, 0x0076, 0x2c00, 0xffff]), 3);
 }
 
-/// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start), lane A pops `a`, lane B `b`.
-fn fifo(ready_after: u32, a: u16, b: u16) -> RegFile<(Status, Lanes<impl FnMut(usize, usize) -> u16>, Otherwise)> {
-    RegFile::with((Status::after(ready_after, regs::status::TAKE_READY), Lanes::new(move |lane, _| [a, b][lane]), Otherwise(0xDEAD)))
+/// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start); every FIFO word holds the sample
+/// `a` of CH1 (low byte) and `b` of CH2 (high byte).
+fn fifo(ready_after: u32, a: i8, b: i8) -> RegFile<(Status, Words<impl FnMut(usize) -> u16>, Otherwise)> {
+    RegFile::with((Status::after(ready_after, regs::status::TAKE_READY), Words::new(move |_| a as u8 as u16 | (b as u8 as u16) << 8), Otherwise(0xDEAD)))
+}
+
+/// The scan window of the records (`phase::measure`): the display window of the scan setup, placed by its setup.
+fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
+    let scan = phase::scan_setup(&Default::default());
+    let mut rows = Rec::default();
+    window::write(&mut rows, &start::display_window(&scan, &acquire::RecordView::RUNNING), scan.place());
+    (phase::ScanWindow::of(&scan), rows.writes().try_into().expect("a window is three rows"))
 }
 
 #[test]
 fn phase_measure_record() {
-    let mut f = fifo(2, 0xff88, 0x0000);
+    let (win, rows) = scan_window();
+    // docs/47 section 7.3: the FIFO word is {CH2, CH1}; one word per point
+    let mut f = fifo(2, -120, 0);
     let mut waits = 0;
-    // lane a all negative (0xff88: -120, -1): not mixed
+    // lane a all negative (-120: also a glitch), lane b zero: one glitch and one negative sample per word and lane a
     assert_eq!(
-        phase::measure(&mut f, &mut test_claim(Scan), 10, || waits += 1),
-        Some(phase::Record { glitches: phase::WORDS as u32, negative: [1024, 0] })
+        phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || waits += 1),
+        Some(phase::Record { glitches: phase::WORDS as u32, negative: [phase::WORDS as u16, 0] })
     );
     assert_eq!(waits, 2);
-    assert_eq!(f.ops().first(), Some(&('w', CMD_TAKE)));
-    assert_eq!(f.ops().last(), Some(&('w', CMD_RELEASE)));
-    assert_eq!(f.ops().iter().filter(|e| **e == ('r', crate::regs::addr::FIFO_A)).count(), phase::WORDS);
-    assert_eq!(f.ops().iter().filter(|e| **e == ('r', crate::regs::addr::FIFO_B)).count(), phase::WORDS);
+    // the take's own window rows first (the FPGA copies them at CMD_TAKE), then the take, the pops, the release
+    let ops = f.ops();
+    assert_eq!(ops[..3], rows.map(|r| ('w', r.0)));
+    assert_eq!(f.writes()[..3], rows);
+    assert_eq!(ops[3], ('w', CMD_TAKE));
+    assert_eq!(ops.last(), Some(&('w', CMD_RELEASE)));
+    assert_eq!(pops(&f), phase::WORDS);
     // never ready: no pops, still released
     let mut f = fifo(99, 0, 0);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 5, || {}), None);
-    assert!(!f.ops().iter().any(|e| e.1 == crate::regs::addr::FIFO_A || e.1 == crate::regs::addr::FIFO_B));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 5, || {}), None);
+    assert_eq!(pops(&f), 0);
     assert_eq!(f.ops().last(), Some(&('w', CMD_RELEASE)));
 }
 
-/// Lane words count up from `next` (one per pop), sign-extended as the FIFO registers are (register 0x5E).
-fn ramp(mut next: i16) -> RegFile<(Status, Lanes<impl FnMut(usize, usize) -> u16>, Otherwise)> {
-    let word = move |_, _| {
-        next = next.wrapping_add(1);
-        (next - 1) as i8 as i16 as u16
+/// FIFO words count up from `next` (one per pop): CH1 the code k, CH2 the code k + 7 (a byte each, wrapping).
+fn ramp(next: i8) -> RegFile<(Status, Words<impl FnMut(usize) -> u16>, Otherwise)> {
+    let word = move |k: usize| {
+        let a = next.wrapping_add(k as i8);
+        a as u8 as u16 | (a.wrapping_add(7) as u8 as u16) << 8
     };
-    RegFile::with((Status::ready(regs::status::TAKE_READY), Lanes::new(word), Otherwise(0xDEAD)))
+    RegFile::with((Status::ready(regs::status::TAKE_READY), Words::new(word), Otherwise(0xDEAD)))
 }
 
-/// SCPI screen record: take, READY, n pops of the asked lane, exactly `points` codes, point k = sample k*n/points,
-/// released.
+/// SCPI screen record: take, READY, n pops (one point each in a DUAL window), exactly `points` codes, point k = sample
+/// k*n/points of the asked channel, released.
 #[test]
 fn screen_points_resample_the_record() {
     for (n, points) in [(1000, 600), (600, 600), (300, 600), (8, 600), (1, 3)] {
@@ -177,19 +191,23 @@ fn screen_points_resample_the_record() {
         window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Console));
         assert!(window::ready(&mut b));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
-        window::screen_points(&mut b, 1, &win, points, 0, |c| got.push(c));
-        assert_eq!(pops(&b), [0, n], "{n}");
+        window::screen_points_cut(&mut b, 1, false, &win, points, 0, 0, |c| got.push(c));
+        assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
         for (k, c) in got.iter().enumerate() {
-            assert_eq!(*c as i64, ((-100 + (k * n / points) as i64 + 128).rem_euclid(256)) - 128, "{n} {k}");
+            // CH2 = the high byte = the code of CH1 + 7
+            assert_eq!(*c as i64, ((-100 + 7 + (k * n / points) as i64 + 128).rem_euclid(256)) - 128, "{n} {k}");
         }
         assert_eq!(b.ops().first(), Some(&('w', CMD_TAKE)));
         assert_eq!(b.ops().last(), Some(&('w', CMD_RELEASE)));
     }
-    // CH1 = lane A
+    // CH1 = the low byte
     let mut b = ramp(0);
-    window::screen_points(&mut b, 0, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, 600, 0, |_| {});
-    assert_eq!(pops(&b), [4, 0]);
+    let mut got = Vec::new();
+    window::screen_points_cut(&mut b, 0, false, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, 600, 0, 0, |c| got.push(c));
+    assert_eq!(pops(&b), 4);
+    assert_eq!(got[..150], [0i8; 150]);
+    assert_eq!((got[150], got[599]), (1, 3));
     // READY comes on the 10th poll; release without pops
     let mut f = fifo(9, 1, 1);
     window::take(&mut f, &mut crate::readout::test_claim(crate::readout::Holder::Console));
@@ -200,14 +218,15 @@ fn screen_points_resample_the_record() {
 
 #[test]
 fn phase_measure_mixed_needs_both_signs_on_both_lanes() {
-    // device words at GND: 0000 / fffe alternate = 512 negative, 512 other per lane
+    // device samples at GND: 0 / -2 alternate = 256 negative, 256 other of the 512 per lane
+    let win = scan_window().0;
     let mut f = eye(0, 0);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 10, || {}), Some(phase::Record { glitches: 0, negative: [512, 512] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 256] }));
     // lane b all 0000 (not flipping): not mixed, even without glitches
     let mut f = eye(0, u32::MAX);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 10, || {}), Some(phase::Record { glitches: 0, negative: [512, 0] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 0] }));
 }
 
 /// Device eye model: CH1 (lane a) glitches at 60..63 and 0..1, CH2 (lane b) at 30..34 (its glitch words
@@ -251,28 +270,36 @@ impl Behaviour for EyeScene {
             _ => {}
         }
     }
+    /// RECORD_FIFO word k of a record: {CH2, CH1} bytes (docs/47 section 7.3). Lane a: 0 / -2 alternate (the flip at GND),
+    /// -120 for -2 inside its eye zone; lane b: 0 / -2 alternate, or `b_flips` / `b_by_dac` flipping words first, +44
+    /// for -2 inside its zone; lane b is 0 while `unsettled` covers the record.
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
         let p = self.phase;
-        let mut flip = if self.pops % 2 == 0 { 0x0000 } else { 0xfffe };
-        let b_words = match (self.b_by_dac, self.ofs_b) {
-            (Some(f), Some(d)) => Some(f(d)),
-            _ => self.b_flips.map(|f| f(self.records)),
-        };
-        if let (crate::regs::addr::FIFO_B, Some(w)) = (reg, b_words) {
-            flip = if self.pops - self.ready_polls - phase::WORDS as u32 >= w { 0x0000 } else { 0xfffe };
-        }
-        self.pops += 1;
-        let settled = !self.unsettled.contains(&self.records);
         Some(match reg {
             regs::addr::STATUS => {
                 self.ready_polls += 1;
                 if self.ready && self.ready_polls > self.ready_after { regs::status::TAKE_READY } else { 0 }
             }
-            crate::regs::addr::FIFO_A if self.zone_a && (p >= 60 || p <= 1) && flip != 0 => 0xff88,
-            crate::regs::addr::FIFO_A => flip,
-            crate::regs::addr::FIFO_B if !settled => 0x0000,
-            crate::regs::addr::FIFO_B if (30..=34).contains(&p) && flip != 0 => 0x2c00,
-            crate::regs::addr::FIFO_B => flip,
+            regs::addr::RECORD_FIFO => {
+                let k = self.pops;
+                self.pops += 1;
+                let flip = |on: bool| if on { 0xFEu8 } else { 0x00 };
+                let b_words = match (self.b_by_dac, self.ofs_b) {
+                    (Some(f), Some(d)) => Some(f(d)),
+                    _ => self.b_flips.map(|f| f(self.records)),
+                };
+                let a = flip(k % 2 == 1);
+                let a = if self.zone_a && (p >= 60 || p <= 1) && a != 0 { 0x88 } else { a };
+                let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
+                let b = if self.unsettled.contains(&self.records) {
+                    0x00
+                } else if (30..=34).contains(&p) && b != 0 {
+                    0x2c
+                } else {
+                    b
+                };
+                a as u16 | (b as u16) << 8
+            }
             _ => 0xDEAD,
         })
     }
@@ -305,7 +332,7 @@ fn phase_check_judges_a_stored_phase() {
     // phase or a neighbour in CH1's zone (60..63, 0..1) or CH2's (30..34) = Glitch; settle + 3 x
     // (discard + 1 judged record) when clean (the unit eye flips both ways per record)
     let mut t = phase::Trace::default();
-    let check = |e: &mut Eye, p: u8, t: &mut phase::Trace| phase::check_logged(e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {}, phase::ScanCtx { polls: 10, trace: t, log: &mut |_, _| {}, ofs: None }, p);
+    let check = |e: &mut Eye, p: u8, t: &mut phase::Trace| phase::check_logged(e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: t, log: &mut |_, _| {}, ofs: None }, p);
     let mut e = eye(0, 0);
     assert_eq!(check(&mut e, 12, &mut t), phase::Check::Clean);
     assert_eq!((e.records, t.attempts, t.void_phase), (phase::SETTLED_RUN + 6, 1, None));
@@ -383,17 +410,18 @@ fn phase_calibrate_trace_names_the_failing_stage() {
 
 #[test]
 fn phase_calibrate_low_duty_lane_is_judged_over_records() {
-    // device: CH2 at GND shows 14..160 negative samples of 1024 per record. Records alternating 40 / 80 negative
-    // (20 / 40 flipping words) dip under MIN_SIGN one by one but flip on: the summed records find the unit-eye centre.
+    // device: CH2 at GND shows 7..80 negative samples of 512 per record (14..160 of 1024 by the old double count).
+    // Records alternating 20 / 40 negative (a flipping word = one negative sample) dip under MIN_SIGN (32) one by one
+    // but flip on: the summed records find the unit-eye centre.
     let mut e = eye(0, 0);
     e.b_flips = Some(|r| if r % 2 == 0 { 20 } else { 40 });
     let mut t = phase::Trace::default();
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.settle_records, t.void_phase), (1, phase::SETTLED_RUN, None));
-    assert!(log.iter().any(|&(_, n)| n[1] == 40) && log.iter().any(|&(_, n)| n[1] == 80));
-    // a lane with 2 negative samples per record does not flip enough to settle: no scan on it
+    assert!(log.iter().any(|&(_, n)| n[1] == 20) && log.iter().any(|&(_, n)| n[1] == 40));
+    // a lane with 1 negative sample per record (SETTLE_SIGN is 2) does not flip enough to settle: no scan on it
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
     assert_eq!(phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t), phase::Scan::Unsettled);
@@ -402,30 +430,30 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
 
 #[test]
 fn phase_centre_moves_a_lane_onto_the_flip() {
-    // lane b at 4 negative samples per record (2 flipping words) at the scan setup's DAC 1000; every DAC code
+    // lane b at 2 negative samples per record (2 flipping words) at the scan setup's DAC 1000; every DAC code
     // lower adds 20 flipping words (span 3000: 20 DAC codes per code of trace). Centring trims it down until >= 20 %
-    // of the samples are negative; lane a (512) is left alone; the scan then finds the unit-eye centre in one attempt.
+    // of the 512 samples are negative (CENTRED 103); lane a (256) is left alone; the scan then finds the unit-eye centre in one attempt.
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
     assert_eq!((ofs.trimmed(1, -1000), ofs.trimmed(1, 500), ofs.trimmed(0, 0)), (980, 1010, 2000));
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 2);
     e.b_by_dac = Some(|d| (2 + 20 * (1000 - d.min(1000)) as u32).min(256));
     let mut t = phase::Trace::default();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0));
     assert!(t.trim_milli[1] <= -500 && t.centre_steps >= 1, "{:?}", t);
     let d = ofs.trimmed(1, t.trim_milli[1]);
-    assert!(2 * (2 + 20 * (1000 - d) as u32) >= phase::CENTRED, "dac {}", d);
-    // without centring the same lane never settles (2 x 2 negative samples per record < SETTLE_SIGN)
+    assert!((2 + 20 * (1000 - d) as u32) >= phase::CENTRED, "dac {}", d);
+    // without centring the same lane never settles (1 negative sample per record < SETTLE_SIGN)
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
-    assert_eq!(phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }), phase::Scan::Unsettled);
+    assert_eq!(phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }), phase::Scan::Unsettled);
     // a lane whose trace sits below the flip (all negative) is moved up
     let mut e = eye(0, 0);
     e.b_by_dac = Some(|d| if d >= 1010 { 256 } else { 512 });
     e.ofs_b = Some(1000);
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
     assert!(t.trim_milli[1] >= 500, "{:?} {:?}", t, scan);
 }
 
@@ -436,11 +464,11 @@ fn phase_calibrate_logs_every_record_with_its_phase() {
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!(log.len() as u32, e.records);
-    assert_eq!(log[0], (phase::FALLBACK, [512, 0]));
-    assert_eq!(log[50], (phase::FALLBACK, [512, 512]));
+    assert_eq!(log[0], (phase::FALLBACK, [256, 0]));
+    assert_eq!(log[50], (phase::FALLBACK, [256, 256]));
     let settle = (50 + phase::SETTLED_RUN) as usize;
     assert!(log[..settle].iter().all(|&(p, _)| p == phase::FALLBACK));
     assert_eq!((log[settle].0, log[settle + 1].0, log[settle + 2].0), (0, 0, 1));
@@ -471,7 +499,7 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
     let mut t = phase::Trace::default();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: COLD_VERDICT_POLLS };
     let mut waits = 0u32;
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Clean, "{:?}", t);
     assert_eq!((t.centre_steps, t.trim_milli, t.settle_records), (4, [0, -2000], phase::SETTLED_RUN));
     assert!(!t.budget_out && !t.centre_budget_out && t.void_phase.is_none(), "{:?}", t);
@@ -485,13 +513,13 @@ fn phase_check_out_of_budget_stays_unproven() {
     let (mut e, ofs) = cold_eye();
     let mut t = phase::Trace::default();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: COLD_VERDICT_POLLS - 10 };
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.budget_out && !t.centre_budget_out && t.void_phase == Some(20), "{:?}", t);
     // the settle wait cannot finish: Unproven, budget, no phase judged
     let (mut e, ofs) = cold_eye();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: (phase::SETTLED_RUN - 1) * 10 };
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.budget_out && t.void_phase.is_none(), "{:?}", t);
     // the centring's budget runs out after 2 of its 4 steps: reported apart (centrebudget); lane b, still off the
@@ -499,7 +527,7 @@ fn phase_check_out_of_budget_stays_unproven() {
     let (mut e, ofs) = cold_eye();
     let budget = phase::CheckBudget { centre: 3 * phase::CENTRE_SETTLE * 10, verdict: COLD_VERDICT_POLLS };
     let mut waits = 0u32;
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.centre_budget_out && t.budget_out && t.centre_steps == 2, "{:?}", t);
     assert_eq!(waits, budget.centre + budget.verdict);
