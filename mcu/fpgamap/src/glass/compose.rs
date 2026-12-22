@@ -81,8 +81,8 @@ pub struct Layers<'a> {
     pub spans: &'a [[Span; SPAN_COLS]; 2],
     /// The REF words per slot and plot column as uploaded (None = slot not shown; fw ref_io::ref_words_into_arena).
     pub refs: [Option<&'a [u16; refwave::COLS]>; SLOTS],
-    /// Span lane 2 (caps span3; the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10 (compose.py
-    /// stage 4: hit3[2]); None = the image has no third lane (nothing drawn).
+    /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10 (compose.py
+    /// stage 4: hit3[2]); None = not given (nothing drawn).
     pub lane2: Option<&'a [Span; SPAN_COLS]>,
     /// grid_solid, row 0x7C (solid grid lines); the fw never sets it (dots).
     pub grid_solid: bool,

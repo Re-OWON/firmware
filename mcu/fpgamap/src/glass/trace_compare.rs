@@ -78,7 +78,7 @@ impl<'a> TraceCompare<'a> {
         TraceCompare { refs, ..self }
     }
 
-    /// The composed count with span lane 2 shown (caps span3, Math / Trend on; default none).
+    /// The composed count with span lane 2 shown (Math / Trend on; default none).
     pub fn with_lane2(self, lane2: Option<&'a [Span; SPAN_COLS]>) -> Self {
         TraceCompare { lane2, ..self }
     }
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!((with.r.mismatched(), without.r.mismatched()), (0, 0));
     }
 
-    /// Span lane 2 (palette 10, caps span3): a lane-2 pixel is a composed match only with the lane given; the span
+    /// Span lane 2 (palette 10): a lane-2 pixel is a composed match only with the lane given; the span
     /// counts (CH1 / CH2) ignore it.
     #[test]
     fn composed_with_lane2() {

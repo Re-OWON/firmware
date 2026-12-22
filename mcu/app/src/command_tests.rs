@@ -1257,8 +1257,6 @@ fn settings_setters_match_the_direct_writes() {
     use ui::menu::Setting;
     let mut app = App::new(Setup::default(), UserSettings::new());
     let mut want = UserSettings::new();
-    app.set_span3(true);
-    want.set_span3(true);
     app.set_log_running(true);
     want.set_log_running(true);
     app.set_hold(0);
@@ -1268,10 +1266,7 @@ fn settings_setters_match_the_direct_writes() {
     app.apply_ref_menu(ui::refs::RefMenuWrite { display: 1 });
     want.set(Setting::RefDisplay, 1);
     assert_eq!(app.settings().values(), want.values());
-    assert_eq!(
-        (app.settings().span3(), app.settings().log_running()),
-        (want.span3(), want.log_running())
-    );
+    assert_eq!(app.settings().log_running(), want.log_running());
     assert_eq!(app.settings().get(Setting::FileNumber), want.get(Setting::FileNumber));
 
     // menu keys: App::menu_key / menu_overlay_key = Menu::key / overlay_key on the same choices

@@ -47,15 +47,11 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
     }
 }
 
-/// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs them), Math and
-/// Trend draw on span lane 2 (off on an image that is not this fw's).
+/// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs them).
 // Cold (image load): own section.
 #[inline(never)]
-pub(crate) fn image_features(image: &fpgamap::image::Loaded, acq: &mut crate::pass::state::AcqState) {
+pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
     acq.acquire.fw.modrun.image_loaded();
-    let own = image.is_match();
-    acq.shadow.set_span3(own);
-    acq.app.set_span3(own);
 }
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).

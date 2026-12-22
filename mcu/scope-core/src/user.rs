@@ -297,8 +297,6 @@ pub struct UserSettings {
 const MATH_MASK: u8 = 0x7;
 const CUTOFF_SHIFT: u32 = 3;
 const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
-/// Bit 7 of `UserSettings::math_bits` (the option itself is 0..=5) = the traces have span lane 2.
-const SPAN3_BIT: u8 = 1 << 7;
 /// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
 const LIST_BIT: u8 = 1 << 6;
 
@@ -479,16 +477,6 @@ impl UserSettings {
 
     pub fn set_decode_list(&mut self, on: bool) {
         self.math_bits = if on { self.math_bits | LIST_BIT } else { self.math_bits & !LIST_BIT };
-    }
-
-    /// Math and Trend draw on span lane 2: the CH2 box keeps CH2 and the Math label shows the math scale. False until
-    /// the fw has read this firmware's image. Runtime only.
-    pub fn span3(&self) -> bool {
-        self.math_bits & SPAN3_BIT != 0
-    }
-
-    pub fn set_span3(&mut self, on: bool) {
-        self.math_bits = if on { self.math_bits | SPAN3_BIT } else { self.math_bits & !SPAN3_BIT };
     }
 
     /// Channel `c`'s Invert option (0 = Off, 1 = On).

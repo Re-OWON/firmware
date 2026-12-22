@@ -336,8 +336,7 @@ impl FramePump<'_> {
 }
 
 /// FRAME?: the queued console replies first, then per band: draw it (`draw` = draw_screen of this pass's
-/// state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines of `spans` (+ 6 `S 3` lines of `lane2`
-/// on this fw's image; the last trace frame
+/// state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines of `spans` and the 6 `S 3` lines of `lane2` (the last trace frame
 /// written to the span port, shadow::Shadow::shown_spans via FrameState::shadow) and the end
 /// line (`end` = progress percent, shown REF mask, S lines complete = Shadow::shown_all_valid). Nothing else of the main loop runs in between. A stall ends it
 /// with Err(row) (row = the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
@@ -349,7 +348,7 @@ pub(crate) fn frame_dump(
     frame: &mut ui::Frame,
     draw: &mut dyn FnMut(&mut ui::Frame),
     spans: &[[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS]; 2],
-    lane2: Option<&[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS]>,
+    lane2: &[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS],
     end: (Option<u8>, u8, bool),
     cdc_tx: &mut console::TxQueue,
     send: &mut dyn FnMut(&[u8]) -> usize,
@@ -386,15 +385,13 @@ pub(crate) fn frame_dump(
             }
         }
     }
-    // `S 3` lines = span lane 2 (this fw's image only; Shadow::shown_lane2)
-    if let Some(l2) = lane2 {
-        for part in 0..fd::SPAN_LINES {
-            let Some(s) = line.first_chunk_mut::<{ fd::SPAN_MAX }>() else { return Err(ui::HEIGHT) };
-            let n = fd::lane_line(l2, 2, part, s);
-            sum = sum.wrapping_add(fd::line_sum(&line[..n]));
-            if !pump.put(&line[..n]) {
-                return Err(ui::HEIGHT);
-            }
+    // `S 3` lines = span lane 2 (Shadow::shown_lane2)
+    for part in 0..fd::SPAN_LINES {
+        let Some(s) = line.first_chunk_mut::<{ fd::SPAN_MAX }>() else { return Err(ui::HEIGHT) };
+        let n = fd::lane_line(lane2, 2, part, s);
+        sum = sum.wrapping_add(fd::line_sum(&line[..n]));
+        if !pump.put(&line[..n]) {
+            return Err(ui::HEIGHT);
         }
     }
     let Some(e) = line.first_chunk_mut::<{ fd::END_MAX }>() else { return Err(ui::HEIGHT) };

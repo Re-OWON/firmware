@@ -302,7 +302,7 @@ impl<'a> Shadow<'a> {
             self.outcome = Outcome::Failed(if setup == Some(&run.setup) { "record changed" } else { "acquisition changed" });
         }
         let Run { plan, setup: s, win, gen, deferred, claim, part, align_skip, disp } = run;
-        // Lane 1 = the math of CH1 and CH2 (both lanes on; `set_math` runs only between runs in the fw): the
+        // Lane 2 = the math of CH1 and CH2 (both lanes on; `set_math` runs only between runs in the fw): the
         // CH1 display step pops both FIFOs (spans::display_math), the CH2 display step pops nothing. Not kept in Run:
         // AcqState size guard (fw pass/state.rs).
         let math = crate::chan_math::of_setup(self.res.math.op, s, self.res.math.probe).filter(|_| s.ch[0].on && s.ch[1].on);
@@ -347,7 +347,6 @@ impl<'a> Shadow<'a> {
                     Some(m) => {
                         let len = crate::chan_math::display_read(&m, win, &s.acq()).0.win_len as u32;
                         lane == 0 && count > 0 && first + count as u32 <= len && disp.map_or(0, |d| d.next() as u32) == first
-                            && disp.is_none_or(|d| d.lane2() == self.bufs.frame.span3())
                     }
                 } =>
             {
@@ -366,19 +365,13 @@ impl<'a> Shadow<'a> {
                 };
                 let mut align = crate::trig_align::Align { edge: None, lane: src, skip: *align_skip };
                 let popped = match math {
-                    // CH1 + the Math trace from one paired read (lane 1 owner Math); (caps span3):
-                    // CH1, CH2 and the Math trace on lane 2
-                    Some(m) if ch == 0 && self.bufs.frame.span3() => {
+                    // CH1, CH2 and the Math trace on lane 2 from one paired read
+                    Some(m) if ch == 0 => {
                         // Lane 2 is one buffer; while the last frame is owed the read waits (the pass's
                         // span upload sends it, the swap clears within one LCD frame), it is not dropped
                         let Some((out, lane2)) = self.bufs.frame.cur_with_lane2() else { return false };
                         align.edge = edge(src);
-                        crate::spans::display_math_piece(bus, out, Some((r.y[1], lane2)), r.y[0], m, r.vectors, win, &acq, part,
-                                                         (first as u16, count), Some(disp), &mut align)
-                    }
-                    Some(m) if ch == 0 => {
-                        align.edge = edge(src);
-                        crate::spans::display_math_piece(bus, self.bufs.frame.cur_mut(), None, r.y[0], m, r.vectors, win, &acq, part,
+                        crate::spans::display_math_piece(bus, out, (r.y[1], lane2), r.y[0], m, r.vectors, win, &acq, part,
                                                          (first as u16, count), Some(disp), &mut align)
                     }
                     Some(_) => Ok(()), // lane 1 drawn with lane 0; CH2 stays measured (its Measure / FFT pops are separate takes)

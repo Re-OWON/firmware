@@ -377,11 +377,6 @@ impl App {
         menu.overlay_key(&mut self.settings, fft, key, ms, gen_screen)
     }
 
-    /// Math and Trend own span lane 2 (fw image load).
-    pub fn set_span3(&mut self, on: bool) {
-        self.settings.set_span3(on);
-    }
-
     /// The data logger runs (fw: log start / its end).
     pub fn set_log_running(&mut self, on: bool) {
         self.settings.set_log_running(on);

@@ -8,12 +8,11 @@ use core::ptr::addr_of_mut;
 
 use crate::{regs, Bus};
 
-/// The port writes of one frame (no status check): span_ptr = 0, the 300 words of lane 0, the 300 of lane 1 (the port
-/// wraps column 299 to column 0 of the next lane), cmd_span_swap. 602 writes; the spans are read in place.
-/// `lane2` Some (caps span3) = 300 more words, lane 2 (the port wraps lane 1 column 299 to lane 2): 902.
-fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: Option<&[Span; SPAN_COLS]>) {
+/// The port writes of one frame (no status check): span_ptr = 0, the 300 words of lane 0, of lane 1 and of lane 2 (the
+/// port wraps column 299 to column 0 of the next lane), cmd_span_swap. 902 writes; the spans are read in place.
+fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
     bus.set_ptr(regs::SPAN_PTR, 0);
-    for lane in frame.iter().chain(lane2) {
+    for lane in frame.iter().chain([lane2]) {
         for s in lane {
             bus.push(regs::SPAN_DATA, s.port_word());
         }
@@ -44,7 +43,7 @@ pub struct PassResult {
 ///
 /// Operations:
 ///  - `finished(draw)`: the frame in `cur` is final (a run ended with spans, or `redraw` changed lane 1); `draw` false
-///    = XY, the frame goes up as both lanes EMPTY;
+///    = XY, the frame goes up as all lanes EMPTY;
 ///  - `pass`, once per main-loop pass: the owed frame is uploaded; while a swap is pending it stays owed and is
 ///    retried on every later pass (no wait), so the last frame reaches the screen also when no run follows;
 ///  - without an acquisition setup an owed frame is dropped (counted), and after a setup existed one clear upload
@@ -54,7 +53,7 @@ pub struct PassResult {
 /// owed (`owed`); a failed attempt is not counted. Only a run whose first write comes while a frame is still owed
 /// fills the shown buffer: `shown_valid` is false until the next upload (the S lines are then partial).
 ///
-/// Span lane 2 (caps span3, `set_span3`): ONE more lane buffer `lane2` (600 B; a ping-pong pair would
+/// Span lane 2: ONE more lane buffer `lane2` (600 B; a ping-pong pair would
 /// cost 1200 B, over the stack-margin gate), owned by Math or Trend, EMPTY else; every upload then writes 902 words.
 /// A run claims it at its first lane-2 write (`lane2_mut` / `cur_with_lane2`) or at `finished`: cleared to EMPTY. It is
 /// never claimed while a frame it belongs to can still go up (review 2026-12-18-30h-issues R1 (b)):
@@ -62,11 +61,10 @@ pub struct PassResult {
 ///    (`pass` retries every main-loop pass, the swap clears within one LCD frame), so Math on drops no more frames
 ///    than Math off;
 ///  - at the run's end (Trend's `lane2_mut` right before `finished`, or `finished` itself): an owed frame is then
-///    superseded by this run's frame anyway (dropped and counted by `finished`, as without span3) and no upload
+///    superseded by this run's frame anyway (dropped and counted by `finished`) and no upload
 ///    comes between the claim and `finished`.
 ///
-/// FRAME? S 3 lines (`shown_lane2`) are valid from the next upload on (`shown_lane2_valid`). Without span3 nothing of
-/// it runs.
+/// FRAME? S 3 lines (`shown_lane2`) are valid from the next upload on (`shown_lane2_valid`).
 pub struct FrameUpload {
     bufs: [Frame; 2],
     cur: u8,
@@ -80,8 +78,6 @@ pub struct FrameUpload {
     dropped: u32,
     /// Span lane 2 (one buffer, see the type doc).
     lane2: [Span; SPAN_COLS],
-    /// The loaded image has caps span3: uploads carry lane 2.
-    span3: bool,
     /// The running run has claimed (cleared) lane 2.
     lane2_claimed: bool,
     /// `lane2` = the lane 2 last written to the span port.
@@ -109,7 +105,6 @@ impl FrameUpload {
             clear_owed: false,
             dropped: 0,
             lane2: [EMPTY; SPAN_COLS],
-            span3: false,
             lane2_claimed: true,
             lane2_shown_ok: true,
         }
@@ -139,7 +134,6 @@ impl FrameUpload {
             for i in 0..SPAN_COLS {
                 lane2.add(i).write(EMPTY);
             }
-            addr_of_mut!((*p).span3).write(false);
             addr_of_mut!((*p).lane2_claimed).write(true);
             addr_of_mut!((*p).lane2_shown_ok).write(true);
         }
@@ -188,15 +182,6 @@ impl FrameUpload {
         }
     }
 
-    /// The loaded image has caps span3 (fw image load); off = today's two-lane frames.
-    pub fn set_span3(&mut self, on: bool) {
-        self.span3 = on;
-    }
-
-    pub fn span3(&self) -> bool {
-        self.span3
-    }
-
     /// The run's first lane-2 write: cleared to EMPTY. Callers: `cur_with_lane2` (nothing owed) and the end of the run
     /// (`lane2_mut` before `finished`, `finished`), where an owed frame is superseded by `finished` (see the type doc).
     fn claim_lane2(&mut self) {
@@ -207,7 +192,7 @@ impl FrameUpload {
         }
     }
 
-    /// Span lane 2 of the running run (Trend; the caller checks `span3`). Only right before `finished`
+    /// Span lane 2 of the running run (Trend). Only right before `finished`
     /// (Trend draws at the run's end): a frame still owed goes at that `finished` (see the type doc).
     pub fn lane2_mut(&mut self) -> &mut [Span; SPAN_COLS] {
         self.claim_lane2();
@@ -225,9 +210,9 @@ impl FrameUpload {
         Some((&mut self.bufs[self.cur as usize], &mut self.lane2))
     }
 
-    /// The lane 2 last written to the span port (FRAME? S 3 lines); None without span3.
-    pub fn shown_lane2(&self) -> Option<&[Span; SPAN_COLS]> {
-        self.span3.then_some(&self.lane2)
+    /// The lane 2 last written to the span port (FRAME? S 3 lines).
+    pub fn shown_lane2(&self) -> &[Span; SPAN_COLS] {
+        &self.lane2
     }
 
     /// `shown_lane2` holds the whole last uploaded lane 2 (false from a run's lane-2 claim to the next upload).
@@ -250,9 +235,7 @@ impl FrameUpload {
     /// The frame in `cur` is final (uploaded by the next `pass`); a frame owed in the other buffer is dropped (counted).
     pub fn finished(&mut self, draw: bool) {
         self.claim(); // a run without a write finishes the cleared frame
-        if self.span3 {
-            self.claim_lane2(); // a run without a lane-2 owner finishes lane 2 EMPTY
-        }
+        self.claim_lane2(); // a run without a lane-2 owner finishes lane 2 EMPTY
         if self.owed.is_some_and(|o| o != self.cur) {
             self.dropped += 1;
         }
@@ -277,11 +260,9 @@ impl FrameUpload {
         let dst = 1 - self.cur;
         // filled in place: an array literal here is a 1200 B stack temporary (stack_frames limit 1024 B per frame)
         self.bufs[dst as usize].iter_mut().for_each(|lane| lane.fill(EMPTY));
-        if self.span3 {
-            self.lane2.fill(EMPTY);
-            self.lane2_shown_ok = true;
-        }
-        push_frame(bus, &self.bufs[dst as usize], self.span3.then_some(&self.lane2));
+        self.lane2.fill(EMPTY);
+        self.lane2_shown_ok = true;
+        push_frame(bus, &self.bufs[dst as usize], &self.lane2);
         (self.shown, self.shown_ok) = (dst, true);
         true
     }
@@ -297,7 +278,7 @@ impl FrameUpload {
             r.uploaded = if self.owed_draw {
                 let pending = swap_pending(bus);
                 if !pending {
-                    push_frame(bus, &self.bufs[o as usize], self.span3.then_some(&self.lane2));
+                    push_frame(bus, &self.bufs[o as usize], &self.lane2);
                     (self.shown, self.shown_ok) = (o, true);
                     self.lane2_shown_ok = true;
                 }
@@ -437,21 +418,20 @@ fn lane_skip<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, x: &mut [i8], 
     }
 }
 
-/// Lane 0 (CH1, `y`) and the Math trace into lane 1 from one paired read of the display window: chunks of
+/// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the display window: chunks of
 /// <= MATH_CHUNK pops of FIFO A, then the same indices of FIFO B (independent word pointers per channel,
 /// docs/35-readout '2. New inside'), combined by chan_math::PairStream. The math lane's mapping: 1 div = the math unit,
 /// zero at the screen centre (ChanY identity); ZIP windows = (max, min) pairs (docs/35-readout.md:21) -> interval
 /// bounds (chan_math PEAK). INTERP: both lanes interpolated alike (interp::Shift over both lanes), the points combined.
 /// Same roll / cut masks for both lanes (same record indices). Pops `count` of each FIFO.
-/// (caps span3): `lane2` = Some((CH2's ChanY, lane 2)): lane 1 = CH2 from the same FIFO B pops, the Math
-/// trace into lane 2 (CH1 and CH2 stay drawn).
+/// `lane2` = (CH2's ChanY, lane 2); CH2 is drawn from the same FIFO B pops.
 /// PASS / ZIP windows pop by FIFO bursts (`Burst::read_while`, the fw's DMA) of MATH_CHUNK pops per lane
 /// into two chunk slots: while chunk i of A, then of B is transferred, the first, then the second half of chunk i - 1
 /// is combined and drawn (the pop order of FIFO A / B and every drawn point stay as before). Err = a burst failed (the
 /// lanes are then partly drawn; the caller aborts the run). INTERP windows keep their per-pop read.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub fn display_math<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: Option<(ChanY, &mut [Span; SPAN_COLS])>,
+pub fn display_math<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                    y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                    acq: &crate::acq::Acq, part: crate::take::Partial, count: u16) -> Result<(), B::Error> {
     display_math_at(bus, out, lane2, y, math, vectors, win, acq, part, count, &mut Align::default())
@@ -462,7 +442,7 @@ pub fn display_math<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span;
 /// pops the other FIFO per point; both lanes and the Math trace start `skip` outputs late.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: Option<(ChanY, &mut [Span; SPAN_COLS])>,
+pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                    y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                    acq: &crate::acq::Acq, part: crate::take::Partial, count: u16, align: &mut Align) -> Result<(), B::Error> {
     display_math_piece(bus, out, lane2, y, math, vectors, win, acq, part, (0, count), None, align)
@@ -473,23 +453,17 @@ pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Sp
 /// between the steps (`display_math_piece`).
 #[derive(Clone, Copy, Debug)]
 pub struct MathResume {
-    /// CH1, CH2 (lane 1 when `lane2`), the Math trace.
+    /// CH1, CH2, the Math trace.
     pos: [ColumnPos; 3],
     acc: Option<i32>,
     /// The read's next index (the `first` of the next piece).
     next: u16,
-    lane2: bool,
 }
 
 impl MathResume {
     /// The read's index the next piece starts at.
     pub fn next(&self) -> u16 {
         self.next
-    }
-
-    /// The read draws CH2 on lane 1 and the Math trace on lane 2 (caps span3).
-    pub fn lane2(&self) -> bool {
-        self.lane2
     }
 }
 
@@ -499,7 +473,7 @@ impl MathResume {
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
 fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
-                       (ca, mut cb, cm): (&mut ColumnSpans<'_>, Option<&mut ColumnSpans<'_>>, &mut ColumnSpans<'_>),
+                       (ca, cb, cm): (&mut ColumnSpans<'_>, &mut ColumnSpans<'_>, &mut ColumnSpans<'_>),
                        math: scope_core::chan_math::Math, win: &crate::window::Window, acq: &crate::acq::Acq,
                        count: u16, lead: u16, ratio: u16, vectors: bool, align: &mut Align) -> Result<(), B::Error> {
     use scope_core::chan_math::span_code;
@@ -533,9 +507,7 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
         let plain = lpf.is_none();
         sh.push(v, |[a, b]| {
             ca.push(a);
-            if let Some(cb) = cb.as_mut() {
-                cb.push(b);
-            }
+            cb.push(b);
             if plain {
                 cm.push(span_code(math.code(a, b)));
             }
@@ -558,7 +530,7 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
-pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: Option<(ChanY, &mut [Span; SPAN_COLS])>,
+pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                    y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                    acq: &crate::acq::Acq, part: crate::take::Partial, piece: (u16, u16),
                                    mut resume: Option<&mut Option<MathResume>>, align: &mut Align) -> Result<(), B::Error> {
@@ -579,7 +551,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
     let [o0, o1] = out;
     let (first, count) = piece;
     // a later piece continues the lanes and the filter of the earlier ones (no state: the read's start, lanes cleared)
-    let st = resume.as_mut().and_then(|r| r.take()).filter(|r| first > 0 && r.next == first && r.lane2 == lane2.is_some());
+    let st = resume.as_mut().and_then(|r| r.take()).filter(|r| first > 0 && r.next == first);
     // the lanes cleared at the read's start, kept and continued at `st` by a later piece
     fn lane(o: &mut [Span; SPAN_COLS], y: ChanY, style: Style, x1: u16, (n, miss, tail): (u32, u32, u32), at: Option<ColumnPos>) -> ColumnSpans<'_> {
         match at {
@@ -589,11 +561,9 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
     }
     let w = (n, miss, tail);
     let mut ca = lane(o0, y, style, x1, w, st.map(|r| r.pos[0]));
-    let (mut cb, om) = match lane2 {
-        Some((y2, l2)) => (Some(lane(o1, y2, style, x1, w, st.map(|r| r.pos[1]))), l2),
-        None => (None, o1),
-    };
-    let mut cm = lane(om, ChanY::default(), style, x1, w, st.map(|r| r.pos[2]));
+    let (y2, o2) = lane2;
+    let mut cb = lane(o1, y2, style, x1, w, st.map(|r| r.pos[1]));
+    let mut cm = lane(o2, ChanY::default(), style, x1, w, st.map(|r| r.pos[2]));
     // one call (`resume` None, display_math_at: `count` may end early) or the read's last piece: the lanes finish
     let last = resume.is_none() || first as u32 + count as u32 >= read.win_len as u32;
     match win.interp_source() {
@@ -614,9 +584,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
                 at_pop += k;
                 for i in from..k {
                     ca.push_inline(code(pa[i]));
-                    if let Some(cb) = cb.as_mut() {
-                        cb.push(code(pb[i]));
-                    }
+                    cb.push(code(pb[i]));
                     // an odd PEAK tail (ZIP windows pop whole pairs) = the plain code of the pair
                     let c = if i < got { m[i] } else { math.code(code(pa[i]), code(pb[i])) };
                     cm.push(span_code(c));
@@ -644,21 +612,19 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
                 (at, prev, slot) = (at + k, k, slot ^ 1);
             }
             if let (false, Some(resume)) = (last, resume) {
-                let pos = [ca.pos(), cb.as_ref().map_or(ca.pos(), |c| c.pos()), cm.pos()];
-                *resume = Some(MathResume { pos, acc: ps.filter_state(), next: first + count, lane2: cb.is_some() });
+                let pos = [ca.pos(), cb.pos(), cm.pos()];
+                *resume = Some(MathResume { pos, acc: ps.filter_state(), next: first + count });
                 return Ok(());
             }
         }
         Some((_, ratio)) => {
             // own frame (stack_frames <= 1024 B): the INTERP buffers are not live in the chunked PASS/ZIP path
             debug_assert!(first == 0 && last, "INTERP read in pieces {piece:?}");
-            display_math_interp(bus, (&mut ca, cb.as_mut(), &mut cm), math, win, acq, count, lead, ratio, vectors, align)?;
+            display_math_interp(bus, (&mut ca, &mut cb, &mut cm), math, win, acq, count, lead, ratio, vectors, align)?;
         }
     }
     ca.finish();
-    if let Some(cb) = cb {
-        cb.finish();
-    }
+    cb.finish();
     cm.finish();
     Ok(())
 }
@@ -671,7 +637,7 @@ const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CH
 /// Uploads one trace frame into the compositor's span port (docs/46 rows 0x68-0x6A): STATUS read once; while a swap
 /// is pending (status [6]: the back buffer is the one about to be shown) nothing is written and false is returned
 /// (`FrameUpload::pass` retries on its next pass). Else `push_frame`; true. `shown[lane]` false writes the lane
-/// EMPTY (XY mode). 1 read + 602 writes.
+/// EMPTY (XY mode), lane 2 is always EMPTY. 1 read + 902 writes.
 /// `mirror` = the last frame written to the span port: the Span of every written word (`s` or EMPTY) is stored; a
 /// pending swap (false) leaves it untouched. (`FrameUpload` needs no mirror: its two buffers swap roles.)
 #[cfg(test)]
@@ -684,7 +650,7 @@ pub fn upload<B: Bus>(bus: &mut B, spans: &Frame, shown: [bool; 2], mirror: &mut
             *m = if on { *s } else { EMPTY };
         }
     }
-    push_frame(bus, mirror, None);
+    push_frame(bus, mirror, &[EMPTY; SPAN_COLS]);
     true
 }
 
@@ -711,7 +677,7 @@ mod tests {
         assert!(a.bufs == b.bufs && a.cur == b.cur && a.claimed == b.claimed && a.shown == b.shown && a.shown_ok == b.shown_ok);
         assert!(a.owed == b.owed && a.owed_draw == b.owed_draw && a.had_setup == b.had_setup && a.clear_owed == b.clear_owed);
         assert_eq!(a.dropped, b.dropped);
-        assert!(a.lane2 == b.lane2 && a.span3 == b.span3 && a.lane2_claimed == b.lane2_claimed && a.lane2_shown_ok == b.lane2_shown_ok);
+        assert!(a.lane2 == b.lane2 && a.lane2_claimed == b.lane2_claimed && a.lane2_shown_ok == b.lane2_shown_ok);
     }
 
     /// `upload` against the port model (span_port.rs, from compose.py:211-246).
@@ -953,7 +919,7 @@ mod tests {
             for lane in 0..2 {
                 assert_eq!(p.front(lane), &words(&c[lane])[..], "lane {lane}: the newer frame");
             }
-            assert_eq!(span_writes(&p), 602, "one frame written (c), none for b");
+            assert_eq!(span_writes(&p), 902, "one frame written (c), none for b");
             assert_eq!((f.take_dropped(), f.owed()), (0, false));
             // the next run alternates back to the other buffer
             f.start();
@@ -1348,7 +1314,7 @@ mod tests {
     }
 }
 
-/// Span lane 2 (caps span3) against the three-lane port model (span_port.rs `bus3`, from regmap_v3 row
+/// Span lane 2 against the port model (span_port.rs, from regmap_v3 row
 /// 0x68 / compose.py lane wrap) and the Math read's lane split.
 #[cfg(test)]
 mod lane2_tests {
@@ -1393,39 +1359,25 @@ mod lane2_tests {
         p.frame();
     }
 
-    /// With span3 an upload writes 902 port words: lanes 0, 1, 2 reach the front, no overrun; S 3 = lane 2.
+    /// An upload writes 902 port words: lanes 0, 1, 2 reach the front, no overrun; S 3 = lane 2.
     #[test]
-    fn span3_uploads_three_lanes() {
-        let (mut p, mut f) = (SpanPort::bus3(), FrameUpload::new());
-        f.set_span3(true);
+    fn uploads_three_lanes() {
+        let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
         run(&mut f, &mut p, [1, 2, 3], true);
         assert_eq!(data_writes(&p), 900);
         assert_eq!(p.log().iter().filter(|a| a.0 == 'w').count(), 902);
         for (k, s) in [1u32, 2, 3].iter().enumerate() {
             assert_eq!(p.front(k), &words(&lane(*s))[..], "lane {k}");
         }
-        assert_eq!(f.shown_lane2(), Some(&lane(3)));
+        assert_eq!(f.shown_lane2(), &lane(3));
         assert!(f.shown_lane2_valid());
         clean(&p);
     }
 
-    /// Without span3 (slot B / a foreign image): today's 602 writes, lane 2 untouched, no S 3 lines.
+    /// A run without a lane-2 owner (Math and Trend off) uploads lane 2 EMPTY (the trace of the run before goes).
     #[test]
-    fn no_span3_keeps_two_lane_uploads() {
+    fn run_without_owner_clears_lane2() {
         let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
-        run(&mut f, &mut p, [4, 5, 0], false);
-        assert_eq!(p.log().iter().filter(|a| a.0 == 'w').count(), 602);
-        assert_eq!(p.front(1), &words(&lane(5))[..]);
-        assert!(p.front(2).iter().all(|&w| w == EMPTY_WORD));
-        assert_eq!(f.shown_lane2(), None);
-        clean(&p);
-    }
-
-    /// A span3 run without a lane-2 owner (Math and Trend off) uploads lane 2 EMPTY (the trace of the run before goes).
-    #[test]
-    fn span3_run_without_owner_clears_lane2() {
-        let (mut p, mut f) = (SpanPort::bus3(), FrameUpload::new());
-        f.set_span3(true);
         run(&mut f, &mut p, [6, 7, 8], true);
         run(&mut f, &mut p, [9, 10, 0], false);
         assert!(p.front(2).iter().all(|&w| w == EMPTY_WORD));
@@ -1437,8 +1389,7 @@ mod lane2_tests {
     /// once that frame is up the read goes ahead: nothing dropped, S 3 lines invalid until the next upload, which is whole.
     #[test]
     fn lane2_claim_waits_for_the_owed_frame() {
-        let (mut p, mut f) = (SpanPort::bus3(), FrameUpload::new());
-        f.set_span3(true);
+        let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
         // frame A up, its swap pending
         f.start();
         *f.cur_with_lane2().unwrap().1 = lane(11);
@@ -1520,7 +1471,7 @@ mod lane2_tests {
             let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
             let mut al = Align { edge: Some(edge), lane, skip: None };
             let mut bus = edge_fifo(false);
-            display_math_at(&mut bus, &mut out, Some((y, &mut l2)), y, math, true, &win, &acq, part, count, &mut al).unwrap();
+            display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, part, count, &mut al).unwrap();
             assert_eq!((al.skip, out[0], out[1]), (skip0, a, a), "trigger lane {lane}");
             assert_eq!(bus.pops, [count as usize; 2]);
         }
@@ -1799,8 +1750,8 @@ mod lane2_tests {
     }
     const SRC_N: usize = 256;
 
-    /// Math with span3: lane 0 = CH1 and lane 2 = the Math trace exactly as the one-owner read draws them (lane 0 /
-    /// lane 1 there), lane 1 = CH2 as its own display_lane read draws it, for PASS, ZIP and INTERP windows.
+    /// Math: lane 0 = CH1 and lane 1 = CH2 as their own display_lane reads draw them, the Math trace drawn on lane 2,
+    /// for PASS, ZIP and INTERP windows (its values: display_math_bursts_match_per_pop_read and the LPF gain test).
     #[test]
     fn display_math_lane2_keeps_ch2() {
         use crate::acq::{Acq, Depth};
@@ -1819,22 +1770,22 @@ mod lane2_tests {
             let win = Window::of(&acq);
             let count = win.interp_source().map_or(win.win_len, |(s, _)| s.win_len);
             for vectors in [true, false] {
-                let mut one = [[EMPTY; SPAN_COLS]; 2];
+                let mut ch1 = [EMPTY; SPAN_COLS];
                 let mut b1 = fifo();
                 let part = crate::take::read_part(&mut b1, &acq, false);
-                display_math(&mut b1, &mut one, None, y1, math, vectors, &win, &acq, part, count).unwrap();
+                display_lane(&mut b1, regs::FIFO_A, &mut ch1, y1, vectors, &win, &acq, part, count);
                 let (mut three, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
                 let mut bus = fifo();
                 let part = crate::take::read_part(&mut bus, &acq, false);
-                display_math(&mut bus, &mut three, Some((y2, &mut l2)), y1, math, vectors, &win, &acq, part, count).unwrap();
+                display_math(&mut bus, &mut three, (y2, &mut l2), y1, math, vectors, &win, &acq, part, count).unwrap();
                 assert_eq!(bus.pops, [count as usize, count as usize], "tb {tb}: one paired read");
                 let mut ch2 = [EMPTY; SPAN_COLS];
                 // CH2 alone: its pops on FIFO_A of a bus whose lane 0 is CH2's data
                 let mut b2 = fpga_model::RegFile::with(fpga_model::Lanes::new(|_, k| ((60 - (k as i32 * 3 % 120)) as i8) as u8 as u16));
                 let part = crate::take::read_part(&mut b2, &acq, false);
                 display_lane(&mut b2, regs::FIFO_A, &mut ch2, y2, vectors, &win, &acq, part, count);
-                assert_eq!(three[0], one[0], "tb {tb}: CH1 lane");
-                assert_eq!(l2, one[1], "tb {tb}: Math trace on lane 2");
+                assert_eq!(three[0], ch1, "tb {tb}: CH1 lane");
+                assert!(l2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: Math trace on lane 2");
                 assert_eq!(three[1], ch2, "tb {tb}: CH2 stays on lane 1");
                 assert!(ch2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: CH2 drawn");
             }
@@ -1898,7 +1849,9 @@ mod lane2_tests {
                 let mut bus = fifo(x.clone(), read);
                 let mut out = [[EMPTY; SPAN_COLS]; 2];
                 let y = ChanY::default();
-                display_math(&mut bus, &mut out, None, y, math, true, &win, &acq, crate::take::Partial::Whole, count).unwrap();
+                let mut l2 = [EMPTY; SPAN_COLS];
+                display_math(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, crate::take::Partial::Whole, count).unwrap();
+                out[1] = l2; // the Math trace is the lane judged below
                 assert_eq!(bus.pops, [count as usize; 2], "tb {tb}");
                 let a = 1.0 / (1 << k) as f64;
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
@@ -1929,7 +1882,7 @@ mod lane2_tests {
     /// The PASS / ZIP lanes of `display_math` before the burst read (per-pop chunks of 64, PairStream),
     /// kept verbatim as the oracle of `display_math_bursts_match_per_pop_read`.
     #[allow(clippy::too_many_arguments)]
-    fn display_math_per_pop<B: crate::Bus>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: Option<(ChanY, &mut [Span; SPAN_COLS])>,
+    fn display_math_per_pop<B: crate::Bus>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                            y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                            count: u16) {
         use scope_core::chan_math::{span_code, PairStream, STAGE_POPS};
@@ -1939,11 +1892,9 @@ mod lane2_tests {
         let style = Style::of(vectors, win.mode);
         let [o0, o1] = out;
         let mut ca = ColumnSpans::new(o0, y, style, 0, x1, n, 0).tail(0);
-        let (mut cb, om) = match lane2 {
-            Some((y2, l2)) => (Some(ColumnSpans::new(o1, y2, style, 0, x1, n, 0).tail(0)), l2),
-            None => (None, o1),
-        };
-        let mut cm = ColumnSpans::new(om, ChanY::default(), style, 0, x1, n, 0).tail(0);
+        let (y2, o2) = lane2;
+        let mut cb = ColumnSpans::new(o1, y2, style, 0, x1, n, 0).tail(0);
+        let mut cm = ColumnSpans::new(o2, ChanY::default(), style, 0, x1, n, 0).tail(0);
         assert!(win.interp_source().is_none());
         let peak = matches!(win.mode, crate::window::Mode::Zip(_));
         let mut ps = PairStream::new(math, peak);
@@ -1961,24 +1912,20 @@ mod lane2_tests {
             let got = ps.lane_b(&pb[..k], &mut m[..k]);
             for i in 0..k {
                 ca.push(pa[i] as u8 as i8);
-                if let Some(cb) = cb.as_mut() {
-                    cb.push(pb[i] as u8 as i8);
-                }
+                cb.push(pb[i] as u8 as i8);
                 let c = if i < got { m[i] } else { math.code(pa[i] as u8 as i8, pb[i] as u8 as i8) };
                 cm.push(span_code(c));
             }
             at += k as u16;
         }
         ca.finish();
-        if let Some(cb) = cb {
-            cb.finish();
-        }
+        cb.finish();
         cm.finish();
     }
 
     /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws every lane
     /// exactly as the per-pop read did and pops the same counts: PASS and ZIP windows of every timebase, the three
-    /// ops at equal and unequal V/div, vectors / dots, with and without lane 2, full and odd / short pop counts.
+    /// ops at equal and unequal V/div, vectors / dots, full and odd / short pop counts.
     #[test]
     fn display_math_bursts_match_per_pop_read() {
         use crate::acq::{Acq, Depth};
@@ -2011,14 +1958,14 @@ mod lane2_tests {
             for count in [full, full - 1, 1, 2, 33, 34, 62, 64, 66, 96, 97].into_iter().filter(|c| odd_ok || c % 2 == 0) {
                 for math in maths {
                     for vectors in [true, false] {
-                        for span3 in [false, true] {
+                        {
                             let (mut a, mut a2, mut b, mut b2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS], [[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
                             let mut bus = fifo();
                             let part = crate::take::read_part(&mut bus, &acq, false);
-                            display_math(&mut bus, &mut a, span3.then_some((y2, &mut a2)), y1, math, vectors, &win, &acq, part, count).unwrap();
+                            display_math(&mut bus, &mut a, (y2, &mut a2), y1, math, vectors, &win, &acq, part, count).unwrap();
                             let mut ref_bus = fifo();
-                            display_math_per_pop(&mut ref_bus, &mut b, span3.then_some((y2, &mut b2)), y1, math, vectors, &win, count);
-                            let at = (tb, count, math.op(), vectors, span3);
+                            display_math_per_pop(&mut ref_bus, &mut b, (y2, &mut b2), y1, math, vectors, &win, count);
+                            let at = (tb, count, math.op(), vectors);
                             assert_eq!(bus.pops, [count as usize; 2], "{at:?}: pops");
                             assert!(a == b && a2 == b2, "{at:?}: lanes differ");
                         }

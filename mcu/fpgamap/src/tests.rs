@@ -1982,7 +1982,6 @@ mod ui_lists {
         let mut s = Sess::new();
         s.boot_screen();
         let mut fu = FrameUpload::new();
-        fu.set_span3(true);
         fu.start();
         {
             let (fr, l2) = fu.cur_with_lane2().expect("no frame owed");
@@ -1997,7 +1996,7 @@ mod ui_lists {
         fu.finished(true);
         assert!(fu.pass(&mut s.bus, true).uploaded);
         s.op("D 17000");
-        let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: fu.shown_lane2(), grid_solid: false };
+        let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: Some(fu.shown_lane2()), grid_solid: false };
         s.capture(&layers);
         let (ops, frames) = s.finish();
         let trace = ("ui_trace", ops, frames);
