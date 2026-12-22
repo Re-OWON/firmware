@@ -166,7 +166,8 @@ module tb_trig_align;
       for (c = 0; c < NB; c = c + 1) begin
         arm = 0; adc_a = `LOW; tick; arm = 1; tick; adc_a = `HIGH; repeat (5) tick; adc_a = `LOW; repeat (5) tick;
       end
-      repeat (40) tick;
+      // an event comes in the arm period after its crossing: the last crossing needs one more rise of arm
+      arm = 0; tick; arm = 1; repeat (40) tick;
       ck(evn == NB && cbn == NB, "burst");
       ck(rng_bad == 0, "range");
       near_hi = 0; near_lo = 0;
