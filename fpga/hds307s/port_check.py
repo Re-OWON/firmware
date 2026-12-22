@@ -67,3 +67,19 @@ def foreign_ports(text, top_name, pins):
     if not header:
         raise ValueError("no emitted module " + top_name)
     return sorted({name.strip().lstrip("\\") for name in header[1].split(",")} - set(pins))
+
+
+def constant_pins(text, top_name, outputs, tied):
+    """the pins of `outputs` (output pins of the module top_name) that nothing drives: neither an instance output
+    connected to the pin (`.pin(pin)`) nor an assignment from a signal. Amaranth gives an output that no part drives its
+    reset value, so the pin would sit on `assign pin = 1'h0;` without a message. `tied` = the pins that are constant by
+    design; they must be on a constant. Sorted list of pin names (a tied pin on a signal is also listed)"""
+    bodies = modules(text)
+    if top_name not in bodies:
+        raise ValueError("no emitted module " + top_name)
+    body = bodies[top_name]
+    driven = set(re.findall(r"^\s*\.\\?(\S+?)\s*\(\\?\1\s*\)", body, re.M))
+    for name, value in re.findall(r"^  assign \\?(\S+) += (.*);$", body, re.M):
+        if not re.fullmatch(CONST, value):
+            driven.add(name)
+    return sorted(pin for pin in outputs if (pin in driven) == (pin in tied))
