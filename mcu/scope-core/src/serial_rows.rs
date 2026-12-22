@@ -22,7 +22,7 @@
 //!   burst (bytes are framed from the first idle gap). Without byte 2 the rows stay the one-frame ones, not a pair with
 //!   byte 2 masked: that would hit one frame late and hold a lone byte until the next one.
 //! - LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID, parity bits added.
-//!   The break / sync are not compared (13 + 1 + 10 samples would not fit 16 bits): any byte equal to the PID after an
+//!   The break / sync are not compared (the engine frames single bytes): any byte equal to the PID after an
 //!   idle bit also matches. Always 8 bits no parity (the LIN frame), whatever the UART Bits / Parity items say.
 //! - CAN: CAN_H levels (dominant = high), slope rising, framing CAN (the engine starts a frame after 6 idle bits, more
 //!   than the 5 recessive bits stuffing allows inside a frame); `id` = the standard or extended ID. The engine
@@ -30,9 +30,7 @@
 //!   + data byte 1 (N = 27); extended SOF, ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33),
 //!   + r1, r0, DLC 4, data byte 1 (N = 47). r0 / r1 / DLC are masked; RTR is masked without a data byte and compared
 //!   as 0 (data frame) with one. Each
-//!   recessive-to-dominant edge of the frame restarts the bit grid, so the clock error is checked at +-3 % (about 5 % ideal); without
-//!   it the grid restarts only at the SOF and the bit-period error times the raw sample count (stuff bits included, up
-//!   to ~56) must stay under half a bit (about 0.9 % for an extended frame + data).
+//!   recessive-to-dominant edge of the frame restarts the bit grid, so the clock error is checked at +-3 % (about 5 % ideal).
 //! - I2C: the 7-bit address MSB first, the R/W bit (compared only when `rw` is set) at the clock rising edges (N = 8);
 //!   with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA falls while SCL high (slope falling);
 //!   mode 1, no period, no K. The ACK of the address alone is never compared.
@@ -479,7 +477,7 @@ mod tests {
             assert_eq!(one, b1);
         }
         let i2c = opts(menu::Protocol::I2c);
-        // address 0x52 + R/W: compared when chosen, masked otherwise; the v1 wrapper's address byte agrees
+        // address 0x52 + R/W: compared when chosen, masked otherwise; `serial_rows` takes the whole address byte
         assert_eq!(trigger_rows(i2c, val(0x52, false, None, Some(false))), serial_rows(i2c, 0xA4));
         let r = trigger_rows(i2c, val(0x52, false, None, None));
         assert_eq!((r.samples(), r.pattern, r.mask), (8, 0xA4, 0xFE));
@@ -503,13 +501,14 @@ mod tests {
     const LEAD: usize = 200;
     const TAIL: usize = 60;
 
-    /// The expected engine hits of a one-lane vector, a sample-level scan of docs/33 §2.2 and 'Engine v2' (no counter
+    /// The expected engine hits of a one-lane vector, a sample-level scan of docs/33 section 2.2 (no counter
     /// model): a start = an edge in the slope direction in a beat with no frame running (before this beat) and the line
     /// unchanged for more than (T >> 1) + (K - 1) T beats (K bit cells seen at their centres; the vector start counts as
-    /// a change); samples at start + (T >> 1) + i T (the state after that beat). Destuff: after 5 equal samples the next
-    /// one is a stuff sample, skipped, and a stuff sample equal to the run drops the frame. Seg: after seg samples the
-    /// frame pauses until the next edge in the slope direction (no idle check), which restarts the grid at T >> 1.
-    /// Hit at the N-th sample iff the masked samples equal the pattern; the frame ends there.
+    /// a change); samples at start + (T >> 1) + i T (the state after that beat). CAN: after 5 equal samples the next
+    /// one is a stuff bit, skipped; a stuff bit equal to the run drops the frame; every start edge restarts the grid at
+    /// T >> 1. UART pair: after each byte of N / 2 samples the frame waits for the next edge in the slope direction (no
+    /// idle check), which restarts the grid. Hit at the N-th sample iff the masked samples equal the pattern; the frame
+    /// ends there, a UART pair goes on and compares the latest N samples at every byte end.
     fn async_hits(r: &SerialRows, slots: &[Vec<bool>], idle0: bool) -> Vec<usize> {
         let (n, h) = (r.samples() as usize, T >> 1);
         let framing = regs::ser_cfg2::FRAMING.get(r.cfg2);
@@ -630,13 +629,13 @@ mod tests {
     }
 
     /// The type 6 stimulus of the FPGA trigger reference tb (fpga/verify/trigger/ref_model.py reads the file,
-    /// replays it on its counter-exact engine model and the RTL, and requires these hits). v1 cases (cfg2 0): the rows
+    /// replays it on its counter-exact engine model and the RTL, and requires these hits). One-byte cases: the rows
     /// of `serial_rows` (UART each test byte + 0x5A, LIN ID 0x2A + 0x2B) on the PATTERNS lines
-    /// at 20 x (1 -+ 2 %) clocks per bit. v2 cases (`trigger_rows`): CAN std ID / std + data byte on the
+    /// at 20 x (1 -+ 2 %) clocks per bit. The others (`trigger_rows`): CAN std ID / std + data byte on the
     /// PATTERNS frame, CAN ext ID / ext + data on a stuffed frame of its own, a std ID on that ext frame (IDE compared:
-    /// no hit), all with the written rows (`trigger_rows`: resync = 1) at -+ 3 %; UART byte 1 + byte 2 at 7N1 /
-    /// 8N1 / 8E1 across a 3-bit gap (-+ 2 %, slide = 1, K = 1), byte 2 wrong and the pair of bytes 2 + 3 (a hit: the
-    /// slide compares every byte pair after the first);
+    /// no hit), all at -+ 3 %; UART byte 1 + byte 2 at 7N1 /
+    /// 8N1 / 8E1 across a 3-bit gap (-+ 2 %, K = 1), byte 2 wrong and the pair of bytes 2 + 3 (a hit: the
+    /// engine compares every byte with the one before it);
     /// I2C address + R/W + data with R/W compared / masked, wrong data, wrong R/W, address only. DUAL (1 sample /
     /// clock, lane a) and SINGLE (2 samples / clock, lanes a b) for the one-lane cases; levels +-100. Expected hits
     /// from `async_hits` / `i2c_hits`. Writes testdata/trig_s4_8_serial.txt when its content changed.
@@ -661,9 +660,9 @@ mod tests {
                 _ => {}
             }
         }
-        // the cases so far are the v1 ones: their V lines carry no cfg2 (0); CAN is in the destuffed (v2) layout below
-        let v1_cases = cases.len();
-        assert_eq!(v1_cases, 7);
+        // the cases so far take one byte with plain framing: their V lines carry no cfg2 (0)
+        let byte_cases = cases.len();
+        assert_eq!(byte_cases, 7);
         let can = opts(menu::Protocol::Can);
         let (id, d0) = (pat::CAN_ID as u32, pat::CAN_DATA[0]);
         for (lab, v, good) in [
@@ -729,16 +728,16 @@ mod tests {
         }
         assert_eq!(cases.len(), 7 + 9 + 9 + 7);
         let mut out = String::from(
-            "# type 6 vectors (S4-8 D7, NI10-F4 v2), written by mcu/scope-core/src/serial_rows.rs trig_s4_8_serial_vectors;\n\
+            "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs trig_s4_8_serial_vectors;\n\
              # read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg [cfg2]\n\
              # (pattern / mask 64 bit; cfg2 = row 0x4B, absent = 0 = plain, N <= 16); R la lb count = count clock entries (DUAL: lane\n\
              # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit\n\
              # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n",
         );
         let v = |b: bool| if b { 100 } else { -100 };
-        let mut emit = |label: String, v2: bool, single: bool, t: usize, r: &SerialRows, pairs: Vec<(i32, i32)>, hits: Vec<usize>| {
+        let mut emit = |label: String, with_cfg2: bool, single: bool, t: usize, r: &SerialRows, pairs: Vec<(i32, i32)>, hits: Vec<usize>| {
             out += &format!("V {label} {} {t} {} {:#06x} {:#06x} {:#05x}", single as u8, (!r.rising) as u8, r.pattern, r.mask, r.cfg);
-            if v2 {
+            if with_cfg2 {
                 out += &format!(" {:#05x}", r.cfg2);
             }
             out += "\n";
@@ -756,7 +755,7 @@ mod tests {
             }
         };
         for (k, (label, r, stim, good)) in cases.iter().enumerate() {
-            let v2 = k >= v1_cases;
+            let with_cfg2 = k >= byte_cases;
             match stim {
                 Stim::Line(line, e) => {
                     for single in [false, true] {
@@ -771,14 +770,14 @@ mod tests {
                             assert_eq!(!hits.is_empty(), *good, "{label} single {single} err {err}: hits {hits:?}");
                             let pairs = slots.iter().map(|s| if single { (v(s[0]), v(s[1])) } else { (v(s[0]), 0) }).collect();
                             let tag = format!("{label}_{}_{}", if single { "s" } else { "d" }, if err < 0 { "fast" } else { "slow" });
-                            emit(tag, v2, single, T, r, pairs, hits);
+                            emit(tag, with_cfg2, single, T, r, pairs, hits);
                         }
                     }
                 }
                 Stim::I2c(beats) => {
                     let hits = i2c_hits(r, beats);
                     assert_eq!(!hits.is_empty(), *good, "{label}: hits {hits:?}");
-                    emit(format!("{label}_d"), v2, false, 4, r, beats.iter().map(|&(d, c)| (v(d), v(c))).collect(), hits);
+                    emit(format!("{label}_d"), with_cfg2, false, 4, r, beats.iter().map(|&(d, c)| (v(d), v(c))).collect(), hits);
                 }
             }
         }
