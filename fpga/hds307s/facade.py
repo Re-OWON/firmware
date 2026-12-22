@@ -184,7 +184,7 @@ class Facade(wiring.Component):
             now = Cat(rd_addr[:4] == low for low in range(16))
             m.d.comb += low_hot[quad].eq(keep_reg(m, f"rd_low_hot{quad}", Mux(rd_start, now, low_hot[quad])))
         # ---- read mux: clock 1 after the start: one word per group; clock 2: the word of the group, held until the next read
-        read_at, pick_at = Signal(), Signal()
+        read_at, pick_at = Signal(name="read_at"), Signal(name="pick_at")
         m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]
         group_word = {g: Signal(16, name=f"rd_group_{g:x}") for g in groups}
         rd_word = Signal(16)
