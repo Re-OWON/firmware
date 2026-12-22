@@ -60,7 +60,8 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | build host |
 | `xy/` | XY plane writer | `verify.sh` | build host |
-| `record_writer/` | record writer: every output in every clock against the record model (`bench_vectors.py` makes the stimulus) | `verify.sh` | build host |
+| `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | build host |
+| `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`recorder/port_rules.v`) between manager and writer | `verify.sh` | build host |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
 | `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | build host |

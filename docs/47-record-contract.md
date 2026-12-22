@@ -294,7 +294,8 @@ the status bit that the MCU polls (section 4.1); no block needs the earlier valu
 
 ### 4.2 Parts and their ports
 
-The recorder is three blocks. The **slot manager** decides which ring is written and who owns it. The **record writer**
+The recorder is three blocks, connected by `record_capture.py`, which has no register and no gate of its own; its ports are
+the ports of the parts with the same names (`RecordCapturePorts`). The **slot manager** decides which ring is written and who owns it. The **record writer**
 writes one record into one ring. The **segment table** keeps the information of each finished ring. The signatures are
 in `iface.py` under "recorder parts and take port".
 
@@ -862,6 +863,8 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   design's clock.
 - The outputs of a part never change the inputs in the file. So the first line that differs shows the fault, and the
   lines after it say little.
+- `verify/model/replay.py BLOCK DIR` makes the bench files for one block from these vectors, for the record writer or for the
+  three blocks connected; `tb_replay.v` plays them.
 - The files are made when they are needed and are not kept in the repository (all rows: about 360000 lines, 70 MB).
 
 ## 11. XY reader
