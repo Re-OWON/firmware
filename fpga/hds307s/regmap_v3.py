@@ -14,9 +14,11 @@
 #   width = the bits the FPGA stores (W) or uses (T, P); the MCU writes 16-bit words, the bits above are dropped
 #   signed = two's complement (a native / status field is signed when its row is)
 #   caps = caps name of the image that has the row (CAPS rule below); None = every image
-#   group = COMMIT group name: the low words are staged, the write of the highest word commits the group in one clock
-#   apply = "row": the write lands in the facade's pending copy and applies at a record start (APPLY row, docs/46 §4 row
-#           0x10); "any" / "rise" / "fall": the write (any / its rising / falling edge) is a record-start event
+#   group = COMMIT group name: a low word waits in the facade, the write of the highest word changes the whole group in one
+#           clock (a group of APPLY rows waits for the record start instead)
+#   apply = "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
+#           cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise" / "fall": the write (any / its rising
+#           / falling edge) is a record-start event
 #   sinks = where the row goes. W: Sink(block, field) = a word of a block settings field (NATIVE; `pos` = place of the
 #           field in the block record, `word` = which row of a multi-row field, low word first); Sink(block, "") = write
 #           stream (T, P, or a W row without a register: gen_jump, the palette). S: Sink(block, "") per block that takes the strobe, the command of
@@ -80,7 +82,7 @@ MAP_REV = 12                    # 2: 0x5A take_len (roll review D3); 3: 0x1A = 0
 # PLL0 phase-step counts, BRAM probe); the core timebase behind its `core` row is counted in top.py (every image).
 CAPS = {"span3": 0, "sleep": 1, "xy": 4, "trig_types": 5, "gen_mod": 6, "segments": 7,
         "unit_bank": 8, "pull_probe": 9, "shotbuf": 11, "page1": 12, "hires": 13, "trig_serial": 14,
-        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the 0xB9 pad-latched sleep row (multiboot.py SleepBits), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
+        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the sleep row 0xB9 (pads.py), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
 # caps names per image (docs/46 §3; regmap_v3.image_caps): product = the default build, unit = product + the unit test
 # bank (HDS_REDUCED=1); the test flag (HDS_TEST_FLAG=1) adds TEST_FLAG_CAPS to either (the debug rows + [15] test)
 IMAGE_CAPS = {"product": ("span3", "sleep", "xy", "trig_types", "gen_mod", "segments", "hires", "shotbuf", "trig_serial", "acq_lp", "trig_serial2")}
@@ -236,15 +238,13 @@ ROWS = [
         doc=("reads 0x%04X; writing key 0x%04X twice, then 0, reboots the FPGA into slot A, key 0x%04X -> slot B "
              "(console `RELOAD B`): a key selects its slot, the key of the selected slot fires, any other value releases; "
              "while the trigger runs, a key of the other slot only releases it (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
-    # W row of the pad layer (PAD_WRITES): flip-flops clocked by the write strobe (multiboot.py), so a write of 0 wakes a
-    # sleeping image whatever clock is stopped; no facade term (an absent-row read: 0)
     Row(0xB9, "sleep", "W", 2,
-        caps="sleep", tag="NI10-F1", sinks=(Sink("pads", ""),),
+        caps="sleep", tag="NI10-F1", sinks=(Sink("top", "sleep", 1),),
         fields=(("sleep_adc", 0, 1), ("sleep_dac", 1, 1)),
         doc=("sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of "
-             "0 restores both. Clock-free latch on the bus write (the 0xBE multiboot enable), so it needs no FPGA "
-             "clock; bit 2 (core clock stop) is not built (no global-buffer CE timing / sim model in the toolchain); "
-             "write-only, reads 0")),
+             "0 restores both. A settings register like the others (taken by the pad layer pads.py): the core clock never "
+             "stops, so the write that wakes is always taken; bit 2 (core clock stop) is not built (no global-buffer CE "
+             "timing / sim model in the toolchain); write-only, reads 0")),
     # recorder
     Row(0x10, "cmd_arm", "S", 16,
         apply="any", tag="K2", sinks=(Sink("recorder", ""), Sink("readout", ""),),
@@ -831,9 +831,7 @@ APPLY = tuple(r.addr for r in ROWS if r.apply == "row")
 APPLY_EVENTS = {r.addr: (None if r.apply == "any" else r.apply)       # address: None = any write, else the edge of its 1-bit W row
                 for r in ROWS if r.apply in ("any", "rise", "fall")}
 FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W rows: [(field, lsb, width)]
-WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field and s.block != "pads"}   # row -> consumer block
-# W rows the pad layer (multiboot.py SleepBits) holds itself (flip-flops clocked by the write strobe, no facade term): {addr: name}
-PAD_WRITES = {r.addr: r.name for r in ROWS if r.kind == "W" and Sink("pads", "") in r.sinks}
+WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field}   # row -> consumer block
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
 APPLY_COMMAND = "record_start"                                      # the one command with no S row: the apply event of APPLY_EVENTS
 APPLY_COMMAND_SINKS = ("recorder",)                                 # the blocks that take it (its Sink list; no row to carry it)
@@ -950,7 +948,7 @@ def owner(a):
 # satisfy a prefix); every other field must be read as `.field` or as the quoted name "field" in the block's source
 # (comments and docstrings left out)
 COMPUTED_READS = {"compose": ("ref_first_", "ref_last_")}
-BLOCK_SOURCE = {"top": "clocks"}            # block name -> module file, where they differ (the pad layer)
+BLOCK_SOURCES = {"top": ("clocks", "pads")}  # block name -> module files, where they differ (the pad layer)
 
 
 def unread_settings():
@@ -960,8 +958,10 @@ def unread_settings():
     emit_check.sh path (main --block-sources), not by check(): mcu/regs/gen_regs.py and the bundle copy have no block sources."""
     here, bad = os.path.dirname(os.path.abspath(__file__)), []
     for block, fields in sorted(NATIVE.items()):
-        with open(os.path.join(here, BLOCK_SOURCE.get(block, block) + ".py")) as f:
-            text = re.sub(r'(\"\"\"|\'\'\').*?\1', "", f.read(), flags=re.DOTALL)   # docstrings out
+        text = ""
+        for source in BLOCK_SOURCES.get(block, (block,)):
+            with open(os.path.join(here, source + ".py")) as f:
+                text += re.sub(r'(\"\"\"|\'\'\').*?\1', "", f.read(), flags=re.DOTALL)   # docstrings out
         code = "\n".join(line.split("#")[0] for line in text.splitlines())
         for field, rows in fields:
             if re.search(r"\.%s\b|[\"']%s[\"']" % (re.escape(field), re.escape(field)), code):
@@ -1041,7 +1041,7 @@ def check():
     # the E row's write is the facade's event clear
     for a, (name, kind, width, dec) in V3.items():
         if kind in "WSTP":
-            paths = (a in native_rows) + (a in WSTREAM) + (a in COMMANDS) + (a in PAD_WRITES)
+            paths = (a in native_rows) + (a in WSTREAM) + (a in COMMANDS)
             assert paths == 1, "%s (0x%02X): %d write paths" % (name, a, paths)
     # every read row has one source: block status fields (STATUS_FIELDS) or an own read (OWN_READS; the status row:
     # both, the facade assembles the word from the block fields); a status field lies inside its rows, a status-row field at its STATUS bits
@@ -1077,10 +1077,6 @@ def check():
     facade_reads = sourced | {ADDR[n] for n, b in OWN_READS.items() if b != "pads"}
     assert not facade_reads & set(STROBE_PATH), "facade and pad (strobe path) decoders overlap"
     assert not set(TEST_ROWS) & set(STROBE_PATH), "unit test row on a strobe-path row"
-    # pad-latched rows: caps-gated W rows (no apply / group / signed), sink pads alone, off every other decoder
-    assert all(ROW[a].sinks == (Sink("pads", ""),) and ROW[a].caps and not (ROW[a].base or ROW[a].apply or ROW[a].group
-               or ROW[a].signed or ROW[a].strobe) for a in PAD_WRITES), "PAD_WRITES rows: caps W rows, sink pads only"
-    assert not set(PAD_WRITES) & (set(TEST_ROWS) | set(STROBE_PATH) | facade_reads), "pad-latched row on another decoder"
     assert STROBE_PATH[ADDR["image_id"]][1:] == (IMAGE_ID_V3, RELOAD_KEY), "0xBE: image id + reload key"
     assert RELOAD_KEY not in (0, IMAGE_ID_V3), "reload key = no idle bus value"
     swap = lambda v: v & ~0x6000 | (v >> 13 & 1) << 14 | (v >> 14 & 1) << 13   # MCU order <-> pad order (bits 13/14)

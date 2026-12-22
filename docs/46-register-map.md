@@ -33,13 +33,14 @@ map generations existed during development; they are described in
   hides in a settings write.
 - **COMMIT groups** (`regmap_v3.COMMIT`: 0x16/0x17, 0x18/0x19, 0x20/0x21, 0x84/0x85/0x86): a quantity wider than 16 bits
   is written low word first; the low words are staged, and the write of the highest word commits all words in one clock,
-  so the block never sees a half-written value. Writing another group's word between a group's low and high word sets
-  event bit [5] (commit error).
+  so the block never sees a half-written value. A low word waits in the facade for as long as it takes; words of other
+  rows may be written in between.
 - **APPLY rows** (`regmap_v3.APPLY`: 0x13, 0x16-0x1A, 0x20-0x23): acquisition settings land in a facade pending copy and
   reach the blocks only at an apply event = a record-start bus write (`regmap_v3.APPLY_EVENTS`: any write to 0x10, 0x12
   run 0 -> 1, 0x14 stop release 1 -> 0). The pending copies land on the same clock edge as the facade's record-start
-  command (`cmd.record_start`, one clock per such write; the recorder restarts on it), one clock before the run / stop
-  row value itself, so no record starts with half-old settings. A COMMIT group inside APPLY enters the pending copy only with its high word.
+  command (`cmd.record_start`, one clock per such write; the recorder restarts on it) and as the new run / stop value,
+  so no record starts with half-old settings. A COMMIT group inside APPLY waits like every APPLY row: both words are
+  written before the record start.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C3 (`mcu/fpgamap/src/image.rs`
   `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware supports exactly one `map_rev`;
   on any other value it uses the base ABI (§1) only. A row that no firmware code reads does not change `map_rev`: row
@@ -71,7 +72,7 @@ are therefore in the test and unit images only, never in the product image.
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, map_rev 11) |
 <!-- regmap_v3 table base end -->
-0xB9 is the sleep row (caps bit 1, pad-latched, written by the pad layer, not the facade); the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49, 0x4A and
+0xB9 is the sleep row (caps bit 1, a settings row the pad layer takes); the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (Q-D6; chip tb product rows).
 
 ## 2. Windows
@@ -99,7 +100,7 @@ Free: 0xBF, 0xCF (0xAE / 0xAF / 0xCE taken by S4-8; 0x90, 0xA9-0xAC, 0xB9-0xBD, 
 
 ## 3. caps (0x05), status (0x0E), events (0x0F)
 
-**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, multiboot.py SleepBits), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
+**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: sleep row 0xB9, pads.py), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
 (S4-5: generator burst gate and keep phase, rows 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi;
 docs/42 §3), [7] segments (S4-6: rows 0x1B / 0x1C / 0x53-0x56), [8] unit test TDC rows 0xB0-0xB8, [9] pull probe rows
 0xD0-0xD9, [10] free, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
@@ -138,10 +139,10 @@ qualified trigger event came within the auto timeout; CHANGE S4-4 D4: the qualif
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
 generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
 
-**events** (R; write 1 clears the bit): [0] record done, [1] take ready, [2] span swap taken (frame start), [3] FIFO
+**events** (R; write 1 clears the bit): [0] record done, [2] span swap taken (frame start), [3] FIFO
 underrun (a read that returns no valid element: an empty FIFO, or its valid dropped during the read), [4] stream overrun = a pointer row written with a value beyond its stream
 (overlay_ptr > 19199, ref_ptr > 1199, span_ptr column > 299); wraps by data words never set it; the generator sets
-none (its 10-bit pointer = the table size), [5] commit error (§0).
+none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 
 ## 4. Block windows
 
@@ -205,7 +206,7 @@ none (its 10-bit pointer = the table size), [5] commit error (§0).
 | 0xA0-0xA5 | shot_strobe, shot_addr_lo, shot_addr_hi, shot_fifo, shot_ready, shot_enable | S, W, W, Q, R, W | screenshot read-back, debug only (caps [11]): strobe, pixel address lo/hi, FIFO, ready, enable |
 | 0xAE | ser_pattern | W | serial trigger (type 6) pattern: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2); CHANGE S4-8 D2 (new row) |
 | 0xAF | ser_mask | W | serial trigger compare mask: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0; CHANGE S4-8 D2 (new row) |
-| 0xB9 | sleep | W | sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of 0 restores both. Clock-free latch on the bus write (the 0xBE multiboot enable), so it needs no FPGA clock; bit 2 (core clock stop) is not built (no global-buffer CE timing / sim model in the toolchain); write-only, reads 0 |
+| 0xB9 | sleep | W | sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of 0 restores both. A settings register like the others (taken by the pad layer pads.py): the core clock never stops, so the write that wakes is always taken; bit 2 (core clock stop) is not built (no global-buffer CE timing / sim model in the toolchain); write-only, reads 0 |
 | 0xCE | ser_cfg | W | serial trigger config: [3:0] N - 1 samples, [5:4] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the other channel is the clock, DUAL only), [6] SPI clock edge (1 = falling), [10:7] idle count K (bit cells unchanged before a start, modes 0 / 2); a write drops a running frame (docs/33 §2.2); CHANGE S4-8 D2 (new row) |
 | 0xDA-0xDC | ser_pattern_1, ser_pattern_2, ser_pattern_3 | W | serial trigger v2 pattern bits [31:16] / [47:32] / [63:48] (rows 0xDA / 0xDB / 0xDC; row 0xAE = bits [15:0]); CHANGE NI10-F4 (new rows) |
 | 0xDD-0xDF | ser_mask_1, ser_mask_2, ser_mask_3 | W | serial trigger v2 mask bits [31:16] / [47:32] / [63:48] (rows 0xDD / 0xDE / 0xDF; row 0xAF = bits [15:0]); CHANGE NI10-F4 (new rows) |

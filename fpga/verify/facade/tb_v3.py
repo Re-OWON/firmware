@@ -336,6 +336,14 @@ async def tb(ctx):
     await wr(ctx, A["gen_phase_lo"], 0x1111); await wr(ctx, A["gen_phase_mid"], 0x2222); await wr(ctx, A["gen_phase_hi"], 0x01FF)
     chk(len(gs.gen_phase), 40, "gen_phase field = 40 bit")
     chk(ctx.get(gs.gen_phase), 0xFF22221111, "gen_phase: 0x84/0x85/0x86 -> 40-bit phase step, hi = [7:0]")
+    # sleep (0xB9): a settings register like the others: each bit on and off alone, bits above 1 dropped, reads 0
+    sleep = lambda: ctx.get(dut.top_settings.sleep)
+    chk(sleep(), 0, "sleep: awake before the first write")
+    for word, exp, what in ((1, 1, "ADC on"), (0, 0, "ADC off"), (2, 2, "DAC on"), (0, 0, "DAC off"), (0xFFFF, 3, "both on"),
+                            (0xFFFC, 0, "both off")):
+        await wr(ctx, A["sleep"], word)
+        chk(sleep(), exp, f"sleep: {what}")
+        chk(await rd(ctx, A["sleep"]), 0, f"sleep: {what}, the row reads 0")
     await gated_rows(ctx, dut, present=True)
 
 

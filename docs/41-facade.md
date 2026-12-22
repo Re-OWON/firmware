@@ -8,7 +8,7 @@ status and events.
 - **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + `v3_damage.py` faults
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
 - **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
-  timing (../docs/10: address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the sleep bits (0xB9), the reload
+  timing (../docs/10: address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the converter clock pads, the reload
   trigger and the rows 0x49 / 0x4A / 0xBE are the top's (docs/43).
 
 ## 1. Contract

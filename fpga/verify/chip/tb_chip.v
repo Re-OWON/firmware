@@ -410,7 +410,7 @@ module tb;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
     wr(`R_GEN_ON, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
-    // sleep 0xB9 (multiboot.py SleepBits): 0b011 holds adc_clk0 and dac_clk
+    // sleep 0xB9 (settings row, gates in pads.py): 0b011 holds adc_clk0 and dac_clk
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
     // trigger holds through the 0xB9 writes; a write of 0 restores both pad clocks at the
     // dac_clk vs adc_clk0 phase of before the sleep (gated by ODDR data only, the PLL outputs never stop)

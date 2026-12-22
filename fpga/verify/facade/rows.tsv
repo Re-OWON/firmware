@@ -16,7 +16,7 @@ fpga_ready	R	16	0	-	-	-	pads.:0:0:0	-	0
 pll_lock_lost	R	16	0	-	-	-	pads.:0:0:0	-	0
 backlight	W	16	0	-	-	-	fectl.backlight:0:0:0	-	0
 image_id	R	16	0	-	-	-	pads.:0:0:0	-	0
-sleep	W	2	0	sleep	-	-	pads.:0:0:0	sleep_adc:0:1 sleep_dac:1:1	0
+sleep	W	2	0	sleep	-	-	top.sleep:0:0:0	sleep_adc:0:1 sleep_dac:1:1	0
 cmd_arm	S	16	0	-	-	any	recorder.:0:0:0 readout.:0:0:0	-	0
 run	W	1	0	-	-	rise	recorder.run:0:0:0 readout.run:0:0:0	-	0
 scan	W	1	0	-	-	row	recorder.scan:0:0:0 readout.scan:0:0:0 xy.scan:0:0:0	-	0

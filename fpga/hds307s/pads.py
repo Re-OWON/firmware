@@ -6,7 +6,8 @@ from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, IOB
 from amaranth.hdl import Signal
 from amaranth.lib.cdc import FFSynchronizer
 
-from .multiboot import REG_SLEEP, MultibootTrigger, SleepBits
+from .iface import unpack
+from .multiboot import MultibootTrigger
 from . import regmap_v3
 
 # ADC data pads (IDDR on the capture clock) by core input bit: CH1 (`adc.a`, fifo_a) = adc_d8..d15, CH2 (`adc.b`, fifo_b) =
@@ -92,14 +93,12 @@ class Pads(Elaboratable):
                                           i_d1=d1, i_d0=d0, i_rst=0)
             m.d.comb += p[pin].eq(n(pin + "_ddr"))
 
-        # sleep (0xB9, SleepBits, caps sleep): each bit synchronised into the clock of the pads it holds low (adcpad /
-        # dacpad never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
-        sleep_present = regmap_v3.has_row(REG_SLEEP, core.caps)
+        # sleep (settings row 0xB9, power-up 0 = awake): each bit synchronised into the clock of the pads it holds low
+        # (adcpad / dacpad never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
+        sleep = unpack(core.top_settings.sleep, "sleep")
         adc_asleep, dac_asleep = Signal(name="adc_asleep"), Signal(name="dac_asleep")
-        if sleep_present:
-            m.submodules.u_sleep = slp = SleepBits()
-            m.submodules.adc_sleep_sync = FFSynchronizer(slp.adc, adc_asleep, o_domain="adcpad")
-            m.submodules.dac_sleep_sync = FFSynchronizer(slp.dac, dac_asleep, o_domain="dacpad")
+        m.submodules.adc_sleep_sync = FFSynchronizer(sleep.sleep_adc, adc_asleep, o_domain="adcpad")
+        m.submodules.dac_sleep_sync = FFSynchronizer(sleep.sleep_dac, dac_asleep, o_domain="dacpad")
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
         m.submodules.adc_clk0_inv_sync = FFSynchronizer(core.board.adc_clk0_inv, adc_clk0_inv, o_domain="adcpad")
@@ -161,11 +160,9 @@ class Pads(Elaboratable):
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
                 p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=x.d_oe)
 
-        # ---- registers clocked by the write strobe (multiboot.py): reload trigger 0xBE, sleep bits 0xB9
+        # ---- reload trigger 0xBE, clocked by the write strobe (multiboot.py)
         m.domains += ClockDomain("nwe", local=True, reset_less=True)
         m.d.comb += ClockSignal("nwe").eq(p["exmc_nwe"])
         m.submodules.u_mboot = mb = MultibootTrigger()
         m.d.comb += [mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"]), mb.d_in.eq(d_in)]
-        if sleep_present:
-            m.d.comb += [slp.write.eq((addr == REG_SLEEP) & ~p["exmc_ne0"]), slp.d_in.eq(d_in)]
         return m

@@ -30,7 +30,7 @@ PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture, C2 DAC (all 1
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
 # Clocks that come from a bus pin: (pin, shortest period in ns). exmc_nwe = the write strobe, clock of the reload trigger
-# and the sleep bits (multiboot.py). The fastest
+# (multiboot.py). The fastest
 # write timing in use is 5 + 6 bus clocks of 8.333 ns (verify/chip/tb_chip.v wr; the firmware's own is slower). The period only checks paths between these registers. Not covered by it, to be read from the
 # routed design (exmc_nwe pad -> clock pin against the data, address and NE0 pads -> D / CE pins): address and data are
 # valid >= 41.7 ns before the rising edge (setup) and stay 8.3 ns after it (hold), so

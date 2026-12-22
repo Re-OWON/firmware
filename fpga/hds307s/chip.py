@@ -1,7 +1,7 @@
 # Chip top hds307s_fpga (docs/43): what place and route builds into the bitstream. One top-level port per chip pin
 # (pins.py), named as the pin. Four parts side by side:
 #   u_clocks    PLLs, global clock buffers, capture phase stepper (clocks.py, clock_table.py)
-#   u_pads      pad registers, pin order, external bus pads, sleep bits and reload trigger (pads.py, multiboot.py)
+#   u_pads      pad registers, pin order, external bus pads, sleep gates and reload trigger (pads.py, multiboot.py)
 #   u_core      the oscilloscope itself (top.py), the same in every image
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
 # Chip(spec): the image (top.ImageSpec, built by emit.py). The unit image also gets the pull-probe input pins (probe.py).

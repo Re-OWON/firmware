@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hold at the registers clocked by the write strobe pad exmc_nwe (reload trigger, sleep bits) on a routed design.
+"""Hold at the registers clocked by the write strobe pad exmc_nwe (the reload trigger) on a routed design.
 Per register input: slowest path pad exmc_nwe -> clock pin, plus the hold time of the input, minus the fastest path from any
 other pad to that input. The bus master keeps data, address and NE0 at least that long after the rise of NWE.
     python3 fpga/verify/chip/nwe_hold.py NETLIST.v dec.sdf [LIMIT_NS]      (default 4.0; flow_seed.sh writes both files)

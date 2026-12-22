@@ -118,8 +118,7 @@ class Row:
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
         self.word = self.settings[0].word if self.settings else 0
-        self.stream = self.kind in "TP" or (self.kind == "W" and not self.settings
-                                            and any(s.block != "pads" for s in self.sinks))
+        self.stream = self.kind in "TP" or (self.kind == "W" and not self.settings)
 
 
 # ---- register model ----------------------------------------------------------------------------------------------------

@@ -85,8 +85,8 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
 ## 6. Settings, commands, write streams (mechanism C) - facade -> blocks
 - **Write capture:** EXMC strobes are 2-FF synchronised into `core` and filtered (two equal samples); address/data are
   sampled 32-40 ns after NWE falls, on the edge that raises the write event `wr` (addr 8, data 16). Two events are at least
-  `iface.WRITE_GAP_MIN` = 10 clocks apart (docs/41 §2). 0xBE (reload trigger) and 0xB9 (sleep) are flip-flops in the pad layer
-  clocked by the rising edge of NWE (`multiboot.py`), so they work while every PLL is down or a clock pad is held low.
+  `iface.WRITE_GAP_MIN` = 10 clocks apart (docs/41 §2). 0xBE (reload trigger) is made of flip-flops in the pad layer
+  clocked by the rising edge of NWE (`multiboot.py`), so it works while every PLL is down.
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
 - **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a

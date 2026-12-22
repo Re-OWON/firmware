@@ -52,9 +52,9 @@ reload trigger.
 - Pad-side domains are local: `ps` (PLL0 start and the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
   pulse synchroniser, `cap_phase` is static by then), `lcdpad` (the lcd_18 counter), `dacpad` and `adcpad` (the clocks of
   the DAC and ADC pads; every control bit crosses into them through a 2-flip-flop synchroniser, `FFSynchronizer`).
-- 0xB9 sleep (caps bit 1): flip-flops clocked by the write strobe NWE (multiboot.py SleepBits, like the 0xBE reload
-  trigger), so a write works with every PLL stopped; bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a
-  write of 0 restores both. The internal clocks keep running. Core clock stop is not built (no global-buffer CE timing /
+- 0xB9 sleep (caps bit 1): a settings register of the facade, power-up 0 = awake (`top_settings.sleep`; pads.py synchronises
+  each bit into `adcpad` / `dacpad`); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores
+  both. The internal clocks keep running, `core` included, so the write that wakes is always taken. Core clock stop is not built (no global-buffer CE timing /
   sim model in the toolchain).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers
   (image ID, ready, lock lost, the facade, the test bank).

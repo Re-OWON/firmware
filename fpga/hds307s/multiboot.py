@@ -1,15 +1,11 @@
-# Registers written by the external bus itself: the reload trigger (register 0xBE, docs/18) and the sleep bits (register
-# 0xB9). They are flip-flops clocked by the rising edge of the write strobe NWE (domain `nwe`, made in pads.py from the
-# pad exmc_nwe), so they work with every PLL stopped. Used by pads.py.
+# The register written by the external bus itself: the reload trigger (register 0xBE, docs/18). Its flip-flops are clocked
+# by the rising edge of the write strobe NWE (domain `nwe`, made in pads.py from the pad exmc_nwe), so it works with every
+# PLL stopped. Used by pads.py.
 # Timing at the pads (mcu/fw/src/fpga_bus.rs): address, NE0 and data are stable before the rising edge of NWE and stay
 # for one bus clock (8.3 ns) after it. The clock constraint of the strobe is in clock_table.py (BUS_CLOCKS).
 from amaranth.hdl import Const, Elaboratable, Instance, Module, Signal
 
 from . import regmap_v3
-
-REG_SLEEP = regmap_v3.ADDR["sleep"]                  # written here, not in the facade (regmap_v3.PAD_WRITES; caps sleep)
-SLEEP_FIELDS = {f: lsb for f, lsb, _ in regmap_v3.FIELDS[REG_SLEEP]}
-assert set(regmap_v3.PAD_WRITES) == {REG_SLEEP} and set(SLEEP_FIELDS) == {"sleep_adc", "sleep_dac"}
 
 
 class MultibootTrigger(Elaboratable):
@@ -52,23 +48,4 @@ class MultibootTrigger(Elaboratable):
         m.d.comb += self.address.eq(slot.replicate(8) & address_b)
         m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),
                                       i_rebootn=self.rebootn, i_dynamic_addr=self.address)
-        return m
-
-
-class SleepBits(Elaboratable):
-    """The sleep row 0xB9 (caps sleep), power-up 0 = awake. pads.py synchronises each bit into the clock of the pads it
-    holds low. Bit 2 (core clock stop) is not built: neither the timing analysis nor the simulation models the clock
-    enable of a global buffer (EG_PHY_CSB)."""
-
-    def __init__(self):
-        self.write = Signal(name="sleep_write")  # the address is 0xB9 and NE0 is low
-        self.d_in = Signal(16)                   # bus data, MCU bit order
-        self.adc = Signal(name="sleep_adc")      # ADC clock pads low
-        self.dac = Signal(name="sleep_dac")      # DAC clock pad low
-
-    def elaborate(self, platform):
-        m = Module()
-        with m.If(self.write):
-            m.d.nwe += [self.adc.eq(self.d_in[SLEEP_FIELDS["sleep_adc"]]),
-                        self.dac.eq(self.d_in[SLEEP_FIELDS["sleep_dac"]])]
         return m
