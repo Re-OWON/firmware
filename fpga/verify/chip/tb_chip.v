@@ -48,6 +48,10 @@ module tb;
   assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0;
+  realtime t_release = 411000;                       // the reset generator releases all domains (tb_reset.vh)
+`ifndef NETLIST
+  always @(posedge dut.u_clocks.running) t_release = $realtime;
+`endif
   always @(posedge lcd_18) t_on = $realtime;
   `define B13 bus[14]
   `define B14 bus[13]
@@ -383,7 +387,7 @@ module tb;
 `endif
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
-    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
+    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after the reset release");   // low ~1000 pixel clocks (154 us), then high
     #440000;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
@@ -637,9 +641,9 @@ module tb;
 `endif
 `endif
 `endif
-    while (lcd_18 !== 1'b1 && $realtime < 400000) #1000;
-    $display("INFO lcd_18 on at %0t (power-up preset)", t_on);
-    chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
+    while (lcd_18 !== 1'b1 && $realtime < t_release + 250000) #1000;
+    $display("INFO lcd_18 on at %0t, reset release at %0t", t_on, t_release);
+    chk(lcd_18 === 1'b1 && t_on - t_release > 150000 && t_on - t_release < 160000, "lcd_18 on 1000 px after the reset release");
 `ifndef NETLIST
     // Reload trigger under data bus transients: each slot after the other one, early and late in the write
     wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;     // select slot B
