@@ -10,7 +10,7 @@ _fork_col() {   # $1 = key column, $2 = key value, $3 = wanted column
   awk -F'\t' -v kc="$1" -v kv="$2" -v wc="$3" '
     /^#/ || !NF { next }
     !hdr { for (i = 1; i <= NF; i++) h[$i] = i; hdr = 1; next }
-    $(h[kc]) == kv { print $(h[wc]); found = 1; exit }
+    $(h[kc]) == kv { if (!(wc in h)) { print "fork.sh: no column " wc " in " FILENAME > "/dev/stderr"; exit }; print $(h[wc]); found = 1; exit }
     END { exit !found }' "$FORKS_TSV"
 }
 fork_get() { _fork_col fork "$1" "$2"; }
