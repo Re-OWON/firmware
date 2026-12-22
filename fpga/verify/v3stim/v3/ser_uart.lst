@@ -1,5 +1,5 @@
 # v3stim ser_uart (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 1975
+# trig_sample 2000
 # ser uart period 1085 frame 10 want a7
 # ser stim a6 27 a7
 W 80 0000
@@ -2087,12 +2087,10 @@ W 20 0031
 W 21 0000
 W 22 0000
 W 23 0000
-W 1a 0fa0
-W 1b 0000
-W 16 07df
-W 17 0000
-W 18 07e1
-W 19 0000
+W 1a 0000
+W 1b 0001
+W 16 07d0
+W 18 07cf
 W 53 0000
 W 35 0000
 W 36 fff4
@@ -2114,9 +2112,6 @@ W 46 0000
 W 47 0000
 W 48 0209
 W 3f 0006
-W 51 000a
-W 50 01db
-W 52 0258
 W d1 0000
 W d2 0400
 W d3 0000
@@ -2129,7 +2124,7 @@ W 14 0000
 W 12 0001
 W 15 0000
 W 10 0000
-W 51 0001
-W 50 0000
+W 51 0000
+W 50 f830
 W 52 0fa0
 T 4000
