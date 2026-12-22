@@ -1,4 +1,4 @@
-//! Host tests of the data log writer (log::LogWriter) on the RAM drive (the unit's SPI0 dump): every image is checked
+//! Host tests of the data log writer (log::LogWriter) on the RAM drive (testdata/drive.rs): every image is checked
 //! by fsck.fat -n (dosfstools) after start, after each flush, after stop, and after a cut at every write step (the
 //! drive's write sequence recorded, the image rebuilt from each prefix of it); the file read back with mtools.
 extern crate std;
@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{format, println, string::String, vec, vec::Vec};
 
-/// Partition 0 of the dump (fat tests: Volume.base 0x3F000).
+/// Partition 0 of the drive (fat tests: Volume.base 0x3F000).
 const VOL: usize = 0x3F000;
 
 /// The RAM drive with every sector write recorded (address, bytes) in order.

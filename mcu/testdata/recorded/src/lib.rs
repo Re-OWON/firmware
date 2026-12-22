@@ -13,12 +13,33 @@ const AUTHORS_TREE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../toolch
 
 #[proc_macro_attribute]
 pub fn recorded(files: TokenStream, test: TokenStream) -> TokenStream {
-    let files = files.to_string().replace('"', "");
-    assert!(!files.is_empty(), "#[recorded(\"FILE\", ..)]: name the files the test needs");
-    if Path::new(AUTHORS_TREE).exists() {
-        return test;
-    }
-    let mut out: TokenStream = format!("#[ignore = \"needs {files}, not published\"]").parse().expect("attribute");
+    let Some(attr) = ignore_attr(&files.to_string(), Path::new(AUTHORS_TREE).exists()) else { return test };
+    let mut out: TokenStream = attr.parse().expect("attribute");
     out.extend(test);
     out
+}
+
+/// The attribute a test on `files` (the macro's argument text) gets: none in the authors' tree.
+fn ignore_attr(files: &str, authors_tree: bool) -> Option<String> {
+    let files = files.replace('"', "");
+    assert!(!files.is_empty(), "#[recorded(\"FILE\", ..)]: name the files the test needs");
+    (!authors_tree).then(|| format!("#[ignore = \"needs {files}, not published\"]"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ignore_attr;
+
+    #[test]
+    fn runs_in_the_authors_tree_and_is_ignored_in_the_published_one() {
+        let files = r#""testdata/a.txt", "testdata/b.bin""#;
+        assert_eq!(ignore_attr(files, true), None);
+        assert_eq!(ignore_attr(files, false).unwrap(), r#"#[ignore = "needs testdata/a.txt, testdata/b.bin, not published"]"#);
+    }
+
+    #[test]
+    #[should_panic(expected = "name the files")]
+    fn an_attribute_without_a_file_does_not_compile() {
+        ignore_attr("", true);
+    }
 }

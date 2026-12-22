@@ -1,4 +1,4 @@
-//! Host tests of the CSV save on the FileSave skeleton: a RAM drive (the unit's SPI0 dump, fat::Disk) whose lends a
+//! Host tests of the CSV save on the FileSave skeleton: a RAM drive (testdata/drive.rs, fat::Disk) whose lends a
 //! test refuses (Busy) / denies (no drive), and the fpga-model take (fpga_model::Take: CMD_TAKE claims the held record
 //! at once, STATUS TAKE_READY, FIFO_A / FIFO_B pop the lane codes).
 extern crate std;
@@ -87,7 +87,7 @@ fn file(d: &mut Ram, name: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The name removed from the image (an old export from the dump), so a test starts without it.
+/// The name removed from the image, so a test starts without it.
 fn without(d: &mut Ram, name: &str) {
     let v = Volume::mount(d).unwrap();
     let mut s = [0u8; fat::SECTOR];
@@ -142,7 +142,7 @@ fn text(csv: &fpgamap::csv::Csv) -> Vec<u8> {
 const VOL: usize = 0x3F000;
 static TMP: AtomicU32 = AtomicU32::new(0);
 
-/// fsck.fat -n of the volume inside the dump image.
+/// fsck.fat -n of the volume inside the drive image.
 fn fsck_clean(what: &str, d: &Ram) {
     let p = std::env::temp_dir().join(std::format!("files_gaps_{}_{}.img", std::process::id(), TMP.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&p, &d.d[VOL..]).unwrap();

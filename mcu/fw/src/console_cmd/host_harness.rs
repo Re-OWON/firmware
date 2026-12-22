@@ -1,6 +1,6 @@
 //! FWHOST host test harness of
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
-//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (a dump of the unit's SPI0 drive, not published; spi_flash.rs
+//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
 //! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key never pressed (gpio.rs), the
 //! USB classes built on a USBD block with no host attached (usb.rs `HostUsbd`, never polled); the other drivers of `Hw`
 //! are built without a register write (their `host` constructors) and their passes are not built in the host test

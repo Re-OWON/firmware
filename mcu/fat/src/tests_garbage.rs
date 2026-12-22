@@ -1,6 +1,6 @@
-//! Mount + directory walk + lookup + file read on byte-mutated copies of the device dump
-//! (not published); never a panic, every library call reads a bounded number of times (a corrupt chain,
-//! a self-linked directory, a host-written BPB must not hang the boot). The dump is mutated in place and restored
+//! Mount + directory walk + lookup + file read on byte-mutated copies of the made-up drive image
+//! (testdata/drive.rs); never a panic, every library call reads a bounded number of times (a corrupt chain,
+//! a self-linked directory, a host-written BPB must not hang the boot). The image is mutated in place and restored
 //! after each round (an undo log), 8 MB are not copied per round.
 use super::*;
 use crate::test_support::MemDisk;
@@ -69,7 +69,7 @@ fn walk(v: &Volume, d: &mut Counting, dir: Dir, depth: u32, budget: &mut u32) {
 fn garbage_mount_and_walk() {
     let image = crate::test_drive::drive();
     let mut d = Counting { m: MemDisk::new(image), reads: 0 };
-    let v0 = Volume::mount(&mut d).expect("the unmutated dump mounts");
+    let v0 = Volume::mount(&mut d).expect("the unmutated drive mounts");
     // The metadata of the volume (boot sectors, FAT, root, the first data clusters) takes most hits.
     let meta_end = (v0.data + 64 * SECTOR as u32) as usize;
     let len = d.m.d.len();

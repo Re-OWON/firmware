@@ -421,7 +421,7 @@ mod tests {
         assert_eq!((RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(), 5);
     }
 
-    /// Own-spec rows for the arithmetic the unit's record cannot exercise (TABLE.BIN has adc_ofs_lo = adc_ofs_hi = 1,
+    /// Own-spec rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi = 1,
     /// skew 0), computed by hand from the spec, not taken from the stock firmware:
     /// - trim t = c0 + ((|pos + 75| x (c8 - c0)) / 2) / 75 (truncating): c0 at pos -75, c8 at pos +75, the midpoint at 0;
     /// - CH1 solo: adc_ofs = [0, t]; CH2 solo: adc_ofs = [-t, 0];

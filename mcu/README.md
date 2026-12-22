@@ -144,7 +144,22 @@ whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` s
 
 Host tests (desktop):
 
-    cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw && cd ..
+    (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but two
+    (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p hds307s-fw)                      # the firmware's boot and loop
+    (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock)          # the second colour set
+    (cd mcu/host && cargo test)                                                                 # the PC renderer (own workspace)
+
+They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` on the PC, and no instrument.
+
+Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
+published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry
+`#[recorded("FILE")]` (`testdata/recorded`). In the authors' tree they run and fail when a file is missing. The checks that
+follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests, long
+searches and measurements, are ignored in every tree.) One left-out test can be run anywhere: make its 12 MB file
+with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
+
+    python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trig_s4_4_vectors.txt
+    (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p fpga-model replays_the_reference_vectors -- --ignored)
 
 Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;
 `/usr/bin/cargo` has no such target):
@@ -178,10 +193,20 @@ with `--slot B --unfreeze-b`.
 
 | file | what | read by |
 |---|---|---|
-| `reported.bin` | dump of the unit's SPI0 user drive (stock FAT12 drive) | `fat`, `settings` host tests |
-| `TABLE.BIN` | the stock calibration / settings working copy from that drive | `fat`, `scope-core` / `fpgamap` (`fe.rs`, `gen.rs`, `start.rs`, `selfcal.rs`) tests |
-| `calib_master.bin` | internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs` tests, `fpgamap/tests/unit_vectors.rs` `fe_unit_vectors` |
-| `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `fpgamap/src/gen.rs` test `arb_vs_stock` |
+| `record.rs` | made-up calibration record in the layout of the stock `SYSTEM/TABLE.BIN` | tests of `scope-core`, `fpgamap`, `fat`, `files`, `fw` |
+| `drive.rs` | made-up image of the 8 MB user drive with that record | tests of `fat`, `files`, `settings`, `fw` |
+| `garbage.rs` | random byte changes for the parsers | tests of `fat`, `files`, `console`, `scpi`, `usbtmc`, `scope-core` |
+| `arb_staircase*`, `mask_*`, `trig_s4_8_serial.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
+| `recorded/` | the attribute `#[recorded("FILE")]` for tests on the files below | all crates |
+| not published: | | |
+| `TABLE.BIN` | the calibration record of the authors' instrument (user drive) | recorded tests of `scope-core`, `fpgamap` |
+| `calib_master.bin` | the same, internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs`, `fpgamap/tests/unit_vectors.rs` |
+| `reported.bin` | dump of the user drive | no test any more |
+| `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
+| `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `scope-core/src/gen.rs` `arb_vs_stock` |
+| `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
+| `trig_s4_4_vectors.txt` | trigger vectors of the reference model (12 MB) | `fpga-model` |
+
 Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
 Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from test generators of the authors' toolchain (own design, not published; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted).
 Stock-derived data (`awgu/`) came from emulating the stock firmware; the front-end emulator generators are

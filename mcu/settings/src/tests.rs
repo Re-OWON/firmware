@@ -1,5 +1,5 @@
 //! Host tests: record codec, A/B newest-wins, power cut during a save = the old copy loads, host change over USB,
-//! file creation on the unit's SPI0 dump and on a mkfs.fat superfloppy (fsck.fat -n clean, mtools read-back).
+//! file creation on the made-up drive image (testdata/drive.rs) and on a mkfs.fat superfloppy (fsck.fat -n clean, mtools read-back).
 use super::*;
 use fat::Disk;
 use std::process::Command;
@@ -29,7 +29,7 @@ fn get_cal(b: &Sector) -> Option<Correction> {
     super::get_cal(b, MASTER)
 }
 
-fn dump() -> Mem {
+fn drive() -> Mem {
     Mem::new(crate::test_drive::drive())
 }
 
@@ -159,10 +159,10 @@ fn newer_wraps() {
     assert!(newer(0, u32::MAX) && newer(3, 0xFFFF_FFF0));
 }
 
-/// Create on the device drive dump (stock SYSTEM directory, TABLE.BIN untouched), alternate A/B, reopen = newest.
+/// Create on the drive image (SYSTEM directory, TABLE.BIN untouched), alternate A/B, reopen = newest.
 #[test]
 fn create_save_reopen_on_the_unit_drive() {
-    let mut m = dump();
+    let mut m = drive();
     let table0 = mtype("t0", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
     let mut buf = [0u8; SECTOR];
     assert_eq!(open_(&mut m, &mut buf, false).unwrap_err(), Error::Fat(fat::Error::NotFound));
@@ -276,7 +276,7 @@ fn reset_actions() {
 /// A record that a load would reject (timebase index out of range) is never written.
 #[test]
 fn save_refuses_an_invalid_record() {
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut bad = saved(1);
@@ -291,7 +291,7 @@ fn save_refuses_an_invalid_record() {
 /// cluster still holds the stale entry) a save writes nothing anywhere.
 #[test]
 fn quick_format_save_writes_nothing() {
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Keep).unwrap();
@@ -311,7 +311,7 @@ fn quick_format_save_writes_nothing() {
 /// above the highest seq on the drive (into the older copy), so it wins at the next load.
 #[test]
 fn host_replace_continues_from_the_highest_seq() {
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Keep).unwrap();
@@ -343,7 +343,7 @@ fn host_replace_continues_from_the_highest_seq() {
 
 #[test]
 fn selfcal_block_survives_version_change_and_factory() {
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
@@ -475,7 +475,7 @@ fn selfcal_is_bound_to_its_master() {
 
     // through the Store: a file saved on this unit loads here and not under another master; the foreign open keeps
     // the record
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
     let (mut st, _) = Store::open(&mut m, &mut buf, true, master, &mut out).unwrap();
@@ -493,7 +493,7 @@ fn selfcal_is_bound_to_its_master() {
 fn gen_zero_block_saved_loaded_and_kept() {
     // Generator zero trim: a trim-only change is written, loads back, survives a factory reset and a version change; a torn
     // block reads as None and does not touch the self-cal block.
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
@@ -525,7 +525,7 @@ fn gen_zero_block_saved_loaded_and_kept() {
 fn cap_phase_block_saved_loaded_and_kept() {
     // Capture phase: a phase-only change is written, loads back, survives a factory reset and a version
     // change (header torn); a torn block reads as None and touches neither the self-cal nor the gen zero block.
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
@@ -592,7 +592,7 @@ fn cap_phase_kind_mismatch_scans() {
 /// start() scans. The id-only rule read that block as the stored phase of image KEY.image.
 #[test]
 fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(3);
@@ -769,7 +769,7 @@ mod nref_store {
     /// empty); save R1 and R4, reload after a reopen; fsck clean, mtools reads the file, the stock file untouched.
     #[test]
     fn save_reload_on_the_unit_drive() {
-        let mut m = dump();
+        let mut m = drive();
         let table0 = mtype("rt0", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
         let mut buf = [0u8; SECTOR];
         assert_eq!(RefStore::open(&mut m, &mut buf, false).unwrap_err(), Error::Fat(fat::Error::NotFound));
@@ -852,7 +852,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
         menu[..M].copy_from_slice(&s.menu);
         State { setup: s.setup, menu, measures: s.measures }
     }
-    let mut m = dump();
+    let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))).unwrap());

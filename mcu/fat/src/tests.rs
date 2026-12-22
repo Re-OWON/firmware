@@ -1,6 +1,5 @@
-//! Host tests on an SPI0 flash dump of the device's drive (not published; as the stock firmware formatted
-//! it) and on mkfs.fat images; every
-//! written image is checked by fsck.fat -n and read back with mtools (an independent FAT implementation).
+//! Host tests on a made-up image of the user drive (testdata/drive.rs, laid out as the stock firmware formats it) and on
+//! mkfs.fat images; every written image is checked by fsck.fat -n and read back with mtools (an independent FAT implementation).
 use super::*;
 use std::process::Command;
 
@@ -8,7 +7,7 @@ use crate::test_drive::record::TABLE;
 
 use crate::test_support::MemDisk as Mem;
 
-fn dump() -> Mem {
+fn drive() -> Mem {
     Mem::new(crate::test_drive::drive())
 }
 
@@ -46,7 +45,7 @@ fn pattern(seed: u8) -> Sector {
 
 #[test]
 fn mounts_the_unit_drive() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     assert_eq!(
         v,
@@ -67,12 +66,12 @@ fn mounts_the_unit_drive() {
     assert_eq!(v.lookup(&mut m, "SYSTEM/TABLE.BIN/X"), Err(Error::NotADirectory));
     assert_eq!(v.lookup(&mut m, "SYSTEM/a long name.bin"), Err(Error::BadName));
     assert!(m.writes.is_empty());
-    fsck_clean("dump", &m.d[0x3F000..]);
+    fsck_clean("drive", &m.d[0x3F000..]);
 }
 
 #[test]
 fn create_and_rewrite_on_the_unit_drive() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let e = v.create(&mut m, &mut buf, "SYSTEM", "nsetup.bin", 2).unwrap();
@@ -98,7 +97,7 @@ fn create_and_rewrite_on_the_unit_drive() {
 
 #[test]
 fn rewrite_refuses_a_changed_entry() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let e = v.create(&mut m, &mut buf, "SYSTEM", "NSETUP.BIN", 2).unwrap();
@@ -133,7 +132,7 @@ fn rewrite_refuses_a_changed_entry() {
 /// cluster with the stale entry; a rewrite through the old Entry must write nothing.
 #[test]
 fn rewrite_refuses_after_a_quick_format() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let e = v.create(&mut m, &mut buf, "SYSTEM", "NSETUP.BIN", 2).unwrap();
@@ -160,7 +159,7 @@ fn rewrite_refuses_after_a_quick_format() {
 /// A full directory cluster linked to itself (no 0x00 end marker) ends the walk.
 #[test]
 fn self_linked_directory_is_bounded() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let d = v.mkdir(&mut m, &mut buf, "", "LOOP").unwrap();
@@ -203,7 +202,7 @@ fn self_linked_directory_is_bounded() {
 /// A partition start past 4 GB is no volume (no wrapped address).
 #[test]
 fn partition_past_4gb_is_no_volume() {
-    let mut m = dump();
+    let mut m = drive();
     m.d[446 + 8..446 + 12].copy_from_slice(&0x0010_0000u32.to_le_bytes());
     assert_eq!(Volume::mount(&mut m), Err(Error::NoVolume));
 }
@@ -247,7 +246,7 @@ fn superfloppy_mkdir_create_fsck_clean() {
 
 #[test]
 fn rejects_other_geometries_and_names() {
-    let mut m = dump();
+    let mut m = drive();
     m.d[0x3F000 + 11..0x3F000 + 13].copy_from_slice(&512u16.to_le_bytes());
     assert_eq!(Volume::mount(&mut m), Err(Error::Unsupported));
     let mut blank = Mem::new(vec![0xFF; 0x10000]);
@@ -267,7 +266,7 @@ fn rejects_other_geometries_and_names() {
 #[test]
 fn create_len_sizes_the_file_in_bytes_in_the_root() {
     // Screenshot file: IMAGEn.BMP = 153,666 B -> 38 clusters, size field exact, last cluster writable, fsck clean.
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let e = v.create_len(&mut m, &mut buf, "", "image1.bmp", 153_666).unwrap();
@@ -283,7 +282,7 @@ fn create_len_sizes_the_file_in_bytes_in_the_root() {
 #[test]
 fn open_len_creates_a_missing_file_then_reuses_it() {
     // A missing IMAGEn.BMP must be created (lookup answers None), the second save reuses it.
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let (e, created) = v.open_len(&mut m, &mut buf, "IMAGE2.BMP", 153_666).unwrap();
@@ -308,7 +307,7 @@ fn open_len_creates_a_missing_file_then_reuses_it() {
 #[test]
 fn remove_frees_a_host_file_with_its_long_name() {
     // CSV export replace: a host-written waveform1.csv (long-name entry + 3 clusters) is removed fsck-clean, then recreated.
-    let mut m = dump();
+    let mut m = drive();
     let p = tmp("remove_in", &m.d[0x3F000..]);
     let src = std::env::temp_dir().join(format!("fat_test_{}_wave.csv", std::process::id()));
     std::fs::write(&src, vec![b'x'; 10_000]).unwrap();
@@ -339,7 +338,7 @@ fn remove_frees_a_host_file_with_its_long_name() {
 fn replace_len_reuses_the_chain_or_keeps_the_old_file_until_the_new_chain_is_in() {
     // CSV export replace: same cluster count = entry + chain reused (one directory-sector write, no FAT write); another
     // count = new chain first, entry repointed, old chain freed by free_chain (a later step); full drive = old file intact.
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let (e0, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
@@ -392,7 +391,7 @@ fn free_runs(m: &mut Mem, v: &Volume) -> (u32, u32) {
 /// contiguous first-fit: the export needs one free run).
 #[test]
 fn replace_len_without_room_for_a_k32_export_writes_nothing() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let len = 460_000u32;
@@ -416,7 +415,7 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     };
     // (a) fewer free clusters than the file needs
     let (total, longest) = free_runs(&mut m, &v);
-    assert_eq!(total, longest, "the dump's free space is one run");
+    assert_eq!(total, longest, "the drive's free space is one run");
     v.create(&mut m, &mut buf, "", "FILL.BIN", total - (need - 1)).unwrap();
     assert_eq!(free_runs(&mut m, &v), (need - 1, need - 1));
     refuse(&mut m, "fewer free clusters");
@@ -444,7 +443,7 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
 /// written.
 #[test]
 fn abort_with_refused_lend_leaves_no_file() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let (free0, _) = free_runs(&mut m, &v);
@@ -515,7 +514,7 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
     assert!(!text.contains("Dirty bit") && !text.contains("differ") && !text.contains("Bad") && !text.contains("lost cluster chain"), "fsck.fat {name}: {text}");
 }
 
-/// The fw save path replayed on the stock dump image with
+/// The fw save path replayed on the drive image with
 /// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
 /// when old >= 2, Step::Write = `write_cluster` per cluster, abort = `Partial::remove` (Write: old = 0; Free: the old chain).
 /// WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV
@@ -523,12 +522,12 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
 /// = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
 #[test]
 fn replay_fw_save_path_fsck_clean() {
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let cl = |len: u32| len.div_ceil(SECTOR as u32);
     let (free0, _) = free_runs(&mut m, &v);
-    // IMAGE1.BMP: created here when the dump lacks it
+    // IMAGE1.BMP: created here when the drive lacks it
     if v.lookup(&mut m, "IMAGE1.BMP") == Ok(None) {
         let e = v.create_len(&mut m, &mut buf, "", "IMAGE1.BMP", 153_666).unwrap();
         for i in 0..cl(153_666) {
@@ -604,7 +603,7 @@ fn log_file_helpers() {
     for s in ["LOG1.CSV", "A.B", "NOEXT", "ABCDEFGH.XYZ"] {
         assert_eq!(name83_text(&name83(s).unwrap(), &mut t), s);
     }
-    let mut m = dump();
+    let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let (_, run) = v.largest_free_run(&mut m, &mut buf).unwrap();
