@@ -98,7 +98,9 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   segment_table segments(.clk(clk), .rst(1'b0), .access__rd_ring(rd_ring), .access__rd_extent(rd_extent),
     .progress__busy(busy), .progress__live(busy & ~ended), .progress__ended(ended), .progress__extent(number),
     .progress__event(1'b0), .finish(finish), .ring(ring), .seg_sel(4'd0), .seg_count(seg_count), .seg_time(seg_time));
-  // PORT_RULES: instance of fpga/verify/recorder/port_rules.v on the ports of this module goes here
+  wire [31:0] rule_errors;
+  port_rules rules(.clk(clk), .rst(1'b0), .start(start), .drop(drop), .finish(finish), .ring(ring), .mode(mode), .busy(busy),
+    .ended(ended), .extent(number), .errors(rule_errors));
 
   integer i, r, take_at, restart_at;            // r = the reader of the row, clocks from `finish` to its events
   task check(input good, input [8*32-1:0] name);
@@ -195,6 +197,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
           for (restart_at = -4; restart_at <= 4; restart_at = restart_at + 1)
             take_finish_restart;
     overwritten_newest;
+    check(rule_errors === 0, "port rules");
     finished = 1;
   end
 endmodule

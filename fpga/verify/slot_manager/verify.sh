@@ -29,7 +29,7 @@ for row in $ROWS; do for f in "$O/model/$row".*.vec; do
 done; done
 printf '`define FILES %d\n`define VECTORS "%s"\n' "$N" "$ABS/$O/full" > "$O/full/vectors.vh"
 dut() { (cd "$2" && $PY -m hds307s.emit slot_manager "$ABS/$3" && $PY -m hds307s.emit segment_table "$ABS/$3"); }
-sim() { run_tb $V/tb_$B.v "$3" "$2/slot_manager.v $2/segment_table.v" "-I $2"; }
+sim() { run_tb $V/tb_$B.v "$3" "$2/slot_manager.v $2/segment_table.v fpga/verify/recorder/port_rules.v" "-I $2"; }
 dut main fpga $O/full
 good main; SOK=$OK; SBAD=$BAD
 damages

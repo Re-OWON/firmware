@@ -1,4 +1,4 @@
 # number of checks a full undamaged run makes (variant TAB number)
 # 193278 clocks of the vectors (port_commands 74606, port_restart 38668, port_random_0 to 3 80004) x 17 outputs
-# + 324 orders of take, finish and restart x 4 + 4 of the overwritten newest
-main	3287026
+# + 324 orders of take, finish and restart x 4 + 4 of the overwritten newest + 1 port rules
+main	3287027
