@@ -45,7 +45,8 @@ class Model:
     def __init__(self, ev=EV):
         self.ev = ev
         # restart beat of the last write = the first beat judged by the new settings alone. It and the beats before it
-        # back to the one that entered in the clock before the write are no event; a time counts only from a later beat
+        # back to the one that entered in the clock before the write are no event; a time counts only from a later beat,
+        # but for the timeout of a line that is idle at the restart beat: from that beat
         self.chg = -1
         self.last_s = None              # the settings of the last clock entry; another object = a write
         # settings of the clock entries; before the first one no type is set
@@ -58,7 +59,8 @@ class Model:
         self.zone = "M"                 # zone of the last sample (power-up: mid)
         self.last_ec = NEVER            # beat of the last hysteresis change
         self.last_zc = NEVER            # beat of the last zone change
-        self.pend = 0                   # timeout pending: idle since an edge to idle, not yet delivered (type 2)
+        self.pend = 0                   # timeout pending: an idle stay runs, its timeout not yet delivered (type 2)
+        self.stay = NEVER               # beat the idle stay began with: an edge to idle, or the restart beat on an idle line
         self.q = []                     # per beat: (qualified, lane, idle stay of a due timeout or None)
         self.fired = self.arm_q = self.force = 0
         self.last_real = None           # (clock, holdoff) of the last real (not forced) event
@@ -86,9 +88,9 @@ class Model:
         def ok(e):
             return e < lim_t if lt else e > lim_t
         use_zc = ty in (3, 4)                  # the type's timer restarts at a zone change, else at an edge
-        # timeout: once per idle stay, more than T beats after the edge to idle, no edge in this beat; type 2 (level rule):
+        # timeout: once per idle stay, more than T beats after the stay began, no edge in this beat; type 2 (level rule):
         # every such beat qualifies until step() consumes the stay (a real fire of one of its beats), tagged by the
-        # stay = the beat of its edge to idle
+        # stay = the beat it began with
         states, zones = [], []
         st, z = self.above, self.zone
         for x in xs:
@@ -96,13 +98,12 @@ class Model:
             states.append(st)
             zones.append(self.zone_of(x, hi, lo))
         any_ec = states[0] != self.above or states[1] != states[0]
-        last = self.last_zc if use_zc else self.last_ec
-        t_fire = self.pend and (b - last > T) and not any_ec
+        t_fire = self.pend and (b - self.stay > T) and not any_ec
         q = [False, False]
         stay = None
-        if ty == 2 and t_fire and fresh(last):
+        if ty == 2 and t_fire:
             q[0] = True
-            stay = last
+            stay = self.stay
         st_p, z_p = self.above, self.zone
         for i in (0, 1):
             st_i, z_i = states[i], zones[i]
@@ -127,7 +128,7 @@ class Model:
                 q[i] |= (self.inside and not ins_p) if fall else (ins_p and not self.inside)
             if ec:
                 self.last_ec = b
-                self.pend = 0 if on_i else 1
+                self.pend, self.stay = 0 if on_i else 1, b
             if zc:
                 self.last_zc = b
             # runt depth: rising x >= lo + RUNT_DEPTH, falling x <= hi - RUNT_DEPTH, judged in the mid zone (exact, no saturation)
@@ -136,10 +137,9 @@ class Model:
             elif z_i == "M" and ((xs[i] <= hi - RUNT_DEPTH) if fall else (xs[i] >= lo + RUNT_DEPTH)):
                 self.deep = True
             st_p, z_p = st_i, z_i
-        if not any_ec and t_fire and ty != 2:
-            self.pend = 0
         self.above, self.zone = states[1], zones[1]
-        if b <= self.chg:
+        if b <= self.chg:                       # the last of these beats is the restart beat
+            self.pend, self.stay = 0 if states[1] ^ fall else 1, b
             return (False, 1, None)
         return (q[0] or q[1], 0 if q[0] else 1, stay)
 
@@ -190,7 +190,7 @@ class Model:
         arm_rise = arm and not self.arm_q
         if t - self.ev - SETTLE in self.writes[-8:]:  # a write ends the holdoff, also when the next one follows at once
             self.last_real = None
-        hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1]
+        hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1] + 1
         real = qv and hold_ok
         fire = arm and (not self.fired or arm_rise) and (real or self.force)
         out = (0, 0, 0)
@@ -206,7 +206,7 @@ class Model:
                 for j in range(t - self.ev + 1, t + 1):
                     if self.q[j][2] in stays:
                         self.q[j] = (False, 1, None)
-                if self.last_ec in stays:
+                if self.stay in stays:
                     self.pend = 0
         elif arm_rise:
             self.fired = 0
@@ -849,10 +849,10 @@ def gen_directed(ev):
     # tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
     # the timeout fires once at the first armed clock, for the beat that is there then (34)
     tmo("tmo_late_arm", 0, [(12, 18)], [(23 + ev, 34 + ev)], 80, [34])
-    # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 41 beats later); arm
+    # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 42 beats later); arm
     # low for 2 clocks after that event (the re-arm, high otherwise); active 38..41, edge to idle at beat 42 -> due at
-    # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 70
-    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 70])
+    # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 71
+    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 71])
 
     # window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
     # = [-2, 2], 5 codes; mcu/scope-core acq.rs band_codes). Per vector one threshold X (hi or lo) is crossed 3 times
@@ -927,8 +927,8 @@ def cfg_change_vectors():
       '>' 50: B's first edge to idle at clock 10 (elapsed 64 > 50 from the stale start) must not qualify; the 2nd
       pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, beat 80.
     cfg_tmo (stale timeout, limit-only write): A = timeout T = 10, edge to idle at A clock 14, A ends at clock 19 idle
-      (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire;
-      the first event is the timeout of B's own stay: edge to idle at clock 16, due at beat 16 + 3 + 1 = 20.
+      (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire
+      (it would at beat 3); B's own stay begins with the restart beat 2, due at beat 2 + 3 + 1 = 6. Arm stays high: one event.
     cfg_ty (stale start, type-only write: the limit T - 1 = 9 stays): A = timeout T = 10, edge to active at A clock 6,
       active to A's end; B = pulse '>' 10: B's first edge to idle at clock 10 (elapsed 40 > 10 from the stale start)
       must not qualify; the 2nd pulse (active 20..39, edge to idle at 40, elapsed 20 > 10) = the one event, beat 40."""
@@ -945,7 +945,7 @@ def cfg_change_vectors():
         (dict(ta, time=3), clocks([-60] * 10 + [60] * 6 + [-60] * 40 + [-128] * 4, 1))
     ty_a, ty_b = (ta, clocks([-128] * 6 + [60] * 30, 0)), \
         (dict(ta, type=1), clocks([60] * 10 + [-60] * 10 + [60] * 20 + [-60] * 10 + [-128] * 4, 1))
-    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [20]),
+    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [6]),
             ("cfg_ty", ty_a, ty_b, [40])]
 
 
@@ -989,7 +989,7 @@ def directed_check(vecs):
 # "BAD group <number>" besides the "BAD ref type" line.
 G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
     G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE, G_SER_IDLE, G_WRITE_DC, G_WRITE_HOLDOFF, \
-    G_WRITE_I2C, G_SER_RANDOM = range(1, 23)
+    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE = range(1, 24)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
@@ -1084,8 +1084,9 @@ def literal_rows():
     for T in (10, 11):
         literal(out, G_TIMEOUT_ONCE, "timeout T %d, armed again two clocks after the event" % T, runs((I, 4), (A, 6), (I, 40)),
                 [(10 + T + 1, 0)], type=2, time=T)
-    # holdoff: an edge in every clock (slot 1): the next event comes H + 1 beats later (at least 2: arm must go low once)
-    for H, gap in ((0, 2), (1, 2), (2, 3), (3, 4), (17, 18), (300, 301), (5000, 5001)):
+    # holdoff: an edge in every clock (slot 1): the next event comes H + 2 beats later; H = 0 is no holdoff, as
+    # arm must go low once between two events
+    for H, gap in ((0, 2), (1, 3), (2, 4), (3, 5), (17, 19), (300, 302), (5000, 5002)):
         literal(out, G_HOLDOFF, "holdoff %d" % H, runs(((I, I), 8), ((I, A), 3 * gap + 1), ((I, I), 1)),
                 [(8 + n * gap, 1) for n in range(4)], single=1, holdoff=H, quiet=H)
     return out
@@ -1106,11 +1107,12 @@ def restart_rows():
     L, H = -60, 60
     for k in range(5):
         new = k > SETTLE
-        # the same values are written again: only a pulse / an idle stay / a frame that starts after the write counts
+        # the same values are written again: only a pulse / a frame that starts after the write counts.
+        # The line that is idle at the restart beat (k <= SETTLE) starts its time there
         t10 = dict(type=1, time=10)
         pair(G_RESTART, "restart, pulse starts at %d" % k, L, (t10, t10), runs((L, k), (H, 20), (L, 12)), [k + 20] * new)
         t10 = dict(type=2, time=10)
-        pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [k + 11] * new)
+        pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [max(k, SETTLE) + 11])
         ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))       # 2 samples: 8, 24
         pair(G_RESTART_SER, "restart, serial frame starts at %d" % k, H, (ser, ser), runs((H, k), (L, 44)), [k + 24] * new)
         # each setting changes at the same beat
@@ -1118,7 +1120,8 @@ def restart_rows():
         pair(G_APPLY, "level raised, peak at %d" % k, L, ({}, dict(hi1=50)), runs((L, k), (30, 1), (L, 16)), [])
         pair(G_APPLY, "source written, CH2 peak at %d" % k, L, ({}, dict(source=1)), runs((L, k), (H, 1), (L, 16)), [k] * new)
     # a write while armed on constant levels: the state changes by the write alone, that is no event and no time counts from
-    # it. The signal moves only at the end, with one real event of the new settings
+    # it, but for the timeout: the level write makes the line idle, so it fires T after the restart beat. The signal moves only
+    # at the end, with one real event of the new settings in all the other rows
     def on_dc(label, dc, new, body, events, **before):
         """levels: CH1 = dc, CH2 = -dc; body: levels of the new source after 20 beats of its constant level"""
         literal(out, G_WRITE_DC, label + ": before", runs((dc, 20)), [], arm_low=range(10), **before)
@@ -1132,7 +1135,7 @@ def restart_rows():
     on_dc("higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 8), (0, 8)), [8], slope=1)
     on_dc("window moved off a DC level", 0, dict(hi1=80, lo1=40), runs((60, 8), (0, 8)), [8], type=5)
     on_dc("window moved onto a DC level", 60, dict(hi1=90, lo1=30), runs((0, 8), (60, 8)), [8], type=5, slope=1)
-    on_dc("timeout, higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 4), (0, 20)), [4 + 11], type=2, time=10)
+    on_dc("timeout, higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 4), (0, 20)), [SETTLE + 11 - 20], type=2, time=10)
     on_dc("pulse, lower level on a DC level", 10, dict(hi1=5, lo1=-35), runs((-60, 8), (60, 8), (-60, 4)), [16], type=1, time=5)
     # a write ends a running holdoff: the first edge after the restart beat fires, and the new holdoff counts from there
     for label, new in (("holdoff rewritten while running", dict(holdoff=10)), ("the running holdoff written again", {}),
@@ -1164,6 +1167,27 @@ def restart_rows():
     # a bit time of 2^20 clocks counts as 2^20 - 1: no sample comes soon after the start
     long_bit = dict(type=6, time=1 << 20, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))
     pair(G_SER_LONG, "serial, bit time 2^20", H, (long_bit, long_bit), runs((H, 10), (L, 200)), [])
+    # timeout on a line that is idle at the write: it fires for beat SETTLE + T + 1, once per stay (armed again after it),
+    # and again after a second write. No event when the line is not idle at the restart beat; an edge ends the stay
+    I, A = -60, 60
+
+    def on_idle(label, body, events, writes=1, single=0, **settings):
+        s = dict(base, type=2, **settings)
+        literal(out, G_WRITE_IDLE, label + ": before", runs((body[0], 60)), [], arm_low=range(80), **s)
+        for n in range(writes):
+            low = [*range(EV), *(b + EV + 1 for b in events)]     # the old stay was due while unarmed: it is over at clock EV
+            out.append((dict(s), [dict(la=v, lb=v if single else 0, single=single, arm=int(i not in low), force=0)
+                                  for i, v in enumerate(body)] + [dict(la=body[-1], lb=body[-1] if single else 0, single=single, arm=0,
+                                                                                  force=0)] * 8,
+                        G_WRITE_IDLE, "%s, write %d" % (label, n + 1), [(b, 0, 0) for b in events]))
+    for T in (0, 2, 10, 40):
+        on_idle("timeout on a constant idle line fires T = %d after the write" % T, runs((I, T + 60)), [SETTLE + T + 1], writes=2, time=T)
+    on_idle("timeout on a constant idle line, falling slope", runs((A, 60)), [SETTLE + 11], slope=1, time=10)
+    on_idle("timeout on a constant idle line, SINGLE", runs((I, 60)), [SETTLE + 11], single=1, time=10)
+    on_idle("timeout, the line is not idle at the write", runs((A, 60)), [], writes=2, time=10)
+    on_idle("timeout, falling slope, the line is not idle at the write", runs((I, 60)), [], slope=1, time=10)
+    on_idle("timeout, the line leaves idle before the time is over", runs((I, SETTLE + 11), (A, 4), (I, 40)), [SETTLE + 11 + 4 + 11], time=10)
+    on_idle("timeout, idle from the write and once more after an edge", runs((I, 30), (A, 4), (I, 40)), [SETTLE + 11, 34 + 11], time=10)
     return out
 
 
@@ -1225,16 +1249,28 @@ def ser_random(rnd):
     """random serial vectors of every line and frame type: (kind, settings, clock entries). Frames with the pattern, with
     a wrong bit and with random bits, pauses around the K idle bits, bit times off by up to 1/8, short glitches, slow
     edges, frames cut off (also by the next vector = a settings write inside a frame, armed). The limits of trigser.py hold.
-    The expected events are those of the Model"""
+    The expected events are those of the Model. The settings of the firmware are drawn too: I2C with T = 0, SPI with
+    T = 125 and K = 8, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE (no clock line: no event).
+    Every clean matching frame that was built must be a hit of the Model (assert): its bits are the pattern, the frame is not
+    cut and the one before it is not, the idle before it is K + 2 bit times or more, no glitch or slow edge touches it or the
+    idle before it, and its last sample is inside the clocks of the vector"""
     out = []
-    for kind in ("async", "can", "pair", "i2c", "spi") * SER_RANDOM_EACH:
+    for n, kind in enumerate(("async", "can", "pair", "i2c", "spi") * SER_RANDOM_EACH):
         mode = {"i2c": 1, "spi": 2}.get(kind, 0)
         T = rnd.randint(4, 24) if kind == "spi" else rnd.choice([16, 17, rnd.randint(18, 30)])
         N = rnd.choice([rnd.randint(2, 12), rnd.randint(2, 12), rnd.randint(8, 24), rnd.randint(2, 64)])
         if kind == "pair":
             N = 2 * rnd.randint(4, 11)
-        slope, spi_falling, single = rnd.randint(0, 1), rnd.randint(0, 1), int(mode == 0 and rnd.random() < 0.4)
+        slope, spi_falling, single = rnd.randint(0, 1), rnd.randint(0, 1), int(rnd.random() < (0.4 if mode == 0 else 0.25))
         K = rnd.randint(int(kind == "spi"), 4)
+        single = single or n in (8, 9)                          # the second I2C and SPI vector: SINGLE
+        if kind == "i2c" and rnd.random() < 0.7:
+            T = 0                                               # the firmware writes T = 0 for I2C
+        if kind == "spi" and (n == 4 or rnd.random() < 0.25):
+            T, K, N = 125, 8, rnd.randint(2, 12)                # the firmware: 1 MHz SPI clock, K = 8
+        if n == 0:
+            T, K, N = 1085 + rnd.randint(0, 40), 1, rnd.randint(2, 8)   # one async vector at 115.2 kbaud
+        Tl = T or 16                                            # the pace of the line; an I2C line does not use T
         idle, steps = slope, 2 if single else 1                 # async: rest level; samples per clock
         bits = [rnd.randint(0, 1) for _ in range(N)]
         for i in {"async": (0,), "can": (0,), "pair": (0, N // 2)}.get(kind, ()):
@@ -1252,13 +1288,16 @@ def ser_random(rnd):
         def hold(d, c, clocks):
             line.extend([(d, c)] * max(1, int(clocks * steps)))
         jitter = rnd.choice([0, 0, 0, T // 16, T // 8])
+        frames = []                                             # (start, end of the last bit, clean so far) in samples
+        prev_end, prev_ok = 0, True
         cell = lambda: T + rnd.randint(-jitter, jitter) + rnd.choice([0, 0.5]) * (jitter > 0)
         rest = 1 - spi_falling if kind == "spi" and rnd.random() < 0.3 else spi_falling
-        hold(idle if mode == 0 else 1, rest if kind == "spi" else 1, (K + 8) * T)
-        length = rnd.randint(4, 8) * (N + 4) * steps * (10 if kind == "i2c" else T)
+        hold(idle if mode == 0 else 1, rest if kind == "spi" else 1, (K + 8) * Tl)
+        length = (rnd.randint(2, 3) if T >= 1000 else rnd.randint(4, 8)) * (N + 4) * steps * (10 if kind == "i2c" else T)
         while len(line) < length:
             b = list(bits)
             what = rnd.random()
+            start, intact = len(line), what >= 0.35
             if what < 0.2:
                 b[rnd.randrange(1, N)] ^= 1
             elif what < 0.35:
@@ -1267,42 +1306,78 @@ def ser_random(rnd):
                 b = can_stuff(b)[0]
             if rnd.random() < 0.15:
                 b = b[:rnd.randint(1, len(b))]
+                intact = False
             if kind == "i2c":
                 half = lambda: rnd.randint(2, 7)
                 hold(1, 1, half()), hold(0, 1, half())          # start
                 for d in b:
                     hold(line[-1][0], 0, 1), hold(d, 0, half()), hold(d, 1, half())
+                end = len(line)
                 hold(line[-1][0], 0, 1), hold(rnd.randint(0, 1), 0, half())     # the clock low, then a stop or a new start
                 hold(line[-1][0], 1, half()), hold(1, 1, half())
             elif kind == "spi":
                 half = lambda: rnd.randint(1, max(1, T // 2))
                 for d in b:                                     # data settle on the edge that is not taken
                     hold(d, spi_falling, half()), hold(d, 1 - spi_falling, half())
+                end = len(line)
                 hold(rnd.randint(0, 1), rest, rnd.choice([1, K + 1, K + 2, K + 2]) * T + rnd.randint(0, T))
             else:
                 for n, d in enumerate(b):
                     hold(d, 1, cell())
                     if kind == "pair" and n == N // 2 - 1:
                         hold(idle, 1, rnd.choice([1, rnd.randint(1, 3 * T)]))
+                end = len(line)
                 hold(idle, 1, rnd.choice([1, rnd.randint(1, (K + 3) * T)] + [((CAN_IDLE if kind == "can" else K) + 2) * T] * 3))
+            waited = (start - prev_end) / steps               # clocks of idle line before this frame
+            kidle = CAN_IDLE if kind == "can" else K
+            frames.append((start, end, intact and prev_ok and (kind == "i2c" or waited >= (kidle + 2) * Tl)))
+            prev_end, prev_ok = end, intact
         level = lambda v: rnd.randint(30, 100) if v else rnd.randint(-100, -30)      # thresholds included
         data = [level(d) for d, _ in line]
         clock = [level(c) for _, c in line]
-        for _ in range(len(line) // (40 * T) if rnd.random() < 0.4 else 0):          # glitches
+        touched = set()                                         # samples with a glitch or a slow edge
+        for _ in range(len(line) // (40 * Tl) if rnd.random() < 0.4 else 0):          # glitches
             at, target = rnd.randrange(len(line)), rnd.choice([data, clock])
             for i in range(at, min(at + rnd.randint(1, 3), len(line))):
                 target[i] = level(target[i] < 0)
+                touched.add(i)
         for i in range(1, len(line)):                           # slow edges: a sample between the thresholds changes nothing
             if rnd.random() < 0.1:
                 data[i] = rnd.randint(-29, 29)
+                touched.add(i)
         if single:
             pairs = list(zip(data[::2], data[1::2]))
         else:
             pairs = [(c, d) if s["source"] else (d, c) for d, c in zip(data, clock)]
         clocks = ser_clocks(pairs[:rnd.randint(len(pairs) // 2, len(pairs))], single)
         clocks[0]["arm"] = rnd.randint(0, 1)
+        ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl)
         out.append((kind, s, clocks))
     return out
+
+
+def ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl):
+    """D7: a vector of I2C / SPI in SINGLE has no event; every clean matching frame (ser_random) has an event of the Model
+    with the beat of its last sample between its start and the end of its last bit"""
+    m, run, beats = Model(), [dict(e) for e in clocks], []
+    for i in range(len(run)):
+        ev, lane, forced = m.step(run[i], s)
+        if ev and not forced:
+            beats.append(i - EV)
+            if i + 1 < len(run):
+                run[i + 1]["arm"] = 0                             # armed again after every event, as in the replay
+    if single and kind in ("i2c", "spi"):
+        assert not beats, "SER-RANDOM %s in SINGLE: events at beats %s, settings %r" % (kind, beats[:5], s)
+        return
+    prev_end = 0
+    for start, end, clean in frames:
+        clean = clean and not any(prev_end <= i < end for i in touched)
+        last = -(-end // steps)
+        clean = clean and last + EV + 2 < len(clocks)
+        if clean and not any(start // steps <= b <= last for b in beats):
+            raise AssertionError("SER-RANDOM %s: clean matching frame at clocks %d .. %d has no hit; events at beats %s; "
+                                 "settings %r" % (kind, start // steps, last, beats[:12], s))
+        prev_end = end
 
 
 def armed_writes(rnd):

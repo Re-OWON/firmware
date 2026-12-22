@@ -26,7 +26,7 @@ trigger.py	Mux(falling, enter, leave)	Mux(falling, enter, leave & z.hi)	ref	ref 
 # window: no hysteresis (noise at a threshold fires)
 trigger.py	(z.from_lo & z.to_hi & between) |	between |	ref	ref type 5
 # holdoff: a forced event restarts the holdoff
-trigger.py	down_counter(holdoff_count, fire & real, holdoff_start)	down_counter(holdoff_count, fire, holdoff_start)	ref	ref type 0
+trigger.py	down_counter(holdoff_count, fire & real, 	down_counter(holdoff_count, fire, 	ref	ref type 0
 # 'longer than' and timeout limits one clock too low
 trigger.py	less.eq(1 + shorter)	less.eq(2)	ref	ref type 1
 # 'shorter than 0' accepts an elapsed time of 0
@@ -72,7 +72,7 @@ trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_l
 # 3 forced event, 4 runt width, 5 holdoff, 6 type 7, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
 # 10 serial CAN bit grid restart, 11 serial UART pair, 12 holdoff 2^32 - 1,
 # 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20, 18 serial rest before a write,
-# 19 settings write on constant levels, 20 settings write in a holdoff
+# 19 settings write on constant levels, 20 settings write in a holdoff, 23 timeout on a line that is idle at a settings write
 
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
@@ -83,7 +83,7 @@ trigger.py	& (real | force)	& (real | (force & holdoff_count[32]))	ref	group 3
 # runt: a stay of one clock between the thresholds is enough
 trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 0, self.settings.trig_time)	ref	group 4
 # holdoff: only 12 bits are used
-trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff[:12])	ref	group 5
+trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff[:12])	ref	group 5
 # type 7 is not an edge trigger
 trigger.py	(kind.type == TrigType.EDGE) | (kind.type == TrigType.EDGE_ALIAS)	(kind.type == TrigType.EDGE)	ref	group 6
 # time limit: only 20 bits are used
@@ -97,7 +97,7 @@ trigser.py	open_edge & (is_can | ~running)	open_edge & ~running	ref	group 10
 # serial, UART pair: the frame ends at the first compare
 trigser.py	(is_pair & running & stop)	(is_pair & running & stop & ~at_last)	ref	group 11
 # holdoff: the largest values are taken as negative
-trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff.as_signed())	ref	group 12
+trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff.as_signed())	ref	group 12
 # serial: a frame that starts next to a write still fires
 trigger.py	ser.cfg_chg.eq(settling)	ser.cfg_chg.eq(self.restart)	ref	group 14
 # the slope and the type act one beat after the blanking ends
@@ -114,10 +114,14 @@ trigser.py	clock_changes, self.d_chg) | abort)	clock_changes, self.d_chg))	ref	g
 trigger.py	(waited & ~consumed)	waited	ref	ref type 2
 # a settings write on constant levels fires by itself
 trigger.py	event.eq(0), timed.eq(0)	timed.eq(0)	ref	group 19
-# timeout: an idle state that a settings write makes on a constant level counts as a stay
-trigger.py	timed.eq(0), idle_stay.eq(0)	timed.eq(0)	ref	group 19
+# timeout: a line that is idle at the restart beat does not start its time
+trigger.py	idle_stay.eq(state == falling)]	idle_stay.eq(0)]	ref	group 23
+# timeout: the idle time before a settings write counts
+trigger.py	down_counter(count, start | settling, limit)	down_counter(count, start, limit)	ref	group 23
+# timeout: a settings write starts the time on a line that is not idle
+trigger.py	idle_stay.eq(state == falling)]	idle_stay.eq(1)]	ref	group 23
 # holdoff: a settings write does not end a running holdoff
-trigger.py	with m.If(restart):	with m.If(Const(0)):	ref	group 20
+trigger.py	with m.If(restart_beat):	with m.If(Const(0)):	ref	group 20
 # serial: a change of the line at the restart beat starts a frame
 trigser.py	open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge))	open_edge.eq((is_async & self.d_start) | spi_edge)	ref	group 14
 # auto: the timeout is half as long

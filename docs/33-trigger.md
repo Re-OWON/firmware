@@ -6,8 +6,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 - **Code:** `fpga/hds307s/trigger.py`.
 - **Verification:** `fpga/verify/trigger/verify.sh`.
 - **Stock behaviour it is modelled on:** the black-box simulation of the stock bitstream (trigger and
-  read-out window; wins at the MCU boundary) and the stock trigger registers; recovered stock headers `../fpga/rtl/human/trig_*_h.v`
-  only for the RTL-IF rows (their register labels are netlist latch names).
+  read-out window; wins at the MCU boundary) and the stock trigger registers.
 - MCU registers: docs/46 §4 window 0x30-0x3F; register numbers below are stock word addresses (docs/31), except the
   rows (types, time, holdoff: 0x39-0x3C, 0x3F), which are native v3 rows of docs/46 and have no stock address.
 
@@ -23,11 +22,11 @@ the trigger hand-over to the recorder (docs/31 §2).
 | auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and an event came less than 2^26 clocks ago (0.537 s, chosen; counted in ticks, the first forced event comes 64 to 65 ticks after the last real one) | 0x31, 0x27 | stock firmware W[13:12]; constants OWN |
 | force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware |
 | running mean | per group: sum over 2^22 clocks (chosen), mean = sum[29:22], latched at each period end; read at 0xB2 (a) / 0xB3 (b) sign-extended | R 0xB2/0xB3 | RTL-IF (stock firmware reads it signed) |
-| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while the auto timeout runs: until the 64th auto tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
+| trig_wait | status bit [2] (one bit; the status row, docs/46) = the source channel's enable (0x27 bit of W14) while the auto timeout runs: until the 64th auto tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not), in scan mode too, else 0 | R status | stock simulation |
 | type | 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
 | condition | 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type 6 reads it as its bit time, §2.2); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
-| holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
+| holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires H + 2 clocks after the last real event or later (H = the count); forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
 (docs/34).
 
@@ -47,7 +46,7 @@ needs a real crossing.
 **Restart rule:** a write to a trigger row restarts the qualifier, whether armed or not and also when it repeats the old
 value. The rows reach their stages at different clocks, so the beats around the write are blanked: from the one that enters in
 the clock before the write to the restart beat, which enters 2 clocks after the write (`SETTLE`) and is the first one judged by
-the new settings alone. A blanked beat fires no event and starts no time and no serial frame, because a change of the state
+the new settings alone. A blanked beat fires no event and starts no pulse, runt or slope time and no serial frame, because a change of the state
 there can come from the write alone (a level moved across a constant signal, the other channel). The hysteresis state and the
 window state run on, so from the beat after the restart beat on every event is reported at its exact beat. The price is an
 event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
@@ -65,8 +64,9 @@ Zones: per sample high = at hi, low = not above lo (hi wins when lo >= hi), mid 
 high and "idle" = low, for a falling slope the reverse. The types, from the same two comparator bits per slot:
 - **Pulse width (1):** the event is the edge back to idle; the time since the edge to active is compared with the time ("Longer"
   / "Shorter"). A rising slope measures a high pulse, a falling slope a low pulse.
-- **Timeout (2):** the hysteresis state has been idle for longer than the time since the last edge to idle; fires at the
-  instant the time is passed, once per idle stay. It needs a first edge to idle (it does not fire from power-up).
+- **Timeout (2):** the hysteresis state has been idle for longer than the time. The idle stay begins with an edge to idle or, on a
+  line that is already idle, with the restart beat of a settings write. It fires at the instant the time is passed, once per idle
+  stay: on a silent bus T + 1 beats after the restart beat. A line that is not idle at the restart beat needs its edge to idle.
   A timeout passed while unarmed or in holdoff fires at the first armed / holdoff-free clock (once per idle stay).
 - **Runt (3):** a signal that leaves idle into the mid zone and returns to idle without reaching active, mid time at least 2
   clocks (16 ns); the time register is ignored. Depth hysteresis (`RUNT_DEPTH`): the excursion must go at
@@ -97,10 +97,12 @@ phase) each one is in. The 32-bit time gives at most 2^32 - 1 clocks
 = 34.4 s; the lower limit is 16 ns (">" needs more than one clock; runt mid time >= 2 clocks), and the firmware clamps
 every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offers a 28-entry 1-2-5 table 20 ns .. 20 s.
 A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
-Holdoff: a second 33-bit down-counter, loaded with H - 1 at each real event; a qualified event fires only once it is
+Holdoff: a second 33-bit down-counter, loaded with H at each real event, so the next one
+fires H + 2 clocks after it or later (H = 0: 2 clocks = the shortest re-arm, no holdoff); a qualified event fires only once it is
 negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to any trigger
 row ends a running holdoff (section 2).
-H = 1 acts as 0 (re-arm takes at least 2 clocks). It is effective only above the re-arm interval (record + read-out):
+The firmware writes the menu time in clocks as H, so the shortest distance is 2 clocks (16 ns) longer than the menu time.
+The holdoff is effective only above the re-arm interval (record + read-out):
 Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
 ~30 ms changes nothing visible. The auto timeout and the auto tick restart at the qualified event, not at the raw edge
 (type 0: the same).
@@ -207,7 +209,7 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 Directed + random testbench on the emitted Verilog (constructor args `tick_bits`, `timeout_bits`, `mean_bits` shrink
 the auto / mean counters for the testbench build): ramps and random signals in DUAL and SINGLE, rising / falling,
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
-force, 0x3C, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
+force, trig_wait, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
 of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,
@@ -228,4 +230,5 @@ with the other not on pulse width / slope, with the inner thresholds `thr_in_hi`
 Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 4 after it = two and
 one beats before the restart beat, at it, and one and two after it (only the last two count): pulse width, timeout and serial with
 the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20; a write while armed on
-constant levels (edge, window, timeout, pulse width: no event until the signal moves) and in a running holdoff.
+constant levels (edge, window, pulse width: no event until the signal moves; timeout: one event T after the restart beat when the line
+is idle under the new settings, none when it is not, one event per stay) and in a running holdoff.
