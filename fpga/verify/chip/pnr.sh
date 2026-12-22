@@ -22,6 +22,8 @@ set -u
 case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
+# EG4_COMPARE=A|B|C|D: how compares are written and mapped (eg4_synthopt.sh); read by the emit and by the synthesis
+. toolchain/nextpnr_eg4/eg4_synthopt.sh; eg4_compare_variant || exit 1
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 # PNR_RECORDED_NL_DIR=DIR (work-tf-d17-gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
 # DIR/chip.v + DIR/chip_nl.v (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
@@ -150,6 +152,7 @@ echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=ups
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
 DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
 DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
+[ "$EG4_COMPARE" = A ] || DEV="$DEV compare=$EG4_COMPARE"   # default A: line unchanged
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac

@@ -2,6 +2,8 @@
 # Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in clk_io.py). Each helper
 # states the synthesis fact it relies on; carry() / carry_split() / keep_reg() are the timing tools the block comments
 # refer to ("on the carry chain", "registered", "kept copy").
+import os
+
 from amaranth.hdl import *
 from amaranth.lib.memory import Memory
 
@@ -27,10 +29,18 @@ def carry(m, name, value, width):
     return s
 
 
+COMPARE_VARIANT = os.environ.get("EG4_COMPARE") or "A"     # synthesis variant (toolchain/nextpnr_eg4/eg4_synthopt.sh)
+if COMPARE_VARIANT not in ("A", "B", "C", "D"):
+    raise ValueError(f"unknown EG4_COMPARE={COMPARE_VARIANT} (A, B, C or D)")
+
+
 def less_than(m, name, a, b, width):
     """a < b of two operands of at most `width` bits (both unsigned or both signed) as the borrow of a - b on a carry chain: bit
     `width` of the (width + 1)-bit difference. Synthesis fact: a LUT compare takes 6-10 LUT levels into a mux select
-    / CE at 125 MHz, the carry borrow one chain (the 125 MHz design rule 'compare >= 8 bit as a subtract borrow')"""
+    / CE at 125 MHz, the carry borrow one chain (the 125 MHz design rule 'compare >= 8 bit as a subtract borrow').
+    EG4_COMPARE=B, C or D: a plain a < b, the mapping is left to the synthesis script (`name` is then unused)"""
+    if COMPARE_VARIANT != "A":
+        return Value.cast(a) < b
     return carry(m, name, a - b, width + 1)[width]
 
 
