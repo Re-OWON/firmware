@@ -62,5 +62,7 @@ readout.py	m.d.comb += self.status.take_ready.eq(state == READY)	ready_late = Si
 readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq(state == LOAD)	main	RULE prefill
 # a FIFO drops its head word without a read
 readout.py	popped = f.pop & f.valid	popped = f.valid & (f.pop | (state == READY))	main	RULE head ch 1
+# the CH2 FIFO drops its head word without a read
+readout.py	popped = f.pop & f.valid	popped = f.valid & (f.pop | ((state == READY) if c == 1 else 0))	main	RULE head ch 2
 # CH1 FIFO valid is unknown
 readout.v	re:^(  assign fifo_ch1__valid = ).*;$	\g<1>1'hx;	main	RULE known
