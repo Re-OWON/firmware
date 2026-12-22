@@ -662,8 +662,8 @@ def fe_code(w, g, x):
         c = s8(vals)
     else:
         c = s8(x + s8(w.get(0x24 + i, 0)))           # offset_sum[0:8]
-    sc = sx((c * sx(w.get(0x2C + i, 0), 12)) >> 10, 9)   # product bits 18:10 (floor)
-    return max(-128, min(127, sc))                   # saturate (overflow of the signed 9-bit product slice)
+    sc = (c * sx(w.get(0x2C + i, 0), 12) + 512) >> 10    # product / 1024, rounded to the nearest code
+    return max(-128, min(127, sc))                   # saturate
 
 
 def tq_window(w, sh, binv):
@@ -671,7 +671,7 @@ def tq_window(w, sh, binv):
     event lies on a rising sawtooth of 2^sh clocks per ADC code (first clock at code x = (x + 128) << sh), or a reason
     string when the rows do not fire on this stimulus. The zones compare the `raw` stream = the front-end output code
     (fe_code: offset + clamp + gain, docs/32 §2), not the ADC code: a gain < 1 (cosim lists 0x2C 0x3C3 = 0.94) moves a
-    threshold crossing to a later ADC code (hi 12 -> ADC code 13: floor(13 x 963 / 1024) = 12, floor(12 x 963 / 1024) =
+    threshold crossing to a later ADC code (hi 12 -> ADC code 13: round(13 x 963 / 1024) = 12, round(12 x 963 / 1024) =
     11). Rows (fpgamap acq.rs TrigRegs write, docs/46 window 0x30-0x3F): CH1 hi 0x35, lo 0x36, slope 0x32 (1 =
     falling), time 0x39/0x3A, type word 0x3F ([2:0] type, [3] shorter). binv: SINGLE stream (a, b) of pad codes
     (x, -1 - x) (cosim ADC b = ~ramp). The ramp codes of tests.rs v3stim_scenarios tq_window are ADC codes at gain 1
@@ -924,7 +924,7 @@ def none_rows(name, d):
                 (2^22 clocks) holds 2^22 / (256 << sh) whole ramp periods, each code 2^sh clocks, so total = 2^14 x S
                 whatever the phase, S = the sum of the front-end output over the 256 pad codes (fe_code: offset, clamp,
                 gain of the list's 0x24..0x2D rows; bofs / binv permute the codes), and the 16-bit read = S exactly
-                (list gains 0x3C3 / 0x3BB: S = -247 / -246 = 0xFF09 / 0xFF0A). Integer part (high byte) = -1 each.
+                (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89 / 0xFF8A). Integer part (high byte) = -1 each.
       TRIGWAIT  STATUS [3:2] != 0 (Acquire::read_trig_state = true).
     row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force, 'P' pops it):
       CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [3:2] = 3 (trigger.py trig_wait: the

@@ -1,7 +1,7 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
 
-# CH1 saturation after the gain removed
-frontend.v	= scaled_a[8] != scaled_a[7];	= 1'b0;	short	arith
+# saturation after the gain removed
+frontend.py	fits = (scaled[7] == scaled[9]) & (scaled[8] == scaled[9])	fits = Const(1, 1)	short	clamp
 
 # CH2 gain LSB dropped
 frontend.v	settings[166:155]	{settings[166:156], 1'h0}	short	arith
@@ -12,26 +12,44 @@ frontend.py	reload_next.eq(reload_s1),	reload_next.eq(Mux(peak_s1 & ~single_s1, 
 # over-threshold compare off by one
 frontend.py	over.eq(pad > over_thr),	over.eq(pad >= over_thr),	short	arith
 
-# zero flag of the reload powers up 0: the first element takes 2^33 clocks and no new setting is applied
+# zero flag of the reload powers up 0: the first element takes 2^30 clocks and no new setting is applied
 frontend.py	reload_next_zero = Signal(init=1)	reload_next_zero = Signal(init=0)	short	raw.single
 
 # packed SINGLE: lane 0 holds interval n + 1
 frontend.py	self.rec.elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),	self.rec.elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),	short	packed
 
 # hi-res rounding dropped
-frontend.py	HIRES_ROUND = 1 << 14	HIRES_ROUND = 0	short	elem
+frontend.py	HALF_CODE = 1 << 14	HALF_CODE = 0	short	elem
 
 # hi-res window of 2^(k-1) samples
-frontend.py	win_mask_next.eq((Const(1, 16) << hires_s1) - 1)	win_mask_next.eq(((Const(1, 16) << hires_s1) - 1) >> 1)	short	elem
+frontend.py	window_mask_next.eq((Const(1, 16) << hires_s1) - 1)	window_mask_next.eq(((Const(1, 16) << hires_s1) - 1) >> 1)	short	elem
 
 # hi-res wins over PEAK
-frontend.py	emit_peak.eq(peak),	emit_peak.eq(peak & (hires == 0)),	short	peak
+frontend.py	emit_peak.eq(peak),	emit_peak.eq(peak & (window_mask == 0)),	short	peak
+
+# gain cut instead of rounded
+frontend.py	scaled.eq(product[10:20].as_signed() + product[9]),	scaled.eq(product[10:20].as_signed()),	short	clamp
+
+# rounded product of 256 (code -128 at gain -2.0) wraps to -128
+frontend.py	Mux(scaled[9], -128, 127)	Mux(scaled[8], -128, 127)	short	clamp
+
+# GND coupling ignored
+frontend.py	Mux(gnd_sel, gnd_value,	Mux(gnd_sel & 0, gnd_value,	short	arith
+
+# low-pass in the front end always runs per lane
+frontend.py	lowpass.single.eq(st.interleave),	lowpass.single.eq(0),	short	L
 
 # low-pass, single channel: history of the own lane only
-frontend.py	tap_single = hist[other][0] if g == "a" else cur[other]	tap_single = hist[g][0]	short	L
+lowpass.py	Mux(single, back1[1], back1[0])	back1[0]	lowpass	filter
+
+# low-pass, single channel: the LUT RAM lines are twice as long
+lowpass.py	RAM_DEPTH + 1 - distance // 2	RAM_DEPTH + 1 - distance	lowpass	filter
 
 # low-pass rounding dropped
-frontend.py	half = lambda v: Cat(Const(1, 1), v).as_signed()	half = lambda v: Cat(Const(0, 1), v).as_signed()	short	L
+lowpass.py	Cat(Const(1, 1), self.sample[lane])	Cat(Const(0, 1), self.sample[lane])	lowpass	filter
 
 # low-pass widest stage never adds
-frontend.py	adds.eq(Cat(k_s1 > j for j in range(4)))	adds.eq(Cat(k_s1 > j for j in range(3)))	short	L
+lowpass.py	log2_samples > i for i in range(len(DISTANCES))	log2_samples > i for i in range(3)	lowpass	filter
+
+# low-pass not bypassed at k = 0
+lowpass.py	enable.eq(log2_samples != 0),	enable.eq(1),	lowpass	bypass
