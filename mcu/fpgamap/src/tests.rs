@@ -546,9 +546,15 @@ fn phase_scan_setup_flips_at_gnd() {
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
     assert_eq!((id, rev), (0x53C4, 0x0100));
-    let fpga = |id: u16, rev: u16| RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev)]), Otherwise(0xDEAD)));
+    let kind_of = |id: u16, rev: u16, kind: u16| {
+        RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]), Otherwise(0xDEAD)))
+    };
+    let fpga = |id: u16, rev: u16| kind_of(id, rev, regs::image_kind::PRODUCT);
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
     assert_eq!(state(id, rev), image::ImageState::Match);
+    for kind in [0, 4, 0xFFFF] {
+        assert_eq!(image::Loaded::read(&mut kind_of(id, rev, kind)).state(), image::ImageState::Mismatch, "image kind {kind:#06x}");
+    }
     for old in (4..=12).chain([rev]) {
         assert_eq!(state(0x53C3, old), image::ImageState::Mismatch, "old image, map_rev {old}");
     }
@@ -598,7 +604,7 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
         }
         fn read_raw(&mut self, reg: u8) -> u16 {
             let [ready, id, rev] = self.1.unwrap_or([0; 3]);
-            match reg { FPGA_READY => ready, IMAGE_ID => id, MAP_REV => rev, _ => 0 }
+            match reg { FPGA_READY => ready, IMAGE_ID => id, MAP_REV => rev, IMAGE_KIND => regs::image_kind::PRODUCT, _ => 0 }
         }
     }
     let rows = |answer: Option<[u16; 3]>| {
