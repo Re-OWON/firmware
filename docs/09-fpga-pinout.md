@@ -29,12 +29,12 @@ pin decoder <TD device database> <decoded stock tiles> --csv <pin table>
 The bits store the driver setting, not the standard's name. My first reading ("every pad fits LVCMOS33 8 mA")
 was **wrong**: when TD 5.0.3 encodes LVCMOS33 at 8 mA the bits differ from the original. Encoding the decoded
 values instead (96 pads **LVCMOS18**, outputs 4 mA; 17 fast-slew pads LVCMOS33 8 mA) reproduces every original
-IO bit exactly (../docs/12). So the original pads are bit-identical to TD's LVCMOS18/4 mA (another standard with
+IO bit exactly. So the original pads are bit-identical to TD's LVCMOS18/4 mA (another standard with
 identical bits cannot be ruled out). Odd but true: bank 3 then mixes 1.8 V-coded EXMC pads with two 3.3 V DAC
 pads. Whatever the designer wrote, the pin table and `hds307s.adc` now carry the bit-exact values.
 *(LVCMOS18 / 4 mA is the decoder's name for these bits, not the board standard: see 'IO standard' below.
 The round trip set the values as pad parameters from the pin table; TD takes the standard from the pad, not from
-the `.adc` (../docs/12), so the `.adc` only mirrors pins.csv.)*
+the `.adc`, so the `.adc` only mirrors pins.csv.)*
 
 **IO standard:** TD 5.0.3's LVCMOS18 always sets a
 slew bit (default SLOW = SLEW_0; vendor-tool IO matrix, 966/966 builds exact): a TD
@@ -209,7 +209,7 @@ logic-controlled phase. This fits the firmware's "clock phase" calibration item 
 | exmc_d10 | B14 | PB1C | 3 | BI | bit order from carry chains of 16-bit registers |
 | exmc_d11 | C10 | PB14B | 3 | BI | bit order from carry chains of 16-bit registers |
 | exmc_d12 | E10 | PB14A | 3 | BI | bit order from carry chains of 16-bit registers |
-| exmc_d13 | B15 | PL5C | 2 | BI | bit order from carry chains of 16-bit registers; **carries MCU data bit 14** (unit, ../docs/22 "Bit 13/14 swap", ../docs/27 Block 7) |
+| exmc_d13 | B15 | PL5C | 2 | BI | bit order from carry chains of 16-bit registers; **carries MCU data bit 14** (confirmed on the unit: the netlist pad names d13 / d14 are swapped against the MCU data bits) |
 | exmc_d14 | A14 | PB1D | 3 | BI | bit order from carry chains of 16-bit registers; **carries MCU data bit 13** (see exmc_d13) |
 | exmc_d15 | B16 | PL5D | 2 | BI | bit order from carry chains of 16-bit registers |
 

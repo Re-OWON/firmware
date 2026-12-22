@@ -10,7 +10,7 @@ reload trigger.
   (`u_testbank`, test and unit images, docs/44).
 - **Verification:** `fpga/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
   route + bitstream + timing `fpga/verify/chip/pnr.sh`.
-- **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), ../docs/14 'ADC input stage' + 'LCD' (pin
+- **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), the stock simulation of the ADC input stage and the LCD (pin
   orders), docs/18 (multiboot key). Pad / PLL / GCLK instance names follow the stock
   flow's names (the place-and-route flow places by name).
 - MCU registers: docs/46 §1 (0x49 ready, 0x4A lock lost, 0xBE image ID and reload), §4 (0xE0/0xE1 capture phase), 0xB9
@@ -23,12 +23,12 @@ reload trigger.
 | image ID | a read of 0xBE drives `regmap_v3.IMAGE_ID_V3` = 0x53C3 (interface v3, docs/46 §1; in MCU order; stock IDs 0xBE01 / 0x27C1 differ) | R 0xBE | OWN (docs/18) |
 | multiboot | two flip-flops clocked by the write strobe: slot (DYNAMIC address: A = offset 0, B = 0x100000) and rebootn. Keys (MCU order): 0xD007 = A, 0xD00B = B. A write to 0xBE of the key of the other slot, while rebootn is high, selects that slot; of the key of the selected slot takes rebootn low (reload); of the key of the other slot, while rebootn is low, takes it high and keeps the slot; of any other value takes it high. The firmware writes key, key, 0 | W 0xBE | OWN (docs/18, imageswitch.S) |
 | ready, lock lost | 0x49 bit 0 = 1 when both PLL locks are high and have been seen high by two core clocks; 0 at once when a lock is lost. 0x4A bit 0 = a lock was lost since the start of PLL0, sticky until the next FPGA load, answered without the core clock. Both are read by the pad layer, so they answer while a PLL is down; an image without 0x4A reads 0 there (`map_rev` unchanged, docs/46 §1) | R 0x49, 0x4A | OWN (docs/46) |
-| ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (../docs/14 ADC input stage) |
+| ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (ADC input stage) |
 | ADC clocks | adc_clk0/1 = the 125 MHz PLL3 output C3 forwarded through ODDR (d0 0, d1 1 = inverted, stock values) | adc_clk0/1 | RTL-IF |
 | capture phase | 0xE0 = absolute phase value; each 0xE1 write (also bare, = re-apply) moves PLL0 to (0xE0 bit 8 ? -1 : +1) x 0xE0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse per 64 `ps` clocks (512 ns), no PLL0 reset. A new 0xE1 write replaces the target also during a move. The position is not cleared by a lock loss | W 0xE0, 0xE1 | stock firmware |
 | DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 gen_on) only while gen_on = 1 (stock: clock gate on gen_on) | gen_on | RTL-IF |
-| LCD | RGB565 one palette bit per pin: B0..B4 = lcd_3 4 8 7 14, G0..G5 = lcd_15 17 16 0 19 2, R0..R4 = lcd_1 6 10 5 9; hsync lcd_12, vsync lcd_11, de lcd_13; lcd_pclk = PLL3 C2 | lcd_* | stock simulation (../docs/14 LCD ball list) |
-| lcd_18 pin | lcd_18 = LCD on flag: low for 1000 pixel clocks after power-up, then high (registered 'counter at zero'); no register restarts it | lcd_18 | stock simulation (../docs/14: counter); polarity / length RTL-IF |
+| LCD | RGB565 one palette bit per pin: B0..B4 = lcd_3 4 8 7 14, G0..G5 = lcd_15 17 16 0 19 2, R0..R4 = lcd_1 6 10 5 9; hsync lcd_12, vsync lcd_11, de lcd_13; lcd_pclk = PLL3 C2 | lcd_* | stock simulation (LCD ball list) |
+| lcd_18 pin | lcd_18 = LCD on flag: low for 1000 pixel clocks after power-up, then high (registered 'counter at zero'); no register restarts it | lcd_18 | stock simulation (counter); polarity / length RTL-IF |
 | board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, ser2 out0 clk / out2 data / out26 frame, band PWM out28/29, gen_off out30 | out* | docs/09 (FACT rows) |
 | generator pin | gen_off (out30) = 1 disconnects the generator output and powers up 1: the core clock, and with it the first settings, comes only after the PLL lock | out30 | OWN |
 | unowned pins | out35 = 0; out38/out39 = board.adc_mux (docs/40; power-up 1/1 until the firmware writes the channel enables: HYPOTHESIS, stock power-up value open) | - | OWN |

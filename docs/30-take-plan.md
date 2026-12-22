@@ -14,7 +14,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 | Fact | Source |
 |---|---|
 | One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/35 'request', 'ready', 'deep read' |
-| CSV whole-record export (DEEP-EXPORT, fw csv_io.rs + fpgamap csv.rs RecordExport): a host-take user: one CMD_TAKE with record_window(depth), part_window + one CMD_REWINDOW, pops per cluster, one CMD_RELEASE on every exit, display window written back |
+| CSV whole-record export (fw csv_io.rs + fpgamap csv.rs RecordExport): a host-take user: one CMD_TAKE with record_window(depth), part_window + one CMD_REWINDOW, pops per cluster, one CMD_RELEASE on every exit, display window written back |
 | A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/35 'request', `recorder.py:245-252` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/35 'request', 'deep read' |
 | WIN_START / ZIP / WIN_LEN are shared with the FPGA trace render and measure where those blocks exist (images of the older register layout) | (modules removed) |
@@ -62,7 +62,7 @@ for Op {Add, Sub, Mul} in the unit of the coarser V/div (Mul: vdivA x vdivB); PE
 channels on. Three consumers use the same stream and do not add a take: the display (`spans::display_math` writes lane 1),
 the FFT load (`take::MATH_LANE`, paired pops written over lane B of the 16 KB arena, arena use unchanged; codes clipped to
 +-128, 1 div = 25 codes) and the measure Source = Math. The record is read once more for Math than without it; the
-measured step is the t4 Math step 2539 us (TODO S4-1-T4MATH).
+measured step is the t4 Math step 2539 us (against a 2000 us budget per step).
 
 ## 2a. Span upload: the ping-pong pair
 The own spans of a run are not a single buffer plus a copy: `fpgamap::spans::FrameUpload` holds two frames of 1200 B (2 lanes
@@ -103,7 +103,7 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
   a key (DECODE? `why`): off, hold (DMM / GEN screen shown), nosetup, **peak** (PEAK = min / max pairs: no decode, the row
   says `Sample mode only`), inputoff. RUN has a key (`live`), hold has a key; "-" = a key.
 - **RUN limits**: at most `LIVE_DECODE_MAX` = 8192 samples per read (from up to `LIVE_PREROLL` = 1024 samples before the
-  window, DECODE-LIVE-PREROLL: a read then starting inside the record lists no UART byte before an idle frame, decode_uart
+  window: a read then starting inside the record lists no UART byte before an idle frame, decode_uart
   `ByteSampler::wait_idle`; the rest of a longer window is not decoded in RUN, the held record decodes the whole window); at most one read start per `LIVE_PERIOD_MS` = 100 ms
   (<= 10 decodes/s: a decode costs like Timing per sample, 8192 x 1-2.4 us; live only, a held read runs every run until the job
   is Done); a run that carries the FFT take drops the decode read (`Shadow::start_decoding`: the pass budget of that run is the
@@ -123,7 +123,7 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
 |---|---|---|
 | Pop chunk 2048 | 0.3 ms DMA + consumer ~25 cycles/sample = 0.4 ms at 120 MHz | <= 1 ms |
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
-| Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; D11(g) pending |
+| Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
 | 16K run total | 4 x (2.3 ms pops + 14 compute steps) ~ 4 x 9 ms | spread over ~4 x 22 passes |
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).
 Multi-step passes: `main.rs` runs further plan steps in one pass while the shadow time of the pass is < SHADOW_PASS_BUDGET_US (2 ms); a Compute step only first in a pass (before: one step per pass = ~18 Pop passes per run).
@@ -134,7 +134,7 @@ registers: FPGA frames drawn before the restore show the record window and the F
 measure checks read before step 3. Interface-v3 images have neither block. The shadow runs are behind a cargo feature /
 console command.
 
-## 4a. Held deep record cut by a stop request (STOP-DEEP D7, D10 review B1)
+## 4a. Held deep record cut by a stop request
 A deep record (`Acq::deep`) stopped before it was full holds only part of the window: `window::cut_samples` = the written
 record samples [lo, hi) (TAKE_LEN / TAKE_SHORT), `Window::cut_mask` = the window points (head, tail) that read outside them.
 Display, SCPI screen (`screen_cut`, HEAD DATALEN) and CSV all take this one rule. **ZIP: whole pairs.** The two points of a

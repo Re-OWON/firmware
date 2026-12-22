@@ -7,7 +7,7 @@ information, linear interpolation. The outer contract (registers, apply command,
   stage).
 - **Verification:** `fpga/verify/gen/verify.sh` (through the generator block); the MCU side of the table (the jump
   rule and the point computation) has host tests in `mcu/fpgamap/src/gen.rs`.
-- **Stock behaviour it is modelled on:** the stock generator's register meanings (../docs/10) and output waveforms;
+- **Stock behaviour it is modelled on:** the stock generator's register meanings and output waveforms;
   designed from scratch, not a port: latency and edge details may differ, waveforms and interface timing are kept.
 
 ## 1. Contract (inputs of the core, `dac` domain)

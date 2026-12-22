@@ -81,7 +81,7 @@ F1..F4 (one row under the LCD, manual Figure 1) select the box above them; Retur
 | Cursor | Type CH1 Voltage/CH2 Voltage/Time/None; A; B; AB (arrow keys move) | - | 664 |
 | Trigger | Source CH1/CH2; Coupling AC/DC; Type Auto/Normal/Single; 1/2 | Slope rising/falling; Trigger center; Force; 2/2 | 732 |
 | Save | Setting (Target S1..S8, Save, Call); Reference (Source CH1/CH2, Target R1..R4, Display On/Off, Save); File (Wave: name weve1..8, Source, Save csv; Image: image1..8, Save bmp) | - | 776 |
-| System | Display > (Brightness 10..100 %, Backlight time 30/60/120 s/Unlimited, Menu time 5..60 s, Turned on hh:mm); System > (p1: Language, Shutdown time 10/30/60 min/Unlimited; p2: About, **Upgrade** = the new app's FW-upgrade entry, ARM 8.2); Default setting (F3 twice); 1/2 | USB MSC/HID; Factory (F2 twice); Self-cal (F3); 2/2 | 865-944 |
+| System | Display > (Brightness 10..100 %, Backlight time 30/60/120 s/Unlimited, Menu time 5..60 s, Turned on hh:mm); System > (p1: Language, Shutdown time 10/30/60 min/Unlimited; p2: About, **Upgrade** = the new app's FW-upgrade entry); Default setting (F3 twice); 1/2 | USB MSC/HID; Factory (F2 twice); Self-cal (F3); 2/2 | 865-944 |
 
 Mode key: scope / AWG (F1 waveform, F2..F4 parameters, m.txt 1013) / multimeter (m.txt 975) = their own screens (`mcu/ui`).
 Feature decisions: 10X probe only, FFT of one or both channels, no CJK -> Language and the probe list shrink

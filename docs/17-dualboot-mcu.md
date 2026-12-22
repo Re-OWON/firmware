@@ -17,7 +17,7 @@ Sources: bootloader and app disassembly of the stock firmware. Tags: **C** confi
 | 0x08008004–0x0800C7FF | **18,428 B** | erased, unused (inside the bootloader region) |
 | 0x0800C800–0x0807CFFF | **460,800 B** (0x70800) | app region: the bootloader erases exactly this range and writes the app from 0x0800C800 (hard-coded; no size check) |
 | of which the stock app | 458,684 B (0x6FFBC) | ends at 0x0807C7BC |
-| 0x0807C7BC–0x0807CFFF | **2,116 B** | free after the stock app (a 0x70040-byte app flashed and ran, ../docs/15) |
+| 0x0807C7BC–0x0807CFFF | **2,116 B** | free after the stock app (a 0x70040-byte app flashed and ran) |
 | 0x0807D000–0x0807D7FF | 2 KB | status page: app record (CRC, reset request, upgrade armed) + bootloader parameter block (same first 16 B) |
 | 0x0807D800–0x0807FFFF | 10 KB | identity + calibration master |
 | SRAM | 64 KB | almost fully used by the app (BSS 0xF5B4 + data 0x834) |

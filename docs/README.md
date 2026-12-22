@@ -24,11 +24,11 @@ addresses, which key the facade's shadows (docs/31, introduction).
 |---|---|---|---|
 | [05](05-hardware.md) | Hardware | board chips, data paths, memory limits | - |
 | [09](09-fpga-pinout.md) | FPGA pinout and clocks | balls, IO standards, PLLs, every stock output pin | `fpga/hds307s/pins.py` |
-| [16](16-usb-scpi.md) | USB SCPI | the stock SCPI tree (command reference) and this firmware's deliberate differences; stock power-off behaviour | `mcu/scpi`, `mcu/app/src/scpi_tree/`, `mcu/usbtmc` |
+| 16 | USB SCPI | the stock SCPI tree (command reference) and this firmware's deliberate differences; stock power-off behaviour | `mcu/scpi`, `mcu/app/src/scpi_tree/`, `mcu/usbtmc` |
 | [17](17-dualboot-mcu.md) | MCU flash layout, bootloader and brick safety | internal flash map, bootloader behaviour | `mcu/fw/memory.x`, `toolchain/flash/` |
 | [18](18-fpga-multiboot.md) | FPGA multiboot, SPI1 layout, reload | the one image at offset 0, slot B A/B target, reload sequence, persist bit | `mcu/fpgamap/src/image.rs`, `mcu/fw/src/fpga_reload.rs`, `fpga/hds307s/multiboot.py` |
 | [28](28-stock-screen-layout.md) | Screen layout | stock screen geometry + own menu bar | `mcu/ui/src/main_screen.rs`, `mcu/ui/src/menu/mod.rs` |
-| [29-dmm](29-dmm.md) | DMM interface | stock DMM link, frames, switch lines, key map; contract rows C1-C10 | `mcu/dmm`, `mcu/fw` |
+| 29-dmm | DMM interface | stock DMM link, frames, switch lines, key map; contract rows C1-C10 | `mcu/dmm`, `mcu/fw` |
 | [29-generator-design](29-generator-design.md) | Generator (AWG) core | phase accumulator, 1024-point table + jumps | `fpga/hds307s/gen_core.py` |
 | [30-amaranth-fpga](30-amaranth-fpga.md) | FPGA design overview | mechanisms, block list, document template, layout | `fpga/hds307s/` |
 | [30-take-plan](30-take-plan.md) | MCU take plan | MCU reads of a record for display, measure, FFT; MCU FFT view | `mcu/fpgamap/src/take.rs`, `fft_mcu.rs` |
@@ -49,21 +49,19 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT (modules removed); numerics the MCU FFT reproduces | - |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over and read-out as they are to be rebuilt (not the design built today) | `fpga/verify/model/` |
-| [48](48-tool-data.md) | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | the chip-data and timing-table scripts of the toolchain (not published) |
+| 48 | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | the chip-data and timing-table scripts of the toolchain (not published) |
 | [49](49-tool-upstream-news.md) | Tool upstream news | what changed in yosys, nextpnr and Amaranth since our versions, what to take, what breaks our code | our nextpnr fork (not published), `fpga/hds307s/emit.py` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
 - [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the redistributed image layout (A = stock, B = ours, glitch into B).
 
-## Reference documents outside this tree (read-only)
+## Reverse-engineering documents of the stock unit (not part of this tree)
 
-The live documents point to these reverse-engineering documents of the stock firmware and bitstream:
-| doc | what |
-|---|---|
-| `../docs/08` | EG4 chip database decode, PLL memory blocks, stock resource use |
-| `../docs/10` | the stock MCU <-> FPGA register interface (registers, bus, display path, read-out sequences) |
-| `../docs/11` | the stock FPGA design overview |
-| `../docs/14` | stock FPGA behaviour from black-box simulation (ADC input, trigger, sample memory, LCD, screenshot) |
-| `../docs/15` | reading the unit's flash without a teardown; stock flash contents |
-| `../docs/22` | the stock cosim (palette codes, LCD timing) |
+The live documents rest on these documents about the stock firmware and bitstream; they are not published:
+- EG4 chip database decode, PLL memory blocks, stock resource use.
+- The stock MCU <-> FPGA register interface (registers, bus, display path, read-out sequences).
+- The stock FPGA design overview.
+- Stock FPGA behaviour from black-box simulation (ADC input, trigger, sample memory, LCD, screenshot).
+- Reading the unit's flash without a teardown; stock flash contents.
+- The stock co-simulation (palette codes, LCD timing).

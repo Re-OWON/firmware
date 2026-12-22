@@ -63,7 +63,7 @@ trial runs; no RELOAD, power key or auto power-off between the first slot-A S1E 
 S1E/S1W while reg 0x49 != 1. Power-on always loads offset 0.
 
 Erase and program guards (`image.rs` `erase_ok` / `program_ok`): erase = any 64 KiB block in SPI1, program = one page
-inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the battery gate (H-BAT). Identical = crc32 + length
+inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the battery gate. Identical = crc32 + length
 (`S1CRC? <addr> <len>`): the bundle flash tool skips the image write when it already matches (flash write cycles).
 
 ## Reload
@@ -90,7 +90,7 @@ trigger fires on the first key and ignores the second.
 - The app's SPI1 routines configure PB12-15 as SPI outputs; between operations the bus belongs to the FPGA. An FPGA
   reload while PB12 (CS) is driven high by the MCU would fail and fight the FPGA's CSN -> **float PB12-15 first**.
 - After a reload every FPGA register is back to reset values: the app re-runs its FPGA init (it never resets the MCU).
-- A dead FPGA must not take USB with it (H-RESCUE): the app's USB, mass storage and update arming never wait on the FPGA.
+- A dead FPGA must not take USB with it: the app's USB, mass storage and update arming never wait on the FPGA.
 
 ### Switch sequence (`mcu/fw/src/fpga_reload.rs`, `fpgamap::image::reload`)
 

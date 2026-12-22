@@ -5,13 +5,13 @@ former that produces the `rec` and `raw` sample streams (docs/31 §1).
 
 - **Code:** `fpga/hds307s/frontend.py`; low-pass `fpga/hds307s/lowpass.py`.
 - **Verification:** `fpga/verify/frontend/verify.sh`.
-- **Stock behaviour it is modelled on:** ../docs/14 "ADC input stage", ../docs/10 Acquisition / Channels; recovered
+- **Stock behaviour it is modelled on:** the stock ADC input stage (black-box simulation) and the stock acquisition / channel registers; recovered
   stock headers `../fpga/rtl/human/adc_*_h.v` only for the RTL-IF rows.
 - MCU registers: docs/46 §4 window 0x20-0x2F (rate, interleave, peak, per-lane arithmetic); register numbers below are
   stock word addresses (docs/31).
 
 ## 1. Contract (bit-exact at the sample FIFOs and at the trigger compare)
-Per pad group g (a = ADC data pins of FIFO 0x4B, b = 0x4C; pin order ../docs/14), every 125 MHz clock:
+Per pad group g (a = ADC data pins of FIFO 0x4B, b = 0x4C; pin order: a = adc_d8 .. adc_d15 for bits 0..7, b = adc_d7 d6 d5 d4 d3 d2 d0 d1), every 125 MHz clock:
 | Step | Function | Registers | Src |
 |---|---|---|---|
 | offset | `s = adc_g + offset_g` (8 bit signed each, 9 bit sum) | 0xB2 (a), 0xB3 (b) | stock simulation |
@@ -19,10 +19,10 @@ Per pad group g (a = ADC data pins of FIFO 0x4B, b = 0x4C; pin order ../docs/14)
 | gain | `p = c * gain_g`, sample = `(p + 512) >> 10`, rounded to the nearest code (stock cuts: `p[18:10]`) (gain 12 bit signed, 1024 = 1.0) | 0x59 (a), 0x5A (b) | stock simulation; rounding OWN |
 | saturate | 10 -> 8 bit signed (-256..256 -> -128..127) | | stock simulation |
 | GND select | coupling code 2: `pos_g[7:0]` (plain position), else the saturated sample | 0x29 bits 1:0 / 3:2, 0x37 / 0x38 | OWN |
-| rate | element every `max(1, div)` clocks (`rate = 125 MSa/s / div`, ../docs/14) | 0x12/0x13 (32 bit) | stock simulation |
-| interleave | 0x14 bit 1 (= 2, 250 MSa/s): both groups carry the one active channel at alternating instants; group a = first | 0x14 | stock firmware (../docs/10) + stock simulation (../docs/14 250 MSa/s) |
+| rate | element every `max(1, div)` clocks (`rate = 125 MSa/s / div`) | 0x12/0x13 (32 bit) | stock simulation |
+| interleave | 0x14 bit 1 (= 2, 250 MSa/s): both groups carry the one active channel at alternating instants; group a = first | 0x14 | stock firmware + stock simulation (250 MSa/s) |
 | packed SINGLE | interleave with a divider (v3 0x22 = 1, 0x20/0x21 != 0): an element = two consecutive interval samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals; divider 0 (250 MSa/s) keeps (a, b) per clock | 0x22, 0x20/0x21 | OWN (the groups sit 4 ns apart at a divider, not half an interval) |
-| PEAK | 0x2B = 1: one element = (min, max) per channel over `2 * max(1, div)` clocks (stock: one pair per 2 x divider) | 0x2B | stock simulation (../docs/14 0x2B row) |
+| PEAK | 0x2B = 1: one element = (min, max) per channel over `2 * max(1, div)` clocks (stock: one pair per 2 x divider) | 0x2B | stock simulation (0x2B row) |
 Power-up: every register 0; the `adc_trim_*` shadows power up 0.
 HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 only; the read-out interpolates).
 
@@ -39,7 +39,7 @@ HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 o
   n, a of interval n + 1), `valid` and `idx` +1 once per 2 intervals (`packed`, `pair_second`). PEAK: running min/max per group over the interval, lanes
   (a min, a max, b min, b max). PEAK ignores interleave (the MCU
   never sets both: `Acq::peak_active` needs a two-channel record).
-- Hi-res (S4-7 D2-D4, row 0x23 [4:1] hires_log2 = k, map_rev 9): outside PEAK each stored lane =
+- Hi-res (row 0x23 [4:1] hires_log2 = k, map_rev 9): outside PEAK each stored lane =
   (sum of the last min(2^k, interval) corrected samples of its group in the element's interval + 2^(k-1)) >> k. The
   window = the 2^k consecutive corrected samples of the group that end at the element's sample instant: offset 0 clocks
   (its last sample = the elem_end beat = the k = 0 sample; `frontend.py`), so it lies inside the element's interval for
@@ -56,13 +56,13 @@ HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 o
   SINGLE: over the 250 MSa/s sequence a0 b0 a1 b1 .. (no fs/2 image); DUAL: per channel. Latency 8 clocks + group delay
   2^k - 1 samples, the same for trigger and record (k 1..4 DUAL 72/88/120/184 ns, SINGLE 68/76/92/124 ns); -3 dB at
   45.5/20.5/10.0/5.0 MHz SINGLE (half in DUAL) for k 1..4. k = 0 = off, the ni9 path clock for clock.
-  MCU (F6-MCU): HOR page 3/3 F3 Low-pass (Setting AcqLowPass, options Off + the corners by channel count) and
+  MCU: HOR page 3/3 F3 Low-pass (Setting AcqLowPass, options Off + the corners by channel count) and
   `:ACQuire:LPASs OFF|1..4` write k; Setup keeps it in the seg_lp byte; the HOR cell shows it as the raised mode tag over a roll-off icon.
 - `raw` beat every clock: lanes (a, b), `single`, `idx` = index of the element being formed (rounding rule docs/31 §1).
 - Settings: arithmetic fields immediate (slow controls, docs/31 §6). Acquisition fields (rate, interleave, PEAK) are
   applied when an element ends (also when the interval register says 0, so it never sticks): no element mixes two
   settings; the element's `fmt` tells the recorder, which starts a record at its own boundary (docs/31 §6).
-- Ownership: 0x59/0x5A (gain) belong to the front end (the gain is digital, ../docs/14). Shared reads (not owned):
+- Ownership: 0x59/0x5A (gain) belong to the front end (the gain is digital). Shared reads (not owned):
   0x29 (fectl), 0x37/0x38 via `iface.READS`. 0x27 is carried but unused for data (the analog mux is outside). The read
   of 0xB2/0xB3 is the trigger's running mean (docs/33).
 

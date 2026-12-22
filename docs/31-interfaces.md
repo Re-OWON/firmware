@@ -10,7 +10,7 @@ ownership. Mechanisms A-D are introduced in docs/30-amaranth-fpga §1.
 - **Verification:** through the block testbenches that use the interfaces (`fpga/verify/<blk>/`) and the chip testbench
   (`fpga/verify/chip/verify.sh`, which also checks the §8 budget).
 - **Register numbers in this document** (and in the block documents docs/32 .. docs/45) are mostly stock register
-  addresses (../docs/10), kept as behaviour references. The registers the MCU writes and reads are those of docs/46
+  addresses, kept as behaviour references. The registers the MCU writes and reads are those of docs/46
   (`fpga/hds307s/regmap_v3.py`, the one register table): one facade register per settings row at its own address.
 
 Clock domains: `core` (125 MHz capture clock), `dac` (125 MHz DAC clock), `lcd` (6.49 MHz); the clock tree is in docs/43 §2. A one-clock
@@ -34,7 +34,7 @@ valid `rec` element, wraps mod 2^17. One element = what the recorder stores per 
   is never skipped; asserted in every testbench) and stays set. No ordering compare on `idx`, hence no 17 s limit in
   normal mode.
 - Any stage may add registers on both streams; only equal `idx` values are related.
-- HYPOTHESIS: PEAK with SINGLE (CH1 halves min/max) - decided in the front-end doc from ../docs/14 + firmware use.
+- HYPOTHESIS: PEAK with SINGLE (CH1 halves min/max) - decided in the front-end doc from the stock simulation + firmware use.
 
 ## 2. Trigger (mechanism A) - trigger <-> recorder (`core`)
 - recorder -> trigger: `arm` (level). The recorder raises it only when the ring holds >= `pre` + `ARM_MARGIN` (8)
@@ -90,7 +90,7 @@ interpolates (the unused interpolation mode is removed).
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
 - **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a
-  COMMIT group, never seen half-written (D-ONE-VERSION c4b).
+  COMMIT group, never seen half-written.
 - **Shared timebase:** `timebase: In(n)` = free-running count of the block's clock since power-up, the low n bits of
   Top's core counter (`Top.timebase`, Out, 28 bit, core clock; the unit test bank reads it as its `core` row): trigger
   (mean period), stats (tick).
@@ -190,20 +190,19 @@ Allowed difference class per row: `fpga/verify/cosim/EXPECT.md`.
 
 | invariant | stock number | source | owner | this FPGA | checked by |
 |---|---|---|---|---|---|
-| capture stop | last element = trigger + 0x17 + 7 in elements (at the write: + 29); 0x17 never written: as 500 (window) / 504 (stop) | stock simulation (../docs/14 capture stop) | recorder | exact | tb_recorder `post = POST + 7` |
+| capture stop | last element = trigger + 0x17 + 7 in elements (at the write: + 29); 0x17 never written: as 500 (window) / 504 (stop) | stock simulation (capture stop) | recorder | exact | tb_recorder `post = POST + 7` |
 | pre-trigger | arm only with >= {0x16,0x15} + 16 elements in the ring (or ring full) | RTL-IF HYPOTHESIS (docs/34) | recorder | exact + ARM_MARGIN 8 | tb_recorder `need = PRE + 16 + 8` |
 | window | first = last - 0x1A + 0x1C (mod the slot ring); = trigger + 0x17 + 7 - 0x1A + 0x1C; CSV path 4 earlier | stock simulation (-1/+1/+1 per 0x1A/0x1C/0x17 step) | read-out | exact: first = end - depth + win_start (docs/46 §4); the stock display offsets are a firmware table | tb_readout |
 | dummy read | stock: read k returns element k-1: 1 dummy per read-out, 2 per CSV chunk (stock loses 2 samples per chunk) | stock firmware listing, stock simulation | read-out | dropped: read k returns element k (§7) | tb_readout |
 | FIFO fill | 0x20 + 94 words written before ready | stock simulation | read-out | replaced: streaming FIFO, any read count | tb_readout ready rule |
 | ready 0x3B | ~12 us after 0x3A | stock simulation | read-out | replaced: 1 when both FIFOs hold min(0x20 + 1, 1000) | tb_readout |
-| self re-arm | 13.2 us (~1670 samples) after a stop, next 8K half | stock simulation (../docs/14) | recorder | replaced: slot table, next start after GRACE 8 clocks | tb_recorder A (8 records) |
+| self re-arm | 13.2 us (~1670 samples) after a stop, next 8K half | stock simulation | recorder | replaced: slot table, next start after GRACE 8 clocks | tb_recorder A (8 records) |
 
 ## 11. (removed)
 
 ## 12. Stock-compatibility behaviour still in the code
 Two `STOCK-COMPAT` sections remain in `fpga/hds307s/facade.py` (wired in `top.py`). They are active only in an image
-that contains the measurement block, which no interface-v3 image does (docs/46 §3); they go with that block
-(TODO(ADAPTER-RETIRE)).
+that contains the measurement block, which no interface-v3 image does (docs/46 §3); they go with that block.
 | quirk | location | removal |
 |---|---|---|
 | measure: one channel per record, alternating, CH2 first after power-up (stock simulation of a boot record: CH2 only) | facade STOCK-COMPAT (turn flop -> Measure.commit_en; strobe Measure.committed) | tie commit_en = 3, delete the section |
