@@ -1,14 +1,11 @@
 # 38 - Display renderer and XY plot
 
-**Status:** the FPGA trace renderer (`render.py`, §1-§4) is in no interface-v3 image: the MCU computes the trace spans
-and writes them into compose's span buffer (docs/46 §4 rows 0x68-0x6A). The module and its frozen
-testbench stay until they are retired (TODO(ADAPTER-RETIRE)). The y model (§1 row 'y') and the XY plot (§5, `xy.py`)
-are live: the XY block is the part of the renderer that interface v3 keeps on the FPGA.
+**Status:** the FPGA trace renderer (§1-§4) is removed, module and testbench: the MCU computes the trace spans and writes
+them into compose's span buffer (docs/46 §4 rows 0x68-0x6A). §1-§4 describe the removed block. Two parts
+are live: the y model (§1 row 'y') and the XY plot (§5, `xy.py`).
 
-- **Code:** `fpga/hds307s/render.py` (renderer; also holds the y / XY constants `xy.py` imports),
-  `fpga/hds307s/xy.py` (XY plot).
-- **Verification:** `fpga/verify/render/verify.sh` (frozen testbench on the older register layout),
-  `fpga/verify/xy/verify.sh`.
+- **Code:** `fpga/hds307s/xy.py` (XY plot, with the y and XY constants).
+- **Verification:** `fpga/verify/xy/verify.sh`.
 - **Stock behaviour it is modelled on:** ../docs/10 "Display path" + rows 0x6C-0x71, ../docs/14 (the FPGA draws each
   record itself, no read-out request; trace colours 0xC2/0xC3; colour key: compose). Register numbers below are stock
   word addresses (docs/31). Cursors and trigger marker are MCU overlay pixels (docs/39).
@@ -43,7 +40,7 @@ are live: the XY block is the part of the renderer that interface v3 keeps on th
 921-word 4-bit trace buffer, column step / decimation timer, peak pair staging, param_load timing,
 two-samples-per-clock multiplier pairing, line-buffer copies.
 
-## 4. Verification: `fpga/verify/render/verify.sh`
+## 4. Verification (testbench removed with the block)
 Testbench on the emitted render with the store (preloaded ramp per channel, the testbench answers takes): DUAL 600
 points on 0..299 with scale 0x400 / 0x200, pos +-, off, clamp at -100..+99, dots vs vectors, CH2 off -> empty, window
 10..109 -> columns outside empty, none -> no `filled`; model in the testbench from the formula. Damage: top clamp +100

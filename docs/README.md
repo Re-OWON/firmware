@@ -37,7 +37,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [35](35-readout.md) | Host read-out + resampler | take window, zip, FIFOs | `fpga/hds307s/readout.py`, `resample.py` |
 | [36](36-measure.md) | Measurement engine (not in v3 images) | FPGA measurements | `fpga/hds307s/measure.py` |
 | [37](37-stats.md) | Streaming stats | extremes, frequency counter | `fpga/hds307s/stats.py` |
-| [38](38-render.md) | Display renderer and XY plot | trace render (not in v3 images), y model, XY | `fpga/hds307s/render.py`, `xy.py` |
+| [38](38-render.md) | Display renderer and XY plot | trace render (removed), y model, XY | `fpga/hds307s/xy.py` |
 | [39](39-compose.md) | Compositor | overlay, layers, graticule, LCD timing, screenshot | `fpga/hds307s/compose.py` |
 | [40](40-fectl.md) | Front-end control + board outputs | relays, PWMs, buzzer, serial frame | `fpga/hds307s/fectl.py` |
 | [41](41-facade.md) | Host facade | bus capture, decode, read mux | `fpga/hds307s/facade.py` |
@@ -47,6 +47,8 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT; numerics the MCU FFT reproduces | `fpga/hds307s/fft.py`, `fftview.py` |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over and read-out as they are to be rebuilt (not the design built today) | `fpga/verify/model/` |
+| [48](48-tool-data.md) | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | `toolchain/chipdata.sh`, `toolchain/data/`, `toolchain/nextpnr_eg4/timing/` |
+| [49](49-tool-upstream-news.md) | Tool upstream news | what changed in yosys, nextpnr and Amaranth since our versions, what to take, what breaks our code | `toolchain/nextpnr_eg4/`, `fpga/hds307s/emit.py` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
