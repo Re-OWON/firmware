@@ -5,7 +5,7 @@
 # in pin order.
 # Table playback only (docs/46 §4, §5): no wave-type register, no dwell holds, no test sawtooth.
 # Clock domains: core and dac. Ports: settings = the native gen record (register window 0x80-0x8F, docs/46 §4), wstream
-# (gen_ptr restart, table points, gen_jump), dac (14-bit code to the DAC pads in clk_io.py), pins (GenPins) (the status bit
+# (gen_ptr restart, table points, gen_jump), dac (14-bit code to the DAC pads in pads.py), pins (GenPins) (the status bit
 # gen_complete went in map_rev 7: no MCU reader). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -26,7 +26,7 @@ class Gen(wiring.Component):
     def __init__(self):
         super().__init__({
             "wstream": In(WStream),
-            "dac": Out(14),                  # DAC code in pin order, rising edge (DDR pad in clk_io.py)
+            "dac": Out(14),                  # DAC code in pin order, rising edge (DDR pad in pads.py)
             "pins": Out(GenPins),
             "settings": In(settings_layout("gen")),
         })

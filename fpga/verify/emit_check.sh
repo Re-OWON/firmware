@@ -1,6 +1,6 @@
 #!/bin/bash
 # Emit check (build host, cwd = hds307s/): emit <block> and the top, iverilog compile both with the EG4 simulation
-# primitives, the port ledger negative test (product top with trigger.timebase unwired must fail), then the register
+# primitives, the undriven input negative test (top with trigger.timebase not connected must fail), then the register
 # table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/emit_check.sh <block>
 set -e
@@ -14,18 +14,18 @@ for t in $B top; do
     fpga/hds307s/eg4_async.v || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
   echo "iverilog $t OK"
 done
-# port ledger negative test (top.py PortLedger): a copied tree with one block port left unwired (trigger dropped from
-# the timebase list: trigger.timebase, an In member = a silent constant 0) must FAIL to emit top with the ledger's
-# error text; the undamaged top emitted above. Fresh mktemp dir under fpga/build (no deletes).
-D=$(mktemp -d "$ABS/fpga/build/ledger_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"
+# undriven input negative test (hds307s/port_check.py): in a copied tree the connection of trigger.timebase is removed, so
+# that input would be a silent constant 0; emit must refuse the top with the name of the input. The undamaged top emitted
+# above. Fresh mktemp dir under fpga/build (no deletes).
+D=$(mktemp -d "$ABS/fpga/build/undriven_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"
 cp -r fpga/hds307s "$D/fpga/"; cp toolchain/amaranth_pin.txt "$D/toolchain/"   # emit.py reads its pin from there
 python3 -I -B fpga/verify/damage.py apply $T 1 "$D/fpga/hds307s/top.py"
 if (cd "$D/fpga" && env -u HDS_REDUCED -u HDS_TEST_FLAG ${AMARANTH_PY:-python3} -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
-  echo "LEDGER damage (trigger.timebase unwired) emitted: NOT caught"; exit 1
+  echo "UNDRIVEN damage (trigger.timebase not connected) emitted: NOT caught"; exit 1
 fi
-grep -q 'top: port ledger: unwired block ports.*trigger\.timebase' "$D/emit.log" || {
-  tail -5 "$D/emit.log"; echo "LEDGER damage failed without the ledger error"; exit 1; }
-echo "LEDGER damage caught: trigger.timebase ($D/emit.log)"
+grep -q 'emit top FAILED: undriven inputs .*: top\.trigger\.timebase$' "$D/emit.log" || {
+  tail -5 "$D/emit.log"; echo "UNDRIVEN damage failed without the error of the check"; exit 1; }
+echo "UNDRIVEN damage caught: trigger.timebase ($D/emit.log)"
 # unread-settings negative test (regmap_v3.unread_settings, review 12-17 D2): a copied tree where the zip row sinks into
 # the recorder again (it never reads zip: F1-04) must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"

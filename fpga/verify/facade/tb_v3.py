@@ -10,7 +10,7 @@
 # write, then every consumer at once, cmd.record_start = one clock per record-start bus write (ARM, run 0 -> 1, stop
 # release 1 -> 0) on that apply edge, none for other writes, FIFO underrun also for a read whose valid drops before its
 # pop (the facade owns the pop decision), the 40-bit generator phase step; caps-gated rows (regmap_v3 ROW_CAPS,
-# X9-TESTFLAG): on the test-image caps (regmap_v3.image_caps test=True) the screenshot / BW-2 rows work, on a second facade
+# X9-TESTFLAG): on the test-image caps (regmap_v3.image_caps test=True) the screenshot rows work, on a second facade
 # with the product caps the rows of the test image alone ignore writes (tb_rows.py checks every absent row with caps = 0).
 # Every row of the table (settings routing, read and write sweep of all addresses, absent rows, power-up values, events
 # against their clear): tb_rows.py, run from here, counted in RESULT v3.
@@ -381,10 +381,6 @@ async def gated_rows(ctx, d, present):
         await wr(ctx, A["shot_addr_lo"], 0x1234)
         chk(ctx.get(d.compose_settings.shot_enable), int(shot), f"{tag}: 0xA5 shot_enable write")
         chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234 if shot else 0, f"{tag}: 0xA1 shot_addr_lo write")
-        await wr(ctx, A["ets_dac_phase"], 0x0105)
-        await wr(ctx, A["toggle_half"], 0x0004)
-        chk(ctx.get(d.top_settings.ets_dac_phase), 0x105 if present else 0, f"{tag}: 0xA6 ets_dac_phase write")
-        chk(ctx.get(d.top_settings.toggle_half), 4 if present else 0, f"{tag}: 0xA8 toggle_half write")
         # 0xA0 strobe: one cmd.shot_strobe clock when present, none when absent
         hits = 0
         steps = [(x.addr, A["shot_strobe"]), (x.d_in, 1), (x.ncs, 0)], 5, [(x.nwe, 0)], 10, [(x.nwe, 1)], 1, [(x.ncs, 1)], 12

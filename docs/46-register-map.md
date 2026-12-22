@@ -13,8 +13,8 @@ map generations existed during development; they are described in
   caps words = `IMAGE_CAPS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
-  `fpga/hds307s/clk_io.py` (0x49 ready, 0xBE image ID, the unit test bank page 1 0x91-0x9F in test-flag images), the
-  owner blocks per window.
+  `fpga/hds307s/pads.py` (0x49 ready, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
+  images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
 - **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `v3_damage.py` injected faults),
   `fpga/verify/v3stim/` (register-stimulus replay on the whole design), `fpga/verify/chip/` (chip testbench writes by v3
@@ -53,8 +53,8 @@ writing 1 clears that bit).
 Answered by every v3 image (product, test and reduced images alike) and frozen: a later map revision keeps these rows.
 Every other row follows one rule (`regmap_v3` CAPS, X9-TESTFLAG, RULES Q-D6 / P10): a row with a caps name
 (`regmap_v3.ROW_CAPS` / `TEST_ROWS`) exists only in an image whose caps word (0x05) has that bit; an absent row reads 0
-and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F, screenshot 0xA0-0xA5, BW-2 0xA6-0xA8)
-are therefore in test-flag images only, never in the product image.
+and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
+are therefore in the test and unit images only, never in the product image.
 <!-- regmap_v3 table base (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | note |
 |---|---|---|---|
@@ -87,29 +87,29 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0x60-0x67 | xy | XY plot |
 | 0x68-0x7F | compose | trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F |
 | 0x80-0x8F | gen |  |
-| 0x90-0xAC | debug | test-flag images only: unit test bank page 1 0x91-0x9F (docs/44, caps [12]); screenshot read-back 0xA0-0xA5 (caps [11], also in the product image: RULES P10); BW-2 test registers 0xA6-0xA8 (caps [10]) |
+| 0x90-0xAC | debug | test-flag images only: unit test bank page 1 0x91-0x9F (docs/44, caps [12]); screenshot read-back 0xA0-0xA5 (caps [11], also in the product image: RULES P10) |
 | 0xB0-0xBD | unit_tdc | unit test TDC rows 0xB0-0xB8 (docs/44, `regmap_v3.TEST_ROWS`, caps [8]) |
 | 0xD0-0xDF | unit_probe | unit test pull probe rows 0xD0-0xD9 (docs/44, caps [9]) |
-| 0xE0-0xEE | board | capture phase (clk_io) |
+| 0xE0-0xEE | board | capture phase (clocks.py) |
 | 0xEF-0xFF | stats | snapshot strobe + per-channel rows |
 <!-- regmap_v3 table windows end -->
 Free: 0xBF, 0xCF (0xAE / 0xAF / 0xCE taken by S4-8; 0x90, 0xA9-0xAC, 0xB9-0xBD, 0xDA-0xDF free inside their windows).
 
 ## 3. caps (0x05), status (0x0E), events (0x0F)
 
-**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, clk_io.py SleepLatch), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
+**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, multiboot.py SleepLatch), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
 (S4-5: generator burst gate and keep phase, rows 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi;
 docs/42 §3), [7] segments (S4-6: rows 0x1B / 0x1C / 0x53-0x56), [8] unit test TDC rows 0xB0-0xB8, [9] pull probe rows
-0xD0-0xD9, [10] BW-2 registers 0xA6-0xA8, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
+0xD0-0xD9, [10] free, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
 (clock counters, PLL locks, phase-step counts, BRAM probe; the core timebase counters behind it stay in every image,
 docs/44), [13] hires (S4-7: row 0x23 [4:1] hires_log2, docs/32 §2), [14] trig_serial (S4-8: serial pattern trigger rows
-0xAE / 0xAF / 0xCE), [15] test flag (`regmap_v3.CAPS`). A row with a caps name exists only with its bit (§1). caps: no free bit left (ni10).
+0xAE / 0xAF / 0xCE), [15] test flag (`regmap_v3.CAPS`). A row with a caps name exists only with its bit (§1).
 <!-- regmap_v3 table images (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | image | build | caps | rows beyond the always-present ones |
 |---|---|---|---|
 | product | default | 0x68FF = [14] [13] [11] [7] [6] [5] [4] [3] [2] [1] [0] | screenshot read-back 0xA0-0xA5 (no other debug row) |
-| test flag | `HDS_TEST_FLAG=1` | 0xFCFF = [15] [14] [13] [12] [11] [10] [7] [6] [5] [4] [3] [2] [1] [0] | page 1, screenshot read-back, BW-2 |
-| reduced unit test (docs/44) | `HDS_REDUCED=1` | 0x7FEE = [14] [13] [12] [11] [10] [9] [8] [7] [6] [5] [3] [2] [1] | page 1, screenshot, BW-2, TDC, pull probe (no data path) |
+| test flag | `HDS_TEST_FLAG=1` | 0xF8FF = [15] [14] [13] [12] [11] [7] [6] [5] [4] [3] [2] [1] [0] | page 1, screenshot read-back |
+| unit test (docs/44) | `HDS_REDUCED=1` | 0x7BFF = [14] [13] [12] [11] [9] [8] [7] [6] [5] [4] [3] [2] [1] [0] | product + page 1, TDC, pull probe |
 <!-- regmap_v3 table images end -->
 The product image sets [4] [5] [6] = **0x0070**, the test-flag image (`HDS_TEST_FLAG=1`, the development bundle) **0x9C70**;
 before S4-5 they were 0x0030 / 0x9C30. A firmware without gen_mod support on a 0x0070 / 0x9C70 image never writes the new
@@ -201,7 +201,6 @@ none (its 10-bit pointer = the table size), [5] commit error (§0).
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0x90 | ser_cfg2 | W | serial trigger v2 config: [1:0] N - 1 bits [5:4] (N = 1 .. 64 logical bits with ser_cfg [3:0]), [2] destuff (the sample after 5 equal samples is skipped; equal to them = stuff error, the frame is dropped), [8:3] seg (async only, 0 = off: after seg logical bits the frame pauses until the next start edge, then samples on from (T >> 1)), [9] resync (async: a start edge in a running unpaused frame restarts the bit grid, T >= 4; map_rev 12), [10] slide (async, seg != 0, destuff 0: no end at a compare, every further seg bits compares the latest N; map_rev 12); 0 = the v1 engine; a write drops a running frame (docs/33 §2.2); CHANGE NI10-F4 (new row) |
 | 0xA0-0xA5 | shot_strobe, shot_addr_lo, shot_addr_hi, shot_fifo, shot_ready, shot_enable | S, W, W, Q, R, W | screenshot read-back, debug only (caps [11]): strobe, pixel address lo/hi, FIFO, ready, enable |
-| 0xA6-0xA8 | ets_dac_phase, toggle_ctl, toggle_half | W | debug only (caps [10]): BW-2 bandwidth test registers (docs/43) |
 | 0xAE | ser_pattern | W | serial trigger (type 6) pattern: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2); CHANGE S4-8 D2 (new row) |
 | 0xAF | ser_mask | W | serial trigger compare mask: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0; CHANGE S4-8 D2 (new row) |
 | 0xB9 | sleep | W | sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of 0 restores both. Clock-free latch on the bus write (the 0xBE multiboot enable), so it needs no FPGA clock; bit 2 (core clock stop) is not built (no global-buffer CE timing / sim model in the toolchain); write-only, reads 0 |

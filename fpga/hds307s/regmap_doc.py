@@ -17,17 +17,17 @@ DOC_WINDOWS = {
     "compose": "trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F",
     "gen": "",
     "debug": "test-flag images only: unit test bank page 1 0x91-0x9F (docs/44, caps [12]); screenshot read-back "
-             "0xA0-0xA5 (caps [11], also in the product image: RULES P10); BW-2 test registers 0xA6-0xA8 (caps [10])",
+             "0xA0-0xA5 (caps [11], also in the product image: RULES P10)",
     "unit_tdc": "unit test TDC rows 0xB0-0xB8 (docs/44, `regmap_v3.TEST_ROWS`, caps [8])",
     "unit_probe": "unit test pull probe rows 0xD0-0xD9 (docs/44, caps [9])",
-    "board": "capture phase (clk_io)",
+    "board": "capture phase (clocks.py)",
     "stats": "snapshot strobe + per-channel rows",
 }
 DOC_IMAGES = [
     ("product", "default", False, False, "screenshot read-back 0xA0-0xA5 (no other debug row)"),
-    ("test flag", "`HDS_TEST_FLAG=1`", False, True, "page 1, screenshot read-back, BW-2"),
-    ("reduced unit test (docs/44)", "`HDS_REDUCED=1`", True, False,
-     "page 1, screenshot, BW-2, TDC, pull probe (no data path)"),
+    ("test flag", "`HDS_TEST_FLAG=1`", False, True, "page 1, screenshot read-back"),
+    ("unit test (docs/44)", "`HDS_REDUCED=1`", True, False,
+     "product + page 1, TDC, pull probe"),
 ]
 DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "46-register-map.md")
 

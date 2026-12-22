@@ -1,7 +1,7 @@
 #!/bin/bash
 # Whole-chip place and route + bitstream + timing (build host, cwd = hds307s/, a fresh gf job tree): emit chip.v, per
 # seed chip/flow_seed.sh + chip/flow_build.sh (yosys, eg4_legalize.py, nextpnr EG4 fork with free placement and the
-# stock clock SDC hds_clocks.sdc on the chip's PLL nets; chip.v keeps the pad nets of toolchain/data/pins.csv, bitgen,
+# clock constraints clocks.sdc of the emit; chip.v keeps the pad nets of toolchain/data/pins.csv, bitgen,
 # decode), then per seed the gates below, the per-clock Fmax lines of nextpnr, pll_post.py (decoded PLL checks + STA)
 # and the decoded STA with RTL endpoint names (sta_names.py). One emit, the seeds in parallel (run names
 # s7pnr_s<SEED> under fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
@@ -28,25 +28,22 @@ O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
   [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
   cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
+  cp -p "$PNR_RECORDED_NL_DIR/clocks.sdc" $O/ || exit 1
   echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
 else
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
 fi
 # the yosys fork (yosys_fork.sh) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (clk_io) lives beside the emit
+[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (multiboot.py) lives beside the emit
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
-# and the stock SDC on the hierarchical PLL nets of the chip (u_clk_io.clk_*_pre; with the flat names nothing is constrained)
-sed 's#get_nets clk_#get_nets u_clk_io.clk_#' toolchain/nextpnr_eg4/hds_clocks.sdc > $O/clocks.sdc
-# the other PLL outputs with fabric loads (clk_io.py o_clkc; unit test counters) get their own frequency
-cat >> $O/clocks.sdc <<'SDC'
-create_clock -period 8.000 [get_nets u_clk_io.clk_adc125_pre]
-create_clock -period 154.083 [get_nets u_clk_io.clk_lcd_out_pre]
-create_clock -period 8.000 [get_nets u_clk_io.pll0_fb_pre]
-create_clock -period 100.000 [get_nets clk_in]
-SDC
-# unit-test images (HDS_REDUCED=1, docs/44): no test PLLs; ut_core / ut_core_n run on clk_cap125_ps (constrained
-# above), no extra clock
+# clock constraints: emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output with
+# a load and the oscillator pin. A recorded netlist brings its own clocks.sdc (its net names belong to it)
+[ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
+for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
+  grep -qE "wire $N;|input $N;" $O/chip_nl.v || { echo "PNR FAILED (constrained net $N is not in chip_nl.v)"; exit 1; }
+done
+HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
 # Not used (flow_build.sh has none of them): stock pad GND ties, open_unused.py, stock clock-route constraints, a BEL
 # placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
 # references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
@@ -176,10 +173,10 @@ for S in $SEEDS; do
     || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
   # heapcfg log line: "[upstream] HeAP config 'X'"
   [ -z "${PNR_HEAPCFG:-}" ] || grep -q "HeAP config '$PNR_HEAPCFG'" $L || { echo "PNR FAILED (heapcfg not applied by $BIN)"; rc=1; continue; }
-  # a hold arc the post-route repair left failing fails the seed; only a final slack < 0 counts ('slack A -> B ns',
-  # B < 0): 'NOT repaired' with 0 <= B < the repair margin 0.050 still meets hold
-  HN=$(grep '\[hold\] NOT repaired' $L | awk '{for (i = 1; i < NF; i++) if ($i == "->" && $(i-2) == "slack") if ($(i+1) + 0 < 0) n++} END {print n + 0}')
-  [ "$HN" = 0 ] || { grep -m2 '\[hold\] NOT repaired' $L | cut -c1-200; echo "PNR FAILED (hold arc NOT repaired, $HN negative)"; rc=1; continue; }
+  # a hold arc the post-route repair left failing fails the seed; only a final slack < HOLD_MIN counts ('slack A -> B
+  # ns', B < HOLD_MIN; clock_table.py HOLD_SLACK_MIN_NS with the reason)
+  HN=$(grep '\[hold\] NOT repaired' $L | awk -v min="$HOLD_MIN" '{for (i = 1; i < NF; i++) if ($i == "->" && $(i-2) == "slack") if ($(i+1) + 0 < min + 0) n++} END {print n + 0}')
+  [ "$HN" = 0 ] || { grep -m2 '\[hold\] NOT repaired' $L | cut -c1-200; echo "PNR FAILED (hold arc NOT repaired, $HN below $HOLD_MIN ns)"; rc=1; continue; }
   # the requested value must be in the log line (fd34e and later print the estimate line on every run, base or fit)
   case ${PNR_PREDICT:-} in '') PW= ;; base) PW="estimate base" ;; fit) PW="estimate 371 + 77*|dx| + 71*|dy|" ;; *,*,*,*,*,*) PW="estimate $(echo $PNR_PREDICT | awk -F, '{printf "%s + %s|%s*|dx| + %s|%s*|dy| ps (slope after %s tiles", $1, $2, $5, $3, $6, $4}')" ;;
     *) PW="estimate $(echo $PNR_PREDICT | sed 's/,/ + /; s/,/*|dx| + /')*|dy|" ;; esac
@@ -213,7 +210,7 @@ for S in $SEEDS; do
   grep -E "Max frequency for clock|ERROR" $L | tail -8
   for c in cap125 dac125; do   # both 125 MHz domains
     echo "nextpnr critical path $c:"
-    awk "/Critical path report for clock .u_clk_io.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
+    awk "/Critical path report for clock .u_clocks.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
   done
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }

@@ -4,7 +4,7 @@
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
 //! (user 12-12: A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
-//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/clk_io.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
+//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
 //! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
 //! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
 //! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
@@ -302,12 +302,12 @@ mod tests {
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
     }
 
-    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (clk_io.py MultibootTrigger
+    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (multiboot.py MultibootTrigger
     /// builds the trigger from them, regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B are generated from them); the
     /// slot B key differs from the slot A key in both bit orders (no false slot A trigger), and from 0 (the release
     /// value); slot B's reload offset is the program / erase guard's slot B.
     #[test]
-    fn reload_keys_follow_clk_io() {
+    fn reload_keys_follow_fpga_table() {
         use crate::regs::{RELOAD_KEY, RELOAD_KEY_B};
         assert_eq!((RELOAD_KEY, RELOAD_KEY_B, SLOT_B), (0xD007, 0xD00B, 0x10_0000));
         let pads = |v: u16| (v & !0x6000) | (v >> 1 & 0x2000) | (v << 1 & 0x4000);
@@ -381,27 +381,24 @@ mod tests {
         assert!(!Loaded::NONE.has(0xFFFF));
     }
 
-    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page1 / BW-2 rows
-    /// (ETS_DAC_PHASE, TOGGLE_HALF), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
+    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page 1 rows
+    /// (0x92 below), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
     /// (GEN_MODE, GEN_BURST_*), absent on `OLD_PRODUCT`.
     #[test]
     fn caps_gated_rows() {
         use crate::regs::{caps, ROW_CAPS};
         use crate::regs::addr::{
-            CAPS, ETS_DAC_PHASE, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
-            SHOT_READY, SHOT_STROBE, STATUS, TOGGLE_HALF,
+            CAPS, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
+            SHOT_READY, SHOT_STROBE, STATUS,
         };
         const OLD_PRODUCT: u16 = 0x0030;
         //  (span3): product = regmap_v3 IMAGE_CAPS["product"] (incl. shotbuf), test = product + TEST_FLAG_CAPS
         use crate::regs::{IMAGE_CAPS_PRODUCT as PRODUCT, IMAGE_CAPS_TEST as TEST};
         assert_eq!(PRODUCT, caps::SPAN3 | caps::SLEEP | caps::ACQ_LP | caps::XY | caps::TRIG_TYPES | caps::GEN_MOD | caps::SEGMENTS | caps::SHOTBUF | caps::HIRES | caps::TRIG_SERIAL | caps::TRIG_SERIAL2);
-        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1 | caps::BW2);
+        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1);
         assert!(shot_readback(TEST) && shot_readback(PRODUCT));
         for r in [SHOT_STROBE, SHOT_READY] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r), "0x{r:02X} shot rows on product");
-        }
-        for r in [ETS_DAC_PHASE, TOGGLE_HALF] {
-            assert!(has_row(TEST, r) && !has_row(PRODUCT, r), "0x{r:02X}");
         }
         for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r) && !has_row(OLD_PRODUCT, r), "0x{r:02X}");
@@ -415,7 +412,7 @@ mod tests {
         assert!(crate::regs::test_rows::ROWS.iter().all(|&(a, m)| has_row(m, a) && !has_row(PRODUCT & !m, a)));
         assert!(ROW_CAPS.windows(2).all(|w| w[0].0 < w[1].0), "by address");
         assert!(ROW_CAPS.iter().all(|&(a, m)| {
-            ((0xA0..=0xA8).contains(&a) && (m == caps::SHOTBUF || m == caps::BW2))
+            ((0xA0..=0xA5).contains(&a) && m == caps::SHOTBUF)
                 || (matches!(a, GEN_MODE | GEN_BURST_COUNT | GEN_BURST_PERIOD_LO | GEN_BURST_PERIOD_HI)
                     && m == caps::GEN_MOD)
                 //  (map_rev 10): serial trigger rows ser_pattern / ser_mask / ser_cfg

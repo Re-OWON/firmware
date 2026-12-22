@@ -8,14 +8,14 @@ name	kind	width	signed	caps	group	apply	sinks	fields	reset
 overlay_data	T	16	0	-	-	-	compose.:0:0:0	-	0
 overlay_ptr	P	15	0	-	-	-	compose.:0:0:0	-	0
 map_rev	R	16	0	-	-	-	facade.:0:0:0	-	0
-caps	R	16	0	-	-	-	facade.:0:0:0	span3:0 sleep:1 acq_lp:2 trig_serial2:3 xy:4 trig_types:5 gen_mod:6 segments:7 unit_bank:8 pull_probe:9 bw2:10 shotbuf:11 page1:12 hires:13 trig_serial:14 test:15 product=acq_lp,gen_mod,hires,segments,shotbuf,sleep,span3,trig_serial,trig_serial2,trig_types,xy	0
+caps	R	16	0	-	-	-	facade.:0:0:0	span3:0 sleep:1 acq_lp:2 trig_serial2:3 xy:4 trig_types:5 gen_mod:6 segments:7 unit_bank:8 pull_probe:9 shotbuf:11 page1:12 hires:13 trig_serial:14 test:15 product=acq_lp,gen_mod,hires,segments,shotbuf,sleep,span3,trig_serial,trig_serial2,trig_types,xy	0
 build	R	16	0	-	-	-	facade.:0:0:0	-	0
 status	R	16	0	-	-	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:2 readout.take_ready:0:4:1 compose.span_pending:0:6:1 facade.:0:0:0	-	0
 events	E	16	0	-	-	-	-	record_done:0:recorder.record_done.pulse take_ready:1:readout.take_ready.rise span_swap:2:compose.span_swap.pulse fifo_underrun:3:facade.fifo_underrun.pulse stream_overrun:4:compose.stream_overrun.pulse commit_error:5:facade.commit_error.pulse	0
-fpga_ready	R	16	0	-	-	-	clk_io.:0:0:0	-	0
+fpga_ready	R	16	0	-	-	-	pads.:0:0:0	-	0
 backlight	W	16	0	-	-	-	fectl.backlight:0:0:0	-	0
-image_id	R	16	0	-	-	-	clk_io.:0:0:0	-	0
-sleep	W	2	0	sleep	-	-	clk_io.:0:0:0	sleep_adc:0:1 sleep_dac:1:1	0
+image_id	R	16	0	-	-	-	pads.:0:0:0	-	0
+sleep	W	2	0	sleep	-	-	pads.:0:0:0	sleep_adc:0:1 sleep_dac:1:1	0
 cmd_arm	S	16	0	-	-	any	recorder.:0:0:0 readout.:0:0:0	-	0
 run	W	1	0	-	-	rise	recorder.run:0:0:0 readout.run:0:0:0	-	0
 scan	W	1	0	-	-	row	recorder.scan:0:0:0 readout.scan:0:0:0 xy.scan:0:0:0	-	0
@@ -150,9 +150,6 @@ shot_addr_hi	W	16	0	shotbuf	-	-	compose.shot_start:1:0:0	-	0
 shot_fifo	Q	16	0	shotbuf	-	-	-	-	0
 shot_ready	R	16	0	shotbuf	-	-	compose.shot_ready:0:0:1	-	0
 shot_enable	W	16	0	shotbuf	-	-	compose.shot_enable:0:0:0	-	0
-ets_dac_phase	W	9	0	bw2	-	-	top.ets_dac_phase:0:0:0	-	0
-toggle_ctl	W	16	0	bw2	-	-	top.toggle_ctl:0:0:0	-	0
-toggle_half	W	12	0	bw2	-	-	top.toggle_half:0:0:0	-	0
 cap_phase	W	9	0	-	-	-	top.cap_phase:0:0:0	-	0
 cmd_cap_phase	S	16	0	-	-	-	top.:0:0:0	-	0
 cmd_stats_snap	S	16	0	-	-	-	stats.:0:0:0	-	0

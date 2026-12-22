@@ -1,5 +1,5 @@
 # Helpers for the Anlogic EG4X20 (EG4) FPGA: what the open EG4 flow (toolchain/nextpnr_eg4/) maps well, as small
-# Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in clk_io.py). Each helper
+# Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in pads.py and clocks.py). Each helper
 # states the synthesis fact it relies on; carry() / carry_split() / keep_reg() are the timing tools the block comments
 # refer to ("on the carry chain", "registered", "kept copy").
 from amaranth.hdl import *

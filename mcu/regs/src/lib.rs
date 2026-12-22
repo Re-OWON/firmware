@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(TRIG_MEAN_CH, [TRIG_MEAN_CH1, TRIG_MEAN_CH2]);
         assert_eq!(EVENTS_CH, [EVENTS_CH1, EVENTS_CH2]);
         assert_eq!(IMAGE_CAPS_TEST & IMAGE_CAPS_PRODUCT, IMAGE_CAPS_PRODUCT);
-        assert_eq!(IMAGE_CAPS_TEST & !IMAGE_CAPS_PRODUCT, caps::TEST | caps::PAGE1 | caps::BW2);
+        assert_eq!(IMAGE_CAPS_TEST & !IMAGE_CAPS_PRODUCT, caps::TEST | caps::PAGE1);
         assert!(SLOT_A_END <= RECORD_BASE && RECORD_BASE + BLOCK <= RELOAD_SLOT_B && RELOAD_SLOT_B < SPI1_SIZE);
         assert_eq!(BLOCK % PAGE, 0);
     }

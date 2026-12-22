@@ -81,6 +81,6 @@ starts: it is either returned and popped or kept and counted as an underrun, nev
 | Item | Rule | Regs | Src |
 |---|---|---|---|
 | full map | every v3 row has exactly one path / source, checked at elaboration (`regmap_v3.check()`); a row without one fails the emit | all `regmap_v3.V3` rows | OWN (docs/31 §9) |
-| top record | `top_settings` = the pad layer's settings: capture phase cap_phase 0xE0, ETS DAC phase 0xA6, toggler 0xA7 / 0xA8 (clk_io.py); cmd_cap_phase 0xE1 = command `ps_start` | 0xA6-0xA8, 0xE0, 0xE1 | OWN (docs/31 §9) |
+| top record | `top_settings` = the settings of `clocks.py`: capture phase cap_phase 0xE0; its command: cmd_cap_phase 0xE1 | 0xE0, 0xE1 | OWN (docs/31 §9) |
 The ADC clock phase is moved by the PLL phase step to cap_phase at cmd_cap_phase (HYPOTHESIS: phase step, not a serial
 setting) in the top (docs/43).
