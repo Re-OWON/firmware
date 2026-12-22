@@ -21,15 +21,18 @@ HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
    damage counts as caught only by that row, and only when the undamaged run of the same variant passes. One damage not
    caught fails the block.
 4. **Quick synth**: the quick-synthesis script of the build tools = yosys with the chip flow's synthesis pass, for cell counts and logic
-   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS.
+   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS. A tree without `toolchain/nextpnr_eg4/probe.sh`
+   (an export carries no synthesis tools) skips this step: the line ends with `synth=not-run`, the counts are 0 and the
+   result rests on the testbench and the damages. That PASS is a bench result only; the maintainers' gate
+   (`toolchain/gate.sh`) judges `synth=not-run` as FAIL.
 
 Exit status 0 only for PASS. Last line of every block verify.sh:
 
-    VERDICT <blk> PASS|FAIL|FAIL-synth sim=<ok>/<bad> [extra runs] dmg=<caught>/<total> LUT=<n> FF=<n> BRAM=<n> B32K=<n> MULT=<n> depth=<levels>[ synth=FAILED]
+    VERDICT <blk> PASS|FAIL|FAIL-synth sim=<ok>/<bad> [extra runs] dmg=<caught>/<total> LUT=<n> FF=<n> BRAM=<n> B32K=<n> MULT=<n> depth=<levels>[ synth=FAILED| synth=not-run]
 
 | field | meaning |
 |---|---|
-| `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran |
+| `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran (or `synth=not-run`: no synthesis tools in the tree) |
 | `sim=ok/bad` | checks passed / failed in the good run |
 | extra runs | chip `test=` and `ut=` (test-flag and unit-test image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; recorder `deep=` (deep-memory emit) and `deeprt=` (runtime deep switch); facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
 | `dmg=caught/total` | damages caught / damages run |

@@ -66,12 +66,13 @@ damages
 PINS=PASS
 for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
-# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18; no LUT at all = no usable synthesis
+# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18; no LUT at all = no usable synthesis (unless the tree
+# has no synthesis tools: synth=not-run, all counts 0)
 budget() {
   mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v
   synth $O/synth_$1 hds307s_fpga; cp $O/synth.txt $O/synth_$1.txt
   echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT"
-  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -gt 0 ] || R=FAIL-budget
+  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && { [ "$LUT" -gt 0 ] || [ "$SYNF" = " synth=not-run" ]; } || R=FAIL-budget
 }
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget product; SYNF=${SYNF:-$TSYNF}
