@@ -74,7 +74,7 @@ Trigger logic inside our image (`fpga/hds307s/multiboot.py` `MultibootTrigger`):
 edge of the write strobe NWE, enabled by (address 0xBE) & !NE0. `slot` drives the DYNAMIC address of `EG_LOGIC_MBOOT`,
 `rebootn` its pulse input (power-up: slot A, rebootn high). Keys and addresses: `regmap_v3.RELOAD_SLOTS`, shared with the
 firmware as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B: 0xD007 -> address 0x00 (slot A), 0xD00B -> 0x10 (slot B,
-0x100000). A write to 0xBE of the key of the other slot selects that slot; of the key of the selected slot takes rebootn
+0x100000). A write to 0xBE of the key of the other slot selects that slot (only while `rebootn` is high; with `rebootn` low it only ends the pulse and the address stays); of the key of the selected slot takes rebootn
 low; of any other value takes rebootn high (a low **pulse**: the release gives the edge) and keeps the slot. The sequence
 key, key, 0 therefore reloads its slot from either state, and the address is stable for a whole bus write before rebootn
 falls. One key write and a release reload slot A after power-up, but only select slot B. When the configuration
@@ -91,7 +91,7 @@ loads slot B on a single key write accepts the second write as well.
 
 ### Switch sequence (`mcu/fw/src/fpga_reload.rs`, `fpgamap::image::reload`)
 
-1. float PB12-15; 2. write the key to 0xBE (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
+1. float PB12-15; 2. write the key to 0xBE twice (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B; the first selects the slot, the second fires), wait 1 ms, write 0;
 3. reg 0x49 leaves 1 within `LEAVE_MS` (200 ms; else `no trigger`) and is 1 again for `STABLE` (20) consecutive
 reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never a hang); 4. the app reads the image id /
 map_rev / build word (`FPGA?`) and shows the mismatch/missing state when they are not its own (D4).
