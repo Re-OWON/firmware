@@ -642,7 +642,11 @@ module tb;
     n_p0 = n_pclk; n_a0 = n_adc; n_b0 = n_adc1; #10000;     // 10 us: 64.9 pixel clocks at 6.4935 MHz, 1250 at 125 MHz
     chk(n_pclk - n_p0 >= 64 && n_pclk - n_p0 <= 66 && n_adc - n_a0 >= 1248 && n_adc - n_a0 <= 1252 &&
         n_adc1 - n_b0 >= 1248 && n_adc1 - n_b0 <= 1252, "clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency");
-    chk(n_dac == 0, "dac_clk runs with gen_on = 0");
+    // the DAC takes the mid code a few times after the release (at least 6, gen.py DAC_CLK_HOLD), then its clock stands. A
+    // clock that also ran during the reset would give thousands of edges
+    $display("INFO DAC after power-up: %0d clock edges, %0d with the mid code", n_dac, n_dac_mid);
+    chk(n_dac >= 6 && n_dac < 20 && n_dac_mid == n_dac && dac_taken === dac_pads_of(14'h2000),
+        "power-up: dac_clk does not clock the mid code in a few times and stop");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
     rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "0xBE image ID"); $display("INFO 0xBE = %h", q);
     bus_release_rows;

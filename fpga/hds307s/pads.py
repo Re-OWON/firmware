@@ -111,9 +111,10 @@ class Pads(wiring.Component):
         oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", "ps", adc_on, 0)
         # DAC: the data pads change at the rising edge of `core`; the clock pad is high in the second half of the clock (d1),
-        # so the DAC takes a word in the middle of the time it stands on the pads
+        # so the DAC takes a word in the middle of the time it stands on the pads. It stays low until the core is released: gen
+        # asks for the clock while it is held in reset, when the PLL may not have locked yet
         dac_clk_run = Signal(name="dac_clk_run")         # its own register, near the pad
-        m.d.core += dac_clk_run.eq(self.dac_clk_on & ~self.sleep.sleep_dac)
+        m.d.core += dac_clk_run.eq(self.dac_clk_on & self.core_released & ~self.sleep.sleep_dac)
         oddr("pad_iol4_b_x17y0_2", "dac_clk", "core", dac_clk_run, 0)
         for bit in range(14):                            # the same word on both edges
             oddr("dacq_d%d" % bit, "dac_d%d" % bit, "core", self.dac[bit], self.dac[bit])

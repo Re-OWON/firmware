@@ -17,7 +17,7 @@
 // which the period count runs out leaves no burst of the old period.
 // Interpolation: random points with a random jump word each, every one of the 8192 table addresses against the exact rule.
 // Noise: every code against a model of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py).
-// DAC clock switch: off before the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
+// DAC clock switch: after power-up a few clocks with the mid code, then off until the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
 // Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
 // inc = 2^(40-L)), then point 0.
 `timescale 1ns/1ps
@@ -246,7 +246,13 @@ module tb_gen;
   initial begin
     #1; check("gen_off pin before the first clock", gen_off, 1);
     check("DAC code before the first DAC clock", dac, 14'h0800);   // mid code 0x2000: bit 13 = pin 11
-    repeat (20) @(posedge clk);
+    // the DAC has its own power-up level: it gets clocks with the mid code, then the DAC clock stops (gen.py DAC_CLK_HOLD = 7;
+    // here the port shows the mid code from the start, at a switch-off only from the 3rd of the 7 clocks on)
+    n = 0; n2 = 0;
+    for (i = 0; i < 20; i = i + 1) begin
+      @(posedge clk); n = n + (dac_clk_on && code == 14'h2000); n2 = n2 + (dac_clk_on && code != 14'h2000); end
+    check("power-up: clocks with the mid code before the DAC clock stops", n, 7);
+    check("power-up: the DAC clock never runs on another code", n2, 0);
     check("DAC clock off before the first gen_on", dac_clk_on, 0);
     // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
     `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;

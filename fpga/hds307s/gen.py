@@ -25,7 +25,8 @@ BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < 
 APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period")
 # clocks for which dac_clk_on stays 1 after the applied gen_on has gone to 0. The mid code is on the DAC pads 3 clocks after
 # it and the DAC takes it half a clock later; the switch acts at the pad 2 clocks after dac_clk_on. So the DAC gets
-# DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it
+# DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it.
+# The count starts full: after power-up the DAC gets the mid code too, before the first gen_on
 DAC_CLK_HOLD = 7
 PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carrying code bit k (gen_core, pad order)
 MID_SCALE_PINS = sum((MID_SCALE >> bit & 1) << pin for bit, pin in enumerate(PIN_OF_BIT))   # the DAC register starts at mid code
@@ -132,7 +133,7 @@ class Gen(wiring.Component):
         m.d.sync += self.dac.eq(dac_pins)
 
         # ---- DAC clock switch: on with the applied gen_on, off once the DAC has taken the mid code
-        clk_hold = Signal(range(DAC_CLK_HOLD + 1), name="dac_clk_hold")      # clocks left
+        clk_hold = Signal(range(DAC_CLK_HOLD + 1), init=DAC_CLK_HOLD, name="dac_clk_hold")      # clocks left
         with m.If(live["gen_on"]):
             m.d.sync += clk_hold.eq(DAC_CLK_HOLD)
         with m.Elif(clk_hold != 0):

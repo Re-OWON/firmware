@@ -24,7 +24,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | burst gate | gen_mode [0] = 1: exactly gen_burst_count table cycles from phase 0, then idle (§3) | v3 0x87, 0x8A-0x8C, 0xA9 | OWN |
 | band PWMs | period 12500 core clocks (10 kHz), high while counter < 0x54 / 0x56 | v3 0x82 / 0x83 | RTL-IF docs/09 out28/29 |
 | output relay | pin = 1 - gen_output (v3 0x81: 1 = connected, power-up 0 = off) | v3 0x81 | RTL-IF docs/09 out30 |
-| DAC | code in pin order (`PIN_OF_BIT`), registered in `core`; the pad clock rises in the middle of a code (pads.py). `dac_clk_on` switches the pad clock: on with the applied gen_on, off after the DAC has taken the mid code 6 times (`DAC_CLK_HOLD`), so the DAC never holds an old code while the generator is off, also not during an upload | (pads) | OWN |
+| DAC | code in pin order (`PIN_OF_BIT`), registered in `core`; the pad clock rises in the middle of a code (pads.py). `dac_clk_on` switches the pad clock: on with the applied gen_on, off after the DAC has taken the mid code 6 times (`DAC_CLK_HOLD`), so the DAC holds no old code while the generator is off, also not during an upload. After power-up it takes the mid code in the same way as soon as the core is released (both PLLs locked). Exception: `sleep_dac` (0xB9 bit 1) stops the pad clock at once, so the DAC keeps the code it took last | (pads) | OWN |
 
 ## 2. Settings: rows and one apply command
 - **Apply.** The MCU writes the rows, then the command 0xA8. One clock after the command the register `load` takes all
