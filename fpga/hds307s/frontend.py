@@ -263,17 +263,19 @@ class FrontEnd(wiring.Component):
             m.d.sync += [idx.eq(idx + 1), emit_idx.eq(idx), emit_peak.eq(peak), emit_single.eq(single),
                          emit_packed.eq(packed)]
         # ---- rec stream (registered) ------------------------------------------------------------------------------
+        elem = Signal.like(self.rec.elem, name="rec_elem", reset_less=True)     # loads only under emit, which has the reset
+        m.d.comb += self.rec.elem.eq(elem)
         m.d.sync += [self.rec.valid.eq(emit)]
         with m.If(emit):
-            m.d.sync += [self.rec.elem.idx.eq(emit_idx)]
+            m.d.sync += [elem.idx.eq(emit_idx)]
             with m.If(emit_peak):
-                m.d.sync += [self.rec.elem.fmt.eq(FMT_PEAK)] + [self.rec.elem.lane[i].eq(v) for i, v in enumerate(
+                m.d.sync += [elem.fmt.eq(FMT_PEAK)] + [elem.lane[i].eq(v) for i, v in enumerate(
                     (elem_low["a"], elem_high["a"], elem_low["b"], elem_high["b"]))]
             with m.Else():
-                m.d.sync += [self.rec.elem.fmt.eq(Mux(emit_single, FMT_SINGLE, FMT_DUAL)),
-                             self.rec.elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),
-                             self.rec.elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),
-                             self.rec.elem.lane[2].eq(0), self.rec.elem.lane[3].eq(0)]
+                m.d.sync += [elem.fmt.eq(Mux(emit_single, FMT_SINGLE, FMT_DUAL)),
+                             elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),
+                             elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),
+                             elem.lane[2].eq(0), elem.lane[3].eq(0)]
 
         # ---- raw stream: every clock, the beat the element former takes now ----------------------------------------
         m.d.comb += [
