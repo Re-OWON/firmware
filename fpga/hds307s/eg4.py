@@ -101,9 +101,9 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
     return rdata[:8]
 
 
-def lut_ram(width, depth):
-    """a Memory in LUT RAM (by cost, yosys would put e.g. 64 x 14 into a BRAM9K)"""
-    return Memory(shape=width, depth=depth, init=[], attrs={"ram_style": "distributed"}, src_loc_at=1)
+def lut_ram(width, depth, init=()):
+    """a Memory in LUT RAM (by cost, yosys would put e.g. 64 x 14 into a BRAM9K); init: power-up words, default all 0"""
+    return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "distributed"}, src_loc_at=1)
 
 
 def mult18(m, name, a, b, signed=False, domain="sync"):

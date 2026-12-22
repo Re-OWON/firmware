@@ -7,6 +7,9 @@
 // pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
 // column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
 // for overlay_ptr 19200, ref_ptr 1200, span_ptr column 300 and lane 3, not for 19199 / 1199 / 299 nor a full overlay upload.
+// Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
+// setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
+// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
 module tb_compose;
@@ -27,8 +30,7 @@ module tb_compose;
   always #4 clk = ~clk;          // core
   always #20 lcd_clk = ~lcd_clk; // lcd (faster than 6.49 MHz: same clock counts, shorter sim)
 
-  // settings record (fields.vh): palette_0..13 and ref first/last pairs are contiguous -> indexed by their first field
-  `define PAL(i)   settings[`F_PALETTE_0_LSB + 16 * (i) +: 16]
+  // settings record (fields.vh): the ref first/last pairs are contiguous -> indexed by their first field
   `define REF_P(n) settings[`F_REF_FIRST_0_LSB + 9 * (n) +: 9]   // n = 2 x slot + (0 first, 1 last)
   localparam SHOT_START = 35620;               // row 111 col 100: crosses the progress bar rows (not in the shot)
 
@@ -161,9 +163,23 @@ module tb_compose;
     end
   endtask
 
+  // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
+  // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
+  task shot_beyond(input integer start);
+    begin
+      `F_SHOT_START = start;
+      repeat (10) @(posedge clk);
+      cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+      repeat (100) @(posedge clk); #1;
+      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, 0xA4 not ready", start); end
+      `F_SHOT_START = SHOT_START;
+      repeat (10) @(posedge clk);
+    end
+  endtask
+
   integer i, k, c, r, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
   reg [15:0] word, exp;
-  reg vs_d = 1, hs_d = 1, capture = 0;
+  reg vs_d = 1, hs_d = 1, de_d = 0, capture = 0, mid_change = 0;
   // LCD pixel checker: frame = vsync falling edge to the next, pixel index over DE clocks
   always @(negedge lcd_clk) begin
     hcount = hcount + 1;
@@ -185,10 +201,21 @@ module tb_compose;
       frames = frames + 1; idx = 0;
     end
     vs_d = vs;
+    // picture position relative to the syncs: hsync falls at hpos 1, column 0 is hpos 52; vsync falls at line 1 hpos 0
+    if (de && !de_d && capture) begin
+      if (hcount - hlast == 51) ok = ok + 1;
+      else begin bad = bad + 1; if (bad < 20) $display("BAD hsync to picture %0d clocks, exp 51", hcount - hlast); end
+      if (idx == 0) begin
+        if (hcount - vlast == 16 * 375 + 52) ok = ok + 1;
+        else begin bad = bad + 1; $display("BAD vsync to picture %0d clocks, exp %0d", hcount - vlast, 16 * 375 + 52); end
+      end
+    end
+    de_d = de;
     if (de) begin
       if (capture) begin
         exp = model(idx % 320, idx / 320, 1);
         if (rgb === exp) ok = ok + 1;
+        else if (mid_change) begin bad = bad + 1; if (bad < 20) $display("BAD setting change inside the frame: col %0d row %0d got %h exp %h", idx % 320, idx / 320, rgb, exp); end
         else begin bad = bad + 1; if (bad < 20) $display("BAD lcd col %0d row %0d got %h exp %h", idx % 320, idx / 320, rgb, exp); end
       end
       idx = idx + 1;
@@ -197,10 +224,12 @@ module tb_compose;
 
   initial begin
     check = 0; idx = 0;
-    for (i = 0; i < 13; i = i + 1) `PAL(i) = 16'h1000 + 16'h0111 * i;
-    `PAL(13) = 16'hF81F; `F_GRID_SOLID = 0;
+    `F_GRID_SOLID = 0;
     `F_PROGRESS = (50 << 1) | 1;
     repeat (10) @(posedge clk);
+    // palette rows 0xC0..0xCD on the write stream
+    for (i = 0; i < 13; i = i + 1) wstream(`WS_PALETTE_0 + i, 16'h1000 + 16'h0111 * i);
+    wstream(`WS_PALETTE_13, 16'hF81F);
     // overlay upload, overlay_ptr (0x03): pointer at an arbitrary word (12345), words to 19199, wrap 19199 -> 0, words
     // 0..12344; band words 8000..8159 first with inverted codes, then rewritten after a pointer write (dirty band)
     wstream(`WS_OVERLAY_PTR, 12345);
@@ -235,9 +264,16 @@ module tb_compose;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
     // screenshot: 0xA5 = 1, 0xA1 = pixel address, 0xA0 strobe, poll 0xA4, 1920 reads of 0xA3 (pop each)
-    `F_SHOT_ENABLE = 1; `F_SHOT_START = SHOT_START;
+    `F_SHOT_ENABLE = 1; shot_beyond(76800);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD 0xA4 ready right after 0xA0"); end
+    // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
+    // the first one). The scan is above the start pixel here, so the request is still waiting.
+    repeat (100) @(posedge clk);
+    `F_SHOT_START = SHOT_START + 777;
+    @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+    repeat (200) @(posedge clk);
+    if (!shot_ready) ok = ok + 1; else begin bad = bad + 1; $display("BAD second 0xA0 while busy: 0xA4 ready"); end
     fork : shot_wait
       begin wait (shot_ready); disable shot_wait; end
       begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD 0xA4 never ready after 0xA0"); disable shot_wait; end
@@ -249,6 +285,7 @@ module tb_compose;
       if (shot_data === exp && shot_valid) ok = ok + 1;
       else begin bad = bad + 1; if (bad < 40) $display("BAD shot %0d got %h exp %h", k, shot_data, exp); end
       @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
+      if (k == 960) shot_beyond(131072 + SHOT_START);   // bit 17: not taken as SHOT_START
     end
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
@@ -261,7 +298,9 @@ module tb_compose;
     xy = 0; xy_m = 0;
     // (d) pass 2 goes to the other (back) buffer: the shown picture stays pass 1 until its swap
     span_words(0, 0, 900, 7);
-    @(frame); @(frame); check = 1; wait (capture); wait (!capture);
+    // the progress bar is switched off at row 60, above its rows: this frame still shows it
+    @(frame); @(frame); check = 1; wait (capture); wait (idx == 60 * 320); mid_change = 1; `F_PROGRESS = 0;
+    wait (!capture); mid_change = 0; `F_PROGRESS = (50 << 1) | 1;
     $display("INFO pass 2 before its swap (pass 1 shown) ok=%0d bad=%0d", ok, bad);
     // (c) a second strobe while pending: ignored (one swap, pass 2 shown, no swap after it)
     span_swap_row(1); pic = 2;
