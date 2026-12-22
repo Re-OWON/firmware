@@ -28,8 +28,9 @@ ROWS = [
     Row(0x87, "gen_mode", "W",
         packed="GenModeRow", sinks=(setting("gen", "gen_mode"),),
         doc=("generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), "
-             "[4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR "
-             "slices, saturating)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, "
+             "[4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes: the 4 bytes "
+             "of each new 32-bit word of one 65-bit LFSR summed, centred and shifted right by 7 - k (a bell, sigma 148 x 2^(k-7) "
+             "codes, no saturation of its own; the DAC code clamps at 0 / 16383)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, "
              "then phase 0 and idle; a start while running is ignored; the apply command returns to idle "
              "(`fpga/hds307s/gen_core.py` Timebase)")),
     Row(0x88, "gen_gain", "W",

@@ -75,7 +75,7 @@ offset_ch1	W	16	0	-	fectl.offset_ch1:0:0:16	-	0xa3
 offset_ch2	W	16	0	-	fectl.offset_ch2:0:0:16	-	0xa4
 dmm_aux	W	2	0	-	fectl.dmm_aux:0:0:2	power:0:1 pattern:1:1	0xa5
 buzzer	W	1	0	-	fectl.buzzer:0:0:1	-	0xa6
-win_offset	W	16	0	-	readout.win_offset:0:0:16	-	0x50
+win_offset	W	16	1	-	readout.win_offset:0:0:16	-	0x50
 zip_m1	W	16	0	-	readout.zip_m1:0:0:16	-	0x51
 win_words	W	16	0	-	readout.win_words:0:0:16	-	0x52
 seg_sel	W	4	0	-	recorder.seg_sel:0:0:4	-	0x53
