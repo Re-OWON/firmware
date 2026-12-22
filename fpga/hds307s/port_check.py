@@ -11,20 +11,19 @@
 # that a part uses and no part above it defines.
 import re
 
-from amaranth.hdl import Signal, Value
+from amaranth.hdl import Value
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In
 
 CONST = r"\d+'h([0-9a-f]+)"
 
 
-def inputs(part, outputs=False):
-    """name -> reset value of the signals that need a driver: the In members of a signature; of a part without a signature
-    (clocks.py, pads.py, testbank.py) every Signal attribute"""
-    if isinstance(part, wiring.Component):
-        signals = [Value.cast(value) for _, member, value in part.signature.flatten(part) if member.flow == In or outputs]
-    else:
-        signals = [value for value in vars(part).values() if isinstance(value, Signal)]
+def inputs(part):
+    """name -> reset value of the signals that need a driver: the In members of the signature. The chip itself has none, its
+    ports are the pins"""
+    if not isinstance(part, wiring.Component):
+        return {}
+    signals = [Value.cast(value) for _, member, value in part.signature.flatten(part) if member.flow == In]
     return {signal.name: signal.init for signal in signals}
 
 
@@ -48,15 +47,12 @@ def undriven(text, top_name, top):
     if set(parts) - set(bodies):         # a renamed module would go unchecked
         raise ValueError("no emitted module for " + " ".join(sorted(set(parts) - set(bodies))))
     need = {module: inputs(part) for module, part in parts.items()}
-    # the pads and the test bank read and drive the ports of the core directly, so an undriven one shows up in their
-    # modules or in the chip itself
-    for child, blk in getattr(top, "blocks", {}).items():
-        if hasattr(blk, "blocks"):
-            for module in [top_name] + [top_name + "." + name for name in top.blocks]:
-                need[module].update(inputs(blk, outputs=True))
     found = set()
     for module, body in bodies.items():
-        reset = need.get(module, {})
+        part = module
+        while part not in need and "." in part:      # an input that only a submodule reads gets its constant there
+            part = part.rpartition(".")[0]
+        reset = need.get(part, {})
         for name, bits, value in re.findall(r"^  assign ([^\s\[]+)( ?\[[\d:]+\])? += (.*);$", body, re.M):
             name, constant = name.lstrip("\\"), re.fullmatch(CONST, value)
             if constant and (int(constant[1], 16) == reset.get(name) or re.search(r"(?<!_)_clk$", name)) \

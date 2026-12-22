@@ -29,7 +29,7 @@ reload trigger.
 | DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 gen_on) only while gen_on = 1 (stock: clock gate on gen_on) | gen_on | RTL-IF |
 | LCD | RGB565 one palette bit per pin: B0..B4 = lcd_3 4 8 7 14, G0..G5 = lcd_15 17 16 0 19 2, R0..R4 = lcd_1 6 10 5 9; hsync lcd_12, vsync lcd_11, de lcd_13; lcd_pclk = PLL3 C2 | lcd_* | stock simulation (LCD ball list) |
 | lcd_18 pin | lcd_18 = LCD on flag: low for 1000 pixel clocks after power-up, then high (registered 'counter at zero'); no register restarts it | lcd_18 | stock simulation (counter); polarity / length RTL-IF |
-| board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, ser2 out0 clk / out2 data / out26 frame, band PWM out28/29, gen_off out30 | out* | docs/09 (FACT rows) |
+| board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, ser2 out0 clk / out2 data / out26 frame (constant 1, docs/40), band PWM out28/29, gen_off out30 | out* | docs/09 (FACT rows) |
 | generator pin | gen_off (out30) = 1 disconnects the generator output and powers up 1: the core clock, and with it the first settings, comes only after the PLL lock | out30 | OWN |
 | unowned pins | out35 = 0; out38/out39 = board.adc_mux (docs/40; power-up 1/1 until the firmware writes the channel enables: HYPOTHESIS, stock power-up value open) | - | OWN |
 | pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads | RTL-IF (board fact: bank VCCIO, load; the pin table's iotype / drive match the vendor tool TD 5.0.3 bit-exact) |
@@ -53,6 +53,9 @@ reload trigger.
   setting.
 - `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. In the chip it has the input
   `released`; the core emitted alone (testbenches) starts from its power-up values.
+- The four parts of the chip (`Clocks`, `Pads`, `Top`, `UnitTestBank`) have a signature each and know nothing of each other;
+  `chip.py` alone connects them. The emit fails on an input without a connection (`port_check.py`) and on a clock net that is not in
+  `clock_table.py`.
 - `ps` (the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
   pulse synchroniser, `cap_phase` is static by then) also clocks the ADC
   clock pads, `dac` the DAC pads and `lcd` the lcd_18 counter; every control bit of the pads crosses into its domain through a 2-flip-flop synchroniser, `FFSynchronizer`.

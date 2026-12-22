@@ -75,7 +75,6 @@ module cosim_top (
     .exmc__d_out(d_out), .exmc__d_oe(d_oe),
     .timebase(),                                   // out: Top's own core timebase (top.py; read by the chip's unit bank)
     .dac(dac_w), .lcd__rgb(rgb), .lcd__hsync(hsync), .lcd__vsync(vsync), .lcd__de(de),
-    .ser__clk(), .ser__data(), .ser__latch(),
     .board__coupling(), .board__atten(), .board__bw_limit(), .board__gain(),
     .board__aux_sw(), .board__ofs_pwm(), .board__backlight(), .board__buzzer(), .board__adc_mux(), .board__adc_clk0_inv(),
     .board__toggle_1k(), .gen_pins__band_pwm(), .gen_pins__gen_off(), .cmd(), .top_settings(), .gen_on());

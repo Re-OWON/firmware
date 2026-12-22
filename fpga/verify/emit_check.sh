@@ -1,8 +1,8 @@
 #!/bin/bash
 # Emit check (build host, cwd = hds307s/): emit <block> and the top, iverilog compile both with the EG4 simulation
 # primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
-# negative tests (emit.py must refuse a Signal and a memory port without a name) and the foreign port one (a clock domain that
-# the chip does not define), then the register
+# negative tests (emit.py must refuse a Signal and a memory port without a name) and the three of the chip level (a clock
+# domain that the chip does not define, an input that chip.py does not connect, a misspelt clock net), then the register
 # table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   bash fpga/verify/emit_check.sh <block>
 set -e
@@ -29,9 +29,10 @@ grep -q 'emit top FAILED: undriven inputs .*: top\.trigger\.timebase$' "$D/emit.
   tail -5 "$D/emit.log"; echo "UNDRIVEN damage failed without the error of the check"; exit 1; }
 echo "UNDRIVEN damage caught: trigger.timebase ($D/emit.log)"
 # negative tests of the emit itself (emit.py): a copied tree with one unnamed Signal / memory port, or with a clock domain
-# that the chip does not define (port_check.py foreign_ports), must FAIL with the text of its line in $T
+# that the chip does not define (port_check.py foreign_ports), a chip-level input without a connection (undriven) or a
+# misspelt clock net (clocks.py), must FAIL with the text of its line in $T
 python3 -I fpga/verify/damage.py list $T > "$D/damages.list"
-for n in 3 4 5; do
+for n in 3 4 5 6 7; do
   IFS=$'\t' read -r _ file blk want _ < <(sed -n "${n}p" "$D/damages.list")
   N=$(mktemp -d "$ABS/fpga/build/emit_dmg.XXXXXX"); mkdir "$N/fpga" "$N/toolchain"
   cp -r fpga/hds307s "$N/fpga/"; cp toolchain/amaranth_pin.txt "$N/toolchain/"

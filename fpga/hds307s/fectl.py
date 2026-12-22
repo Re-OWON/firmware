@@ -1,8 +1,7 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC PWMs, the ADC input
-# switch and adc_clk0 phase, buzzer tone and backlight PWM. The ser2 serial pins
-# (FeSerial) stay idle (clock = data = latch = 1): no interface v3 row sends a frame (docs/40 §1).
+# switch and adc_clk0 phase, buzzer tone and backlight PWM.
 # Clock domain: core. Ports: settings = the native fectl record (register window 0xA0-0xAF with the backlight 0xAD,
-# docs/46 §4), board (Board) and ser (FeSerial) pins.
+# docs/46 §4), board (Board) pins.
 # Verification: fpga/verify/fectl/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -41,7 +40,6 @@ class DmmAuxRow(data.Struct):
 class FeCtl(wiring.Component):
     def __init__(self):
         super().__init__({
-            "ser": Out(FeSerial),
             "board": Out(Board),
             "settings": In(FectlSettings),
         })
@@ -83,9 +81,6 @@ class FeCtl(wiring.Component):
         m.d.comb += ofs_end.eq(ofs_cnt == OFS_PWM_PERIOD - 1)
         ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, (st.offset_ch1, st.offset_ch2), end=ofs_end)
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
-
-        # ---- ser2 pins: idle (no frame source in interface v3)
-        m.d.comb += [self.ser.clk.eq(1), self.ser.data.eq(1), self.ser.latch.eq(1)]
 
         # ---- slow outputs, counted in ticks of 12 core clocks: buzzer tone, out35 toggle (one counter for both, as the
         # stock counters both run free from 0) and backlight PWM

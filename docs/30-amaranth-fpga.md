@@ -46,7 +46,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | streaming stats: record extremes, frequency counter | `stats.py` | 125 | docs/37 | `stats/` |
 | XY plot | `xy.py` | 125 | docs/38 (y model), docs/46 §4 | `xy/` |
 | compositor: overlay + trace spans + REF + palette -> LCD, screenshot read port | `compose.py` | 6.49 | docs/39 | `compose/` |
-| front-end control + board outputs: relays / gain serial, offset PWMs, backlight, buzzer, DMM aux | `fectl.py` | 10 / bus | docs/40 | `fectl/` |
+| front-end control + board outputs: relays / gain, offset PWMs, backlight, buzzer, DMM aux | `fectl.py` | 10 / bus | docs/40 | `fectl/` |
 | host facade: EXMC decode, settings, commands, write streams, read mux | `facade.py`, `regmap_v3.py` | bus / 125 | docs/41, docs/46 | `facade/`, `v3stim/` |
 | generator: outer contract + core | `gen.py`, `gen_core.py` | 125 (DAC) | docs/42, docs/29-generator-design | `gen/` |
 | top and chip: pads, PLLs, global clocks, multiboot, DDR IO | `top.py`, `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | all | docs/43, docs/09 | `chip/` |

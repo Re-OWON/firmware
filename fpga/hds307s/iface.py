@@ -245,7 +245,6 @@ Exmc = wiring.Signature({                                             # pins -> 
     "d_out": In(16), "d_oe": In(1),
 })
 Lcd = wiring.Signature({"rgb": Out(16), "hsync": Out(1), "vsync": Out(1), "de": Out(1)})
-FeSerial = wiring.Signature({"clk": Out(1), "data": Out(1), "latch": Out(1)})
 Board = wiring.Signature({          # front-end control (docs/40): bit 0 = CH1, bit 1 = CH2 (HYPOTHESIS bit order, docs/09)
     "coupling": Out(2), "atten": Out(2), "bw_limit": Out(2), "gain": Out(6),   # gain: CH1 bits 2:0, CH2 bits 5:3
     "aux_sw": Out(2), "ofs_pwm": Out(2), "backlight": Out(1), "buzzer": Out(1),

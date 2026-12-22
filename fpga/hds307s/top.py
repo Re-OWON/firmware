@@ -72,7 +72,7 @@ class Top(wiring.Component):
         self.own_domains = own_domains
         # released (`core`): 0 = the core is held in reset; the core emitted alone starts from its power-up values instead
         release = {} if own_domains else {"released": In(1)}
-        super().__init__({**release, "clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
+        super().__init__({**release, "clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
                           # (cap_phase, sleep), gen_on (bit 0)
@@ -167,6 +167,5 @@ class Top(wiring.Component):
         m.d.comb += self.dac.eq(b.gen.dac)
         connect(m, b.gen.pins, wiring.flipped(self.gen_pins))
         connect(m, b.compose.lcd, wiring.flipped(self.lcd))
-        connect(m, b.fectl.ser, wiring.flipped(self.ser))
         connect(m, b.fectl.board, wiring.flipped(self.board))
         return m

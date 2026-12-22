@@ -4,10 +4,11 @@
 #
 # The chip reads an open primitive input as 1, so every used primitive input is driven. PLL di / daddr stay 0;
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
-from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, Signal
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Mux, Signal
 from amaranth.hdl import signed
-from amaranth.lib import data
+from amaranth.lib import data, wiring
 from amaranth.lib.cdc import FFSynchronizer
+from amaranth.lib.wiring import In, Out
 
 from .cdc import pulse_to
 from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
@@ -35,28 +36,36 @@ class TopSettings(data.Struct):
     sleep: 2
 
 
-class Clocks(Elaboratable):
-    def __init__(self, clk_in):
-        self.clk_in = clk_in                             # pin: 10 MHz oscillator
-        self.clk = {net: Signal(name=net) for _, _, net in GCLKS}   # out: the global clocks by net name
-        self.cap_phase = Signal(9)                       # in (core): absolute capture phase, bit 8 = direction
-        self.cmd_cap_phase = Signal()                    # in (core): one-clock pulse, apply cap_phase
-        self.lock = Signal(2)                            # out: bit 0 PLL3, bit 1 PLL0 (asynchronous)
-        self.lock_lost = Signal(name="pll_lock_lost")    # out (`ref`): a lock was lost since the release, sticky
-        # out, by domain and in its clock: 0 = held in reset, 1 from the release on
-        self.released = {domain: Signal(name=domain + "_released") for domain in DOMAIN_CLOCK}
-        self.psdone = Signal(name="pll0_psdone")         # out: PLL0 step done (clk_125_pll0ref)
-        self.psstep = Signal(name="pll0_psstep")         # out: PLL0 step request (clk_125_pll0ref)
+class Clocks(wiring.Component):
+    def __init__(self):
+        super().__init__({
+            "clk_in": In(1),                             # pin: 10 MHz oscillator
+            **{net: Out(1) for _, _, net in GCLKS},      # the global clocks
+            # one per domain, in its clock: 0 = held in reset, 1 from the release on
+            **{domain + "_released": Out(1) for domain in DOMAIN_CLOCK},
+            "cap_phase": In(9),                          # core: absolute capture phase, bit 8 = direction
+            "cmd_cap_phase": In(1),                      # core: one-clock pulse, apply cap_phase
+            "lock": Out(2),                              # bit 0 PLL3, bit 1 PLL0 (asynchronous)
+            "pll_lock_lost": Out(1),                     # `ref`: a lock was lost since the release, sticky
+            "pll0_psdone": Out(1),                       # PLL0 step done, straight from the PLL (asynchronous)
+            "pll0_psstep": Out(1),                       # `ps`: PLL0 step request
+        })
+        # the same ports by the names of the clock table
+        self.clk = {net: getattr(self, net) for _, _, net in GCLKS}
+        self.released = {domain: getattr(self, domain + "_released") for domain in DOMAIN_CLOCK}
 
     def elaborate(self, platform):
         m = Module()
-        pll0_reset = Signal(init=1, name="pll0_reset")
-        net = dict(self.clk, pll0_psdone=self.psdone, pll0_psstep=self.psstep, pll0_reset=pll0_reset)
+        # clock nets: exactly the names of the buffer table, so a misspelt one is a KeyError and not a new net without driver
+        net = {**self.clk, **{pre: Signal(name=pre) for _, pre, _ in GCLKS}}
+        pll3_lock, pll0_lock = Signal(name="pll3_lock"), Signal(name="pll0_lock")
+        pll0_reset = Signal(init=1, name="pll0_reset")   # 1 from configuration until PLL3 is stable
+        pll0_psclksel = Signal(3, name="pll0_psclksel")
+        pll0_psdown = Signal(name="pll0_psdown")
 
-        def n(name, width=1):
-            if name not in net:
-                net[name] = Signal(width, name=name)
-            return net[name]
+        def outputs(pll):
+            """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a load"""
+            return Cat(net[name] if name else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
 
         # PLL3 reference = the 10 MHz pad itself, pad-direct (y71 PIO2PLL route class; locks on the device). The stock
         # pll3 takes REFCLK_11 from GCLK1; the pad-direct REFCLK_10 route is silicon-validated only for pad T7 into
@@ -67,29 +76,26 @@ class Clocks(Elaboratable):
         # fpga/verify/chip/pll_post.py fails an open control pin
         ctl0 = lambda **used: {**dict(i_daddr=Const(0, 6), i_dclk=0, i_dcs=0, i_di=Const(0, 8), i_dwe=0, i_stdby=0,
                                       i_psclk=0, i_psclksel=Const(0, 3), i_psdown=0, i_psstep=0), **used}
-        m.d.comb += n("clk_in_pad").eq(self.clk_in)
+        m.d.comb += net["clk_in_pad"].eq(self.clk_in)
         m.submodules.pll3 = Instance(
             "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL3_PARAMS.items()},
-            o_clkc=Cat(n(net) for net in PLL_NETS["pll3"]),
-            o_extlock=n("pll3_lock"),
-            **ctl0(i_fbclk=n("clk_10m"), i_refclk=n("clk_in_pad"), i_reset=0))
+            o_clkc=outputs("pll3"), o_extlock=pll3_lock,
+            **ctl0(i_fbclk=net["clk_10m"], i_refclk=net["clk_in_pad"], i_reset=0))
         m.submodules.pll0 = Instance(
             "EG_PHY_PLL", **{"p_" + k: v for k, v in PLL0_PARAMS.items()},
-            o_clkc=Cat(n(net or "pll0_c%d_unused" % k) for k, net in enumerate(PLL_NETS["pll0"])),
-            o_extlock=n("pll0_lock"), o_psdone=n("pll0_psdone"),
-            **ctl0(i_fbclk=n("pll0_fb"), i_psclk=n("clk_125_pll0ref"), i_psclksel=n("pll0_psclksel", 3),
-                   i_psdown=n("pll0_psdown"), i_psstep=n("pll0_psstep"), i_refclk=n("clk_125_pll0ref"),
-                   i_reset=n("pll0_reset")))                 # a flip-flop, 1 from configuration until PLL3 is stable
+            o_clkc=outputs("pll0"), o_extlock=pll0_lock, o_psdone=self.pll0_psdone,
+            **ctl0(i_fbclk=net["pll0_fb"], i_psclk=net["clk_125_pll0ref"], i_psclksel=pll0_psclksel, i_psdown=pll0_psdown,
+                   i_psstep=self.pll0_psstep, i_refclk=net["clk_125_pll0ref"], i_reset=pll0_reset))
         for inst, clki, clko in GCLKS:
-            m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=n(clki), o_clko=n(clko))
-        m.d.comb += self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))
+            m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=net[clki], o_clko=net[clko])
+        m.d.comb += self.lock.eq(Cat(pll3_lock, pll0_lock))
 
         # ---- reset generator
         m.domains += ClockDomain("ref", reset_less=True)
-        m.d.comb += ClockSignal("ref").eq(n("clk_in_ref"))
+        m.d.comb += ClockSignal("ref").eq(net["clk_in_ref"])
         pll3_locked, pll0_locked = Signal(name="pll3_locked"), Signal(name="pll0_locked")   # the locks in `ref`
-        m.submodules.pll3_lock_sync = FFSynchronizer(n("pll3_lock"), pll3_locked, o_domain="ref")
-        m.submodules.pll0_lock_sync = FFSynchronizer(n("pll0_lock"), pll0_locked, o_domain="ref")
+        m.submodules.pll3_lock_sync = FFSynchronizer(pll3_lock, pll3_locked, o_domain="ref")
+        m.submodules.pll0_lock_sync = FFSynchronizer(pll0_lock, pll0_locked, o_domain="ref")
         lock_count = Signal(range(LOCK_STABLE), name="lock_count")      # clocks in a row with the locks of this step
         running = Signal(name="running")                                # rises once
         locked = pll3_locked & (pll0_locked | pll0_reset)               # PLL0 cannot lock before its reset falls
@@ -99,7 +105,7 @@ class Clocks(Elaboratable):
                 m.d.ref += [pll0_reset.eq(0), running.eq(~pll0_reset)]
         # register 0x4A, set only. The locks are sampled every 100 ns: a shorter low pulse can be missed
         with m.Elif(~locked):
-            m.d.ref += self.lock_lost.eq(1)
+            m.d.ref += self.pll_lock_lost.eq(1)
         # The release reaches each domain through two flip-flops on its own clock, so all its registers leave the reset
         # with the same edge. They power up 0 = reset, also while the clock stands still
         for domain, released in self.released.items():
@@ -118,10 +124,10 @@ class Clocks(Elaboratable):
         # psdone is high at rest and low for a moment per step, so its rising edge is the answer. The PLL gives no timing
         # against psclk, hence the synchronizer
         ps_done, ps_done_before = Signal(name="ps_done"), Signal(init=1, name="ps_done_before")
-        m.submodules.ps_done_sync = FFSynchronizer(self.psdone, ps_done, o_domain="ps", init=1)
+        m.submodules.ps_done_sync = FFSynchronizer(self.pll0_psdone, ps_done, o_domain="ps", init=1)
         ps_answered = Signal(name="ps_answered")
-        m.d.comb += [n("pll0_psclksel", 3).eq(1), ps_answered.eq(ps_done & ~ps_done_before)]
-        m.d.ps += [n("pll0_psstep").eq(0), ps_done_before.eq(ps_done),
+        m.d.comb += [pll0_psclksel.eq(1), ps_answered.eq(ps_done & ~ps_done_before)]
+        m.d.ps += [self.pll0_psstep.eq(0), ps_done_before.eq(ps_done),
                    ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
         sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xB0): cdc.pulse_to
         load = pulse_to(m, "ps_load", self.cmd_cap_phase, "ps", i_domain="core")
@@ -132,6 +138,6 @@ class Clocks(Elaboratable):
         with m.If(ps_wait != 0):
             m.d.ps += ps_wait.eq(Mux(ps_answered, 0, ps_wait - 1))
         with m.Elif(ps_away & ~ps_flags_old):
-            m.d.ps += [n("pll0_psstep").eq(1), n("pll0_psdown").eq(~ps_up), ps_wait.eq(PS_TIMEOUT - 1),
+            m.d.ps += [self.pll0_psstep.eq(1), pll0_psdown.eq(~ps_up), ps_wait.eq(PS_TIMEOUT - 1),
                        ps_pos.eq(Mux(ps_up, ps_pos + 1, ps_pos - 1))]
         return m
