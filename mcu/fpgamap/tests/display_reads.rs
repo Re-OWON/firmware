@@ -807,3 +807,72 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     assert!(shifts.len() > 10, "{shifts:?}");
     assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.join("\n"));
 }
+
+/// ETS with the window over a border of the record: the bins take samples of the record only (a sample of the source
+/// outside the record is a held copy of the first / last one, `window::pop_source`, and must not fill a bin), so the
+/// filled bins are exactly those a sample of the record lands in (hold_ets.rs: sample s of the source at column
+/// (s - 3) * ratio - place, bin = column / width), and a record that covers a part of the screen never locks. Records
+/// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
+#[test]
+fn ets_bins_at_the_border_of_the_record_take_samples_of_the_record_only() {
+    use fpgamap::hold::{EtsRun, EtsState, Hold};
+    let run = EtsRun { key: 7, stopped: false, eligible: true };
+    let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
+    let deep = (0..TIMEBASES as u8)
+        .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+        .filter(|a| a.deep())
+        .filter(|a| {
+            let win = Window::of(a);
+            matches!(win.interp_source(), Some((src, r)) if r >= fpgamap::hold::ETS_MIN_RATIO && src.win_len as usize <= fpgamap::trig_align::SRC_MAX)
+                && win.win_len as u32 == window::COLS
+        });
+    for a in deep {
+        let (t, win) = (a.trig_sample(), Window::of(&a));
+        let (src, ratio) = win.interp_source().unwrap();
+        let width = if ratio > fpgamap::hold::ETS_WIDE_RATIO { 2 } else { 1 };
+        // (samples before the trigger, after it): a border on each side, on both, and none (Whole, reference)
+        for (before, after) in [(1000, 2), (1000, 5), (1000, 12), (1, 1000), (4, 1000), (10, 1000), (3, 3), (6, 9)] {
+            for eighth in -12..=8i32 {
+                // 20 codes per sample, the level crossing `eighth` / 8 samples after the trigger sample
+                let code = |k: i32| (((k - t) * 20) as f32 - eighth as f32 * 2.5).round().clamp(-100.0, 100.0) as i8;
+                let ch: Vec<i8> = (t - before..t + after).map(code).collect();
+                let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 30000, [&ch, &ch], Some((before as usize, 0)));
+                let what = format!("ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8");
+                let (mut b, at, part) = taken(&a, false, Take::held(vec![record], HELD), &win);
+                let (lo, hi) = part.samples(&a);
+                assert_eq!((lo as i32, hi as i32), (t - before, t + after), "{what}: the samples of the record");
+                // the source as the record gives it, then the phase the display places it with
+                let first = window::take_window(&win).win_start;
+                let x: Vec<i8> = (0..src.win_len as i32).map(|k| code((first + k).clamp(t - before, t + after - 1))).collect();
+                let edge = Edge { level: 0, falling: false };
+                let phase = fpgamap::trig_align::with_place(fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true), &x, &win, &a, ratio, edge, true);
+                let mut hold = Hold::new();
+                hold.set_ets(true);
+                let mut out = [[OLD; SPAN_COLS]; 2];
+                let mut align = Align { edge: RISING, lane: 0, skip: None };
+                display_lanes(&mut b, at.single, [true; 2], &mut out, [ChanY::default(); 2], true, &win, &a, part, window::take_pops(&win), &mut align, Some((&mut hold, run)));
+                let report = hold.ets_report();
+                if !phase.ok {
+                    assert_eq!(report.fed, 0, "{what}: not fed");
+                    continue;
+                }
+                cases += 1;
+                assert_eq!(report.fed, 1, "{what}: fed once");
+                let mut want = std::collections::BTreeSet::new();
+                for s in 0..src.win_len as i32 {
+                    let c = (s - 3) * ratio as i32 - phase.place as i32;
+                    if (0..SPAN_COLS as i32).contains(&c) && (lo as i32..hi as i32).contains(&(first + s)) {
+                        want.insert(c as usize / width);
+                    }
+                }
+                partial_bins += (want.len() < SPAN_COLS / width) as u32;
+                if report.filled as usize != want.len() {
+                    bad.push(format!("{what}: {} bins filled instead of {} (place {})", report.filled, want.len(), phase.place));
+                }
+                assert_ne!(report.state, EtsState::Lock, "{what}: one record");
+            }
+        }
+    }
+    assert!(cases > 100 && partial_bins > 100, "{cases} cases, {partial_bins} with a part of the bins");
+    assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
+}
