@@ -345,7 +345,7 @@ async def tb(ctx):
 
 
 async def shot_rows(ctx, d):
-    """the screenshot rows 0x60-0x65 on facade d. The bus helpers wr / rd drive the global x: set to d's bus here"""
+    """the screenshot rows 0x60-0x64 on facade d. The bus helpers wr / rd drive the global x: set to d's bus here"""
     global x
     tag = "screenshot"
     x_saved, x = x, d.exmc
@@ -354,10 +354,12 @@ async def shot_rows(ctx, d):
         await ctx.tick().repeat(2)
         chk(await rd(ctx, A["shot_ready"]), 1, f"{tag}: shot_ready (compose ready 1)")
         ctx.set(d.compose_status.shot_ready, 0)
-        await wr(ctx, A["shot_enable"], 1)
         await wr(ctx, A["shot_addr_lo"], 0x1234)
-        chk(ctx.get(d.compose_settings.shot_enable), 1, f"{tag}: shot_enable write")
-        chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234, f"{tag}: shot_addr_lo write")
+        chk(ctx.get(d.compose_settings.shot_start), 0x1234, f"{tag}: shot_addr_lo write")
+        await wr(ctx, A["shot_addr_hi"], 0xFFFF)
+        chk(ctx.get(d.compose_settings.shot_start), 0x11234, f"{tag}: shot_addr_hi write keeps bit 0 only (17-bit start)")
+        await wr(ctx, A["shot_addr_hi"], 0x0002)
+        chk(ctx.get(d.compose_settings.shot_start), 0x1234, f"{tag}: shot_addr_hi write, bit 0 clear")
         # shot_strobe: one cmd.shot_strobe clock
         hits = 0
         steps = [(x.addr, A["shot_strobe"]), (x.d_in, 1), (x.ncs, 0)], 5, [(x.nwe, 0)], 10, [(x.nwe, 1)], 1, [(x.ncs, 1)], 12
@@ -386,7 +388,6 @@ async def shot_rows(ctx, d):
         chk(pops, 1, f"{tag}: shot_fifo pops")
         ctx.set(d.shot.valid, 0)
         ctx.set(d.shot.data, 0)
-        await wr(ctx, A["shot_enable"], 0)
     finally:
         x = x_saved
 

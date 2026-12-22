@@ -1,7 +1,7 @@
 //! Shared helpers of the display_mock integration tests: the register mock of the FPGA overlay + read-back, the picture helpers.
 #![allow(dead_code, unused_imports)]
 extern crate std;
-use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use fpgamap::Bus as _;
 use fpga_model::{Behaviour, Written};
 use fpgamap::glass::display::*;

@@ -2,7 +2,7 @@
 //! shows, without drawing a pixel itself (the drawing is the `ui` crate, which depends on fpgamap, never the reverse):
 //! - `display`: overlay upload (0x03 / 0x01), palette (0xC0..), backlight (0xAD), progress bar (0x7D), screen-capture
 //!   compare and raw pixel read;
-//! - `readback`: the 0x60..0x65 read-back of the glass (windows of 1,920 pixels, stale-ready handshake);
+//! - `readback`: the 0x60..0x64 read-back of the glass (windows of 1,920 pixels, stale-ready handshake);
 //! - `shot` (BMP file target), `shot_stream` (USB console target), `frame_dump` (FRAME? lines), both with their host collector behind the `host-collect` feature (`lines` = the framing they share);
 //! - `compose` / `trace_compare`: the MCU's own model of the composite picture and the span read-back check.
 //! Overlay pixel codes are plain `u8` 0..=15 here (0 = colour key, 1 = white, 2 = black, 3..15 = palette registers

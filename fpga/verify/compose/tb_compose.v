@@ -32,6 +32,7 @@ module tb_compose;
   always #4 clk = ~clk;          // core
   always #20 lcd_clk = ~lcd_clk; // lcd (faster than 6.49 MHz: same clock counts, shorter sim)
 
+  localparam SHOT_LAST = 74880;                // PIXELS - 1920: the last capture that fits, start bit 16 set
   localparam SHOT_START = 35620;               // row 111 col 100: crosses the progress bar rows (not in the shot)
 
   // ---- model (docs/39 §1) -------------------------------------------------------------------------------------------
@@ -174,6 +175,30 @@ module tb_compose;
     end
   endtask
 
+  // the last 1920 pixels (start 74880, above bit 15 of the 17-bit start): every word is the picture pixel
+  task shot_last;
+    integer j;
+    reg [15:0] want;
+    begin
+      `F_SHOT_START = SHOT_LAST;
+      repeat (10) @(posedge clk);
+      cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+      repeat (10) @(posedge clk);
+      fork : last_wait
+        begin wait (shot_ready); disable last_wait; end
+        begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD shot_ready never set after the shot at start %0d", SHOT_LAST); disable last_wait; end
+      join
+      for (j = 0; j < 1920; j = j + 1) begin
+        repeat (16) @(posedge clk);
+        want = model((SHOT_LAST + j) % 320, (SHOT_LAST + j) / 320, 0);
+        if (shot_data === want && shot_valid) ok = ok + 1;
+        else begin bad = bad + 1; if (bad < 40) $display("BAD shot at start %0d word %0d got %h exp %h", SHOT_LAST, j, shot_data, want); end
+        @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
+      end
+      `F_SHOT_START = SHOT_START;
+    end
+  endtask
+
   // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
   // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
   // exp_valid: shot_valid in the idle state: 0 before the first capture (nothing to read), 1 inside a read-back
@@ -299,8 +324,8 @@ module tb_compose;
     check = 1;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
-    // screenshot: shot_enable = 1, shot_addr_lo = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
-    `F_SHOT_ENABLE = 1; shot_beyond(76800, 0);
+    // screenshot: shot_addr_lo / hi = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
+    shot_beyond(76800, 0);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD shot_ready right after shot_strobe"); end
     // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
@@ -325,8 +350,9 @@ module tb_compose;
         repeat (16) @(posedge clk);
         if (shot_ready && !shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid after the last word: ready %b valid %b", shot_ready, shot_valid); end
       end
-      if (k == 960) shot_beyond(131072 + SHOT_START, 1);   // bit 17: not taken as SHOT_START
+      if (k == 960) shot_beyond(131071, 1);   // the largest 17-bit start: beyond the last pixel, ignored
     end
+    shot_last;
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
     @(posedge clk) xyw <= 0;

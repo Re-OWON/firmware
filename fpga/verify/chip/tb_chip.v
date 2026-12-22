@@ -856,14 +856,13 @@ module tb;
     lcd_rows;
     // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
     // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
-    wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
+    wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
     rd(`R_SHOT_READY, q); chk(q === 16'h0000, "shot_ready 0 right after the shot_strobe (capture open)");
     k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end
     $display("INFO shot ready after %0d x 10 us", k);
     chk(q === 16'h0001, "shot_ready within one LCD frame");
     rd(`R_SHOT_FIFO, q); rd(`R_SHOT_FIFO, q);   // the pixel values = v3stim ui_shot (UISHOT); here: two pops, then no underrun
     rd(`R_EVENTS, q); chk(q[3] === 1'b0, "no FIFO underrun on the shot reads");
-    wr(`R_SHOT_ENABLE, 16'h0000);
 `endif
 `endif
     while (lcd_18 !== 1'b1 && $realtime < t_release + 250000) #1000;

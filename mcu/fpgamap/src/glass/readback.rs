@@ -1,8 +1,8 @@
-//! FPGA read-back of the glass (screenshot source, registers 0x60-0x65, display.rs register notes): the one read loop
+//! FPGA read-back of the glass (screenshot source, registers 0x60-0x64, display.rs register notes): the one read loop
 //! of every screenshot target (shot.rs = flash BMP file, shot_stream.rs = usb console stream) and of the SHOT? / PIX?
 //! diagnostics (display.rs).
-//! Sequence: `enable` (0x65 = 1), SETTLE_MS, then per window: start pixel -> 0x61 (low 16) / 0x62 (high 16), 0x60 = 1,
-//! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular); finally `disable` (0x65 = 0). A window's words stay in the FPGA until the next 0x60 strobe, so
+//! Sequence: SETTLE_MS, then per window: start pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1,
+//! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular). A window's words stay in the FPGA until the next 0x60 strobe, so
 //! a slow reader (USB back-pressure) only slows the capture.
 //! Ready handshake (FPGA behaviour notes, row 'Stale ready'): 0x64 still shows the previous
 //! request's "done" for ~1-3 us after 0x60 = 1; wait for 0x64 = 0 first (the stale "done" gone), then for 0x64 != 0.
@@ -10,7 +10,7 @@
 //! `zero_missed`).
 
 use crate::Bus;
-use crate::regs::{SHOT_ADDR, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use crate::regs::{SHOT_ADDR, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use crate::glass::{HEIGHT, WIDTH};
 
 /// Pixels of one read-back window (6 screen rows).
@@ -19,7 +19,9 @@ pub const PIXELS: usize = WIDTH * HEIGHT;
 /// Windows of a whole screen (window n starts at pixel n x WINDOW_PIXELS).
 pub const WINDOWS: usize = PIXELS / WINDOW_PIXELS;
 const _: () = assert!(WINDOWS * WINDOW_PIXELS == PIXELS && WINDOW_PIXELS % WIDTH == 0);
-/// 0x65 = 1 settle time before the first window (stock ~100 ms).
+/// The start pixel is the 17-bit shot_start setting (0x61 low word, 0x62 bit 16).
+const _: () = assert!(PIXELS <= 1 << 17);
+/// Settle time before the first window (stock ~100 ms).
 pub const SETTLE_MS: u32 = 100;
 /// One window's 0x64 wait bound (stock polls without a bound).
 pub const READY_TIMEOUT_US: u32 = 50_000;
@@ -37,7 +39,7 @@ pub enum Window {
     Stopped,
 }
 
-/// Read-back of one capture (between `enable` and `disable`): the handshake statistics.
+/// Read-back of one capture: the handshake statistics.
 pub struct ReadBack {
     /// Windows whose ready 0 was seen / not seen within STALE_MAX_US (not seen = the window may hold stale pixels).
     pub zero_seen: u16,
@@ -53,16 +55,6 @@ impl Default for ReadBack {
 impl ReadBack {
     pub const fn new() -> Self {
         ReadBack { zero_seen: 0, zero_missed: 0 }
-    }
-
-    /// 0x65 = 1: the FPGA holds the composite for read-back; the first window after SETTLE_MS.
-    pub fn enable(bus: &mut impl Bus) {
-        bus.set(SHOT_ENABLE, 1);
-    }
-
-    /// 0x65 = 0 (every capture's end, also after a failure).
-    pub fn disable(bus: &mut impl Bus) {
-        bus.set(SHOT_ENABLE, 0);
     }
 
     /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words

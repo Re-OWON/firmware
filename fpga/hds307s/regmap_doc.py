@@ -16,7 +16,7 @@ DOC_WINDOWS = {
     "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight",
     "readout": "take window, take / release, FIFOs",
     "xy": "XY plot",
-    "compose": "screenshot read-back 0x60-0x65; trace span layers 0x68-0x6F; REF layers, grid, progress "
+    "compose": "screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress "
                "0x70-0x7F; palette 0xC0-0xCD (base rows)",
     "gen": "",
     "unit_page1": "unit test bank: layout revision 0x90 (unit image), page 1 0x91-0x9F (debug and unit images, docs/44)",

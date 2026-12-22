@@ -5,9 +5,11 @@ compose.v	16'hb9f7	16'hb9f6	main	lcd col
 # XY dot colour
 compose.v	16'ha3df	16'ha3de	main	lcd col
 # screenshot start + 1
-compose.py	start.eq(self.settings.shot_start[:17])	start.eq(self.settings.shot_start[:17] + 1)	main	shot
+compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start + 1)	main	shot
+# screenshot start loses bit 16: a capture above pixel 65535 starts elsewhere
+compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start[:16])	main	shot at start
 # screenshot strobe dead
-compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	shot_ready right after shot_strobe
+compose.v	re:assign shot_strobe = cmd\[@C_SHOT_STROBE@\];	assign shot_strobe = 1'h0;	main	shot_ready right after shot_strobe
 # screenshot ready stuck 1
 compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	shot_ready right after shot_strobe
 # overlay nibble pairs swapped

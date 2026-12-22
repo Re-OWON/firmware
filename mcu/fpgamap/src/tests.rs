@@ -1804,7 +1804,7 @@ mod ui_lists {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Longest simulated settle after 0x65 = 1 (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
+    /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
     /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the gf wall bound.
     const SETTLE_US_MAX: u32 = 40_000;
     type Log = Rc<RefCell<Vec<String>>>;
@@ -2005,7 +2005,7 @@ mod ui_lists {
         s.capture(&layers);
         let (ops, frames) = s.finish();
         let trace = ("ui_trace", ops, frames);
-        // ui_shot: the screen, then the fw's screenshot capture (0x65, settle, 40 windows of 1920 pixels, 0x65 = 0) and an
+        // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels) and an
         // LCD capture of the same picture; truth.py UISHOT compares the 76800 popped words with the LCD pins
         struct Null;
         impl shot_stream::Port for Null {

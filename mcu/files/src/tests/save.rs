@@ -55,7 +55,7 @@ type GlassBus = fpga_model::RegFile<Glass>;
 fn bmp() -> Vec<u8> {
     let mut b = GlassBus::with(Glass::default());
     let mut shot = Shot::new();
-    shot.start(&mut b, 0);
+    shot.start(0);
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];

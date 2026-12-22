@@ -1,5 +1,5 @@
 # Register rows: compose window: trace span layers, REF layers, grid, progress (0x68-0x7F), the palettes 0xC0-0xCD and
-# the screenshot read-back rows 0x60-0x65.
+# the screenshot read-back rows 0x60-0x64.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, status, stream, command
 
@@ -73,7 +73,7 @@ LAYERS = [
 SCREENSHOT = [
     Row(0x60, "shot_strobe", "S",
         sinks=(command("compose"),),
-        doc=("screenshot read-back, debug only: strobe, pixel address lo/hi, FIFO, ready, enable")),
+        doc=("screenshot read-back, debug only: strobe, pixel address lo/hi (17 bits: lo word, hi bit 0), FIFO, ready")),
     Row(0x61, "shot_addr_lo", "W",
         sinks=(setting("compose", "shot_start"),),
         doc=Follows(0x60)),
@@ -84,9 +84,6 @@ SCREENSHOT = [
         doc=Follows(0x60)),
     Row(0x64, "shot_ready", "R",
         sinks=(status("compose", "shot_ready"),),
-        doc=Follows(0x60)),
-    Row(0x65, "shot_enable", "W",
-        sinks=(setting("compose", "shot_enable"),),
         doc=Follows(0x60)),
 ]
 

@@ -125,7 +125,7 @@ is an interface change. The fault injections match exact source lines
 One rule (docs/46 §1): the images differ in the unit test rows only; a unit test row names the image kinds that have it
 (`Row.images`, `regmap_v3.has_row`, `regmap_v3.IMAGE_KINDS`); an absent row reads 0, ignores writes and its logic is not
 built. Register 0x05 `image_kind` reads the kind (product 1, debug 2, unit 3).
-- product image (default): every block, with the screenshot read-back 0x60-0x65, without test rows.
+- product image (default): every block, with the screenshot read-back 0x60-0x64, without test rows.
 - debug image (`HDS_TEST_FLAG=1`): the product + unit test bank page 1 (0x91-0x9F).
 - unit image (`HDS_REDUCED=1`, the on-device unit test image): the product + unit test bank page 1, the unit test TDC
   rows 0x90 and 0xD8-0xDF and the pull probe 0xE0-0xE9.

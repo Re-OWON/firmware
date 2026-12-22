@@ -135,11 +135,10 @@ gen_offset	W	14	1	-	gen.gen_offset:0:0:14	-
 cmd_gen_apply	S	16	0	-	gen.:0:0:0	-
 cmd_gen_burst	S	16	0	-	gen.:0:0:0	-
 shot_strobe	S	16	0	-	compose.:0:0:0	-
-shot_addr_lo	W	16	0	-	compose.shot_start:0:0:32	-
-shot_addr_hi	W	16	0	-	compose.shot_start:1:0:32	-
+shot_addr_lo	W	16	0	-	compose.shot_start:0:0:17	-
+shot_addr_hi	W	1	0	-	compose.shot_start:1:0:17	-
 shot_fifo	Q	16	0	-	-	-
 shot_ready	R	16	0	-	compose.shot_ready:0:0:1	-
-shot_enable	W	16	0	-	compose.shot_enable:0:0:16	-
 cap_phase	W	9	0	-	top.cap_phase:0:0:9	-
 cmd_cap_phase	S	16	0	-	top.:0:0:0	-
 cmd_stats_snap	S	16	0	-	stats.:0:0:0	-

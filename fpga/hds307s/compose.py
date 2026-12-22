@@ -5,7 +5,7 @@
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
 #   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer memories and the palette
 #   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour index, pins
-#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x65)
+#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x64)
 # Settings: the compose record (regmap_v3 NATIVE), sent to the lcd clock once per frame in vertical blank.
 # Verification: fpga/verify/compose/.
 from amaranth.hdl import *
@@ -86,8 +86,7 @@ def within(x, bounds):
 class ComposeSettings(data.Struct):
     ref_show: 4
     progress: 8
-    shot_start: 32
-    shot_enable: 16
+    shot_start: 17
 
 
 # status of the compose block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
@@ -422,7 +421,7 @@ class Compose(wiring.Component):
 
     # ---- screenshot: request and read-back in the core, capture in the lcd clock ------------------------------------------
     def _screenshot(self, m, picture):
-        """a strobe (0x60, enabled by 0x65) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
+        """a strobe (0x60) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
         progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
         open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
         is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is
@@ -441,13 +440,13 @@ class Compose(wiring.Component):
         strobe = Signal(name="shot_strobe")
         idle = Signal(name="shot_idle")
         accept = Signal(name="shot_accept")
-        start = Signal(17, name="shot_start")
+        start = Signal.like(self.settings.shot_start, name="shot_start")
         start_valid = Signal(name="shot_start_valid")            # registered: the start rows are written before the strobe
         m.d.sync += start_valid.eq(self.settings.shot_start < PIXELS)
-        m.d.comb += [strobe.eq(self.cmd.shot_strobe & self.settings.shot_enable[0]), idle.eq(ack_core == req),
+        m.d.comb += [strobe.eq(self.cmd.shot_strobe), idle.eq(ack_core == req),
                      accept.eq(strobe & idle & start_valid)]
         with m.If(accept):
-            m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start[:17])]
+            m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start)]
         m.d.comb += self.status.shot_ready.eq(idle & ~accept)
 
         # core: read-back, the element at rd_ptr prefetched, `pop` moves on (docs/31 §7 FifoRead; the facade registers data)
