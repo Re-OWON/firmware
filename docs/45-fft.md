@@ -1,8 +1,8 @@
 # 45 - FFT (FPGA block, not in interface-v3 images)
 
 **Status:** the FPGA FFT (FFT core + reader / display) is in no interface-v3 image: the MCU computes
-the FFT view from the records it reads (docs/30-take-plan §6). The modules and their
-frozen testbenches stay until they are retired; the store coupling of §9 is to be removed. The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
+the FFT view from the records it reads (docs/30-take-plan §6). The modules, their
+testbenches and the store coupling of §9 are no longer in the tree; this file keeps their design. The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
 averaging, windows, linear scale) are also the reference the MCU FFT reproduces (`mcu/scope-core/src/fft_mcu.rs`,
 `fft.rs`).
 
