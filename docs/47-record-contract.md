@@ -460,6 +460,7 @@ What the model does without this is checked by the self-test.
 | `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for the FINISH of a triggered record (stop rule, section 4), else for the next record |
 | `stop_auto` | in the AUTO sweep a stop request lets a record without a trigger go on: it waits for the trigger or the timeout, then finishes | the record is dropped at once (stop rule, section 4). The last finished record is shown |
 | `deep_unshown` | a finished deep record can be requested for 10 clocks and 35 elements, then the next record overwrites it, read or not. A reader that comes in this time gets it, also if it got it before | the next deep record waits until a reader was given the last one (`unshown`, section 4). After the reader's release it begins at once. So a stop right after that leaves a short record; today the same happens to a stop that comes a little later |
+| `fmt_at_start` | `fmt` changes while the start still drops its 35 elements: no element of the old `fmt` was written, the record goes on | the record was already being filled, so it restarts (section 3) and begins up to 2 elements later than today's |
 | `segment_time` | the segment time belongs to a take | read at any time while held, by `sel` alone |
 | `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
 | `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
