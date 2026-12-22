@@ -255,7 +255,7 @@ class Facade(wiring.Component):
             with m.If(rd_start):
                 m.d.sync += [at_fifo.eq(named & named_before), valid_q.eq(port.valid)]
             # The facade owns the pop decision (no source-side read budget): a read pops when its element was valid
-            # at rd_start. The source acts on pop & valid only (readout.py `popped`), so a pop while the live valid
+            # at rd_start. The source acts on pop & valid only (prefetch.py HeadFifo `popped`), so a pop while the live valid
             # has dropped (between rd_start and rd_end, e.g. a FIFO reset) removes nothing: that read returned an
             # element the FIFO no longer holds = underrun, like a read of an empty FIFO
             m.d.comb += port.pop.eq(rd_end & at_fifo & valid_q)

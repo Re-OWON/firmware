@@ -124,10 +124,11 @@ qualified trigger event came within the auto timeout; the qualified event of the
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
 generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
 
-**events** (R; write 1 clears the bit): [0] record done, [2] span swap taken (frame start), [3] FIFO
+**events** (R; write 1 clears the bit): [0] record done, [1] record ready = take_ready rose after a take or a re-window (the FIFO
+holds the window, or its first 1000 words: win_words, 0x52), one event per take, [2] span swap taken (frame start), [3] FIFO
 underrun (a read that returns no valid element: an empty FIFO, or its valid dropped during the read), [4] stream overrun = a pointer row written with a value beyond its stream
 (overlay_ptr > 19199, span_ptr column > 299 or lane 7); wraps by data words never set it; the generator sets
-none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
+none (its 10-bit pointer = the table size). [5] to [15] read 0.
 
 ## 4. Block windows
 
