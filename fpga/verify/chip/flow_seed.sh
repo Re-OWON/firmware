@@ -13,9 +13,9 @@ timeout 3000 bash fpga/verify/chip/flow_build.sh $P/chip_nl.v $O $NAME > $O.out 
 echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E 'overused=0' $O/pnr.log | tail -1 | grep -oE 'iter=[0-9]+')"
 grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 [ -f $P/hdssim/hds_$NAME.v ] || exit 1
-T=toolchain/nextpnr_eg4/timing
+. toolchain/timing_tables.sh || exit 1
 . toolchain/prjeagle_env.sh || exit 1      # TF-D17 pin helper: PRJEAGLE, PYTHONPATH, PRJEAGLE_DB (refuses unless the clone = prjeagle_pin.txt)
-python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $T/eg4_iopath.json --checks $T/eg4_checks.json \
+python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --clock clk_cap125_ps=125 --clock clk_dac125_ps=125 \
   --clock clk_125_pll0ref=125 --clock clk_lcd_pix=6.49 --clock clk_10m=10 --tsv $O/sta.tsv > $O/sta.txt 2>&1
