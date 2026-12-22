@@ -8,7 +8,7 @@ use regs::addr::*;
 use regs::{SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
-use fpga_model::{Answers, Behaviour, Otherwise, RegFile, Status, Take, Words, Written};
+use fpga_model::{Answers, Behaviour, Fmt, Otherwise, Record, RegFile, Status, Take, Words, Written};
 
 /// The plain recording register file: writes logged, every read 0.
 type Rec = RegFile;
@@ -1524,7 +1524,7 @@ fn roll_display_passes_never_arm() {
                 break;
             }
             takes += matches!(s, Step::Take { .. }) as u32;
-            take::write_step(s, &mut bus, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+            take::write_step(s, &mut bus, roll.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
             p.done();
         }
         assert_eq!(p.current(), Step::Done);
@@ -1541,9 +1541,16 @@ fn roll_display_passes_never_arm() {
 /// take's READY for a second record.
 #[test]
 fn one_record_feeds_the_whole_run() {
+    // Points: the display window and the measurement's 4000. DUAL: the ZIP window of 600 points, a FIFO word per point.
+    // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source, `screen_read_interp_takes_the_source`.
+    whole_run(start::Setup::default().tb, false, 600 + 4000);
+    whole_run(0, true, (30 + 4000) / 2);
+}
+
+fn whole_run(tb: u8, single: bool, words: u32) {
     use crate::start::{display_window, Setup};
     use crate::take::{self, Config, Plan, Step};
-    let mut s = Setup { depth: acq::Depth::K4, ..Setup::default() };
+    let mut s = Setup { tb, depth: acq::Depth::K4, ..Setup::default() };
     s.ch[0].on = false;
     s.ch[1].on = true;
     let a = s.acq();
@@ -1551,8 +1558,7 @@ fn one_record_feeds_the_whole_run() {
     let cfg = Config { display: display_window(&s, &crate::acquire::RecordView::RUNNING), depth: a.depth.samples(), ch_on: a.ch_on, measure: true,
                        fft: None, measure_math: false, defer_compute: false, arena_busy: false, decode: None, meas_age: None };
     let mut p = Plan::new(cfg).unwrap();
-    // the FPGA host take in run mode (fpga-model Take::running: readout.py mark + TAKE_NEWER_THAN, recorder.py
-    // host_rel): CMD_TAKE gets READY only once a record finishes after it
+    // the FPGA host take in run mode (docs/47 section 5, NEXT): CMD_TAKE gets READY only once a record finishes after it
     let mut f = RegFile::with(Take::running());
     let (mut steps, mut polls, mut reads) = (0, 0, 0);
     while p.current() != Step::Done && steps < 10_000 {
@@ -1565,19 +1571,15 @@ fn one_record_feeds_the_whole_run() {
                     continue;
                 }
             }
-            Step::Pop { lane, count, .. } => {
-                for _ in 0..count {
-                    f.read_raw(if lane == 0 { FIFO_A } else { FIFO_B });
-                }
-            }
+            Step::Pop { count, .. } => window::pop_points(&mut f, s.place().single, count, |_| ()),
             st @ Step::Take { .. } => {
-                take::write_step(st, &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+                take::write_step(st, &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
                 reads += 1;
             }
-            st => take::write_step(st, &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console)),
+            st => take::write_step(st, &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console)),
         }
         if steps == 0 {
-            f.finished += 1; // the one Force: its record finishes while the first take waits
+            f.finish(step_record(&a)); // the one Force: its record finishes while the first take waits
         }
         steps += 1;
         p.done();
@@ -1585,6 +1587,7 @@ fn one_record_feeds_the_whole_run() {
     assert_eq!(p.current(), Step::Done);
     let count = |r: u8| f.writes_to(r);
     assert!(reads >= 2, "display + measure reads");
+    assert_eq!((s.place().single, f.pops), (single, words));
     assert_eq!((count(crate::regs::addr::CMD_TAKE), count(crate::regs::addr::CMD_RELEASE), count(crate::regs::addr::CMD_REWINDOW), count(crate::regs::addr::CMD_ARM)), (1, 1, reads - 1, 0));
     assert!(!f.claimed);
 }
@@ -1606,7 +1609,7 @@ fn normal_wait_without_trigger_is_waiting() {
     let mut p = Plan::new(cfg).unwrap();
     let mut f = RegFile::with(Take::running());
     assert!(!p.ready_timeout_waits(Sweep::Normal), "Take step");
-    take::write_step(p.current(), &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+    take::write_step(p.current(), &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
     p.done();
     assert_eq!(p.current(), Step::WaitReady);
     for _ in 0..100 {
@@ -1646,72 +1649,38 @@ fn normal_wait_without_trigger_is_waiting() {
     assert!(plans >= 20, "{plans}");
 }
 
-/// Unit: the v3 FPGA read-out of a step record (code -50 before `trig`, +50 from it; samples indexed
-/// record-relative like WIN_START): CMD_TAKE latches ZIP / WIN_START, every lane pops the window as PASS (one sample
-/// per pop; the FPGA has no INTERP read-out) or ZIP ((max, min) per group of ZIP samples).
-struct StepRecord {
-    trig: i32,
-    zip: u16,
-    win_start: i32,
-    taken: Option<(u16, i32)>,
-    pops: [u32; 2],
-}
-/// The step record on the register file (fields through `Deref`: `f.pops`).
-type StepFpga = RegFile<StepRecord>;
-fn step_fpga(trig: i32) -> StepFpga {
-    RegFile::with(StepRecord { trig, zip: 1, win_start: 0, taken: None, pops: [0; 2] })
-}
-impl StepRecord {
-    fn code(&self, i: i32) -> i8 {
-        if i >= self.trig { 50 } else { -50 }
-    }
-}
-impl Behaviour for StepRecord {
-    fn write(&mut self, reg: u8, value: u16, _: &Written) {
-        match reg {
-            crate::regs::addr::ZIP => self.zip = value,
-            crate::regs::addr::WIN_START => self.win_start = value as i16 as i32,
-            crate::regs::addr::CMD_TAKE => {
-                self.taken = Some((self.zip, self.win_start));
-                self.pops = [0; 2];
-            }
-            _ => {}
-        }
-    }
-    fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
-        Some(match reg {
-            crate::regs::addr::STATUS => regs::status::TAKE_READY | regs::status::DONE_ANY,
-            crate::regs::addr::FIFO_A | crate::regs::addr::FIFO_B => {
-                let (zip, start) = self.taken.expect("pop after CMD_TAKE");
-                let lane = (reg == crate::regs::addr::FIFO_B) as usize;
-                let k = self.pops[lane] as i32;
-                self.pops[lane] += 1;
-                let code = if zip <= 1 {
-                    self.code(start + k)
-                } else {
-                    let g = start + k / 2 * zip as i32;
-                    let group = (g..g + zip as i32).map(|i| self.code(i));
-                    if k % 2 == 0 { group.max().unwrap() } else { group.min().unwrap() }
-                };
-                code as u8 as u16
-            }
-            _ => return None,
-        })
-    }
+/// A finished record of `acq` (docs/47 sections 2, 3 and 6): PRE elements, the trigger element (lane 0), POST elements,
+/// written across the end of its ring. Code -50 before the trigger sample, +50 from it; CH2 of a DUAL record the
+/// opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window that begins before the record
+/// shows a rising edge there.
+fn step_record(acq: &acq::Acq) -> Record {
+    let regs = acq.regs();
+    let fmt = if regs.single() { Fmt::Single } else { Fmt::Dual };
+    let trigger = regs.pre as usize * fmt.per_elem();
+    let samples = (regs.pre as usize + 1 + regs.post as usize) * fmt.per_elem();
+    let step: Vec<i8> = (0..samples).map(|s| if s >= trigger { 50 } else { -50 }).collect();
+    let opposite: Vec<i8> = step.iter().map(|c| -c).collect();
+    let ch2: &[i8] = if regs.single() { &[] } else { &opposite };
+    let n = regs.ring_log2();
+    Record::new(fmt, n, Record::capacity(fmt, n) - 5, [&step, ch2], Some((regs.pre as usize, 0)))
 }
 
-/// One screen read-out (start::ScreenWait + its pop_codes) of the step record at the trigger sample of `setup`:
-/// the 600 codes, the FPGA model after it.
-fn screen_read(setup: &start::Setup) -> (Vec<i8>, StepFpga) {
-    let acq = setup.acq();
-    let mut f = step_fpga(acq.trig_sample());
-    let display = start::display_window(setup, &crate::acquire::RecordView::RUNNING);
-    window::write_own(&mut f, &display); // the display window the acquisition start wrote
-    f.clear_log();
-    assert!(start::screen_take(&mut f, setup, &crate::acquire::RecordView::RUNNING, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+/// A stopped scope with one `step_record` of `acq`.
+fn step_fpga(acq: &acq::Acq) -> RegFile<Take> {
+    RegFile::with(Take::held(vec![step_record(acq)], regs::status::STOPPED | regs::status::DONE_ANY))
+}
+
+/// The screen read-out of channel `ch` of the step record of `setup`, as start::ScreenWait does it: the 600 codes, the
+/// FPGA model after it.
+fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
+    let run = acquire::RecordView::RUNNING;
+    let mut f = step_fpga(&setup.acq());
+    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    assert!(start::screen_take(&mut f, setup, &run, &mut claim));
     assert!(window::ready(&mut f));
+    let part = start::screen_part(&mut f, setup, &run, &mut setup.place()).expect("the record has its trigger");
     let mut got = Vec::new();
-    window::screen_points(&mut f, 0, &display, window::SCREEN_POINTS, 0, |c| got.push(c));
+    start::screen_readout(&mut f, setup, &run, part, ch, |n| assert_eq!(n, window::SCREEN_POINTS), |c| got.push(c));
     (got, f)
 }
 
@@ -1733,42 +1702,42 @@ fn setup_5ns(ch2: bool) -> start::Setup {
 #[test]
 fn screen_read_interp_step_at_the_centre() {
     for (ch2, lo, hi) in [(false, 280, 320), (true, 240, 320)] {
-        let (codes, _) = screen_read(&setup_5ns(ch2));
+        let (codes, _) = screen_read(&setup_5ns(ch2), 0);
         assert_eq!(codes.len(), 600);
         let x = rising(&codes);
         assert!(lo < x && x <= hi, "ch2 {ch2}: crossing at point {x}");
         assert!(codes[x..].iter().all(|&c| c > 0), "ch2 {ch2}: one rising edge only");
     }
+    // CH2 of the same words: the opposite step
+    let [ch1, ch2] = [0, 1].map(|ch| screen_read(&setup_5ns(true), ch).0);
+    assert!(ch2.iter().position(|&c| c < 0).is_some_and(|x| x.abs_diff(rising(&ch1)) <= 1), "{ch2:?}");
 }
 
-/// Unit the INTERP read-out takes the PASS source (WIN_START = win_start - 3, WIN_LEN =
-/// interp_source().win_len, written before CMD_TAKE), pops exactly that many (CH1 only 22, both 15), and writes the
-/// display window back after CMD_RELEASE. PASS / ZIP: the take window is the display window, nothing written back.
+/// Unit check: the INTERP read-out takes the PASS source of its window: 3 samples of the interpolation filter and
+/// trig_align::SPARE (4) before the window's first sample. The screen is 60 ns: CH1 only 15 samples of 4 ns, both 7.5 of
+/// 8 ns; with the 7 filter samples and 2 SPARE that is 30 samples = 15 words (SINGLE) and 23 words (DUAL). Three window
+/// rows, the take, the pops, the release: nothing is written back.
 #[test]
-fn screen_read_interp_takes_the_source_and_restores() {
-    // the pre-alignment source + trig_align::SPARE samples on each side
-    let sp = 2 * crate::trig_align::SPARE as u32;
-    for (ch2, pops) in [(false, 22u32 + sp), (true, 15 + sp)] {
+fn screen_read_interp_takes_the_source() {
+    for (ch2, words) in [(false, 15u16), (true, 23)] {
         let s = setup_5ns(ch2);
         let display = start::display_window(&s, &crate::acquire::RecordView::RUNNING);
-        let (source, _) = display.interp_source().expect("5 ns/div is INTERP");
-        assert_eq!(source.win_len as u32, pops);
-        let (_, f) = screen_read(&s);
-        assert_eq!(f.pops, [pops, 0], "ch2 {ch2}");
-        let writes: Vec<(u8, u16)> = f.log().iter().filter(|e| e.0 == 'w').map(|e| (e.1, e.2)).collect();
-        let take = writes.iter().position(|w| w.0 == crate::regs::addr::CMD_TAKE).unwrap();
-        assert_eq!(writes[..take], [(ZIP, 1), (WIN_START, (display.win_start - 3 - crate::trig_align::SPARE as i32) as u16), (WIN_LEN, source.win_len)]);
-        let release = writes.iter().position(|w| w.0 == crate::regs::addr::CMD_RELEASE).unwrap();
-        assert_eq!(writes[release + 1..], [(ZIP, 1), (WIN_START, display.win_start as u16), (WIN_LEN, display.win_len)]);
-        let mut z = setup_5ns(ch2);
-        z.tb = 15;
-        let (_, f) = screen_read(&z);
-        let writes: Vec<u8> = f.log().iter().filter(|e| e.0 == 'w').map(|e| e.1).collect();
-        assert_eq!(writes.last(), Some(&CMD_RELEASE));
+        assert!(display.interp_source().is_some(), "5 ns/div is INTERP");
+        let (_, f) = screen_read(&s, 0);
+        assert_eq!(f.pops, words as u32, "ch2 {ch2}");
+        // the trigger is in the middle of the screen: half of 15 (7.5) samples before it is the window's first
+        let first = (display.win_start - s.acq().trig_sample()) as i16;
+        assert!(if ch2 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) }, "ch2 {ch2}: {first}");
+        assert_eq!(f.writes(), [(ZIP_M1, 0), (WIN_OFFSET, (first - 3 - 4) as u16), (WIN_WORDS, words), (CMD_TAKE, 1), (CMD_RELEASE, 1)]);
+        // ZIP: the display window itself
+        let z = start::Setup { tb: 15, ..s };
+        let (_, f) = screen_read(&z, 0);
+        let writes: Vec<u8> = f.writes().iter().map(|w| w.0).collect();
+        assert_eq!(writes, [ZIP_M1, WIN_OFFSET, WIN_WORDS, CMD_TAKE, CMD_RELEASE]);
     }
 }
 
-/// Unit for every acquisition (timebase x depth x channels) at h-pos 0 the step at the trigger sample
+/// Unit check: for every acquisition (timebase x depth x channels) at h-pos 0 the step at the trigger sample
 /// crosses within one sample (in points, at least 2) of screen point 300.
 #[test]
 fn screen_read_step_at_the_centre_everywhere() {
@@ -1777,10 +1746,12 @@ fn screen_read_step_at_the_centre_everywhere() {
             for ch_on in [[true, true], [true, false], [false, true]] {
                 let a = acq::Acq { tb, depth, ch_on, mode: acq::AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
                 let display = window::Window::of(&a);
-                let mut f = step_fpga(a.trig_sample());
-                assert!(window::screen_take(&mut f, &display, false, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+                let at = window::Place::of(&a, false);
+                let mut f = step_fpga(&a);
+                assert!(window::screen_take(&mut f, &window::take_window(&display), at, false, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+                assert!(window::ready(&mut f));
                 let mut codes = Vec::new();
-                window::screen_points(&mut f, 0, &display, window::SCREEN_POINTS, 0, |c| codes.push(c));
+                window::screen_points_cut(&mut f, 0, at.single, &display, window::SCREEN_POINTS, 0, 0, |c| codes.push(c));
                 let tol = (600.0 / display.span_samples()).max(2.0);
                 let x = rising(&codes) as f64;
                 assert!((x - 300.0).abs() <= tol, "{a:?} {display:?}: crossing at {x}, tolerance {tol}");
@@ -2087,17 +2058,17 @@ fn v3stim_ui_lists() {
 #[test]
 fn screen_wait_ready_deadline_same_record() {
     let setup = setup_5ns(false);
-    let (want, _) = screen_read(&setup);
+    let (want, _) = screen_read(&setup, 0);
     let deadline = setup.acq().ready_deadline_ms();
     let run = crate::acquire::RecordView::RUNNING;
     let ro = crate::readout::ReadOut::new();
-    let fpga = || RegFile::with((Status::ready(0), StepRecord { trig: setup.acq().trig_sample(), zip: 1, win_start: 0, taken: None, pops: [0; 2] }));
+    let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
     let mut w = start::ScreenWait::new();
     w.start(&mut f, Some(&setup), run, 1000, 0, &ro);
     assert!(ro.is_held(crate::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1001), None);
-    f.rows.0.bits = regs::status::TAKE_READY | regs::status::DONE_ANY;
+    f.finish(step_record(&setup.acq()));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1002), Some(Some(&want[..])));
     assert!(ro.is_held(crate::readout::Holder::Screen));
     w.reply_done();
