@@ -45,6 +45,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [43](43-top.md) | Chip top | pads, clocks, multiboot latch, image ID | `fpga/hds307s/chip.py`, `clk_io.py` |
 | [44](44-unittest.md) | Unit test bank and test image | test registers, reduced image, TDC, pull probe | `fpga/hds307s/unittest.py`, `probe.py` |
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT; numerics the MCU FFT reproduces | `fpga/hds307s/fft.py`, `fftview.py` |
+| [48](48-tool-data.md) | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | `toolchain/chipdata.sh`, `toolchain/data/`, `toolchain/nextpnr_eg4/timing/` |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
