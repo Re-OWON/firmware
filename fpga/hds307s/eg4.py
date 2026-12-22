@@ -61,14 +61,10 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
     `domain` after raddr (clock 1 = the RAM's read latch, clock 2 = the output register, power-up 0, no enable, no
     reset). Returns the 8-bit read data. An Instance, not block_ram(): inference maps only the read latch (NOREG), so the
     second register would stay in the fabric at the end of a long BRAM -> logic route.
-    Settings and pins are the ones eg4_brams_map.v of the yosys fork ($__EG4_BRAM32K_) writes for an inferred
-    4096 x 8 write + read RAM, plus REGMODE_B OUTREG and OCEBMUX 1 (oceb open: the register loads every clock), as TD's
-    own OUTREG mapping (toolchain/ext/simtest/t_bram32k_oreg, tools/sim/tests/t_bram32k_oreg_ce.v): 8-bit port = word
-    address addr[11:1] + byte select addr[0]; cs forced on (CSxMUX 1), port A writes on wea, port B never writes
-    (WEBMUX 0); cs / web / bytewe / rst / oce / dib / doa open. dia[15:8] (unused by an 8-bit port) are tied 1: the
-    open-reads-1 rule leaves a constant-1 BRAM32K dia pin unrouted (eg4_chipfacts.OPEN1 = the fork's open1_pins.txt), i.e. open as in the inferred
-    form (a 16-bit connection, as the port, keeps fpga/verify/ivl.sh's width check quiet). Sim model:
-    toolchain/sim/eg4_prims.v EG_PHY_BRAM32K (output register: silicon tests si5 / si8 / si10)"""
+    Cell settings: an 8-bit port takes the word address on addr[11:1] and the byte select on addr[0]; both chip selects
+    are forced on (CSxMUX 1); port A writes on wea, port B never writes (WEBMUX 0); OCEBMUX 1 loads the output register
+    every clock. The pins cs, web, bytewe, rst, oce, dib and doa stay open. dia[15:8] are unused by an 8-bit port and
+    tied to 1: an open dia pin reads 1 in the cell, so the constant needs no route"""
     rdata = Signal(16, name=name + "_dob")
     m.submodules[name] = Instance(
         "EG_PHY_BRAM32K",
@@ -118,11 +114,10 @@ def mult18(m, name, a, b, signed=False, domain="sync"):
 
 
 def keep_reg(m, name, d, domain="sync"):
-    """a register of len(d) bits (power-up 0, no reset) that yosys keeps as its own cells: copies of one register for fanout
-    (each copy drives a share of the loads). A Signal attrs keep keeps the name only: opt_merge folds equal FFs (a test
-    design with two keep-wire FFs synthesized to 17 sequential cells, with two kept FF instances to 18). DFF = the open flow's
-    generic FF exactly as eg4_cells_map.v of the yosys fork writes a plain $_DFF_P_ (CLKMUX CLK, REGSET RESET, CE / SR open);
-    sim model: toolchain/sim/eg4_prims.v DFF"""
+    """a register of len(d) bits (power-up 0, no reset) that stays its own flip-flops: copies of one register, each
+    driving a share of the loads, so that no copy has a slow high-fanout net. One kept DFF instance per bit, because
+    synthesis merges equal registers into one; a keep attribute on the Signal keeps only the net name. DFF = the
+    flip-flop cell clocked on the rising edge (CLKMUX CLK), power-up 0 (REGSET RESET), clock enable and reset open"""
     q = Signal(len(d), name=name)
     for k in range(len(d)):
         m.submodules[name if len(d) == 1 else f"{name}_{k}"] = Instance(
