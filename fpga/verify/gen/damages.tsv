@@ -13,19 +13,28 @@ gen.v	re:^(    jump_s3 <= ).*;$	\g<1>1'h0;	main	jumps: clean step at position 7
 gen_core.py	last.eq(remaining == 2)	last.eq(remaining == 1)	quick	auto burst N=3 at 4 samples/cycle: exact samples
 
 # keep phase ignored: every change restarts the phase
-gen.py	phase_clear.eq(settings_change & ~s_keep)	phase_clear.eq(settings_change)	quick	keep phase: 31 -> 33 addresses/clock
+gen.py	load & ~data.View(GenModeRow, st.gen_mode).keep	load	quick	keep phase: 31 -> 33 addresses/clock
 
-# phase step loaded at every word, not at once
-gen.py	phase_load = taps["wrote"] & (taps["wrote_index"] == index_of["word2"])	phase_load = taps["wrote"]	quick	keep phase: 31 -> 33 addresses/clock
+# the apply command does not restart the phase
+gen.py	load & ~data.View(GenModeRow, st.gen_mode).keep	C(0, 1)	quick	apply without keep phase
+
+# the settings follow their rows without the command
+gen.py	with m.If(load):	with m.If(C(1, 1)):	quick	apply: a row without the command
+
+# the apply pulse crosses too slowly: the next row write is taken
+cdc.py	PulseSynchronizer(i_domain="sync", o_domain=domain)	PulseSynchronizer(i_domain="sync", o_domain=domain, stages=9)	quick	apply: a row written the shortest write distance
+
+# the apply command leaves a burst running
+gen.py	gate_stop.eq(load)	gate_stop.eq(0)	quick	manual: the apply command stops
 
 # burst period one clock long
 gen_core.py	reload.eq(self.period - 1)	reload.eq(self.period)	quick	auto burst N=1 at 4 samples/cycle: period
 
 # a start while a burst runs restarts the count
-gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & count_nz	quick	manual: toggle while running ignored
+gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & count_nz	quick	manual: command while running ignored
 
-# trigger toggle counts as a settings change: no manual burst
-gen.py	change_mask={index_of["word2"]: 0xFFFF & ~(1 << toggle_bit)}	change_mask={index_of["word2"]: 0xFFFF}	quick	manual: toggle 0->1 = one burst of 3 cycles
+# a burst command stays pending: bursts without end
+gen.py	trigger.eq(pulse_to(	trigger.eq(trigger | pulse_to(	quick	manual: two commands in a row
 
 # the output is connected until the core clock runs
 iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1)	quick	gen_off pin before the first clock

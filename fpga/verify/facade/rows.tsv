@@ -135,7 +135,7 @@ gen_band_ref	W	16	0	-	-	gen.gen_band_ref:0:0:0	-
 gen_phase_lo	W	16	0	gen_phase	-	gen.gen_phase:0:0:0	-
 gen_phase_mid	W	16	0	gen_phase	-	gen.gen_phase:1:0:0	-
 gen_phase_hi	W	8	0	gen_phase	-	gen.gen_phase:2:0:0	-
-gen_mode	W	7	0	-	-	gen.gen_mode:0:0:0	burst:0:1 manual:1:1 keep:2:1 trig:3:1 noise_lvl:4:3
+gen_mode	W	6	0	-	-	gen.gen_mode:0:0:0	burst:0:1 manual:1:1 keep:2:1 noise_lvl:3:3
 gen_gain	W	16	0	-	-	gen.gen_gain:0:0:0	-
 gen_jump	W	4	0	-	-	gen.:0:0:0	-
 gen_burst_count	W	16	0	-	-	gen.gen_burst_count:0:0:0	-
@@ -151,6 +151,8 @@ shot_fifo	Q	16	0	-	-	-	-
 shot_ready	R	16	0	-	-	compose.shot_ready:0:0:1	-
 shot_enable	W	16	0	-	-	compose.shot_enable:0:0:0	-
 cap_phase	W	9	0	-	-	top.cap_phase:0:0:0	-
+cmd_gen_apply	S	16	0	-	-	gen.:0:0:0	-
+cmd_gen_burst	S	16	0	-	-	gen.:0:0:0	-
 cmd_cap_phase	S	16	0	-	-	top.:0:0:0	-
 cmd_stats_snap	S	16	0	-	-	stats.:0:0:0	-
 events_hi_ch1	R	16	0	-	-	stats.events_ch1:1:0:26	-

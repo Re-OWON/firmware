@@ -51,11 +51,11 @@ class Points(wiring.Component):
 
 class Timebase(wiring.Component):
     """One DDS (direct digital synthesis) phase accumulator: steps by phase_inc each clock; index = the top ADDR_BITS of
-    the phase. `clear` (a changed generator setting without keep phase, gen.py) restarts it at 0.
+    the phase. `clear` (the apply command without keep phase, gen.py) restarts it at 0.
     Burst gate (gen_mode [0] burst, docs/42; caps gen_mod): idle holds the phase at 0 (table point 0, no output mux);
-    a start (period counter borrow with `manual` 0, a `trigger` toggle event with `manual` 1; ignored while running,
+    a start (period counter borrow with `manual` 0, a `trigger` (burst command) with `manual` 1; ignored while running,
     and with count 0) plays exactly `count` carry-outs of the 40-bit add (= full table cycles from phase 0), then the
-    phase is 0 again and the gate idle; `stop` (any changed setting) returns it to idle and restarts the period count.
+    phase is 0 again and the gate idle; `stop` (the apply command) returns it to idle and restarts the period count.
     Timing (DAC clock, 8 ns): the carry-out of the 40-bit add (the chain end) feeds one LUT into `zero` (D), the
     `remaining` / `last` clock enable and nothing else; `zero` is a register: in a clock with zero = 1 the index is
     forced to 0 (13-bit mux, registered select, into Source's address register) and the phase loads 0 at the edge.
@@ -82,18 +82,18 @@ class Timebase(wiring.Component):
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
 
         # period counter: free-running down-counter, reload = period - 1 on its borrow (a start every `period` clocks);
-        # a changed setting (stop, one clock later: the reload register holds the new period then) reloads it
+        # an apply (stop, one clock later: the reload register holds the new period then) reloads it
         reload = Signal(32, name="burst_reload")
         m.d.sync += reload.eq(self.period - 1)
         per = Signal(32, name="burst_period_count")
         per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
         m.d.comb += per_next.eq(per - 1)
         stop_d, tick = Signal(name="burst_stop_d"), Signal(name="burst_tick")
-        m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~stop_d),
+        m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~self.stop & ~stop_d),
                      per.eq(Mux(per_next[32] | stop_d, reload, per_next[:32]))]
 
-        # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a changed count
-        # is a stop)
+        # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a new count
+        # comes with a stop)
         count_nz, count_one = Signal(name="burst_count_nz"), Signal(name="burst_count_one")
         m.d.sync += [count_nz.eq(self.count != 0), count_one.eq(self.count == 1)]
         running, last, remaining = Signal(name="burst_running"), Signal(name="burst_last"), Signal(16, name="burst_remaining")

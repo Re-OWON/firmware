@@ -1,33 +1,44 @@
 # Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of 16-bit words
-# (handover_words), one-clock event to another domain (event_to), a register chain in a domain (delayed).
+# (handover_words), one-clock event to another domain (pulse_to), a register chain in a domain (delayed).
 from amaranth.hdl import *
 from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
+from .iface import WRITE_GAP_MIN
+
+# pulse_to: core clocks from the clock edge that raises the event to the `domain` edge that uses the pulse, for a domain at
+# the core rate (dac) at any phase: 1 (toggle register) + 2 (first synchronizer flip-flop: up to one period to the next
+# edge, one more when it just misses it) + 1 (second flip-flop) + 1 (the using register)
+PULSE_CLOCKS = 5
 
 
-def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None, start=None):
+def pulse_to(m, name, event, domain):
+    """1-clock core event -> 1-clock pulse in `domain` (library PulseSynchronizer: toggle, two flip-flops, edge).
+    Data beside the event crosses without a synchronizer: it is written before or together with the event and is not
+    written again until the pulse is used, at most PULSE_CLOCKS later. It then had at least two `domain` periods to settle
+    (the two flip-flops). Two events, and an event and the next change of its data, are therefore more than PULSE_CLOCKS
+    apart: bus writes are (iface.WRITE_GAP_MIN)."""
+    assert WRITE_GAP_MIN > PULSE_CLOCKS
+    m.submodules[name + "_sync"] = sync = PulseSynchronizer(i_domain="sync", o_domain=domain)
+    pulse = Signal(name=name + "_" + domain)
+    m.d.comb += [sync.i.eq(event), pulse.eq(sync.o)]
+    return pulse
+
+
+def handover_words(m, words, domain, start):
     """word-serial toggle hand-over (docs/31 §6) of 16-bit core words to `domain` (saves flip-flops: one 16-bit
-    hold + index instead of a full-width hold and change detect).
-    The sender sends every word in turn, without a change detect (an unchanged word is rewritten with its own value):
-    at ack == req it loads word[ptr] (ptr is a register: the 16-bit mux select) and its index, then toggles req; the
-    receiver writes that copy word and toggles ack. One full refresh = len(words) round trips (two 2-flop synchronizers
-    each, ~0.5 us at the 6.49 MHz lcd clock); a change is visible within one refresh, the words of one setting up to one
-    refresh apart.
-    Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
-    sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
-    periods later than req arrives at its first flip-flop: 16 ns for dac (125 MHz), 308 ns for lcd (6.49 MHz). The same
-    bound holds for the data latched beside an event_to. verify/chip/cross_bound.py checks it on the routed design,
-    without the credit for the delay of req.
+    hold + index instead of a full-width hold).
     start: a core pulse; the sender then makes one pass over the words per pulse and rests until the next one, so the
     copy changes only during a pass (compose.py: once per frame in vertical blank). The next pulse comes after the pass.
-    change_pulse: also return a `domain` pulse, high the clock after a write that changed its word (the copy holds the
-    new word then); the mux and the compare are split over two dac clocks (timing)
-    change_mask (change_pulse only): {word index: bit mask} of the bits that count for the change pulse (default all)
-    taps (change_pulse only): a dict filled with "first" (core, comb: the sender loads word 0 into the hold this clock;
-    a snapshot taken then sends a multi-word value atomically), "wrote" (`domain` register, high the clock after a
-    copy write = the clock of the change pulse) and "wrote_index" (`domain` register: the index of that word)
+    The sender sends every word in turn, without a change detect (an unchanged word is rewritten with its own value):
+    at ack == req it loads word[ptr] (ptr is a register: the 16-bit mux select) and its index, then toggles req; the
+    receiver writes that copy word and toggles ack. One pass = len(words) round trips (two 2-flop synchronizers
+    each, ~0.5 us at the 6.49 MHz lcd clock).
+    Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
+    sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
+    periods later than req arrives at its first flip-flop: 308 ns for lcd (6.49 MHz). verify/chip/cross_bound.py checks it
+    on the routed design, without the credit for the delay of req; its dac bound (16 ns) covers the data beside a pulse_to.
     Returns the copy words as a data.View of ArrayLayout(16, n) (index `[i]` = the copy of words[i], 16 bits; a word
-    shorter than 16 bits is sliced by the caller to its own width); with change_pulse: (that view, the change pulse)"""
+    shorter than 16 bits is sliced by the caller to its own width)"""
     n = len(words)
     assert all(len(w) <= 16 for w in words)
     ptr = Signal(range(n), name="hw_ptr")
@@ -36,64 +47,23 @@ def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=
     copy = [Signal(16, name=f"hw_{domain}_{i}") for i in range(n)]
     m.submodules += [FFSynchronizer(req, req_far, o_domain=domain), FFSynchronizer(ack, ack_near, o_domain="sync")]
     send = ack_near == req
-    if start is not None:
-        sending = Signal(name="hw_sending")
-        send = send & sending
-        with m.If(start):
-            m.d.sync += sending.eq(1)
+    sending = Signal(name="hw_sending")
+    send = send & sending
+    with m.If(start):
+        m.d.sync += sending.eq(1)
     with m.If(send):
         m.d.sync += [hold_w.eq(Array(words)[ptr]), hold_i.eq(ptr), req.eq(~req), ptr.eq(Mux(ptr == n - 1, 0, ptr + 1))]
-        if start is not None:
-            with m.If(ptr == n - 1):
-                m.d.sync += sending.eq(0)
-    if taps is not None:
-        assert change_pulse
-        taps["first"] = Signal(name="hw_first")
-        m.d.comb += taps["first"].eq((ack_near == req) & (ptr == 0))
+        with m.If(ptr == n - 1):
+            m.d.sync += sending.eq(0)
     written = Signal(name="hw_written")
-    if not change_pulse:
-        m.d.comb += written.eq(req_far != ack)
-        with m.If(written):
-            m.d[domain] += ack.eq(~ack)
-            with m.Switch(hold_i):
-                for i in range(n):
-                    with m.Case(i):
-                        m.d[domain] += copy[i].eq(hold_w)
-        return data.View(data.ArrayLayout(16, n), Cat(*copy))
-    # change_pulse (the 11:1 x 16-bit copy mux + 16-bit != in one dac clock failed timing in 4 of 7 place-and-route
-    # seeds): two dac clocks per word. Clock 1 (`written`): the old copy word -> old_word (mux only). Clock 2 (`writing`):
-    # copy write, ack toggle, changed = old_word != hold_w (compare only). hold_w/hold_i stay stable until the ack
-    # returns (>= 2 sync clocks after clock 2). Cost: the word lands 1 dac clock later (no visible impact).
-    writing = Signal(name="hw_writing")
-    old_word = Signal(16, name="hw_old_word")
-    changed = Signal(name="hw_changed")
-    m.d.comb += written.eq((req_far != ack) & ~writing)
-    # change_mask: a bit masked in some word gets a `domain` register (clock 1, from the stable hold_i: 1 = it counts),
-    # so clock 2 stays a 16-bit compare with one extra AND input on those bits only
-    mask = {i: (change_mask or {}).get(i, 0xFFFF) for i in range(n)}
-    counts = []
-    for b in range(16):
-        if all(mask[i] >> b & 1 for i in range(n)):
-            counts.append(C(1, 1))
-        else:
-            cb = Signal(name=f"hw_counts_{b}")
-            with m.If(written):
-                m.d[domain] += cb.eq(Array(C(mask[i] >> b & 1, 1) for i in range(n))[hold_i])
-            counts.append(cb)
-    differs = ((old_word ^ hold_w) & Cat(*counts)).any()
-    m.d[domain] += [writing.eq(written), changed.eq(writing & differs)]
-    if taps is not None:
-        taps["wrote"], taps["wrote_index"] = Signal(name="hw_wrote"), Signal(range(n), name="hw_wrote_index")
-        m.d[domain] += [taps["wrote"].eq(writing), taps["wrote_index"].eq(hold_i)]
+    m.d.comb += written.eq(req_far != ack)
     with m.If(written):
-        m.d[domain] += old_word.eq(Array(copy)[hold_i])
-    with m.If(writing):
         m.d[domain] += ack.eq(~ack)
         with m.Switch(hold_i):
             for i in range(n):
                 with m.Case(i):
                     m.d[domain] += copy[i].eq(hold_w)
-    return data.View(data.ArrayLayout(16, n), Cat(*copy)), changed
+    return data.View(data.ArrayLayout(16, n), Cat(*copy))
 
 
 def delayed(m, value, n, domain, name=None, first=1):
@@ -107,11 +77,3 @@ def delayed(m, value, n, domain, name=None, first=1):
         m.d[domain] += d.eq(value)
         value = d
     return value
-
-
-def event_to(m, name, event, domain):
-    """1-clock core event -> 1-clock pulse in `domain` (PulseSynchronizer: toggle + 2 FF + edge); events >= 4 clocks apart"""
-    m.submodules[name + "_sync"] = sync = PulseSynchronizer(i_domain="sync", o_domain=domain)
-    pulse = Signal(name=name + "_" + domain)
-    m.d.comb += [sync.i.eq(event), pulse.eq(sync.o)]
-    return pulse

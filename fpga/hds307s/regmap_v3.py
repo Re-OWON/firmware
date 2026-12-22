@@ -38,8 +38,8 @@ EVENTS = {"record_done": 0, "span_swap": 2, "fifo_underrun": 3, "stream_overrun"
 # address[3]: the XY rows below, the TDC rows of the unit test images above. check() refuses a row outside the window of
 # its owner. The rows of a value wider than one word are adjacent, low word first.
 WINDOWS = {"facade": ((0x00, 0x0F),), "recorder": ((0x10, 0x1F),), "frontend": ((0x20, 0x2F),), "trigger": ((0x30, 0x4F),),
-           "readout": ((0x50, 0x5F),), "compose": ((0x60, 0x7F), (0xC0, 0xCF)), "gen": ((0x80, 0x8F),),
-           "unit_page1": ((0x90, 0x9F),), "fectl": ((0xA0, 0xAF),), "pads": ((0xB0, 0xBF),), "xy": ((0xD0, 0xD7),),
+           "readout": ((0x50, 0x5F),), "compose": ((0x60, 0x7F), (0xC0, 0xCF)), "gen": ((0x80, 0x8F), (0xA8, 0xAF)),
+           "unit_page1": ((0x90, 0x9F),), "fectl": ((0xA0, 0xA7),), "pads": ((0xB0, 0xBF),), "xy": ((0xD0, 0xD7),),
            "unit_tdc": ((0xD8, 0xDF),), "unit_probe": ((0xE0, 0xEF),), "stats": ((0xF0, 0xFF),)}
 # the addresses of the base rows. Every image answers them there, also one of another map revision: the firmware judges
 # the loaded image by them and draws its message with them. They hold for all time, so no window applies to them.

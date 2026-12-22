@@ -122,6 +122,7 @@ class Top(wiring.Component):
             b.compose.cmd.eq(b.facade.cmd),
             b.facade.compose_status.eq(b.compose.status),
             b.gen.settings.eq(b.facade.gen_settings),
+            b.gen.cmd.eq(b.facade.cmd),
             b.fectl.settings.eq(b.facade.fectl_settings),
             b.xy.settings.eq(b.facade.xy_settings),
             b.stats.cmd.eq(b.facade.cmd),
