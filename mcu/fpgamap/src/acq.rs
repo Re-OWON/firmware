@@ -282,7 +282,7 @@ mod tests {
         // a long frame: [63:16] and cfg2 last
         let can = dm::with_protocol(uart, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x0F83_E0F5, ext: true, data: Some(0x5A), rw: None };
-        let r = crate::serial_rows::serial_rows_for(can, v);
+        let r = crate::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
         let word = |sh: u32| move |w: u64| (w >> sh) as u16;
@@ -304,7 +304,7 @@ mod tests {
         assert_eq!((r.samples(), r.cfg2), (47, 46 >> 4 | 1 << 2));
     }
 
-    /// A CAN standard ID writes the destuffed layout (0x4B destuff = 1).
+    /// A CAN standard ID writes the CAN framing (0x4B [3:2] = 1).
     #[test]
     fn can_writes_the_destuffed_layout() {
         use crate::decode_menu::{self as dm, Protocol};
@@ -324,7 +324,7 @@ mod tests {
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
         let cfg2 = bus.0.iter().find(|x| x.0 == addr::SER_CFG2).expect("a serial start writes ser_cfg2").1;
-        assert_eq!(cfg2 & 1 << 2, 1 << 2, "destuff");
+        assert_eq!(regs::ser_cfg2::FRAMING.get(cfg2), crate::serial_rows::FRAMING_CAN);
     }
 
     /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse fires a

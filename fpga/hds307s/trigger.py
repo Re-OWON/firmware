@@ -61,7 +61,7 @@ class TriggerSettings(data.Struct):
     ser_mask_1: 16
     ser_mask_2: 16
     ser_mask_3: 16
-    ser_cfg2: 11
+    ser_cfg2: 4
 
 
 # status record of the trigger block (what it reports to the facade): the read fields in read order, then its
