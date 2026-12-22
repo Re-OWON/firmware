@@ -28,7 +28,7 @@ facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords
 facade.py	getattr(self.cmd, field).eq(wr & (waddr == a))	getattr(self.cmd, field).eq(0)	v3	0xef cmd_stats_snap: one cmd.cmd_stats_snap clock
 
 # [C] rows of the test image present in the product image
-facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	v3	product caps: 0xA6 ets_dac_phase write
+facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	rows	caps=0 write gen_burst_count
 
 # [X] write taken 5 clocks after the start of NWE
 facade.py	WR_SAMPLE = 2 	WR_SAMPLE = 5 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
@@ -55,7 +55,7 @@ fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify
 fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	map scan
 fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(reset=1) if r.name == "gen_gain" else r for r in ROWS]	rows	test caps power-up gen_gain
 fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(caps=None) if r.name == "gen_burst_count" else r for r in ROWS]	rows	caps=0 write gen_burst_count
-fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row", caps=None) if r.name == "toggle_ctl" else r for r in ROWS]	rows	map toggle_ctl
+fpga/hds307s/regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row") if r.name == "gen_gain" else r for r in ROWS]	rows	map gen_gain
 fpga/hds307s/facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	rows	test caps power-up run
 fpga/hds307s/facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
 fpga/hds307s/facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq(Mux(clear.any(), events & ~clear, events | event_set))	rows	event fifo_underrun
