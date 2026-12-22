@@ -2,6 +2,8 @@
 
 # a claimed slot is never written: a START takes the older ring also while a reader has it
 slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	vectors start
+# a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE
+slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	vectors start
 # release and take in one clock: a reader is answered while its last ring still counts as owned
 slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	vectors host_done
 # live check: `want` is not looked at again in APPLY

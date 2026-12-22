@@ -6,7 +6,7 @@
 set -e
 B=slot_manager; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/model
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
-ROWS="port_commands port_restart port_random_0 port_random_1 port_random_2 port_random_3"
+ROWS="sequence_live_ring port_commands port_restart port_random_0 port_random_1 port_random_2 port_random_3"
 # the columns that tb_slot_manager.v reads, in its order. An undefined digit is driven as f and compared as z = any value
 INPUTS="run stop_req restart mode single_sweep seg_sel take_xy.want take_xy.kind take_host.want take_host.kind
   progress.busy progress.live progress.ended progress.extent progress.event"

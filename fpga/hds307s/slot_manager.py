@@ -41,6 +41,8 @@ class SlotManager(wiring.Component):
         fresh = Signal(len(takes))          # per reader: a record has finished that it has not been given
         owned = Signal(len(takes))          # per reader: it owns a ring
         owned_slot = Signal(len(takes))     # per reader: ring number bit 0; a START asks for it with two rings only
+        owns_flight = Signal(len(takes))    # per reader: it was given its ring as LIVE and that record has not finished.
+                                            # In a running sequence this is the ring that the next START would take
 
         # ---- CHOOSE: the operation ----------------------------------------------------------------------------------
         will_finish = progress.busy & ~writer.mode.roll
@@ -75,7 +77,7 @@ class SlotManager(wiring.Component):
         next_ring = Signal(RING_BITS)
         ring_free = Signal()
         with m.If(sequence_running):
-            m.d.comb += [next_ring.eq(self.seg_count), ring_free.eq(1)]
+            m.d.comb += [next_ring.eq(self.seg_count), ring_free.eq(~owns_flight.any())]
         with m.Elif(new_layout | (self.mode.n == 0)):
             deep_waits = (self.mode.n == 0) & ~self.mode.roll & unshown
             m.d.comb += [next_ring.eq(0), ring_free.eq(~owned.any() & ~deep_waits)]
@@ -118,6 +120,10 @@ class SlotManager(wiring.Component):
         given = Signal(len(takes))
         m.d.comb += given.eq(op_readers & want & (writer.finish | (grant & (~op_live | progress.live))).replicate(len(takes)))
         m.d.sync += [done.eq(given), owned.eq(want & (owned | given))]
+        with m.If(writer.finish):
+            m.d.sync += owns_flight.eq(0)
+        with m.Else():
+            m.d.sync += owns_flight.eq(want & (owns_flight | (given & op_live.replicate(len(takes)))))
         in_flight = writer.finish | op_live         # the record comes from the writer, not from the table
         # the finished ring of a GRANT. Only FINISH and START write `newest`, so it is still the ring of the CHOOSE
         grant_ring = Signal(RING_BITS)

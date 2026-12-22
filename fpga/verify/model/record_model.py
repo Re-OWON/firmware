@@ -66,6 +66,7 @@ class Rules:
     run_off_drops: bool = True          # run 1 -> 0 without a stop request ends the record in flight: seg_count is final at once
     start_clears_valid: bool = True     # a ring being written is not a finished record
     overwrite_clears_fresh: bool = True    # an overwritten unread record is not "fresh" any more
+    sequence_ring_waits: bool = True    # a running sequence does not write a ring again while a reader has it
     fresh: bool = True                  # NEXT at once if a record finished since the reader's last grant
     fresh_cleared_by_grant: bool = True    # ... and only once per record
     hold_seen_by_manager: bool = True   # hold is looked at in every clock, not only when `want` rises
@@ -444,8 +445,8 @@ class Recorder:
         return newest if self.fresh[r] and self.rules.fresh else None
 
     def _pick_ring(self, s, owned):
-        if self.sequence_running:
-            return self.count
+        if self.sequence_running:                               # a reader has it as LIVE if a new format ended its record
+            return None if self.count in owned and self.rules.sequence_ring_waits else self.count
         assert 1 <= s.n <= 4 if s.sequence else s.n in (0, 1), "n does not fit the mode"
         if s.n == 0 and not s.roll and self.unshown:            # the only ring still holds a record that nobody was given
             return None
