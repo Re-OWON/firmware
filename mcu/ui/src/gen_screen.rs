@@ -576,7 +576,6 @@ impl GenUi {
                     s.modulation.set_log(!s.modulation.log());
                     GenEvent::Changed
                 }
-                (Row::Mod, Key::Up | Key::Down) => GenEvent::Redraw,
                 // Noise: the level 0 (Off) ..= 7, wrapping like Mod.
                 (Row::Noise, Key::Up | Key::Down) => {
                     let n = i64::from(NOISE_MAX) + 1;

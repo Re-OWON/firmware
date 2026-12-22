@@ -1545,9 +1545,14 @@ mod tests {
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
-        let reply = |m: &GenMod| match console::reply::device::gen_mod(m) {
-            console::Action::Reply(l) => String::from_utf8(l.as_bytes().to_vec()).unwrap(),
-            _ => panic!("gen_mod is a reply"),
+        // the unit sends the record `%GENMOD ..`; the PC tools read it through toolchain/unit/rawrec.py, so does this test
+        let reply = |m: &GenMod| {
+            let console::Action::Reply(l) = console::reply::device::gen_mod(m) else { panic!("gen_mod is a reply") };
+            let rec = std::str::from_utf8(l.as_bytes()).unwrap().trim_end();
+            let tool = concat!(env!("CARGO_MANIFEST_DIR"), "/../../toolchain/unit/rawrec.py");
+            let out = std::process::Command::new("python3").args([tool, rec]).output().expect("python3 rawrec.py");
+            assert!(out.status.success(), "rawrec.py {rec}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap()
         };
         let mut s0 = ui::gen_screen::GenSettings::new();
         let mut seen = Vec::new();

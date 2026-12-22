@@ -153,8 +153,7 @@ pub(super) fn channel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 
 // ---- generator modulation ----
-// A set needs the modulation image (-241 without: App::gen_mod_caps; `:FUNCtion:MODulation OFF` and *RST always
-// work); a query reads the settings. A value clamps as the GenSettings setters do; only `:FUNCtion:MODulation`
+// A set edits the staged settings, a query reads them. A value clamps as the GenSettings setters do; only `:FUNCtion:MODulation`
 // switches the mode.
 
 const MOD_MODES: &[&str] = &["OFF", "SWEep", "AM", "FM", "BURSt"];

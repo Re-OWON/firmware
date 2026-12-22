@@ -901,7 +901,7 @@ impl Menu {
         // HYPOTHESIS: a refused entry stays in the peek list (shown) (no mock shows a refused entry)
         for _ in 0..n {
             v = (v + step) % n;
-            let off = (setting == Setting::RecordLength && v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()));
+            let off = setting == Setting::RecordLength && v as u8 == LENGTH_64K && !length_64k_allowed(&u.values());
             if !off {
                 break;
             }
