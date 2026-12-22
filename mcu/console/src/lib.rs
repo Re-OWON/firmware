@@ -12,7 +12,7 @@
 //!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
 //!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
 //!   Selfcal SCAL CLEAR SCAL? SCAL SET FE? PHASE? PHASE PHASE SCAN PHASE LOG?
-//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD SHADOW DEPTH SHADOW? SHADOWM?
+//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
 //!   Record  RTAKE? RDUMP?
 //!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
 //!   Flash   SREAD? S1ID? S1CRC? S1BUS? S1E S1W RELOAD
@@ -22,7 +22,7 @@
 //! Feature debug-cmds (default on; the rule and the rescue set every build keeps: console/Cargo.toml): off = only the
 //! rescue set parses, every other line is `ERR unknown command` (the command types stay; no parser makes them).
 //! Feature debug-deep (default off; implies debug-cmds; the list and the rule: console/Cargo.toml): KEY? DMMTX DMMPAT GEN TRIG BL
-//! DSET XR LOOP BANDS? SHOT? <pace> SCREENSHOT FLASH SCAL CLEAR PHASE LOG? SHADOW DEFER SHADOW SPREAD S1BUS?; off = an `ERR` line.
+//! DSET XR LOOP BANDS? SHOT? <pace> SCREENSHOT FLASH SCAL CLEAR PHASE LOG? SHADOW DEFER SHADOW SPREAD SHADOW CHAIN S1BUS?; off = an `ERR` line.
 #![cfg_attr(not(feature = "debug-cmds"), allow(dead_code))]
 
 use scope_core::fft::{Fft, Mode, Source, Window};
@@ -492,6 +492,10 @@ pub enum ShadowCmd {
     /// `SHADOW SPREAD [<us>]` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
     ///     4500; with a value 3000..=99999 it sets it, without it reads it)
     ShadowSpread(Option<u32>),
+    /// `SHADOW CHAIN [0|1]` -> `SHADOW CHAIN <0|1>` (FFTRATE-CHAIN A/B switch: 1 = a plan FFT compute step chains one
+    ///     further one in its pass when it fits, app::shadow_loop::compute_again, default; 0 = one per pass; without
+    ///     a value it reads it)
+    ShadowChain(Option<bool>),
     /// `SHADOW DEPTH <0|8192|16384>`: shadow record depth override (../docs/30-take-plan §2 step 4; 0 = the menu's depth), the
     /// acquisition restarts with it (fw shadow::set_depth, menu_choices).
     ///

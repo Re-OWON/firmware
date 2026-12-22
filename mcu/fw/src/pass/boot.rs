@@ -209,6 +209,7 @@ pub(crate) fn init_acq(slot: &'static mut MaybeUninit<AcqState>, decode: &'stati
             loop_hold: app::loophold::LoopHold::new(),
             defer_spread_us: 4_500,
             shadow_defer: 2,
+            compute_chain: true,
             loop_fft_take_on: false,
         });
         // the stored self-cal correction applies to every start (before the first one in main).

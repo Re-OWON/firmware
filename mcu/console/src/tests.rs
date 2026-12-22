@@ -190,6 +190,15 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SHADOW SPREAD 3000", end), Action::Shadow(ShadowCmd::ShadowSpread(Some(3000)))));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW SPREAD 12000", end), Action::Shadow(ShadowCmd::ShadowSpread(Some(12000)))));
+        #[cfg(feature = "debug-deep")]
+        assert!(matches!(line(&mut c, b"SHADOW CHAIN", end), Action::Shadow(ShadowCmd::ShadowChain(None))));
+        #[cfg(feature = "debug-deep")]
+        assert!(matches!(line(&mut c, b"SHADOW CHAIN 0", end), Action::Shadow(ShadowCmd::ShadowChain(Some(false)))));
+        #[cfg(feature = "debug-deep")]
+        assert!(matches!(line(&mut c, b"SHADOW CHAIN 1", end), Action::Shadow(ShadowCmd::ShadowChain(Some(true)))));
+        for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter().filter(|_| DEEP) {
+            assert!(matches!(line(&mut c, bad, end), Action::Reply(_)), "{}", core::str::from_utf8(bad).unwrap());
+        }
         for bad in [&b"SHADOW SPREAD 2999"[..], b"SHADOW SPREAD 100000", b"SHADOW SPREAD x", b"SHADOW SPREAD "].into_iter().filter(|_| DEEP) {
             assert!(matches!(line(&mut c, bad, end), Action::Reply(_)), "{}", core::str::from_utf8(bad).unwrap());
         }
@@ -436,6 +445,8 @@ fn numeric_arguments_are_range_checked() {
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
     #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHADOW SPREAD 100000", b'\n')), b"ERR SHADOW SPREAD [3000..99999]\r\n");
+    #[cfg(feature = "debug-deep")]
+    assert_eq!(reply_text(line(&mut c, b"SHADOW CHAIN 2", b'\n')), b"ERR SHADOW CHAIN [0|1]\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
     assert!(matches!(line(&mut c, b"GENZ -4096", b'\n'), Action::Device(DeviceCmd::GenTrim(-4096))));
     #[cfg(feature = "debug-deep")]

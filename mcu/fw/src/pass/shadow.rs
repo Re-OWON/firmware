@@ -39,6 +39,7 @@ pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::B
                                             acq.shadow.active() && !acq.shadow.fft_pop_waits(), diag.defer_run_us, acq.defer_spread_us);
     let mut tag = if defer_first { DEFER_TAG } else { acq.shadow.step_tag() };
     let mut defer_n = 0u8;
+    let mut compute_n = 0u8;
     loop {
         let t0 = clock.now_cycles();
         let advanced = if tag == DEFER_TAG {
@@ -59,8 +60,16 @@ pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::B
                 continue;
             }
         }
+        // FFTRATE-CHAIN: a plan compute step chains one further plan compute step when the pass fits
+        // (app::shadow_loop::compute_again; console SHADOW CHAIN 0 = one per pass)
+        if app::shadow_loop::is_plan_compute(tag) {
+            compute_n += 1;
+        }
         let next = acq.shadow.step_tag();
-        if !app::shadow_loop::step_again(advanced, next, diag.pass_sh_us, app::shadow_loop::PASS_BUDGET_US, diag.steps.mean_us(next)) {
+        let est = diag.steps.mean_us(next);
+        if !app::shadow_loop::step_again(advanced, next, diag.pass_sh_us, app::shadow_loop::PASS_BUDGET_US, est)
+            && !app::shadow_loop::compute_again(acq.compute_chain, advanced, tag, next, compute_n, diag.pass_sh_us,
+                                                app::shadow_loop::PASS_BUDGET_US, est) {
             break;
         }
         tag = next;

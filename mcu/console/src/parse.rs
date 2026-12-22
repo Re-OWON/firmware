@@ -390,6 +390,10 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-deep")]
         SHADOW_SPREAD_N => Action::Shadow(ShadowCmd::ShadowSpread(Some(n))),
         #[cfg(feature = "debug-deep")]
+        SHADOW_CHAIN => Action::Shadow(ShadowCmd::ShadowChain(None)),
+        #[cfg(feature = "debug-deep")]
+        SHADOW_CHAIN_N => Action::Shadow(ShadowCmd::ShadowChain(Some(n == 1))),
+        #[cfg(feature = "debug-deep")]
         S1BUS => Action::Flash(FlashCmd::Spi1Bus(n)),
         _ => return Step::Next,
     };
