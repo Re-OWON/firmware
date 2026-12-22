@@ -84,6 +84,17 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> Action {
     })
 }
 
+/// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in toolchain/unit/rawrec.py
+/// `STAGE_NAMES`): per main-loop pass stage (app::diag::Stage order) the summed us + calls since LOOP CLEAR.
+#[cfg_attr(target_os = "none", optimize(size))]
+pub fn stages(us_n: &[(u32, u32)]) -> Action {
+    rec("STAGES", |r| {
+        for &(us, n) in us_n {
+            r.ws(&[us, n]);
+        }
+    })
+}
+
 /// `%SWEEP <maxsw> <slowest> <band> <band us> <text us> <calls> <glyphs> <deferred> <full> <wall>` (raw record; host text
 /// `SWEEP maxsw <us> slowest <us> band <index> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`)
 /// (band = the slowest band since LOOP CLEAR; text = what `Frame::text` spent in that band;
@@ -159,5 +170,14 @@ mod tests {
     fn sums_record() {
         assert_eq!(text(sums(&[1500, 999, 2_000_000], 12, 34)), "%SUMS c 0 22 0 1 0 7d0\r\n");
         text(sums(&[0x7fff_ffff * 1000; 20], 0x7fff_ffff_7fff_ffff, 0x7fff_ffff_7fff_ffff));
+    }
+
+    #[test]
+    fn stages_record() {
+        assert_eq!(text(stages(&[(12, 3), (0, 0), (4096, u32::MAX)])), "%STAGES c 3 0 0 1000 -1\r\n");
+        // worst case: 14 stages x 2 words of 9 chars (-80000000) = 289 B, inside the 320-byte line
+        let t = text(stages(&[(0x8000_0000, 0x8000_0000); 14]));
+        assert_eq!(t.len(), 7 + 14 * 2 * 10 + 2);
+        assert!(t.len() <= 320);
     }
 }

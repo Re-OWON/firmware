@@ -249,6 +249,11 @@ pub enum LoopCmd {
     ///     rd / cons = Measure pops: FIFO read time vs Levels/Timing consumer time; split from LOOP STEPS? for the
     ///     320-byte line)
     LoopSums,
+    /// `LOOP STAGES?` -> `STAGES <name> <us>/<n> ...` (host text; raw record `%STAGES <us> <n>` per stage): the main-loop
+    ///     pass split by stage (fw main.rs `main_pass`, app::diag::Stage order: power keys timed meas events tasks upoll
+    ///     cons usvc shadow ures menu files draw), summed us (capped at u32::MAX) + calls since LOOP CLEAR; worst
+    ///     case 14 x 2 x 8 hex digits = 261 B < LINE_CAP
+    LoopStages,
     /// `LOOP SWEEP?` -> `SWEEP maxsw <us> slowest <us> band <i> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`
     ///     (deferred = total passes that waited with a band pending, all bands and sweeps (the cap of 8 in a row is per
     ///     band: up to 30 x 8 a sweep), full = sweeps completed with all 30 bands, wall = first

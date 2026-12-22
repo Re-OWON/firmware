@@ -113,6 +113,111 @@ impl Default for StepStats {
     }
 }
 
+/// The stages of one main-loop pass (fw main.rs `main_pass`, in call order), each with own cycle sums (`LOOP STAGES?`,
+/// FFTRATE-STAGES: which stage holds the non-shadow pass time). The host text names (toolchain/unit/rawrec.py
+/// `STAGE_NAMES`) follow this order: power keys timed meas events tasks upoll cons usvc shadow ures menu files draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Stage {
+    Power,
+    Keys,
+    Timed,
+    Measure,
+    Events,
+    Tasks,
+    UsbPoll,
+    Console,
+    UsbService,
+    Shadow,
+    UsbResume,
+    MenuAct,
+    Files,
+    Draw,
+}
+
+pub const STAGES: usize = Stage::Draw as usize + 1;
+
+/// Cycle-counter sums + call counts per pass stage since LOOP CLEAR. The fw reads the cycle counter once per stage
+/// boundary and calls `lap`; one lap = one stage call (a stage built out of a test build keeps 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StageStats {
+    /// u64: a u32 cycle sum wraps after 35.8 s of one stage at 120 MHz
+    pub sum_cyc: [u64; STAGES],
+    pub n: [u32; STAGES],
+}
+
+impl StageStats {
+    pub const fn new() -> Self {
+        StageStats { sum_cyc: [0; STAGES], n: [0; STAGES] }
+    }
+
+    /// `stage` ran from `*prev` to `now` (cycle counter values, compared with `wrapping_sub`: a stage is far below
+    /// one counter wrap); `now` becomes the start of the next stage.
+    #[inline(always)]
+    pub fn lap(&mut self, stage: Stage, prev: &mut u32, now: u32) {
+        let i = stage as usize;
+        self.sum_cyc[i] = self.sum_cyc[i].wrapping_add(u64::from(now.wrapping_sub(*prev)));
+        self.n[i] = self.n[i].wrapping_add(1);
+        *prev = now;
+    }
+
+    /// `(sum us, calls)` per stage in `Stage` order, the sum capped at u32::MAX us (71 min of one stage).
+    pub fn us_n(&self, cycles_per_us: u32) -> [(u32, u32); STAGES] {
+        let mut out = [(0, 0); STAGES];
+        for (o, (&c, &n)) in out.iter_mut().zip(self.sum_cyc.iter().zip(self.n.iter())) {
+            *o = ((c / u64::from(cycles_per_us.max(1))).min(u64::from(u32::MAX)) as u32, n);
+        }
+        out
+    }
+}
+
+impl Default for StageStats {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+
+    #[test]
+    fn lap_sums_each_stage_and_chains_the_start() {
+        let mut s = StageStats::new();
+        let mut prev = 1_000u32;
+        s.lap(Stage::Power, &mut prev, 1_120);
+        assert_eq!(prev, 1_120);
+        s.lap(Stage::Keys, &mut prev, 1_360);
+        s.lap(Stage::Draw, &mut prev, 13_360);
+        // next pass: the start chains on from the last lap
+        s.lap(Stage::Power, &mut prev, 13_600);
+        assert_eq!(s.sum_cyc[Stage::Power as usize], 120 + 240);
+        assert_eq!(s.n[Stage::Power as usize], 2);
+        assert_eq!((s.sum_cyc[Stage::Keys as usize], s.n[Stage::Keys as usize]), (240, 1));
+        assert_eq!((s.sum_cyc[Stage::Draw as usize], s.n[Stage::Draw as usize]), (12_000, 1));
+        assert_eq!((s.sum_cyc[Stage::Shadow as usize], s.n[Stage::Shadow as usize]), (0, 0));
+        let us = s.us_n(120);
+        assert_eq!((us[0], us[1], us[STAGES - 1]), ((3, 2), (2, 1), (100, 1)));
+    }
+
+    #[test]
+    fn lap_across_the_counter_wrap_and_u32_overflow() {
+        let mut s = StageStats::new();
+        let mut prev = u32::MAX - 59;
+        s.lap(Stage::Shadow, &mut prev, 60); // 120 cycles across the wrap
+        assert_eq!(s.sum_cyc[Stage::Shadow as usize], 120);
+        // sums past u32: 3 x 0xF000_0000 cycles stay exact in u64; the us value caps at u32::MAX
+        for _ in 0..3 {
+            let mut p = 0u32;
+            s.lap(Stage::Console, &mut p, 0xF000_0000);
+        }
+        assert_eq!(s.sum_cyc[Stage::Console as usize], 3 * 0xF000_0000u64);
+        assert_eq!(s.us_n(1)[Stage::Console as usize], (u32::MAX, 3));
+        assert_eq!(s.us_n(120)[Stage::Console as usize], ((3 * 0xF000_0000u64 / 120) as u32, 3));
+        assert_eq!(STAGES, 14);
+    }
+}
+
 /// Words never written since the reset = the painted run from the lowest stack word upward (the stack grows down, so
 /// the deepest use ends the run). `words` = the stack from its lowest scanned address up.
 pub fn painted_words(words: impl IntoIterator<Item = u32>) -> usize {
