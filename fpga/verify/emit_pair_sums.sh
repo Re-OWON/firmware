@@ -6,7 +6,7 @@
 #   toolchain/gf.sh run -j -n NAME -i fpga/emitpair -- bash fpga/verify/emit_pair_sums.sh
 set -e
 P=$PWD/fpga/emitpair
-PY=~/amaranth-venv/bin/python
+PY=${AMARANTH_PY:-python3}
 T="frontend trigger recorder store readout stats compose gen fectl facade xy resample top chip"
 for s in a b; do
   mkdir -p $P/out_$s

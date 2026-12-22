@@ -57,22 +57,25 @@ pad domains.
 
 ## Build
 
-Emit, simulation and synthesis are heavy: they run only on the build host through `toolchain/gf.sh` (read its header
-and `toolchain/README.md` first). Never edit sources on the build host; `gf.sh` mirrors this tree there.
+Emit, simulation and synthesis run on any machine with Python + Amaranth, iverilog and yosys, but they are heavy: the
+maintainers run them on a build host through `toolchain/gf.sh` (read its header and `toolchain/README.md` first; it sets
+`AMARANTH_PY` there). Never edit sources on the build host; `gf.sh` mirrors this tree there.
 
 1. Emit one block (a key of `CLASSES` in `emit.py`) or the core top, with optional constructor parameters:
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit recorder build/emit slots=1'
+       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && "$AMARANTH_PY" -m hds307s.emit recorder build/emit slots=1'
 
 2. Emit the chip top (module `hds307s_fpga`; `HDS_REDUCED=1` in front of the python command gives the on-device test
    image):
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit chip build/emit'
+       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit'
 
 3. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last log line
    `VERDICT <blk> PASS|FAIL ...`), or run place and route of the chip:
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash fpga/verify/<blk>/verify.sh
+       AMARANTH_PY=<python with Amaranth> bash fpga/verify/<blk>/verify.sh     # one block, on any machine
+       AMARANTH_PY=<python with Amaranth> bash fpga/verify/all.sh              # all blocks, last line ALL PASS <n>/<n>
+       toolchain/gf.sh run -j -n <job> -i fpga -i toolchain -- bash fpga/verify/<blk>/verify.sh
        toolchain/gf.sh wait <job>
        toolchain/gf.sh run -j -n <job> -i fpga -- bash fpga/verify/chip/pnr.sh
 
@@ -81,8 +84,8 @@ Emitted Verilog lands in the job tree on the build host (`fpga/build/emit/<block
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but Python Signal,
 port and module names do - testbenches probe them and the fault injection of `fpga/verify/` edits them, so renaming one
-is an interface change. Some fault injections match exact source lines (`srcdmg` lines in `fpga/verify/*/verify.sh`;
-check with `python3 -I fpga/verify/dmg_check.py fpga/verify/<blk>/verify.sh`).
+is an interface change. The fault injections match exact source lines
+(`fpga/verify/*/damages.tsv`; check with `python3 -I fpga/verify/dmg_check.py`).
 
 ## Image variants
 

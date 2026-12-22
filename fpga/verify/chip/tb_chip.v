@@ -1,12 +1,12 @@
 // Chip tb (docs/43 §4; run by fpga/verify/chip/verify.sh): the emitted chip hds307s_fpga on its pins with the PLL model
-// clocks. The board wiring swaps MCU data bits 13/14 onto pads exmc_d14/d13; -DDMG wires them straight (damage: the
-// image ID and the 0xD007 reboot must FAIL). GD32 EXMC bus timing: extended mode A at 120 MHz HCLK for reads and
+// clocks. The board wiring swaps MCU data bits 13/14 onto pads exmc_d14/d13 (damages.tsv wires them straight: the
+// image ID and the 0xD007 reboot must fail). GD32 EXMC bus timing: extended mode A at 120 MHz HCLK for reads and
 // writes (reads ASET 5 + DSET 10 = the stock setting, NOE only in the data phase, task rd; writes at the timing the MCU
 // firmware uses, task wr). Images (chip/verify.sh emits each; caps = regmap_v3.image_caps): no define = product image (caps
 // 0x68F3: the debug rows 0x91-0x9F page 1 and 0xA6-0xA8 BW-2 are absent: read 0, writes ignored; the screenshot rows
 // 0xA0-0xA5 answer, RULES P10; 0x49 / 0xBE answer, Q-D6), -DTEST = test-flag image (HDS_TEST_FLAG=1 emit, caps CAPS_TEST: page 1, BW-2 R1 / R2 rows,
 // screenshot path), -DUT = unit-test image rows (HDS_REDUCED=1 emit). -DNETLIST = decoded post-route netlist (pin/bus
-// rows only; add -DTEST for a test-flag pnr), -DDMG = the damage above. Last line RESULT ok= bad=.
+// rows only; add -DTEST for a test-flag pnr). Last line RESULT ok= bad=.
 `timescale 1ns/1ps
 // LUT4 sim model: toolchain/sim/eg4_logic_sim.v (shared with emit_check.sh)
 module tb;
@@ -35,13 +35,8 @@ module tb;
   wire lcd_pclk, adc_clk0, dac_clk, out46, lcd_18;
   realtime t_on = 0;
   always @(posedge lcd_18) t_on = $realtime;
-`ifdef DMG
-  `define B13 bus[13]
-  `define B14 bus[14]
-`else
   `define B13 bus[14]
   `define B14 bus[13]
-`endif
   reg [72:0] probe = 73'h0;
   hds307s_fpga dut (
 `ifdef UT
@@ -109,8 +104,17 @@ module tb;
   function real wrap8(input real x); begin
     wrap8 = x; while (wrap8 > 4.0) wrap8 = wrap8 - 8.0; while (wrap8 < -4.0) wrap8 = wrap8 + 8.0;
   end endfunction
+  // the next clock edge; a clock that stands still is a BAD row, not an endless wait
+  task adc_edge; fork : adc_wait
+    begin @(posedge adc_clk0); disable adc_wait; end
+    begin #1000; chk(1'b0, "adc_clk0: no edge within 1 us"); disable adc_wait; end
+  join endtask
+  task dac_edge; fork : dac_wait
+    begin @(posedge dac_clk); disable dac_wait; end
+    begin #1000; chk(1'b0, "dac_clk: no edge within 1 us"); disable dac_wait; end
+  join endtask
   task dac_offset(output real off); realtime ta; begin
-    @(posedge adc_clk0); ta = $realtime; @(posedge dac_clk); off = $realtime - ta;
+    adc_edge; ta = $realtime; dac_edge; off = $realtime - ta;
   end endtask
   integer n38 = 0, n39 = 0, t38_dac = 0;
   reg b38 = 0;
@@ -208,7 +212,7 @@ module tb;
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
     // trigger latches hold through the 0xB9 writes (shared enable mb_dec); a write of 0 restores both pad clocks at the
     // dac_clk vs adc_clk0 phase of before the sleep (gated by ODDR data only, the PLL outputs never stop)
-    @(posedge adc_clk0); t_slp = $realtime; @(posedge dac_clk); slp_off0 = $realtime - t_slp;
+    adc_edge; t_slp = $realtime; dac_edge; slp_off0 = $realtime - t_slp;
     wr(`R_SLEEP, 16'h0003); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
     chk(n_adc == n_adc_s && n_dac == n_dac_s && adc_clk0 === 1'b0 && dac_clk === 1'b0, "sleep 0b011: adc_clk0 / dac_clk not held low");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "sleep 0b011: core read (0x04) failed");
@@ -221,7 +225,7 @@ module tb;
 `endif
     wr(`R_SLEEP, 16'h0000); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
     chk(n_adc - n_adc_s > 100 && n_dac - n_dac_s > 100, "sleep 0: adc_clk0 / dac_clk not restored");
-    @(posedge adc_clk0); t_slp = $realtime; @(posedge dac_clk); slp_off1 = $realtime - t_slp;
+    adc_edge; t_slp = $realtime; dac_edge; slp_off1 = $realtime - t_slp;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (contract row 0xD0/0xD1): 0xD0 = absolute value,
@@ -476,5 +480,5 @@ module tb;
     chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end
-  initial begin #`TB_END; $display("BAD timeout"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #`TB_END; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 endmodule

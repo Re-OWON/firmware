@@ -1,0 +1,43 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py; the letter in [] names the damage in the VERDICT line)
+
+# [E] events not cleared by writing 1
+facade.py	events.eq((events & ~clear) | event_set)	events.eq(events | event_set)	v3	event record_done W1C
+
+# [K] commit error never raised
+facade.py	commit_error.eq(Cat(*errors).any())	commit_error.eq(0)	v3	commit pair: low 0x16 then 0x18 = error
+
+# [W] gen_jump not on the write stream
+facade.py	Cat(*(waddr == a for a in rm.WSTREAM)).any()	Cat(*(waddr == a for a in rm.WSTREAM if rm.V3[a][1] != "W")).any()	v3	stream row 0x89: one stream word
+
+# [A] record-start registers applied at every clock
+facade.py	with m.If(apply_ev):	with m.If(1):	v3	apply: readout depth before the apply = old
+
+# [Q] record_start command dead
+facade.py	m.d.sync += self.cmd.record_start.eq(apply_ev)	m.d.sync += self.cmd.record_start.eq(0)	v3	record_start: one clock per 0x10 write
+
+# [U] valid dropping during a read is no underrun
+facade.py	| (port.pop & ~port.valid))	)	v3	fifo read, valid drops during the read: underrun
+
+# [R] take_len reads 0
+facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (Const(0, 16) if rm.V3.get(a, ("",))[0] == "take_len" else w) for a, w in rwords.items() if a in self.present}	v3	take_len 4000 after a take
+
+# [T] take_short reads take_len
+facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items() if a in self.present}	v3	take_short 1234 (take_len 16000)
+
+# [S] cmd_stats_snap strobe dead
+facade.py	getattr(self.cmd, field).eq(wr & (waddr == a))	getattr(self.cmd, field).eq(0)	v3	0xef cmd_stats_snap: one cmd.cmd_stats_snap clock
+
+# [C] rows of the test image present in the product image
+facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	v3	product caps: 0xA6 ets_dac_phase write
+
+# [X] write taken 5 clocks after the start of NWE
+facade.py	WR_SAMPLE = 2 	WR_SAMPLE = 5 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
+
+# [P] FIFO pop at the start of the read
+facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_start & at_fifo & valid_q)	v3	timed FIFO burst prefilled modeA phase 0 ns: read k = element k
+
+# [F] FIFO valid judged at the end of the read
+facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_end & at_fifo & port.valid)	f1	timed F1 (after D6) modeA phase 0 ns: the element is kept for the next read
+
+# [B] write strobe in the sample clock, with the address and data of the write before
+facade.py	wr.eq(sample_at[-1])]	wr.eq(sample_at[-2])]	v3	stream row 0x01: stream data
