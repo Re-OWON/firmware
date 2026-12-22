@@ -1,3 +1,4 @@
 # number of checks a full undamaged run makes (variant TAB number)
-main	330665
-short	58134
+main	355031
+short	82500
+lowpass	6400
