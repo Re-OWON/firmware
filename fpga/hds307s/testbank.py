@@ -291,7 +291,8 @@ class UnitTestBank(wiring.Component):
         check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
         mism = Signal(16, name="ut_probe_mism")
         done = Signal(name="ut_probe_done")
-        m.d.comb += rp.addr.eq(a), rp.en.eq(1)
+        # the write uses the read address (RDW_ADDR in that state): a constant write address would tie block RAM address pins to 0 (F-OPEN1)
+        m.d.comb += [rp.addr.eq(a), rp.en.eq(1), wp.addr.eq(a)]
         m.d.ut_10m += [a_q.eq(a), check.eq(0)]
         with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
             m.d.ut_10m += mism.eq(mism + 1)
@@ -306,7 +307,7 @@ class UnitTestBank(wiring.Component):
             with m.State("DRAIN"):                                      # last INIT word is compared in this clock
                 m.next = "RDW"
             with m.State("RDW"):                                        # write + read RDW_ADDR in the same clock
-                m.d.comb += [wp.addr.eq(RDW_ADDR), wp.data.eq(RDW_DATA), wp.en.eq(1)]
+                m.d.comb += [wp.data.eq(RDW_DATA), wp.en.eq(1)]
                 m.next = "RDW_Q"
             with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
                 m.d.ut_10m += self.entry("ut_bram_rdw").eq(rp.data)
