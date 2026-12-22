@@ -12,7 +12,7 @@ from amaranth.hdl import Module
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out, connect
 
-from hds307s.iface import AdcIn, RecStream, RawStream, TriggerPort, Commands
+from hds307s.iface import AdcIn, RecStream, RawStream, TriggerDebug, TriggerPort, Commands
 from hds307s.frontend import FrontEnd, FrontendSettings, REC_D, SETTLE_CLOCKS
 from hds307s.trigger import Trigger, TriggerSettings
 from record_model import TRIG_AHEAD
@@ -21,12 +21,12 @@ MEAN_BITS = 8
 
 
 class TrigAlign(wiring.Component):
-    """front end -> raw -> trigger; the rec stream, the raw stream and the trigger port are visible"""
+    """front end -> raw -> trigger; the rec stream, the raw stream and the trigger ports are visible"""
     def __init__(self):
         super().__init__({
             "adc": In(AdcIn), "settings": In(FrontendSettings), "tset": In(TriggerSettings), "restart": In(1),
             "cmd": In(Commands), "timebase": In(MEAN_BITS),
-            "trig": Out(TriggerPort), "rec": Out(RecStream), "raw": Out(RawStream),
+            "trig": Out(TriggerPort), "debug": Out(TriggerDebug), "rec": Out(RecStream), "raw": Out(RawStream),
         })
 
     def elaborate(self, platform):
@@ -39,7 +39,7 @@ class TrigAlign(wiring.Component):
             tr.settings.eq(self.tset), tr.restart.eq(self.restart), tr.cmd.eq(self.cmd), tr.timebase.eq(self.timebase),
             tr.trig.arm.eq(self.trig.arm),
             self.trig.event.eq(tr.trig.event), self.trig.idx.eq(tr.trig.idx), self.trig.lane.eq(tr.trig.lane),
-            self.trig.forced.eq(tr.trig.forced),
+            self.debug.forced.eq(tr.debug.forced),
             self.rec.valid.eq(fe.rec.valid), self.rec.elem.eq(fe.rec.elem), self.raw.beat.eq(fe.raw.beat),
         ]
         return m

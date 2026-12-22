@@ -40,8 +40,9 @@ valid `rec` element, wraps mod 2^17. One element = what the recorder stores per 
 - recorder -> trigger: `arm` (level). The recorder raises it only when the ring holds >= `pre` + `ARM_MARGIN` (8)
   elements of the current record, so any reported `idx` has `pre` elements before it: an event right after the arm names
   a beat at most `LATENCY` clocks old (assert `LATENCY <= ARM_MARGIN` in `Trigger.__init__`).
-- trigger -> recorder: `event` (1-clock pulse), `idx` (17), `lane` (1: which SINGLE sample crossed), `forced` (1: auto
-  timeout, no edge). At most one event per `arm` rise.
+- trigger -> recorder: `event` (1-clock pulse), `idx` (17), `lane` (1: which SINGLE sample crossed; 0 for a forced
+  event). At most one event per `arm` rise. `TriggerDebug.forced` (1: auto timeout or force command, no edge) is for the
+  testbenches only.
 - Latency: the trigger declares `LATENCY` (clocks from the raw beat to `event`); the recorder delays its store write
   path by `TRIG_LATENCY_MAX` = 32 elements (LUT-RAM delay line), so `event` always arrives before the trigger element is
   written, even with a full-depth pre-trigger ring. Elaboration assert `trigger.LATENCY <= TRIG_LATENCY_MAX`. The delay

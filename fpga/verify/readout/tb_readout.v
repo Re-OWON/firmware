@@ -65,7 +65,7 @@ module tb_readout;
 
   recorder rec(.clk(clk), .rst(rst),
     .rec__valid(rvalid_in), .rec__elem({fmt, lanes, ridx}),
-    .trig__event(ev), .trig__idx(eidx), .trig__lane(elane), .trig__forced(1'b0), .trig__arm(arm),
+    .trig__event(ev), .trig__idx(eidx), .trig__lane(elane), .trig__arm(arm),
     .store_wr__we(swe), .store_wr__addr(saddr), .store_wr__data(sdata), .store_wr__wide(swide),
     .slot_xy__take(1'b0), .slot_xy__kind(2'd0), .slot_xy__release(1'b0), .slot_xy__mark(1'b0),
     .slot_xy__ack(xa), .slot_xy__none(xn), .slot_xy__slot(xs), .slot_xy__info(xinfo),

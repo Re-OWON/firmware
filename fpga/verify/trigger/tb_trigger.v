@@ -22,7 +22,7 @@ module tb_trigger;
   always @(posedge clk) settings_before <= settings;
   wire restart = settings !== settings_before;
   trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
-              .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .trig__forced(forced),
+              .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;
 

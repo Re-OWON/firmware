@@ -95,6 +95,7 @@ class Trigger(wiring.Component):
         super().__init__({
             "raw": In(RawStream),
             "trig": Out(TriggerPort),
+            "debug": Out(TriggerDebug),
             "settings": In(TriggerSettings),
             "restart": In(1),                      # a trigger row was written; high in the first clock of its new value
             "cmd": In(Commands),
@@ -337,4 +338,4 @@ class Trigger(wiring.Component):
                      holdoff_count.eq(down_counter(holdoff_count, fire & real, holdoff_start)),
                      consumed.eq(self.is_timeout & fire & real)]
         with m.If(fire):
-            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.trig.forced.eq(~real)]
+            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.debug.forced.eq(~real)]

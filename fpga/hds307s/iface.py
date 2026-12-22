@@ -45,11 +45,11 @@ TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
     "idx": Out(IDX_BITS),
-    "lane": Out(1),                 # SINGLE: which sample of the pair crossed
-    "forced": Out(1),               # auto timeout, no edge. No RTL reader (the recorder needs only event / idx / lane;
-                                    # lane is 0 for a forced event; Trig/Auto on screen = status 0x0E [3:2]): a block
-                                    # observable of the real / forced decision, checked per event by tb_trigger and
-                                    # tb_trigger_ref (ref_model.py); synthesis drops it in the chip
+    "lane": Out(1),                 # SINGLE: which sample of the pair crossed; 0 for a forced event
+})
+# for the testbenches only, connected nowhere in the design (synthesis removes it)
+TriggerDebug = wiring.Signature({
+    "forced": Out(1),               # with event: no edge, the auto timeout or the force command
 })
 
 # ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
