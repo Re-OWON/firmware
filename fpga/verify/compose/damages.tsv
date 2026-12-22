@@ -7,7 +7,7 @@ compose.v	16'ha3df	16'ha3de	main	lcd col
 # screenshot start + 1
 compose.py	shot_start.eq(st.shot_start[:17])	shot_start.eq(st.shot_start[:17] + 1)	main	shot
 # screenshot strobe dead
-compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	0xA4 never ready after 0xA0
+compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	0xA4 ready right after 0xA0
 # screenshot ready stuck 1
 compose.py	self.status.shot_ready.eq(shot_ready)	self.status.shot_ready.eq(1)	main	0xA4 ready right after 0xA0
 # overlay nibble pairs swapped
