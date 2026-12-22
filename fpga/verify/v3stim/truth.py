@@ -1101,7 +1101,7 @@ def gen_block(pts, b, raw):
         else:
             runs.append([j, i, 1])
     return dict(runs=runs, m=len(lv), p_ns=p_ns, dwell=[k * p_ns / GEN_POINTS for _, k in lv], gap=b["gap"],
-                mode=r.get(0x87, 0) & 7, bursts=b["bursts"], count=r.get(0x8A, 0), period=r.get(0x8B, 0) | r.get(0x8C, 0) << 16)
+                mode=r.get(0x87, 0) & 3, bursts=b["bursts"], count=r.get(0x8A, 0), period=r.get(0x8B, 0) | r.get(0x8C, 0) << 16)
 
 
 def gen_bursts(g, start_idle=False):

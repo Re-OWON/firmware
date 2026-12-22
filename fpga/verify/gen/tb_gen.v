@@ -11,7 +11,7 @@
 // samples per cycle (manual; +QUICK = the phase sweep and most damage runs: 4 samples per cycle auto rows only, no
 // N = 65535), idle code = point 0, each burst command = one burst, a command while running ignored, count 0 = no burst.
 // Apply rows: a row without the command has no effect; a row written the shortest write distance after the command is not
-// taken; the command stops a running burst and restarts the phase, with keep phase (gen_mode [2]) it does not: a
+// taken; the command stops a running burst; with bit 0 of its word it restarts the phase, without it does not: a
 // frequency change mid-cycle and across a phase hi-word boundary plays every clock with the old or the new step only.
 // Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
 // inc = 2^(40-L)), then point 0.
@@ -79,8 +79,15 @@ module tb_gen;
   endtask
   task upload; upload_nat(0, 1); endtask
   // commands: one core clock each, started by an event so that a capture loop on the DAC clock can send them
+  // As in facade.py, the word of the command stands on wstream.data from the command's clock until the next bus write; here
+  // that write comes at the shortest distance with the opposite bit
   event apply_ev, fire_ev;
-  always @(apply_ev) begin @(posedge clk) cmd[`C_CMD_GEN_APPLY] <= 1; @(posedge clk) cmd[`C_CMD_GEN_APPLY] <= 0; end
+  reg restart_bit = 1;                       // bit 0 of the apply command word
+  always @(apply_ev) begin
+    @(posedge clk) begin cmd[`C_CMD_GEN_APPLY] <= 1; wd <= {15'd0, restart_bit}; end
+    @(posedge clk) cmd[`C_CMD_GEN_APPLY] <= 0;
+    repeat (WRITE_GAP_MIN - 1) @(posedge clk); wd <= {15'd0, ~wd[0]};
+  end
   always @(fire_ev)  begin @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 1; @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 0; end
   task settle; begin -> apply_ev; repeat (120) @(posedge dac_clk); end endtask   // apply the settings, let the pipeline follow
 
@@ -98,7 +105,7 @@ module tb_gen;
     end
   endtask
 
-  // ---- burst / keep helpers
+  // ---- burst / running phase helpers
   integer tclk = 0; always @(negedge dac_clk) tclk = tclk + 1;   // DAC clock count (period rows; negedge: no race)
   integer bk, bwait, berr, bfirst, bidle, kd, kg, klast, kknown, knew, kold, kerr, kidx, quick, bprev;
   function [13:0] ramp_code(input integer k, input integer L);   // sample k of a burst, inc = 2^(40-L), fraction 0
@@ -133,7 +140,7 @@ module tb_gen;
   function integer idx_of(input [13:0] c);
     integer v; begin v = c[0] ? c + 1 : c; idx_of = (v < 8 || v >= 16376) ? -1 : (v - 8) / 2; end
   endfunction
-  // keep phase: `n` clocks at step `old` (table addresses per clock), the phase register set to `newinc` (= `new`
+  // apply without the restart bit: `n` clocks at step `old` (table addresses per clock), the phase register set to `newinc` (= `new`
   // addresses) at clock `at`. Every known index advances by g x old or g x new (g = clocks since the last known one),
   // never old after new, old + new allowed across one unknown sample; both steps seen
   task keep_run(input [39:0] newinc, input integer old, input integer new, input integer at, input integer n);
@@ -295,7 +302,7 @@ module tb_gen;
     for (i = 0; i < 12500; i = i + 1) begin @(posedge clk); n = n + band[0]; n2 = n2 + band[1]; end
     check("band word duty", n, 1250); check("band ref duty", n2, 12499); check("gen_off pin while gen_output 0", gen_off, 1);
 
-    // ---- burst gate, keep phase (gen_mode). Ramp table, clean jump into point 0
+    // ---- burst gate, apply with and without the restart bit. Ramp table, clean jump into point 0
     quick = $test$plusargs("QUICK");
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
     upload_nat(0, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; settle; settle;
@@ -353,16 +360,16 @@ module tb_gen;
       -> fire_ev; burst_run(65535, 2, 400, 1000, -1);
       check("manual: N = 65535 at 4 samples/cycle exact (262140 samples), then point 0", berr, 0);
     end
-    // keep phase: plain playback (no burst) at 31 addresses per clock, then 33 (phase hi word 0x00 -> 0x01, mid
+    // no restart bit: plain playback (no burst) at 31 addresses per clock, then 33 (phase hi word 0x00 -> 0x01, mid
     // 0xF800 -> 0x0800), then 35 (mid only); each change mid-cycle at an arbitrary clock
-    `F_GEN_MODE = 4'h4; settle; `F_GEN_PHASE = 40'h00_F800_0000; settle; settle;
+    `F_GEN_MODE = 4'h0; settle; `F_GEN_PHASE = 40'h00_F800_0000; settle; settle; restart_bit = 0;
     keep_run(40'h01_0800_0000, 31, 33, 777, 3000);
-    check("keep phase: 31 -> 33 addresses/clock across the hi word: no restart, no mixed step", kerr, 0);
+    check("no restart bit: 31 -> 33 addresses/clock across the hi word: no restart, no mixed step", kerr, 0);
     keep_run(40'h01_1800_0000, 33, 35, 1234, 3000);
-    check("keep phase: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step", kerr, 0);
-    settle; apply_run(35); check("apply with keep phase: the phase runs on", kerr, 0);
-    `F_GEN_MODE = 4'h0; settle; apply_run(35);
-    check("apply without keep phase: the phase restarts once (two clocks at point 0)", kerr == 2 && kidx0 == 0, 1);
+    check("no restart bit: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step", kerr, 0);
+    settle; apply_run(35); check("apply without the restart bit: the phase runs on", kerr, 0);
+    restart_bit = 1; settle; apply_run(35);
+    check("apply with the restart bit: the phase restarts once (two clocks at point 0)", kerr == 2 && kidx0 == 0, 1);
     // ---- additive noise on a constant table (code 8192 without noise). Level k: every code within
     // +-(510 >> (7 - k)) + 1 of 8192, the spread uses at least half of that, the mean stays within a quarter of it,
     // consecutive codes differ at most clocks (successive samples uncorrelated); level 0: every code exactly 8192

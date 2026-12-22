@@ -133,8 +133,7 @@ impl Acquire {
         let mut bus = fpga;
         scope_check(&mut bus)?;
         let cal = self.gen_cal().ok_or(0u16)?;
-        let r = job.finish(&mut bus, &cal, g, on).ok_or(0u16)?;
-        self.fw.modrun.applied.settings(&r);
+        let r = job.finish(&mut bus, &cal, g, on, &mut self.fw.modrun.applied).ok_or(0u16)?;
         self.fw.gen_live = Some(*g);
         Ok(r)
     }

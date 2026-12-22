@@ -12,7 +12,7 @@
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
 use crate::{Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
-use fpgamap::gen::{Gen, GenCal, GenRegs, TablePreview, Upload, FULL, TABLE_LEN};
+use fpgamap::gen::{Applied, Gen, GenCal, GenRegs, TablePreview, Upload, FULL, TABLE_LEN};
 use fpgamap::Bus;
 
 /// The file of slot 1..8.
@@ -567,12 +567,12 @@ impl ArbLoad {
 
     /// After `ArbPass::Ready`: point 0 (through the address wrap), the settings of `g` and, with `on`, the output on
     /// (off = the table is loaded, the output stays off). Idle after.
-    pub fn finish<B: Bus>(&mut self, bus: &mut B, cal: &GenCal, g: &Gen, on: bool) -> Option<GenRegs> {
+    pub fn finish<B: Bus>(&mut self, bus: &mut B, cal: &GenCal, g: &Gen, on: bool, applied: &mut Applied) -> Option<GenRegs> {
         if self.step != Step::Ready {
             return None;
         }
         self.step = Step::Idle;
-        Some(self.upload.finish(bus, cal, g, on))
+        Some(self.upload.finish(bus, cal, g, on, applied))
     }
 
     /// The load ends without playing (Ready but no calibration record): idle; the caller restores the previous shape.

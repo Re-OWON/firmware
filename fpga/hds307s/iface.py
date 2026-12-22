@@ -185,7 +185,9 @@ class Commands(data.Struct):
     record_start: 1
 
 
-# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address
+# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address. `data` is the word of the
+# last bus write to any row and stands still until the next write (>= WRITE_GAP_MIN clocks): in the clock of a command it
+# is the command's word (gen.py: the restart bit of cmd_gen_apply)
 WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 
 

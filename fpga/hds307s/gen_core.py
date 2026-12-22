@@ -51,7 +51,7 @@ class Points(wiring.Component):
 
 class Timebase(wiring.Component):
     """One DDS (direct digital synthesis) phase accumulator: steps by phase_inc each clock; index = the top ADDR_BITS of
-    the phase. `clear` (the apply command without keep phase, gen.py) restarts it at 0.
+    the phase. `clear` (an apply command with the restart bit, gen.py) restarts it at 0.
     Burst gate (gen_mode [0] burst, docs/42; caps gen_mod): idle holds the phase at 0 (table point 0, no output mux);
     a start (period counter borrow with `manual` 0, a `trigger` (burst command) with `manual` 1; ignored while running,
     and with count 0) plays exactly `count` carry-outs of the 40-bit add (= full table cycles from phase 0), then the

@@ -1,7 +1,7 @@
 # 42 - Generator outer contract
 
 Specifies the generator block around the core of docs/29-generator-design: settings and their apply command,
-table upload events, phase clear / keep phase, the burst gate, output stage (gain, offset, on /
+table upload events, phase restart, the burst gate, output stage (gain, offset, on /
 mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on top of it (§5).
 
 - **Code:** `fpga/hds307s/gen.py` (block) + `fpga/hds307s/gen_core.py` (core).
@@ -10,7 +10,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   pin-visible values: docs/09 out28/29/30 (`../fpga/rtl/human/cap_rest_pwm_h.v`).
 - MCU registers: docs/46 §4 window 0x80-0x8F, commands 0xA8 and 0xA9. Register numbers in the table are stock word addresses (docs/31) unless
   marked v3.
-- The burst / keep-phase rows 0x87, 0x8A-0x8C are in every image (power-up 0 = plain playback).
+- The burst rows 0x87, 0x8A-0x8C are in every image (power-up 0 = plain playback).
 
 ## 1. Contract
 | Item | Behaviour | Registers | Src |
@@ -19,8 +19,8 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | upload | v3 gen_ptr sets the point address; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN; events by `cdc.pulse_to` to dac (§2) |
 | output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383): gain 65536 = 1.0, offset in signed DAC codes, saturating (stock: wave x gain >> 16 + (~gain >> 3) with 14-bit wrap); gen_on 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit since map_rev 7, no MCU reader) | v3 0x80, 0x88, 0x8F | OWN |
 | apply | `cmd_gen_apply` (0xA8): every generator row of the dac domain (gen_on, phase step, mode, gain, offset, burst count and period) takes effect in one DAC clock; without the command a written row has no effect, §2 | v3 0xA8 | OWN |
-| phase clear | an apply with gen_mode [2] = 0 restarts the phase, whether a value changed or not, §2 | v3 0xA8, 0x87 [2] | stock: any generator access restarts it |
-| keep phase | an apply with gen_mode [2] = 1 does not restart the phase (the frequency / gain can move under a running wave), §2 | v3 0x87 [2] | OWN |
+| phase restart | an apply with bit 0 of the command word = 1 restarts the phase, whether a value changed or not, §2 | v3 0xA8 [0] | stock: any generator access restarts it |
+| phase runs on | an apply with bit 0 of the command word = 0 does not restart the phase (the frequency / gain can move under a running wave), §2 | v3 0xA8 [0] | OWN |
 | burst gate | gen_mode [0] = 1: exactly gen_burst_count table cycles from phase 0, then idle (§3) | v3 0x87, 0x8A-0x8C, 0xA9 | OWN |
 | band PWMs | period 12500 core clocks (10 kHz), high while counter < 0x54 / 0x56 | v3 0x82 / 0x83 | RTL-IF docs/09 out28/29 |
 | output relay | pin = 1 - gen_output (v3 0x81: 1 = connected, power-up 0 = off) | v3 0x81 | RTL-IF docs/09 out30 |
@@ -36,14 +36,15 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   10 core clocks apart (`WRITE_GAP_MIN`), so the MCU keeps the rule without a wait; a row written right after the command
   belongs to the next apply. `gen.py` asserts the two numbers, a bench row tests the shortest distance, and
   `fpga/verify/chip/cross_bound.py` bounds the paths on the routed design.
-- **Phase.** An apply restarts the phase unless gen_mode [2] is set in the rows it takes. The hardware does not compare
-  old and new values.
-- **An apply returns the burst gate to idle** (`stop`, §3), also with keep phase.
+- **Phase.** An apply restarts the phase if bit 0 of the command word is 1. The hardware does not compare old and new
+  values. The facade holds the command word until the next bus write, so the bit crosses like the rows.
+- **An apply returns the burst gate to idle** (`stop`, §3), with and without a restart.
 - **Without the command:** gen_output and the two band PWM rows act at once (they stay in the core clock).
 - **What the MCU does** (`mcu/fpgamap/src/gen.rs`, `Applied`): it remembers the applied gain, phase step, mode and burst
   rows and sends no apply when a setting changes none of them. So a new output offset (it moves the band reference PWM
   only) disturbs neither the waveform nor a running burst. A new amplitude, frequency or waveform restarts the phase. A new
-  noise level in plain playback is applied with keep phase set in that one apply. Sweep, AM and FM steps have keep phase set.
+  noise level in plain playback is one write of gen_mode and one apply without a restart. While sweep, AM or FM runs, no
+  apply restarts the phase.
 - **Burst command** 0xA9 crosses by the same kind of pulse (§3).
 - Upload events: gen_ptr and gen_data cross by the same kind of pulse; the data word is latched in core and stable until
   the next write.
@@ -54,7 +55,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 |---|---|
 | [0] burst | 1 = burst gate on; 0 = plain playback (power-up) |
 | [1] manual | 0 = a burst starts every gen_burst_period; 1 = each burst command 0xA9 starts one burst |
-| [2] keep phase | §2 |
+| [2] reserved | no function, write 0 |
 | [5:3] noise level | 0 = off; the noise is added in the output stage (docs/46 row 0x87) |
 
 - `gen_burst_count` 1..65535 cycles (0 = the gate never starts). `gen_burst_period` (0x8B lo, 0x8C hi, plain rows, no
@@ -83,13 +84,13 @@ write stream (constant table -> constant code), the 1024-point upload with gen_j
 command, band PWM duty, output relay pin, the output gate (mid code until point 1023 is written, still open after a
 gen_ptr restart), a row without the command, a row written the shortest write distance after it; burst rows on a ramp table (N = 1, 3, 65535 cycles exact at 4 and >= 1000 samples per cycle,
 idle code = point 0, period exact to the clock, burst command = one burst, two commands = two bursts, a command
-during a running burst ignored, an apply stops a burst), an apply with and without keep phase (a frequency change mid-cycle
+during a running burst ignored, an apply stops a burst), an apply with and without the restart bit (a frequency change mid-cycle
 and across a hi-word boundary shows no phase jump and no intermediate step). `damages.tsv` lists the
 damages; each must FAIL. The DAC clock phase is swept over the core period.
 
 ## 5. MCU modulation on top (sweep, slow AM, FM)
-Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs with
-keep phase set; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `mod_pos`, `burst_regs`; re-exported as
+Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs;
+its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `mod_pos`, `burst_regs`; re-exported as
 `fpgamap::gen::*`, the bus writes `modulate` / `mod_hw` / `mod_trigger` stay in `mcu/fpgamap/src/gen.rs`), limits in
 `mcu/scope-core/src/gen_settings.rs` (`GenMod`, 16 B, volatile like all generator settings, not part of the saved record).
 - **Time based.** There is no 1 kHz tick: time is the DWT counter polled once per pass. The step is a pure function of the
@@ -103,8 +104,8 @@ keep phase set; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `
 - **FM:** phase step = carrier + deviation x s, deviation limited so fc +- dev stays inside the shape's range
   (`GenMod::dev_limit_hz`); gain follows the flatness line. Modulating rate 0.1..10.0 Hz.
 - **Burst:** `burst_regs` computes count, period (us -> DAC clocks) and the gen_mode word: Burst = [0] (+ [1] manual),
-  a manual trigger = the burst command 0xA9, keep phase 0 (a burst starts at phase 0); Sweep / AM / FM = keep phase only;
-  Off = 0.
+  a manual trigger = the burst command 0xA9; every other mode = 0 plus the noise level. A burst starts at phase 0; Sweep /
+  AM / FM apply without a restart.
 - Limits are the pass rate: modulating frequency <= 10 Hz, sweep time >= 100 ms; the UI / SCPI clamp and say so. The
   firmware runner is `ModRun` in `acquire::Fw` (`gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
   `gen_live` untouched; skipped when Off / output off / arb load running);

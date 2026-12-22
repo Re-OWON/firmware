@@ -1,7 +1,7 @@
 # Waveform generator (spec docs/42, design docs/29-generator-design): the gen_core.py core (dac domain) behind the block
 # interfaces. core: band PWMs (gen_band_word / gen_band_ref, out28/29), gen_off pin (gen_output), the gen_ptr / gen_data /
 # gen_jump stream words. dac: the settings, all loaded by one apply command (cmd_gen_apply), which also stops the burst gate
-# and restarts the phase (unless keep phase); the burst trigger (cmd_gen_burst); gen_core Points / Timebase / Source, the
+# and, with bit 0 of its word, restarts the phase; the burst trigger (cmd_gen_burst); gen_core Points / Timebase / Source, the
 # output stage (gain MULT18, gen_on, mid code before the first full upload) and the DAC register in pin order.
 # Table playback only (docs/46 §4, §5): no wave-type register, no dwell holds, no test sawtooth.
 # Clock domains: core and dac. Ports: settings = the native gen record (register window 0x80-0x8F, docs/46 §4), wstream
@@ -46,7 +46,7 @@ class GenSettings(data.Struct):
 class GenModeRow(data.Struct):
     burst: 1
     manual: 1
-    keep: 1
+    reserved: 1
     noise_lvl: 3
 
 
@@ -98,10 +98,11 @@ class Gen(wiring.Component):
             with m.If(load):
                 m.d.dac += live[name].eq(row)
         mode = data.View(GenModeRow, live["gen_mode"])
-        # high in the first clock of the new settings: the burst gate goes idle; the phase restarts unless the new
-        # settings keep it
+        # high in the first clock of the new settings: the burst gate goes idle; the phase restarts if bit 0 of the command
+        # word is 1. The facade holds the word of every bus write on wstream.data until the next write, so the bit
+        # stands still during the load like the rows
         phase_clear, gate_stop = Signal(name="phase_clear"), Signal(name="gate_stop")
-        m.d.dac += [phase_clear.eq(load & ~data.View(GenModeRow, st.gen_mode).keep), gate_stop.eq(load)]
+        m.d.dac += [phase_clear.eq(load & self.wstream.data[0]), gate_stop.eq(load)]
 
         # ---- dac: gen_core
         dac = DomainRenamer("dac")

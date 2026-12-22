@@ -1185,7 +1185,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             for i in 0..crate::gen::TABLE_LEN {
                 u.sample(b, i, level(i));
             }
-            u.finish(b, &gcal, &g, true);
+            u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
         v.push("D 2".into()); // us: the settings applied (docs/42 §2) and the phase restarted
         v
@@ -1273,7 +1273,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             for i in 0..crate::gen::TABLE_LEN {
                 u.sample(b, i, if cells[i * n / crate::gen::TABLE_LEN] { hi } else { lo });
             }
-            u.finish(b, &gcal, &g, true);
+            u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
         // the looped ADC codes of the two levels (two's complement (DAC code >> 6) - 128, cosim_top.v adc_loop: the
         // offset-binary DAC code with its MSB inverted) straddle 0 by far

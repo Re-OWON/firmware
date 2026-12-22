@@ -15,11 +15,11 @@ gen_core.py	last.eq(remaining == 2)	last.eq(remaining == 1)	quick	auto burst N=3
 # interpolation without its x2 part
 gen_core.py	Mux(eighths_s4[1], magnitude_s4, 0)	0	main	last segment point 1023 -> point 0
 
-# keep phase ignored: every apply restarts the phase
-gen.py	load & ~data.View(GenModeRow, st.gen_mode).keep	load	quick	keep phase: 31 -> 33 addresses/clock
+# the restart bit ignored: every apply restarts the phase
+gen.py	load & self.wstream.data[0]	load	quick	no restart bit: 31 -> 33 addresses/clock
 
 # the apply command does not restart the phase
-gen.py	load & ~data.View(GenModeRow, st.gen_mode).keep	C(0, 1)	quick	apply without keep phase
+gen.py	load & self.wstream.data[0]	C(0, 1)	quick	apply with the restart bit
 
 # the settings follow their rows without the command
 gen.py	with m.If(load):	with m.If(C(1, 1)):	quick	apply: a row without the command

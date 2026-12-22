@@ -135,7 +135,7 @@ gen_band_ref	W	16	0	-	-	gen.gen_band_ref:0:0:0	-
 gen_phase_lo	W	16	0	gen_phase	-	gen.gen_phase:0:0:0	-
 gen_phase_mid	W	16	0	gen_phase	-	gen.gen_phase:1:0:0	-
 gen_phase_hi	W	8	0	gen_phase	-	gen.gen_phase:2:0:0	-
-gen_mode	W	6	0	-	-	gen.gen_mode:0:0:0	burst:0:1 manual:1:1 keep:2:1 noise_lvl:3:3
+gen_mode	W	6	0	-	-	gen.gen_mode:0:0:0	burst:0:1 manual:1:1 reserved:2:1 noise_lvl:3:3
 gen_gain	W	16	0	-	-	gen.gen_gain:0:0:0	-
 gen_jump	W	4	0	-	-	gen.:0:0:0	-
 gen_burst_count	W	16	0	-	-	gen.gen_burst_count:0:0:0	-
