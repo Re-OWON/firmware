@@ -198,6 +198,9 @@ for S in $SEEDS; do
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
   PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json $([ "${HDS_REDUCED:-}" = 1 ] && echo --probe) 2>&1); echo "$PT" | tail -4
   echo "$PT" | grep -q '^PAD_TABLE_CHECK PASS' || { echo "PNR FAILED (pad electrical terms != own pad table: pad_table_check.py)"; rc=1; }
+  # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
+  grep '^BUS_IO' $O/s7pnr_s$S.run
+  { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
   # BRAM REGMODE=OUTREG / OCE*MUX terms of the decode = the synth cells' parameters, per BRAM kind (eg4_bitgen.py drops an
   # unknown PROPERTY silently; NI10-BRAMTERM, review 2026-12-21 D8); damage case: bram_term_check.py --selftest
   BT=$(python3 fpga/verify/chip/bram_term_check.py $R 2>&1); echo "$BT" | tail -6

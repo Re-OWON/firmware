@@ -93,8 +93,8 @@ are element indices, not clock cycles (docs/31 §1).
 **EXMC** - the GD32 external memory controller; the MCU <-> FPGA register bus (8-bit address, 16-bit data) (docs/46 §0,
 docs/41).
 
-**EXMC mode A** - the GD32 EXMC access mode the stock firmware uses for the FPGA bus (address and NOE, the read
-strobe, asserted together); extended mode allows separate read and write timing (docs/41).
+**EXMC mode A** - the GD32 EXMC access mode of our firmware for the FPGA bus: the address leads NOE, NOE is high between two
+reads; the stock firmware uses mode 1, where NOE falls with the address (docs/41 §2)
 
 **facade** - the FPGA block that decodes the register bus into block settings, commands and write streams and serves
 register reads (docs/41, `fpga/hds307s/facade.py`).

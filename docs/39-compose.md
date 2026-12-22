@@ -43,7 +43,7 @@ One 5-bit colour index per pixel; the colour table turns it into RGB565 at the p
 - Colour index: 0..15 = the overlay code (0 = key, black where no layer shows), so 0xC0..0xCD are the indexes 3..16;
   the fixed colours (XY dot, REF, frame, grid line, progress bar) have the indexes above 16.
 - Writes: overlay words, REF words, spans, their pointers and the palette rows arrive on the write stream (facade,
-  regmap_v3.WSTREAM), at least 10 core clocks apart; whatever a word starts is finished before the next word.
+  regmap_v3.WSTREAM), at least `iface.WRITE_GAP_MIN` core clocks apart; whatever a word starts is finished before the next word.
 - Overlay writer: one 0x01 word -> 4 nibble writes on 4 core clocks.
 - lcd clock, no pipeline of the pixel: the counters (hpos, line, pixel, grid phases, XY address) hold the present
   position. Each block RAM is read at the address of the next position, so its output belongs to the present one, like

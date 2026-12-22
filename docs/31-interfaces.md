@@ -83,10 +83,9 @@ Stage between a store read port and its consumer: zip (max then min over `zip_ra
 interpolates (S4-7 D1 removed the unused interpolation mode).
 
 ## 6. Settings, commands, write streams (mechanism C) - facade -> blocks
-- **Write capture:** EXMC strobes are 2-FF synchronised into `core`; address/data are sampled a fixed time (`WR_SAMPLE`
-  = 2 clocks, 32-40 ns) after the synchronised strobe start; the write event `wr` (addr 8, data 16) is the sample
-  registered once more (one clock after the sample, no strobe-end event, so it does not depend on the NWE width; the
-  adopted fw shape has NWE low 41.667 ns, docs/41 §2). 0xBE (reload trigger) and 0xB9 (sleep) are flip-flops in the pad layer
+- **Write capture:** EXMC strobes are 2-FF synchronised into `core` and filtered (two equal samples); address/data are
+  sampled 32-40 ns after NWE falls, on the edge that raises the write event `wr` (addr 8, data 16). Two events are at least
+  `iface.WRITE_GAP_MIN` = 10 clocks apart (docs/41 §2). 0xBE (reload trigger) and 0xB9 (sleep) are flip-flops in the pad layer
   clocked by the rising edge of NWE (`multiboot.py`), so they work while every PLL is down or a clock pad is held low.
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
@@ -138,8 +137,9 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
   `valid` is judged with the data: the facade latches it per FIFO on the edge that takes the data word of this read
   (`valid_q`, docs/41 §2); `pop` and the `fifo_underrun` event follow `valid_q`, not the live `valid` at the strobe end.
   An element arriving after the data was taken is not popped (the read is an underrun).
-- Timing: `d_out` valid 32-40 ns after NOE falls (two registered mux levels); the read budget is ~125 ns from the address; reads no faster than one per ~125 ns (16 clocks); after `pop` the
-  next element is valid within 15 `core` clocks (prefetch depth 2 in the source).
+- Timing: `d_out` loaded 40-48 ns after NOE falls (two registered mux levels), the MCU takes it 100 ns after (docs/41 §2);
+  a FIFO read every >= 15 clocks, but only the NOE-high time (>= 3 clocks) between a `pop` and the next read's start: the
+  next element is on `data` at the third clock edge after the `pop` edge (prefetch depth 2 in the source).
 - Read side effects (pop / clear) are listed in the owning block's contract table.
 
 ## 8. Resource budget - checked by `fpga/verify/chip/verify.sh` on the whole core (VERDICT FAIL-budget)

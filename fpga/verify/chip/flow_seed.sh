@@ -20,4 +20,9 @@ python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hds
 STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every clock of fpga/hds307s/clock_table.py
 python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1
 grep -E "^clk_" $O/sta.txt | head -10
+# MCU bus pads: the clock analysis above has no pad path. Worst path from a pad to a register and from a register or pad to
+# a data pad, judged against the bus budget (docs/41 section 2)
+python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --io '^exmc_' > $O/bus_io.txt 2>&1 \
+  || echo "BUS_IO FAIL (prjeagle.sta.analyze --io rc != 0: $O/bus_io.txt)"
+awk -f fpga/verify/chip/bus_io.awk $O/bus_io.txt
 python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json 2>&1 | tail -1

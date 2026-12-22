@@ -8,7 +8,7 @@ status and events.
 - **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + `v3_damage.py` faults
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
 - **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
-  timing (../docs/10: GD32 mode A, ASET 5, DSET 10 at 120 MHz). Pad order D13/D14, the sleep bits (0xB9), the reload
+  timing (../docs/10: address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the sleep bits (0xB9), the reload
   trigger and the rows 0x49 / 0x4A / 0xBE are the top's (docs/43).
 
 ## 1. Contract
@@ -18,7 +18,7 @@ status and events.
 | multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; another group's word in between = commit error event (docs/46 §0) | `regmap_v3.COMMIT` | OWN |
 | 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xEF, 0xF0-0xFF | OWN (A6) |
 | boot | the firmware waits for 0x49 to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | R 0x49 | stock firmware (wait), OWN (row) |
-| bus timing | stock write (mode 1, DSET 10): NWE low 83 ns, data valid from NE low (41.7 ns before NWE); read: address + NOE together, data sampled 125 ns later (the timing the fw uses everywhere: boot init, SNCTL0 0x1091 / SNTCFG0 0x00010914, mode 1; the faster write shape of §2 is not adopted, console `DSET` only measures it) | - | DS (GD32 EXMC, ../docs/10) |
+| bus timing | §2 "Bus timing": every number of the MCU side and the limits of the facade | - | DS (GD32F30x user manual), OWN |
 | commands | one 1-clock event per write of an S row (`regmap_v3.COMMANDS` = the fields of `iface.Commands`, e.g. 0xEF -> `cmd.stats_snap`, 0x6A -> `cmd.span_swap`); no stream word | `cmd` | OWN |
 | write streams | the T / P rows (overlay, span, REF, generator data and their pointers) and the W event gen_jump: one `wstream` word per write at the row's own v3 address, no facade register (`regmap_v3.WSTREAM`) | - | OWN |
 | APPLY | APPLY rows wait in a pending copy until an apply event (docs/46 §0) | `regmap_v3.APPLY` | OWN |
@@ -29,29 +29,67 @@ status and events.
 | power-up | settings registers 0 (HYPOTHESIS: stock power-up values are not observable before the boot writes) | - | RTL-IF |
 
 ## 2. New inside
-- Strobes `~ncs & ~nwe`, `~ncs & ~noe` 2-FF synchronised into `core` (+1 edge register). Write: address/data taken
-  `WR_SAMPLE` = 2 clocks after the synchronised start = 32-40 ns after NWE falls; `wr` is the sample registered once
-  more (one clock after the sample, EXMC-FACADE review B1); there is no strobe-end event, so a write does not depend
-  on the NWE width. Register, `cmd`, `wstream` and the commit stage update one clock after `wr`; a direct settings
-  register uses a copy of `wr` / address / data one clock later still (`wr_local`, kept per owner window).
-- Faster write timing (not adopted: MCU-STRUCT D5, unit full-sweep DSET 10 26755 us vs DSET 6 26736 us = 0.07 %; the fw keeps stock; console `DSET 6..10` measures; extended mode A, WASET 5 / WDSET 6 HCLK, `mcu/fw/src/fpga_bus.rs` `set_write_dset`):
-  address + data + NE0 low 41.667 ns before NWE falls, NWE low 41.667 ns (HYPOTHESIS: WDSET - 1 HCLK; the chip
-  testbench's write shape, not measured on the pads), so the sample (32-40 ns after NWE low) lies inside the strobe.
-  Stock timing (mode 1, DSET 10) is the other shape the tb sweeps. `facade/verify.sh` passes both shapes at every
-  strobe phase 0..7 ns for each write path (direct, COMMIT, APPLY, S, T / P).
+- Strobe filter: `~ncs & ~nwe` and `~ncs & ~noe` each pass a 2-FF synchroniser in `core`; the strobe state (`we_active`,
+  `rd_active`) changes only after two equal samples in a row. One stray sample inside or between two strobes gives no
+  second start and no second end; next to an edge it moves that edge by at most 2 clocks. So one access is one read or
+  one write.
+- Write: address / data taken `WR_SAMPLE` = 1 clock after the filtered start; `wr` rises on the same edge; there is no
+  strobe-end event, so a write does not depend on the NWE width beyond the limits below. Register, `cmd`, `wstream` and
+  the commit stage update one clock after `wr`; a direct settings register uses a copy of `wr` / address / data one clock
+  later still (`wr_local`, kept per owner window).
+
+### Bus timing
+MCU side: GD32F30x user manual Rev 2.9, figures 21-6 to 21-9, tables 21-6 and 21-7, at HCLK 120 MHz (8.33 ns); register values
+`mcu/fw/src/fpga_bus.rs`. Extended mode A (SNCTL0 0x5091).
+
+| Access | Registers | Address before the strobe | Strobe low | After the strobe |
+|---|---|---|---|---|
+| read | SNTCFG0 0x00010B12 | 3 HCLK = 25 ns | NOE 14 HCLK = 117 ns; data taken after 12 HCLK = 100 ns | NE0 high 2 HCLK, so NOE high >= 5 HCLK = 41.7 ns |
+| write | SNWTCFG0 0x00000914 | 5 HCLK = 41.7 ns | NWE 9 HCLK = 75 ns, data from about its fall (the manual gives no delay) | NE0 low 1 HCLK more, then high 1 HCLK |
+
+A read takes 17 HCLK = 142 ns + 2 HCLK bus latency, the same as mode 1 with the stock word 0x00010914 (5 + 12 + 2 HCLK). Mode 1
+(stock firmware) lowers NOE together with NE0 and the address, and leaves only the bus latency (16.7 ns) between two reads.
+
+FPGA side, in ns after the strobe falls at its register (a core clock edge comes 0-8 ns after it):
+
+| Item | Time |
+|---|---|
+| write address / data taken | 32-40 |
+| read address sampled | 8-16 and 16-24; the second sample is used, a FIFO pop needs both to name the FIFO |
+| read start: `raddr`, `valid_q` | 24-32 |
+| `rd_word` = `d_out` loaded | 40-48 |
+| FIFO `pop` taken by the source, after NOE rises | 24-32 |
+
+| Limit of the facade | Value | Firmware |
+|---|---|---|
+| read address stable | 7 ns after the NOE fall or earlier | 25 ns before |
+| NOE high between two reads | 16 ns (the filter); 24 ns between two reads of one FIFO (the screenshot source shows the next word 3 clocks after `pop`) | 41.7 ns; 25 ns from the address setup alone |
+| NWE high between two writes | 16 ns | 58 ns |
+| NWE low, with address and data stable | 40 ns; 56 ns with a stray sample next to its fall | 75 ns |
+| data at the MCU | 48 ns + pad paths | 100 ns |
+| distance of two `wr` events | `iface.WRITE_GAP_MIN` = 10 clocks | 16 HCLK = 133 ns: measured in the bench >= 15 clocks |
+
+- The clock analysis has no pad path. `verify/chip/flow_seed.sh` therefore runs the analysis a second time with
+  `--io '^exmc_'`, and `bus_io.awk` judges the slowest pad paths: address path + setup <= 25 ns, read data at the pad <= 75 ns
+  after the NOE fall. An image with `BUS_IO FAIL` fails its seed (`pnr.sh`). Two images built before the filter measured
+  8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
+- Fastest write of the console (`DSET 6`, not adopted: full sweep 26736 us against 26755 us at DSET 10): NWE low 41.7 ns, NE0
+  low 50 ns. `facade/verify.sh` passes it and the firmware's write at every strobe phase 0..7 ns for each write path
+  (direct, COMMIT, APPLY, S, T / P). It has no room for a stray sample next to the NWE fall.
+
+### Registers, read mux, FIFO reads
 - One register per W row a settings field reads, at the row's own address, its stored width (`r_<name>`, the bits
   above dropped); a COMMIT low word is staged until its high word, an APPLY row waits in its pending copy. Each block's
   `settings` = its native record (`regmap_v3.NATIVE`, `iface.settings_layout`): each field = the registers of its rows,
   low word first.
-- Read: address taken at the synchronised NOE start (16-24 ns after NOE; a readable row = itself, any other
-  address -> 0x00). Two registered mux levels: level 1 = per address group (`raddr[7:4]`) the AND-OR of its 16 words
-  by the one-hot low address, registered at `read_at` (24-32 ns after NOE); level 2 = the one-hot group select
-  AND-OR of the group words, registered at `pick_at` = `rd_word` = `d_out` (valid 32-40 ns after NOE), frozen until
-  the next read. The mux has no default term: an address without a readable row reads 0x0000 (it is cleaned to 0x00,
-  group 0 always exists). No facade snapshot: cmd_stats_snap latches in stats.
+- Read: address taken at the filtered NOE start (a readable row = itself, any other address -> 0x00). Two registered mux
+  levels: level 1 = per address group (`raddr[7:4]`) the AND-OR of its 16 words by the one-hot low address, registered at
+  `read_at` (32-40 ns after NOE); level 2 = the one-hot group select AND-OR of the group words, registered at `pick_at` =
+  `rd_word` = `d_out` (40-48 ns after NOE), frozen until the next read. The mux has no default term: an address without a
+  readable row reads 0x0000 (it is cleaned to 0x00, group 0 always exists). No facade snapshot: cmd_stats_snap latches in stats.
 - FIFO read (valid_q rule): per FIFO, `valid_q` is loaded with the FIFO port's `valid` on the same edge that loads
   the read address (the edge after which `read_at` moves that element's registered `data` into level 1), so it is the
-  `valid` of the element whose data this read returns. At the read end (NOE rise) `pop` = at-FIFO & `valid_q` and the
+  `valid` of the element whose data this read returns. At the filtered read end (NOE rise) `pop` = at-FIFO & `valid_q` and the
   `fifo_underrun` event (events bit 3) = at-FIFO & ~`valid_q`; the live `valid` is not looked at. An element that
   arrives after the data was taken stays in the FIFO and the read counts as an underrun (no unread pop).
 - `d_oe` = `~ncs & ~noe` (combinational, pad side).
@@ -70,12 +108,15 @@ injected faults (`v3_damage.py`), each of which must fail; quick synthesis of th
 `regmap_v3.WSTREAM` row one stream word at its own address; each of 0xF0-0xFF reads its stats record field in the docs/46 packing (hi row = bits 31:16, the
 extremes sign-extended); events_hi, then a record change, then events_lo reads the new low word (no facade pair
 snapshot). Damage "stats_snap strobe dead" must fail. Settings registers stay flip-flops (whole-design FF sum ~9.5k of 19.6k); the read mux is two registered levels
-(§2; the 61:1 mux in one clock took 10.57 ns, each extra level costs one clock of the 125 ns read budget).
+(§2; the 61:1 mux in one clock took 10.57 ns, each extra level costs one clock of the 100 ns between the NOE fall and the data).
 Timing (EXMC-FACADE D3-D5, D6-D8): `tb_v3.py` also drives the bus on a ns time base (write shapes dset6 and stock,
 read shapes mode A and mode 1, strobe phase 0..7 ns), a FIFO model that pops on `pop & valid` with a live source
 (8-word bursts at 192 ns spacing read elements 0..7; the F1 window sweep pushes an element 0..40 ns after the read
 starts: it is either returned and popped or kept and counted as an underrun, never lost), and the damages `WR_SAMPLE
-= 5`, pop at `rd_start`, valid_q reverted, `wr` in the sample clock, each of which must fail.
+= 4`, pop at `rd_start`, valid_q reverted, `wr` one clock before its data. The limits of §2 have their own rows (`tb_limits`):
+distance of back-to-back writes, reads with NOE high 16 ns, an address 7 ns after NOE, one wrong address sample (no pop), one
+stray sample on NOE and one on NWE at every place around the strobe (one read, one write), with the damages: a read or a
+write started by one sample, a pop decided by one address sample, each of which must fail.
 
 ## 5. Elaboration checks
 | Item | Rule | Regs | Src |
