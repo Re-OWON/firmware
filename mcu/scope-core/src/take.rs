@@ -18,7 +18,7 @@
 //!  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep records too,
 //!     deep-depth review), lane A then lane B of the channels on; two reads of the held record (meas_stream.rs: read 0
 //!     levels -> thresholds, read 1 timing; read 1 = Step::Replay of the read-0 codes when the arena holds them:
-//!     `Plan::ram_lanes`, or the 8K FFT input codes of `Plan::fft_codes_lane`); a run with an FFT take (16K D4, 8K D9)
+//!     `Plan::ram_lanes`, or the 8K FFT input codes of `Plan::fft_codes_lane`); a run with an FFT take (16K and 8K)
 //!     measures at most one lane, and only one whose published result is MEAS_RENEW_MS old (`Config::meas_age`);
 //!  4. FFT: N consecutive samples of the source lane from the record start (the FFT row's record has depth N):
 //!     8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re / im of complex point k);
@@ -49,7 +49,7 @@ pub const TIMING_CHUNK_POPS: u16 = 512;
 /// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
 /// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, lane 0 pops both FIFOs and
-/// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (S7-LPFSTEP, D11 V4866): the Math LPF read of a ZIP window is its
+/// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
 /// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
 /// so the read pops in steps of this many indices (~1.7 ms, chained by PASS_FIT_US like the Timing steps) and the
 /// display step resumes the filter and the column binning (fpgamap spans::display_math_at, shadow Run::disp). Even
@@ -216,7 +216,7 @@ pub struct Config {
     pub fft: Option<FftTake>,
     /// Deferred FFT compute: the last FFT read's compute steps (`deferred_read`) run after this plan (the fw shadow's
     /// pending FFT, overlapping the next runs): the FFT take ends with Release right after its pops. 16K (2 reads):
-    /// read 0 computes in the plan (read 1 reuses the arena), read 1's compute is the deferred one (FFT16-RATE D2).
+    /// read 0 computes in the plan (read 1 reuses the arena), read 1's compute is the deferred one .
     pub defer_compute: bool,
     /// The arena is not free at the run's start (`arena_owner` != Free: a deferred FFT compute of an earlier run)
     /// and the run has no deferred FFT take of its own: no read-0 codes are kept (ram_lanes empty), measure reads
@@ -226,14 +226,14 @@ pub struct Config {
     /// This run's decode read (None = no decode take).
     pub decode: Option<DecodeTake>,
     /// Age (ms) of the published measure result per lane slot (`lane & 1`; u32::MAX = none for this setup): a run
-    /// with an FFT take (16K FFT16-RATE D4: Timing + levels were 36 of
-    /// 116 ms/run; 8K FFT16-RATE D9) measures only the slot `renew_slot` picks, the other keeps its published values
+    /// with an FFT take (16K: Timing + levels were 36 of
+    /// 116 ms/run; 8K likewise) measures only the slot `renew_slot` picks, the other keeps its published values
     /// (fw shadow done: carry). None = no thinning (every measured lane, as no-FFT runs always do).
     pub meas_age: Option<[u32; 2]>,
 }
 
-/// FFT-run measure thinning (FFT16-RATE D4, D9): a lane's published measure result is renewed once it is this old
-/// (unit check D6: both lanes' values renewed inside 1 s; an FFT run without a due lane takes no measure read).
+/// FFT-run measure thinning (16K and 8K): a lane's published measure result is renewed once it is this old
+/// (unit check: both lanes' values renewed inside 1 s; an FFT run without a due lane takes no measure read).
 pub const MEAS_RENEW_MS: u32 = 500;
 
 /// The one lane slot an FFT run measures: of the slots in `measured`, the oldest whose result is >= MEAS_RENEW_MS old
@@ -615,7 +615,7 @@ impl Plan {
     }
 
     /// FFT-run measure thinning: Some(the slot measured, None = none) when this run takes an FFT (8K or 16K, not a
-    /// skipped one) and has `meas_age`; None = no thinning (FFT16-RATE D9: 8K runs spent 17 ms/run in measure compute).
+    /// skipped one) and has `meas_age`; None = no thinning (8K runs spent 17 ms/run in measure compute).
     fn thin_slot(&self) -> Option<Option<u8>> {
         let age = self.cfg.meas_age.filter(|_| self.fft().is_some())?;
         let base = if self.cfg.measure_math { MATH_LANE } else { 0 };
@@ -933,7 +933,7 @@ impl Default for TakeStats {
     }
 }
 
-/// FFT pacing of the shadow loop (user 12-19: the FFT rate follows the display refresh rate): every loop run of an FFT
+/// FFT pacing of the shadow loop (the FFT rate follows the display refresh rate): every loop run of an FFT
 /// config carries the FFT take, so each shown frame has its own spectrum and the FFT rate = the run rate; the FFT's
 /// cost lowers both together. (Until 12-19 a debt of run time over a 50 ms trace period held the trace at 20/s and
 /// gave the FFT the rest: 1 take per 3 runs at 8K, one per MAX_AGE_MS at 16K or a slow timebase.) A run skips the
@@ -1218,7 +1218,7 @@ mod tests {
         assert_eq!(run(&mut p), ([600, 2 * 65535, 2 * 16384], 2 * FFT_COMPUTE_STEPS as u32, 5));
     }
 
-    /// FFT16-RATE D2: a deferred 16K FFT take computes read 0 in the plan (8 Compute steps right behind its pops; read 1
+    /// A deferred 16K FFT take computes read 0 in the plan (8 Compute steps right behind its pops; read 1
     /// reuses the arena) and defers read 1's: Release directly after read 1's last Pop, no Compute step after it; the
     /// pops and takes are those of the inline plan.
     #[test]
@@ -2252,8 +2252,8 @@ mod tests {
         assert_eq!(renew_slot([false, false], [m, m]), None);
     }
 
-    /// FFT16-RATE D4: a run with a 16K FFT take carries the measure takes of at most one lane, the due one; none due =
-    /// no measure take (Plan::takes: Display + the 2 FFT reads, FFT16-RATE D3); the FFT lane not measured = no shared levels pops.
+    /// A run with a 16K FFT take carries the measure takes of at most one lane, the due one; none due =
+    /// no measure take (Plan::takes: Display + the 2 FFT reads); the FFT lane not measured = no shared levels pops.
     #[test]
     fn k16_takes_measure_one_due_lane() {
         let m = u32::MAX;
@@ -2261,7 +2261,7 @@ mod tests {
             let k16 = Some(FftTake { size: FftSize::K16, source: src });
             let fft_lane = k16.unwrap().lane();
             let c = |age: Option<[u32; 2]>| Config { meas_age: age, ..cfg(16384, [true, true], true, k16) };
-            // no thinning (meas_age None): both lanes, as before D4
+            // no thinning (meas_age None): both lanes, as without thinning
             let full = Plan::new(c(None)).unwrap();
             assert!(full.measured(0) && full.measured(1));
             for (age, due) in [([m, m], Some(0u8)), ([0, m], Some(1)), ([600, 700], Some(1)), ([700, 600], Some(0)),
@@ -2388,8 +2388,8 @@ mod tests {
         }
     }
 
-    /// FFT16-RATE D4: over a K16 loop the lanes take turns (one per run at most) and each lane's value is renewed
-    /// inside 1 s (unit check D6), with the D1 run times (79.6 ms without a measure, + its takes).
+    /// Over a K16 loop the lanes take turns (one per run at most) and each lane's value is renewed
+    /// inside 1 s (unit check), with the unit run times (79.6 ms without a measure, + its takes).
     #[test]
     fn k16_lanes_take_turns() {
         let k16 = Some(FftTake { size: FftSize::K16, source: FftSource::Ch1 });

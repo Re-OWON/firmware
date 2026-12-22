@@ -1,6 +1,6 @@
 //! The MCU's own trace spans of the display window, compared with the composite read-back of the FPGA (the "spans"
-//! shadow check). Model = the FPGA render (docs/38-render; RTL fpga/hds307s/render.py, task model
-//! fpga/verify/render/tb_render.v), streamed: one `push` per FIFO pop, no sample buffer (RAM: only the spans
+//! shadow check). Model = the FPGA render (docs/38-render, task model
+//! of the render testbench), streamed: one `push` per FIFO pop, no sample buffer (RAM: only the spans
 //! themselves, 2 x 300 x 2 bytes).
 //!
 //! Per point n of the window (n = 0 .. npts-1): y = clamp(((s + off) * scale >>> 10) + pos, -100 .. 99) (ChanY::y).
@@ -88,7 +88,7 @@ impl ChanY {
     }
 }
 
-/// How a column's span reaches beyond its own points (render.py:374-398).
+/// How a column's span reaches beyond its own points (as the FPGA render).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
     Vectors,

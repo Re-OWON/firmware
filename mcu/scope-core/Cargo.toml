@@ -12,7 +12,7 @@ regs = { path = "../regs" }
 [features]
 # test helpers (readout::test_claim, window::zip_cut_cases, the fft_ref module) for the host tests of fpgamap and the fft_ref example, never in the fw
 test-support = []
-# the FFT-PERF cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm, work/main/fft_cycles.py), never in the fw
+# the FFT cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm, run by a script of the authors), never in the fw
 cycle-proxy = []
 
 # the f64 reference FFT module (fft_ref.rs) is host only
@@ -20,16 +20,16 @@ cycle-proxy = []
 name = "fft_ref"
 required-features = ["test-support"]
 
-# the FFT cycle proxy (thumbv7em, qemu-arm user mode; work/main/fft_cycles.py)
+# the FFT cycle proxy (thumbv7em, qemu-arm user mode, run by a script of the authors)
 [[example]]
 name = "fft_cycles"
 required-features = ["cycle-proxy"]
 
-# the PEAK Timing measure cycle proxy (thumbv7em, qemu-arm user mode; work/main/timing_cycles.py)
+# the Peak-detect Timing measure cycle proxy (thumbv7em, qemu-arm user mode, run by a script of the authors)
 [[example]]
 name = "timing_cycles"
 required-features = ["cycle-proxy"]
 
-# the host UART decoder on a sample record (toolchain/unit/uart_csv.py --selftest, GEN-UARTCSV)
+# the host UART decoder on a sample record (the UART CSV unit script's self-test)
 [[example]]
 name = "uart_dec"

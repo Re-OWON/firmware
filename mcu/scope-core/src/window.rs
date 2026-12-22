@@ -1,5 +1,5 @@
 //! Display window + render model: the acquisition setting -> read-out window (0x50..0x54)
-//! and the XY block rows (0x60..0x66, docs/46). Pure arithmetic, host-tested.
+//! and the XY block rows (0xD0..0xD6, docs/46). Pure arithmetic, host-tested.
 //!
 //! Screen: 300 trace columns (render cols 0..299 = graticule x 10..311), 12 divisions of 25 columns (docs/39-compose grid
 //! lines every 25). S = samples on screen = 12 x samples/div (exact rational from acq.rs rates).
@@ -23,7 +23,7 @@
 //!   post_len N/2 + 17, every 0x16-0x19 / 0x50 word as before), beyond it the excess e samples (even in SINGLE / PEAK)
 //!   go to the pre/post split (`Window::split_for`: pre_len + e, post_len - e, sum N + 32). The stock numeric range is OPEN.
 //! - render: cols 0/299 (0x080421DC), y = clamp(((s + off) x scale >> 10) + pos) (0x080232BC), style 1 = vectors by
-//!   default (<stock variable>, 0x0801E6EC), xy 0.
+//!   default (0x0801E6EC), xy 0.
 //!
 //! Deviations from stock (judged by visible impact vs the true signal, not bit equality):
 //! - stock's codes for non-integer ratios (zip 7/3/13, interp 7/3/6/13 at 1.25/2.5/6.25/12.5) are no integer ratios of

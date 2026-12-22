@@ -99,7 +99,7 @@ impl Update {
     /// when the record has a period. The record is decimated from the same clock as a phase-locked input (e.g. the
     /// own generator): a period of a whole number of samples puts the edges at one fixed phase in every record, so
     /// the exact take sum is off by (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes,
-    /// review 2026-12-11 meas-alias-v3) and no averaging helps. The running mean sums every full-rate sample, so the
+    /// aliasing) and no averaging helps. The running mean sums every full-rate sample, so the
     /// true mean lies in [rm, rm + 1) codes, widened by run_mean_margin_milli. No period (DC, no edges) or no running
     /// mean = the take mean as is (no such bias without edges).
     // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).

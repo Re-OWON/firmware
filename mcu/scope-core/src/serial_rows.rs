@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn uart_parity_and_seven_bits() {
-        // 0xA7 = 1010_0111 (5 ones): even parity bit 1, odd 0; sample order start, d0..d7, parity, stop
+        // 0xA7 = 0b10100111 (5 ones): even parity bit 1, odd 0; sample order start, d0..d7, parity, stop
         let o = DecodeItem::Parity.put(opts(menu::Protocol::Uart), 1);
         let r = serial_rows(o, 0xA7);
         assert_eq!((r.samples(), r.cfg), (11, 10 | 1 << 7));

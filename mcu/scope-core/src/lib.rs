@@ -35,7 +35,7 @@ pub mod decode_menu;
 pub mod decode_patterns;
 pub mod serial_rows;
 pub mod decode_spi;
-/// UART decode of a held record (design.md 3.13): pure, chunked input, into the job's 64-entry list.
+/// UART decode of a held record (UI design 3.13): pure, chunked input, into the job's 64-entry list.
 pub mod decode_uart;
 pub mod fe;
 /// Generator output model (shape tables, register values, calibration record; the bus sequences are `fpgamap::gen`).

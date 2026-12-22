@@ -332,7 +332,7 @@ fn set_values_clamps_to_the_menu_ranges() {
 
 #[test]
 fn chan_key_reopens_the_last_channel_first() {
-    // design.md 3.1.1 CH1/2 rule (P6 + U54): after working on CH2 one press reopens CH2, a second press switches
+    // UI design 3.1.1 CH1/2 rule (P6 + U54): after working on CH2 one press reopens CH2, a second press switches
     let mut m = Menu::new();
     m.key(Key::Chan, 0); // CH1 (power-up count unchanged)
     m.key(Key::Chan, 10); // CH2
@@ -1318,7 +1318,7 @@ fn confirm_other_keys_are_handed_back_to_the_fw() {
     }
 }
 
-/// (design.md:438-440): after a Shot-key image save File no. advances by one, 8 wraps to 1.
+/// (UI design): after a Shot-key image save File no. advances by one, 8 wraps to 1.
 #[test]
 fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
     let mut m = Menu::new();
@@ -1425,7 +1425,7 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
     assert_ne!(item_box(0, 2), item_box(0, 3), "WAVE3 and WAVE4 differ");
 }
 
-// ---- the stored arrow focus (design.md 3.1.1:118-131; next-block review 2026-12-12) ----
+// ---- the stored arrow focus (UI design 3.1.1:118-131; next-block review 2026-12-12) ----
 
 #[test]
 fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
@@ -2736,7 +2736,7 @@ fn event_size_unchanged_by_the_fft_back_step() {
 }
 
 /// (HYPOTHESIS): with the focus on CURSOR or FFT and no menu open, F1..F4 move the
-/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes; design.md 3.1.1
+/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes; UI design 3.1.1
 /// key rows keep the stored "before"), and open no menu.
 #[cfg(not(feature = "ui-stock"))]
 #[test]

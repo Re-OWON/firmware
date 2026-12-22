@@ -1,9 +1,9 @@
 //! Regression test (test builds only) of the streaming measure (meas_stream.rs) and the MCU FFT (fft_mcu.rs) against
-//! the outputs of their earlier versions (before the main-loop speed-ups, D7F). Those versions were recorded once, on
+//! the outputs of their earlier versions (before the main-loop speed-ups). Those versions were recorded once, on
 //! these records (random walks, noisy squares with samples on the level thresholds, sines, flat input, noise,
 //! impulses; the device's pop chunk 64 = fw STAGE plus random chunk sizes; random fold start / zoom), as vectors:
-//! `tests/vectors/d7f_measure.txt` (per case the earlier Levels + Timing, Debug text; the current code must print the
-//! same) and `tests/vectors/d7f_fft_old_err.txt` (per case the earlier FFT's max / mean column error vs the f64
+//! the recorded measure vectors (`tests/vectors/`, not published; per case the earlier Levels + Timing, Debug text; the current code must print the
+//! same) and the recorded FFT error vectors (per case the earlier FFT's max / mean column error vs the f64
 //! reference on the columns >= FFT_VISIBLE_DB). The records are regenerated here from the same LCG seeds, so a change
 //! of `Lcg` / `record` / `chunks` invalidates the vectors.
 use crate::fft::Window;
@@ -175,9 +175,9 @@ fn fft_precision_vs_pre_edit_vectors() {
     eprintln!("fft_precision_vs_pre_edit_vectors: max-error growth {gain_max:.4} dB, mean growth {gain_mean:.4} dB, mean worse/better/equal {wins:?}");
 }
 
-/// PLAN S2 (docs/planning/PLAN.md 'S2': FFT peak bin equal, power within 10 codes; user 12-19: the FFT need not be
+/// Precision rule S2 (FFT peak bin equal, power within 10 codes; the FFT need not be
 /// bit-exact, only correct) on the records, pop chunks and folds of `fft_precision_vs_pre_edit_vectors`:
-/// `tests/vectors/d7f_fft_spectra.txt` holds the spectra of the bit-exact arithmetic (master 1b0f7041a, fft_mcu
+/// the recorded spectra vector (`tests/vectors/`, not published) holds the spectra of the bit-exact arithmetic (fft_mcu
 /// tests GOLDEN hash 0x85e4c449709514cb) on these cases; the vector is never regenerated from a later arithmetic.
 #[test]
 fn fft_s2_vs_bit_exact_spectra() {
@@ -199,7 +199,7 @@ fn fft_s2_vs_bit_exact_spectra() {
         let sn = fft_new(size, win, &p, &cs, start, zoom);
         let key = format!("{case} {size:?} {win:?} {start} {zoom}");
         let want = lines.next().unwrap_or_else(|| panic!("vector ends before case {case}"));
-        // 16K (FFT16-RATE D3, other arithmetic than the vector's): S2 against the f64 reference instead
+        // 16K (other arithmetic than the vector's): S2 against the f64 reference instead
         if size == FftSize::K16 {
             let f64_cols = crate::fft_ref::fold(&crate::fft_ref::bin_db(&x, win), start as usize, zoom as u32);
             let (dp, dc) = crate::fft_mcu::tests::assert_s2_f64(&key, &sn, 0, want, &f64_cols, FFT_VISIBLE_DB);

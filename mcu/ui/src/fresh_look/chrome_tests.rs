@@ -30,7 +30,7 @@ fn roll_hides_the_trigger_markers() {
     }
 }
 
-/// Focus (design.md 3.1.1) in the fresh look: the focused status cell body is filled with its identity colour, the
+/// Focus (UI design 3.1.1) in the fresh look: the focused status cell body is filled with its identity colour, the
 /// others stay GROUND; HOR / TRIG focus also chip the delay (identity colour).
 #[test]
 fn focus_fills_exactly_its_cell() {

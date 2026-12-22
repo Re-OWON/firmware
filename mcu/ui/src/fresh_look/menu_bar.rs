@@ -75,7 +75,7 @@ fn peek_row(f: &mut Frame, x0: i32, x1: i32, y: i32, last: bool, on: bool) -> Co
     }
 }
 
-/// The Type list popup (design.md 3.3.3) in the look of the peek list: the peek column of 13 entries over the
+/// The Type list popup (UI design 3.3.3) in the look of the peek list: the peek column of 13 entries over the
 /// list's cell (`peek_window(13, at)`: column rows 26..183, entry k from row 28 + 12 k), the highlighted type on WHITE
 /// with BLACK ink, the others GREY2; a 7 x 7 tick square at x0 + 4 per type in the entry's ink (filled = checked; the
 /// last entry, Clear all, has none), the name (S face) at x0 + 16. Hot while shown (fw memory.x, the cold list: "menu panel /

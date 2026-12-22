@@ -98,7 +98,7 @@ fn recall_setup(
 pub(crate) use app::controls::focus;
 
 /// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus table follows its On/Off (design.md 3.1.1). Out of line and cold: the main loop stays small.
+/// focus table follows its On/Off (UI design 3.1.1). Out of line and cold: the main loop stays small.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn fft_view_store(menu: &mut ui::menu::Menu, math_on: bool, view: &fpgamap::fft::Fft, shadow: &mut shadow::Shadow) {

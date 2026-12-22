@@ -5,15 +5,15 @@
 //! INTERP source take reads them: `Window::interp_source`, SPARE samples beyond the window on each side), so the MCU
 //! finds where the drawn edge crosses the trigger level (`crossing_out`: a line fit through the drawn columns around the
 //! bracket of samples at the level, the edge as the eye sees it, not one step of the 16-phase staircase; the columns as
-//! the trace style draws them: vectors = one column right of join, unit V4865) and starts the
+//! the trace style draws them: vectors = one column right of join, measured on the unit) and starts the
 //! interpolated trace that many outputs later (`interp::Shift::with_skip`): the drawn edge lands on the trigger column
 //! (column 150) within half a column (the skip is whole outputs). Host tests (fpgamap spans.rs, the drawn edge measured
 //! like the unit check, a line fit; mean within 1.0 column of 150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP
 //! settings, vectors and join): `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean 149.96-150.04,
 //! spread <= 1.08) and `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` (the unit's recorded
-//! 5 ns/div edge, V4856; mean 149.99-150.20, spread <= 1.01), `d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column`
-//! (the D11 edge, V4865; ratio 40 vectors mean 150.18, was 151.18).
-//! The unit bound (work/main/s7_unit.py judge_m4align, tighter than those host tolerances on the mean): spread <= 1.25 and mean within 0.5 column of 150 (whole-output skip =
+//! 5 ns/div edge; mean 149.99-150.20, spread <= 1.01), `d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column`
+//! (the recorded edge; ratio 40 vectors mean 150.18, was 151.18).
+//! The unit bound (the unit script's alignment judge, tighter than those host tolerances on the mean): spread <= 1.25 and mean within 0.5 column of 150 (whole-output skip =
 //! 1.0 column uniform + 0.25 fit and noise allowance; 1 column = 0.2 ns at 5 ns/div). Sub-output shift rejected: 16-phase
 //! staircase = 2.5 columns at ratio 40, residual +-100 ps, impact none.
 //! ETS (F5-ETS) consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap windowed sinc on
@@ -73,19 +73,19 @@ pub struct Align {
 
 /// Position (outputs, relative to index `trig`, rounded to the nearest output) where the drawn edge crosses the level of
 /// `e`: the edge through the bracket nearest `trig` (x[m - 1] < level <= x[m], falling: mirrored, m within +-SPARE of
-/// `trig`), measured as the eye and the unit check (work/main/s7_unit.py `crossing`) see it: the least-squares line
+/// `trig`), measured as the eye and the unit check see it: the least-squares line
 /// through the drawn columns' mid points within a band around the level (1/4 of the take's extent, at most half the
 /// distance to the nearer extreme: a level near a peak keeps the curved part out of the line), its crossing of the
 /// level. The column of output o draws the span of two points (`spans::Style`): join (`vectors` false) output o and
 /// o + 1, mid point (y(o) + y(o + 1)) / 2; vectors (the fw's style, `window::Render` default) output o - 1 and o, mid
-/// point (y(o - 1) + y(o)) / 2, i.e. the join column one column right (unit V4865: the join model put the vectors-drawn
+/// point (y(o - 1) + y(o)) / 2, i.e. the join column one column right (measured on the unit: the join model put the vectors-drawn
 /// edge at 150.92 on average).
 /// - The drawn curve: output k (0..ratio) after sample s draws `interp::point` of x[s - 3 ..= s + 4] at phase
 ///   floor(16 k / ratio), so above ratio 16 it is a staircase (2.5 outputs per phase at ratio 40, the 5 ns/div window).
 /// - Why a line fit, not one output: one code of the record is up to ratio / (codes per sample) outputs (a 20 ns edge
 ///   at 5 ns/div: 36 codes per sample at ratio 40 = 1.1 columns per code) and the staircase steps by ratio / 16 outputs,
 ///   so the first output at or beyond the level (the earlier rule) moved by up to 2.5 columns with the edge's phase
-///   against the samples (unit V4856: spread 2.55 columns); the fit averages the steps and the code rounding.
+///   against the samples (measured on the unit: spread 2.55 columns); the fit averages the steps and the code rounding.
 /// - The fit's columns: contiguous from the bracket (the two columns around the one whose span joins the last output
 ///   below the level to the first at or above it, always both), each side until the first column outside the band, turning back (the slope's end:
 ///   a peak inside the band would flatten the line) or one sample (`ratio` outputs) from the bracket; the crossing is
@@ -395,13 +395,13 @@ mod tests {
         assert_eq!(with_place(bad, &[0; 8], &win, &acq, ratio, Edge { level: 0, falling: false }, true), bad);
     }
 
-    /// F5-ETS D11 case 2 (residue histogram; unit run work/mem_dump/s7_unit_i2cets_1221_094234 FAIL, brief f5-ets-diag): the
+    /// ETS case 2 (residue histogram; a failing unit run): the
     /// residue process of an ideal asynchronous sine at the unit's setup (27.07 MHz = 125 MHz / (4 + 1/phi) at 125 MSa/s,
     /// ratio 40, the unit's +-25 codes = 2 Vpp at 1 V/div, recorded S rows 23..-26) through `phase_of` + `with_place`, 20000
     /// uniform sub-sample phases, Gaussian ADC noise 0 / 0.45 code: the 20 histogram entries are not equal (the placement of a
     /// code-quantised edge: +-0.4 column rms at 0.85 code per column, so 2-column entries get 0.59 .. 1.36 of the mean
-    /// noise-free, 0.60 .. 1.20 with noise) but every entry keeps >= 1/2 of the mean (D11 asks >= 1/4); at +-100 codes
-    /// every entry is within 0.85 .. 1.15 (0.90 .. 1.05). The counting noise of a few hundred records is larger (s7_unit judge_f5ets).
+    /// noise-free, 0.60 .. 1.20 with noise) but every entry keeps >= 1/2 of the mean (the requirement is >= 1/4); at +-100 codes
+    /// every entry is within 0.85 .. 1.15 (0.90 .. 1.05). The counting noise of a few hundred records is larger (the unit script's ETS judge).
     #[test]
     fn d11_residue_shares_of_an_asynchronous_sine_at_the_unit_amplitude() {
         use crate::acq::{Acq, AcqMode, Depth};

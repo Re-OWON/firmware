@@ -25,8 +25,8 @@
 //!    code); pre = twiddle W_16384^m; 12 stages; post = bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record:
 //!    X[N - n] = conj X[n]), so two reads cover the bins.
 //! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre = 0 dBFS as
-//! fpga/verify/fft/ref_fft.py, FLOOR_CODE = its -200 dB floor) and folds them into the 300 view columns (column c
-//! = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, ref_fft `columns`) and the peak (bins >= 1). Only
+//! the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the 300 view columns (column c
+//! = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, as the reference model) and the peak (bins >= 1). Only
 //! the column / peak maxima take a logarithm (monotone), so post costs one log2 per column per read.
 //! The compute functions carry `#[optimize(speed)]` on the device build (`target_os = "none"`; the crate builds with
 //! opt-level "s", and the attribute is only stable from rustc 1.101, the host tests also build on older stable).

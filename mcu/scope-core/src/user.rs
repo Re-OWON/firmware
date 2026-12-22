@@ -89,7 +89,7 @@ pub enum Setting {
     TriggerDataLo,
     /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp).
     AcqLowPass,
-    /// (Appended, f4-mcu-b D4: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
+    /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
     /// 1 = Ext (29 bit, CAN only).
     TriggerIdExt,
     /// The extended CAN ID's digits 3..7 (hex nibbles, digit 7 = 0 / 1: ID [28]); CAN Ext only.

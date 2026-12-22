@@ -52,7 +52,7 @@ const OHM_TEXT: &str = "\u{3a9}";
 #[cfg(feature = "ui-stock")]
 const OHM_TEXT: &str = "Ohm";
 
-/// Design 3.3.4 (design.md:178-179, :360). Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note (U49).
+/// Design 3.3.4 (UI design, :360). Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note (U49).
 /// Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
     // one mask test on the key number (hot flash: the screens' key() call this)
@@ -295,7 +295,7 @@ impl Note {
 
     /// A scope key (`scope_key_refused`: CH1, CH2, CH1/2, HOR, Cursor) on the DMM / GEN screen: a white `Hint`, 5 s, one
     /// text for every such key, "Scope key - Mode to the scope" (what was refused - what to do, as "Busy - retry";
-    /// replaced the second "CH1/2: scope key - .." text of design.md:178/:360, review F6).
+    /// replaced the second "CH1/2: scope key - .." text of UI design, review F6).
     #[inline(never)]
     pub fn scope_key(&mut self, now_ms: u32, key: Key) {
         debug_assert!(scope_key_refused(key), "{key:?} is no scope key");

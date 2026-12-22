@@ -19,8 +19,8 @@
 //! Deviations from stock (judged by visible impact, not bit equality):
 //! - both channels off: stock takes gain from the channel being set but coupling/GND position from ch2; no trace is
 //!   shown, so this model uses the both-on rules there (tests check only DAC + trims for that state).
-//! - no offset drift term: the stock drift function f16544(3 + ch, 0) is disabled on this device's record (model
-//!   gate), and the (e) unit record (fe_1214_180945) measured zero shift <= 0.05 code over a 58-count
+//! - no offset drift term: the stock drift function is disabled on this device's record (model
+//!   gate), and the (e) unit record measured zero shift <= 0.05 code over a 58-count
 //!   sensor move, so the term (the drift types, the record fields +0x270 / +0x84C / +0x850) is not modelled.
 
 

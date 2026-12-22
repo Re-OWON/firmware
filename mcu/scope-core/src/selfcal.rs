@@ -12,7 +12,7 @@
 //! codes on one unit): the ends are measured with the limit off (the boot default, Setup::default) and the bw_on cell
 //! of each channel and range is measured on top of them, so the correction applied (`corrected`) matches the limit
 //! state in use. HYPOTHESIS (one end measured): the limit's shift is the same at both ends of a range (an offset
-//! after the offset DAC; main's unit re-run fe_u3bw.py judges the BW-on residual at both ends).
+//! after the offset DAC; a unit script judges the BW-on residual at both ends).
 //! Once the error was seen with both signs the marker lies between those two codes (bracket): the next code stays
 //! strictly inside it (where the line through the two ends crosses the marker) and a bracket of adjacent codes ends
 //! with the better one (the model step alone cycled over 2 codes where the local slope was 1.6x the record's).
@@ -96,13 +96,13 @@ pub fn tolerance_mc(span: i64) -> i64 {
 }
 
 // One DAC code can move the averaged mean by more than twice the tolerance (CH2 range 4: +0.40 / -0.35 code between
-// two adjacent codes; CH2 range 9 end point 1: 1.24 px for one code, 0.53 nominal; work/main/logs/selfcal_unit_0707.log),
+// two adjacent codes; CH2 range 9 end point 1: 1.24 px for one code, 0.53 nominal; a unit trace),
 // so a bracket of adjacent codes ends whatever its error (SelfCal::channel).
 // HYPOTHESIS (cause unproven): an uneven DAC step (the r9 p1 CH1 level over codes -4..+4 shows no plateau, steps
 // 0.64-1.77x nominal). The bracket search is the same under either cause.
 
 /// Analog settle time (ms) after the attenuator relay switched (fe::RANGE_BITS atten, register 0x2A), before the
-/// step's records count. Measured (work/main/logs/scal_trace_d8_1211_0725.log, per-update means after r8 p1 -> r9 p0,
+/// step's records count. Measured (a unit trace, per-update means after r8 p1 -> r9 p0,
 /// relay 0 -> 1): CH1 +5.9 / -2.1 / -10.3 / -15.8 mV at +0.6 / 1.2 / 1.8 / 2.3 s, then stable -15..-20 mV (about 1.2 px
 /// at 20 mV/px), CH2 alike; a shorter wait judges the drifting level. Over every other step change of the run (offset
 /// DAC end swings, PGA gain) the same log drifts <= 0.25 px across the whole step. 3 s = the measured ~2.5 s plus margin (a rough
@@ -163,7 +163,7 @@ pub enum CellRefusal {
     Code { limit: i16 },
 }
 
-/// `c` with one cell set to `code` (console `SCAL SET`, review 2026-12-11 the mean per code at one end point).
+/// `c` with one cell set to `code` (console `SCAL SET`; the mean per code at one end point).
 /// The caller applies the result as the correction in force (RAM only); the stored correction is not an input and
 /// stays as it is, so the override is lost at power-off and by any Self-cal run, `SCAL CLEAR` or reboot.
 // Cold (console only): own section, out of the fast-flash hot patterns (fw/memory.x).
@@ -556,7 +556,7 @@ mod tests {
         assert!(!SelfCal::new().setup().mode.is_peak() && !sc.setup().mode.is_peak() && !sc.setup().acq().peak_active());
     }
 
-    /// B2 of review 2026-12-11 on the board: after the relay switch to range 9 the idle level starts above its settled
+    /// On the board: after the relay switch to range 9 the idle level starts above its settled
     /// value and decays (scale: CH1 +1.15 px, CH2 +1.85 px still at +0.6 s). The settled error (-0.94 /
     /// -0.80 px, as the unit's r9 p0) must be corrected; judged on the drifting level (fresh_ms alone) the run accepted
     /// it uncorrected. With RELAY_SETTLE_MS every end point ends within the tolerance of its settled level.
@@ -1052,7 +1052,7 @@ mod tests {
         Some(Sample { mean_milli_code: mean_mc, p2p: 2, top: code, base: code })
     }
 
-    /// The first two steps of the unit trace work/main/logs/selfcal_unit_0707.log at range 9 end point 1 (marker
+    /// The first two steps of the unit trace at range 9 end point 1 (marker
     /// +75 000 mc). CH1: span -284 = 528 mc per code by the record, 865 measured locally; err -802 at 0 and +928 at -2
     /// both round to a 2-code model step, so the old search cycled 0 <-> -2 into NoConverge. Bracket [-2, 0]: the line
     /// through both ends crosses at -0.93, so -1 is next (the model step from -2 would land on the end 0). CH2: bracket
@@ -1080,7 +1080,7 @@ mod tests {
         assert_eq!(t, [([1, 1], [0, 0], [-2, -1]), ([2, 1], [-2, -1], [-1, 0]), ([2, 1], [-1, 0], [-1, 0])]);
     }
 
-    /// The second unit Fail conv (work/main/logs/scal_trace_d8_1211_0725.log, range 11 end point 1): the old
+    /// The second unit Fail conv (unit trace, range 11 end point 1): the old
     /// search swung CH1 -7 <-> -3 and CH2 -5 <-> -1/0 into NoConverge. Recorded: (74121, 74340) at (0, 0) -> (-7, -5);
     /// (75549, 75535) at (-7, -5). The search now goes inside both brackets: CH1 [-7, 0] crossing -4.3 -> -4, CH2
     /// [-5, 0] crossing -2.8 -> -3. The readings there were not recorded (the old search tried -3 / -1): two scripted
@@ -1259,7 +1259,7 @@ mod tests {
         assert_eq!(SelfCal::new().trace().count(), 0);
     }
 
-    /// Console SCAL SET (review 2026-12-11): one cell changes in the correction in force, every other cell and the
+    /// Console SCAL SET: one cell changes in the correction in force, every other cell and the
     /// stored correction stay; SCAL? <ch> LO|HI then reports the new code; codes beyond the run's own limit refused.
     #[test]
     fn console_override_sets_one_cell_within_the_run_limit() {

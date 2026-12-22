@@ -76,7 +76,7 @@ pub struct MainView<'a> {
     /// The top bar's power symbol (USB plug, battery bars, bolt, low-battery marks).
     pub power: PowerShown,
     pub ch: [ChannelView<'a>; 2],
-    /// The knob focus: the selected channel box (`selected`); HOR (design.md 3.1.1): the `M:` and `T:` boxes, TRIG: the
+    /// The knob focus: the selected channel box (`selected`); HOR (UI design 3.1.1): the `M:` and `T:` boxes, TRIG: the
     /// trigger box and the `T:` box are drawn as the selected box (light grey, black text).
     pub focus: Focus,
     /// e.g. "250KSa/s" or "250kSa/s" (`chrome3`, per look).
@@ -395,7 +395,7 @@ pub struct LiveInput {
     /// Source channel's running mean in pixels above the centre (FPGA TRIG_MEAN, 1 code = 1 px): the AC level reference
     /// (the FPGA threshold is mean + level).
     pub trig_mean_px: i32,
-    /// What the arrows act on (the stored focus, design.md 3.1.1): CH1/CH2 = that channel's box, HOR = `M:` + `T:`,
+    /// What the arrows act on (the stored focus, UI design 3.1.1): CH1/CH2 = that channel's box, HOR = `M:` + `T:`,
     /// TRIG = trigger box + `T:`, FFT = the CH2 box (the FFT scale box), CURSOR = none of these (the cursor readout box
     /// is ui::cursor's).
     pub focus: fpgamap::focus::Focus,
@@ -813,7 +813,7 @@ pub const FOCUS_ALL: [(&str, fpgamap::focus::Focus); 6] = [
     ("focus_fft", fpgamap::focus::Focus::Fft),
 ];
 
-/// The main screen with the arrow focus `focus` (design.md 3.1.1): CH2 at +2 div, trigger level +1 div, 500 us/div;
+/// The main screen with the arrow focus `focus` (UI design 3.1.1): CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.
 pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
     let ch = LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };

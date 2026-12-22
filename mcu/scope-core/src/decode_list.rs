@@ -14,7 +14,7 @@
 //! [page x MAX_ENTRIES, + MAX_ENTRIES) of the record and counts every entry (`seen`, the list total) instead of
 //! stopping at a full list; the next page is the same decode again (no list of the whole record in RAM).
 
-/// Most entries of one decode (design.md 3.13: result list 64 entries).
+/// Most entries of one decode (UI design 3.13: result list 64 entries).
 pub const MAX_ENTRIES: usize = 64;
 
 /// Most entries of one live decode (one half of the list).

@@ -1,6 +1,6 @@
 //! Cycle proxy: the shadow FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
 //! `compute` steps 0..FFT_COMPUTE_STEPS per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
-//! same crate, release profile and Thumb-2 code generation as the fw; `work/main/fft_cycles.py` builds it, runs it
+//! same crate, release profile and Thumb-2 code generation as the fw; a script of the authors builds it, runs it
 //! one instruction per translation block and counts the executed instructions between the marker syscalls (one
 //! getpid before every load / compute step), weighted with the Cortex-M4 cycle table.
 //! argv[1] = window (r / h / f) + size (8 = 8K, 6 = 16K), e.g. `h6`. Prints the peak bin, peak code and a column

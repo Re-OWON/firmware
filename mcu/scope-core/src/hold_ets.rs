@@ -1,4 +1,4 @@
-//! Equivalent-time sampling (F5-ETS, review 2026-12-21-f5-ets-fable D2-D10): HOR page 1 Acquisition "ETS". The FPGA
+//! Equivalent-time sampling (ETS): HOR page 1 Acquisition "ETS". The FPGA
 //! has no trigger-fraction register; the phase of a record against the sample clock is the trig_align skip
 //! (`trig_align::phase_of`): the trace is drawn `skip` interpolated outputs late, so source sample s of the take lands
 //! on output (= column) c = (s - 3) x ratio - skip (its phase-0 output, `interp::point` phase 0 = the sample itself).
@@ -18,17 +18,17 @@
 
 use super::{Hold, SPAN_COLS};
 
-/// Lowest INTERP ratio ETS feeds (review D3; below it the real-time trace is close to the samples).
+/// Lowest INTERP ratio ETS feeds (below it the real-time trace is close to the samples).
 pub const ETS_MIN_RATIO: u16 = 5;
-/// Above this ratio a bin is 2 columns (review D4: fewer residue classes to fill).
+/// Above this ratio a bin is 2 columns (fewer residue classes to fill).
 pub const ETS_WIDE_RATIO: u16 = 20;
 /// Fed records a bin stays filled without a hit; records without lock before the timeout clear.
 pub const ETS_AGE: u16 = 256;
-/// Smallest code step of the crossing's sample bracket a record is fed with (review D3: a shallow slope gives no phase).
+/// Smallest code step of the crossing's sample bracket a record is fed with (a shallow slope gives no phase).
 pub const ETS_MIN_STEP: i16 = 8;
-/// Longest run of adjacent empty bins a locked lane may have (review 2026-12-21-ets-multiedge D3: worst interpolation gap).
+/// Longest run of adjacent empty bins a locked lane may have (worst interpolation gap).
 pub const ETS_MAX_GAP: usize = 3;
-/// Residue histogram entries (review D9).
+/// Residue histogram entries.
 pub const ETS_HIST: usize = 20;
 /// The Acquisition option index of ETS (options Sample, Peak, HiRes, ETS; the bus runs as Sample).
 pub const ACQ_ETS: u8 = 3;
@@ -86,7 +86,7 @@ fn bin_mean(w: u32) -> i16 {
     (w >> 16) as u16 as i16
 }
 
-/// The ETS part of the Hold state (`Hold::ets`, 60 B; review D8 <= 64 B).
+/// The ETS part of the Hold state (`Hold::ets`, 60 B, at most 64 B).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Ets {
     state: EtsState,
@@ -113,7 +113,7 @@ impl Ets {
     }
 }
 
-/// The `ETS?` facts (review D9).
+/// The `ETS?` facts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EtsReport {
     pub state: EtsState,
@@ -324,7 +324,7 @@ impl Hold {
         // the straight line through filled bins p != q, at bin b (1/64 code)
         let line = |p: usize, q: usize, b: usize| mean(p) + (mean(q) - mean(p)) * (b as i32 - p as i32) / (q as i32 - p as i32);
         // the value of bin b: its mean, else on the line of the nearest filled bins before and after it; an outer empty
-        // bin continues the line of the two nearest filled bins (a repeat drew the edge flat: main 12-21, ets-fastlock)
+        // bin continues the line of the two nearest filled bins (a repeat drew the edge flat)
         let bin = |b: usize| {
             if self.ets_filled(lane, b) {
                 return mean(b);
@@ -571,7 +571,7 @@ mod tests {
         (h, states)
     }
 
-    /// ETS-LOCKLOSS (unit run s7_unit_etsf4b_1221_112213 f5ets: locked at fed 859, fill at 998, never relocked): an
+    /// Lock loss (unit run: locked at fed 859, fill at 998, never relocked): an
     /// asynchronous source whose phase distribution starves one bin class (the unit's class 16 = placement residues 7
     /// and 8 at ratio 40: 0 of 163 fed records, 1 of 272) but fills every other class. Its empty class leaves one empty
     /// bin in every 20 (coverage holds, ETS_MAX_GAP 3): it locks within 40 records and keeps the lock for all 1100
@@ -636,7 +636,7 @@ mod tests {
         single_rms: f64,
     }
 
-    /// ETS-MEAS D2 (review 2026-12-21-ets-meas-gen-bits-fable): rise-time accuracy of `Timing` over the locked ETS points
+    /// Rise-time accuracy of `Timing` over the locked ETS points
     /// against `Timing` over the single record, one run of `seed`. A square wave of Gaussian-filtered edges (+-50 codes,
     /// half period 16.37 samples, asynchronous), 1 code rms noise, rounded; each record a uniform random trigger phase;
     /// the record (4000 samples, trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
@@ -644,9 +644,9 @@ mod tests {
     /// ready; then `Timing` with that record's levels over `ets_points` (1 column = 1 / ratio sample). The display lane's
     /// codes are the measure read's: both are `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`,
     /// meas_stream `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`) before both.
-    /// Ready (ETS-MEAS-2, review 2026-12-21-schedule-new-work-2-fable D9): Lock and, k > 0, every trigger-lane bin
+    /// Ready: Lock and, k > 0, every trigger-lane bin
     /// filled with >= k hits since the clear (the hits counted here as `ets_feed` places them); k = 0 = Lock.
-    /// `exact` (D10): the placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
+    /// `exact`: the placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
     /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the column rounding.
     /// Also returns the mean and rms placement error of `with_place` against the true placement (columns) over the
     /// phased records.
@@ -793,11 +793,11 @@ mod tests {
         (within, half, recs)
     }
 
-    /// ETS-MEAS D2 keep rule, 16 runs: at the first locked record ETS rise error <= 10 % of the true rise in all 9 cases
+    /// Keep rule of the rise-time accuracy, 16 runs: at the first locked record ETS rise error <= 10 % of the true rise in all 9 cases
     /// and <= half the single-capture error in >= 6 of 9 (ratios 5, 10, 20: 25 is no fw INTERP ratio, 40 printed). Result
     /// (rms over the runs at lock): within 10 % 9/9, half 5/9 -> NOT met, no fw change; the 64-record rms after lock meets
-    /// it (8/9). Replaces the watch row ETS-FIRSTLOCK-ERR: a change that makes the first-locked ETS rise meet the rule
-    /// fails here (re-open ETS-MEAS D3), so does an ETS steady-state rise error above 10 %.
+    /// it (8/9). A change that makes the first-locked ETS rise meet the rule
+    /// fails here (re-open the question), so does an ETS steady-state rise error above 10 %.
     #[test]
     fn ets_meas_d2_rise_keep_rule() {
         let runs: Vec<Vec<MeasCase>> = (0..16u64).map(|s| ets_meas_run(s, 0, false, 64).0).collect();
@@ -812,16 +812,16 @@ mod tests {
         assert!(within < 9 || half < 6, "ETS-MEAS keep rule now met at first lock ({within}/9, {half}/9): re-open ETS-MEAS D3");
     }
 
-    /// ETS-MEAS-2 (review 2026-12-21-schedule-new-work-2-fable D9, D10), 16 runs per variant, judged by `ets_meas_judge`.
-    /// D9: ready = Lock + every trigger-lane bin hit >= k times (k = 1, 2, 4), the measured placement. D10 (D9 fails for
+    /// Ready variants, 16 runs per variant, judged by `ets_meas_judge`.
+    /// Variant 1: ready = Lock + every trigger-lane bin hit >= k times (k = 1, 2, 4), the measured placement. Variant 2 (variant 1 fails for
     /// every k): the same with the true placement (`exact`, bin placement error 0), at lock (k = 0) and k = 1, 2, 4.
-    /// Result (12-21): D9 accuracy met for k = 1, 2, 4 (within 10 % 9/9; half the single error 6/9, 8/9, 9/9) but
+    /// Result: variant 1 accuracy met for k = 1, 2, 4 (within 10 % 9/9; half the single error 6/9, 8/9, 9/9) but
     /// records to ready 3.9-5.4x (k 1), 5.8-9.6x (k 2), 10.2-14.3x (k 4) the records to Lock (0/9 <= 2x: filling every
     /// residue class is a coupon collection, ~n ln n records for n classes, Lock allows 3-bin gaps) -> fail for every k.
-    /// D10: `with_place` placement error against the truth mean ~0, rms 0.92 columns (noise jitter); with it forced to
+    /// Variant 2: `with_place` placement error against the truth mean ~0, rms 0.92 columns (noise jitter); with it forced to
     /// 0 the at-lock rule is still 9/9, 5/9 (ratio 5 rise 4: ETS/single 1.14): the first-lock error is the one-hit
-    /// noisy bins and the gaps, not the placement -> ETS-MEAS closes (no NI12-TRIGFRAC). A change that makes a D9
-    /// variant meet the keep rule fails here (re-open ETS-MEAS-2 D9: kept = build per review ets-meas-gen-bits D3-D4).
+    /// noisy bins and the gaps, not the placement -> the rise-time question closes (no trigger-fraction register).
+    /// A change that makes a variant 1 variant meet the keep rule fails here (re-open the ready variants).
     #[test]
     fn ets_meas2_ready_k_keep_rule() {
         let mut d9_met = false;
@@ -841,6 +841,6 @@ mod tests {
                 }
             }
         }
-        assert!(!d9_met, "ETS-MEAS-2 D9 keep rule now met for some k: re-open ETS-MEAS-2 D9");
+        assert!(!d9_met, "ready keep rule now met for some k: re-open the ready variants");
     }
 }

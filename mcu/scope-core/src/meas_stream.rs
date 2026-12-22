@@ -409,8 +409,8 @@ impl Fit {
 
     /// `rel_wide` in i64, exact under `small`: a <= n sxx < 2^35, |b| <= n |sxy| + sx |sy| < 2^34 + 2^35,
     /// |SUB sx b| < 2^61, |n level - sy| < 2^17 + 2^18, |SUB (n level - sy) a| < 2^62: the numerator stays below 2^63
-    /// (fit_cross_small_equals_wide). One 64-bit divide instead of the i128 products and divide (FFT-RATE-REFRESH-2:
-    /// Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle proxy, work/main/fft_rate_refresh/timing_before.txt).
+    /// (fit_cross_small_equals_wide). One 64-bit divide instead of the i128 products and divide
+    /// (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle proxy).
     #[inline(always)]
     fn rel_small(&self, level: i16, rising: bool) -> Option<i64> {
         let n = self.n;
@@ -1507,9 +1507,9 @@ mod tests {
         assert!(l.top == 2 && l.base == -2, "square: top {} base {}", l.top, l.base);
     }
 
-    /// Unit record shape of VLOG V912 (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two codes,
+    /// Unit record shape (SQUare 100 Hz, 1 V/div = 25 codes/div, +-12.5 code levels between two codes,
     /// sigma 0.2 .. 0.8 noise, 8K record = 2.8 periods): top / base = the level modes, VAMP = top - base within 1
-    /// code of the true amplitude for every level phase (the V912 image, FPGA persistence top / base: ch2 1.04 auto =
+    /// code of the true amplitude for every level phase (the unit image, FPGA persistence top / base: ch2 1.04 auto =
     /// +1 code, 1.08 single = +2 codes; this MCU measure has no merge / hold of LevelResult between takes: auto and
     /// single feed the same pops to `finish`, which is a pure function of the record, checked here by a re-feed in
     /// other chunks). A level tilting by 4+ codes is no flat level and falls back to the

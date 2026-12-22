@@ -1,4 +1,4 @@
-//! Host UART decode of a sample record, for toolchain/unit/uart_csv.py --selftest (GEN-UARTCSV): the real
+//! Host UART decode of a sample record, for the self-test of the UART CSV unit script: the real
 //! `scope_core::decode_uart::Uart` (the firmware's byte sampler) on codes read from stdin.
 //! `cargo build --target x86_64-unknown-linux-gnu -p scope-core --example uart_dec`, then
 //! `uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin`: stdin = one signed ADC code per byte (i8 as u8),

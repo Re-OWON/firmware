@@ -906,7 +906,7 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
     r
 }
 
-/// Review 2026-12-13-b6-fftmenu fft::zero_dbfs_code (the linear default reference) is the offset peak_dbfs removes
+/// fft::zero_dbfs_code (the linear default reference) is the offset peak_dbfs removes
 /// (fpga_offset_q16 of the run's own window sum), within the 0.5 code rounding, every window and size.
 #[test]
 fn zero_dbfs_code_is_the_peak_dbfs_offset() {
@@ -921,7 +921,7 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
     }
 }
 
-/// Review 2026-12-13-b6-fftmenu in the linear unit at its default reference (`Fft::with_unit(true)`) a tone of X dBFS
+/// In the linear unit at its default reference (`Fft::with_unit(true)`) a tone of X dBFS
 /// (Run::peak_dbfs = the FFT label / `FFT?` level) draws its top at 199 x 10^(X / 20) rows above the bottom, within 2 rows:
 /// every window and size, zoom x1 Normal and zoom x2 Average (5 runs, k = 2). Bin-centred tones: the scalloping of an
 /// off-bin tone is in both the label and the column (same peak bin power), so the rule holds there too. The zoom x2
@@ -1336,7 +1336,7 @@ const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 /// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale square}, plain +
 /// FPGA view (odd signal index); `step` sees the arena after every compute step.
 /// Per case: key, spectrum, the FPGA-unit offset in codes (0: dBFS), the f64 reference columns (dBFS; 16K only, the
-/// arithmetic of the vector is not the 16K one since FFT16-RATE D3).
+/// arithmetic of the vector is not the 16K one).
 fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, i32, Vec<f64>)> {
     let mut out = Vec::new();
     for size in SIZES {
@@ -1371,7 +1371,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
     out
 }
 
-/// PLAN S2 (docs/planning/PLAN.md 'S2': FFT peak bin equal, power within 10 codes) of `got` against the recorded
+/// Precision rule S2 (FFT peak bin equal, power within 10 codes) of `got` against the recorded
 /// vector line `want` (`<key> | <peak bin> <peak code> <the 300 column codes>` of the reference arithmetic): panics
 /// on a key / peak bin mismatch or a peak / column code more than S2_CODES off. `visible` = the lowest reference code
 /// that is judged at S2_CODES: a column below it is the arithmetic's own rounding floor (a flat record under Hann:
@@ -1414,7 +1414,7 @@ fn s2_f64_tol(f: f64) -> i32 {
 }
 
 /// PLAN S2 of a spectrum against the f64 reference `f64_cols` (dBFS; `offset` = the FPGA-unit offset of `got` in
-/// codes), the judge of the 16K spectra since FFT16-RATE D3 (its even bins come from the folded 8K real path, not the
+/// codes), the judge of the 16K spectra (its even bins come from the folded 8K real path, not the
 /// arithmetic the vectors recorded): the peak bin and code as the recorded vector line `want` (S2_CODES); every
 /// column whose reference is at or above `visible_db` within s2_f64_tol of it (S2 + the arithmetic floor) or no
 /// farther from it than the recorded arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where
@@ -1444,8 +1444,8 @@ pub(crate) fn assert_s2_f64(key: &str, got: &Spectrum, offset: i32, want: &str, 
     (d_peak, d_col)
 }
 
-/// PLAN S2 guard of the FFT numerics (user 12-19: the FFT need not be bit-exact, only correct = the peak bin + 10
-/// codes): every golden case against `tests/vectors/fft_golden_spectra.txt`, the spectra the bit-exact arithmetic
+/// Precision rule S2 guard of the FFT numerics (the FFT need not be bit-exact, only correct = the peak bin + 10
+/// codes): every golden case against the golden spectra vector (`tests/vectors/`, not published), the spectra the bit-exact arithmetic
 /// of the former hash test golden_bit_exact (GOLDEN 0x85e4c449709514cb over the arena after every step + the spectrum,
 /// master 1b0f7041a; it passed in the commit that recorded the vector) gave on the same cases. The hash itself cannot
 /// hold once a step rounds differently, so the cases are judged on the spectrum; the vector is never regenerated

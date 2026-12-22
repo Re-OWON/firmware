@@ -1,5 +1,5 @@
-//! FFT view on the MCU (../docs/30-take-plan §6; spec = the FPGA view, fpga/hds307s/fft.py y path + trace state,
-//! fftview.py spans + peak marker; docs/45 §11-§13): the 300 column codes of `fft_mcu::Run::view(.., fpga =
+//! FFT view on the MCU (docs/30-take-plan §6; spec = the FPGA view of docs/45: y path + trace state,
+//! spans + peak marker; §11-§13): the 300 column codes of `fft_mcu::Run::view(.., fpga =
 //! true)` -> per-column trace state (normal / average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the
 //! column spans of the composite FFT trace + the peak marker tick.
 
@@ -7,13 +7,13 @@ use crate::fft::{Fft, Mode, Window};
 use crate::fft_mcu::COLUMNS;
 use crate::spans::{Span, EMPTY};
 
-/// Power code bits of the FPGA core (fft.py CODE = 12 for 18-bit data): column codes are clamped to 0..CODE_MAX.
+/// Power code bits of the FPGA core (docs/45: CODE = 12 for 18-bit data): column codes are clamped to 0..CODE_MAX.
 pub const CODE_MAX: i32 = (1 << 12) - 1;
-/// Flat-top ref offset (fft.py: ref_code - 155 with flat-top, coherent gain 0.431).
+/// Flat-top ref offset (docs/45: ref_code - 155 with flat-top, coherent gain 0.431).
 pub const FLATTOP_REF: i32 = 155;
-/// Peak marker tick height above the peak column's top (fftview.py MARK_ROWS, 1/3 div).
+/// Peak marker tick height above the peak column's top (1/3 div).
 pub const MARK_ROWS: i32 = 8;
-/// Linear map: 2^(-f/128) x 2^12 (fft.py LIN_T).
+/// Linear map: 2^(-f/128) x 2^12 (the FPGA linear table).
 const LIN_T: [u16; 128] = lin_t();
 
 const fn lin_t() -> [u16; 128] {
@@ -133,7 +133,7 @@ impl Trace {
     }
 }
 
-/// ref_code with the flat-top offset (fft.py ref_eff; the MCU codes carry no block exponent).
+/// ref_code with the flat-top offset (as the FPGA; the MCU codes carry no block exponent).
 fn ref_eff(f: &Fft) -> i32 {
     f.ref_code as i32 - if f.window == Window::FlatTop { FLATTOP_REF } else { 0 }
 }
@@ -158,7 +158,7 @@ pub fn row(code: i32, f: &Fft) -> i8 {
     }
 }
 
-/// Column spans of the trace (fftview.py): column c draws y(c - 1) -> y(c), top = max, bottom = min; column 0 = y.
+/// Column spans of the trace (as the FPGA): column c draws y(c - 1) -> y(c), top = max, bottom = min; column 0 = y.
 pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
     let mut out = [(0i8, 0i8); COLUMNS];
     for c in 0..COLUMNS {

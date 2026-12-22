@@ -1,6 +1,6 @@
 //! SPI (clock / data, no chip select) decode of a held record. Lane A = CLK (CH1), lane B = DATA (CH2), swapped by the options' lane swap bit.
 //!
-//! Rules (design.md 3.13, review):
+//! Rules (UI design 3.13, review):
 //! - a word is 8 bits; each bit is the DATA level at the sample *before* the selected CLK edge (Rising / Falling,
 //!   `decode_menu::spi_edge`), MSB or LSB first (`decode_menu::spi_order`);
 //! - the clock period is measured from the CLK edges seen so far: the shortest interval between two consecutive selected

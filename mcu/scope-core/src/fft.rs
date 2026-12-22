@@ -200,7 +200,7 @@ impl Default for Fft {
     }
 }
 
-/// The six view fields the Measure > FFT menu shows (design.md 3.12): the keypad writes the same `Fft` fields the console
+/// The six view fields the Measure > FFT menu shows (UI design 3.12): the keypad writes the same `Fft` fields the console
 /// `FFT` command writes (one config path, no take command: `view_take` follows the view). Option order = the menu's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {
@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(MenuItem::options_of(&base), 0);
     }
 
-    /// FFT-VIEW-16K D7: the size codes, the take size, the power-up 16K and the menu On press taking an 8K view to 16K.
+    /// The size codes, the take size, the power-up 16K and the menu On press taking an 8K view to 16K.
     #[test]
     fn view_take_k16_and_points_press() {
         use crate::take::FftSize;
@@ -604,10 +604,10 @@ mod tests {
             assert_eq!((f.points(), view_take(Some(f), both).map(|t| t.0.size)), (n, Some(take)), "code {code}");
         }
         assert_eq!(Size::from_code(5), None);
-        // FFT-DROP-8K D1: the menu has no size item and the power-up view is the 16K take
+        // The menu has no size item and the power-up view is the 16K take
         assert_eq!(Fft::DEFAULT.size, Size::K16);
         assert_eq!(Size::default(), Size::K16);
-        // D2: a view that holds a console-set 8K (or smaller) size and is switched On from the menu goes to 16K without an
+        // A view that holds a console-set 8K (or smaller) size and is switched On from the menu goes to 16K without an
         // error; the start bin follows the size, the shown start frequency stays (within one bin)
         let r = 250_000_000u64;
         let f = Fft { size: Size::K8, zoom: 2, start_bin: 1500, ..Fft::default() };
@@ -622,7 +622,7 @@ mod tests {
         assert_eq!(MenuItem::OnOff.with_option(Fft { on: true, ..f }, 0).size, Size::K8);
     }
 
-    /// Review 2026-12-13-b6-fftmenu one default reference per unit + window (`default_ref`), used by `with_unit`; a
+    /// One default reference per unit + window (`default_ref`), used by `with_unit`; a
     /// window change in the linear unit moves the reference by the windows' difference (an Up / Down offset stays), in dB
     /// it keeps the reference.
     #[test]

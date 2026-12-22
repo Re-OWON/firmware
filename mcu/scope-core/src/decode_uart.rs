@@ -1,4 +1,4 @@
-//! UART decode of one held record (design.md 3.13): pure, `no_std`, no heap, fixed RAM.
+//! UART decode of one held record (UI design 3.13): pure, `no_std`, no heap, fixed RAM.
 //!
 //! Use, two passes over the same record in sample order (the take path reads a record in chunks: the module doc of fpgamap::take):
 //!  1. `Range::add_pops` / `add_codes` over the whole record -> `Range::threshold()` = 50 % of the record's min..max

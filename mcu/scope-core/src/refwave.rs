@@ -1,4 +1,4 @@
-//! Reference waveforms R1-R4 (TODO 8.x-REF, directions process/reviews/2026-12-11-ref-fable.md): the FPGA REF
+//! Reference waveforms R1-R4: the FPGA REF
 //! layer word of a trace span, the saved slot record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref)
 //! and the upload into the FPGA REF RAM.
 //!

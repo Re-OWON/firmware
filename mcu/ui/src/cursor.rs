@@ -79,7 +79,7 @@ impl Default for Cursors {
 impl Cursors {
     /// An arrow key the menu ignored, for the press (`repeat` 0) or an auto-repeat of a held key (true = a line moved,
     /// redraw): one press = one pixel, a held key steps
-    /// `fpgamap::focus::step_mult(repeat)` pixels (design.md 3.1.4: 8 div held in about 2.5 s). A step that would leave the range
+    /// `fpgamap::focus::step_mult(repeat)` pixels (UI design 3.1.4: 8 div held in about 2.5 s). A step that would leave the range
     /// stops at the range end (AB: at the end of the first line to arrive, the distance kept).
     pub fn key_repeat(&mut self, kind: Kind, active: u8, key: Key, repeat: u16) -> bool {
         let (pos, lo, hi, dir) = match (kind, key) {
@@ -106,7 +106,7 @@ impl Cursors {
         true
     }
 
-    /// Up+Down in the Cursor focus (design.md 3.1.1): the active line(s) to the centre of the trace area (voltage
+    /// Up+Down in the Cursor focus (UI design 3.1.1): the active line(s) to the centre of the trace area (voltage
     /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true = a line moved.
     #[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
     pub fn centre(&mut self, kind: Kind, active: u8) -> bool {
@@ -292,7 +292,7 @@ pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
 /// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
 /// an active line is inside its rows / columns, top right. `active` = Setting::CursorActive (0 A, 1 B, 2 AB = both).
 ///
-/// `focused` (design.md 3.1.1): while the CURSOR focus is set the readout box is the selected box, light grey with
+/// `focused` (UI design 3.1.1): while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block shown at the top
 /// right (fft_label::last_row; None = no label block): a readout box dodged to the top right sits right below that
 /// block.
@@ -484,7 +484,7 @@ pub(crate) mod tests {
         assert_eq!(c.cols[0], COL_MIN);
     }
 
-    // ---- (design.md:424-427, U27): active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
+    // ---- (UI design, U27): active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
 
     fn scale() -> Scale {
         Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] }

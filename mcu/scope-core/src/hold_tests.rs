@@ -1,4 +1,4 @@
-//! Host tests of the display hold (review 2026-12-13-s4-1-math-fable.md).
+//! Host tests of the display hold.
 
 use super::*;
 
@@ -537,7 +537,7 @@ fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
 }
 
 /// The widened band of one recorded frame equals the independent Python oracle in every column
-/// (work/main/s4_3_oracle.py, written from the spec clause; source = a recorded unit WAVE1.CSV, lane 0).
+/// (a script written from the spec clause; source = a recorded unit WAVE1.CSV, lane 0).
 #[test]
 fn mask_band_equals_oracle() {
     let parse = |t: &str| -> Vec<Option<Span>> {

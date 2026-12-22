@@ -10,7 +10,7 @@
 //! shorter pre-roll. A Sample record is filtered per sample (a ZIP window is read as a PASS window of its span, an INTERP
 //! window filters per source sample before the interpolation); a Peak-detect record holds min / max pairs only, so each
 //! bound is filtered per pair and its cutoff is relative to the pair rate, not the sample rate.
-//! Channel math (MATH, review process/reviews/2026-12-13-s4-1-math-fable.md Design 1 + 6): the paired-lane
+//! Channel math (MATH): the paired-lane
 //! stream. Pure, no sample buffer: the caller pops up to `STAGE_POPS` pops of lane A (`PairStream::lane_a`, staged
 //! here), then the same record indices of lane B (`PairStream::lane_b`), which emits one ground-referenced i16 math
 //! code per index into the caller's buffer. feeds those codes to the existing consumers (spans, measure, FFT load).
@@ -452,7 +452,7 @@ pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Opti
 /// reads, the lead samples at its start that are filtered but not drawn).
 /// LPF (S7-LPFZIP): a ZIP window of a Sample record is read as a PASS window of its span (the filter runs per record
 /// sample, `ColumnSpans` bins the span to the columns; a Peak-detect record holds (max, min) pairs only: its ZIP
-/// window stays, the filter runs over its pops). Pre-roll (D7): the read starts min(4 << k, samples before it)
+/// window stays, the filter runs over its pops). Pre-roll: the read starts min(4 << k, samples before it)
 /// samples early (the start transient decays to e^-4 before the first drawn sample); those `lead` samples are
 /// filtered, not drawn. The other ops: `window::take_window`, no lead.
 pub fn display_read(math: &Math, display: &crate::window::Window, acq: &crate::acq::Acq) -> (crate::window::Window, u16) {
@@ -887,7 +887,7 @@ mod tests {
         assert!(run_lpf(m, &a, &vec![-9; 257], 64, false).iter().all(|&v| v == 0));
     }
 
-    /// S7-LPFZIP D5 / D7: every display read of the Math LPF fits the u16 window length unsaturated (the drawn span +
+    /// Every display read of the Math LPF fits the u16 window length unsaturated (the drawn span +
     /// its lead), a ZIP window of a Sample record reads PASS, a Peak-detect one keeps its ZIP read; the largest read
     /// and the 200 us/div 4K read (pops per lane and frame) are printed (`--nocapture`).
     #[test]

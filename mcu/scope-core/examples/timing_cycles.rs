@@ -1,7 +1,7 @@
 //! Cycle proxy of the PEAK Timing measure (meas_stream::Timing, the fw's call order: a Levels pass over the lane's
 //! pops, then `Timing::with_pairs(.., true)` fed 64 u8 codes at a time like fpgamap shadow `feed_timing`, then
 //! `finish`), as a thumbv7em-none-eabihf program for qemu-arm user mode (fft_cycles.rs is the FFT twin).
-//! `work/main/timing_cycles.py` builds it, runs it one instruction per translation block and counts the executed
+//! A script of the authors builds it, runs it one instruction per translation block and counts the executed
 //! instructions between the marker syscalls (getpid), weighted with the Cortex-M4 cycle table.
 //! Workload: a PEAK record of a sine, 2 lanes (lane 0: 100 codes peak; lane 1: 60 codes peak, +10 offset, a
 //! quarter period late), each pair = (min, max) of 8 sub-samples of its two nominal steps + 2 codes of LCG noise.
