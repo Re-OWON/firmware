@@ -42,7 +42,7 @@ NEVER = -(1 << 40)          # "no change yet": elapsed time beyond any 32-bit li
 class Model:
     """beat-level trigger model; step() takes one clock entry and returns (ev, lane, forced) of that clock"""
 
-    def __init__(self, depth=RUNT_DEPTH, tmo_level=True, win_depth=RUNT_DEPTH, ev=EV):
+    def __init__(self, ev=EV):
         self.ev = ev
         # restart beat of the last write = the first beat judged by the new settings alone. It and the beats before it
         # back to the one that entered in the clock before the write are no event; a time counts only from a later beat
@@ -51,14 +51,8 @@ class Model:
         # settings of the clock entries; before the first one no type is set
         self.entries = [dict(type=-1, cond=0, time=0, holdoff=0, hi1=0, lo1=0, hi2=0, lo2=0, source=0, slope=0)] * SETTLE
         self.writes = []                # clock entries of the writes
-        self.depth = depth              # runt depth in codes (0 = the rule without depth, for the dither proof)
-        # window inside state: set by a mid sample at least win_depth codes inside the band, cleared by a high / low
-        # sample; 0 = hysteresis removed (set by any mid sample), for the directed window dither proof
-        self.win_depth = win_depth
+        # window inside state: set by a mid sample at least RUNT_DEPTH codes inside the band, cleared by a high / low sample
         self.inside = False             # window: the signal is in the band (power-up: outside)
-        # timeout due as a level until a real fire consumes it; False = the pulse rule before it
-        # (one qualified beat at the expiry, lost when unarmed / in holdoff), for the directed timeout proof
-        self.tmo_level = tmo_level
         self.deep = False               # the current mid stay reached the runt depth (cleared by an idle sample)
         self.above = 0                  # hysteresis state after the last sample (1 = at/above hi)
         self.zone = "M"                 # zone of the last sample (power-up: mid)
@@ -71,7 +65,6 @@ class Model:
         self.t = 0
         self.ser = SerModel()           # type 6 engine
         self.ser_in = []                # per beat: the engine inputs (d_lvl, d_start, d_chg, c_lvl, single)
-        self.ser_hits = []              # engine beats of the hits (the beat of the last sample)
 
     @staticmethod
     def zone_of(x, hi, lo):
@@ -128,7 +121,7 @@ class Model:
             ins_p = self.inside
             if z_i != "M":
                 self.inside = False
-            elif lo + self.win_depth <= xs[i] <= hi - self.win_depth:
+            elif lo + RUNT_DEPTH <= xs[i] <= hi - RUNT_DEPTH:
                 self.inside = True
             if ty == 5:                                     # window: rising = the signal leaves the band, falling = enters
                 q[i] |= (self.inside and not ins_p) if fall else (ins_p and not self.inside)
@@ -137,13 +130,13 @@ class Model:
                 self.pend = 0 if on_i else 1
             if zc:
                 self.last_zc = b
-            # runt depth: rising x >= lo + depth, falling x <= hi - depth, judged in the mid zone (exact, no saturation)
+            # runt depth: rising x >= lo + RUNT_DEPTH, falling x <= hi - RUNT_DEPTH, judged in the mid zone (exact, no saturation)
             if z_i == idl:
                 self.deep = False
-            elif z_i == "M" and ((xs[i] <= hi - self.depth) if fall else (xs[i] >= lo + self.depth)):
+            elif z_i == "M" and ((xs[i] <= hi - RUNT_DEPTH) if fall else (xs[i] >= lo + RUNT_DEPTH)):
                 self.deep = True
             st_p, z_p = st_i, z_i
-        if not any_ec and t_fire and not (ty == 2 and self.tmo_level):
+        if not any_ec and t_fire and ty != 2:
             self.pend = 0
         self.above, self.zone = states[1], zones[1]
         if b <= self.chg:
@@ -191,7 +184,6 @@ class Model:
         # a write stops the serial engine from the write to the restart beat
         stopped = any(0 <= t - w <= SETTLE + 1 for w in self.writes[-4:])
         if t >= SER_LAG and self.ser.step(*self.ser_in[t - SER_LAG], written, stopped):
-            self.ser_hits.append(t - SER_LAG)
             self.q[t - SER_LAG] = (True, 0, None)     # the beat of the last sample
         qv, ql, qstay = self.q[t - self.ev] if t >= self.ev else (False, 1, None)
         arm = e["arm"]
@@ -207,7 +199,7 @@ class Model:
             out = (1, int(real and ql), int(not real))
             if real:
                 self.last_real = (t, written["holdoff"])
-            if real and qstay is not None and self.tmo_level:
+            if real and qstay is not None:
                 # the timeout of this idle stay is delivered: its later beats no longer qualify. The trigger knows it
                 # one clock after the event, so a next stay that is due within those clocks is lost with it
                 stays = {self.q[j][2] for j in range(t - self.ev, t)} - {None}
@@ -613,9 +605,7 @@ def gen_vectors(rnd):
 
 
 class Exact(list):
-    """expected real-event clocks of a directed vector, exactly (boundary vectors, derived from docs/33
-    alone); .disputed = a text when the hand derivation differs from the model (the vector stays, the row reports it)"""
-    disputed = None
+    """expected real-event clocks of a directed vector, exactly (boundary vectors, derived from docs/33 alone)"""
 
 
 # Boundary vectors. Every vector: 12-clock prefix (settings restart), then scenarios, each with a 14-clock
@@ -702,12 +692,12 @@ def bound_matrix(vecs, expect, ev):
                                     scens.append((e, p0, p1) if ty == 1 else (e, p0, p1, 0))
                             if ty == 4:
                                 scens += [(0, 0, 0, 1), (0, 1, 0, 1)]               # jumps: slot 0 -> 1, slot 1 -> 0 of the next clock
-                        bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect.get(label, []), ev)
+                        bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect[label], ev)
     for fall, ts in ((0, (0, 1, 2)), (1, (1,))):
         for single in (0, 1):
             for T in ts:
                 label = "bnd_tmo_T%d_%s_%s" % (T, "S" if single else "D", "fall" if fall else "rise")
-                bound_vec(vecs, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0], expect.get(label, []), ev)
+                bound_vec(vecs, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0], expect[label], ev)
 
 
 def bound_long(vecs, expect, ev):
@@ -716,9 +706,9 @@ def bound_long(vecs, expect, ev):
     for T in (65535, 65536, 65537):
         for cond in (0, 1):
             label = "bnd_long_pulse_%s_T%d" % ("lt" if cond else "gt", T)
-            bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect.get(label, []), ev)
+            bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect[label], ev)
     label = "bnd_long_pulse_lt_T65536_S_e0"
-    bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect.get(label, []), ev)
+    bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect[label], ev)
 
 
 BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), derived by hand from docs/33 §2.1, see above
@@ -782,7 +772,7 @@ BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), der
 
 def gen_directed(ev):
     """directed runt vectors (after the random ones): (settings, clock entries, label, expect) with
-    expect "zero" = no real event, "dither" = no real event although the rule without depth fires, "fire" = real events.
+    expect = the beats of the real events (vector-relative), derived by hand from the pulse ends (see each row); [] = none.
     Sample streams: DUAL one sample per clock (both lanes), SINGLE two per clock (slot 0, slot 1), so pulse ends fall
     into both slots."""
     rnd = random.Random(SEED + 1)
@@ -821,24 +811,25 @@ def gen_directed(ev):
             while len(smp) < 400:
                 smp += [thr + rnd.choice((-1, 0, 1))] * rnd.randint(1, 24)
             vec("dither +-1 at the idle threshold %s %s" % ("falling" if fall else "rising", "SINGLE" if single else "DUAL"),
-                "dither", hi, lo, fall, smp, single)
+                [], hi, lo, fall, smp, single)
         # shallow (3 codes past the idle threshold) vs deep (4 codes): rising / falling
         for fall in (0, 1):
             hi, lo = 40, 0
             sg = -1 if fall else 1
             thr, idle = (hi, 60) if fall else (lo, -20)
-            vec("runt peak 3 codes %s %s" % ("falling" if fall else "rising", "SINGLE" if single else "DUAL"), "zero", hi, lo, fall,
+            vec("runt peak 3 codes %s %s" % ("falling" if fall else "rising", "SINGLE" if single else "DUAL"), [], hi, lo, fall,
                 pulses(idle, [thr + sg * d for d in (1, 2, 3, 3, 2, 3)], 8, 9), single)
-            vec("runt peak 4 codes %s %s" % ("falling" if fall else "rising", "SINGLE" if single else "DUAL"), "fire", hi, lo, fall,
+            vec("runt peak 4 codes %s %s" % ("falling" if fall else "rising", "SINGLE" if single else "DUAL"),
+                [20, 28, 37, 54] if single else [28, 62, 79, 96, 113], hi, lo, fall,
                 pulses(idle, [thr + sg * d for d in (4, 5, 10, 4, 20, 4)], 8, 9), single)
     # narrow bands (hi - lo <= 4: a sample 4 codes past the idle threshold is active, no runt) and the saturation ends
-    vec("narrow band hi = lo + 3 rising", "zero", 3, 0, 0, pulses(-20, [1, 2, 3, 2, 3, 1], 6, 7), 0)
-    vec("narrow band hi = lo + 4 falling", "zero", 4, 0, 1, pulses(30, [3, 2, 0, 1, -5, 2], 6, 7), 0)
-    vec("band hi = lo + 5 rising: peak lo + 4 fires", "fire", 5, 0, 0, pulses(-20, [4, 4, 3, 4], 6, 7), 1)
-    vec("saturated inner 127 rising (lo 124)", "zero", 127, 124, 0, pulses(100, [125, 126, 127, 126], 6, 7), 0)
-    vec("saturated inner -128 falling (hi -125)", "zero", -125, -128, 1, pulses(-100, [-126, -127, -128, -127], 6, 7), 1)
-    vec("inner 124 rising (lo 120): peak 124 fires", "fire", 127, 120, 0, pulses(100, [124, 123, 126], 6, 7), 0)
-    vec("inner -124 falling (hi -120): peak -124 fires", "fire", -120, -127, 1, pulses(-100, [-124, -123, -126], 6, 7), 1)
+    vec("narrow band hi = lo + 3 rising", [], 3, 0, 0, pulses(-20, [1, 2, 3, 2, 3, 1], 6, 7), 0)
+    vec("narrow band hi = lo + 4 falling", [], 4, 0, 1, pulses(30, [3, 2, 0, 1, -5, 2], 6, 7), 0)
+    vec("band hi = lo + 5 rising: peak lo + 4 fires", [19, 25], 5, 0, 0, pulses(-20, [4, 4, 3, 4], 6, 7), 1)
+    vec("saturated inner 127 rising (lo 124)", [], 127, 124, 0, pulses(100, [125, 126, 127, 126], 6, 7), 0)
+    vec("saturated inner -128 falling (hi -125)", [], -125, -128, 1, pulses(-100, [-126, -127, -128, -127], 6, 7), 1)
+    vec("inner 124 rising (lo 120): peak 124 fires", [26, 52], 127, 120, 0, pulses(100, [124, 123, 126], 6, 7), 0)
+    vec("inner -124 falling (hi -120): peak -124 fires", [19], -120, -127, 1, pulses(-100, [-124, -123, -126], 6, 7), 1)
 
     # Timeout (type 2) due as a level. DUAL rising, hi 20 / lo -20, T = 10; the 12-clock
     # prefix as above (arm low); body from clock 12: active (60) clocks 12..17, the edge to idle at beat 18, idle (-60)
@@ -909,7 +900,7 @@ def gen_directed(ev):
         for k, (a, b) in enumerate(body):
             clocks.append(dict(la=a, lb=b, single=single, arm=(12 + k + ev + 1) & 1, force=0))
         clocks += [dict(la=-128, lb=-128, single=single, arm=0, force=0)] * 4
-        vecs.append((s, clocks, label, ("window", [12 + b for b in beats])))
+        vecs.append((s, clocks, label, [12 + b for b in beats]))
     for single in (0, 1):
         for thr in ("hi", "lo"):
             for fall in (0, 1):
@@ -975,42 +966,14 @@ def cfg_change_check():
 
 
 def directed_check(vecs):
-    """the directed vectors on fresh models with / without the runt depth: real events per vector vs the expectation"""
+    """the directed vectors on a fresh model: the real events of each vector, beat by beat, vs the hand-derived list"""
     fails, rows = [], []
     for s, clocks, label, expect in vecs:
-        if isinstance(expect, tuple):       # window dither: exactly these beats; without hysteresis more
-            at = []
-            for wd in (RUNT_DEPTH, 0):
-                at.append(real_beats(Model(win_depth=wd), clocks, s))
-            good = at[0] == expect[1] and len(at[1]) > len(at[0])
-            rows.append("%s: real events at beats %s (without hysteresis %d events) %s" % (
-                label, at[0], len(at[1]), "ok" if good else "WRONG expect %s" % expect[1]))
-            if not good:
-                fails.append(label)
-            continue
-        if isinstance(expect, Exact):       # exactly these beats, hand-derived from docs/33
-            at = real_beats(Model(), clocks, s)
-            good = at == list(expect)
-            rows.append("%s: real events at beats %s, hand-derived %s %s" % (
-                label, at if len(at) < 12 else str(at[:11])[:-1] + ", ...]", list(expect) if len(expect) < 12 else "...",
-                "ok" if good else ("DISPUTED: " + expect.disputed if expect.disputed else "WRONG")))
-            if not good and not expect.disputed:
-                fails.append(label)
-            continue
-        if isinstance(expect, list):        # timeout level rule: exactly these beats; the pulse rule fewer
-            at = []
-            for level in (True, False):
-                at.append(real_beats(Model(tmo_level=level), clocks, s))
-            good = at[0] == expect and len(at[1]) < len(at[0])
-            rows.append("%s: real events at beats %s (pulse rule %s) %s" % (label, at[0], at[1], "ok" if good else "WRONG"))
-            if not good:
-                fails.append(label)
-            continue
-        n = []
-        for depth in (RUNT_DEPTH, 0):
-            n.append(len(real_beats(Model(depth), clocks, s)))
-        good = {"zero": n[0] == 0, "dither": n[0] == 0 and n[1] > 0, "fire": n[0] > 0}[expect]
-        rows.append("%s: %d events (without depth %d) %s" % (label, n[0], n[1], "ok" if good else "WRONG"))
+        at = real_beats(Model(), clocks, s)
+        good = at == list(expect)
+        rows.append("%s: real events at beats %s, hand-derived %s %s" % (
+            label, at if len(at) < 12 else str(at[:11])[:-1] + ", ...]", list(expect) if len(expect) < 12 else "...",
+            "ok" if good else "WRONG"))
         if not good:
             fails.append(label)
     return rows, fails
