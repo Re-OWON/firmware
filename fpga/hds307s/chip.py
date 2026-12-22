@@ -39,6 +39,8 @@ class Chip(Elaboratable):
         m.submodules.u_clocks = clocks = Clocks(self.pins["clk_in"])
         m.submodules.u_core = core = Top(self.spec)
         m.submodules.u_pads = pads = Pads(self.pins, core, clocks.clk)
+        self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
+        self.tied = ()
         m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
         m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
 
@@ -50,4 +52,7 @@ class Chip(Elaboratable):
                          pads.bank_rd.eq(bank.rd), pads.bank_d.eq(bank.d_out)]
             if self.probe:
                 m.d.comb += bank.probe.eq(Cat(self.pins[name] for name in self.probe))
+            self.blocks["u_testbank"] = bank
+        else:                            # no bank on the bus: these inputs keep their reset value 0
+            self.tied = ("u_pads.bank_rd", "u_pads.bank_d")
         return m
