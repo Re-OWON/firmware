@@ -543,12 +543,16 @@ mod tests {
         assert!(!h.s.acq.app.gen_settings().on);
     }
 
-    /// No reload while slot A is half written; it comes when the window closes.
+    /// No reload while slot A is half written, also long after the write was aborted (the power key works again then); it
+    /// comes with the CRC over the image.
     #[test]
     fn fwhost_lost_lock_waits_for_the_slot_a_write() {
         let mut h = Harness::boot(drive_with(&[]));
         h.s.power.slot_a_window.erase(0, h.ms);
         set_lock_lost(&mut h, 1);
+        assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
+        h.s.power.slot_a_window.erase(0, h.ms.wrapping_sub(app::flashwin::TIMEOUT_MS));
+        assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
         h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END);
         assert_eq!(second(&mut h).1, 1);

@@ -65,7 +65,7 @@ pub(crate) fn lock_poll(
     ui.lock_polled_ms = ms;
     let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
     let may_reload = lost
-        && !power.slot_a_window.power_off_blocked(ms)
+        && !power.slot_a_window.incomplete()
         && !matches!(scan_gate_now(ScanEntry::Reload, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga), ScanGate::Refuse(_));
     match ui.lock_watch.step(lost, may_reload) {
         LockAction::Nothing => {}
