@@ -150,6 +150,8 @@ DEV="$DEV abc9=$EG4_ABC9 cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') 
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
+# YOSYS_FORK_BIN (yosys_fork.sh) skips the pin check: the stamp says so, so the packaging step sees a differing DEVIATIONS line
+[ -z "${YOSYS_FORK_BIN:-}" ] || DEV="$DEV yosys_unpinned=1"
 # the image this run builds (two images of one commit differ here only: test flag; build = register 0x06)
 DEV="$DEV test_flag=${HDS_TEST_FLAG:-0} build=$HDS_BUILD"
 echo "PNR $DEV"
