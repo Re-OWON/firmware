@@ -272,32 +272,132 @@ it does not hold `stopped` back. An ended ring that waits for its FINISH does, a
   raises `stopped` before the other two, and the facade passes all three through the same number of registers.
 - A roll that is stopped before its first element has nothing to show: `stopped` is 1 and a LIVE request waits. A
   release or an arm ends the request.
+- **`seg_count` after a stop** is final within 8 clocks of the write of `run` = 0 or of the stop request. Two bus accesses
+  are further apart, so the MCU reads it in the next access and does not wait for `stopped`
+  (`mcu/fpgamap/src/start.rs`, `stop`).
 
-## 5. Slot port (one per reader)
+### 4.2 Parts and their ports
 
-The reader drives `want`, `kind` and `sel`; the manager drives `grant` and `info`.
+The recorder is three blocks. The **slot manager** decides which ring is written and who owns it. The **record writer**
+writes one record into one ring. The **segment table** keeps the information of each finished ring. The signatures are
+in `iface.py` under "recorder parts and take port".
 
-| Rule | |
-|---|---|
-| request | the reader raises `want`. `kind` is stable while `want` is high |
-| grant | `grant` rises. `info` is valid in the first clock of `grant`; the reader copies it there |
-| ownership | from the first clock of `grant` until `want` falls. No element is written into an owned ring, except the live record's own ring |
-| release | the reader lowers `want`, at any time, before or after the grant. `grant` falls in the next clock |
-| new request | `want` must be low for at least one clock |
-| **live check** | the manager checks `want` of this very clock in CHOOSE **and** in APPLY. If it is low in either, the grant is not made. Without the check, a grant chosen for an old request could answer a new one |
+**Rule for all ports:** an output is a register of its block, or logic behind such registers. It does not depend on an
+input of the same clock. The core clock period is 8 ns, and this rule keeps every path inside one block. The one
+exception is `rd_extent`, a table read in the clock of its address; it feeds only the register `record`.
+
+**Settings and commands**, from the facade to the parts:
+
+| Signal | Bits | To | Rule |
+|---|---|---|---|
+| `run`, `stop_req` | 1, 1 | manager | levels |
+| `restart` | 1 | manager | `Commands.record_start`: one clock for an arm, run 0 -> 1 and stop request 1 -> 0. In this clock `run`, `stop_req`, `mode` and `lengths` already have their new values |
+| `mode` (`RecordMode`: `n`, `sequence`, `roll`) | 3, 1, 1 | manager | copied in the clock of `start`. The MCU never sets `sequence` and `roll` together |
+| `single_sweep` | 1 | manager | copied as `mode`: `hold` after one record. The recorder needs no other part of `sweep` |
+| `lengths` (`RecordLengths`: `pre`, `post`) | 15, 15 | writer | copied in the clock of `start` |
+| `seg_sel` | 4 | manager, table | looked at in every clock |
+
+**`WriterControl`**, from the manager to the writer:
+
+| Signal | Bits | Rule |
+|---|---|---|
+| `start` | 1 | one clock: begin a record. Only while `busy` = 0 |
+| `drop` | 1 | one clock, after a restart, or after run 1 -> 0 without a stop request: end the record in flight without a result, in any state, and load the settling time of DROP again. It also comes when no record is in flight |
+| `finish` | 1 | one clock, only while `ended` = 1: the record is in the table, the writer goes idle |
+| `stop` | 1 | `stop_req`, delayed by the manager's register |
+| `ring`, `mode` | 4, 5 | of the record in flight. They change in the clock after `start` and stay until the clock after the next `start` |
+
+`start`, `drop` and `finish` never meet in one clock.
+
+**`RecordProgress`**, from the writer to the manager and the table. All members change together:
+
+| Signal | Bits | Rule |
+|---|---|---|
+| `busy` | 1 | a record is in flight. It rises in the clock after `start` and falls in the clock after `finish` or `drop`, or when the writer gives the record up by itself: stop rule, or a change of `fmt` |
+| `live` | 1 | the record has an element and has not ended. It stays 1 in a frozen roll record |
+| `ended` | 1 | the last element is written. High until the clock of `finish` or `drop` |
+| `extent` (`RecordExtent`) | 50 | the fields of section 3; valid while `live` or `ended`, and constant while `ended` |
+| `event` | 1 | one clock: the event of this record was accepted. It comes a fixed number of clocks after `trig.event`, and not after the rise of `ended` |
+
+**`TableAccess`**, between the manager and the table. The table also gets `progress`:
+
+| Signal | Bits | Driven by | Rule |
+|---|---|---|---|
+| `we` | 1 | manager | in the clock of `finish`: store `progress.extent` and the segment time as entry `ring`. The entry can be read in the next clock |
+| `ring` | 4 | manager | the ring in flight, the same register as `WriterControl.ring`. The event of ring 0 is the zero of the segment time |
+| `rd_ring` | 4 | manager | entry to read |
+| `rd_extent` | 50 | table | entry `rd_ring`, in the same clock |
+| `sel_ok` | 1 | manager | one clock after `seg_sel`: that ring is a finished ring of the sequence (`seg_sel < count`) |
+
+`seg_time` (40 bits) is a register of the table. It follows `seg_sel` by 2 clocks, as `sel_ok` belongs to the `seg_sel` of
+the clock before. It is 0 if `sel_ok` was 0.
+
+**Status**, from the manager to the facade: `stopped`, `done_any`, `seg_count` (5 bits) as in section 4.1, and
+`record_done`, one clock for each FINISH, not before `done_any` shows the record.
+
+**`TakePort`**, between a reader and the manager: section 5.
+
+**`RecordTrace`** is for benches only; nothing in the design reads it. `finish` is `WriterControl.finish`. In this clock
+`record` (`RecordDesc`) describes the finished record, `index.last` is the `idx` of its last element and `index.trig` the
+`trig.idx` of its event. `index.last` always goes with the store write: in a clock with `store_wr.we` = 1 it is the
+`idx` of the element being written.
+
+**Who decides what**
+- The writer alone applies the stop rule (section 4) to the record in flight, from `stop` and `mode`. `stop` is a level
+  and acts on the state at the begin of the clock, so in the first clock of a record, too. It wins over an event and over
+  an element of the same clock. The manager does not work out the result; it waits for `ended` = 1 or `busy` = 0.
+- A record that has `ended` is not touched by `stop`. The manager answers it with `finish`, also when `hold` is set.
+- The manager sets `hold` at a stop request in a running sequence, and finds run 1 -> 0 from the level `run`.
+- **In flight**, for the manager, is the clock of `start` and every clock with `busy` = 1. In the clock of `start`, `busy`
+  is still 0. A `stopped` made from `busy` alone would show 1 for a record that is just starting.
+- **A strobe is not taken back.** `start` and `finish` are registers, so a command can come in their clock. The operation
+  is then completed, and the command acts on its result: after a restart in the clock of `start`, `drop` follows in the
+  next clock; after a restart in the clock of `finish`, the record is finished and `fresh`, `unshown` and `hold` end
+  as 0. The model has no strobe registers and cancels the operation instead. Both are allowed: the design then does what
+  the model does for a command that comes one clock later.
+- The manager may cancel a GRANT until its last clock (live check, section 5).
+
+**Store writes.** The writer drives `store_wr` (`iface.StoreWrite`). Byte address = ring base + (`idx` mod `capacity`) *
+element bytes, as in section 2; `iface.segment_ring` gives the ring's mask and base. The write of an element comes not
+later than the clock in which `extent` counts it, and the write of the last element not later than the first clock of
+`ended`. With the delay of a grant, this makes every element of a granted record visible to its reader (section 2.1).
+
+## 5. Take port (one per reader)
+
+`iface.TakePort`. The reader drives `want` and `kind`; the manager drives `done` and `record`. **The grant** is the clock
+of `done`.
+
+| Signal | Bits | Rule |
+|---|---|---|
+| `want` | 1 | level. Its rise is the request; it stays 1 for as long as the reader uses the ring; its fall is the release. The reader may lower it at any time, before or after the grant. It is low for at least one clock between two requests |
+| `kind` (`TakeKind`) | 2 | NEXT, NEWEST or LIVE; stable while `want` = 1 |
+| `done` | 1 | one clock per request: the ring belongs to the reader from this clock on. **Void if `want` = 0 in the same clock**: the reader has just withdrawn the request and ignores it |
+| `record` (`RecordDesc`) | 57 | valid only in the clock of `done`. The reader copies it there. There is one register for all readers, so the next grant changes it |
+
+- **Ownership** lasts from `done` until `want` falls. No element is written into an owned ring, except the live
+  record's own ring. In the clock after the fall the ring is free.
+- **Live check:** the manager checks `want` of this very clock in CHOOSE **and** in APPLY. If it is low in either, the
+  grant is not made. Without the check, a grant chosen for an old request could answer a new one. `want` can still fall
+  in the clock of `done` itself; that is the void case above, and the manager then frees the ring as for any release.
 
 | Kind | Granted |
 |---|---|
-| NEXT | at once with the newest record if the reader's `fresh` is 1, else with the next FINISH. While the recorder is **held**: at once with the newest record, whatever `fresh` says (in a sequence: ring `sel`, if `sel < count`) |
+| NEXT | at once with the newest record if the reader's `fresh` is 1, else with the next FINISH. While the recorder is **held**: at once with the newest record, whatever `fresh` says (in a sequence: ring `seg_sel`, if `seg_sel < count`) |
 | NEWEST | at once with the newest record; if there is none, with the next FINISH |
-| LIVE | at once with the record in flight, if it has an element. `info` is a snapshot; the ring keeps filling |
+| LIVE | at once with the record in flight, if it has an element and has not ended (`live`, section 4.2). `record` is a snapshot; the ring keeps filling |
 
 **Held** means that no FINISH can come: `hold`, or `run` = 0, or a stop request, in each case with no record in flight
 that will still finish (stop rule, section 4). The manager looks at this in every clock, not only when `want` rises. So a NEXT request that is
-already waiting is answered when the acquisition stops.
+already waiting is answered when the acquisition stops. `stopped` (section 4) is the same without the case `run` = 0.
 
-There is no answer "nothing available" and no retry: an unanswered request waits. This also holds for `sel >= count` in a
-held sequence. The manager looks at `sel` in every clock, so the grant comes when the MCU writes a valid `sel`.
+There is no answer "nothing available" and no retry: an unanswered request waits. This also holds for
+`seg_sel >= count` in a held sequence. The manager looks at `seg_sel` in every clock, so the grant comes when the MCU
+writes a valid value. `seg_sel` is a row that goes from the facade to the recorder; it is not part of the take port.
+
+**`done` is the port's own answer**, not a message that some record has finished. After the last ring of a sequence, or
+after a stop that drops the ring in flight, no FINISH comes any more; a reader that waited for one would wait forever.
+FINISH and GRANT are operations of one manager and never overlap, so there are two cases only. A NEXT that waits at the
+last FINISH gets that ring. A NEXT that comes later finds the recorder held and gets ring `seg_sel`.
 
 With `fresh` no record is read twice and none is held back. A record that finishes while the host is busy is given to it
 at its next request (in the deep layout because of `unshown`, section 4), so at slow trigger rates the picture does not stay one event behind.
@@ -318,16 +418,62 @@ A reader looks at the `roll` setting when it raises `want`. It never looks at `r
 - XY: while it waits for a grant, it lowers `want` at each frame toggle and asks again. It then sees new settings.
   Without this, XY would wait forever if the user switches to roll before a record has finished: roll never finishes.
 
+### 5.1 Timing
+
+One column per clock; a signal is shown with its value in that clock. The clock counts of CHOOSE and APPLY are fixed;
+how long a request waits before CHOOSE is not (section 8).
+
+**A finished record is there.** The host asks (NEXT, `fresh` = 1) and the manager is idle:
+
+    clock            0        1        2        3    ...    n       n+1
+    host want        1        1        1        1           0       0 or 1 (new request)
+    manager          CHOOSE   APPLY
+    rd_ring          -        ring     -        -
+    rd_extent        -        valid    -        -
+    done             0        0        1        0
+    record           -        -        valid    -
+    owned            0        0        1        1           1       0
+    host                               copies   reads       ends
+
+If `want` falls in clock 1, `done` stays 0. If it falls in clock 2, `done` is 1 and void, and `owned` is 0 in clock 3.
+A LIVE grant looks the same: `record` is loaded from `progress.extent` in clock 1, only if `live` is still 1 there.
+
+**Both readers wait for a record.** The writer has written the last element, XY and host have `want` = 1:
+
+    clock            0        1        2        3        4
+    ended            1        1        0        0        0
+    busy             1        1        0        0        1
+    manager          CHOOSE   APPLY    CHOOSE   APPLY
+                     FINISH   FINISH   START    START
+    finish, we       0        1        0        0        0
+    done (XY, host)  0        0        1        0        0
+    record           -        -        valid    -        -
+    valid, count     old      old      new      new      new
+    stopped          0        0        may rise          0
+    start            0        0        0        1        0
+    ring, mode       old      old      old      old      new
+
+- Both readers get the same record, so one register `record` is enough. `lengths` and the inputs of `mode` are copied in
+  clock 3. The writer can write the first element of the new record in clock 4.
+- If only XY waits, the host's `fresh` stays 1 and its next request is granted as in the first diagram.
+- START follows in clock 2 only if no command stops it and a ring is free. If `hold` or a stop request is set, `stopped`
+  rises in clock 2 or later.
+- `valid` of the ring that is written next, and `newest` with it, change in the clock after `start`.
+
+**Release and START.** In the first diagram the ring is free in clock `n + 1`. A START that waited for it is chosen there
+and `start` is 1 in clock `n + 2`.
+
 ## 6. Segment time
 
 `seg_time` is the time from the trigger of ring 0 to the trigger of ring `sel` in core clocks (40 bits). It is 0 while
-`sel >= count`. It is read **without a request**, while the sequence is held; the MCU writes `sel` and reads. It comes
-from the record table, not from the granted record. The time is taken at the trigger event, not at the end of the
+`sel >= count`. It is read **without a request**, while the sequence is held; the MCU writes `sel` and reads. `sel` is
+the row behind the recorder's input `seg_sel`. Row and time go between the facade and the recorder directly, not
+through the host read-out. The time comes from the segment table, not from the granted record. The time is taken at the trigger event, not at the end of the
 record.
 
 ## 7. Host read-out
 
-States: IDLE, WAIT (`want` high, no grant), OWNED. `ready` is a register, not a state. A command (take, release,
+States: IDLE, WAIT (`want` high, no `done` yet), OWNED. `ready` is a register, not a state. A command (take, release,
 re-window, arm, run/hold) acts in every state and wins over anything else in the same clock. A re-window acts only in
 OWNED; it places the window again on the same record.
 
@@ -369,7 +515,7 @@ block, and two bus writes are much further apart.
 | Row | Copied by | Takes effect |
 |---|---|---|
 | `win_offset`, `win_words`, `zip_m1` | the host read-out, all three together | at a take, and at a re-window in OWNED. A write at any other time, also between the take and the grant, changes nothing until the next take or re-window |
-| `sel` | nobody | in every clock: for a waiting NEXT in a held sequence until the grant, for `seg_time` always. After the grant a change does not touch the granted record |
+| `sel` | nobody; it goes to the recorder, not to the read-out | in every clock: for a waiting NEXT in a held sequence until the grant, for `seg_time` always. After the grant a change does not touch the granted record |
 | `roll` | the facade; a write waits there for the next arm, run 0 -> 1 or stop request 1 -> 0 | then: for the host at the next rise of `want`, for XY at the next frame toggle (section 11), for the recorder at the next START |
 | `n`, `sequence`, `pre`, `post` | the facade, as `roll` | then: for the recorder at the next START (section 3). The readers do not look at them, they use `n`, `ring` and `fmt` of the record information |
 | `sweep` | the recorder | a direct row, it does not wait in the facade: for the recorder at the next START, for the trigger block at once |
@@ -452,7 +598,8 @@ samples repeat after one round.
 ## 8. Values that the implementation may choose
 
 The number of clocks from a request to its grant (at most 8 when the manager is idle and the record exists), the fetch
-rate (at least one store word per 8 clocks), and the clock in which `ready` rises. Benches must not test these exactly.
+rate (at least one store word per 8 clocks), and the clock in which `ready` rises. Benches must not test these exactly. No port carries a clock count, so nothing else
+depends on these values.
 
 ## 9. Differences from the design built today
 
