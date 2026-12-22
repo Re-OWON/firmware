@@ -189,6 +189,22 @@ module tb_trigger;
       else if (seg == 1 && (evcount != 8 || nforced != 0)) begin bad = bad + 1; $display("BAD auto seg 1 (edges)"); end
       else ok = ok + 1;
     end
+    // the timeout is counted in ticks: event at four places of the tick period (tb_time when its edge is driven: 28, and
+    // 59 .. 61 = one clock before a tick, on it, one after). The first forced event comes at the 9th tick (2^9 / 2^6 + 1)
+    // that is later than the event, 0x3C falls at the 8th, 65 clocks before it (64 and one register)
+    for (k = 0; k < 4; k = k + 1) begin
+      arm = 0; for (t = 0; t < 8; t = t + 1) beat(0, 0);
+      while (tb_time[5:0] != (k == 0 ? 28 : 58 + k)) beat(0, 0);
+      lb = 110; ev_t = T + `REF_LATENCY; delay = 0;
+      i = k == 0 ? 545 : (k == 1 ? 514 : (k == 2 ? 577 : 576));
+      for (t = 0; t < 700 && !ev; t = t + 1) begin
+        beat(0, 110); if (t == 10) arm = 1;
+        if (t > 10 && trig_wait === 0 && delay == 0) delay = T - ev_t;
+      end
+      if (!ev || !forced || T - ev_t !== i || delay !== i - 65) begin
+        bad = bad + 1; $display("BAD auto timeout k %0d: forced after %0d exp %0d, 0x3C low after %0d exp %0d", k, T - ev_t, i, delay, i - 65);
+      end else ok = ok + 1;
+    end
     // ---- phase D: normal mode, 0x30 force, one event per arm, 0x3C --------------------------------------------
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3; arm = 1;
     for (t = 0; t < 20; t = t + 1) beat(0, 0);

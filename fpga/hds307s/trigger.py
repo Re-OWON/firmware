@@ -79,8 +79,8 @@ class Trigger(wiring.Component):
     RUNT_DEPTH = 4                      # the inner band starts this many codes inside the thresholds (runt, window)
 
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
-        # auto tick 2^20 clocks (8.39 ms), auto timeout 2^26 (0.537 s), mean period 2^22; smaller only in the testbench
-        assert tick_bits <= mean_bits and self.LATENCY <= TRIG_LATENCY_MAX
+        # auto tick 2^20 clocks (8.39 ms), auto timeout 2^26 (0.537 s, counted in ticks), mean period 2^22; smaller only in the testbench
+        assert tick_bits <= min(mean_bits, timeout_bits) and self.LATENCY <= TRIG_LATENCY_MAX
         # an element leaves the front end REC_D + 1 clocks after its last raw beat; the event must not come before it
         assert self.LATENCY >= REC_D + 1
         # the recorder arms with ARM_MARGIN elements more than the pre-trigger needs: an event right after the arm may
@@ -303,13 +303,15 @@ class Trigger(wiring.Component):
         """forced events: the force command, or in auto sweep a tick while no event came within the auto timeout"""
         st = self.settings
         merged_before = Signal()
-        since_event = Signal(self.timeout_bits + 1)          # top bit = timed out, then it holds
-        waiting = ~since_event[-1]
+        tick = Signal()
+        # ticks since the last event; top bit = timed out, then it holds. An event falls between two ticks, so the n-th
+        # tick after it is n - 1 .. n periods away: the status falls at tick 64, the next tick forces
+        ticks = Signal(self.timeout_bits - self.tick_bits + 1, name="ticks_since_event")
+        waiting = ~ticks[-1]
         # a due timeout stays high: only its first beat counts
         first = merged & ~(self.is_timeout & merged_before)
         m.d.sync += [merged_before.eq(merged),
-                     since_event.eq(Mux(first, 0, Mux(waiting, since_event + 1, since_event)))]
-        tick = Signal()
+                     ticks.eq(Mux(first, 0, ticks + (waiting & tick)))]
         auto = Signal()
         force = Signal()
         source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])
