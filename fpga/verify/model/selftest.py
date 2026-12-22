@@ -8,14 +8,17 @@ Each row runs once with the contract's rules and must pass. Then it runs again w
 must fail with a failed check; any other exception is a bad row, too. Last line: RESULT model ok=<n> bad=<n>. The exit
 code is 0 only if bad = 0, the number of runs is as expected, and every switch of `Rules` belongs to a row.
 """
+import os
 import sys
+import tempfile
 from dataclasses import fields
 
+import compare
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 34              # rows with the contract's rules
-EXPECTED_FAULTS = 33            # the same rows with one rule switched off
+EXPECTED_ROWS = 41              # rows with the contract's rules
+EXPECTED_FAULTS = 40            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -580,6 +583,45 @@ def row_full_single_window_off(rules):
     check(index1 - index0 == 1, f"the trigger is at sample {index0} or {index1}")
 
 
+# ---- rules that the recorded traces do not show: a made-up trace, judged by compare.py -------------------------------
+def compared(make, rules):
+    lines = make(os.path.join(tempfile.mkdtemp(prefix="selftest_"), "toy.trace"))
+    run = compare.RuleRun(lines, make.__name__, show=0, rules=rules)
+    run.limit = 0
+    try:
+        run.run()
+    except compare.Found as e:
+        raise CheckFailed(str(e)) from None
+
+
+def row_trace_changed_request(rules):
+    compared(compare.toy_changed_request, rules)
+
+
+def row_trace_run_off(rules):
+    compared(compare.toy_run_off, rules)
+
+
+def row_trace_stop_after_trigger(rules):
+    compared(compare.toy_stop_after_trigger, rules)
+
+
+def row_trace_stop_at_trigger(rules):
+    compared(compare.toy_stop_at_trigger, rules)
+
+
+def row_trace_release_waiting(rules):
+    compared(compare.toy_release_waiting, rules)
+
+
+def row_trace_odd_zip(rules):
+    compared(compare.toy_odd_zip, rules)
+
+
+def row_trace_full_window(rules):
+    compared(compare.toy_full_window, rules)
+
+
 # row -> rules without which it must fail
 ROWS = {
     row_cut_record_xy: ["cut_start_written"],
@@ -616,6 +658,13 @@ ROWS = {
     row_segment_time: ["seg_time_without_request"],
     row_full_single_window: ["short_full_window"],
     row_full_single_window_off: [],
+    row_trace_changed_request: ["live_check_choose"],
+    row_trace_run_off: ["hold_seen_by_manager"],
+    row_trace_stop_after_trigger: ["stop_waits_for_finish"],
+    row_trace_stop_at_trigger: ["triggered_needs_element"],
+    row_trace_release_waiting: ["release_before_grant"],
+    row_trace_odd_zip: ["odd_zip"],
+    row_trace_full_window: ["short_full_window"],
 }
 
 

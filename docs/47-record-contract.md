@@ -427,9 +427,13 @@ The first element may only be earlier in the model.
    should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
 3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
    sample index: last element, first element, content, take answers, FIFO values. Each difference gets a name of
-   section 9 only if a rule for that name predicts its size; else the runner fails. Two more names are no differences:
+   section 9 only if a rule for that name predicts its size; else the runner fails. Whether a record was unread and
+   whether the recorder was held is worked out from the trace, not taken from the model. `stop_wait` is an error: no
+   recorded trace has such a take, so no rule can be derived from one. Four more names are no differences:
    `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
-   `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare).
+   `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare),
+   `segment_running` (a segment time while the acquisition runs) and `segment_other_count` (the two designs have finished
+   a different number of rings, or the model is not held): these segment times are skipped, and their number is printed.
 4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
    An event that the model does not accept is an error, except under `settings_at_arm`,
    `stop_auto` and `deep_unshown`. This needs `Model(settle_clocks=0)`: with the full settling time
