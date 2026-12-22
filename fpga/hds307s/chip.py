@@ -42,7 +42,7 @@ class Chip(Elaboratable):
         self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
         self.tied = ()
         m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
-        m.d.comb += pads.lock.eq(clocks.lock)
+        m.d.comb += [pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.lock_lost)]
         m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
 
         if regmap_v3.has_row(REG_UT_FIRST, self.spec.caps):

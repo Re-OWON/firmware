@@ -30,6 +30,7 @@ class Clocks(Elaboratable):
         self.cap_phase = Signal(9)                       # in (core): absolute capture phase, bit 8 = direction
         self.cmd_cap_phase = Signal()                    # in (core): one-clock pulse, apply cap_phase
         self.lock = Signal(2)                            # out: bit 0 PLL3, bit 1 PLL0 (asynchronous)
+        self.lock_lost = Signal(name="pll_lock_lost")    # out (`ps`): a lock was lost since the start of PLL0, sticky
         self.psdone = Signal(name="pll0_psdone")         # out: PLL0 step done (clk_125_pll0ref)
         self.psstep = Signal(name="pll0_psstep")         # out: PLL0 step request (clk_125_pll0ref)
 
@@ -84,6 +85,17 @@ class Clocks(Elaboratable):
             m.d.ps += [start_count.eq(start_count + 1), lock_count.eq(Mux(pll3_locked, lock_count + 1, 0))]
             with m.If((pll3_locked & (lock_count == PLL0_LOCKED - 1)) | (start_count == PLL0_START_MAX - 1)):
                 m.d.ps += pll0_reset.eq(0)
+        # Lock lost since the start (register 0x4A), set only. PLL3 low after the start counts, so a start by
+        # PLL0_START_MAX without a lock sets it as well; PLL0 counts from its first lock on. The locks are sampled every
+        # 8 ns: a shorter low pulse can be missed. If the loss stops this clock, the bit follows when the clock is back
+        pll0_locked = Signal(name="pll0_locked")         # pll0_lock in `ps`
+        pll0_was_locked = Signal(name="pll0_was_locked")
+        m.submodules.pll0_lock_sync = FFSynchronizer(n("pll0_lock"), pll0_locked, o_domain="ps")
+        with m.If(~pll0_reset):
+            with m.If(pll0_locked):
+                m.d.ps += pll0_was_locked.eq(1)
+            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):
+                m.d.ps += self.lock_lost.eq(1)
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies

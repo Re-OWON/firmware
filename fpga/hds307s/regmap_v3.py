@@ -94,7 +94,7 @@ WINDOWS = {"facade": (0x00, 0x0F), "recorder": (0x10, 0x1F), "frontend": (0x20, 
            "fectl": (0x40, 0x4F), "readout": (0x50, 0x5F), "xy": (0x60, 0x67), "compose": (0x68, 0x7F),
            "gen": (0x80, 0x8F), "debug": (0x90, 0xAC), "unit_tdc": (0xB0, 0xBD), "unit_probe": (0xD0, 0xDF),
            "board": (0xE0, 0xEE), "stats": (0xEF, 0xFF)}
-FIXED = {0x49: "facade", 0xAD: "fectl", 0xAE: "trigger", 0xAF: "trigger", 0xBE: "facade", 0xCE: "trigger", 0x90: "trigger"} | {a: "trigger" for a in range(0xDA, 0xE0)} | {a: "compose" for a in range(0xC0, 0xCE)}   # base rows outside windows
+FIXED = {0x49: "facade", 0x4A: "facade", 0xAD: "fectl", 0xAE: "trigger", 0xAF: "trigger", 0xBE: "facade", 0xCE: "trigger", 0x90: "trigger"} | {a: "trigger" for a in range(0xDA, 0xE0)} | {a: "compose" for a in range(0xC0, 0xCE)}   # base rows outside windows
 
 
 class Sink(NamedTuple):
@@ -223,6 +223,11 @@ ROWS = [
     Row(0x49, "fpga_ready", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(1, None),
         doc=("bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit)")),
+    Row(0x4A, "pll_lock_lost", "R", 16,
+        base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(0, None),
+        doc=("bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; "
+             "also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks "
+             "does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0")),
     Row(0xAD, "backlight", "W", 16,
         base=True, tag="P1", sinks=(Sink("fectl", "backlight", 7),),
         doc=("backlight PWM duty")),
@@ -848,7 +853,7 @@ EVENT_SOURCES = {"record_done": ("recorder", "record_done", "pulse"), "take_read
 # by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
 # (W11 scan 12-12: the stats extremes rows and status gen_complete, removed in map_rev 7); a marked item that gains a
 # reader fails the check (stale mark)
-HOST_ONLY = {}
+HOST_ONLY = {"pll_lock_lost": "read with the register read of the console"}
 NO_READER = {}
 
 

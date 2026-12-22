@@ -40,13 +40,14 @@ BOARD_PINS = {
 }
 
 # EXMC strobe-path rows (regmap_v3.STROBE_PATH, answered here, not by the facade): 0xBE image ID read + multiboot
-# write (docs/18), 0x49 fpga_ready; values in MCU bit order
+# write (docs/18), 0x49 fpga_ready, 0x4A pll_lock_lost; values in MCU bit order
 _STROBE = {name: (a, value, key) for a, (name, value, key) in regmap_v3.STROBE_PATH.items()}
 REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]    # interface v3 (docs/46 §1; the stock image reports 0x5307);
                                                       # bits 13/14 differ, so a missing pad swap shows in the read;
                                                       # key = 0xB007 at the pads (the stock-image key, bit 13/14 swap)
 REG_READY, _, _ = _STROBE["fpga_ready"]               # bit 0 = both PLLs locked
-assert set(_STROBE) == {"image_id", "fpga_ready"} and MBOOT_KEY == regmap_v3.RELOAD_SLOTS["A"][0]
+REG_LOCK_LOST, _, _ = _STROBE["pll_lock_lost"]        # bit 0 = a lock was lost since the start of PLL0
+assert set(_STROBE) == {"image_id", "fpga_ready", "pll_lock_lost"} and MBOOT_KEY == regmap_v3.RELOAD_SLOTS["A"][0]
 PAD_OF_BIT = list(range(16))
 PAD_OF_BIT[13], PAD_OF_BIT[14] = 14, 13  # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/09)
 
@@ -57,6 +58,7 @@ class Pads(Elaboratable):
         self.core = core                                 # the core (top.Top) whose ports go to the pins
         self.clk = clk                                   # global clocks by net name (clocks.Clocks.clk)
         self.lock = Signal(2)                            # in: PLL locks, asynchronous (clocks.Clocks.lock)
+        self.lock_lost = Signal()                        # in: a lock was lost, sticky (clocks.Clocks.lock_lost)
         self.bank_rd = Signal()                          # in: a read of the test bank is on the bus ...
         self.bank_d = Signal(16)                         # ... and its data; both 0 in an image without the bank
 
@@ -149,11 +151,15 @@ class Pads(Elaboratable):
         ready = locked & self.lock.all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
-        d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd, ready, Mux(self.bank_rd, self.bank_d, x.d_out)))
+        # 0x4A: answered here for the same reason; the bit only ever rises, so a read needs no synchroniser
+        lost_rd = Signal(name="lock_lost_rd")
+        m.d.comb += lost_rd.eq((addr == REG_LOCK_LOST) & ~p["exmc_ne0"] & ~p["exmc_noe"])
+        d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd | lost_rd, Mux(ready_rd, ready, self.lock_lost),
+                                          Mux(self.bank_rd, self.bank_d, x.d_out)))
         for bit in range(16):
             pad = PAD_OF_BIT[bit]
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
-                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=id_rd | ready_rd | self.bank_rd | x.d_oe)
+                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=id_rd | ready_rd | lost_rd | self.bank_rd | x.d_oe)
 
         # ---- registers clocked by the write strobe (multiboot.py): reload trigger 0xBE, sleep bits 0xB9
         m.domains += ClockDomain("nwe", local=True, reset_less=True)

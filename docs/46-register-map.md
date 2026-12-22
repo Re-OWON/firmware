@@ -13,7 +13,7 @@ map generations existed during development; they are described in
   caps words = `IMAGE_CAPS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
-  `fpga/hds307s/pads.py` (0x49 ready, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
+  `fpga/hds307s/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
   images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
 - **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `v3_damage.py` injected faults),
@@ -64,12 +64,13 @@ are therefore in the test and unit images only, never in the product image.
 | 0x05 | caps | R | one bit per optional block / row group (§3) + [15] test flag; the image values are in the §3 table (computed from IMAGE_CAPS + TEST_FLAG_CAPS) |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
+| 0x4A | pll_lock_lost | R | bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0 |
 | 0xAD | backlight | W | backlight PWM duty |
 | 0xBE | image_id | R | reads 0x53C3; writing key 0xD007 and releasing reboots the FPGA into slot A, key 0xD00B -> slot B (frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18) |
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, map_rev 11) |
 <!-- regmap_v3 table base end -->
-0xB9 has no function in v3; the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49 and
+0xB9 has no function in v3; the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (Q-D6; chip tb product rows).
 
 ## 2. Windows
