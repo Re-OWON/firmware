@@ -271,6 +271,49 @@ fn measurement_nodes() {
     assert!(b.err().starts_with("-"));
 }
 
+/// MEAS-SCPI4: Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
+/// read like the other items; no bin / no timing = 9.9e37.
+#[test]
+fn measurement_pair_and_duty_nodes() {
+    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
+    use fpgamap::measure::{StatsRaw, Update};
+    use fpgamap::tone::Bin;
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    setup.ch[0].on = true;
+    setup.ch[1].on = true;
+    b.app.acq_setup = Some(setup);
+    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(10_000_000_000, setup.acq().rate_milli_sps())).unwrap();
+    let upd = |re, im, timing| {
+        let levels = LevelResult { n: 1000, min: -10, max: 10, top: 8, base: -8, sum: 0, sq: 0, tone: Some(Bin { re, im, step }) };
+        Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
+    };
+    let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
+    assert_eq!(b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"), "9.9e37;9.9e37;9.9e37;9.9e37");
+    // SIN 10 kHz on both channels, the same amplitude, in phase: 0 dB, 0 deg, 0 s
+    b.app.meas_last = [upd(16384, 0, None), upd(16384, 0, None)];
+    assert!(num(&mut b, ":MEASurement:CH1:GAIN?").abs() <= 0.5);
+    assert!(num(&mut b, ":MEASurement:CH1:PHASe?").abs() <= 2.0);
+    assert!(num(&mut b, ":MEASurement:CH1:DELay?").abs() <= 1e-6);
+    assert_eq!(b.run(":MEAS:CH2:GAIN?"), b.run(":MEAS:CH1:GAIN?"), "the pair items do not depend on the channel node");
+    // CH2 half the amplitude, 90 degrees ahead: -6.02 dB, +90 deg, -25 us (a quarter of the 100 us period)
+    b.app.meas_last = [upd(16384, 0, None), upd(0, 8192, None)];
+    assert!((num(&mut b, ":MEAS:CH1:GAIN?") + 6.02).abs() <= 0.1);
+    assert!((num(&mut b, ":MEAS:CH1:PHAS?") - 90.0).abs() <= 1.0);
+    assert!((num(&mut b, ":MEAS:CH1:DEL?") + 25e-6).abs() <= 1e-6);
+    // a channel off: no value
+    setup.ch[1].on = false;
+    b.app.acq_setup = Some(setup);
+    assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.9e37");
+    // PULS duty 25 %: high 25 steps, low 75 steps of 1/256
+    let sums = |n: i64| Sums { sum: n * 256, count: 1 };
+    let t = TimingResult { rising: 2, first_rise: 0, last_rise: 25600, high: sums(25), low: sums(75), rise: sums(1), fall: sums(1) };
+    b.app.meas_last = [upd(16384, 0, Some(t)), None];
+    assert!((num(&mut b, ":MEAS:CH1:PDUTy?") - 25.0).abs() <= 1.0);
+    assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.9e37");
+    b.no_error();
+}
+
 /// `:FUNCtion FILE1..FILE8` select the file slots (Type ARB1..ARB8 = 16..23) and `:FUNCtion?` prints FILE<n>;
 /// the built-in arbs keep their names (the console's `GEN ARB<n>` = built-in arb n).
 #[test]

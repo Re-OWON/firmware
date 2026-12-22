@@ -356,14 +356,22 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
 
 /// `MEASurement:CH<C+1>:<item>?`, K = `measure::Kind::index` (the table below names the kind).
 fn meas_q<const C: usize, const K: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-    meas_query(C, K, i, call, out)
+    meas_query(K << 1 | C, i, call, out)
 }
 
 /// Shared body of every `meas_q` instance (24 tree nodes: one body in flash, the instances only pass C and K).
 #[inline(never)]
-fn meas_query(c: usize, k: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+fn meas_query(ck: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    // `ck` = kind index << 1 | channel (one constant per instance)
+    let (c, k) = (ck & 1, ck >> 1);
     call.params.done()?;
-    let v = i.meas()[c].as_ref().and_then(|u| measure::value(u, &i.meas_setup(), c, measure::Kind::ALL[k]));
+    let kind = measure::Kind::ALL[k];
+    // Gain / Phase / Delay: CH2 against CH1 whatever the channel node (readout_view: the same pair_value)
+    let setup = i.meas_setup();
+    let v = match kind.is_pair() {
+        true => measure::pair_value(i.meas(), &setup, [0, 1].map(|c| i.probe(c)), kind),
+        false => i.meas()[c].as_ref().and_then(|u| measure::value(u, &setup, c, kind)),
+    };
     match v {
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
@@ -376,6 +384,15 @@ fn meas_query(c: usize, k: usize, i: &mut Remote, call: &mut Call, out: &mut Res
     Ok(())
 }
 
+/// The keyword "GAIN" is cut from a 5-byte static: LLVM puts a 4-byte literal into the merged .rodata.cst4, which the linker
+/// script places in the fast-flash hot zone (+8 B hot end); a named static of app::scpi_tree goes to the cold block.
+static GAIN_KW: [u8; 5] = *b"GAIN\0";
+const GAIN: &str = match core::str::from_utf8(GAIN_KW.split_at(4).0) {
+    Ok(k) => k,
+    Err(_) => "",
+};
+
+// GAIN / PHASe / DELay are CH2 against CH1 under either channel node: both tables point at the C = 0 instance.
 macro_rules! meas_nodes {
     ($c:expr) => {
         [
@@ -391,11 +408,15 @@ macro_rules! meas_nodes {
             node!("PWIDth", None, Some(meas_q::<$c, { measure::Kind::PosWidth.index() }>)),
             node!("NWIDth", None, Some(meas_q::<$c, { measure::Kind::NegWidth.index() }>)),
             node!("RMS", None, Some(meas_q::<$c, { measure::Kind::Rms.index() }>)),
+            node!(GAIN, None, Some(meas_q::<0, { measure::Kind::Gain.index() }>)),
+            node!("PHASe", None, Some(meas_q::<0, { measure::Kind::Phase.index() }>)),
+            node!("DELay", None, Some(meas_q::<0, { measure::Kind::Delay.index() }>)),
+            node!("PDUTy", None, Some(meas_q::<$c, { measure::Kind::Duty.index() }>)),
         ]
     };
 }
-static MEAS_CH1: [Node<Instrument>; 12] = meas_nodes!(0);
-static MEAS_CH2: [Node<Instrument>; 12] = meas_nodes!(1);
+static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(0);
+static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(1);
 pub(super) static MEASUREMENT: [Node<Instrument>; 3] = [
     menu_flag!("DISPlay", MeasureOn, OFF_ON),
     branch!("CH1", &MEAS_CH1),
