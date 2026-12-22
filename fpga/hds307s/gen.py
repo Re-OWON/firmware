@@ -86,8 +86,10 @@ class Gen(wiring.Component):
         # ---- core -> dac: settings. The facade rows are static while the apply pulse crosses; `load` (registered: it
         # enables every settings register) takes all of them in one dac clock, so no step or level is ever a mix of an old
         # and a new word. The rule for the firmware: no write of a generator row until the load is done. The bus keeps it by
-        # itself: two writes are >= WRITE_GAP_MIN core clocks apart, the load is done PULSE_CLOCKS + 1 clocks after the command.
-        assert WRITE_GAP_MIN > PULSE_CLOCKS + 1, "a row written right after the apply command must miss the load"
+        # itself: two writes are >= WRITE_GAP_MIN core clocks apart, the load is done PULSE_CLOCKS + 1 clocks after the command,
+        # and at most 2 clocks later on the routed design, where a crossing path may use 2 dac periods
+        # (verify/chip/cross_bound.py): 8 clocks in all.
+        assert WRITE_GAP_MIN > PULSE_CLOCKS + 1 + 2, "a row written right after the apply command must miss the load"
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.dac += [load.eq(pulse_to(m, "gen_apply", self.cmd.cmd_gen_apply, "dac")),
                     trigger.eq(pulse_to(m, "gen_burst", self.cmd.cmd_gen_burst, "dac"))]

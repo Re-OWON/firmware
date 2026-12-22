@@ -276,8 +276,9 @@ def selftest(tmp):
     # process-cut D5 gen (gen_rows): synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback
     # = table point (phase >> 30) of the staircase (clean jumps: a segment plays its lower point, gen_core.py weight 0 at
     # jump position 7) through gen_stage; burst gate = phase held at 0 outside [start, start + N x P) (docs/42 §3)
-    def gen_case(tag, name, blocks, pts_fix=None, n_cut=0, gain_fix=None):
+    def gen_case(tag, name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None):
         text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3", name + ".lst")).read()
+        text = text_fix(text) if text_fix else text
         pts, bl = gen_list(text)
         if pts_fix:
             pts = [pts_fix(k, v) for k, v in enumerate(pts)]
@@ -330,6 +331,8 @@ def selftest(tmp):
     out.append(not gen_case("man_rep", "row_gen_manual", [mb[0], dict(starts=[70, 695]), mb[2]]))   # automatic repeat
     out.append(not gen_case("man_none", "row_gen_manual", [mb[0], dict(starts=[]), mb[2]]))         # command ignored
     out.append(not gen_case("man_early", "row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))  # burst untriggered
+    out.append(not gen_case("man_two", "row_gen_manual", mb,                                # two commands, one burst
+                            text_fix=lambda t: t.replace("W a9 0001\n", "W a9 0001\n" * 2, 1)))
     # LANE (NEXT-IMAGE D3a): merged record stream x(r) = ((r + bofs) // 2) % 256 (cosim ramp sh 0, b = a + bofs);
     # wrap (first sample after the drop) at r = 1536 - bofs = trigger element 768 (s0 slot 0) / 767 (s1 slot 1).
     # lane-aware readout: window from the trigger sample - 500 + 32; lane-blind: from the trigger element's first sample.

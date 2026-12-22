@@ -30,6 +30,15 @@ cdc.py	PulseSynchronizer(i_domain="sync", o_domain=domain)	PulseSynchronizer(i_d
 # the apply command leaves a burst running
 gen.py	gate_stop.eq(load)	gate_stop.eq(0)	quick	manual: the apply command stops
 
+# a burst command also starts an automatic burst
+gen_core.py	Mux(self.manual, self.trigger, tick)	Mux(self.manual, self.trigger, tick | self.trigger)	quick	auto: a burst command adds no burst
+
+# a burst command restarts the phase of plain playback
+gen.py	phase_clear.eq(load & self.wstream.data[0])	phase_clear.eq((load & self.wstream.data[0]) | trigger)	quick	plain: a burst command changes nothing
+
+# an apply command in the borrow clock of the period count lets the old period's burst start
+gen_core.py	per_next[32] & ~self.stop & ~stop_d	per_next[32] & ~stop_d	quick	apply in the borrow clock starts no burst
+
 # burst period one clock long
 gen_core.py	reload.eq(self.period - 1)	reload.eq(self.period)	quick	auto burst N=1 at 4 samples/cycle: period
 
@@ -38,6 +47,9 @@ gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & coun
 
 # a burst command stays pending: bursts without end
 gen.py	trigger.eq(pulse_to(	trigger.eq(trigger | pulse_to(	quick	manual: two commands in a row
+
+# the DAC register starts at code 0
+gen.py	Out(14, init=MID_SCALE_PINS)	Out(14)	quick	DAC code before the first DAC clock
 
 # the output is connected until the core clock runs
 iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1)	quick	gen_off pin before the first clock

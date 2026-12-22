@@ -31,9 +31,10 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   flip-flops, edge); in `dac` the registered pulse `load` takes all rows into the `live_*` registers in one clock. The
   rows themselves cross without a synchronizer: they stand still while the pulse crosses. So the generator never works
   with a mix of old and new words, also when a sweep moves the 40-bit phase step across a 16-bit word boundary.
-- **Apply rule: no write of a generator row from the apply command until the load is done.** The load is done at most 6
-  core clocks after the command (`PULSE_CLOCKS` + 1) at every phase between the two clocks. Two bus writes are at least
-  10 core clocks apart (`WRITE_GAP_MIN`), so the MCU keeps the rule without a wait; a row written right after the command
+- **Apply rule: no write of a generator row from the apply command until the load is done.** By design the load is done at
+  most 6 core clocks after the command (`PULSE_CLOCKS` + 1) at every phase between the two clocks. On the routed design it
+  is at most 8, because a crossing path may use 2 `dac` periods. Two bus writes are at least 10 core clocks apart
+  (`WRITE_GAP_MIN`), so the MCU keeps the rule without a wait; a row written right after the command
   belongs to the next apply. `gen.py` asserts the two numbers, a bench row tests the shortest distance, and
   `fpga/verify/chip/cross_bound.py` bounds the paths on the routed design.
 - **Phase.** An apply restarts the phase if bit 0 of the command word is 1. The hardware does not compare old and new
@@ -113,6 +114,8 @@ its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/
 
 ## 6. Known risks
 - The MCU sends no apply for an unchanged setting (§2): writing the same frequency again does not restart the phase.
+- **Raw console writes:** the firmware (`Applied`) does not see a generator row written over the raw console. The row takes
+  effect with the next 0xA8, and the firmware sends none for a setting that it believes unchanged.
 - **Passes stall:** save, MSC and arb-load passes are exempt from the pass-time targets. A running sweep / AM / FM stalls
   in them and resyncs afterwards, because the position is computed from elapsed time (a stall skips part of the sweep,
   it does not shift it). Update rate in between is the pass rate (about 0.3-1 kHz typical, 100 Hz at p99).
@@ -120,7 +123,7 @@ its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/
   steps and the envelope looks stepped. Near gain 0xFFFF the result clips at 0xFFFF (peak = set amplitude is the upper
   limit); the output stage saturates at 0 / 16383.
 - **Burst edges:** the output filter rings at the edges of a square or pulse burst. Physical, not a defect; the edge
-  itself is expected to be at most one carrier sample step (D11 observable, not yet measured).
+  itself is expected to be at most one carrier sample step (not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
   over the record; the generator frequency is only as exact as the position at the last write.
 - **Timing:** the dac-domain 40-bit add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);

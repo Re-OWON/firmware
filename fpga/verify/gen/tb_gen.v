@@ -13,6 +13,8 @@
 // Apply rows: a row without the command has no effect; a row written the shortest write distance after the command is not
 // taken; the command stops a running burst; with bit 0 of its word it restarts the phase, without it does not: a
 // frequency change mid-cycle and across a phase hi-word boundary plays every clock with the old or the new step only.
+// A burst command starts nothing in an automatic burst mode and in plain playback; an apply command around the clock in
+// which the period count runs out leaves no burst of the old period.
 // Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
 // inc = 2^(40-L)), then point 0.
 `timescale 1ns/1ps
@@ -165,13 +167,13 @@ module tb_gen;
     end
   endtask
 
-  // apply command at clock 500 of 1500 without a changed row, at `inc` table addresses per clock: kerr = clocks whose
+  // one command at clock 500 of 1500 without a changed row (burst = 0: apply, 1: burst), at `inc` table addresses per clock: kerr = clocks whose
   // index does not follow the last one, kidx0 = the index at the last such clock (-1 = none)
   integer kidx0;
-  task apply_run(input integer inc);
+  task apply_run(input integer inc, input burst);
     begin kerr = 0; kidx0 = -1; kknown = 0; kg = 0;
       for (i = 0; i < 1500; i = i + 1) begin
-        if (i == 500) -> apply_ev;
+        if (i == 500) begin if (burst) -> fire_ev; else -> apply_ev; end
         @(posedge dac_clk); kidx = idx_of(code); kg = kg + 1;
         if (kidx >= 0) begin
           if (kknown && (kidx - klast + 8192) % 8192 != (kg * inc) % 8192) begin kerr = kerr + 1; kidx0 = kidx; end
@@ -181,10 +183,38 @@ module tb_gen;
     end
   endtask
 
+  // Apply command close to the clock in which the period count runs out (automatic, N = 1, 4 samples per cycle, period
+  // PER): the command `d` DAC clocks after the first sample s0 of a burst. The clock in which it takes effect depends on the
+  // phase between the clocks, so it is measured at the next burst start s1. The apply restarts the period count: with the
+  // stop pulse `rel` clocks after the clock in which the count runs out, s1 = s0 + 2 PER + 1 + rel. For rel <= 1 the burst of
+  // the old period must not appear (later it has begun). edge_seen[rel + 3] = rel was reached, edge_err = samples of such bursts.
+  localparam PER = 100;
+  integer s0, s1, rel, stray, sweep, edge_err; reg [4:0] edge_seen;
+  task next_burst(output integer first);     // the first sample of the next burst that is not point 0; 9999 clocks at most
+    begin bwait = 0;
+      while (code != ramp_code(0, 2) && bwait < 9999) begin @(posedge dac_clk); bwait = bwait + 1; end
+      while (code == ramp_code(0, 2) && bwait < 9999) begin @(posedge dac_clk); bwait = bwait + 1; end
+      first = tclk;
+    end
+  endtask
+  task edge_run(input integer d);
+    begin next_burst(s0); stray = 0;
+      for (i = 1; i <= PER + PER / 2; i = i + 1) begin
+        if (i == d) -> apply_ev;
+        @(posedge dac_clk); if (i >= PER - 20) stray = stray + (code != ramp_code(0, 2));
+      end
+      next_burst(s1); rel = s1 - s0 - (2 * PER + 1);
+      if (rel >= -3 && rel <= 1) edge_seen[rel + 3] = 1;
+      if (rel <= 1 && stray != 0) begin
+        edge_err = edge_err + stray; $display("INFO apply %0d clocks after the borrow clock: %0d samples of a burst", rel, stray); end
+    end
+  endtask
+
   initial begin #40_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
     #1; check("gen_off pin before the first clock", gen_off, 1);
+    check("DAC code before the first DAC clock", dac, 14'h0800);   // mid code 0x2000: bit 13 = pin 11
     repeat (20) @(posedge clk);
     // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
     `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;
@@ -329,6 +359,19 @@ module tb_gen;
       $sformat(win_label, "auto burst N=%0d at %0d samples/cycle: period = %0d DAC clocks", n2, 1 << p, (n2 << p) + 300);
       check(win_label, mn, 0);
     end
+    // automatic: a burst command between two bursts starts nothing, the next burst comes one period after the last
+    `F_GEN_MODE = 4'h0; settle; settle;
+    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 1; `F_GEN_BURST_PERIOD = 304; settle; settle;
+    `F_GEN_MODE = 4'h1; settle;
+    burst_run(1, 2, 700, 20, -1); n = berr; bprev = bfirst;
+    -> fire_ev; burst_run(1, 2, 700, 250, -1);
+    check("auto: a burst command adds no burst", n + berr == 0 && bfirst - bprev == 304, 1);
+    // an apply command that takes effect 3 clocks before to 1 clock after the period count runs out
+    `F_GEN_BURST_PERIOD = PER; settle; edge_err = 0; edge_seen = 0;
+    for (sweep = 0; sweep < 6 && edge_seen != 5'h1F; sweep = sweep + 1)
+      for (kk = PER - 34; kk <= PER - 16; kk = kk + 1) edge_run(kk);
+    $display("INFO apply around the borrow clock: %0d sweeps, clocks reached %b", sweep, edge_seen);
+    check("apply in the borrow clock starts no burst", edge_err == 0 && edge_seen == 5'h1F, 1);
     // manual trigger: no burst without a command, one burst per command; count 0 = no burst
     `F_GEN_MODE = 4'h0; settle; settle;
     `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400; settle; settle;
@@ -367,9 +410,10 @@ module tb_gen;
     check("no restart bit: 31 -> 33 addresses/clock across the hi word: no restart, no mixed step", kerr, 0);
     keep_run(40'h01_1800_0000, 33, 35, 1234, 3000);
     check("no restart bit: 33 -> 35 addresses/clock mid-cycle: no restart, no mixed step", kerr, 0);
-    settle; apply_run(35); check("apply without the restart bit: the phase runs on", kerr, 0);
-    restart_bit = 1; settle; apply_run(35);
+    settle; apply_run(35, 0); check("apply without the restart bit: the phase runs on", kerr, 0);
+    restart_bit = 1; settle; apply_run(35, 0);
     check("apply with the restart bit: the phase restarts once (two clocks at point 0)", kerr == 2 && kidx0 == 0, 1);
+    `F_GEN_BURST_COUNT = 3; settle; apply_run(35, 1); check("plain: a burst command changes nothing", kerr, 0);
     // ---- additive noise on a constant table (code 8192 without noise). Level k: every code within
     // +-(510 >> (7 - k)) + 1 of 8192, the spread uses at least half of that, the mean stays within a quarter of it,
     // consecutive codes differ at most clocks (successive samples uncorrelated); level 0: every code exactly 8192
