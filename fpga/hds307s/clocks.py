@@ -6,6 +6,7 @@
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, ResetSignal, Signal
 from amaranth.hdl import signed
+from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 
 from .clock_table import GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
@@ -21,6 +22,14 @@ PS_GAP = 64                             # psclk clocks per phase step = 512 ns. 
 # that would cut the core clock while the registers of the core keep their state.
 PLL0_LOCKED = 1 << 16
 PLL0_START_MAX = 1 << 20
+
+
+# settings record of the top (clocks and pad layer) block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class TopSettings(data.Struct):
+    cap_phase: 9
+    sleep: 2
 
 
 class Clocks(Elaboratable):

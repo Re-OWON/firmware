@@ -36,6 +36,48 @@ def delay(m, value, clocks, name):
     return value
 
 
+# settings record of the trigger block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class TriggerSettings(data.Struct):
+    trig_source: 1
+    trig_slope: 1
+    trig_sweep: 2
+    trig_level_mode: 2
+    trig_hi_ch1: signed(8)
+    trig_lo_ch1: signed(8)
+    trig_hi_ch2: signed(8)
+    trig_lo_ch2: signed(8)
+    ch_enable: 2
+    trig_type: 4
+    trig_time: 32
+    trig_holdoff: 32
+    ser_pattern: 16
+    ser_mask: 16
+    ser_cfg: 11
+    ser_pattern_1: 16
+    ser_pattern_2: 16
+    ser_pattern_3: 16
+    ser_mask_1: 16
+    ser_mask_2: 16
+    ser_mask_3: 16
+    ser_cfg2: 11
+
+
+# status record of the trigger block (what it reports to the facade): the read fields in read order, then its
+# one-clock event pulses. regrecords.check_records compares it with the register table
+class TriggerStatus(data.Struct):
+    trig_wait: 2
+    trig_mean_ch1: signed(16)
+    trig_mean_ch2: signed(16)
+
+
+# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(TrigTypeRow, value) at the use
+class TrigTypeRow(data.Struct):
+    type: 3
+    cond: 1
+
+
 class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
     SETTLE = 2                          # a write acts from the beat that enters this many clocks after it
@@ -54,11 +96,11 @@ class Trigger(wiring.Component):
         super().__init__({
             "raw": In(RawStream),
             "trig": Out(TriggerPort),
-            "settings": In(settings_layout("trigger")),
+            "settings": In(TriggerSettings),
             "restart": In(1),                      # a trigger row was written; high in the first clock of its new value
             "cmd": In(Commands),
             "timebase": In(mean_bits),             # free-running clock count (top.py)
-            "status": Out(status_layout("trigger")),
+            "status": Out(TriggerStatus),
         })
 
     def elaborate(self, platform):
@@ -169,7 +211,7 @@ class Trigger(wiring.Component):
         For a rising slope the high zone is `active` and the low zone `idle`, for a falling slope the reverse; `on` =
         the hysteresis state is active. Returns the event, its sample, and the data line for the serial engine"""
         st = self.settings
-        kind = unpack(st.trig_type, "trig_type")
+        kind = data.View(TrigTypeRow, st.trig_type)
         shorter = kind.cond & ((kind.type == 1) | (kind.type == 4))
         limit = self._time_limit(m, shorter, delay(m, kind.type == 3, 2, "is_runt"))
         decoded = Cat((kind.type == 0) | (kind.type == 7), *(kind.type == t for t in range(1, 6)), shorter, st.trig_slope,
@@ -235,7 +277,7 @@ class Trigger(wiring.Component):
         st = self.settings
         clock_level = Signal()                       # hysteresis state of the clock line
         clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
-        serial_type = delay(m, unpack(st.trig_type, "trig_type").type == 6, 4, "is_serial")
+        serial_type = delay(m, data.View(TrigTypeRow, st.trig_type).type == 6, 4, "is_serial")
         m.submodules.serial = ser = SerialTrigger()
         longest = (1 << ser.PERIOD_BITS) - 1
         bit_time = Signal(ser.PERIOD_BITS)           # a longer time counts as the longest one

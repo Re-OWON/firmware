@@ -1,17 +1,14 @@
 # Shared interfaces of the FPGA blocks (spec: docs/31; a "§N" heading below = docs/31 section N).
 # Contents: the clock domain names, the stream / port signatures between blocks (sample streams, trigger, record slots,
-# sample store, write streams, read window, pad groups) and the register helpers that turn the register table into
-# block records: settings_layout (what the facade hands a block), status_layout + pack_words (what a block reports and
-# how the facade packs it into 16-bit read words). Used by every block module, top.py, facade.py and emit.py.
+# sample store, write streams, read window, pad groups) and the packed register rows two blocks both read. No register
+# table here: a block's settings and status records are typed structs in the block's own module; regrecords.py packs
+# the status into read words and checks every struct against the table. Used by every block module, top.py, facade.py and emit.py.
 # Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes `In(sig)` = the flipped
 # signature. No logic of its own; verified through the block verifications (fpga/verify/<blk>/).
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from . import regmap_v3
-
-# Block settings / status records and the commands come from the one register table (regmap_v3, interface v3, docs/46).
 
 # domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz
 DOMAINS = ("core", "dac", "lcd")
@@ -165,21 +162,34 @@ StoreRead = wiring.Signature({
 # (or able to take the next one) this many clocks later. The firmware's writes take 16 HCLK = 133 ns = 16 clocks, the
 # fastest write the console can select 12 HCLK = 100 ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
 WRITE_GAP_MIN = 10
-# 1-clock events: one per interface v3 S row, named like the row (regmap_v3.COMMANDS, in address order): cmd_arm 0x10,
+# 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
 # shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xEF
-# (stats latches its rows, docs/37); last field record_start (regmap_v3.APPLY_COMMAND, no S row of its own): one clock per
-# record-start bus write = the facade's apply event registered (regmap_v3.APPLY_EVENTS: any 0x10 write, run 0 -> 1, stop
-# release 1 -> 0); the recorder restarts on it
-Commands = data.StructLayout({name: 1 for name in regmap_v3.COMMAND_FIELDS})
-# write stream: the rows of regmap_v3.WSTREAM at their own v3 address (data words, pointers, gen_jump)
+# (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
+# the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
+# regrecords.check_records compares the fields with the register table
+class Commands(data.Struct):
+    cmd_arm: 1
+    cmd_run_hold: 1
+    cmd_force: 1
+    cmd_take: 1
+    cmd_release: 1
+    cmd_rewindow: 1
+    cmd_span_swap: 1
+    shot_strobe: 1
+    cmd_cap_phase: 1
+    cmd_stats_snap: 1
+    record_start: 1
+
+
+# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address
 WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 
 
-def stream_word(ws, row):
-    """1 in the clock `ws` (a WStream) carries a word of the write-stream row `row` (regmap_v3 row name)"""
-    return ws.valid & (ws.addr == regmap_v3.ADDR[row])
+def stream_word(ws, addr):
+    """1 in the clock `ws` (a WStream) carries a word of the write-stream row at v3 address `addr`"""
+    return ws.valid & (ws.addr == addr)
 
 
 def struct_cat(layout, **fields):
@@ -192,82 +202,22 @@ def struct_cat(layout, **fields):
     return Cat(*(fields[n] for n, _ in members))
 
 
-def settings_layout(block):
-    """settings record of a block = its native record (regmap_v3.NATIVE): one field per quantity, its width = the sum
-    of the widths of the register rows that carry it (native_sources), signed where its row is (native_signed)"""
-    rm = regmap_v3
-    sg = rm.native_signed(block)
-    return data.StructLayout({f: (signed if f in sg else unsigned)(sum(w for _, w in sl))
-                              for f, sl in rm.native_sources(block).items()})
+# packed W rows two blocks read (the other packed rows are in their block's module): the row is a settings field of the
+# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up, tiling the stored width;
+# regrecords.check_records compares them with the register table
+# peak row 0x23: the recorder reads the peak flag, the frontend all three
+class PeakRow(data.Struct):
+    peak: 1
+    hires_log2: 4
+    acq_lp: 3
 
 
-def row_fields(row):
-    """layout of a packed W row (regmap_v3 row name with `fields=`): one field per sub-field at its lsb, the same table
-    the MCU packers are generated from (regmap_v3.FIELDS), so the RTL slices no packed row by bit number"""
-    rm = regmap_v3
-    a = rm.ADDR[row]
-    return data.FlexibleLayout(rm.ROW[a].width, {f: data.Field(unsigned(w), lsb) for f, lsb, w in rm.FIELDS[a]})
-
-
-def unpack(value, row):
-    """`value` (a packed W row's bits: its settings record field or a copy of it) viewed through row_fields(row).
-    A view, no signal: settings_layout stays flat (a struct field of a record signal would add one named wire per
-    sub-field to the emitted Verilog), the sub-fields are plain slices of `value`"""
-    return data.View(row_fields(row), value)
-
-
-def _status_fields(block):
-    """(field, rows, lsb, width, signed) of a block in read order (first row, lsb)"""
-    return sorted(((f, rows, lsb, w, sg) for f, (blk, rows, lsb, w, sg) in regmap_v3.STATUS_FIELDS.items()
-                   if blk == block), key=lambda t: (min(t[1]), t[2]))
-
-
-def event_fields(block):
-    """1-bit event fields of a block's status record: its regmap_v3.EVENT_SOURCES signals (one-clock pulses, e.g.
-    recorder record_done); on no read row, pack_words skips them"""
-    return tuple(sig for b, sig in regmap_v3.EVENT_SOURCES.values() if b == block)
-
-
-def status_layout(block):
-    """status record of a block: one plain typed field per value it reports (regmap_v3.STATUS_FIELDS): full width,
-    signed where the value is signed, then one 1-bit field per event source (event_fields); register packing is the
-    facade's (pack_words)"""
-    fields = {f: (signed(w) if sg else unsigned(w)) for f, rows, lsb, w, sg in _status_fields(block)}
-    fields.update({f: unsigned(1) for f in event_fields(block)})
-    return data.StructLayout(fields)
-
-
-def read_groups(block):
-    """read rows of a block's status fields, grouped by the rows a value spans, in read order: [(rows low word first,
-    words)]"""
-    groups = []
-    for f, rows, lsb, w, sg in _status_fields(block):
-        if rows not in [g for g, n in groups]:
-            groups.append((rows, len(rows)))
-    return groups
-
-
-def pack_words(block, status):
-    """16-bit read words of a block's status record in MCU bit order: {v3 addr: Value}. Each group = its values
-    at their lsb, the topmost value sign-/zero-extended to the group width, split into the rows low word first"""
-    words = {}
-    for rows, n in read_groups(block):
-        vals = sorted((lsb, f, sg) for f, r, lsb, w, sg in _status_fields(block) if r == rows)
-        parts, pos = [], 0
-        for lsb, f, sg in vals:
-            if lsb > pos:
-                parts.append(C(0, lsb - pos))
-            v = getattr(status, f)
-            parts.append(v)
-            pos = lsb + len(Value.cast(v))
-        top = getattr(status, vals[-1][1])
-        fill = 16 * n - pos
-        if fill:
-            parts.append(Value.cast(top)[-1].replicate(fill) if vals[-1][2] else C(0, fill))
-        group = Cat(*parts)
-        for k, a in enumerate(rows):
-            words[a] = group[16 * k:16 * k + 16]
-    return words
+# fe_ch1 / fe_ch2 (0x41, 0x42): the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
+class FeRow(data.Struct):
+    coupling: 2
+    atten: 1
+    bw_limit: 1
+    gain: 3
 
 
 # ---- §7 read window (source = block) ------------------------------------------------------------------------------

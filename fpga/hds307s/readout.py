@@ -12,7 +12,7 @@
 # mask / base (iface.record_words); 0x54-0x56 seg_time = the recorder's timestamp at seg_sel.
 # Verification: fpga/verify/readout/.
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
@@ -24,6 +24,28 @@ FIFO_DEPTH = 1024
 RETRY = 64                                    # clocks between takes while nothing is takeable
 
 
+# settings record of the readout block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class ReadoutSettings(data.Struct):
+    win_start: 16
+    zip: 16
+    win_len: 16
+    run: 1
+    depth: 16
+    scan: 1
+    seg_sel: 4
+
+
+# status record of the readout block (what it reports to the facade): the read fields in read order, then its
+# one-clock event pulses. regrecords.check_records compares it with the register table
+class ReadoutStatus(data.Struct):
+    take_ready: 1
+    seg_time: 40
+    take_len: 16
+    take_short: 16
+
+
 class Readout(wiring.Component):
     def __init__(self, slots=SLOTS_MAX):
         self.slots = slots
@@ -32,9 +54,9 @@ class Readout(wiring.Component):
             "rd": Out(StoreRead),
             "fifo_ch1": Out(FifoRead),
             "fifo_ch2": Out(FifoRead),
-            "settings": In(settings_layout("readout")),
+            "settings": In(ReadoutSettings),
             "cmd": In(Commands),
-            "status": Out(status_layout("readout")),
+            "status": Out(ReadoutStatus),
         })
 
     def elaborate(self, platform):

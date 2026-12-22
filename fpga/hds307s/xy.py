@@ -9,7 +9,7 @@
 # xy_plane port.
 # Verification: fpga/verify/xy/.
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
@@ -25,6 +25,21 @@ Y_LAT = 7                           # emitted sample -> y / clip registered (s +
 DRAIN = 15                          # clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
 
 
+# settings record of the xy block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class XySettings(data.Struct):
+    xy_on: 1
+    xy_off_ch1: 16
+    xy_scale_ch1: 16
+    xy_pos_ch1: 16
+    xy_off_ch2: 16
+    xy_scale_ch2: 16
+    xy_pos_ch2: 16
+    scan: 1
+    ch_enable: 2
+
+
 class Xy(wiring.Component):
     def __init__(self, slots=SLOTS_MAX):
         self.slots = slots
@@ -32,7 +47,7 @@ class Xy(wiring.Component):
             "slot": Out(SlotPort),
             "rd": Out(StoreRead),
             "plane": Out(XyPlane),
-            "settings": In(settings_layout("xy")),
+            "settings": In(XySettings),
         })
 
     def elaborate(self, platform):

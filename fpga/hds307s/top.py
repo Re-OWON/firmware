@@ -14,6 +14,7 @@ from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out, connect
 
 from .iface import *
+from .clocks import TopSettings
 from .frontend import FrontEnd
 from .trigger import Trigger
 from .recorder import Recorder
@@ -71,7 +72,7 @@ class Top(wiring.Component):
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
                           # (cap_phase, sleep), gen_on (bit 0)
-                          "cmd": Out(Commands), "top_settings": Out(settings_layout("top")), "gen_on": Out(1),
+                          "cmd": Out(Commands), "top_settings": Out(TopSettings), "gen_on": Out(1),
                           # shared core timebase: free-running core clock count since power-up, counted here (trigger,
                           # stats); out to the unit test bank, which reads it as its `core` clock row (testbank.py)
                           "timebase": Out(TIME_BITS)})

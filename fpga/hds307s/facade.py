@@ -4,7 +4,7 @@
 # changes on the same clock edge.
 # A read: one address register, sampled every clock and taken at the start of the read strobe; two mux levels; the word is
 # held until the next read. FIFO rows pop at the end of their read.
-# The rows come from regmap_v3 (docs/46, the one register table), the bit packing from iface.pack_words.
+# The rows come from regmap_v3 (docs/46, the one register table), the bit packing from regrecords.pack_words.
 # One clock domain (sync = `core` in top.py). Register window: the whole bus. Verification: fpga/verify/facade/.
 from functools import reduce
 from operator import or_
@@ -15,6 +15,7 @@ from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3 as rm
 from .iface import *
+from .regrecords import SETTINGS, STATUS, check_records, pack_words
 from .eg4 import keep_reg
 
 FIFO_OF = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
@@ -31,6 +32,7 @@ class Facade(wiring.Component):
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of the per-block ports
         (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
+        check_records()
         self.caps, self.build = caps, build
         # the blocks with a settings port / a status port here = the register table's sinks (regmap_v3 SETTINGS_SINKS,
         # STATUS_SOURCES; "top" = the settings of the clocks: capture phase, clocks.py)
@@ -45,11 +47,9 @@ class Facade(wiring.Component):
         q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
         assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
         self.fifo_addrs = {a: f for a, f in q_rows.items() if a in self.present}
-        assert tuple(Commands.members) == rm.COMMAND_FIELDS, \
-            "Commands = regmap_v3.COMMAND_FIELDS (S rows + the apply event record_start)"
         ports = {"exmc": In(Exmc), "cmd": Out(Commands), "wstream": Out(WStream)}
-        ports.update({"%s_settings" % b: Out(settings_layout(b)) for b in self.settings_blocks})
-        ports.update({"%s_status" % b: In(status_layout(b)) for b in self.status_blocks})
+        ports.update({"%s_settings" % b: Out(SETTINGS[b]) for b in self.settings_blocks})
+        ports.update({"%s_status" % b: In(STATUS[b]) for b in self.status_blocks})
         ports.update({f: In(FifoRead) for f in FIFO_SOURCES})
         ports["trigger_restart"] = Out(1)            # a trigger row was written: high in the first clock of its new value
         super().__init__(ports)

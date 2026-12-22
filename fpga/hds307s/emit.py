@@ -15,13 +15,13 @@ from amaranth.hdl import Cat, Module
 from amaranth.lib import wiring
 from amaranth.lib.wiring import Out
 
-from .iface import pack_words, event_fields
+from .regrecords import pack_words, event_fields, check_records
 
 
 class Packed(wiring.Component):
     """a block with its status record replaced by the packed read words (pack_words, 16 bits per readable
     address in address order = the facade's view), so block tbs check the register formats; each event field of the
-    record (iface.event_fields: one-clock pulses on no read row) is an Out(1) port of its name"""
+    record (regrecords.event_fields: one-clock pulses on no read row) is an Out(1) port of its name"""
     def __init__(self, blk, dut):
         self.blk, self.dut = blk, dut
         self.n = len(pack_words(blk, dut.status))
@@ -100,6 +100,7 @@ if __name__ == "__main__":
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)
         params["spec"] = image_spec(os.environ)
+    check_records()                      # every block record struct = the register table (a row edit without its struct edit cannot emit)
     cls = classes()[blk](**params)
     if blk not in ("top", "chip") and "status" in cls.signature.members:
         cls = Packed(blk, cls)   # register owner name = block name

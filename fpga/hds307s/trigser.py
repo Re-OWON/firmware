@@ -35,14 +35,32 @@
 # clock behind the per-bit register mis_vec) and is current again at the next sample; bits 0..14 stay comb as in v1.
 # Clock domain: core. Owner: trigger.py (one OR term into `edge`).
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .eg4 import down_counter, keep_reg
-from .iface import row_fields, unpack
 
-CFG_BITS = row_fields("ser_cfg").size     # the ser_cfg row (regmap_v3.SER_CFG_FIELDS)
-CFG2_BITS = row_fields("ser_cfg2").size   # the ser_cfg2 row (regmap_v3.SER_CFG2_FIELDS)
+
+
+# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SerCfgRow, value) at the use
+class SerCfgRow(data.Struct):
+    n_minus_1: 4
+    mode: 2
+    spi_falling: 1
+    idle: 4
+
+
+# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SerCfg2Row, value) at the use
+class SerCfg2Row(data.Struct):
+    n_minus_1_hi: 2
+    destuff: 1
+    seg: 6
+    resync: 1
+    slide: 1
+
+
+CFG_BITS = SerCfgRow.as_shape().size       # the ser_cfg row
+CFG2_BITS = SerCfg2Row.as_shape().size    # the ser_cfg2 row
 
 
 class SerialTrigger(wiring.Component):
@@ -87,8 +105,8 @@ class SerialTrigger(wiring.Component):
         t_step, t_half = Signal(w, name="ser_t_step"), Signal(w, name="ser_t_half")
         m.d.sync += [t_step.eq(t_ext - 2),
                      t_half.eq(h_ext - 2)]
-        cfg2_f = unpack(cfg2, "ser_cfg2")                    # regmap_v3.SER_CFG2_FIELDS (ser_cfg: decodes below)
-        rec_f, rec2_f = unpack(self.cfg, "ser_cfg"), unpack(self.cfg2, "ser_cfg2")   # the record (= the copies' D)
+        cfg2_f = data.View(SerCfg2Row, cfg2)      # ser_cfg: decodes below
+        rec_f, rec2_f = data.View(SerCfgRow, self.cfg), data.View(SerCfg2Row, self.cfg2)   # the record (= the copies' D)
         # ---- decodes of the record and the inputs as registers (NI10-SERLAST, review ni10-pnr3 F2 (b)) -------------
         # Built like idle_ok below: each D = the decode of what the cfg copies (D = the record) and the registered
         # inputs (D = the ports) show next clock, so each register equals the old comb decode of the copies / inputs in

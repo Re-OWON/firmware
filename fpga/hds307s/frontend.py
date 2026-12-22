@@ -7,7 +7,7 @@
 # Three parts: gain and offset (sample_path), the acquisition low-pass (lowpass.py; before the trigger tap and the element
 # former, so trigger and record see the same samples), and high resolution (high_resolution; only the stored samples).
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
@@ -35,13 +35,36 @@ SUM_BITS = MEAN_LSB + 8
 HALF_CODE = 1 << 14
 
 
+# settings record of the frontend block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class FrontendSettings(data.Struct):
+    sample_div: 32
+    interleave: 1
+    peak: 8
+    fe_ch1: 7
+    fe_ch2: 7
+    adc_ofs_a: signed(8)
+    adc_ofs_b: signed(8)
+    over_thr_a: signed(10)
+    over_thr_b: signed(10)
+    under_thr_a: signed(10)
+    under_thr_b: signed(10)
+    clamp_vals_a: 16
+    clamp_vals_b: 16
+    gain_a: signed(12)
+    gain_b: signed(12)
+    gnd_pos_a: signed(8)
+    gnd_pos_b: signed(8)
+
+
 class FrontEnd(wiring.Component):
     def __init__(self):
         super().__init__({
             "adc": In(AdcIn),
             "rec": Out(RecStream),
             "raw": Out(RawStream),
-            "settings": In(settings_layout("frontend")),
+            "settings": In(FrontendSettings),
             # no status port: the register table has no frontend read row nor event (regmap_v3 STATUS_FIELDS,
             # EVENT_SOURCES)
         })
@@ -82,7 +105,7 @@ class FrontEnd(wiring.Component):
         gnd_sel, gnd_value = Signal(name=f"gnd_sel_{g}"), Signal(signed(8), name=f"gnd_value_{g}")
         sample_d = Signal(signed(8), name=f"sample_d_{g}")               # = the saturation register
         m.d.sync += [
-            gnd_sel.eq(unpack(st[r_fe], r_fe).coupling == COUPLING_GND),
+            gnd_sel.eq(data.View(FeRow, st[r_fe]).coupling == COUPLING_GND),
             gnd_value.eq(st[r_pos]),
             scaled.eq(product[10:20].as_signed() + product[9]),
             sample_d.eq(Mux(gnd_sel, gnd_value, Mux(fits, scaled[0:8], Mux(scaled[9], -128, 127)))),
@@ -119,7 +142,7 @@ class FrontEnd(wiring.Component):
         m = Module()
         st = self.settings
         sample_d = {g: self.sample_path(m, g) for g in GROUPS}
-        peak_row = unpack(st.peak, "peak")           # row 0x23: peak, hires_log2, acq_lp
+        peak_row = data.View(PeakRow, st.peak)           # row 0x23: peak, hires_log2, acq_lp
         m.submodules.lowpass = lowpass = LowPass()
         m.d.comb += [
             lowpass.log2_samples.eq(peak_row.acq_lp),

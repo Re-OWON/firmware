@@ -4,7 +4,7 @@
 gen.v	14'h30d3	14'h30d2	main	band ref duty
 
 # gen_ptr does not restart the upload
-gen.py	restart_ev = stream_word(self.wstream, "gen_ptr")	restart_ev = C(0, 1)	main	last segment point 1023 -> point 0
+gen.py	restart_ev = stream_word(self.wstream, ADDR["gen_ptr"])	restart_ev = C(0, 1)	main	last segment point 1023 -> point 0
 
 # gen_jump ignored
 gen.v	re:^(    jump_s3 <= ).*;$	\g<1>1'h0;	main	jumps: clean step at position 7

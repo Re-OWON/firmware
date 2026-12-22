@@ -4,9 +4,9 @@
 # Pad instance names are the stock pad sites. The chip reads an open primitive input as 1, so every one is driven.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, IOBufferInstance, Instance, Module, Mux
 from amaranth.hdl import Signal
+from amaranth.lib import data
 from amaranth.lib.cdc import FFSynchronizer
 
-from .iface import unpack
 from .multiboot import MultibootTrigger
 from . import regmap_v3
 
@@ -53,6 +53,12 @@ PAD_OF_BIT = list(range(16))
 PAD_OF_BIT[13], PAD_OF_BIT[14] = 14, 13  # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/09)
 
 
+# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SleepRow, value) at the use
+class SleepRow(data.Struct):
+    sleep_adc: 1
+    sleep_dac: 1
+
+
 class Pads(Elaboratable):
     def __init__(self, pins, core, clk):
         self.pins = pins                                 # chip pin name -> Signal (in / out) or IOPort (bus data)
@@ -95,7 +101,7 @@ class Pads(Elaboratable):
 
         # sleep (settings row 0xB9, power-up 0 = awake): each bit synchronised into the clock of the pads it holds low
         # (adcpad / dacpad never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
-        sleep = unpack(core.top_settings.sleep, "sleep")
+        sleep = data.View(SleepRow, core.top_settings.sleep)
         adc_asleep, dac_asleep = Signal(name="adc_asleep"), Signal(name="dac_asleep")
         m.submodules.adc_sleep_sync = FFSynchronizer(sleep.sleep_adc, adc_asleep, o_domain="adcpad")
         m.submodules.dac_sleep_sync = FFSynchronizer(sleep.sleep_dac, dac_asleep, o_domain="dacpad")

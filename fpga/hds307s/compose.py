@@ -80,6 +80,34 @@ def within(x, bounds):
     return (x >= bounds[0]) & (x <= bounds[1])
 
 
+# settings record of the compose block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class ComposeSettings(data.Struct):
+    ref_show: 4
+    ref_first_0: 9
+    ref_last_0: 9
+    ref_first_1: 9
+    ref_last_1: 9
+    ref_first_2: 9
+    ref_last_2: 9
+    ref_first_3: 9
+    ref_last_3: 9
+    grid_solid: 1
+    progress: 8
+    shot_start: 32
+    shot_enable: 16
+
+
+# status record of the compose block (what it reports to the facade): the read fields in read order, then its
+# one-clock event pulses. regrecords.check_records compares it with the register table
+class ComposeStatus(data.Struct):
+    span_pending: 1
+    shot_ready: 1
+    span_swap: 1
+    stream_overrun: 1
+
+
 class Compose(wiring.Component):
     def __init__(self, shotbuf=True, span3=True):
         """span3: build the third trace span lane (caps span3, span_ptr lane 2: drawn under CH2, over REF, in palette_10;
@@ -93,9 +121,9 @@ class Compose(wiring.Component):
             "wstream": In(WStream),
             "shot": Out(FifoRead),
             "lcd": Out(Lcd),
-            "settings": In(settings_layout("compose")),
+            "settings": In(ComposeSettings),
             "cmd": In(Commands),
-            "status": Out(status_layout("compose")),
+            "status": Out(ComposeStatus),
         })
 
     def elaborate(self, platform):
@@ -166,14 +194,14 @@ class Compose(wiring.Component):
         ovl_busy = Signal()
         ovl_ptr_new = Signal()                                   # the clock after an overlay_ptr word
         m.d.comb += [ovl_w.en.eq(ovl_busy), ovl_w.addr.eq(ovl_addr), ovl_w.data.eq(ovl_word.word_select(ovl_nibble, 4))]
-        m.d.sync += ovl_ptr_new.eq(stream_word(ws, "overlay_ptr"))
+        m.d.sync += ovl_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]))
         with m.If(ovl_busy):
             m.d.sync += [ovl_addr.eq(Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)), ovl_nibble.eq(ovl_nibble + 1)]
             with m.If(ovl_nibble == 3):
                 m.d.sync += ovl_busy.eq(0)
-        with m.If(stream_word(ws, "overlay_data")):
+        with m.If(stream_word(ws, regmap_v3.ADDR["overlay_data"])):
             m.d.sync += [ovl_word.eq(ws.data), ovl_nibble.eq(0), ovl_busy.eq(1)]
-        with m.Elif(stream_word(ws, "overlay_ptr")):
+        with m.Elif(stream_word(ws, regmap_v3.ADDR["overlay_ptr"])):
             m.d.sync += [ovl_addr.eq(Cat(C(0, 2), ws.data[:15])), ovl_busy.eq(0)]
 
         # live spans (docs/46 rows 0x68-0x6A): span_ptr = {lane [10:9], column [8:0]}; each span_data word {top, bottom} goes
@@ -185,15 +213,15 @@ class Compose(wiring.Component):
         span_col = Signal(9)
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
         span_ptr_new = Signal()                                  # the clock after a span_ptr word
-        span_word = stream_word(ws, "span_data")
-        m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, "span_ptr"))]
+        span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
+        m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"]))]
         if self.span3:
             next_lane = Mux(span_lane[1], 0, span_lane + 1)      # 0 -> 1 -> 2 -> 0, 3 -> 0
             lane_absent = span_lane == 3
         else:
             next_lane = Mux(span_lane == 0, 1, 0)                # 0 -> 1 -> 0, 2 and 3 -> 0
             lane_absent = span_lane[1]
-        with m.If(stream_word(ws, "span_ptr")):
+        with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
             m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:11])]
         with m.Elif(span_word & span_col_last):
             m.d.sync += [span_col.eq(0), span_lane.eq(next_lane)]
@@ -233,9 +261,9 @@ class Compose(wiring.Component):
         ref_ge_new = Signal()
         ref_slot = Signal(2)
         ref_col = Signal(9)
-        ref_write = stream_word(ws, "ref_data")
+        ref_write = stream_word(ws, regmap_v3.ADDR["ref_data"])
         m.d.sync += [ref_lin_new.eq(0), ref_ge_new.eq(ref_lin_new)]
-        with m.If(stream_word(ws, "ref_ptr")):
+        with m.If(stream_word(ws, regmap_v3.ADDR["ref_ptr"])):
             m.d.sync += [ref_lin.eq(ws.data[:11]), ref_lin_new.eq(1)]
         with m.If(ref_lin_new):
             m.d.sync += ref_ge.eq(Cat(*(ref_lin >= REF_COLS * k for k in range(1, REF_SLOTS))))

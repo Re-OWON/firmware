@@ -12,6 +12,7 @@ from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
+from .regmap_v3 import ADDR
 from .eg4 import mult18, pwm
 from .cdc import handover_words, event_to
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
@@ -22,13 +23,38 @@ BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < 
 PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carrying code bit k (gen_core, pad order)
 
 
+# settings record of the gen block (what the facade hands it; table rows docs/46): one field per quantity,
+# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
+# the emit when a name, width, sign or the order differs from the register table
+class GenSettings(data.Struct):
+    gen_on: 1
+    gen_output: 1
+    gen_band_word: 16
+    gen_band_ref: 16
+    gen_phase: 40
+    gen_gain: 16
+    gen_offset: signed(14)
+    gen_mode: 7
+    gen_burst_count: 16
+    gen_burst_period: 32
+
+
+# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(GenModeRow, value) at the use
+class GenModeRow(data.Struct):
+    burst: 1
+    manual: 1
+    keep: 1
+    trig: 1
+    noise_lvl: 3
+
+
 class Gen(wiring.Component):
     def __init__(self):
         super().__init__({
             "wstream": In(WStream),
             "dac": Out(14),                  # DAC code in pin order, rising edge (DDR pad in pads.py)
             "pins": Out(GenPins),
-            "settings": In(settings_layout("gen")),
+            "settings": In(GenSettings),
         })
 
     def elaborate(self, platform):
@@ -45,9 +71,9 @@ class Gen(wiring.Component):
         # its jump word latched in core, stable until the next write, >= WRITE_GAP_MIN clocks later)
         assert WRITE_GAP_MIN >= 4, "event_to: events >= 4 clocks apart"
         sample_word, point_jump, jump_latch = Signal(14, name="sample_word"), Signal(4, name="point_jump"), Signal(4, name="jump_latch")
-        restart_ev = stream_word(self.wstream, "gen_ptr")
-        sample_ev = stream_word(self.wstream, "gen_data")
-        jump_ev = stream_word(self.wstream, "gen_jump")
+        restart_ev = stream_word(self.wstream, ADDR["gen_ptr"])
+        sample_ev = stream_word(self.wstream, ADDR["gen_data"])
+        jump_ev = stream_word(self.wstream, ADDR["gen_jump"])
         with m.If(sample_ev):
             m.d.sync += [sample_word.eq(self.wstream.data[:14]), point_jump.eq(jump_latch), jump_latch.eq(0)]
         with m.Elif(jump_ev):
@@ -69,7 +95,7 @@ class Gen(wiring.Component):
                    "gain": st.gen_gain, "offset": st.gen_offset, "burst_count": st.gen_burst_count,
                    "period_lo": st.gen_burst_period[:16], "period_hi": st.gen_burst_period[16:]}   # hand-over order
         index_of = {name: i for i, name in enumerate(word_of)}
-        toggle_bit = word2_layout["mode"].offset + row_fields("gen_mode")["trig"].offset   # gen_mode trig (toggle) in word 2
+        toggle_bit = word2_layout["mode"].offset + GenModeRow.as_shape()["trig"].offset   # gen_mode trig (toggle) in word 2
         dac_set, word_changed = handover_words(m, list(word_of.values()), "dac", change_pulse=True,
                                                change_mask={index_of["word2"]: 0xFFFF & ~(1 << toggle_bit)}, taps=taps)   # all 16 copy bits but the toggle
         with m.If(taps["first"]):
@@ -79,7 +105,7 @@ class Gen(wiring.Component):
         s_mode, s_gen_on = word2.mode, word2.on
         s_gain, s_offset = w("gain"), w("offset")[:len(st.gen_offset)]
         s_count, s_period = w("burst_count"), Cat(w("period_lo"), w("period_hi"))
-        mode_f = unpack(s_mode, "gen_mode")      # regmap_v3.GEN_MODE_FIELDS
+        mode_f = data.View(GenModeRow, s_mode)
         s_burst, s_manual, s_keep, s_toggle = mode_f.burst, mode_f.manual, mode_f.keep, mode_f.trig
         # live step: loaded the clock after word 2's copy write (words 0-1 arrived before it in this refresh); a changed
         # phase word 0 / 1 marks the step `phase_dirty`, its settings change counts at the load (never a mixed step)

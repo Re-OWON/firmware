@@ -5,7 +5,7 @@
 # 0xF4-0xF7 / 0xFC-0xFF of interface v3 (docs/46 §4): rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock; reads have no side
 # effect). Verification: fpga/verify/stats/.
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
@@ -16,6 +16,15 @@ EVENT_BITS, TICKS_BITS = 26, 27               # counter widths (FW reads the `ev
 # levels hold down to a period of 16 ticks (1.86 Hz), where the `ticks` counter stops as well (2^26 clocks)
 LEVEL_TICKS = 8
 MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
+
+
+# status record of the stats block (what it reports to the facade): the read fields in read order, then its
+# one-clock event pulses. regrecords.check_records compares it with the register table
+class StatsStatus(data.Struct):
+    events_ch1: 26
+    ticks_ch1: 27
+    events_ch2: 26
+    ticks_ch2: 27
 
 
 class ChannelStats:
@@ -135,7 +144,7 @@ class Stats(wiring.Component):
             "raw": In(RawStream),
             "timebase": In(TICK_BITS),             # shared timebase: free-running count since power-up (Top.timebase, counted in top.py)
             "cmd": In(Commands),                   # cmd_stats_snap: latch the read rows (docs/46 0xEF)
-            "status": Out(status_layout("stats")),
+            "status": Out(StatsStatus),
         })
 
     def elaborate(self, platform):
