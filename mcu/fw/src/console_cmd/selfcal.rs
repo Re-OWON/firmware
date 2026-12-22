@@ -75,7 +75,9 @@ pub(super) fn console_selfcal(
         #[cfg(feature = "debug-deep")]
         SelfcalCmd::PhaseLog(page) => phase_log_reply(&acq.acquire, page),
         SelfcalCmd::PhaseSet(p) => {
-            acq.acquire.engine.set_phase(&mut hw.fpga, p);
+            if acquire::scope_image(&mut hw.fpga) {
+                acq.acquire.engine.set_phase(&mut hw.fpga, p);
+            }
             phase_reply(&acq.acquire)
         }
         SelfcalCmd::PhaseScan => {

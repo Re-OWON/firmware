@@ -64,6 +64,7 @@ impl Acquire {
         match self.fw.gen_live {
             Some(g) => self.retune_gen(fpga, &g).ok().map(|r| r.band_ref),
             None => {
+                scope_check(&mut *fpga).ok()?;
                 let r = self.master()?.gen_off.band_ref;
                 gen::set_band_ref(fpga, r);
                 Some(r)
