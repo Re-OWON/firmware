@@ -123,10 +123,8 @@ is an interface change. The fault injections match exact source lines
 
 One rule (docs/46 §1): a row with a caps name exists only with its caps bit (`regmap_v3.ROW_CAPS` / `TEST_ROWS`,
 `regmap_v3.image_caps`); absent rows read 0, ignore writes and their logic is not built.
-- product image (default): every block except the legacy ones, no debug row; caps 0x0030 = XY block + trigger types.
-- test-flag image (`HDS_TEST_FLAG=1`): the product + the debug rows: unit test bank page 1 0x91-0x9F, screenshot
-  read-back 0xA0-0xA5, BW-2 registers 0xA6-0xA8; caps 0x9C30.
-- reduced image (`HDS_REDUCED=1`, the on-device unit test image): host facade, board pins, generator and LCD compose
-  only (the data path is left out, its registers read 0) plus every debug row, the unit test TDC rows 0xB0-0xB8 (caps
-  unit_bank) and the pull probe; caps 0x1F20.
+- product image (default): every block, with the screenshot read-back 0xA0-0xA5, without test rows; caps 0x68FF.
+- test-flag image (`HDS_TEST_FLAG=1`): the product + unit test bank page 1 (0x91-0x9F) and the test bit; caps 0xF8FF.
+- unit image (`HDS_REDUCED=1`, the on-device unit test image): the product + unit test bank page 1, the unit test TDC
+  rows 0xB0-0xB8 (caps unit_bank) and the pull probe 0xD0-0xD9; caps 0x7BFF.
 - `HDS_BUILD=<hex>` = the build word (register 0x06); `fpga/verify/chip/pnr.sh` refuses an unset one.
