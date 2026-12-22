@@ -219,7 +219,8 @@ ring is `newest`, except in a held sequence with another `seg_sel`. There no FIN
 before a restart clears it, so the manager does not compare the ring with `newest`. A LIVE grant leaves `fresh` as it is.
 
 **START.** Only if `run` = 1, no stop request, `hold` = 0 and the writer is idle.
-- Next ring of a running sequence: always allowed.
+- Next ring of a running sequence: waits while a reader owns this ring. That happens only if the reader took it as LIVE and
+  a change of `fmt` then ended the record without a result, so the sequence has to write the same ring again.
 - Same layout: the ring that is not `newest`; if a reader owns it, the `newest` ring; if both are owned, wait.
 - New layout, a new sequence, or a deep record after a deep record: only while no ring is owned that the new record
   would overwrite. For a new layout or a sequence that means: no ring is owned at all.
@@ -732,6 +733,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | NEXT against hold, run 1 -> 0 | the same with run 1 -> 0 |
 | NEXT against hold, `want` while held | `want` rises while held, the newest record was read before: granted at once |
 | NEXT against hold, sequence | held sequence: ring `sel`; `sel >= count` waits until `sel` is changed |
+| LIVE in a sequence | each reader takes the ring in flight as LIVE, then `fmt` changes: the ring is written again only after the release. If the record finishes instead, the next ring begins at once |
 | live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
 | live check, APPLY | the same with `want` falling in the clock of APPLY |
 | stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |

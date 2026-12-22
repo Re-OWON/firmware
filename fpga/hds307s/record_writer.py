@@ -9,7 +9,7 @@ from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
 from .frontend import SETTLE_CLOCKS
-from .iface import FMT_PEAK, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
+from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
 from .trigger import Trigger
 
 TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
@@ -102,26 +102,37 @@ class RecordWriter(wiring.Component):
         # ---- trigger against the stream --------------------------------------------------------------------------------
         # `behind` = newest element - trigger element. The trigger block keeps it in a range of a few elements and `idx`
         # rises by 1, so the low bits of both are enough. A `post` that is not larger has its last element in the ring
-        # already. This compare of three bits keeps the long subtraction `post - behind` out of the path to `ended`.
+        # already: this compare of three bits ends the record at the event, a compare with `end_idx` would come too late.
+        newest_idx = Signal(IDX_BITS)   # of the newest element written
         behind = Signal(range(-TRIG_AHEAD, TRIG_LATENCY + 1))
         ahead = behind[-1]
         size = len(behind) - 1
         post = Signal(POS_BITS)
         ends_at_event = Signal()
         m.d.comb += [
-            behind.eq(Mux(valid, elem.idx, self.trace.last)[:len(behind)] - trig.idx[:len(behind)]),
+            behind.eq(Mux(valid, elem.idx, newest_idx)[:len(behind)] - trig.idx[:len(behind)]),
             ends_at_event.eq(~ahead & (post[size:] == 0) & (post[:size] <= behind[:size])),
         ]
 
-        # ---- elements that are missing: before ARMED for the arming, after the event for the end -----------------------
+        # ---- elements that are missing before the trigger may be armed; counts for FILL only ---------------------------
         missing = Signal(POS_BITS + 1)
         last_missing = missing == 1
         with m.If(control.start):
             m.d.sync += [post.eq(self.lengths.post), missing.eq(self.lengths.pre + TRIG_LATENCY)]
-        with m.Elif(event):
-            m.d.sync += missing.eq(post - behind)
         with m.Elif(take):
             m.d.sync += missing.eq(missing - 1)
+
+        # ---- the last element, trig.idx + post -------------------------------------------------------------------------
+        # In POST it is still to come: an event that is not ahead of it, the element of its own clock included, has
+        # `ends_at_event`. `idx` rises by 1, so the first equal one is the last element of the record:
+        #   post = 0             POST only if the trigger element is ahead; then the trigger element ends the record
+        #   event ahead          up to post + TRIG_AHEAD elements are missing, 1 at least
+        #   wrap of idx (2^17)   both sides wrap at 2^16, which divides it. No more than 2^15 elements are missing, so 16
+        #                        bits do not match too early
+        end_idx = Signal(POS_BITS + 1)
+        at_end = elem.idx[:len(end_idx)] == end_idx
+        with m.If(event):
+            m.d.sync += end_idx.eq(trig.idx + post)
 
         # ---- account of the ring ---------------------------------------------------------------------------------------
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
@@ -131,7 +142,7 @@ class RecordWriter(wiring.Component):
         with m.If(control.start):
             m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0)]
         with m.If(take):
-            m.d.sync += [extent.fmt.eq(elem.fmt), self.trace.last.eq(elem.idx)]
+            m.d.sync += [extent.fmt.eq(elem.fmt), newest_idx.eq(elem.idx)]
             with m.If(waiting):
                 m.d.sync += extent.start.eq(position)
             with m.If(full):                                            # the oldest element was overwritten
@@ -165,7 +176,7 @@ class RecordWriter(wiring.Component):
                 with m.If(event):
                     m.d.sync += state.eq(Mux(ends_at_event, State.ENDED, State.POST))
             with m.Case(State.POST):
-                with m.If(take & last_missing):
+                with m.If(take & at_end):
                     m.d.sync += state.eq(State.ENDED)
             with m.Case(State.ENDED):
                 with m.If(control.finish):
@@ -184,5 +195,6 @@ class RecordWriter(wiring.Component):
             progress.ended.eq(state == State.ENDED),
             progress.extent.eq(extent),
             progress.extent.lane.eq(extent.lane & extent.triggered),
+            self.trace.last.eq(newest_idx),
         ]
         return m

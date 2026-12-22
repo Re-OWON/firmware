@@ -2,6 +2,8 @@
 
 # a claimed slot is never written: a START takes the older ring also while a reader has it
 slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	vectors start
+# a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE
+slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	vectors start
 # release and take in one clock: a reader is answered while its last ring still counts as owned
 slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	vectors host_done
 # live check: `want` is not looked at again in APPLY
@@ -19,7 +21,7 @@ slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	vectors stopped
 # an unread deep record is not overwritten
 slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	vectors start
 # the newest record is overwritten: `fresh` stays set and the host gets the older ring
-slot_manager.py	m.If(op_new_layout | (op_ring[0] == newest[0]))	m.If(op_new_layout)	main	newest gone
+slot_manager.py	m.If(op_new_layout | (op_start_ring[0] == newest[0]))	m.If(op_new_layout)	main	newest gone
 # sequence count at the table: the ring in flight counts as finished
 segment_table.py	self.seg_sel >= self.seg_count	self.seg_sel > self.seg_count	main	vectors seg_time
 # segment time of a segment not yet recorded is not 0
