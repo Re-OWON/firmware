@@ -9,8 +9,8 @@
 # toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/chip/verify.sh
 # Netlist mode, only the pin and bus rows on the netlist after place and route (chip/pnr.sh writes hds_s7pnr_s<S>.v). A
-# product image also gets the signal path rows and, when they pass, one damage run on the same netlist: a dead ADC pad (testbench plusarg
-# +adc_bit_stuck) that must be caught:
+# product image also gets the signal path rows and, when they pass, one damage run on the same netlist: a dead ADC pad
+# (testbench plusarg +adc_bit_stuck) that must be caught:
 #   NETLIST_V=<netlist> [HDS_TEST_FLAG=1 for a test image] HDS_BUILD_NL=<build word of the image> bash fpga/verify/chip/verify.sh
 # Its last line is `VERDICT chip-netlist PASS|FAIL-sim|FAIL-mboot|FAIL-dmg ok=<n> bad=<n> dmg=<caught/run> mboot=<line of mboot_log_check.sh>`.
 set -e
