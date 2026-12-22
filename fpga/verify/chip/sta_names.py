@@ -54,7 +54,7 @@ doms = OrderedDict()
 for r in rows:
     doms.setdefault(r[1], []).append(r)
 # PLLs placed on other sites than stock's leave the stock clock names on the wrong nets: e.g. 59 cap125 endpoints and
-# "0 failing" = a void STA, never a timing closure. So the cap / dac domains are named by their decoded names at the
+# "0 failing" = a void STA, never a timing closure. So the domains are named by their decoded names at the
 # PLACED site (pll_post.py writes sta_domains.json next to routed.json), with no stock-name fallback: both files are
 # required, and every domain needs >= half as many endpoints as cell inputs on its PLL output (sta_loads.json; a void
 # run had 59 endpoints for ~8000 loads, real runs >= 1.2x)

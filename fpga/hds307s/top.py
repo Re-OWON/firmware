@@ -1,5 +1,5 @@
 # Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data flow: docs/30-amaranth-fpga §2).
-# Clock domains core / dac / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
+# Clock domains core / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
 # clocks, pads and the reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3
 # (docs/46). Image variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py
 # (environment HDS_REDUCED / HDS_TEST_FLAG / HDS_BUILD) and passed down chip.py -> Top: product (default),
@@ -62,7 +62,7 @@ class Top(wiring.Component):
 
     def __init__(self, spec, own_domains=True):
         """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its kind (0x05),
-        build word (0x06). own_domains: the core defines the clock domains `core`, `dac`, `lcd` (DOMAINS) and drives them
+        build word (0x06). own_domains: the core defines the clock domains `core` and `lcd` (DOMAINS) and drives them
         from `clk` (the core emitted alone); False = a parent defines them (chip.py: its pads and test bank use them too,
         so they must belong to the parent, not to a sibling)."""
         if not isinstance(spec, ImageSpec):
@@ -76,8 +76,8 @@ class Top(wiring.Component):
         super().__init__({**own, "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
-                          # (cap_phase, sleep), gen_on (bit 0)
-                          "cmd": Out(Commands), "top_settings": Out(TopSettings), "gen_on": Out(1),
+                          # (cap_phase, sleep), the switch of the DAC clock pad
+                          "cmd": Out(Commands), "top_settings": Out(TopSettings), "dac_clk_on": Out(1),
                           # shared core timebase: free-running core clock count since power-up, counted here (trigger,
                           # stats); out to the unit test bank, which reads it as its `core` clock row (testbank.py)
                           "timebase": Out(TIME_BITS)})
@@ -157,8 +157,7 @@ class Top(wiring.Component):
         connect(m, b.compose.shot, b.facade.shot)
 
         # to the pad layer (chip.py)
-        m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings),
-                     self.gen_on.eq(b.facade.gen_settings.gen_on[0])]
+        m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings)]
 
         # shared core timebase: one free-running counter, read by trigger and stats
         m.d.core += self.timebase.eq(self.timebase + 1)
@@ -169,7 +168,7 @@ class Top(wiring.Component):
         m.d.comb += b.stats.timebase.eq(self.timebase[:len(b.stats.timebase)])
 
         # pads
-        m.d.comb += self.dac.eq(b.gen.dac)
+        m.d.comb += [self.dac.eq(b.gen.dac), self.dac_clk_on.eq(b.gen.dac_clk_on)]
         connect(m, b.gen.pins, wiring.flipped(self.gen_pins))
         connect(m, b.compose.lcd, wiring.flipped(self.lcd))
         connect(m, b.fectl.board, wiring.flipped(self.board))

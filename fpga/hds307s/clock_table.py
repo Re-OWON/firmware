@@ -20,10 +20,10 @@ PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz,
     ICP_CURRENT=9, KVCO=2, LPF_CAPACITOR=2, LPF_RESISTOR=8, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
-PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture, C2 DAC (all 125 MHz), C3 / C4 off, dynamic phase shift on
+PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 125 MHz), C2..C4 off, dynamic phase shift on
     CLKC0_CPHASE=7, CLKC0_DIV=8, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
     CLKC1_CPHASE=7, CLKC1_DIV=8, CLKC1_ENABLE="ENABLE", CLKC1_FPHASE=0,
-    CLKC2_CPHASE=7, CLKC2_DIV=8, CLKC2_ENABLE="ENABLE", CLKC2_FPHASE=0,
+    CLKC2_CPHASE=1, CLKC2_DIV=1, CLKC2_FPHASE=0,
     CLKC3_CPHASE=1, CLKC3_DIV=1, CLKC3_FPHASE=0,
     CLKC4_CPHASE=1, CLKC4_DIV=1, CLKC4_FPHASE=0,
     DPHASE_SOURCE="ENABLE", FBCLK_DIV=1, FEEDBK_PATH="CLKC0_EXT", FIN="125.000", FREQ_LOCK_ACCURACY=2, GMC_GAIN=6,
@@ -42,7 +42,7 @@ PLLS = {"pll3": PLL3_PARAMS, "pll0": PLL0_PARAMS}
 # net of each used PLL output clkc[0..4] (None = no load), before its global buffer: every one of these is constrained
 PLL_NETS = {
     "pll3": ("clk_10m_pre", None, "clk_lcd_out_pre", "clk_125_pll0ref_pre", "clk_lcd_pix_pre"),
-    "pll0": ("pll0_fb_pre", "clk_cap125_ps_pre", "clk_dac125_ps_pre", None, None),
+    "pll0": ("pll0_fb_pre", "clk_cap125_ps_pre", None, None, None),
 }
 
 # global clock buffers: instance (stock site name) -> (input net, output net)
@@ -53,11 +53,10 @@ GCLKS = (
     ("gclk_clk_lcd_out", "clk_lcd_out_pre", "clk_lcd_out"),           # lcd_pclk pad
     ("gclk_clk_lcd_pix", "clk_lcd_pix_pre", "clk_lcd_pix"),           # `lcd`
     ("gclk_pll0_fb", "pll0_fb_pre", "pll0_fb"),                       # PLL0 feedback
-    ("gclk_clk_cap125_ps", "clk_cap125_ps_pre", "clk_cap125_ps"),     # `core` (capture)
-    ("gclk_clk_dac125_ps", "clk_dac125_ps_pre", "clk_dac125_ps"),     # `dac`
+    ("gclk_clk_cap125_ps", "clk_cap125_ps_pre", "clk_cap125_ps"),     # `core` (capture, generator and DAC)
 )
 # the clock domains that several parts of the chip share, all defined in chip.py. `ps`: phase stepper, control bits of the ADC clock pads
-DOMAIN_CLOCK = {"core": "clk_cap125_ps", "dac": "clk_dac125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
+DOMAIN_CLOCK = {"core": "clk_cap125_ps", "lcd": "clk_lcd_pix", "ps": "clk_125_pll0ref"}
 
 HIER = "u_clocks"                        # instance name of clocks.py in chip.py = prefix of the nets after flattening
 

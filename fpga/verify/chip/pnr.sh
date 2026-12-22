@@ -223,7 +223,7 @@ for S in $SEEDS; do
   # slice occupancy = emitted netlist instances; pnr.log 'EG_PHY_[LM]SLICE n/4900' counts whole-slice cells only
   echo "PNR occupancy s$S (of 4900 each): $(grep -h 'instances EG_PHY_[LM]SLICE' $R/verilog.log | tr -s ' ' | tr '\n' ';')"
   grep -E "Max frequency for clock|ERROR" $L | tail -8
-  for c in cap125 dac125; do   # both 125 MHz domains
+  for c in cap125; do   # the core clock
     echo "nextpnr critical path $c:"
     awk "/Critical path report for clock .u_clocks.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
   done
@@ -245,10 +245,10 @@ for S in $SEEDS; do
   # hold at the registers clocked by the write strobe, and the bound of the held-bus crossings (cdc.py handover_words)
   python3 fpga/verify/chip/nwe_hold.py $R/hds.v $R/dec.sdf > $R/nwe_hold.txt || { echo "PNR FAILED (nwe_hold.py: $R/nwe_hold.txt)"; rc=1; }
   tail -2 $R/nwe_hold.txt
-  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d[k] if "(%s)" % n in v), "none") for k in ("cap125", "dac125", "lcd_pix", "pll0ref")])' $R/sta_domains.json $R/hds.v)
-  read -r CORE DAC LCD PS <<< "$X"
-  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds.v $R/dec.sdf --clock $CORE=125 --cross $CORE=$DAC --cross $CORE=$LCD --cross $CORE=$PS ) > $R/cross.txt 2>&1
-  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $CORE=$DAC:8 $CORE=$LCD:154 $CORE=$PS:8 || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
+  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d[k] if "(%s)" % n in v), "none") for k in ("cap125", "lcd_pix", "pll0ref")])' $R/sta_domains.json $R/hds.v)
+  read -r CORE LCD PS <<< "$X"
+  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds.v $R/dec.sdf --clock $CORE=125 --cross $CORE=$LCD --cross $CORE=$PS ) > $R/cross.txt 2>&1
+  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $CORE=$LCD:154 $CORE=$PS:8 || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   # PASS only when every check ran; a seed with NOT RUN lines is PARTIAL (package and flash tools accept PASS only)
   if [ $rc = 0 ]; then
     if [ -s $R/not_run.txt ]; then { echo PARTIAL; cat $R/not_run.txt; } > $R/pnr_verdict.txt; echo "PNR PARTIAL s$S: $(grep -c '^NOT RUN' $R/not_run.txt) checks NOT RUN (pnr_verdict.txt)"

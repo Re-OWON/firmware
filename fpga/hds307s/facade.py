@@ -161,14 +161,10 @@ class Facade(wiring.Component):
         for a, field in rm.COMMANDS.items():
             m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
-        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). A register
-        # copy of waddr / wdata: these already drive the write decode and the data input of every settings register, the copy
-        # keeps the long routes to the table and palette logic of gen and compose off them
-        stream_addr = Signal.like(self.wstream.addr, name="stream_addr", reset_less=True)
-        stream_data = Signal.like(self.wstream.data, name="stream_data", reset_less=True)
-        m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
-                     stream_addr.eq(waddr), stream_data.eq(wdata)]
-        m.d.comb += [self.wstream.addr.eq(stream_addr), self.wstream.data.eq(stream_data)]
+        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). waddr / wdata
+        # hold until the next write, so they are the address and data of the stream while `valid` is high
+        m.d.sync += self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any())
+        m.d.comb += [self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
 
     def _read_mux(self, m, rd_start):
         """read words, the read address and the read mux; returns (rd_addr, events)"""

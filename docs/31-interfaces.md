@@ -13,7 +13,7 @@ ownership. Mechanisms A-D are introduced in docs/30-amaranth-fpga §1.
   addresses, kept as behaviour references. The registers the MCU writes and reads are those of docs/46
   (`fpga/hds307s/regmap_v3.py`, the one register table): one facade register per settings row at its own address.
 
-Clock domains: `core` (125 MHz capture clock), `dac` (125 MHz DAC clock), `lcd` (6.49 MHz); the clock tree is in docs/43 §2. A one-clock
+Clock domains: `core` (125 MHz: capture, processing, generator and DAC), `lcd` (6.49 MHz); the clock tree is in docs/43 §2. A one-clock
 block uses `m.d.sync` (the top renames it); a two-clock block names its second domain by these names.
 
 ## 1. Sample streams (mechanism A) - front end -> trigger, recorder, streaming stats (`core`)
@@ -117,15 +117,12 @@ interpolates (the unused interpolation mode is removed).
   address (`regmap_v3.WSTREAM`: overlay, span and REF data, generator table, their pointers; kinds T and P, and the W
   event gen_jump). Sinks write a dual-clock RAM whose write port is in `core`;
   no stream crosses a domain as data. Phase clear etc. are events, never level hand-overs.
-- **Other domains (`dac`, `lcd`):** toggle hand-over (`cdc.handover`): `hold` (stable while sampled), `req`
-  toggle, `ack` toggle; the facade hands every block its settings in `core`, a two-clock block (compose, gen, fectl)
-  runs the hand-over to its own domain inside. The sender copies the settings into `hold` and flips `req` on a change;
-  it does not rewrite `hold` until `ack == req`, then re-sends if the settings changed meanwhile (change detect = 2
-  registered stages, shorter than the round trip). No blocking on a missing ack (stopped clock).
-  The word-serial form (`cdc.handover_words`) holds the bus without a synchroniser; it must arrive within 2 periods of
-  the receiving clock after the request (16 ns for `dac`, 308 ns for `lcd`), checked on the routed design by
-  `fpga/verify/chip/cross_bound.py`.
-- **Sleep:** 0xB9 holds the converter clock pads low; the internal clocks, `dac` included, keep running, so no hand-over
+- **Other domains:** the facade hands every block its settings in `core`; a block with a second clock (compose: `lcd`)
+  runs the hand-over inside. `cdc.handover_words`: a toggle hand-over, word by word: the sender puts a word and its index on
+  a held bus and flips `req`; the receiver writes its copy and flips `ack`. The bus has no synchroniser; it must arrive
+  within 2 periods of the receiving clock after the request (308 ns for `lcd`), checked on the routed design by
+  `fpga/verify/chip/cross_bound.py`. A single event crosses with `cdc.pulse_to` (`ps`: the phase stepper, docs/43).
+- **Sleep:** 0xB9 holds the converter clock pads low; the internal clocks keep running, so no hand-over
   waits on a sleep.
 - **Power-up:** every facade settings register is 0 (HYPOTHESIS: the stock power-up values are not observable before the boot writes); the generator output starts disconnected (`gen_off` = 1); 0x49 reads 1 once both PLLs are locked (PLL0 starts 0.52 ms after the PLL3 lock, or 8.4 ms after configuration at the latest, docs/43).
 

@@ -30,12 +30,12 @@ module tb;
 `endif
 `ifdef UT
   `define DEBUG_ROWS       // page 1 and screenshot rows present (debug and unit image)
-  `define TB_END 8200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
+  `define TB_END 8500000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 28600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 28900000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
-  `define TB_END 23600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 23900000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
   `define SIGNAL_PATH      // task adc_rows, on the RTL and on the netlist
 `endif
   integer ok = 0, bad = 0;
@@ -146,6 +146,9 @@ module tb;
   always @(posedge lcd_pclk) n_pclk = n_pclk + 1;
   always @(posedge adc_clk0) n_adc = n_adc + 1;
   always @(posedge dac_clk) n_dac = n_dac + 1;
+  // input register of the DAC: the code it took last, and how often it took the mid code
+  reg [13:0] dac_taken = 14'h0; integer n_dac_mid = 0;
+  always @(posedge dac_clk) begin dac_taken = dac_pad; if (dac_pad === dac_pads_of(14'h2000)) n_dac_mid = n_dac_mid + 1; end
   always @(posedge adc_clk1) n_adc1 = n_adc1 + 1;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) n_step = n_step + 1;
@@ -203,7 +206,7 @@ module tb;
   integer ps_sel_moved = 0;
   integer c1z = 0;
   reg [2:0] sel_at_step;
-  integer pos1 = 0;                // signed step position of output 1, the capture clock; output 2 = the dac_clk pin
+  integer pos1 = 0;                // signed step position of output 1, the capture clock, which is also the dac_clk pin
   always @(posedge `PLL_STEP) begin
     #0.1; sel_at_step = `PLL_OUTPUT;
     if (sel_at_step == 3'd1) pos1 = pos1 + (`PLL_DOWN ? -1 : 1);
@@ -538,6 +541,18 @@ module tb;
       if (dac_pad !== dac_pads_of(d_code)) begin dac_bad = dac_bad + 1; $display("INFO DAC code %h: pads %b", d_code, dac_pad); end
     end
     chk(dac_bad == 0, "DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order");
+    // generator off, as the firmware does it for an upload: the row alone changes nothing; with the apply command the DAC
+    // takes the mid code 6 times (gen.py DAC_CLK_HOLD - 1) before its clock stops, and keeps it while the table is written
+    d_k = n_dac_mid; wr(`R_GEN_ON, 16'h0000); #1000; d_j = n_dac; #200;
+    chk(n_dac > d_j && dac_taken === dac_pads_of(d_code), "mid code is clocked into the DAC at switch-off: the row alone stops the clock");
+    wr(`R_CMD_GEN_APPLY, 16'h0001); #1000; d_j = n_dac;
+    $display("INFO DAC switch-off: %0d clock edges with the mid code", n_dac_mid - d_k);
+    chk(dac_taken === dac_pads_of(14'h2000) && n_dac_mid - d_k == 6, "mid code is clocked into the DAC at switch-off");
+    wr(`R_CMD_GEN_RESTART, 16'h0001); for (d_k = 0; d_k < 1024; d_k = d_k + 1) wr(`R_GEN_DATA, 16'h3FFF);
+    chk(n_dac == d_j && dac_taken === dac_pads_of(14'h2000) && dac_pad === dac_pads_of(14'h2000),
+        "mid code is held by the DAC during an upload");
+    wr(`R_GEN_ON, 16'h0001); wr(`R_CMD_GEN_APPLY, 16'h0001); #3000;
+    chk(dac_taken === dac_pads_of(d_code), "the generator plays again after the upload");
   end endtask
 
   // Board pads (BOARD_PINS of pads.py are not read): counters of the pads that switch
@@ -683,7 +698,7 @@ module tb;
     chk(out46 === 1'b0, "out46 offset PWM high at offset_ch1 = 0");
     wr(`R_OFFSET_CH1, 16'hFFFF); #1000;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
-    wr(`R_GEN_ON, 16'h0001); #1000;
+    wr(`R_GEN_ON, 16'h0001); wr(`R_CMD_GEN_APPLY, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
     dac_rows; board_rows;
     // sleep 0xB9 (settings row, gates in pads.py): 0b011 holds adc_clk0 and dac_clk
@@ -764,9 +779,10 @@ module tb;
         "mid-run retarget 0x1FB -> 0x005: net +5 after a partial down walk");
 `endif
     $display("INFO retarget: down to %0d, net %0d, pulses %0d", ps_min, ps_net, n_step - ca);
-    // the phase steps of the capture clock leave the DAC clock where it was (dac_clk against adc_clk0 of the other PLL)
+    // the DAC clock is the capture clock: at position +5 it is 5 steps of 125 ps later than at the wake-up, position 0
+    // (dac_clk against adc_clk0 of the other PLL)
     dac_offset(off1); dt_r = wrap8(off1 - slp_off1);
-    chk(dt_r > -0.001 && dt_r < 0.001, "capture phase steps do not move dac_clk");
+    chk(dt_r > 0.624 && dt_r < 0.626, "capture phase steps move dac_clk with the capture clock");
 `ifndef NETLIST
     chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
@@ -934,7 +950,7 @@ module tb;
     // every PLL output stands still: both slots can still be requested
     force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0;
     force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;
-    force dut.u_clocks.clk_cap125_ps = 1'b0; force dut.u_clocks.clk_dac125_ps = 1'b0; #100;
+    force dut.u_clocks.clk_cap125_ps = 1'b0; #100;
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload to slot B with all PLL clocks stopped");
     wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); #100;
