@@ -237,6 +237,21 @@ fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
     }
 }
 
+/// An FPGA reload ends a running arbitrary-wave file load like an abort: the generator table restarts with the new
+/// configuration, so what the load wrote is not a whole table. The load failure's way out: the selection goes back (the
+/// previous shape with its output state again) and the note "Bad file". No file load running: nothing.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold: console RELOAD only
+pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32) {
+    if !files.arb.loading() {
+        return;
+    }
+    files.arb.abort();
+    arb_revert(acq, fpga, true);
+    file_result_note(ui, ms, files::arb::BAD_FILE, files.arb.name());
+    ui.redraw.request();
+}
+
 /// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into the generator table. Started = the
 /// output is off until the load ends (`arb_step`); Busy = a load already runs; Missing = no such file (or no drive /
 /// not this map's image): nothing happens, no note (the caller shows "No file").

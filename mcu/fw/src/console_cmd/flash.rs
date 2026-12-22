@@ -16,8 +16,8 @@ use crate::pass::state::{AcqState, FileState, Pending, PowerState, time, UiState
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn after_reload(
-    fpga: &mut crate::Fpga, dmm: &crate::dmm_link::DmmLink, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState,
-    reloaded: fpgamap::image::Reloaded,
+    fpga: &mut crate::Fpga, dmm: &mut crate::dmm_link::DmmLink, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState,
+    reloaded: fpgamap::image::Reloaded, ms: u32,
 ) -> acquire::Outcome {
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
@@ -28,7 +28,12 @@ pub(crate) fn after_reload(
         // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start below
         // new configuration: power-up phase; the stored phase after its check
         acq.acquire.engine.forget_phase();
-        dmm.image_loaded(fpga);
+        // the chip lost its power with the image: an open DMM starts again with the function and range it had (the
+        // image is not this fw's: the gate drops the power write, the DMM stays as it is)
+        let restart = if dmm.is_open() && acquire::scope_image(fpga) { ui.dmm_ui.restart_after_reload() } else { None };
+        dmm.image_loaded(fpga, restart, ms);
+        // a running arbitrary-wave file load ends like an abort (the table restarts with the image)
+        crate::pass::files::arb_reload_end(fpga, acq, ui, files, ms);
     } else if reloaded == fpgamap::image::Reloaded::Dead {
         load_image(&mut ui.image, &mut ui.redraw, fpga); // missing (no image answers until a power cycle)
     }
@@ -116,7 +121,7 @@ pub(super) fn console_flash(
             // offset 0; RELOAD B = the slot B key), bounded by RETURN_MS (fpgamap::image::reload).
             dset::restore_normal(&mut hw.fpga, &mut hw.dma); // the loaded image is unknown
             let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, target, &mut kick);
-            let outcome = after_reload(&mut hw.fpga, &hw.dmm, acq, ui, files, reloaded);
+            let outcome = after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
             console::reply::screen::reload(match reloaded {
                 fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
                 fpgamap::image::Reloaded::Dead => Err("no image answers"),
