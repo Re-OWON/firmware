@@ -1,5 +1,5 @@
 """A block's port records -> Verilog defines for its tb (build host, Amaranth venv; run by the block verify.sh).
-Usage (cwd = fpga/): ~/amaranth-venv/bin/python verify/native/mk_fields_vh.py BLOCK > fields.vh
+Usage (cwd = fpga/): python verify/native/mk_fields_vh.py BLOCK > fields.vh
 Emits `define SETTINGS_W <record width> and one `define F_<FIELD> settings[hi:lo] and `define F_<FIELD>_LSB <offset> per field of
 hds307s.iface.settings_layout(BLOCK) (one source: the record the emitted block takes), `define CMD_W <iface.Commands width>
 and `define C_<NAME> <bit offset> per Commands field, `define WS_<NAME> 8'h<addr> per write-stream row

@@ -146,11 +146,11 @@ none (its 10-bit pointer = the table size), [5] commit error (§0).
 <!-- regmap_v3 table blocks (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | meaning |
 |---|---|---|---|
-| 0x10 | cmd_arm | S | start a record (APPLY event, §0). Always restarts the record, also a filling roll record; in hold (run 0) it starts nothing. No record start in the restart clock nor while a deep-memory mode change is pending |
+| 0x10 | cmd_arm | S | start a record (APPLY event, §0). Always restarts the record, also a filling roll record; in hold (run 0) it starts nothing. No record start in the restart clock nor while a deep-memory mode change is pending. Ends the read-out: take_ready 0, a waiting take cancelled; read on after a new take |
 | 0x12 | run | W | [0] 1 run, 0 hold (level only; APPLY event on 0 -> 1) |
 | 0x13 | scan | W | [0] roll / scan mode (APPLY row); a take then gets the FILLING record, whose window points before take_len (0x5A) are not record data |
 | 0x14 | stop_req | W | [0] 1 = stop request (RUN/STOP key), 0 = release (APPLY event on 1 -> 0). A deep record (one store) in flight ends at the request as DONE as far as written (take_short 0x5C; none written yet: no record), status [0] stopped <= 16 clocks later (map_rev 5); a slot record without its trigger is dropped (AUTO: ends), a triggered one finishes; a scan record freezes |
-| 0x15 | cmd_run_hold | S | run / hold event; the firmware writes `run`, then this strobe. The readout holds while run = 0 or a finished SINGLE record is held |
+| 0x15 | cmd_run_hold | S | run / hold event; the firmware writes `run`, then this strobe. The readout holds while run = 0 or a finished SINGLE record is held. Ends the read-out: take_ready 0, a waiting take cancelled; read on after a new take |
 | 0x16/0x17 | pre_len_lo, pre_len_hi | W | 32-bit pre-trigger length (COMMIT group). MCU: N/2 + 15 + split (H-POS-RANGE D2, `Acq::split`: 0 inside the window's pan range, the h-pos excess beyond it) |
 | 0x18/0x19 | post_len_lo, post_len_hi | W | 32-bit post-trigger length (COMMIT group). MCU: N/2 + 17 - split; pre_len + post_len = N + 32 always, post_len >= 0 (split within `Acq::split_bounds`) |
 | 0x1A | depth | W | record depth (elements; SINGLE / PEAK: samples). The record is deep (one record over the whole store) only when it does not fit one 32 KB slot: DUAL > 16384 elements, SINGLE > 32768 samples, PEAK > 16384 samples (map_rev 6; an exact fit is a slot record). 0 in SINGLE or PEAK = 65536 samples = deep (map_rev 3); 0 in DUAL is not deep |

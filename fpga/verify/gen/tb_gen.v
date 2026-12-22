@@ -8,7 +8,7 @@
 // gen: settings fields, WS_* stream addresses).
 // S4-5 rows (gen_mode / burst, caps gen_mod; review 2026-12-13-s4-5-gen D4) on a ramp table pat[k] = 16 k + 8 (clean jump
 // into point 0, so the last segment plays flat): burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period exact to
-// the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = the phase sweep runs: 4 samples per
+// the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = the phase sweep and most damage runs: 4 samples per
 // cycle auto rows only, no N = 65535),
 // idle code = point 0, manual toggle 0->1 and 1->0 = one burst each, a toggle while running ignored, count 0 = no
 // burst; keep phase (gen_mode [2]): a frequency change mid-cycle and across a phase hi-word boundary plays every clock
@@ -43,7 +43,7 @@ module tb_gen;
   reg jflag [0:1023];                        // gen_jump sent before point u (segment ending at u is a clean step)
   reg [8*96-1:0] win_label;
   reg [13:0] cap [0:8999]; integer off, p, kk, ff, njump, nramp, lo14, hi14;
-  task check(input [255:0] what, input integer got, input integer exp);
+  task check(input [8*96-1:0] what, input integer got, input integer exp);
     if (got == exp) ok = ok + 1;
     else begin bad = bad + 1; $display("BAD %0s got %0h exp %0h", what, got, exp); end
   endtask
@@ -151,7 +151,7 @@ module tb_gen;
     end
   endtask
 
-  initial begin #40_000_000; $display("BAD watchdog"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #40_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
     repeat (20) @(posedge clk);

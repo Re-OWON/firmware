@@ -26,6 +26,7 @@ module tb_trigger_ref;
 
   reg [39:0] C [0:`REF_CLOCKS-1]; reg [287:0] S [0:`REF_VECS-1];
   integer ok = 0, bad = 0, t, nev = 0;
+  reg [7:0] shown = 0;   // [type]: a mismatch of this trigger type was printed
   reg [39:0] w; reg [287:0] sv;
   task drive(input integer k);
     begin
@@ -48,8 +49,11 @@ module tb_trigger_ref;
       w = C[k]; ei = k - 3;
       if (ev !== w[20] || (w[20] && (tidx !== ei || lane !== w[21] || forced !== w[22]))) begin
         bad = bad + 1;
-        if (bad < 30) $display("BAD ref t %0d vec %0d type %h ev %b exp %b idx %0d exp %0d lane %b exp %b forced %b exp %b",
-                               k, w[39:24], `F_TRIG_TYPE, ev, w[20], tidx, ei, lane, w[21], forced, w[22]);
+        // the first mismatch of each trigger type is always printed: damages.tsv names its rows by type
+        if (bad < 30 || !shown[`F_TRIG_TYPE & 7])
+          $display("BAD ref type %0d cond %0d t %0d vec %0d ev %b exp %b idx %0d exp %0d lane %b exp %b forced %b exp %b",
+                               `F_TRIG_TYPE & 4'd7, (`F_TRIG_TYPE >> 3) & 1'b1, k, w[39:24], ev, w[20], tidx, ei, lane, w[21], forced, w[22]);
+        shown[`F_TRIG_TYPE & 7] = 1;
       end else if (w[20]) ok = ok + 1;
       nev = nev + w[20];
     end

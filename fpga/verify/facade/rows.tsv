@@ -1,0 +1,166 @@
+# Expected register table by row name (tb_rows.py): what each row does, without its address. Columns as class Row of
+# regmap_v3.py; sinks = block.field:word:lsb:width. This file is a recorded copy of the table, not an independent
+# specification: it makes a change of a row visible. Output of `tb_rows.py DIR --print-map` is committed here only for a
+# deliberate change of a row (the line of that row changes with it); a difference that no one intended is a defect of the
+# design. The fields cell of `events` (name:bit:block.signal.edge) and `caps` (name:bit, product=names of the product
+# image) pins the bit numbers the MCU reads.
+name	kind	width	signed	caps	group	apply	sinks	fields	reset
+overlay_data	T	16	0	-	-	-	compose.:0:0:0	-	0
+overlay_ptr	P	15	0	-	-	-	compose.:0:0:0	-	0
+map_rev	R	16	0	-	-	-	facade.:0:0:0	-	0
+caps	R	16	0	-	-	-	facade.:0:0:0	span3:0 sleep:1 acq_lp:2 trig_serial2:3 xy:4 trig_types:5 gen_mod:6 segments:7 unit_bank:8 pull_probe:9 bw2:10 shotbuf:11 page1:12 hires:13 trig_serial:14 test:15 product=acq_lp,gen_mod,hires,segments,shotbuf,sleep,span3,trig_serial,trig_serial2,trig_types,xy	0
+build	R	16	0	-	-	-	facade.:0:0:0	-	0
+status	R	16	0	-	-	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:2 readout.take_ready:0:4:1 compose.span_pending:0:6:1 facade.:0:0:0	-	0
+events	E	16	0	-	-	-	-	record_done:0:recorder.record_done.pulse take_ready:1:readout.take_ready.rise span_swap:2:compose.span_swap.pulse fifo_underrun:3:facade.fifo_underrun.pulse stream_overrun:4:compose.stream_overrun.pulse commit_error:5:facade.commit_error.pulse	0
+fpga_ready	R	16	0	-	-	-	clk_io.:0:0:0	-	0
+backlight	W	16	0	-	-	-	fectl.backlight:0:0:0	-	0
+image_id	R	16	0	-	-	-	clk_io.:0:0:0	-	0
+sleep	W	2	0	sleep	-	-	clk_io.:0:0:0	sleep_adc:0:1 sleep_dac:1:1	0
+cmd_arm	S	16	0	-	-	any	recorder.:0:0:0 readout.:0:0:0	-	0
+run	W	1	0	-	-	rise	recorder.run:0:0:0 readout.run:0:0:0	-	0
+scan	W	1	0	-	-	row	recorder.scan:0:0:0 readout.scan:0:0:0 xy.scan:0:0:0	-	0
+stop_req	W	1	0	-	-	fall	recorder.stop_req:0:0:0	-	0
+cmd_run_hold	S	16	0	-	-	-	recorder.:0:0:0 readout.:0:0:0	-	0
+pre_len_lo	W	16	0	-	pre_len	row	recorder.pre_len:0:0:0	-	0
+pre_len_hi	W	16	0	-	pre_len	row	recorder.pre_len:1:0:0	-	0
+post_len_lo	W	16	0	-	post_len	row	recorder.post_len:0:0:0	-	0
+post_len_hi	W	16	0	-	post_len	row	recorder.post_len:1:0:0	-	0
+depth	W	16	0	-	-	row	recorder.depth:0:0:0 readout.depth:0:0:0	-	0
+seg_log2	W	3	0	-	-	row	recorder.seg_log2:0:0:0	-	0
+seg_count	R	5	0	-	-	-	recorder.seg_count:0:0:5	-	0
+sample_reload_lo	W	16	0	-	sample_div	row	frontend.sample_div:0:0:0	-	0
+sample_reload_hi	W	16	0	-	sample_div	row	frontend.sample_div:1:0:0	-	0
+interleave	W	1	0	-	-	row	recorder.interleave:0:0:0 frontend.interleave:0:0:0	-	0
+peak	W	8	0	-	-	row	recorder.peak:0:0:0 frontend.peak:0:0:0	peak:0:1 hires_log2:1:4 acq_lp:5:3	0
+adc_ofs_a	W	8	1	-	-	-	frontend.adc_ofs_a:0:0:0	-	0
+adc_ofs_b	W	8	1	-	-	-	frontend.adc_ofs_b:0:0:0	-	0
+over_thr_a	W	10	1	-	-	-	frontend.over_thr_a:0:0:0	-	0
+over_thr_b	W	10	1	-	-	-	frontend.over_thr_b:0:0:0	-	0
+under_thr_a	W	10	1	-	-	-	frontend.under_thr_a:0:0:0	-	0
+under_thr_b	W	10	1	-	-	-	frontend.under_thr_b:0:0:0	-	0
+clamp_vals_a	W	16	0	-	-	-	frontend.clamp_vals_a:0:0:0	-	0
+clamp_vals_b	W	16	0	-	-	-	frontend.clamp_vals_b:0:0:0	-	0
+gain_a	W	12	1	-	-	-	frontend.gain_a:0:0:0	-	0
+gain_b	W	12	1	-	-	-	frontend.gain_b:0:0:0	-	0
+gnd_pos_a	W	8	1	-	-	-	frontend.gnd_pos_a:0:0:0	-	0
+gnd_pos_b	W	8	1	-	-	-	frontend.gnd_pos_b:0:0:0	-	0
+cmd_force	S	16	0	-	-	-	trigger.:0:0:0	-	0
+trig_source	W	1	0	-	-	-	trigger.trig_source:0:0:0	-	0
+trig_slope	W	1	0	-	-	-	trigger.trig_slope:0:0:0	-	0
+trig_sweep	W	2	0	-	-	-	recorder.trig_sweep:0:0:0 trigger.trig_sweep:0:0:0	-	0
+trig_level_mode	W	2	0	-	-	-	trigger.trig_level_mode:0:0:0	-	0
+trig_hi_ch1	W	8	1	-	-	-	trigger.trig_hi_ch1:0:0:0	-	0
+trig_lo_ch1	W	8	1	-	-	-	trigger.trig_lo_ch1:0:0:0	-	0
+trig_hi_ch2	W	8	1	-	-	-	trigger.trig_hi_ch2:0:0:0	-	0
+trig_lo_ch2	W	8	1	-	-	-	trigger.trig_lo_ch2:0:0:0	-	0
+trig_time_lo	W	16	0	-	trig_time	-	trigger.trig_time:0:0:0	-	0
+trig_time_hi	W	16	0	-	trig_time	-	trigger.trig_time:1:0:0	-	0
+trig_holdoff_lo	W	16	0	-	trig_holdoff	-	trigger.trig_holdoff:0:0:0	-	0
+trig_holdoff_hi	W	16	0	-	trig_holdoff	-	trigger.trig_holdoff:1:0:0	-	0
+trig_mean_ch1	R	16	1	-	-	-	trigger.trig_mean_ch1:0:0:16	-	0
+trig_mean_ch2	R	16	1	-	-	-	trigger.trig_mean_ch2:0:0:16	-	0
+trig_type	W	4	0	-	-	-	trigger.trig_type:0:0:0	type:0:3 cond:3:1	0
+ser_pattern	W	16	0	trig_serial	-	-	trigger.ser_pattern:0:0:0	-	0
+ser_mask	W	16	0	trig_serial	-	-	trigger.ser_mask:0:0:0	-	0
+ser_cfg	W	11	0	trig_serial	-	-	trigger.ser_cfg:0:0:0	n_minus_1:0:4 mode:4:2 spi_falling:6:1 idle:7:4	0
+ser_cfg2	W	11	0	trig_serial2	-	-	trigger.ser_cfg2:0:0:0	n_minus_1_hi:0:2 destuff:2:1 seg:3:6 resync:9:1 slide:10:1	0
+ser_pattern_1	W	16	0	trig_serial2	-	-	trigger.ser_pattern_1:0:0:0	-	0
+ser_pattern_2	W	16	0	trig_serial2	-	-	trigger.ser_pattern_2:0:0:0	-	0
+ser_pattern_3	W	16	0	trig_serial2	-	-	trigger.ser_pattern_3:0:0:0	-	0
+ser_mask_1	W	16	0	trig_serial2	-	-	trigger.ser_mask_1:0:0:0	-	0
+ser_mask_2	W	16	0	trig_serial2	-	-	trigger.ser_mask_2:0:0:0	-	0
+ser_mask_3	W	16	0	trig_serial2	-	-	trigger.ser_mask_3:0:0:0	-	0
+ch_enable	W	2	0	-	-	-	fectl.ch_enable:0:0:0 trigger.ch_enable:0:0:0 xy.ch_enable:0:0:0	-	0
+fe_ch1	W	7	0	-	-	-	frontend.fe_ch1:0:0:0 fectl.fe_ch1:0:0:0	coupling:0:2 atten:2:1 bw_limit:3:1 gain:4:3	0
+fe_ch2	W	7	0	-	-	-	frontend.fe_ch2:0:0:0 fectl.fe_ch2:0:0:0	coupling:0:2 atten:2:1 bw_limit:3:1 gain:4:3	0
+offset_ch1	W	16	0	-	-	-	fectl.offset_ch1:0:0:0	-	0
+offset_ch2	W	16	0	-	-	-	fectl.offset_ch2:0:0:0	-	0
+dmm_aux	W	2	0	-	-	-	fectl.dmm_aux:0:0:0	power:0:1 pattern:1:1	0
+buzzer	W	1	0	-	-	-	fectl.buzzer:0:0:0	-	0
+win_start	W	16	0	-	-	-	readout.win_start:0:0:0	-	0
+zip	W	16	0	-	-	-	readout.zip:0:0:0	-	0
+win_len	W	16	0	-	-	-	readout.win_len:0:0:0	-	0
+seg_sel	W	4	0	-	-	-	readout.seg_sel:0:0:0	-	0
+seg_time_lo	R	16	0	-	-	-	readout.seg_time:0:0:40	-	0
+seg_time_mid	R	16	0	-	-	-	readout.seg_time:1:0:40	-	0
+seg_time_hi	R	8	0	-	-	-	readout.seg_time:2:0:40	-	0
+cmd_take	S	16	0	-	-	-	readout.:0:0:0	-	0
+cmd_release	S	16	0	-	-	-	readout.:0:0:0	-	0
+take_len	R	16	0	-	-	-	readout.take_len:0:0:16	-	0
+cmd_rewindow	S	16	0	-	-	-	readout.:0:0:0	-	0
+take_short	R	16	0	-	-	-	readout.take_short:0:0:16	-	0
+fifo_a	Q	16	0	-	-	-	-	-	0
+fifo_b	Q	16	0	-	-	-	-	-	0
+xy_on	W	1	0	-	-	-	xy.xy_on:0:0:0	-	0
+xy_off_ch1	W	16	0	-	-	-	xy.xy_off_ch1:0:0:0	-	0
+xy_scale_ch1	W	16	0	-	-	-	xy.xy_scale_ch1:0:0:0	-	0
+xy_pos_ch1	W	16	0	-	-	-	xy.xy_pos_ch1:0:0:0	-	0
+xy_off_ch2	W	16	0	-	-	-	xy.xy_off_ch2:0:0:0	-	0
+xy_scale_ch2	W	16	0	-	-	-	xy.xy_scale_ch2:0:0:0	-	0
+xy_pos_ch2	W	16	0	-	-	-	xy.xy_pos_ch2:0:0:0	-	0
+span_ptr	P	11	0	-	-	-	compose.:0:0:0	-	0
+span_data	T	16	0	-	-	-	compose.:0:0:0	-	0
+cmd_span_swap	S	16	0	-	-	-	compose.:0:0:0	-	0
+ref_ptr	P	11	0	-	-	-	compose.:0:0:0	-	0
+ref_data	T	16	0	-	-	-	compose.:0:0:0	-	0
+ref_show	W	4	0	-	-	-	compose.ref_show:0:0:0	-	0
+ref_first_0	W	9	0	-	-	-	compose.ref_first_0:0:0:0	-	0
+ref_last_0	W	9	0	-	-	-	compose.ref_last_0:0:0:0	-	0
+ref_first_1	W	9	0	-	-	-	compose.ref_first_1:0:0:0	-	0
+ref_last_1	W	9	0	-	-	-	compose.ref_last_1:0:0:0	-	0
+ref_first_2	W	9	0	-	-	-	compose.ref_first_2:0:0:0	-	0
+ref_last_2	W	9	0	-	-	-	compose.ref_last_2:0:0:0	-	0
+ref_first_3	W	9	0	-	-	-	compose.ref_first_3:0:0:0	-	0
+ref_last_3	W	9	0	-	-	-	compose.ref_last_3:0:0:0	-	0
+grid_solid	W	1	0	-	-	-	compose.grid_solid:0:0:0	-	0
+progress	W	8	0	-	-	-	compose.progress:0:0:0	-	0
+palette_0	W	16	0	-	-	-	compose.palette_0:0:0:0	-	0
+palette_1	W	16	0	-	-	-	compose.palette_1:0:0:0	-	0
+palette_2	W	16	0	-	-	-	compose.palette_2:0:0:0	-	0
+palette_3	W	16	0	-	-	-	compose.palette_3:0:0:0	-	0
+palette_4	W	16	0	-	-	-	compose.palette_4:0:0:0	-	0
+palette_5	W	16	0	-	-	-	compose.palette_5:0:0:0	-	0
+palette_6	W	16	0	-	-	-	compose.palette_6:0:0:0	-	0
+palette_7	W	16	0	-	-	-	compose.palette_7:0:0:0	-	0
+palette_8	W	16	0	-	-	-	compose.palette_8:0:0:0	-	0
+palette_9	W	16	0	-	-	-	compose.palette_9:0:0:0	-	0
+palette_10	W	16	0	-	-	-	compose.palette_10:0:0:0	-	0
+palette_11	W	16	0	-	-	-	compose.palette_11:0:0:0	-	0
+palette_12	W	16	0	-	-	-	compose.palette_12:0:0:0	-	0
+palette_13	W	16	0	-	-	-	compose.palette_13:0:0:0	-	0
+gen_on	W	1	0	-	-	-	gen.gen_on:0:0:0	-	0
+gen_output	W	1	0	-	-	-	gen.gen_output:0:0:0	-	0
+gen_band_word	W	16	0	-	-	-	gen.gen_band_word:0:0:0	-	0
+gen_band_ref	W	16	0	-	-	-	gen.gen_band_ref:0:0:0	-	0
+gen_phase_lo	W	16	0	-	gen_phase	-	gen.gen_phase:0:0:0	-	0
+gen_phase_mid	W	16	0	-	gen_phase	-	gen.gen_phase:1:0:0	-	0
+gen_phase_hi	W	8	0	-	gen_phase	-	gen.gen_phase:2:0:0	-	0
+gen_mode	W	7	0	gen_mod	-	-	gen.gen_mode:0:0:0	burst:0:1 manual:1:1 keep:2:1 trig:3:1 noise_lvl:4:3	0
+gen_gain	W	16	0	-	-	-	gen.gen_gain:0:0:0	-	0
+gen_jump	W	4	0	-	-	-	gen.:0:0:0	-	0
+gen_burst_count	W	16	0	gen_mod	-	-	gen.gen_burst_count:0:0:0	-	0
+gen_burst_period_lo	W	16	0	gen_mod	-	-	gen.gen_burst_period:0:0:0	-	0
+gen_burst_period_hi	W	16	0	gen_mod	-	-	gen.gen_burst_period:1:0:0	-	0
+gen_ptr	P	10	0	-	-	-	gen.:0:0:0	-	0
+gen_data	T	14	0	-	-	-	gen.:0:0:0	-	0
+gen_offset	W	14	1	-	-	-	gen.gen_offset:0:0:0	-	0
+shot_strobe	S	16	0	shotbuf	-	-	compose.:0:0:0	-	0
+shot_addr_lo	W	16	0	shotbuf	-	-	compose.shot_start:0:0:0	-	0
+shot_addr_hi	W	16	0	shotbuf	-	-	compose.shot_start:1:0:0	-	0
+shot_fifo	Q	16	0	shotbuf	-	-	-	-	0
+shot_ready	R	16	0	shotbuf	-	-	compose.shot_ready:0:0:1	-	0
+shot_enable	W	16	0	shotbuf	-	-	compose.shot_enable:0:0:0	-	0
+ets_dac_phase	W	9	0	bw2	-	-	top.ets_dac_phase:0:0:0	-	0
+toggle_ctl	W	16	0	bw2	-	-	top.toggle_ctl:0:0:0	-	0
+toggle_half	W	12	0	bw2	-	-	top.toggle_half:0:0:0	-	0
+cap_phase	W	9	0	-	-	-	top.cap_phase:0:0:0	-	0
+cmd_cap_phase	S	16	0	-	-	-	top.:0:0:0	-	0
+cmd_stats_snap	S	16	0	-	-	-	stats.:0:0:0	-	0
+events_hi_ch1	R	16	0	-	-	-	stats.events_ch1:1:0:26	-	0
+events_lo_ch1	R	16	0	-	-	-	stats.events_ch1:0:0:26	-	0
+ticks_hi_ch1	R	16	0	-	-	-	stats.ticks_ch1:1:0:27	-	0
+ticks_lo_ch1	R	16	0	-	-	-	stats.ticks_ch1:0:0:27	-	0
+events_hi_ch2	R	16	0	-	-	-	stats.events_ch2:1:0:26	-	0
+events_lo_ch2	R	16	0	-	-	-	stats.events_ch2:0:0:26	-	0
+ticks_hi_ch2	R	16	0	-	-	-	stats.ticks_ch2:1:0:27	-	0
+ticks_lo_ch2	R	16	0	-	-	-	stats.ticks_ch2:0:0:27	-	0

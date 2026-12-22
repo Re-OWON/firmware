@@ -134,14 +134,16 @@ module tb_compose;
   always @(frame) t_frame = $realtime;
   always @(posedge clk) begin if (span_swap) begin n_swap = n_swap + 1; t_swap = $realtime; end
     if (stream_overrun) n_over = n_over + 1; end
+  localparam WAIT_MAX = 5000000;   // clocks (40 ms): a design that never answers is a BAD row, not a hang
   task span_swap_row(input extra);
-    integer n0;
+    integer n0, n;
     begin
       n0 = n_swap; pend_drop = 0;
       swap_cmd;
       if (span_pending === 1'b1) ok = ok + 1; else begin bad = bad + 1; $display("BAD span_pending not set after 0x6A"); end
       if (extra) swap_cmd;                             // (c): while pending, ignored
-      while (n_swap == n0) begin @(posedge clk); #1; if (n_swap == n0 && !span_swap && span_pending !== 1'b1) pend_drop = 1; end
+      n = 0; while (n_swap == n0 && n < WAIT_MAX) begin @(posedge clk); #1; n = n + 1; if (n_swap == n0 && !span_swap && span_pending !== 1'b1) pend_drop = 1; end
+      if (n_swap == n0) begin bad = bad + 1; $display("BAD no span swap after 0x6A"); end
       repeat (2) @(posedge clk); #1;
       if (!pend_drop && span_pending === 1'b0) ok = ok + 1;
       else begin bad = bad + 1; $display("BAD span_pending: dropped before the swap %0d / still set after it %0d", pend_drop, span_pending); end
@@ -236,7 +238,11 @@ module tb_compose;
     `F_SHOT_ENABLE = 1; `F_SHOT_START = SHOT_START;
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD 0xA4 ready right after 0xA0"); end
-    wait (shot_ready);   // read row 0xA4 shot_ready (the shot data 0xA3 is the shot FIFO port)
+    fork : shot_wait
+      begin wait (shot_ready); disable shot_wait; end
+      begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD 0xA4 never ready after 0xA0"); disable shot_wait; end
+    join
+    // read row 0xA4 shot_ready (the shot data 0xA3 is the shot FIFO port)
     for (k = 0; k < 1920; k = k + 1) begin
       repeat (16) @(posedge clk);
       exp = model((SHOT_START + k) % 320, (SHOT_START + k) / 320, 0);
@@ -279,5 +285,5 @@ module tb_compose;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
-  initial begin #600000000; $display("BAD timeout"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #600000000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 endmodule

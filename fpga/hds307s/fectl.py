@@ -43,7 +43,7 @@ class FeCtl(wiring.Component):
         aux_cnt = Signal(range(AUX_GATE_PERIOD), init=0)
         aux_end = Signal(init=0)        # loaded at counter 2313, used one clock later at 2314
         m.d.sync += aux_end.eq(aux_cnt == AUX_GATE_PERIOD - 2)
-        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, "aux_next", [("aux_diff", AUX_GATE_HIGH)], end=aux_end, width=12)
+        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, "aux_next", [AUX_GATE_HIGH], end=aux_end)
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
         # ---- ADC input switch (stock simulation, ../docs/14 'What 0x27 does on the ADC side', 0x27 = 3/1/2/7; on the
@@ -62,7 +62,7 @@ class FeCtl(wiring.Component):
         ofs_end = Signal()
         m.d.comb += ofs_end.eq(ofs_cnt == OFS_PWM_PERIOD - 1)
         ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, "ofs_next",
-                       [("ofs_diff_%d" % ch, reg) for ch, reg in enumerate((st.offset_ch1, st.offset_ch2))], end=ofs_end)
+                       (st.offset_ch1, st.offset_ch2), end=ofs_end)
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
 
         # ---- slow controls to fe (toggle hand-over, docs/31 §6)
@@ -79,6 +79,6 @@ class FeCtl(wiring.Component):
         with m.If(tone_cnt == 0):
             m.d.fe += self.board.toggle_1k.eq(~self.board.toggle_1k)
         bl_cnt = Signal(range(BACKLIGHT_PERIOD), init=0)
-        bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, None, [("bl_diff", backlight)], domain="fe")   # duty > counter
+        bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, None, [backlight], domain="fe")   # high while counter < duty
         m.d.fe += self.board.backlight.eq(bl_high)
         return m

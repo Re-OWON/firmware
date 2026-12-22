@@ -1,0 +1,19 @@
+# number of checks a full undamaged run makes (variant TAB number)
+main	60
+quick	55
+phase_0	55
+phase_0.5	55
+phase_1	55
+phase_1.5	55
+phase_2	55
+phase_2.5	55
+phase_3	55
+phase_3.5	55
+phase_4	55
+phase_4.5	55
+phase_5	55
+phase_5.5	55
+phase_6	55
+phase_6.5	55
+phase_7	55
+phase_7.5	55

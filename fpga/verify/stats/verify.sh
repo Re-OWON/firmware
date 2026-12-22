@@ -1,21 +1,17 @@
-#!/bin/bash
-# stats block verification (build host, cwd = hds307s/; spec docs/37 §4): tb on the emitted stats, damages that must
-# FAIL (CH1 ticks count 2 per clock; snapshot follows live), quick synth (through-top rows: v3stim STATS, PROCESS-CUT D6). Last line: VERDICT (format: fpga/verify/README.md).
-#   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/stats/verify.sh
-# The tb drives the block's settings record; field offsets come from fpga/verify/native/mk_fields_vh.py -> fields.vh.
+#!/usr/bin/env bash
+# Streaming statistics (extremes, frequency counters): testbench on the emitted block, damages, quick synthesis.
+# Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
+# `VERDICT stats PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
+#   AMARANTH_PY=<python with amaranth> bash fpga/verify/stats/verify.sh
 set -e
-. fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile (TB-PORTW)
-B=stats; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full; ABS=$PWD
-. fpga/verify/lib.sh   # PY, run_tb, synth, verdict
-(cd fpga && $PY -m hds307s.emit $B $ABS/$O/full && $PY verify/native/mk_fields_vh.py $B > $ABS/$O/fields.vh)
-NV=$O/full/$B.v
-run() { run_tb $V/tb_$B.v tb "$1"; }  # $1 = verilog of the native stats -> "ok bad"
-read OK BAD <<< "$(run $NV)"; echo "sim: ok=$OK bad=$BAD"
-cp $O/tb.log $O/tb_good.log
-. fpga/verify/damage.sh   # one damage per contract row class (docs/31 §9: W setting, R read, S strobe; streams; §10 invariants)
-dmg R "CH1 ticks + 2 per clock" 's/^\( *assign .* = ch1_ticks\) + 1'"'"'h1;$/\1 + 2'"'"'h2;/' $NV
-srcdmg S "snapshot follows live (cmd_stats_snap enable forced 1; tb row (c) must fail)" 'with m.If(snap_q):' 'with m.If(1):'
-dmg_done
-synth $O/full stats
-simok "$OK" "$BAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL
-verdict $R "sim=$OK/$BAD dmg=$DMG"
+B=stats; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
+. fpga/verify/lib.sh; . fpga/verify/damage.sh
+# fields.vh: offsets of the settings record fields that the testbench drives
+(cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
+dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
+sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2"; }
+good main; SOK=$OK; SBAD=$BAD
+damages
+synth $O/full $B
+simok "$SOK" "$SBAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL
+verdict $R "sim=$SOK/$SBAD dmg=$DMG"

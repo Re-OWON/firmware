@@ -29,7 +29,7 @@ module tb_fectl;
   integer ser_low = 0;                       // fe clocks with any ser2 pin 0 (from the first fe clock on)
   always @(posedge fe_clk) if (sclk !== 1'b1 || sdata !== 1'b1 || latch !== 1'b1) ser_low = ser_low + 1;
 
-  initial begin #10_000_000; $display("BAD watchdog"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #10_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
     repeat (20) @(posedge clk);

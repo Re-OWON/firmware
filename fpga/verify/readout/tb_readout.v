@@ -22,6 +22,7 @@
 // = 2^n -> none until seg_sel is valid again); 64 L (SINGLE trigger lane, NEXT-IMAGE D3b: full-depth windows of slot
 // 4K, deep 64K and segment records triggered on pair sample 0 / 1: only record samples, the trigger at one window index).
 // 128 LR (READOUT-LOAD-RACE: a release / re-window / take in every clock of LOAD, the LOAD -> READY clock included).
+// 256 AR (READOUT-ARM-STOP: an arm / a run/hold in every read-out state and every clock of LOAD ends the read-out).
 // SINGLE window model (readout.py first_cin): one sample before the pair-aligned start unless the record's trigger lane
 // (info [100]) is 1 or the depth reaches the ring (ring full).
 `timescale 1ns/1ps
@@ -211,6 +212,21 @@ module tb_readout;
 
   integer rows, f, k, r, v, nd, zq, zn, zc, zk, zcross = 0; reg [39:0] zt;
   integer lrc, lrk, lrpast, lrin, lrtrans, lrup; reg lrlast;
+  integer arc, ark, arpast, artrans, arup; integer arhit [0:7]; reg [2:0] ars, ara; reg arr;
+  task ar_shot;                                   // cmd_arm (arc 0) / cmd_run_hold (arc 1) in this clock; notes state before / after, ready after
+    begin ars = dut.dut.state; arhit[ars] = arhit[ars] + 1; if (ars == 3'd6 && dut.dut.prefilled) artrans = artrans + 1;
+      if (arc == 0) cmd[`C_CMD_ARM] = 1; else cmd[`C_CMD_RUN_HOLD] = 1;
+      @(posedge clk) #1 cmd[`C_CMD_ARM] = 0; cmd[`C_CMD_RUN_HOLD] = 0; ara = dut.dut.state; arr = ready; arup = 0; end
+  endtask
+  task ar_quiet(input integer n);                 // arup counts the clocks with take_ready or a FIFO word
+    repeat (n) begin @(posedge clk) #1; if (ready || v1 || v2) arup = arup + 1; end
+  endtask
+  task ar_check;                                  // the visible outcome of the shot
+    if (arr || arup != 0 || ntake != k) begin bad = bad + 1;
+      $display("BAD AR %0s in state %0d (shot clock %0d): state %0d take_ready %0d right after it, take_ready / FIFO valid in %0d clocks, %0d takes",
+               arc == 0 ? "arm" : "run/hold", ars, ark, ara, arr, arup, ntake - k); end
+    else ok = ok + 1;
+  endtask
   integer lw, lr, lofs, lq, lc; integer lt [0:4];
   task stop_on_bad; begin if (bad != 0) begin $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end end endtask   // a failing run (damage) ends at its row group
   initial begin
@@ -296,7 +312,9 @@ module tb_readout;
       $display("INFO F deep start %0d len %0d ok %0d bad %0d", tinfo[47:32], tinfo[64:48], ok, bad);
       // FS: the deep record cut mid-post by a stop request (0x2D 1, then RUN 0): short != 0, take_short = short, the
       // window placed from the nominal end start + length + short; release 0x2D 0 with RUN 1
-      arm_cmd; k = nev; while (nev == k) @(posedge clk); repeat (3000) @(posedge clk);
+      arm_cmd; k = nev; i = 0; while (nev == k && i < 600000) begin @(posedge clk); i = i + 1; end
+      if (nev == k) begin bad = bad + 1; $display("BAD FS no trigger event after the arm"); end
+      repeat (3000) @(posedge clk);
       #1 `RF_STOP_REQ = 1; @(posedge clk) #1 `F_RUN = 0; k = 0;
       while (stopped !== 1'b1 && k < 4000) begin @(posedge clk) #1; k = k + 1; end
       repeat (100) @(posedge clk);
@@ -328,23 +346,23 @@ module tb_readout;
       rewin; repeat (20000) @(posedge clk); #1; fail("RW 0x5B without a claim acted", ready || ntake != k);
       $display("INFO RW ok %0d bad %0d", ok, bad);
       // RC: each claim clear term ends the re-window (hold: the take is answered at once). 0x5B in the clock after
-      // cmd_arm / cmd_run_hold, and after an arm in the take_q clock (host_drop_q meets the ack): READY stays 1, no take
+      // cmd_arm / cmd_run_hold, and after an arm in the clock before the ack: no READY, no take
       #1 `F_RUN = 0; repeat (10) @(posedge clk);
       for (f = 0; f < 2; f = f + 1) begin
         req; wait_ready; k = ntake;
         @(posedge clk) #1 if (f == 0) cmd[`C_CMD_ARM] = 1; else cmd[`C_CMD_RUN_HOLD] = 1;
         @(posedge clk) #1 cmd[`C_CMD_ARM] = 0; cmd[`C_CMD_RUN_HOLD] = 0; cmd[`C_CMD_REWINDOW] = 1;
         @(posedge clk) #1 cmd[`C_CMD_REWINDOW] = 0;
-        repeat (3) @(posedge clk); #1;
-        if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B right after cmd %0d acted: 0x3B %0d, %0d takes", f, ready, ntake - k); end
+        repeat (20000) @(posedge clk); #1;
+        if (ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B right after cmd %0d acted: 0x3B %0d, %0d takes", f, ready, ntake - k); end
         else ok = ok + 1;
         rel; repeat (3) @(posedge clk);
       end
       req; @(posedge clk) #1 cmd[`C_CMD_ARM] = 1;
       @(posedge clk) #1 cmd[`C_CMD_ARM] = 0;
-      wait_ready; k = ntake;
-      rewin; repeat (3) @(posedge clk); #1;
-      if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B after an arm in the take_q clock acted: 0x3B %0d, %0d takes", ready, ntake - k); end
+      k = ntake; repeat (20000) @(posedge clk); #1; fail("RC READY after an arm in the clock before the ack", ready);
+      rewin; repeat (20000) @(posedge clk); #1;
+      if (ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B after an arm in the clock before the ack acted: 0x3B %0d, %0d takes", ready, ntake - k); end
       else ok = ok + 1;
       rel; repeat (3) @(posedge clk);
       // RC: 0x5B while a second 0x58 retries on none (run, no trigger events: no newer DONE) does nothing
@@ -363,7 +381,8 @@ module tb_readout;
       for (v = 0; v < 4; v = v + 1) begin
         defaults; req; wait_ready; win("RRa", 0, 1, 20); rel; repeat (3) @(posedge clk);
         r = nrel; req;
-        while (!(rack && !rnone)) @(posedge clk) #1;               // T2
+        i = 0; while (!(rack && !rnone) && i < 600000) begin @(posedge clk) #1; i = i + 1; end   // T2
+        if (!(rack && !rnone)) begin bad = bad + 1; $display("BAD RR v %0d no take answered with a record", v); end
         if (v == 0 || v == 2) @(posedge clk) #1;                   // T3
         `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 400;
         if (v < 2) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_RELEASE] = 1;
@@ -433,6 +452,44 @@ module tb_readout;
         fail("LR no shot in the LOAD -> READY clock", lrtrans == 0); fail("LR sweep did not end", lrpast < 4);
         fail("LR LOAD shorter than 4 clocks", lrin < 4);
         $display("INFO LR cmd %0d: %0d LOAD clocks hit, %0d of them the LOAD -> READY clock, ok %0d bad %0d", lrc, lrin, lrtrans, ok, bad);
+      end
+    end
+    stop_on_bad;
+    if (rows & 256) begin
+      // AR: cmd_arm / cmd_run_hold end the read-out in every state: take_ready 0 in the next clock, no FIFO word and no
+      // slot take after it, a 0x5B after it does nothing, the next take delivers window B. Hold takes of one DONE
+      // record, window A = 4 outputs (a short LOAD); shot ark = clocks after the take command (-1 = IDLE, no take), up to
+      // the 4th shot in READY (the n-th one after n - 1 FIFO reads). Then RETRYW (run, no trigger events) mid-wait and in its
+      // last clock: no READY when the next record is DONE. dut state / retry only place and name the shot (0 IDLE,
+      // 1 TAKE, 2 WAITACK, 3 RETRYW, 4 CALC, 5 PLACE, 6 LOAD, 7 READY).
+      for (arc = 0; arc < 2; arc = arc + 1) begin
+        for (i = 0; i < 8; i = i + 1) arhit[i] = 0;
+        artrans = 0; arpast = 0;
+        defaults; #1 `F_RUN = 0; repeat (100) @(posedge clk);
+        for (ark = -1; arpast < 4 && ark < 400; ark = ark + 1) begin
+          #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 3;
+          if (ark < 0) begin @(posedge clk) #1; end else begin req; repeat (ark) @(posedge clk); #1; end
+          if (dut.dut.state === 3'd7) begin arpast = arpast + 1; repeat (arpast - 1) rdfifo(0); end
+          `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 7;
+          ar_shot; k = ntake; ar_quiet(400); rewin; ar_quiet(400); ar_check;
+          req; wait_ready; repeat (3) @(posedge clk); #1;
+          fail("AR next take: not one slot take", ntake != k + 1); chk_len("AR"); win("AR", 0, 3, 8);
+          rel; repeat (20) @(posedge clk);
+        end
+        fail("AR sweep did not reach READY", arpast < 4);
+        for (i = 0; i < 2; i = i + 1) begin
+          defaults; req; wait_ready; #1 evblk = 1; repeat (8000) @(posedge clk);
+          req; lrk = 0;
+          while (!(dut.dut.state === 3'd3 && dut.dut.retry == (i ? 0 : 30)) && lrk < 4000) begin @(posedge clk) #1; lrk = lrk + 1; end
+          fail("AR no RETRYW shot", lrk == 4000);
+          ark = lrk; ar_shot; k = ntake; ar_quiet(200); #1 evblk = 0; nd = ndone;
+          ar_quiet(20000); fail("AR no DONE after the RETRYW shot", ndone == nd); ar_check;
+          rel; req; wait_ready; win("ARr", 0, 1, 100); rel; repeat (3) @(posedge clk);
+        end
+        for (i = 0; i < 8; i = i + 1) fail("AR a state without a shot", arhit[i] == 0);
+        fail("AR no shot in the LOAD -> READY clock", artrans == 0);
+        $display("INFO AR cmd %0d: shots per state %0d %0d %0d %0d %0d %0d %0d %0d, LOAD -> READY clock %0d, ok %0d bad %0d", arc, arhit[0],
+                 arhit[1], arhit[2], arhit[3], arhit[4], arhit[5], arhit[6], arhit[7], artrans, ok, bad);
       end
     end
     stop_on_bad;
