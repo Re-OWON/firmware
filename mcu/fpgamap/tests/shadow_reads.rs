@@ -4,22 +4,61 @@ use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::acq::{Depth, TIMEBASES};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, addr, Bus};
-use fpgamap::shadow::{Outcome, RecordView, Shadow, ShadowBufs, Arena};
+use fpgamap::shadow::{DecodeSink, Outcome, RecordView, Shadow, ShadowBufs, Arena};
 use fpgamap::spans::EMPTY;
 use fpgamap::start::Setup;
+use fpgamap::take::{DecodeTake, FftSize, FftSource, FftTake, DECODE_PAIRS};
+use fpgamap::fft;
 
 const REC: RecordView = RecordView { stopped: true, gen: 7 };
 
+/// What a run reads besides the display and the measure.
+#[derive(Default)]
+struct Extra {
+    fft: Option<FftTake>,
+    decode: Option<DecodeTake>,
+}
+
+/// The samples of the decode read: `ones` of a one-lane read, `pairs` of a two-lane read.
+#[derive(Default)]
+struct Decoded {
+    begun: Vec<DecodeTake>,
+    ones: Vec<i8>,
+    pairs: Vec<[i8; 2]>,
+    skips: Vec<u32>,
+}
+
+impl DecodeSink for Decoded {
+    fn begin(&mut self, _: u32, take: DecodeTake, _: u32) {
+        self.begun.push(take);
+    }
+    fn pops(&mut self, pops: &[u16]) {
+        self.ones.extend(pops.iter().map(|&p| p as i8));
+    }
+    fn pairs(&mut self, pairs: &[[u16; 2]]) {
+        self.pairs.extend(pairs.iter().map(|&[a, b]| [a as i8, b as i8]));
+    }
+    fn end(&mut self, _: u32, skip: u32) {
+        self.skips.push(skip);
+    }
+}
+
 fn run<R>(s: &Setup, b: &mut RegFile<Take>, result: impl FnOnce(&Shadow) -> R) -> R {
+    run_with(s, b, Extra::default(), &mut (), result)
+}
+
+fn run_with<R>(s: &Setup, b: &mut RegFile<Take>, extra: Extra, sink: &mut impl DecodeSink, result: impl FnOnce(&Shadow) -> R) -> R {
     let (mut arena, mut bufs, readout) = (vec![[0i16; 2]; std::mem::size_of::<Arena>() / 4], Box::new(ShadowBufs::new()), ReadOut::new());
     let arena: &mut Arena = arena.as_mut_slice().try_into().unwrap();
     let mut sh = Shadow::new(arena, &mut bufs, &readout, || 0);
-    sh.start(&mut *b, Some(s), true, 0, None, false, false, REC, Holder::Shadow, None).expect("a free read-out");
+    let fft = extra.fft.map(|take| (take, fft::Window::Hann, false));
+    let carries = sh.start(&mut *b, Some(s), true, 0, fft, false, false, REC, Holder::Shadow, extra.decode);
+    assert_eq!(carries, Ok(fft.is_some()));
     for _ in 0..10_000 {
         if !sh.active() {
             break;
         }
-        sh.poll(b, Some(s), 0, REC, &mut ());
+        sh.poll(b, Some(s), 0, REC, sink);
     }
     assert!(matches!(sh.outcome, Outcome::Spans { .. }), "the run ends with spans");
     result(&sh)
@@ -83,5 +122,81 @@ fn single_run_measures_the_one_channel() {
             assert!(sh.spans()[1 - c].iter().all(|s| *s == EMPTY));
         });
         assert_eq!(b.burst_pops, n / 2);
+    }
+}
+
+/// `cycles` periods in 8192 samples, half of full scale.
+fn tone(n: usize, cycles: usize) -> Vec<i8> {
+    (0..n).map(|k| (64.0 * (std::f64::consts::TAU * (k * cycles) as f64 / 8192.0).sin()).round() as i8).collect()
+}
+
+/// The FFT of one channel sees that channel only: its tone sits in the bin of its periods, 6 dB below full scale (two
+/// octaves of power, 64 codes each), whether the FIFO word holds two channels or two samples.
+#[test]
+fn fft_run_finds_the_tone_of_its_channel() {
+    for (on, single, source, bin) in [
+        ([true, true], false, FftSource::Ch1, 300),
+        ([true, true], false, FftSource::Ch2, 1700),
+        ([true, false], true, FftSource::Ch1, 300),
+        ([false, true], true, FftSource::Ch2, 1700),
+    ] {
+        let s = setup(Depth::S8K, on, single);
+        let a = s.acq();
+        assert_eq!(a.depth.samples(), 8192);
+        let ch = [tone(8192, 300), tone(8192, 1700)];
+        let t = a.trig_sample() as usize;
+        let record = if single {
+            Record::new(Fmt::Single, a.regs().ring_log2(), 100, [&ch[on[1] as usize], &[]], Some((t / 2, 0)))
+        } else {
+            Record::new(Fmt::Dual, a.regs().ring_log2(), 100, [&ch[0], &ch[1]], Some((t, 0)))
+        };
+        let mut b = RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+        let extra = Extra { fft: Some(FftTake { size: FftSize::K8, source }), decode: None };
+        run_with(&s, &mut b, extra, &mut (), |sh| {
+            sh.fft_with(|f| {
+                let p = f.expect("a spectrum").spectrum;
+                assert_eq!(p.peak_bin, bin, "{on:?} {source:?}");
+                // the level map of the view (fft_mcu, "FPGA units"): 1920 + 128 log2(0.5) for the Hann window at 0 dBFS
+                assert!((p.peak_code - (1920 - 128) + 128).abs() <= 3, "{on:?} {source:?}: level {}", p.peak_code);
+            });
+        });
+        assert_eq!(b.writes_to(addr::CMD_RELEASE), 1);
+    }
+}
+
+/// The decode read of 1737 samples from sample 301: of both channels as pairs, of one of two channels, and of a SINGLE
+/// record, where the read begins on the second sample of an element and spans several bursts.
+#[test]
+fn decode_read_feeds_the_samples_in_order() {
+    let (first, len) = (301usize, 1737usize);
+    for (on, single, lane) in [
+        ([true, true], false, DECODE_PAIRS),
+        ([true, true], false, 0),
+        ([true, true], false, 1),
+        ([true, false], true, 0),
+        ([false, true], true, 1),
+    ] {
+        let s = setup(Depth::S8K, on, single);
+        let a = s.acq();
+        let (n, t) = (a.depth.samples() as usize, a.trig_sample() as usize);
+        let ch = [wave(n, -80), wave(n, 10)];
+        let record = if single {
+            Record::new(Fmt::Single, a.regs().ring_log2(), 100, [&ch[lane as usize], &[]], Some((t / 2, 0)))
+        } else {
+            Record::new(Fmt::Dual, a.regs().ring_log2(), 100, [&ch[0], &ch[1]], Some((t, 0)))
+        };
+        let mut b = RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+        let take = DecodeTake { first: first as u32, len: len as u32, lane, live: false };
+        let mut got = Decoded::default();
+        run_with(&s, &mut b, Extra { fft: None, decode: Some(take) }, &mut got, |_| ());
+        assert_eq!((&got.begun[..], &got.skips[..]), (&[take][..], &[0][..]));
+        let of = |c: usize| &ch[c][first..first + len];
+        if lane == DECODE_PAIRS {
+            assert!(got.ones.is_empty());
+            assert!(got.pairs.iter().copied().eq(of(0).iter().zip(of(1)).map(|(&p, &q)| [p, q])));
+        } else {
+            assert!(got.pairs.is_empty());
+            assert!(got.ones == of(lane as usize), "{on:?} lane {lane}");
+        }
     }
 }
