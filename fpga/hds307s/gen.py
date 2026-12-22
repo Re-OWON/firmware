@@ -38,7 +38,7 @@ class Gen(wiring.Component):
         # ---- core: band PWMs and gen_off
         band_cnt = Signal(range(BAND_PWM_PERIOD), init=0)
         band_high = pwm(m, band_cnt, BAND_PWM_PERIOD, "band_next",
-                        [("band_diff_%d" % k, reg) for k, reg in enumerate((st.gen_band_word, st.gen_band_ref))])
+                        (st.gen_band_word, st.gen_band_ref))
         m.d.sync += [self.pins.band_pwm[k].eq(band_high[k]) for k in range(2)]
         m.d.sync += self.pins.gen_off.eq(~st.gen_output[0])     # gen_output 1 = connected (pin 1 = off)
 

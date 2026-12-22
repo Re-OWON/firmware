@@ -15,7 +15,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry, less_than, mult18
+from .eg4 import carry, mult18
 
 GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C (../docs/14); DUAL: lane 0 = a, lane 1 = b
 REG = {                             # per group, native fields: offset, clamp thresholds + values, gain, GND value, relays
@@ -243,9 +243,9 @@ class FrontEnd(wiring.Component):
             acc_low, acc_high = Signal(signed(8), name=f"acc_low_{g}"), Signal(signed(8), name=f"acc_high_{g}")
             low[g], high[g] = Signal(signed(8), name=f"low_{g}"), Signal(signed(8), name=f"high_{g}")
             s = sample_peak[g]
-            # signed 8-bit compares as the sign of a 9-bit difference on a carry chain (as LUT logic: 6 LUT levels)
-            below = less_than(m, f"peak_below_{g}", s.as_signed(), acc_low, 8)      # s < acc_low
-            above = less_than(m, f"peak_above_{g}", acc_high, s.as_signed(), 8)     # s > acc_high
+            # signed 8-bit compares on carry chains (as LUT logic: 6 LUT levels)
+            below = s.as_signed() < acc_low
+            above = acc_high < s.as_signed()
             m.d.comb += [
                 low[g].eq(Mux(first | below, s, acc_low)),
                 high[g].eq(Mux(first | above, s, acc_high)),
@@ -273,10 +273,9 @@ class FrontEnd(wiring.Component):
             m.d.sync += [idx.eq(idx + 1), emit_idx.eq(idx), emit_peak.eq(peak), emit_single.eq(single),
                          emit_packed.eq(packed)]
         # PEAK + SINGLE (HYPOTHESIS, docs/32): both groups are the one channel -> min/max over both, lanes 2/3 = copies
-        # signed compares as the sign of a 9-bit difference on a carry chain (as LUT logic: 4 levels into the rec
-        # lanes, which missed timing)
-        a_below_b = less_than(m, "peak_ab_below", elem_low["a"], elem_low["b"], 8)      # low a < low b
-        a_above_b = less_than(m, "peak_ab_above", elem_high["b"], elem_high["a"], 8)    # high a > high b
+        # signed compares on carry chains (as LUT logic: 4 levels into the rec lanes, which missed timing)
+        a_below_b = elem_low["a"] < elem_low["b"]
+        a_above_b = elem_high["b"] < elem_high["a"]
         low_ab = Mux(a_below_b, elem_low["a"], elem_low["b"])
         high_ab = Mux(a_above_b, elem_high["a"], elem_high["b"])
 

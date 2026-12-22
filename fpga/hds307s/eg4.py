@@ -2,8 +2,6 @@
 # Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in clk_io.py). Each helper
 # states the synthesis fact it relies on; carry() / carry_split() / keep_reg() are the timing tools the block comments
 # refer to ("on the carry chain", "registered", "kept copy").
-import os
-
 from amaranth.hdl import *
 from amaranth.lib.memory import Memory
 
@@ -29,21 +27,6 @@ def carry(m, name, value, width):
     return s
 
 
-COMPARE_VARIANT = os.environ.get("EG4_COMPARE") or "A"     # synthesis variant (toolchain/nextpnr_eg4/eg4_synthopt.sh)
-if COMPARE_VARIANT not in ("A", "B", "C", "D"):
-    raise ValueError(f"unknown EG4_COMPARE={COMPARE_VARIANT} (A, B, C or D)")
-
-
-def less_than(m, name, a, b, width):
-    """a < b of two operands of at most `width` bits (both unsigned or both signed) as the borrow of a - b on a carry chain: bit
-    `width` of the (width + 1)-bit difference. Synthesis fact: a LUT compare takes 6-10 LUT levels into a mux select
-    / CE at 125 MHz, the carry borrow one chain (the 125 MHz design rule 'compare >= 8 bit as a subtract borrow').
-    EG4_COMPARE=B, C or D: a plain a < b, the mapping is left to the synthesis script (`name` is then unused)"""
-    if COMPARE_VARIANT != "A":
-        return Value.cast(a) < b
-    return carry(m, name, a - b, width + 1)[width]
-
-
 def down_counter(m, name, cnt, load, load_value, reload=None):
     """next value of a down-counter `cnt` (an unsigned Signal, one bit wider than its start value): `load_value` while
     `load`, else cnt - 1 (carry(), named `name`) until its top bit is set (= negative: expired), then it holds
@@ -52,17 +35,16 @@ def down_counter(m, name, cnt, load, load_value, reload=None):
     return Mux(load, load_value, Mux(cnt[-1], cnt if reload is None else reload, carry(m, name, cnt - 1, len(cnt))))
 
 
-def pwm(m, cnt, period, next_name=None, duties=(), end=None, domain="sync", width=16):
-    """a period counter 0 .. period - 1 on `domain` (wraps when `end`, default cnt == period - 1) and one compare per
-    duty entry (name, register): cnt < register as less_than() of `width` bits (so the output is high while counter < register).
-    next_name: the +1 as carry() of that name, None = a plain +1. Returns the compare bits, to be
-    registered or gated by the caller. Synthesis fact: as carry() / less_than()"""
+def pwm(m, cnt, period, next_name=None, duties=(), end=None, domain="sync"):
+    """a period counter 0 .. period - 1 on `domain` (wraps when `end`, default cnt == period - 1) and one compare
+    cnt < duty per duty register (so the output is high while counter < register). next_name: the +1 as carry() of that
+    name, None = a plain +1. Returns the compare bits, to be registered or gated by the caller. Synthesis fact: the
+    flow puts every compare on a carry chain"""
     if end is None:
         end = cnt == period - 1
     step = cnt + 1 if next_name is None else carry(m, next_name, cnt + 1, len(cnt))
-    high = [less_than(m, name, cnt, reg, width) for name, reg in duties]     # before the counter statement: an open
-    m.d[domain] += cnt.eq(Mux(end, 0, step))     # m.If of the caller still sits in m._ctrl_stack for carry() (emit-identical)
-    return high
+    m.d[domain] += cnt.eq(Mux(end, 0, step))
+    return [cnt < duty for duty in duties]
 
 
 def carry_split(m, name, a, b, width, lo=10, subtract=False, cin=None):
