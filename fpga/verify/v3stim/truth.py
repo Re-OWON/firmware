@@ -1208,7 +1208,8 @@ def gen_rows(name, d):
 # ser_rows (NI10-F4-V3STIM; tests.rs v3stim_scenarios ser_*): headers '# trig_sample N', '# ser uart period T frame F
 # want b1 [b2]', '# ser stim m1 m2 ..' (table messages, bytes joined by '+'). Lane 0 = CH1 (DUAL), samples per clock
 # (1 + interleave 0x22) / (reload + 1) as tq_rows. Hit point (docs/33 §2.2 mode 0, trigser.py): samples at (T >> 1) +
-# i x T clocks after the start edge (seg: restarted at the last byte's start edge), the hit at the last one (i = F - 1)
+# i x T clocks after the start edge (UART pair framing: the grid restarts at each byte's start edge), the hit at the last
+# sample of the last byte (i = F - 1)
 # + a few clocks of pipeline; tolerance T / 4 clocks (table point quantization + pipeline + sample spacing; one bit
 # cell off = T, a frame off >= F T).
 def ser_headers(text):
