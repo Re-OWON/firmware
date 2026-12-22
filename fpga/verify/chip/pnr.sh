@@ -217,6 +217,13 @@ for S in $SEEDS; do
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
   python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json || { rc=1; continue; }   # meta = the run's chipdb
   python3 -I fpga/verify/chip/sta_names.py $R/routed.json $R/sta.tsv 8 || rc=1
+  # hold at the registers clocked by the write strobe, and the bound of the held-bus crossings (cdc.py handover_words)
+  python3 fpga/verify/chip/nwe_hold.py $R/hds.v $R/dec.sdf > $R/nwe_hold.txt || { echo "PNR FAILED (nwe_hold.py: $R/nwe_hold.txt)"; rc=1; }
+  tail -2 $R/nwe_hold.txt
+  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d[k] if "(%s)" % n in v), "none") for k in ("cap125", "dac125", "lcd_pix")])' $R/sta_domains.json $R/hds.v)
+  read -r CORE DAC LCD <<< "$X"
+  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds.v $R/dec.sdf --clock $CORE=125 --cross $CORE=$DAC --cross $CORE=$LCD ) > $R/cross.txt 2>&1
+  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $CORE=$DAC:8 $CORE=$LCD:154 || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   [ $rc = 0 ] && echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done

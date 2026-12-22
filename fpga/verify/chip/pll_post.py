@@ -710,7 +710,7 @@ def main():
         print("PNR VOID: %s/hds.v missing (run dir from before pnr.sh kept its netlist copy)" % R)
         sys.exit(1)
     # a pad clock behind a GCLK (unit-test image gclk_clk_in: pad T7 = iol4_t x20y71.1, SDC clk_in 10 MHz, 0x0D counter) is
-    # its own decoded STA domain 'clk_in'; any other pad GCLK = unconstrained clock
+    # its own decoded STA domain 'clk_in'; any other pad GCLK except a bus clock = unconstrained clock
     hds = open(R + "/hds.v").read()
     # the expectation comes from synth.json (EG_PHY_GCLK whose clki is a top input port = pad clock),
     # not from a regex hit in hds.v alone: a renamed instance / missing match = VOID instead of a silent untimed pad clock
@@ -718,6 +718,19 @@ def main():
                           for p, d in (SYN or {}).get("ports", {}).items()
                           if d["direction"] == "input" and g["connections"].get("clki", [])[:1] == d["bits"][:1])
     pad_gclk_hds = sorted(set(re.findall(r"EG_PHY_GCLK gclk_(pad_\w+) ", hds)))
+    # clocks from a bus pin (clock_table.BUS_CLOCKS: the write strobe) = own STA domain at the period of that table, found
+    # by the ball name of the pad; the fork puts them on a global itself, so synth.json has no GCLK for them
+    for pin, period in clock_table.BUS_CLOCKS:
+        nets = re.findall(r"\.di\((pad_\w+?_di)(?:_pre)?\),\s*\.ipad\(%s\)" % pin, hds)
+        n_load = len(re.findall(r"\.clk\(%s\)" % nets[0], hds)) if len(nets) == 1 else 0
+        if not n_load:
+            print("PNR VOID: bus clock %s: pad nets %s, %d clock loads in hds.v" % (pin, nets, n_load))
+            rc = 1
+            continue
+        print("PLL INFO bus clock %s: net %s, %d slices, %.3f ns" % (pin, nets[0], n_load, period))
+        clocks.append("%s=%.6g" % (nets[0], 1000 / period))
+        names[pin], loads[pin] = [nets[0]], n_load
+        pad_gclk_hds = [pg for pg in pad_gclk_hds if pg != nets[0]]
     # pll3 on refclk_11 from pad T7 over a global (y0 sites) = a decoded pad global without a synth GCLK (the fork's own
     # global for the reference): clk_in domain, 10 MHz, as above
     r11_pad = PLL3_R11_PAD and not pad_gclk_syn and pad_gclk_hds == ["pad_iol4_t_x20y71_1_di"]
