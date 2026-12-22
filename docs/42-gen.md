@@ -16,7 +16,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | Item | Behaviour | Registers | Src |
 |---|---|---|---|
 | waveform | the core of docs/29-generator-design: 40-bit phase step, table of 1024 points + jump info | v3 0x84-0x86, 0x89, 0x8D, 0x8E | OWN |
-| upload | v3 gen_ptr sets the point address; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN; events by `cdc.pulse_to` to dac (§2) |
+| upload | command cmd_gen_restart sets the point address to 0; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN; events by `cdc.pulse_to` to dac (§2) |
 | output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383): gain 65536 = 1.0, offset in signed DAC codes, saturating (stock: wave x gain >> 16 + (~gain >> 3) with 14-bit wrap); gen_on 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit since map_rev 7, no MCU reader) | v3 0x80, 0x88, 0x8F | OWN |
 | apply | `cmd_gen_apply` (0xA8): every generator row of the dac domain (gen_on, phase step, mode, gain, offset, burst count and period) takes effect in one DAC clock; without the command a written row has no effect, §2 | v3 0xA8 | OWN |
 | phase restart | an apply with bit 0 of the command word = 1 restarts the phase, whether a value changed or not, §2 | v3 0xA8 [0] | stock: any generator access restarts it |
@@ -47,7 +47,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   noise level in plain playback is one write of gen_mode and one apply without a restart. While sweep, AM or FM runs, no
   apply restarts the phase.
 - **Burst command** 0xA9 crosses by the same kind of pulse (§3).
-- Upload events: gen_ptr and gen_data cross by the same kind of pulse; the data word is latched in core and stable until
+- Upload events: cmd_gen_restart and gen_data cross by the same kind of pulse; the data word is latched in core and stable until
   the next write.
 - Interfaces: `GenPins` (iface.py: band_pwm 2, gen_off), top port `gen_pins`.
 
@@ -56,11 +56,9 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 |---|---|
 | [0] burst | 1 = burst gate on; 0 = plain playback (power-up) |
 | [1] manual | 0 = a burst starts every gen_burst_period; 1 = each burst command 0xA9 starts one burst |
-| [2] reserved | no function, write 0 |
-| [5:3] noise level | 0 = off; the noise is added in the output stage (docs/46 row 0x87) |
+| [4:2] noise level | 0 = off; the noise is added in the output stage (docs/46 row 0x87) |
 
-- `gen_burst_count` 1..65535 cycles (0 = the gate never starts). `gen_burst_period` (0x8B lo, 0x8C hi, plain rows, no
-  COMMIT group) = 32-bit repeat time in DAC clocks (8 ns .. 34 s). The MCU writes count, period and gen_mode, then
+- `gen_burst_count` 1..65535 cycles (0 = the gate never starts). `gen_burst_period` (0x8B lo, 0x8C hi) = 32-bit repeat time in DAC clocks (8 ns .. 34 s). The MCU writes count, period and gen_mode, then
   the apply command.
 - **Idle = table point 0**: the gate holds the phase accumulator at 0, so idle plays point 0 through the normal pipeline
   (interpolation, gain, offset). No output mux, no pipeline alignment; the idle level is the table's point-0 level.
@@ -83,7 +81,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 Block testbench on the emitted `gen` (settings as the native record): power-up mid code, table upload through the
 write stream (constant table -> constant code), the 1024-point upload with gen_jump, gain / gen_on through the apply
 command, band PWM duty, output relay pin, the output gate (mid code until point 1023 is written, still open after a
-gen_ptr restart), a row without the command, a row written the shortest write distance after it; burst rows on a ramp table (N = 1, 3, 65535 cycles exact at 4 and >= 1000 samples per cycle,
+cmd_gen_restart), a row without the command, a row written the shortest write distance after it; burst rows on a ramp table (N = 1, 3, 65535 cycles exact at 4 and >= 1000 samples per cycle,
 idle code = point 0, period exact to the clock, burst command = one burst, two commands = two bursts, a command
 during a running burst ignored, an apply stops a burst), an apply with and without the restart bit (a frequency change mid-cycle
 and across a hi-word boundary shows no phase jump and no intermediate step). `damages.tsv` lists the

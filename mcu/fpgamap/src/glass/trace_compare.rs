@@ -95,8 +95,7 @@ impl<'a> TraceCompare<'a> {
     /// One read-back pixel at screen (x, y) where the overlay is key; the span counts ignore pixels outside the plot
     /// area, the composed counts take every pixel.
     pub fn pixel(&mut self, x: usize, y: usize, got: u16) {
-        // the fw never sets grid_solid (0x7C; dots grid)
-        let want = crate::glass::compose::Layers { spans: self.spans, refs: self.refs, grid_solid: false, lane2: self.lane2 }.under(x, y);
+        let want = crate::glass::compose::Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }.under(x, y);
         if got == want {
             self.r.composed[0] += 1;
         } else {
@@ -264,7 +263,7 @@ mod tests {
     #[test]
     fn composed_whole_screen() {
         let s = spans();
-        let l = crate::glass::compose::Layers { spans: &s, refs: crate::glass::compose::NO_REFS, grid_solid: false, lane2: None };
+        let l = crate::glass::compose::Layers { spans: &s, refs: crate::glass::compose::NO_REFS, lane2: None };
         let mut t = TraceCompare::new(&s);
         for y in 0..crate::glass::HEIGHT {
             for x in 0..crate::glass::WIDTH {
@@ -289,7 +288,7 @@ mod tests {
             *w = refwave::word(Span { top: (c % 60) as i8 - 30, bottom: (c % 60) as i8 - 40 });
         }
         let refs = [None, None, Some(&r), None];
-        let l = crate::glass::compose::Layers { spans: &s, refs, grid_solid: false, lane2: None };
+        let l = crate::glass::compose::Layers { spans: &s, refs, lane2: None };
         let mut with = TraceCompare::new(&s).with_refs(refs);
         let mut without = TraceCompare::new(&s);
         let mut ref_px = 0;

@@ -61,7 +61,7 @@ are in the debug and unit images only, never in the product image.
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
 | 0x03 | overlay_ptr | P | word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen alone; values > 19199 are outside the contract |
-| 0x04 | map_rev | R | 0x0200 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
+| 0x04 | map_rev | R | 0x0300 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
 | 0x05 | image_kind | R | which image is loaded, one value per kind (§3); the firmware refuses an image with any other value |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
@@ -83,7 +83,7 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0x00-0x0F | facade | base ABI rows above + 0x0E status, 0x0F events |
 | 0x10-0x1F | recorder | arm, run, scan, stop, run/hold, pre/post trigger lengths, depth |
 | 0x20-0x2F | frontend | sample rate, interleave, peak, front-end arithmetic per ADC lane |
-| 0x30-0x4F | trigger | force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48, 0x4B (the base rows 0x49 / 0x4A between them are answered by pads.py) |
+| 0x30-0x4F | trigger | force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 (the base rows 0x49 / 0x4A between them are answered by pads.py) |
 | 0x50-0x5F | readout | take window, take / release, FIFOs |
 | 0x60-0x7F | compose | screenshot read-back 0x60-0x65; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0x80-0x8F | gen |  |
@@ -119,9 +119,9 @@ and keeps the FPGA paths off) is proven by host tests only (`fpgamap` image test
 note 'No waveform saved' is proven by host tests only: on the unit used for the tests every slot R1-R4 holds a stored wave,
 and neither the firmware nor Factory reset clears one.
 
-**status** (R, no side effect): [0] stopped, [1] done_any = a finished record exists, [3:2] trigger wait state (= the source channel's enable while a
+**status** (R, no side effect): [0] stopped, [1] done_any = a finished record exists, [2] trig_wait, the trigger wait state (= the source channel's enable while a
 qualified trigger event came within the auto timeout; the qualified event of the trigger type, row
-0x3F, restarts that timeout and the auto tick, not the raw edge; type 0 unchanged), [4] take
+0x3F, restarts that timeout and the auto tick, not the raw edge; type 0 unchanged), [3] reads 0, [4] take
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
 generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
 
@@ -159,12 +159,9 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0x3B/0x3C | trig_holdoff_lo, trig_holdoff_hi | W | 32-bit holdoff in clocks of 8 ns (COMMIT: the write of 0x3C changes both words): a real (not forced) event fires only more than this many clocks after the last real event; 0 = off |
 | 0x3D/0x3E | trig_mean_ch1, trig_mean_ch2 | R | running mean per channel over 2^22 clocks, signed 16 bit = ADC codes * 256 (8 integer + 8 fractional bits; the high byte = the floor of the mean in codes, the former 8-bit read) |
 | 0x3F | trig_type | W | [2:0] trigger type: 0 edge, 1 pulse width (ends at the edge back to idle), 2 timeout (idle longer than the time), 3 runt (mid zone entered from idle returns to idle, depth >= 4 codes past the idle-side threshold, mid >= 2 clocks; shallower runts do not fire), 4 slope (idle -> active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows 0x40 / 0x44 / 0x48), 7 = edge; [3] condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the source; relative levels saturate to -128..127 for types 1-5 (type 0 wraps, stock); runt depth limits: thr_lo + 4 / thr_hi - 4; the qualified event restarts the auto timeout (status [3:2]). Write time / holdoff first, type last |
-| 0x40 | ser_pattern | W | serial trigger (type 6) pattern: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2) |
-| 0x41-0x43 | ser_pattern_1, ser_pattern_2, ser_pattern_3 | W | serial trigger pattern bits [31:16] / [47:32] / [63:48] (rows 0x41 / 0x42 / 0x43; row 0x40 = bits [15:0]) |
-| 0x44 | ser_mask | W | serial trigger compare mask: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0 |
-| 0x45-0x47 | ser_mask_1, ser_mask_2, ser_mask_3 | W | serial trigger mask bits [31:16] / [47:32] / [63:48] (rows 0x45 / 0x46 / 0x47; row 0x44 = bits [15:0]) |
-| 0x48 | ser_cfg | W | serial trigger config: [3:0] N - 1 samples, [5:4] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the other channel is the clock, DUAL only), [6] SPI clock edge (1 = falling), [10:7] idle count K (bit cells unchanged before a start, modes 0 / 2; not used with CAN framing); a write drops a running frame (docs/33 §2.2) |
-| 0x4B | ser_cfg2 | W | serial trigger frame: [1:0] N - 1 bits [5:4] (N = 2 .. 64 with ser_cfg [3:0]), [3:2] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a stuff error drops the frame, every start edge restarts the bit grid, idle count K = 6 instead of the ser_cfg field), 2 UART byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the latest two bytes at each byte end); trig_time >= 16 for CAN and UART, >= 4 for SPI; a write drops a running frame (docs/33 §2.2) |
+| 0x40-0x43 | ser_pattern_0..3 | W | serial trigger (type 6) pattern, 64 bits, low word first: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2) |
+| 0x44-0x47 | ser_mask_0..3 | W | serial trigger compare mask, 64 bits, low word first: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0 |
+| 0x48 | ser_cfg | W | serial trigger config: [5:0] N - 1 samples (N = 2 .. 64), [7:6] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the other channel is the clock, DUAL only), [8] SPI clock edge (1 = falling), [12:9] idle count K (bit cells unchanged before a start, modes 0 / 2), [14:13] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a stuff error drops the frame, every start edge restarts the bit grid, idle count K = 6 instead of [12:9]), 2 UART byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the latest two bytes at each byte end); trig_time >= 16 for CAN and UART, >= 4 for SPI; a write drops a running frame (docs/33 §2.2) |
 | 0x50-0x52 | win_start, zip, win_len | W | take window: first element = (sample domain ? 2 x end : end) - depth + win_start; zip ratio; length in points. The FPGA adds no display offset: the MCU sends the final first sample (`mcu/fpgamap/src/window.rs`: the trigger sample `Acq::trig_sample` at column 150) |
 | 0x53-0x56 | seg_sel, seg_time_lo, seg_time_mid, seg_time_hi | W, R, R, R | segment mode (0x1B >= 1): a hold take (0x58) reads segment seg_sel (none while seg_sel >= 0x1C), a run-mode take the newest finished segment (0x1C - 1); 0x54-0x56 = the core clocks (8 ns) from segment 0's trigger to segment seg_sel's trigger (segment 0 = 0), 0 while seg_sel >= 0x1C; read directly, no take; 40 bits = 0x56 [7:0], 0x55, 0x54 (wraps after 2^40 x 8 ns = 2 h 26 min); the MCU resets seg_sel to the newest segment at every start, resume and stop (`mcu/fpgamap/src/start.rs`) |
 | 0x58/0x59 | cmd_take, cmd_release | S | take a record for the host / release it |
@@ -176,15 +173,15 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0x68 | span_ptr | P | {lane [11:9], column [8:0]}, columns 0..299: lanes 0..2 = live traces (back buffer), lanes 4..7 = REF slots 0..3 (one buffer, no swap); each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299 or lane 3 sets event [4]. Lane 2 is empty at power-up and drawn under CH2 and over REF in the colour of palette_10 (0xCA) |
 | 0x69 | span_data | T | {top, bottom} bytes. Lanes 0..2: signed, empty = (top -128, bottom 127) (`mcu/fpgamap/src/spans.rs`); the back buffer holds the frame before last: write all 300 columns of all three lanes per frame; words written while status [6] = 1 land in the buffer waiting to be shown. Lanes 4..7: y + 128, empty = (top 0, bottom 255) (`mcu/fpgamap/src/refwave.rs`); a word shows at once, clear the slot's ref_show bit first |
 | 0x6A | cmd_span_swap | S | back buffer of the live lanes 0..2 shown from the next frame start, one swap for all three (status [6] until then); event [2]; ignored while status [6] = 1 |
-| 0x73, 0x7C, 0x7D | ref_show, grid_solid, progress | W | REF slots shown (bit n = slot n), grid style, progress bar |
+| 0x73, 0x7D | ref_show, progress | W | REF slots shown (bit n = slot n), progress bar |
 | 0x80-0x83 | gen_on, gen_output, gen_band_word, gen_band_ref | W | generator on, output relay (1 = connected, power-up 0 = off), band PWMs (docs/42) |
 | 0x84-0x86 | gen_phase_lo, gen_phase_mid, gen_phase_hi | W | 40-bit phase step per DAC clock, hi = [7:0]; the apply command takes the three words together; the MCU writes f x 2^40 / 125 MHz (step 114 uHz); table index = top 13 bits (`fpga/hds307s/gen_core.py` PHASE_BITS) |
-| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [2] reserved (no function, write 0), [5:3] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR slices, saturating)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/hds307s/gen_core.py` Timebase) |
+| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR slices, saturating)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/hds307s/gen_core.py` Timebase) |
 | 0x88, 0x8F | gen_gain, gen_offset | W | amplitude gain, signed DAC-code offset |
 | 0x89 | gen_jump | W | [3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data write only, then 0 |
 | 0x8A | gen_burst_count | W | burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle) |
 | 0x8B/0x8C | gen_burst_period_lo, gen_burst_period_hi | W | burst repeat period in DAC clocks (8 ns .. 34 s), hi = 0x8C; the apply command takes both words together; with gen_mode [1] = 0 a burst starts every period |
-| 0x8D | gen_ptr | P | table restart: any write sets the point address to 0 (the value is not used; the MCU writes 0) |
+| 0x8D | cmd_gen_restart | S | table restart: the next gen_data word is point 0 |
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |
 | 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2; setting names DC/AC/Ground by menu order, docs/28: HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
@@ -204,9 +201,8 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 
 Generator modulation rows: 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi are
 plain W rows (no APPLY, no strobe); power-up 0 = plain playback bit for bit. The MCU writes
-count and period first and gen_mode last; the two words of the period change one by one, so it is only valid together with the
-gen_mode write that follows. The 40-bit phase step 0x84-0x86 reaches the DAC domain atomically (docs/42 §2, docs/29 §3.2).
-With these the generator window 0x80-0x8F is fully used (no free address).
+them in any order; cmd_gen_apply takes them all in one DAC clock, with the 40-bit phase step 0x84-0x86 (docs/42 §2,
+docs/29 §3.2). The generator window 0x80-0x8F is fully used (no free address).
 
 Trace render, measure and FFT are MCU work (§3); their FPGA modules, testbenches and store / recorder / compose
 plumbing are gone.
@@ -237,3 +233,4 @@ it.
 | 12 | serial engine row 0x90 ser_cfg2: [9] resync, [10] slide; no caps bit was free, the MCU gates both on `map_rev` >= 12 |
 | 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, pull probe to 0xE0-0xE9. The base rows (§1) stay. Row 0x05 is image_kind (§3) instead of the caps word with one bit per feature: every image has every product function |
 | 2.0 | meanings of rows changed. Trace spans: row 0x68 span_ptr lane [11:9] (lanes 4..7 = REF slots 0..3, y + 128), the separate REF pointer, data and window rows 0x70, 0x72 and 0x74-0x7B are gone. Serial trigger: row 0x4B ser_cfg2 = [1:0] N - 1 bits [5:4] and [3:2] framing (0 plain, 1 CAN, 2 UART byte pair; destuff, seg, resync and slide are gone, N = 2 .. 64). Generator: row 0x87 gen_mode = [0] burst, [1] manual trigger, [2] reserved, [5:3] noise_lvl (keep-phase and trigger-toggle bits gone); a changed setting no longer restarts the phase or a burst by itself: commands 0xA8 cmd_gen_apply (word bit 0 = restart the phase) and 0xA9 cmd_gen_burst added |
+| 3.0 | addresses and meanings changed. Serial trigger: one config row, 0x48 ser_cfg = [5:0] N - 1, [7:6] mode, [8] SPI clock edge, [12:9] idle count K, [14:13] framing; row 0x4B is gone. Pattern and mask are one 64-bit value each: the rows are named ser_pattern_0..3 and ser_mask_0..3, the addresses 0x40-0x47 stay. Generator: 0x87 gen_mode [4:2] = noise_lvl (the reserved bit is gone); 0x8D is the command cmd_gen_restart. Status 0x0E: trig_wait = [2] only, [3] reads 0. Row 0x7C grid_solid is gone: the graticule is always dots |

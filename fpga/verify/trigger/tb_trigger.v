@@ -13,7 +13,7 @@ module tb_trigger;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
-  // status = read rows in v3 order: 0x0E (trig_state at status [3:2], regmap_v3.STATUS trig_wait), 0x3D / 0x3E means
+  // status = read rows in v3 order: 0x0E (trig_wait at status [2], regmap_v3.STATUS trig_wait), 0x3D / 0x3E means
   wire [15:0] trig_wait = status[15:0] >> 2;
   reg [7:0] tb_time = 0;   // shared timebase (Top.timebase): free-running since power-up
   always @(posedge clk) tb_time <= rst ? 8'd0 : tb_time + 1'b1;
@@ -202,9 +202,9 @@ module tb_trigger;
     if (evcount !== 1) begin bad = bad + 1; $display("BAD force events %0d (exp 1 per arm)", evcount); end else ok = ok + 1;
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C after forced event %h", trig_wait); end else ok = ok + 1;
     for (t = 0; t < `REF_LATENCY + 2; t = t + 1) beat(0, 110);                                     // real rising edge (HI2 100)
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C after edge %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C after edge %h", trig_wait); end else ok = ok + 1;
     @(negedge clk); arm = 0; @(negedge clk); arm = 1; beat(0, 110); beat(0, 110);
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C after re-arm %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C after re-arm %h", trig_wait); end else ok = ok + 1;
     for (t = 0; t < 600; t = t + 1) beat(0, 110);                                   // no edge > timeout 2^9
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C after timeout %h", trig_wait); end else ok = ok + 1;
     // the trigger has no scan input (scan / roll is a recorder / readout matter); the "scan" rows check the same 0x3C
@@ -212,17 +212,17 @@ module tb_trigger;
     @(negedge clk); beat(0, 0);
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C scan timed out %h", trig_wait); end else ok = ok + 1;
     for (t = 0; t < `REF_LATENCY + 2; t = t + 1) beat(0, 110);                                     // real rising edge in scan mode
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C scan after edge %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C scan after edge %h", trig_wait); end else ok = ok + 1;
     // both 0x3C bits = the source channel's enable (stock simulation: CH2 off, source CH1 -> 3; source CH2 here)
     @(negedge clk); `F_CH_ENABLE = 1; beat(0, 0);
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C scan CH1 only, source CH2 %h", trig_wait); end else ok = ok + 1;
     @(negedge clk); `F_CH_ENABLE = 2; beat(0, 0);
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C scan CH2 only, source CH2 %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C scan CH2 only, source CH2 %h", trig_wait); end else ok = ok + 1;
     @(negedge clk); cfg(0, 0, 1); `F_CH_ENABLE = 1; beat(0, 0); beat(0, 0);
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C scan CH1 only, source CH1 %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C scan CH1 only, source CH1 %h", trig_wait); end else ok = ok + 1;
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3; beat(0, 0); beat(0, 0);
     @(negedge clk); beat(0, 0);
-    if (trig_wait !== 3) begin bad = bad + 1; $display("BAD 0x3C scan off, edge within timeout %h", trig_wait); end else ok = ok + 1;
+    if (trig_wait !== 1) begin bad = bad + 1; $display("BAD 0x3C scan off, edge within timeout %h", trig_wait); end else ok = ok + 1;
     for (t = 0; t < 600; t = t + 1) beat(0, 110);                                   // no edge > timeout 2^9
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD 0x3C scan off, timed out %h", trig_wait); end else ok = ok + 1;
     // source selection: firmware source 0 = CH1 = lane a with 0x33/0x34, source 1 = CH2 = lane b with 0x35/0x36. Per
@@ -244,12 +244,12 @@ module tb_trigger;
     end
     // ---- phase E: the auto timeout and 0x0E trig_wait follow the QUALIFIED event, not the raw edge ------
     // pulse width "> 1000" on 16-clock pulses (raw edges every 16 clocks, none qualifies): auto forces, trig_wait 0;
-    // "< 1000": every pulse qualifies: real events only, trig_wait 3. (Raw edges used to keep auto waiting.)
+    // "< 1000": every pulse qualifies: real events only, trig_wait 1. (Raw edges used to keep auto waiting.)
     for (k = 0; k < 2; k = k + 1) begin
       @(negedge clk); arm = 0; cfg(1, 0, 0); `F_TRIG_HI_CH2 = 100; `F_TRIG_LO_CH2 = 90; `F_CH_ENABLE = 2; `F_TRIG_LEVEL_MODE = 0;
       `F_TRIG_TYPE = k ? 4'b1001 : 4'b0001; `F_TRIG_TIME = 1000; single = 0;
       for (t = 0; t < 700; t = t + 1) beat(0, (t % 32) < 16 ? 110 : 0);
-      if (trig_wait !== (k ? 3 : 0)) begin bad = bad + 1; $display("BAD trig_wait %h type %0d", trig_wait, `F_TRIG_TYPE); end else ok = ok + 1;
+      if (trig_wait !== (k ? 1 : 0)) begin bad = bad + 1; $display("BAD trig_wait %h type %0d", trig_wait, `F_TRIG_TYPE); end else ok = ok + 1;
       evcount = 0; nforced = 0;
       for (j = 0; j < 8; j = j + 1) begin
         @(negedge clk); arm = 1;

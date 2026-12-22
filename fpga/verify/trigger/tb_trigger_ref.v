@@ -4,8 +4,8 @@
 // checked at the following negedge (beat t - (REF_LATENCY - 1) and its idx; REF_LATENCY comes from ref_model.py). Files from ref_model.py: ref_clk.hex
 // ([7:0] lane a, [15:8] lane b, [16] single, [17] arm, [18] cmd_force, [19] vector start, [20] event, [21] lane,
 // [22] forced, [39:24] vector, 16 bit, was [31:24]), ref_set.hex (per vector: [3:0] trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2
-// from bit 68 (8 bits each), [100] source, [101] slope, [143:128] ser_pattern, [159:144] ser_mask, [170:160]
-// ser_cfg, [175:172] ser_cfg2, [239:192] ser_pattern [63:16], [287:240] ser_mask [63:16], [295:288] check group: 0 or the number of a group of
+// from bit 68 (8 bits each), [100] source, [101] slope, [191:128] ser_pattern, [255:192] ser_mask, [270:256]
+// ser_cfg, [295:288] check group: 0 or the number of a group of
 // rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. The type 6 vectors (from
 // REF_SER_START on, after the LONG vectors) start from one rst clock (the model restarts from power-up there); LONG = 0
 // skips from REF_SHORT_CLOCKS to them.
@@ -39,9 +39,7 @@ module tb_trigger_ref;
         `F_TRIG_TYPE = sv[3:0]; `F_TRIG_TIME = sv[35:4]; `F_TRIG_HOLDOFF = sv[67:36];
         `F_TRIG_HI_CH1 = sv[75:68]; `F_TRIG_LO_CH1 = sv[83:76]; `F_TRIG_HI_CH2 = sv[91:84]; `F_TRIG_LO_CH2 = sv[99:92];
         `F_TRIG_SOURCE = sv[100]; `F_TRIG_SLOPE = sv[101];
-        `F_SER_PATTERN = sv[143:128]; `F_SER_MASK = sv[159:144]; `F_SER_CFG = sv[170:160];
-        `F_SER_CFG2 = sv[175:172]; `F_SER_PATTERN_1 = sv[207:192]; `F_SER_PATTERN_2 = sv[223:208]; `F_SER_PATTERN_3 = sv[239:224];
-        `F_SER_MASK_1 = sv[255:240]; `F_SER_MASK_2 = sv[271:256]; `F_SER_MASK_3 = sv[287:272]; `F_TRIG_SWEEP = 1; `F_TRIG_LEVEL_MODE = 0; `F_CH_ENABLE = 3;
+        `F_SER_PATTERN = sv[191:128]; `F_SER_MASK = sv[255:192]; `F_SER_CFG = sv[270:256]; `F_TRIG_SWEEP = 1; `F_TRIG_LEVEL_MODE = 0; `F_CH_ENABLE = 3;
       end
       la = w[7:0]; lb = w[15:8]; single = w[16]; arm = w[17]; cmd[`C_CMD_FORCE] = w[18]; ridx = k;
     end

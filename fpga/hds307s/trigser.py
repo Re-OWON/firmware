@@ -6,7 +6,7 @@
 #   I2C    start = data falls while the clock is high (also inside a frame); samples at the rising clock edges
 #   SPI    start = the first clock edge of the selected polarity after K idle cells; it is sample 0, the next N - 1 edges
 #          of that polarity follow
-# Frame type (ser_cfg2.framing), for ASYNC:
+# Frame type (ser_cfg.framing), for ASYNC:
 #   PLAIN      N samples one bit period apart
 #   CAN        bit stuffing: the sample after 5 equal ones is not taken, a 6th equal one drops the frame. Every start edge
 #              inside the frame restarts the bit grid. K is CAN_IDLE, more than stuffing allows inside a frame
@@ -30,25 +30,19 @@ from amaranth.lib.wiring import In, Out
 from .eg4 import down_counter
 
 ASYNC, I2C, SPI = range(3)              # ser_cfg.mode
-PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg2.framing
+PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg.framing
 
 
 # packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(SerCfgRow, value) at the use
 class SerCfgRow(data.Struct):
-    n_minus_1: 4
+    n_minus_1: 6
     mode: 2
     spi_falling: 1
     idle: 4
-
-
-# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(SerCfg2Row, value) at the use
-class SerCfg2Row(data.Struct):
-    n_minus_1_hi: 2
     framing: 2
 
 
 CFG_BITS = SerCfgRow.as_shape().size       # the ser_cfg row
-CFG2_BITS = SerCfg2Row.as_shape().size    # the ser_cfg2 row
 
 
 class SerialTrigger(wiring.Component):
@@ -63,8 +57,8 @@ class SerialTrigger(wiring.Component):
             "d_lvl": In(1), "d_start": In(1), "d_chg": In(1), "c_lvl": In(1), "single": In(1),   # stage 3, comb
             "serial": In(1),            # type 6 selected
             "cfg_chg": In(1),           # a trigger row was written 1 .. 4 clocks ago
-            "time": In(self.PERIOD_BITS), "pattern": In(16), "mask": In(16), "cfg": In(CFG_BITS),
-            "pattern_hi": In(48), "mask_hi": In(48), "cfg2": In(CFG2_BITS),
+            "time": In(self.PERIOD_BITS), "cfg": In(CFG_BITS),
+            "pattern": In(self.FRAME_BITS), "mask": In(self.FRAME_BITS),
             "hit": Out(1),
         })
 
@@ -73,9 +67,9 @@ class SerialTrigger(wiring.Component):
         width = self.PERIOD_BITS + 1        # down-counters: the top bit = negative = expired
 
         # ---- settings -----------------------------------------------------------------------------------------------
-        cfg, cfg2 = data.View(SerCfgRow, self.cfg), data.View(SerCfg2Row, self.cfg2)
+        cfg = data.View(SerCfgRow, self.cfg)
         is_async, is_i2c, is_spi = Signal(name="is_async"), Signal(name="is_i2c"), Signal(name="is_spi")
-        framing = Mux(cfg.mode == ASYNC, cfg2.framing, PLAIN)       # the frame types exist for ASYNC only
+        framing = Mux(cfg.mode == ASYNC, cfg.framing, PLAIN)       # the frame types exist for ASYNC only
         is_can, is_pair = Signal(name="is_can"), Signal(name="is_pair")
         clock_falling = Signal()
         idle_min = Signal(4)                 # K
@@ -87,7 +81,7 @@ class SerialTrigger(wiring.Component):
                      is_can.eq(framing == CAN), is_pair.eq(framing == UART_PAIR),
                      clock_falling.eq(cfg.spi_falling),
                      idle_min.eq(Mux(framing == CAN, self.CAN_IDLE, cfg.idle)),
-                     n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi)),
+                     n_last.eq(cfg.n_minus_1),
                      period.eq(self.time - 2), half_period.eq(self.time[1:] - 3),
                      first_bit.eq(self.pattern[0]), first_care.eq(self.mask[0])]
         byte_last = n_last[1:]               # UART_PAIR: F - 1
@@ -163,7 +157,7 @@ class SerialTrigger(wiring.Component):
         samples = Signal(self.FRAME_BITS - 1)
         with m.If(take):
             m.d.sync += samples.eq(Cat(level, samples))
-        wrong = (samples ^ Cat(self.pattern, self.pattern_hi)[1:]) & Cat(self.mask, self.mask_hi)[1:]
+        wrong = (samples ^ self.pattern[1:]) & self.mask[1:]
         mismatch = Signal(4)                 # one bit per 16 samples
         m.d.sync += [mismatch.eq(Cat(wrong[16 * k:16 * k + 16].any() for k in range(4))),
                      self.hit.eq(~abort & running & sample & ~stuff_bit & at_last & ~mismatch.any()

@@ -233,7 +233,6 @@ module tb_compose;
 
   initial begin
     check = 0; idx = 0;
-    `F_GRID_SOLID = 0;
     `F_PROGRESS = (50 << 1) | 1;
     repeat (10) @(posedge clk);
     // palette rows 0xC0..0xCD on the write stream

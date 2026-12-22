@@ -132,8 +132,8 @@ fn lane_2_draws_in_palette_10_under_the_channels() {
     l2[10] = Span { top: 20, bottom: 10 };
     l2[11] = Span { top: 20, bottom: 10 };
     spans[1][11] = Span { top: 15, bottom: 15 };
-    let l = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: Some(&l2) };
-    let none = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    let l = Layers { spans: &spans, refs: NO_REFS, lane2: Some(&l2) };
+    let none = Layers { spans: &spans, refs: NO_REFS, lane2: None };
     // plot column 0 = screen x 11, trace y 0 = screen row 119 (compose.rs PLOT_COL0 / CENTRE_ROW)
     let (px10, px11) = (11 + 10, 11 + 11);
     let row = |t: i32| (119 - t) as usize;
@@ -347,7 +347,7 @@ fn opaque_plot_hides_the_spans() {
     assert!(spans[0].iter().any(|s| *s != EMPTY) && spans[1].iter().any(|s| *s != EMPTY));
     let c = collect(&dump(opaque, &spans, None, 0));
     assert!(c.verdict().is_ok());
-    let layers = Layers { spans: &c.spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: None };
     let traces = [crate::STOCK_PALETTE[2], crate::STOCK_PALETTE[3]];
     for y in 0..HEIGHT {
         for x in 0..WIDTH {

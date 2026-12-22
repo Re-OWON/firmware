@@ -373,7 +373,7 @@ mod tests {
         let g = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::HighZ };
         for mode in ModMode::ALL {
             m.mode = mode;
-            assert_eq!(burst_regs(&g, &m).mode >> 3 & 7, 6, "{mode:?}");
+            assert_eq!(burst_regs(&g, &m).mode >> 2 & 7, 6, "{mode:?}");
         }
         assert_eq!(burst_regs(&g, &GenMod::new()).mode, 0);
     }

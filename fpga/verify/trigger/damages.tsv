@@ -44,11 +44,11 @@ trigger.py	zones, restarts[3], consumed	zones, restarts[2], consumed	ref	group 1
 # serial: first sample at the edge instead of half a bit later
 trigser.py	half_period.eq(self.time[1:] - 3)	half_period.eq(-1)	ref	ref type 6
 # serial: the mask is ignored for pattern bits 63 to 1
-trigser.py	 & Cat(self.mask, self.mask_hi)[1:]		ref	ref type 6
+trigser.py	 & self.mask[1:]		ref	ref type 6
 # serial: the idle count is ignored
 trigser.py	Mux(line_changed, idle_min == 0, idle_count >= idle_min)	1	ref	ref type 6
 # serial: one sample too many per frame
-trigser.py	n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi))	n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi) + 1)	ref	ref type 6
+trigser.py	n_last.eq(cfg.n_minus_1)	n_last.eq(cfg.n_minus_1 + 1)	ref	ref type 6
 # serial: a mismatch in pattern bits 17 to 63 is ignored
 trigser.py	for k in range(4))	for k in range(1))	ref	ref type 6
 # serial: a frame that started before a settings change still fires
@@ -60,7 +60,7 @@ trigser.py	Mux(stuff_bit, equal, at_end)	~stuff_bit & at_end	ref	ref type 6
 # serial, CAN: a frame starts after the idle count of ser_cfg instead of 6 bits
 trigser.py	Mux(framing == CAN, self.CAN_IDLE, cfg.idle)	cfg.idle	ref	ref type 6
 # serial: the framing field acts in the I2C and SPI modes too
-trigser.py	Mux(cfg.mode == ASYNC, cfg2.framing, PLAIN)	cfg2.framing	ref	ref type 6
+trigser.py	Mux(cfg.mode == ASYNC, cfg.framing, PLAIN)	cfg.framing	ref	ref type 6
 # serial, UART pair: the frame does not wait for the second byte
 trigser.py	(left == 0) | (is_pair & (left == byte_last + 1))	left == 0	ref	ref type 6
 # serial, I2C: a repeated START inside a frame does not restart the sample count

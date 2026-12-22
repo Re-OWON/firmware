@@ -110,9 +110,9 @@ One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a fram
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit
 N - 1 - i (the first bit on the wire = the highest pattern bit, so the pattern reads like the frame). Rows: 0x40-0x43 ser_pattern
-and 0x44-0x47 ser_mask (low word first), 0x48 ser_cfg ([3:0] N - 1 low bits, [5:4] mode, [6] SPI clock polarity, [10:7]
-idle count K), 0x4B ser_cfg2 ([1:0] N - 1 high bits, [3:2] framing), 0x39/0x3A time T (docs/46).
-Modes (cfg [5:4]):
+and 0x44-0x47 ser_mask (low word first), 0x48 ser_cfg ([5:0] N - 1, [7:6] mode, [8] SPI clock polarity, [12:9]
+idle count K, [14:13] framing), 0x39/0x3A time T (docs/46).
+Modes (ser_cfg [7:6]):
 - 0 async: start = the data edge in the slope direction (the falling bit of the slope row, as for the edge type) while no frame runs and the idle rule below holds; sample i at
   (T >> 1) + i x T clocks after the start clock (the middle of bit cell i, the start bit = cell 0), T = the bit period in
   8 ns clocks (16 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns).
@@ -154,7 +154,7 @@ T = `trig_time` in 8 ns clocks.
 Limits the firmware keeps: N >= 2; mask bits above N - 1 are 0; N even for the UART pair; SPI K >= 1; T >= 16 for async
 (checked at compile time against every bit rate of the menus) and T >= 4 for SPI. I2C does not use T.
 
-Framing (ser_cfg2 [3:2], async mode only; the other modes use plain):
+Framing (ser_cfg [14:13], async mode only; the other modes use plain):
 - 0 plain: N samples, one bit period apart.
 - 1 CAN: after 5 equal samples the next one is a stuff bit: it is not taken. A 6th equal sample drops the frame. Every
   start edge inside the frame restarts the bit grid (next sample T >> 1 clocks after the edge, then every T); it adds or

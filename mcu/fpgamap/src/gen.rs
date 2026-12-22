@@ -16,8 +16,8 @@ pub fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) 
     let r = regs(cal, g);
     let f = g.f_clamped();
     output_on(bus, false, applied.restart());
-    // interface v3 table upload (docs/46 §4): pointer 0, then per point its gen_jump just before its gen_data (+1 each)
-    bus.set_ptr(regs::GEN_PTR, 0);
+    // interface v3 table upload (docs/46 §4): restart at point 0, then per point its gen_jump just before its gen_data (+1 each)
+    bus.strobe(regs::CMD_GEN_RESTART);
     // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
     let sampler = Sampler::new(g.shape, f);
     for k in 0..POINTS {
@@ -60,7 +60,7 @@ impl Upload {
     /// Output stopped (gen_on 0, as `apply`), pointer 0, the placeholder at point 0 (overwritten by `finish`).
     pub fn start<B: Bus>(&mut self, bus: &mut B) {
         output_on(bus, false, true);
-        bus.set_ptr(regs::GEN_PTR, 0);
+        bus.strobe(regs::CMD_GEN_RESTART);
         write_point(bus, 0, 0);
     }
 
@@ -257,7 +257,7 @@ pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Ap
         Some(g) => burst_regs(g, m).mode,
         None => 0,
     };
-    applied.mode = mode as u8; // 6 bits
+    applied.mode = mode as u8; // 5 bits
     applied.running = g.is_some() && m.mode.stepped();
     let plain = (mode | u16::from(before.mode)) & MODE_NOT_PLAIN == 0 && !before.running;
     let noise_only = plain && applied.mode != before.mode;
@@ -417,7 +417,7 @@ mod tests {
         let data: std::vec::Vec<u16> = w.iter().filter(|&&(x, _)| x == regs::addr::GEN_DATA).map(|&(_, v)| v).collect();
         assert_eq!(data.len(), POINTS);
         assert_eq!((data[0], data[256]), (MID, FULL));
-        assert_eq!(w[..3], [(regs::addr::GEN_ON, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::GEN_PTR, 0)]);
+        assert_eq!(w[..3], [(regs::addr::GEN_ON, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::CMD_GEN_RESTART, 0)]);
         // per point: gen_jump then gen_data, values = gen::point of the shape's table
         let s = |i| sample(Shape::Sine, Gen::default().f_uhz, i);
         for k in 0..POINTS {
@@ -451,7 +451,7 @@ mod tests {
         let (mut t, mut at, mut jump) = (std::vec![None; POINTS], 0usize, 0u8);
         for &(reg, v) in writes {
             match reg {
-                regs::addr::GEN_PTR => at = 0,
+                regs::addr::CMD_GEN_RESTART => at = 0,
                 regs::addr::GEN_JUMP => jump = v as u8,
                 regs::addr::GEN_DATA => {
                     t[at] = Some((v, jump));
@@ -481,7 +481,7 @@ mod tests {
             }
             let r = u.finish(&mut b, &c, &g, true, &mut Applied::default());
             let w = b.writes();
-            assert_eq!(w[..5], [(regs::addr::GEN_ON, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::GEN_PTR, 0), (regs::addr::GEN_JUMP, 0), (regs::addr::GEN_DATA, 0)]);
+            assert_eq!(w[..5], [(regs::addr::GEN_ON, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::CMD_GEN_RESTART, 0), (regs::addr::GEN_JUMP, 0), (regs::addr::GEN_DATA, 0)]);
             assert_eq!(w.iter().filter(|&&(x, _)| x == regs::addr::GEN_DATA).count(), POINTS + 1);
             // points 1..1023 in order, then point 0 last
             for k in 1..POINTS {
@@ -524,7 +524,7 @@ mod tests {
         let regs_of = |w: &[(u8, u16)]| {
             let mut m = std::collections::BTreeMap::new();
             for &(reg, v) in w {
-                if !matches!(reg, regs::addr::GEN_DATA | regs::addr::GEN_JUMP | regs::addr::GEN_PTR) {
+                if !matches!(reg, regs::addr::GEN_DATA | regs::addr::GEN_JUMP | regs::addr::CMD_GEN_RESTART) {
                     m.insert(reg, v);
                 }
             }
@@ -745,7 +745,7 @@ mod tests {
             let mut b = RegFile::default();
             assert_eq!(mod_hw(&mut b, Some(&g), &m, &mut Applied::default()), base | nl(5), "{mode:?}");
         }
-        assert_eq!(nl(5), 5 << 3);
+        assert_eq!(nl(5), 5 << 2);
         // output off: 0
         let mut b = RegFile::default();
         assert_eq!(mod_hw(&mut b, None, &m, &mut Applied::default()), 0);

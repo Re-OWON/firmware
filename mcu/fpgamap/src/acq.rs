@@ -53,19 +53,12 @@ impl crate::WriteRegs for TrigRegs {
     }
 }
 
-/// The serial trigger rows of `r`: 0x40 / 0x44 / 0x48, then pattern / mask [63:16] (0x41-0x43 / 0x45-0x47) and cfg2
-/// (0x4B) last (a 0x4B write drops a running frame). All of them every time (0 for a one-frame value), so no row of a
-/// longer frame stays.
+/// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a one-frame value), so no
+/// word of a longer frame stays.
 pub(crate) fn write_serial<B: Bus>(bus: &mut B, r: &crate::serial_rows::SerialRows) {
-    bus.set(regs::SER_PATTERN, r.pattern as u16);
-    bus.set(regs::SER_MASK, r.mask as u16);
+    regs::SER_PATTERN.write(bus, r.pattern);
+    regs::SER_MASK.write(bus, r.mask);
     bus.set(regs::SER_CFG, r.cfg);
-    let hi = [regs::SER_PATTERN_1, regs::SER_PATTERN_2, regs::SER_PATTERN_3, regs::SER_MASK_1, regs::SER_MASK_2, regs::SER_MASK_3];
-    for (i, row) in hi.into_iter().enumerate() {
-        let w = if i < 3 { r.pattern } else { r.mask };
-        bus.set(row, (w >> (16 * (i % 3 + 1))) as u16);
-    }
-    bus.set(regs::SER_CFG2, r.cfg2);
 }
 
 #[cfg(test)]
@@ -75,9 +68,11 @@ mod tests {
     use fpga_model::RegFile;
     use regs::addr;
 
-    /// The six rows of the serial pattern / mask bits [63:16].
-    const SER_WORDS_2: [u8; 6] =
-        [addr::SER_PATTERN_1, addr::SER_PATTERN_2, addr::SER_PATTERN_3, addr::SER_MASK_1, addr::SER_MASK_2, addr::SER_MASK_3];
+    /// The nine writes of `write_serial`: pattern and mask words from 0x40 on, then the config.
+    fn serial_writes(r: &crate::serial_rows::SerialRows) -> std::vec::Vec<(u8, u16)> {
+        let words = |row: u8, value: u64| (0..4u8).map(move |k| (row + k, (value >> (16 * k)) as u16));
+        words(addr::SER_PATTERN_0, r.pattern).chain(words(addr::SER_MASK_0, r.mask)).chain([(addr::SER_CFG, r.cfg)]).collect()
+    }
 
     /// Deep-depth K64 = the rule with one channel, SINGLE (INTERLEAVE 1: 250 MSa/s interleave or packed
     /// SINGLE) at every timebase, depth word 0, pre / post 32768 + 15 / + 17, at most 60000 samples on screen (12 div);
@@ -264,10 +259,10 @@ mod tests {
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
         let r = serial_rows(uart, 0xA7);
         let w = &bus.0;
-        // a one-frame value: pattern / mask [63:16] and cfg2 are written as 0
-        assert_eq!(w[w.len() - 11..w.len() - 8], [(addr::SER_PATTERN, r.pattern as u16), (addr::SER_MASK, r.mask as u16), (addr::SER_CFG, r.cfg)]);
-        assert_eq!(w[w.len() - 8..w.len() - 2], SER_WORDS_2.map(|a| (a, 0)));
-        assert_eq!(w[w.len() - 2..], [(addr::SER_CFG2, 0), (addr::TRIG_TYPE, 6)]);
+        // a one-frame value: pattern / mask [63:16] are written as 0; the type word follows
+        assert_eq!((r.pattern >> 16, r.mask >> 16), (0, 0));
+        assert_eq!(w[w.len() - 10..w.len() - 1], serial_writes(&r));
+        assert_eq!(w[w.len() - 1], (addr::TRIG_TYPE, 6));
         assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
@@ -278,33 +273,18 @@ mod tests {
         // every other type writes none of the serial rows
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual: TrigQual::EDGE }.regs().write(&mut bus);
-        assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN | addr::SER_MASK | addr::SER_CFG)));
-        // a long frame: [63:16] and cfg2 last
+        assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN_0..=addr::SER_CFG)));
+        // a long frame: every word carries bits
         let can = dm::with_protocol(uart, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x0F83_E0F5, ext: true, data: Some(0x5A), rw: None };
         let r = crate::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
-        let word = |sh: u32| move |w: u64| (w >> sh) as u16;
-        assert_eq!(
-            bus.0,
-            [
-                (addr::SER_PATTERN, r.pattern as u16),
-                (addr::SER_MASK, r.mask as u16),
-                (addr::SER_CFG, r.cfg),
-                (addr::SER_PATTERN_1, word(16)(r.pattern)),
-                (addr::SER_PATTERN_2, word(32)(r.pattern)),
-                (addr::SER_PATTERN_3, word(48)(r.pattern)),
-                (addr::SER_MASK_1, word(16)(r.mask)),
-                (addr::SER_MASK_2, word(32)(r.mask)),
-                (addr::SER_MASK_3, word(48)(r.mask)),
-                (addr::SER_CFG2, r.cfg2)
-            ]
-        );
-        assert_eq!((r.samples(), r.cfg2), (47, 46 >> 4 | 1 << 2));
+        assert_eq!(bus.0, serial_writes(&r));
+        assert_eq!((r.samples(), regs::ser_cfg::FRAMING.get(r.cfg)), (47, crate::serial_rows::FRAMING_CAN));
     }
 
-    /// A CAN standard ID writes the CAN framing (0x4B [3:2] = 1).
+    /// A CAN standard ID writes the CAN framing (0x48 [14:13] = 1).
     #[test]
     fn can_writes_the_can_framing() {
         use crate::decode_menu::{self as dm, Protocol};
@@ -323,8 +303,8 @@ mod tests {
         let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can);
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
-        let cfg2 = bus.0.iter().find(|x| x.0 == addr::SER_CFG2).expect("a serial start writes ser_cfg2").1;
-        assert_eq!(regs::ser_cfg2::FRAMING.get(cfg2), crate::serial_rows::FRAMING_CAN);
+        let cfg = bus.0.iter().find(|x| x.0 == addr::SER_CFG).expect("a serial start writes ser_cfg").1;
+        assert_eq!(regs::ser_cfg::FRAMING.get(cfg), crate::serial_rows::FRAMING_CAN);
     }
 
     /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse fires a

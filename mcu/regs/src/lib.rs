@@ -72,7 +72,8 @@ pub struct Stream(pub(crate) u8);
 
 /// A settings value of `N` words (docs/46 "Wide values"), low word first. The block takes all words together at its apply
 /// command or at the record start, so write the whole value before that. The trigger times (TRIG_TIME, TRIG_HOLDOFF) are
-/// used all the time: the write of their high word changes both words.
+/// used all the time: the write of their high word changes both words. The serial pattern and mask (SER_PATTERN, SER_MASK)
+/// are used all the time too, but word by word: between the writes a mix of old and new is compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 

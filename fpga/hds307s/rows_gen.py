@@ -27,8 +27,8 @@ ROWS = [
         doc=Follows(0x84)),
     Row(0x87, "gen_mode", "W",
         packed="GenModeRow", sinks=(setting("gen", "gen_mode"),),
-        doc=("generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [2] reserved (no "
-             "function, write 0), [5:3] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR "
+        doc=("generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), "
+             "[4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR "
              "slices, saturating)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, "
              "then phase 0 and idle; a start while running is ignored; the apply command returns to idle "
              "(`fpga/hds307s/gen_core.py` Timebase)")),
@@ -49,9 +49,9 @@ ROWS = [
     Row(0x8C, "gen_burst_period_hi", "W",
         sinks=(setting("gen", "gen_burst_period"),),
         doc=Follows(0x8B)),
-    Row(0x8D, "gen_ptr", "P", 10,
-        sinks=(stream("gen"),),
-        doc=("table restart: any write sets the point address to 0 (the value is not used; the MCU writes 0)")),
+    Row(0x8D, "cmd_gen_restart", "S",
+        sinks=(command("gen"),),
+        doc=("table restart: the next gen_data word is point 0")),
     Row(0x8E, "gen_data", "T", 14,
         sinks=(stream("gen"),),
         doc=("point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only "

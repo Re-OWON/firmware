@@ -165,7 +165,7 @@ WRITE_GAP_MIN = 10
 # 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0x60, cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
+# shot_strobe 0x60, cmd_gen_restart 0x8D (point 0 of the table next), cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
 # (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
 # the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
 # The register table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
@@ -177,6 +177,7 @@ class Commands(data.Struct):
     cmd_release: 1
     cmd_rewindow: 1
     cmd_span_swap: 1
+    cmd_gen_restart: 1
     cmd_gen_apply: 1
     cmd_gen_burst: 1
     shot_strobe: 1

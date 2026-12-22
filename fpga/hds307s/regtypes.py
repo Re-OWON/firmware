@@ -38,7 +38,7 @@
 from typing import NamedTuple
 
 IMAGE_ID_V3 = 0x53C4            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-MAP_REV = 2 << 8 | 0            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+MAP_REV = 3 << 8 | 0            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
                                 # (rows added); the history of all revisions is in docs/46
 RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
                                 # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
