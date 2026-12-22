@@ -8,7 +8,6 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | path | what |
 |---|---|
 | `fpga/hds307s/` | the Amaranth package: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
-| `fpga/hds307s/eg4_async.v` | the one hand-written Verilog cell (`eg4_latch`, the multiboot write latch); appended to the emitted chip |
 | `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
 | `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, produced on the build host |

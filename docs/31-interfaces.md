@@ -86,8 +86,8 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
 - **Write capture:** EXMC strobes are 2-FF synchronised into `core`; address/data are sampled a fixed time (`WR_SAMPLE`
   = 2 clocks, 32-40 ns) after the synchronised strobe start; the write event `wr` (addr 8, data 16) is the sample
   registered once more (one clock after the sample, no strobe-end event, so it does not depend on the NWE width; the
-  adopted fw shape has NWE low 41.667 ns, docs/41 §2). 0xBE (and the stock sleep address 0xB9) are clock-free latches in the top
-  (`eg4_async.v`): a sleep stops clocks, so it cannot depend on one.
+  adopted fw shape has NWE low 41.667 ns, docs/41 §2). 0xBE (and the stock sleep address 0xB9) are flip-flops in the pad layer
+  clocked by the rising edge of NWE (`multiboot.py`): a sleep stops clocks, so it cannot depend on one.
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
 - **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a

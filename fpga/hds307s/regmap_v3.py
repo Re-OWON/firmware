@@ -230,7 +230,7 @@ ROWS = [
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(IMAGE_ID_V3, RELOAD_KEY),
         doc=("reads 0x%04X; writing key 0x%04X and releasing reboots the FPGA into slot A, key 0x%04X -> slot B "
              "(frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
-    # pad-latched W row (PAD_WRITES): held by clock-free eg4_latch cells in the pad layer, so a write of 0 wakes a
+    # W row of the pad layer (PAD_WRITES): flip-flops clocked by the write strobe (multiboot.py), so a write of 0 wakes a
     # sleeping image whatever clock is stopped; no facade term (an absent-row read: 0)
     Row(0xB9, "sleep", "W", 2,
         caps="sleep", tag="NI10-F1", sinks=(Sink("pads", ""),),
@@ -826,7 +826,7 @@ APPLY_EVENTS = {r.addr: (None if r.apply == "any" else r.apply)       # address:
                 for r in ROWS if r.apply in ("any", "rise", "fall")}
 FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W rows: [(field, lsb, width)]
 WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field and s.block != "pads"}   # row -> consumer block
-# W rows the pad layer (multiboot.py SleepLatch) latches itself (clock-free eg4_latch cells on the bus write, no facade term): {addr: name}
+# W rows the pad layer (multiboot.py SleepBits) holds itself (flip-flops clocked by the write strobe, no facade term): {addr: name}
 PAD_WRITES = {r.addr: r.name for r in ROWS if r.kind == "W" and Sink("pads", "") in r.sinks}
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
 APPLY_COMMAND = "record_start"                                      # the one command with no S row: the apply event of APPLY_EVENTS

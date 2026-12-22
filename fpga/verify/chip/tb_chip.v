@@ -95,6 +95,25 @@ module tb;
     addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; h = `UT_BANK.rd; noe = 1; ncs = 1; #16.667;
   end endtask
 `endif
+`ifndef NETLIST
+  // Reload trigger 0xBE: number of falls of rebootn and the address at the multiboot cell at the last one
+  integer reload_n = 0, reload_k = 0; reg [7:0] reload_at = 8'hxx;
+  always @(negedge `MBOOT.rebootn) begin #0.1; reload_n = reload_n + 1; reload_at = `MBOOT.addr; end
+  // a write of d with 4 ns of `other` on the data bus, starting t ns after NWE falls (NWE is low for 41.667 ns)
+  task wr_spike(input [7:0] a, input [15:0] d, input [15:0] other, input real t); begin
+    addr = a; ncs = 0; wdata = d; drv = 1; #41.667 nwe = 0; #t wdata = other; #4 wdata = d; #(37.667 - t) nwe = 1;
+    #8.333 ncs = 1; drv = 0; #8.333;
+  end endtask
+  // one reload by `key` (address `at`) with the other slot's key on the bus for 4 ns, once in the key write and once
+  // in the release write
+  task reload_spike(input [15:0] key, input [7:0] at, input [15:0] other, input real t); begin
+    reload_k = reload_n;
+    wr_spike(`R_IMAGE_ID, key, other, t); #100;
+    chk(reload_n == reload_k + 1 && reload_at === at && `MBOOT.rebootn === 1'b0, "reload: other key for 4 ns in the key write");
+    wr_spike(`R_IMAGE_ID, 16'h0000, other, t); #100;
+    chk(reload_n == reload_k + 1 && `MBOOT.addr === at && `MBOOT.rebootn === 1'b1, "reload: other key for 4 ns in the release write");
+  end endtask
+`endif
   task chk(input c, input [8*80-1:0] what); begin
     if (c) ok = ok + 1; else begin bad = bad + 1; $display("BAD %0s", what); end
   end endtask
@@ -338,9 +357,9 @@ module tb;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
     wr(`R_GEN_ON, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
-    // sleep 0xB9 (multiboot.py SleepLatch): 0b011 holds adc_clk0 and dac_clk
+    // sleep 0xB9 (multiboot.py SleepBits): 0b011 holds adc_clk0 and dac_clk
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
-    // trigger latches hold through the 0xB9 writes (shared enable mb_dec); a write of 0 restores both pad clocks at the
+    // trigger holds through the 0xB9 writes; a write of 0 restores both pad clocks at the
     // dac_clk vs adc_clk0 phase of before the sleep (gated by ODDR data only, the PLL outputs never stop)
     adc_edge; t_slp = $realtime; dac_edge; slp_off0 = $realtime - t_slp;
     wr(`R_SLEEP, 16'h0003); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
@@ -351,7 +370,7 @@ module tb;
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "sleep 0b111: core read (0x04) failed (bit 2 deferred: core runs)");
 `ifndef NETLIST
     chk(`MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.reboots == 3 &&
-        `MBOOT.rebootn === 1'b1, "sleep writes moved the 0xBE trigger latches");
+        `MBOOT.rebootn === 1'b1, "sleep writes moved the 0xBE trigger");
 `endif
     wr(`R_SLEEP, 16'h0000); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
     chk(n_adc - n_adc_s > 100 && n_dac - n_dac_s > 100, "sleep 0: adc_clk0 / dac_clk not restored");
@@ -534,6 +553,29 @@ module tb;
     while (lcd_18 !== 1'b1 && $realtime < 400000) #1000;
     $display("INFO lcd_18 on at %0t (power-up preset)", t_on);
     chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
+`ifndef NETLIST
+    // Reload trigger under data bus transients: each slot after the other one, early and late in the write
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;
+    reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 2.0);
+    reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 2.0);
+    reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 35.0);
+    reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 35.0);
+    // the other key without a release in between ends the pulse and starts none
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
+        "reload: key B while key A is active");
+    wr(`R_IMAGE_ID, 16'h0000);
+    // every PLL output stands still: both slots can still be requested
+    force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0; force dut.u_clocks.clk_adc125 = 1'b0;
+    force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;
+    force dut.u_clocks.clk_cap125_ps = 1'b0; force dut.u_clocks.clk_dac125_ps = 1'b0; #100;
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload to slot B with all PLL clocks stopped");
+    wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, `RELOAD_KEY); #100;
+    chk(reload_n == reload_k + 2 && reload_at === `RELOAD_ADDR_A, "reload to slot A with all PLL clocks stopped");
+    wr(`R_IMAGE_ID, 16'h0000); #100;
+    chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");
+`endif
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end
   initial begin #`TB_END; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line

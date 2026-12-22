@@ -6,7 +6,7 @@ PLLs and global clocks, the capture phase stepper, the image ID and the multiboo
 - **Code:** `fpga/hds307s/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
   by side: `clocks.py` (`u_clocks`: PLLs, clock buffers, phase stepper; parameters and frequencies in `clock_table.py`),
   `pads.py` (`u_pads`; reload trigger and sleep latches in `multiboot.py`), `top.py` (`u_core`), `testbank.py`
-  (`u_testbank`, test and unit images, docs/44); `eg4_async.v` (clock-free latches).
+  (`u_testbank`, test and unit images, docs/44).
 - **Verification:** `fpga/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
   route + bitstream + timing `fpga/verify/chip/pnr.sh` (see `toolchain/README.md`).
 - **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), ../docs/14 'ADC input stage' + 'LCD' (pin
@@ -39,8 +39,8 @@ PLLs and global clocks, the capture phase stepper, the image ID and the multiboo
   (power-up values only).
 - Pad-side domains are local: `ps` (stepper: toggle-synchronised start, count + direction sampled then), `lcdpad`
   (0xF8 pulse), `dacpad` (gen_on 2-FF synchroniser for the forwarded clock).
-- 0xB9 sleep (NI10-F1, caps bit 1): clock-free `eg4_latch` cells on the bus write (multiboot.py SleepLatch, like the
-  0xBE multiboot enable); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores both.
+- 0xB9 sleep (NI10-F1, caps bit 1): flip-flops clocked by the write strobe NWE (multiboot.py SleepBits, like the
+  0xBE reload trigger); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores both.
   Core clock stop is not built (no global-buffer CE timing / sim model in the toolchain).
 - Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_REDUCED=1`) is the product image plus the test bank and the pull probe (docs/44).

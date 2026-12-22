@@ -21,7 +21,7 @@ if [ -n "${NETLIST_V:-}" ]; then
   TF=${HDS_TEST_FLAG:+-DTEST}
   (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")   # chip_map.vh: register addresses, caps, build word
   ivl -g2005 -DNETLIST $TF -I $V -I $O/base -s tb -o $O/tb_nl.vvp $V/tb_$B.v "$NETLIST_V" toolchain/sim/eg4_prims.v \
-    toolchain/sim/eg4_logic_sim.v fpga/hds307s/eg4_async.v || { echo "VERDICT chip-netlist FAIL-sim iverilog"; exit 1; }
+    toolchain/sim/eg4_logic_sim.v || { echo "VERDICT chip-netlist FAIL-sim iverilog"; exit 1; }
   NOK=; NBAD=; read -r NOK NBAD <<< "$(run_vvp $O/tb_nl.vvp tb_netlist)" || true
   read -r NOK NBAD <<< "$(expect_checks "netlist${TF:+_test}" "$NOK" "$NBAD")" || true
   ML=$(bash $V/mboot_log_check.sh $O/tb_netlist.log) && MR=ok || MR=bad; echo "$ML"
@@ -45,7 +45,7 @@ dut() {
 sim() {
   local def=
   case $1 in test) def=-DTEST ;; unit) def=-DUT ;; esac
-  run_tb "$2/tb_$B.v" "$3" "$2/$B.v toolchain/sim/eg4_logic_sim.v fpga/hds307s/eg4_async.v" "$def -s tb -I $2 -I $V"
+  run_tb "$2/tb_$B.v" "$3" "$2/$B.v toolchain/sim/eg4_logic_sim.v" "$def -s tb -I $2 -I $V"
 }
 good product; SOK=$OK; SBAD=$BAD
 good test; TOK=$OK; TBAD=$BAD
@@ -57,7 +57,7 @@ for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18; no LUT at all = no usable synthesis
 budget() {
-  mkdir -p $O/synth_$1; cat $O/good_$1/$B.v fpga/hds307s/eg4_async.v > $O/synth_$1/hds307s_fpga.v
+  mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v
   synth $O/synth_$1 hds307s_fpga; cp $O/synth.txt $O/synth_$1.txt
   echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT"
   [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -gt 0 ] || R=FAIL-budget

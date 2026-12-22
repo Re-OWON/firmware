@@ -49,7 +49,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | front-end control + board outputs: relays / gain serial, offset PWMs, backlight, buzzer, DMM aux | `fectl.py` | 10 / bus | docs/40 | `fectl/` |
 | host facade: EXMC decode, settings, commands, write streams, read mux | `facade.py`, `regmap_v3.py` | bus / 125 | docs/41, docs/46 | `facade/`, `v3stim/` |
 | generator: outer contract + core | `gen.py`, `gen_core.py` | 125 (DAC) | docs/42, docs/29-generator-design | `gen/` |
-| top and chip: pads, PLLs, global clocks, multiboot, DDR IO, async latches | `top.py`, `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py`, `eg4_async.v` | all | docs/43, docs/09 | `chip/` |
+| top and chip: pads, PLLs, global clocks, multiboot, DDR IO | `top.py`, `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | all | docs/43, docs/09 | `chip/` |
 | unit test bank (test and unit images), pin pull probe (unit image) | `testbank.py`, `probe.py` | - | docs/44 | `probes/` |
 | EG4 primitive helpers | `eg4.py` | - | - | - |
 

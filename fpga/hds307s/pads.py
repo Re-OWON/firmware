@@ -5,7 +5,7 @@
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, IOBufferInstance, Instance, Module, Mux
 from amaranth.hdl import Signal
 
-from .multiboot import REG_SLEEP, MultibootTrigger, SleepLatch
+from .multiboot import REG_SLEEP, MultibootTrigger, SleepBits
 from . import regmap_v3
 
 # ADC data pads (IDDR on the capture clock) by core input bit: CH1 (`adc.a`, fifo_a) = adc_d8..d15, CH2 (`adc.b`, fifo_b) =
@@ -88,13 +88,13 @@ class Pads(Elaboratable):
                                           i_d1=d1, i_d0=d0, i_rst=0)
             m.d.comb += p[pin].eq(n(pin + "_ddr"))
 
-        # sleep (0xB9, SleepLatch, caps sleep): each latch bit 2-FF synchronised into the clock of the pads it holds
+        # sleep (0xB9, SleepBits, caps sleep): each bit 2-FF synchronised into the clock of the pads it holds
         # low (adcpad / dacpad never stop); [1] = 1 -> both ODDR data inputs 0 = the pad low from the next edge
         sleep_present = regmap_v3.has_row(REG_SLEEP, core.caps)
         adc_awake = Signal(2, name="adc_sleep_s")        # sleep_adc synchronised into the ADC pad clock
         dac_awake = Signal(2, name="dac_sleep_s")        # sleep_dac synchronised into the DAC pad clock
         if sleep_present:
-            m.submodules.u_sleep = slp = SleepLatch()
+            m.submodules.u_sleep = slp = SleepBits()
             m.d.adcpad += adc_awake.eq(Cat(slp.adc, adc_awake[0]))
             m.d.dacpad += dac_awake.eq(Cat(slp.dac, dac_awake[0]))
         adc_on = ~adc_awake[1]
@@ -148,14 +148,11 @@ class Pads(Elaboratable):
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
                 p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=id_rd | ready_rd | self.bank_rd | x.d_oe)
 
-        # ---- multiboot (MultibootTrigger): a slot key written to 0xBE starts the rebootn low pulse, the next 0xBE
-        # write releases it; the key picks the reload address (regmap_v3.RELOAD_SLOTS), the release write does not (the address latches hold)
-        # one bus-strobed latch enable net (mb_dec) for the trigger and the sleep latches (P14m3): a write to 0xBE, or
-        # to 0xB9 in an image with caps sleep; each latch group holds unless the address is its own
+        # ---- registers clocked by the write strobe (multiboot.py): reload trigger 0xBE, sleep bits 0xB9
+        m.domains += ClockDomain("nwe", local=True, reset_less=True)
+        m.d.comb += ClockSignal("nwe").eq(p["exmc_nwe"])
         m.submodules.u_mboot = mb = MultibootTrigger()
-        own_sleep = (addr == REG_SLEEP) if sleep_present else Const(0, 1)
-        m.d.comb += [mb.own.eq(addr == REG_ID), mb.d_in.eq(d_in),
-                     mb.write.eq(((addr == REG_ID) | own_sleep) & ~p["exmc_ne0"] & ~p["exmc_nwe"])]
+        m.d.comb += [mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"]), mb.d_in.eq(d_in)]
         if sleep_present:
-            m.d.comb += [slp.own.eq(own_sleep), slp.write.eq(mb.write), slp.d_in.eq(d_in)]
+            m.d.comb += [slp.write.eq((addr == REG_SLEEP) & ~p["exmc_ne0"]), slp.d_in.eq(d_in)]
         return m

@@ -12,7 +12,7 @@ for t in $B top; do
   (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit $t $ABS/$O)
   M=$t; [ $t = chip ] && M=hds307s_fpga
   ivl -g2005 -o $O/$t.vvp -s $M $O/$t.v toolchain/sim/eg4_prims.v toolchain/sim/eg4_logic_sim.v \
-    fpga/hds307s/eg4_async.v || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
+    || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
   echo "iverilog $t OK"
 done
 # undriven input negative test (hds307s/port_check.py): in a copied tree the connection of trigger.timebase is removed, so

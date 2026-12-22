@@ -35,10 +35,10 @@ else
 fi
 # the yosys fork (yosys_fork.sh) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (multiboot.py) lives beside the emit
+[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cp $O/chip.v $O/chip_nl.v
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
 # clock constraints: emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output with
-# a load and the oscillator pin. A recorded netlist brings its own clocks.sdc (its net names belong to it)
+# a load, the oscillator pin and the bus write strobe. A recorded netlist brings its own clocks.sdc (its net names belong to it)
 [ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
 for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
   grep -qE "wire $N;|input $N;" $O/chip_nl.v || { echo "PNR FAILED (constrained net $N is not in chip_nl.v)"; exit 1; }
