@@ -1,9 +1,9 @@
 # Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data flow: docs/30-amaranth-fpga §2).
 # Clock domains core / dac / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
 # clocks, pads and the reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3
-# (docs/46). Image variants: one ImageSpec (name, caps, build) per image, built only by the CLI entry emit.py
+# (docs/46). Image variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py
 # (environment HDS_REDUCED / HDS_TEST_FLAG / HDS_BUILD) and passed down chip.py -> Top: product (default),
-# test (test flag) and unit (product + unit test bank + pull probe). The core is the same in all. This module reads no
+# debug (test flag) and unit (product + unit test bank + pull probe). The core is the same in all. This module reads no
 # environment, so a testbench result does not depend on the shell.
 # Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the core).
 from dataclasses import dataclass
@@ -30,44 +30,42 @@ from . import regmap_v3
 
 
 # the blocks of the core, by name = module name (design order = the order of the facade's per-block ports; emit.py reads
-# this list for its block emits); Top builds each from here, compose and facade with the arguments of the image
+# this list for its block emits); Top builds each from here, the facade with the arguments of the image
 BLOCKS = {
     "frontend": FrontEnd, "trigger": Trigger, "recorder": Recorder, "store": Store, "readout": Readout, "stats": Stats,
     "compose": Compose, "gen": Gen, "fectl": FeCtl, "facade": Facade, "xy": Xy,
 }
 
-# trace render, measure and the FFT view are MCU work (D-ONE-VERSION; docs/46: caps bit 1 = sleep, bit 2 = acq_lp, see regmap_v3.CAPS)
+# trace render, measure and the FFT view are MCU work
 
 
 @dataclass(frozen=True)
 class ImageSpec:
-    """one image: name = "product" | "test" | "unit" (unit = the product logic plus the unit
-    test bank and the pull probe, chip.py), caps = caps word 0x05 (regmap_v3.image_caps), build = build word 0x06
+    """one image: kind = "product" | "debug" | "unit" (regmap_v3.IMAGE_KINDS, read at 0x05; debug = the product logic
+    plus page 1 of the unit test bank, unit = plus the whole bank and the pull probe, chip.py), build = build word 0x06
     (first 4 hex digits of the image commit, 0 = unset). Built only by the CLI entry (emit.py)."""
-    name: str
-    caps: int
+    kind: str
     build: int
 
     def __post_init__(self):
-        if self.name not in ("product", "test", "unit"):
-            raise ValueError("ImageSpec name %r: not product / test / unit" % (self.name,))
+        if self.kind not in regmap_v3.IMAGE_KINDS:
+            raise ValueError("ImageSpec kind %r: not one of %s" % (self.kind, ", ".join(regmap_v3.IMAGE_KINDS)))
 
     @property
     def unit(self):
         """the unit image: the chip has the unit test bank with its delay measurement and the pull probe"""
-        return self.name == "unit"
+        return self.kind == "unit"
 
 
 class Top(wiring.Component):
     tied = ("store.rd_xy__addr", "store.rd_host__addr")      # both readers fetch groups of 4 words: address bits 1:0 = 0
 
     def __init__(self, spec):
-        """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its caps word (0x05),
+        """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its kind (0x05),
         build word (0x06)."""
         if not isinstance(spec, ImageSpec):
             raise TypeError("Top(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
-        self.caps, self.build = spec.caps, spec.build
         super().__init__({"clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
@@ -77,10 +75,6 @@ class Top(wiring.Component):
                           # stats); out to the unit test bank, which reads it as its `core` clock row (testbank.py)
                           "timebase": Out(TIME_BITS)})
 
-    def has_row(self, name):
-        """the v3 row `name` exists in this image (its caps bit set, regmap_v3.has_row)"""
-        return regmap_v3.has_row(regmap_v3.ADDR[name], self.caps)
-
     def elaborate(self, platform):
         m = Module()
         for d in DOMAINS:
@@ -88,10 +82,8 @@ class Top(wiring.Component):
             m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs, driven by chip.py (undriven = constant logic)
         core = lambda blk: DomainRenamer({"sync": "core"})(blk)
         args = {name: {} for name in BLOCKS}
-        # the screenshot buffer only where its rows exist (0x60-0x65, caps shotbuf)
-        args["compose"] = {"shotbuf": self.has_row("shot_ready"), "span3": bool(self.caps >> regmap_v3.CAPS["span3"] & 1)}
         # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register table)
-        args["facade"] = {"caps": self.caps, "build": self.build, "block_order": (*BLOCKS, "top")}
+        args["facade"] = {"kind": self.spec.kind, "build": self.spec.build, "block_order": (*BLOCKS, "top")}
         self.blocks = {name: cls(**args[name]) for name, cls in BLOCKS.items()}
         b = SimpleNamespace(**self.blocks)
         for name, blk in self.blocks.items():

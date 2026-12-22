@@ -7,7 +7,8 @@
 #        "Q" read stream (FIFO pop), "P" stream pointer, "E" events (read; writing 1 clears the bit)
 #   width = the bits the FPGA stores (W) or uses (T, P); the MCU writes 16-bit words, the bits above are dropped
 #   signed = two's complement (a native / status field is signed when its row is)
-#   caps = caps name of the image that has the row (CAPS in regmap_v3.py); None = every image
+#   images = the image kinds that have the row (names of IMAGE_KINDS in regmap_v3.py); () = every image. Unit test rows
+#            only: every image has every row of the facade
 #   group = COMMIT group name: a low word waits in the facade, the write of the highest word changes the whole group in one
 #           clock (a group of APPLY rows waits for the record start instead)
 #   apply = "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
@@ -85,7 +86,7 @@ class Row(NamedTuple):
     kind: str
     width: int
     signed: bool = False
-    caps: object = None
+    images: tuple = ()
     group: str = ""
     apply: str = ""
     sinks: tuple = ()

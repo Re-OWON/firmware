@@ -3,7 +3,7 @@
 # block = a key of classes() below. name=int: constructor parameters (e.g. recorder slots=1); default = the values the
 # top builds. top / chip: the image is one top.ImageSpec built here from the environment (image_spec; this CLI entry is
 # the only place that reads it): HDS_REDUCED=1 (unit image: product + unit test bank, testbank.py), HDS_TEST_FLAG=1
-# (caps test flag) and HDS_BUILD=<hex> (build word 0x06, 0 when unset).
+# (debug image) and HDS_BUILD=<hex> (build word 0x06, 0 when unset).
 # Writes OUTDIR/<block>.v; module name = the block name (chip: hds307s_fpga, the name the flow expects). A block with
 # a status record is wrapped in Packed (below). The output is generated; never edit it by hand. emit_src=False:
 # comments and line numbers do not reach the Verilog, Python Signal names do (testbenches and fault injection use them).
@@ -83,15 +83,13 @@ def classes():
 
 
 def image_spec(env):
-    """the image of this emit (top.ImageSpec) from the environment: HDS_REDUCED=1 = unit, else HDS_TEST_FLAG=1 = test,
-    else product; caps = regmap_v3.image_caps, build = HDS_BUILD (hex)"""
+    """the image of this emit (top.ImageSpec) from the environment: HDS_REDUCED=1 = unit, else HDS_TEST_FLAG=1 = debug,
+    else product; build = HDS_BUILD (hex)"""
     from .top import ImageSpec
-    from .regmap_v3 import image_caps
     unit, test = env.get("HDS_REDUCED") == "1", env.get("HDS_TEST_FLAG") == "1"
     if unit and test:
         sys.exit("emit FAILED: HDS_REDUCED=1 and HDS_TEST_FLAG=1 together: no such image")
-    name = "unit" if unit else "test" if test else "product"
-    return ImageSpec(name, image_caps(unit, test), int(env.get("HDS_BUILD", "0"), 16))
+    return ImageSpec("unit" if unit else "debug" if test else "product", int(env.get("HDS_BUILD", "0"), 16))
 
 
 if __name__ == "__main__":

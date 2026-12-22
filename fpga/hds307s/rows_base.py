@@ -15,10 +15,9 @@ ROWS = [
         base=True, sinks=(own_read("facade"),),
         doc=("0x%04X = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section "
              "Revision history") % MAP_REV),
-    Row(0x05, "caps", "R", 16,
+    Row(0x05, "image_kind", "R", 16,
         base=True, sinks=(own_read("facade"),),
-        doc=("one bit per optional block / row group (§3) + [15] test flag; the image values are in the §3 table "
-             "(computed from IMAGE_CAPS + TEST_FLAG_CAPS)")),
+        doc=("which image is loaded, one value per kind (§3); the firmware refuses an image with any other value")),
     Row(0x06, "build", "R", 16,
         base=True, sinks=(own_read("facade"),),
         doc=("first 4 hex digits of the git commit the image was built from")),

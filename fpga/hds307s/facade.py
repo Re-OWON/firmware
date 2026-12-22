@@ -26,27 +26,23 @@ WR_SAMPLE = 1                       # clocks after the filtered NWE fall: addres
 
 
 class Facade(wiring.Component):
-    def __init__(self, caps=0, build=0, block_order=()):
+    def __init__(self, kind="product", build=0, block_order=()):
         """the host register map over one register per W row / the settings views over regmap_v3
-        (interface v3, docs/46); caps / build = the caps word (docs/46 §3) and commit word (0x06) of the image;
+        (interface v3, docs/46); kind / build = the image kind (docs/46 §3, read at 0x05) and commit word (0x06);
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of the per-block ports
         (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
         check_records()
-        self.caps, self.build = caps, build
+        self.kind, self.build = rm.IMAGE_KINDS[kind], build
         # the blocks with a settings port / a status port here = the register table's sinks (regmap_v3 SETTINGS_SINKS,
         # STATUS_SOURCES; "top" = the settings of the clocks: capture phase, clocks.py)
         order = list(block_order)
         in_order = lambda blk: (blk not in order, order.index(blk) if blk in order else 0, blk)
         self.settings_blocks = tuple(sorted(rm.SETTINGS_SINKS, key=in_order))
         self.status_blocks = tuple(sorted(rm.STATUS_SOURCES, key=in_order))
-        # the rows of this image (one rule, regmap_v3 CAPS): a caps-gated row whose bit is clear is not built, reads 0
-        # and ignores writes (no register, no command); a settings field on it
-        # reads 0, its FIFO port is never popped
-        self.present = {a for a in rm.V3 if rm.has_row(a, caps)}
         q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
         assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
-        self.fifo_addrs = {a: f for a, f in q_rows.items() if a in self.present}
+        self.fifo_addrs = q_rows
         ports = {"exmc": In(Exmc), "cmd": Out(Commands), "wstream": Out(WStream)}
         ports.update({"%s_settings" % b: Out(SETTINGS[b]) for b in self.settings_blocks})
         ports.update({"%s_status" % b: In(STATUS[b]) for b in self.status_blocks})
@@ -102,8 +98,7 @@ class Facade(wiring.Component):
         """settings registers and records, the record start, commands and the write stream"""
         # one register per W row a block settings field reads, its stored width, named r_<v3 name> (power-up 0,
         # HYPOTHESIS: the stock power-up values are not observable before the boot writes)
-        native = sorted({a for b in self.settings_blocks for sl in rm.native_sources(b).values() for a, w in sl
-                         if a in self.present})
+        native = sorted({a for b in self.settings_blocks for sl in rm.native_sources(b).values() for a, w in sl})
         reg = {a: Signal(rm.ROW[a].width, name="r_%s" % rm.ROW[a].name) for a in native}
         # record start (rm.APPLY_EVENTS: any ARM write, run 0 -> 1, stop release 1 -> 0): the write itself. New settings,
         # the new run / stop value, cmd_arm and record_start reach the blocks in one clock (docs/41 "Record start")
@@ -145,8 +140,7 @@ class Facade(wiring.Component):
 
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():
-            if a in self.present:                    # an absent S row: its command stays 0
-                m.d.sync += getattr(self.cmd, field).eq(write[a])
+            m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address
         m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
                      self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
@@ -159,14 +153,13 @@ class Facade(wiring.Component):
         for b in self.status_blocks:                 # the status row 0x0E holds bits of several blocks
             for a, w in pack_words(b, getattr(self, b + "_status")).items():
                 rwords[a] = rwords[a] | w if a in rwords else w
-        rwords = {a: w for a, w in rwords.items() if a in self.present}   # absent rows: not readable (read 0)
         for a, f in self.fifo_addrs.items():         # BRAM outputs registered before the read mux (unregistered, dob ->
             data_q = Signal(16, name=f"{f}_data_q")  # 9 LUTs -> rd_word took 10.5 ns); one clock more after a pop
             m.d.sync += data_q.eq(getattr(self, f).data)
             rwords[a] = data_q
         # events (0x0F): sticky bits, driven in _fifo_pops_and_events; a bit number without an event reads 0
         events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")
-        own_reads = {rm.ADDR["map_rev"]: Const(rm.MAP_REV, 16), rm.ADDR["caps"]: Const(self.caps, 16),
+        own_reads = {rm.ADDR["map_rev"]: Const(rm.MAP_REV, 16), rm.ADDR["image_kind"]: Const(self.kind, 16),
                      rm.ADDR["build"]: Const(self.build, 16), rm.ADDR["events"]: events}
         assert not set(own_reads) & set(rwords), "own read row on a block read row"
         rwords.update(own_reads)

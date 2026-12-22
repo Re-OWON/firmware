@@ -27,8 +27,8 @@ ROWS = [
         group="gen_phase", sinks=(setting("gen", "gen_phase", pos=4, word=2),),
         doc=Follows(0x84)),
     Row(0x87, "gen_mode", "W", 7,
-        caps="gen_mod", fields=GEN_MODE_FIELDS, sinks=(setting("gen", "gen_mode", pos=7),),
-        doc=("generator mode (caps [6] gen_mod; power-up 0 = plain playback, every changed setting restarts the "
+        fields=GEN_MODE_FIELDS, sinks=(setting("gen", "gen_mode", pos=7),),
+        doc=("generator mode (power-up 0 = plain playback, every changed setting restarts the "
              "phase): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [2] keep phase (a changed "
              "setting does not restart the phase), [3] trigger toggle (with [1] = 1 a change of this bit starts one "
              "burst), [6:4] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR "
@@ -43,14 +43,14 @@ ROWS = [
         doc=("[3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data "
              "write only, then 0")),
     Row(0x8A, "gen_burst_count", "W", 16,
-        caps="gen_mod", sinks=(setting("gen", "gen_burst_count", pos=8),),
+        sinks=(setting("gen", "gen_burst_count", pos=8),),
         doc=("burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle)")),
     Row(0x8B, "gen_burst_period_lo", "W", 16,
-        caps="gen_mod", sinks=(setting("gen", "gen_burst_period", pos=9),),
+        sinks=(setting("gen", "gen_burst_period", pos=9),),
         doc=("burst repeat period in DAC clocks (8 ns .. 34 s), hi = 0x8C; plain rows (no COMMIT group): the MCU "
              "writes them before gen_mode; with gen_mode [1] = 0 a burst starts every period")),
     Row(0x8C, "gen_burst_period_hi", "W", 16,
-        caps="gen_mod", sinks=(setting("gen", "gen_burst_period", pos=9, word=1),),
+        sinks=(setting("gen", "gen_burst_period", pos=9, word=1),),
         doc=Follows(0x8B)),
     Row(0x8D, "gen_ptr", "P", 10,
         sinks=(stream("gen"),),

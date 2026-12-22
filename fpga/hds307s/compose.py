@@ -109,13 +109,7 @@ class ComposeStatus(data.Struct):
 
 
 class Compose(wiring.Component):
-    def __init__(self, shotbuf=True, span3=True):
-        """span3: build the third trace span lane (caps span3, span_ptr lane 2: drawn under CH2, over REF, in palette_10;
-        without it lane 2 / 3 in span_ptr is an overrun and lane 1 wraps to lane 0).
-        shotbuf: build the screenshot (rows 0x60-0x65 present, caps shotbuf; top.py). Without it the shot port and
-        shot_ready read 0."""
-        self.shotbuf = shotbuf
-        self.span3 = span3
+    def __init__(self):
         super().__init__({
             "xy_plane": In(XyPlane),
             "wstream": In(WStream),
@@ -131,7 +125,7 @@ class Compose(wiring.Component):
         # memories: write port core, read port lcd (docs/31 §8)
         m.submodules.overlay = self.overlay = block_ram(4, PIXELS)
         self.spans = []                                          # one per lane, word {buffer, column} = {top, bottom}
-        for lane in range(3 if self.span3 else 2):
+        for lane in range(3):
             # power-up content empty (stock simulation shows no trace before its first record; all-0 spans would be y 0)
             mem = block_ram(16, 2 * 512, [EMPTY_SPAN] * (2 * 512))
             m.submodules["span%d" % (lane + 1)] = mem
@@ -162,8 +156,7 @@ class Compose(wiring.Component):
 
         self._scan(m)
         picture = self._pixel(m, settings)
-        if self.shotbuf:
-            self._screenshot(m, picture)
+        self._screenshot(m, picture)
         return m
 
     # ---- core clock -------------------------------------------------------------------------------------------------------
@@ -206,7 +199,7 @@ class Compose(wiring.Component):
 
         # live spans (docs/46 rows 0x68-0x6A): span_ptr = {lane [10:9], column [8:0]}; each span_data word {top, bottom} goes
         # to the back buffer (~front) of that lane at the column, then column + 1, column 299 -> column 0 of the next
-        # lane (0 -> 1 -> 2 -> 0; without span3 0 -> 1 -> 0). A lane that does not exist drops its words and wraps to lane 0.
+        # lane (0 -> 1 -> 2 -> 0). Lane 3 does not exist: it drops its words and wraps to lane 0.
         front_core = Signal()
         m.submodules += FFSynchronizer(self.front, front_core, o_domain="sync")
         span_lane = Signal(2)
@@ -215,12 +208,8 @@ class Compose(wiring.Component):
         span_ptr_new = Signal()                                  # the clock after a span_ptr word
         span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
         m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"]))]
-        if self.span3:
-            next_lane = Mux(span_lane[1], 0, span_lane + 1)      # 0 -> 1 -> 2 -> 0, 3 -> 0
-            lane_absent = span_lane == 3
-        else:
-            next_lane = Mux(span_lane == 0, 1, 0)                # 0 -> 1 -> 0, 2 and 3 -> 0
-            lane_absent = span_lane[1]
+        next_lane = Mux(span_lane[1], 0, span_lane + 1)          # 0 -> 1 -> 2 -> 0, 3 -> 0
+        lane_absent = span_lane == 3
         with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
             m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:11])]
         with m.Elif(span_word & span_col_last):
@@ -448,9 +437,8 @@ class Compose(wiring.Component):
             m.d.comb += picture.eq(CH1)
         with m.Elif(span_hit[1]):
             m.d.comb += picture.eq(CH2)
-        if self.span3:
-            with m.Elif(span_hit[2]):
-                m.d.comb += picture.eq(LANE2)
+        with m.Elif(span_hit[2]):
+            m.d.comb += picture.eq(LANE2)
         with m.Elif(ref_hit.any()):
             m.d.comb += picture.eq(REF)
         with m.Else():

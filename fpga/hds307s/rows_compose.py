@@ -6,18 +6,18 @@ from hds307s.regtypes import Row, Follows, setting, status, stream, command
 LAYERS = [
     Row(0x68, "span_ptr", "P", 11,
         sinks=(stream("compose"),),
-        doc=("{lane [10:9], column [8:0]}, lane 0..2 (caps [0] span3; without it 0..1), columns 0..299, into the trace span "
-             "back buffer; each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, "
-             "without span3 0 -> 1 -> 0); a column > 299 or an absent lane (3; 2 without span3) sets event [4]. Lane 2 is empty at power-up "
+        doc=("{lane [10:9], column [8:0]}, lane 0..2, columns 0..299, into the trace span "
+             "back buffer; each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0); "
+             "a column > 299 or lane 3 sets event [4]. Lane 2 is empty at power-up "
              "and drawn under CH2 and over REF in the colour of palette_10 (0xCA)")),
     Row(0x69, "span_data", "T", 16,
         sinks=(stream("compose"),),
         doc=("{top, bottom} bytes; empty = (top -128, bottom 127) (`mcu/fpgamap/src/spans.rs`). The back "
-             "buffer holds the frame before last: write all 300 columns of every lane that exists (two, with caps [0] "
-             "span3 three) per frame; words written while status [6] = 1 land in the buffer waiting to be shown")),
+             "buffer holds the frame before last: write all 300 columns of all three lanes "
+             "per frame; words written while status [6] = 1 land in the buffer waiting to be shown")),
     Row(0x6A, "cmd_span_swap", "S", 16,
         sinks=(command("compose"),),
-        doc=("back buffer of every lane (with caps [0] span3 all three) shown from the next frame start, one swap for "
+        doc=("back buffer of all three lanes shown from the next frame start, one swap for "
              "all lanes (status [6] until then); event [2]; ignored while status [6] = 1")),
     Row(0x70, "ref_ptr", "P", 11,
         sinks=(stream("compose"),),
@@ -90,8 +90,7 @@ LAYERS = [
         doc=Follows(0xC0)),
     Row(0xCA, "palette_10", "W", 16,
         base=True, sinks=(stream("compose"),),
-        doc=("overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, "
-             "map_rev 11)")),
+        doc=("overlay palette (frame code 13); the same register is the colour of trace span lane 2")),
     Row(0xCB, "palette_11", "W", 16,
         base=True, sinks=(stream("compose"),),
         doc=Follows(0xC0)),
@@ -105,21 +104,21 @@ LAYERS = [
 
 SCREENSHOT = [
     Row(0x60, "shot_strobe", "S", 16,
-        caps="shotbuf", sinks=(command("compose"),),
-        doc=("screenshot read-back, debug only (caps [11]): strobe, pixel address lo/hi, FIFO, ready, enable")),
+        sinks=(command("compose"),),
+        doc=("screenshot read-back, debug only: strobe, pixel address lo/hi, FIFO, ready, enable")),
     Row(0x61, "shot_addr_lo", "W", 16,
-        caps="shotbuf", sinks=(setting("compose", "shot_start", pos=11),),
+        sinks=(setting("compose", "shot_start", pos=11),),
         doc=Follows(0x60)),
     Row(0x62, "shot_addr_hi", "W", 16,
-        caps="shotbuf", sinks=(setting("compose", "shot_start", pos=11, word=1),),
+        sinks=(setting("compose", "shot_start", pos=11, word=1),),
         doc=Follows(0x60)),
     Row(0x63, "shot_fifo", "Q", 16,
-        caps="shotbuf", doc=Follows(0x60)),
+        doc=Follows(0x60)),
     Row(0x64, "shot_ready", "R", 16,
-        caps="shotbuf", sinks=(status("compose", "shot_ready", pos=6, width=1),),
+        sinks=(status("compose", "shot_ready", pos=6, width=1),),
         doc=Follows(0x60)),
     Row(0x65, "shot_enable", "W", 16,
-        caps="shotbuf", sinks=(setting("compose", "shot_enable", pos=12),),
+        sinks=(setting("compose", "shot_enable", pos=12),),
         doc=Follows(0x60)),
 ]
 

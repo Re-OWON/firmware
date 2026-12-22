@@ -19,19 +19,17 @@ ROWS = [
              "1), one element per 2 intervals")),
     Row(0x23, "peak", "W", 8,
         apply="row", fields=PEAK_FIELDS, sinks=(setting("recorder", "peak", pos=8), setting("frontend", "peak", pos=2)),
-        doc=("[0] PEAK (min/max) acquisition; [4:1] hires_log2 = k (map_rev 9, caps [13] hires): outside PEAK each "
+        doc=("[0] PEAK (min/max) acquisition; [4:1] hires_log2 = k: outside PEAK each "
              "stored sample = (sum of the last 2^k corrected samples of its interval + 2^(k-1)) >> k (the window "
              "ends at the element's sample instant; interval < 2^k: the whole interval, same shift); packed "
              "SINGLE: lanes = group-a means of intervals n, n + 1; k is ignored in PEAK; trigger and stats see "
              "the plain samples for every k; the MCU writes k = min(floor(log2(interval in clocks)), 15) in HiRes "
-             "and 0 otherwise: 2^k > interval is never written; write-only, reads 0; new field "
-             "[4:1] (map_rev 9; before: [0] only, bits [4:1] ignored) and caps [13] hires (an image without it "
-             "has no [4:1] function, the MCU never writes k > 0 there); [7:5] acq_lp = k 0..4 (caps [2] acq_lp; "
+             "and 0 otherwise: 2^k > interval is never written; write-only, reads 0; "
+             "[7:5] acq_lp = k 0..4 ("
              "5..7 act as 4): k != 0 passes the corrected samples through two cascaded 2^k-sample "
              "boxcars, rounded, before the trigger tap and the element former (SINGLE: over the 250 MSa/s a/b "
              "sequence, DUAL: per channel), so trigger, stats and record see the filtered samples and shift by the "
-             "same 8 clocks + 2^k - 1 samples; k = 0 = off (the unfiltered path); new field [7:5] "
-             "(before: ignored)")),
+             "same 8 clocks + 2^k - 1 samples; k = 0 = off (the unfiltered path)")),
     Row(0x24, "adc_ofs_a", "W", 8,
         signed=True, sinks=(setting("frontend", "adc_ofs_a", pos=5),),
         doc=("ADC offset per lane")),

@@ -1,13 +1,13 @@
 # Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
 # Instantiated by chip.py (u_testbank) in the test and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
-# page 1 0x91..0x9F (caps page1: test-flag and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 (caps unit_bank) and the pull probe
-# rows 0xE0..0xE9 (caps pull_probe) only in on-device test images (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
+# page 1 0x91..0x9F (debug and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 and the pull probe
+# rows 0xE0..0xE9 only in the unit image (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
 # function reads or writes it
 # (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
 # the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,
 # no write decode), so a device with a dead PLL still reads which clocks run. The `core` clock row reads the core's
 # shared timebase (Top.timebase, counted in top.py, input core_count) instead of an own counter. Verification: fpga/verify/chip/ (chip testbench, -DUT for the test image).
-# Page 1 (caps page1):
+# Page 1 (debug and unit images):
 #   0x91..0x98  edge counter of each global clock (UT_CLOCKS order), bits 27..12 of a free-running 28-bit counter in
 #               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in
 #               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
@@ -17,13 +17,13 @@
 #               then a write and a read of the same address in the same clock (read-during-write) and a read after it:
 #               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E = read-during-write data
 #               (old word INIT_WORD(RDW_ADDR) or RDW_DATA); 0x9F = the read after the write (RDW_DATA if the write took)
-# TDC rows (caps unit_bank):
-#   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; a full image reads 0)
+# TDC rows (unit image):
+#   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; the debug image reads 0)
 #   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 arm A6 index of 0xDF
 #   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
 #               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
 #   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
-# Pull probe rows (caps pull_probe):
+# Pull probe rows (unit image):
 #   0xE0..0xE4  levels: bit i of word w = ball PROBE_BALLS[16 w + i] (probe.py), 2-FF synchronised in `ps`
 #   0xE5..0xE9  sticky 'changed' bits (word layout as 0xE0..0xE4), set from `armed` on
 # TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock phase; arms A0..A6 =
@@ -40,7 +40,8 @@ from .eg4 import mult18, read_port, write_port
 from .probe import PROBE_BALLS
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
-REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if c == "page1")  # 0x91, first page-1 row
+REG_UT_REV = next(a for a, (name, _) in regmap_v3.TEST_ROWS.items() if name == "ut_rev")
+REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if "debug" in c)  # 0x91, first page-1 row
 CNT_SHIFT = 12                          # entry = counter bits 27..12
 PROBE_DEPTH = 512
 RDW_ADDR = 5
@@ -71,12 +72,11 @@ LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ps": "clk_125_pll0ref", "ut_adc125": "clk
 
 
 class UnitTestBank(Elaboratable):
-    def __init__(self, clk, caps):
+    def __init__(self, clk, kind):
         self.clk = clk                  # global clocks by net name (clocks.Clocks.clk)
         # in: the core's shared timebase (Top.timebase, free-running `core` clock count since power-up): the `core` row
         self.core_count = Signal(CNT_BITS)
-        # caps word of the image (regmap_v3.image_caps, docs/46 §3): its page1 / unit_bank / pull_probe bits select the TEST_ROWS built
-        self.caps = {n for n, bit in regmap_v3.CAPS.items() if caps >> bit & 1}
+        self.kind = kind                # image kind (regmap_v3.IMAGE_KINDS): selects the TEST_ROWS built. Page 1 always
         self.probe = Signal(len(PROBE_BALLS))   # in: probe ball pads (pull_probe image), bit i = PROBE_BALLS[i]
         self.addr = Signal(8)           # EXMC address pads a16..a23
         self.ncs = Signal(init=1)
@@ -89,11 +89,11 @@ class UnitTestBank(Elaboratable):
 
     def elaborate(self, platform):
         m = Module()
-        tdc, pull, page1 = "unit_bank" in self.caps, "pull_probe" in self.caps, "page1" in self.caps
+        unit = self.kind == "unit"      # the TDC rows and the pull probe
         for name, net in LOCAL_DOMAINS.items():
             m.domains += ClockDomain(name, local=True, reset_less=True)
             m.d.comb += ClockSignal(name).eq(self.clk[net])
-        if tdc:                         # delay measurement captures: both edges of the capture clock
+        if unit:                        # delay measurement captures: both edges of the capture clock
             for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
                 m.domains += ClockDomain(name, clk_edge=edge, local=True, reset_less=True)
                 m.d.comb += ClockSignal(name).eq(self.clk["clk_cap125_ps"])
@@ -103,12 +103,11 @@ class UnitTestBank(Elaboratable):
             entries[name] = Signal(16, name=name)
             return entries[name]
 
-        if page1:
-            m.d.comb += entry("ut_pll_lock").eq(self.pll_lock)
+        m.d.comb += entry("ut_pll_lock").eq(self.pll_lock)
 
         # ---- clock edge counters (28 bits), page 1 only: one per clock and its row 0x91..0x98 (Gray
         # value registered, read asynchronously); the `core` row reads the core's timebase (core_count), no own counter
-        for k, dom in enumerate(UT_CLOCKS if page1 else ()):
+        for k, dom in enumerate(UT_CLOCKS):
             if dom == "core":
                 cnt = self.core_count
             else:
@@ -117,7 +116,7 @@ class UnitTestBank(Elaboratable):
             top = cnt[CNT_SHIFT:]
             m.d[dom] += entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
 
-        if tdc or pull:
+        if unit:
             # ---- pull probe: levels 2-FF synchronised in `ps`; 'changed' = any edge after `armed` (sticky), so
             # activity faster than the host reads is seen too
             armed_cnt = Signal(ARM_SHIFT + 1, name="ut_arm_cnt")             # MSB = armed
@@ -129,12 +128,11 @@ class UnitTestBank(Elaboratable):
             changed = Signal(len(PROBE_BALLS), name="ut_probe_changed")
             with m.If(armed):
                 m.d.ps += changed.eq(changed | (pr_s[1] ^ pr_s[2]))
-            if pull:                    # read without a clock: each bit is one ball of its own, no word can be torn
-                for w in range(PROBE_WORDS):
-                    m.d.comb += [entry("ut_probe_level_%d" % w).eq(pr_s[1][16 * w:16 * w + 16]),
-                                 entry("ut_probe_changed_%d" % w).eq(changed[16 * w:16 * w + 16])]
+            for w in range(PROBE_WORDS):   # read without a clock: each bit is one ball of its own, no word can be torn
+                m.d.comb += [entry("ut_probe_level_%d" % w).eq(pr_s[1][16 * w:16 * w + 16]),
+                             entry("ut_probe_changed_%d" % w).eq(changed[16 * w:16 * w + 16])]
 
-        if tdc:
+        if unit:
             m.d.comb += entry("ut_rev").eq(regmap_v3.UNIT_REV)
 
             # ---- TDC: launch, DUT paths, captures
@@ -202,7 +200,7 @@ class UnitTestBank(Elaboratable):
             # a window are taken over only while no read of these rows is on the bus. `reading` follows the bus by 2 clocks
             # (16 ns), far less than one bus read; after the read it falls 2 clocks late. A window that ends during a read
             # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
-            tdc_rows = [a for a, (_, cap) in regmap_v3.TEST_ROWS.items() if cap == "unit_bank"]
+            tdc_rows = [a for a in regmap_v3.TEST_ROWS if regmap_v3.in_window(a, "unit_tdc") or a == REG_UT_REV]
             read_s = Signal(2, name="ut_tdc_read_s")
             m.d.ut_core += read_s.eq(Cat(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe, read_s[0]))
             take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
@@ -257,58 +255,58 @@ class UnitTestBank(Elaboratable):
             entries[ocv_hold.name] = ocv_hold                               # 0xDF
             m.d.comb += entry("ut_tdc_status").eq(Cat(seq, armed, idx_hold))
 
-        if page1:                       # page 1 rows 0x9A..0x9F
-            # ---- PLL0 dynamic phase shift: psdone / psstep pulse counts (rising edges in `ps`)
-            for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):                 # 0x9A, 0x9B
-                prev = Signal(name="ut_%s_q" % name)
-                cnt = Signal(16, name="ut_n_%s" % name)
-                m.d.ps += prev.eq(sig)
-                with m.If(sig & ~prev):
-                    m.d.ps += cnt.eq(cnt + 1)
-                m.d.ps += entry("ut_" + name).eq(cnt ^ (cnt >> 1))
+        # page 1 rows 0x9A..0x9F
+        # ---- PLL0 dynamic phase shift: psdone / psstep pulse counts (rising edges in `ps`)
+        for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):                 # 0x9A, 0x9B
+            prev = Signal(name="ut_%s_q" % name)
+            cnt = Signal(16, name="ut_n_%s" % name)
+            m.d.ps += prev.eq(sig)
+            with m.If(sig & ~prev):
+                m.d.ps += cnt.eq(cnt + 1)
+            m.d.ps += entry("ut_" + name).eq(cnt ^ (cnt >> 1))
 
-            # ---- BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
-            m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
-                                               attrs={"ram_style": "block"})
-            rp = read_port(mem, "ut_mem_read", domain="ut_10m")
-            wp = write_port(mem, "ut_mem_write", domain="ut_10m")
-            a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
-            a_q = Signal(9, name="ut_probe_addr_q")                         # address of the word in rp.data
-            check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
-            mism = Signal(16, name="ut_probe_mism")
-            done = Signal(name="ut_probe_done")
-            m.d.comb += rp.addr.eq(a), rp.en.eq(1)
-            m.d.ut_10m += [a_q.eq(a), check.eq(0)]
-            with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
-                m.d.ut_10m += mism.eq(mism + 1)
-            with m.FSM(domain="ut_10m", name="ut_probe"):
-                with m.State("INIT"):
-                    m.d.ut_10m += check.eq(1)
-                    with m.If(a == PROBE_DEPTH - 1):
-                        m.d.ut_10m += a.eq(RDW_ADDR)
-                        m.next = "DRAIN"
-                    with m.Else():
-                        m.d.ut_10m += a.eq(a + 1)
-                with m.State("DRAIN"):                                      # last INIT word is compared in this clock
-                    m.next = "RDW"
-                with m.State("RDW"):                                        # write + read RDW_ADDR in the same clock
-                    m.d.comb += [wp.addr.eq(RDW_ADDR), wp.data.eq(RDW_DATA), wp.en.eq(1)]
-                    m.next = "RDW_Q"
-                with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
-                    m.d.ut_10m += entry("ut_bram_rdw").eq(rp.data)
-                    m.next = "AFTER"
-                with m.State("AFTER"):                                      # rp.data = the read issued in RDW_Q
-                    m.d.ut_10m += [entry("ut_bram_after").eq(rp.data), done.eq(1)]
-                    m.next = "IDLE"
-                with m.State("IDLE"):
-                    pass
-            # read without a clock: these four rows are constant once `done` is set (about 60 us after power-up)
-            m.d.comb += [entry("ut_bram_status").eq(Cat(done, mism != 0)), entry("ut_bram_mismatch").eq(mism)]
+        # ---- BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
+        m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
+                                           attrs={"ram_style": "block"})
+        rp = read_port(mem, "ut_mem_read", domain="ut_10m")
+        wp = write_port(mem, "ut_mem_write", domain="ut_10m")
+        a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
+        a_q = Signal(9, name="ut_probe_addr_q")                         # address of the word in rp.data
+        check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
+        mism = Signal(16, name="ut_probe_mism")
+        done = Signal(name="ut_probe_done")
+        m.d.comb += rp.addr.eq(a), rp.en.eq(1)
+        m.d.ut_10m += [a_q.eq(a), check.eq(0)]
+        with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
+            m.d.ut_10m += mism.eq(mism + 1)
+        with m.FSM(domain="ut_10m", name="ut_probe"):
+            with m.State("INIT"):
+                m.d.ut_10m += check.eq(1)
+                with m.If(a == PROBE_DEPTH - 1):
+                    m.d.ut_10m += a.eq(RDW_ADDR)
+                    m.next = "DRAIN"
+                with m.Else():
+                    m.d.ut_10m += a.eq(a + 1)
+            with m.State("DRAIN"):                                      # last INIT word is compared in this clock
+                m.next = "RDW"
+            with m.State("RDW"):                                        # write + read RDW_ADDR in the same clock
+                m.d.comb += [wp.addr.eq(RDW_ADDR), wp.data.eq(RDW_DATA), wp.en.eq(1)]
+                m.next = "RDW_Q"
+            with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
+                m.d.ut_10m += entry("ut_bram_rdw").eq(rp.data)
+                m.next = "AFTER"
+            with m.State("AFTER"):                                      # rp.data = the read issued in RDW_Q
+                m.d.ut_10m += [entry("ut_bram_after").eq(rp.data), done.eq(1)]
+                m.next = "IDLE"
+            with m.State("IDLE"):
+                pass
+        # read without a clock: these four rows are constant once `done` is set (about 60 us after power-up)
+        m.d.comb += [entry("ut_bram_status").eq(Cat(done, mism != 0)), entry("ut_bram_mismatch").eq(mism)]
 
         # ---- EXMC: asynchronous read mux on the address pads, one case per built TEST_ROWS address
-        rows = {a: n for a, (n, c) in regmap_v3.TEST_ROWS.items() if c is None or c in self.caps}
-        assert set(entries) == set(rows.values()), "unit test entries != TEST_ROWS of caps %s: %s" % (
-            sorted(self.caps), sorted(set(entries) ^ set(rows.values())))
+        rows = {a: n for a, (n, _) in regmap_v3.TEST_ROWS.items() if regmap_v3.has_row(a, self.kind)}
+        assert set(entries) == set(rows.values()), "unit test entries != TEST_ROWS of the %s image: %s" % (
+            self.kind, sorted(set(entries) ^ set(rows.values())))
         m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)
         with m.Switch(self.addr):
             for a, name in sorted(rows.items()):

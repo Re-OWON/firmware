@@ -45,8 +45,8 @@ class Chip(Elaboratable):
         m.d.comb += [pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.lock_lost)]
         m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
 
-        if regmap_v3.has_row(REG_UT_FIRST, self.spec.caps):
-            m.submodules.u_testbank = bank = UnitTestBank(clocks.clk, self.spec.caps)
+        if regmap_v3.has_row(REG_UT_FIRST, self.spec.kind):
+            m.submodules.u_testbank = bank = UnitTestBank(clocks.clk, self.spec.kind)
             m.d.comb += [bank.core_count.eq(core.timebase), bank.pll_lock.eq(clocks.lock),
                          bank.psdone.eq(clocks.psdone), bank.psstep.eq(clocks.psstep),
                          bank.addr.eq(core.exmc.addr), bank.ncs.eq(core.exmc.ncs), bank.noe.eq(core.exmc.noe),
