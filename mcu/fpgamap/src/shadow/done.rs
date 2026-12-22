@@ -67,7 +67,7 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
     }
 }
 
-/// FFT-run measure thinning (FFT16-RATE D9: 8K too) (take::Config::meas_age, FFT16-RATE D4), before the publish of `meas_out`: a lane slot the
+/// FFT-run measure thinning (8K too) (take::Config::meas_age), before the publish of `meas_out`: a lane slot the
 /// run measured is renewed at `ms`; a slot it skipped (`Plan::measure_kept`) carries its published values (same setup
 /// and measure source as `latest_meas`, as `Results::meas_age` judged at the start), else it stays empty and unrenewed.
 /// Returns whether the publish is a new measurement (`LatestMeas::seq` counts it): false only for a thinned run that measured no lane (a carry-only publish; a run

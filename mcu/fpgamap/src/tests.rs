@@ -882,7 +882,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         v.extend(ops(&s, &pass_w.writes(), &[1000, 1000]));
         (name, v)
     };
-    //  (review 2026-12-14 item 1; truth.py SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
+    //  (truth.py SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
     // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice` (start() writes SEG_LOG2 =
     // choice and SEG_SEL = the newest segment, start::start): take 0 / 1 = run-mode takes during the fill (the newest
     // finished segment; CENTRE / TRIGPOS), then a wait for the whole sequence (every segment = one triggered record
@@ -946,7 +946,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     };
     let seg_dual = seg("seg_dual", k4(falling), Fmt::Dual, 3, &[7, 0, 5], true);
     let seg_single = seg("seg_single", k4(falling_ch1), Fmt::Single, 2, &[3, 1, 0], false);
-    // item-5 (review 2026-12-14 item5-counter-zero; truth.py TQPOS / TQHOLD): one list per non-edge trigger type with a
+    // (truth.py TQPOS / TQHOLD): one list per non-edge trigger type with a
     // non-zero holdoff, Normal sweep, CH1 source, on a fast cosim ramp (header '# ramp sh N'; SINGLE runt: '# ramp binv 1'
     // = ADC b = ~ramp, so the SINGLE stream a, b, a, b holds a runt). Every type fires once per ramp period at a fixed
     // phase after the ramp wrap (`tq_window`, docs/33 §2.1); the K4 record is segmented (4 segments) so the SEG_TIME rows

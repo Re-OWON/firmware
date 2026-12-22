@@ -19,8 +19,8 @@ fn fft_unit_vectors() {
     for path in files {
         n_same += check_fft_vector(&format!("{path:?}"), &std::fs::read_to_string(&path).unwrap()) as usize;
     }
-    // at least one record of the current core must match exactly (only fft_s2_fftview_1210_1513 so far, 8K). A 16K
-    // device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (s2_unit_rows.py --fftview16, then --fftref DIR --vec
+    // at least one record of the current core must match exactly (only the last fftview vector so far, 8K). A 16K
+    // device vector = `fft_*.txt` with 16384 CODES and `OWNC` rows (a unit script, mode fftview16, then its fftref mode with --vec
     // FILE); none recorded yet (TODO).
     assert!(n_same >= 1, "no EXPECT same fft vector");
 }
@@ -227,7 +227,7 @@ fn gen_unit_vectors() {
 
 /// Live measure: the measurements the scope shows (fpgamap::measure::Update::of + value, the fw main.rs path) from the
 /// device records of the S2 generator loop (`gen_*.txt` R = the measure input of each held record, 4K, both lanes),
-/// judged against the generator truth with the S2 rules (toolchain/testgen/s2_gen_loop.py F / D): period within 1
+/// judged against the generator truth with the S2 rules (the generator loop script, F / D): period within 1
 /// sample of fs / f (>= 3 rising edges and fs / f >= 4 samples), frequency within the same step, duty (the generator
 /// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs = Acq::rate_milli_sps
 /// of the row's timebase with both channels on (the S2 setup). Rows OFF / SMALL are not F / D rows in S2 either.
@@ -305,12 +305,12 @@ fn gen_measure_vs_truth() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Front-end unit vectors: `vectors/fe_*.txt` written by work/main/fe_unit.py. One block per take
+// Front-end unit vectors: `vectors/fe_*.txt` written by a unit script. One block per take
 // and on channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN, SHADOWM (n min max sum sq),
 // R (first 1024 raw codes of the channel, signed bytes), FE (the words of the last front_end() write, console `FE?`); the
 // header carries the self-calibration correction (`# SCALn LO|HI` = 16 DAC codes). Test: (1) every block's FE words ==
-// `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master = testdata/calib_master.bin);
-// (2) every row's bound re-judged from the stored raw numbers (the same bounds as fe_unit.py judge_row).
+// `front_end(selfcal::corrected(master, header correction), the block's settings)` (the master = the calibration master file of mcu/testdata, not published);
+// (2) every row's bound re-judged from the stored raw numbers (the same bounds as the unit script's row judge).
 use scope_core::fe::{front_end, Cal, Channel, Coupling, MASTER_LEN, PX_PER_DIV, POS_SPAN, VDIV_UV};
 use scope_core::selfcal::{corrected, Correction, ZERO};
 
@@ -428,7 +428,7 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
     (corr, blocks)
 }
 
-/// The numbers one block's checks use (fe_unit.py parse_take).
+/// The numbers one block's checks use (the unit script's take parser).
 struct Nums {
     mean: f64,
     sine_pp: f64,
@@ -451,7 +451,7 @@ fn nums(b: &FeBlock) -> Nums {
     }
 }
 
-/// Re-judge one row (all its blocks) from the stored raw numbers; Err = the failed bound. Same bounds as fe_unit.py judge_row.
+/// Re-judge one row (all its blocks) from the stored raw numbers; Err = the failed bound. Same bounds as the unit script's row judge.
 fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
     let g = blocks[0].group;
     let row = &blocks[0].row;
@@ -497,7 +497,7 @@ fn judge_row(blocks: &[&FeBlock]) -> Result<(), String> {
         }
         'd' => {
             for b in blocks {
-                // the overdriven front end clips at fixed ADC codes about 0 at every position (fe_unit.py judge_row d)
+                // the overdriven front end clips at fixed ADC codes about 0 at every position (the unit script's row judge)
                 ensure((b.max + b.min).abs() <= 2, format!("ch{} clip max {} min {} (|max + min| <= 2)", b.ch, b.max, b.min))?;
                 ensure(nums(b).at_max >= 0.2, format!("ch{} {:.1} % of the codes at max (>= 20)", b.ch, 100.0 * nums(b).at_max))?;
             }

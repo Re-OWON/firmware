@@ -99,7 +99,7 @@ pub(crate) struct FftPace {
 /// `loaded_same` = a loaded deferred FFT of the same config is pending; `defer` = loop run with deferred compute;
 /// `may_keep` = FftPacer lets this run skip the take.
 /// A pending deferred FFT continues only for a loop run of its config over a keepable last result; a new one is
-/// deferred when the pacer does not skip (8K and 16K, FFT16-RATE D2), also over a pending one (`keep_next` and `defer_now`:
+/// deferred when the pacer does not skip (8K and 16K), also over a pending one (`keep_next` and `defer_now`:
 /// the run's take waits in `Results::fft_wait` until the pending compute is done, `FftWait`); the last result is
 /// kept for any of the three (skip, pending, deferred).
 pub(crate) fn fft_pace(keepable: bool, loaded_same: bool, defer: bool, may_keep: bool) -> FftPace {

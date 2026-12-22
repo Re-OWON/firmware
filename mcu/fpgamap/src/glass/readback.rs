@@ -5,7 +5,7 @@
 //! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular:
 //! ../docs/14 'Window'); finally `disable` (0x65 = 0). A window's words stay in the FPGA until the next 0x60 strobe, so
 //! a slow reader (USB back-pressure) only slows the capture.
-//! Ready handshake (repo root docs/14-fpga-behaviour.md, table row 'Stale ready'): 0x64 still shows the previous
+//! Ready handshake (FPGA behaviour notes, row 'Stale ready'): 0x64 still shows the previous
 //! request's "done" for ~1-3 us after 0x60 = 1; wait for 0x64 = 0 first (the stale "done" gone), then for 0x64 != 0.
 //! A 0 not seen within STALE_MAX_US means the stale window has passed and the 1 now read is this request's (counted in
 //! `zero_missed`).
@@ -24,7 +24,7 @@ const _: () = assert!(WINDOWS * WINDOW_PIXELS == PIXELS && WINDOW_PIXELS % WIDTH
 pub const SETTLE_MS: u32 = 100;
 /// One window's 0x64 wait bound (stock polls without a bound).
 pub const READY_TIMEOUT_US: u32 = 50_000;
-/// Longest stale "done" after 0x60 = 1 (repo root docs/14-fpga-behaviour.md 'Stale ready': ~1-3 us).
+/// Longest stale "done" after 0x60 = 1 (FPGA behaviour notes 'Stale ready': ~1-3 us).
 const STALE_MAX_US: u32 = 20;
 
 /// How a window read ended.

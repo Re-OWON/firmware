@@ -181,7 +181,7 @@ fn full_run_equals_direct() {
         assert_eq!(sh.spans()[ch], direct, "spans lane {ch}");
     }
 
-    // FFT16-RATE D9: the 8K run measured the due lane 0 only; the next run (same ms, lane 0 now fresh) measures lane 1
+    // The 8K run measured the due lane 0 only; the next run (same ms, lane 0 now fresh) measures lane 1
     // and carries lane 0's values: both lanes' results stand
     assert!(sh.meas(0).levels.is_some() && sh.meas(1).levels.is_none() && sh.meas(1).timing.is_none());
     let mut m = model();
@@ -419,7 +419,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
     }
 }
 
-///  (review 2026-12-13-s4-1-math-fable): the Math trace on lane 1 from the FIFO model. The same sine on both
+/// The Math trace on lane 1 from the FIFO model. The same sine on both
 /// lanes (+-40 codes, no jitter: A+B stays inside the screen rows) gives A-B = the zero row in all 300 columns and
 /// A+B = 2x the CH1 span +- 1 row; CH1's lane equals the direct display_lane read (the paired read leaves it as is).
 /// A PASS display window (every sample one point) = the review's case; a ZIP window's (max, min) pairs combine as
@@ -720,7 +720,7 @@ fn leaving_ch1_ch2_returns_lane_0_to_the_time_trace_and_hold_feeds_again() {
 }
 
 /// The FFT pacing decision of `Shadow::start` over all 16 inputs, against the rule in priority order (8K and 16K
-/// alike since FFT16-RATE D2).
+/// alike).
 #[test]
 fn fft_pace_truth_table() {
     for i in 0..16u8 {
@@ -795,7 +795,7 @@ fn overlap_pass(sh: &mut Shadow, m: &mut Model, s: &Setup, rec: RecordView, spre
 #[test]
 fn overlap_fft_pops_wait_for_the_pending_compute() {
     const RUNS: usize = 6;
-    // FFT16-RATE D9: an FFT run measures one lane; CH2 off = the FFT lane (replay) is the due one in every run
+    // An FFT run measures one lane; CH2 off = the FFT lane (replay) is the due one in every run
     let mut s = setup();
     s.ch[1].on = false;
     let acq = s.acq();
@@ -985,7 +985,7 @@ fn direct_timing(pops: &[u16], peak: bool) -> TimingResult {
 /// own record, both lanes' Timing the direct Timing of their own record (CH1 replayed from the arena before step 0
 /// windowed it, CH2 popped while the arena computes), and the carrier's own take never publishes before its Done
 /// (the shown result at Done is the run before's: one FFT per finished run).
-/// FFT16-RATE D9 (measure thinning): a run measures one lane, so no measure take follows the FFT pops in the loop
+/// Measure thinning: a run measures one lane, so no measure take follows the FFT pops in the loop
 /// (CH1 due: FFT read 0, replay, then only the deferred compute; CH2 due: its two reads before the FFT take): the
 /// carrier has no own compute step, and without a spread the pending FFT's steps 0, 1 run in the next run's waits and
 /// the other 6 while its FFT pops wait (one step per pass: `OwnPass`). The old two-lane layout (own step in CH2's
@@ -1020,7 +1020,7 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
                 assert!(passes < 1_000_000, "run does not end");
             }
             assert!(matches!(sh.outcome, Outcome::Spans { .. }), "every {every} run {k}: {:?}", sh.outcome);
-            // FFT16-RATE D9: the lanes take turns (run 0 CH1, run 1 CH2, ...): even runs CH1 (replay), odd runs CH2
+            // The lanes take turns (run 0 CH1, run 1 CH2, ...): even runs CH1 (replay), odd runs CH2
             // (FIFO read 1); the other lane carries its published value (run 0: none)
             let (due, other) = (k % 2, 1 - k % 2);
             let what = ["CH1 Timing (replay)", "CH2 Timing (FIFO read 1)"][due];
@@ -1064,7 +1064,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
             let mut io = LateReady { m: model(), late: false };
             overlap_record(&mut io.m, k);
             assert_eq!(sh.start(&mut io, Some(&s), true, 1000 * k as u32, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
-            // FFT16-RATE D9: the lanes take turns (run 2: CH1 due = the FFT lane, replay behind the FFT pops, no measure-1
+            // The lanes take turns (run 2: CH1 due = the FFT lane, replay behind the FFT pops, no measure-1
             // wait): every pass a compute step, up to the first own one
             if k == 2 {
                 // up to the first own compute step, then every pass a compute step (spread)
@@ -1209,7 +1209,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
     }
 }
 
-/// FFT16-RATE diag (unit work/main/b7_mcu_f17_1219_2312.log fftrate 16K: LOOP NS tags 10..17 = 2 per run, tag 18 = 0):
+/// Unit diagnosis (16K FFT rate run: LOOP NS tags 10..17 = 2 per run, tag 18 = 0):
 /// the b7 fftrate row sends `FFT 1`, `FFT 0` (console fft_view_store -> `set_fft_view`, `on` is a restarts key) and
 /// then `SHADOW LOOP FFT 16 1 HANN` with the view off. The view restart of `FFT 0` must not stay set (no result
 /// with a view consumes it): loop runs after it keep / defer as without the view change. Run 0 computes inline
@@ -1430,7 +1430,7 @@ fn part_registers_read_once_per_run() {
     }
 }
 
-/// (review 2026-12-18-30h-issues-fable R1): the share of finished frames dropped (never uploaded) over
+/// The share of finished frames dropped (never uploaded) over
 /// back-to-back loop runs, in the fw pass order (fw pass::shadow: up to `steps` plan steps, the span upload, the next
 /// run's start), the span port taking a swap every `lcd` passes. Returns (dropped, uploaded).
 fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
@@ -1592,7 +1592,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
         let mut m = model();
         sh.start(&mut m, Some(s), true, ms, k16, false, true, REC, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
-            // FFT16-RATE D2: the run before's deferred read-1 compute runs while this run's FFT pops wait (fw loop)
+            // The run before's deferred read-1 compute runs while this run's FFT pops wait (fw loop)
             if sh.fft_pop_waits() {
                 sh.compute_step(Some(s));
             } else {
@@ -1631,7 +1631,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
 }
 
 /// MEAS-CARRY-AUTOSET: runs without FFT-run thinning (no FFT take) measure every lane each run: `LatestMeas::renewed`
-/// is true at any age: the seq is +1 per run. A run with an FFT take (8K too, FFT16-RATE D9: `Plan::thin_slot`) measures
+/// is true at any age: the seq is +1 per run. A run with an FFT take (8K too: `Plan::thin_slot`) measures
 /// one lane: see `k8_runs_measure_one_lane_in_turn`.
 #[test]
 fn unthinned_runs_publish_renewed() {
@@ -1650,7 +1650,7 @@ fn unthinned_runs_publish_renewed() {
     }
 }
 
-/// FFT16-RATE D9: loop runs with an 8K FFT take measure one lane: run 0 lane 0 (levels from the FFT pops, Timing
+/// Loop runs with an 8K FFT take measure one lane: run 0 lane 0 (levels from the FFT pops, Timing
 /// replayed from the FFT input codes), run 1 (same ms) lane 1 (two own reads), run 2 (same ms) none due: a carry-only
 /// publish keeps the seq; 500 ms later lane 0 again.
 #[test]
@@ -1676,8 +1676,8 @@ fn k8_runs_measure_one_lane_in_turn() {
     }
 }
 
-/// S7-LPFZIP (D10 unit V4855, rows m8lpf + m8deep): the Math LPF1 display read of a ZIP window through the shadow
-/// plan at the unit's settings equals the direct spans::display_math read of the same record (the D4 test
+/// (Unit rows m8lpf + m8deep.) The Math LPF1 display read of a ZIP window through the shadow
+/// plan at the unit's settings equals the direct spans::display_math read of the same record (the test
 /// lpf_math_lane_ripple_is_the_single_pole_gain calls display_math with the whole read in one call; the plan popped a
 /// read longer than take::CHUNK_POPS in chunks, the display step takes one Pop of the whole read: every run ended
 /// "unexpected step", runs/s 0, the screen kept the last frame). m8lpf: 200 us/div 4K; m8deep: 1 ms/div 64K CH2 off,
@@ -1744,7 +1744,7 @@ impl<B: crate::Burst> crate::Burst for PopCount<'_, B> {
     }
 }
 
-/// S7-LPFSTEP (D11 unit V4866, m8deep: LPF1 at 1 ms/div 64K LOOP? max 102421 us, tag 4 maxsh 100875 us): one shadow
+/// (Unit case m8deep: LPF1 at 1 ms/div 64K LOOP? max 102421 us, tag 4 maxsh 100875 us): one shadow
 /// step of the Math LPF ZIP display read pops at most take::TIMING_CHUNK_POPS record indices of both FIFOs (the
 /// loop-p99 step bound, ~2.1 us per index on the unit: <= ~1.1 ms, PASS_FIT_US chains them like the Timing steps);
 /// the read was one Pop of the whole span + lead (m8deep ~48K indices in one step). The m8lpf (200 us/div 4K) and
@@ -1785,13 +1785,13 @@ fn lpf_zip_display_step_is_bounded() {
     assert!(over.is_empty(), "{over:?}");
 }
 
-/// F5-ETS D2 + D7 (review 2026-12-21-f5-ets-fable): an INTERP edge-trigger setup (CH1 + CH2, 8K) runs live records of
+/// An INTERP edge-trigger setup (CH1 + CH2, 8K) runs live records of
 /// a sine (period 9.7 samples, +-60 codes) whose level crossing lies a random fraction before the trigger sample, on a
 /// Sample shadow and an ETS shadow, each run on a fresh model of the same record with measure and a two-lane decode
-/// read: per run the whole bus log (writes + pops) is equal (D2), the measure results and the decode feed are equal
-/// (D7: they read raw takes, ETS touches only the display spans), the spans equal Sample's until ETS locks and then
-/// come from the bins (the lock is reached); a Single run on the locked ETS shadow draws Sample's spans (D7 real-time)
-/// and STOP keeps the locked frame and state (D7 freeze).
+/// read: per run the whole bus log (writes + pops) is equal, the measure results and the decode feed are equal
+/// (they read raw takes, ETS touches only the display spans), the spans equal Sample's until ETS locks and then
+/// come from the bins (the lock is reached); a Single run on the locked ETS shadow draws Sample's spans (real-time)
+/// and STOP keeps the locked frame and state (freeze).
 #[test]
 fn ets_run_bus_measure_decode_equal_sample() {
     let mut s = setup();
@@ -1836,11 +1836,11 @@ fn ets_run_bus_measure_decode_equal_sample() {
         let frac = x as f64 / 4_294_967_296.0;
         let (sp_s, log_s, spy_s, meas_s) = once(&mut sample, rec(frac), &s, live(i));
         let (sp_e, log_e, spy_e, meas_e) = once(&mut ets, rec(frac), &s, live(i));
-        assert!(log_e == log_s, "run {i}: D2 bus log");
-        assert_eq!((&spy_e.begun, &spy_e.ones, &spy_e.pairs, spy_e.ends), (&spy_s.begun, &spy_s.ones, &spy_s.pairs, spy_s.ends), "run {i}: D7 decode feed");
+        assert!(log_e == log_s, "run {i}: bus log");
+        assert_eq!((&spy_e.begun, &spy_e.ones, &spy_e.pairs, spy_e.ends), (&spy_s.begun, &spy_s.ones, &spy_s.pairs, spy_s.ends), "run {i}: decode feed");
         assert!(spy_s.pairs.len() == d.len as usize, "run {i}: decode read ran");
         for ch in 0..2 {
-            assert_eq!((meas_e[ch].levels, meas_e[ch].timing), (meas_s[ch].levels, meas_s[ch].timing), "run {i} ch {ch}: D7 measure");
+            assert_eq!((meas_e[ch].levels, meas_e[ch].timing), (meas_s[ch].levels, meas_s[ch].timing), "run {i} ch {ch}: measure");
         }
         if ets.hold().ets_state() == crate::hold::EtsState::Lock {
             locked += 1;

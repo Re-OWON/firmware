@@ -1,4 +1,4 @@
-//! `FRAME?` screen dump (CDC console, review 2026-12-11-screenshot-fable): the overlay codes of all 240 screen
+//! `FRAME?` screen dump (CDC console): the overlay codes of all 240 screen
 //! rows, the live trace spans under the key and an end line, as ASCII lines; the host turns them into a picture
 //! (mcu/host `uirender --frame`). No LCD read-back, no flash: the fw re-renders the bands (`draw_screen`)
 //! into its band buffer and formats them here. One format; the encoder is here (no_std, no allocation), the host decoder + `Collector` in `collect` (feature `host-collect`).

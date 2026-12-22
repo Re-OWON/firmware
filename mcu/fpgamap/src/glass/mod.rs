@@ -38,7 +38,7 @@ pub const STOCK_PALETTE: [u16; 14] = [
     0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE, 0xB9F7, 0x9CD3,
 ];
 
-/// The fresh-look palette "Carbon" (review 2026-12-17-ui-fresh-fable §3; retired mock (last at ab6b6b861) mcu/host/src/fresh/screens.rs
+/// The fresh-look palette "Carbon" (retired mock palette
 /// `CARBON`): registers C2 C3 CA CB CC CD keep the stock values (the FPGA draws traces, REF and grid dots with them).
 pub const CARBON_PALETTE: [u16; 14] = [
     0x10A3, 0x1926, STOCK_PALETTE[2], STOCK_PALETTE[3], 0x368B, 0x29C9, 0xFA27, 0x3A2A, 0x632D, 0xB5B7, STOCK_PALETTE[10],

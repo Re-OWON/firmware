@@ -1,4 +1,4 @@
-//! F5-ETS host tests of the display read (review 2026-12-21-f5-ets-fable D2, D5, D10): synthetic records on the FIFO
+//! ETS host tests of the display read: synthetic records on the FIFO
 //! model (fpga_model Lanes, both lanes), the trigger lane (FIFO A, edge rising at level 0) read first, the other lane
 //! (FIFO B, half amplitude) drawn with its skip, as shadow::pops does. A record's level crossing lies `frac` samples
 //! before the trigger sample (trig_align::trig_index), `frac` uniform random (an asynchronous signal) unless a test
@@ -15,7 +15,7 @@ const EDGE: trig_align::Edge = trig_align::Edge { level: 0, falling: false };
 const Y: ChanY = ChanY { off: 0, scale: 1024, pos: 0 };
 
 /// The first INTERP display setting (timebase x depth) of ratio `ratio` that the display aligns and ETS draws
-/// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there, D7): CH1 + CH2 on (`dual`) or CH1 only.
+/// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there): CH1 + CH2 on (`dual`) or CH1 only.
 fn setting(ratio: u16, dual: bool) -> Option<(Acq, Window)> {
     let ch_on = [true, dual];
     (0..TIMEBASES as u8).flat_map(|tb| Depth::ALL.into_iter().filter(|&d| d != Depth::K64).map(move |depth| (tb, depth))).find_map(|(tb, depth)| {
@@ -116,8 +116,8 @@ fn ets_on() -> Hold {
     h
 }
 
-/// Feeds `records` records of `sig` with crossing fractions from `frac(i)`; per record checks D2 (the ETS read's bus
-/// log equals Sample's) and D5 (locked: both lanes = ColumnSpans of the bin means; else pixel-identical to Sample).
+/// Feeds `records` records of `sig` with crossing fractions from `frac(i)`; per record checks (the ETS read's bus
+/// log equals Sample's) and (locked: both lanes = ColumnSpans of the bin means; else pixel-identical to Sample).
 /// Returns the hold and the states after each record.
 fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut frac: impl FnMut(usize) -> f64) -> (Hold, Vec<EtsState>) {
     let mut hold = ets_on();
@@ -127,7 +127,7 @@ fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut f
         let (sample, skip_s, log_s) = rec.read(None);
         let (ets, skip_e, log_e) = rec.read(Some((&mut hold, RUN)));
         assert_eq!(skip_e, skip_s, "record {i}: same skip");
-        assert!(log_e == log_s, "record {i}: D2 the ETS read's bus log equals Sample's");
+        assert!(log_e == log_s, "record {i}: the ETS read's bus log equals Sample's");
         let st = hold.ets_state();
         if st == EtsState::Lock {
             for lane in 0..2 {
@@ -160,7 +160,7 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     }
 }
 
-/// D10 (a): the error of `pts` against `truth(c)` (codes), max over the columns.
+/// The error of `pts` against `truth(c)` (codes), max over the columns.
 fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
     pts.iter().enumerate().map(|(c, &v)| (v as f64 - truth(c)).abs()).fold(0.0, f64::max)
 }
@@ -221,15 +221,15 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     assert!(worst_rt > 2.0, "the real-time frame is within 2 codes too ({worst_rt:.2}): the test does not separate");
 }
 
-/// ETS-FASTLOCK D5 (review 2026-12-21-ets-multiedge-fable D3, D4), lock by coverage: (a) at ratios 5, 10, 20, 40 a
+/// Fast lock by coverage: (a) at ratios 5, 10, 20, 40 a
 /// sine of uniform random phase locks within 40 fed records in at least 99 of 100 seeds (no run of more than 3
 /// empty bins + the balanced histogram); (b) a 50 MHz sine (+-60 codes) at 125 MSa/s (ratio 40, CH1 + CH2) drawn at the
 /// first locked record (20 seeds, empty bins interpolated, outer empty bins extrapolated on the line of the two nearest
 /// filled bins, placement as d10a), every column 0..300. Measured 12-21: interior max 4.23 codes, edge columns up to
 /// 12.0 (an extrapolated outer bin carries the unaveraged placement error of one sample per filled bin; the settled
 /// floor of d10a is 1.9). Bound 12.5 codes = below the real-time (Lanczos) frame's 16.68 of d10a on this signal, so the
-/// first locked trace is never worse than Sample's (the outer repeat drew up to 21 codes flat: worse, main 12-21);
-/// review D5 named 2 codes (row ETS-FIRSTLOCK-ERR).
+/// first locked trace is never worse than Sample's (the outer repeat drew up to 21 codes flat: worse);
+/// the plan named 2 codes.
 #[test]
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
@@ -283,7 +283,7 @@ fn lock_by_coverage() {
 }
 
 /// F5-ETS D10 (b): a 2 ns edge (0.25 sample, +-60 codes) at 125 MSa/s, random phase: most records see no sample on
-/// the edge (one residue), so ETS never locks and times out; every frame is Sample's (D5) with Sample's bus log (D2).
+/// the edge (one residue), so ETS never locks and times out; every frame is Sample's, with Sample's bus log.
 #[test]
 fn d10b_2ns_edge_never_locks_and_times_out() {
     let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");
@@ -312,7 +312,7 @@ fn d10c_commensurate_phase_times_out() {
 /// ETS-LOCKLOSS: the s7_unit f5ets signal (GEN SIN 27067795.582388 Hz at 125 MSa/s, ratio 40, CH1 + CH2; +-30, 60,
 /// 100 codes) with uniform random crossing fractions gives every bin class of the `ETS?` histogram (`ets_place`
 /// residues) within 1/2 .. 3/2 of its mean (measured 12-21: 157 .. 262 of 200). The unit's starved class (class 16:
-/// 1 of 272 fed records, run s7_unit_etsf4b_1221_112213) is therefore the source's phase distribution, not the placement.
+/// 1 of 272 fed records, a unit run) is therefore the source's phase distribution, not the placement.
 #[test]
 fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
     let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");

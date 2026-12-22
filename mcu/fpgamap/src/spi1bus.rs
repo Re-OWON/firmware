@@ -1,4 +1,4 @@
-//! SPI1 bus gate and probe (review process/reviews/2026-12-12-bundle-recovery-fable.md): the MCU cannot
+//! SPI1 bus gate and probe: the MCU cannot
 //! reset, hold or tri-state the FPGA, and an FPGA without a configured image (reg 0x49 != 1) may still drive the
 //! configuration flash bus (PB12 CS, PB13 SCK, PB15 MOSI). So no erase/program starts unless
 //! - reg 0x49 reads 1 for READY_READS (= image::STABLE = 20) reads in a row (a configured image leaves SPI1 alone), or

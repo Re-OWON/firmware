@@ -1,4 +1,4 @@
-//! The usb target of the screenshot (Screenshot(target usb|flash), user 12-11; review 2026-12-11-glass-fable as
+//! The usb target of the screenshot (Screenshot(target usb|flash), as
 //! changed): the FPGA read-back of the glass (crate::glass::readback) streamed as ASCII lines over the CDC console (console
 //! `SCREENSHOT`), no flash write, no full-frame buffer: window by window, each word run-length encoded into a small
 //! chunk buffer handed to the caller's sink. Encoder and the capture loop here (no_std, no allocation), the host decoder + `Collector` in `collect` (feature `host-collect`);

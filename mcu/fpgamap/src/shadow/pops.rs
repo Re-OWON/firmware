@@ -384,7 +384,7 @@ impl<'a> Shadow<'a> {
                     Some(_) => Ok(()), // lane 1 drawn with lane 0; CH2 stays measured (its Measure / FFT pops are separate takes)
                     None => {
                         align.edge = edge(ch as u8);
-                        // Acquisition ETS (hold_ets.rs): fed / drawn from the Hold buffer's bins; review D3 / D7: not
+                        // Acquisition ETS (hold_ets.rs): fed / drawn from the Hold buffer's bins; not
                         // Single, not segmented, not 64K, no XY (a Math read is the paired path above: real-time)
                         // the record's facts only with ETS on and on the trigger lane's read (`setup_key` hashes the
                         // whole Setup: a Sample read never pays it)

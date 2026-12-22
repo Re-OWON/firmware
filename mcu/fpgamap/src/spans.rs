@@ -61,7 +61,7 @@ pub struct PassResult {
 /// Span lane 2: ONE more lane buffer `lane2` (600 B; a ping-pong pair would
 /// cost 1200 B, over the stack-margin gate), owned by Math or Trend, EMPTY else; every upload then writes 902 words.
 /// A run claims it at its first lane-2 write (`lane2_mut` / `cur_with_lane2`) or at `finished`: cleared to EMPTY. It is
-/// never claimed while a frame it belongs to can still go up (review 2026-12-18-30h-issues R1 (b)):
+/// never claimed while a frame it belongs to can still go up:
 ///  - mid-run (the Math read, `cur_with_lane2`): refused (None) while a frame is owed; the read waits for the upload
 ///    (`pass` retries every main-loop pass, the swap clears within one LCD frame), so Math on drops no more frames
 ///    than Math off;
@@ -1500,12 +1500,12 @@ mod lane2_tests {
     }
 
 
-    /// Sub-sample trigger alignment end to end (S7 D1): every INTERP setting of the setting matrix (timebase x depth x
+    /// Sub-sample trigger alignment end to end: every INTERP setting of the setting matrix (timebase x depth x
     /// channels) draws a 2.5-sample rising edge (amplitude +-90 codes, level 0) through `display_lane_at` at 24
     /// sub-sample phases of the crossing (the trigger sample = the first sample at or above the level, as the FPGA
     /// fires); the drawn edge (`drawn_edge_column`: the unit check's line fit; the crossing between two drawn columns
     /// measured the staircase step of ratio > 16, not the edge, so this test passed while the unit's edge wandered by
-    /// 2.55 columns, V4856) averages within 1.0 column of the trigger column 150 and wanders by at most 1.0 column over
+    /// 2.55 columns) averages within 1.0 column of the trigger column 150 and wanders by at most 1.0 column over
     /// the phases (+0.1 for the band difference, see the bound).
     #[test]
     fn drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting() {
@@ -1553,7 +1553,7 @@ mod lane2_tests {
         assert!(bad.is_empty(), "{} of {settings} INTERP settings off the trigger column:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The unit's recorded 5 ns/div edge (record work/mem_dump/s7_unit_d10_1220_145231/s7_m4align_slines.txt, capture 1,
+    /// The unit's recorded 5 ns/div edge (a unit record, capture 1,
     /// CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40): the drawn point (span bottom) of columns 0..300, codes.
     #[rustfmt::skip]
     const UNIT_EDGE: [i8; 300] = [
@@ -1569,7 +1569,7 @@ mod lane2_tests {
         41, 41, 41, 42, 42, 42, 42, 42, 42, 42, 43, 43, 43, 43, 43, 43, 43
     ];
 
-    /// The edge position as the unit check (work/main/s7_unit.py `crossing`) and the eye take it: least-squares line
+    /// The edge position as the unit check (the unit script's `crossing`) and the eye take it: least-squares line
     /// through the column mid points within +-25 % of the drawn extent around `level`, its crossing of `level` (a
     /// staircase of the 16-phase interpolation, ratio > 16, is measured by its middle, not by its steps). None = < 2 points.
     fn drawn_edge_column(out: &[Span; SPAN_COLS], level: f64) -> Option<f64> {
@@ -1589,7 +1589,7 @@ mod lane2_tests {
         Some(mx + (level - my) / slope)
     }
 
-    /// The unit's D11 5 ns/div edge (record work/mem_dump/s7_unit_d11_1220_171029/s7_m4align_slines.txt, capture 1,
+    /// The unit's second 5 ns/div edge (a unit record, capture 1,
     /// CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40, drawn with vectors: column c = points c - 1 and c): the drawn
     /// point of columns 0..300 (the code shared by the spans of columns c and c + 1), codes.
     #[rustfmt::skip]
@@ -1672,9 +1672,9 @@ mod lane2_tests {
         (settings, bad)
     }
 
-    /// S7-ALIGN (unit V4856: spread 2.55 columns at 5 ns/div, ratio 40): the unit's recorded edge (`UNIT_EDGE`) drawn in
+    /// (Unit: spread 2.55 columns at 5 ns/div, ratio 40.) The unit's recorded edge (`UNIT_EDGE`) drawn in
     /// both trace styles: the drawn edge averages within 1.0 column of the trigger column 150 and wanders by at most
-    /// 1.1 column over the phases (1.0 = the whole-column skip). Before the fix V4858 (first output at or beyond the
+    /// 1.1 column over the phases (1.0 = the whole-column skip). Before the fix (first output at or beyond the
     /// level): ratio 40 spread 3.59, 54 of 77 settings off (join).
     #[test]
     fn recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting() {
@@ -1685,9 +1685,9 @@ mod lane2_tests {
         }
     }
 
-    /// S7-ALIGN (unit V4865, D11: m4align crossings 150.31-151.47, mean 150.92 after fix V4858): the fw draws with
+    /// (Unit: m4align crossings 150.31-151.47, mean 150.92 after the fix.) The fw draws with
     /// vectors (`window::Render` default; column c = points c - 1 and c), crossing_out fitted the join columns (point o
-    /// joined to o + 1), so the vectors-drawn edge sat one column right of the trigger column. The D11 recorded edge
+    /// joined to o + 1), so the vectors-drawn edge sat one column right of the trigger column. The recorded edge
     /// with vectors (and join) in every INTERP setting: mean within 1.0 column of 150, spread <= 1.1.
     #[test]
     fn d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column() {
@@ -1700,7 +1700,7 @@ mod lane2_tests {
 
     /// S7-ALIGN G3 (measurement, run by hand): the spread of the unit check's crossing over 19 captures of the D11 edge
     /// (tb 0, ratio 40, vectors) at random sub-sample phases with Gaussian sample noise `sigma` codes, 4000 sets:
-    /// prints the spread's percentiles and the share of sets within 1.0 / 1.16 / 1.25. Measured (release, 2026-12-20):
+    /// prints the spread's percentiles and the share of sets within 1.0 / 1.16 / 1.25. Measured (release build):
     /// sigma 0: median 0.92, p99 1.03, P(<= 1.0) 0.846; 0.5: 0.95, 1.14, 0.748; 1.0: 0.96, 1.19, 0.662 (P(<= 1.25) 0.998);
     /// 1.5: 0.98, 1.29, 0.553. A whole-output skip leaves a residual uniform over 1.0 column, so any per-capture
     /// difference between crossing_out's estimate and the check's fit (bands, sample noise) pushes the spread past 1.0.
@@ -1857,7 +1857,7 @@ mod lane2_tests {
         assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
     }
 
-    /// S7-LPFZIP D4 + D7: Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
+    /// Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
     /// Fs/399: about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base (4K, Sample). Right of column 30
     /// the Math lane's peak-to-peak / CH1's = the single-pole |H| at the sine's frequency within +-10 % (the filter
     /// runs per record sample, so its cutoff is the promised fraction of the sample rate in every window mode). The left
@@ -1922,7 +1922,7 @@ mod lane2_tests {
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
                 let ratio = pp(&out[1]) as f64 / pp(&out[0]) as f64;
                 assert!((ratio / h - 1.0).abs() <= 0.10, "tb {tb} {win:?} k {k}: ripple ratio {ratio:.3} vs |H| {h:.3}");
-                // D7: the reference IIR from the record start, drawn from the display window's samples
+                // The reference IIR from the record start, drawn from the display window's samples
                 let mut yr = x[0] as f64;
                 let r: Vec<i8> = x.iter().map(|&v| { yr += (v as f64 - yr) * a; yr.round() as i8 }).collect();
                 let rw = match win.mode {

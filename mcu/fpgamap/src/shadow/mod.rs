@@ -72,7 +72,7 @@ pub struct MeasShadow {
 
 /// The measure results of the newest finished run: its acquisition setup, record generation (acquire::record_gen),
 /// a sequence number (+1 per published run that renewed a measured lane; a K16 measure-thinned run that only carried
-/// the published values keeps it, FFT16-RATE D4 / MEAS-CARRY-AUTOSET: the fw counts a changed number as a new
+/// the published values keeps it: the fw counts a changed number as a new
 /// measurement for autoset / self-cal) and both channels (main loop only; `start` clears MEAS_OUT, this stays).
 #[derive(Clone, Copy, Debug)]
 pub struct LatestMeas {
@@ -307,9 +307,9 @@ pub struct ShadowBufs {
     hold: Hold,
 }
 
-// RAM review (2026-12-13-s4-ram-floor-fable.md): the hold state grows ShadowBufs by <= 2432 B; (review
-// 2026-12-13-s4-3-fable.md): Mask adds <= 48 B of statics (12 B: counts, Mask-off latch, lane-1 owners); (review
-// 2026-12-21-f5-ets-fable.md D8): ETS adds <= 64 B (state, counts, 20-entry residue histogram).
+// RAM budget: the hold state grows ShadowBufs by <= 2432 B;
+// Mask adds <= 48 B of statics (12 B: counts, Mask-off latch, lane-1 owners);
+// ETS adds <= 64 B (state, counts, 20-entry residue histogram).
 const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64);
 
 impl ShadowBufs {
@@ -595,7 +595,7 @@ impl<'a> Shadow<'a> {
     }
 
     /// The peak of the last finished FFT run (as `fft`, without the Spectrum copy): (Run::peak_dbfs = (bin, dBFS code),
-    /// the run has a view); the FFT label input (ui::fft_label::shown_peak, fw-block review 2026-12-12).
+    /// the run has a view); the FFT label input (ui::fft_label::shown_peak).
     #[inline(never)]
     pub fn fft_peak(&self) -> Option<((u16, i16), bool)> {
         let f = self.res.fft.as_ref()?;
@@ -739,7 +739,7 @@ impl<'a> Shadow<'a> {
         // B2: the window the fw wrote for this setup (start.rs / acquire::pan), panned records included
         let win = crate::start::display_window(s, &rec);
         let measure_math = self.res.math.measure && self.res.math.op != 0;
-        // FFT-run measure thinning (FFT16-RATE D9: 8K too) (FFT16-RATE D4): the ages of the published values (Plan ignores them without an FFT take)
+        // FFT-run measure thinning (8K too): the ages of the published values (Plan ignores them without an FFT take)
         let meas_age = Some(self.res.meas_age(s, measure_math, ms));
         let cfg = take::Config { display: win, depth: acq.depth.samples(), ch_on: acq.ch_on, measure: true,
                                 measure_math, fft: fft.map(|f| f.0), defer_compute: deferred, arena_busy, decode, meas_age };

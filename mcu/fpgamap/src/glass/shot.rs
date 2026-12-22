@@ -2,7 +2,7 @@
 //!
 //! File: 320 x 240, 16 bit RGB565 (BI_BITFIELDS = the read-back word as is, lossless), bottom-up rows (the most widely
 //! read BMP form), 66 header bytes + 153,600 pixel bytes = 153,666 B (38 clusters of 4096 B).
-//! The flash target of the screenshot (Screenshot(target usb|flash), user 12-11): source = the FPGA read-back
+//! The flash target of the screenshot (Screenshot(target usb|flash)): source = the FPGA read-back
 //! (crate::glass::readback: 0x65 = 1, SETTLE_MS, windows of 1,920 pixels, 0x64 handshake, 0x65 = 0); every window is drained
 //! whole (as stock). The usb target is crate::glass::shot_stream.
 //! No buffer of its own (RAM): each file cluster is built directly in the caller's 4096 B sector (the lent MSC block)

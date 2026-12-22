@@ -1,9 +1,9 @@
 //! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`),
 //! the configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload trigger (`reload`).
-//! Bundle (RULES, review process/reviews/2026-12-12-bundle-fable.md): one FPGA image + one app, always
+//! Bundle: one FPGA image + one app, always
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
-//! (user 12-12: A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
+//! (A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
 //! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
 //! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
 //! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
@@ -290,7 +290,7 @@ mod tests {
         assert!(!erase_ok(u32::MAX - BLOCK + 1));
     }
 
-    /// BUNDLE + user 12-12: pages program in slot A [0, 0x0C0000) and slot B [0x100000, 0x200000), one page at most,
+    /// Bundle: pages program in slot A [0, 0x0C0000) and slot B [0x100000, 0x200000), one page at most,
     /// never across a page end; nothing in the gap (jump record 0x0D0000) or past the chip end.
     #[test]
     fn program_slot_a_and_slot_b_pages_only() {

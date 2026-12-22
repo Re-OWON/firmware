@@ -292,7 +292,7 @@ impl Write for RowBuf {
     }
 }
 
-/// Whole-record CSV of a held K32 / K64 record (review 2026-12-12-deep-export-fable). The record
+/// Whole-record CSV of a held K32 / K64 record. The record
 /// is read from the FPGA twice and never stored (no RAM for 32768 / 65536 samples): read 1 sizes the file (`count`),
 /// read 2 formats it cluster by cluster (`fill`) with a row cursor (next row + the bytes of a row split across two
 /// clusters), so a cluster costs the same at every file offset. Text = `Csv::write` of the record's rows (same header,
