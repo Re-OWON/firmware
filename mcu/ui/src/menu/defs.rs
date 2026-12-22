@@ -445,7 +445,7 @@ pub fn decode_def(o: fpgamap::decode_menu::DecodeOptions) -> &'static MenuDef {
 pub static DECODE_SETUP: MenuDef = MenuDef {
     name: "UART setup",
     pages: &[[
-        Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &BAUD_NAMES },
+        Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },
         Item::Field { title: "Bits", item: Field::Decode(DecodeItem::Bits), options: &["8", "7"] },
         Item::Field { title: "Parity", item: Field::Decode(DecodeItem::Parity), options: &["None", "Even", "Odd"] },
         Item::Empty,
@@ -477,7 +477,7 @@ static DECODE_SETUP_CAN: MenuDef = MenuDef {
 
 static DECODE_SETUP_LIN: MenuDef = MenuDef {
     name: "LIN setup",
-    pages: &[[Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: BAUD_NAMES_LIN }, Item::Empty, Item::Empty, Item::Empty]],
+    pages: &[[Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: DEC_BAUD_NAMES_LIN }, Item::Empty, Item::Empty, Item::Empty]],
 };
 
 /// DMX512 has nothing to set up (250 kbit/s, 8N2 fixed).
@@ -494,7 +494,7 @@ static DECODE_SETUP_NEC: MenuDef = MenuDef { name: "NEC setup", pages: &S7_DEC_N
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
-    Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &BAUD_NAMES },
+    Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },
     Item::Field { title: "Parity", item: Field::Decode(DecodeItem::Parity), options: &["None", "Even", "Odd"] },
     Item::Empty,
     Item::Empty,
@@ -502,9 +502,10 @@ static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
 static DECODE_SETUP_MODBUS: MenuDef = MenuDef { name: "Modbus setup", pages: &S7_DEC_MODBUS_SETUP_PAGES };
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
-const BAUD_NAMES_LIN: &[&str] = BAUD_NAMES.split_at(8).0;
-/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`).
-const BAUD_NAMES: [&str; 16] = [
+static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
+/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`). A named static (not a const) so the names are one
+/// read-only table that fw/memory.x places cold (`DEC_BAUD_NAMES*`; the strings follow by link_cold.py): read only while a Decode menu is open.
+static DEC_BAUD_NAMES: [&str; 16] = [
     "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "250000", "460800", "500000", "921600", "1000000", "1500000",
     "2000000",
 ];

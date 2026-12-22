@@ -205,6 +205,8 @@ SECTIONS
     *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_menu8label_s7*
       .text.*_10scope_core11decode_menu13entry_text_s7*);
     *(.rodata.*2ui4menu4defs*S7_DEC_*);
+    /* UART-BAUD-SIZE: the Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
+    *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
     /* S7-FB-D7: the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
        drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode_table (time / CSV / cursor), the job's list and page
        fns (decode_job Key::listing / listing_part, Page::pages, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
