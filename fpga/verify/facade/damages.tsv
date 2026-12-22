@@ -65,7 +65,7 @@ gen.py	gen_offset: signed(14)	gen_offset: signed(13)	rows	map gen_offset
 gen.py	gen_offset: signed(14)	gen_offset: 14	rows	map gen_offset
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	table check no row carries
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row") if r.name == "gen_gain" else r for r in ROWS]	rows	map gen_gain
-facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	rows	product power-up run
+facade.py	name="r_%s" % rm.ROW[a].name, 	name="r_%s" % rm.ROW[a].name, init=1, 	rows	product power-up run
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq(Mux(clear.any(), events & ~clear, events | event_set))	rows	event fifo_underrun
 facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read fifo_a

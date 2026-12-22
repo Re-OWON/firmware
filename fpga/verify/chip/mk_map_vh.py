@@ -2,6 +2,8 @@
 # per interface v3 register and per unit test row (TEST_ROWS), R_<NAME> = its address (fpga/hds307s/regmap_v3.py, the
 # one source), plus IMAGE_ID = IMAGE_ID_V3, MAP_REV, UT_REV = UNIT_REV, KIND_PRODUCT/KIND_DEBUG/KIND_UNIT
 # (regmap_v3.IMAGE_KINDS) and BUILD (env HDS_BUILD, the same value chip/verify.sh gives the emit).
+# FACADE_SETTINGS = all settings registers of the facade in one concatenation (r_<name>; wait_<name> for a row that waits for
+# a later write), for the reset rows of tb_reset.vh.
 # The chip tb writes and reads registers by these names.   python verify/chip/mk_map_vh.py OUT
 import os, sys
 sys.path.insert(0, os.getcwd())
@@ -28,5 +30,8 @@ with open(out, "w") as f:
     f.write("`define UT_REV %d\n" % R.UNIT_REV)                     # unit test rows (docs/44), image kinds in the comment
     for a in sorted(R.TEST_ROWS):
         f.write("`define R_%s 8'h%02X   // unit test, images %s\n" % (R.TEST_ROWS[a][0].upper(), a, " ".join(R.TEST_ROWS[a][1])))
+    rows = sorted({a for blk in R.SETTINGS_SINKS for _, field_rows in R.NATIVE[blk] for a in field_rows})
+    regs = ["r_" + R.ROW[a].name for a in rows] + ["wait_" + R.ROW[a].name for a in rows if a in R.STAGED or a in R.APPLY]
+    f.write("`define FACADE_SETTINGS { \\\n  %s }\n" % ", \\\n  ".join("dut.u_core.facade." + reg for reg in regs))
 print("chip_map.vh: %d v3 registers, %d unit test rows (rev %d), image 0x%04X" % (len(R.V3), len(R.TEST_ROWS), R.UNIT_REV,
                                                                                     R.IMAGE_ID_V3))

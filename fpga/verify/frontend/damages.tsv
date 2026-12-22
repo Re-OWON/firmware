@@ -16,7 +16,7 @@ frontend.py	over.eq(pad > over_thr),	over.eq(pad >= over_thr),	short	arith
 frontend.py	reload_next_zero = Signal(init=1)	reload_next_zero = Signal(init=0)	short	raw.single
 
 # packed SINGLE: lane 0 holds interval n + 1
-frontend.py	self.rec.elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),	self.rec.elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),	short	packed
+frontend.py	elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),	elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),	short	packed
 
 # hi-res rounding dropped
 frontend.py	HALF_CODE = 1 << 14	HALF_CODE = 0	short	elem

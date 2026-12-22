@@ -70,7 +70,9 @@ class Gen(wiring.Component):
 
         # ---- core -> dac: upload events (cmd_gen_restart, gen_data point, gen_jump one-shot; the point and
         # its jump word latched in core, static while the pulse crosses: cdc.pulse_to)
-        sample_word, point_jump, jump_latch = Signal(14, name="sample_word"), Signal(4, name="point_jump"), Signal(4, name="jump_latch")
+        # sample_word and point_jump load with an upload word and are read only after its pulse: no reset
+        sample_word = Signal(14, name="sample_word", reset_less=True)
+        point_jump, jump_latch = Signal(4, name="point_jump", reset_less=True), Signal(4, name="jump_latch")
         restart_ev = self.cmd.cmd_gen_restart
         sample_ev = stream_word(self.wstream, ADDR["gen_data"])
         jump_ev = stream_word(self.wstream, ADDR["gen_jump"])
