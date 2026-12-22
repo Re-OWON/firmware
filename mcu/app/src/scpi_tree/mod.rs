@@ -10,7 +10,7 @@
 //! - HORizontal:SCALe '%.0e' s/div, nearest timebase on a set; HORizontal:OFFSet '%.2f' divisions (trigger right of
 //!   the centre = positive, HYPOTHESIS: stock sign unchecked).
 //! - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' (stock '0.00pV' for 0; ours '0.00V').
-//! - MEASurement:CHn:<item> '%.4e' in V / s / Hz; no value = 9.9e37 (SCPI NaN, own: stock prints a stale number).
+//! - MEASurement:CHn:<item> '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the pair items are CH2 vs CH1 under either CHn); no value = 9.9e37 (SCPI NaN, own: stock prints a stale number).
 //! - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF | ohm.
 //!   FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test stimulus bypasses it (console Action::Gen).
 //!
