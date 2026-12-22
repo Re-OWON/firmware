@@ -9,7 +9,7 @@
 // for overlay_ptr 19200, ref_ptr 1200, span_ptr column 300 and lane 3, not for 19199 / 1199 / 299 nor a full overlay upload.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
-// open changes nothing.
+// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
 module tb_compose;
@@ -163,6 +163,20 @@ module tb_compose;
     end
   endtask
 
+  // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
+  // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
+  task shot_beyond(input integer start);
+    begin
+      `F_SHOT_START = start;
+      repeat (10) @(posedge clk);
+      cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+      repeat (100) @(posedge clk); #1;
+      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, 0xA4 not ready", start); end
+      `F_SHOT_START = SHOT_START;
+      repeat (10) @(posedge clk);
+    end
+  endtask
+
   integer i, k, c, r, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
   reg [15:0] word, exp;
   reg vs_d = 1, hs_d = 1, de_d = 0, capture = 0, mid_change = 0;
@@ -250,7 +264,7 @@ module tb_compose;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
     // screenshot: 0xA5 = 1, 0xA1 = pixel address, 0xA0 strobe, poll 0xA4, 1920 reads of 0xA3 (pop each)
-    `F_SHOT_ENABLE = 1; `F_SHOT_START = SHOT_START;
+    `F_SHOT_ENABLE = 1; shot_beyond(76800);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD 0xA4 ready right after 0xA0"); end
     // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
@@ -271,6 +285,7 @@ module tb_compose;
       if (shot_data === exp && shot_valid) ok = ok + 1;
       else begin bad = bad + 1; if (bad < 40) $display("BAD shot %0d got %h exp %h", k, shot_data, exp); end
       @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
+      if (k == 960) shot_beyond(131072 + SHOT_START);   // bit 17: not taken as SHOT_START
     end
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end

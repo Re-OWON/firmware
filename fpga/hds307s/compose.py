@@ -444,7 +444,8 @@ class Compose(wiring.Component):
         """a strobe (0xA0, enabled by 0xA5) captures 1920 pixels from pixel index 0xA1 / 0xA2 (0..76799) on, without the
         progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
         open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
-        is open is ignored, so its start address and its pixels stay."""
+        is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is
+        ignored too: the scan never reaches it, the request would stay open for ever."""
         # write lcd, read core; two banks (address bit 10), so that the buffer maps to two 1K x 9 block RAMs
         banks = [block_ram(5, 1024) for _ in range(2)]
         for k, mem in enumerate(banks):
@@ -460,8 +461,10 @@ class Compose(wiring.Component):
         idle = Signal(name="shot_idle")
         accept = Signal(name="shot_accept")
         start = Signal(17, name="shot_start")
+        start_valid = Signal(name="shot_start_valid")            # registered: the start rows are written before the strobe
+        m.d.sync += start_valid.eq(self.settings.shot_start < PIXELS)
         m.d.comb += [strobe.eq(self.cmd.shot_strobe & self.settings.shot_enable[0]), idle.eq(ack_core == req),
-                     accept.eq(strobe & idle)]
+                     accept.eq(strobe & idle & start_valid)]
         with m.If(accept):
             m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start[:17])]
         m.d.comb += [self.status.shot_ready.eq(idle & ~accept), self.shot.valid.eq(idle & ~accept)]
