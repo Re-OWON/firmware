@@ -614,6 +614,7 @@ fn view(mode: HoldMode, w: u32) -> Span {
 /// columns c-MASK_COLS..=c+MASK_COLS (inside the screen), grown by MASK_ROWS rows each way inside Y_BOTTOM..=Y_TOP; no
 /// drawn source column in reach = an empty band column. The source columns already overwritten are kept in `behind`
 /// (no 1200 B copy).
+#[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size
 fn widen(words: &mut [u32; SPAN_COLS]) {
     let src = |w: u32| gens_word(w).0;
     let mut behind = [EMPTY; MASK_COLS]; // source columns c-MASK_COLS..c, oldest first

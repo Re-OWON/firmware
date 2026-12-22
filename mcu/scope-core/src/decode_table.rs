@@ -150,6 +150,7 @@ pub const CSV_HEADER: &str = "Index,Time(s),Type,Data,Error\r\n";
 /// (`data` = `entry_text` of the entry in the screens' sink; one non-generic body for the file and the SCPI reply sinks; ASCII data is
 /// written as hex: a comma or quote byte would break the row), Error; CRLF ended.
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size
 pub fn csv_row(w: &mut dyn Write, number: u16, e: &Entry, trig_sample: i32, rate_milli_sps: u64, data: &str)
     -> core::fmt::Result {
     write!(w, "{},", number as u32 + 1)?;

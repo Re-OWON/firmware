@@ -8,8 +8,10 @@ use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerStat
 use console::reply::shadow as reply;
 
 /// Console lines of the shadow loop: single runs, loop mode, deferral and depth, run query, measurements.
+/// Cold, size (FLASH-S9EXIT): was optimize(speed) only for its frame (FS2-D1: past 1024 B at opt-level z); the
+/// frame-heavy arms now have own frames (shadow_query_reply: the composite read-back; shadow_depth_reply: the restart).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FS2-D1: at crate opt-level z this frame grew past 1024 B (stack_frames.sh)
+#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_shadow(
     cmd: ShadowCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
     power: &PowerState, pending: &mut Pending, t: Pass
@@ -99,59 +101,8 @@ pub(super) fn console_shadow(
             }
             shadow_setting_reply("CHAIN", acq.compute_chain as u32)
         }
-        ShadowCmd::ShadowDepth(d) => {
-            // the record depth override goes through the menu choices, so every later
-            // menu apply keeps it; a changed setup restarts the acquisition (as PHASE SCAN)
-            if super::record::console_claim(&mut hw.fpga, acq).is_err() {
-                // no restart under a claimed FIFO (refused as SHADOW; a loop run is aborted first, as for RDUMP?)
-                reply::depth_busy()
-            } else {
-                acq.shadow.set_depth(d);
-                if acq.app.menu_apply(&acq.shadow, acq.acquire.engine.trig_means()) && acq.app.acq_setup().is_some() {
-                    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
-                    let (app, mut ports) = app_view!(acq, &mut hw.fpga);
-                    let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
-                }
-                reply::depth(acq.app.user().depth.samples(), acq.app.acq_setup().is_some())
-            }
-        }
-        ShadowCmd::ShadowQuery => {
-            match (acq.shadow.outcome, acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())) {
-                (shadow::Outcome::Idle, _) => reply::state("idle", None),
-                (shadow::Outcome::Running, _) => reply::state("running", None),
-                (shadow::Outcome::Failed(e), _) => reply::state("failed", Some(&e)),
-                (shadow::Outcome::Waiting, _) => reply::state("waiting", None),
-                (shadow::Outcome::Spans { .. }, None) => reply::state("stale", None),
-                (shadow::Outcome::Spans { .. }, Some((win, gen))) => {
-                    pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
-                    // as Action::Shot: finish a pending sweep, then the composite read-back; the key
-                    // pixels feed the trace compare (spans shadow)
-                    super::screen::finish_running_sweep(hw, acq, ui, power, files);
-                    let mut kick = time!(hw).kick();
-                    // 8.x-REF the shown REF slots' words into the arena (no run is active: the
-                    // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
-                    let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
-                    let mask = files.ref_io.shown().mask();
-                    let mut drive = store!(hw).drive(&mut kick, &mut usb.disk);
-                    let (own, seen, words, lane2) = acq.shadow.compare_bufs(gen);
-                    let refs = files.ref_io.ref_words_into_arena(mask, words, &mut drive);
-                    let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
-                    // The extents share the arena with the REF words: none while it is owned (SHADOWC? '-')
-                    let tc = match seen {
-                        Some(seen) => fpgamap::glass::trace_compare::TraceCompare::with_seen(own, seen),
-                        None => fpgamap::glass::trace_compare::TraceCompare::new(own),
-                    };
-                    let mut tc = tc.with_refs(*refs.as_ref().unwrap_or(&fpgamap::glass::compose::NO_REFS)).with_lane2(lane2);
-                    let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut kick, Some(&mut tc));
-                    let t = tc.r;
-                    reply::compare(&reply::Compare {
-                        gen, mode: win.mode, win_start: win.win_start, win_len: win.win_len, matched: t.matched, missing: t.missing,
-                        extra: t.extra, near: t.near, far: t.far, overlay: r.mismatched, timeouts: r.ready_timeouts, first: t.first,
-                        composed: t.composed, composed_first: t.composed_first,
-                    }, |out| write_compare_refs(out, mask, &refs))
-                }
-            }
-        }
+        ShadowCmd::ShadowDepth(d) => shadow_depth_reply(d, hw, acq, ui, files),
+        ShadowCmd::ShadowQuery => shadow_query_reply(hw, acq, ui, usb, files, power, pending),
         ShadowCmd::ShadowMeasStats(ch, page) => {
             // Statistics of the chosen types of the Source channel (fpgamap::measure::Stats)
             let src = acq.app.settings().measure_source();
@@ -170,6 +121,72 @@ pub(super) fn console_shadow(
         ShadowCmd::ShadowMeas(ch) => shadow_meas_reply(acq, ch),
         #[cfg(not(feature = "debug-deep"))]
         _ => Action::None, // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
+    }
+}
+
+/// `SHADOW DEPTH <n>`: the record depth override, then the acquisition restart. Own frame (the App start's ports and
+/// the restart stay out of console_shadow's frame).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn shadow_depth_reply(d: u16, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState) -> Action {
+    // the record depth override goes through the menu choices, so every later
+    // menu apply keeps it; a changed setup restarts the acquisition (as PHASE SCAN)
+    if super::record::console_claim(&mut hw.fpga, acq).is_err() {
+        // no restart under a claimed FIFO (refused as SHADOW; a loop run is aborted first, as for RDUMP?)
+        reply::depth_busy()
+    } else {
+        acq.shadow.set_depth(d);
+        if acq.app.menu_apply(&acq.shadow, acq.acquire.engine.trig_means()) && acq.app.acq_setup().is_some() {
+            selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+            let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
+        }
+        reply::depth(acq.app.user().depth.samples(), acq.app.acq_setup().is_some())
+    }
+}
+
+/// `SHADOW?`: the run state, or after finished spans the composite read-back compare (the screen view, the REF words, the
+/// trace compare). Own frame: those locals stay out of console_shadow's (FS2-D1 frame limit, stack_frames.sh).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn shadow_query_reply(
+    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, power: &PowerState,
+    pending: &mut Pending,
+) -> Action {
+    match (acq.shadow.outcome, acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())) {
+        (shadow::Outcome::Idle, _) => reply::state("idle", None),
+        (shadow::Outcome::Running, _) => reply::state("running", None),
+        (shadow::Outcome::Failed(e), _) => reply::state("failed", Some(&e)),
+        (shadow::Outcome::Waiting, _) => reply::state("waiting", None),
+        (shadow::Outcome::Spans { .. }, None) => reply::state("stale", None),
+        (shadow::Outcome::Spans { .. }, Some((win, gen))) => {
+            pending.loop_exempt = true; // the composite read-back is a test command (as SHOT?)
+            // as Action::Shot: finish a pending sweep, then the composite read-back; the key
+            // pixels feed the trace compare (spans shadow)
+            super::screen::finish_running_sweep(hw, acq, ui, power, files);
+            let mut kick = time!(hw).kick();
+            // 8.x-REF the shown REF slots' words into the arena (no run is active: the
+            // outcome is Spans; none starts during this handler) so 'composed' models the REF layer
+            let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
+            let mask = files.ref_io.shown().mask();
+            let mut drive = store!(hw).drive(&mut kick, &mut usb.disk);
+            let (own, seen, words, lane2) = acq.shadow.compare_bufs(gen);
+            let refs = files.ref_io.ref_words_into_arena(mask, words, &mut drive);
+            let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
+            // The extents share the arena with the REF words: none while it is owned (SHADOWC? '-')
+            let tc = match seen {
+                Some(seen) => fpgamap::glass::trace_compare::TraceCompare::with_seen(own, seen),
+                None => fpgamap::glass::trace_compare::TraceCompare::new(own),
+            };
+            let mut tc = tc.with_refs(*refs.as_ref().unwrap_or(&fpgamap::glass::compose::NO_REFS)).with_lane2(lane2);
+            let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut kick, Some(&mut tc));
+            let t = tc.r;
+            reply::compare(&reply::Compare {
+                gen, mode: win.mode, win_start: win.win_start, win_len: win.win_len, matched: t.matched, missing: t.missing,
+                extra: t.extra, near: t.near, far: t.far, overlay: r.mismatched, timeouts: r.ready_timeouts, first: t.first,
+                composed: t.composed, composed_first: t.composed_first,
+            }, |out| write_compare_refs(out, mask, &refs))
+        }
     }
 }
 

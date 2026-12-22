@@ -312,6 +312,7 @@ impl Decoder {
     /// The decoder of the four S7 M10 protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x S7-FB-D8), called from
     /// `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size
     fn new_s7(o: DecodeOptions, sample_rate: u32, th: Threshold) -> Result<Decoder, CfgError> {
         Ok(match decode_menu::protocol(o) {
             Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
