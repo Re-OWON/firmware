@@ -2,11 +2,16 @@
 //! layer word of a trace span, the saved slot record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref)
 //! and the upload into the FPGA REF RAM.
 //!
-//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots (span_ptr lanes 4..7) x 300 columns of one
-//! 16-bit word each; a pixel of plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's
-//! ref_show bit is set and `word[7:0] <= y + 128 <= word[15:8]` (unsigned, `word_hit`). A column without a trace holds
-//! the empty word (top 0, bottom 255), which never hits; the upload always writes all 300 columns. Below the CH
-//! spans, above the graticule; one colour for all slots. Write-only: the MCU keeps no copy (the file is the copy).
+//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots (span_ptr lanes 3..6) x 300 columns of one
+//! 16-bit word each; the layer holds the signed span words of the live lanes (`spans::Span::port_word`). A pixel of
+//! plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's ref_show bit is set and the
+//! column's bottom <= y <= top. A column without a trace holds the empty span, which never hits; the upload always
+//! writes all 300 columns. Below the CH spans, above the graticule; one colour for all slots. Write-only: the MCU keeps
+//! no copy (the file is the copy).
+//!
+//! The saved record keeps its own word, the span biased by 128 (`word`: `top + 128`, `bottom + 128` as unsigned
+//! bytes), so records saved before the layer took signed words still load; `port_word` converts at the upload
+//! (`fpgamap::refwave::upload`).
 //!
 //! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
 //!   0..4 magic "NREF", 4..6 version, 6 source channel (0 = CH1), 7 V/div index (fe range), 8 time/div index
@@ -22,13 +27,13 @@ use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 /// REF slots R1..R4.
 pub const SLOTS: usize = 4;
 
-/// Columns per slot (the plot width; span_ptr = {lane 4 + slot, column}).
+/// Columns per slot (the plot width; span_ptr = {lane 3 + slot, column}).
 pub const COLS: usize = 300;
 
 /// The record's cluster (= fat::SECTOR; settings tests check it).
 pub const CLUSTER: usize = 4096;
 
-/// The word of an undrawn column (spans::EMPTY): bottom byte 255 > top byte 0, never hit.
+/// The record word of an undrawn column (spans::EMPTY, biased): bottom byte 255 > top byte 0, never hit.
 pub const EMPTY_WORD: u16 = 0x00FF;
 
 const MAGIC: [u8; 4] = *b"NREF";
@@ -74,16 +79,22 @@ impl Info {
     }
 }
 
-/// The REF word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_WORD.
+/// The record word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_WORD.
 pub const fn word(s: Span) -> u16 {
     (((s.top as i16 + 128) as u16) << 8) | (s.bottom as i16 + 128) as u16
 }
 
-/// The FPGA REF hit rule (compose.py stage 3): trace row `y` (+y up) lies in the word's rows
-/// (`word[7:0] <= y + 128 <= word[15:8]`, 8-bit row as the RTL's).
+/// The hit rule on a record word: trace row `y` (+y up) lies in the word's rows
+/// (`word[7:0] <= y + 128 <= word[15:8]`); the same hit as the layer's signed compare on `port_word(word)`.
 pub const fn word_hit(word: u16, y: i32) -> bool {
     let row = (y + 128) as u8;
     (word as u8) <= row && row <= (word >> 8) as u8
+}
+
+/// The span word the REF layer holds for a record word: both bytes signed instead of biased by 128, so the top bit of
+/// each byte flips (EMPTY_WORD -> `spans::EMPTY_WORD`).
+pub const fn port_word(word: u16) -> u16 {
+    word ^ 0x8080
 }
 
 /// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
@@ -166,6 +177,12 @@ mod tests {
             assert!(!word_hit(EMPTY_WORD, y), "EMPTY never hits");
         }
         assert!(word_hit(0x8080, 0) && !word_hit(0x8080, 1) && !word_hit(0x8080, -1));
+        // the record word converts to the signed span word of the layer: the same hit for every row and span
+        assert_eq!(port_word(EMPTY_WORD), crate::spans::EMPTY_WORD);
+        for (top, bottom) in [(0i8, 0i8), (99, -100), (5, -3), (-100, -100), (99, 99)] {
+            let s = Span { top, bottom };
+            assert_eq!(port_word(word(s)), s.port_word(), "top {top} bottom {bottom}");
+        }
     }
 
     #[test]

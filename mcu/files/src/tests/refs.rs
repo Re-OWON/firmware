@@ -105,6 +105,29 @@ fn ref_display_on_names_usb_busy_for_a_held_drive_and_no_layer_on_a_foreign_imag
     assert!(foreign.writes().is_empty(), "nothing written to a foreign image");
 }
 
+/// A saved NREF.BIN keeps its words biased by 128 (a record saved before the REF layer took signed spans loads as
+/// before): Display On reads the file and uploads the signed span words of the layer.
+#[test]
+fn ref_display_on_uploads_the_signed_words_of_the_biased_record() {
+    use super::save::slot_words;
+    use fpgamap::regs::addr::SPAN_DATA;
+    let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
+    let mut io = saved(&mut d, &mut f, &mut u, 1);
+    // the record holds the biased words: spans (top 0, bottom 0), (1, -1), (2, -2) of `run_of` as 0x8080, 0x817F, 0x827E
+    let first = |d: &mut Ram| slot_words(d, 1).expect("the saved slot")[..3].to_vec();
+    assert_eq!(first(&mut d), [0x8080, 0x817F, 0x827E]);
+    let before = f.writes().len();
+    key(&mut io, Event::Set(Setting::RefDisplay, 0), &mut u, &mut d, &mut f);
+    let off = f.writes().len();
+    key(&mut io, Event::Set(Setting::RefDisplay, 1), &mut u, &mut d, &mut f);
+    assert!(before < off && io.shown().mask() == 1 << 1);
+    let sent: Vec<u16> = f.writes()[off..].iter().filter(|w| w.0 == SPAN_DATA).map(|w| w.1).collect();
+    assert_eq!(sent.len(), 300);
+    assert_eq!(sent[..3], [0x0000, 0x01FF, 0x02FE], "signed: the top bit of each byte flipped");
+    let want: Vec<u16> = run_of(&Setup::default()).spans[0].iter().map(|s| s.port_word()).collect();
+    assert_eq!(sent, want, "the layer holds the span words as a live lane would");
+}
+
 #[test]
 fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_drive() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());

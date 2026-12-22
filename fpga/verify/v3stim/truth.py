@@ -821,12 +821,12 @@ def lcd_frame(words):
 
 def span_rows(name, d):
     """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column [8:0]} + span_data,
-    cmd_span_swap, two EVENTS reads around span_ptr lane 3; the LCD checks of this list are the ui_* lists, UIFRAME):
-      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 3):
+    cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of this list are the ui_* lists, UIFRAME):
+      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 7):
                   [4] = 1 (docs/46 row 0x68: an absent lane sets event [4])."""
     ev = reads_of(d, 0x0F)
     row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
-        "events after the swap / after span_ptr lane 3: %s" % ["0x%02x" % e for e in ev])
+        "events after the swap / after span_ptr lane 7: %s" % ["0x%02x" % e for e in ev])
 
 
 # ---- ui_* lists: the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the top ------------
@@ -933,8 +933,8 @@ def none_rows(name, d):
                 the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1 (a forced event is no
                 `edge`: since_edge keeps counting, docs/46 0x3F 'the qualified event restarts the auto timeout'); the
                 one pending take completes with samples (no BAD take; judge()).
-    row_ref_ptr (refwave::upload slot 3: span_ptr lane 7 + 300 words, the port wraps to lane 4):
-      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after span_ptr lane 7 column 300 [4] = 1
+    row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
+      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after span_ptr lane 6 column 300 [4] = 1
                 (docs/46 §3: a pointer row written beyond its stream).
     row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels, 302-369 ms, docs/37; stats_regs snap + read_stats ch 0, 1 = 8 reads: events
     hi, lo, ticks hi, lo per channel):
@@ -983,7 +983,7 @@ def none_rows(name, d):
             (["0x%04x" % s for s in st], len(d["takes"])))
     elif name == "row_ref_ptr":
         ok = len(ev) == 2 and ev[0] & EV_OVERRUN == 0 and ev[1] & EV_OVERRUN != 0
-        row("REFPTR", name, ok, "events after the upload / after span_ptr lane 7 column 300: %s" % ["0x%02x" % e for e in ev])
+        row("REFPTR", name, ok, "events after the upload / after span_ptr lane 6 column 300: %s" % ["0x%02x" % e for e in ev])
     elif name == "row_take_short":
         tl, ts = reads_of(d, 0x5A), reads_of(d, 0x5C)
         if len(tl) != 2 or len(ts) != 2 or len(d["takes"]) != 2:

@@ -412,7 +412,7 @@ def selftest(tmp):
         judge(dd)
         return all(ROWS) and len(ROWS) == 1
     out.append(span3_case("ok", ev=(0x04, 0x14)))
-    out.append(not span3_case("ev", ev=(0x04, 0x04)))                                 # lane 3 without event [4]
+    out.append(not span3_case("ev", ev=(0x04, 0x04)))                                 # lane 7 without event [4]
     # UIFRAME / UISHOT control pair (NATIVE-COSIM D8): an expected frame file, the same frame as LCD pins (lcd_words above,
     # capture of 198000 clocks like replay.py 'L 198000') and as the 0x63 shot pops -> every row PASS; one pixel flipped in
     # the pins -> UIFRAME FAIL naming that pixel; one pixel flipped in the pops -> UISHOT FAIL naming it

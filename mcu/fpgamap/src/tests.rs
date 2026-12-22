@@ -1104,17 +1104,17 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
     }));
     cf.push(format!("P {}", disp(&normal)));
-    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 7, 300 words: the port wraps to lane 4, no overrun), events
-    // poll; then a span_ptr beyond the lane (lane 7 column 300, docs/46 §3 event [4] stream overrun) and a poll
+    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3, no overrun), events
+    // poll; then a span_ptr beyond the lane (lane 6 column 300, docs/46 §3 event [4] stream overrun) and a poll
     let rp = calls(&mut |b| {
         crate::refwave::upload(b, 0, 3, (0..300u16).map(|i| i << 8 | (255 - i % 256)));
         poll(b);
-        b.set_ptr(crate::regs::SPAN_PTR, 7 << 9 | 300);
+        b.set_ptr(crate::regs::SPAN_PTR, 6 << 9 | 300);
         poll(b);
     });
     // row_span3 (truth.py SPAN3EVENT; the LCD-pin checks of this list moved to the ui_* lists):
     // one word per lane at column 150 via span_ptr {lane [11:9], column [8:0]} + span_data {top, bottom}, cmd_span_swap,
-    // wait for a frame start, an events read, span_ptr lane 3 (an absent lane = stream overrun) and a second read
+    // wait for a frame start, an events read, span_ptr lane 7 (an absent lane = stream overrun) and a second read
     let span3 = {
         use crate::regs::addr;
         let word = |top: i8, bottom: i8| (top as u8 as u16) << 8 | bottom as u8 as u16;
@@ -1124,7 +1124,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             v.push(format!("W {:02x} {:04x}", addr::SPAN_DATA, word(top, bottom)));
         }
         v.extend([format!("W {:02x} 0001", addr::CMD_SPAN_SWAP), "D 17000".into(), format!("R {:02x}", addr::EVENTS),
-                  format!("W {:02x} {:04x}", addr::SPAN_PTR, 3u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
+                  format!("W {:02x} {:04x}", addr::SPAN_PTR, 7u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
         v
     };
     // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from the second

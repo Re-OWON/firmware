@@ -3,19 +3,19 @@ pub use scope_core::refwave::*;
 
 use crate::{regs, spans::push_lanes, Bus};
 
-/// The span_ptr lane of slot 0: slots 0..3 = lanes 4..7 of the trace port (one buffer each, no swap).
-pub const LANE0: usize = 4;
+/// The span_ptr lane of slot 0: slots 0..3 = lanes 3..6 of the trace port (one buffer each, no swap).
+pub const LANE0: usize = 3;
 
 /// Upload slot `slot` (0..3) and show it: ref_show with the slot's bit cleared (the layer never shows a half-written
-/// slot), the 300 words to lane 4 + slot (`spans::push_lanes`; missing ones EMPTY_WORD, which never shows: a wave
-/// narrower than the plot has empty words left and right of it), ref_show with the bit set. `shown` = the mask before;
-/// returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
+/// slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are record words, `port_word` converts each to
+/// the layer's signed span word; missing ones EMPTY_WORD, which never shows: a wave narrower than the plot has empty
+/// words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn upload<B: Bus>(bus: &mut B, shown: u8, slot: usize, words: impl IntoIterator<Item = u16>) -> u8 {
     let slot = slot % SLOTS;
     let bit = 1u8 << slot;
     bus.set(regs::REF_SHOW, (shown & !bit) as u16);
-    push_lanes(bus, LANE0 + slot, words.into_iter().chain(core::iter::repeat(EMPTY_WORD)).take(COLS));
+    push_lanes(bus, LANE0 + slot, words.into_iter().chain(core::iter::repeat(EMPTY_WORD)).take(COLS).map(port_word));
     let mask = shown | bit;
     bus.set(regs::REF_SHOW, mask as u16);
     mask
@@ -42,15 +42,20 @@ mod tests {
     use fpga_model::RegFile;
     use std::vec::Vec;
 
+    /// The layer's hit on a span word: bottom <= y <= top, both signed (compose.py, the same compare as a live lane).
+    fn span_hit(w: u16, y: i32) -> bool {
+        (w as u8 as i8) as i32 <= y && y <= ((w >> 8) as u8 as i8) as i32
+    }
+
     #[test]
     fn upload_write_order() {
         let ws: Vec<u16> = (0..COLS as u16).map(|c| 0x1000 + c).collect();
-        for (slot, ptr, shown) in [(0usize, 0x800u16, 0b1010u8), (3, 0xE00, 0b1001)] {
+        for (slot, ptr, shown) in [(0usize, 0x600u16, 0b1010u8), (3, 0xC00, 0b1001)] {
             let mut bus = RegFile::default();
             let mask = upload(&mut bus, shown, slot, ws.iter().copied());
             assert_eq!(mask, shown | 1 << slot);
             let mut want = vec![(regs::addr::REF_SHOW, (shown & !(1 << slot)) as u16), (regs::addr::SPAN_PTR, ptr)];
-            want.extend(ws.iter().map(|&w| (regs::addr::SPAN_DATA, w)));
+            want.extend(ws.iter().map(|&w| (regs::addr::SPAN_DATA, port_word(w))));
             want.push((regs::addr::REF_SHOW, mask as u16));
             assert_eq!(bus.writes(), want, "slot {slot}");
         }
@@ -58,7 +63,7 @@ mod tests {
         let mut bus = RegFile::default();
         upload(&mut bus, 0, 1, [0x8080u16; 3]);
         let data: Vec<u16> = bus.writes().iter().filter(|w| w.0 == regs::addr::SPAN_DATA).map(|w| w.1).collect();
-        assert_eq!((data.len(), &data[..4]), (COLS, &[0x8080, 0x8080, 0x8080, EMPTY_WORD][..]));
+        assert_eq!((data.len(), &data[..4]), (COLS, &[0x0000, 0x0000, 0x0000, crate::spans::EMPTY_WORD][..]));
         let mut bus = RegFile::default();
         upload(&mut bus, 0, 2, core::iter::repeat(0x8080u16));
         assert_eq!(bus.writes().iter().filter(|w| w.0 == regs::addr::SPAN_DATA).count(), COLS);
@@ -79,14 +84,14 @@ mod tests {
         }
         assert_eq!((mask, p.overruns, p.pending_writes), (0b1111, 0, 0));
         for slot in 0..SLOTS {
-            assert!(p.reference(slot).iter().all(|&w| w == 0x9080 + slot as u16), "slot {slot}");
+            assert!(p.reference(slot).iter().all(|&w| w == port_word(0x9080 + slot as u16)), "slot {slot}");
         }
         assert!((0..3).all(|l| p.front(l).iter().chain(p.back(l)).all(|&w| w == crate::spans::EMPTY_WORD)));
         // a slot switched off: one ref_show write, its words stay
         let n = p.writes().len();
         assert_eq!(hide(&mut p, mask, 1), 0b1101);
         assert_eq!(p.writes()[n..], [(regs::addr::REF_SHOW, 0b1101)]);
-        assert!(p.reference(1).iter().all(|&w| w == 0x9081));
+        assert!(p.reference(1).iter().all(|&w| w == port_word(0x9081)));
     }
 
     /// A wave on a part of the columns, at the left and at the right edge: every column outside it is written empty.
@@ -98,16 +103,16 @@ mod tests {
             upload(&mut p, 0, 2, (0..COLS).map(|c| if (first..=last).contains(&c) { 0x9088 } else { EMPTY_WORD }));
             for (c, &w) in p.reference(2).iter().enumerate() {
                 let inside = first <= c && c <= last;
-                assert_eq!(w, if inside { 0x9088 } else { EMPTY_WORD }, "{first}..{last} column {c}");
-                assert_eq!((-100..=99).any(|y| word_hit(w, y)), inside);
+                assert_eq!(w, port_word(if inside { 0x9088 } else { EMPTY_WORD }), "{first}..{last} column {c}");
+                assert_eq!((-100..=99).any(|y| span_hit(w, y)), inside);
             }
         }
     }
 
-    /// The port's overrun rule: a column above 299 or lane 3; the wrap by data words (lane 7 -> 4) is none.
+    /// The port's overrun rule: a column above 299 or lane 7; the wrap by data words (lane 6 -> 3) is none.
     #[test]
     fn overrun_and_wrap() {
-        for (ptr, over) in [(0x800u16, 0), (0xE00 | 299, 0), (0x800 | 300, 1), (0xE00 | 300, 1), (0x600, 1)] {
+        for (ptr, over) in [(0x600u16, 0), (0xC00 | 299, 0), (0x600 | 300, 1), (0xC00 | 300, 1), (0xE00, 1)] {
             let mut p = SpanPort::bus();
             p.set_ptr(regs::SPAN_PTR, ptr);
             assert_eq!(p.overruns, over, "{ptr:#x}");

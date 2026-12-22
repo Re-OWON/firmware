@@ -1,5 +1,5 @@
 # LCD compositor (spec docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4 bits per pixel; code 0
-# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 4..7),
+# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 3..6),
 # graticule (0x7C), black.
 #
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
@@ -19,8 +19,8 @@ from .cdc import handover_words
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
 LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
-REF_EMPTY = 0x00FF                               # REF word {top 0, bottom 255} (unsigned compare): never hits
-REF_LANE0, REF_SLOTS = 4, 4                     # span_ptr lanes 4..7: REF slots 0..3 (one buffer each); lane 3 is absent
+REF_LANE0, REF_SLOTS = LIVE_LANES, 4            # span_ptr lanes 3..6: REF slots 0..3 (one buffer each)
+LANES = REF_LANE0 + REF_SLOTS                   # span_ptr lane 7 does not exist: a pointer to it is an overrun
 
 # LCD scan (HYPOTHESIS H-s7-cp-lcd, the stock LCD: 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
 # evidence: unit 0824: 65.53 swaps/s vs 65.59 Hz computed from 6.4935 MHz / (375 x 264); hsync details stay HYPOTHESIS
@@ -40,7 +40,6 @@ CENTRE_COL, CENTRE_ROW = 160, 119                # row 119 = trace y 0, +y up
 # trace columns (stock simulation: trace on cols 11..310, inside the frame 10/311): plot column c = screen column 11 + c
 PLOT_COL0, PLOT_COLS = 11, 300
 PLOT_ROWS = (19, 219)
-REF_ROW_BIAS = CENTRE_ROW + 128                  # REF byte b = trace y b - 128: compare b with REF_ROW_BIAS - row
 # progress bar (stock RTL disp_pixel.v geometry; colours OWN, table below)
 BAR_COLS, BAR_ROWS = (106, 210), (111, 127)
 BAR_AREA_COLS, BAR_AREA_ROWS = (108, 208), (112, 125)
@@ -122,7 +121,7 @@ class Compose(wiring.Component):
             self.spans.append(mem)
         self.refs = []                                           # one per slot, word column = {top, bottom}, no swap
         for n in range(REF_SLOTS):
-            mem = block_ram(16, 512, [REF_EMPTY] * 512)       # power-up: empty words, a slot never written shows nothing
+            mem = block_ram(16, 512, [EMPTY_SPAN] * 512)       # power-up: empty words, a slot never written shows nothing
             m.submodules["ref%d" % n] = mem
             self.refs.append(mem)
         m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
@@ -187,8 +186,8 @@ class Compose(wiring.Component):
 
         # trace upload (docs/46 rows 0x68, 0x69), live traces and references alike: span_ptr = {lane [11:9], column [8:0]};
         # each span_data word {top, bottom} goes to that lane at the column, then column + 1, column 299 -> column 0 of the
-        # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 4 -> 5 -> 6 -> 7 -> 4). A live lane is written in its back
-        # buffer (~front), a REF lane directly. Lane 3 does not exist: it drops its words and wraps to lane 0.
+        # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 3 -> 4 -> 5 -> 6 -> 3). A live lane is written in its back
+        # buffer (~front), a REF lane directly. Lane 7 does not exist: it drops its words and wraps to lane 0.
         front_core = Signal()
         m.submodules += FFSynchronizer(self.front, front_core, o_domain="sync")
         span_lane = Signal(3)
@@ -196,8 +195,7 @@ class Compose(wiring.Component):
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
         span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
         m.d.sync += span_col_last.eq(span_col == PLOT_COLS - 1)
-        is_ref = span_lane[2]
-        next_lane = Cat(Mux(~is_ref & span_lane[1], 0, span_lane[:2] + 1)[:2], is_ref)
+        next_lane = Mux(span_lane == LIVE_LANES - 1, 0, Mux(span_lane == LANES - 1, REF_LANE0, span_lane + 1))
         with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
             m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:12])]
         with m.Elif(span_word & span_col_last):
@@ -241,7 +239,7 @@ class Compose(wiring.Component):
         m.d.sync += [
             ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
             span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
-                           & ((ws.data[:9] >= PLOT_COLS) | (ws.data[9:12] == LIVE_LANES) | (ws.data[12:] != 0))),
+                           & ((ws.data[:9] >= PLOT_COLS) | (ws.data[9:12] >= LANES) | (ws.data[12:] != 0))),
             self.status.stream_overrun.eq(ovl_beyond | span_beyond),
         ]
 
@@ -360,15 +358,12 @@ class Compose(wiring.Component):
             m.d.comb += [rp.addr.eq(Cat(plot_col_next, self.front)),
                          span_hit[lane].eq(in_plot & (bottom <= trace_y) & (trace_y <= top))]
 
-        # REF traces: bytes biased by 128; a column without a trace holds bottom 255, top 0 and never hits
-        ref_y = Signal(8)
-        assert REF_ROW_BIAS - CENTRE_ROW == 128                  # ref_y = trace_y + 128 = trace_y with bit 7 inverted
-        m.d.comb += ref_y.eq(Cat(trace_y[0:7], ~trace_y[7]))
+        # REF traces: the same signed span words; a column without a trace holds EMPTY_SPAN and never hits
         ref_hit = Signal(REF_SLOTS)
         for n, mem in enumerate(self.refs):
             rp = read_port(mem, f"ref{n}_read", domain="lcd")
-            bottom, top = rp.data[0:8], rp.data[8:16]
-            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings.ref_show[n] & (bottom <= ref_y) & (ref_y <= top))]
+            bottom, top = rp.data[0:8].as_signed(), rp.data[8:16].as_signed()
+            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings.ref_show[n] & (bottom <= trace_y) & (trace_y <= top))]
 
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()

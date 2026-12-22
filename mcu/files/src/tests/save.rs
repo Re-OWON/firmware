@@ -193,7 +193,7 @@ fn ref_io(d: &mut Ram) -> RefIo {
 }
 
 /// The words of `slot` read back from NREF.BIN by a RefIo opened afresh (None: empty slot).
-fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
+pub(super) fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
     let mut words: fpgamap::shadow::RefWords = [[0u16; COLS]; SLOTS];
     let refs = ref_io(d).ref_words_into_arena(1 << slot, Ok(&mut words), d).unwrap();
     refs[slot].map(|w| w.to_vec())

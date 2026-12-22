@@ -10,7 +10,7 @@
 //! dots in palette 13 (0xCD) where a grid line meets a tick; centre axes 3 px wide
 //! (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority: frame (+ frame ticks) > axis tick / dot.
 //!
-//! REF (8.x-REF): slot words as uploaded (crate::refwave), one colour for all slots (palette 12 = 0xB9F7, compose.py
+//! REF (8.x-REF): record words of the slots (crate::refwave; the upload converts them to the layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose.py
 //! REF_COLOUR), every column 0..299 (an empty word never hits), hit rule refwave::word_hit.
 //! Not drawn here: the XY plane (fw sets XY_ON, crate::window::Render::write); the FPGA composes it under the overlay and its
 //! screenshot read-back captures it (fpga/hds307s/compose.py:3-4,447), so a host re-render lacks it (TODO_later).
