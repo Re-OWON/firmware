@@ -223,6 +223,16 @@ impl WindowRows {
         &rows[start..end - points(tail).min(end - start)]
     }
 
+    /// The window this CSV take is written with for display window `win`: itself, an INTERP window as its raw samples
+    /// (`n` PASS points from its first sample; the v3 FPGA has no INTERP read-out).
+    pub fn take_window(&self, win: &crate::window::Window) -> crate::window::Window {
+        use crate::window::{Mode, Window};
+        match win.mode {
+            Mode::Interp(_) => Window { mode: Mode::Pass, win_start: win.first(), win_len: self.n as u16 },
+            _ => *win,
+        }
+    }
+
     /// The read points of this CSV take of display window `win` that hold no written sample, as (head, tail) for
     /// `valid_samples` (`Partial::mask` of the written part `part`, `take::read_part` at the take's READY): a roll
     /// record (running or held) = (`Window::roll_miss`, 0); a held deep record cut by a stop request = `Window::cut_mask`
