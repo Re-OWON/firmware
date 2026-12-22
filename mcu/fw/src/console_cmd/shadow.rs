@@ -65,7 +65,7 @@ pub(super) fn console_shadow(
             let (live, age) = acq.decode.live_stats(ms);
             reply::decode_status(&reply::DecodeStatus {
                 on: fpgamap::decode_menu::is_on(o), held, done: phase == fpgamap::decode_job::Phase::Done, n: entries.len() as u32,
-                state: phase.tag(), why: fpgamap::decode_job::Idle::tag(want), fed: st.fed, span: st.span, takes: st.takes, live, age,
+                state: phase.tag(), why: acq.decode.why(want.err()), fed: st.fed, span: st.span, takes: st.takes, live, age,
                 err: entries.iter().filter(|e| e.fault != fpgamap::decode_uart::Fault::None).count() as u32,
                 baud: fpgamap::decode_menu::bus_rate(o), input: fpgamap::decode_menu::input_name(o), proto: fpgamap::decode_menu::protocol(o),
                 first: &entries[..entries.len().min(16)],

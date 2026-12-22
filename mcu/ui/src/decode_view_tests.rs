@@ -253,14 +253,16 @@ fn idle_reason_text_after_the_label() {
     assert!(count(&peak, after, stock::ORANGE) > 40, "PEAK: reason text drawn");
     assert_eq!(count(&peak, Area { x1: COL_MIN + 13 * 6, ..ROW }, stock::ORANGE), 0, "the label is not overdrawn");
     assert_eq!(idle_text(Some(Idle::Peak)), Some("Sample mode only"));
+    assert_eq!(idle_text(Some(Idle::Rate)), Some("Timebase too slow"));
+    assert!(count(&render_idle(&m, &[], Some(Idle::Rate), PX1), after, stock::ORANGE) > 40, "Rate: reason text drawn");
     // each reason is its own text
-    let (a, b, c) = (idle_text(Some(Idle::Peak)), idle_text(Some(Idle::InputOff)), idle_text(Some(Idle::NoSetup)));
-    assert!(a.is_some() && b.is_some() && c.is_some() && a != b && b != c && a != c);
+    let (a, b, c, d) = (idle_text(Some(Idle::Peak)), idle_text(Some(Idle::InputOff)), idle_text(Some(Idle::NoSetup)), idle_text(Some(Idle::Rate)));
+    assert!([a, b, c, d].iter().all(|t| t.is_some()) && a != b && b != c && a != c && a != d && b != d && c != d);
     for w in [Idle::InputOff, Idle::NoSetup] {
         assert!(count(&render_idle(&m, &[], Some(w), PX1), after, stock::ORANGE) > 40, "{w:?}");
     }
     // the text fits the row: right end inside the trace area
-    for t in [a, b, c] {
+    for t in [a, b, c, d] {
         assert!(COL_MIN + 1 + 6 * (13 + 2 + t.unwrap().len() as i32) <= COL_MAX, "{t:?}");
     }
     for w in [Idle::LoopHold, Idle::Off] {

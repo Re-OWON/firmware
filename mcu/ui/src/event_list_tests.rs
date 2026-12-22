@@ -32,6 +32,7 @@ fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
         options: decode_menu::DEFAULT | 1, // on, Hex
         cursor: Cursor { sel },
         page,
+        slow: false,
         trig_sample: 500,
         rate_milli_sps: RATE as u64 * 1000,
     }
@@ -102,6 +103,22 @@ fn decoding_and_empty_states() {
     let img = render(&view(Some(page(&es[..0], 0)), 0));
     assert!(count(&img, row(0), stock::LIGHT_GREY) > 8, "No frames decoded");
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
+}
+
+/// DECODE-RATE-NOTE: with the job refusing the rate (`Idle::Rate`) the page never comes and the rows read "Timebase too
+/// slow" (orange, not the "Decoding..." text), through `event_list::view` as `screen::list_view` builds it.
+#[test]
+fn slow_timebase_says_why() {
+    let mut u = crate::menu::UserSettings::default();
+    u.set_decode(decode_menu::DEFAULT | 1);
+    u.set_decode_list(true);
+    let v = |slow| crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown");
+    assert!(!v(false).slow && v(true).slow);
+    let (waiting, slow) = (render(&v(false)), render(&v(true)));
+    assert!(count(&slow, row(0), stock::ORANGE) > 8, "reason text");
+    let r = row(0);
+    let wide = |img: &crate::Image| (0..320usize).filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == stock::ORANGE)).count();
+    assert!(wide(&slow) > wide(&waiting), "Timebase too slow is wider than Decoding...");
 }
 
 /// Different times give different pixels in the Time column (the trigger at sample 500: entry 0 at -450 us, entry 11

@@ -150,7 +150,7 @@ pub struct SetupMore<'a> {
 pub struct SetupOverlay<'a> {
     /// `UserSettings::decode` (decode_menu::DecodeOptions, packed).
     pub decode: u16,
-    /// `DECODE?`'s `why` word of the job (`-|off|hold|nosetup|peak|inputoff`, decode_job::Idle::tag).
+    /// `DECODE?`'s `why` word of the job (`-|off|hold|nosetup|peak|inputoff|rate`, decode_job::Idle::tag).
     pub decode_why: &'a str,
     /// `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All) and `measures` (chosen types, bit k = type k) and the measure source.
     pub show: u8,

@@ -68,6 +68,7 @@ pub fn idle_text(idle: Option<Idle>) -> Option<&'static str> {
         Idle::Peak => Some("Sample mode only"),
         Idle::InputOff => Some("Input channel off"),
         Idle::NoSetup => Some("No acquisition"),
+        Idle::Rate => Some("Timebase too slow"),
         Idle::Off | Idle::LoopHold => None,
     }
 }

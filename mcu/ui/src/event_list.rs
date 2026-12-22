@@ -6,7 +6,8 @@
 //! one text cell each (draw::CELL_H). The rows shown are the `ROWS`-row screen of the selection
 //! (decode_table::Cursor::top); `ROWS` divides decode_list::MAX_ENTRIES, so a screen never straddles two job pages.
 //! The selected row is inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
-//! for another page (decode_job::DecodeJob::page is None) the rows read "Decoding...".
+//! for another page (decode_job::DecodeJob::page is None) the rows read "Decoding...", or "Timebase too slow" when the job
+//! refused the rate (`Idle::Rate`: under 3 samples per bit).
 //!
 //! Columns: "#" the entry number from 1, Time from the trigger (cursor::eng, ps base), Type (decode_table::kind_name),
 //! Data (decode_menu::entry_text in the menu's Format, cut to its column), Error (decode_table::fault_name).
@@ -59,6 +60,8 @@ pub struct ListView<'a> {
     pub cursor: Cursor,
     /// The job's page (None = decoding: another page asked, or the record not read yet).
     pub page: Option<Page<'a>>,
+    /// The decode refused the timebase (decode_job::Idle::Rate): no page will come, the rows say why.
+    pub slow: bool,
     /// The record sample of the trigger (acq::AcqDerived::trig_sample) and the rate (mSa/s): the Time column.
     pub trig_sample: i32,
     pub rate_milli_sps: u64,
@@ -68,12 +71,13 @@ pub struct ListView<'a> {
 /// STOP marker: Run/Stop pressed or a finished Single). In RUN there is no table, the bus row shows the live decode (the
 /// job's list key is a held key only: decode_job::Key::listing_part); the cursor is kept for the next held record.
 #[inline(never)]
-pub fn view<'a>(u: &crate::menu::UserSettings, held: bool, cursor: Cursor, page: Option<Page<'a>>, trig_sample: i32) -> Option<ListView<'a>> {
+pub fn view<'a>(u: &crate::menu::UserSettings, held: bool, cursor: Cursor, page: Option<Page<'a>>, slow: bool, trig_sample: i32) -> Option<ListView<'a>> {
     let o = u.decode();
     (held && decode_menu::is_on(o) && u.decode_list()).then(|| ListView {
         options: o,
         cursor,
         page,
+        slow,
         trig_sample,
         rate_milli_sps: page.map_or(1, |p| p.sample_rate as u64 * 1000),
     })
@@ -113,7 +117,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     }
     hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, stock::GREY);
     let Some(p) = v.page else {
-        text(f, "Decoding...", X_NUM, ROW0_TOP + BASE, stock::ORANGE);
+        text(f, if v.slow { "Timebase too slow" } else { "Decoding..." }, X_NUM, ROW0_TOP + BASE, stock::ORANGE);
         return;
     };
     if p.total == 0 {

@@ -100,7 +100,7 @@ pub struct DecodeStatus<'a> {
     pub proto: fpgamap::decode_menu::Protocol,
     /// The first entries of the list (the reply shows <= 16 UART bytes, <= 8 tokens of another protocol).
     pub first: &'a [fpgamap::decode_list::Entry],
-    /// The job's phase (`idle|range|decode|done`), why it has no key (`-|off|hold|nosetup|peak|inputoff`).
+    /// The job's phase (`idle|range|decode|done`), why it has no key (`-|off|hold|nosetup|peak|inputoff|rate`).
     pub state: &'a str,
     pub why: &'a str,
     /// Samples fed in this phase / samples of the window.

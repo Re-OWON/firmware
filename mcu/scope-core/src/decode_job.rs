@@ -209,18 +209,27 @@ pub enum Idle {
     Peak,
     /// The decode input channel is off (not recorded); for I2C / SPI: either channel is off.
     InputOff,
+    /// The job has a key but its decoder refused the config: the record has fewer than `MIN_SAMPLES_PER_BIT` samples per
+    /// bit (`CfgError::TooFewSamplesPerBit`: the timebase is too slow for the bus rate). Not `want`'s: `DecodeJob::idle`.
+    Rate,
 }
 
 impl Idle {
     /// The `why` word of `DECODE?` (`-` = no reason: the job has a key).
     pub fn tag(w: Result<Key, Idle>) -> &'static str {
+        Self::word(w.err())
+    }
+
+    /// The word of a reason (None = `-`).
+    pub fn word(w: Option<Idle>) -> &'static str {
         match w {
-            Ok(_) => "-",
-            Err(Idle::Off) => "off",
-            Err(Idle::LoopHold) => "hold",
-            Err(Idle::NoSetup) => "nosetup",
-            Err(Idle::Peak) => "peak",
-            Err(Idle::InputOff) => "inputoff",
+            None => "-",
+            Some(Idle::Off) => "off",
+            Some(Idle::LoopHold) => "hold",
+            Some(Idle::NoSetup) => "nosetup",
+            Some(Idle::Peak) => "peak",
+            Some(Idle::InputOff) => "inputoff",
+            Some(Idle::Rate) => "rate",
         }
     }
 }
@@ -439,7 +448,7 @@ pub struct DecodeJob {
     /// A run's decode read is being fed (`run_begin`.. `run_end`): the Range is collected in every phase.
     run_read: bool,
     /// The run read's decoder config was refused (CfgError): its end finishes with no list.
-    refused: bool,
+    refused: Option<CfgError>,
     /// The run read in progress is not the key's (a run started before a key change: RUN -> STOP, a
     /// window change): its samples are dropped until its end.
     foreign: bool,
@@ -477,7 +486,7 @@ impl DecodeJob {
             takes: 0,
             idle: None,
             run_read: false,
-            refused: false,
+            refused: None,
             foreign: false,
             paced: false,
             begun_ms: 0,
@@ -510,9 +519,16 @@ impl DecodeJob {
         (self.live_done, (self.live_done != 0).then(|| ms.wrapping_sub(self.live_done_ms)))
     }
 
-    /// The reason of the last pass for having no key (None = it had one).
+    /// The reason there is no list now: the last pass's reason for having no key, or `Idle::Rate` while the key's
+    /// finished read was refused for too few samples per bit (None = a key and a list, or a flat record).
+    #[inline(never)]
     pub fn idle(&self) -> Option<Idle> {
-        self.idle
+        self.idle.or_else(|| (self.refused == Some(CfgError::TooFewSamplesPerBit)).then_some(Idle::Rate))
+    }
+
+    /// `DECODE?`'s `why` word: `want`'s reason, else `Idle::Rate`'s while the job's read is refused for the rate.
+    pub fn why(&self, want: Option<Idle>) -> &'static str {
+        Idle::word(want.or_else(|| self.idle()))
     }
 
     /// One-lane samples of the run read, in order (any number of calls per read).
@@ -568,7 +584,8 @@ impl DecodeJob {
                 self.stamp = self.stamp.wrapping_add(1);
             }
             self.key = want;
-            (self.phase, self.at, self.valid, self.run_read) = (if want.is_some() { Phase::Range } else { Phase::Idle }, 0, false, false);
+            (self.phase, self.at, self.valid, self.run_read, self.refused) =
+                (if want.is_some() { Phase::Range } else { Phase::Idle }, 0, false, false, None);
         }
         let k = self.key?;
         if k.len() == 0 {
@@ -599,7 +616,7 @@ impl DecodeJob {
         }
         (self.paced, self.begun_ms) = (k.live, ms);
         let th = if self.run_read { None } else { self.thresholds(k.lanes() == Lanes::Both) };
-        (self.range, self.at, self.run_read, self.refused) = ([Range::new(); 2], 0, true, false);
+        (self.range, self.at, self.run_read, self.refused) = ([Range::new(); 2], 0, true, None);
         match th.map(|th| Decoder::new(k.options, k.sample_rate, th)) {
             Some(Ok(d)) => {
                 (self.dec, self.phase) = (d, Phase::Decode);
@@ -616,7 +633,7 @@ impl DecodeJob {
                 // the decoder's samples before the window (the pre-roll the take did not skip) list nothing
                 self.list.set_floor(k.preroll().saturating_sub(skip));
             }
-            Some(Err(_)) => (self.phase, self.refused) = (Phase::Range, true),
+            Some(Err(e)) => (self.phase, self.refused) = (Phase::Range, Some(e)),
             None => self.phase = Phase::Range,
         }
     }
@@ -642,7 +659,7 @@ impl DecodeJob {
             if k.live {
                 (self.live_done, self.live_done_ms) = (self.live_done.wrapping_add(1), ms);
             }
-        } else if self.refused || th.is_none() {
+        } else if self.refused.is_some() || th.is_none() {
             self.finish(false);
         }
     }
@@ -1438,6 +1455,44 @@ mod tests {
         }
         let rec = (0..n).map(|i| lvl(*bits.get((i * BAUD / rate) as usize).unwrap_or(&true))).collect();
         (rec, frames)
+    }
+
+    /// DECODE-RATE-NOTE: a record under 3 samples per bit (UART 115200 at 300 kS/s = 2.6) is refused by the decoder
+    /// (`CfgError::TooFewSamplesPerBit`): the finished job has no entries and no page, its reason is `Idle::Rate`
+    /// (`DECODE?` why `rate`, the bus row's and the event list's text); a fast enough rate (1 MS/s = 8.7) decodes bytes,
+    /// and a key change drops the reason.
+    #[test]
+    fn too_few_samples_per_bit_gives_the_rate_reason() {
+        let (rec, frames) = uart_64k();
+        let o = DecodeItem::Baud.put(on(), 7);
+        let win = Window { mode: Mode::Pass, win_start: 1000, win_len: 300 };
+        for list in [false, true] {
+            let mk = |rate| {
+                let k = Key::new(5, o, win, rate);
+                if list { k.listing(Depth::K64) } else { k }
+            };
+            let mut j = DecodeJob::new();
+            assert_eq!(j.idle(), None);
+            assert_eq!(run(&mut j, Some(mk(300_000)), &rec), 2, "list {list}: Range, then the refused decode");
+            assert_eq!(j.phase(), Phase::Done);
+            assert_eq!((j.entries().0.len(), j.page().is_none()), (0, true), "list {list}: no entries, no page");
+            assert_eq!(j.idle(), Some(Idle::Rate), "list {list}");
+            assert_eq!((j.why(None), j.why(Some(Idle::Peak))), ("rate", "peak"), "list {list}: want's reason first");
+            // the same rate at 1 MS/s: bytes, no reason
+            assert_eq!(run(&mut j, Some(mk(RATE)), &rec), 2, "list {list}");
+            assert_eq!(j.idle(), None, "list {list}: key change drops the reason");
+            assert_eq!(j.why(None), "-");
+            assert_eq!(j.phase(), Phase::Done);
+            if list {
+                assert_eq!(j.page().expect("page").total as usize, frames.len());
+            } else {
+                assert!(!j.entries().0.is_empty(), "bytes");
+            }
+        }
+        // a flat record is not the rate's fault
+        let mut j = DecodeJob::new();
+        run(&mut j, Some(Key::new(5, o, Window { mode: Mode::Pass, win_start: 0, win_len: 300 }, RATE)), &vec![lvl(true); 400]);
+        assert_eq!((j.phase(), j.idle()), (Phase::Done, None));
     }
 
     /// Event list (S7 M2): the whole-record key of a held 64K UART record; page by page (one re-decode read per page,

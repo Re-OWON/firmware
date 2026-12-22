@@ -132,7 +132,7 @@ pub(super) fn console_keys(
                 probe: [st.probe_factor(0), st.probe_factor(1)],
                 // The overlay state `ui::screen::draw` reads from the user settings, the decode job's idle reason
                 overlay: reply::SetupOverlay {
-                    decode: st.decode(), decode_why: acq.decode.idle().map_or("-", |i| fpgamap::decode_job::Idle::tag(Err(i))),
+                    decode: st.decode(), decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
                     show: st.show(), measures: st.measures(), measure_source: st.measure_source() as u8,
                     counter: st.get(fpgamap::user::Setting::Counter) == 1,
                     cursor: [st.get(fpgamap::user::Setting::CursorType), st.get(fpgamap::user::Setting::CursorActive)],

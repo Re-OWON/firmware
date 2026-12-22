@@ -173,7 +173,7 @@ fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
 /// `draw`'s run-and-held state (no table in RUN: event_list::view).
 fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>> {
     let trig_sample = if held && v.user.decode_list() { v.shown.acq().trig_sample() } else { 0 };
-    event_list::view(v.user, held, v.menu.list_cursor(), v.decode.page, trig_sample)
+    event_list::view(v.user, held, v.menu.list_cursor(), v.decode.page, v.decode.idle == Some(fpgamap::decode_job::Idle::Rate), trig_sample)
 }
 
 /// The bus row's and the table's redraw key in one word (Drawn::decode): the bus row's entry count (<= MAX_ENTRIES), and
