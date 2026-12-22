@@ -56,3 +56,11 @@ readout.py	Cat(~w_depth, Const(0b111, 3))	Const(0, 19) - w_depth	main	N ch 0
 recorder.py	trig_lane.eq(self.trig.lane)]	trig_lane.eq(0)]	recorder	L v 1 record lane
 # recorder: the segment table loses the trigger lane
 recorder.py	sel_info.trig_lane.eq(rd_entry.trig_lane)]	sel_info.trig_lane.eq(0)]	recorder	L v 4 record lane
+# a release or a take leaves take_ready 1 for one more clock
+readout.py	m.d.comb += self.status.take_ready.eq(state == READY)	ready_late = Signal()\n        m.d.sync += ready_late.eq((state == READY) & (cmd.cmd_release | cmd.cmd_take))\n        m.d.comb += self.status.take_ready.eq((state == READY) | ready_late)	main	RULE ready
+# take_ready does not wait for the prefill
+readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq(state == LOAD)	main	RULE prefill
+# a FIFO drops its head word without a read
+readout.py	popped = f.pop & f.valid	popped = f.valid & (f.pop | (state == READY))	main	RULE head ch 1
+# CH1 FIFO valid is unknown
+readout.v	re:^(  assign fifo_ch1__valid = ).*;$	\g<1>1'hx;	main	RULE known
