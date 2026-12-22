@@ -668,7 +668,7 @@ What the model does without this is checked by the self-test.
 
 | Name | Today | This contract |
 |---|---|---|
-| `lossless` | 35 elements are dropped at each start and the end is seen 34 elements late | elements are dropped only after a restart, the end is seen at once. Records can start earlier and hold more elements before the trigger; a record stopped or read live holds up to 34 newer elements; a record that was dropped just before its end now finishes |
+| `lossless` | 35 elements are dropped at each start, and an element is written 32 elements and a few clocks late (section 10.2) | elements are dropped only after a restart, the end is seen at once. Records can start earlier and hold more elements before the trigger; a record stopped or read live also holds the elements that today are still in the delay line; a record that was dropped just before its end now finishes |
 | `margin` | the trigger is armed with 16 + 8 elements above the `pre` row, and the MCU keeps these and the 7 of `post` free | `TRIG_LATENCY` above `pre`. The horizontal trigger position can go about 20 elements further left and 7 further right |
 | `exact_lengths` | `pre + 16`, `post + 7`; halved by the FPGA in SINGLE and PEAK | the rows are the lengths |
 | `one_layout` | the first element of a record is at position 0 | at `idx mod capacity`. The ring number can differ, too |
@@ -754,7 +754,8 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 ### 10.2 The design built today, in formulas
 | Item | Formula | Where |
 |---|---|---|
-| delay | 32 elements in the line, then two registers: with one element per clock the last written `idx` is 34 behind the input | `hds307s/recorder.py` `_delay_line`, `_write_stage`; `SD_LAG` in `verify/recorder/tb_recorder.v:207` |
+| delay | an element is written 3 clocks after the arrival of the element 32 later. With one element per clock the last written `idx` is 34 behind the input; with gaps in the stream it is less, down to 32 | `hds307s/recorder.py` `_delay_line`, `_write_stage`; `SD_LAG` in `verify/recorder/tb_recorder.v:207` |
+| LIVE take | the last element is the newest one that had arrived 5 clocks before `info` is valid (one clock after `ack`), minus 32 | `_take_common`, `_reader_answer` |
 | dropped at the start | `SKIP` = 35 delayed elements; `GRACE` = 8 clocks after a finished record | `hds307s/recorder.py` `Recorder` |
 | `pre`, `post` | row, or row / 2 in SINGLE and PEAK; arm at `pre + 16 + 8` elements in the ring, last element = trigger + `post + 7` | `_arm_and_lengths` |
 | deep | DUAL depth > 16384; SINGLE depth > 32768 or 0; PEAK depth > 16384 or 0 | `_layout_request` |
@@ -808,7 +809,8 @@ The first element may only be earlier in the model.
    should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
 3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
    sample index: last element, first element, content, take answers, FIFO values. Each difference gets a name of
-   section 9 only if a rule for that name predicts its size; else the runner fails. Whether a record was unread and
+   section 9 only if a rule for that name predicts its size; else the runner fails. Two LIVE answers are not compared by
+   their distance, which depends on the gaps in the stream: each must end with the newest element its design had written. Whether a record was unread and
    whether the recorder was held is worked out from the trace, not taken from the model. `stop_wait` is an error: no
    recorded trace has such a take, so no rule can be derived from one. Four more names are no differences:
    `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
