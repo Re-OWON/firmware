@@ -121,7 +121,7 @@ trigger.py	down_counter(count, start | settling, limit)	down_counter(count, star
 # timeout: a settings write starts the time on a line that is not idle
 trigger.py	idle_stay.eq(state == falling)]	idle_stay.eq(1)]	ref	group 23
 # holdoff: a settings write does not end a running holdoff
-trigger.py	with m.If(restart):	with m.If(Const(0)):	ref	group 20
+trigger.py	with m.If(restart_beat):	with m.If(Const(0)):	ref	group 20
 # serial: a change of the line at the restart beat starts a frame
 trigser.py	open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge))	open_edge.eq((is_async & self.d_start) | spi_edge)	ref	group 14
 # auto: the timeout is half as long
