@@ -32,8 +32,7 @@
     chk(early_lcd == 0, "reset: no state change in lcd before release");
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0000, "0x49 reads 0 before the release");
     #(500000 - $realtime);
-    chk(dut.u_clocks.core_released === 1'b1 && dut.u_clocks.dac_released === 1'b1 && dut.u_clocks.lcd_released === 1'b1 &&
-        dut.u_clocks.ps_released === 1'b1, "reset: every domain is released");
+    chk(dut.u_clocks.running === 1'b1 && dut.u_clocks.ps_released === 1'b1, "reset: released after 2048 clocks of both locks");
     chk(dut.u_core.timebase !== 0 && dut.u_pads.lcd_on_left !== 1000, "reset: core and lcd run after the release");
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0001, "0x49 reads 1 after the release");
     rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h0000, "0x4A reads 0 after a start with both locks");

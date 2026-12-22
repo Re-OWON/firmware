@@ -20,7 +20,7 @@ PS_GAP = 64                             # psclk clocks per phase step = 512 ns. 
 # after LOCK_STABLE clocks in a row with lock:
 #   1. PLL3 locked: PLL0 leaves its reset (its reference is an output of PLL3)
 #   2. both locked: `running` rises and every domain on a PLL output leaves its reset
-# LOCK_STABLE = 2048 clocks = 0.2 ms, so 0.4 ms for both: a lock output can toggle while its loop still settles, which
+# 2048 clocks are 0.2 ms, so 0.4 ms for both steps: a lock output can toggle while its loop still settles, which
 # takes some hundred periods of the comparison frequency (10 MHz at PLL3, 125 MHz at PLL0). HYPOTHESIS: the settling time
 # is an estimate, no figure for this chip is at hand. Both steps happen once. A later loss of lock resets nothing, because
 # a reset would drop the settings of the firmware without its knowledge: it sets lock_lost, and the firmware reloads.

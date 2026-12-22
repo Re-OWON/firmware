@@ -54,13 +54,15 @@ pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released	
 # PLL0 is not in reset from the configuration on
 clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until PLL3 is stable
 
-# PLL0 starts after 2^8 instead of 2^16 clocks of PLL3 lock
+# each reset step waits for half the clocks
 clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
-# PLL0 has no start by the timeout
+# a gap in a lock does not start the count again
 clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
+# reset of dac and lcd tied 0
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(0)	product	reset: no state change in lcd before release
+# reset of core tied 0
 top.py	ResetInserter({"core": ~released})	ResetInserter({"core": Const(0, 1)})	product	reset: no state change in core before release
