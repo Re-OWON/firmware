@@ -168,5 +168,6 @@ class SlotManager(wiring.Component):
 
         # ---- status and table ---------------------------------------------------------------------------------------
         m.d.comb += [self.table.rd_ring.eq(op_ring), self.done_any.eq(valid.any())]
+        # status bit for the reader: one clock after the stop or hold it reports, as every command takes effect one clock later
         m.d.sync += self.stopped.eq((hold | writer.stop) & ~will_finish)
         return m
