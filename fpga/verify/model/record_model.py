@@ -292,9 +292,8 @@ class Recorder:
     def _write(self, s, elem, event):
         clean = self._clean(elem)
         if self.state in ("PRE", "ARMED", "POST") and elem and self.length and elem.fmt != self.fmt:
-            self._unsettled()                                   # change of format: the record starts again
-            self.state, self.length = "DROP", 0
-            self.trig_got = self.trig_written = False
+            self._unsettled()                                   # change of format: the record ends without a result, and
+            self._drop_record()                                 # the next START copies the settings that belong to it
             clean = False
         if self.state == "DROP" and clean and elem:
             self.state = "PRE"

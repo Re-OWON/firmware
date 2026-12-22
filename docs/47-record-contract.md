@@ -387,10 +387,10 @@ The first element may only be earlier in the model.
   one of about 4 clocks earlier (`hist[3]`), so it can lie before the arm rise.
 - The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
 
-### 10.4 Proposed way to compare (not built yet)
+### 10.4 The comparison (`verify/model/verify.sh`)
 1. A second top module, `verify/model/tap.v`, reads the bench's signals by their hierarchical names and writes a trace
    file. The benches stay unchanged. Icarus Verilog 13 compiles two top modules with the options of `run_tb`, for the
-   three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files. Not run yet.
+   three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files.
 2. Trace: element runs (clock, first `idx`, `fmt`, count), events, changes of settings and commands, store write runs,
    finished records with their information, take answers, FIFO reads (channel, value). In the write clock the `idx` of
    the element being written is `dut.dut.last_idx` in `tb_recorder.v` and `rec.dut.last_idx` in `tb_readout.v`. The tap
