@@ -65,8 +65,8 @@ unset NPNR_EXPECT_VERSION
 case "$TAR" in fork-version=*) export NPNR_EXPECT_VERSION=${TAR#fork-version=}; echo "PNR $BIN must be fork version $NPNR_EXPECT_VERSION";; esac
 # the uarch timing tables are generated per run from the current eg4_iopath.json / eg4_checks.json (a stale copy would
 # miss later timing-model changes); pip classes from the run's chipdb meta
-(. toolchain/prjeagle_env.sh && python3 -m prjeagle.uarch_timing $PRJEAGLE_DB toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
-  toolchain/nextpnr_eg4/timing/eg4_iopath.json toolchain/nextpnr_eg4/timing/eg4_checks.json -o $O/td_timing.txt) \
+(. toolchain/prjeagle_env.sh && . toolchain/timing_tables.sh && python3 -m prjeagle.uarch_timing $PRJEAGLE_DB toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json \
+  $IOPATH_JSON $CHECKS_JSON -o $O/td_timing.txt) \
   > $O/td_timing.log || { echo "PNR mk_uarch_timing failed"; exit 1; }
 # TF-D13-CHIPDB: the P lines (pip class index -> name) of td_timing.txt must be the pip class table of THIS run's chipdb
 # (meta pip_class_idx; the uarch looks the classes up by index); chk_chipdb.py below binds the meta to the chipdb .bin
