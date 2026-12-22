@@ -9,7 +9,7 @@
 #   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `caps` also holds
 #                    the event bits and sources, the caps bits and the caps names of the product image
 #   field <name>     width and sign of the settings record fields the row feeds
-#   <image> power-up <name>   the settings bits of the row before the first write = the row's `reset`; no command or event
+#   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or event
 #   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
 #                             its complement: the word, one pop of the row's own FIFO at most, nothing else happens
 #   <image> write <name>      write sweep over all 256 addresses, then every written row with a pattern and its
@@ -38,7 +38,7 @@ assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_
 sim_dff.install(eg4)
 
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
-COLUMNS = ("name", "kind", "width", "signed", "caps", "group", "apply", "sinks", "fields", "reset")
+COLUMNS = ("name", "kind", "width", "signed", "caps", "group", "apply", "sinks", "fields")
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
@@ -80,7 +80,7 @@ def table_rows():
     for r in V.ROWS:
         cells = (r.name, r.kind, r.width, int(r.signed), r.caps or "-", r.group or "-", r.apply or "-",
                  " ".join("%s.%s:%d:%d:%d" % (s.block, s.field, s.word, s.lsb, s.width) for s in r.sinks) or "-",
-                 row_fields(r), r.reset)
+                 row_fields(r))
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
     return out
 
@@ -113,7 +113,7 @@ class Sink:
 class Row:
     def __init__(self, cells):
         self.name, self.kind, self.width = cells["name"], cells["kind"], int(cells["width"])
-        self.signed, self.reset = cells["signed"] == "1", int(cells["reset"])
+        self.signed = cells["signed"] == "1"
         self.caps, self.group, self.apply = (cells[c].strip("-") for c in ("caps", "group", "apply"))
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
@@ -130,7 +130,7 @@ class Model:
         self.rows = {n: r for n, r in rows.items() if not r.caps or caps >> V.CAPS[r.caps] & 1}
         self.all_rows = rows
         self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row, absent rows too
-        self.value = {n: r.reset for n, r in self.rows.items() if r.settings}     # what the blocks see
+        self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
         self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
         self.staged = {}                                       # low words of a group waiting for its highest word
         self.groups = {}
@@ -346,9 +346,8 @@ class Bench:
                 await self.clocks(clocks)
             got = self.ctx.get(self.settings)
             for n, places in self.places.items():
-                reset = V.ROW[V.ADDR[n]].reset if n in V.ADDR and n in self.model.rows else 0
                 for lsb, width, field in places:
-                    chk(got >> lsb & (1 << width) - 1, reset, "%s power-up %s" % (self.tag, n), field)
+                    chk(got >> lsb & (1 << width) - 1, 0, "%s power-up %s" % (self.tag, n), field)
             chk(self.ctx.get(self.outputs) & self.pulse_mask, 0, "%s power-up outputs" % self.tag)
         await self.read(V.ADDR["events"], "%s power-up events" % self.tag)
 
