@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""link_cold.py: the fw linker (mcu/.cargo/config.toml `linker`), a two-pass wrapper around rust-lld (FB2-LINKCOLD,
-review 2026-12-20-flash-budget3 F2 / D3-D5).
+"""link_cold.py: the fw linker (mcu/.cargo/config.toml `linker`), a two-pass wrapper around rust-lld.
 
 Why: memory.x fills the hot zone (.rodata_fast, zero-wait flash) by name pattern. Anonymous literals
 (`.rodata..Lanon.<hash>.N`) and LLVM-outlined code (`.text.OUTLINED_FUNCTION_N`) carry no module in their names and change
@@ -450,7 +449,7 @@ def selftest():
     ok(thm_branch_target(0x8000002, *_thm_bl(0x8000002, 0x8000400, blx=True)) == 0x8000400, 'BLX decode')
     for imm in (0, 0xffff, 0x0800, 0xc930, 0x1234):
         ok(thm_mov_imm16(*_thm_mov(imm, False)) == imm and thm_mov_imm16(*_thm_mov(imm, True)) == imm, 'MOV imm %x' % imm)
-    # map parser on the ld.lld -Map layout (recorded pass-1 map lines, process/evidence/fb2-linkcold-pass1-map.txt)
+    # map parser on the ld.lld -Map layout (recorded pass-1 map lines)
     m = '\n'.join([
         '     VMA      LMA     Size Align Out     In      Symbol',
         '       0        0        0     1 _stack_guard_size = 1024',
@@ -511,7 +510,7 @@ def selftest():
     struct.pack_into('<I', blob, 0x1000084 - base, 0x1000050); rels.append((0x1000084, R_ARM_ABS32, 1))
     # .data-style pointer is outside the image here: a hot ABS32 into Lanon.aa.8 (duplicate name -> never a candidate)
     struct.pack_into('<I', blob, 0x10000c4 - base, 0x10000a0); rels.append((0x10000c4, R_ARM_ABS32, 6))
-    # D2 (rule: moves unless a referrer lies in the hot zone, the vector table or .data): bb.1 <- {cold code, .text} moves;
+    # Rule: moves unless a referrer lies in the hot zone, the vector table or .data): bb.1 <- {cold code, .text} moves;
     # bb.2 <- {.text, .rodata_fast (.text.hot)} stays; bb.3 <- {.data} stays; switch table <- {.text} moves
     for at, tgt in ((0x10000c8, 0x1000110), (0x1000104, 0x1000110), (0x1000108, 0x1000120), (0x1000070, 0x1000120),
                     (0x20000000, 0x1000130), (0x100010c, 0x1000140)):
