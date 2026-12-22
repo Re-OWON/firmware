@@ -8,12 +8,18 @@ import os
 import re
 
 
+# the modules whose structs the table names: the blocks, the pad layer (packed rows), iface.py (Commands). A struct in a
+# module that is not listed is refused by the table ("no module has a struct")
+STRUCT_MODULES = ("clocks", "compose", "fectl", "frontend", "gen", "iface", "pads", "readout", "recorder", "stats", "trigger",
+                  "trigser", "xy")
+
+
 def read_structs(here):
-    """{struct name: {field: (width, signed)}} of every `class Name(data.Struct)` in the modules of directory `here`, the
+    """{struct name: {field: (width, signed)}} of every `class Name(data.Struct)` in STRUCT_MODULES of directory `here`, the
     fields in the order of the struct. A field is annotated with a width: a number, signed(number), or a constant of the
     same module; any other shape is refused, not guessed"""
     structs = {}
-    for file in sorted(n for n in os.listdir(here) if n.endswith(".py")):
+    for file in (module + ".py" for module in STRUCT_MODULES):
         with open(os.path.join(here, file)) as f:
             tree = ast.parse(f.read(), file)
         constants = {}

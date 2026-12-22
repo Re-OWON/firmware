@@ -1,11 +1,12 @@
 # Generates the register table of the regs crate (module `regs`, docs/46 interface v3, the one FPGA interface) from
 # fpga/hds307s/regmap_v3.py. Run by mcu/regs/build.rs on every build that changes an input (no committed copy):
 #   python3 -I mcu/regs/gen_regs.py <output .rs>   (build.rs passes <OUT_DIR>/regs.rs; paths relative to hds307s/)
+# Prints the files the table was read from, one per line: build.rs runs the script again when one of them changes.
 # One function per generated table (each returns its lines); main() joins them in file order.
 import os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "fpga"))
-from hds307s import regmap_v3 as V
+from hds307s import regmap_scan, regmap_v3 as V
 
 # row kind -> doc text of its typed constant (lib.rs kinds) and -> crate::Kind of the access check (fpga-model)
 KIND_DOC = {"W": "settings", "S": "strobe (data ignored)", "R": "read (no side effect)",
@@ -297,6 +298,13 @@ TABLES = (header, typed_rows, numbered_families, pairs, commit_groups, read32s, 
           w_slices, commit_list, bit_modules, image_kinds, test_rows, read_items, row_kind, keyed_writes)
 
 
+def inputs():
+    """this script, the imported modules of the FPGA package, and the block modules read for their structs"""
+    package = os.path.join(ROOT, "fpga", "hds307s")
+    imported = {m.__file__ for name, m in sys.modules.items() if name.split(".")[0] == "hds307s"}
+    return sorted(imported | {os.path.join(package, m + ".py") for m in regmap_scan.STRUCT_MODULES} | {os.path.abspath(__file__)})
+
+
 def main(argv):
     if len(argv) != 2:
         sys.exit("usage: gen_regs.py <output .rs>")
@@ -306,6 +314,8 @@ def main(argv):
     # write only on a change, so an unchanged table does not touch the file's time
     if not (os.path.exists(out) and open(out).read() == text):
         open(out, "w").write(text)
+    for path in inputs():
+        print(path)
 
 
 if __name__ == "__main__":

@@ -8,24 +8,8 @@ use std::process::Command;
 
 fn main() {
     let crate_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    // hds307s/ = mcu/regs/../..
-    let hds307s = crate_dir.join("../..");
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("regs.rs");
     let script = crate_dir.join("gen_regs.py");
-    // every input of gen_regs.py: the script and the modules of the FPGA package (the register table, and the block
-    // modules whose settings structs give the widths; all of them, so a new module cannot be missed)
-    let fpga_pkg = hds307s.join("fpga/hds307s");
-    let mut inputs = vec![script.clone()];
-    let modules = std::fs::read_dir(&fpga_pkg).unwrap_or_else(|e| panic!("cannot list {}: {e}", fpga_pkg.display()));
-    for entry in modules {
-        let path = entry.expect("directory entry").path();
-        if path.extension().is_some_and(|e| e == "py") {
-            inputs.push(path);
-        }
-    }
-    for input in inputs {
-        println!("cargo:rerun-if-changed={}", input.display());
-    }
     let run = Command::new("python3")
         .arg("-I")
         .arg("-B") // no __pycache__ in the fpga tree
@@ -40,5 +24,10 @@ fn main() {
             String::from_utf8_lossy(&run.stdout),
             String::from_utf8_lossy(&run.stderr)
         );
+    }
+    // the script prints every file it read; this list also ends cargo's default watch of the crate directory
+    println!("cargo:rerun-if-changed=build.rs");
+    for input in String::from_utf8_lossy(&run.stdout).lines() {
+        println!("cargo:rerun-if-changed={input}");
     }
 }
