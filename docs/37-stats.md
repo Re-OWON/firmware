@@ -57,6 +57,20 @@ image contains: in a v3 image the read-back pair changes only through the scan-m
   The extremes take the clock's samples through one registered reduce stage first; the period boundary is delayed
   with it.
 
+### Counter structure: window or free-running count
+Two structures were compared. The block keeps the window.
+
+| | Counter window (used) | Free-running event count + clock count at the last event |
+|---|---|---|
+| Flip-flops per channel (counted from the register widths) | 189: events 26, `ticks` 27, last ticks 27, read-back 53, snapshot 53, flags 3 | 106: events 26, clock count 27, snapshot 53; plus one 27-bit clock counter for both channels (about 140 less in total) |
+| Firmware | divides one pair, keeps no state | keeps the last pair, a time and a value per channel; subtracts modulo 2^26 / 2^27; decides itself when a signal is gone |
+| Longest gap between two reads | none: a pair is valid whenever it is read | below 0.53 s (2^26 events at 125 million per second); after a longer gap the history must be dropped, or the value is wrong |
+| Blank and hold rule | in the block, tested on the emitted Verilog | in the firmware; the testbench could only test a copy of the rule |
+| After a change of the levels | a false event stays in the read-back until the next pair is latched (see 'Settling') | the firmware can drop all events of the settling time |
+
+Reason: the hold and blank rules can be proven on the block itself, including the damages that remove them, and a late
+read can never give a wrong value. The price is the flip-flops, and the longer settling of signals slower than the window.
+
 ## 3. Not kept
 Stock event sources (trigger-window crossings, CH1 edge/level mode bit), the alternate CH1/CH2 cycle of the stock unit.
 
