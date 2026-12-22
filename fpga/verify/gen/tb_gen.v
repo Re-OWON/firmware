@@ -318,9 +318,8 @@ module tb_gen;
     $display("INFO pattern at 2^30: alignment %0d (code[0] %0h)", align, got[0]);
     check("1024-point pattern at phase_inc 2^30 = one point per DAC clock (3000 clocks)", align >= 0, 1);
     // jumps: the same table at one address per dac clock (8 addresses per point), 9000 clocks. Find the address offset
-    // where every fraction-0 code = n13(point);
-    // there a jump segment (step position 7) plays its lower point flat for all 8 fractions, any other segment stays
-    // within n13 of its two points; both kinds must occur (non-vacuous). pat[1023] = pat[0]: last segment flat.
+    // where every code is exact: a jump segment (step position 7) plays its lower point flat for all 8 fractions, any
+    // other segment interpolates; both kinds must occur (non-vacuous). pat[1023] = pat[0]: last segment flat.
     `F_GEN_PHASE = 40'h00_0800_0000; settle; settle;
     for (i = 0; i < 9000; i = i + 1) begin @(posedge clk); cap[i] = code; end
     align = -1;
@@ -329,15 +328,14 @@ module tb_gen;
       for (i = 0; i < 9000 && n == 0; i = i + 1) begin
         p = (off + i) % 8192; kk = p >> 3; ff = p & 7;
         lo14 = pat[kk]; hi14 = pat[(kk + 1) % 1024];
-        if (ff == 0 || jflag[(kk + 1) % 1024]) n = n + (cap[i] != n13(pat[kk]));
-        else n = n + (cap[i] < n13(lo14 < hi14 ? lo14 : hi14) || cap[i] > n13(lo14 < hi14 ? hi14 : lo14));
+        n = n + (cap[i] != n13(wave_of(lo14, hi14, {jflag[(kk + 1) % 1024], 3'd7}, ff)));
         if (ff == 7 && jflag[(kk + 1) % 1024]) njump = njump + 1;
         if (ff == 4 && !jflag[(kk + 1) % 1024] && hi14 - lo14 >= 16) nramp = nramp + 1;
       end
       if (n == 0) align = off;
     end
     $display("INFO jumps: offset %0d, jump segments %0d, rising ramps %0d", align, njump, nramp);
-    check("jumps: clean step at position 7, other segments interpolate in range", align >= 0 && njump > 0 && nramp > 0, 1);
+    check("jumps: clean step at position 7, other segments interpolate exactly", align >= 0 && njump > 0 && nramp > 0, 1);
     `F_GEN_PHASE = 40'h00_0040_0000;
 
     // ---- random points, each with a random jump word: every address of the table exact (9000 clocks at one address per clock)
