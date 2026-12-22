@@ -21,7 +21,8 @@
 # the earlier samples and the decodes of the sample counter each have a clock of their own. ASYNC samples are at least
 # MIN_PERIOD / 2 clocks apart, also around a restart of the bit grid: the stuff-bit decision has a clock more.
 # Settings: every value derived from a row is one register behind it. `cfg_chg` stops the engine from the clock after a
-# write until these registers have settled, so no frame and no hit mixes old and new values.
+# write until these registers have settled, so no frame and no hit mixes old and new values. A frame starts at the
+# earliest with the beat after the restart beat: a change of the line at that beat can come from the write alone.
 # Clock domain: core. Owner: trigger.py.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -99,8 +100,8 @@ class SerialTrigger(wiring.Component):
         i2c_edge = is_i2c & clock_changes & self.c_lvl
         m.d.sync += [level.eq(self.d_lvl), clock_level.eq(self.c_lvl),
                      line_changed.eq(Mux(is_spi, clock_changes, self.d_chg) | abort),
-                     open_edge.eq((is_async & self.d_start) | spi_edge),
-                     i2c_start.eq(is_i2c & level & ~self.d_lvl & clock_level & self.c_lvl)]
+                     open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge)),
+                     i2c_start.eq(~abort & is_i2c & level & ~self.d_lvl & clock_level & self.c_lvl)]
 
         # ---- idle count ---------------------------------------------------------------------------------------------
         idle_timer = Signal(width, init=-1)

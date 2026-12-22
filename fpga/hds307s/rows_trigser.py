@@ -36,5 +36,5 @@ ROWS = [
              "unchanged before a start, modes 0 / 2), [14:13] framing (async only): 0 plain, 1 CAN (stuff bits skipped, a "
              "stuff error drops the frame, every start edge restarts the bit grid, idle count K = 6 instead of [12:9]), 2 UART "
              "byte pair (N = 2 F: waits for a start edge after each byte of F bits, compares the latest two bytes at each byte "
-             "end); trig_time >= 16 for CAN and UART, >= 4 for SPI; a write drops a running frame (docs/33 §2.2)")),
+             "end); trig_time (0x39) >= 16 for every async frame (plain, CAN, UART pair), >= 4 for SPI, not used by I2C; a write drops a running frame (docs/33 §2.2)")),
 ]

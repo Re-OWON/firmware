@@ -34,7 +34,7 @@ ROWS = [
     Row(0x39, "trig_time_lo", "W",
         apply="high", sinks=(setting("trigger", "trig_time"),),
         doc=("32-bit time of types 1 / 2 / 4 (row 0x3F) in clocks of 8 ns (COMMIT: the write of 0x3A changes both words); type 6: "
-             "the bit period (async) / idle unit (SPI) in clocks, 2 .. 2^20 - 1")),
+             "the bit period (async, 16 .. 2^20 - 1) / idle unit (SPI, 4 .. 2^20 - 1) in clocks; I2C does not use it")),
     Row(0x3A, "trig_time_hi", "W",
         apply="high", sinks=(setting("trigger", "trig_time"),),
         doc=Follows(0x39)),
@@ -61,6 +61,6 @@ ROWS = [
              "condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the "
              "source; relative levels saturate to -128..127 for types 1-5 (type 0 wraps, stock); "
              "runt depth limits: thr_lo + 4 / thr_hi - 4; "
-             "the qualified event restarts the auto timeout (status [3:2]). Write time / "
+             "the qualified event restarts the auto timeout (status bit 2, trig_wait). Write time / "
              "holdoff first, type last")),
 ]

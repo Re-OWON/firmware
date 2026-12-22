@@ -20,13 +20,13 @@ the trigger hand-over to the recorder (docs/31 §2).
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo, else held; rising event = state 0 -> 1, falling (W[0] = 1) = 1 -> 0 | 0x31 bit 0 | stock simulation |
 | SINGLE | two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | (0x14 bit 1) | OWN |
 | settle | 0xAE[0] = 1: edges do not count; 0x7F[0] = 1: no auto ticks (HYPOTHESIS which is which) | 0x7F, 0xAE | RTL-IF |
-| auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and a real edge came in the last 2^26 clocks (0.537 s, chosen) | 0x31, 0x27 | stock firmware W[13:12]; constants OWN |
+| auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and an event came less than 2^26 clocks ago (0.537 s, chosen; counted in ticks, the first forced event comes 64 to 65 ticks after the last real one) | 0x31, 0x27 | stock firmware W[13:12]; constants OWN |
 | force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware |
 | running mean | per group: sum over 2^22 clocks (chosen), mean = sum[29:22], latched at each period end; read at 0xB2 (a) / 0xB3 (b) sign-extended | R 0xB2/0xB3 | RTL-IF (stock firmware reads it signed) |
-| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while a real edge came within the auto timeout 2^26 clocks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
+| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while the auto timeout runs: until the 64th auto tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
 | type | 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
 | condition | 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
-| time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
+| time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type 6 reads it as its bit time, §2.2); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
 | holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
 (docs/34).
@@ -44,13 +44,15 @@ One event per `arm` rise; `idx` = raw `idx` of the event's beat, carried through
 trigger point; `forced` = tick / 0x30. The hysteresis state runs always (also while not armed), so the first event after arm
 needs a real crossing.
 
-**Restart rule:** a write to a trigger row restarts the qualifier. All settings of the write act from the same beat, the one
-that enters 2 clocks after the write (`SETTLE`), whether armed or not. A pulse, slope, runt or idle stay that started before
-that beat is not timed, and a running serial frame is dropped; one that starts at that beat or later counts. This holds
-also when the write repeats the old value. The hysteresis state and the window state run on, so an edge (type 0) or a window
-event is never lost. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of the new
-value; the channel enable row (0xA0 ch_enable) and the commands do not restart. The holdoff time and the sweep mode are no part of the
-qualifier: they act within 3 clocks of their write.
+**Restart rule:** a write to a trigger row restarts the qualifier, whether armed or not and also when it repeats the old
+value. The rows reach their stages at different clocks, so the beats around the write are blanked: from the one that enters in
+the clock before the write to the restart beat, which enters 2 clocks after the write (`SETTLE`) and is the first one judged by
+the new settings alone. A blanked beat fires no event and starts no time and no serial frame, because a change of the state
+there can come from the write alone (a level moved across a constant signal, the other channel). The hysteresis state and the
+window state run on, so from the beat after the restart beat on every event is reported at its exact beat. The price is an
+event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
+starts the holdoff with its new time. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of
+the new value; the channel enable row (0xA0 ch_enable) and the commands do not restart.
 
 **Timeout consumed:** a fired timeout ends its idle stay one clock after the event's decision (a register). The up to 4 later
 beats that are already on the way are removed with it. If a next idle stay is due within these 4 beats it is lost too. That
@@ -96,7 +98,8 @@ phase) each one is in. The 32-bit time gives at most 2^32 - 1 clocks
 every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offers a 28-entry 1-2-5 table 20 ns .. 20 s.
 A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
 Holdoff: a second 33-bit down-counter, loaded with H - 1 at each real event; a qualified event fires only once it is
-negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires.
+negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to any trigger
+row ends a running holdoff (section 2).
 H = 1 acts as 0 (re-arm takes at least 2 clocks). It is effective only above the re-arm interval (record + read-out):
 Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
 ~30 ms changes nothing visible. The auto timeout and the auto tick restart at the qualified event, not at the raw edge
@@ -129,8 +132,8 @@ opens no frame: after a write the line has to rest for K cells again. The same h
 is stopped.
 Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
 the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
-as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the first beat of the new
-settings (§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
+as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the restart beat
+(§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
 bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
@@ -206,19 +209,23 @@ the auto / mean counters for the testbench build): ramps and random signals in D
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
 force, 0x3C, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
+Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
+of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,
+jitter, glitches, slow edges, frames cut off, also by a settings write). `ref_model.py OUT TXT SEED` makes other sets.
 The model is independent of the RTL structure (elapsed times as beat differences) but SHARES the RTL's semantics
 (per-sample zones, timer restart rules, runt depth and window inside states): its random vectors prove RTL = model,
 not RTL = intent; the intent is pinned only by the directed vectors with literal expectations and their damages.
 `mcu/fpga-model/src/trigger.rs` is a register-for-register port of the RTL (MCU-side model), no
 independent evidence; testbench
-phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. Runt-negative depth: 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4 plus a depth-removed damage (sim 947 / 0, damage 10 / 10). Boundary vectors (expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions and "<" T = 65536 with elapsed 0 (7 `bnd_long_*` vectors of ~200k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468).
+phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. Runt depth: 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4, each with the exact beats of its real events (none for the dither, shallow, narrow and saturated rows; derived by hand from the pulse ends); the damage 'runt: no minimum depth' must FAIL. Boundary vectors (expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions, "<" T = 65536 with elapsed 0, and ">" T = 131073 (above 2^17) with elapsed T and T + 1 (8 `bnd_long_*` vectors of 200k to 260k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468).
 Window inside state: 8 directed window vectors, minimum firmware band (hi 6, lo -6), +-1-code dither at
 hi and at lo, rising (leave) and falling (enter), DUAL and SINGLE, three slow crossings each way per vector: the real
 event clocks equal a literal list from the construction (first sample at / past the threshold after the inner band, or
-first inner sample after the outside; re-armed every second clock so no qualified beat hides), and the rule without
-hysteresis gives more events; refdmg 'window hysteresis removed' must FAIL. `sat()` asserts a signed(9) sum,
+first inner sample after the outside; re-armed every second clock so no qualified beat hides), and the damage
+'window: no hysteresis' must FAIL. `sat()` asserts a signed(9) sum,
 `RUNT_DEPTH` asserts 0 < d < 128; tb phase E checks relative sums 127 / 128 / -128 / -129 and one threshold saturated
 with the other not on pulse width / slope, with the inner thresholds `thr_in_hi` / `thr_in_lo`. 
-Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 3 after it = two and
-one beats before the first beat of the new settings, at that beat and one after it: pulse width, timeout and serial with
-the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20.
+Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 4 after it = two and
+one beats before the restart beat, at it, and one and two after it (only the last two count): pulse width, timeout and serial with
+the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20; a write while armed on
+constant levels (edge, window, timeout, pulse width: no event until the signal moves) and in a running holdoff.
