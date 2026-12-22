@@ -58,6 +58,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `recorder/` | recorder + sample store (records, slots, deep mode, hold / stop rules) | `verify.sh` | build host |
 | `readout/` | host read-out + resampler (window, zip, FIFO) | `verify.sh` | build host |
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
+| `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | build host |
 | `xy/` | XY plane writer | `verify.sh` | build host |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
