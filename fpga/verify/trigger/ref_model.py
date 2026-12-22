@@ -45,7 +45,8 @@ class Model:
     def __init__(self, ev=EV):
         self.ev = ev
         # restart beat of the last write = the first beat judged by the new settings alone. It and the beats before it
-        # back to the one that entered in the clock before the write are no event; a time counts only from a later beat
+        # back to the one that entered in the clock before the write are no event; a time counts only from a later beat,
+        # but for the timeout of a line that is idle at the restart beat: from that beat
         self.chg = -1
         self.last_s = None              # the settings of the last clock entry; another object = a write
         # settings of the clock entries; before the first one no type is set
@@ -58,7 +59,8 @@ class Model:
         self.zone = "M"                 # zone of the last sample (power-up: mid)
         self.last_ec = NEVER            # beat of the last hysteresis change
         self.last_zc = NEVER            # beat of the last zone change
-        self.pend = 0                   # timeout pending: idle since an edge to idle, not yet delivered (type 2)
+        self.pend = 0                   # timeout pending: an idle stay runs, its timeout not yet delivered (type 2)
+        self.stay = NEVER               # beat the idle stay began with: an edge to idle, or the restart beat on an idle line
         self.q = []                     # per beat: (qualified, lane, idle stay of a due timeout or None)
         self.fired = self.arm_q = self.force = 0
         self.last_real = None           # (clock, holdoff) of the last real (not forced) event
@@ -86,9 +88,9 @@ class Model:
         def ok(e):
             return e < lim_t if lt else e > lim_t
         use_zc = ty in (3, 4)                  # the type's timer restarts at a zone change, else at an edge
-        # timeout: once per idle stay, more than T beats after the edge to idle, no edge in this beat; type 2 (level rule):
+        # timeout: once per idle stay, more than T beats after the stay began, no edge in this beat; type 2 (level rule):
         # every such beat qualifies until step() consumes the stay (a real fire of one of its beats), tagged by the
-        # stay = the beat of its edge to idle
+        # stay = the beat it began with
         states, zones = [], []
         st, z = self.above, self.zone
         for x in xs:
@@ -96,13 +98,12 @@ class Model:
             states.append(st)
             zones.append(self.zone_of(x, hi, lo))
         any_ec = states[0] != self.above or states[1] != states[0]
-        last = self.last_zc if use_zc else self.last_ec
-        t_fire = self.pend and (b - last > T) and not any_ec
+        t_fire = self.pend and (b - self.stay > T) and not any_ec
         q = [False, False]
         stay = None
-        if ty == 2 and t_fire and fresh(last):
+        if ty == 2 and t_fire:
             q[0] = True
-            stay = last
+            stay = self.stay
         st_p, z_p = self.above, self.zone
         for i in (0, 1):
             st_i, z_i = states[i], zones[i]
@@ -127,7 +128,7 @@ class Model:
                 q[i] |= (self.inside and not ins_p) if fall else (ins_p and not self.inside)
             if ec:
                 self.last_ec = b
-                self.pend = 0 if on_i else 1
+                self.pend, self.stay = 0 if on_i else 1, b
             if zc:
                 self.last_zc = b
             # runt depth: rising x >= lo + RUNT_DEPTH, falling x <= hi - RUNT_DEPTH, judged in the mid zone (exact, no saturation)
@@ -136,10 +137,9 @@ class Model:
             elif z_i == "M" and ((xs[i] <= hi - RUNT_DEPTH) if fall else (xs[i] >= lo + RUNT_DEPTH)):
                 self.deep = True
             st_p, z_p = st_i, z_i
-        if not any_ec and t_fire and ty != 2:
-            self.pend = 0
         self.above, self.zone = states[1], zones[1]
-        if b <= self.chg:
+        if b <= self.chg:                       # the last of these beats is the restart beat
+            self.pend, self.stay = 0 if states[1] ^ fall else 1, b
             return (False, 1, None)
         return (q[0] or q[1], 0 if q[0] else 1, stay)
 
@@ -206,7 +206,7 @@ class Model:
                 for j in range(t - self.ev + 1, t + 1):
                     if self.q[j][2] in stays:
                         self.q[j] = (False, 1, None)
-                if self.last_ec in stays:
+                if self.stay in stays:
                     self.pend = 0
         elif arm_rise:
             self.fired = 0
@@ -927,8 +927,8 @@ def cfg_change_vectors():
       '>' 50: B's first edge to idle at clock 10 (elapsed 64 > 50 from the stale start) must not qualify; the 2nd
       pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, beat 80.
     cfg_tmo (stale timeout, limit-only write): A = timeout T = 10, edge to idle at A clock 14, A ends at clock 19 idle
-      (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire;
-      the first event is the timeout of B's own stay: edge to idle at clock 16, due at beat 16 + 3 + 1 = 20.
+      (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire
+      (it would at beat 3); B's own stay begins with the restart beat 2, due at beat 2 + 3 + 1 = 6. Arm stays high: one event.
     cfg_ty (stale start, type-only write: the limit T - 1 = 9 stays): A = timeout T = 10, edge to active at A clock 6,
       active to A's end; B = pulse '>' 10: B's first edge to idle at clock 10 (elapsed 40 > 10 from the stale start)
       must not qualify; the 2nd pulse (active 20..39, edge to idle at 40, elapsed 20 > 10) = the one event, beat 40."""
@@ -945,7 +945,7 @@ def cfg_change_vectors():
         (dict(ta, time=3), clocks([-60] * 10 + [60] * 6 + [-60] * 40 + [-128] * 4, 1))
     ty_a, ty_b = (ta, clocks([-128] * 6 + [60] * 30, 0)), \
         (dict(ta, type=1), clocks([60] * 10 + [-60] * 10 + [60] * 20 + [-60] * 10 + [-128] * 4, 1))
-    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [20]),
+    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [6]),
             ("cfg_ty", ty_a, ty_b, [40])]
 
 
@@ -989,7 +989,7 @@ def directed_check(vecs):
 # "BAD group <number>" besides the "BAD ref type" line.
 G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
     G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE, G_SER_IDLE, G_WRITE_DC, G_WRITE_HOLDOFF, \
-    G_WRITE_I2C, G_SER_RANDOM = range(1, 23)
+    G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE = range(1, 24)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
@@ -1107,11 +1107,12 @@ def restart_rows():
     L, H = -60, 60
     for k in range(5):
         new = k > SETTLE
-        # the same values are written again: only a pulse / an idle stay / a frame that starts after the write counts
+        # the same values are written again: only a pulse / a frame that starts after the write counts.
+        # The line that is idle at the restart beat (k <= SETTLE) starts its time there
         t10 = dict(type=1, time=10)
         pair(G_RESTART, "restart, pulse starts at %d" % k, L, (t10, t10), runs((L, k), (H, 20), (L, 12)), [k + 20] * new)
         t10 = dict(type=2, time=10)
-        pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [k + 11] * new)
+        pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [max(k, SETTLE) + 11])
         ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))       # 2 samples: 8, 24
         pair(G_RESTART_SER, "restart, serial frame starts at %d" % k, H, (ser, ser), runs((H, k), (L, 44)), [k + 24] * new)
         # each setting changes at the same beat
@@ -1119,7 +1120,8 @@ def restart_rows():
         pair(G_APPLY, "level raised, peak at %d" % k, L, ({}, dict(hi1=50)), runs((L, k), (30, 1), (L, 16)), [])
         pair(G_APPLY, "source written, CH2 peak at %d" % k, L, ({}, dict(source=1)), runs((L, k), (H, 1), (L, 16)), [k] * new)
     # a write while armed on constant levels: the state changes by the write alone, that is no event and no time counts from
-    # it. The signal moves only at the end, with one real event of the new settings
+    # it, but for the timeout: the level write makes the line idle, so it fires T after the restart beat. The signal moves only
+    # at the end, with one real event of the new settings in all the other rows
     def on_dc(label, dc, new, body, events, **before):
         """levels: CH1 = dc, CH2 = -dc; body: levels of the new source after 20 beats of its constant level"""
         literal(out, G_WRITE_DC, label + ": before", runs((dc, 20)), [], arm_low=range(10), **before)
@@ -1133,7 +1135,7 @@ def restart_rows():
     on_dc("higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 8), (0, 8)), [8], slope=1)
     on_dc("window moved off a DC level", 0, dict(hi1=80, lo1=40), runs((60, 8), (0, 8)), [8], type=5)
     on_dc("window moved onto a DC level", 60, dict(hi1=90, lo1=30), runs((0, 8), (60, 8)), [8], type=5, slope=1)
-    on_dc("timeout, higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 4), (0, 20)), [4 + 11], type=2, time=10)
+    on_dc("timeout, higher level on a DC level", 30, dict(hi1=60, lo1=40), runs((70, 4), (0, 20)), [SETTLE + 11 - 20], type=2, time=10)
     on_dc("pulse, lower level on a DC level", 10, dict(hi1=5, lo1=-35), runs((-60, 8), (60, 8), (-60, 4)), [16], type=1, time=5)
     # a write ends a running holdoff: the first edge after the restart beat fires, and the new holdoff counts from there
     for label, new in (("holdoff rewritten while running", dict(holdoff=10)), ("the running holdoff written again", {}),
@@ -1165,6 +1167,27 @@ def restart_rows():
     # a bit time of 2^20 clocks counts as 2^20 - 1: no sample comes soon after the start
     long_bit = dict(type=6, time=1 << 20, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))
     pair(G_SER_LONG, "serial, bit time 2^20", H, (long_bit, long_bit), runs((H, 10), (L, 200)), [])
+    # timeout on a line that is idle at the write: it fires for beat SETTLE + T + 1, once per stay (armed again after it),
+    # and again after a second write. No event when the line is not idle at the restart beat; an edge ends the stay
+    I, A = -60, 60
+
+    def on_idle(label, body, events, writes=1, single=0, **settings):
+        s = dict(base, type=2, **settings)
+        literal(out, G_WRITE_IDLE, label + ": before", runs((body[0], 60)), [], arm_low=range(80), **s)
+        for n in range(writes):
+            low = [*range(EV), *(b + EV + 1 for b in events)]     # the old stay was due while unarmed: it is over at clock EV
+            out.append((dict(s), [dict(la=v, lb=v if single else 0, single=single, arm=int(i not in low), force=0)
+                                  for i, v in enumerate(body)] + [dict(la=body[-1], lb=body[-1] if single else 0, single=single, arm=0,
+                                                                                  force=0)] * 8,
+                        G_WRITE_IDLE, "%s, write %d" % (label, n + 1), [(b, 0, 0) for b in events]))
+    for T in (0, 2, 10, 40):
+        on_idle("timeout on a constant idle line fires T = %d after the write" % T, runs((I, T + 60)), [SETTLE + T + 1], writes=2, time=T)
+    on_idle("timeout on a constant idle line, falling slope", runs((A, 60)), [SETTLE + 11], slope=1, time=10)
+    on_idle("timeout on a constant idle line, SINGLE", runs((I, 60)), [SETTLE + 11], single=1, time=10)
+    on_idle("timeout, the line is not idle at the write", runs((A, 60)), [], writes=2, time=10)
+    on_idle("timeout, falling slope, the line is not idle at the write", runs((I, 60)), [], slope=1, time=10)
+    on_idle("timeout, the line leaves idle before the time is over", runs((I, SETTLE + 11), (A, 4), (I, 40)), [SETTLE + 11 + 4 + 11], time=10)
+    on_idle("timeout, idle from the write and once more after an edge", runs((I, 30), (A, 4), (I, 40)), [SETTLE + 11, 34 + 11], time=10)
     return out
 
 

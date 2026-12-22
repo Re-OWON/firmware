@@ -72,7 +72,7 @@ trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_l
 # 3 forced event, 4 runt width, 5 holdoff, 6 type 7, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
 # 10 serial CAN bit grid restart, 11 serial UART pair, 12 holdoff 2^32 - 1,
 # 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20, 18 serial rest before a write,
-# 19 settings write on constant levels, 20 settings write in a holdoff
+# 19 settings write on constant levels, 20 settings write in a holdoff, 23 timeout on a line that is idle at a settings write
 
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
@@ -114,8 +114,12 @@ trigser.py	clock_changes, self.d_chg) | abort)	clock_changes, self.d_chg))	ref	g
 trigger.py	(waited & ~consumed)	waited	ref	ref type 2
 # a settings write on constant levels fires by itself
 trigger.py	event.eq(0), timed.eq(0)	timed.eq(0)	ref	group 19
-# timeout: an idle state that a settings write makes on a constant level counts as a stay
-trigger.py	timed.eq(0), idle_stay.eq(0)	timed.eq(0)	ref	group 19
+# timeout: a line that is idle at the restart beat does not start its time
+trigger.py	idle_stay.eq(state == falling)]	idle_stay.eq(0)]	ref	group 23
+# timeout: the idle time before a settings write counts
+trigger.py	down_counter(count, start | settling, limit)	down_counter(count, start, limit)	ref	group 23
+# timeout: a settings write starts the time on a line that is not idle
+trigger.py	idle_stay.eq(state == falling)]	idle_stay.eq(1)]	ref	group 23
 # holdoff: a settings write does not end a running holdoff
 trigger.py	with m.If(restart):	with m.If(Const(0)):	ref	group 20
 # serial: a change of the line at the restart beat starts a frame

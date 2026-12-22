@@ -47,7 +47,7 @@ needs a real crossing.
 **Restart rule:** a write to a trigger row restarts the qualifier, whether armed or not and also when it repeats the old
 value. The rows reach their stages at different clocks, so the beats around the write are blanked: from the one that enters in
 the clock before the write to the restart beat, which enters 2 clocks after the write (`SETTLE`) and is the first one judged by
-the new settings alone. A blanked beat fires no event and starts no time and no serial frame, because a change of the state
+the new settings alone. A blanked beat fires no event and starts no pulse, runt or slope time and no serial frame, because a change of the state
 there can come from the write alone (a level moved across a constant signal, the other channel). The hysteresis state and the
 window state run on, so from the beat after the restart beat on every event is reported at its exact beat. The price is an
 event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
@@ -65,8 +65,9 @@ Zones: per sample high = at hi, low = not above lo (hi wins when lo >= hi), mid 
 high and "idle" = low, for a falling slope the reverse. The types, from the same two comparator bits per slot:
 - **Pulse width (1):** the event is the edge back to idle; the time since the edge to active is compared with the time ("Longer"
   / "Shorter"). A rising slope measures a high pulse, a falling slope a low pulse.
-- **Timeout (2):** the hysteresis state has been idle for longer than the time since the last edge to idle; fires at the
-  instant the time is passed, once per idle stay. It needs a first edge to idle (it does not fire from power-up).
+- **Timeout (2):** the hysteresis state has been idle for longer than the time. The idle stay begins with an edge to idle or, on a
+  line that is already idle, with the restart beat of a settings write. It fires at the instant the time is passed, once per idle
+  stay: on a silent bus T + 1 beats after the restart beat. A line that is not idle at the restart beat needs its edge to idle.
   A timeout passed while unarmed or in holdoff fires at the first armed / holdoff-free clock (once per idle stay).
 - **Runt (3):** a signal that leaves idle into the mid zone and returns to idle without reaching active, mid time at least 2
   clocks (16 ns); the time register is ignored. Depth hysteresis (`RUNT_DEPTH`): the excursion must go at
@@ -230,4 +231,5 @@ with the other not on pulse width / slope, with the inner thresholds `thr_in_hi`
 Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 4 after it = two and
 one beats before the restart beat, at it, and one and two after it (only the last two count): pulse width, timeout and serial with
 the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20; a write while armed on
-constant levels (edge, window, timeout, pulse width: no event until the signal moves) and in a running holdoff.
+constant levels (edge, window, pulse width: no event until the signal moves; timeout: one event T after the restart beat when the line
+is idle under the new settings, none when it is not, one event per stay) and in a running holdoff.

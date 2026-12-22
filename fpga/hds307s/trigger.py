@@ -10,8 +10,8 @@
 # Settings: a write to a trigger row pulses `restart`. The rows reach their stages at different clocks, so the qualifier
 # and the serial engine are blanked until all of them have settled: no event, and no time is measured from there. The last
 # blanked beat is the restart beat, it enters SETTLE clocks after the write and is the first one judged by the new
-# settings alone. It takes up the state of the signal; events and the times they need begin with the beat after it. The
-# write also ends a running holdoff (docs/33 section 2).
+# settings alone. It takes up the state of the signal: on an idle line the time of the timeout type starts there. Events
+# and the times of the other types begin with the beat after it. The write also ends a running holdoff (docs/33 section 2).
 # Also here: the running means, the auto trigger, the holdoff.
 # Clock domain: core. Verification: fpga/verify/trigger/.
 from amaranth.hdl import *
@@ -272,10 +272,10 @@ class Trigger(wiring.Component):
             state, was_hi, was_lo, was_inside = now, z.hi, z.lo, now_inside
 
         # timeout: due from the end of the time to the next edge, until an event of it was fired (`consumed`)
-        idle_stay = Signal()                         # idle since an edge to idle, its timeout not yet consumed
+        idle_stay = Signal()                         # idle since an edge to idle or the restart beat, its timeout not yet consumed
         due = idle_stay & over & ~changed
         m.d.sync += [above.eq(state), zone_hi.eq(was_hi), zone_lo.eq(was_lo), inside.eq(was_inside), deep.eq(was_deep),
-                     count.eq(down_counter(count, start, limit)),
+                     count.eq(down_counter(count, start | settling, limit)),
                      timed.eq(start | timed),
                      idle_stay.eq(Mux(changed, state == falling, idle_stay & ~(consumed & due)))]
         event = Signal(name="qualified")
@@ -283,9 +283,10 @@ class Trigger(wiring.Component):
         m.d.sync += [event.eq(hits[0] | hits[1] | (is_timeout & due & ~consumed)),
                      lane.eq(hits[1] & ~hits[0])]
         # up to the restart beat a change of the state can come from the write alone (a level moved across a constant
-        # signal, the other channel): it is no event, and no time is measured from it
+        # signal, the other channel): it is no event, and no pulse, runt or slope is timed from it. The timeout asks only
+        # for an idle line: a line that is idle at the restart beat, the last one here, begins its stay with that beat
         with m.If(settling):
-            m.d.sync += [event.eq(0), timed.eq(0), idle_stay.eq(0)]
+            m.d.sync += [event.eq(0), timed.eq(0), idle_stay.eq(state == falling)]
         return event, lane, {"d_lvl": state, "d_start": edges, "d_chg": changed}, is_timeout
 
     def _serial(self, m, serial_in, clock_zone, settling):
