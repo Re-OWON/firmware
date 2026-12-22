@@ -1,17 +1,23 @@
-//! Bit-true clock model of the trigger (fpga/hds307s/trigger.py): the source / slope / type configuration
-//! copies, the threshold registers, stage 1 (the two slot samples), stage 2 (the compares), stage 3 (hysteresis + the
-//! type qualifier with ONE 33-bit down-counter), the holdoff counter and stage 4 (one event per arm rise). A port of the
-//! RTL, MCU-side model (register for register, not independent evidence for the RTL); the test replays the vectors of
-//! fpga/verify/trigger/ref_model.py (testdata/trig_s4_4_vectors.txt) and must give exactly its events.
+//! Bit-true clock model of the trigger (fpga/hds307s/trigger.py), register for register: the six stages (samples, zones,
+//! qualifier, wait, merge, event), the settle time of a settings write, the restart of the qualifier, the consumed
+//! timeout and the holdoff. A port of the RTL, MCU-side model (not independent evidence for the RTL); the test replays
+//! the vectors of fpga/verify/trigger/ref_model.py (testdata/trig_s4_4_vectors.txt) and must give exactly its events.
 //! Scope: level mode absolute and sweep normal (the force input = the registered 0x30 strobe); the running means, the
-//! auto tick and the 0x0E wait status are not modelled. Every `clock` = one posedge: all next values from the register
-//! values before it and the inputs of that clock.
+//! auto tick, the wait status and the serial type (6: no event here, the pattern engine is not part of this model) are
+//! not modelled. Every `clock` = one posedge: all next values from the register values before it and the inputs of
+//! that clock.
+
+/// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock `b + LATENCY - 1` names
+/// beat `b`.
+pub const LATENCY: u32 = 6;
+/// A settings write acts from the beat that enters this many clocks after it (Trigger.SETTLE).
+pub const SETTLE: u32 = 2;
 
 /// The trigger rows the model reads (a test maps `TrigRegs` onto them): 0x3F type [2:0] + condition [3], 0x39/0x3A time
 /// and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds 0x35..0x38 per channel, and the beat format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigSettings {
-    /// Type 0..7 (6 / 7 = edge).
+    /// Type 0..7 (7 = edge, 6 = serial: no event in this model).
     pub kind: u8,
     /// Condition bit: true = shorter ("<"; counts for types 1 / 4 only).
     pub shorter: bool,
@@ -73,69 +79,102 @@ const MASK33: u64 = (1 << 33) - 1;
 /// Beat index width (iface IDX_BITS).
 pub const IDX_BITS: u32 = 17;
 
+/// The four zone bits of one sample (stage 2): at / above hi, at / below lo (and not hi), at / above the inner low
+/// threshold, at / below the inner high threshold.
+#[derive(Clone, Copy, Debug, Default)]
+struct Zone {
+    hi: bool,
+    lo: bool,
+    from_lo: bool,
+    to_hi: bool,
+}
+
+/// The type and slope of the rows, decoded; four registers behind the rows (the qualifier's view of the settings).
+#[derive(Clone, Copy, Debug, Default)]
+struct Decoded {
+    edge: bool,
+    pulse: bool,
+    timeout: bool,
+    runt: bool,
+    slope: bool,
+    window: bool,
+    shorter: bool,
+    falling: bool,
+    zero_ok: bool,
+}
+
+impl Decoded {
+    fn of(s: &TrigSettings) -> Self {
+        let ty = s.kind & 7;
+        let shorter = s.shorter && (ty == 1 || ty == 4);
+        Decoded {
+            edge: ty == 0 || ty == 7,
+            pulse: ty == 1,
+            timeout: ty == 2,
+            runt: ty == 3,
+            slope: ty == 4,
+            window: ty == 5,
+            shorter,
+            falling: s.falling,
+            zero_ok: shorter && s.time != 0,
+        }
+    }
+}
+
 /// The register state (names as in trigger.py).
 #[derive(Clone, Debug)]
 pub struct TrigModel {
     /// Clocks since power-up (the beat idx = t mod 2^IDX_BITS).
     pub t: u64,
-    src_b: bool,
-    falling: bool,
+    /// The restart input 1 .. 4 clocks ago; [3] is the one that reaches the qualifier with the first beat of the new
+    /// settings.
+    restarts: [bool; 4],
+    /// The source row delayed by 1 and 2 clocks (the sample selection of stage 1).
+    source_d: [bool; 2],
+    // thresholds of the source channel: level (1 clock after the rows), sum (2), final and inner (3)
+    level_hi: i8,
+    level_lo: i8,
+    sum_hi: i8,
+    sum_lo: i8,
     thr_hi: i8,
     thr_lo: i8,
-    /// Inner thresholds thr_lo + 4 / thr_hi - 4 saturated (one clock behind thr_lo / thr_hi).
     thr_in_lo: i8,
     thr_in_hi: i8,
-    slot0: i8,
-    slot1: i8,
-    idx1: u32,
-    idx2: u32,
-    idx3: u32,
-    at_hi0: bool,
-    above_lo0: bool,
-    at_hi1: bool,
-    above_lo1: bool,
-    /// Runt depth compares (stage 2) and the depth flag after the last sample.
-    runt_in0: bool,
-    runt_in1: bool,
-    runt_deep: bool,
-    /// Window inner compares (stage 2) and the inside state after the last sample.
-    win_inner0: bool,
-    win_inner1: bool,
-    win_inside: bool,
+    // stage 1 and 2
+    slot: [i8; 2],
+    zone: [Zone; 2],
+    /// The rows' decode delayed by 1 .. 4 clocks; [3] is in use.
+    decoded: [Decoded; 4],
+    /// The qualifier's time limit: the first adder stage, the result (carry_split: 2 clocks), then 2 clocks more.
+    limit_sum: [u64; 2],
+    limit_d: [u64; 2],
+    /// The runt flag of the type row delayed by 1 and 2 clocks (selects limit 0).
+    runt_d: [bool; 2],
+    // stage 3: state after the last sample of the previous beat
     above: bool,
-    t_edge: bool,
-    t_pulse: bool,
-    t_timeout: bool,
-    t_runt: bool,
-    t_slope: bool,
-    t_window: bool,
-    q_lt: bool,
-    q_ldz: bool,
-    /// carry_split stage 1 / 2 of time - (1 + "<"), then the limit register (runt: 0).
-    lim_a: u64,
-    lim_raw: u64,
-    lim: u64,
-    t_nz: bool,
-    zero_ok: bool,
-    cnt: u64,
-    /// Registered change flags of the decoded type / condition / slope registers and of the three
-    /// 11-bit chunks of the limit register, and the fresh-start flag (trigger.py `cfg_ty_chg` / `cfg_lim_chg` /
-    /// `qual_fresh`: a timed end from an earlier clock and a due timeout count only after a restart since a change).
-    cfg_ty_chg: bool,
-    cfg_lim_chg: [bool; 3],
-    qual_fresh: bool,
-    zq_hi: bool,
-    zq_lo: bool,
-    to_pend: bool,
-    edge: bool,
-    edge_lane: bool,
+    zone_hi: bool,
+    zone_lo: bool,
+    inside: bool,
+    deep: bool,
+    count: u64,
+    timed: bool,
+    idle_stay: bool,
+    q_event: bool,
+    q_lane: bool,
+    // stages 4 and 5
+    waited: bool,
+    waited_lane: bool,
+    merged: bool,
+    merged_lane: bool,
+    // stage 6
     force: bool,
-    /// carry_split stages of holdoff - 1, then the holdoff counter.
-    h_a: u64,
-    h_lim: u64,
-    h_cnt: u64,
-    arm_q: bool,
+    holdoff_sum: u64,
+    holdoff_start: u64,
+    holdoff_cnt: u64,
+    idx_d: [u32; 5],
+    armed_before: bool,
     fired: bool,
+    consumed: bool,
     pub event: bool,
     pub idx: u32,
     pub lane: bool,
@@ -149,159 +188,128 @@ impl Default for TrigModel {
 }
 
 impl TrigModel {
-    /// Power-up state (init values of trigger.py: type edge, both counters expired, zone mid).
+    /// Power-up state (init values of trigger.py: every register 0, both counters expired).
     pub fn new() -> Self {
         TrigModel {
-            t: 0, src_b: false, falling: false, thr_hi: 0, thr_lo: 0, thr_in_lo: 0, thr_in_hi: 0, slot0: 0, slot1: 0, idx1: 0, idx2: 0, idx3: 0,
-            at_hi0: false, above_lo0: false, at_hi1: false, above_lo1: false, runt_in0: false, runt_in1: false, runt_deep: false,
-            win_inner0: false, win_inner1: false, win_inside: false, above: false,
-            t_edge: true, t_pulse: false,
-            t_timeout: false, t_runt: false, t_slope: false, t_window: false, q_lt: false, q_ldz: false, lim_a: 0,
-            lim_raw: 0, lim: 0, t_nz: false, zero_ok: false, cnt: TOP, cfg_ty_chg: false, cfg_lim_chg: [false; 3],
-            qual_fresh: false, zq_hi: false, zq_lo: false, to_pend: false,
-            edge: false, edge_lane: false, force: false, h_a: 0, h_lim: 0, h_cnt: TOP, arm_q: false, fired: false,
-            event: false, idx: 0, lane: false, forced: false,
+            t: 0, restarts: [false; 4], source_d: [false; 2], level_hi: 0, level_lo: 0, sum_hi: 0, sum_lo: 0, thr_hi: 0, thr_lo: 0,
+            thr_in_lo: 0, thr_in_hi: 0, slot: [0; 2], zone: [Zone::default(); 2], decoded: [Decoded::default(); 4],
+            limit_sum: [0; 2], limit_d: [0; 2], runt_d: [false; 2], above: false, zone_hi: false, zone_lo: false, inside: false,
+            deep: false, count: TOP, timed: false, idle_stay: false, q_event: false, q_lane: false, waited: false,
+            waited_lane: false, merged: false, merged_lane: false, force: false, holdoff_sum: 0, holdoff_start: 0,
+            holdoff_cnt: TOP, idx_d: [0; 5], armed_before: false, fired: false, consumed: false, event: false, idx: 0,
+            lane: false, forced: false,
         }
     }
 
     /// One clock: settings `s`, beat lanes `la` / `lb` (beat idx = t mod 2^17), recorder `arm`, `force` strobe (the
-    /// registered 0x30 command: the event can follow one clock later). Returns the event after this posedge.
-    pub fn clock(&mut self, s: &TrigSettings, la: i8, lb: i8, arm: bool, force: bool) -> Option<TrigEvent> {
+    /// registered 0x30 command: the event can follow one clock later), `restart`: the pulse of the facade
+    /// (`trigger_restart`), high in the first clock of the new value after a write to any trigger row (every row of
+    /// the settings here: type, time, holdoff, source, slope, thresholds, the serial rows; not the channel enable row
+    /// and not a command). Returns the event after this posedge, for the beat `LATENCY - 1` clocks back.
+    pub fn clock(&mut self, s: &TrigSettings, la: i8, lb: i8, arm: bool, force: bool, restart: bool) -> Option<TrigEvent> {
         let r = self.clone(); // register values before the posedge
+        let dec = Decoded::of(s);
         let ty = s.kind & 7;
-        let timed_lt = s.shorter && (ty == 1 || ty == 4);
 
-        // configuration copies and the time / holdoff pipelines (inputs of this clock)
-        self.src_b = s.source & 1 == 1;
-        self.falling = s.falling;
-        self.t_edge = ty == 0 || ty >= 6;
-        self.t_pulse = ty == 1;
-        self.t_timeout = ty == 2;
-        self.t_runt = ty == 3;
-        self.t_slope = ty == 4;
-        self.t_window = ty == 5;
-        self.q_lt = timed_lt;
-        self.q_ldz = ty == 3 || ty == 4;
-        self.lim_a = (s.time as u64).wrapping_sub(1 + timed_lt as u64) & MASK33;
-        self.lim_raw = r.lim_a;
-        self.lim = if r.t_runt { 0 } else { r.lim_raw };
-        // D / Q compares of the decoded type registers (+ slope) and the limit register chunks
-        self.cfg_ty_chg = (self.t_edge, self.t_pulse, self.t_timeout, self.t_runt, self.t_slope, self.t_window, self.q_lt, self.falling)
-            != (r.t_edge, r.t_pulse, r.t_timeout, r.t_runt, r.t_slope, r.t_window, r.q_lt, r.falling);
-        for i in 0..3 {
-            self.cfg_lim_chg[i] = (self.lim >> (11 * i)) & 0x7FF != (r.lim >> (11 * i)) & 0x7FF;
+        self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
+
+        // the rows: decode and time limit (4 clocks), thresholds (3 clocks), source (2 clocks), holdoff (2 clocks)
+        self.decoded = [dec, r.decoded[0], r.decoded[1], r.decoded[2]];
+        self.limit_sum = [(s.time as u64).wrapping_sub(1 + dec.shorter as u64) & MASK33, r.limit_sum[0]];
+        self.runt_d = [ty == 3, r.runt_d[0]];
+        self.limit_d = [if r.runt_d[1] { 0 } else { r.limit_sum[1] }, r.limit_d[0]];
+        self.source_d = [s.source & 1 == 1, r.source_d[0]];
+        let ch = (s.source & 1) as usize;
+        self.level_hi = s.hi[ch];
+        self.level_lo = s.lo[ch];
+        self.sum_hi = r.level_hi; // the sums add the mean in relative mode; absolute: unchanged
+        self.sum_lo = r.level_lo;
+        self.thr_hi = r.sum_hi;
+        self.thr_lo = r.sum_lo;
+        self.thr_in_lo = sat8(r.sum_lo as i16 + RUNT_DEPTH);
+        self.thr_in_hi = sat8(r.sum_hi as i16 - RUNT_DEPTH);
+        self.holdoff_sum = (s.holdoff as u64).wrapping_sub(1) & MASK33;
+        self.holdoff_start = r.holdoff_sum;
+
+        // stage 1: the two samples of the source channel (DUAL: the same one twice)
+        let chosen = if r.source_d[1] { lb } else { la };
+        self.slot = [if s.single { la } else { chosen }, if s.single { lb } else { chosen }];
+        self.idx_d = [(self.t & ((1 << IDX_BITS) - 1)) as u32, r.idx_d[0], r.idx_d[1], r.idx_d[2], r.idx_d[3]];
+
+        // stage 2: zones (high inclusive, low exclusive of the high zone)
+        for n in 0..2 {
+            let x = r.slot[n];
+            self.zone[n] = Zone { hi: x >= r.thr_hi, lo: x <= r.thr_lo && x < r.thr_hi, from_lo: x >= r.thr_in_lo, to_hi: x <= r.thr_in_hi };
         }
-        self.t_nz = s.time != 0;
-        self.zero_ok = r.q_lt && r.t_nz;
-        self.h_a = (s.holdoff as u64).wrapping_sub(1) & MASK33;
-        self.h_lim = r.h_a;
 
-        // thresholds (absolute level mode) of the registered source
-        let ch = r.src_b as usize;
-        self.thr_hi = s.hi[ch];
-        self.thr_lo = s.lo[ch];
-        self.thr_in_lo = sat8(r.thr_lo as i16 + RUNT_DEPTH);
-        self.thr_in_hi = sat8(r.thr_hi as i16 - RUNT_DEPTH);
+        // stage 3: the qualifier walks over the two samples of the beat
+        let d = r.decoded[3];
+        let restart_q = r.restarts[3];
+        let by_zone = d.runt || d.slope;
+        let over = r.count & TOP != 0;
+        let in_time = (over ^ d.shorter) && r.timed && !restart_q;
+        let (mut state, mut was_hi, mut was_lo, mut was_inside, mut was_deep) = (r.above, r.zone_hi, r.zone_lo, r.inside, r.deep);
+        let (mut started, mut changed, mut start) = (false, false, false);
+        let mut hits = [false; 2];
+        for (n, z) in r.zone.iter().enumerate() {
+            let now = z.hi || (state && !z.lo);
+            let (on, was_on) = (now != d.falling, state != d.falling);
+            let (idle, was_idle) = if d.falling { (z.hi, was_hi) } else { (z.lo, was_lo) };
+            let (between, was_between) = (!z.hi && !z.lo, !was_hi && !was_lo);
+            let (turn_on, turn_off) = (on && !was_on, was_on && !on);
+            let now_inside = (z.from_lo && z.to_hi && between) || (between && was_inside);
+            let (leave, enter) = (was_inside && !now_inside, now_inside && !was_inside);
+            let time_ok = if started || (d.slope && was_idle) { d.zero_ok } else { in_time };
+            hits[n] = (d.edge && turn_on)
+                || (d.pulse && turn_off && time_ok)
+                || (d.runt && was_between && idle && !was_on && was_deep && time_ok)
+                || (d.slope && turn_on && time_ok)
+                || (d.window && if d.falling { enter } else { leave });
+            started = if by_zone { z.hi != was_hi || z.lo != was_lo } else { now != state };
+            start |= started;
+            changed |= now != state;
+            was_deep = !idle && (was_deep || if d.falling { z.to_hi } else { z.from_lo });
+            (state, was_hi, was_lo, was_inside) = (now, z.hi, z.lo, now_inside);
+        }
+        // timeout: due from the end of the time to the next edge, until an event of it was fired (`consumed`)
+        let due = r.idle_stay && over && !changed && !restart_q;
+        self.above = state;
+        self.zone_hi = was_hi;
+        self.zone_lo = was_lo;
+        self.inside = was_inside;
+        self.deep = was_deep;
+        self.count = if start { r.limit_d[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
+        self.timed = start || (r.timed && !restart_q);
+        self.idle_stay = if changed { state == d.falling } else { r.idle_stay && !restart_q && !(r.consumed && due) };
+        self.q_event = hits[0] || hits[1] || (d.timeout && due && !r.consumed);
+        self.q_lane = hits[1] && !hits[0];
 
-        // stage 1: slot samples
-        let src_sample = if r.src_b { lb } else { la };
-        self.slot0 = if s.single { la } else { src_sample };
-        self.slot1 = if s.single { lb } else { src_sample };
-        self.idx1 = (self.t & ((1 << IDX_BITS) - 1)) as u32;
+        // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here (no serial engine)
+        self.waited = r.q_event && !r.consumed;
+        self.waited_lane = r.q_lane;
+        self.merged = r.waited && !r.consumed;
+        self.merged_lane = r.waited_lane;
 
-        // stage 2: compares (high inclusive, low exclusive)
-        self.at_hi0 = r.slot0 >= r.thr_hi;
-        self.above_lo0 = r.slot0 > r.thr_lo;
-        self.at_hi1 = r.slot1 >= r.thr_hi;
-        self.above_lo1 = r.slot1 > r.thr_lo;
-        let (in_lo0, in_hi0) = (r.slot0 >= r.thr_in_lo, r.slot0 <= r.thr_in_hi);
-        let (in_lo1, in_hi1) = (r.slot1 >= r.thr_in_lo, r.slot1 <= r.thr_in_hi);
-        self.runt_in0 = if r.falling { in_hi0 } else { in_lo0 };
-        self.runt_in1 = if r.falling { in_hi1 } else { in_lo1 };
-        self.win_inner0 = in_lo0 && in_hi0;
-        self.win_inner1 = in_lo1 && in_hi1;
-        self.idx2 = r.idx1;
-
-        // stage 3: hysteresis + qualifier
-        let f = r.falling;
-        let state0 = r.at_hi0 || (r.above_lo0 && r.above);
-        let state1 = r.at_hi1 || (r.above_lo1 && state0);
-        let edge0 = (state0 ^ f) && !(r.above ^ f);
-        let edge1 = (state1 ^ f) && !(state0 ^ f);
-        let (hi0, hi1) = (r.at_hi0, r.at_hi1);
-        let (lo0, lo1) = (!r.above_lo0 && !r.at_hi0, !r.above_lo1 && !r.at_hi1);
-        let idl_p0 = if f { r.zq_hi } else { r.zq_lo };
-        let idl_p1 = if f { hi0 } else { lo0 };
-        let mid_p0 = !r.zq_hi && !r.zq_lo;
-        let mid_p1 = !hi0 && !lo0;
-        let (mid0, mid1) = (!hi0 && !lo0, !hi1 && !lo1);
-        let (on_p0, on0, on1) = (r.above ^ f, state0 ^ f, state1 ^ f);
-        let (ec0, ec1) = (state0 ^ r.above, state1 ^ state0);
-        let zc0 = (hi0 ^ r.zq_hi) || (lo0 ^ r.zq_lo);
-        let zc1 = (hi1 ^ hi0) || (lo1 ^ lo0);
-        let (idl0, idl1) = if f { (hi0, hi1) } else { (lo0, lo1) };
-        // runt depth flag: cleared by an idle sample, set by a sample beyond the inner threshold
-        let deep_s0 = !idl0 && (r.runt_deep || r.runt_in0);
-        self.runt_deep = !idl1 && (deep_s0 || r.runt_in1);
-        let end0 = (r.t_pulse && ec0 && !on0) || (r.t_runt && mid_p0 && idl0 && !on_p0 && r.runt_deep) || (r.t_slope && edge0);
-        let end1 = (r.t_pulse && ec1 && !on1) || (r.t_runt && mid_p1 && idl1 && !on0 && deep_s0) || (r.t_slope && edge1);
-        let z0 = r.t_slope && idl_p0;
-        let z1 = (if r.q_ldz { zc0 } else { ec0 }) || (r.t_slope && idl_p1);
-        // window inside state: set by an inner sample, cleared by a high / low one, held in the rest of mid
-        let ins0 = r.win_inner0 || (mid0 && r.win_inside);
-        let ins1 = r.win_inner1 || (mid1 && ins0);
-        self.win_inside = ins1;
-        let win0 = if f { ins0 && !r.win_inside } else { r.win_inside && !ins0 };
-        let win1 = if f { ins1 && !ins0 } else { ins0 && !ins1 };
-        // stage 4 (holdoff + one event per arm rise) from the registers before the posedge: its real fire of a type 2
-        // event consumes the due timeout in the same clock (trigger.py `timeout_consumed`)
-        let h_ok = r.h_cnt & TOP != 0;
-        let real = r.edge && h_ok;
-        let arm_rise = arm && !r.arm_q;
+        // stage 6: the first real or forced event after a rise of `arm`; the holdoff starts at a real event
+        let real = r.merged && r.holdoff_cnt & TOP != 0;
+        let arm_rise = arm && !r.armed_before;
         let fire = arm && (!r.fired || arm_rise) && (real || r.force);
-        let consumed = r.t_timeout && fire && real;
-
-        let cnt_neg = r.cnt & TOP != 0;
-        let cnt_ok = cnt_neg ^ r.q_lt;
-        // timeout due as a level (type 2): pending until consumed by a real fire or ended by an edge
-        let t_fire = r.to_pend && cnt_neg && !ec0 && !ec1 && !consumed;
-        let cfg_chg = r.cfg_ty_chg || r.cfg_lim_chg.iter().any(|&c| c);
-        let fresh_ok = r.qual_fresh && !cfg_chg;
-        let q0 = (r.t_edge && edge0)
-            || (end0 && if z0 { r.zero_ok } else { cnt_ok && fresh_ok })
-            || (r.t_window && win0)
-            || (r.t_timeout && t_fire && fresh_ok);
-        let q1 = (r.t_edge && edge1) || (end1 && if z1 { r.zero_ok } else { cnt_ok && fresh_ok }) || (r.t_window && win1);
-        let load = if r.q_ldz { zc0 || zc1 } else { ec0 || ec1 };
-        self.qual_fresh = !cfg_chg && (r.qual_fresh || load);
-        self.cnt = if load { r.lim } else if cnt_neg { r.cnt } else { r.cnt.wrapping_sub(1) & MASK33 };
-        self.zq_hi = hi1;
-        self.zq_lo = lo1;
-        self.to_pend = if ec1 { !on1 } else if ec0 { !on0 } else { r.to_pend && !(consumed || (t_fire && !r.t_timeout)) };
-        self.above = state1;
-        self.idx3 = r.idx2;
-        self.edge = q0 || q1;
-        self.edge_lane = !q0;
-
-        // sweep normal: the force register = the 0x30 strobe
-        self.force = force;
-
-        // holdoff + stage 4 (fire computed above)
-        self.arm_q = arm;
+        self.force = force; // sweep normal: the force strobe, registered
+        self.armed_before = arm;
         self.event = fire;
-        self.h_cnt = if fire && real { r.h_lim } else if h_ok { r.h_cnt } else { r.h_cnt.wrapping_sub(1) & MASK33 };
+        self.fired = fire || (r.fired && !arm_rise);
+        self.holdoff_cnt = if fire && real { r.holdoff_start } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
+        self.consumed = d.timeout && fire && real;
         if fire {
-            self.fired = true;
-            self.idx = r.idx3;
-            self.lane = real && r.edge_lane;
+            self.idx = r.idx_d[4];
+            self.lane = real && r.merged_lane;
             self.forced = !real;
-        } else if arm_rise {
-            self.fired = false;
         }
         self.t += 1;
         fire.then_some(TrigEvent { idx: self.idx, lane: self.lane, forced: self.forced })
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -316,7 +324,7 @@ mod tests {
         let text = std::fs::read_to_string(VECTORS).expect("testdata/trig_s4_4_vectors.txt");
         let (mut m, mut s) = (TrigModel::new(), TrigSettings::default());
         let (mut want, mut got) = (Vec::new(), Vec::new());
-        let (mut clock, mut vectors, mut v_at) = (0u64, 0, 0u64);
+        let (mut clock, mut vectors, mut v_at, mut restart) = (0u64, 0, 0u64, false);
         for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
             let w: Vec<i64> = line.split_whitespace().skip(usize::from(line.starts_with(['V', 'E']))).map(|x| x.parse().unwrap()).collect();
             match line.as_bytes()[0] {
@@ -328,18 +336,20 @@ mod tests {
                     };
                     vectors += 1;
                     v_at = clock;
+                    restart = true; // a V line is a write to a trigger row: the pulse is high in its first clock
                 }
                 b'E' => want.push((w[0] as u64, w[1] as u32, w[2] == 1, w[3] == 1)),
                 _ => {
                     let at = clock;
-                    if let Some(e) = m.clock(&s, w[0] as i8, w[1] as i8, w[2] == 1, w[3] == 1) {
+                    let pulse = std::mem::take(&mut restart);
+                    if let Some(e) = m.clock(&s, w[0] as i8, w[1] as i8, w[2] == 1, w[3] == 1, pulse) {
                         got.push((at, e.idx, e.lane, e.forced, vectors - 1, at - v_at));
                     }
                     clock += 1;
                 }
             }
         }
-        assert_eq!(vectors, 164, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 7 long)");
+        assert_eq!(vectors, 204, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 40 restart / apply rows (20 pairs) + 7 long)");
         let n = want.len().min(got.len());
         for i in 0..n {
             let (g, w) = (got[i], want[i]);
@@ -350,10 +360,12 @@ mod tests {
         assert_eq!(got.len(), want.len(), "event count; first extra / missing at clock {:?}",
                    got.get(n).map(|g| g.0).or(want.get(n).map(|w| w.0)));
         assert!(want.len() > 400);
-        // Item 3 (ref_model.py gen_directed tmo): real events at these vector-relative clocks
+        println!("replay: {vectors} vectors / {} events, {} different", got.len(), got.iter().zip(&want).filter(|(g, w)| (g.0, g.1, g.2, g.3) != **w).count());
+        // ref_model.py gen_directed tmo: real events at these vector-relative clocks (the event clock of beat b is b + EV)
+        let ev = u64::from(LATENCY - 1);
         let real_at = |v: usize| got.iter().filter(|g| g.4 == v && !g.3).map(|g| g.5).collect::<Vec<_>>();
-        assert_eq!(real_at(91), [37], "tmo_late_arm: once, at the first armed clock");
-        assert_eq!(real_at(92), [32, 73], "tmo_in_holdoff: the held timeout once, when the holdoff ends");
+        assert_eq!(real_at(91), [34 + ev], "tmo_late_arm: once, at the first armed clock");
+        assert_eq!(real_at(92), [29 + ev, 70 + ev], "tmo_in_holdoff: the held timeout once, when the holdoff ends");
     }
 
     /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi / lo, re-armed every 12
@@ -362,11 +374,11 @@ mod tests {
         let s = TrigSettings { kind: 3, falling, hi: [hi; 2], lo: [lo; 2], ..Default::default() };
         let mut m = TrigModel::new();
         let settle = [-128i8; 12];
-        let tail = [-128i8; 4];
+        let tail = [-128i8; LATENCY as usize + 2];
         let all: Vec<(i8, bool)> = settle.iter().map(|&x| (x, false))
             .chain(samples.iter().enumerate().map(|(k, &x)| (x, k % 12 != 0)))
             .chain(tail.iter().map(|&x| (x, false))).collect();
-        all.iter().filter_map(|&(x, arm)| m.clock(&s, x, x, arm, false)).filter(|e| !e.forced).count()
+        all.iter().enumerate().filter_map(|(k, &(x, arm))| m.clock(&s, x, x, arm, false, k == 0)).filter(|e| !e.forced).count()
     }
 
     /// Runt-neg idle-threshold dither (+-1 code, mid runs of several clocks) is no runt in both polarities;

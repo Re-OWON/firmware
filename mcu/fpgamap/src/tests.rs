@@ -908,7 +908,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             // one event per arm rise (docs/33 §2): arm drops for 4 clocks after each event (the recorder's re-arm)
             for t in 0..n {
                 let x = ramp(t);
-                if let Some(e) = m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false) {
+                if let Some(e) = m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false, t == 0) {
                     assert!(!e.forced, "{name}");
                     ev.push(e.idx);
                     rearm = t + 4;

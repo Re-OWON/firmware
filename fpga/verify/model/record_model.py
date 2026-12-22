@@ -19,9 +19,10 @@ import sys
 from collections import deque, namedtuple
 from dataclasses import dataclass
 
-# the front end exports the clock counts that the contract takes from it (needs the Amaranth that the package imports)
+# the front end and the trigger export the clock counts that the contract takes from them (needs the Amaranth that the package imports)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from hds307s.frontend import SETTLE_CLOCKS
+from hds307s.trigger import Trigger
 
 DUAL, SINGLE, PEAK = 0, 1, 2                    # Element.fmt
 AUTO, NORMAL, SINGLE_SWEEP = 0, 1, 2            # Settings.sweep
@@ -31,7 +32,7 @@ STORE_BYTES = 65536
 IDX_BITS = 17
 IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
-TRIG_LATENCY = 4                # clocks of the trigger block = elements at one element per clock
+TRIG_LATENCY = Trigger.LATENCY  # clocks of the trigger block = elements at one element per clock
 TRIG_AHEAD = 1                  # elements by which trig.idx may lead the stream
 # SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the front end exports it
 FIFO_WORDS = 1024
