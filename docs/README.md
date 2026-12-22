@@ -47,6 +47,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT; numerics the MCU FFT reproduces | `fpga/hds307s/fft.py`, `fftview.py` |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [48](48-tool-data.md) | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | `toolchain/chipdata.sh`, `toolchain/data/`, `toolchain/nextpnr_eg4/timing/` |
+| [49](49-tool-upstream-news.md) | Tool upstream news | what changed in yosys, nextpnr and Amaranth since our versions, what to take, what breaks our code | `toolchain/nextpnr_eg4/`, `fpga/hds307s/emit.py` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
