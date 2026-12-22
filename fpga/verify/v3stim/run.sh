@@ -3,13 +3,13 @@
 # replays MCU register write lists on it (replay.py), all lists in parallel. Last line:
 # VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none (truth.py rows on the replayed
 # pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS and selftest PASS).
-#   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/v3stim/run.sh
+#   bash fpga/verify/v3stim/run.sh
 # fpga/verify/v3stim/v3/*.lst = the lists the MCU host test writes (mcu/fpgamap/src/tests.rs v3stim_lists; it fails
 #   when a checked-in list is stale) -> fpga/build/v3stim/v3/<name>.pkl.
 set -e -o pipefail
 D=fpga/verify/v3stim/v3
-# GF_PREFLIGHT=1 (toolchain/gf_preflight.sh, PACE-5b): emit the top + the Verilator tie copy, byte-compile the Python,
-# check the lists exist; no Verilator build (it would write the shared toolchain/ext), no replay
+# GF_PREFLIGHT=1 (the compile preflight of the build host): emit the top + the Verilator tie copy, byte-compile the Python,
+# check the lists exist; no Verilator build (it would write the shared model directory), no replay
 if [ -n "${GF_PREFLIGHT:-}" ]; then
   mkdir -p fpga/build/top; (cd fpga && "${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}" -m hds307s.emit top $PWD/../fpga/build/top)
   python3 fpga/verify/cosim/vl_tie.py fpga/build/top/top.v fpga/build/top/top_vl.v
