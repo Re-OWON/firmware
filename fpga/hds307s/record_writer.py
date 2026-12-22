@@ -102,7 +102,7 @@ class RecordWriter(wiring.Component):
         # ---- trigger against the stream --------------------------------------------------------------------------------
         # `behind` = newest element - trigger element. The trigger block keeps it in a range of a few elements and `idx`
         # rises by 1, so the low bits of both are enough. A `post` that is not larger has its last element in the ring
-        # already. This compare of three bits keeps the long subtraction `post - behind` out of the path to `ended`.
+        # already: this compare of three bits ends the record at the event, a compare with `end_idx` would come too late.
         behind = Signal(range(-TRIG_AHEAD, TRIG_LATENCY + 1))
         ahead = behind[-1]
         size = len(behind) - 1
@@ -113,15 +113,25 @@ class RecordWriter(wiring.Component):
             ends_at_event.eq(~ahead & (post[size:] == 0) & (post[:size] <= behind[:size])),
         ]
 
-        # ---- elements that are missing: before ARMED for the arming, after the event for the end -----------------------
+        # ---- elements that are missing before the trigger may be armed; counts for FILL only ---------------------------
         missing = Signal(POS_BITS + 1)
         last_missing = missing == 1
         with m.If(control.start):
             m.d.sync += [post.eq(self.lengths.post), missing.eq(self.lengths.pre + TRIG_LATENCY)]
-        with m.Elif(event):
-            m.d.sync += missing.eq(post - behind)
         with m.Elif(take):
             m.d.sync += missing.eq(missing - 1)
+
+        # ---- the last element, trig.idx + post -------------------------------------------------------------------------
+        # In POST it is still to come: an event that is not ahead of it, the element of its own clock included, has
+        # `ends_at_event`. `idx` rises by 1, so the first equal one is the last element of the record:
+        #   post = 0             POST only if the trigger element is ahead; then the trigger element ends the record
+        #   event ahead          up to post + TRIG_AHEAD elements are missing, 1 at least
+        #   wrap of idx (2^17)   both sides wrap at 2^16, which divides it. No more than 2^15 elements are missing, so 16
+        #                        bits do not match too early
+        end_idx = Signal(POS_BITS + 1)
+        at_end = elem.idx[:len(end_idx)] == end_idx
+        with m.If(event):
+            m.d.sync += end_idx.eq(trig.idx + post)
 
         # ---- account of the ring ---------------------------------------------------------------------------------------
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
@@ -165,7 +175,7 @@ class RecordWriter(wiring.Component):
                 with m.If(event):
                     m.d.sync += state.eq(Mux(ends_at_event, State.ENDED, State.POST))
             with m.Case(State.POST):
-                with m.If(take & last_missing):
+                with m.If(take & at_end):
                     m.d.sync += state.eq(State.ENDED)
             with m.Case(State.ENDED):
                 with m.If(control.finish):

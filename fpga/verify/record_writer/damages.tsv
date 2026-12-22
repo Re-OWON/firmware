@@ -13,7 +13,7 @@ record_writer.py	self.lengths.pre + TRIG_LATENCY	self.lengths.pre + TRIG_LATENCY
 # pre length: a full ring does not arm
 record_writer.py	(last_missing | fills_ring)	last_missing	main	trig.arm
 # post length: one element too many
-record_writer.py	missing.eq(post - behind)	missing.eq(post - behind + 1)	main	progress.ended
+record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	main	progress.ended
 # post length: a late event with a small `post` misses the end
 record_writer.py	(post[:size] <= behind[:size])	(post[:size] < behind[:size])	main	progress.ended
 # late event: the element in the clock of the event is not counted
