@@ -4,32 +4,49 @@
 #   - the undamaged run of its variant passes,
 #   - the damaged design emits, compiles and its simulation ends with a RESULT line and no TIMEOUT line, and
 #   - the log holds the line "BAD <expected row>".
+# DMG_JOBS (environment, default 1) damages run at the same time; each writes only its own $O/dmg<n>* files and its own copy
+# of the package. The report comes at the end, in the order of the table; before that, $O/dmg<n>.why exists for each damage
+# that is done (empty = caught).
 # Sets DMG = "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one mark per damage:
 # <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> = the [X] at the start of the label, else
 # the number of the damage.
-damages() {
-  local n file variant row label id why d t caught=0 total=0 tsv=$V/damages.tsv
-  DMARKS=
-  python3 -I fpga/verify/damage.py list "$tsv" > "$O/damages.list" || { DMG=0/0; DMG_OK=0; return 0; }
-  while IFS=$'\t' read -r n file variant row label <&3; do
-    total=$((total + 1)); why=; id=$n; d=$O/dmg$n
-    case $label in "["*"]"*) id=${label#"["}; id=${id%%"]"*} ;; esac
-    good "$variant"
-    if [ -z "${GF_PREFLIGHT:-}" ] && ! simok "$OK" "$BAD"; then why="the undamaged run of variant $variant fails"
+
+# damage_run N FILE VARIANT ROW: one damage; prints why it is not caught, nothing when it is caught
+damage_run() {
+  local n=$1 file=$2 variant=$3 row=$4 d=$O/dmg$1 tsv=$V/damages.tsv why= t
+  mkdir -p "$d"; cp -r "$BASE/." "$d/"
+  t=$(src_copy "$O")
+  case $file in *.py) why=$(python3 -I fpga/verify/damage.py apply "$tsv" "$n" "$t/hds307s/$file" 2>&1) || true ;; esac
+  [ -n "$why" ] || dut "$variant" "$t" "$d" > "$O/dmg$n.emit" 2>&1 || why="emit failed"
+  case $file in *.py) ;; *) [ -n "$why" ] || why=$(python3 -I fpga/verify/damage.py apply "$tsv" "$n" "$d/$file" 2>&1) || true ;; esac
+  if [ -z "$why" ]; then
+    if [ -n "$(sim "$variant" "$d" "dmg$n" 2> "$O/dmg$n.err")" ]; then
+      why=$(python3 -I fpga/verify/damage.py caught "$O/dmg$n.log" "$row" 2>&1) || true
     else
-      mkdir -p "$d"; cp -r "$BASE/." "$d/"
-      t=$(src_copy "$O")
-      case $file in *.py) why=$(python3 -I fpga/verify/damage.py apply "$tsv" "$n" "$t/hds307s/$file" 2>&1) || true ;; esac
-      [ -n "$why" ] || dut "$variant" "$t" "$d" > "$O/dmg$n.emit" 2>&1 || why="emit failed"
-      case $file in *.py) ;; *) [ -n "$why" ] || why=$(python3 -I fpga/verify/damage.py apply "$tsv" "$n" "$d/$file" 2>&1) || true ;; esac
-      if [ -z "$why" ]; then
-        if [ -n "$(sim "$variant" "$d" "dmg$n" 2> "$O/dmg$n.err")" ]; then
-          why=$(python3 -I fpga/verify/damage.py caught "$O/dmg$n.log" "$row" 2>&1) || true
-        else
-          why=$(grep '^void run' "$O/dmg$n.err" | tail -1) || true; why=${why:-void run}
-        fi
-      fi
+      why=$(grep '^void run' "$O/dmg$n.err" | tail -1) || true; why=${why:-void run}
     fi
+  fi
+  echo "$why"
+}
+
+damages() {
+  local n file variant row label id why caught=0 total=0 running=0
+  DMARKS=
+  python3 -I fpga/verify/damage.py list "$V/damages.tsv" > "$O/damages.list" || { DMG=0/0; DMG_OK=0; return 0; }
+  while IFS=$'\t' read -r n file variant row label <&3; do
+    good "$variant"; rm -f "$O/dmg$n.why"
+    if [ -z "${GF_PREFLIGHT:-}" ] && ! simok "$OK" "$BAD"; then
+      echo "the undamaged run of variant $variant fails" > "$O/dmg$n.why"; continue
+    fi
+    if [ $running -ge "${DMG_JOBS:-1}" ]; then wait -n || true; running=$((running - 1)); fi
+    { damage_run "$n" "$file" "$variant" "$row" > "$O/dmg$n.part" && mv "$O/dmg$n.part" "$O/dmg$n.why"; } < /dev/null &
+    running=$((running + 1))
+  done 3< "$O/damages.list"
+  wait
+  while IFS=$'\t' read -r n file variant row label <&3; do
+    total=$((total + 1)); id=$n
+    case $label in "["*"]"*) id=${label#"["}; id=${id%%"]"*} ;; esac
+    if [ -f "$O/dmg$n.why" ]; then why=$(cat "$O/dmg$n.why"); else why="the run ended without a result"; fi
     case $why in
       "") caught=$((caught + 1)); DMARKS="$DMARKS$id+"; echo "damage $n ($label): caught by 'BAD $row'" ;;
       "anchor missing"*) DMARKS="$DMARKS$id?"; echo "damage $n ($label): not caught: $why" ;;

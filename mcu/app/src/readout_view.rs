@@ -16,10 +16,11 @@ pub const COUNTER_HOLD_MS: u32 = 700;
 const COUNTER_TICK_MS: u32 = 33;
 
 /// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20 MHz bandwidth
-/// limit or probe change. The readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
+/// limit or probe change, and after a change between two samples of one channel and one of each (`AcqRegs::interleave`):
+/// the second ADC lane then changes its input, and its first samples can be a false edge. The readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
 pub struct CounterHold {
-    /// Front end, 20 MHz bandwidth limit and probe factor of the last look; None = none yet (a hold starts with the first one).
-    seen: [Option<(Channel, bool, u64)>; 2],
+    /// Front end, 20 MHz bandwidth limit, probe factor and `interleave` of the last look; None = none yet (a hold starts with the first one).
+    seen: [Option<(Channel, bool, u64, bool)>; 2],
     since: [u32; 2],
     /// Length of the running hold; 0 = none.
     hold_ms: [u32; 2],
@@ -33,8 +34,9 @@ impl CounterHold {
     /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
+        let interleave = setup.acq().regs().interleave;
         for ch in 0..2 {
-            let now = Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch))));
+            let now = Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));
             if self.seen[ch] != now {
                 let period = self.period_ms[ch];
                 self.seen[ch] = now;

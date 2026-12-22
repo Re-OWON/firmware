@@ -222,6 +222,13 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     assert_eq!(shown, (2000, 0, None), "no measurement yet");
 }
 
+/// `AcqRegs::interleave` with CH2 on or off.
+fn lanes(s: &Setup, ch2: bool) -> bool {
+    let mut s = *s;
+    s.ch[1].on = ch2;
+    s.acq().regs().interleave
+}
+
 /// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source channel has no counter
 /// value for 700 ms (longer for a slow signal), on the screen and in the update the USB replies read; the other channel keeps its value.
 #[test]
@@ -257,6 +264,16 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         // a channel that is off shows no counter value (readout), but its reading is back after the hold
         let shown_back = s.ch[0].on.then_some(1_000_000);
         assert_eq!(tick(&s, &user, raw, t + 700), (shown_back, [Some(1_000_000); 2]), "step {step}: value back");
+        t += 10_000;
+    }
+    // CH2 off at the fastest rate: CH1 gets both ADC lanes, so it is held too although its own settings stay
+    s.tb = 0;
+    assert_ne!(lanes(&s, false), lanes(&s, true), "the setup must reach the two-lane rate");
+    for on in [false, true] {
+        s.ch[1].on = on;
+        assert_eq!(tick(&s, &user, raw, t + 699), (None, [None; 2]), "CH2 on {on}");
+        t += 10_000;
+        assert_eq!(tick(&s, &user, raw, t).1, [Some(1_000_000); 2], "CH2 on {on}: value back");
         t += 10_000;
     }
     // 5 Hz: a wrong pair can stay up to 3 periods longer
