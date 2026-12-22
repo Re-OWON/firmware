@@ -177,9 +177,9 @@ SECTIONS
        caller (app::command apply_inner, app::scpi_tree) is a slow-flash fn */
     *(.text.*10scope_core12gen_settings*11GenSettings3set);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
-       (the acquisition start of a key press / SCPI message, with scope_core::start::same_record) and scope_core::user coerce_hires (one
-       setting change), and the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
-    *(.text.*_7fpgamap5start5start* .text.*_10scope_core5start11same_record* .text.*_10scope_core4user12coerce_hires*
+       (the acquisition start of a key press / SCPI message, with scope_core::start::same_record), and
+       the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
+    *(.text.*_7fpgamap5start5start* .text.*_10scope_core5start11same_record*
       .text.*_8settings5check* .text.*_8settings9get_state* .text.*_8settings9put_state*);
     /* fw pass::keys::menu_act_run (V2625, split V2627 from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
        action (save / recall / self-cal / file saves). Moved for the fast-flash margin (S4-3 D1 left 3216 B < 4096 B) */
@@ -289,7 +289,10 @@ SECTIONS
     *(.rodata .rodata.*);
     . = ALIGN(4);
     /* hot code next (v0-mangled section names: FFT/DSP, the key policy (app::controls, ex fpgamap::controls), builtins mem and float, core, libm, drawing, UI renderers) */
-    *(.text.*_7fpgamap[0-9]* .text.*_10scope_core[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls* .text.*17compiler_builtins* .text.mem* .text.__aeabi* .text.__divmoddi4 .text.__udivmoddi4 .text.*4core[0-9]*);
+    /* fpgamap: every module, but not the bare type argument `_7fpgamap5image5Gated`: the fw's bus type is Gated<FpgaBus>, so each
+       fw function generic over the bus carries that text in its name (cold ones filled the hot zone, 18 KB over). The methods of
+       Gated itself are `5imageINtB..` = still matched. */
+    *(.text.*_7fpgamap[0-46-9]* .text.*_7fpgamap5[!i]* .text.*_7fpgamap5i[!m]* .text.*_7fpgamap5image[!5]* .text.*_10scope_core[0-9]* .text.*_4regs[0-9]* .text.*_3app8controls* .text.*17compiler_builtins* .text.mem* .text.__aeabi* .text.__divmoddi4 .text.__udivmoddi4 .text.*4core[0-9]*);
     /* _2uiN: inherent impl methods of the ui crate root (Frame::text / set / fill_solid, mangled _2uiNtB.._5Frame..)
        miss the [0-9] form (S4-1-LOOP V2602: concrete Frame::text ran from slow flash, text bands 2x slower) */
     /* _22embedded_graphics_core: Rectangle::intersection / contains (per glyph and per fill_solid, statsband2 F3) */
@@ -327,8 +330,8 @@ SECTIONS
    <dmm::stats::Stats>::values
    <scope_core::decode_job::DecodeJob>::page
    <ui::gen_screen::PreviewCache>::fill
-   hds307s_fw::acquire::scope_check::<hds307s_fw::fpga_bus::FpgaBus>
-   hds307s_fw::pass::screen::seg_sync::<hds307s_fw::fpga_bus::FpgaBus>
+   hds307s_fw::acquire::scope_check::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
+   hds307s_fw::pass::screen::seg_sync::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>
    scope_core::decode_menu::entry_text_s7::<ui::text::Text24>
    scope_core::decode_menu::label_s7::<ui::text::Text24>
    ui::about::draw
