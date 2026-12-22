@@ -1,6 +1,7 @@
 # Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43 §1) in the stock port order.
 # Names follow docs/09; ball assignment = the pin table of the chip build. Used by chip.py (one port per entry) and pads.py.
 # (name, direction): 'i' input, 'o' output, 'io' bidirectional (EXMC data bus).
+# cfg_cclk, cfg_csi_b, cfg_cso_b and cfg_din are inputs that no logic reads: the configuration pins stay inputs after boot, as in stock.
 PINS = (
     ("adc_clk0", "o"), ("adc_clk1", "o"), ("adc_d0", "i"), ("adc_d1", "i"), ("adc_d10", "i"), ("adc_d11", "i"),
     ("adc_d12", "i"), ("adc_d13", "i"), ("adc_d14", "i"), ("adc_d15", "i"), ("adc_d2", "i"), ("adc_d3", "i"),

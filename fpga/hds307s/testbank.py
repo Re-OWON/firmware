@@ -69,6 +69,14 @@ UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "co
 LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
 
+def inv_lut(m, name, x):
+    """one blackbox LUT4 inverter (INIT 0x5555 = not I0; I1..I3 open): a comb ~x is folded by Amaranth / yosys pairwise
+    (keep keeps names only: with plain inverters the emitted ut_tdc_lut1 was the launch net)"""
+    s = Signal(name=name, attrs={"keep": 1})
+    m.submodules[name + "_lut"] = Instance("LUT4", p_INIT=Const(0x5555, 16), i_I0=x, o_F=s)
+    return s
+
+
 class UnitTestBank(wiring.Component):
     def __init__(self, kind):
         self.kind = kind                # image kind (regmap_v3.IMAGE_KINDS): selects the TEST_ROWS built. Page 1 always
@@ -86,24 +94,38 @@ class UnitTestBank(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        unit = self.kind == "unit"      # the TDC rows
+        self.entries = {}               # TEST_ROWS name -> 16-bit value read at its address
         for name, net in LOCAL_DOMAINS.items():
             m.domains += ClockDomain(name, reset_less=True)
             m.d.comb += ClockSignal(name).eq(getattr(self, net))
-        if unit:                        # delay measurement captures: both edges of the capture clock
+        if self.kind == "unit":         # delay measurement captures: both edges of the capture clock
             for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
                 m.domains += ClockDomain(name, clk_edge=edge, reset_less=True)
                 m.d.comb += ClockSignal(name).eq(ClockSignal("core"))
-        entries = {}                    # TEST_ROWS name -> 16-bit value read at its address
 
-        def entry(name):
-            entries[name] = Signal(16, name=name)
-            return entries[name]
+        # page 1 (debug and unit images)
+        m.d.comb += self.entry("ut_pll_lock").eq(self.pll_lock)
+        self.clock_counters(m)
+        if self.kind == "unit":         # the TDC rows
+            armed = self.arm_delay(m)
+            m.d.comb += self.entry("ut_rev").eq(regmap_v3.UNIT_REV)
+            launch, dut = self.tdc_paths(m, armed)
+            ref_s, win_end, take, seq = self.tdc_windows(m, launch, dut)
+            idx_hold = self.tdc_ocv(m, armed, launch, ref_s, win_end, take)
+            m.d.comb += self.entry("ut_tdc_status").eq(Cat(seq, armed, idx_hold))
+        self.phase_step_counts(m)
+        self.bram_check(m)
+        self.read_mux(m)
+        return m
 
-        m.d.comb += entry("ut_pll_lock").eq(self.pll_lock)
+    def entry(self, name):
+        """the 16-bit value read at the address of TEST_ROWS entry `name`"""
+        self.entries[name] = Signal(16, name=name)
+        return self.entries[name]
 
-        # ---- clock edge counters (28 bits), page 1 only: one per clock and its row 0x91..0x98 (Gray
-        # value registered, read asynchronously); the `core` row reads the core's timebase (core_count), no own counter
+    def clock_counters(self, m):
+        """rows 0x91..0x98: one 28-bit edge counter per clock (Gray value registered, read asynchronously); the `core` row
+        reads the core's timebase (core_count), no own counter"""
         for k, dom in enumerate(UT_CLOCKS):
             if dom == "core":
                 cnt = self.core_count
@@ -111,154 +133,155 @@ class UnitTestBank(wiring.Component):
                 cnt = Signal(CNT_BITS, name="ut_cnt_%s" % dom)
                 m.d[dom] += cnt.eq(cnt + 1)
             top = cnt[CNT_SHIFT:]
-            m.d[dom] += entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
+            m.d[dom] += self.entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
 
-        if unit:
-            # `armed` rises once, 2^24 ps clocks after power-up. Its register output is not a constant, so the A2 carry
-            # ones and the A6 capture enables built from it are not folded by synthesis.
-            armed_cnt = Signal(ARM_SHIFT + 1, name="ut_arm_cnt")             # MSB = armed
-            armed = armed_cnt[-1]
-            with m.If(~armed):
-                m.d.ps += armed_cnt.eq(armed_cnt + 1)
+    def arm_delay(self, m):
+        """`armed` rises once, 2^24 ps clocks after power-up. Its register output is not a constant, so the A2 carry
+        ones and the A6 capture enables built from it are not folded by synthesis."""
+        armed_cnt = Signal(ARM_SHIFT + 1, name="ut_arm_cnt")             # MSB = armed
+        armed = armed_cnt[-1]
+        with m.If(~armed):
+            m.d.ps += armed_cnt.eq(armed_cnt + 1)
+        return armed
 
-        if unit:
-            m.d.comb += entry("ut_rev").eq(regmap_v3.UNIT_REV)
+    def tdc_paths(self, m, armed):
+        """TDC launch and the paths under test A0..A5: -> (launch net, {name: net at the end of the path})"""
+        launch = Signal(name="ut_tdc_launch", attrs={"keep": 1})
+        m.d.ps += launch.eq(~launch)
+        dut = {"half": launch}                                          # A0: the launch net into a falling-edge FF
+        x = launch                                                      # A1: kept inverters, one LUT each
+        for i in range(TDC_LUT_N):
+            x = inv_lut(m, "ut_tdc_lut%d" % i, x)
+        dut["lut"] = x
+        # A2: all ones + launch at bit 0 on the carry chain; the ones = `armed` (not a constant the synthesis folds;
+        # carry out = launch once armed)
+        ones = Cat(*[armed] * TDC_CARRY_N)
+        tdc_carry = Signal(TDC_CARRY_N + 1, name="ut_tdc_carry")        # fpga/verify/chip/tdc_cells.py finds it by name
+        m.d.comb += tdc_carry.eq(ones + launch)
+        dut["carry"] = tdc_carry[-1]
+        fan_ce = Signal(TDC_FAN_LOAD, name="ut_tdc_fan_ce", init=1)     # A3: one CE bit per load FF (rotating)
+        m.d.ps += fan_ce.eq(fan_ce.rotate_left(1))
+        x = launch
+        for i in range(TDC_FAN_STAGES):
+            s = inv_lut(m, "ut_tdc_fan%d" % i, x)
+            for j in range(TDC_FAN_LOAD):
+                q = Signal(name="ut_tdc_fan%d_load%d" % (i, j), attrs={"keep": 1})
+                with m.If(fan_ce[j]):
+                    m.d.ps += q.eq(s)
+            x = s
+        dut["fan"] = x
+        # A4: block RAM clk -> do in `ps`; address bit 0 = launch, INIT bit 0 = not (address bit 0) -> do[0] = launch
+        m.submodules.ut_tdc_mem = tmem = Memory(shape=16, depth=PROBE_DEPTH,
+                                                init=[0 if a & 1 else 0xFFFF for a in range(PROBE_DEPTH)],
+                                                attrs={"ram_style": "block"})
+        trp = read_port(tmem, "ut_tdc_mem_read", domain="ps")
+        t_hi = Signal(8, name="ut_tdc_bram_addr_hi")
+        with m.If(launch):
+            m.d.ps += t_hi.eq(t_hi + 1)
+        m.d.comb += [trp.addr.eq(Cat(launch, t_hi)), trp.en.eq(1)]
+        dut["bram"] = trp.data[0]
+        # A5: MULT18 setup (input register a, INPUTREGA as every image multiplier) clocked by the capture clock:
+        # a[0] = launch behind TDC_DSP_LUT_N kept LUTs (own chain, A1 untouched), b = 1 -> p[0] = a[0] two `ut_core`
+        # clocks later (even: polarity kept; no other capture moves)
+        x = launch
+        for i in range(TDC_DSP_LUT_N):
+            x = inv_lut(m, "ut_tdc_dsplut%d" % i, x)
+        dut["dsp"] = mult18(m, "ut_tdc_dsp", x, Const(1, 1), domain="ut_core")[0]
+        return launch, dut
 
-            # ---- TDC: launch, DUT paths, captures
-            launch = Signal(name="ut_tdc_launch", attrs={"keep": 1})
-            m.d.ps += launch.eq(~launch)
-            dut = {"half": launch}                                          # A0: the launch net into a falling-edge FF
+    def capture(self, m, name, d, dom):
+        """capture FF of `d` in `dom`, then a second FF in `ut_core`: -> the second FF's output"""
+        c = Signal(name="ut_tdc_cap_%s" % name, attrs={"keep": 1})
+        c_s = Signal(name="ut_tdc_cap_%s_s" % name)
+        m.d[dom] += c.eq(d)
+        m.d.ut_core += c_s.eq(c)
+        return c_s
 
-            def inv_lut(name, x):
-                # one blackbox LUT4 inverter (INIT 0x5555 = not I0; I1..I3 open): a comb ~x is folded by Amaranth /
-                # yosys pairwise (keep keeps names only: with plain inverters the emitted ut_tdc_lut1 was the launch net)
-                s = Signal(name=name, attrs={"keep": 1})
-                m.submodules[name + "_lut"] = Instance("LUT4", p_INIT=Const(0x5555, 16), i_I0=x, o_F=s)
-                return s
-
-            x = launch                                                      # A1: kept inverters, one LUT each
-            for i in range(TDC_LUT_N):
-                x = inv_lut("ut_tdc_lut%d" % i, x)
-            dut["lut"] = x
-            # A2: all ones + launch at bit 0 on the carry chain; the ones = `armed` (not a constant the synthesis folds;
-            # carry out = launch once armed)
-            ones = Cat(*[armed] * TDC_CARRY_N)
-            tdc_carry = Signal(TDC_CARRY_N + 1, name="ut_tdc_carry")        # fpga/verify/chip/tdc_cells.py finds it by name
-            m.d.comb += tdc_carry.eq(ones + launch)
-            dut["carry"] = tdc_carry[-1]
-            fan_ce = Signal(TDC_FAN_LOAD, name="ut_tdc_fan_ce", init=1)     # A3: one CE bit per load FF (rotating)
-            m.d.ps += fan_ce.eq(fan_ce.rotate_left(1))
-            x = launch
-            for i in range(TDC_FAN_STAGES):
-                s = inv_lut("ut_tdc_fan%d" % i, x)
-                for j in range(TDC_FAN_LOAD):
-                    q = Signal(name="ut_tdc_fan%d_load%d" % (i, j), attrs={"keep": 1})
-                    with m.If(fan_ce[j]):
-                        m.d.ps += q.eq(s)
-                x = s
-            dut["fan"] = x
-            # A4: block RAM clk -> do in `ps`; address bit 0 = launch, INIT bit 0 = not (address bit 0) -> do[0] = launch
-            m.submodules.ut_tdc_mem = tmem = Memory(shape=16, depth=PROBE_DEPTH,
-                                                    init=[0 if a & 1 else 0xFFFF for a in range(PROBE_DEPTH)],
-                                                    attrs={"ram_style": "block"})
-            trp = read_port(tmem, "ut_tdc_mem_read", domain="ps")
-            t_hi = Signal(8, name="ut_tdc_bram_addr_hi")
-            with m.If(launch):
-                m.d.ps += t_hi.eq(t_hi + 1)
-            m.d.comb += [trp.addr.eq(Cat(launch, t_hi)), trp.en.eq(1)]
-            dut["bram"] = trp.data[0]
-            # A5: MULT18 setup (input register a, INPUTREGA as every image multiplier) clocked by the capture clock:
-            # a[0] = launch behind TDC_DSP_LUT_N kept LUTs (own chain, A1 untouched), b = 1 -> p[0] = a[0] two `ut_core`
-            # clocks later (even: polarity kept; no other capture moves)
-            x = launch
-            for i in range(TDC_DSP_LUT_N):
-                x = inv_lut("ut_tdc_dsplut%d" % i, x)
-            dut["dsp"] = mult18(m, "ut_tdc_dsp", x, Const(1, 1), domain="ut_core")[0]
-
-            def capture(name, d, dom):
-                c = Signal(name="ut_tdc_cap_%s" % name, attrs={"keep": 1})
-                c_s = Signal(name="ut_tdc_cap_%s_s" % name)
-                m.d[dom] += c.eq(d)
-                m.d.ut_core += c_s.eq(c)
-                return c_s
-
-            ref_s = capture("ref", launch, "ut_core")
-            win = Signal(TDC_WIN_BITS, name="ut_tdc_win")
-            win_end = Signal(name="ut_tdc_win_end")                         # = 1 in the first clock of a window
-            # The rows 0xD8..0xDF are binary words read without a clock, so they must not change during a read: the results of
-            # a window are taken over only while no read of these rows is on the bus. `reading` follows the bus by 2 clocks
-            # (16 ns), far less than one bus read; after the read it falls 2 clocks late. A window that ends during a read
-            # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
-            tdc_rows = [a for a in regmap_v3.TEST_ROWS if regmap_v3.in_window(a, "unit_tdc") or a == REG_UT_REV]
-            read_s = Signal(2, name="ut_tdc_read_s")
-            m.d.ut_core += read_s.eq(Cat(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe, read_s[0]))
-            take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
-            m.d.comb += take.eq(win_end & ~read_s[1])
-            m.d.ut_core += Cat(win, win_end).eq(win + 1)
-            for name in TDC_DUTS:
-                diff = Signal(name="ut_tdc_diff_%s" % name)
-                ones_k = Signal(16, name="ut_tdc_ones_%s" % name)
-                hold = Signal(16, name="ut_tdc_hold_%s" % name)
-                m.d.comb += diff.eq(capture(name, dut[name], "ut_core_n" if name == "half" else "ut_core") ^ ref_s)
-                with m.If(win_end):                                         # every capture counted in exactly one window
-                    m.d.ut_core += ones_k.eq(diff)
-                with m.Else():
-                    m.d.ut_core += ones_k.eq(ones_k + diff)
-                with m.If(take):
-                    m.d.ut_core += hold.eq(ones_k)
-                entries[hold.name] = hold                                   # 0xD9..0xDE ut_tdc_hold_<name>
-            seq = Signal(4, name="ut_tdc_seq")
-            with m.If(take):
-                m.d.ut_core += seq.eq(seq + 1)
-            # A6 on-chip variation: the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
-            # (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux. Own CE per
-            # capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same clock) would be merged into one by
-            # synthesis; the 64 ring outputs are 64 different enables that are not constants, so the captures stay apart
-            # (once armed every CE is 1; before, a capture runs 1 clock in 64 and its result is not read). The pairs are
-            # spread by connectivity only, no placement pins; that the ring enables pull the pairs apart is a HYPOTHESIS,
-            # the post-route class count gate decides
-            ring = Signal(TDC_OCV_N, name="ut_ocv_ring", init=1)
-            m.d.ut_core += ring.eq(ring.rotate_left(1))
-            ocv_diff = Signal(TDC_OCV_N, name="ut_ocv_diff")
-            for k in range(TDC_OCV_N):
-                c = Signal(name="ut_ocv_cap_%d" % k, attrs={"keep": 1})
-                c_s = Signal(name="ut_ocv_cap_%d_s" % k)
-                ce = Signal(name="ut_ocv_ce_%d" % k)
-                m.d.comb += ce.eq(armed | ring[k])
-                with m.If(ce):
-                    m.d.ut_core += c.eq(launch)
-                m.d.ut_core += c_s.eq(c)
-                m.d.comb += ocv_diff[k].eq(c_s ^ ref_s)
-            idx = Signal(6, name="ut_ocv_idx")
-            idx_hold = Signal(6, name="ut_ocv_idx_hold")
-            dwell = Signal(TDC_OCV_DWELL, name="ut_ocv_dwell")
-            sel = Signal(name="ut_ocv_sel")                                 # registered mux: the first capture of the
-            ocv_ones = Signal(16, name="ut_ocv_ones")                       # window after an index step is the old pair's
-            ocv_hold = Signal(16, name="ut_tdc_hold_ocv")                   # (1 of 32768)
-            m.d.ut_core += sel.eq(ocv_diff.bit_select(idx, 1))
-            with m.If(take):                                                # index latched with its hold
-                m.d.ut_core += [ocv_hold.eq(ocv_ones), idx_hold.eq(idx)]
-            with m.If(win_end):
-                m.d.ut_core += [ocv_ones.eq(sel),
-                                dwell.eq(dwell + 1)]
-                with m.If(dwell == 2 ** TDC_OCV_DWELL - 1):
-                    m.d.ut_core += idx.eq(idx + 1)
+    def tdc_windows(self, m, launch, dut):
+        """captures of A0..A5 against the reference, counted per window of 2^15 captures; rows 0xD9..0xDE:
+        -> (reference capture, first clock of a window, `take` strobe of a window end, window sequence)"""
+        ref_s = self.capture(m, "ref", launch, "ut_core")
+        win = Signal(TDC_WIN_BITS, name="ut_tdc_win")
+        win_end = Signal(name="ut_tdc_win_end")                         # = 1 in the first clock of a window
+        # The rows 0xD8..0xDF are binary words read without a clock, so they must not change during a read: the results of
+        # a window are taken over only while no read of these rows is on the bus. `reading` follows the bus by 2 clocks
+        # (16 ns), far less than one bus read; after the read it falls 2 clocks late. A window that ends during a read
+        # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
+        tdc_rows = [a for a in regmap_v3.TEST_ROWS if regmap_v3.in_window(a, "unit_tdc") or a == REG_UT_REV]
+        read_s = Signal(2, name="ut_tdc_read_s")
+        m.d.ut_core += read_s.eq(Cat(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe, read_s[0]))
+        take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
+        m.d.comb += take.eq(win_end & ~read_s[1])
+        m.d.ut_core += Cat(win, win_end).eq(win + 1)
+        for name in TDC_DUTS:
+            diff = Signal(name="ut_tdc_diff_%s" % name)
+            ones_k = Signal(16, name="ut_tdc_ones_%s" % name)
+            hold = Signal(16, name="ut_tdc_hold_%s" % name)
+            m.d.comb += diff.eq(self.capture(m, name, dut[name], "ut_core_n" if name == "half" else "ut_core") ^ ref_s)
+            with m.If(win_end):                                         # every capture counted in exactly one window
+                m.d.ut_core += ones_k.eq(diff)
             with m.Else():
-                m.d.ut_core += ocv_ones.eq(ocv_ones + sel)
-            entries[ocv_hold.name] = ocv_hold                               # 0xDF
-            m.d.comb += entry("ut_tdc_status").eq(Cat(seq, armed, idx_hold))
+                m.d.ut_core += ones_k.eq(ones_k + diff)
+            with m.If(take):
+                m.d.ut_core += hold.eq(ones_k)
+            self.entries[hold.name] = hold                              # 0xD9..0xDE ut_tdc_hold_<name>
+        seq = Signal(4, name="ut_tdc_seq")
+        with m.If(take):
+            m.d.ut_core += seq.eq(seq + 1)
+        return ref_s, win_end, take, seq
 
-        # page 1 rows 0x9A..0x9F
-        # ---- PLL0 dynamic phase shift: psdone / psstep pulse counts (rising edges in `ps`)
+    def tdc_ocv(self, m, armed, launch, ref_s, win_end, take):
+        """A6 on-chip variation: the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
+        (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux (row 0xDF): -> the
+        index of the pair whose hold 0xDF shows (latched with it)"""
+        # Own CE per capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same clock) would be merged
+        # into one by synthesis; the 64 ring outputs are 64 different enables that are not constants, so the captures
+        # stay apart (once armed every CE is 1; before, a capture runs 1 clock in 64 and its result is not read). The
+        # pairs are spread by connectivity only, no placement pins; that the ring enables pull the pairs apart is a
+        # HYPOTHESIS, the post-route class count gate decides
+        ring = Signal(TDC_OCV_N, name="ut_ocv_ring", init=1)
+        m.d.ut_core += ring.eq(ring.rotate_left(1))
+        ocv_diff = Signal(TDC_OCV_N, name="ut_ocv_diff")
+        for k in range(TDC_OCV_N):
+            c = Signal(name="ut_ocv_cap_%d" % k, attrs={"keep": 1})
+            c_s = Signal(name="ut_ocv_cap_%d_s" % k)
+            ce = Signal(name="ut_ocv_ce_%d" % k)
+            m.d.comb += ce.eq(armed | ring[k])
+            with m.If(ce):
+                m.d.ut_core += c.eq(launch)
+            m.d.ut_core += c_s.eq(c)
+            m.d.comb += ocv_diff[k].eq(c_s ^ ref_s)
+        idx = Signal(6, name="ut_ocv_idx")
+        idx_hold = Signal(6, name="ut_ocv_idx_hold")
+        dwell = Signal(TDC_OCV_DWELL, name="ut_ocv_dwell")
+        sel = Signal(name="ut_ocv_sel")                                 # registered mux: the first capture of the
+        ocv_ones = Signal(16, name="ut_ocv_ones")                       # window after an index step is the old pair's
+        ocv_hold = Signal(16, name="ut_tdc_hold_ocv")                   # (1 of 32768)
+        m.d.ut_core += sel.eq(ocv_diff.bit_select(idx, 1))
+        with m.If(take):                                                # index latched with its hold
+            m.d.ut_core += [ocv_hold.eq(ocv_ones), idx_hold.eq(idx)]
+        with m.If(win_end):
+            m.d.ut_core += [ocv_ones.eq(sel),
+                            dwell.eq(dwell + 1)]
+            with m.If(dwell == 2 ** TDC_OCV_DWELL - 1):
+                m.d.ut_core += idx.eq(idx + 1)
+        with m.Else():
+            m.d.ut_core += ocv_ones.eq(ocv_ones + sel)
+        self.entries[ocv_hold.name] = ocv_hold                          # 0xDF
+        return idx_hold
+
+    def phase_step_counts(self, m):
+        """rows 0x9A / 0x9B: PLL0 dynamic phase shift, psdone / psstep pulse counts (rising edges in `ps`)"""
         for name, sig in (("psdone", self.psdone), ("psstep", self.psstep)):                 # 0x9A, 0x9B
             prev = Signal(name="ut_%s_q" % name)
             cnt = Signal(16, name="ut_n_%s" % name)
             m.d.ps += prev.eq(sig)
             with m.If(sig & ~prev):
                 m.d.ps += cnt.eq(cnt + 1)
-            m.d.ps += entry("ut_" + name).eq(cnt ^ (cnt >> 1))
+            m.d.ps += self.entry("ut_" + name).eq(cnt ^ (cnt >> 1))
 
-        # ---- BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
+    def bram_check(self, m):
+        """rows 0x9C..0x9F, BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back"""
         m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
                                            attrs={"ram_style": "block"})
         rp = read_port(mem, "ut_mem_read", domain="ut_10m")
@@ -286,23 +309,23 @@ class UnitTestBank(wiring.Component):
                 m.d.comb += [wp.addr.eq(RDW_ADDR), wp.data.eq(RDW_DATA), wp.en.eq(1)]
                 m.next = "RDW_Q"
             with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
-                m.d.ut_10m += entry("ut_bram_rdw").eq(rp.data)
+                m.d.ut_10m += self.entry("ut_bram_rdw").eq(rp.data)
                 m.next = "AFTER"
             with m.State("AFTER"):                                      # rp.data = the read issued in RDW_Q
-                m.d.ut_10m += [entry("ut_bram_after").eq(rp.data), done.eq(1)]
+                m.d.ut_10m += [self.entry("ut_bram_after").eq(rp.data), done.eq(1)]
                 m.next = "IDLE"
             with m.State("IDLE"):
                 pass
         # read without a clock: these four rows are constant once `done` is set (about 60 us after power-up)
-        m.d.comb += [entry("ut_bram_status").eq(Cat(done, mism != 0)), entry("ut_bram_mismatch").eq(mism)]
+        m.d.comb += [self.entry("ut_bram_status").eq(Cat(done, mism != 0)), self.entry("ut_bram_mismatch").eq(mism)]
 
-        # ---- EXMC: asynchronous read mux on the address pads, one case per built TEST_ROWS address
+    def read_mux(self, m):
+        """asynchronous read mux on the address pads, one case per built TEST_ROWS address"""
         rows = {a: n for a, (n, _) in regmap_v3.TEST_ROWS.items() if regmap_v3.has_row(a, self.kind)}
-        assert set(entries) == set(rows.values()), "unit test entries != TEST_ROWS of the %s image: %s" % (
-            self.kind, sorted(set(entries) ^ set(rows.values())))
+        assert set(self.entries) == set(rows.values()), "unit test entries != TEST_ROWS of the %s image: %s" % (
+            self.kind, sorted(set(self.entries) ^ set(rows.values())))
         m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)
         with m.Switch(self.addr):
             for a, name in sorted(rows.items()):
                 with m.Case(a):
-                    m.d.comb += self.d_out.eq(entries[name])
-        return m
+                    m.d.comb += self.d_out.eq(self.entries[name])
