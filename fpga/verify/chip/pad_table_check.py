@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Pad electrical gate (STOCK-CFG-OWN D8; build host, light; called by chip/pnr.sh per seed and toolchain/package/s7pkg.sh):
-the run's IOL electrical terms (pnr.sh / s7pkg.sh: <run>/decoded.json = the eg4_bitgen.py term list, read with
-prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball. Replaces the stock-copy stat gates (bitgen.log 'ELEC: ...', pins_pull_check.py,
-elec_probe_ok.py).
-Ball -> IOL site: toolchain/data/pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
+"""Pad electrical gate (build host, light; called by chip/pnr.sh per seed and by the packaging script s7pkg):
+the run's IOL electrical terms (pnr.sh / s7pkg: <run>/decoded.json = the eg4_bitgen term list, read with
+prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball. Replaces the stock-copy stat gates (bitgen.log 'ELEC: ...', pins_pull_check,
+elec_probe_ok; both removed).
+Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
-Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen.py keeps the cell's PULLMODE
-term (bitgen_pads_test.py case 2). A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
+Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
+term (case 2 of bitgen_pads_test). A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
 expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
---probe (unit-test images: pnr.sh HDS_REDUCED=1, s7pkg.sh PKG_NOMODE_PROBE=1): fpga/hds307s/probe.py probe_pins() balls
+--probe (unit-test images: pnr.sh HDS_REDUCED=1, s7pkg PKG_NOMODE_PROBE=1): fpga/hds307s/probe.py probe_pins() balls
 too, as pins_elec.py writes them (MODE IN, IOTYPE, PULLMODE); their sites (not in pins.csv) from the TD pad table
 (--db, default = arch.txt of the prjeagle chip db = chip/flow_build.sh $DB_DIR/arch.txt; prjeagle.padtable load_pads, package prjeagle.chipfacts.PACKAGE).
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(ROOT, "fpga"))
 sys.path.insert(0, os.path.join(ROOT, "toolchain"))
 import prjeagle_env  # noqa: E402
 from hds307s.pins import PAD_KEYS, UNSET, pad_table  # noqa: E402
-sys.path.insert(0, prjeagle_env.check())      # TF-D17: the pinned prjeagle (REFUSES at another commit)
+sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES at another commit)
 from prjeagle.padtable import SIDE_XY, io_settings, load_pads  # noqa: E402
 
 DB = os.path.join(prjeagle_env.db_dir(), "arch.txt")      # the pad table = the "architecture" table of the prjeagle chip db
@@ -47,7 +47,7 @@ def pad_site(pad):
 
 
 def ball_sites(db=None):
-    """(ball -> (x, y, iol), net -> ball) from toolchain/data/pins.csv; db: + every ball of the TD pad table (pins.csv
+    """(ball -> (x, y, iol), net -> ball) from pins.csv; db: + every ball of the TD pad table (pins.csv
     rows win; a differing site FAILS loudly)."""
     site, net_ball = {}, {}
     for r in csv.DictReader(open(os.path.join(ROOT, "toolchain/data/pins.csv"))):

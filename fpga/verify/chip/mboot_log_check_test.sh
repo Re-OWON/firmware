@@ -1,5 +1,5 @@
 #!/bin/bash
-# Crafted-log test of mboot_log_check.sh (RELOAD-B review D5). The line shapes are the EG_LOGIC_MBOOT model's $display
+# Crafted-log test of mboot_log_check.sh. The line shapes are the EG_LOGIC_MBOOT model's $display
 # formats in toolchain/sim/eg4_prims.v ("MBOOT: rebootn fell at %0t -> reload from 0x%02x0000 (%0d)" and
 # "MBOOT: WARNING rebootn=%b at %0t without a preceding 1"); the surrounding tb lines are tb_chip.v's INFO / RESULT.
 # Usage: bash fpga/verify/chip/mboot_log_check_test.sh   (cwd anywhere; tmp dir via mktemp)

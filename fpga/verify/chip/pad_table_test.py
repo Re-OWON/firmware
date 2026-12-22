@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Host test of the own pad table (STOCK-CFG-OWN D3 + D4; light, no stock input, cwd = hds307s/).
-D3: fpga/hds307s/pins.py pad_table() = toolchain/data/pins.csv mode / iotype / drive per net (113 nets, UNSET = empty
+"""Host test of the own pad table (parts D3 and D4; light, no stock input, cwd = hds307s/).
+D3: fpga/hds307s/pins.py pad_table() = pins.csv mode / iotype / drive per net (113 nets, UNSET = empty
     cell); every row has all PAD_KEYS; fpga/verify/chip/pad_clk.txt = pins.py pad_clk_text().
 D4: pins_elec.py --from-csv (pin file from pins.csv as chip/flow_build.sh makes it), product and HDS_REDUCED=1, vs the recorded
     outputs of the stock-copy code (pins_elec_ref/product.txt, reduced.txt; pins_elec.py at 42d05b934): every line equal
@@ -73,7 +73,7 @@ def check_pins_elec(table):
                 bad.append("%s: line %r -> %r (not a PULLMODE=PULLUP on IN/BI)" % (ref, a, b))
         print("D4 %s: %d lines differ, all IN/BI + PULLMODE=PULLUP: %s" % (ref, len(diff), " ".join(diff)))
         nio = sum(1 for t in table.values() if t["MODE"] in ("IN", "BI"))
-        if len(diff) != nio:   # recorded before the EXMC-FACADE D10 strobe pulls: every IN / BI line gains PULLUP
+        if len(diff) != nio:   # the recorded reference predates the pull-ups on the IN / BI pads: every IN / BI line gains PULLUP
             bad.append("%s: %d PULLUP lines, want %d (every IN/BI net)" % (ref, len(diff), nio))
         if any("SRMODE" in x for x in new):
             bad.append("%s: SRMODE in the pin file" % ref)

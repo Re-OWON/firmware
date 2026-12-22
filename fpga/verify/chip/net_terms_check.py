@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream (NET-TERMS = review 2026-12-22-fork-rebase-d11-fable D5 + D6;
-build host, light; called by chip/pnr.sh per seed; replaces the BRAM-only gate of NI10-BRAMTERM (review 2026-12-21 D8), whose terms and 4 damage cases are part (a) here).
-Why: eg4_bitgen.py silently drops a PROPERTY the bit database does not know (comment at the PLL_DB_NAMES line): a cell parameter
-the synthesis asked for can vanish between synth.json and decoded.json with no other gate noticing (NI10: an OUTREG block RAM
-without register bit reads one clock early). And RULES F-OPEN1: unused block RAM / multiplier / pad inputs stay open, never tied
+"""Cell parameters and ties between synthesis and bitstream (build host, light; called by chip/pnr.sh per seed; replaces the earlier BRAM-only gate, whose terms and 4 damage cases are part (a) here).
+Why: eg4_bitgen silently drops a PROPERTY the bit database does not know (comment at the PLL_DB_NAMES line): a cell parameter
+the synthesis asked for can vanish between synth.json and decoded.json with no other gate noticing (an OUTREG block RAM
+without register bit reads one clock early). And unused block RAM / multiplier / pad inputs stay open, never tied
 to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebuilt image).
 
 (a) PARAMETERS. Cells: EG_PHY_BRAM, EG_PHY_FIFO, EG_PHY_BRAM32K, EG_PHY_MULT18, EG_PHY_PLL (parameters from routed.json, which
@@ -252,10 +251,10 @@ def check(synth, routed, decoded, quiet=False):
 
 # ---------------------------------------------------------------- selftest
 def fixture():
-    """Undamaged data. Block RAM / 32K part: the real ni10 slice (preflash tiles/decoded.json: 8 emb_32k + 3 emb_slice tiles,
+    """Undamaged data. Block RAM / 32K part: the real slice of an image decode (preflash tiles/decoded.json: 8 emb_32k + 3 emb_slice tiles,
     REGMODE/OCE terms only) with one cell per decoded EMB<n> / EMB32K<n> block, in the yosys json shape of
     fpga/build/pnr/runs/s7pnr_s1/synth.json. Pad, PLL, multiplier, GND_DRV part: values recorded from
-    work/net-terms/s9 (decoded.json tiles iol4_b_x30y0 IOL0 and pll_m_x0y71, the MULT18_3 terms of 5/5 MULT18 blocks;
+    a real run (decoded.json tiles iol4_b_x30y0 IOL0 and pll_m_x0y71, the MULT18_3 terms of 5/5 MULT18 blocks;
     routed.json cells dac_d9, u_clocks.pll3, u_core.gen.source.mul_source, $PACKER_GND_DRV, GND net 61754)."""
     G = 61754
     ref = json.load(open(os.path.join(HERE, "net_terms_ref/ni10_emb_slice.json")))
@@ -314,7 +313,7 @@ def selftest():
         return next(c for c in netlist["modules"]["top"]["cells"].values() if pred(c))
 
     case("undamaged: ni10 block RAM slice + pad + PLL + multiplier + GND_DRV", (synth, routed, dec), True)
-    # the 4 damage cases of the former NI10-BRAMTERM gate
+    # the 4 damage cases of the former BRAM-only gate
     for pat, label in (("REGMODE_B,OUTREG", "one REGMODE_B=OUTREG term removed"), ("OCEBMUX,1", "one OCEBMUX=1 term removed")):
         def rm(sy, ro, de, pat=pat):
             t = next((t, tile) for tile in de.values() for t in tile["terms"] if t.endswith(pat + ")"))
