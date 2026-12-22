@@ -14,7 +14,6 @@
 //! the header values, '?' for a missing measurement, and the decimals: 2 as stock, more when one ADC code is below
 //! 0.01 V (5 mV/div = 0.2 mV per code -> 4), so the rows keep the trace resolution.
 
-use crate::WriteRegs;
 use core::fmt::{self, Write};
 
 /// Stock header labels (0x08048268, in this order).
@@ -298,15 +297,21 @@ impl Write for RowBuf {
 /// clusters), so a cluster costs the same at every file offset. Text = `Csv::write` of the record's rows (same header,
 /// `Csv::row` rows, index from 0); the header's 'Time interval' = one row's time (`record_interval_ps`).
 /// Bus protocol: `take` = take::record_window(depth) + one CMD_TAKE (window::take_record: a hold with no record
-/// takes nothing); `ready` (READY of the take; TAKE_LEN / TAKE_SHORT give the written part, `record_part`); `count`
-/// reads [0, hi) (the samples before `lo` popped and dropped) and ends with take::part_window(lo, hi - lo) + one
-/// CMD_REWINDOW; `ready` again; `fill` reads the rows; `end` = the one CMD_RELEASE (only while claimed) and the display
-/// window written back. At most PASS_POPS pops per `count` call and per `fill` of one 4096-byte cluster: a row is >= 8
-/// bytes (<= 512 rows), and with PEAK pairs (2 pops a row) only rows 0-9 are that short (worst case 820 pops; test
-/// `record_fill_pops_per_cluster`).
+/// takes nothing); `ready` (READY of the take; the taken record's rows give the written part, `record_part`; a record
+/// without a trigger gets its window placed again first, take::placed_part); `count` reads [0, hi) (the samples before
+/// `lo` read and dropped) and ends with take::part_window(lo, hi - lo) + one CMD_REWINDOW; `ready` again; `fill` reads
+/// the rows; `end` = the one CMD_RELEASE (only while claimed). A FIFO word holds one sample of each channel, in SINGLE
+/// two samples of the one channel (`sample`). At most PASS_POPS samples (so at most as many pops) per `count` call and
+/// per `fill` of one 4096-byte cluster: a row is >= 8 bytes (<= 512 rows), and with PEAK pairs (2 samples a row) only
+/// rows 0-9 are that short (worst case 820 samples; test `record_fill_pops_per_cluster`).
 #[derive(Clone, Copy)]
 pub struct RecordExport {
-    lane: crate::regs::Fifo,
+    /// The exported channel.
+    ch: usize,
+    /// Where the FPGA places the windows of this export (`Place`; changed by a record without a trigger).
+    at: crate::window::Place,
+    /// SINGLE: the second sample of the last word popped, not read yet.
+    second: Option<i8>,
     /// PEAK record: (min, max) pairs, one row per pair = their mean.
     pairs: bool,
     roll: bool,
@@ -318,7 +323,7 @@ pub struct RecordExport {
     rows: u32,
     /// Next row of the current read (count: rows sized; fill: rows formatted).
     row: u32,
-    /// Pops of read 1 still to drop (the samples before `lo`).
+    /// Samples of read 1 still to drop (the samples before `lo`).
     skip: u32,
     /// File bytes: read 1 = sized so far, read 2 = handed out by `fill`.
     bytes: u32,
@@ -349,13 +354,13 @@ pub fn record_interval_ps(acq: &crate::acq::Acq) -> u64 {
     (crate::window::FS * pops_per_row(acq.peak_active()) as i128 / acq.rate_milli_sps().max(1) as i128) as u64
 }
 
-/// Record samples (FIFO pops) of one whole-record export row: a PEAK (min, max) pair (`pairs`) = 2, else 1.
+/// Record samples of one whole-record export row: a PEAK (min, max) pair (`pairs`) = 2, else 1.
 #[inline(always)]
 pub const fn pops_per_row(pairs: bool) -> u32 {
     if pairs { 2 } else { 1 }
 }
 
-/// The written samples [lo, hi) of a taken record: `part` = its written part at READY (`take::read_part`,
+/// The written samples [lo, hi) of a taken record: `part` = its written part at READY (`take::placed_part`,
 /// `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a deep record cut by a stop request =
 /// `window::cut_samples` clamped to the record, the rules of take::Plan::set_roll_take_len / set_cut; every other
 /// record = all of it). PEAK: whole pairs (record sample 0 starts a (min, max) pair, docs/35-readout.md:20).
@@ -375,7 +380,9 @@ impl RecordExport {
     /// `record_interval_ps`, `ch` = this `ch`).
     pub fn new(acq: &crate::acq::Acq, roll: bool, ch: usize) -> RecordExport {
         RecordExport {
-            lane: crate::window::lane_fifo(ch),
+            ch: ch & 1,
+            at: crate::window::Place::of(acq, roll),
+            second: None,
             pairs: acq.peak_active(),
             roll,
             acq: *acq,
@@ -404,16 +411,17 @@ impl RecordExport {
         self.claimed
     }
 
-    /// Whole-record PASS window + CMD_TAKE (window::take_record, `scan` = the setup's SCAN row): false = no record
-    /// held, nothing taken (the caller ends with `end`: the display window back).
+    /// Whole-record PASS window + CMD_TAKE (window::take_record, `roll` = the setup's ROLL row): false = no record
+    /// held, nothing taken.
     #[inline(never)]
-    pub fn take<B: crate::Bus>(&mut self, bus: &mut B, scan: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
-        crate::take::record_window(self.acq.depth.samples()).write(bus);
-        self.claimed = crate::window::take_record(bus, scan, claim);
+    pub fn take<B: crate::Bus>(&mut self, bus: &mut B, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+        crate::window::write(bus, &crate::take::record_window(self.acq.depth.samples()), self.at);
+        self.claimed = crate::window::take_record(bus, roll, claim);
         self.claimed
     }
 
-    /// READY of the take (the first time: TAKE_LEN / TAKE_SHORT -> the rows) or of the re-window; true once there.
+    /// READY of the take (the first time: the taken record -> the rows) or of the re-window; true once there. A record
+    /// without a trigger needs one READY more: its window is placed again from the end of the record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ready<B: crate::Bus>(&mut self, bus: &mut B, csv: &Csv) -> bool {
@@ -424,7 +432,11 @@ impl RecordExport {
             return false;
         }
         if self.phase == Phase::Taken {
-            let (lo, hi) = record_part(&self.acq, crate::take::read_part(bus, &self.acq, self.roll));
+            let window = crate::take::record_window(self.acq.depth.samples());
+            let Some(part) = crate::take::placed_part(bus, &self.acq, self.roll, &window, &mut self.at) else {
+                return false;
+            };
+            let (lo, hi) = record_part(&self.acq, part);
             let rows = (hi - lo) / pops_per_row(self.pairs);
             // no row: no read at all (the file = the header)
             (self.lo, self.hi, self.rows, self.skip) = (lo, hi, rows, if rows == 0 { 0 } else { lo });
@@ -437,14 +449,29 @@ impl RecordExport {
         true
     }
 
-    /// One row code: one pop; a PEAK pair = the mean of its two pops (rounded half up, the ZIP row rule of csv_io).
+    /// The next sample of the exported channel: its byte of a FIFO word {CH2, CH1}; in SINGLE a word holds two samples
+    /// of the one channel, the low byte first.
+    #[inline(always)]
+    fn sample<B: crate::Bus>(&mut self, bus: &mut B) -> i8 {
+        if let Some(second) = self.second.take() {
+            return second;
+        }
+        let [low, high] = bus.pop(crate::regs::RECORD_FIFO).to_le_bytes().map(|b| b as i8);
+        if self.at.single {
+            self.second = Some(high);
+            return low;
+        }
+        [low, high][self.ch]
+    }
+
+    /// One row code: one sample; a PEAK pair = the mean of its two samples (rounded half up, the ZIP row rule of csv_io).
     #[inline(always)]
     fn code<B: crate::Bus>(&mut self, bus: &mut B) -> i8 {
-        let a = crate::meas_stream::code(bus.pop(self.lane)); // sign-extended 8 -> 16 (0x5E / 0x5F)
+        let a = self.sample(bus);
         if !self.pairs {
             return a;
         }
-        let b = crate::meas_stream::code(bus.pop(self.lane));
+        let b = self.sample(bus);
         (a as i16 + b as i16 + 1).div_euclid(2) as i8
     }
 
@@ -457,7 +484,7 @@ impl RecordExport {
         self.row += 1;
     }
 
-    /// Read 1, one pass (<= PASS_POPS pops): Some(file bytes) once every row is sized; the re-window of the written
+    /// Read 1, one pass (<= PASS_POPS samples): Some(file bytes) once every row is sized; the re-window of the written
     /// part is then out (none for a record with no row: `fill` gives the header alone).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -466,16 +493,16 @@ impl RecordExport {
             return None;
         }
         let per_row = pops_per_row(self.pairs);
-        let mut pops = 0;
-        while self.skip > 0 && pops < PASS_POPS {
-            let _ = bus.pop(self.lane);
-            (self.skip, pops) = (self.skip - 1, pops + 1);
+        let mut read = 0;
+        while self.skip > 0 && read < PASS_POPS {
+            let _ = self.sample(bus);
+            (self.skip, read) = (self.skip - 1, read + 1);
         }
-        while self.skip == 0 && self.row < self.rows && pops + per_row <= PASS_POPS {
+        while self.skip == 0 && self.row < self.rows && read + per_row <= PASS_POPS {
             let code = self.code(bus);
             self.format(csv, code);
             self.bytes += self.carry.n as u32;
-            pops += per_row;
+            read += per_row;
         }
         if self.skip > 0 || self.row < self.rows {
             return None;
@@ -485,8 +512,9 @@ impl RecordExport {
         if self.rows == 0 {
             self.phase = Phase::Write;
         } else {
-            crate::take::part_window(self.lo, self.hi - self.lo).write(bus);
+            crate::window::write(bus, &crate::take::part_window(self.lo, self.hi - self.lo), self.at);
             crate::window::rewindow(bus);
+            self.second = None; // the re-window empties the FIFO: the sample left over belongs to read 1
             self.phase = Phase::Rewound;
         }
         Some(len)
@@ -514,17 +542,14 @@ impl RecordExport {
         n
     }
 
-    /// End of the export on every exit: CMD_RELEASE once (while claimed), then `display` (the display window the fw
-    /// writes for the shown setup, start::display_window) written back.
+    /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own window, so there is
+    /// none to write back.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn end<B: crate::Bus>(&mut self, bus: &mut B, display: Option<&crate::window::Window>) {
+    pub fn end<B: crate::Bus>(&mut self, bus: &mut B) {
         if self.claimed {
             crate::window::release(bus);
             self.claimed = false;
-        }
-        if let Some(w) = display {
-            w.write(bus);
         }
     }
 }

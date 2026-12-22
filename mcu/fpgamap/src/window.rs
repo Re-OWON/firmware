@@ -1,7 +1,6 @@
 //! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported here).
 pub use scope_core::window::*;
 
-use crate::WriteRegs;
 use crate::{regs, Bus};
 
 /// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog): `take`
