@@ -14,13 +14,13 @@
 `include "ref_n.vh"
 module tb_trigger_ref;
   parameter LONG = 1;   // 0: without the last vectors of ~200k clocks each (item-4 D4: pulse T = 65535 .. 65537), REF_SHORT_CLOCKS
-  reg clk = 0, rst = 0, arm = 0;
+  reg clk = 0, rst = 0, arm = 0, restart = 0;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
   reg [7:0] tb_time = 0;
   always @(posedge clk) tb_time <= tb_time + 1'b1;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .trig__forced(forced),
               .status(status));
   always #4 clk = ~clk;
@@ -33,6 +33,7 @@ module tb_trigger_ref;
   task drive(input integer k);
     begin
       w = C[k];
+      restart = w[19];   // a vector start = a write to a trigger row
       if (w[19]) begin
         sv = S[w[39:24]];
         `F_TRIG_TYPE = sv[3:0]; `F_TRIG_TIME = sv[35:4]; `F_TRIG_HOLDOFF = sv[67:36];

@@ -17,7 +17,11 @@ module tb_trigger;
   wire [15:0] trig_wait = status[15:0] >> 2;
   reg [7:0] tb_time = 0;   // shared timebase (Top.timebase): free-running since power-up
   always @(posedge clk) tb_time <= rst ? 8'd0 : tb_time + 1'b1;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings),
+  // the first clock of new settings, as the facade gives it
+  reg [`SETTINGS_W-1:0] settings_before = 0;
+  always @(posedge clk) settings_before <= settings;
+  wire restart = settings !== settings_before;
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .trig__forced(forced),
               .status(status));
   always #4 clk = ~clk;
@@ -255,7 +259,7 @@ module tb_trigger;
       $display("INFO D4 auto qualified k %0d events %0d forced %0d", k, evcount, nforced);
       if (evcount != 8 || nforced != (k ? 0 : 8)) begin bad = bad + 1; $display("BAD D4 auto qualified k %0d", k); end else ok = ok + 1;
     end
-    // relative levels: type 0 wraps at 8 bits (stock), types 1-5 saturate (S4-4 D4). Constant lanes 120 / -120 give
+    // relative levels saturate for every type. Constant lanes 120 / -120 give
     // means 120 / -120 (period 2^8 in the tb build).
     @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 1; `F_TRIG_TIME = 0; single = 0;
     `F_TRIG_HI_CH1 = 100; `F_TRIG_LO_CH1 = 90; `F_TRIG_HI_CH2 = -100; `F_TRIG_LO_CH2 = -110;
@@ -264,8 +268,8 @@ module tb_trigger;
     for (k = 0; k < 4; k = k + 1) begin
       @(negedge clk); `F_TRIG_SOURCE = k & 1; `F_TRIG_TYPE = (k & 2) ? 5 : 0;
       case (k)
-        0: begin probe(-128, -37, -36, -45, -36, -46, -36); i = 7'b1000100; end   // edge: 220 / 210 wrap to -36 / -46
-        1: begin probe(-128, 35, 36, 27, 36, 26, 36); i = 7'b1000100; end         // edge: -220 / -230 wrap to 36 / 26
+        0: begin probe(-128, -37, -36, 126, 127, 126, 127); i = 7'b1010000; end   // edge: 220 / 210, both 127
+        1: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // edge: -220 / -230, both -128: always high
         2: begin probe(-128, -41, -36, -41, 127, 126, 127); i = 0; end            // window: both 127, no band (wrapped: -36 / -46)
         default: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // window: both -128, no band
       endcase

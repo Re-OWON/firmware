@@ -14,7 +14,7 @@
 # from the one constant LATENCY below: a trigger with another latency needs only that number changed (for tb_trigger.v
 # too, through ref_n.vh). The MCU file TXT has a fixed format (event clock = beat + TXT_EV) and does not follow it.
 # Settings are changed only at a vector start with arm low; each vector starts with flat / high / low samples so every
-# counter of the RTL restarts under the new settings (the RTL limits settle within 3 clocks).
+# counter of the RTL restarts under the new settings; restart_rows() writes settings next to an edge with arm high.
 import os
 import random
 import sys
@@ -24,9 +24,11 @@ from signs import s8                                     # noqa: E402  (fpga/ver
 
 SEED = 0x5440
 RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold (S4-4 runt-neg D3)
-LATENCY = 4                 # clocks from a sample at the trigger's input to its event at the output (Trigger.LATENCY)
+LATENCY = 6                 # clocks from a sample at the trigger's input to its event at the output (Trigger.LATENCY)
 EV = LATENCY - 1            # clock entry of the event - clock entry of its sample
-SER_LATE = 2                # serial trigger: the reported position is this many beats after the frame's last sample
+SETTLE = 2                  # a settings write acts from the beat that enters this many clocks after it (Trigger.SETTLE)
+SER_LAG = 2                 # the serial engine looks at beat b in clock entry b + SER_LAG (no effect on the position)
+SER_T_MAX = (1 << 20) - 1   # the longest bit time of the serial engine; a longer one counts as this
 FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
 TXT_EV = 3                  # the same as EV in the MCU file, part of its format
 NEVER = -(1 << 40)          # "no change yet": elapsed time beyond any 32-bit limit
@@ -37,13 +39,14 @@ class Model:
 
     def __init__(self, depth=RUNT_DEPTH, tmo_level=True, win_depth=RUNT_DEPTH, cfg_fresh=True, ev=EV):
         self.ev = ev
-        # TODO row TRIG-TIMER-STATE: a timed end measured from a start in an earlier beat, and a due timeout, count only
-        # if that start (the type's timer restart) lies at least 2 beats after the last change of the timed setting
-        # (type class, '<' of types 1 / 4, slope, limit; the RTL limit register settles there) or in this beat
-        # (elapsed 0); power-up has no start. False = the stale timer state before it, for the directed proof.
+        # a write to a trigger row restarts the qualifier: a timed end and a due timeout count only if their start lies
+        # at or after the first beat of the new settings. False = the stale timer state, for the directed proof
         self.cfg_fresh = cfg_fresh
-        self.cfg = None                 # timed-setting key of the last beat
-        self.chg = -2                   # beat of the last timed-setting change
+        self.chg = 0                    # first beat of the settings of the last write
+        self.last_s = None              # the settings of the last clock entry; another object = a write
+        # settings of the clock entries; before the first one no type is set
+        self.entries = [dict(type=-1, cond=0, time=0, holdoff=0, hi1=0, lo1=0, hi2=0, lo2=0, source=0, slope=0)] * SETTLE
+        self.writes = []                # clock entries of the writes
         self.depth = depth              # runt depth in codes (0 = the rule before S4-4 runt-neg D2, for the dither proof)
         # window inside state: set by a mid sample at least win_depth codes inside the band, cleared by a high / low
         # sample (item-4 D1); 0 = hysteresis removed (set by any mid sample), for the directed window dither proof
@@ -64,7 +67,6 @@ class Model:
         self.t = 0
         self.ser = SerModel()           # type 6 engine (S4-8 D7)
         self.ser_in = []                # per beat: the engine inputs (d_lvl, d_start, d_chg, c_lvl, single)
-        self.ser_key = []               # per clock entry: the settings whose change drops a running frame
         self.ser_hits = []              # engine beats of the hits (the beat of the last sample)
 
     @staticmethod
@@ -80,12 +82,9 @@ class Model:
         act, idl = ("L", "H") if fall else ("H", "L")
         lt = cond_lt if ty in (1, 4) else 0
         lim_t = 1 if ty == 3 else T            # runt: mid time > 1 clock (>= 2)
-        key = (ty, lt, fall, 0 if ty == 3 else T)
-        if key != self.cfg:
-            self.cfg, self.chg = key, b
 
         def fresh(last):
-            return not self.cfg_fresh or last == b or (last != NEVER and last >= self.chg + 2)
+            return not self.cfg_fresh or last == b or (last != NEVER and last >= self.chg)
 
         def ok(e):
             return e < lim_t if lt else e > lim_t
@@ -162,13 +161,18 @@ class Model:
         xc = s8(e["la"] if src else e["lb"])
         self.ser.c_above = 1 if xc >= s8(hic) else (self.ser.c_above if xc > s8(loc) else 0)
         self.ser_in.append((st_p, ds, dc, self.ser.c_above, e["single"]))
-        ty = s["type"] & 7
-        self.ser_key.append((ty, s["slope"], s["cond"] if ty in (1, 4) else 0, s["time"], s.get("ser_pattern", 0),
-                             s.get("ser_mask", 0), s.get("ser_cfg", 0), s.get("ser_cfg2", 0)))
 
     def step(self, e, s):
         """one clock entry e = dict(la, lb, single, arm, force); returns (ev, lane, forced)"""
         t = self.t
+        written = s                                   # the serial rows and the holdoff: read later in the pipeline
+        if s is not self.last_s:
+            self.last_s = s
+            self.writes.append(t)
+        self.entries.append(s)
+        s = self.entries.pop(0)                       # all other settings: of the clock entry SETTLE clocks ago
+        if self.writes and t == self.writes[-1] + SETTLE:
+            self.chg = t
         src = s["source"]
         if e["single"]:
             xs = (e["la"], e["lb"])
@@ -178,9 +182,11 @@ class Model:
         s = dict(s, hi=s["hi2"] if src else s["hi1"], lo=s["lo2"] if src else s["lo1"])
         self.q.append(self.beat(t, xs, s))
         self.ser_input(e, s)
-        if t >= SER_LATE and self.ser.step(*self.ser_in[t - SER_LATE], s, self.ser_key[t] != self.ser_key[t - 1]):
-            self.ser_hits.append(t - SER_LATE)
-            self.q[t] = (True, 0, None)          # reported as beat t = the last sample's beat + SER_LATE
+        # a write stops the serial engine from the write to the first beat of the new settings
+        stopped = any(0 <= t - w <= SETTLE + 1 for w in self.writes[-4:])
+        if t >= SER_LAG and self.ser.step(*self.ser_in[t - SER_LAG], written, stopped):
+            self.ser_hits.append(t - SER_LAG)
+            self.q[t - SER_LAG] = (True, 0, None)     # the beat of the last sample
         qv, ql, qstay = self.q[t - self.ev] if t >= self.ev else (False, 1, None)
         arm = e["arm"]
         arm_rise = arm and not self.arm_q
@@ -192,13 +198,15 @@ class Model:
             self.fired = 1
             out = (1, int(real and ql), int(not real))
             if real:
-                self.last_real = (t, s["holdoff"])
+                self.last_real = (t, written["holdoff"])
             if real and qstay is not None and self.tmo_level:
-                # the timeout of this idle stay is delivered: its later beats (already qualified here) no longer qualify
+                # the timeout of this idle stay is delivered: its later beats no longer qualify. The trigger knows it
+                # one clock after the event, so a next stay that is due within those clocks is lost with it
+                stays = {self.q[j][2] for j in range(t - self.ev, t)} - {None}
                 for j in range(t - self.ev + 1, t + 1):
-                    if self.q[j][2] == qstay:
+                    if self.q[j][2] in stays:
                         self.q[j] = (False, 1, None)
-                if self.last_ec == qstay:
+                if self.last_ec in stays:
                     self.pend = 0
         elif arm_rise:
             self.fired = 0
@@ -209,9 +217,8 @@ class Model:
 
 class SerModel:
     """the type 6 engine (fpga/hds307s/trigser.py, docs/33 §2.2), counter-exact: per beat b it takes that beat's
-    inputs and the settings of clock entry b + 2 (the clock in which the RTL's registered inputs meet its row copies
-    and trig_time / type registers); a settings change between entries b + 1 and b + 2 drops the running frame and a
-    last sample of beat b. step() returns the hit of beat b (it reaches `edge` together with beat b + 2)."""
+    inputs and the rows of clock entry b + SER_LAG; chg = a write stops the engine: no frame, no hit.
+    step() returns the hit of beat b."""
 
     def __init__(self):
         self.above = self.c_above = 0   # hysteresis states (data, clock channel), power-up low
@@ -222,7 +229,7 @@ class SerModel:
         self.run_bit, self.run_cnt, self.stuff_next, self.paused, self.seg_left = 0, 0, 0, 0, 0
 
     def step(self, dl, ds, dc, cl, sg, s, chg):
-        T = s["time"]
+        T = min(s["time"], SER_T_MAX)
         pat, msk, cfg = s.get("ser_pattern", 0), s.get("ser_mask", 0), s.get("ser_cfg", 0)
         cfg2 = s.get("ser_cfg2", 0)
         t_step, t_half = T - 2, (T >> 1) - 2
@@ -976,7 +983,8 @@ def directed_check(vecs):
 # The expected beats and lanes below are written down from the stimulus, never taken from Model. main() stops when the
 # model gives anything else, and the testbench compares the RTL with the same events. A mismatch prints
 # "BAD group <number>" besides the "BAD ref type" line.
-G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX = range(1, 13)
+G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
+    G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG = range(1, 17)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
@@ -1070,6 +1078,38 @@ def literal_rows():
     for H, gap in ((0, 2), (1, 2), (2, 3), (3, 4), (17, 18), (300, 301), (5000, 5001)):
         literal(out, G_HOLDOFF, "holdoff %d" % H, runs(((I, I), 8), ((I, A), 3 * gap + 1), ((I, I), 1)),
                 [(8 + n * gap, 1) for n in range(4)], single=1, holdoff=H, quiet=H)
+    return out
+
+
+def restart_rows():
+    """a write in clock 0 of the second vector of each pair, all its settings act from beat SETTLE = 2 on. An edge at beat
+    k = 0 .. 3 = two and one beats before that beat, at it, and one after it"""
+    out = []
+    base = dict(type=0, cond=0, time=0, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
+
+    def pair(group, label, before, settings, body, events, other=-60):
+        literal(out, group, label + ": before", runs((before, 20)), [], arm_low=range(40), **dict(settings[0]))
+        s = dict(base, **settings[1])
+        clocks = [dict(la=other if s["source"] else v, lb=v if s["source"] else other, single=0, arm=1, force=0) for v in body]
+        out.append((s, clocks + [dict(clocks[-1], arm=0)] * 8, group, label, [(b, 0, 0) for b in events]))
+
+    L, H = -60, 60
+    for k in range(4):
+        new = k >= SETTLE
+        # the same values are written again: only a pulse / an idle stay / a frame that starts after the write counts
+        t10 = dict(type=1, time=10)
+        pair(G_RESTART, "restart, pulse starts at %d" % k, L, (t10, t10), runs((L, k), (H, 20), (L, 12)), [k + 20] * new)
+        t10 = dict(type=2, time=10)
+        pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [k + 11] * new)
+        ser = dict(type=6, time=8, slope=1, ser_pattern=0, ser_mask=1, ser_cfg=0, ser_cfg2=0)
+        pair(G_RESTART_SER, "restart, serial frame starts at %d" % k, H, (ser, ser), runs((H, k), (L, 24)), [k + 4] * new)
+        # each setting changes at the same beat
+        pair(G_APPLY, "slope written, falling edge at %d" % k, H, ({}, dict(slope=1)), runs((H, k), (L, 16)), [k] * new)
+        pair(G_APPLY, "level raised, peak at %d" % k, L, ({}, dict(hi1=50)), runs((L, k), (30, 1), (L, 16)), [k] * (not new))
+        pair(G_APPLY, "source written, CH2 peak at %d" % k, L, ({}, dict(source=1)), runs((L, k), (H, 1), (L, 16)), [k] * new)
+    # a bit time of 2^20 clocks counts as 2^20 - 1: no sample comes soon after the start
+    long_bit = dict(type=6, time=1 << 20, slope=1, ser_pattern=0, ser_mask=1, ser_cfg=0, ser_cfg2=0)
+    pair(G_SER_LONG, "serial, bit time 2^20", H, (long_bit, long_bit), runs((H, 10), (L, 200)), [])
     return out
 
 
@@ -1182,16 +1222,16 @@ def main():
     dfails += cfails
     # replay order: (settings, clock entries, check group, label, expected events or None). The serial vectors start from
     # a fresh model (the testbench: one rst clock before REF_SER_START); LONG = 0 skips the LONG vectors before them
-    plan = [(s, c, 0, "", None) for s, c in base[:first_long]] + literal_rows()
+    plan = [(s, c, 0, "", None) for s, c in base[:first_long]] + literal_rows() + restart_rows()
     short_clocks = sum(len(v[1]) for v in plan)
     plan += [(s, c, 0, "", None) for s, c in base[first_long:]]
     nser = len(plan)
     serv = [(0, lab, s, c, h) for lab, s, c, h in ser_vectors()] + ser_rows()
     for group, lab, s, clocks, hits in serv:
         for b in hits:                                    # arm low for one clock after each expected event
-            if b + SER_LATE + EV + 1 < len(clocks):
-                clocks[b + SER_LATE + EV + 1]["arm"] = 0
-        plan.append((s, clocks, group, "ser " + lab, [(b + SER_LATE, 0, 0) for b in hits]))
+            if b + EV + 1 < len(clocks):
+                clocks[b + EV + 1]["arm"] = 0
+        plan.append((s, clocks, group, "ser " + lab, [(b, 0, 0) for b in hits]))
     plan += literal_last()
     m = Model()
     ser_start, clk_hex, set_hex, stats, group_events, total = None, [], [], {}, {}, 0
