@@ -83,7 +83,7 @@ top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "fec
 # block facade without its reset
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade takes a bus write before the release
 # write path of the facade (strobe filter, sample clock, write strobe) without reset: a write before the release is taken
-facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **{**k, "reset_less": True})):	product	reset: settings read 0 after the release
+facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **{**k, "reset_less": True}, src_loc_at=1)):	product	reset: settings read 0 after the release
 # block xy without its reset
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "xy" else ResetInserter({"core": ~released})(blk)	product	reset: xy changes before the release
 # timebase without its reset
