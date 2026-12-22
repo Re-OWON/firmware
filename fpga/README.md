@@ -26,6 +26,7 @@ pad domains.
 |---|---|---|---|
 | `iface.py` | shared signatures (streams, ports, records), register helpers `settings_layout` / `status_layout` / `pack_words` | docs/31 | (all blocks) |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
+| `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
 | `recorder.py` | record slots in the sample store (ring, pre/post trigger, deep mode, roll), take/release for the readers | docs/34 | `fpga/verify/recorder/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/34 | (recorder, readout) |

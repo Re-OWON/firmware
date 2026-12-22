@@ -551,9 +551,9 @@ mod invert_tests {
     const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
 
     /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes (fpgamap::fe
-    /// WriteFe::write: masks below) = fpga/hds307s/frontend.py sample_path: offset + v3 clamp (:47-51), signed 12-bit
-    /// gain x clamped in the signed MULT18 (:53-55), product bits 18:10 (:66), saturation to 8 bits (:63, :67), GND
-    /// coupling = the gnd_pos row (:64, :69).
+    /// WriteFe::write: masks below) = fpga/hds307s/frontend.py `sample_path`: offset + clamp, signed 12-bit
+    /// gain x clamped, product / 1024 rounded to the nearest code (a half rounds up), saturation to 8 bits, GND
+    /// coupling = the gnd_pos row.
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
         let k5 = fe.v3_clamp_rows();
         let ofs = sext(fe.adc_ofs[g] as u32 & 0xFF, 8);
@@ -566,8 +566,7 @@ mod invert_tests {
             (pad + ofs) as u8 as i8 as i32
         };
         let product = clamped * sext(fe.gain[g] as u32 & 0xFFF, 12);
-        let scaled = sext((product >> 10) as u32 & 0x1FF, 9);
-        let saturated = scaled.clamp(-128, 127);
+        let saturated = ((product + 512) >> 10).clamp(-128, 127);
         if fe.coupling_code[g] == Coupling::Gnd.code() { sext(fe.gnd_pos[g] as u32 & 0xFF, 8) } else { saturated }
     }
 

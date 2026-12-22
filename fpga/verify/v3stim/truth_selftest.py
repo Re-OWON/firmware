@@ -237,16 +237,17 @@ def selftest(tmp):
     out.append(not none("se_doneany", "row_status_events", [0x04] + se_ok[1:], takes=1))       # done_any 0
     out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x01, 0x21], takes=1))   # pop sets no underrun
     out.append(not none("se_commit", "row_status_events", se_ok[:5] + [0x01], takes=1))        # no commit error
+    # 0xFF89 / 0xFF8A: computed for a gain that rounds to the nearest code, not recorded yet. With the gain that cut
     # 0xFF09 / 0xFF0A: the low bytes 9, 10 recorded by gf s7_v3stim_d3alane1 (V3099 'trig_mean ch1, ch2 [9, 10]'), high
     # byte 0xFF = the bits total[22:30] the pre-8.8 register read as 0xffff (fpga/build/v3stim/v3/row_trig_mean.log
     # lines 1-2); trigger.py Trigger mean = total[nb-8:nb+8]
-    out.append(none("tm", "row_trig_mean", [0xFF09, 0xFF0A, 0x04]))
+    out.append(none("tm", "row_trig_mean", [0xFF89, 0xFF8A, 0x04]))
     out.append(not none("tm_zero", "row_trig_mean", [0, 0, 0x04]))                            # mean stuck at 0
     out.append(not none("tm_8bit", "row_trig_mean", [0xFFFF, 0xFFFF, 0x04]))                  # pre-8.8 register (no fraction)
-    out.append(not none("tm_int0", "row_trig_mean", [0x0009, 0x000A, 0x04]))                  # right fraction, integer 0
+    out.append(not none("tm_int0", "row_trig_mean", [0x0089, 0x008A, 0x04]))                  # right fraction, integer 0
     out.append(not none("tm_lowbyte", "row_trig_mean", [0x00FF, 0x00FF, 0x04]))               # low byte -1 (old rule), integer 0
     out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x04]))                # clean ramp, front end ignored
-    out.append(not none("tm_swap", "row_trig_mean", [0xFF0A, 0xFF09, 0x04]))                  # ch1 / ch2 gains swapped
+    out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x04]))                  # ch1 / ch2 gains swapped
     # STATUS before / after the force: 0x0C = trig_wait 3 inside the power-up timeout (trigger.py trig_wait / waiting),
     # 0x0E = + done_any (recorded fpga/build/v3stim/v3/row_cmd_force.log lines 1-2, gf s7_v3stim_pc5, V2740)
     out.append(none("cf", "row_cmd_force", [0x0C, 0x0E], takes=1))

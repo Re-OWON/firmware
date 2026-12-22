@@ -1362,7 +1362,7 @@ mod k3_tests {
             }
         }
         // every fw rate fits the 32-bit row (acq.rs: div <= 250e6)
-        assert!(RATE_DIV.iter().all(|&d| (2 * d.max(1) as u64 - 1) < 1 << 32));
+        assert!(RATE_DIV.iter().all(|&d| (2 * d.max(1) as u64 - 1) < 1 << 30));
     }
 }
 
