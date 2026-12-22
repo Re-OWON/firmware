@@ -21,5 +21,5 @@ What the model shows today, and where each former scenario is covered:
 | 8 | signal generator | gen block 0x80-0x8F: `gen/tb_gen.v` + facade v3 pass |
 | 9 | screenshot | 0x60-0x65 read-back: `v3stim/v3/ui_shot.lst` replays `glass::shot_stream::capture` (replay ops `Q` poll, `N` pop), `truth.py` UISHOT = the 76800 popped words equal the LCD-pin frame |
 
-A replay is judged by its own lines: `VERDICT v3stim` (every write replayed, every sample popped), then
-`VERDICT v3stim-truth` and `VERDICT v3stim-eq` (format: `fpga/verify/README.md`).
+A replay is judged by its own lines: `VERDICT v3stim-truth` (the rows of truth.py), then as the last line
+`VERDICT v3stim` (every write replayed, every word popped, truth and self-test PASS; format: `fpga/verify/README.md`).

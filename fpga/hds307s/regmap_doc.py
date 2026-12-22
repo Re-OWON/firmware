@@ -9,7 +9,7 @@ import re
 
 DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
-    "recorder": "arm, run, scan, stop, run/hold, pre/post trigger lengths, depth",
+    "recorder": "arm, run, roll, stop, run/hold, lengths before and after the trigger, sequence, ring layout, segment count",
     "frontend": "sample rate, interleave, peak, front-end arithmetic per ADC lane",
     "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 "
                "(the base rows 0x49 / 0x4A between them are answered by pads.py)",
