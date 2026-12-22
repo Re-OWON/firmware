@@ -154,7 +154,7 @@ fn arb_staircase_equals_the_oracle_points() {
     for k in 0..POINTS {
         assert_eq!(got[k], want[k], "line {k}");
     }
-    // the dump for the oracle (python3 -I work/main/s4_3_oracle.py --check <file>)
+    // the dump for the host oracle script (`--check <file>`)
     let path = std::env::temp_dir().join("arb_staircase_rust_points.txt");
     std::fs::write(&path, got.join("\n") + "\n").unwrap();
     std::println!("dumped {}", path.display());

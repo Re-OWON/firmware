@@ -1,5 +1,4 @@
-//! Upgrade record = the 2 KB status page 0x0807D000 of the stock bootloader (../docs/15 'How the "USB download" /
-//! update actually works', docs/17): word 0 = stored app CRC, word 2 = `updata_flag` (1 = on the next boot the
+//! Upgrade record = the 2 KB status page 0x0807D000 of the stock bootloader (the stock "USB download" update; docs/17-dualboot-mcu.md): word 0 = stored app CRC, word 2 = `updata_flag` (1 = on the next boot the
 //! bootloader flashes `1:/Scope.upp`), word 3 = model/hw gate field; every other byte is kept. Pure part of the
 //! read-modify-write (fw/src/status_page.rs does the flash erase/program). RAM: the RAM copy lives in the first
 //! PAGE_BYTES of the USB mass-storage block lent by `Disk::lend_keep` (no own static).

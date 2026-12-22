@@ -16,8 +16,7 @@ use std::vec::Vec;
 
 // ---- screenshot ---------------------------------------------------------------------------------------------------
 
-/// The glass read-back as fpgamap::glass::readback::ReadBack drives it (protocol in that module's doc, repo root
-/// docs/14-fpga-behaviour.md 'Stale ready'): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
+/// The glass read-back as fpgamap::glass::readback::ReadBack drives it (protocol in that module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
 /// read after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order. Pixel p = `pixel(p)`.
 #[derive(Default)]
 struct Glass {

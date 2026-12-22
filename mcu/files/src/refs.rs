@@ -1,4 +1,4 @@
-//! Reference waveforms R1-R4 (TODO 8.x-REF, directions process/reviews/2026-12-11-ref-fable.md): the fw glue
+//! Reference waveforms R1-R4 (Save -> Reference): the fw glue
 //! of Save -> Reference. Record + upload = fpgamap::refwave, the file SYSTEM/NREF.BIN = settings::nref, the shown
 //! state = ui::refs::RefShown (`RefIo::shown`, read by draw_screen), its FPGA-writing changes = `ShownWrite`.
 //! - Display (Reference > Display): runtime only. On = load the Target slot from NREF.BIN and upload it into the FPGA

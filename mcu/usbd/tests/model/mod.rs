@@ -3,11 +3,11 @@
 //! written 1, SETUP read-only), CNTR, ISTR (flags write-0-to-clear, CTR derived from the endpoint CTR bits), DADDR,
 //! BTABLE = 0 and the 512 B packet RAM. No data toggles, no address filter, no timing below one host transaction.
 //!
-//! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it (review
-//! 2026-12-11). Main's reading of the review's three models: `Discard` = the SETUP gets no handshake and is not
+//! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it.
+//! The three models: `Discard` = the SETUP gets no handshake and is not
 //! stored (the host retries it); `AcceptUnflagged` = ACKed and stored (COUNT0_RX = 8, buffer = the SETUP, STAT_RX ->
 //! NAK) but CTR_RX / SETUP stay as they were (variant S); `AckDrop` = ACKed and dropped, nothing changes (variant D).
-//! Unit (work/main/logs/ep0_probe_1211_0818.log): variant S VERIFIED, in a state with CTR_RX set AND STAT_RX
+//! Unit: variant S VERIFIED, in a state with CTR_RX set AND STAT_RX
 //! NAK (status ZLP received, not yet read). Which of the two conditions makes the SETUP go unflagged is not separated by
 //! that log: HYPOTHESIS, both modelled (`SetupBlockedWhen`). A SETUP with CTR_RX clear and STAT_RX NAK was stored
 //! flagged in the old driver's normal flow only after a re-arm, so the NAK trigger is not excluded.

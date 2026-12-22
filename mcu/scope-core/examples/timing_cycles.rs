@@ -12,7 +12,7 @@
 
 #[cfg(not(target_os = "none"))]
 fn main() {
-    eprintln!("timing_cycles: thumbv7em only (work/main/timing_cycles.py)");
+    eprintln!("timing_cycles: thumbv7em only");
 }
 
 #[cfg(target_os = "none")]

@@ -43,7 +43,7 @@ pub const DIVS: u32 = 12;
 /// Read-out FIFO limit of one window (docs/35-readout 'ready': min(0x20 + 1, 1000)).
 pub const WIN_MAX: u16 = 1000;
 
-/// Q10 display gain 1.0 (stock register 0x6C, ../docs/10).
+/// Q10 display gain 1.0 (stock register 0x6C).
 pub const Y_SCALE_ONE: u16 = 0x400;
 
 /// Read-out mode of a window.

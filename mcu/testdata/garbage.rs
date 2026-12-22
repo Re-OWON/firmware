@@ -1,4 +1,4 @@
-//! The shared seeded-garbage helper of the host tests (S8-GARBAGE-TESTS, review 2026-12-21-schedule-new-work-fable D6).
+//! The shared seeded-garbage helper of the host tests.
 //! No dependency, no fuzz crate: a crate's test module includes this file with
 //! `#[path = "../../testdata/garbage.rs"] mod garbage;` (path relative to the including file) and calls
 //! `garbage::run(name, seed, garbage::ROUNDS, |rng, round| ...)`.

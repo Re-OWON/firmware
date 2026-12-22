@@ -1,4 +1,4 @@
-//! (review 2026-12-11-tmc-ep0-cadence-fable): an EP0 SETUP that arrives while the status ZLP
+//! Case: an EP0 SETUP that arrives while the status ZLP
 //! of the previous control transfer is still unread (the main loop's pass is long, no `poll()` for > 5 ms).
 //!
 //! Main's reading of the review's "section (3)" (that section is not in the review file): the case = a new EP0 SETUP
@@ -10,7 +10,7 @@
 //! three: the interrupt entry clears CTR_RX of the ZLP and re-arms EP0 within the interrupt latency, before the next
 //! SETUP can arrive.
 //!
-//! Unit evidence (main, work/main/logs/ep0_probe_1211_0818.log): variant S VERIFIED - 59/400 EP0 requests lost
+//! Unit evidence: variant S VERIFIED - 59/400 EP0 requests lost
 //! with the shadow loop on; in every failing window EP0R = 0x6260 (CTR_RX 0, STAT_RX NAK, SETUP 0, STAT_TX NAK),
 //! COUNT0_RX = 8, buffer = the lost SETUP. So `AcceptUnflagged` = the real GD32F303; the other two models stay as
 //! guards. Each model runs with both triggers (`SetupBlockedWhen`: CTR_RX set / CTR_RX set or STAT_RX NAK), as the log

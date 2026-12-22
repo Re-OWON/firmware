@@ -2,8 +2,7 @@
 //! of every screenshot target (shot.rs = flash BMP file, shot_stream.rs = usb console stream) and of the SHOT? / PIX?
 //! diagnostics (display.rs).
 //! Sequence: `enable` (0x65 = 1), SETTLE_MS, then per window: start pixel -> 0x61 (low 16) / 0x62 (high 16), 0x60 = 1,
-//! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular:
-//! ../docs/14 'Window'); finally `disable` (0x65 = 0). A window's words stay in the FPGA until the next 0x60 strobe, so
+//! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular); finally `disable` (0x65 = 0). A window's words stay in the FPGA until the next 0x60 strobe, so
 //! a slow reader (USB back-pressure) only slows the capture.
 //! Ready handshake (FPGA behaviour notes, row 'Stale ready'): 0x64 still shows the previous
 //! request's "done" for ~1-3 us after 0x60 = 1; wait for 0x64 = 0 first (the stale "done" gone), then for 0x64 != 0.

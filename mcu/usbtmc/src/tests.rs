@@ -893,7 +893,7 @@ impl FwGlue {
         }
     }
 
-    /// One Linux `read()` (usbtmc_io.py `_transact`: os.read(fd, 65536)): REQUEST_DEV_DEP_MSG_IN, then IN packets until
+    /// One Linux `read()` (the host USBTMC script's `_transact`: os.read(fd, 65536)): REQUEST_DEV_DEP_MSG_IN, then IN packets until
     /// a short one; Err = no packet within `passes` main-loop passes (the driver's 5 s timeout).
     fn host_read(&mut self, tag: u8, passes: usize) -> Result<(Vec<u8>, bool), &'static str> {
         self.out.push_back(request(tag, 65536));
@@ -918,7 +918,7 @@ impl FwGlue {
     }
 }
 
-/// DECODE-SCPI-UNIT unit FAIL (gsdec_unit_live_1221_1931.log): `:DECode:DATA? 0` with a reply > OUTPUT_SIZE gave 4 read
+/// A unit run failed: `:DECode:DATA? 0` with a reply > OUTPUT_SIZE gave 4 read
 /// timeouts, 0 bytes, then -420. The suspended message kept Bulk-OUT NAKed (`can_receive`), so the host's
 /// REQUEST_DEV_DEP_MSG_IN never reached the flushed partial response. Through the fw glue order: the whole page arrives,
 /// only the last transfer has EOM, no error queued; the next query answers normally.

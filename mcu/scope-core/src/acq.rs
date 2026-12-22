@@ -1,7 +1,7 @@
 //! Acquisition + trigger model: the user settings (timebase, memory depth, channels on, trigger)
 //! -> interface v3 register values (docs/46) and their write order. Pure tables + arithmetic, host-tested.
 //!
-//! Sources (stock V8.8.2 app, disassembled; ../docs/10 'Timebase -> rate index'):
+//! Sources (stock V8.8.2 app, disassembled):
 //! - rate index = row[depth][tb], rows 0x08047C00 (two channels on) / 0x08047C4C (one or none), HDS307S branch
 //!   (no "_LS", model chars [4..5] != "10": HYPOTHESIS until the RAM model string is read on the device);
 //! - rate floats 0x08047B50 (MSa/s); 0x08015F48: index 1 -> 4 samples/clock, index 2 -> 2, else 1 and

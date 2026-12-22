@@ -112,7 +112,7 @@ impl ProgressBar {
     }
 }
 
-// Screen capture = stock 0x080410A0 (../docs/10, stock regs 0xA0..0xA5 = our shot_* rows): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
+// Screen capture = stock 0x080410A0 (stock regs 0xA0..0xA5 = our shot_* rows): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
 // pixel address -> 0xA1 (low 16) + 0xA2 (high 16) (stock 32-bit writer 0x08015626), 0xA0 = 1, poll 0xA4 != 0, read
 // 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. Stock polls 0xA4 without a timeout; here it is bounded.
 // The read loop (with the stale-ready handshake) is crate::glass::readback, shared by all screenshot targets and SHOT? / PIX?.
@@ -239,8 +239,7 @@ pub fn capture_compare<F: BandFrame>(
     shared(bus, frame, draw, &wait_us, ready_timeout_us, pace_us, kick, trace)
 }
 
-/// 16 raw read-back words from pixel `start` (row-major): the capture window starts at `start` (pixel granular,
-/// ../docs/14 'Window'); the rest of the 1920-word window is drained.
+/// 16 raw read-back words from pixel `start` (row-major): the capture window starts at `start` (pixel granular); the rest of the 1920-word window is drained.
 /// Returns false when 0x64 stayed 0 for `ready_timeout_us`.
 pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us: impl Fn(u32), ready_timeout_us: u32) -> bool {
     ReadBack::enable(bus);

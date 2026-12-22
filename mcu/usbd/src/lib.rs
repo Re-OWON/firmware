@@ -22,7 +22,7 @@
 
 //! `usb-device` bus driver for the GD32F303 USBD (the STM32F103 USBFS register block; packet RAM 512 B, one 16-bit
 //! half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint registers). Derived from stm32-usbd
-//! 0.8.0, own crate for row (review 2026-12-11-tmc-ep0-cadence-fable).
+//! 0.8.0, own crate for row.
 //!
 //! Register and packet-RAM access goes through the [`Hardware`] trait: [`Mmio`] on the chip, a hardware model in the
 //! host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
@@ -136,7 +136,7 @@ pub struct Ep0Counters {
     /// SETUP packets latched
     pub setups: u32,
     /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g. CDC SET_LINE_CODING)
-    /// and the variant-S case (a SETUP stored over a pending OUT packet, unit log ep0_probe_1211_0818)
+    /// and the variant-S case (a SETUP stored over a pending OUT packet, measured on a unit)
     pub out_without_setup: u32,
 }
 
@@ -189,7 +189,7 @@ impl<H: Hardware> Peripheral<H> {
     /// so the interrupt line drops, and latches the event for `poll()`:
     /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that follows within the
     ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored unflagged,
-    ///   variant S, unit log ep0_probe_1211_0818);
+    ///   variant S, measured on a unit);
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;

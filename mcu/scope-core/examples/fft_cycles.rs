@@ -9,7 +9,7 @@
 
 #[cfg(not(target_os = "none"))]
 fn main() {
-    eprintln!("fft_cycles: thumbv7em only (work/main/fft_cycles.py)");
+    eprintln!("fft_cycles: thumbv7em only");
 }
 
 #[cfg(target_os = "none")]

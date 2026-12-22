@@ -33,7 +33,7 @@ pub const BAND_WORDS: usize = BAND_BYTES / 2;
 const _: () = assert!(BANDS * BAND_ROWS == HEIGHT);
 
 /// Stock palette registers 0xC0..0xCD as the stock app writes them at boot (stock app 0x0802FD38, emulated). 0xCD is not
-/// reachable from the frame (it colours FPGA-drawn pixels only, ../docs/22).
+/// reachable from the frame (it colours FPGA-drawn pixels only).
 pub const STOCK_PALETTE: [u16; 14] = [
     0x3A0C, 0x10A3, 0xFF20, 0x6E3E, 0x07E0, 0xCE9B, 0xF8E0, 0x4A69, 0x2187, 0x7431, 0xFBE4, 0x17DE, 0xB9F7, 0x9CD3,
 ];
@@ -52,7 +52,7 @@ pub const UI_PALETTE: [u16; 14] = STOCK_PALETTE;
 #[cfg(not(feature = "ui-stock"))]
 pub const UI_PALETTE: [u16; 14] = CARBON_PALETTE;
 
-/// Frame codes of the CH1 / CH2 trace colour (palette 2 / 3 = yellow 0xFF20 / light blue 0x6E3E, ../docs/10).
+/// Frame codes of the CH1 / CH2 trace colour (palette 2 / 3 = yellow 0xFF20 / light blue 0x6E3E).
 pub const CODE_CH1: u8 = 3 + 2;
 pub const CODE_CH2: u8 = 3 + 3;
 

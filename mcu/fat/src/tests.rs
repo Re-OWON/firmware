@@ -1,4 +1,4 @@
-//! Host tests on an SPI0 flash dump of the device's drive (`mcu/testdata/reported.bin`, as the stock firmware formatted
+//! Host tests on an SPI0 flash dump of the device's drive (not published; as the stock firmware formatted
 //! it) and on mkfs.fat images; every
 //! written image is checked by fsck.fat -n and read back with mtools (an independent FAT implementation).
 use super::*;
@@ -57,7 +57,7 @@ fn mounts_the_unit_drive() {
     assert!(sys.is_dir());
     assert_eq!(sys.cluster, 2);
     let t = v.lookup(&mut m, "/system/table.bin").unwrap().unwrap();
-    assert_eq!((t.size, v.cluster_addr(t.cluster)), (2156, 0x46000)); // ../docs/15: TABLE.BIN at 0x046000
+    assert_eq!((t.size, v.cluster_addr(t.cluster)), (2156, 0x46000)); // TABLE.BIN at 0x046000
     let mut b = vec![0u8; 3000];
     assert_eq!(v.read(&mut m, &t, 0, &mut b).unwrap(), 2156);
     assert_eq!(&b[..2156], TABLE);
@@ -437,7 +437,7 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     fsck_clean("d8_frag", &m.d[0x3F000..]);
 }
 
-///  (review 2026-12-12-d9-batch-fwblock-fable finding 3): a CSV export that ends early while the drive
+/// A CSV export that ends early while the drive
 /// is refused (MSC transfer: fw `disk.lend` = None) used to be abandoned there, leaving a full-size WAVE1.CSV over
 /// stale clusters (and, from the Free step, the replaced file's chain as lost clusters). The export now keeps a
 /// `Partial` and removes it in a later granted lend: refused passes write nothing, the granted one leaves no file,
@@ -516,8 +516,8 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
     assert!(!text.contains("Dirty bit") && !text.contains("differ") && !text.contains("Bad") && !text.contains("lost cluster chain"), "fsck.fat {name}: {text}");
 }
 
-/// Review (2026-12-12-fsck-rs-dirty-fable.md) the fw save path replayed on the stock dump image with
-/// IMAGE1.BMP (153666 B) present. Call order as fw/src/csv_io.rs: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
+/// The fw save path replayed on the stock dump image with
+/// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
 /// when old >= 2, Step::Write = `write_cluster` per cluster, abort = `Partial::remove` (Write: old = 0; Free: the old chain).
 /// WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV
 /// abort from the Write step and one from the Free step. fsck.fat clean after every step; at the end the free-cluster count

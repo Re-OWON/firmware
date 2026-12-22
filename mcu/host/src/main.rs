@@ -432,7 +432,7 @@ const OPTIONS: [Opt; 14] = [
             0
         },
     },
-    // Ui-port-a (review 2026-12-17-ui-fresh-briefs-fable), the product screens of `fresh_screens()`
+    // The product screens of `fresh_screens()`
     // against the saved reference pictures `ref/fresh_check/*.png` per `ui::Code` pixel, no mask; diff PNGs into <out_dir>;
     // exit 0 = every screen equal.
     Opt { flag: "--fresh-check", operands: "<out_dir>", required: 1, run: |a| fresh_check(Path::new(&a[0])) },
@@ -602,7 +602,7 @@ fn frame_dump_text(img: &Image) -> String {
 }
 
 /// `--bar-dumps`: FRAME? dumps (`bar_<scene>.txt`, the format the fw sends: F rows, empty span lines, end line) of product menu screens
-/// for the tests of `--read-bar` (work/main/menu_label.py --selftest); a PNG per dump too. each over the product
+/// for the tests of `--read-bar` (the menu-label script's `--selftest`); a PNG per dump too. each over the product
 /// scope screen through `ui::screen::draw` (the fw draw_screen call), so the status cells above the open menu show as on the unit.
 fn bar_dumps_render(dir: &Path) {
     use ui::menu::{Key, Setting};
@@ -793,7 +793,7 @@ fn gen_render(prefix: &str, keys: &[String]) {
     write_png(&f, Path::new(&format!("{prefix}.png"))).unwrap();
     let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
     let mut keyed = 0;
-    // The USB plug + battery are live power state no GEN read-back carries (pages_png run F 1218_1134: USB
+    // The USB plug + battery are live power state no GEN read-back carries (USB
     // plug on external power = 107 px): 0 in the .565 like the key pixels
     let (p0, p1, q0, q1) = ui::main_screen::POWER_ICONS;
     for y in 0..HEIGHT {
@@ -1345,7 +1345,7 @@ fn scope_render(prefix: &str, reply: &str, focus: Option<fpgamap::focus::Focus>,
         boxes.push((c0, c1, ui::cursor::ROW_MIN, ui::cursor::ROW_MAX));
     }
     // The look's trigger-state box (stock = the `mode` text slot, fresh = the whole pill incl. its rim):
-    // Trig / Wait / Stop is live state SETUP? does not read back (fresh_unit run F 1218_1134: Wait rim 148 px)
+    // Trig / Wait / Stop is live state SETUP? does not read back (Wait rim 148 px)
     let sp = ui::main_screen::STATE_PILL;
     boxes.push(sp);
     if user.seg_choice() != 0 {
@@ -1544,13 +1544,13 @@ mod tests {
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
-        // the unit sends the record `%GENMOD ..`; the PC tools read it through toolchain/unit/rawrec.py, so does this test
+        // the unit sends the record `%GENMOD ..`; the PC tools read it through the host raw-record decoder, so does this test
         let reply = |m: &GenMod| {
             let console::Action::Reply(l) = console::reply::device::gen_mod(m) else { panic!("gen_mod is a reply") };
             let rec = std::str::from_utf8(l.as_bytes()).unwrap().trim_end();
             let tool = concat!(env!("CARGO_MANIFEST_DIR"), "/../../toolchain/unit/rawrec.py");
-            let out = std::process::Command::new("python3").args([tool, rec]).output().expect("python3 rawrec.py");
-            assert!(out.status.success(), "rawrec.py {rec}: {}", String::from_utf8_lossy(&out.stderr));
+            let out = std::process::Command::new("python3").args([tool, rec]).output().expect("python3 raw-record decoder");
+            assert!(out.status.success(), "raw-record decoder {rec}: {}", String::from_utf8_lossy(&out.stderr));
             String::from_utf8(out.stdout).unwrap()
         };
         let mut s0 = ui::gen_screen::GenSettings::new();

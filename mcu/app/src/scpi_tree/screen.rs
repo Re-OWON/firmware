@@ -43,7 +43,7 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// in pixels (25 per division; HOFFSET sign as HORizontal:OFFSet, HYPOTHESIS); FREQUENCE Hz '%.3f' (0 = no value);
 /// FULLSCREEN 600 always (stock: 300 at 50 ns/div), DATALEN = 600 too except a running roll record (`Instrument::screen_len`:
 /// its written points); SLOWMOVE -1; Trig Level as:TRIGger:EDGe:LEVel?
-/// ('0.00V'; stock '0.00pV'). IDN / MODEL = the stock strings ('owon_v1.2', the update tag 'HDS272SE_1', ../docs/02)
+/// ('0.00V'; stock '0.00pV'). IDN / MODEL = the stock strings ('owon_v1.2', the update tag 'HDS272SE_1')
 /// because tools key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
 // Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {

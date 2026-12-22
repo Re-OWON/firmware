@@ -3,7 +3,7 @@
 //! host-tested with hand-computed own-spec rows (trim and skew arithmetic).
 //!
 //! Sources (the stock V8.8.2 app, run in an emulator; stock functions are named by address below, `f16544` = the stock
-//! app function at 0x08016544; record = settings/calibration block, TABLE.BIN layout, RAM 0x20001C60, ../docs/15;
+//! app function at 0x08016544; record = settings/calibration block, TABLE.BIN layout, RAM 0x20001C60;
 //! channel struct = record + 0x10 + 48 ch: +0 on, +4 pos (i32), +8 coupling (i32), +0x20 range):
 //! - V/div = 25 x u32 0x08047F94[range] uV; per-range byte triples 0x08047FD4 (HDS307S table): atten relay, gain
 //!   code, trigger hysteresis (counts);
@@ -176,7 +176,7 @@ const OFS_GEN_F4: usize = 0x694;
 
 const OFS_GEN_FC: usize = 0x69C;
 
-/// The master record in MCU internal flash (0x0807D800, 0x674 B, ../docs/15) = RAM 0x20001E50.. = TABLE.BIN offset 0x1F0..
+/// The master record in MCU internal flash (0x0807D800, 0x674 B) = RAM 0x20001E50.. = TABLE.BIN offset 0x1F0..
 /// (every calibration field above identical in the device's flash and drive dumps).
 pub const MASTER_ADDR: u32 = 0x0807_D800;
 
@@ -651,7 +651,7 @@ mod invert_tests {
 /// `regs::fe_ch`; the bit ranges below are that table's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrontEnd {
-    /// [1:0] 2 = GND, 1 = DC, 0 = AC (stock setting 0/1/2 in menu order DC/AC/Ground, ../docs/28 -> 0x29 code
+    /// [1:0] 2 = GND, 1 = DC, 0 = AC (stock setting 0/1/2 in menu order DC/AC/Ground -> 0x29 code
     /// 1/0/2; HYPOTHESIS names), see Coupling::code.
     pub coupling: u8,
     /// [2] attenuator relay.

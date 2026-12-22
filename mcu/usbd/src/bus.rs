@@ -1,4 +1,4 @@
-// Derived from stm32-usbd 0.8.0 (src/bus.rs, src/endpoint.rs, src/endpoint_memory.rs), MIT License,
+// Derived from stm32-usbd 0.8.0 (its bus, endpoint and endpoint_memory modules), MIT License,
 // Copyright (c) 2018 Matti Virkkunen. Full licence text: lib.rs.
 //! `usb_device::bus::UsbBus` for the GD32F303 USBD.
 

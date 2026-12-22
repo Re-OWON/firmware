@@ -1,5 +1,5 @@
-//! S8-GARBAGE-TESTS: mount + directory walk + lookup + file read on byte-mutated copies of the device dump
-//! (`testdata/reported.bin`); never a panic, every library call reads a bounded number of times (a corrupt chain,
+//! Mount + directory walk + lookup + file read on byte-mutated copies of the device dump
+//! (not published); never a panic, every library call reads a bounded number of times (a corrupt chain,
 //! a self-linked directory, a host-written BPB must not hang the boot). The dump is mutated in place and restored
 //! after each round (an undo log), 8 MB are not copied per round.
 use super::*;

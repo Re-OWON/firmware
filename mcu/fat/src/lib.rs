@@ -1,12 +1,12 @@
 //! Minimal FAT12 file layer for the SPI0 user drive `1:` (the 8 MB serial flash the scope exports as a USB disk);
 //! `no_std`, no allocation. Main types: `Volume` (mount, lookup, read, create, replace, remove, in-place cluster
 //! rewrite), `Disk` (the sector read/write trait; the fw implements it on the SPI0 flash in fw/src/settings_io.rs),
-//! `Entry`. Users: crate `settings` and the fw screenshot / CSV export (fw/src/shot_io.rs, fw/src/csv_io.rs).
+//! `Entry`. Users: crate `settings` and the fw screenshot / CSV export (the `files` crate).
 //! Host tests (cwd `mcu/`): `cargo test -p fat --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from
 //! dosfstools and `mcopy` from mtools).
 //!
 //! Geometry of the device's drive as the stock firmware formats it (FatFs with 4096-byte sectors, read from SPI0
-//! flash dumps, ../docs/15): MBR, partition 0 at LBA 63
+//! flash dumps): MBR, partition 0 at LBA 63
 //! (0x3F000, LBA unit = 4096 B), 1985 sectors to the end of the 8 MB chip; BPB 4096 B/sector, 1 sector/cluster,
 //! 1 reserved sector, 1 FAT of 1 sector, 512 root entries (4 sectors), 1979 data clusters, media 0xF8. A host may
 //! reformat the drive without an MBR (superfloppy), so a boot sector at address 0 is accepted too.

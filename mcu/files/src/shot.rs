@@ -1,4 +1,4 @@
-//! Screenshot(target flash) (user 12-11; console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the drive root (stock names image1..8, ../docs/28), filled by
+//! Screenshot(target flash) (console SCREENSHOT FLASH, Save -> File -> Image): IMAGE<n>.BMP in the drive root (stock names image1..8), filled by
 //! fpgamap::glass::shot one cluster per main-loop pass, built in the lent MSC block (USB, keys and the watchdog are served in between).
 //! An existing IMAGE<n>.BMP of the BMP size is overwritten in place; a new one is created (FAT + root entry change ->
 //! msc UNIT ATTENTION, the host drops its cached view). The SPI0 flash is used only while no MSC transfer runs
