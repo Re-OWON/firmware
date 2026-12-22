@@ -1,4 +1,4 @@
-//! `#[recorded("testdata/x.txt")]` in front of `#[test]`: the test needs files that are not published (recordings of the
+//! `#[recorded("FILE")]` in front of `#[test]`: the test needs files that are not published (recordings of the
 //! instrument, vendor data, large generated vectors), named relative to `mcu/`, several separated by commas.
 //! - Authors' tree: the attribute adds nothing. The test runs, and it fails when a file is missing.
 //! - Published tree: the test is `ignored`, so `cargo test` counts it and prints the file names.
@@ -32,9 +32,9 @@ mod tests {
 
     #[test]
     fn runs_in_the_authors_tree_and_is_ignored_in_the_published_one() {
-        let files = r#""testdata/a.txt", "testdata/b.bin""#;
+        let files = r#""a.txt", "b.bin""#;
         assert_eq!(ignore_attr(files, true), None);
-        assert_eq!(ignore_attr(files, false).unwrap(), r#"#[ignore = "needs testdata/a.txt, testdata/b.bin, not published"]"#);
+        assert_eq!(ignore_attr(files, false).unwrap(), r#"#[ignore = "needs a.txt, b.bin, not published"]"#);
     }
 
     #[test]

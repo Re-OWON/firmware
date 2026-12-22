@@ -319,7 +319,7 @@ mod tests {
 
     /// Replay every vector of the reference model in order from power-up; the events must equal its `E`
     /// lines (count, clock, idx, lane, forced). The failure names the first differing clock.
-    /// The file (12 MB) is made by `python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trig_s4_4_vectors.txt`.
+    /// The file (12 MB) is made by the reference model; the command stands in mcu/README.md, "Build, test".
     #[recorded::recorded("testdata/trig_s4_4_vectors.txt")]
     #[test]
     fn replays_the_reference_vectors() {
