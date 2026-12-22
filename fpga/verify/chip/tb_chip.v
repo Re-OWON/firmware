@@ -160,7 +160,7 @@ module tb;
 `ifdef UT
   reg h;                         // rd_ut: the unit bank drove the read
 `endif
-  reg [15:0] c0 [1:8];
+  reg [15:0] c0 [1:7];
   function [15:0] ungray(input [15:0] g); integer i; begin
     ungray[15] = g[15]; for (i = 14; i >= 0; i = i - 1) ungray[i] = ungray[i + 1] ^ g[i];
   end endfunction
@@ -763,12 +763,13 @@ module tb;
     $display("INFO psstep pulses total = %0d", n_step);
 `ifdef DEBUG_ROWS
     // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path
-    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
+    for (k = 1; k <= 7; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
     #100000;
-    for (k = 1; k <= 8; k = k + 1) begin
+    for (k = 1; k <= 7; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
-      if (k == 2 || k == 3 || k == 7 || k == 8) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
+      if (k == 2 || k == 3 || k == 7) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
     end
+    rd(8'h98, q); chk(q === 16'h0000, "0x98 is no bank row: reads 0");
     rd(8'h99, q); chk(q === 16'h0003, "bank PLL locks != 3"); $display("INFO bank 0x99 locks = %h", q);
     rd(8'h9B, q); chk(ungray(q) == 544, "bank psstep count != 544"); $display("INFO bank 0x9B psstep = %0d", ungray(q));
     rd(8'h9A, q); chk(ungray(q) == 545, "bank psdone count != 544 + 1 (idle high)"); $display("INFO bank 0x9A psdone = %0d", ungray(q));
