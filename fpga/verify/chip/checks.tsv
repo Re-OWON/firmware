@@ -1,6 +1,7 @@
 # number of checks a full undamaged run makes (variant TAB number)
-product	155
+# to be confirmed by the first run: product and netlist = the estimate before FR2-D1J + 5 rows (3 signal path, 2 trigger); the others are that estimate
+product	160
 test	147
 unit	155
-netlist	63
+netlist	68
 netlist_test	56
