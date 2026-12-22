@@ -5,7 +5,7 @@
 # in RESULT v3. What the rows cannot reach is the bus timing, judged here:
 # Timed section (tb_timed): the bus in the chip tb's write / mode-A read shapes and the stock mode-1 shapes, strobe phase
 # swept 0..7 ns per write path / read kind ("SWEEP" lines): a direct settings row and a write-stream row (alone and four
-# back to back), a FIFO burst against a model with a live source (readout.py pop & valid), the window sweep of an element
+# back to back), a FIFO burst against a model with a live source (prefetch.py HeadFifo, pop & valid), the window sweep of an element
 # that becomes valid inside a read (counted apart: "RESULT f1"), and the bus limits of docs/41 section 2 (tb_limits):
 # distance of back-to-back writes, smallest gap between two reads, late address, one stray sample on NOE, on NWE and on
 # the address.
@@ -153,12 +153,12 @@ async def trd_at(ctx, shape, phase, a, mid=None):
 
 
 class FifoModel:
-    """one readout FIFO port as the facade sees it, with a live source (push() from the bus timeline):
-    popped = pop & valid (readout.py:249); data = the BRAM word at the head, read address ra_next (readout.py:269), so
-    the next element is on `data` on the pop edge itself; valid = nonempty_d & nonzero & ~fresh (readout.py:271): an
-    element written on edge E is valid from edge E + 1 (fresh / nonempty_d one clock, readout.py:279, :288), the pop of
-    the last element drops valid on the pop edge (nonzero = count != 1, readout.py:290). A push is written on the next
-    edge (wp_.en, readout.py:269). The empty head shows the BRAM's old word, here 0 (readout.py:262 init=[], power-up)."""
+    """the record FIFO port as the facade sees it (prefetch.py HeadFifo), with a live source (push() from the bus timeline):
+    popped = pop & valid (HeadFifo `popped`); data = the RAM word at the head, read address next_head, so the next element
+    is on `data` right after the pop edge; valid = shown & nonempty & ~fresh & run: an element written on edge E is valid
+    from edge E + 1 (nonempty one clock, shown one more, HeadFifo `shown` / `fresh`), the pop of the last element drops
+    valid on the pop edge (nonempty <- ~one). A push is written on the next edge (HeadFifo `write`). The empty head shows 0
+    here (the RAM shows its old word in HeadFifo; the facade uses `data` of a valid element only, `valid_q`)."""
     def __init__(self, port):
         self.port = port
         self.reset()
@@ -182,7 +182,21 @@ class FifoModel:
             ctx.set(self.port.data, self.mem[self.head] if self.head < self.written else 0)
 
 
-fifo_ch1_model = FifoModel(dutt.fifo_ch1)
+record_fifo_model = FifoModel(dutt.record_fifo)
+
+
+def seg_time_of(seg_sel):
+    """the time the recorder model reports for a ring number (40 bit, three rows)"""
+    return ((seg_sel + 1) * 0x0123456789) & (1 << 40) - 1
+
+
+async def recorder_seg_time(ctx):
+    """the recorder as the facade sees it, as far as seg_time goes: the time of ring seg_sel one clock after the setting
+    (the answer the facade waits for in SEG_TIME_LOAD; record_capture.py reads it from the segment table)"""
+    async for _clk, _rst, seg_sel in ctx.tick().sample(dutt.recorder_settings.seg_sel):
+        ctx.set(dutt.recorder_status.seg_time, seg_time_of(seg_sel))
+
+
 mon = {"cmd": {}, "words": [], "clocks": []}     # per clock: command strobes seen, write-stream words seen, their clocks
 
 
@@ -242,9 +256,17 @@ async def tb_timed(ctx):
             await settle(ctx)
             chk_at("T/P", shape, ph, mon["words"], [(stream_row, w) for w in burst], "4 back-to-back stream words")
             chk_at("T/P", shape, ph, sum(mon["cmd"].values()), 0, "no command")
+    # ---- seg_time: written seg_sel, then the three time rows: the time of the new ring (held 3 clocks after the write) -------
+    for si, shape in enumerate(WRITE_SHAPES):
+        for ph in PHASES:
+            sel = (ph + 8 * si) % 15 + 1                    # 1 .. 15: the new time differs from the one before
+            await twr_at(ctx, shape, ph, A["seg_sel"], sel)
+            for row, lsb, width in (("seg_time_lo", 0, 16), ("seg_time_mid", 16, 16), ("seg_time_hi", 32, 8)):
+                got = await trd(ctx, "mode1", A[row])
+                chk_at("seg_time", shape, ph, got, seg_time_of(sel) >> lsb & (1 << width) - 1, f"{row} after a write of seg_sel")
     await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)
-    # ---- FIFO reads (fifo_a 0x5E -> fifo_ch1, FifoModel): 8-word bursts at 192 ns spacing ------------------------
-    fm, fifo_a = fifo_ch1_model, A["fifo_a"]
+    # ---- FIFO reads (record_fifo 0x5E -> record_fifo, FifoModel): 8-word bursts at 192 ns spacing ------------------------
+    fm, fifo_row = record_fifo_model, A["record_fifo"]
     for ri, shape in enumerate(READ_SHAPES):
         setup, low, idle = READ_SHAPES[shape]
         for ph in PHASES:
@@ -262,14 +284,14 @@ async def tb_timed(ctx):
                     if live:                          # the source keeps 48 ns ahead of the reader
                         fm.push(e)
                         await wait_ns(ctx, LIVE_LEAD_NS)
-                    got.append(await trd(ctx, shape, fifo_a))
+                    got.append(await trd(ctx, shape, fifo_row))
                     gap = BURST_SPACING_NS - (setup + low + idle) - (LIVE_LEAD_NS if live else 0)
                     if k < len(elems) - 1:
                         await wait_ns(ctx, gap)
                 await settle(ctx)
                 chk_at(path, shape, ph, got, elems, "read k = element k")
                 chk_at(path, shape, ph, fm.pops, 8, "8 pops")
-                chk_at(path, shape, ph, ctx.get(dutt.fifo_ch1.valid), 0, "FIFO empty after the burst")
+                chk_at(path, shape, ph, ctx.get(dutt.record_fifo.valid), 0, "FIFO empty after the burst")
                 chk_at(path, shape, ph, (await trd_at(ctx, "modeA", 0, events_row)) & under, 0, "no underrun event")
     # ---- window sweep: one element pushed at every offset 0..40 ns (2 ns steps) after the NOE fall ---------------
     # Covers the clock where the facade takes the data (data_q on the rd_start edge) and the clocks around it: each
@@ -284,13 +306,13 @@ async def tb_timed(ctx):
                 fm.reset()
                 await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)
                 await ctx.tick().repeat(4)
-                r1 = await trd_at(ctx, shape, ph, fifo_a, mid=(push_ns, lambda e=e: fm.push(e)))
+                r1 = await trd_at(ctx, shape, ph, fifo_row, mid=(push_ns, lambda e=e: fm.push(e)))
                 await settle(ctx)
                 pops1 = fm.pops
                 ev = (await trd_at(ctx, "modeA", 0, events_row)) & under
                 if ev:
                     seen["underrun"] += 1
-                    r2 = await trd_at(ctx, shape, ph, fifo_a)
+                    r2 = await trd_at(ctx, shape, ph, fifo_row)
                     await settle(ctx)
                     got = (ev, pops1, r2, fm.pops)
                     exp = (under, 0, e, 1)
@@ -318,7 +340,7 @@ async def strobe_samples(ctx, strobe, levels, at=()):
 
 async def tb_limits(ctx):
     """the limits stated in docs/41 section 2"""
-    fm, fifo_a, stream_row = fifo_ch1_model, A["fifo_a"], A["span_data"]
+    fm, fifo_row, stream_row = record_fifo_model, A["record_fifo"], A["span_data"]
     # distance of the write events of back-to-back writes
     for shape in WRITE_SHAPES:
         for ph in PHASES:
@@ -340,13 +362,13 @@ async def tb_limits(ctx):
             fm.push(e)
         await ctx.tick().repeat(4)
         await align(ctx, ph, 0)
-        got = [await trd(ctx, READ_SHAPE_MIN_GAP, fifo_a) for _ in elems]
+        got = [await trd(ctx, READ_SHAPE_MIN_GAP, fifo_row) for _ in elems]
         got += [await trd(ctx, READ_SHAPE_MIN_GAP, A[row]) for row in ("build", "image_kind")]
         await settle(ctx)
         chk_at("read gap", "16 ns", ph, (got, fm.pops), (elems + [BUILD, KIND], 4), "each read its own word, 4 pops")
     # late address: NOE falls first, the address follows (before it: the other row of the pair)
     for ph in PHASES:
-        for row, before, exp, pops in (("fifo_a", "build", 0xB000 + ph, 1), ("build", "fifo_a", BUILD, 0)):
+        for row, before, exp, pops in (("record_fifo", "build", 0xB000 + ph, 1), ("build", "record_fifo", BUILD, 0)):
             fm.reset(); fm.push(0xB000 + ph)
             await ctx.tick().repeat(4)
             ctx.set(xt.addr, A[before])
@@ -360,13 +382,13 @@ async def tb_limits(ctx):
         ctx.set(xt.ncs, 0); ctx.set(xt.addr, A["build"])
         await ctx.tick().repeat(4)
         await strobe_samples(ctx, xt.noe, [1] * 4 + [0] * 13 + [1] * 6, {
-            p: lambda: ctx.set(xt.addr, fifo_a), p + 1: lambda: ctx.set(xt.addr, A["build"])})
+            p: lambda: ctx.set(xt.addr, fifo_row), p + 1: lambda: ctx.set(xt.addr, A["build"])})
         chk(fm.pops, 0, f"stray address sample {p - 4} clocks from the NOE fall: no pop")
     # one stray sample on a strobe at every place before, in and after it: one read / one write
     got = []
     for p in range(25):
         fm.reset(); fm.push(0xD000 + p); fm.push(0xD100 + p)
-        ctx.set(xt.ncs, 0); ctx.set(xt.addr, fifo_a)
+        ctx.set(xt.ncs, 0); ctx.set(xt.addr, fifo_row)
         await ctx.tick().repeat(4)
         levels = [1] * 6 + [0] * 13 + [1] * 6
         levels[p] ^= 1
@@ -387,8 +409,9 @@ async def tb_limits(ctx):
 
 simt = Simulator(dutt)
 simt.add_clock(CLK_NS * NS)
-simt.add_process(fifo_ch1_model.run)
+simt.add_process(record_fifo_model.run)
 simt.add_process(monitor)
+simt.add_process(recorder_seg_time)
 simt.add_testbench(tb_timed)
 simt.run()
 sweep_report()
