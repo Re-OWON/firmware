@@ -255,7 +255,7 @@ def selftest(tmp):
     out.append(not none("cf_wait0", "row_cmd_force", [0x00, 0x02], takes=1))                  # trig_wait 0 at power-up
     out.append(not none("cf_notake", "row_cmd_force", [0x0C, 0x0E], takes=0))                 # pending take never READY
     out.append(none("rp", "row_ref_ptr", [0x00, 0x10]))
-    out.append(not none("rp_none", "row_ref_ptr", [0x00, 0x00]))                              # ref_ptr not wired
+    out.append(not none("rp_none", "row_ref_ptr", [0x00, 0x00]))                              # overrun of a REF lane not wired
     # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3
     stv = [0, 16, 0x80, 0, 0, 15, 0x78, 3]
     out.append(none("st", "row_stats", stv))

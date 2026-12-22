@@ -8,15 +8,20 @@ use core::ptr::addr_of_mut;
 
 use crate::{regs, Bus};
 
-/// The port writes of one frame (no status check): span_ptr = 0, the 300 words of lane 0, of lane 1 and of lane 2 (the
-/// port wraps column 299 to column 0 of the next lane), cmd_span_swap. 902 writes; the spans are read in place.
-fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
-    bus.set_ptr(regs::SPAN_PTR, 0);
-    for lane in frame.iter().chain([lane2]) {
-        for s in lane {
-            bus.push(regs::SPAN_DATA, s.port_word());
-        }
+/// The trace port writes of `words`, live traces and references alike: span_ptr = {lane [11:9], column 0}, then one
+/// span_data word per column; the port wraps column 299 to column 0 of the next lane of the group (0 -> 1 -> 2, 4 -> .. -> 7).
+#[inline(always)]
+pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<Item = u16>) {
+    bus.set_ptr(regs::SPAN_PTR, (lane << 9) as u16);
+    for w in words {
+        bus.push(regs::SPAN_DATA, w);
     }
+}
+
+/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of lane 2 (`push_lanes`),
+/// cmd_span_swap. 902 writes; the spans are read in place.
+fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
+    push_lanes(bus, 0, frame.iter().chain([lane2]).flatten().map(|s| s.port_word()));
     bus.strobe(regs::CMD_SPAN_SWAP);
 }
 

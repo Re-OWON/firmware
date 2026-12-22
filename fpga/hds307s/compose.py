@@ -1,5 +1,5 @@
 # LCD compositor (spec docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4 bits per pixel; code 0
-# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (0x70-0x7B),
+# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 4..7),
 # graticule (0x7C), black.
 #
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
@@ -18,7 +18,9 @@ from .iface import *
 from .cdc import handover_words
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
-REF_SLOTS, REF_COLS = 4, 300                    # ref_ptr = slot x 300 + column, 0..1199
+LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
+REF_EMPTY = 0x00FF                               # REF word {top 0, bottom 255} (unsigned compare): never hits
+REF_LANE0, REF_SLOTS = 4, 4                     # span_ptr lanes 4..7: REF slots 0..3 (one buffer each); lane 3 is absent
 
 # LCD scan (HYPOTHESIS H-s7-cp-lcd, ../docs/14 'LCD': 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
 # evidence: unit 0824: 65.53 swaps/s vs 65.59 Hz computed from 6.4935 MHz / (375 x 264); hsync details stay HYPOTHESIS
@@ -72,7 +74,7 @@ PALETTE_ROW = regmap_v3.ADDR["palette_0"]
 assert PALETTE_ROW % 16 == 0 and regmap_v3.ADDR["palette_13"] == PALETTE_ROW + 13
 
 # settings sent to the lcd clock, one word each
-LCD_SETTINGS = ["grid_solid", "ref_show"] + ["ref_%s_%d" % (e, n) for n in range(REF_SLOTS) for e in ("first", "last")] + ["progress"]
+LCD_SETTINGS = ["grid_solid", "ref_show", "progress"]
 PROGRESS_FIELDS = data.StructLayout({"show": 1, "percent": 7})      # progress row: bar on, fill percent (0..100)
 
 
@@ -85,14 +87,6 @@ def within(x, bounds):
 # the emit when a name, width, sign or the order differs from the register table
 class ComposeSettings(data.Struct):
     ref_show: 4
-    ref_first_0: 9
-    ref_last_0: 9
-    ref_first_1: 9
-    ref_last_1: 9
-    ref_first_2: 9
-    ref_last_2: 9
-    ref_first_3: 9
-    ref_last_3: 9
     grid_solid: 1
     progress: 8
     shot_start: 32
@@ -125,14 +119,14 @@ class Compose(wiring.Component):
         # memories: write port core, read port lcd (docs/31 §8)
         m.submodules.overlay = self.overlay = block_ram(4, PIXELS)
         self.spans = []                                          # one per lane, word {buffer, column} = {top, bottom}
-        for lane in range(3):
+        for lane in range(LIVE_LANES):
             # power-up content empty (stock simulation shows no trace before its first record; all-0 spans would be y 0)
             mem = block_ram(16, 2 * 512, [EMPTY_SPAN] * (2 * 512))
             m.submodules["span%d" % (lane + 1)] = mem
             self.spans.append(mem)
-        self.refs = []                                           # one per slot, word column = {top, bottom}
+        self.refs = []                                           # one per slot, word column = {top, bottom}, no swap
         for n in range(REF_SLOTS):
-            mem = block_ram(16, 512)
+            mem = block_ram(16, 512, [REF_EMPTY] * 512)       # power-up: empty words, a slot never written shows nothing
             m.submodules["ref%d" % n] = mem
             self.refs.append(mem)
         m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
@@ -197,21 +191,23 @@ class Compose(wiring.Component):
         with m.Elif(stream_word(ws, regmap_v3.ADDR["overlay_ptr"])):
             m.d.sync += [ovl_addr.eq(Cat(C(0, 2), ws.data[:15])), ovl_busy.eq(0)]
 
-        # live spans (docs/46 rows 0x68-0x6A): span_ptr = {lane [10:9], column [8:0]}; each span_data word {top, bottom} goes
-        # to the back buffer (~front) of that lane at the column, then column + 1, column 299 -> column 0 of the next
-        # lane (0 -> 1 -> 2 -> 0). Lane 3 does not exist: it drops its words and wraps to lane 0.
+        # trace upload (docs/46 rows 0x68, 0x69), live traces and references alike: span_ptr = {lane [11:9], column [8:0]};
+        # each span_data word {top, bottom} goes to that lane at the column, then column + 1, column 299 -> column 0 of the
+        # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 4 -> 5 -> 6 -> 7 -> 4). A live lane is written in its back
+        # buffer (~front), a REF lane directly. Lane 3 does not exist: it drops its words and wraps to lane 0.
         front_core = Signal()
         m.submodules += FFSynchronizer(self.front, front_core, o_domain="sync")
-        span_lane = Signal(2)
+        span_lane = Signal(3)
         span_col = Signal(9)
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
         span_ptr_new = Signal()                                  # the clock after a span_ptr word
         span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
         m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"]))]
-        next_lane = Mux(span_lane[1], 0, span_lane + 1)          # 0 -> 1 -> 2 -> 0, 3 -> 0
-        lane_absent = span_lane == 3
+        is_ref = span_lane[2]
+        next_lane = Cat(Mux(~is_ref & span_lane[1], 0, span_lane[:2] + 1)[:2], is_ref)
+        lane_absent = span_lane == LIVE_LANES
         with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
-            m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:11])]
+            m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:12])]
         with m.Elif(span_word & span_col_last):
             m.d.sync += [span_col.eq(0), span_lane.eq(next_lane)]
         with m.Elif(span_word):
@@ -219,13 +215,16 @@ class Compose(wiring.Component):
         # registered before the block RAM: lane compare and write enable do not fit one clock
         span_we_q = Signal()
         span_col_q = Signal(9)
-        span_lane_q = Signal(2)
+        span_lane_q = Signal(3)
         span_data_q = Signal(16)
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
             wp = write_port(mem, f"span{lane + 1}_write")
             m.d.comb += [wp.en.eq(span_we_q & (span_lane_q == lane)), wp.addr.eq(Cat(span_col_q, ~front_core)),
                          wp.data.eq(span_data_q)]
+        for n, mem in enumerate(self.refs):
+            wp = write_port(mem, f"ref{n}_write")
+            m.d.comb += [wp.en.eq(span_we_q & (span_lane_q == REF_LANE0 + n)), wp.addr.eq(span_col_q), wp.data.eq(span_data_q)]
         # swap request (0x6A): pending until the lcd took it at a frame start; a request while pending is ignored;
         # span_swap = one clock on each change of the shown buffer
         front_core_d = Signal()
@@ -242,42 +241,14 @@ class Compose(wiring.Component):
         xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
-        # REF upload: ref_ptr = slot x 300 + column (0..1199), then + 1 per ref_data word (1199 -> 0). The pointer is split in
-        # two registered steps: compares 1 clock after the pointer word, slot and column 2 clocks after it.
-        ref_lin = Signal(11)
-        ref_lin_new = Signal()
-        ref_ge = Signal(3)                                       # ref_lin >= 300 / 600 / 900
-        ref_ge_new = Signal()
-        ref_slot = Signal(2)
-        ref_col = Signal(9)
-        ref_write = stream_word(ws, regmap_v3.ADDR["ref_data"])
-        m.d.sync += [ref_lin_new.eq(0), ref_ge_new.eq(ref_lin_new)]
-        with m.If(stream_word(ws, regmap_v3.ADDR["ref_ptr"])):
-            m.d.sync += [ref_lin.eq(ws.data[:11]), ref_lin_new.eq(1)]
-        with m.If(ref_lin_new):
-            m.d.sync += ref_ge.eq(Cat(*(ref_lin >= REF_COLS * k for k in range(1, REF_SLOTS))))
-        with m.If(ref_ge_new):
-            m.d.sync += [ref_slot.eq(Mux(ref_ge[2], 3, Mux(ref_ge[1], 2, Mux(ref_ge[0], 1, 0)))),
-                         ref_col.eq(ref_lin - Mux(ref_ge[2], 900, Mux(ref_ge[1], 600, Mux(ref_ge[0], 300, 0))))]
-        with m.Elif(ref_write):
-            with m.If(ref_col == REF_COLS - 1):
-                m.d.sync += [ref_col.eq(0), ref_slot.eq(ref_slot + 1)]      # slot 3 + 1 = 0 (2 bits): 1199 -> 0
-            with m.Else():
-                m.d.sync += ref_col.eq(ref_col + 1)
-        for n, mem in enumerate(self.refs):
-            wp = write_port(mem, f"ref{n}_write")
-            m.d.comb += [wp.en.eq(ref_write & (ref_slot == n)), wp.addr.eq(ref_col), wp.data.eq(ws.data)]
-
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream; wraps by data words never set it. The
         # range compares are registered one clock after the pointer register, their OR one clock later.
         ovl_beyond = Signal()
-        ref_beyond = Signal()
         span_beyond = Signal()
         m.d.sync += [
             ovl_beyond.eq(ovl_ptr_new & (ovl_addr > PIXELS - 1)),
-            ref_beyond.eq(ref_lin_new & (ref_lin > REF_SLOTS * REF_COLS - 1)),
             span_beyond.eq(span_ptr_new & ((span_col > PLOT_COLS - 1) | lane_absent)),
-            self.status.stream_overrun.eq(ovl_beyond | ref_beyond | span_beyond),
+            self.status.stream_overrun.eq(ovl_beyond | span_beyond),
         ]
 
     # ---- lcd clock --------------------------------------------------------------------------------------------------------
@@ -358,6 +329,8 @@ class Compose(wiring.Component):
 
     def _progress_bar(self, m, progress):
         """colour index of the progress bar at the present position (KEY = nothing here)"""
+        # the bar stays: it is not in the screenshot (the screenshot reads the picture before it) and the MCU holds
+        # overlay uploads during a save, so the bar is the only sign of life then
         col, row = self.col, self.row
         fill_end = Signal(9)                                     # last filled column
         m.d.comb += fill_end.eq(BAR_FILL_COL0 - 1 + Mux(progress.percent > 100, 100, progress.percent))
@@ -376,10 +349,9 @@ class Compose(wiring.Component):
         A block RAM answers one clock after its address, so each is read at the address of the next position: its output
         belongs to the present one, like everything computed from the counters."""
         hpos, col, row, de = self.hpos, self.col, self.row, self.de
-        plot_col = Signal(9)                                     # trace column, 0..299 inside the plot
-        plot_col_next = Signal(9)
+        plot_col_next = Signal(9)                                # trace column of the next position, 0..299 inside the plot
         in_plot = Signal()
-        m.d.comb += [plot_col.eq(col - PLOT_COL0), plot_col_next.eq(col - (PLOT_COL0 - 1)),
+        m.d.comb += [plot_col_next.eq(col - (PLOT_COL0 - 1)),
                      in_plot.eq(within(col, (PLOT_COL0, PLOT_COL0 + PLOT_COLS - 1)) & within(row, PLOT_ROWS))]
 
         # overlay
@@ -396,7 +368,7 @@ class Compose(wiring.Component):
             m.d.comb += [rp.addr.eq(Cat(plot_col_next, self.front)),
                          span_hit[lane].eq(in_plot & (bottom <= trace_y) & (trace_y <= top))]
 
-        # REF traces: bytes biased by 128, shown inside the column window of their slot
+        # REF traces: bytes biased by 128; a column without a trace holds bottom 255, top 0 and never hits
         ref_y = Signal(8)
         assert REF_ROW_BIAS - CENTRE_ROW == 128                  # ref_y = trace_y + 128 = trace_y with bit 7 inverted
         m.d.comb += ref_y.eq(Cat(trace_y[0:7], ~trace_y[7]))
@@ -404,8 +376,7 @@ class Compose(wiring.Component):
         for n, mem in enumerate(self.refs):
             rp = read_port(mem, f"ref{n}_read", domain="lcd")
             bottom, top = rp.data[0:8], rp.data[8:16]
-            shown = settings["ref_show"][n] & (settings["ref_first_%d" % n] <= plot_col) & (plot_col <= settings["ref_last_%d" % n])
-            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & shown & (bottom <= ref_y) & (ref_y <= top))]
+            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings["ref_show"][n] & (bottom <= ref_y) & (ref_y <= top))]
 
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()

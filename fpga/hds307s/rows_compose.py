@@ -4,59 +4,30 @@
 from hds307s.regtypes import Row, Follows, setting, status, stream, command
 
 LAYERS = [
-    Row(0x68, "span_ptr", "P", 11,
+    Row(0x68, "span_ptr", "P", 12,
         sinks=(stream("compose"),),
-        doc=("{lane [10:9], column [8:0]}, lane 0..2, columns 0..299, into the trace span "
-             "back buffer; each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0); "
-             "a column > 299 or lane 3 sets event [4]. Lane 2 is empty at power-up "
-             "and drawn under CH2 and over REF in the colour of palette_10 (0xCA)")),
+        doc=("{lane [11:9], column [8:0]}, columns 0..299: lanes 0..2 = live traces (back buffer), lanes 4..7 = REF "
+             "slots 0..3 (one buffer, no swap); each data word then column + 1, column 299 -> column 0 of the next lane "
+             "(0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299 or lane 3 sets event [4]. Lane 2 is empty at "
+             "power-up and drawn under CH2 and over REF in the colour of palette_10 (0xCA)")),
     Row(0x69, "span_data", "T", 16,
         sinks=(stream("compose"),),
-        doc=("{top, bottom} bytes; empty = (top -128, bottom 127) (`mcu/fpgamap/src/spans.rs`). The back "
-             "buffer holds the frame before last: write all 300 columns of all three lanes "
-             "per frame; words written while status [6] = 1 land in the buffer waiting to be shown")),
+        doc=("{top, bottom} bytes. Lanes 0..2: signed, empty = (top -128, bottom 127) (`mcu/fpgamap/src/spans.rs`); the "
+             "back buffer holds the frame before last: write all 300 columns of all three lanes per frame; words "
+             "written while status [6] = 1 land in the buffer waiting to be shown. Lanes 4..7: y + 128, empty = (top 0, "
+             "bottom 255) (`mcu/fpgamap/src/refwave.rs`); a word shows at once, clear the slot's ref_show bit first")),
     Row(0x6A, "cmd_span_swap", "S", 16,
         sinks=(command("compose"),),
-        doc=("back buffer of all three lanes shown from the next frame start, one swap for "
-             "all lanes (status [6] until then); event [2]; ignored while status [6] = 1")),
-    Row(0x70, "ref_ptr", "P", 11,
-        sinks=(stream("compose"),),
-        doc=("slot x 300 + column (0..1199); each ref_data word + 1 (column 299 -> next slot, 1199 -> 0)")),
-    Row(0x72, "ref_data", "T", 16,
-        sinks=(stream("compose"),),
-        doc=("REF trace word")),
+        doc=("back buffer of the live lanes 0..2 shown from the next frame start, one swap for "
+             "all three (status [6] until then); event [2]; ignored while status [6] = 1")),
     Row(0x73, "ref_show", "W", 4,
         sinks=(setting("compose", "ref_show", pos=0),),
-        doc=("REF layers, grid style, progress bar")),
-    Row(0x74, "ref_first_0", "W", 9,
-        sinks=(setting("compose", "ref_first_0", pos=1),),
-        doc=Follows(0x73)),
-    Row(0x75, "ref_last_0", "W", 9,
-        sinks=(setting("compose", "ref_last_0", pos=2),),
-        doc=Follows(0x73)),
-    Row(0x76, "ref_first_1", "W", 9,
-        sinks=(setting("compose", "ref_first_1", pos=3),),
-        doc=Follows(0x73)),
-    Row(0x77, "ref_last_1", "W", 9,
-        sinks=(setting("compose", "ref_last_1", pos=4),),
-        doc=Follows(0x73)),
-    Row(0x78, "ref_first_2", "W", 9,
-        sinks=(setting("compose", "ref_first_2", pos=5),),
-        doc=Follows(0x73)),
-    Row(0x79, "ref_last_2", "W", 9,
-        sinks=(setting("compose", "ref_last_2", pos=6),),
-        doc=Follows(0x73)),
-    Row(0x7A, "ref_first_3", "W", 9,
-        sinks=(setting("compose", "ref_first_3", pos=7),),
-        doc=Follows(0x73)),
-    Row(0x7B, "ref_last_3", "W", 9,
-        sinks=(setting("compose", "ref_last_3", pos=8),),
-        doc=Follows(0x73)),
+        doc=("REF slots shown (bit n = slot n), grid style, progress bar")),
     Row(0x7C, "grid_solid", "W", 1,
-        sinks=(setting("compose", "grid_solid", pos=9),),
+        sinks=(setting("compose", "grid_solid", pos=1),),
         doc=Follows(0x73)),
     Row(0x7D, "progress", "W", 8,
-        sinks=(setting("compose", "progress", pos=10),),
+        sinks=(setting("compose", "progress", pos=2),),
         doc=Follows(0x73)),
     Row(0xC0, "palette_0", "W", 16,
         base=True, sinks=(stream("compose"),),
@@ -107,10 +78,10 @@ SCREENSHOT = [
         sinks=(command("compose"),),
         doc=("screenshot read-back, debug only: strobe, pixel address lo/hi, FIFO, ready, enable")),
     Row(0x61, "shot_addr_lo", "W", 16,
-        sinks=(setting("compose", "shot_start", pos=11),),
+        sinks=(setting("compose", "shot_start", pos=3),),
         doc=Follows(0x60)),
     Row(0x62, "shot_addr_hi", "W", 16,
-        sinks=(setting("compose", "shot_start", pos=11, word=1),),
+        sinks=(setting("compose", "shot_start", pos=3, word=1),),
         doc=Follows(0x60)),
     Row(0x63, "shot_fifo", "Q", 16,
         doc=Follows(0x60)),
@@ -118,7 +89,7 @@ SCREENSHOT = [
         sinks=(status("compose", "shot_ready", pos=6, width=1),),
         doc=Follows(0x60)),
     Row(0x65, "shot_enable", "W", 16,
-        sinks=(setting("compose", "shot_enable", pos=12),),
+        sinks=(setting("compose", "shot_enable", pos=4),),
         doc=Follows(0x60)),
 ]
 

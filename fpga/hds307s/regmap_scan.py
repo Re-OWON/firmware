@@ -4,11 +4,10 @@
 import os
 import re
 
-# settings fields a block reads under a computed name (a loop builds "ref_first_%d" ...): block -> the name prefixes its
-# source must contain (ref_first_ / ref_last_, not ref_: the plain ref_show is read by its own quoted name and must not
-# satisfy a prefix); every other field must be read as `.field` or as the quoted name "field" in the block's source
-# (comments and docstrings left out)
-COMPUTED_READS = {"compose": ("ref_first_", "ref_last_")}
+# settings fields a block reads under a computed name (a loop builds "name_%d"): block -> the name prefixes its source
+# must contain; empty at present (no block builds a settings name in a loop). Every other field must be read as `.field`
+# or as the quoted name "field" in the block's source (comments and docstrings left out)
+COMPUTED_READS = {}
 BLOCK_SOURCES = {"top": ("clocks", "pads")}  # block name -> module files, where they differ (the pad layer)
 
 

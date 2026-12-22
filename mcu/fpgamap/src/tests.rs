@@ -1103,16 +1103,16 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
     }));
     cf.push(format!("P {}", disp(&normal)));
-    // row_ref_ptr: refwave::upload of slot 3 (ref_ptr 900, 300 words: the stream wraps 1199 -> 0, no overrun), events
-    // poll; then a ref_ptr beyond the stream (1200, docs/46 §3 event [4] stream overrun) and a poll
+    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 7, 300 words: the port wraps to lane 4, no overrun), events
+    // poll; then a span_ptr beyond the lane (lane 7 column 300, docs/46 §3 event [4] stream overrun) and a poll
     let rp = calls(&mut |b| {
         crate::refwave::upload(b, 0, 3, (0..300u16).map(|i| i << 8 | (255 - i % 256)));
         poll(b);
-        b.set_ptr(crate::regs::REF_PTR, 1200);
+        b.set_ptr(crate::regs::SPAN_PTR, 7 << 9 | 300);
         poll(b);
     });
     // row_span3 (truth.py SPAN3EVENT; the LCD-pin checks of this list moved to the ui_* lists):
-    // one word per lane at column 150 via span_ptr {lane [10:9], column [8:0]} + span_data {top, bottom}, cmd_span_swap,
+    // one word per lane at column 150 via span_ptr {lane [11:9], column [8:0]} + span_data {top, bottom}, cmd_span_swap,
     // wait for a frame start, an events read, span_ptr lane 3 (an absent lane = stream overrun) and a second read
     let span3 = {
         use crate::regs::addr;
