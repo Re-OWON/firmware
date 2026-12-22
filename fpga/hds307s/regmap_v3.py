@@ -19,7 +19,7 @@
 #           0x10); "any" / "rise" / "fall": the write (any / its rising / falling edge) is a record-start event
 #   sinks = where the row goes. W: Sink(block, field) = a word of a block settings field (NATIVE; `pos` = place of the
 #           field in the block record, `word` = which row of a multi-row field, low word first); Sink(block, "") = write
-#           stream (T, P, or the W event gen_jump). S: Sink(block, "") per block that takes the strobe, the command of
+#           stream (T, P, or a W row without a register: gen_jump, the palette). S: Sink(block, "") per block that takes the strobe, the command of
 #           the row's name (COMMANDS) on its `cmd` port (block "top" = the pad layer clk_io.py, through Top.cmd)
 #           R: Sink(block, field, lsb, width) = a block status field read through the row (STATUS_FIELDS; `pos` = its
 #           place in that table); Sink(block, "") = an own read (the block answers the row itself, OWN_READS)
@@ -646,47 +646,47 @@ ROWS = [
         tag="-", sinks=(Sink("compose", "progress", 10),),
         doc=0x73),
     Row(0xC0, "palette_0", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_0", 13),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=("overlay palette")),
     Row(0xC1, "palette_1", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_1", 14),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC2, "palette_2", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_2", 15),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC3, "palette_3", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_3", 16),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC4, "palette_4", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_4", 17),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC5, "palette_5", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_5", 18),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC6, "palette_6", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_6", 19),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC7, "palette_7", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_7", 20),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC8, "palette_8", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_8", 21),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xC9, "palette_9", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_9", 22),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xCA, "palette_10", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_10", 23),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=("overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, "
              "map_rev 11)")),
     Row(0xCB, "palette_11", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_11", 24),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xCC, "palette_12", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_12", 25),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     Row(0xCD, "palette_13", "W", 16,
-        base=True, tag="P1", sinks=(Sink("compose", "palette_13", 26),),
+        base=True, tag="P1", sinks=(Sink("compose", ""),),
         doc=0xC0),
     # generator (table-only waveform generator; 40-bit phase accumulator)
     Row(0x80, "gen_on", "W", 1,
@@ -953,11 +953,11 @@ def owner(a):
 
 
 
-# settings fields a block reads under a computed name (a loop builds "palette_%d" ...): block -> the name prefixes its
+# settings fields a block reads under a computed name (a loop builds "ref_first_%d" ...): block -> the name prefixes its
 # source must contain (ref_first_ / ref_last_, not ref_: the plain ref_show is read by its own quoted name and must not
 # satisfy a prefix); every other field must be read as `.field` or as the quoted name "field" in the block's source
 # (comments and docstrings left out)
-COMPUTED_READS = {"compose": ("palette_", "ref_first_", "ref_last_")}
+COMPUTED_READS = {"compose": ("ref_first_", "ref_last_")}
 BLOCK_SOURCE = {"top": "clk_io"}            # block name -> module file, where they differ (the pad layer)
 
 

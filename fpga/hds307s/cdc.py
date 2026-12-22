@@ -27,14 +27,16 @@ def handover(m, value, domain):
     return copy
 
 
-def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None):
+def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None, start=None):
     """word-serial toggle hand-over (docs/31 §6) of 16-bit core words to `domain` (saves flip-flops: one 16-bit
-    hold + index instead of a full-width hold and change detect; the 25 LCD settings = 400 hold FF + 50 compare FF).
+    hold + index instead of a full-width hold and change detect).
     The sender sends every word in turn, without a change detect (an unchanged word is rewritten with its own value):
     at ack == req it loads word[ptr] (ptr is a register: the 16-bit mux select) and its index, then toggles req; the
     receiver writes that copy word and toggles ack. One full refresh = len(words) round trips (two 2-flop synchronizers
-    each, ~0.35 us at the 6.49 MHz lcd clock: 25 words ~9 us); a change is visible within one refresh. Words of one
-    setting (ref window start/end) may change up to one refresh apart: <= a few pixels of one lcd line (impact none).
+    each, ~0.5 us at the 6.49 MHz lcd clock); a change is visible within one refresh, the words of one setting up to one
+    refresh apart.
+    start: a core pulse; the sender then makes one pass over the words per pulse and rests until the next one, so the
+    copy changes only during a pass (compose.py: once per frame in vertical blank). The next pulse comes after the pass.
     change_pulse: also return a `domain` pulse, high the clock after a write that changed its word (the copy holds the
     new word then); the mux and the compare are split over two dac clocks (timing)
     change_mask (change_pulse only): {word index: bit mask} of the bits that count for the change pulse (default all)
@@ -50,8 +52,17 @@ def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=
     req, req_far, ack, ack_near = Signal(name="hw_req"), Signal(name="hw_req_far"), Signal(name="hw_ack"), Signal(name="hw_ack_near")
     copy = [Signal(16, name=f"hw_{domain}_{i}") for i in range(n)]
     m.submodules += [FFSynchronizer(req, req_far, o_domain=domain), FFSynchronizer(ack, ack_near, o_domain="sync")]
-    with m.If(ack_near == req):
+    send = ack_near == req
+    if start is not None:
+        sending = Signal(name="hw_sending")
+        send = send & sending
+        with m.If(start):
+            m.d.sync += sending.eq(1)
+    with m.If(send):
         m.d.sync += [hold_w.eq(Array(words)[ptr]), hold_i.eq(ptr), req.eq(~req), ptr.eq(Mux(ptr == n - 1, 0, ptr + 1))]
+        if start is not None:
+            with m.If(ptr == n - 1):
+                m.d.sync += sending.eq(0)
     if taps is not None:
         assert change_pulse
         taps["first"] = Signal(name="hw_first")
