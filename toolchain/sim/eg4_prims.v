@@ -84,7 +84,7 @@ module EG_PHY_MSLICE (a, b, c, d, mi, clk, ce, sr, fci, f, fx, q, fco,
       m1[dpram_waddr] <= dpram_di[1];
     end
   // a LUT is a mux tree: an X on an input the selected entries do not depend on gives a defined output
-  // (silicon); plain array indexing returns X (pessimism that turns whole read paths X, ../docs/26)
+  // (silicon); plain array indexing returns X (pessimism that turns whole read paths X)
   function lutx(input [15:0] m, input [3:0] i);
     integer k;
     reg seen, v;
@@ -163,7 +163,7 @@ module EG_PHY_LSLICE (a, b, c, d, e, mi, clk, ce, sr, fci, f, fx, q, fco,
   localparam [15:0] F0 = INIT_LUTF0, F1 = INIT_LUTF1, G0 = INIT_LUTG0, G1 = INIT_LUTG1;
   wire rip = (MODE == "RIPPLE");
   // a LUT is a mux tree: an X on an input the selected entries do not depend on gives a defined output
-  // (silicon); plain array indexing returns X (pessimism that turns whole read paths X, ../docs/26)
+  // (silicon); plain array indexing returns X (pessimism that turns whole read paths X)
   function lutx(input [15:0] m, input [3:0] i);
     integer k;
     reg seen, v;
