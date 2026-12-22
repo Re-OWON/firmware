@@ -1,8 +1,10 @@
 //! Test model of the compositor's trace port, built from fpga/hds307s/compose.py (`_layer_writers`, the power-up content
 //! in `elaborate`, the frame-start swap in `_scan`), NOT from `spans::push_lanes`, so the upload tests judge the writer
 //! against the port's rules:
-//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 3..6 = REF slots; a column > 299 or
-//!    the absent lane 7 is a stream overrun (event [4]) (regmap_v3 row 0x68);
+//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 3..6 = REF slots; a column > 299,
+//!    the absent lane 7 or any of the bits [15:12] is a stream overrun (event [4]) (regmap_v3 row 0x68); the low 12
+//!    bits are still latched, so the words that follow land at that lane and column (lane 7: they are dropped, and
+//!    lane 7 wraps to lane 0 after column 299, as `next_lane` in compose.py `_layer_writers` computes it);
 //!  - each span_data (0x69) word goes to that lane at the column, a live lane in its back buffer (the one the LCD does not
 //!    show), then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 3 -> 4 -> 5 -> 6 -> 3);
 //!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending = filled != front
@@ -42,7 +44,7 @@ pub struct SpanPort {
     filled: usize,
     /// Live lane writes (0x68 / 0x69) and swap requests (0x6A) while a swap was pending.
     pub pending_writes: u32,
-    /// span_ptr writes with a column > 299 or lane 7 (stream overrun, docs/46 event [4]).
+    /// span_ptr writes with a column > 299, lane 7 or a bit in [15:12] (stream overrun, docs/46 event [4]).
     pub overruns: u32,
 }
 
@@ -114,17 +116,19 @@ impl Behaviour for SpanPort {
             regs::addr::SPAN_PTR => {
                 self.lane = (value >> 9) as usize & 7;
                 self.col = value as usize & (RAM_COLS - 1);
-                if self.col > SPAN_COLS - 1 || self.lane == ABSENT_LANE {
+                // compose.py span_beyond: the whole 16-bit pointer word counts, the low 12 bits are taken either way
+                if self.col > SPAN_COLS - 1 || self.lane == ABSENT_LANE || value >> 12 != 0 {
                     self.overruns += 1;
-                    self.lane = 0; // the model's choice for a word after an overrun (the tests require none)
                 }
             }
             regs::addr::SPAN_DATA => {
                 let next = match self.lane.checked_sub(REF_LANE0) {
-                    Some(slot) => {
+                    Some(slot) if slot < REFS => {
                         self.refs[slot][self.col] = value;
                         REF_LANE0 + (slot + 1) % REFS
                     }
+                    // the absent lane 7: the word is dropped; the 3-bit lane register wraps 7 -> 0
+                    Some(_) => 0,
                     None => {
                         self.ram[self.lane][self.front ^ 1][self.col] = value;
                         (self.lane + 1) % LANES

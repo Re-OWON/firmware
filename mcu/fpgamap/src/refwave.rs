@@ -121,4 +121,33 @@ mod tests {
         crate::spans::push_lanes(&mut p, LANE0 + 3, (0..COLS as u16 + 1).map(|c| c + 1));
         assert_eq!((p.reference(3)[0], p.reference(3)[299], p.reference(0)[0], p.overruns), (1, 300, 301, 0));
     }
+
+    /// A bit in [15:12] of the pointer word counts as an overrun (compose.py span_beyond, tb_compose 4096 / 32768), the
+    /// low 12 bits are still taken: the words land at lane 4 column 5.
+    #[test]
+    fn pointer_bits_above_the_register_overrun() {
+        for hi in [0x1000u16, 0x8000, 0xF000] {
+            let mut p = SpanPort::bus();
+            p.set_ptr(regs::SPAN_PTR, hi | 0x800 | 5);
+            assert_eq!(p.overruns, 1, "{hi:#x}");
+            p.push(regs::SPAN_DATA, 0x1234);
+            assert_eq!((p.overruns, p.reference(1)[5], p.reference(1)[6]), (1, 0x1234, crate::spans::EMPTY_WORD), "{hi:#x}");
+        }
+    }
+
+    /// Lane 7 does not exist: the pointer is an overrun, its words reach no buffer (live, REF) and the lane register
+    /// wraps 7 -> 0 after column 299 (compose.py next_lane), so the next word lands in lane 0 column 0.
+    #[test]
+    fn lane_7_drops_its_words() {
+        let mut p = SpanPort::bus();
+        p.set_ptr(regs::SPAN_PTR, 0xE00);
+        for c in 0..COLS as u16 {
+            p.push(regs::SPAN_DATA, 0x639C + c);
+        }
+        assert_eq!(p.overruns, 1);
+        assert!((0..3).all(|l| p.front(l).iter().chain(p.back(l)).all(|&w| w == crate::spans::EMPTY_WORD)));
+        assert!((0..4).all(|s| p.reference(s).iter().all(|&w| w == crate::spans::EMPTY_WORD)));
+        p.push(regs::SPAN_DATA, 0x7777);
+        assert_eq!((p.back(0)[0], p.overruns), (0x7777, 1));
+    }
 }
