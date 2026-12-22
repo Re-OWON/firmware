@@ -13,7 +13,7 @@ reload trigger.
 - **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), the stock simulation of the ADC input stage and the LCD (pin
   orders), docs/18 (multiboot key). Pad / PLL / GCLK instance names follow the stock
   flow's names (the place-and-route flow places by name).
-- MCU registers: docs/46 §1 (0x49 ready, 0x4A lock lost, 0xBE image ID and reload), §4 (0xE0/0xE1 capture phase), 0xB9
+- MCU registers: docs/46 §1 (0x49 ready, 0x4A lock lost, 0xBE image ID and reload), §4 (0xB0/0xB1 capture phase), 0xB9
   sleep. Register numbers in the tables are the v3 addresses of docs/46.
 
 ## 1. Contract
@@ -25,7 +25,7 @@ reload trigger.
 | ready, lock lost | 0x49 bit 0 = 1 when the core has left its reset and both PLL locks are high; 0 at once when a lock is lost. 0x4A bit 0 = a lock was lost since the release from reset, sticky until the next FPGA load, answered without the core clock. Both are read by the pad layer, so they answer while a PLL is down; an image without 0x4A reads 0 there (`map_rev` unchanged, docs/46 §1) | R 0x49, 0x4A | OWN (docs/46) |
 | ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (ADC input stage) |
 | ADC clocks | adc_clk0/1 = the 125 MHz PLL3 output C3 forwarded through ODDR (d0 0, d1 1 = inverted, stock values) | adc_clk0/1 | RTL-IF |
-| capture phase | 0xE0 = absolute phase value; each 0xE1 write (also bare, = re-apply) moves PLL0 to (0xE0 bit 8 ? -1 : +1) x 0xE0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse per 64 `ps` clocks (512 ns), no PLL0 reset. A new 0xE1 write replaces the target also during a move. The position is not cleared by a lock loss | W 0xE0, 0xE1 | stock firmware |
+| capture phase | 0xB0 = absolute phase value; each 0xB1 write (also bare, = re-apply) moves PLL0 to (0xB0 bit 8 ? -1 : +1) x 0xB0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse at a time, the next one after the PLL has answered with psdone or, without an answer, 64 `ps` clocks (512 ns) later; no PLL0 reset. A new 0xB1 write replaces the target also during a move. The position is not cleared by a lock loss | W 0xB0, 0xB1 | stock firmware |
 | DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 gen_on) only while gen_on = 1 (stock: clock gate on gen_on) | gen_on | RTL-IF |
 | LCD | RGB565 one palette bit per pin: B0..B4 = lcd_3 4 8 7 14, G0..G5 = lcd_15 17 16 0 19 2, R0..R4 = lcd_1 6 10 5 9; hsync lcd_12, vsync lcd_11, de lcd_13; lcd_pclk = PLL3 C2 | lcd_* | stock simulation (LCD ball list) |
 | lcd_18 pin | lcd_18 = LCD on flag: low for 1000 pixel clocks after power-up, then high (registered 'counter at zero'); no register restarts it | lcd_18 | stock simulation (counter); polarity / length RTL-IF |

@@ -66,3 +66,10 @@ clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(0)	product	reset: no state change in lcd before release
 # reset of core tied 0
 top.py	ResetInserter({"core": ~released})	ResetInserter({"core": Const(0, 1)})	product	reset: no state change in core before release
+
+# phase stepper: a fixed gap of 64 clocks, the answer psdone is not used
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follows the answer of the last step
+# phase stepper: no time limit, a missing answer stops it for good
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	Mux(ps_answered, 0, ps_wait)	product	phase step: 64 clocks after the last one without an answer
+# phase stepper: steps without waiting for the answer
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	0	product	phase step: none before a late answer

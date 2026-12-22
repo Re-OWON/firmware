@@ -12,9 +12,9 @@ from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 from .clock_table import GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 from .iface import DOMAINS
 
-PS_GAP = 64                             # psclk clocks per phase step = 512 ns. The shortest distance the PLL takes is not
-                                        # known (psdone answers after 4 in the simulation model); a move of a whole
-                                        # capture clock period (64 steps) takes 33 us
+PS_TIMEOUT = 64                         # `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a
+                                        # step after some 4 clocks (simulation model); the time limit only keeps a
+                                        # missing answer from stopping the stepper for good
 
 # Reset generator, on the 10 MHz reference clock (domain `ref`), which runs whether or not a PLL does. Two steps, each
 # after LOCK_STABLE clocks in a row with lock:
@@ -111,26 +111,31 @@ class Clocks(Elaboratable):
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
         # it with bare cmd_cap_phase writes; stock resets PLL0 on its apply write and steps from the power-up phase. OWN: no PLL0
-        # reset (it would stop the core clock that takes the write), the stepper walks from its position to the target
+        # reset (it would stop the core clock that takes the write), the stepper walks from its position to the target, one step
+        # at a time: the next one waits until the PLL has answered with psdone, or for PS_TIMEOUT clocks
         ps_target = Signal(signed(9), name="ps_target")  # absolute target, steps from the power-up phase (-255..+255)
         ps_pos = Signal(signed(9), name="ps_pos")        # net steps issued since configuration (power-up phase = 0)
         ps_away = Signal(name="ps_away")                 # registered ps_pos != ps_target (9-bit compares)
         ps_up = Signal(name="ps_up")                     # registered ps_pos < ps_target
-        ps_gap = Signal(range(PS_GAP), name="ps_gap")
-        m.d.comb += n("pll0_psclksel", 3).eq(1)
-        m.d.ps += [n("pll0_psstep").eq(0), ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
+        ps_wait = Signal(range(PS_TIMEOUT), name="ps_wait")     # clocks left to wait for the answer to the last step
+        # psdone is high at rest and low for a moment per step, so its rising edge is the answer. The PLL gives no timing
+        # against psclk, hence the synchronizer
+        ps_done, ps_done_before = Signal(name="ps_done"), Signal(init=1, name="ps_done_before")
+        m.submodules.ps_done_sync = FFSynchronizer(self.psdone, ps_done, o_domain="ps", init=1)
+        ps_answered = Signal(name="ps_answered")
+        m.d.comb += [n("pll0_psclksel", 3).eq(1), ps_answered.eq(ps_done & ~ps_done_before)]
+        m.d.ps += [n("pll0_psstep").eq(0), ps_done_before.eq(ps_done),
+                   ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
         sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xB0)
         m.submodules.ps_load = load = PulseSynchronizer(i_domain="core", o_domain="ps")
         m.d.comb += load.i.eq(self.cmd_cap_phase)
-        cap_load = load.o                                # a new cmd_cap_phase replaces the target, also mid-run
-        with m.If(cap_load):
+        ps_flags_old = Signal(name="ps_flags_old")       # the target is new, ps_away and ps_up still belong to the old one
+        m.d.ps += ps_flags_old.eq(load.o)
+        with m.If(load.o):                               # replaces the target, also during a move
             m.d.ps += ps_target.eq(Mux(sv[8], -sv[0:8], sv[0:8]))
-        with m.If(cap_load):
-            # load point: the away / up flags follow 2 clocks later; ps_gap 1 -> first step >= PS_GAP - 1 clocks later
-            m.d.ps += ps_gap.eq(1)
-        with m.Elif(ps_away | (ps_gap != 0)):
-            m.d.ps += ps_gap.eq(Mux(ps_gap == PS_GAP - 1, 0, ps_gap + 1))
-            with m.If((ps_gap == 0) & ps_away):     # >= PS_GAP clocks after the last step
-                m.d.ps += [n("pll0_psstep").eq(1), n("pll0_psdown").eq(~ps_up),
-                           ps_pos.eq(Mux(ps_up, ps_pos + 1, ps_pos - 1))]
+        with m.If(ps_wait != 0):
+            m.d.ps += ps_wait.eq(Mux(ps_answered, 0, ps_wait - 1))
+        with m.Elif(ps_away & ~ps_flags_old):
+            m.d.ps += [n("pll0_psstep").eq(1), n("pll0_psdown").eq(~ps_up), ps_wait.eq(PS_TIMEOUT - 1),
+                       ps_pos.eq(Mux(ps_up, ps_pos + 1, ps_pos - 1))]
         return m
