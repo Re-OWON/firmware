@@ -9,7 +9,7 @@
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
 use crate::draw::{hline, outline, rect, vline, Area, KEY_AREA};
 use crate::face::{self, T2};
-use crate::main_screen::{acq_tag_lp, px, Coupling, MainView, Pill, PowerShown, MATH_TAG};
+use crate::main_screen::{acq_tag_lp, px, Coupling, MainView, Pill, PowerShown};
 use crate::{Code, Frame};
 use fpgamap::focus::Focus;
 
@@ -311,8 +311,6 @@ pub(crate) const TRIG_ICON_X: i32 = 64;
 pub(crate) const SCALE_X: i32 = 12;
 /// Columns of a CH cell's scale slot (x0+12..=x0+63, before the coupling icon at x0+64).
 pub(crate) const SCALE_ROOM: i32 = 52;
-/// Columns of the Math cell's scale slot (x0+12..=x0+77): the math trace has no coupling icon, so it runs to the cell end.
-pub(crate) const MATH_SCALE_ROOM: i32 = 66;
 
 /// A status-cell value text as drawn into a slot of `room` columns (slot fit): (M part, S part), drawn
 /// side by side on one baseline (user 12-17 "The V next to the number looks too Big": the unit is smaller than the
@@ -385,12 +383,9 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
             }
             let (box0, box1) = CH_TAG_BOX;
             face::text(f, T2.s, ch.tag, x0 + tab_tag_pen(T2.s, ch.tag, (box0, box1)), s_base, ident);
-            // slot x0+12..=x0+63 before the coupling icon; the Math scale (no icon) runs to the cell end x0+77
-            let room = if ch.tag == MATH_TAG { MATH_SCALE_ROOM } else { SCALE_ROOM };
-            value_text(f, ch.scale, x0 + SCALE_X, room, m_base, ink(WHITE));
-            if ch.tag != MATH_TAG {
-                coupling_icon(f, x0 + 64, y0 + 8, ch.coupling, ink(WHITE)); // the math trace has no coupling
-            }
+            // slot x0+12..=x0+63 before the coupling icon
+            value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink(WHITE));
+            coupling_icon(f, x0 + 64, y0 + 8, ch.coupling, ink(WHITE));
         }
         2 => {
             face::text(f, T2.s, "H", x0 + 3, s_base, ink(GREY2));

@@ -235,7 +235,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         running: true, stopped: false, auto_sweep: true, single: false, triggered: false, roll: false, tb_label: "500us",
         ch: [ch, ch], rate_milli_sps: 250_000_000, trig_source: 0, rising: true, trig_level_px: 0, trig_ac: false,
         trig_mean_px: 0, focus: fpgamap::focus::Focus::Channel(0), h_pos_ps: 0, tb_ps: 500_000_000, record: (4000, 499, 3000),
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false }, math: None,
+        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
     let (level, delay) = if cfg!(feature = "ui-stock") { ("0.00pV", "0.000ps") } else { ("0.00V", "0.000s") };
@@ -278,7 +278,6 @@ fn live_view_follows_the_setup() {
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
         power: crate::main_screen::PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
-        math: None,
     };
     let mut t = LiveText::new();
     // record sample x of the 4000-sample record on the look's memory line (main_chrome::MEMORY_LINE, rounded)

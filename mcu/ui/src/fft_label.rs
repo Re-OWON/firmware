@@ -387,13 +387,11 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
     crate::text::fixed(w, v < 0, v.unsigned_abs() as u64, 1)
 }
 
-/// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
-/// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
-/// The Math label while the Math trace draws on span lane 2 (caps span3; the CH2 box keeps CH2): one line
+/// The Math label (the Math trace draws on span lane 2, the CH2 box keeps CH2; `amp` = both channels have a current probe): one line
 /// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour (frame code of palette
 /// register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT label never shows with it (the menu keeps Math
 /// and the FFT view exclusive); the cursor readout box stacks below it as below the FFT label.
-pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>) {
+pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>, amp: bool) {
     let Some(u) = unit else { return };
     let bottom = Block::Math.last_row();
     if !f.rows_hit(ROW_TOP, bottom) {
@@ -401,7 +399,7 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
     }
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|_| a.write_str(op)).and_then(|_| a.write_char(' '));
-    let _ = crate::main_screen::math_scale_text(&mut a, u);
+    let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
     let w = text_width(a.as_str());
     rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, stock::PANEL);
     text(f, a.as_str(), RIGHT - w, BASE_1, MATH_INK);
@@ -410,6 +408,8 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
 pub const MATH_INK: Code = stock::ORANGE;
 
+/// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
+/// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
 pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
     let Some(l) = l else { return };
     // Each block formats its texts only when the band holds one of its rows (the lines under ROW_TOP..=ROW_BOTTOM,

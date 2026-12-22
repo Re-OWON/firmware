@@ -244,7 +244,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             let label = fft_label_of(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(user), v.fft_table);
             fft_label::draw(frame, label.as_ref(), range_top);
             let math_label = math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
-            fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label);
+            fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label, user.probe_amp(0) && user.probe_amp(1));
             // A readout box dodged to the top right starts below the label block's last row
             // (U27): the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
@@ -672,15 +672,15 @@ pub fn left_tops(user: &menu::UserSettings, cursors: &cursor::Cursors, fft_on: b
     main_screen::left_stack(cursor::readout_rows(cursors, cursor::Kind::from_menu(user)), fft_on, main_screen::ref_info_lines(refs))
 }
 
-/// The FFT label values (screen label, range text and `FFT?`) of the FFT view config and the last
-/// finished FFT run's peak at the shown setup's sample rate; None = FFT off or never set. No finished run of the shown
-/// view = no peak (fft_label::shown_peak).
 /// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label
 /// holds those rows); None = no label.
 pub fn math_label(user: &menu::UserSettings, shown: &Setup, fft_on: bool) -> Option<fpgamap::chan_math::Unit> {
     if fft_on { None } else { user.math_unit(shown) }
 }
 
+/// The FFT label values (screen label, range text and `FFT?`) of the FFT view config and the last
+/// finished FFT run's peak at the shown setup's sample rate; None = FFT off or never set. No finished run of the shown
+/// view = no peak (fft_label::shown_peak).
 pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2]) -> Option<fft_label::FftLabel> {
     #[cfg(test)]
     fft_label_calls::bump();
@@ -783,8 +783,6 @@ pub fn live_input(menu: &menu::Menu, user: &menu::UserSettings, s: &Setup, start
         tb_ps: tb_ps(s),
         record: (s.depth.samples() as u32, win.first(), win.span()),
         power,
-        // the Math trace is on span lane 2, the CH2 box keeps CH2 (the Math label shows the unit: fft_label::draw_math)
-        math: None,
     }
 }
 

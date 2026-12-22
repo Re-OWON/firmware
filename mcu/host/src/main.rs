@@ -193,7 +193,6 @@ fn fresh_check(dir: &Path) -> i32 {
             tb_ps: 500_000_000,
             record: (8000, 0, 8000),
             power: PowerInput { battery_mv: Some(3800), external: true, low_battery_off: false },
-            math: None,
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);

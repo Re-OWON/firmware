@@ -65,7 +65,7 @@ fn focus_fills_exactly_its_cell() {
     assert_eq!(img.get(241 + 2, 221 + 4), g, "TRIG edge icon box corner");
     let icon_ink = (241 + 2..=241 + 10).flat_map(|x| (221 + 4..=221 + 16).map(move |y| (x, y))).filter(|&(x, y)| img.get(x, y) == carbon::CH1).count();
     assert!(icon_ink >= 1, "CH1 edge icon ink inside the box");
-    for tag in ["1", "2", crate::main_screen::MATH_TAG] {
+    for tag in ["1", "2"] {
         let pen = crate::main_chrome::tab_tag_pen(crate::face::T2.s, tag, (2, 10));
         let (lo, hi) = crate::main_chrome::ink_cols(crate::face::T2.s, tag);
         assert!(pen + lo >= 3 && pen + hi <= 9, "tag {tag:?} ink {}..={} within x0+3..=x0+9", pen + lo, pen + hi);
@@ -108,8 +108,6 @@ fn slot_fit_records_overflows() {
         slot("delay 235..282", T2.s, 235, 282, false),
         // the timebase ends at x0+60, clear of the "Sa" tag at x0+62
         slot("timebase x0+14..x0+60", T2.m, hor_lo, hor_lo + crate::main_chrome::HOR_VALUE_ROOM - 1, true),
-        // the Math trace's scale: no coupling icon, so its slot runs to the cell end x0+77 (`cell_x`)
-        slot("math scale x0+12..x0+77", T2.m, scale_lo, scale_lo + crate::main_chrome::MATH_SCALE_ROOM - 1, true),
     ];
     let mut put = |k: usize, text: &str| {
         let s = &mut slots[k];
@@ -137,16 +135,10 @@ fn slot_fit_records_overflows() {
         String::from(t.as_str())
     };
     let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| v as u64).collect();
-    // scale: the probe-tip V/div (1X, 10X); Math scales (Add / Sub: the coarser lane; Mul: the product, V^2)
+    // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
             put(0, &e3((v * p) as i64, -6, "V"));
-            for &w in &vdivs {
-                for q in [1u64, 10] {
-                    put(5, &e3((v.max(w * q / p.max(1)) * p) as i64, -6, "V"));
-                    put(5, &e3((v * p * w * q) as i64, -12, "V^2"));
-                }
-            }
         }
     }
     // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen position) of 25 per
@@ -233,7 +225,6 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
-        math: None,
     }
 }
 
@@ -286,17 +277,16 @@ fn markers_stay_in_the_plot_at_both_clamp_ends() {
     assert_eq!(checked, 16);
 }
 
-/// .2 (F6), every CH tag ("1", "2", the Math "M") inks only cols 1..=7 of its zero marker
-/// (tag ink = the pixels that differ from the same marker with a blank tag); the "M" ink spans exactly cols 1..=7 and
-/// cols 0 and 8 hold the channel colour on every "M" ink row (a blank column each side of the glyph, inside the marker).
+/// .2 (F6), every CH tag ("1", "2") inks only cols 1..=7 of its zero marker
+/// (tag ink = the pixels that differ from the same marker with a blank tag).
 #[test]
 fn zero_marker_tag_ink_inside_the_tab() {
-    use crate::main_screen::{draw, live, LiveText, TextBlocks, MATH_TAG};
+    use crate::main_screen::{draw, live, LiveText, TextBlocks};
     let mut t = LiveText::new();
     let v = live(&marker_input([0, 0], 0, 25), &mut t, TextBlocks::ALL);
     // both zero rows are equal, so the tabs are stacked: CH2's tab centre is the zero row + 6 (ZERO_TAB_PITCH 11, gap 0)
     let tab_row = v.ch[1].zero_row + 6;
-    for tag in ["1", "2", MATH_TAG] {
+    for tag in ["1", "2"] {
         let mut tagged = v;
         tagged.ch[1].tag = tag;
         let mut blank = v;
@@ -304,23 +294,14 @@ fn zero_marker_tag_ink_inside_the_tab() {
         let (img, reference) = (image(|b| draw(b, &tagged)), image(|b| draw(b, &blank)));
         let (mut ink, mut lo, mut hi) = (0, usize::MAX, 0);
         for y in (tab_row - 8) as usize..=(tab_row + 8) as usize {
-            let mut ink_row = false;
             for x in 0..20usize {
                 if img.get(x, y) != reference.get(x, y) {
                     assert!((1..=7).contains(&x), "tag {tag:?} ink at col {x} outside the cols 1..=7");
-                    (ink, lo, hi, ink_row) = (ink + 1, lo.min(x), hi.max(x), true);
-                }
-            }
-            if ink_row && tag == MATH_TAG {
-                for x in [0, 8] {
-                    assert_eq!(img.get(x, y), carbon::CH2, "\"M\" ink row {y}: col {x} is the channel colour");
+                    (ink, lo, hi) = (ink + 1, lo.min(x), hi.max(x));
                 }
             }
         }
         assert!(ink > 0, "tag {tag:?} draws ink");
-        if tag == MATH_TAG {
-            assert_eq!((lo, hi), (1, 7), "\"M\" ink spans cols 1..=7");
-        }
     }
     // The level marker's "T" (7 columns, H1 S) inks cols 312..=318 of the tab 312..=319,
     // so col 319 is blank-of-T inside the tab and col 311 is the pointer (ORANGE rows level-4..=level+4, the cut corners
@@ -377,12 +358,13 @@ fn fresh_chrome_unit_rule() {
         (inp.trig_level_px, inp.rate_milli_sps, inp.h_pos_ps) = (level, rate, delay);
         assert_eq!(texts(&inp, &mut t), want.map(std::string::String::from), "vdiv {vdiv} level {level} rate {rate} delay {delay}");
     }
-    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2, in the CH2 chrome box and in `math_scale_text`.
-    inp.math = Some(fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000));
-    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).ch[1].scale, "10.0kV^2");
+    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000)).unwrap();
+    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000), false).unwrap();
     assert_eq!(m.as_str(), "10.0kV^2");
+    let mut m = crate::text::Text24::new();
+    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000), true).unwrap();
+    assert_eq!(m.as_str(), "10.0kA^2");
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, T2};
     use crate::main_chrome::{value_parts, HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
@@ -556,12 +538,12 @@ fn zero_tag_ink(v: crate::main_screen::MainView<'static>, k: usize) -> usize {
 fn near_zero_markers_stack_both_tabs() {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     use crate::main_chrome::ZERO_MARKER_HALF;
-    use crate::main_screen::{draw, MATH_TAG};
+    use crate::main_screen::draw;
     let (top, bottom) = (ROW_MIN + ZERO_MARKER_HALF, ROW_MAX - ZERO_MARKER_HALF);
     let cases = [(100, 100), (100, 105), (100, 110), (105, 100), (top, top), (bottom, bottom), (top, top + 3)];
     let ident = [carbon::CH1, carbon::CH2];
     for (a, b) in cases {
-        for tag2 in ["2", MATH_TAG] {
+        for tag2 in ["2"] {
             let v = zero_pair_view(a, b, tag2, [true, true]);
             let img = image(|f| draw(f, &v));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
@@ -602,9 +584,9 @@ fn near_zero_markers_stack_both_tabs() {
 /// Zero rows 11 or more apart keep today's pixels: CH1's marker drawn alone, CH2's drawn over it.
 #[test]
 fn distant_zero_markers_unchanged() {
-    use crate::main_screen::{draw, MATH_TAG};
+    use crate::main_screen::draw;
     for (a, b) in [(100, 111), (111, 100), (100, 112), (60, 160)] {
-        for tag2 in ["2", MATH_TAG] {
+        for tag2 in ["2"] {
             let both = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, true])));
             let one = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, false])));
             let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));

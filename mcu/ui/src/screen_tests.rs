@@ -48,7 +48,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let label = screen::fft_label_table(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table);
     fft_label::draw(frame, label.as_ref(), range_top);
     let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
-    fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label);
+    fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label, user.probe_amp(0) && user.probe_amp(1));
     let last_row = fft_label::last_row(label.as_ref(), math_label.is_some());
     cursor::draw_stacked(frame, cursors, cursor_kind, &screen::cursor_scale(user, shown), user.get(menu::Setting::CursorActive), v.cursor_focus, last_row);
     let refs = &v.refs;
@@ -911,7 +911,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
                 let block: std::collections::BTreeSet<_> = ink(&render(|f| {
                     fft_label::draw(f, label.as_ref(), range_top);
-                    fft_label::draw_math(f, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math);
+                    fft_label::draw_math(f, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math, user.probe_amp(0) && user.probe_amp(1));
                 }))
                 .into_iter()
                 .filter(|&(x, _)| x >= 160)
@@ -986,7 +986,6 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     m.user.set_math(1);
     let three = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
-    assert_eq!(three.math, None, "the CH2 box keeps CH2");
     let unit = screen::math_label(&m.user, &s, false);
     assert_eq!(unit, m.user.math_unit(&s));
     assert!(unit.is_some());
@@ -996,7 +995,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         main_screen::live(inp, &mut t, main_screen::TextBlocks::ALL).ch[1].tag.into()
     }
     assert_eq!(tag(&three), "2");
-    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit));
+    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit, false));
     let mut ink = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -1011,7 +1010,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     assert!(ink > 40, "the label is drawn ({ink} px)");
     assert_eq!(crate::fft_label::MATH_INK, stock::ORANGE);
     assert_eq!(fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()), Some(fpgamap::glass::STOCK_PALETTE[10]));
-    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None));
+    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None, false));
     assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| none.get(x, y) == Code::KEY)));
 }
 

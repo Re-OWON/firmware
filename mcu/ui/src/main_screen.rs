@@ -34,7 +34,7 @@ pub use fpgamap::fe::Coupling;
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelView<'a> {
     pub on: bool,
-    /// The status box tag: "1" / "2", "M" = the Math trace owns lane 1 (the box then shows the math scale).
+    /// The status box tag: "1" / "2".
     pub tag: &'a str,
     /// Volts/div text, e.g. "1.00 V".
     pub scale: &'a str,
@@ -145,8 +145,6 @@ pub const STOCK_REFERENCE: MainView<'static> = MainView {
 };
 
 const TAG_DIGIT: [&str; 2] = ["1", "2"];
-/// The CH2 box tag while the Math trace owns span lane 1.
-pub const MATH_TAG: &str = "M";
 
 pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
     if x >= 0 && y >= 0 {
@@ -409,8 +407,6 @@ pub struct LiveInput {
     /// at record length / 2 (fpgamap acq pre/post lengths).
     pub record: (u32, i32, u32),
     pub power: PowerInput,
-    /// The Math trace's unit per division while it owns span lane 1 (the CH2 box shows "M" + this scale).
-    pub math: Option<fpgamap::chan_math::Unit>,
 }
 
 /// Text storage of a live view (the view borrows it).
@@ -500,19 +496,14 @@ pub fn chrome3<W: core::fmt::Write>(w: &mut W, v: i64, base_exp: i32, unit: &str
     chrome(w, v, base_exp, unit, 3)
 }
 
-/// The Math scale text ("10.0kV^2"): V for Add / Sub, V^2 for Mul, through `chrome3`.
-/// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
-pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Unit) -> core::fmt::Result {
-    math_scale_text_in(w, u, false)
-}
-
 /// The chrome unit letter of a channel: A for a current probe, else V.
 fn amp_unit(amp: bool) -> &'static str {
     if amp { "A" } else { "V" }
 }
 
-/// `math_scale_text` of two current-probe channels (`amp`): A / A^2 (the operands' unit).
-pub fn math_scale_text_in<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Unit, amp: bool) -> core::fmt::Result {
+/// The Math scale text ("10.0kV^2"): V for Add / Sub, V^2 for Mul, A / A^2 with two current-probe channels (`amp`), through `chrome3`.
+/// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
+pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Unit, amp: bool) -> core::fmt::Result {
     let (v, exp, unit) = match u {
         fpgamap::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
         fpgamap::chan_math::Unit::Uv2(v) => (v.min(i64::MAX as u64) as i64, -12, if amp { "A^2" } else { "V^2" }),
@@ -621,10 +612,6 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         for c in 0..2 {
             let _ = chrome3(&mut t.scale[c], inp.ch[c].vdiv_uv as i64, -6, amp_unit(inp.ch[c].amp));
         }
-        if let Some(u) = inp.math {
-            t.scale[1] = crate::text::Text24::new();
-            let _ = math_scale_text_in(&mut t.scale[1], u, inp.ch[0].amp && inp.ch[1].amp);
-        }
         let coupling = if inp.trig_ac { "AC" } else { "DC" };
         let _ = t.trig_label.write_str("CH").and_then(|_| t.trig_label.write_char(['1', '2'][src])).and_then(|_| t.trig_label.write_char(':')).and_then(|_| t.trig_label.write_str(coupling));
         let level_uv = inp.trig_level_px as i64 * inp.ch[src].vdiv_uv as i64 / crate::cursor::PX_PER_DIV as i64;
@@ -635,7 +622,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     let t: &'a LiveText = t;
     let channel = |c: usize, scale: &'a str| ChannelView {
         on: inp.ch[c].on,
-        tag: if c == 1 && inp.math.is_some() { MATH_TAG } else { TAG_DIGIT[c.min(1)] },
+        tag: TAG_DIGIT[c.min(1)],
         scale,
         coupling: inp.ch[c].coupling,
         zero_row: marker_row(inp.ch[c].pos_px, crate::main_chrome::ZERO_MARKER_HALF),
@@ -719,7 +706,6 @@ mod low_battery_warn_tests {
             tb_ps: 1_000_000_000,
             record: (4000, 499, 3000),
             power,
-            math: None,
         };
         live(&inp, text, TextBlocks::ALL)
     }
@@ -854,7 +840,6 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         tb_ps: 500_000_000,
         record: (4000, 499, 3000),
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
-        math: None,
     };
     let mut t = LiveText::new();
     draw(f, &live(&inp, &mut t, TextBlocks::ALL));
