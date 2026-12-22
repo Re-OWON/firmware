@@ -122,6 +122,8 @@ pub enum Command<'a> {
     SetUser(Setup),
     /// The key policy changed the user Setup in place (menu apply, arrow, chord, centring): `restart_with`.
     UserChanged,
+    /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them when it draws / decodes.
+    SetDecode(fpgamap::decode_menu::DecodeOptions),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
@@ -580,6 +582,10 @@ impl App {
             }
             Command::UserChanged => {
                 self.restart_with(ports);
+                Ok(true)
+            }
+            Command::SetDecode(d) => {
+                self.settings.set_decode(d);
                 Ok(true)
             }
             Command::Mode(next) => {

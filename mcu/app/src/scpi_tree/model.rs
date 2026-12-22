@@ -1,6 +1,7 @@
 //! The instrument model behind the SCPI tree: pending ops, the Instrument state, the per-message Facts and the Remote a handler gets.
 
 use super::*;
+use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
 
 
 
@@ -30,6 +31,8 @@ pub mod change {
     pub const GEN_TRIG: u16 = 1 << 8;
     /// A segment of the held segmented record was selected (`:ACQuire:SEGMents:INDex`; fw: playback).
     pub const SEGMENT: u16 = 1 << 9;
+    /// The Measure > Decode options changed (`:DECode:TYPE` / `:BAUD` / `:INPut`; fw: `Command::SetDecode`).
+    pub const DECODE: u16 = 1 << 10;
 }
 
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
@@ -55,12 +58,14 @@ pub enum Op {
     GenTrig,
     /// Show segment k (0-based) of the held segmented record (Command::SelectSegment).
     Segment(u8),
+    /// The staged Measure > Decode options (Command::SetDecode).
+    Decode,
 }
 
 impl Op {
     /// A state op: its end state does not depend on its order against the other state ops.
     fn is_state(&self) -> bool {
-        matches!(self, Op::Menu | Op::User | Op::Gen)
+        matches!(self, Op::Menu | Op::User | Op::Gen | Op::Decode)
     }
 
     fn same_kind(&self, other: &Op) -> bool {
@@ -80,6 +85,7 @@ impl Op {
             Op::Autoset => change::AUTOSET,
             Op::GenTrig => change::GEN_TRIG,
             Op::Segment(_) => change::SEGMENT,
+            Op::Decode => change::DECODE,
         }
     }
 }
@@ -103,6 +109,7 @@ pub struct Pending {
     pub(super) menu: [u8; SETTINGS],
     pub(super) user: Setup,
     pub(super) gen: GenSettings,
+    pub(super) decode: DecodeOptions,
 }
 
 impl Pending {
@@ -114,6 +121,7 @@ impl Pending {
             menu: [0; SETTINGS],
             user: Setup::default(),
             gen: GenSettings::default(),
+            decode: 0,
         }
     }
 
@@ -134,6 +142,11 @@ impl Pending {
     /// The staged generator settings (valid while an `Op::Gen` is queued).
     pub fn gen(&self) -> &GenSettings {
         &self.gen
+    }
+
+    /// The staged Decode options (valid while an `Op::Decode` is queued).
+    pub fn decode(&self) -> DecodeOptions {
+        self.decode
     }
 
     pub(super) fn has(&self, op: Op) -> bool {
@@ -179,6 +192,12 @@ impl Pending {
     fn stage_user(&mut self, u: &Setup) -> Result<(), Error> {
         self.push(Op::User)?;
         self.user = *u;
+        Ok(())
+    }
+
+    fn stage_decode(&mut self, d: DecodeOptions) -> Result<(), Error> {
+        self.push(Op::Decode)?;
+        self.decode = d;
         Ok(())
     }
 
@@ -469,6 +488,26 @@ impl<'v> Remote<'v> {
         } else {
             self.app().settings.values()
         }
+    }
+
+    /// The Measure > Decode options: this message's staged ones, else the App's.
+    pub(super) fn decode_opts(&self) -> DecodeOptions {
+        if self.pending.has(Op::Decode) {
+            self.pending.decode
+        } else {
+            self.app().settings.decode()
+        }
+    }
+
+    /// The menu's field edit on the Decode options: `item` set to option `v`, staged (`UserSettings::set_decode` after the message); nothing staged when the word does not change.
+    pub(super) fn decode_put(&mut self, item: DecodeItem, v: usize) -> Result<(), Error> {
+        let cur = self.decode_opts();
+        let o = item.put(cur, v as u8);
+        // an unchanged word stages nothing (a polling script's repeated setter must not apply a command / arm the settings saver)
+        if o == cur {
+            return Ok(());
+        }
+        self.pending.stage_decode(o)
     }
 
     /// Generator settings: this message's staged ones, else the App's with the calibrated limit (`gen_cal`, also

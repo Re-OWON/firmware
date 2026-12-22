@@ -602,5 +602,70 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-pub(super) static DECODE: [Node<Instrument>; 2] =
-    [node!("DATA", None, Some(decode_data_q)), node!("COUNt", None, Some(decode_count_q))];
+use fpgamap::decode_menu::DecodeItem;
+
+/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::OnOff`: Off, then `Protocol::DECODE`).
+const DECODE_TYPE: &[&str] = &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus"];
+/// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
+/// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
+const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
+
+/// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
+/// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.
+fn decode_rates(o: fpgamap::decode_menu::DecodeOptions) -> &'static [u32] {
+    use fpgamap::decode_menu::{protocol, Protocol as P, BAUDS, CAN_RATES};
+    match protocol(o) {
+        P::Uart | P::Lin | P::Modbus => &BAUDS[..DecodeItem::Baud.options_in(o) as usize],
+        P::Can => &CAN_RATES,
+        _ => &[],
+    }
+}
+
+/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus`: `DecodeItem::OnOff.put` on the options word the menu edits
+/// (a protocol switches the decode on, OFF off; the fw reads the word when it draws / decodes).
+fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+    let v = call.params.choice(DECODE_TYPE)?;
+    call.params.done()?;
+    i.decode_put(DecodeItem::OnOff, v)
+}
+fn decode_type_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    out.write_str(DECODE_TYPE[DecodeItem::OnOff.get(i.decode_opts()) as usize])?;
+    Ok(())
+}
+
+/// `:DECode:INPut CH1|CH2`: `DecodeItem::Input.put`.
+fn decode_input_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+    let v = call.params.choice(DECODE_INPUT)?;
+    call.params.done()?;
+    i.decode_put(DecodeItem::Input, v)
+}
+fn decode_input_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    out.write_str(DECODE_INPUT[DecodeItem::Input.get(i.decode_opts()) as usize])?;
+    Ok(())
+}
+
+/// `:DECode:BAUD <n>`: the rate of the protocol's menu list by value, a `DecodeItem::Baud.put` of its index; -222 for a rate
+/// not in the list (also a protocol without a rate item).
+fn decode_baud_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+    let n = call.params.integer()?;
+    call.params.done()?;
+    let k = decode_rates(i.decode_opts()).iter().position(|&b| b as i32 == n).ok_or(Error::DATA_OUT_OF_RANGE)?;
+    i.decode_put(DecodeItem::Baud, k)
+}
+/// `:DECode:BAUD?` = the rate the protocol's Baud item shows (0: the protocol has none).
+fn decode_baud_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    call.params.done()?;
+    let o = i.decode_opts();
+    write!(out, "{}", decode_rates(o).get(DecodeItem::Baud.get(o) as usize).copied().unwrap_or(0))?;
+    Ok(())
+}
+
+pub(super) static DECODE: [Node<Instrument>; 5] = [
+    node!("DATA", None, Some(decode_data_q)),
+    node!("COUNt", None, Some(decode_count_q)),
+    node!("TYPE", Some(decode_type_s), Some(decode_type_q)),
+    node!("BAUD", Some(decode_baud_s), Some(decode_baud_q)),
+    node!("INPut", Some(decode_input_s), Some(decode_input_q)),
+];

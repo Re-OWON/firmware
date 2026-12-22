@@ -75,6 +75,9 @@ pub fn scpi_apply<P: Ports>(
             Op::User => {
                 let _ = app.apply(Command::SetUser(*p.user()), ports);
             }
+            Op::Decode => {
+                let _ = app.apply(Command::SetDecode(p.decode()), ports);
+            }
             Op::Segment(k) => {
                 let e = app.apply(Command::SelectSegment { k }, ports).error;
                 done.failed = done.failed.or(e);

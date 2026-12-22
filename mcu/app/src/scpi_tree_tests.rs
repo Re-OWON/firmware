@@ -82,6 +82,9 @@ impl Bench {
                 Op::RunStop(stop) => self.facts.stopped = stop,
                 Op::GenTrig => self.trigs += 1,
                 Op::Segment(k) => self.segs.push(k),
+                Op::Decode => {
+                    let _ = self.app.apply(Command::SetDecode(p.decode()), &mut self.ports);
+                }
                 _ => {}
             }
         }
@@ -1831,4 +1834,97 @@ fn gen_saved_shape_after_bits_type() {
     let mut boot = App::new(Setup::default(), ui::menu::UserSettings::new());
     assert!(boot.restore_gen(&c.app.gen.saved_bytes()));
     assert_eq!((boot.gen_settings().kind, boot.gen_settings().f_uhz()), (Kind::Square, 12_345_000_000));
+}
+
+// ---- :DECode:TYPE / :BAUD / :INPut (DECODE-SCPI-SET) ----
+
+/// TYPE UART; BAUD 115200; INPut CH2 in one message set the options word the menu edits (`DecodeItem::put` on the App's
+/// word), and the three queries read it back, in the message itself (the staged word) and after it (the App's).
+#[test]
+fn decode_set_type_baud_input_roundtrip() {
+    use fpgamap::decode_menu::{self as dm, DecodeItem};
+    let mut b = Bench::new();
+    assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
+    assert_eq!(b.run(":DEC:TYPE UART;BAUD 115200;INP CH2;TYPE?;BAUD?;INP?"), "UART;115200;CH2");
+    b.no_error();
+    assert_eq!(b.take_changes(), change::DECODE);
+    // the word the menu's three fields produce, from the same default
+    let menu = DecodeItem::Input.put(DecodeItem::Baud.put(DecodeItem::OnOff.put(dm::DEFAULT, 1), 7), 1);
+    assert_eq!(b.app.settings.decode(), menu);
+    assert_eq!((DecodeItem::OnOff.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)), (1, 7, 1));
+    assert!(dm::is_on(menu) && dm::input_ch2(menu) && dm::baud(menu) == 115_200);
+    // later messages read the App's word; a protocol and the rate of its own list
+    assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "UART;115200;CH2");
+    assert_eq!(b.run(":DEC:INP CH1"), "");
+    assert_eq!(b.run(":DEC:INP?"), "CH1");
+    assert_eq!(b.run(":DEC:TYPE CAN"), "");
+    assert_eq!(b.run(":DEC:BAUD 500000;BAUD?;:DEC:TYPE?"), "500000;CAN");
+    assert_eq!(dm::can_bit_rate(b.app.settings.decode()), 500_000);
+    assert_eq!(b.run(":DEC:TYPE MODBUS;TYPE?"), "MODBus");
+    assert_eq!(b.run(":DEC:TYPE OFF;TYPE?"), "OFF");
+    assert!(!dm::is_on(b.app.settings.decode()));
+    b.no_error();
+}
+
+/// A rate outside the protocol's list = -222 (data out of range), the word unchanged; a protocol without a rate list too.
+#[test]
+fn decode_set_baud_out_of_list() {
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE UART;BAUD 19200");
+    b.no_error();
+    let word = b.app.settings.decode();
+    b.run(":DEC:BAUD 1234");
+    assert!(b.err().starts_with("-222,"));
+    b.run(":DEC:BAUD 125000"); // a CAN rate, not a UART one (UART lists 1000000 since the 16-rate list)
+    assert!(b.err().starts_with("-222,"));
+    assert_eq!(b.app.settings.decode(), word);
+    assert_eq!(b.run(":DEC:BAUD?"), "19200");
+    b.run(":DEC:TYPE I2C;BAUD 9600");
+    assert!(b.err().starts_with("-222,"));
+    assert_eq!(b.run(":DEC:BAUD?"), "0");
+    b.run(":DEC:TYPE FOO");
+    assert!(b.err().starts_with("-224,"));
+}
+
+/// LIN offers the first 8 rates of `BAUDS`: 230400 (a UART / Modbus entry) is -222 with the word unchanged (`DecodeItem::put`
+/// would clamp it to 115200 silently); UART and Modbus take the whole 16-rate list (921600 reads back).
+#[test]
+fn decode_set_baud_lin_list_and_uart_high_rates() {
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE LIN;BAUD 19200");
+    b.no_error();
+    let word = b.app.settings.decode();
+    assert_eq!(b.run(":DEC:BAUD?"), "19200");
+    b.run(":DEC:BAUD 230400");
+    assert!(b.err().starts_with("-222,"));
+    assert_eq!(b.app.settings.decode(), word);
+    assert_eq!(b.run(":DEC:BAUD?"), "19200");
+    assert_eq!(b.run(":DEC:BAUD 115200;BAUD?"), "115200");
+    b.no_error();
+    assert_eq!(b.run(":DEC:TYPE UART;BAUD 921600;BAUD?"), "921600");
+    b.no_error();
+    assert_eq!(b.run(":DEC:BAUD?"), "921600");
+    assert_eq!(b.run(":DEC:TYPE MODBUS;BAUD?"), "921600");
+    assert_eq!(b.run(":DEC:BAUD 230400;BAUD?"), "230400");
+    b.no_error();
+}
+
+/// A setter sending the value the options word already has stages no `Op::Decode` (no change flag, no `Command::SetDecode`: a
+/// polling script must not apply / save again); a changed value does.
+#[test]
+fn decode_set_same_value_stages_nothing() {
+    let mut b = Bench::new();
+    b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
+    b.no_error();
+    assert_eq!(b.take_changes(), change::DECODE);
+    let word = b.app.settings.decode();
+    assert_eq!(b.run(":DEC:TYPE UART;BAUD 19200;INP CH2;TYPE?;BAUD?;INP?"), "UART;19200;CH2");
+    b.no_error();
+    assert_eq!(b.take_changes(), 0);
+    assert_eq!(b.app.settings.decode(), word);
+    // inside one message too: a value staged by an earlier setter, set again
+    assert_eq!(b.run(":DEC:BAUD 38400;BAUD 38400"), "");
+    assert_eq!(b.take_changes(), change::DECODE);
+    assert_eq!(b.run(":DEC:BAUD 38400"), "");
+    assert_eq!(b.take_changes(), 0);
 }

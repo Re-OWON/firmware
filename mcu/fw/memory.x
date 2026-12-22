@@ -157,6 +157,9 @@ SECTIONS
     *(.text.*7fpgamap5phase*);
     /* app::controls apply_menu (FF-MARGIN): one menu value applied per key / recall / SCPI / console call; every caller is a slow-flash fn */
     *(.text.*_3app8controls*10apply_menu*);
+    /* scope_core::decode_menu DecodeItem::put and UserSettings::set_decode (DECODE-SCPI-SET): their callers are the menu's field_step (one key press) and the
+       three :DECode SCPI setters, all slow-flash fns; called from three places it is no longer inlined, and stayed 276 B in the hot zone */
+    *(.text.*10scope_core11decode_menu*10DecodeItem3put* .text.*10scope_core4user*12UserSettings10set_decode*);
     /* app::controls fft_math_guard (S7-M0 fast-flash margin): one key press (Math off / FFT source), caller is app::command key handling */
     *(.text.*_3app8controls*14fft_math_guard*);
     /* usb_device UsbDevice::get_descriptor: no glob while the fw crate is at opt-level "z" (FB2-FW-OPTZ; was S7-M0, back with fw
