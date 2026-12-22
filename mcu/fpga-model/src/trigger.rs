@@ -163,8 +163,6 @@ pub struct TrigModel {
     merged_lane: bool,
     // stage 6
     force: bool,
-    holdoff_sum: u64,
-    holdoff_start: u64,
     holdoff_cnt: u64,
     idx_d: [u32; 5],
     armed_before: bool,
@@ -190,7 +188,7 @@ impl TrigModel {
             thr_in_lo: 0, thr_in_hi: 0, slot: [0; 2], zone: [Zone::default(); 2], decoded: Decoded::default(),
             limit_sum: [0; 2], above: false, zone_hi: false, zone_lo: false, inside: false,
             deep: false, count: TOP, timed: false, idle_stay: false, q_event: false, q_lane: false, waited: false,
-            waited_lane: false, merged: false, merged_lane: false, force: false, holdoff_sum: 0, holdoff_start: 0,
+            waited_lane: false, merged: false, merged_lane: false, force: false,
             holdoff_cnt: TOP, idx_d: [0; 5], armed_before: false, fired: false, consumed: false, event: false, idx: 0,
             lane: false, forced: false,
         }
@@ -207,7 +205,7 @@ impl TrigModel {
 
         self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
 
-        // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks), holdoff (2 clocks)
+        // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks); the holdoff is used as it is
         self.decoded = dec;
         self.limit_sum = [(if dec.runt { 1 } else { s.time as u64 }).wrapping_sub(1 + dec.shorter as u64) & MASK33, r.limit_sum[0]];
         let ch = (s.source & 1) as usize;
@@ -219,8 +217,6 @@ impl TrigModel {
         self.thr_lo = r.sum_lo;
         self.thr_in_lo = sat8(r.sum_lo as i16 + RUNT_DEPTH);
         self.thr_in_hi = sat8(r.sum_hi as i16 - RUNT_DEPTH);
-        self.holdoff_sum = (s.holdoff as u64).wrapping_sub(1) & MASK33;
-        self.holdoff_start = r.holdoff_sum;
 
         // stage 1: the two samples of the source channel (DUAL: the same one twice)
         let chosen = if s.source & 1 == 1 { lb } else { la };
@@ -269,9 +265,9 @@ impl TrigModel {
         self.zone_lo = was_lo;
         self.inside = was_inside;
         self.deep = was_deep;
-        self.count = if start { r.limit_sum[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
+        self.count = if start || settling { r.limit_sum[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
         self.timed = !settling && (start || r.timed);
-        self.idle_stay = !settling && if changed { state == d.falling } else { r.idle_stay && !(r.consumed && due) };
+        self.idle_stay = if settling || changed { state == d.falling } else { r.idle_stay && !(r.consumed && due) };
         self.q_event = !settling && (hits[0] || hits[1] || (d.timeout && due && !r.consumed));
         self.q_lane = hits[1] && !hits[0];
 
@@ -290,7 +286,7 @@ impl TrigModel {
         self.armed_before = arm;
         self.event = fire;
         self.fired = fire || (r.fired && !arm_rise);
-        self.holdoff_cnt = if r.restarts[3] { TOP } else if fire && real { r.holdoff_start } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
+        self.holdoff_cnt = if r.restarts[3] { TOP } else if fire && real { s.holdoff as u64 } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
         self.consumed = d.timeout && fire && real;
         if fire {
             self.idx = r.idx_d[4];
@@ -359,7 +355,7 @@ mod tests {
         let ev = u64::from(LATENCY - 1);
         let real_at = |v: usize| got.iter().filter(|g| g.4 == v && !g.3).map(|g| g.5).collect::<Vec<_>>();
         assert_eq!(real_at(91), [34 + ev], "tmo_late_arm: once, at the first armed clock");
-        assert_eq!(real_at(92), [29 + ev, 70 + ev], "tmo_in_holdoff: the held timeout once, when the holdoff ends");
+        assert_eq!(real_at(92), [29 + ev, 71 + ev], "tmo_in_holdoff: the held timeout once, when the holdoff ends");
     }
 
     /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi / lo, re-armed every 12
