@@ -536,7 +536,7 @@ fn serial_level_reference_is_the_engine_lane() {
     s.ch[1].pos = -10;
     s.trig_source = 0;
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
-        .with_serial(Default::default(), dm::with_protocol(dm::DEFAULT, Protocol::I2c), true);
+        .with_serial(Default::default(), dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
     s.trig_ac = true;
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");

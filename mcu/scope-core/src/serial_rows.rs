@@ -6,7 +6,7 @@
 //! Row layout (the rows are in regmap_v3 and generated into `regs`): 0x40 `ser_pattern` (pattern bits [15:0]), 0x44
 //! `ser_mask` ([15:0]), 0x48 `ser_cfg` ([3:0] N - 1 low bits, [5:4] mode 0 async / 1 I2C / 2 SPI, [6] SPI clock edge
 //! (1 = falling), [10:7] idle count K), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks, 0x3F [2:0] = 6 =
-//! serial. Engine v2 (caps [3] trig_serial2, docs/33 'Engine v2'): 0x4B `ser_cfg2` ([1:0] N - 1 high bits, [2] destuff,
+//! serial. Engine v2 (docs/33 'Engine v2'): 0x4B `ser_cfg2` ([1:0] N - 1 high bits, [2] destuff,
 //! [8:3] seg, [9] resync, [10] slide), 0x41-0x43 pattern bits [63:16], 0x45-0x47 mask bits [63:16]; N = 1 .. 64; `ser_cfg2` = 0 = v1.
 //!
 //! Bit order: the samples are taken in time order after the start edge; the first sample lands at pattern bit
@@ -29,8 +29,7 @@
 //! - LIN: the protected-ID byte (start, 8 bits LSB first, stop; N = 10), `id` = the 6-bit ID, parity bits added.
 //!   The break / sync are not compared (13 + 1 + 10 samples would not fit 16 bits): any byte equal to the PID after an
 //!   idle bit also matches. Always 8 bits no parity (the LIN frame), whatever the UART Bits / Parity items say.
-//! - CAN (only with engine v2 = caps [3]; an image without it refuses the protocol: `serial_rows_for` is None, the
-//!   Serial mode is stored as Edge, SCPI -241): CAN_H levels (dominant = high), slope rising, K = 6 (more than the 5
+//! - CAN: CAN_H levels (dominant = high), slope rising, K = 6 (more than the 5
 //!   recessive bits stuffing allows inside a frame); `id` = the standard or extended ID. The frame is compared with
 //!   destuff = 1, the samples are the logical bits: standard SOF, ID 11, RTR, IDE = 0, r0, DLC 4 (N = 19),
 //!   + data byte 1 (N = 27); extended SOF, ID 11 (`id` [28:18]), SRR = 1, IDE = 1, ID 18 ([17:0]), RTR (N = 33),
@@ -79,9 +78,9 @@ pub struct SerialValue {
     /// CAN: the identifier (11 bits, 29 with `ext`); I2C: the 7-bit address; LIN: the ID 0..63; UART, DMX, Modbus,
     /// 1-Wire, NEC: the (first) byte; SPI: the word. Extra high bits are ignored.
     pub id: u32,
-    /// CAN: `id` is a 29-bit extended identifier (engine v2 only).
+    /// CAN: `id` is a 29-bit extended identifier.
     pub ext: bool,
-    /// CAN: data byte 1; UART: byte 2; I2C: the first data byte (engine v2 only). None = not compared.
+    /// CAN: data byte 1; UART: byte 2; I2C: the first data byte. None = not compared.
     pub data: Option<u8>,
     /// I2C: the R/W bit (true = read); None = either.
     pub rw: Option<bool>,
@@ -96,11 +95,8 @@ pub struct SerialRows {
     pub mask: u64,
     /// 0x48.
     pub cfg: u16,
-    /// 0x4B (0 = the v1 engine).
+    /// 0x4B (0 = a frame of up to 16 samples, no destuff, no segment).
     pub cfg2: u16,
-    /// Built for an engine v2 image (caps [3]): the writer also writes 0x4B and 0x41-0x43 / 0x45-0x47 (zeros for a v1 layout), so no
-    /// stale v2 row survives a change back to a short frame.
-    pub v2: bool,
     /// trig_time (0x39 / 0x3A): the bit period in 8 ns clocks (async), the SPI clock-rest unit, 0 for I2C.
     pub period: u32,
     /// trig_slope: the start edge is rising (CAN) or falling (everything else).
@@ -157,7 +153,7 @@ impl Frame {
 
 /// The rows of frame `f`: sample j at pattern / mask bit n - 1 - j; masked samples pattern 0.
 #[allow(clippy::too_many_arguments)]
-const fn rows(f: Frame, mode: u16, spi_falling: bool, k: u16, destuff: bool, seg: u32, x: u16, period: u32, rising: bool, ch2: bool, v2: bool) -> SerialRows {
+const fn rows(f: Frame, mode: u16, spi_falling: bool, k: u16, destuff: bool, seg: u32, x: u16, period: u32, rising: bool, ch2: bool) -> SerialRows {
     let nm1 = (f.n - 1) as u16;
     let back = 64 - f.n;
     SerialRows {
@@ -165,7 +161,6 @@ const fn rows(f: Frame, mode: u16, spi_falling: bool, k: u16, destuff: bool, seg
         mask: f.care.reverse_bits() >> back,
         cfg: regs::ser_cfg::pack(nm1, mode, spi_falling as u16, k),
         cfg2: regs::ser_cfg2::pack(nm1 >> 4, destuff as u16, seg as u16, 0, 0) | x,
-        v2,
         period,
         rising,
         source_ch2: ch2,
@@ -211,35 +206,22 @@ const fn can_frame(v: SerialValue) -> Frame {
     f
 }
 
-/// The rows of the decode setup `o` triggering on `v` for an image with (`v2`) or without engine v2; None when the
-/// value needs v2 and the image has none (every CAN value, UART byte 2, I2C data byte). Without resync and slide
-/// (`ser_cfg2` [9], [10] = 0), which the trigger writes (`trigger_rows`).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-pub fn serial_rows_for(o: DecodeOptions, v: SerialValue, v2: bool) -> Option<SerialRows> {
-    let p = menu::protocol(o);
-    let needs_v2 = match p {
-        menu::Protocol::Can => true,
-        menu::Protocol::Uart | menu::Protocol::I2c => v.data.is_some(),
-        _ => false,
-    };
-    if needs_v2 && !v2 {
-        return None;
-    }
-    Some(build(o, v, v2, false))
+/// The rows of the decode setup `o` triggering on `v` without resync and slide (`ser_cfg2` [9], [10] = 0), which the
+/// trigger writes (`trigger_rows`).
+pub fn serial_rows_for(o: DecodeOptions, v: SerialValue) -> SerialRows {
+    build(o, v, false)
 }
 
-/// The rows the trigger writes for `v` (engine v2: `serial_rows_for` with resync / slide; on an image without engine v2 the v2-only parts, CAN
-/// extended ID and data byte, are dropped: the menu coerces them to Std / Off there already). CAN always uses the
-/// destuffed layout (cfg2 destuff = 1); without engine v2 the Serial mode on CAN is refused upstream
-/// (`UserSettings::serial_allowed`), so these rows are never written there. UART without byte 2 and I2C without a
-/// data byte keep the one-frame rows (F4-UART-SINGLE, module doc).
-pub fn trigger_rows(o: DecodeOptions, v: SerialValue, v2: bool) -> SerialRows {
-    let v = if v2 { v } else { SerialValue { ext: false, data: None, ..v } };
-    build(o, v, v2, v2)
+/// The rows the trigger writes for `v` (`serial_rows_for` with resync / slide). CAN always uses the destuffed layout
+/// (cfg2 destuff = 1). UART without byte 2 and I2C without a data byte keep the one-frame rows (F4-UART-SINGLE,
+/// module doc).
+pub fn trigger_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
+    build(o, v, true)
 }
 
 /// The one-frame rows of the decode setup `o` triggering on `value` (UART: the data byte, LIN: the ID 0..63, CAN: the
-/// standard ID (the destuffed layout, `v2` false: the engine v2 write is the caller's), I2C: the address byte (address << 1 | R/W), SPI: the data word; extra high bits are ignored).
+/// standard ID (the destuffed layout), I2C: the address byte (address << 1 | R/W), SPI: the data word; extra high bits
+/// are ignored).
 pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
     let i2c = menu::protocol(o) == menu::Protocol::I2c;
     let v = SerialValue {
@@ -248,7 +230,7 @@ pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
         ext: false,
         data: None,
     };
-    build(o, v, false, false)
+    build(o, v, false)
 }
 
 /// The channel the serial trigger engine reads (`SerialRows::source_ch2`, true = CH2): the decode input for the one-lane
@@ -262,11 +244,11 @@ pub const fn source_ch2(o: DecodeOptions) -> bool {
 }
 
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-fn build(o: DecodeOptions, v: SerialValue, v2: bool, resync_slide: bool) -> SerialRows {
+fn build(o: DecodeOptions, v: SerialValue, resync_slide: bool) -> SerialRows {
     let one_lane_ch2 = source_ch2(o);
     let byte = |b: u8, bits: u32, parity: Parity, baud: u32| {
         let (s, n) = byte_samples(b, bits, parity);
-        rows(Frame::NEW.samples(s, n), MODE_ASYNC, false, BYTE_IDLE_K, false, 0, 0, bit_period(baud), false, one_lane_ch2, v2)
+        rows(Frame::NEW.samples(s, n), MODE_ASYNC, false, BYTE_IDLE_K, false, 0, 0, bit_period(baud), false, one_lane_ch2)
     };
     match menu::protocol(o) {
         menu::Protocol::Uart if v.data.is_some() => {
@@ -275,7 +257,7 @@ fn build(o: DecodeOptions, v: SerialValue, v2: bool, resync_slide: bool) -> Seri
             let (s1, n) = byte_samples(v.id as u8, bits, c.parity);
             let (s2, _) = byte_samples(v.data.unwrap_or(0), bits, c.parity);
             let f = Frame::NEW.samples(s1, n).samples(s2, n);
-            rows(f, MODE_ASYNC, false, if resync_slide { 1 } else { n as u16 }, false, n, if resync_slide { CFG2_SLIDE } else { 0 }, bit_period(c.baud), false, one_lane_ch2, v2)
+            rows(f, MODE_ASYNC, false, if resync_slide { 1 } else { n as u16 }, false, n, if resync_slide { CFG2_SLIDE } else { 0 }, bit_period(c.baud), false, one_lane_ch2)
         }
         // HYPOTHESIS: 1-Wire and NEC have no byte trigger of its own: the serial rows are the UART ones (decode-only protocol)
         menu::Protocol::Uart | menu::Protocol::Modbus | menu::Protocol::OneWire | menu::Protocol::Nec => {
@@ -287,14 +269,14 @@ fn build(o: DecodeOptions, v: SerialValue, v2: bool, resync_slide: bool) -> Seri
         menu::Protocol::Lin => byte(lin_pid(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o)),
         menu::Protocol::Can => {
             let period = bit_period(menu::can_bit_rate(o));
-            rows(can_frame(v), MODE_ASYNC, false, CAN_IDLE_K, true, 0, if resync_slide { CFG2_RESYNC } else { 0 }, period, true, one_lane_ch2, v2)
+            rows(can_frame(v), MODE_ASYNC, false, CAN_IDLE_K, true, 0, if resync_slide { CFG2_RESYNC } else { 0 }, period, true, one_lane_ch2)
         }
         menu::Protocol::I2c => {
             let mut f = Frame::NEW.msb(v.id, 7, true).bit(v.rw == Some(true), v.rw.is_some());
             if let Some(b) = v.data {
                 f = f.bit(false, false).msb(b as u32, 8, true); // ACK, data MSB first
             }
-            rows(f, MODE_I2C, false, 0, false, 0, 0, 0, false, one_lane_ch2, v2)
+            rows(f, MODE_I2C, false, 0, false, 0, 0, 0, false, one_lane_ch2)
         }
         menu::Protocol::Spi => {
             let word = v.id as u8;
@@ -303,11 +285,10 @@ fn build(o: DecodeOptions, v: SerialValue, v2: bool, resync_slide: bool) -> Seri
                 menu::SpiOrder::LsbFirst => word,
             } as u32;
             let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
-            rows(Frame::NEW.samples(samples, 8), MODE_SPI, falling, SPI_REST_K, false, 0, 0, SPI_REST_UNIT, false, one_lane_ch2, v2)
+            rows(Frame::NEW.samples(samples, 8), MODE_SPI, falling, SPI_REST_K, false, 0, 0, SPI_REST_UNIT, false, one_lane_ch2)
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -349,7 +330,7 @@ mod tests {
                     assert_eq!(r.samples(), 10);
                     assert_slice(&r, p, p.start_bit as usize + 13 + 1 + 10, p.name);
                 }
-                // CAN rows are destuffed (v2 only): the stuffed PATTERNS line is checked by the engine vectors
+                // CAN rows are destuffed: the stuffed PATTERNS line is checked by the engine vectors
                 pat::Protocol::Can => {}
             }
         }
@@ -417,13 +398,13 @@ mod tests {
         assert_eq!(r.cfg, 7 | 2 << 4 | 1 << 6 | 8 << 7);
     }
 
-    /// The rows the trigger writes on an image with engine v2 (`trigger_rows`: CAN resync, UART pair slide).
+    /// The rows the trigger writes (`trigger_rows`: CAN resync, UART pair slide).
     fn written_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
-        trigger_rows(o, v, true)
+        trigger_rows(o, v)
     }
 
     fn v2_rows(o: DecodeOptions, v: SerialValue) -> SerialRows {
-        serial_rows_for(o, v, true).expect("v2 builds every value")
+        serial_rows_for(o, v)
     }
 
     fn val(id: u32, ext: bool, data: Option<u8>, rw: Option<bool>) -> SerialValue {
@@ -435,7 +416,7 @@ mod tests {
         let can = opts(menu::Protocol::Can);
         // std ID only: SOF + ID 11 + IDE compared (13 samples), RTR / r0 / DLC masked
         let r = v2_rows(can, val(0x100, false, None, None));
-        assert_eq!((r.samples(), r.cfg2, r.v2, r.rising), (19, 1 << 2 | 1, true, true));
+        assert_eq!((r.samples(), r.cfg2, r.rising), (19, 1 << 2 | 1, true));
         assert_eq!(r.mask, 0xFFF << 7 | 1 << 5, "SOF ID [18:7], RTR 6 masked, IDE 5, r0 DLC [4:0] masked");
         // CAN_H: dominant (logical 0) = 1: SOF 1, ID 0x100 = 001 0000 0000 -> 110 1111 1111, IDE 0 -> 1
         assert_eq!(r.pattern, 1 << 18 | 0b110_1111_1111 << 7 | 1 << 5);
@@ -448,10 +429,6 @@ mod tests {
         // ext + data: RTR (bit 14) compared, r1 r0 DLC [13:8] masked; all logical 0 but SRR IDE (bits 34 33)
         let r = v2_rows(can, val(0, true, Some(0x00), None));
         assert_eq!((r.samples(), r.mask >> 8 & 0x7F, r.pattern), (47, 0x40, r.mask & !(3 << 33)));
-        // without caps [3]: every CAN value is refused (no v1 stuffed rows)
-        for v in [val(0x100, false, None, None), val(0x100, true, None, None), val(0x100, false, Some(1), None)] {
-            assert_eq!(serial_rows_for(can, v, false), None);
-        }
     }
 
     /// The written rows: CAN resync (`ser_cfg2` [9]) with destuff; the UART pair K = 1, slide (`ser_cfg2` [10]). In
@@ -470,10 +447,9 @@ mod tests {
             assert_eq!((regs::ser_cfg2::SEG.get(new.cfg2) as u32, regs::ser_cfg::IDLE.get(new.cfg) as u32, new.cfg2 >> 9), (f, 1, 2), "N = 2 F, seg = F, K = 1, slide only");
             assert_eq!((new.samples(), new.pattern, new.mask), (old.samples(), old.pattern, old.mask));
             assert_eq!((regs::ser_cfg::IDLE.get(old.cfg) as u32, old.cfg2 >> 9), (f, 0));
-            // a lone byte, I2C, SPI and an image without engine v2 write no resync / slide
+            // a lone byte, I2C and SPI write no resync / slide
             let one = val(0xA7, false, None, None);
             assert_eq!(written_rows(o, one), v2_rows(o, one));
-            assert_eq!(trigger_rows(o, uv, false).cfg2, 0);
         }
         let i2c = opts(menu::Protocol::I2c);
         let iv = val(0x52, false, Some(0x5C), Some(true));
@@ -494,9 +470,9 @@ mod tests {
                         for ext in [false, true] {
                             for data in [None, Some(0x00u8), Some(0xA5), Some(0xFF)] {
                                 for rw in [None, Some(false), Some(true)] {
-                                    for (v2, r) in [false, true].into_iter().flat_map(|v2| [(v2, trigger_rows(o, val(id, ext, data, rw), v2)), (v2, build(o, val(id, ext, data, rw), v2, false))]) {
+                                    for r in [trigger_rows(o, val(id, ext, data, rw)), serial_rows_for(o, val(id, ext, data, rw))] {
                                         let (destuff, seg) = (regs::ser_cfg2::DESTUFF.get(r.cfg2), regs::ser_cfg2::SEG.get(r.cfg2));
-                                        assert!(destuff == 0 || seg == 0, "destuff with seg {seg}: {o:?} id {id:#x} ext {ext} data {data:?} rw {rw:?} v2 {v2}");
+                                        assert!(destuff == 0 || seg == 0, "destuff with seg {seg}: {o:?} id {id:#x} ext {ext} data {data:?} rw {rw:?}");
                                         n += destuff as u32;
                                     }
                                 }
@@ -519,24 +495,21 @@ mod tests {
             assert_eq!(r.samples(), 2 * f);
             assert_eq!((r.pattern, r.mask), (b1.pattern << f | b2.pattern, (1 << 2 * f) - 1));
             assert_eq!((regs::ser_cfg2::SEG.get(r.cfg2) as u32, regs::ser_cfg::IDLE.get(r.cfg) as u32), (f, f));
-            // without byte 2: the v1 one-frame rows (v2 flag only); without caps [3]: refused
+            // without byte 2: the one-frame rows
             let one = v2_rows(o, val(0xA7, false, None, None));
-            assert_eq!(one, SerialRows { v2: true, ..b1 });
-            assert_eq!(serial_rows_for(o, val(0xA7, false, Some(0x3C), None), false), None);
+            assert_eq!(one, b1);
         }
         let i2c = opts(menu::Protocol::I2c);
         // address 0x52 + R/W: compared when chosen, masked otherwise; the v1 wrapper's address byte agrees
-        assert_eq!(v2_rows(i2c, val(0x52, false, None, Some(false))), SerialRows { v2: true, ..serial_rows(i2c, 0xA4) });
+        assert_eq!(v2_rows(i2c, val(0x52, false, None, Some(false))), serial_rows(i2c, 0xA4));
         let r = v2_rows(i2c, val(0x52, false, None, None));
         assert_eq!((r.samples(), r.pattern, r.mask), (8, 0xA4, 0xFE));
         // + data: ACK masked, N 17
         let r = v2_rows(i2c, val(0x52, false, Some(0x5C), Some(true)));
         assert_eq!((r.samples(), r.pattern, r.mask, r.cfg2), (17, 0xA5 << 9 | 0x5C, 0x1FEFF, 1));
-        assert_eq!(serial_rows_for(i2c, val(0x52, false, None, None), false).map(|r| r.mask), Some(0xFE));
-        assert_eq!(serial_rows_for(i2c, val(0x52, false, Some(0), None), false), None);
-        // v1-layout protocols: v2 only sets the flag (the writer clears 0x4B / 0x41-0x43 / 0x45-0x47)
+        // SPI: the one-frame rows, the data byte is not compared (0x4B / 0x41-0x43 / 0x45-0x47 = 0)
         let spi = opts(menu::Protocol::Spi);
-        assert_eq!(v2_rows(spi, val(0xA4, false, Some(1), None)), SerialRows { v2: true, ..serial_rows(spi, 0xA4) });
+        assert_eq!(v2_rows(spi, val(0xA4, false, Some(1), None)), serial_rows(spi, 0xA4));
     }
 
     /// The stimulus of one vector case: one-lane bit levels (one per bit cell, idle = the first level), played at
@@ -679,8 +652,8 @@ mod tests {
 
     /// The type 6 stimulus of the FPGA trigger reference tb (fpga/verify/trigger/ref_model.py reads the file,
     /// replays it on its counter-exact engine model and the RTL, and requires these hits). v1 cases (cfg2 0): the rows
-    /// of `serial_rows` (UART each test byte + 0x5A, LIN ID 0x2A + 0x2B; CAN only as v2) on the PATTERNS lines
-    /// at 20 x (1 -+ 2 %) clocks per bit. v2 cases (`serial_rows_for`, caps [3]): CAN std ID / std + data byte on the
+    /// of `serial_rows` (UART each test byte + 0x5A, LIN ID 0x2A + 0x2B) on the PATTERNS lines
+    /// at 20 x (1 -+ 2 %) clocks per bit. v2 cases (`serial_rows_for`): CAN std ID / std + data byte on the
     /// PATTERNS frame, CAN ext ID / ext + data on a stuffed frame of its own, a std ID on that ext frame (IDE compared:
     /// no hit), all with the written rows (`trigger_rows`: resync = 1) at -+ 3 %; UART byte 1 + byte 2 at 7N1 /
     /// 8N1 / 8E1 across a 3-bit gap (-+ 2 %, slide = 1, K = 1), byte 2 wrong and the pair of bytes 2 + 3 (a hit: the
@@ -709,9 +682,9 @@ mod tests {
                 _ => {}
             }
         }
-        // CAN only in the destuffed (v2) layout below; an image without caps [3] refuses CAN (fpgamap acq
-        // can_needs_the_image_engine)
-        assert_eq!(cases.len(), 7);
+        // the cases so far are the v1 ones: their V lines carry no cfg2 (0); CAN is in the destuffed (v2) layout below
+        let v1_cases = cases.len();
+        assert_eq!(v1_cases, 7);
         let can = opts(menu::Protocol::Can);
         let (id, d0) = (pat::CAN_ID as u32, pat::CAN_DATA[0]);
         for (lab, v, good) in [
@@ -784,9 +757,9 @@ mod tests {
              # (vector-relative beat of the last sample; the event follows 5 clocks later with trig.idx = beat + 2)\n",
         );
         let v = |b: bool| if b { 100 } else { -100 };
-        let mut emit = |label: String, single: bool, t: usize, r: &SerialRows, pairs: Vec<(i32, i32)>, hits: Vec<usize>| {
+        let mut emit = |label: String, v2: bool, single: bool, t: usize, r: &SerialRows, pairs: Vec<(i32, i32)>, hits: Vec<usize>| {
             out += &format!("V {label} {} {t} {} {:#06x} {:#06x} {:#05x}", single as u8, (!r.rising) as u8, r.pattern, r.mask, r.cfg);
-            if r.v2 {
+            if v2 {
                 out += &format!(" {:#05x}", r.cfg2);
             }
             out += "\n";
@@ -803,7 +776,8 @@ mod tests {
                 out += &format!("H {b}\n");
             }
         };
-        for (label, r, stim, good) in &cases {
+        for (k, (label, r, stim, good)) in cases.iter().enumerate() {
+            let v2 = k >= v1_cases;
             match stim {
                 Stim::Line(line, e) => {
                     for single in [false, true] {
@@ -818,14 +792,14 @@ mod tests {
                             assert_eq!(!hits.is_empty(), *good, "{label} single {single} err {err}: hits {hits:?}");
                             let pairs = slots.iter().map(|s| if single { (v(s[0]), v(s[1])) } else { (v(s[0]), 0) }).collect();
                             let tag = format!("{label}_{}_{}", if single { "s" } else { "d" }, if err < 0 { "fast" } else { "slow" });
-                            emit(tag, single, T, r, pairs, hits);
+                            emit(tag, v2, single, T, r, pairs, hits);
                         }
                     }
                 }
                 Stim::I2c(beats) => {
                     let hits = i2c_hits(r, beats);
                     assert_eq!(!hits.is_empty(), *good, "{label}: hits {hits:?}");
-                    emit(format!("{label}_d"), false, 4, r, beats.iter().map(|&(d, c)| (v(d), v(c))).collect(), hits);
+                    emit(format!("{label}_d"), v2, false, 4, r, beats.iter().map(|&(d, c)| (v(d), v(c))).collect(), hits);
                 }
             }
         }

@@ -689,14 +689,14 @@ pub struct TrigQual {
     pub band: u8,
     /// Holdoff index: 0 = off, k = `TRIG_TIMES[k - 1]`.
     pub holdoff: u8,
-    /// The serial trigger value, the decode options and the image's engine v2 flag (`SerialWord`); 0 unless `kind`
+    /// The serial trigger value, the decode options (`SerialWord`); 0 unless `kind`
     /// is Serial. Read it with `serial_value()` / `serial_opts()`, set it with `with_serial`.
     pub serial_word: SerialWord,
 }
 
 /// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven copies of Setup, so a
 /// wider field type would grow it): bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30 data on, 31..39
-/// the data byte, 39..41 R/W (0 either, 1 write, 2 read), 41 the image has engine v2 (caps [3]), 42..58 the Measure >
+/// the data byte, 39..41 R/W (0 either, 1 write, 2 read), 41..57 the Measure >
 /// Decode options (decode_menu, packed). A change of any of them in Mode Serial changes the Setup = a restart that
 /// rewrites the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -708,8 +708,7 @@ const SW_EXT: u32 = 29;
 const SW_DATA_ON: u32 = 30;
 const SW_DATA: u32 = 31;
 const SW_RW: u32 = 39;
-const SW_V2: u32 = 41;
-const SW_OPTS: u32 = 42;
+const SW_OPTS: u32 = 41;
 
 impl SerialWord {
     pub const ZERO: Self = Self([0; 8]);
@@ -718,8 +717,8 @@ impl SerialWord {
         u64::from_le_bytes(self.0)
     }
 
-    /// The word of value `v`, decode options `opts`, engine v2 `v2`.
-    pub const fn new(v: SerialValue, opts: u16, v2: bool) -> Self {
+    /// The word of value `v`, decode options `opts`.
+    pub const fn new(v: SerialValue, opts: u16) -> Self {
         let data = match v.data {
             Some(b) => 1 << SW_DATA_ON | (b as u64) << SW_DATA,
             None => 0,
@@ -730,7 +729,7 @@ impl SerialWord {
             Some(true) => 2,
         };
         Self(
-            ((v.id as u64 & 0x1FFF_FFFF) | (v.ext as u64) << SW_EXT | data | rw << SW_RW | (v2 as u64) << SW_V2 | (opts as u64) << SW_OPTS)
+            ((v.id as u64 & 0x1FFF_FFFF) | (v.ext as u64) << SW_EXT | data | rw << SW_RW | (opts as u64) << SW_OPTS)
                 .to_le_bytes(),
         )
     }
@@ -752,10 +751,6 @@ impl SerialWord {
     pub const fn opts(&self) -> u16 {
         (self.bits() >> SW_OPTS) as u16
     }
-
-    pub const fn v2(&self) -> bool {
-        self.bits() >> SW_V2 & 1 != 0
-    }
 }
 
 impl TrigQual {
@@ -774,9 +769,9 @@ impl TrigQual {
         self.serial_word.opts()
     }
 
-    /// The qualifier with the serial value, decode options and engine v2 flag set.
-    pub const fn with_serial(mut self, v: SerialValue, opts: u16, v2: bool) -> Self {
-        self.serial_word = SerialWord::new(v, opts, v2);
+    /// The qualifier with the serial value and decode options set.
+    pub const fn with_serial(mut self, v: SerialValue, opts: u16) -> Self {
+        self.serial_word = SerialWord::new(v, opts);
         self
     }
 }
@@ -877,7 +872,7 @@ pub struct TrigRegs {
     pub time: u32,
     pub holdoff: u32,
     pub kind: u16,
-    /// Serial value, decode options and engine v2 flag (`TrigQual::serial_word`); the bus write derives the rows
+    /// Serial value and decode options (`TrigQual::serial_word`); the bus write derives the rows
     /// (`fpgamap::serial_rows::trigger_rows`).
     pub serial: SerialWord,
 }

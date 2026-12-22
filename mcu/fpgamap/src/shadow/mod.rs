@@ -522,15 +522,9 @@ impl<'a> Shadow<'a> {
         self.bufs.frame.cur()
     }
 
-    /// Span lane 2 as last written to the span port (FRAME? S 3 lines); None without caps span3.
-    pub fn shown_lane2(&self) -> Option<&[Span; SPAN_COLS]> {
+    /// Span lane 2 as last written to the span port (FRAME? S 3 lines).
+    pub fn shown_lane2(&self) -> &[Span; SPAN_COLS] {
         self.bufs.frame.shown_lane2()
-    }
-
-    /// The loaded image has caps span3 (fw image load): Math and Trend draw on span lane 2, CH2 stays on
-    /// lane 1 (spans::FrameUpload::set_span3); off = the one lane-1 owner of.
-    pub fn set_span3(&mut self, on: bool) {
-        self.bufs.frame.set_span3(on);
     }
 
     /// FRAME? end line `lanes` flag: the shown S lines (lanes 0..2) are the whole last uploaded frame.
@@ -547,7 +541,7 @@ impl<'a> Shadow<'a> {
     /// `ref_arena`). The extents and the words share the arena (`ref_and_seen`): while it is free both are
     /// lent and the extents are marked as that generation's (`start` invalidates them); while it is owned neither
     /// (None, Err naming the owner) and no extents are kept (SHADOWC? answers '-'). The fourth value is the shown span
-    /// lane 2 for the composed count (`TraceCompare::with_lane2`): Some only when the image has span3 and the whole
+    /// lane 2 for the composed count (`TraceCompare::with_lane2`): Some only while the whole
     /// last upload is held (`shown_lane2_valid`), else None.
     #[inline(never)] // FS2-D1: stays its own cold symbol (memory.x cold block) at opt-level z
     #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
@@ -558,7 +552,7 @@ impl<'a> Shadow<'a> {
             Ok((words, seen)) => (Some(seen), Ok(words)),
             Err(e) => (None, Err(e)),
         };
-        let lane2 = self.bufs.frame.shown_lane2().filter(|_| self.bufs.frame.shown_lane2_valid());
+        let lane2 = self.bufs.frame.shown_lane2_valid().then(|| self.bufs.frame.shown_lane2());
         (self.bufs.frame.cur(), seen, words, lane2)
     }
 

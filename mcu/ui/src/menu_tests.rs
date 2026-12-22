@@ -1952,7 +1952,6 @@ fn trigger_serial_page_value_and_refusals() {
     }
     let c = m.user.choices();
     assert_eq!((c.trig_qual.kind, c.trig_qual.serial(), c.trig_qual.serial_opts()), (fpgamap::acq::TrigKind::Serial, 0x10A, m.user.decode()));
-    assert!(c.trig_qual.serial_word.v2());
     for (s, v) in [(Setting::TriggerIdExt, 1), (Setting::TriggerDataOn, 1), (Setting::TriggerDigit7, 1), (Setting::TriggerDigit6, 2)] {
         m.set(s, v);
     }

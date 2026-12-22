@@ -1,13 +1,13 @@
 //! Test model of the compositor's live span port, built from fpga/hds307s/compose.py:211-246
 //! (+ the power-up content at 174-176 and the frame-start swap at 348-353), NOT from `spans::upload`, so the upload
 //! tests judge `upload` against the port's rules:
-//!  - span_ptr (0x68) latches {lane [10:9], column [8:0]}; a column > 299 or an absent lane (lane 2 without caps span3,
-//!    lane 3) is a stream overrun (event [4]) (regmap_v3 row 0x68; `bus3` = an image with span3);
+//!  - span_ptr (0x68) latches {lane [10:9], column [8:0]}; a column > 299 or the absent lane 3
+//!    is a stream overrun (event [4]) (regmap_v3 row 0x68);
 //!  - each span_data (0x69) word goes to the back buffer (the one the LCD does not show) of that lane at the column,
-//!    then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 0; with span3 0 -> 1 -> 2 -> 0);
+//!    then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0);
 //!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending = filled != front
 //!    (status [6]) until `frame()` (an LCD frame start) takes it;
-//!  - both buffers of both lanes start EMPTY (0x807F).
+//!  - both buffers of all lanes start EMPTY (0x807F).
 //!
 //! Any port write while a swap is pending is counted in `pending_writes` (the words would land in the buffer about
 //! to be shown, or the swap would be ignored): the upload contract is "no write while pending".
@@ -22,13 +22,14 @@ use fpga_model::{Behaviour, RegFile, Written};
 /// Span RAM depth per buffer (compose.py block_ram 2 x 512: {buffer, column 9 bit}).
 const RAM_COLS: usize = 512;
 
+/// Span lanes of the port.
+const LANES: usize = 3;
+
 pub struct SpanPort {
-    /// Lanes of the image: 2, or 3 with caps span3.
-    lanes: usize,
     lane: usize,
     col: usize,
     /// [lane][buffer][column]
-    ram: [[[u16; RAM_COLS]; 2]; 3],
+    ram: [[[u16; RAM_COLS]; 2]; LANES],
     /// The buffer the LCD shows.
     front: usize,
     /// Toggled by an accepted cmd_span_swap.
@@ -47,13 +48,8 @@ impl Default for SpanPort {
 
 impl SpanPort {
     pub const fn new() -> Self {
-        SpanPort { lanes: 2, lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; 3], front: 0, filled: 0, pending_writes: 0,
+        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], front: 0, filled: 0, pending_writes: 0,
                    overruns: 0 }
-    }
-
-    /// The port of an image with caps span3 (three lanes) behind the recording register file.
-    pub fn bus3() -> RegFile<SpanPort> {
-        RegFile::with(SpanPort { lanes: 3, ..SpanPort::new() })
     }
 
     /// The port at power-up behind the recording register file (the bus the upload under test gets).
@@ -103,7 +99,7 @@ impl Behaviour for SpanPort {
             regs::addr::SPAN_PTR => {
                 self.lane = (value >> 9) as usize & 3;
                 self.col = value as usize & (RAM_COLS - 1);
-                if self.col > SPAN_COLS - 1 || self.lane >= self.lanes {
+                if self.col > SPAN_COLS - 1 || self.lane >= LANES {
                     self.overruns += 1;
                     self.lane = 0; // the model's choice for a word after an overrun (the tests require none)
                 }
@@ -111,7 +107,7 @@ impl Behaviour for SpanPort {
             regs::addr::SPAN_DATA => {
                 self.ram[self.lane][self.front ^ 1][self.col] = value;
                 if self.col == SPAN_COLS - 1 {
-                    (self.col, self.lane) = (0, (self.lane + 1) % self.lanes);
+                    (self.col, self.lane) = (0, (self.lane + 1) % LANES);
                 } else {
                     self.col = (self.col + 1) & (RAM_COLS - 1);
                 }

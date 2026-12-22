@@ -426,7 +426,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
 /// interval bounds (review Design 6), so there A-B of the same sine = the band [min - max, max - min] about the zero
 /// row (`math_trace_zip_bounds`).
 #[test]
-fn math_trace_on_lane_1() {
+fn math_trace_on_lane_2() {
     let s = (0..crate::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
@@ -495,7 +495,7 @@ fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_C
         sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
         run(&mut sh, &mut m, &s);
         assert!(matches!(sh.outcome, Outcome::Spans { gen: 7, .. }), "{:?}", sh.outcome);
-        *sh.spans()
+        [sh.spans()[0], *sh.shown_lane2()]
     };
     let sub = lanes(2);
     assert_eq!(sub[0], ch1, "A-B run: CH1 lane");
@@ -509,11 +509,10 @@ fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_C
     (sub[1], add[1], ch1)
 }
 
-/// With caps span3 the A+B run draws CH1 on lane 0, CH2 on lane 1 (= its direct display_lane read) and the
-/// Math trace on lane 2 (= the one-owner run's lane 1); the upload writes all three lanes (S 3 = the Math trace).
-/// Without span3 the same Shadow keeps today's lane 1 = Math (`math_trace_on_lane_1`).
+/// The A+B run draws CH1 on lane 0, CH2 on lane 1 (= its direct display_lane read) and the Math trace on lane 2; the
+/// upload writes all three lanes (S 3 = the Math trace).
 #[test]
-fn math_on_lane_2_with_span3_keeps_ch2() {
+fn math_on_lane_2_keeps_ch2() {
     let s = (0..crate::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
@@ -533,7 +532,6 @@ fn math_on_lane_2_with_span3_keeps_ch2() {
     let part = crate::take::read_part(&mut direct, &acq, false);
     crate::spans::display_lane(&mut direct, crate::regs::FIFO_B, &mut ch2, r.y[1], r.vectors, &win, &acq, part, count);
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    sh.set_span3(true);
     let mut m = held();
     sh.set_math(1, [1, 1], false);
     sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
@@ -541,45 +539,38 @@ fn math_on_lane_2_with_span3_keeps_ch2() {
     assert!(matches!(sh.outcome, Outcome::Spans { gen: 7, .. }), "{:?}", sh.outcome);
     assert_eq!(sh.spans()[0], ch1, "lane 0: CH1");
     assert_eq!(sh.spans()[1], ch2, "lane 1: CH2 stays drawn");
-    let mut port = crate::span_port::SpanPort::bus3();
+    let mut port = crate::span_port::SpanPort::bus();
     assert!(sh.bufs.frame.pass(&mut port, true).uploaded);
     port.frame();
-    assert_eq!(sh.shown_lane2(), Some(&add), "lane 2: the A+B trace");
+    assert_eq!(sh.shown_lane2(), &add, "lane 2: the A+B trace");
     let w: Vec<u16> = add.iter().map(|s| s.port_word()).collect();
     assert_eq!(port.front(2), &w[..]);
     assert_eq!((port.pending_writes, port.overruns), (0, 0));
 }
 
-/// Trend with caps span3 draws on lane 2 (hold::Hold::draw_trend of the ring), lane 1 keeps CH2 (the run's
-/// own read); without span3 the same ring replaces lane 1 (unchanged).
+/// Trend draws on lane 2 (hold::Hold::draw_trend of the ring), lane 1 keeps CH2 (the run's own read).
 #[test]
-fn trend_on_lane_2_with_span3_keeps_ch2() {
+fn trend_on_lane_2_keeps_ch2() {
     let s = setup();
-    let lanes = |span3: bool| {
-        let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-        sh.set_span3(span3);
-        sh.hold().set_trend_owner(true);
-        for k in 0..40 {
-            sh.hold().trend_push(0, k * 10, false);
-        }
-        sh.hold().set_trend_range(Some((0, 400)));
-        let mut want = [EMPTY; SPAN_COLS];
-        sh.hold().draw_trend(&mut want);
-        assert_eq!(want.iter().filter(|s| !s.is_empty()).count(), 40);
-        let mut m = model();
-        sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
-        run(&mut sh, &mut m, &s);
-        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
-        let mut port = if span3 { crate::span_port::SpanPort::bus3() } else { crate::span_port::SpanPort::bus() };
-        assert!(sh.bufs.frame.pass(&mut port, true).uploaded);
-        (*sh.spans(), sh.shown_lane2().copied(), want)
-    };
-    let (two, none, want) = lanes(false);
-    assert_eq!((two[1], none), (want, None), "one owner: Trend replaces lane 1");
-    let (three, l2, want) = lanes(true);
-    assert_eq!(l2, Some(want), "span3: Trend on lane 2");
-    assert!(three[1] != want && three[1].iter().filter(|s| !s.is_empty()).count() >= 280, "span3: lane 1 = CH2 drawn");
-    assert_eq!(three[0], two[0], "lane 0 unchanged");
+    let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+    sh.hold().set_trend_owner(true);
+    for k in 0..40 {
+        sh.hold().trend_push(0, k * 10, false);
+    }
+    sh.hold().set_trend_range(Some((0, 400)));
+    let mut want = [EMPTY; SPAN_COLS];
+    sh.hold().draw_trend(&mut want);
+    assert_eq!(want.iter().filter(|s| !s.is_empty()).count(), 40);
+    let mut m = model();
+    sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
+    run(&mut sh, &mut m, &s);
+    assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+    let mut port = crate::span_port::SpanPort::bus();
+    assert!(sh.bufs.frame.pass(&mut port, true).uploaded);
+    assert_eq!(sh.shown_lane2(), &want, "Trend on lane 2");
+    let drawn = |lane: &[Span; SPAN_COLS]| lane.iter().filter(|s| !s.is_empty()).count() >= 280;
+    assert!(sh.spans()[1] != want && drawn(&sh.spans()[1]), "lane 1 = CH2 drawn");
+    assert!(drawn(&sh.spans()[0]), "lane 0 = CH1 drawn");
 }
 
 ///  (review host test): AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both
@@ -1449,9 +1440,8 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
         .expect("a PASS timebase");
     let held = || fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY));
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    sh.set_span3(true);
     sh.set_math(u8::from(math), [1, 1], false);
-    let mut port = crate::span_port::SpanPort::bus3();
+    let mut port = crate::span_port::SpanPort::bus();
     let mut m = held();
     let (mut dropped, mut uploaded) = (0, 0);
     sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
@@ -1478,7 +1468,53 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
     (dropped, uploaded)
 }
 
-/// With caps span3 a Math run (owner of span lane 2) drops no more of the finished frames than the same
+/// A swap that never clears (STATUS [6] stuck at 1): the Math run that waits for the owed frame ends with a failure at
+/// the READY deadline counted from its READY, and releases its record; once the swap clears the next run draws again.
+#[test]
+fn math_run_ends_when_the_swap_never_clears() {
+    let s = (0..crate::acq::ROLL_FROM_TB)
+        .map(|tb| Setup { tb, ..setup() })
+        .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
+        .expect("a PASS timebase");
+    let held = || fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY));
+    let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+    sh.set_math(1, [1, 1], false);
+    let mut port = crate::span_port::SpanPort::bus();
+    // one run in passes of 1 ms from `t0`: up to 8 plan steps, then the span upload; returns (last ms, record releases)
+    let one_run = |sh: &mut Shadow<'static>, port: &mut fpga_model::RegFile<crate::span_port::SpanPort>, t0: u32| {
+        let mut m = held();
+        sh.start(&mut m, Some(&s), true, t0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
+        let mut ms = t0;
+        while sh.active() {
+            for _ in 0..8 {
+                if !sh.poll(&mut m, Some(&s), ms, REC, &mut ()) {
+                    break;
+                }
+            }
+            sh.upload_spans(&mut *port, true);
+            ms += 1;
+            assert!(ms - t0 < 100_000, "the run does not end");
+        }
+        (ms - 1, m.log().iter().filter(|a| a.0 == 'w' && a.1 == regs::addr::CMD_RELEASE).count())
+    };
+    // no LCD frame start: run 1 is uploaded, its swap stays pending; run 2 stays owed
+    for _ in 0..2 {
+        one_run(&mut sh, &mut port, 0);
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+    }
+    let deadline = s.acq().ready_deadline_ms();
+    let (end, releases) = one_run(&mut sh, &mut port, 1000);
+    assert_eq!(sh.outcome, Outcome::Failed("span swap timeout"));
+    assert!((deadline..deadline + 5).contains(&(end - 1000)), "ended after {} ms, deadline {deadline} ms", end - 1000);
+    assert!(releases >= 1, "the record is released");
+    assert_eq!(port.pending_writes, 0);
+    port.frame();
+    sh.upload_spans(&mut port, true); // the owed frame of run 2
+    one_run(&mut sh, &mut port, 9000);
+    assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+}
+
+/// A Math run (owner of span lane 2) drops no more of the finished frames than the same
 /// runs with Math off: its lane-2 read waits until the owed frame is uploaded (`FrameUpload::cur_with_lane2` None)
 /// instead of dropping it. Over several pass / LCD-frame ratios.
 #[test]
@@ -1665,8 +1701,9 @@ fn lpf_zip_display_read_through_the_plan() {
         let mut direct = claimed_model();
         direct.rows.take_len = u16::MAX;
         let part = crate::take::read_part(&mut direct, &acq, acq.roll(s.sweep, s.xy));
-        crate::spans::display_math(&mut direct, &mut want, None, r.y[0], m, r.vectors, &win, &acq, part, read.win_len).unwrap();
-        assert!(want[1].iter().filter(|sp| !sp.is_empty()).count() >= 280, "{depth:?}: direct Math lane drawn");
+        let mut l2 = [EMPTY; SPAN_COLS];
+        crate::spans::display_math(&mut direct, &mut want, (r.y[1], &mut l2), r.y[0], m, r.vectors, &win, &acq, part, read.win_len).unwrap();
+        assert!(l2.iter().filter(|sp| !sp.is_empty()).count() >= 280, "{depth:?}: direct Math lane drawn");
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
         let mut md = model();
         md.rows.take_len = u16::MAX;
@@ -1675,7 +1712,8 @@ fn lpf_zip_display_read_through_the_plan() {
         run(&mut sh, &mut md, &s);
         assert!(matches!(sh.outcome, Outcome::Spans { gen: 7, .. }), "{depth:?} {win:?} {read:?}: {:?}", sh.outcome);
         assert_eq!(sh.spans()[0], want[0], "{depth:?}: CH1 lane");
-        assert_eq!(sh.spans()[1], want[1], "{depth:?}: Math lane");
+        assert_eq!(sh.spans()[1], want[1], "{depth:?}: CH2 lane");
+        assert_eq!(sh.shown_lane2(), &l2, "{depth:?}: Math lane");
     }
 }
 

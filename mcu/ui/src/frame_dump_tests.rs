@@ -7,16 +7,17 @@ use fpgamap::spans::{Span, EMPTY, SPAN_COLS};
 use std::string::String;
 use std::vec::Vec;
 
-/// The whole dump as the fw sends it: rows band by band (`draw` once per band), then the span lines, then the end.
+/// `dump_lanes` with lane 2 EMPTY (Math and Trend off).
 fn dump(draw: fn(&mut Frame), spans: &[[Span; SPAN_COLS]; 2], progress: Option<u8>, refs: u8) -> Vec<u8> {
-    dump_lanes(draw, spans, None, progress, refs)
+    dump_lanes(draw, spans, &[EMPTY; SPAN_COLS], progress, refs)
 }
 
-/// `dump` with the six `S 3` lines of span lane 2 after the two channel lanes (fw pass/screen frame_dump, caps span3).
+/// The whole dump as the fw sends it (fw console_cmd/screen frame_dump): rows band by band (`draw` once per band), then the
+/// span lines of the two channel lanes and the six `S 3` lines of span lane 2, then the end.
 fn dump_lanes(
     draw: fn(&mut Frame),
     spans: &[[Span; SPAN_COLS]; 2],
-    lane2: Option<&[Span; SPAN_COLS]>,
+    lane2: &[Span; SPAN_COLS],
     progress: Option<u8>,
     refs: u8,
 ) -> Vec<u8> {
@@ -42,8 +43,7 @@ fn dump_lanes(
         }
     }
     for part in 0..SPAN_LINES {
-        let Some(l2) = lane2 else { break };
-        let n = lane_line(l2, 2, part, &mut s);
+        let n = lane_line(lane2, 2, part, &mut s);
         sum = sum.wrapping_add(line_sum(&s[..n]));
         out.extend_from_slice(&s[..n]);
     }
@@ -76,7 +76,7 @@ fn pattern() -> [[Span; SPAN_COLS]; 2] {
     s
 }
 
-/// Span lane 2 (the Math trace with caps span3): its own pattern, EMPTY every 41st column.
+/// Span lane 2 (the Math trace): its own pattern, EMPTY every 41st column.
 fn lane2_pattern() -> [Span; SPAN_COLS] {
     let mut l = [EMPTY; SPAN_COLS];
     for (c, s) in l.iter_mut().enumerate().filter(|(c, _)| c % 41 != 7) {
@@ -85,26 +85,29 @@ fn lane2_pattern() -> [Span; SPAN_COLS] {
     l
 }
 
-/// A span3 dump (12 + 6 S lines) is whole, the collector holds lane 2; a two-lane dump (12 S lines, a
-/// non-span3 image: fw sends `lane2` = None) stays whole without it; a partial `S 3` is not a whole dump; the S 3 payload
-/// is in the sum.
+/// A dump of 18 S lines is whole and the collector holds lane 2; a dump without the `S 3` lines (12 S lines) or with a part
+/// of them is refused; the `S 3` payload is in the sum.
 #[test]
 fn three_lane_dump_collects_lane_2() {
     let (spans, l2) = (pattern(), lane2_pattern());
-    let text = dump_lanes(crate::main_screen::reference, &spans, Some(&l2), None, 0);
+    let text = dump_lanes(crate::main_screen::reference, &spans, &l2, None, 0);
     let c = collect(&text);
     assert!(c.verdict().is_ok(), "{:?}", c.verdict());
-    assert!(c.has_lane2());
     assert_eq!((c.spans, c.lane2), (spans, l2));
     assert_eq!(text.windows(4).filter(|w| *w == b"\nS 3").count(), SPAN_LINES, "six S 3 lines");
 
+    // no S 3 line, the end line's sum that of the 12 lines sent: refused for the missing lines, not for the sum
+    let (mut two, mut sum) = (Vec::new(), 0u32);
+    for l in text.split_inclusive(|&b| b == b'\n').filter(|l| !l.starts_with(b"S 3") && !l.starts_with(b"FRAME end")) {
+        sum = sum.wrapping_add(line_sum(l));
+        two.extend_from_slice(l);
+    }
+    let mut e = [0u8; END_MAX];
+    let n = end_line(&End { rows: HEIGHT as u32, sum, progress: None, refs: 0, lanes_valid: true }, &mut e);
+    two.extend_from_slice(&e[..n]);
+    assert_eq!(collect(&two).verdict(), Err(Error::Rows { rows: 240, span_lines: 12, end_rows: 240, bad: 0 }));
 
-    let two = collect(&dump(crate::main_screen::reference, &spans, None, 0));
-    assert!(two.verdict().is_ok(), "{:?}", two.verdict());
-    assert!(!two.has_lane2());
-    assert_eq!(two.spans, spans);
-
-    // one S 3 line missing: not whole (Rows), not a silent two-lane picture
+    // one S 3 line missing: not whole (Rows)
     let at = text.windows(8).position(|w| w == b"S 3 100 ").unwrap();
     let end = at + text[at..].windows(2).position(|w| w == b"\r\n").unwrap() + 2;
     let mut cut = text.clone();

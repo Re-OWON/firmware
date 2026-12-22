@@ -1,13 +1,13 @@
 //! `FRAME?` screen dump (CDC console, review 2026-12-11-screenshot-fable): the overlay codes of all 240 screen
 //! rows, the live trace spans under the key and an end line, as ASCII lines; the host turns them into a picture
-//! (mcu/host `uirender --frame`). No LCD read-back, no caps, no flash: the fw re-renders the bands (`draw_screen`)
+//! (mcu/host `uirender --frame`). No LCD read-back, no flash: the fw re-renders the bands (`draw_screen`)
 //! into its band buffer and formats them here. One format; the encoder is here (no_std, no allocation), the host decoder + `Collector` in `collect` (feature `host-collect`).
 //!
 //! Lines (each ends CR LF; hex digits lower case):
 //!   `F <y:3> <320 hex>`  screen row y (000..239): one hex digit per pixel code, x ascending; byte view = pixels
 //!                        (x, x + 1) as two digits, high nibble first (328 B per line, `ROW_MAX`)
-//!   `S <ch> <col0:3> <50 x ttbb>`  plot columns col0..col0 + 49 of span lane ch (1|2; 3 = lane 2, only with caps span3): per column top then bottom
-//!                        as two-digit hex of the i8 (two's complement; EMPTY = 80 7f); 6 lines per lane (`SPAN_MAX`); a two-lane image sends 12 S lines, a span3 image 18;
+//!   `S <ch> <col0:3> <50 x ttbb>`  plot columns col0..col0 + 49 of span lane ch (1|2; 3 = lane 2): per column top then bottom
+//!                        as two-digit hex of the i8 (two's complement; EMPTY = 80 7f); 6 lines per lane (`SPAN_MAX`); 18 S lines;
 //!                        S lines = the last trace frame written to the span port (XY and no setup = EMPTY; at most one
 //!                        LCD frame ahead of the glass while a swap is pending); S lines are the span port content;
 //!                        visible only under key pixels (not on DMM/GEN/test screens)
@@ -61,7 +61,7 @@ pub fn span_line(spans: &[[Span; SPAN_COLS]; 2], ch: usize, part: usize, out: &m
     lane_line(&spans[ch], ch, part, out)
 }
 
-/// `S` line `part` of span lane `lane` (0..=2, printed 1-based: `S 3` = lane 2, caps span3) from that
+/// `S` line `part` of span lane `lane` (0..=2, printed 1-based: `S 3` = lane 2) from that
 /// lane's spans; the format of `span_line`.
 pub fn lane_line(spans: &[Span; SPAN_COLS], lane: usize, part: usize, out: &mut [u8; SPAN_MAX]) -> usize {
     let col0 = part * SPAN_LINE_COLS;

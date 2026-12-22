@@ -25,14 +25,13 @@ impl crate::WriteRegs for TrigRegs {
     /// time and the holdoff (low word first, the high word commits) and the type word LAST, so a new type never runs
     /// on the old time. The caller writes these at a start only (a change restarts the acquisition: Setup inequality).
     ///
-    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`: engine v2 layout on a
-    /// caps [3] image, CAN always destuffed there): the source is the decode
+    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN always destuffed): the source is the decode
     /// input (the data lane for I2C / SPI), the slope the start edge, `trig_time` the bit period; I2C / SPI take the
     /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = (regs::trig_type::TYPE.get(self.kind) == crate::serial_rows::TRIG_TYPE_SERIAL as u16)
-            .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value(), self.serial.v2()));
+            .then(|| crate::serial_rows::trigger_rows(self.serial.opts(), self.serial.value()));
         let source = serial.map_or(self.source, |r| r.source_ch2 as u16);
         let ch = usize::from(source == 1);
         bus.set(regs::TRIG_HI_CH[ch], self.hi);
@@ -54,20 +53,19 @@ impl crate::WriteRegs for TrigRegs {
     }
 }
 
-/// The serial trigger rows of `r`: 0x40 / 0x44 / 0x48, and for rows built for engine v2 (`SerialRows::v2`, caps [3])
-/// pattern / mask [63:16] (0x41-0x43 / 0x45-0x47) and cfg2 (0x4B) last (a 0x4B write drops a running frame).
+/// The serial trigger rows of `r`: 0x40 / 0x44 / 0x48, then pattern / mask [63:16] (0x41-0x43 / 0x45-0x47) and cfg2
+/// (0x4B) last (a 0x4B write drops a running frame). All of them every time (0 for a one-frame value), so no row of a
+/// longer frame stays.
 pub(crate) fn write_serial<B: Bus>(bus: &mut B, r: &crate::serial_rows::SerialRows) {
     bus.set(regs::SER_PATTERN, r.pattern as u16);
     bus.set(regs::SER_MASK, r.mask as u16);
     bus.set(regs::SER_CFG, r.cfg);
-    if r.v2 {
-        let hi = [regs::SER_PATTERN_1, regs::SER_PATTERN_2, regs::SER_PATTERN_3, regs::SER_MASK_1, regs::SER_MASK_2, regs::SER_MASK_3];
-        for (i, row) in hi.into_iter().enumerate() {
-            let w = if i < 3 { r.pattern } else { r.mask };
-            bus.set(row, (w >> (16 * (i % 3 + 1))) as u16);
-        }
-        bus.set(regs::SER_CFG2, r.cfg2);
+    let hi = [regs::SER_PATTERN_1, regs::SER_PATTERN_2, regs::SER_PATTERN_3, regs::SER_MASK_1, regs::SER_MASK_2, regs::SER_MASK_3];
+    for (i, row) in hi.into_iter().enumerate() {
+        let w = if i < 3 { r.pattern } else { r.mask };
+        bus.set(row, (w >> (16 * (i % 3 + 1))) as u16);
     }
+    bus.set(regs::SER_CFG2, r.cfg2);
 }
 
 #[cfg(test)]
@@ -261,16 +259,19 @@ mod tests {
         }
         let uart = dm::DEFAULT;
         let sv = |id: u32| crate::serial_rows::SerialValue { id, ..Default::default() };
-        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart, false);
+        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart);
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
         let r = serial_rows(uart, 0xA7);
         let w = &bus.0;
-        assert_eq!(w[w.len() - 4..], [(addr::SER_PATTERN, r.pattern as u16), (addr::SER_MASK, r.mask as u16), (addr::SER_CFG, r.cfg), (addr::TRIG_TYPE, 6)]);
+        // a one-frame value: pattern / mask [63:16] and cfg2 are written as 0
+        assert_eq!(w[w.len() - 11..w.len() - 8], [(addr::SER_PATTERN, r.pattern as u16), (addr::SER_MASK, r.mask as u16), (addr::SER_CFG, r.cfg)]);
+        assert_eq!(w[w.len() - 8..w.len() - 2], SER_WORDS_2.map(|a| (a, 0)));
+        assert_eq!(w[w.len() - 2..], [(addr::SER_CFG2, 0), (addr::TRIG_TYPE, 6)]);
         assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
-        let qual = qual.with_serial(crate::serial_rows::SerialValue { id: 0x28, rw: Some(false), ..Default::default() }, i2c, false);
+        let qual = qual.with_serial(crate::serial_rows::SerialValue { id: 0x28, rw: Some(false), ..Default::default() }, i2c);
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
         assert_eq!(bus.0.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 6, "{:?}", bus.0);
@@ -278,13 +279,10 @@ mod tests {
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual: TrigQual::EDGE }.regs().write(&mut bus);
         assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN | addr::SER_MASK | addr::SER_CFG)));
-        // v1 rows write none of the v2 rows; rows built for engine v2 write [63:16] and cfg2 last
-        let mut bus = Rec::default();
-        write_serial(&mut bus, &serial_rows(uart, 0xA7));
-        assert!(bus.0.iter().all(|x| x.0 != addr::SER_CFG2 && !SER_WORDS_2.contains(&x.0)));
+        // a long frame: [63:16] and cfg2 last
         let can = dm::with_protocol(uart, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x0F83_E0F5, ext: true, data: Some(0x5A), rw: None };
-        let r = crate::serial_rows::serial_rows_for(can, v, true).unwrap();
+        let r = crate::serial_rows::serial_rows_for(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
         let word = |sh: u32| move |w: u64| (w >> sh) as u16;
@@ -306,10 +304,9 @@ mod tests {
         assert_eq!((r.samples(), r.cfg2), (47, 46 >> 4 | 1 << 2));
     }
 
-    /// CAN needs the image's engine v2 (caps [3]): the std ID writes the destuffed layout (0x4B destuff = 1) and an
-    /// image without it builds no CAN rows (the v1 stuffed rows are gone, F4-MCU-CAN).
+    /// A CAN standard ID writes the destuffed layout (0x4B destuff = 1).
     #[test]
-    fn can_needs_the_image_engine() {
+    fn can_writes_the_destuffed_layout() {
         use crate::decode_menu::{self as dm, Protocol};
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
@@ -323,15 +320,10 @@ mod tests {
         }
         let can = dm::with_protocol(dm::DEFAULT, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x100, ..Default::default() };
-        let run = |v2: bool| {
-            let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can, v2);
-            let mut bus = Rec::default();
-            Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
-            bus.0
-        };
-        assert_eq!(crate::serial_rows::serial_rows_for(can, v, false), None);
-        let w = run(true);
-        let cfg2 = w.iter().find(|x| x.0 == addr::SER_CFG2).expect("v2 writes ser_cfg2").1;
+        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can);
+        let mut bus = Rec::default();
+        Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
+        let cfg2 = bus.0.iter().find(|x| x.0 == addr::SER_CFG2).expect("a serial start writes ser_cfg2").1;
         assert_eq!(cfg2 & 1 << 2, 1 << 2, "destuff");
     }
 

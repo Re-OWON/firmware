@@ -153,7 +153,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO,
-        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0, false), // the decode options, the image's engine v2 and the protocol's value meaning come with `choices_of`
+        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0), // the decode options and the protocol's value meaning come with `choices_of`
         xy: get(S::XyMode) == 1,                // Off, On
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {       // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
@@ -297,8 +297,6 @@ pub struct UserSettings {
 const MATH_MASK: u8 = 0x7;
 const CUTOFF_SHIFT: u32 = 3;
 const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
-/// Bit 7 of `UserSettings::math_bits` (the option itself is 0..=5) = the traces have span lane 2.
-const SPAN3_BIT: u8 = 1 << 7;
 /// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
 const LIST_BIT: u8 = 1 << 6;
 
@@ -481,16 +479,6 @@ impl UserSettings {
         self.math_bits = if on { self.math_bits | LIST_BIT } else { self.math_bits & !LIST_BIT };
     }
 
-    /// Math and Trend draw on span lane 2: the CH2 box keeps CH2 and the Math label shows the math scale. False until
-    /// the fw has read this firmware's image. Runtime only.
-    pub fn span3(&self) -> bool {
-        self.math_bits & SPAN3_BIT != 0
-    }
-
-    pub fn set_span3(&mut self, on: bool) {
-        self.math_bits = if on { self.math_bits | SPAN3_BIT } else { self.math_bits & !SPAN3_BIT };
-    }
-
     /// Channel `c`'s Invert option (0 = Off, 1 = On).
     pub fn invert(&self, c: usize) -> u8 {
         (self.run_bits >> (c & 1)) & 1
@@ -664,7 +652,7 @@ impl UserSettings {
                     _ => None,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, self.decode, true);
+            c.trig_qual = c.trig_qual.with_serial(v, self.decode);
         }
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();

@@ -675,10 +675,10 @@ pub fn left_tops(user: &menu::UserSettings, cursors: &cursor::Cursors, fft_on: b
 /// The FFT label values (screen label, range text and `FFT?`) of the FFT view config and the last
 /// finished FFT run's peak at the shown setup's sample rate; None = FFT off or never set. No finished run of the shown
 /// view = no peak (fft_label::shown_peak).
-/// The Math label's unit: Math on with caps span3 (the trace on span lane 2), the FFT view off (its label
+/// The Math label's unit: Math on (the trace on span lane 2), the FFT view off (its label
 /// holds those rows); None = no label.
 pub fn math_label(user: &menu::UserSettings, shown: &Setup, fft_on: bool) -> Option<fpgamap::chan_math::Unit> {
-    if user.span3() && !fft_on { user.math_unit(shown) } else { None }
+    if fft_on { None } else { user.math_unit(shown) }
 }
 
 pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2]) -> Option<fft_label::FftLabel> {
@@ -783,9 +783,8 @@ pub fn live_input(menu: &menu::Menu, user: &menu::UserSettings, s: &Setup, start
         tb_ps: tb_ps(s),
         record: (s.depth.samples() as u32, win.first(), win.span()),
         power,
-        // Math owns lane 1 (the CH2 box shows "M" + the math unit); with caps span3 the Math
-        // trace is on lane 2, the CH2 box keeps CH2 (the Math label shows the unit: fft_label::draw_math)
-        math: if user.span3() { None } else { user.math_unit(s) },
+        // the Math trace is on span lane 2, the CH2 box keeps CH2 (the Math label shows the unit: fft_label::draw_math)
+        math: None,
     }
 }
 

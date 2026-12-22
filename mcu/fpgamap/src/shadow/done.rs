@@ -105,30 +105,22 @@ pub(super) fn hold_frame(bufs: &mut ShadowBufs, s: &Setup, gen: u32, rec: Record
         bufs.hold.reset();
         return;
     }
-    //  (caps span3): Math and Trend own span lane 2, lane 1 shows CH2 (or the FFT view): the hold works on
+    // Math and Trend own span lane 2, lane 1 shows CH2 (or the FFT view): the hold works on
     // lanes 0 / 1 with lane 1's owner CH2; the lane-2 trace is drawn live (no held copy of lane 2: RAM)
-    let span3 = bufs.frame.span3();
-    let owner = if span3 && owner == LaneOwner::Math { LaneOwner::Ch2 } else { owner };
+    let owner = if owner == LaneOwner::Math { LaneOwner::Ch2 } else { owner };
     let lane1_free = owner == LaneOwner::Ch2;
-    // Trend owns lane 1 (the menu keeps it exclusive with Math / the FFT view; `lane1_free` = neither is on, so a
-    // console FFT view or Math still wins over Trend): the trace is drawn from the raw ring over CH2's spans, before the hold
+    // Trend (the menu keeps it exclusive with Math / the FFT view; `lane1_free` = neither is on, so a
+    // console FFT view or Math still wins over Trend): the trace is drawn from the raw ring
     if lane1_free && bufs.hold.trend_owner() {
-        if span3 {
-            // The Trend ring stays in the hold's lane-1 half (lane 1 = CH2 then goes unheld, as today)
-            bufs.hold.draw_trend(bufs.frame.lane2_mut());
-        } else {
-            let [_, lane1] = bufs.frame.cur_mut();
-            bufs.hold.draw_trend(lane1);
-        }
+        // The Trend ring stays in the hold's lane-1 half (lane 1 = CH2 then goes unheld)
+        bufs.hold.draw_trend(bufs.frame.lane2_mut());
     }
     if bufs.hold.mode() == HoldMode::Normal {
         return;
     }
-    // Lane 1's owner as drawn (Mask tests it only for CH2 / Math)
-    let lane1 = if lane1_free && !span3 && bufs.hold.trend_owner() { LaneOwner::Trend } else { owner };
     let single = crate::start::fed_once(s, gen_held);
     let stepped = crate::start::stepped(s, gen_held);
-    let feed = hold::Feed { key: hold::setup_key(s), gen, stopped: rec.stopped, single, stepped, ms, lane1 };
+    let feed = hold::Feed { key: hold::setup_key(s), gen, stopped: rec.stopped, single, stepped, ms, lane1: owner };
     bufs.hold.apply(bufs.frame.cur_mut(), feed);
 }
 

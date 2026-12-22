@@ -182,10 +182,10 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     s.trig_source = 0;
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
-    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(Default::default(), i2c, true);
+    s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(Default::default(), i2c);
     let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (1, 9, 0));
-    s.trig_qual = s.trig_qual.with_serial(Default::default(), dm::with_lanes_swapped(i2c, true), true);
+    s.trig_qual = s.trig_qual.with_serial(Default::default(), dm::with_lanes_swapped(i2c, true));
     let v = screen::live_input(&m, &m.user, &s, true, false, p, false, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
     s.trig_qual.kind = TrigKind::Edge;
@@ -853,7 +853,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
 
 /// Time cursors whose active line is inside the box's top-left columns dodge
 /// the readout box to the top right (`cursor::readout_dodges`); a label block may sit there: the FFT label (rows 33..56),
-/// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the span3 Math label (one line, rows
+/// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label (one line, rows
 /// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
 /// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
 /// `screen::draw` gives it: `cursor::readout_area`, checked against the pixels `cursor::draw_stacked` paints) shares
@@ -886,9 +886,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             o.menu.set(menu::Setting::CursorType, 3);
             o.menu.set(menu::Setting::CursorActive, active);
             if case == Label::Math {
-                // Math A+B on with caps span3 (the trace on span lane 2) draws the one-line Math label
+                // Math A+B on (the trace on span lane 2) draws the one-line Math label
                 o.menu.user.set_math(1);
-                o.menu.user.set_span3(true);
             }
             // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
             let mut fft = fpgamap::fft::Fft { on: true, ..Default::default() };
@@ -976,23 +975,18 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
     }
 }
 
-/// Math A+B with caps span3: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math
+/// Math A+B: the CH2 box keeps CH2 (tag "2", CH2's scale, coupling icon) and the Math
 /// label shows "Math A+B <unit>" top right in the lane-2 colour (stock::ORANGE = palette register 10 = palette_10, the
-/// compositor's lane-2 colour); without span3 the CH2 box shows "M" + the math scale (unchanged) and no label.
+/// compositor's lane-2 colour).
 /// The FFT view on: no Math label (its label owns those rows).
 #[test]
-fn span3_math_keeps_the_ch2_box_and_draws_the_math_label() {
+fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     m.user.set_math(1);
-    let one = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
-    assert!(one.math.is_some(), "one owner: the CH2 box shows the math scale");
-    assert_eq!(screen::math_label(&m.user, &s, false), None);
-    m.user.set_span3(true);
-    assert_eq!(m.user.math(), 1, "the span3 bit leaves the Math option");
     let three = screen::live_input(&m, &m.user, &s, true, false, p, false, [0, 0]);
-    assert_eq!(three.math, None, "span3: the CH2 box keeps CH2");
+    assert_eq!(three.math, None, "the CH2 box keeps CH2");
     let unit = screen::math_label(&m.user, &s, false);
     assert_eq!(unit, m.user.math_unit(&s));
     assert!(unit.is_some());
@@ -1001,7 +995,6 @@ fn span3_math_keeps_the_ch2_box_and_draws_the_math_label() {
         let mut t = main_screen::LiveText::new();
         main_screen::live(inp, &mut t, main_screen::TextBlocks::ALL).ch[1].tag.into()
     }
-    assert_eq!(tag(&one), main_screen::MATH_TAG);
     assert_eq!(tag(&three), "2");
     let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit));
     let mut ink = 0;

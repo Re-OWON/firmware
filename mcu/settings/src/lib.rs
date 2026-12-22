@@ -312,7 +312,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     if b[28] > TrigKind::Serial as u8 || serial > 0xFFF || b[30] as usize >= TRIG_TIMES || b[31] as usize >= TRIG_BANDS || b[32] as usize >= TRIG_HOLDOFFS {
         return None;
     }
-    s.trig_qual = TrigQual { kind: TrigKind::from_index(b[28]), shorter: flag(b[29])?, time: b[30], band: b[31], holdoff: b[32], serial_word: SerialWord::ZERO }.with_serial(SerialValue { id: serial as u32, ..SerialValue::default() }, 0, false);
+    s.trig_qual = TrigQual { kind: TrigKind::from_index(b[28]), shorter: flag(b[29])?, time: b[30], band: b[31], holdoff: b[32], serial_word: SerialWord::ZERO }.with_serial(SerialValue { id: serial as u32, ..SerialValue::default() }, 0);
     Some(s)
 }
 
