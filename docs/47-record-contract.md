@@ -692,6 +692,9 @@ Nothing in this section is part of the contract. File names are relative to `fpg
 **Names in the model.** `SlotPort` stands for the take port and for `seg_sel` (`sel`). It keeps `grant` as a level until
 `want` falls; its first clock is the clock of `done`, and `info` is `record`. `Recorder.record_no` only lets the model
 check that nobody writes into an owned ring.
+`Recorder.op` is the operation in APPLY; for START and FINISH this is the strobe of the design. The model looks at `run`,
+`stop` and the restart one clock later than the design (section 4.2): it cancels a START or FINISH where the design does
+not set the strobe.
 
 ### 10.1 Rows to have in the self-test
 Each row must fail when its rule is switched off. `selftest.py` has these rows (some of them as two) and does both runs.
@@ -824,6 +827,30 @@ as the answer when none has finished. The contract has no such kind; list these 
 - **Register rows.** The widths are fixed (sections 3 and 7.3). 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
   `start`, `ref` and `triggered`, the `sequence` bit and the single FIFO row. Today's rows are 0x50 `win_start`, 0x51
   `zip`, 0x52 `win_len`, 0x5A `take_len`, 0x5C `take_short`, 0x5E and 0x5F (one FIFO row per channel).
+
+### 10.6 Port values of each clock (`verify/model/vectors.py`)
+The runs of the self-test can write what each port of the recorder's parts shows in each clock. A bench of one part plays
+the inputs and compares the outputs, so the parts can be built and tested apart from each other.
+
+    python3 fpga/verify/model/selftest.py --vectors DIR [ROW ...]
+
+- One file per model run, `DIR/<row>.<number>.vec`. Without a row name it writes all rows of the self-test, except those
+  with a recorded trace, and the `PORT_RUNS`. `port_commands` puts every command in each clock around a FINISH,
+  `port_random_<seed>` mixes commands, settings, requests and formats. These two are the main test of a part.
+- The first line has the column names, then there is one line per clock, values separated by one space. The first column,
+  `clock`, is a decimal number. The others are the ports of `SlotManagerPorts`, `RecordWriterPorts` and
+  `SegmentTablePorts` with their names in `iface.py`, and their values are hexadecimal with all digits of the port. The
+  emitted Verilog has the same names with `__` in place of the dot.
+- Signals that connect two parts have one column. `writer.*` is `control.*` at the writer, and `writer.ring` is `ring` at
+  the table. `table.*` is `access.*` at the table.
+- A digit `x` is undefined. At an input the bench may drive any value there, at an output it does not compare the digit.
+- Before the first line the part is in its power-up state. For each line the bench drives the inputs, compares the
+  outputs of the same line before the clock edge (`access.rd_extent` follows `access.rd_ring` in the same clock) and
+  then gives one clock edge. There is no delay to add: `run`, `stop_req` and `restart` are already in the
+  design's clock.
+- The outputs of a part never change the inputs in the file. So the first line that differs shows the fault, and the
+  lines after it say little.
+- The files are made when they are needed and are not kept in the repository (all rows: about 320000 lines, 62 MB).
 
 ## 11. XY reader
 

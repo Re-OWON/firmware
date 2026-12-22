@@ -1,7 +1,9 @@
 """Executable model of the record and read-out contract (docs/47-record-contract.md).
 
 Plain Python; only SETTLE_CLOCKS is read from the front end (hds307s.frontend, so Amaranth has to be importable). One call of `Model.step()` is one core clock. The model follows the contract's rules, not the
-gates of any implementation: numbers of clocks that the contract leaves open (section 8) are simply small here.
+gates of any implementation. At the ports between the recorder's parts it is exact to the clock: a design shows the same
+values if it gets `run`, `stop_req` and `restart` one clock before the model does (section 4.2). vectors.py writes these
+port values to a file.
 
     m = Model()
     m.set.n, m.set.pre, m.set.post = 1, 100, 100      # settings; run and stop are levels
@@ -186,7 +188,7 @@ class Recorder:
         self.settle, self.drop_elems = 0, 0     # front end not clean yet: clocks, then elements
         self.record_no = 0                      # tells the live record's owner from an owner of an older record
         # slot manager
-        self.op = None                          # operation chosen in the last clock
+        self.op = None                          # operation chosen in the last clock: its strobe is 1 in this one
         self.valid, self.info = [False] * 16, [None] * 16
         self.newest, self.count = 1, 0
         self.hold = False
@@ -200,17 +202,28 @@ class Recorder:
         # segment time
         self.time_zero, self.trig_time, self.time = 0, 0, [0] * 16
         self.run_q = self.stop_q = False
+        # one-clock outputs, seen in the clock after they are set
+        self.event = self.record_done = False
+        self.done = [False, False]
+        self.written = None                     # element at the store's write port
+        self.seg_time_q = 0
+        self.vectors = None                     # vectors.PortVectors, if the port values are to be written to a file
 
     # ---- derived ---------------------------------------------------------------------------------------------------
     @property
     def arm(self):
         return self.state == "ARMED"
 
+    @property
+    def live(self):
+        """a record that has an element and has not ended"""
+        return self.state in ("PRE", "ARMED", "POST") and self.length > 0
+
     def _in_flight(self):
         return self.state != "IDLE"
 
     def _frozen(self, s):
-        return self.state != "IDLE" and self.rec.roll and s.stop
+        return self.rec.roll and s.stop
 
     def _will_finish(self):
         return self._in_flight() and not self.rec.roll
@@ -245,9 +258,16 @@ class Recorder:
 
     # ---- one clock -------------------------------------------------------------------------------------------------
     def step(self, s, elem, event, arm_cmd):
-        restart = self._commands(s, arm_cmd)
-        self._write(s, elem, event)
-        self._manage(s, restart)
+        """All parts see the registers of the others as they are at the begin of the clock. So the manager comes before the
+        writer, and a START takes effect after the writer has passed over this clock's element."""
+        restart, drop = self._commands(s, arm_cmd)
+        if self.vectors:
+            self.vectors.clock(self, s, elem, event, restart, drop)
+        self.seg_time_q = self.seg_time(self.ports[HOST].sel)
+        start = self._manage(s, drop)
+        self._write(s, elem, event, drop)
+        if start:
+            self._begin()
         self.request = [(p.want, p.kind, p.sel) for p in self.ports]
         self.run_q, self.stop_q = s.run, s.stop
         self.clock += 1
@@ -265,37 +285,20 @@ class Recorder:
         return (self.hold or s.stop) and not self._will_finish()
 
     # ---- commands (section 4, table) -------------------------------------------------------------------------------
-    def _drop_record(self):
-        self.state = "IDLE"
-        if self.op and self.op[0] != "GRANT":
-            self.op = None
-
-    def _unsettled(self):
-        self.settle, self.drop_elems = (self.settle_clocks, 1) if self.rules.drop_after_restart else (0, 0)
-
     def _commands(self, s, arm_cmd):
+        """what a command does to the manager; returns (restart, drop)"""
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
+        drop = restart or (self.run_q and not s.run and not s.stop)
+        if self.op and (self.op[0] == "FINISH" and drop or self.op[0] == "START" and (drop or s.stop or not s.run)):
+            self.op = None                                      # the design looks at the command in CHOOSE, one clock ago
         if restart:
-            self._drop_record()
-            self.hold = self.sequence_running = False
-            self.fresh, self.unshown = [False, False], False
-            self._unsettled()
-        elif self.run_q and not s.run and not s.stop:
-            self._drop_record()
+            self.hold = self.unshown = False
+            self.fresh = [False, False]
+        if drop:
             self.sequence_running = False
         elif s.stop and self.sequence_running:
-            if self.state != "ENDED":
-                self._drop_record()
             self.sequence_running, self.hold = False, True
-        elif s.stop and self.state in ("DROP", "PRE", "ARMED", "POST") and not self.rec.roll:
-            if self.rec.n == 0:                                 # deep: ends at once with what was written
-                if self.length:
-                    self.state = "ENDED"
-                else:
-                    self._drop_record()
-            elif not self.trig_got and (self.rec.sweep != AUTO or self.rules.stop_drops_auto):
-                self._drop_record()                             # with its trigger it finishes, `post` elements after it
-        return restart
+        return restart, drop
 
     # ---- writer (section 3) ----------------------------------------------------------------------------------------
     def _clean(self, elem):
@@ -308,12 +311,39 @@ class Recorder:
             return False
         return self.drop_elems == 0
 
-    def _write(self, s, elem, event):
+    def _unsettled(self):
+        self.settle, self.drop_elems = (self.settle_clocks, 1) if self.rules.drop_after_restart else (0, 0)
+
+    def _stop(self):
+        """stop rule (section 4) for a record that has not ended"""
+        if self.rec.sequence:
+            self.state = "IDLE"
+        elif self.rec.n == 0:                                   # deep: ends at once with what was written
+            self.state = "ENDED" if self.length else "IDLE"
+        elif not self.trig_got and (self.rec.sweep != AUTO or self.rules.stop_drops_auto):
+            self.state = "IDLE"                                 # with its trigger it finishes, `post` elements after it
+
+    def _begin(self):
+        """the clock of `start` is over: a record is in flight"""
+        self.length, self.fmt = 0, None
+        self.trig_got = self.trig_written = False
+        self.trig_lane = 0
+        self.record_no += 1
+        self.state = "DROP" if self.settle or self.drop_elems else "PRE"
+
+    def _write(self, s, elem, event, drop):
+        self.event, self.written = False, None
+        if drop:                                                # `drop` and `stop` win over the element and the event
+            self.state = "IDLE"
+            self._unsettled()
+        elif s.stop and self.state in ("DROP", "PRE", "ARMED", "POST") and not self.rec.roll:
+            self._stop()
         clean = self._clean(elem)
-        if self.state in ("PRE", "ARMED", "POST") and elem and self.length and elem.fmt != self.fmt:
+        if self.live and elem and not self._frozen(s) and elem.fmt != self.fmt:
             self._unsettled()                                   # change of format: the record ends without a result, and
+            self.settle = max(self.settle - 1, 0)               # this clock is the first of the settling time
             if self.rules.fmt_change_restarts:
-                self._drop_record()                             # the next START copies the settings that belong to it
+                self.state = "IDLE"                             # the next START copies the settings that belong to it
             else:                                               # faulty: starts again with the settings of the old format
                 self.state, self.length, self.trig_got = "DROP", 0, False
             clean = False
@@ -327,7 +357,7 @@ class Recorder:
                 self.state = "ARMED"
                 return                                          # `arm` is a register: no event before the next clock
         if self.state == "ARMED" and event:
-            self.state, self.trig_got = "POST", True
+            self.state, self.trig_got, self.event = "POST", True, True
             self.trig_idx, self.trig_lane = event.idx, event.lane
             base = event.idx if self.rules.end_from_trig_idx else self.last_idx
             self.end_idx = base + self.rec.post
@@ -343,7 +373,7 @@ class Recorder:
         for r, own in enumerate(self.owned):
             if own and own[0] == self.ring and own[1] != self.record_no:
                 self.violations.append(f"clock {self.clock}: element written into the ring owned by reader {r}")
-        self.fmt = elem.fmt
+        self.fmt, self.written = elem.fmt, elem
         self.store.write(self.rec.n, self.ring, elem)
         self.length = min(self.length + 1, capacity(self.rec.n, elem.fmt))
         self.last_idx = elem.idx
@@ -351,37 +381,42 @@ class Recorder:
             self.trig_written = True
 
     # ---- slot manager (section 4) ----------------------------------------------------------------------------------
-    def _manage(self, s, restart):
+    def _manage(self, s, drop):
+        """one clock of CHOOSE or APPLY. True = `start`"""
+        self.record_done, self.done = False, [False, False]
+        owned = {own[0] for own in self.owned if own}           # a ring is free in the clock after its release
         for r, p in enumerate(self.ports):
             if not p.want:                                      # release
                 self.owned[r], p.grant = None, False
             elif not self.request[r][0]:
                 self.held_at_rise[r] = self._held(s)
         if self.op is None:
-            self.op = self._choose(s, restart)
-        else:
-            op, self.op = self.op, None
-            {"FINISH": self._finish, "GRANT": self._grant, "START": self._start}[op[0]](s, *op[1:])
+            self.op = self._choose(s, drop, owned)
+            return False
+        (op, *operands), self.op = self.op, None
+        {"FINISH": self._finish, "GRANT": self._grant, "START": self._start}[op](s, *operands)
+        return op == "START"
 
     def _wants(self, r):
         """the reader's request as the manager sees it in CHOOSE: (kind, sel) or None"""
-        want, kind, sel = self.request[r]
-        if not want or self.owned[r] or (self.rules.live_check_choose and not self.ports[r].want):
-            return None
-        return kind, self.ports[r].sel if self.ports[r].want else sel
+        if not self.rules.live_check_choose:                    # faulty: only the lines of the clock before
+            want, kind, sel = self.request[r]
+        else:
+            want, kind, sel = self.ports[r].want, self.ports[r].kind, self.ports[r].sel
+        return (kind, sel) if want and not self.owned[r] else None
 
-    def _choose(self, s, restart):
-        if self.state == "ENDED":
+    def _choose(self, s, drop, owned):
+        if self.state == "ENDED" and not drop:
             waiting = [r for r in (XY, HOST) if self._wants(r) and self._wants(r)[0] != LIVE]
             return "FINISH", waiting
         for r in (XY, HOST):
             ring = self._answer(s, r)
             if ring is not None:
                 return "GRANT", r, ring
-        if self._may_start(s) and not restart:
-            ring = self._pick_ring(s)
+        if s.run and not s.stop and not self.hold and self.state == "IDLE" and not drop:
+            ring = self._pick_ring(s, owned)
             if ring is not None:
-                return "START", ring
+                return "START", ring, Settings(**vars(s))       # ring and mode belong together
         return None
 
     def _answer(self, s, r):
@@ -391,8 +426,7 @@ class Recorder:
             return None
         kind, sel = ask
         if kind == LIVE:
-            live = self.state in ("PRE", "ARMED", "POST") and self.length
-            return "LIVE" if live else None
+            return "LIVE" if self.live else None
         newest = self.newest if self.valid[self.newest] else None
         if kind == NEWEST:
             return newest
@@ -406,16 +440,12 @@ class Recorder:
                 return newest
         return newest if self.fresh[r] and self.rules.fresh else None
 
-    def _may_start(self, s):
-        return s.run and not s.stop and not self.hold and self.state == "IDLE"
-
-    def _pick_ring(self, s):
+    def _pick_ring(self, s, owned):
         if self.sequence_running:
             return self.count
         assert 1 <= s.n <= 4 if s.sequence else s.n in (0, 1), "n does not fit the mode"
         if s.n == 0 and not s.roll and self.unshown:            # the only ring still holds a record that nobody was given
             return None
-        owned = {own[0] for own in self.owned if own}
         if s.sequence or s.n == 0 or self.layout != (s.n, s.sequence):
             return None if owned else 0
         for ring in (1 - self.newest, self.newest):
@@ -428,11 +458,12 @@ class Recorder:
 
     def _give(self, r, ring, info, record_no):
         p = self.ports[r]
-        p.grant, p.info = True, info
+        p.grant, p.info, self.done[r] = True, info, True
         self.owned[r] = (ring, record_no)
 
     def _finish(self, s, waiting):
         ring = self.ring
+        self.record_done = True
         self.info[ring] = self.snapshot()
         self.valid[ring], self.newest = True, ring
         self.log.append(Record(self.info[ring], self.trig_idx if self.info[ring].triggered else None, self.last_idx,
@@ -461,7 +492,7 @@ class Recorder:
         if not self._alive(r):
             return
         if ring == "LIVE":
-            if self.state in ("PRE", "ARMED", "POST") and self.length:
+            if self.live:
                 self._give(r, self.ring, self.snapshot(), self.record_no)
             return
         self._give(r, ring, self.info[ring], None)
@@ -469,30 +500,25 @@ class Recorder:
         if ring == self.newest and self.rules.fresh_cleared_by_grant:
             self.fresh[r] = False
 
-    def _start(self, s, ring):
-        if not self._may_start(s):                              # a command came between CHOOSE and APPLY
-            return
+    def _start(self, s, ring, chosen):
         self.unshown = False                                    # another layout or roll: the record is gone
         if not self.sequence_running:
-            layout = (s.n, s.sequence)
-            if s.sequence or self.layout != layout:
+            layout = (chosen.n, chosen.sequence)
+            if chosen.sequence or self.layout != layout:
                 self.valid, self.count = [False] * 16, 0
-                self.newest = 0 if s.sequence or s.n == 0 else 1
+                self.newest = 0 if chosen.sequence or chosen.n == 0 else 1
                 self.fresh = [False, False]
             self.layout = layout
-            self.sequence_running = s.sequence
-            self.rec = Settings(**vars(s))
+            self.sequence_running = chosen.sequence
+            self.rec = chosen
+        self.rec.pre, self.rec.post = s.pre, s.post             # the writer copies the lengths in the clock of `start`
         if self.rules.start_clears_valid:
             self.valid[ring] = False
         if ring == self.newest and self.rules.overwrite_clears_fresh:
             self.fresh = [False, False]
         if ring == self.newest and self.rec.n == 1 and not self.rec.sequence and self.rules.start_clears_valid:
             self.newest = 1 - ring
-        self.ring, self.length, self.fmt = ring, 0, None
-        self.trig_got = self.trig_written = False
-        self.trig_lane = 0
-        self.record_no += 1
-        self.state = "DROP" if self.settle or self.drop_elems else "PRE"
+        self.ring = ring
 
 
 class HostReader:
@@ -646,13 +672,14 @@ class XyReader:
 class Model:
     """Recorder, store, host read-out and XY together"""
 
-    def __init__(self, rules=None, settle_clocks=SETTLE_CLOCKS):
-        """settle_clocks: 0 for a recorded stream that never carries old settings"""
+    def __init__(self, rules=None, settle_clocks=SETTLE_CLOCKS, vectors=None):
+        """settle_clocks: 0 for a recorded stream that never carries old settings. vectors: see Recorder.vectors"""
         self.rules = rules or Rules()
         self.set = Settings()
         self.store = Store()
         self.ports = [SlotPort(), SlotPort()]
         self.rec = Recorder(self.rules, self.store, self.ports, settle_clocks)
+        self.rec.vectors = vectors
         self.xy = XyReader(self.rules, self.store, self.ports[XY])
         self.host = HostReader(self.rules, self.store, self.ports[HOST])
 

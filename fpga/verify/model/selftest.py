@@ -3,22 +3,29 @@
 
     python3 selftest.py            all rows
     python3 selftest.py -v         also show why each row fails without its rule
+    python3 selftest.py --vectors DIR [ROW ...]    write the port values of each clock to DIR/<row>.<n>.vec (vectors.py),
+                                   one file per Bench of the row; without ROW all rows and the runs in PORT_RUNS
 
 Each row runs once with the contract's rules and must pass. Then it runs again with each of its rules switched off and
 must fail with a failed check; any other exception is a bad row, too. Last line: RESULT model ok=<n> bad=<n>. The exit
 code is 0 only if bad = 0, the number of runs is as expected, and every switch of `Rules` belongs to a row.
 """
 import os
+import random
 import sys
 import tempfile
 from dataclasses import fields
 
 import compare
+import vectors
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
 EXPECTED_ROWS = 46              # rows with the contract's rules
 EXPECTED_FAULTS = 45            # the same rows with one rule switched off
+
+
+vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
 
 
 class CheckFailed(Exception):
@@ -45,7 +52,7 @@ class Bench:
     trigger element (-1 = the element that is still being formed). The event comes `wait` clocks after the rise of arm."""
 
     def __init__(self, rules, fmt=DUAL, period=1, idx=1000, behind=2, wait=3, lane=0, fire=True, **settings):
-        self.m = Model(rules)
+        self.m = Model(rules, vectors=vector_file and vector_file())
         self.fmt, self.period, self.idx = fmt, period, idx
         self.behind, self.wait, self.lane, self.fire = behind, wait, lane, fire
         for name, value in settings.items():
@@ -434,13 +441,13 @@ def row_next_held_sequence(rules):
     check(b.host.info == b.rec.log[1].info, "ring 1")
 
 
-def live_check(rules, clocks_high):
-    """a NEWEST request that is taken back after `clocks_high` clocks and renewed as NEXT. The lines are driven by hand"""
+def live_check(rules):
+    """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven by hand"""
     b, _ = one_read(rules)
     b.run(5)
     port = b.m.ports[HOST]
     port.want, port.kind = True, NEWEST
-    b.run(clocks_high)
+    b.step()
     check(not port.grant, "not granted yet")
     port.want = False
     b.step()
@@ -451,11 +458,13 @@ def live_check(rules, clocks_high):
 
 
 def row_live_check_choose(rules):
-    live_check(rules, 1)
+    """without the rule CHOOSE takes the request of the clock before, in the clock in which `want` is low"""
+    live_check(rules)
 
 
 def row_live_check_apply(rules):
-    live_check(rules, 2)
+    """CHOOSE takes the request in its first clock, `want` is low in APPLY"""
+    live_check(rules)
 
 
 def row_stop_wait(rules):
@@ -765,6 +774,100 @@ ROWS = {
 }
 
 
+# ---- runs for the port values only -----------------------------------------------------------------------------------
+LAYOUTS = (dict(n=1), dict(n=2, sequence=True), dict(n=0), dict(n=0, roll=True))
+
+
+def port_commands():
+    """each command in each clock from 12 before to 12 after a FINISH, so also in CHOOSE and in the clocks of `start` and
+    `finish`; then a new layout. The two readers wait for a record"""
+    for layout, following in zip(LAYOUTS, LAYOUTS[1:] + LAYOUTS[:1]):
+        for command in ("arm", "run_off", "stop", "run_off_stop"):
+            b = Bench(Rules(), pre=8, post=12, run=True, xy_on=True, **layout)
+            for offset in range(-12, 13):
+                b.step(arm=True)
+                b.until(lambda: b.rec.state == "POST" or b.set.roll and b.rec.length > 60, 300, "record is about to end")
+                b.step(take=True, toggle=True)
+                b.run(offset + 12)
+                if command == "arm":
+                    b.step(arm=True)
+                b.set.run, b.set.stop = "run_off" not in command, "stop" in command
+                b.run(15)
+                if b.set.roll and b.set.stop:                   # a frozen roll record does not look at the format
+                    b.fmt = SINGLE if b.fmt == DUAL else DUAL
+                b.run(15)
+                for name, value in (dict(n=1, sequence=False, roll=False) | (following if offset % 2 else layout)).items():
+                    setattr(b.set, name, value)
+                b.run(10)                                       # the new layout without a command first
+                b.set.run, b.set.stop = True, False
+                b.run(60)
+
+
+def port_random(seed, clocks=20000):
+    """commands, settings, requests and changes of the format at random clocks"""
+    rnd = random.Random(seed)
+    b = Bench(Rules(), pre=8, post=12, run=True, xy_on=True)
+    s, wait = b.set, 0
+    for _ in range(clocks):
+        b.fire = b.fire if rnd.randrange(400) else not b.fire
+        command = {}
+        if wait:
+            wait -= 1
+        else:
+            wait = rnd.choice((1, 2, 3, 5, 10, 20, 40, 100))
+            action = rnd.choice(("take", "take", "release", "toggle", "toggle", "sel", "sel", "arm", "run", "stop", "layout", "lengths",
+                                 "stream", "fmt"))
+            if action in ("take", "release", "toggle", "arm"):
+                command[action] = True
+            elif action == "sel":
+                s.sel = rnd.randrange(16) if rnd.randrange(4) == 0 else rnd.randrange(4)
+            elif action == "run":
+                s.run = not s.run or rnd.randrange(3) == 0
+            elif action == "stop":
+                s.stop = not s.stop and rnd.randrange(2) == 0
+            elif action == "layout":
+                s.n, s.sequence, s.roll = rnd.choice(((1, 0, 0), (1, 0, 0), (0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 1, 0), (2, 1, 0), (4, 1, 0)))
+                s.sweep = rnd.randrange(3)
+            elif action == "lengths":
+                s.pre, s.post = rnd.randrange(60), rnd.randrange(TRIG_LATENCY, 60)
+            elif action == "stream":
+                b.period, b.wait = rnd.choice((1, 1, 2, 7)), rnd.randrange(12)
+                b.behind = rnd.randrange(-TRIG_AHEAD if b.period > 1 else 0, TRIG_LATENCY // b.period + 1)
+                b.lane = rnd.randrange(2)
+            elif rnd.randrange(3) == 0:
+                b.fmt = rnd.choice((DUAL, SINGLE, PEAK))
+        b.step(**command)
+
+
+PORT_RUNS = {"port_commands": port_commands, **{f"port_random_{k}": lambda k=k: port_random(k) for k in range(4)}}
+
+
+def write_vectors(folder, names):
+    """the rows with the contract's rules, each Bench with a file of its own. The rows with a recorded trace have none:
+    their model runs without the settling time"""
+    global vector_file
+    runs = {row.__name__[4:]: lambda row=row: row(Rules()) for row in ROWS if not row.__name__.startswith("row_trace_")} | PORT_RUNS
+    unknown = [name for name in names if name not in runs]
+    if unknown:
+        print(f"no such row: {' '.join(unknown)}; known: {' '.join(runs)}")
+        return 2
+    os.makedirs(folder, exist_ok=True)
+    total = 0
+    for name in names or runs:
+        files = []
+
+        def vector_file():
+            files.append(vectors.PortVectors(os.path.join(folder, f"{name}.{len(files)}.vec")))
+            return files[-1]
+        runs[name]()
+        for f in files:
+            f.close()
+            total += f.number
+        print(f"{name}: {len(files)} files, {sum(f.number for f in files)} clocks")
+    print(f"RESULT vectors clocks={total}")
+    return 0
+
+
 def attempt(row, rules):
     """None = passed, else (kind, text)"""
     try:
@@ -777,6 +880,11 @@ def attempt(row, rules):
 
 
 def main():
+    if sys.argv[1:2] == ["--vectors"]:
+        if len(sys.argv) < 3:
+            print(__doc__)
+            return 2
+        return write_vectors(sys.argv[2], sys.argv[3:])
     verbose = "-v" in sys.argv[1:]
     ok = bad = rows = faults = 0
     for row, needed in ROWS.items():
