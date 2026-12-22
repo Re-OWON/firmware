@@ -63,6 +63,7 @@ class Rules:
     margin: bool = True                 # arm at pre + TRIG_LATENCY
     lossless: bool = True               # nothing is dropped between records
     drop_after_restart: bool = True     # wait for the front end to settle after a restart
+    run_off_drops: bool = True          # run 1 -> 0 without a stop request ends the record in flight: seg_count is final at once
     start_clears_valid: bool = True     # a ring being written is not a finished record
     overwrite_clears_fresh: bool = True    # an overwritten unread record is not "fresh" any more
     fresh: bool = True                  # NEXT at once if a record finished since the reader's last grant
@@ -288,7 +289,7 @@ class Recorder:
     def _commands(self, s, arm_cmd):
         """what a command does to the manager; returns (restart, drop)"""
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
-        drop = restart or (self.run_q and not s.run and not s.stop)
+        drop = restart or (self.rules.run_off_drops and self.run_q and not s.run and not s.stop)
         if self.op and (self.op[0] == "FINISH" and drop or self.op[0] == "START" and (drop or s.stop or not s.run)):
             self.op = None                                      # the design looks at the command in CHOOSE, one clock ago
         if restart:

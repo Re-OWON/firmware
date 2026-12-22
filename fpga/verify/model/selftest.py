@@ -21,8 +21,8 @@ import vectors
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 46              # rows with the contract's rules
-EXPECTED_FAULTS = 45            # the same rows with one rule switched off
+EXPECTED_ROWS = 47              # rows with the contract's rules
+EXPECTED_FAULTS = 46            # the same rows with one rule switched off
 
 
 vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
@@ -510,6 +510,41 @@ def row_stopped_after_finish(rules):
     check(info.length and b.rec.last_idx == last and b.out.stopped, "the live record stays readable and does not grow")
 
 
+def row_run_off_count(rules):
+    """run 1 -> 0 without a stop request, then a stop request in the next clock (the abandon form of the firmware). The run
+    falls from 4 clocks before to 4 clocks after the first clock in which ring 1 shows `ended`. The record in flight is
+    dropped, so the count is final at once: it is the same 8 clocks after the write, and at `stopped` (which a record
+    that can still finish would hold back), and 40 clocks after. The ring is counted if and only if its FINISH was
+    applied before the fall; both outcomes occur"""
+    def start():
+        b = Bench(rules, n=2, sequence=True, pre=10, post=20, run=True)
+        b.finished(1)
+        b.until(lambda: b.rec.state == "POST" and b.rec.end_idx - b.rec.last_idx == 12, 300, "ring 1 is about to end")
+        return b
+
+    b = start()
+    b.until(lambda: b.rec.state == "ENDED", 20, "ring 1 has ended")
+    ended = b.clock - start().clock                             # clocks from the start to the first clock of `ended`
+    counts = []
+    for offset in range(-4, 5):
+        b = start()
+        b.run(ended + offset)
+        finished = len(b.rec.log) == 2                          # ring 1 is in the table before the fall
+        b.set.run = False
+        b.step()
+        b.set.stop = True
+        b.step()
+        b.until(lambda: b.out.stopped, 10, f"run off at {offset}: stopped")
+        at_stopped = b.out.count
+        check(at_stopped == (2 if finished else 1), f"run off at {offset}: seg_count {at_stopped} at `stopped`, ring 1 finished before: {finished}")
+        b.run(8)
+        check(b.out.count == at_stopped, f"run off at {offset}: seg_count {at_stopped} at `stopped`, {b.out.count} 8 clocks later")
+        b.run(40)
+        check(b.out.count == at_stopped, f"run off at {offset}: seg_count {at_stopped} at `stopped`, {b.out.count} later")
+        counts.append(at_stopped)
+    check(counts[0] == 1 and counts[-1] == 2, f"the ring is lost at the earliest and counted at the latest fall: {counts}")
+
+
 def row_unshown_request(rules):
     b = Bench(rules, n=0, pre=10, post=10, run=True)
     rec = b.finished(1)
@@ -750,6 +785,7 @@ ROWS = {
     row_live_check_apply: ["live_check_apply"],
     row_stop_wait: ["stop_waits_for_finish"],
     row_stopped_after_finish: ["stopped_after_finish"],
+    row_run_off_count: ["run_off_drops"],
     row_unshown_request: ["unshown_waits"],
     row_unshown_stop: ["unshown_waits"],
     row_stop_auto: ["stop_drops_auto"],
