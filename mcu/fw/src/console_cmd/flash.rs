@@ -32,6 +32,8 @@ pub(crate) fn after_reload(
         // image is not this fw's: the gate drops the power write, the DMM stays as it is)
         let restart = if dmm.is_open() && acquire::scope_image(fpga) { ui.dmm_ui.restart_after_reload() } else { None };
         dmm.image_loaded(fpga, restart, ms);
+        // a running arbitrary-wave file load ends like an abort (the table restarts with the image)
+        crate::pass::files::arb_reload_end(fpga, acq, ui, files, ms);
     } else if reloaded == fpgamap::image::Reloaded::Dead {
         load_image(&mut ui.image, &mut ui.redraw, fpga); // missing (no image answers until a power cycle)
     }

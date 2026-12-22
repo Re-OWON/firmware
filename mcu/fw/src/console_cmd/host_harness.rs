@@ -309,6 +309,64 @@ mod tests {
         }
     }
 
+    /// Presses `text` (a key line) and runs single passes until `done` holds (at most `max`): the state in the middle of a
+    /// job that the 20 passes of `line` would run to its end. True = `done` was reached.
+    fn line_until(h: &mut Harness, text: &str, max: u32, done: impl Fn(&Harness) -> bool) -> bool {
+        h.routed(text);
+        let bytes: Vec<u8> = text.bytes().chain(*b"\n").collect();
+        let usb = &mut *h.s.usb;
+        usb.buffer[..bytes.len()].copy_from_slice(&bytes);
+        (usb.cdc_pos, usb.cdc_len) = (0, bytes.len());
+        for _ in 0..max {
+            h.pass();
+            if done(h) {
+                break;
+            }
+        }
+        let n = h.s.usb.cdc_tx.pending().len(); // the replies of the key line are not wanted
+        h.s.usb.cdc_tx.consumed(n);
+        done(h)
+    }
+
+    /// The generator on a file selection: a running ARB file load. F2 steps the Type on from ARB0 until the load of
+    /// ARB1.CSV is running.
+    fn start_file_load(h: &mut Harness) {
+        typekey_walk(h);
+        for _ in 0..20 {
+            if line_until(h, "KEY F2", 30, |h| h.s.files.arb.loading()) {
+                return;
+            }
+            h.passes(PASSES_PER_LINE); // the next press starts from a settled state
+        }
+        panic!("no file load started");
+    }
+
+    /// RELOAD during an arbitrary-wave file load (`after_reload`, matching image): the load ends like a failed one, the
+    /// selection goes back and the note "Bad file" shows. No file load running (control): no note, nothing changes.
+    #[test]
+    fn fwhost_reload_ends_a_running_file_load() {
+        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        start_file_load(&mut h);
+        let ms = h.ms;
+        let s = &mut h.s;
+        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+        assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
+        // "Bad file" is not a note-line result (`Note::file_result`): it shows in the Save item box, as a failed load's does
+        let box_note = |h: &Harness| h.s.ui.menu.note(ui::menu::Act::SaveFile);
+        assert_eq!(box_note(&h), Some("Bad file"), "note after the reload");
+        // the load does not come back: later passes leave the note and the shape alone
+        let shape = h.line("GEN?");
+        h.passes(100);
+        assert!(!h.s.files.arb.loading() && h.line("GEN?") == shape, "load or shape changed after the reload");
+
+        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        h.line("GEN SIN 100 2000 0");
+        let ms = h.ms;
+        let s = &mut h.s;
+        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+        assert_eq!(h.s.ui.menu.note(ui::menu::Act::SaveFile), None, "no load was running: no note");
+    }
+
     /// RELOAD with the DMM open (`after_reload`): the chip lost its power, so the start plan runs again and the first
     /// measuring frame restores the function the user had set. DMM closed: no plan. Foreign image: no plan.
     #[test]
