@@ -1,18 +1,17 @@
 # 45 - FFT (FPGA block, not in interface-v3 images)
 
-**Status:** the FPGA FFT (`fft.py` core + `fftview.py` reader / display) is in no interface-v3 image: the MCU computes
+**Status:** the FPGA FFT (FFT core + reader / display) is in no interface-v3 image: the MCU computes
 the FFT view from the records it reads (docs/30-take-plan §6). The modules and their
 frozen testbenches stay until they are retired (TODO(ADAPTER-RETIRE)); the store coupling of §9 goes with
 TODO(S3-IMPL-c). The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
 averaging, windows, linear scale) are also the reference the MCU FFT reproduces (`mcu/scope-core/src/fft_mcu.rs`,
 `fft.rs`).
 
-- **Code:** `fpga/hds307s/fft.py` (FFT core), `fpga/hds307s/fftview.py` (store reader, span mux, marker, readback).
-- **Verification:** `fpga/verify/fft/verify.sh` (core vs the float reference `ref_fft.py`), `fpga/verify/fftview/verify.sh`
-  (frozen testbench on the older register layout).
+- **Code:** none in this tree (the FPGA FFT core and the store reader with span mux, marker and readback are removed).
+- **Verification:** none in this tree (the testbenches for the older register layout are removed).
 - **On the scope:** switch FFT on with Measure > F3 (FFT): page 1 FFT Off/On, Source CH1/CH2/Math/CH1+CH2, Window Hann/Rect/Flat top; page 2 Mode
   Normal/Average/Max hold, Zoom x1/x2/x4/x8, Unit dB/Linear (no size item). With Source CH1+CH2 (S4-9) both spectra are drawn, CH1 on lane 0 and CH2 on lane 1 in the channel colours; the runs alternate between the channels, so each spectrum updates at half the rate; each keeps its own trace state (12.4 bits per column) and Average uses k = 3; the one marker is on the first shown spectrum; the label and `FFT?` give one peak (frequency, level) per shown spectrum, CH1 first (`peak2_hz` / `peak2_db`); Hold is refused while both are shown. Each item writes the `Fft` field the console `FFT` command writes
-  (`mcu/scope-core/src/fft.rs` `MenuItem`; V2359); no take command is needed. Unit judgement of this menu is open: b6 fftmenu FAIL V2507 (TODO B6-FFTMENU).
+  (`mcu/scope-core/src/fft.rs` `MenuItem`); no take command is needed. Unit judgement of this menu is open.
 - Register numbers are stock word addresses (docs/31); the FFT rows 0xA7-0xA9, 0xAC, 0xD2, 0xD3 are OWN (addresses the
   stock firmware never writes or reads).
 
@@ -109,7 +108,7 @@ averaging, windows, linear scale) are also the reference the MCU FFT reproduces 
   'XY wins', the app avoids it.
 - **Zoom:** start bin s (12 bit) + zoom z (span = M >> z bins, z <= log2(M / 512) so a column always covers >= 1 bin;
   N = 8192: spans 4096 / 2048 / 1024 / 512 bins; start clamped s <= M - span at the run start): column = ((bin - s) x 300) >> (log2 M - z), bins with bin < s or
-  column >= 300 ignored (fft.py: col_inc path + a start subtract; registered compare). Column max = peak per
+  column >= 300 ignored (FFT core: col_inc path + a start subtract; registered compare). Column max = peak per
   column (as §8).
 - **Register** (historical: OWN rows at addresses the stock firmware never wrote, chosen against the stock map, and not the unit-test page 2
   / bank / row 0x5 (0x04-0x0F = page 2 reads in unit-test images); 0xBA-0xBD = stock advanced trigger, kept free): 0xA7 fft_ctl = bit 0 enable, 1 hann, 2 source (0 CH1 / 1 CH2), 4:3 size_shift, 6:5 zoom z, 7 gain
@@ -151,7 +150,7 @@ averaging, windows, linear scale) are also the reference the MCU FFT reproduces 
 - **Mode** (fft_ctl 10:9, latched at load): 0 normal, 1 average, 2 max hold (3 = normal). Average weight k = fft_ctl
   13:11 (alpha = 2^-k, k 1..6 = ~2..64 runs; 0 = 1). One per-column state RAM for both: block_ram 512 x 18 (1 BRAM9K, 300
   used): s = column code x 2^6 (12 + 6 fraction bits).
-- **Update per emitted column** (fft.py, between emit and the y pipeline; +3 clocks, DRAIN_CLOCKS grows to match, the
+- **Update per emitted column** (FFT core, between emit and the y pipeline; +3 clocks, DRAIN_CLOCKS grows to match, the
   'done 1 clock after the last column' relation kept): read s[col] at emit, then c6 = code x 2^6;
   normal or first: s' = c6; average: s' = s + ((c6 - s) >>> k) (arithmetic shift, carry chain into a register);
   max hold: s' = c6 if c6 > s (borrow) else s. Write s' back; the y path uses s'[17:6] (integer code; fraction only in
@@ -192,7 +191,7 @@ averaging, windows, linear scale) are also the reference the MCU FFT reproduces 
   at the mult input (mux on the latched bit, registered); y = ((lin x gain) >> 16) - 100 (offset = its own register stage
   parallel to the clamp compares; clamp y_full > 199 -> 99). Full screen: gain = 199 x 16 = 3184 (app). Both paths take the
   same latency (+2 clocks: the dq delay matches T + shift), DRAIN_CLOCKS +2 (R + 27). Averaging stays in the code domain (§12).
-- **Linear reference (MCU app, review 2026-12-13-b6-fftmenu D4/D5):** the linear default ref = the window's 0 dBFS code in
+- **Linear reference (MCU app):** the linear default ref = the window's 0 dBFS code in
   FPGA units (`fft::zero_dbfs_code` = round(1920 + 128 log2 cg) = the offset `fft_mcu::Run::peak_dbfs` removes: rect 1920,
   Hann 1792, flat-top 1637) + 155 for flat-top (ref_eff subtracts it) = rect 1920, Hann 1792, flat-top 1792
   (`Fft::default_ref`). One rule for the Unit change (`Fft::with_unit`) and the Up+Down chord (`controls::fft_ref_to_default`;

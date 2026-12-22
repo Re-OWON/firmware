@@ -67,15 +67,15 @@ high and "idle" = low, for a falling slope the reverse. The types, from the same
   instant the time is passed, once per idle stay. It needs a first edge to idle (it does not fire from power-up).
   A timeout passed while unarmed or in holdoff fires at the first armed / holdoff-free clock (once per idle stay).
 - **Runt (3):** a signal that leaves idle into the mid zone and returns to idle without reaching active, mid time at least 2
-  clocks (16 ns); the time register is ignored. Depth hysteresis (S4-4 runt-neg D2, `RUNT_DEPTH`): the excursion must go at
+  clocks (16 ns); the time register is ignored. Depth hysteresis (`RUNT_DEPTH`): the excursion must go at
   least 4 codes past the idle-side threshold (thr_lo + 4 for a rising slope, thr_hi - 4 for a falling slope, saturating to
   -128..127); runts shallower than 4 codes past the idle-side threshold do not fire (they are noise / dither at the threshold).
 - **Slope (4):** the edge to active that came from idle through the mid zone; the time from leaving idle is compared with the
   time. A jump idle -> active inside one clock counts as elapsed 0: shorter than any time, never longer. The time runs
   from the LAST leaving of idle to the first active sample (the counter restarts at every zone change): noise at the
   idle threshold makes it short by up to the noise / band fraction of the edge time (2 codes p-p in the 13-code band:
-  ~15 %; item-4 review F5).
-- **Window (5):** an `inside` state with depth hysteresis (item-4 D1): set by a sample in [thr_lo + 4, thr_hi - 4]
+  ~15 %).
+- **Window (5):** an `inside` state with depth hysteresis: set by a sample in [thr_lo + 4, thr_hi - 4]
   (`RUNT_DEPTH` codes inside the band, saturating as for runt), cleared by a high or a low sample, held by the other
   mid samples; power-up 0 (outside); it runs at every type. Rising slope: the event is its clear (the signal leaves
   the band); falling slope: its set (the signal enters the band); the time register is ignored. A slow crossing with
@@ -94,16 +94,15 @@ time is counted in clocks from the clock of the start sample to the clock of the
 phase) each one is in. The 32-bit time gives at most 2^32 - 1 clocks
 = 34.4 s; the lower limit is 16 ns (">" needs more than one clock; runt mid time >= 2 clocks), and the firmware clamps
 every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offers a 28-entry 1-2-5 table 20 ns .. 20 s.
-A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (review
-2026-12-13-s4-4-trigger-fable.md Q1, judgement).
+A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
 Holdoff: a second 33-bit down-counter, loaded with H - 1 at each real event; a qualified event fires only once it is
 negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires.
 H = 1 acts as 0 (re-arm takes at least 2 clocks). It is effective only above the re-arm interval (record + read-out):
-Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (same review, D1 Status), so a holdoff below
+Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
 ~30 ms changes nothing visible. The auto timeout and the auto tick restart at the qualified event, not at the raw edge
 (type 0: the same).
 Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A type change restarts the acquisition
-(firmware). Write order: time and holdoff first, type last. The menu is design.md 3.20.
+(firmware). Write order: time and holdoff first, type last. The menu is specified in the design notes (not published).
 
 ### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = 0x3F [2:0] = 6 (7 stays edge).
@@ -181,7 +180,7 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
   crossing is found (unclamped skip, bracket step >= 8 codes) is placed to a sub-sample column by a 16-tap windowed-sinc
   crossing on the raw samples (`trig_align::ets_place`, ETS reads only; the drawn skip is unchanged). Each source sample
   goes to the bin of its column (1 column, 2 when ratio > 20): first hit = the sample, then mean += (v - mean) / 4.
-- Lock (ETS-FASTLOCK, review 2026-12-21-ets-multiedge-fable): drawn from the bin means once no run of more than 3
+- Lock: drawn from the bin means once no run of more than 3
   adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram is balanced (each entry within
   1/4..4x of the mean, +-2 records slack); until then the frame equals Sample. An empty bin is drawn on the line of its
   nearest filled neighbours, an outer empty bin on the line of the two nearest filled bins; the trace refines as the
@@ -206,18 +205,18 @@ Directed + random testbench on the emitted Verilog (constructor args `tick_bits`
 the auto / mean counters for the testbench build): ramps and random signals in DUAL and SINGLE, rising / falling,
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
 force, 0x3C, means. S4-4: `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
-seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors, V2655).
+seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 The model is independent of the RTL structure (elapsed times as beat differences) but SHARES the RTL's semantics
 (per-sample zones, timer restart rules, runt depth and window inside states): its random vectors prove RTL = model,
-not RTL = intent; the intent is pinned only by the directed vectors with literal expectations and their damages
-(item-4 review F3). `mcu/fpga-model/src/trigger.rs` is a register-for-register port of the RTL (MCU-side model), no
+not RTL = intent; the intent is pinned only by the directed vectors with literal expectations and their damages.
+`mcu/fpga-model/src/trigger.rs` is a register-for-register port of the RTL (MCU-side model), no
 independent evidence; testbench
-phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. S4-4 runt-neg D2 (V2690): 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4 plus a depth-removed damage (sim 947 / 0, damage 10 / 10). REVIEW-TARGETS item 4 D3 / D4 (boundary vectors, expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions and "<" T = 65536 with elapsed 0 (7 `bnd_long_*` vectors of ~200k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468, V2664).
-Item-4 D1 / D2 (window inside state): 8 directed window vectors, minimum firmware band (hi 6, lo -6), +-1-code dither at
+phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. Runt-negative depth: 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4 plus a depth-removed damage (sim 947 / 0, damage 10 / 10). Boundary vectors (expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions and "<" T = 65536 with elapsed 0 (7 `bnd_long_*` vectors of ~200k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468, V2664).
+Window inside state: 8 directed window vectors, minimum firmware band (hi 6, lo -6), +-1-code dither at
 hi and at lo, rising (leave) and falling (enter), DUAL and SINGLE, three slow crossings each way per vector: the real
 event clocks equal a literal list from the construction (first sample at / past the threshold after the inner band, or
 first inner sample after the outside; re-armed every second clock so no qualified beat hides), and the rule without
-hysteresis gives more events; refdmg 'window hysteresis removed' must FAIL. D6: `sat()` asserts a signed(9) sum,
+hysteresis gives more events; refdmg 'window hysteresis removed' must FAIL. `sat()` asserts a signed(9) sum,
 `RUNT_DEPTH` asserts 0 < d < 128; tb phase E checks relative sums 127 / 128 / -128 / -129 and one threshold saturated
 with the other not on pulse width / slope, with the inner thresholds `thr_in_hi` / `thr_in_lo`. 
 Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 3 after it = two and

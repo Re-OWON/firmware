@@ -9,9 +9,9 @@ reload trigger.
   `pads.py` (`u_pads`; reload trigger and sleep bits in `multiboot.py`), `top.py` (`u_core`), `testbank.py`
   (`u_testbank`, test and unit images, docs/44).
 - **Verification:** `fpga/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
-  route + bitstream + timing `fpga/verify/chip/pnr.sh` (see `toolchain/README.md`).
+  route + bitstream + timing `fpga/verify/chip/pnr.sh`.
 - **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), ../docs/14 'ADC input stage' + 'LCD' (pin
-  orders), docs/18 + `../tools/patch/imageswitch.S` (multiboot key). Pad / PLL / GCLK instance names follow the stock
+  orders), docs/18 (multiboot key). Pad / PLL / GCLK instance names follow the stock
   flow's names (the place-and-route flow places by name).
 - MCU registers: docs/46 §1 (0x49 ready, 0x4A lock lost, 0xBE image ID and reload), §4 (0xE0/0xE1 capture phase), 0xB9
   sleep. Register numbers in the tables are the v3 addresses of docs/46.
@@ -32,7 +32,7 @@ reload trigger.
 | board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, ser2 out0 clk / out2 data / out26 frame, band PWM out28/29, gen_off out30 | out* | docs/09 (FACT rows) |
 | generator pin | gen_off (out30) = 1 disconnects the generator output and powers up 1: the core clock, and with it the first settings, comes only after the PLL lock | out30 | OWN |
 | unowned pins | out35 = 0; out38/out39 = board.adc_mux (docs/40; power-up 1/1 until the firmware writes the channel enables: HYPOTHESIS, stock power-up value open) | - | OWN |
-| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, `eg4_bitgen.py --pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads | RTL-IF (board fact: bank VCCIO, load; `toolchain/data/pins.csv` iotype / drive match the vendor tool TD 5.0.3 bit-exact) |
+| pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads | RTL-IF (board fact: bank VCCIO, load; the pin table's iotype / drive match the vendor tool TD 5.0.3 bit-exact) |
 
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
