@@ -28,12 +28,12 @@ module tb;
 `endif
 `ifdef UT
   `define DEBUG_ROWS       // page 1 and screenshot rows present (caps page1 / shotbuf)
-  `define TB_END 4100000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
+  `define TB_END 4600000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 24000000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 25000000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
-  `define TB_END 19000000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 20000000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
 `endif
   integer ok = 0, bad = 0;
   wire lcd_pclk, adc_clk0, dac_clk, out38, out39, out46, lcd_18;
@@ -142,6 +142,22 @@ module tb;
     ungray[15] = g[15]; for (i = 14; i >= 0; i = i - 1) ungray[i] = ungray[i + 1] ^ g[i];
   end endfunction
   integer k, dt, ca, cc;
+  // move the capture phase and wait until the stepper rests: no step for 1.6 us = three times the step distance. More than
+  // 200 us (a move has at most 510 steps, the longest one here 259 = 133 us) is a BAD row. A netlist has no step count: a
+  // fixed wait for the longest move
+  integer n_last, n_wait;
+  task phase_move(input [15:0] value); begin
+    wr(`R_CAP_PHASE, value); wr(`R_CMD_CAP_PHASE, 16'h0001); phase_rest;
+  end endtask
+  task phase_rest; begin
+`ifdef NETLIST
+    #135000;
+`else
+    n_last = n_step - 1;
+    for (n_wait = 0; n_wait < 125 && n_last != n_step; n_wait = n_wait + 1) begin n_last = n_step; #1600; end
+    if (n_last != n_step) chk(1'b0, "capture phase stepper still moving after 200 us");
+`endif
+  end endtask
   // phase of dac_clk vs adc_clk0 around capture phase steps and sleep, steps per PLL output, psclksel hold, out38 / out39 edges
   real off0, off1, off2, off3, dt_r;
   function real wrap8(input real x); begin
@@ -300,9 +316,6 @@ module tb;
 `endif
   initial begin
     #3000;                                           // PLL lock (model: 2 reference edges) + synchronisers
-`ifdef DEBUG_ROWS
-    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
-`endif
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
@@ -378,41 +391,42 @@ module tb;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (contract row 0xD0/0xD1): 0xD0 = absolute value,
-    // pulses = |new - old| position; one step per PS_GAP 8 ps clocks = 64 ns
-    wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
+    chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
+    phase_move(16'h0005);
 `ifndef NETLIST
     chk(n_step == 5 && ps_net == 5, "psstep pulses != 0xD0 = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
 `endif
-    wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    wr(`R_CMD_CAP_PHASE, 16'h0001); phase_rest;
 `ifndef NETLIST
     chk(n_step == 5, "bare 0xD1 re-apply: 0 pulses");
 `endif
-    wr(`R_CAP_PHASE, 16'h0103); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    phase_move(16'h0103);
 `ifndef NETLIST
     chk(n_step == 13 && ps_net == -3, "0x103: +5 -> -3 = 8 down");
 `endif
-    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #17000;
+    phase_move(16'h01FB);
 `ifndef NETLIST
     chk(n_step == 261 && ps_net == -251, "0x1FB: -3 -> -251 = 248 down");
 `endif
-    wr(`R_CAP_PHASE, 16'h0008); wr(`R_CMD_CAP_PHASE, 16'h0001); #17500;
+    phase_move(16'h0008);
 `ifndef NETLIST
     chk(n_step == 520 && ps_net == 8, "0x008: -251 -> +8 = 259 up");
 `endif
-    wr(`R_CAP_PHASE, 16'h0010); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    phase_move(16'h0010);
 `ifndef NETLIST
     chk(n_step == 528 && ps_net == 16, "0x010: +8 -> +16 = 8 up");
 `endif
-    wr(`R_CAP_PHASE, 16'h0000); wr(`R_CMD_CAP_PHASE, 16'h0001); wr(`R_OFFSET_CH1, 16'h0000); #1500;
+    wr(`R_CAP_PHASE, 16'h0000); wr(`R_CMD_CAP_PHASE, 16'h0001); wr(`R_OFFSET_CH1, 16'h0000); phase_rest;
 `ifndef NETLIST
     chk(n_step == 544 && ps_net == 0, "0x000: +16 -> 0 = 16 down");
 `endif
     chk(out46 === 1'b0, "write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)");
     $display("INFO psstep pulses total = %0d", n_step);
-    chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
 `ifdef DEBUG_ROWS
     // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
-    #(103000 - $time);                               // 100 us after the first counter reads
+    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
+    #100000;
     for (k = 1; k <= 8; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
       if (k == 2 || k == 3 || k == 7 || k == 8) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
@@ -426,10 +440,10 @@ module tb;
     rd(8'h9F, q); chk(q === 16'hA5C3, "bank BRAM write readback"); $display("INFO bank 0x9F = %h", q);
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 on the strobe path");
 `endif
-    // mid-run retarget: 0x1FB (-251) then 0x005 within 1 us -> walk turns back, ends at +5 net
+    // mid-run retarget: 0x1FB (-251) then 0x005 after a few steps -> walk turns back, ends at +5 net
     ps_min = 0; ca = n_step;
-    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #600;
-    wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #3000;
+    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #2600;
+    phase_move(16'h0005);
 `ifndef NETLIST
     chk(ps_net == 5 && ps_min < 0 && ps_min > -251 && n_step - ca == 5 - 2 * ps_min,
         "mid-run retarget 0x1FB -> 0x005: net +5 after a partial down walk");
@@ -565,6 +579,19 @@ module tb;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
         "reload: key B while key A is active");
     wr(`R_IMAGE_ID, 16'h0000);
+    // PLL3 loses its lock (this also resets PLL0 and stops the core clock): 0x49 reads 0, 0xBE still starts a reload
+    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
+    wr(`R_IMAGE_ID, 16'h0000);
+    release dut.u_clocks.pll3_lock; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
+    // only PLL0 without a lock
+    force dut.u_clocks.pll0_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL0 has no lock");
+    release dut.u_clocks.pll0_lock; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL0 lock is back");
     // every PLL output stands still: both slots can still be requested
     force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0;
     force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;

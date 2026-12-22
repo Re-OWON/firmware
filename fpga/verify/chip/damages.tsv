@@ -26,3 +26,6 @@ multiboot.py	[key_a.eq(start_a), key_b.eq(start_b)]	[key_a.eq(start_a | key_a), 
 
 # reload trigger: the slot follows every write to 0xBE, so the release moves the address
 multiboot.py	with m.If(start_a | start_b):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
+
+# 0x49 watches the PLL0 lock only
+clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock

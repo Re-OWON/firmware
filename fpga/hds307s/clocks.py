@@ -11,7 +11,9 @@ from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 from .clock_table import GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 from .iface import DOMAINS
 
-PS_GAP = 8                              # psclk clocks per phase step (the PLL simulation model takes >= 3)
+PS_GAP = 64                             # psclk clocks per phase step = 512 ns. The shortest distance the PLL takes is not
+                                        # known (psdone answers after 4 in the simulation model); a move of a whole
+                                        # capture clock period (64 steps) takes 33 us
 
 
 class Clocks(Elaboratable):
