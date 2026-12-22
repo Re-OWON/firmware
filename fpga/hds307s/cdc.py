@@ -2,7 +2,7 @@
 # (handover_words), one-clock event to another domain (event_to), a register chain in a domain (delayed).
 from amaranth.hdl import *
 from amaranth.lib import data
-from amaranth.lib.cdc import FFSynchronizer
+from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 
 
 def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None, start=None):
@@ -105,11 +105,8 @@ def delayed(m, value, n, domain, name=None, first=1):
 
 
 def event_to(m, name, event, domain):
-    """1-clock core event -> 1-clock pulse in `domain` (toggle + 2 FF + edge); events >= 4 clocks apart"""
-    tgl, far, far_d, pulse = Signal(name=name + "_tgl"), Signal(name="far"), Signal(name="far_d"), Signal(name=name + "_" + domain)
-    with m.If(event):
-        m.d.sync += tgl.eq(~tgl)
-    m.submodules[name + "_sync"] = FFSynchronizer(tgl, far, o_domain=domain)
-    m.d[domain] += far_d.eq(far)
-    m.d.comb += pulse.eq(far != far_d)
+    """1-clock core event -> 1-clock pulse in `domain` (PulseSynchronizer: toggle + 2 FF + edge); events >= 4 clocks apart"""
+    m.submodules[name + "_sync"] = sync = PulseSynchronizer(i_domain="sync", o_domain=domain)
+    pulse = Signal(name=name + "_" + domain)
+    m.d.comb += [sync.i.eq(event), pulse.eq(sync.o)]
     return pulse
