@@ -355,6 +355,7 @@ mod tests {
     use super::*;
     use crate::gen::tests::cal;
     use crate::gen::{band_gain, regs, Load};
+    use recorded::recorded;
 
     #[test]
     fn noise_level_lives_in_flags_and_burst_regs_carry_it() {
@@ -539,16 +540,27 @@ mod tests {
         }
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn sweep_and_fm_limit_covers_the_reach() {
-        let c = cal();
+        sweep_and_fm_limit(crate::gen::tests::device_cal(), 4948);
+    }
+
+    /// The same with the made-up record; its limit at 30 MHz is worked out in the test `made_up_record` of gen.rs.
+    #[test]
+    fn sweep_and_fm_limit_made_up_record() {
+        sweep_and_fm_limit(cal(), 4955);
+    }
+
+    /// `m30` = the largest amplitude (mVpp) of the record `c` at 30 MHz.
+    fn sweep_and_fm_limit(c: GenCal, m30: u32) {
         let hz = |m: u64| m * 1_000_000_000_000;
         let g = Gen { shape: Shape::Sine, f_uhz: 1_000_000_000, ampl_mv: 5000, offset_mv: 0, load: Load::HighZ };
         // sweep 1 kHz -> 40 MHz (clamped to the shape's 30 MHz): the flat end limits the whole sweep
         for log in [false, true] {
             let m = sweep(40_000_000, 1000, log);
             assert_eq!(amp_oc_mod(&c, &g, &m), c.max_mv_at(hz(30)));
-            assert_eq!(amp_oc_mod(&c, &g, &m), 4948);
+            assert_eq!(amp_oc_mod(&c, &g, &m), m30);
             assert_mod_unclamped(&c, &g, &m, 1000);
             // the carrier-only amp_oc (the old limit) would clamp at the far end
             let f30 = c.flat_corr(hz(30));
@@ -560,11 +572,11 @@ mod tests {
         assert_mod_unclamped(&c, &g, &m, 1000);
         // a sweep downwards from the flat end is limited by its start too
         let gh = Gen { f_uhz: hz(30), ..g };
-        assert_eq!(amp_oc_mod(&c, &gh, &sweep(1000, 1000, false)), 4948);
+        assert_eq!(amp_oc_mod(&c, &gh, &sweep(1000, 1000, false)), m30);
         // FM at 29 MHz +/- 2 MHz (the deviation is cut to the 1 MHz room below the 30 MHz shape limit)
         let gf = Gen { f_uhz: hz(29), ..g };
         let m = fm(2_000_000, 10);
-        assert_eq!(amp_oc_mod(&c, &gf, &m), 4948);
+        assert_eq!(amp_oc_mod(&c, &gf, &m), m30);
         assert_mod_unclamped(&c, &gf, &m, 10_000 * 1);
         // FM well below the flat end keeps 5000
         let gl = Gen { f_uhz: hz(10), ..g };

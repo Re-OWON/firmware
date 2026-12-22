@@ -9,6 +9,9 @@ description = "Model and pure analysis of the HDS307S app, no bus access, no row
 libm = "0.2.16"
 regs = { path = "../regs" }
 
+[dev-dependencies]
+recorded = { path = "../testdata/recorded" }
+
 [features]
 # test helpers (readout::test_claim, window::zip_cut_cases, the fft_ref module) for the host tests of fpgamap and the fft_ref example, never in the fw
 test-support = []

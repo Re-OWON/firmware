@@ -752,15 +752,61 @@ pub fn point(s: impl Fn(usize) -> u16, k: usize) -> (u16, u8) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::test_record::TABLE;
+    use crate::test_record::{device_table, TABLE};
+    use recorded::recorded;
 
     pub(crate) fn cal() -> GenCal {
         GenCal::parse(TABLE).unwrap()
     }
 
+    /// The generator part of the instrument's own record, for the tests marked `#[recorded]`.
+    pub(crate) fn device_cal() -> GenCal {
+        GenCal::parse(&device_table()).unwrap()
+    }
+
+    /// The made-up record (testdata/record.rs) through every step from the bytes to the registers. The expected values are
+    /// worked out from the numbers of that file: two bands 20 mV..500 mV = 1340..33300 and 501 mV..5 V = 5440..54200,
+    /// flatness 0, 80, 300, 600, 1000, 1500, 2200 (1 / 10000) at 1, 5, 10 .. 30 MHz, offset line -1 V = 8500, 1 V = 5100.
+    #[test]
+    fn made_up_record() {
+        let c = cal();
+        assert_eq!(c.n_bands, 2);
+        assert_eq!(c.bands[0], Band { word: 8500, lo_mv: 20, lo_gain: 1340, hi_mv: 500, hi_gain: 33_300 });
+        assert_eq!(c.bands[1], Band { word: 2700, lo_mv: 501, lo_gain: 5440, hi_mv: 5000, hi_gain: 54_200 });
+        assert_eq!((c.flat_mode, c.flat), (1, [0, 80, 300, 600, 1000, 1500, 2200]));
+        assert_eq!((c.line, c.max_mv()), ([-1000, 8500, 1000, 5100], 5000));
+        assert_eq!(GenCal::parse_master(&TABLE[crate::fe::MASTER_SHIFT..]), Some(c));
+        assert_eq!(GenCal::parse(&TABLE[..OFS_LINE]), None);
+
+        let mhz = |f: u64| f * 1_000_000_000_000;
+        // band line at 1 Hz (flatness 0): 5440 + 499 x 48760 / 4499 = 10848.1; 1340 - 10 x 31960 / 480 = 674.2
+        assert_eq!([20, 500, 501, 5000, 1000, 10].map(|a| c.gain(a, 1_000_000)), [1340, 33_300, 5440, 54_200, 10_848, 674]);
+        // flatness: the points, half way between two of them, held above 30 MHz
+        assert_eq!([mhz(1), mhz(5), mhz(3), mhz(30), mhz(40), 27_500_000_000_000].map(|f| c.flat_corr(f)), [0, 80, 40, 2200, 2200, 1850]);
+        // mode 1, x 1.22: 54200 x 1.22 = 66124 does not fit the word; 10848 x 1.22 = 13234.6
+        assert_eq!((c.gain(5000, mhz(30)), c.gain(1000, mhz(30))), (0xFFFF, 13_235));
+        // 4955 mV: 53712 x 1.22 = 65528.6 fits, 4956 mV: 53723 x 1.22 = 65542.1 does not
+        assert_eq!(c.max_mv_at(mhz(30)), 4955);
+        // mode 0: + 2200 x 500 / 1500 = 733.3 at 1000 mV, no correction up to 500 mV (1340 + 380 x 31960 / 480 = 26641.7)
+        let c0 = GenCal { flat_mode: 0, ..c };
+        assert_eq!((c0.gain(1000, mhz(30)), c0.gain(400, mhz(30))), (10_848 + 733, 26_642));
+
+        // offset: -1.7 codes per mV; the zero trim moves every offset by the same codes
+        assert_eq!([-1000, 0, 1000].map(|o| c.offset_code(o)), [8500, 6800, 5100]);
+        assert_eq!([-1000, 0, 1000].map(|o| c.trimmed(-15).offset_code(o)), [8485, 6785, 5085]);
+        assert_eq!((c.offset_code(-100_000), c.offset_code(100_000)), (BAND_PWM_PERIOD - 1, 0));
+
+        // sine 1 kHz (2^40 / 125000 = 8796093.02), 1 Vpp High Z; 3 Vpp at 50 ohm = the 5 V end; 0 = the low band
+        let g = Gen { load: Load::HighZ, ..Gen::default() };
+        assert_eq!(regs(&c, &g), GenRegs { band_word: 2700, band_ref: 6800, gain: 10_848, phase: 8_796_093 });
+        assert_eq!(regs(&c, &Gen { ampl_mv: 3000, ..Gen::default() }).gain, 54_200);
+        assert_eq!(regs(&c, &Gen { ampl_mv: 0, ..Gen::default() }).band_word, 8500);
+    }
+
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn record_values() {
-        let c = cal();
+        let c = device_cal();
         assert_eq!(c.n_bands, 2);
         assert_eq!(c.bands[0], Band { word: 0x2134, lo_mv: 20, lo_gain: 1337, hi_mv: 500, hi_gain: 33246 });
         assert_eq!(c.bands[1], Band { word: 0x0A8C, lo_mv: 501, lo_gain: 5437, hi_mv: 5000, hi_gain: 54227 });
@@ -768,8 +814,9 @@ pub(crate) mod tests {
         assert_eq!(c.line, [-1000, 8477, 1000, 5087]);
         assert_eq!(c.max_mv(), 5000);
         // Master copy = the same fields 0x1F0 lower.
-        assert_eq!(GenCal::parse_master(&TABLE[crate::fe::MASTER_SHIFT..]), Some(c));
-        assert_eq!(GenCal::parse(&TABLE[..OFS_LINE]), None);
+        let table = device_table();
+        assert_eq!(GenCal::parse_master(&table[crate::fe::MASTER_SHIFT..]), Some(c));
+        assert_eq!(GenCal::parse(&table[..OFS_LINE]), None);
     }
 
     /// The noise label scale: uV per code of the sample record's bands (4000 x hi_mv / hi_gain), the codes of each level
@@ -788,9 +835,10 @@ pub(crate) mod tests {
         assert_eq!(noise_uv_at_load(0, 369, Load::HighZ), 0);
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn band_gain_interpolation() {
-        let c = cal();
+        let c = device_cal();
         let low = 1_000_000; // 1 Hz: flatness 0
         assert_eq!((c.band(500), c.band(501), c.band(9999)), (0, 1, 1));
         assert_eq!((c.gain(20, low), c.gain(500, low), c.gain(501, low), c.gain(5000, low)), (1337, 33246, 5437, 54227));
@@ -799,9 +847,10 @@ pub(crate) mod tests {
         assert_eq!(c.gain(10, low), 672); // band 0 line extended below its first point (intercept ~0)
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn flatness() {
-        let c = cal();
+        let c = device_cal();
         assert_eq!((c.flat_corr(1_000_000), c.flat_corr(1_000_000_000_000), c.flat_corr(5_000_000_000_000)), (0, 0, 72));
         assert_eq!(c.flat_corr(3_000_000_000_000), 36);
         assert_eq!((c.flat_corr(30_000_000_000_000), c.flat_corr(40_000_000_000_000)), (2210, 2210));
@@ -836,22 +885,25 @@ pub(crate) mod tests {
         assert_eq!(amp_oc(&c, &Gen { f_uhz: 1_000_000_000, ..g }), 5000);
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn offset_line_and_clamp() {
-        let c = cal();
+        let c = device_cal();
         assert_eq!((c.offset_code(-1000), c.offset_code(1000), c.offset_code(0)), (8477, 5087, 6782));
-        assert_eq!(c.offset_code(0), crate::fe::Cal::parse(TABLE).unwrap().gen_off.band_ref); // = gen-off value 0x1A7E
+        let gen_off = crate::fe::Cal::parse(&device_table()).unwrap().gen_off;
+        assert_eq!(c.offset_code(0), gen_off.band_ref); // = gen-off value 0x1A7E
         assert_eq!((c.offset_code(-100_000), c.offset_code(100_000)), (BAND_PWM_PERIOD - 1, 0));
         // the zero trim moves every offset by the same codes, gen on at 0 mV = the trimmed gen-off value.
         let t = c.trimmed(-15);
         assert_eq!((t.offset_code(-1000), t.offset_code(0), t.offset_code(1000)), (8462, 6767, 5072));
-        let off = crate::fe::Cal::parse(TABLE).unwrap().gen_off.trimmed(-15);
+        let off = gen_off.trimmed(-15);
         assert_eq!(t.offset_code(0), off.band_ref);
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn load_and_regs() {
-        let c = cal();
+        let c = device_cal();
         assert_eq!((Load::HighZ.open_circuit(1000), Load::Ohm(50).open_circuit(1000), Load::Ohm(1).open_circuit(10)), (1000, 2000, 510));
         // Unit check setting: sine 1 kHz 1 Vpp High Z.
         let g = Gen { load: Load::HighZ, ..Gen::default() };
@@ -931,6 +983,7 @@ pub(crate) mod tests {
     }
 
     /// Own arb formulas vs the stock tables (both min-max normalized; RMS and worst sample in % of full scale).
+    #[recorded("testdata/awgu/")]
     #[test]
     fn arb_vs_stock() {
         let files = [

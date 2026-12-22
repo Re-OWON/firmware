@@ -670,11 +670,12 @@ fn a_running_job_writes_nothing_to_another_map() {
 /// TAKE_LEN, pop n per lane, release), `R rr` (one register read), `D us` (simulated wait); fpga/verify/v3stim/replay.py. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3, the
 /// `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The lists directly in fpga/verify/v3stim/
 /// are of the older register layout and frozen (no generator left: start() writes interface v3 only).
-fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
+/// The lists follow the calibration record `table`; the checked-in ones follow the record of the authors' instrument.
+fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
     use crate::start::{start, Setup};
     use crate::window::Window;
-    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
+    let cal = crate::fe::Cal::parse(table).unwrap();
     let ops = |setup: &Setup, extra: &[(u8, u16)], takes: &[u16]| -> Vec<String> {
         let mut b = Rec::default();
         start(&mut b, &cal, setup);
@@ -1174,7 +1175,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     // plateaus; point 0 = the lowest level, distinct from every other one and from the mid code), played at
     // 125 MHz / 128 (phase step 2^33 exactly, 128 DAC clocks per cycle, 16 per level). 'S n gap_ns' = n DAC samples
     // (replay.py probe1) every gap_ns.
-    let gcal = crate::gen::GenCal::parse(crate::test_record::TABLE).unwrap();
+    let gcal = crate::gen::GenCal::parse(table).unwrap();
     let g = crate::gen::Gen { shape: crate::gen::Shape::File(1), f_uhz: 976_562_500_000, ampl_mv: 2000, ..crate::gen::Gen::default() };
     assert_eq!(crate::gen::phase_step(g.f_uhz), 1 << 33, "128 DAC clocks per cycle");
     let level = |i: usize| 1000 + 2000 * (i / 1024) as u16;
@@ -1434,7 +1435,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
 /// centre_peak_zip's display window starts half its 3000-sample span before the PEAK trigger sample 1968.
 #[test]
 fn v3stim_peak_lists() {
-    let all = v3stim_scenarios();
+    let all = v3stim_scenarios(crate::test_record::TABLE);
     let list = |n: &str| all.iter().find(|(name, _)| *name == n).unwrap_or_else(|| panic!("{n}")).1.clone();
     let has = |v: &[String], l: &str| v.iter().any(|x| x == l);
     for name in ["peak", "centre_peak_zip"] {
@@ -1449,11 +1450,12 @@ fn v3stim_peak_lists() {
     assert!(has(&c, &format!("W 50 {:04x}", 1968 - 500)), "PASS take from trig_sample - 500");
 }
 
+#[recorded::recorded("testdata/TABLE.BIN")]
 #[test]
 fn v3stim_lists() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim");
     let write = std::env::var_os("V3STIM_WRITE").is_some();
-    for (name, ops) in v3stim_scenarios() {
+    for (name, ops) in v3stim_scenarios(&crate::test_record::device_table()) {
         // replay.py stimulus directive: the cosim ramp shift (default sh 11 = ~4.2 ms period; sh 3 = 16 us)
         let ramp = match name { "single_fast" => "# ramp sh 3\n", "record_single" | "record_single_full" => "# ramp sh 3\n# ramp bofs 64\n",
                            // item-5 trigger-type lists (v3stim_scenarios tq): sh as tq's argument

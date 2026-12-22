@@ -395,9 +395,22 @@ mod tests {
         GenCal::parse(TABLE).unwrap()
     }
 
+    #[recorded::recorded("testdata/TABLE.BIN")]
     #[test]
     fn apply_order() {
-        let c = cal();
+        apply_writes(&crate::test_record::device_table(), 0x1A7E);
+    }
+
+    /// The made-up record: 10848 at 1000 mV as well (5440 + 499 x 48760 / 4499 = 10848.1), 0 V = 6800 (half way between
+    /// 8500 and 5100).
+    #[test]
+    fn apply_order_made_up_record() {
+        apply_writes(TABLE, 6800);
+    }
+
+    /// `ref_0` = the record's code for 0 V offset.
+    fn apply_writes(table: &[u8], ref_0: u16) {
+        let c = GenCal::parse(table).unwrap();
         let mut b = RegFile::default();
         let r = apply(&mut b, &c, &Gen { load: Load::HighZ, ..Gen::default() }, &mut Applied::default());
         let w = b.writes();
@@ -428,8 +441,8 @@ mod tests {
         let p = Gen { shape: Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 }, ..g };
         assert!(!same_table(&p, &Gen { f_uhz: 2_000_000_000, ..p }));
         let mut b = RegFile::default();
-        off(&mut b, &crate::fe::Cal::parse(TABLE).unwrap().gen_off);
-        assert_eq!(b.writes(), [(regs::addr::GEN_ON, 0), (regs::addr::GEN_OUTPUT, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::GEN_BAND_WORD, 0x0A8C), (regs::addr::GEN_BAND_REF, 0x1A7E)]);
+        off(&mut b, &crate::fe::Cal::parse(table).unwrap().gen_off);
+        assert_eq!(b.writes(), [(regs::addr::GEN_ON, 0), (regs::addr::GEN_OUTPUT, 0), (regs::addr::CMD_GEN_APPLY, 1), (regs::addr::GEN_BAND_WORD, 0x0A8C), (regs::addr::GEN_BAND_REF, ref_0)]);
     }
 
     /// The FPGA table after `writes` (docs/46 section 4, fpga/hds307s/gen_core.py Points): gen_ptr sets the point address

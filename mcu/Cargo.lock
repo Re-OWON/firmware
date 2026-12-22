@@ -214,6 +214,7 @@ version = "0.1.0"
 dependencies = [
  "fpga-model",
  "libm",
+ "recorded",
  "regs",
  "scope-core",
 ]
@@ -377,6 +378,7 @@ name = "scope-core"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "recorded",
  "regs",
 ]
 

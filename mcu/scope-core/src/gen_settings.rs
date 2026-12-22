@@ -636,6 +636,8 @@ impl GenSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_record::{device_table, TABLE};
+    use recorded::recorded;
 
     fn arb_with(v: i64) -> GenSettings {
         let mut s = GenSettings::new();
@@ -876,34 +878,59 @@ mod tests {
         assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (100, 7000));
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn amplitude_limit_follows_frequency() {
+        limit_follows_frequency(&device_table(), 4948);
+    }
+
+    /// The same with the made-up record (limit: test `made_up_record` of gen.rs): the levels are +-whole mV, so the odd
+    /// limit 4955 is held as 4954.
+    #[test]
+    fn amplitude_limit_follows_frequency_made_up_record() {
+        limit_follows_frequency(TABLE, 4955);
+    }
+
+    /// `m` = the largest amplitude (mVpp) of the record at 30 MHz.
+    fn limit_follows_frequency(table: &[u8], m: u32) {
+        let held = m / 2 * 2;
         // the record's flatness overflows the gain word at 30 MHz above max_mv_at: the setter refuses more, a frequency
         // change re-clamps, GEN? (gen()) reads the applied value (High Z: the amplitude at the load = open circuit).
-        let c = GenCal::parse(crate::test_record::TABLE).unwrap();
+        let c = GenCal::parse(table).unwrap();
         let mut s = GenSettings::new();
         s.set_cal(&c);
         s.set_high_z(true);
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
-        let m = c.max_mv_at(30_000_000_000_000);
+        assert_eq!(c.max_mv_at(30_000_000_000_000), m);
         assert!(m < 5000);
         s.set(Field::Freq, 30_000_000_000_000);
-        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m, m)); // the frequency change re-clamped
-        assert_eq!(s.ampl_max(), i64::from(m)); // the refusal note shows this limit
+        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m, held)); // the frequency change re-clamped
+        assert_eq!(s.ampl_max(), i64::from(held)); // the refusal note shows this limit
         s.set(Field::Ampl, 5000);
-        assert_eq!(s.gen().ampl_mv, m);
+        assert_eq!(s.gen().ampl_mv, held);
         s.set(Field::Freq, 1_000_000_000);
         assert_eq!(s.max_oc_mv(), 5000);
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn amplitude_limit_covers_sweep_and_fm() {
-        let c = GenCal::parse(crate::test_record::TABLE).unwrap();
-        let m30 = c.max_mv_at(30_000_000_000_000);
-        assert_eq!(m30, 4948);
+        limit_covers_sweep_and_fm(&device_table(), 4948);
+    }
+
+    #[test]
+    fn amplitude_limit_covers_sweep_and_fm_made_up_record() {
+        limit_covers_sweep_and_fm(TABLE, 4955);
+    }
+
+    /// `m30` = the largest amplitude (mVpp) of the record at 30 MHz.
+    fn limit_covers_sweep_and_fm(table: &[u8], m30: u32) {
+        let c = GenCal::parse(table).unwrap();
+        assert_eq!(c.max_mv_at(30_000_000_000_000), m30);
+        let held = m30 / 2 * 2;
         let mut s = GenSettings::new();
         s.set_cal(&c);
         s.set_high_z(true);
@@ -912,11 +939,11 @@ mod tests {
         // the mode switch to a sweep ending at 40 MHz (clamped to 30 MHz) re-clamps the level, GEN? reads it back
         s.modulation.set_f2_hz(40_000_000);
         s.set_mod_mode(ModMode::Sweep);
-        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, m30));
-        assert_eq!(s.ampl_max(), i64::from(m30));
+        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
+        assert_eq!(s.ampl_max(), i64::from(held));
         // back to Off: the limit is the carrier's again (the level is not raised by itself, as with the frequency)
         s.set_mod_mode(ModMode::Off);
-        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (5000, m30));
+        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (5000, held));
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
         // a stop below the flat knots keeps 5000; raising it through the settings call re-clamps
@@ -925,14 +952,14 @@ mod tests {
         assert_eq!(s.gen().ampl_mv, 5000);
         s.modulation.set_f2_hz(30_000_000);
         s.reclamp_levels();
-        assert_eq!(s.gen().ampl_mv, m30);
+        assert_eq!(s.gen().ampl_mv, held);
         // FM at 29 MHz, deviation 2 MHz (cut to the 1 MHz room): 28..30 MHz
         s.set_mod_mode(ModMode::Off);
         s.set(Field::Freq, 29_000_000_000_000);
         s.set(Field::Ampl, 5000);
         s.modulation.set_f2_hz(2_000_000);
         s.set_mod_mode(ModMode::Fm);
-        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, m30));
+        assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
         // FM at 10 MHz keeps 5000
         s.set_mod_mode(ModMode::Off);
         s.set(Field::Freq, 10_000_000_000_000);

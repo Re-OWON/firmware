@@ -13,6 +13,7 @@ scope-core = { path = "../scope-core" }
 fpga-model = { path = "../fpga-model", optional = true }
 
 [dev-dependencies]
+recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 scope-core = { path = "../scope-core", features = ["test-support"] }
 

@@ -542,7 +542,8 @@ mod tests {
     use super::*;
     use crate::fe::front_end;
 
-    use crate::test_record::TABLE;
+    use crate::test_record::{device_table, TABLE};
+    use recorded::recorded;
 
     /// The first step at an end point waits past the FPGA auto timeout (idle inputs = no edge) plus one update.
     #[test]
@@ -1058,10 +1059,20 @@ mod tests {
     /// through both ends crosses at -0.93, so -1 is next (the model step from -2 would land on the end 0). CH2: bracket
     /// [-1, 0] of adjacent codes ends at 0 (|-496| < |+744|).
     fn r9_p1_unit_0707_two_steps() -> (Cal, SelfCal) {
-        let master = Cal::parse(TABLE).unwrap();
-        assert_eq!(master.dac_hi[0][9] as i32 - master.dac_lo[0][9] as i32, -284);
+        r9_p1_two_steps(&device_table(), -284, 74198)
+    }
+
+    /// The same two steps with the made-up record: span -280 = 536 mc per code, so CH1 starts at 74190 (err -810 = 1.51
+    /// codes, rounded to 2 as above; the line through -810 at 0 and +928 at -2 crosses at -0.93 as well).
+    fn r9_p1_made_up_two_steps() -> (Cal, SelfCal) {
+        r9_p1_two_steps(TABLE, -280, 74190)
+    }
+
+    fn r9_p1_two_steps(table: &[u8], span: i32, ch1_first: i32) -> (Cal, SelfCal) {
+        let master = Cal::parse(table).unwrap();
+        assert_eq!(master.dac_hi[0][9] as i32 - master.dac_lo[0][9] as i32, span);
         let mut sc = SelfCal { range: 9, point: 1, ..SelfCal::new() };
-        assert_eq!(sc.step(&master, [flat(74198), flat(74504)]), Progress::Again);
+        assert_eq!(sc.step(&master, [flat(ch1_first), flat(74504)]), Progress::Again);
         assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-2, -1));
         assert_eq!(sc.step(&master, [flat(75928), flat(75744)]), Progress::Again);
         assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "CH1 inside the bracket, CH2 done");
@@ -1070,9 +1081,18 @@ mod tests {
     }
 
     /// The unit trace converges: CH1 0 -> -2 -> -1 -> done (74 778 = -222 mc), CH2 done at 0.
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn r9_p1_trace_0707() {
-        let (master, mut sc) = r9_p1_unit_0707_two_steps();
+        r9_p1_trace(r9_p1_unit_0707_two_steps());
+    }
+
+    #[test]
+    fn r9_p1_trace_made_up_record() {
+        r9_p1_trace(r9_p1_made_up_two_steps());
+    }
+
+    fn r9_p1_trace((master, mut sc): (Cal, SelfCal)) {
         assert_eq!(sc.step(&master, [flat(74778), flat(74700)]), Progress::Again);
         assert_eq!(sc.position(), (9, BW_POINT, [0, 0]), "range 9 end point 1 done, on to its BW point");
         assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0));
@@ -1124,10 +1144,20 @@ mod tests {
 
     /// CH1 at -1 still 700 mc off (2.65 half steps, past the old bracket's 600 mc acceptance) on either side of the
     /// marker: the bracket of adjacent codes ends at once on the better code, no further iteration.
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn r9_p1_adjacent_bracket_ends_at_once() {
+        adjacent_bracket_ends_at_once(r9_p1_unit_0707_two_steps);
+    }
+
+    #[test]
+    fn r9_p1_adjacent_bracket_made_up_record() {
+        adjacent_bracket_ends_at_once(r9_p1_made_up_two_steps);
+    }
+
+    fn adjacent_bracket_ends_at_once(two_steps: fn() -> (Cal, SelfCal)) {
         for ch1_at_minus_1 in [74300, 75700] {
-            let (master, mut sc) = r9_p1_unit_0707_two_steps();
+            let (master, mut sc) = two_steps();
             assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
             assert_eq!(sc.position(), (9, BW_POINT, [0, 0]), "{}", ch1_at_minus_1);
             assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "{}", ch1_at_minus_1);

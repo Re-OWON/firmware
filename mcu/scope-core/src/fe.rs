@@ -375,7 +375,8 @@ impl Fe {
 mod tests {
     use super::*;
 
-    use crate::test_record::TABLE;
+    use crate::test_record::{device_table, TABLE};
+    use recorded::recorded;
 
     #[test]
     fn pos_zero_is_mid_dac_and_ends_hit_lo_hi() {
@@ -391,11 +392,22 @@ mod tests {
     }
 
 
+    /// The instrument's two copies of its record agree.
+    #[recorded("testdata/calib_master.bin", "testdata/TABLE.BIN")]
     #[test]
     fn master_record_gives_the_same_cal() {
-        let master = include_bytes!("../../testdata/calib_master.bin");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/calib_master.bin");
+        let master = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         // calib_master.bin = internal flash 0x0807D000.. (status record, then the master at +0x800).
         let rec = &master[0x800..0x800 + MASTER_LEN];
+        assert_eq!(Cal::parse_master(rec), Cal::parse(&device_table()));
+        assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
+    }
+
+    #[test]
+    fn master_part_of_the_made_up_record_gives_the_same_cal() {
+        let rec = &TABLE[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN];
+        assert!(Cal::parse(TABLE).is_some());
         assert_eq!(Cal::parse_master(rec), Cal::parse(TABLE));
         assert_eq!(Cal::parse_master(&rec[..OFS_SKEW + 1 - MASTER_SHIFT]), None); // skew word cut
     }
@@ -456,14 +468,25 @@ mod tests {
         }
     }
 
+    #[recorded("testdata/TABLE.BIN")]
     #[test]
     fn gen_off_from_record() {
-        // This device's record (TABLE.BIN = master, F4 8477 / FC 5087): stock gen-off values 0x0A8C / 0x1A7E (emulated).
-        let want = GenOff { band_word: 0x0A8C, band_ref: 0x1A7E };
-        assert_eq!(Cal::parse(TABLE).unwrap().gen_off, want);
-        assert_eq!(Cal::parse_master(&TABLE[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off, want);
+        // The instrument's record (F4 8477 / FC 5087): stock gen-off values 0x0A8C / 0x1A7E (emulated).
+        gen_off(&device_table(), GenOff { band_word: 0x0A8C, band_ref: 0x1A7E }, 0x1A6F);
+    }
+
+    #[test]
+    fn gen_off_from_made_up_record() {
+        // Offset line -1 V = 8500, 1 V = 5100: 6800 at 0.
+        gen_off(TABLE, GenOff { band_word: 0x0A8C, band_ref: 6800 }, 6785);
+    }
+
+    /// `trimmed` = the code of `want` moved by -15.
+    fn gen_off(table: &[u8], want: GenOff, trimmed: u16) {
+        assert_eq!(Cal::parse(table).unwrap().gen_off, want);
+        assert_eq!(Cal::parse_master(&table[MASTER_SHIFT..MASTER_SHIFT + MASTER_LEN]).unwrap().gen_off, want);
         // Another line (F4 9000, FC 4000): 1000 * -5000 / 2000 + 9000 = 6500; odd span truncates like C (toward 0).
-        let mut r = TABLE.to_vec();
+        let mut r = table.to_vec();
         r[OFS_GEN_F4..OFS_GEN_F4 + 4].copy_from_slice(&9000i32.to_le_bytes());
         r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4000i32.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6500);
@@ -476,7 +499,7 @@ mod tests {
         r[OFS_MODEL..OFS_MODEL + 11].copy_from_slice(b"HDS2102S_LS");
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x1234);
         // Debug trim: signed counts, clamped to the 16-bit word.
-        assert_eq!(want.trimmed(-15).band_ref, 0x1A6F);
+        assert_eq!(want.trimmed(-15).band_ref, trimmed);
         assert_eq!(want.trimmed(-0x10000).band_ref, 0);
         assert_eq!(want.trimmed(0x10000).band_ref, 0xFFFF);
     }
