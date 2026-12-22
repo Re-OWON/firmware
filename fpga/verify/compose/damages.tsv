@@ -5,17 +5,17 @@ compose.v	16'hb9f7	16'hb9f6	main	lcd col
 # XY dot colour
 compose.v	16'ha3df	16'ha3de	main	lcd col
 # screenshot start + 1
-compose.py	shot_start.eq(st.shot_start[:17])	shot_start.eq(st.shot_start[:17] + 1)	main	shot
+compose.py	start.eq(self.settings.shot_start[:17])	start.eq(self.settings.shot_start[:17] + 1)	main	shot
 # screenshot strobe dead
 compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	0xA4 ready right after 0xA0
 # screenshot ready stuck 1
-compose.py	self.status.shot_ready.eq(shot_ready)	self.status.shot_ready.eq(1)	main	0xA4 ready right after 0xA0
+compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	0xA4 ready right after 0xA0
 # overlay nibble pairs swapped
 compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstream__data[15:12], wstream__data[3:0], wstream__data[7:4]} : wstream__data)	main	lcd col
 # overlay pointer ignored
-compose.py	ovl_addr.eq(Cat(C(0, 2), self.wstream.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
+compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
-compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_next)	ovl_next	main	lcd col
+compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
 # reference pointer: base of slot 3 one too low (1199 -> slot 3 column 300)
 compose.py	Mux(ref_ge[2], 900,	Mux(ref_ge[2], 899,	main	lcd col
 # reference column 299 does not advance the slot
@@ -25,8 +25,20 @@ compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
 compose.py	Mux(span_lane[1], 0, span_lane + 1)	Mux(span_lane[0], 0, span_lane + 1)	main	lcd col
 # span lane 2 not drawn in its own colour
-compose.py	under.eq(span3_colour)	under.eq(ch2_colour)	main	lcd col
+compose.py	picture.eq(LANE2)	picture.eq(CH2)	main	lcd col
 # span swap strobe ignored
 compose.py	self.cmd.cmd_span_swap & ~self.status.span_pending	self.cmd.cmd_span_swap & C(0, 1)	main	span_pending not set after 0x6A
 # a second span swap strobe while one is pending is not ignored
 compose.py	self.cmd.cmd_span_swap & ~self.status.span_pending	self.cmd.cmd_span_swap	main	no span swap after 0x6A
+# last palette row (0xCD) not stored
+compose.py	(PALETTE_ROW, PALETTE_ROW + 13)	(PALETTE_ROW, PALETTE_ROW + 12)	main	lcd col
+# progress bar in the screenshot
+compose.py	return picture	return shown_index	main	shot
+# a second screenshot strobe while a request is open is not ignored
+compose.py	accept.eq(strobe & idle)	accept.eq(strobe)	main	second 0xA0 while busy
+# settings sent all the time, not once per frame
+compose.py	start=frame_event	start=C(1, 1)	main	setting change inside the frame
+# hsync one clock late against the picture
+compose.py	~within(hpos, (1, H_SYNC_END - 1))	~within(hpos, (2, H_SYNC_END))	main	hsync to picture
+# vsync one line late against the picture
+compose.py	~within(self.line, (1, V_SYNC_END - 1))	~within(self.line, (2, V_SYNC_END))	main	vsync to picture
