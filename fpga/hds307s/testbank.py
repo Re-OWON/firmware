@@ -36,7 +36,7 @@ from amaranth.lib.memory import Memory
 
 from . import regmap_v3
 from .iface import TIME_BITS
-from .eg4 import carry, mult18
+from .eg4 import mult18, read_port, write_port
 from .probe import PROBE_BALLS
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
@@ -106,14 +106,14 @@ class UnitTestBank(Elaboratable):
         if page1:
             m.d.comb += entry("ut_pll_lock").eq(self.pll_lock)
 
-        # ---- clock edge counters (28-bit adder on carry()), page 1 only: one per clock and its row 0x91..0x98 (Gray
+        # ---- clock edge counters (28 bits), page 1 only: one per clock and its row 0x91..0x98 (Gray
         # value registered, read asynchronously); the `core` row reads the core's timebase (core_count), no own counter
         for k, dom in enumerate(UT_CLOCKS if page1 else ()):
             if dom == "core":
                 cnt = self.core_count
             else:
                 cnt = Signal(CNT_BITS, name="ut_cnt_%s" % dom)
-                m.d[dom] += cnt.eq(carry(m, "ut_cnt_%s_inc" % dom, cnt + 1, CNT_BITS))
+                m.d[dom] += cnt.eq(cnt + 1)
             top = cnt[CNT_SHIFT:]
             m.d[dom] += entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
 
@@ -123,7 +123,7 @@ class UnitTestBank(Elaboratable):
             armed_cnt = Signal(ARM_SHIFT + 1, name="ut_arm_cnt")             # MSB = armed
             armed = armed_cnt[-1]
             with m.If(~armed):
-                m.d.ps += armed_cnt.eq(carry(m, "ut_arm_inc", armed_cnt + 1, ARM_SHIFT + 1))
+                m.d.ps += armed_cnt.eq(armed_cnt + 1)
             pr_s = [Signal(len(PROBE_BALLS), name="ut_probe_s%d" % i) for i in range(3)]   # 2 FF + previous value
             m.d.ps += [pr_s[0].eq(self.probe), pr_s[1].eq(pr_s[0]), pr_s[2].eq(pr_s[1])]
             changed = Signal(len(PROBE_BALLS), name="ut_probe_changed")
@@ -156,7 +156,9 @@ class UnitTestBank(Elaboratable):
             # A2: all ones + launch at bit 0 on the carry chain; the ones = `armed` (not a constant the synthesis folds;
             # carry out = launch once armed)
             ones = Cat(*[armed] * TDC_CARRY_N)
-            dut["carry"] = carry(m, "ut_tdc_carry", ones + launch, TDC_CARRY_N + 1)[-1]
+            tdc_carry = Signal(TDC_CARRY_N + 1, name="ut_tdc_carry")        # fpga/verify/chip/tdc_cells.py finds it by name
+            m.d.comb += tdc_carry.eq(ones + launch)
+            dut["carry"] = tdc_carry[-1]
             fan_ce = Signal(TDC_FAN_LOAD, name="ut_tdc_fan_ce", init=1)     # A3: one CE bit per load FF (rotating)
             m.d.ps += fan_ce.eq(fan_ce.rotate_left(1))
             x = launch
@@ -172,7 +174,7 @@ class UnitTestBank(Elaboratable):
             m.submodules.ut_tdc_mem = tmem = Memory(shape=16, depth=PROBE_DEPTH,
                                                     init=[0 if a & 1 else 0xFFFF for a in range(PROBE_DEPTH)],
                                                     attrs={"ram_style": "block"})
-            trp = tmem.read_port(domain="ps", transparent_for=())
+            trp = read_port(tmem, "ut_tdc_mem_read", domain="ps")
             t_hi = Signal(8, name="ut_tdc_bram_addr_hi")
             with m.If(launch):
                 m.d.ps += t_hi.eq(t_hi + 1)
@@ -205,8 +207,7 @@ class UnitTestBank(Elaboratable):
             m.d.ut_core += read_s.eq(Cat(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe, read_s[0]))
             take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
             m.d.comb += take.eq(win_end & ~read_s[1])
-            nxt = carry(m, "ut_tdc_win_inc", win + 1, TDC_WIN_BITS + 1)
-            m.d.ut_core += [win.eq(nxt[:TDC_WIN_BITS]), win_end.eq(nxt[-1])]
+            m.d.ut_core += Cat(win, win_end).eq(win + 1)
             for name in TDC_DUTS:
                 diff = Signal(name="ut_tdc_diff_%s" % name)
                 ones_k = Signal(16, name="ut_tdc_ones_%s" % name)
@@ -215,7 +216,7 @@ class UnitTestBank(Elaboratable):
                 with m.If(win_end):                                         # every capture counted in exactly one window
                     m.d.ut_core += ones_k.eq(diff)
                 with m.Else():
-                    m.d.ut_core += ones_k.eq(carry(m, "ut_tdc_ones_%s_inc" % name, ones_k + diff, 16))
+                    m.d.ut_core += ones_k.eq(ones_k + diff)
                 with m.If(take):
                     m.d.ut_core += hold.eq(ones_k)
                 entries[hold.name] = hold                                   # 0xB2..0xB7 ut_tdc_hold_<name>
@@ -248,11 +249,11 @@ class UnitTestBank(Elaboratable):
                 m.d.ut_core += [ocv_hold.eq(ocv_ones), idx_hold.eq(idx)]
             with m.If(win_end):
                 m.d.ut_core += [ocv_ones.eq(sel),
-                                dwell.eq(carry(m, "ut_ocv_dwell_inc", dwell + 1, TDC_OCV_DWELL))]
+                                dwell.eq(dwell + 1)]
                 with m.If(dwell == 2 ** TDC_OCV_DWELL - 1):
                     m.d.ut_core += idx.eq(idx + 1)
             with m.Else():
-                m.d.ut_core += ocv_ones.eq(carry(m, "ut_ocv_ones_inc", ocv_ones + sel, 16))
+                m.d.ut_core += ocv_ones.eq(ocv_ones + sel)
             entries[ocv_hold.name] = ocv_hold                               # 0xB8
             m.d.comb += entry("ut_tdc_status").eq(Cat(seq, armed, idx_hold))
 
@@ -263,14 +264,14 @@ class UnitTestBank(Elaboratable):
                 cnt = Signal(16, name="ut_n_%s" % name)
                 m.d.ps += prev.eq(sig)
                 with m.If(sig & ~prev):
-                    m.d.ps += cnt.eq(carry(m, "ut_n_%s_inc" % name, cnt + 1, 16))
+                    m.d.ps += cnt.eq(cnt + 1)
                 m.d.ps += entry("ut_" + name).eq(cnt ^ (cnt >> 1))
 
             # ---- BRAM probe (`fe`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
             m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
                                                attrs={"ram_style": "block"})
-            rp = mem.read_port(domain="fe", transparent_for=())
-            wp = mem.write_port(domain="fe")
+            rp = read_port(mem, "ut_mem_read", domain="fe")
+            wp = write_port(mem, "ut_mem_write", domain="fe")
             a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
             a_q = Signal(9, name="ut_probe_addr_q")                         # address of the word in rp.data
             check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare

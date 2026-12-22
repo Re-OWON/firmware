@@ -11,7 +11,7 @@ from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
-from .eg4 import lut_ram
+from .eg4 import lut_ram, read_port, write_port
 
 # A sum of 2^k samples = k stages; the stage with distance d adds the sample d samples back to the running value. The
 # stages with d >= 2^k add the value to itself instead, so every k has the same gain of 16 and needs no output shifter.
@@ -64,8 +64,8 @@ class LowPass(wiring.Component):
                 for lane, value in enumerate(lanes):
                     line = lut_ram(value.shape(), RAM_DEPTH)
                     m.submodules[f"{name}_line{lane}"] = line
-                    write = line.write_port()
-                    read = line.read_port(domain="comb")
+                    write = write_port(line, f"{name}_line{lane}_write")
+                    read = read_port(line, f"{name}_line{lane}_read", domain="comb")
                     m.d.comb += [write.en.eq(1), write.addr.eq(write_ptr), write.data.eq(value),
                                  read.addr.eq(read_ptr[distance])]
                     found.append(read.data)

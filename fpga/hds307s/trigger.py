@@ -11,7 +11,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry, carry_split, down_counter
+from .eg4 import carry_split, down_counter
 from .trigser import SerialTrigger
 
 
@@ -68,7 +68,7 @@ class Trigger(wiring.Component):
         for g in ("a", "b"):
             total = Signal(signed(nb + 8), name=f"sum_{g}")
             mean[g] = Signal(signed(16), name=f"mean_{g}")      # 8 integer + 8 fractional bits (mean_int = the high byte)
-            m.d.sync += total.eq(Mux(period_end, group[g], carry(m, f"sum_{g}_add", total + group[g], nb + 8)))
+            m.d.sync += total.eq(Mux(period_end, group[g], (total + group[g])[:nb + 8]))
             with m.If(period_end):
                 # total / 2^nb * 256 = total[nb-8 : nb+8] (Cat pads the low bits with zeros when nb < 8: tb builds)
                 m.d.sync += mean[g].eq(Cat(Const(0, 8), total)[nb:nb + 16])
@@ -272,7 +272,7 @@ class Trigger(wiring.Component):
         q1 = (t_edge & edge1) | (end1 & Mux(z1, zero_ok, cnt_ok & fresh_ok)) | (t_window & win1)
         load = Mux(q_ldz, zc0 | zc1, ec0 | ec1)
         m.d.sync += [fresh.eq(~cfg_chg & (fresh | load)),
-                     cnt.eq(down_counter(m, "qual_dec", cnt, load, lim)),
+                     cnt.eq(down_counter(cnt, load, lim)),
                      zq_hi.eq(hi1), zq_lo.eq(lo1), deep.eq(~idl1 & (deep_s0 | deep_in1)), inside.eq(ins1),
                      to_pend.eq(Mux(ec1, ~on1, Mux(ec0, ~on0, to_pend & ~(to_consumed | (t_fire & ~t_timeout)))))]
 
@@ -303,8 +303,8 @@ class Trigger(wiring.Component):
         tb = self.timeout_bits
         since_edge = Signal(tb + 1)          # top bit = timed out (held)
         waiting = ~since_edge[tb]
-        m.d.sync += since_edge.eq(Mux(edge & ~(t_timeout & edge_q), 0, Mux(since_edge[tb], since_edge,
-                                                   carry(m, "since_edge_inc", since_edge + 1, tb + 1))))
+        m.d.sync += since_edge.eq(Mux(edge & ~(t_timeout & edge_q), 0,
+                                      Mux(since_edge[tb], since_edge, (since_edge + 1)[:tb + 1])))
         tick = Signal()
         m.d.sync += tick.eq(period[0:self.tick_bits] == 0)
         src_on = Mux(src_b, st.ch_enable[1], st.ch_enable[0])   # ch_enable bit 0 = CH1 (source 0), bit 1 = CH2 (source 1)
@@ -328,7 +328,7 @@ class Trigger(wiring.Component):
         fire = self.trig.arm & (~fired | arm_rise) & (real | force)
         m.d.comb += to_consumed.eq(t_timeout & fire & real)
         m.d.sync += [arm_q.eq(self.trig.arm), self.trig.event.eq(fire),
-                     h_cnt.eq(down_counter(m, "holdoff_dec", h_cnt, fire & real, h_lim))]
+                     h_cnt.eq(down_counter(h_cnt, fire & real, h_lim))]
         with m.If(fire):
             m.d.sync += [fired.eq(1), self.trig.idx.eq(idx3), self.trig.lane.eq(real & edge_lane),
                          self.trig.forced.eq(~real)]

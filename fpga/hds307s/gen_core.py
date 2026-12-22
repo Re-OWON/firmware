@@ -10,7 +10,7 @@
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
-from .eg4 import carry, block_ram, mult18
+from .eg4 import block_ram, mult18, read_port, write_port
 from .cdc import delayed
 
 ADDR_BITS = 13                           # table address = phase index: 1024 points x 8 interpolation steps
@@ -38,13 +38,12 @@ class Points(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         next_index = Signal(POINT_BITS)
-        next_index_inc = carry(m, "next_index_inc", next_index + 1, POINT_BITS)
         m.d.sync += self.point.eq(0)
         with m.If(self.restart):
             m.d.sync += next_index.eq(0)
         with m.Elif(self.written):
             m.d.sync += [self.point.eq(1), self.index.eq(next_index), self.point_data.eq(self.data),
-                         self.point_jump.eq(self.jump), next_index.eq(next_index_inc)]
+                         self.point_jump.eq(self.jump), next_index.eq(next_index + 1)]
             with m.If(next_index == 2 ** POINT_BITS - 1):
                 m.d.sync += self.complete.eq(1)
         return m
@@ -76,7 +75,8 @@ class Timebase(wiring.Component):
         m = Module()
         phase = Signal(PHASE_BITS)
         zero = Signal(name="phase_zero")          # 1: index 0 now, phase 0 next clock
-        phase_next = carry(m, "phase_next", phase + self.phase_inc, PHASE_BITS + 1)
+        phase_next = Signal(PHASE_BITS + 1)
+        m.d.comb += phase_next.eq(phase + self.phase_inc)
         cycle_end = phase_next[PHASE_BITS]        # carry-out: a full table cycle ends with this sample
         m.d.comb += self.index.eq(Mux(zero, 0, phase[-ADDR_BITS:]))
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
@@ -84,9 +84,10 @@ class Timebase(wiring.Component):
         # period counter: free-running down-counter, reload = period - 1 on its borrow (a start every `period` clocks);
         # a changed setting (stop, one clock later: the reload register holds the new period then) reloads it
         reload = Signal(32, name="burst_reload")
-        m.d.sync += reload.eq(carry(m, "burst_reload_next", self.period - 1, 32))
+        m.d.sync += reload.eq(self.period - 1)
         per = Signal(32, name="burst_period_count")
-        per_next = carry(m, "burst_period_next", per - 1, 33)
+        per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
+        m.d.comb += per_next.eq(per - 1)
         stop_d, tick = Signal(name="burst_stop_d"), Signal(name="burst_tick")
         m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~stop_d),
                      per.eq(Mux(per_next[32] | stop_d, reload, per_next[:32]))]
@@ -96,7 +97,6 @@ class Timebase(wiring.Component):
         count_nz, count_one = Signal(name="burst_count_nz"), Signal(name="burst_count_one")
         m.d.sync += [count_nz.eq(self.count != 0), count_one.eq(self.count == 1)]
         running, last, remaining = Signal(name="burst_running"), Signal(name="burst_last"), Signal(16, name="burst_remaining")
-        remaining_dec = carry(m, "burst_remaining_dec", remaining - 1, 16)
         start = Signal(name="burst_start")
         m.d.comb += start.eq(self.burst & ~running & count_nz & ~self.stop & Mux(self.manual, self.trigger, tick))
         with m.If(self.stop | ~self.burst):
@@ -104,7 +104,7 @@ class Timebase(wiring.Component):
         with m.Elif(start):
             m.d.sync += [running.eq(1), remaining.eq(self.count), last.eq(count_one)]
         with m.Elif(running & cycle_end):
-            m.d.sync += [remaining.eq(remaining_dec), last.eq(remaining == 2)]
+            m.d.sync += [remaining.eq(remaining - 1), last.eq(remaining == 2)]
             with m.If(last):
                 m.d.sync += running.eq(0)
         # zero next = clear, or idle next: burst & (stop | not starting from idle | final carry); the carry-out
@@ -147,7 +147,7 @@ class Source(wiring.Component):
         for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):   # point i+1 / i of an even i (9-bit
                                              # address: point 1023's upper neighbour wraps to point 0)
             m.submodules["points_" + parity] = ram = block_ram(len(point_word), 2 ** (IB - 1))
-            wp, rp = ram.write_port(), ram.read_port()
+            wp, rp = write_port(ram, f"points_{parity}_write"), read_port(ram, f"points_{parity}_read")
             m.d.comb += [wp.addr.eq(write_index[1:]), wp.data.eq(write_data),
                          wp.en.eq(write_word & (write_index[0] == (parity == "odd"))), rp.addr.eq(raddr)]
             words[parity] = rp.data          # stage 2
@@ -162,8 +162,9 @@ class Source(wiring.Component):
         fraction_s3, jump_s3, jump_pos_s3 = Signal(S, name="fraction_s3"), Signal(name="jump_s3"), Signal(S, name="jump_pos_s3")
         m.d.sync += [lower_s3.eq(lower_word[:14]), upper_s3.eq(upper_word[:14]), fraction_s3.eq(fraction_s2),
                      jump_s3.eq(upper_word[14]), jump_pos_s3.eq(upper_word[15:])]
-        rise_s3 = carry(m, "point_rise", upper_s3 - lower_s3, 15)          # bit 14 = borrow: falling segment
-        fall_s3 = carry(m, "point_fall", lower_s3 - upper_s3, 14)
+        rise_s3, fall_s3 = Signal(15, name="point_rise"), Signal(14, name="point_fall")
+        m.d.comb += [rise_s3.eq(upper_s3 - lower_s3),    # bit 14 = borrow: falling segment
+                     fall_s3.eq(lower_s3 - upper_s3)]
         weight = Mux(jump_s3, Mux(fraction_s3 <= jump_pos_s3, 0, 2 ** 16),
                      fraction_s3 << (16 - S))
         falling_s4, magnitude_s4, weight_s4 = Signal(name="falling_s4"), Signal(14, name="magnitude_s4"), Signal(17, name="weight_s4")
@@ -185,18 +186,15 @@ class Source(wiring.Component):
         # = Q >> 16 plus a round bit: rising Q[15], falling Q[15] and Q[0:15] != 0 (a 31-bit add of a near-constant
         # maps as a 13-level LUT ripple, 9.6-10.4 ns on the DAC clock; a 14-bit increment on the carry chain instead)
         round_up = Mux(falling_s7, product_s7[15] & (product_s7[:15] != 0), product_s7[15])
-        rounded = carry(m, "interp_rounded", product_s7[16:30] + round_up, 14)
         # stage 8: step size registered
         step_size_s8 = Signal(14, name="step_size_s8")
-        m.d.sync += step_size_s8.eq(rounded)
+        m.d.sync += step_size_s8.eq(product_s7[16:30] + round_up)
         lower_s8, falling_s8 = delayed(m, lower_s7, 1, "sync", "lower", 8), delayed(m, falling_s7, 1, "sync", "falling", 8)
         # stage 9: add and subtract as two parallel carry chains, then the mux (-step as its own increment chain in
         # front of the adder = two chains in one cycle missed timing on the DAC clock)
-        table_up = carry(m, "table_up", lower_s8 + step_size_s8, 14)
-        table_down = carry(m, "table_down", lower_s8 - step_size_s8, 14)
         # stage 9 registers both chains, stage 10 muxes (chain -> 2 muxes -> sample took 10.2 ns on the DAC clock)
         table_up_s9, table_down_s9 = Signal(14, name="table_up_s9"), Signal(14, name="table_down_s9")
-        m.d.sync += [table_up_s9.eq(table_up), table_down_s9.eq(table_down)]
+        m.d.sync += [table_up_s9.eq(lower_s8 + step_size_s8), table_down_s9.eq(lower_s8 - step_size_s8)]
         falling_s9 = delayed(m, falling_s8, 1, "sync", "falling", 9)
         m.d.sync += self.sample.eq(Mux(falling_s9, table_down_s9, table_up_s9))
         return m
@@ -230,12 +228,12 @@ class Noise(wiring.Component):
         m.d.sync += state.eq(Cat(*[Cat(*[state[b] for b in range(32) if mask >> b & 1]).xor()
                                    for mask in self.jump_matrix()]))
         pair_a, pair_b = Signal(9, name="noise_pair_a"), Signal(9, name="noise_pair_b")
-        m.d.sync += [pair_a.eq(carry(m, "noise_pair_a_sum", state[0:8] + state[8:16], 9)),
-                     pair_b.eq(carry(m, "noise_pair_b_sum", state[16:24] + state[24:32], 9))]
+        m.d.sync += [pair_a.eq(state[0:8] + state[8:16]),
+                     pair_b.eq(state[16:24] + state[24:32])]
         total = Signal(10, name="noise_sum")
-        m.d.sync += total.eq(carry(m, "noise_sum_next", pair_a + pair_b, 10))
+        m.d.sync += total.eq(pair_a + pair_b)
         centred = Signal(signed(11), name="noise_centred")
-        m.d.sync += centred.eq(carry(m, "noise_centred_next", total - 510, 11))
+        m.d.sync += centred.eq(total - 510)
         with m.Switch(self.level):
             for level in range(1, 8):
                 with m.Case(level):

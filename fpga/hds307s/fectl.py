@@ -10,7 +10,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .cdc import handover
-from .eg4 import carry, pwm
+from .eg4 import pwm
 
 OFS_PWM_PERIOD = 30000              # core clocks: 4.17 kHz, high while counter < offset_ch1 / offset_ch2 (stock RTL interface, docs/09 out46/47)
 BACKLIGHT_PERIOD = 1001             # fe clocks: counter 0..1000, high while backlight > counter (stock RTL interface, docs/09 out20)
@@ -43,7 +43,7 @@ class FeCtl(wiring.Component):
         aux_cnt = Signal(range(AUX_GATE_PERIOD), init=0)
         aux_end = Signal(init=0)        # loaded at counter 2313, used one clock later at 2314
         m.d.sync += aux_end.eq(aux_cnt == AUX_GATE_PERIOD - 2)
-        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, "aux_next", [AUX_GATE_HIGH], end=aux_end)
+        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, [AUX_GATE_HIGH], end=aux_end)
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
         # ---- ADC input switch (stock simulation, ../docs/14 'What 0x27 does on the ADC side', 0x27 = 3/1/2/7; on the
@@ -61,8 +61,7 @@ class FeCtl(wiring.Component):
         ofs_cnt = Signal(range(OFS_PWM_PERIOD), init=0)
         ofs_end = Signal()
         m.d.comb += ofs_end.eq(ofs_cnt == OFS_PWM_PERIOD - 1)
-        ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, "ofs_next",
-                       (st.offset_ch1, st.offset_ch2), end=ofs_end)
+        ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, (st.offset_ch1, st.offset_ch2), end=ofs_end)
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
 
         # ---- slow controls to fe (toggle hand-over, docs/31 §6)
@@ -74,11 +73,11 @@ class FeCtl(wiring.Component):
 
         # ---- fe: buzzer tone, out35 toggle (one counter 0..4999: stock tone and toggle counters both free from 0) and backlight PWM
         tone_cnt = Signal(range(TONE_PERIOD), init=0)
-        pwm(m, tone_cnt, TONE_PERIOD, "tone_next", domain="fe")
+        pwm(m, tone_cnt, TONE_PERIOD, domain="fe")
         m.d.fe += self.board.buzzer.eq(buzzer_on & (tone_cnt < TONE_HIGH))
         with m.If(tone_cnt == 0):
             m.d.fe += self.board.toggle_1k.eq(~self.board.toggle_1k)
         bl_cnt = Signal(range(BACKLIGHT_PERIOD), init=0)
-        bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, None, [backlight], domain="fe")   # high while counter < duty
+        bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, [backlight], domain="fe")   # high while counter < duty
         m.d.fe += self.board.backlight.eq(bl_high)
         return m

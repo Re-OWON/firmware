@@ -108,10 +108,12 @@ if __name__ == "__main__":
         text = verilog.convert(cls, name="hds307s_fpga", ports=cls.ports(), emit_src=False)
     else:
         text = verilog.convert(cls, name=blk, emit_src=False)
-    # functional names: an unnamed Signal (e.g. `a, b = Signal(), Signal()`) would emit as $signal$N
-    unnamed = sorted(set(re.findall(r"\\\$signal\$\d+", text)))
+    # functional names: an unnamed Signal (e.g. `a, b = Signal(), Signal()`) is emitted as $signal, $signal$N, an unnamed
+    # memory port or other interface as $signature__<member>, with $N from the second one on
+    unnamed = sorted(set(re.findall(r"\$sig(?:nal|nature)\S*", text)))
     if unnamed:
-        sys.exit("emit %s FAILED: %d unnamed signals (%s); give them name= (fpga/tools/name_tuple_signals.py)"
+        sys.exit("emit %s FAILED: %d unnamed signals (%s); give a Signal name= (fpga/tools/name_tuple_signals.py), "
+                 "make a memory port with eg4.read_port / write_port"
                  % (blk, len(unnamed), " ".join(unnamed[:5])))
     if blk in ("top", "chip"):           # a block input that nothing drives is a constant 0 in the text
         from .port_check import undriven

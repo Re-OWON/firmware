@@ -16,7 +16,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import block_ram, carry, carry_split, keep_reg
+from .eg4 import block_ram, carry_split, keep_reg, read_port, write_port
 from .resample import Resampler, MODE_PASS, MODE_ZIP
 from .reader import TakenRecord, WordFetch
 
@@ -90,7 +90,7 @@ class Readout(wiring.Component):
         # record takes start at 0). end = the nominal end = start + length + short (STOP-DEEP D3; short = 0: the last
         # written element + 1 as before); 16 + 17 + 16 bit operands stay below 2^18, the cap mask takes the ring modulo
         end_elem = Signal(18, name="end_elem")
-        m.d.sync += end_elem.eq(carry(m, "end_elem_next", r_start + r_span, 18))   # nominal last + 1
+        m.d.sync += end_elem.eq(r_start + r_span)   # nominal last + 1
         # w_off_m1 = start - depth - 1 = start + ~depth (19-bit two's complement) as two registered carry stages (single
         # 19-bit register-register carries took 10.0-10.3 ns); w_start/w_depth load at IDLE -> TAKE (w_off_m1 settles 2
         # clocks later, before WAITACK's ack) or at a re-window. The 1 comes back as first_raw's carry-in (first_cin):
@@ -188,7 +188,7 @@ class Readout(wiring.Component):
         # record of the take: info / seg_log2 / seg_idx valid in the clock after the ack (info_due); r_* load there,
         # CALC's chain (end_elem .. first_byte, CALC_CLOCKS) starts from them
         rec.load(m, lambda i: [r_fmt.eq(i.fmt), r_short.eq(i.short), r_lane.eq(i.trig_lane),
-                               r_span.eq(carry(m, "r_span_next", i.length + i.short, ELEM_BITS + 2))])
+                               r_span.eq(i.length + i.short)])
         # claim cleared where the recorder drops it: release, the next take, arm / run_hold (its host_drop, one clock
         # later: no ack can set the claim there, the command above left WAITACK)
         with m.If(cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):
@@ -252,7 +252,7 @@ class Readout(wiring.Component):
             # FIFO: BRAM 1024 x 8, read port addressed at the next head (prefetch, docs/31 §7)
             mem = block_ram(8, FIFO_DEPTH)
             m.submodules[f"fifo{c}"] = mem
-            wp_, rp_ = mem.write_port(), mem.read_port(domain="sync")
+            wp_, rp_ = write_port(mem, f"fifo{c}_write"), read_port(mem, f"fifo{c}_read")
             wa, ra = Signal(10, name=f"fifo_wa{c}"), Signal(10, name=f"fifo_ra{c}")
             count = Signal(11, name=f"fifo_count{c}")
             counts.append(count)
@@ -268,11 +268,10 @@ class Readout(wiring.Component):
             # read address = plain mux of two registers (synthesis turns `popped ? ra + 1 : ra` into ra + popped, a
             # 10-bit LUT ripple behind the FIFO valid in front of the BRAM address)
             ra_plus1 = Signal(10, name=f"fifo_ra_plus1{c}", init=1)
-            ra_plus2 = carry(m, f"fifo_ra_plus2{c}", ra_plus1 + 1, 10)
             ra_next = Mux(popped, ra_plus1, ra)
-            # fill level: one carry() add of +1 / -1 / 0 (count + en - popped became an 11-bit LUT ripple behind pop)
+            # fill level: one add of +1 / -1 / 0 (count + en - popped is a three-operand sum, no single carry chain)
             delta = Mux(wp_.en == popped, 0, Mux(wp_.en, 1, 0x7FF))
-            count_next = carry(m, f"fifo_count_next{c}", count + delta, 11)
+            count_next = count + delta
             # space registered (unregistered, count compare -> resampler stall took 9.8 ns); one clock old, so one entry more
             # margin: count <= old count + 1 < FIFO_DEPTH - 3 still holds
             space = Signal(name=f"fifo_space{c}")
@@ -291,7 +290,7 @@ class Readout(wiring.Component):
             with m.If(restart | ~active):
                 m.d.sync += [wa.eq(0), ra.eq(0), ra_plus1.eq(1), count.eq(0), nonempty_d.eq(0), nonzero.eq(0), one.eq(0)]
             with m.Else():
-                m.d.sync += [wa.eq(wa + wp_.en), ra.eq(ra_next), ra_plus1.eq(Mux(popped, ra_plus2, ra_plus1)),
+                m.d.sync += [wa.eq(wa + wp_.en), ra.eq(ra_next), ra_plus1.eq(Mux(popped, (ra_plus1 + 1)[:10], ra_plus1)),
                              count.eq(count_next)]
                 # count_next != 0 without the count carry (pop -> count_next carry -> != 0 took 10.7 ns):
                 # a write alone makes it nonzero, a pop alone leaves count - 1, otherwise unchanged

@@ -9,7 +9,6 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry
 
 TICK_BITS = 22                                # read-back tick every 2^22 clocks (33.6 ms, chosen)
 EVENT_BITS, TICKS_BITS = 26, 27               # counter widths (FW reads the `events_*` / `ticks_*` rows as these widths)
@@ -65,15 +64,15 @@ class ChannelStats:
         p2p = Signal(9, name=n("p2p"))                  # max - min (>= 0 once max >= min)
         sum_q = Signal(signed(9), name=n("max_plus_min"))
         ordered = Signal(name=n("max_above_min"))
-        m.d.sync += [p2p.eq(carry(m, n("p2p_next"), block_max - block_min, 9)),
-                     sum_q.eq(carry(m, n("sum_next"), block_max + block_min, 9).as_signed()),
+        m.d.sync += [p2p.eq(block_max - block_min),
+                     sum_q.eq(block_max + block_min),
                      ordered.eq(block_min < block_max)]
         thr_hi, thr_lo = Signal(signed(9), name=n("thr_hi")), Signal(signed(9), name=n("thr_lo"))
         edges_ok = Signal(name=n("edges_ok"))
         mid = sum_q >> 1
         hyst = p2p[3:9]
-        m.d.sync += [thr_hi.eq(carry(m, n("thr_hi_next"), mid + hyst, 9).as_signed()),
-                     thr_lo.eq(carry(m, n("thr_lo_next"), mid - hyst, 9).as_signed()),
+        m.d.sync += [thr_hi.eq(mid + hyst),
+                     thr_lo.eq(mid - hyst),
                      edges_ok.eq((p2p >= MIN_P2P) & ordered)]
 
         # ---- Schmitt edges through the clock's samples ------------------------------------------------------------------
@@ -115,8 +114,8 @@ class ChannelStats:
         last_ticks = Signal(TICKS_BITS, name=n("last_ticks"))
         self.events_rb = Signal(EVENT_BITS, name=n("events_rb"))
         self.ticks_rb = Signal(TICKS_BITS, name=n("ticks_rb"))
-        events_next = carry(m, n("events_next"), events + n_ev, EVENT_BITS)
-        ticks_next = carry(m, n("ticks_next"), ticks + 1, TICKS_BITS)
+        ticks_next = Signal(TICKS_BITS, name=n("ticks_next"))
+        m.d.comb += ticks_next.eq(ticks + 1)
         ticks_full = ticks[TICKS_BITS - 1]
         with m.If(window_end_q & (counted | ticks_full | ~started)):
             m.d.sync += [self.events_rb.eq(events), self.ticks_rb.eq(last_ticks),
@@ -125,7 +124,7 @@ class ChannelStats:
             with m.If(~ticks_full):
                 m.d.sync += ticks.eq(ticks_next)
             with m.If(event):
-                m.d.sync += [events.eq(events_next), counted.eq(1), last_ticks.eq(ticks_next)]
+                m.d.sync += [events.eq(events + n_ev), counted.eq(1), last_ticks.eq(ticks_next)]
         with m.Elif(event):
             m.d.sync += started.eq(1)
 

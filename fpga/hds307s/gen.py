@@ -12,7 +12,7 @@ from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry, mult18, pwm
+from .eg4 import mult18, pwm
 from .cdc import handover_words, event_to
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
 
@@ -37,8 +37,7 @@ class Gen(wiring.Component):
 
         # ---- core: band PWMs and gen_off
         band_cnt = Signal(range(BAND_PWM_PERIOD), init=0)
-        band_high = pwm(m, band_cnt, BAND_PWM_PERIOD, "band_next",
-                        (st.gen_band_word, st.gen_band_ref))
+        band_high = pwm(m, band_cnt, BAND_PWM_PERIOD, (st.gen_band_word, st.gen_band_ref))
         m.d.sync += [self.pins.band_pwm[k].eq(band_high[k]) for k in range(2)]
         m.d.sync += self.pins.gen_off.eq(~st.gen_output[0])     # gen_output 1 = connected (pin 1 = off)
 
@@ -131,10 +130,11 @@ class Gen(wiring.Component):
         m.submodules.noise = noise = DomainRenamer("dac")(Noise())
         m.d.comb += noise.level.eq(mode_f.noise_lvl)
         bias_noisy = Signal(signed(16), name="bias_noisy")                  # -510 .. 16893
-        m.d.dac += bias_noisy.eq(carry(m, "bias_noisy_sum", bias + noise.noise, 16))
+        m.d.dac += bias_noisy.eq(bias + noise.noise)
         bias_used = Signal(signed(16), name="bias_used")
         m.d.comb += bias_used.eq(Mux(mode_f.noise_lvl != 0, bias_noisy, bias))
-        total = carry(m, "scaled_sum", scaled.as_signed() + bias_used, 16)  # signed, -9000..25100
+        total = Signal(16, name="scaled_sum")                               # two's complement, -9000..25100
+        m.d.comb += total.eq(scaled.as_signed() + bias_used)
         clamped = Mux(total[15], 0, Mux(total[14], 16383, total[:14]))
         dac_code = Signal(14, init=MID_SCALE)
         m.d.dac += dac_code.eq(Mux(s_gen_on & up.complete, clamped, MID_SCALE))   # no test sawtooth

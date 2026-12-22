@@ -13,7 +13,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry, carry_split, mult18
+from .eg4 import carry_split, mult18
 from .reader import TakenRecord, WordFetch
 
 Y_LIMIT = 100                                   # trace area -100..+99 rows around the centre (docs/38 y row)
@@ -92,7 +92,7 @@ class Xy(wiring.Component):
             with m.Case(CLEAR):                          # one plane bit per clock (20000 clocks << a frame)
                 m.d.comb += [self.plane.xy_we.eq(1), self.plane.xy_addr.eq(plane_addr), self.plane.xy_bit.eq(0)]
                 # end compare registered one clock ahead (plane_done pattern); load point = each CLEAR clock
-                m.d.sync += [plane_addr.eq(carry(m, "plane_next", plane_addr + 1, 16)),
+                m.d.sync += [plane_addr.eq(plane_addr + 1),
                              plane_last.eq(plane_addr == XY_PLANE - 2)]
                 with m.If(plane_last):
                     with m.If(r_draw & ~len_m1[17]):
@@ -140,7 +140,8 @@ class Xy(wiring.Component):
         # >= 512 elements later), hi_zero registered from hi
         cnt_lo, cnt_hi = Signal(9, name="cnt_lo"), Signal(9, name="cnt_hi")
         cnt_borrow, cnt_hi_zero = Signal(name="cnt_borrow"), Signal(name="cnt_hi_zero")
-        cnt_lo_next = carry(m, "cnt_lo_next", cnt_lo - 1, 10)
+        cnt_lo_next = Signal(10)                         # cnt_lo - 1, bit 9 = borrow
+        m.d.comb += cnt_lo_next.eq(cnt_lo - 1)
         with m.If(restart):
             m.d.sync += [cnt_lo.eq(len_m1[0:9]), cnt_hi.eq(len_m1[9:17]), cnt_hi_zero.eq(len_m1[9:17] == 0),
                          cnt_borrow.eq(0)]
@@ -160,15 +161,13 @@ class Xy(wiring.Component):
         # stage 0: the sample and its channel offset registered (no mux in front of the 18-bit carry)
         s0, off0 = Signal(signed(8), name="s0"), Signal(signed(16), name="off_sel")
         m.d.sync += [s0.eq(Array(sb)[si[0:2]].as_signed()), off0.eq(Mux(si[0], off[1], off[0]))]
-        s_off = carry(m, "s_off", s0 + off0, 18)
         s_off_q = Signal(signed(18), name="s_off_q")
-        m.d.sync += s_off_q.eq(s_off.as_signed())
+        m.d.sync += s_off_q.eq(s0 + off0)
         p = mult18(m, "y_mult", s_off_q, Cat(Mux(sel[1], scale[1], scale[0]), Const(0, 2)), signed=True)
         p_shift = Signal(signed(20), name="p_shift")
         m.d.sync += p_shift.eq(p.as_signed()[10:30])
-        y_sum = carry(m, "y_sum", p_shift + Mux(sel[4], pos[1], pos[0]), 21)
         y_sum_q = Signal(signed(21), name="y_sum_q")
-        m.d.sync += y_sum_q.eq(y_sum.as_signed())
+        m.d.sync += y_sum_q.eq(p_shift + Mux(sel[4], pos[1], pos[0]))
         y, y_clip = Signal(signed(8), name="y"), Signal(name="y_clip")   # y_clip: outside -Y_LIMIT..Y_TOP -> no dot (as stock)
         m.d.sync += [y.eq(y_sum_q[0:8]), y_clip.eq((y_sum_q > Y_TOP) | (y_sum_q < -Y_LIMIT))]
         y_valid, y_ch = v[-1], sel[-1]
@@ -183,8 +182,8 @@ class Xy(wiring.Component):
         with m.If(y_valid & y_ch):
             m.d.sync += [xy_row.eq(XY_ROW0 - y), xy_c1.eq(xy_col)]
         xy_a, xy_b = Signal(16, name="xy_a"), Signal(16, name="xy_b")
-        m.d.sync += [xy_a.eq(carry(m, "xy_r96", (xy_row << 6) + (xy_row << 5), 16)),
-                     xy_b.eq(carry(m, "xy_r4c", (xy_row << 2) + xy_c1[1:8], 16))]
-        m.d.sync += dot_addr.eq(carry(m, "xy_dot_addr", xy_a + xy_b, 16))
+        m.d.sync += [xy_a.eq((xy_row << 6) + (xy_row << 5)),
+                     xy_b.eq((xy_row << 2) + xy_c1[1:8])]
+        m.d.sync += dot_addr.eq(xy_a + xy_b)
         m.d.comb += dot_we.eq(xy_d[2])
         return m

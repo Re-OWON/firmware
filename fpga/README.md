@@ -11,8 +11,8 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | `fpga/hds307s/eg4_async.v` | the one hand-written Verilog cell (`eg4_latch`, the multiboot write latch); appended to the emitted chip |
 | `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
-| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); ignored by git |
-| `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (emit refuses unnamed signals) |
+| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, produced on the build host |
+| `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`) |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
 `docs/30`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`).
@@ -65,7 +65,7 @@ pad domains, `clocks.py` the clock of the phase stepper, `testbank.py` the clock
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, multiboot latch, PLL0 phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
 | `testbank.py`, `probe.py` | unit test bank (on-device self-tests read over the bus), pull probe of unused balls | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
-| `eg4.py` | EG4 helpers: `carry` (carry-chain adder), `carry_split`, `block_ram`, `lut_ram`, `mult18`, `keep_reg` | - | - |
+| `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
 | `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
 
 ## Register table

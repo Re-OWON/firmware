@@ -16,7 +16,7 @@ from amaranth.lib.wiring import In, Out
 from . import regmap_v3
 from .iface import *
 from .cdc import handover_words
-from .eg4 import block_ram, lut_ram
+from .eg4 import block_ram, lut_ram, read_port, write_port
 
 REF_SLOTS, REF_COLS = 4, 300                    # ref_ptr = slot x 300 + column, 0..1199
 
@@ -153,12 +153,12 @@ class Compose(wiring.Component):
             colour_index.eq(ws.addr[:4] + PALETTE),
             colour_rgb.eq(ws.data),
         ]
-        colour_w = self.colours.write_port(domain="sync")
+        colour_w = write_port(self.colours, "palette_write")
         m.d.comb += [colour_w.en.eq(colour_we), colour_w.addr.eq(colour_index), colour_w.data.eq(colour_rgb)]
 
         # overlay: one overlay_data word = 4 pixels, pixel 4w + k = nibble k, written on 4 clocks; overlay_ptr = word
         # address 0..19199 of the next word, then + 1 (19199 -> 0)
-        ovl_w = self.overlay.write_port(domain="sync")
+        ovl_w = write_port(self.overlay, "overlay_write")
         ovl_addr = Signal(range(PIXELS))
         ovl_word = Signal(16)
         ovl_nibble = Signal(2)
@@ -205,7 +205,7 @@ class Compose(wiring.Component):
         span_data_q = Signal(16)
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
-            wp = mem.write_port(domain="sync")
+            wp = write_port(mem, f"span{lane + 1}_write")
             m.d.comb += [wp.en.eq(span_we_q & (span_lane_q == lane)), wp.addr.eq(Cat(span_col_q, ~front_core)),
                          wp.data.eq(span_data_q)]
         # swap request (0x6A): pending until the lcd took it at a frame start; a request while pending is ignored;
@@ -221,7 +221,7 @@ class Compose(wiring.Component):
         xy_addr_q = Signal(range(XY_PLANE))
         xy_bit_q = Signal()
         m.d.sync += [xy_we_q.eq(self.xy_plane.xy_we), xy_addr_q.eq(self.xy_plane.xy_addr), xy_bit_q.eq(self.xy_plane.xy_bit)]
-        xy_w = self.xy_bits.write_port(domain="sync")
+        xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
         # REF upload: ref_ptr = slot x 300 + column (0..1199), then + 1 per ref_data word (1199 -> 0). The pointer is split in
@@ -247,7 +247,7 @@ class Compose(wiring.Component):
             with m.Else():
                 m.d.sync += ref_col.eq(ref_col + 1)
         for n, mem in enumerate(self.refs):
-            wp = mem.write_port(domain="sync")
+            wp = write_port(mem, f"ref{n}_write")
             m.d.comb += [wp.en.eq(ref_write & (ref_slot == n)), wp.addr.eq(ref_col), wp.data.eq(ws.data)]
 
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream; wraps by data words never set it. The
@@ -365,7 +365,7 @@ class Compose(wiring.Component):
                      in_plot.eq(within(col, (PLOT_COL0, PLOT_COL0 + PLOT_COLS - 1)) & within(row, PLOT_ROWS))]
 
         # overlay
-        overlay_r = self.overlay.read_port(domain="lcd", transparent_for=())
+        overlay_r = read_port(self.overlay, "overlay_read", domain="lcd")
         m.d.comb += overlay_r.addr.eq(self.pixel_next)
 
         # live spans: bottom <= y <= top, y = +up from the centre row
@@ -373,7 +373,7 @@ class Compose(wiring.Component):
         m.d.comb += trace_y.eq(CENTRE_ROW - row)
         span_hit = Signal(len(self.spans))
         for lane, mem in enumerate(self.spans):
-            rp = mem.read_port(domain="lcd", transparent_for=())
+            rp = read_port(mem, f"span{lane + 1}_read", domain="lcd")
             bottom, top = rp.data[0:8].as_signed(), rp.data[8:16].as_signed()
             m.d.comb += [rp.addr.eq(Cat(plot_col_next, self.front)),
                          span_hit[lane].eq(in_plot & (bottom <= trace_y) & (trace_y <= top))]
@@ -384,7 +384,7 @@ class Compose(wiring.Component):
         m.d.comb += ref_y.eq(Cat(trace_y[0:7], ~trace_y[7]))
         ref_hit = Signal(REF_SLOTS)
         for n, mem in enumerate(self.refs):
-            rp = mem.read_port(domain="lcd", transparent_for=())
+            rp = read_port(mem, f"ref{n}_read", domain="lcd")
             bottom, top = rp.data[0:8], rp.data[8:16]
             shown = settings["ref_show"][n] & (settings["ref_first_%d" % n] <= plot_col) & (plot_col <= settings["ref_last_%d" % n])
             m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & shown & (bottom <= ref_y) & (ref_y <= top))]
@@ -392,7 +392,7 @@ class Compose(wiring.Component):
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()
         m.submodules += FFSynchronizer(self.xy_plane.xy, xy_on, o_domain="lcd")
-        xy_r = self.xy_bits.read_port(domain="lcd", transparent_for=())
+        xy_r = read_port(self.xy_bits, "xy_read", domain="lcd")
         xy_row_addr = Signal(range(XY_PLANE + 1))
         xy_addr = Signal(range(XY_PLANE + 1))
         xy_addr_next = Signal(range(XY_PLANE + 1))
@@ -429,7 +429,7 @@ class Compose(wiring.Component):
         shown_index = Signal(5)
         m.d.comb += shown_index.eq(Mux(~de, KEY, Mux(bar != KEY, bar, picture)))      # black outside the picture
 
-        colour_r = self.colours.read_port(domain="comb")
+        colour_r = read_port(self.colours, "lcd_colour_read", domain="comb")
         m.d.comb += colour_r.addr.eq(shown_index)
         m.d.lcd += [
             self.lcd.rgb.eq(colour_r.data),
@@ -477,10 +477,10 @@ class Compose(wiring.Component):
             m.d.sync += rd_ptr.eq(0)
         with m.Elif(self.shot.pop):
             m.d.sync += rd_ptr.eq(rd_ptr + 1)
-        reads = [mem.read_port(domain="sync", transparent_for=()) for mem in banks]
+        reads = [read_port(mem, f"shot{k}_read") for k, mem in enumerate(banks)]
         m.d.comb += [rp.addr.eq(rd_ptr[:10]) for rp in reads]
         m.d.sync += [rd_bank.eq(rd_ptr[10]), rd_index.eq(Mux(rd_bank, reads[1].data, reads[0].data))]
-        colour_r = self.colours.read_port(domain="comb")
+        colour_r = read_port(self.colours, "shot_colour_read", domain="comb")
         m.d.comb += [colour_r.addr.eq(rd_index), self.shot.data.eq(colour_r.data)]
 
         # lcd: capture from the start pixel on, over picture pixels only
@@ -489,7 +489,7 @@ class Compose(wiring.Component):
         write = Signal(name="shot_write")
         m.d.comb += write.eq(self.de & (capturing | (req_lcd != ack) & (self.pixel == start)))
         for k, mem in enumerate(banks):
-            wp = mem.write_port(domain="lcd")
+            wp = write_port(mem, f"shot{k}_write", domain="lcd")
             m.d.comb += [wp.en.eq(write & (count[10] == k)), wp.addr.eq(count[:10]), wp.data.eq(picture)]
         with m.If(write & (count == SHOT_WORDS - 1)):
             m.d.lcd += [capturing.eq(0), count.eq(0), ack.eq(req_lcd)]
