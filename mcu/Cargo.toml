@@ -4,7 +4,7 @@
 resolver = "2"
 members = ["app", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "ui", "usbd", "usbtmc"]
 
-# SB-C5: usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
+# usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
 # diff vs upstream = capacity 16 -> 1 (device.rs Config + the language-id buffer 32 -> 2 B, device_builder.rs docs).
 [patch.crates-io]
 usb-device = { path = "vendor/usb-device" }
@@ -38,8 +38,8 @@ opt-level = "z"
 [profile.release.package.ui]
 opt-level = "z"
 [profile.release.package.hds307s-fw]
-# FB2-FW-OPTZ: "z" (FS2-FWS had "s": at z the hot path Shadow::poll<FifoIo> ran minsize, no inlining + outliner, the FFT
-# rate cause R1). Each fn instantiated in fw takes fw's level, so the per-sample / per-step path carries
+# "z" (the level was "s" before: at z the hot path Shadow::poll<FifoIo> ran minsize, no inlining + outliner, a cause of the
+# low FFT rate). Each fn instantiated in fw takes fw's level, so the per-sample / per-step path carries
 # #[optimize(speed)] at its definition: fpgamap Shadow::poll, pops::pop_burst / pop_lane / pop_math / pop_pairs /
 # feed_timing, spans::display_lane_at / display_math_piece / display_math_interp, scope_core meas_stream Timing::add_pairs,
 # fw pass_shadow (step loop) and pass_power (loop timing; app::diag must-inline helpers, hot_calls.py --inline).

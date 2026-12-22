@@ -497,7 +497,7 @@ pub enum ShadowCmd {
     /// `SHADOW SPREAD [<us>]` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
     ///     4500; with a value 3000..=99999 it sets it, without it reads it)
     ShadowSpread(Option<u32>),
-    /// `SHADOW CHAIN [0|1]` -> `SHADOW CHAIN <0|1>` (FFTRATE-CHAIN A/B switch: 1 = a plan FFT compute step chains one
+    /// `SHADOW CHAIN [0|1]` -> `SHADOW CHAIN <0|1>` (A/B switch: 1 = a plan FFT compute step chains one
     ///     further one in its pass when it fits, app::shadow_loop::compute_again, default; 0 = one per pass; without
     ///     a value it reads it)
     ShadowChain(Option<bool>),
@@ -546,7 +546,7 @@ pub enum RecordCmd {
     ///     take per query: R = full depth from the record start, D = the display window; vectors for host tests);
     ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll> <take_len> <take_short>` (the
     ///     record take's written samples [lo, hi) of 0..depth, `start::Partial::samples`; a deep record cut by a stop
-    ///     request holds stale store bytes outside them, NI10-DEEP64)
+    ///     request holds stale store bytes outside them)
     RecordDump { lane: u8, what: Dump },
 }
 

@@ -116,7 +116,7 @@ fn put_value(t: &mut Text24, v: Option<Value>, probe: u16, ascii: bool) {
 mod amp_tests {
     use super::*;
 
-    /// MEAS-DUTY: Duty 250 / 1000 reads "25.0%" (percent, one decimal), also in the ASCII look.
+    /// Duty 250 / 1000 reads "25.0%" (percent, one decimal), also in the ASCII look.
     #[test]
     fn duty_reads_in_percent() {
         for ascii in [false, true] {

@@ -30,7 +30,7 @@ MEMORY
   PRESERVED : ORIGIN = 0x2000FF00, LENGTH = 0xF0
 }
 
-/* Stack BELOW the statics (STACK-BELOW-STATICS, flip-link layout): RAM = [guard | stack | .data .bss .uninit], the
+/* Stack BELOW the statics (flip-link layout): RAM = [guard | stack | .data .bss .uninit], the
    statics end at the top of RAM (0x2000FF00 minus < __stack_align bytes). The stack grows down from _stack_start (=
    start of the statics) towards _stack_end = the RAM base; mcu/fw/src/stack_guard.rs puts the MPU no-access guard
    (_stack_guard_size, power of two >= 32) at the RAM base, so its base is aligned to any size by construction and no RAM
@@ -51,10 +51,10 @@ SECTIONS
   } > RAM
 } INSERT BEFORE .data;
 __stack_align = MAX(8, MAX(ALIGNOF(.data), MAX(ALIGNOF(.bss), ALIGNOF(.uninit))));
-ASSERT(_stack_end == ORIGIN(RAM), "STACK-BELOW-STATICS: the stack (and its guard) must start at the RAM base");
+ASSERT(_stack_end == ORIGIN(RAM), "stack below the statics: the stack (and its guard) must start at the RAM base");
 ASSERT(_stack_guard_size >= 32 && (_stack_guard_size & (_stack_guard_size - 1)) == 0,
-       "STACK-BELOW-STATICS: the MPU guard size must be a power of two >= 32");
-ASSERT(_stack_start >= _stack_end + _stack_guard_size, "STACK-BELOW-STATICS: no stack above the guard");
+       "stack below the statics: the MPU guard size must be a power of two >= 32");
+ASSERT(_stack_start >= _stack_end + _stack_guard_size, "stack below the statics: no stack above the guard");
 
 SECTIONS
 {
@@ -72,7 +72,7 @@ SECTIONS
 {
   .text_fmt_slow : ALIGN(4)
   {
-    /* FB2-LINKCOLD: anonymous literals / switch tables / outlined code, generated per link by toolchain/flash/link_cold.py. Rule: moves unless a referrer lies in the hot zone, the vector table or .data; unlisted .text does not keep it hot */
+    /* Cold link list: anonymous literals / switch tables / outlined code, generated per link by toolchain/flash/link_cold.py. Rule: moves unless a referrer lies in the hot zone, the vector table or .data; unlisted .text does not keep it hot */
     INCLUDE cold_auto.x
     *(.text.*4core3fmt*);
     /* cold ui/fpgamap/app modules (SCPI tree, GEN and DMM screens, GEN arb, CSV export), see stack_frames.sh cold list; of
@@ -86,27 +86,27 @@ SECTIONS
     /* fast-flash margin: ui::screen::draw_dmm (the DMM page view, mode change away
        from the scope screen, same rule as draw_gen; hot_calls.py ALLOW names it) */
     *(.text.*2ui6screen8draw_dmm*);
-    /* S7 M5 / M6 (fast-flash margin): the FFT peak table (scope_core::fft_peaks::build, ui::screen::fft_table: run only with the
+    /* Fast-flash margin: the FFT peak table (scope_core::fft_peaks::build, ui::screen::fft_table: run only with the
        Peaks item On, once per FFT screen update) and the DMM Min / Max / Average statistics (dmm::stats: DMM mode only) */
     *(.text.*10scope_core9fft_peaks* .text.*2ui6screen9fft_table* .text.*3dmm5stats*);
     /* the label side of the peak table, each runs only with the Peaks item On (the hot passes call `fft_label_table` /
        `draw_table` only when `fft_table` built a table): ui::screen::fft_label_table and fft_label::draw_table (FftLabel::with_table
        and the table row / THD text writers inline into these two; their `FftLabel::line1` title call stays the hot symbol) */
     *(.text.*2ui6screen15fft_label_table* .text.*2ui9fft_label10draw_table*);
-    /* UI-FRESH A2: the fresh DMM value face (FACE_XL, ~2.2 KB): its only user is the DMM page (ui::dmm_screen, cold above),
+    /* The fresh-look DMM value face (FACE_XL, ~2.2 KB): its only user is the DMM page (ui::dmm_screen, cold above),
        drawn on a mode change away from the scope screen, never per scope pass */
     *(.rodata.*2ui11face_tables12FACE_XL_BITS* .rodata.*2ui11face_tables14FACE_XL_GLYPHS*);
     /* GEN arb sample math: scope_core::wave_math (sin / cos / Bessel J1, Y1) and the libm expf / logf (+ scalbnf, their
        only user; no powf anywhere: its sqrtf would pull the software sqrt) are called only from scope_core::gen Sampler::at (the arb table build of a GEN arb change, cold module above) */
     *(.text.*10scope_core9wave_math* .text.*4libm4math4expf* .text.*4libm4math4logf*);
-    /* S7 M1 (Gain / Phase / Delay, Bode): the bin math (scope_core::tone gain_mdb / phase_mdeg / delay_ps / pair; the per-pop Acc
+    /* Gain / Phase / Delay, Bode: the bin math (scope_core::tone gain_mdb / phase_mdeg / delay_ps / pair; the per-pop Acc
        stays hot), measure::pair_value (once per readout refresh), bode::freq_uhz (once per sweep point), shadow::pops::tone_cfg
        (once per lane and take: tone::Cfg::of), the libm atanf they pull, and App::bode_tick_cold (the body behind
        App::bode_tick's hot idle check) */
     *(.text.*10scope_core4tone10phase_mdeg* .text.*10scope_core4tone4pair*
       .text.*10scope_core7measure10pair_value* .text.*10scope_core4bode8freq_uhz* .text.*7fpgamap6shadow4pops8tone_cfg*
       .text.*4toneNt*3Acc6finish* .text.*2ui4menu5state*10field_step* .text.*4libm4math5atanf* .text.*3app4bode*14bode_tick_cold*);
-    /* SCPI-MENU-CHOICES: UserSettings::choices_of (menu values -> MenuChoices, Math coercion); callers App::new (boot),
+    /* UserSettings::choices_of (menu values -> MenuChoices, Math coercion); callers App::new (boot),
        controls::menu_choices and the SCPI set_menu are all cold, so the outlined body stays out of the hot zone */
     *(.text.*10scope_core4user*12UserSettings10choices_of*);
     /* scope_core::gen_settings accessors of the GEN page / SCPI / key path (callers: draw_gen, AppPorts GEN setters, scpi_tree gen,
@@ -136,7 +136,7 @@ SECTIONS
       .text.*_3app8controls*menu_choices* .text.*_3app8controls*trigger_center*);
     /* cold fns of the hot crates (menu / note / dump / selfcal / refwave paths, once per key press or file action, not per pass).
        Symbol-specific like the controls fns above: the module stays in the hot block below (this statement is textually first).
-       These fns carried `.text.slow.<name>` attributes until ARCH-REVIEW-2 W19b (no statement here names `.text.slow*`: the attribute only dodged the hot globs and placed nothing in the cold zone). */
+       These fns carried `.text.slow.<name>` attributes until an architecture review (no statement here names `.text.slow*`: the attribute only dodged the hot globs and placed nothing in the cold zone). */
     /* app::flashwin */
     *(.text.*_3app8flashwin*3crc* .text.*_3app8flashwin*5erase* .text.*_3app8flashwin*17power_off_blocked* .text.*_3app8flashwin*7program*);
     /* fpgamap::glass */
@@ -146,21 +146,21 @@ SECTIONS
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
     *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
       .text.*_7fpgamap6shadow*12compare_bufs*);
-    /* fpgamap::start::ScreenWait start / abort (FAST-GROW-FWDEC): once per SCPI CHn? query / device clear (pass::usb_io);
-       its per-pass poll stays hot. Were cold by default placement in fw::instrument until W2B-11 moved them (+344 B fast) */
+    /* fpgamap::start::ScreenWait start / abort: once per SCPI CHn? query / device clear (pass::usb_io);
+       its per-pass poll stays hot. Were cold by default placement in fw::instrument until they were moved here (+344 B fast) */
     *(.text.*_7fpgamap5start*10ScreenWait5start* .text.*_7fpgamap5start*10ScreenWait5abort*);
     /* fpgamap::spi1bus */
     *(.text.*_7fpgamap7spi1bus*5quiet*);
-    /* fpgamap::phase (FF-MARGIN 12-13): the acquisition-start clock-phase calibration (Choice traced / establish, take, centre,
+    /* fpgamap::phase (fast-flash margin): the acquisition-start clock-phase calibration (Choice traced / establish, take, centre,
        scan_offsets, the fw ClockScanHost trait impl). Caller chains: App::start_shown in app::acquisition (slow flash) <- pass_tasks; the console PHASE n / PHASE?
        (console_cmd/selfcal.rs, cold); never reached from screen::draw / Sweep::step / Shadow::poll (hot_calls.py walk + ELF caller check) */
     *(.text.*7fpgamap5phase*);
-    /* app::controls apply_menu (FF-MARGIN): one menu value applied per key / recall / SCPI / console call; every caller is a slow-flash fn */
+    /* app::controls apply_menu (fast-flash margin): one menu value applied per key / recall / SCPI / console call; every caller is a slow-flash fn */
     *(.text.*_3app8controls*10apply_menu*);
-    /* scope_core::decode_menu DecodeItem::put and UserSettings::set_decode (DECODE-SCPI-SET): their callers are the menu's field_step (one key press) and the
+    /* scope_core::decode_menu DecodeItem::put and UserSettings::set_decode (SCPI decode settings): their callers are the menu's field_step (one key press) and the
        three :DECode SCPI setters, all slow-flash fns; called from three places it is no longer inlined, and stayed 276 B in the hot zone */
     *(.text.*10scope_core11decode_menu*10DecodeItem3put* .text.*10scope_core4user*12UserSettings10set_decode*);
-    /* app::controls fft_math_guard (S7-M0 fast-flash margin): one key press (Math off / FFT source), caller is app::command key handling */
+    /* app::controls fft_math_guard (fast-flash margin): one key press (Math off / FFT source), caller is app::command key handling */
     *(.text.*_3app8controls*14fft_math_guard*);
     /* usb_device UsbDevice::get_descriptor: no glob while the fw crate is at opt-level "z" (the glob returns when fw is back
        at opt-level s): its one caller UsbDevice::poll (instantiated in fw, minsize) inlines it, a glob would match no symbol */
@@ -192,7 +192,7 @@ SECTIONS
     /* the per-press bodies below keys_press_run, each runs once per accepted key press or menu action, never every pass:
        key_press (panel + console key), file_act (Save -> File / Shot), setting_act (Save -> Setting / Call / Default / Factory) */
     *(.text.*4pass4keys9key_press* .text.*4pass4keys8file_act* .text.*4pass4keys11setting_act*);
-    /* the four S7 M10 bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
+    /* the four bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
        decode_nec / decode_modbus, and decode_edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
        (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode_job only while that protocol is selected; the five
        older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler / threshold code in decode_uart stays hot.
@@ -208,7 +208,7 @@ SECTIONS
     *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_menu8label_s7*
       .text.*_10scope_core11decode_menu13entry_text_s7*);
     *(.rodata.*2ui4menu4defs*S7_DEC_*);
-    /* UART-BAUD-SIZE: the Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
+    /* The Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
     /* the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
        drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode_table (time / CSV / cursor), the job's list and page
@@ -218,15 +218,15 @@ SECTIONS
       .text.*4pass4keys8list_act* .text.*3app7command*9list_jump*);
     *(.rodata.*2ui10event_list* .rodata.*10scope_core12decode_table*);
     /* generic fns (mangled _RINv..., instantiated in fw): formerly .text.slow attributes; the per-module patterns above
-       were generated from the non-generic symbols and missed them (W19b review) */
+       were generated from the non-generic symbols and missed them */
     *(.text.*_7fpgamap5glass7display15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
       .text.*_7fpgamap6window15restore_display* .text.*_7fpgamap6window11screen_take*
       .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*
       .text.*_7fpgamap6shadow4pops17capture_run_means*);
-    /* scope_core::meas_stream Timing::add_pairs is HOT (FFT-RATE-REFRESH-2; no pattern here): the per-pop loop of every
+    /* scope_core::meas_stream Timing::add_pairs is HOT (no pattern here): the per-pop loop of every
        PEAK Timing measure (8192 pops per lane and run). In the cold list it ran from slow flash at 0x08068e78, 170 B:
        tag 9 = 1.5-2.1 us per pop in PEAK (24 ms of a 42 ms run) */
-    /* scope_core::meas_stream Fit::rel_wide (FFT-RATE-REFRESH-2 part B): the i128 line-fit crossing of an edge whose fit
+    /* scope_core::meas_stream Fit::rel_wide: the i128 line-fit crossing of an edge whose fit
        episode is too long for the i64 form (Fit::small: >= 512 steps, a slow slope: <= 16 such edges per 8192-step
        record); the short-episode i64 form stays hot in Timing::close */
     *(.text.*10scope_core11meas_stream*3Fit8rel_wide*);
@@ -235,7 +235,7 @@ SECTIONS
     /* scope_core::fft */
     *(.text.*_10scope_core3fft*11with_option*);   /* option_of: hot (screen::draw) */
     /* scope_core::fft_mcu */
-    /* fft_mcu Run::peak_dbfs: hot (Shadow::fft_peak per pass while an FFT run is done, PASS-DRAW-SLOW) */
+    /* fft_mcu Run::peak_dbfs: hot (Shadow::fft_peak per pass while an FFT run is done) */
     /* scope_core::focus */
     *(.text.*_10scope_core5focus*5after*);
     /* scope_core::measure */
@@ -244,11 +244,11 @@ SECTIONS
     *(.text.*_10scope_core7selfcal*4step*);
     /* ui::cursor */
     *(.text.*_2ui6cursor*6centre*);
-    /* ui::cursor Cursors::key_repeat (S7-M0 fast-flash margin): one cursor key step per press, called only from app::command key handling */
+    /* ui::cursor Cursors::key_repeat (fast-flash margin): one cursor key step per press, called only from app::command key handling */
     *(.text.*_2ui6cursor*10key_repeat*);
     /* ui::menu */
     *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel*
-      .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*9value_max* .text.*_2ui4menu*10field_step*);   /* FF-MARGIN: Menu::key (one key press), load_values + value_max::walk (recall / boot / SCPI apply); S7-M0: Menu::field_step (one value step, called from Menu::key paths only) */
+      .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*9value_max* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values + value_max::walk (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
     *(.text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*8no_drive* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
     /* scope_core::decode_menu */
@@ -264,11 +264,11 @@ SECTIONS
        pass) */
     /* cold fw pass modules: console command dispatch, SCPI snapshot / apply */
     *(.text.*11console_cmd* .text.*7console5reply* .text.*4pass9scpi_link*);
-    /* FAST-DMMUI-LIT: the console grammar's command / error literals (console crate `lit!`: one named static per literal,
+    /* The console grammar's command / error literals (console crate `lit!`: one named static per literal,
        .rodata.<path> sections; console::args SELFCAL_CELLS, the keyword table console::parse::table::GRAMMAR). A plain literal is anonymous rodata
        (.rodata..Lanon.<hash>.N, no module in its name under fat LTO) and so matched the hot `.rodata.*` glob below:
-       DMMUI? (C10-DMM-STATE-OBS) cost the hot zone 24 B. Parsing runs once per received console line, never per pass.
-       CONSOLE-LIT-REST: the fixed-text replies too (`reply_lit(lit!(..))` in console::reply::* and fw console_cmd). */
+       DMMUI? cost the hot zone 24 B. Parsing runs once per received console line, never per pass.
+       The fixed-text replies too (`reply_lit(lit!(..))` in console::reply::* and fw console_cmd). */
     *(.rodata.*_7console5parse* .rodata.*_7console4args* .rodata.*_7console5reply* .rodata.*11console_cmd*);
     /* the SCPI engine's message run (scpi crate Scpi<I>::run, generic over the instrument: the instance is emitted in the fw crate) */
     *(.text.*_4scpi*4Scpi*3run*);

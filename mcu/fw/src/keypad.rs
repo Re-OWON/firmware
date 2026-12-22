@@ -138,7 +138,7 @@ impl Keypad {
 
     /// Order inside each phase: release/raise drivers before turning the opposite lines into outputs (no line pair is
     /// driven low against a pull-up input of the same key for longer than the phase).
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn configure(&mut self, phase: Phase, gpioc: &PortC, gpioe: &PortE) {
         match phase {
             Phase::Direct => {

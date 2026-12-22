@@ -17,7 +17,7 @@ fpga-model = { path = "../fpga-model" }
 scope-core = { path = "../scope-core", features = ["test-support"] }
 
 [features]
-# UI-FRESH: `glass::UI_PALETTE` (boot palette write + code colours) = the stock palette; default = Carbon. Set via ui/ui-stock.
+# `glass::UI_PALETTE` (boot palette write + code colours) = the stock palette; default = Carbon. Set via ui/ui-stock.
 ui-stock = []
 # spans::upload's test model of the FPGA span port (span_port.rs, a fpga-model behaviour); enabled by the ui
 # dev-dependency, never in the fw (the fw build has no fpga-model)

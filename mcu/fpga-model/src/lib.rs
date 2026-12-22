@@ -5,7 +5,7 @@
 //! 1. checks it against the row's kind from the generated table (`regs::ROW_KIND`, built from regmap_v3 by
 //!    regs/build.rs): a write to a read / FIFO row (other than a `regs::KEYED_WRITES` key), a read of a settings /
 //!    strobe / pointer / stream row, or any access to an address without a row panics with the row's address, name
-//!    and kind (R3). On the FPGA such a read returns 0 and such a write is lost, so it is a program bug;
+//!    and kind. On the FPGA such a read returns 0 and such a write is lost, so it is a program bug;
 //! 2. logs it (`log`: `('w' | 'r', row, value)`, the value written or the value the read returned) and keeps the last
 //!    value written to every row (`written`: what the FPGA holds, the "readback" a behaviour may use);
 //! 3. hands it to the test's `Behaviour`: the scenario's FPGA (STATUS bits, FIFO lane words, fixed ID rows, a
@@ -281,14 +281,14 @@ mod tests {
     use super::*;
     use regs::addr;
 
-    /// R3 a write to a read row fails, naming the row and its kind.
+    /// A write to a read row fails, naming the row and its kind.
     #[test]
     #[should_panic(expected = "write 0x0001 to 0x0E status: a Read row takes no write")]
     fn write_to_a_read_row_fails() {
         RegFile::default().write_raw(addr::STATUS, 1);
     }
 
-    /// R3 a read of a strobe fails, naming the row and its kind.
+    /// A read of a strobe fails, naming the row and its kind.
     #[test]
     #[should_panic(expected = "read of 0x10 cmd_arm: a Strobe row is write-only")]
     fn read_of_a_strobe_fails() {

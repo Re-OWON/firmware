@@ -55,7 +55,7 @@ impl<B: Bus> Bus for FifoIo<'_, B> {
 impl<B: Bus> Burst for FifoIo<'_, B> {
     type Error = DmaError;
     #[inline(always)]
-    #[cfg_attr(target_os = "none", optimize(speed))] // FS2: hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
     fn read_while<R>(&mut self, fifo: fpgamap::regs::Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, DmaError> {
         self.dma.read_while(self.fpga, fifo.dma_source(), buf, |_, _| during())
     }

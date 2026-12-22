@@ -127,7 +127,7 @@ fn top_strip(f: &mut Frame, v: &MainView) {
         Pill::Wait => outlined_pill(f, STATE_PILL.0, STATE_PILL.1, ORANGE, v.mode),
         Pill::Stop => pill(f, STATE_PILL.0, STATE_PILL.1, RED, v.mode, WHITE),
     }
-    // record length at x 98, or 3 px after a wider rate text ("5.00MSa/s" ends at 98: STRIP-RATE-GAP)
+    // record length at x 98, or 3 px after a wider rate text ("5.00MSa/s" ends at 98)
     let rate_end = 46 + face::text(f, T2.s, v.sample_rate, 46, STRIP_BASE, GREY2);
     face::text(f, T2.s, v.record_len, (rate_end + 3).max(98), STRIP_BASE, GREY1);
     // memory bar: record line, end caps, shown window, trigger tick

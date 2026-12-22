@@ -812,7 +812,7 @@ impl Menu {
 
     /// A key while the Type list popup is open (UI design 3.3.3): Up / Down move the highlight, the list's F key checks
     /// the highlighted type and moves to the next one, Return closes the popup only; any other key closes it and acts
-    /// (None: the caller handles the key as without a popup). The first check sets Measure On (U21); a 7th check is
+    /// (None: the caller handles the key as without a popup). The first check sets Measure On; a 7th check is
     /// refused with the "Max 6" note.
     #[inline(never)]
     fn list_key(&mut self, u: &mut UserSettings, key: Key, def: &'static MenuDef, page: u8) -> Option<Event> {

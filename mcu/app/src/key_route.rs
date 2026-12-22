@@ -147,7 +147,7 @@ impl App {
     }
 }
 
-/// A scope key (CH1/2, HOR, Cursor) on the DMM / GEN screen: the note line says so (design U49). The screens
+/// A scope key (CH1/2, HOR, Cursor) on the DMM / GEN screen: the note line says so. The screens
 /// answer Redraw for these keys (ui::note::scope_key_refused).
 #[inline(never)]
 pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {

@@ -1,4 +1,4 @@
-//! The frequency-response sweep in the app (S7 M1; plan fpgamap::bode): Go (the menu sets
+//! The frequency-response sweep in the app (plan fpgamap::bode): Go (the menu sets
 //! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
 //! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
 //! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its

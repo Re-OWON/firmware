@@ -525,7 +525,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
-/// I2C-ARB: in Serial the level reference (DC position / AC mean), the Center source and the SCPI level channel are the
+/// In Serial the level reference (DC position / AC mean), the Center source and the SCPI level channel are the
 /// engine's lane (I2C: CH2 by default), not the edge Source item.
 #[test]
 fn serial_level_reference_is_the_engine_lane() {

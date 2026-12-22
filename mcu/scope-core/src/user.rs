@@ -701,7 +701,7 @@ mod probe_tests {
 mod measure_mask_tests {
     use super::*;
 
-    /// M1-PAIR-MASK: the mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only the 12 single kinds.
+    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only the 12 single kinds.
     #[test]
     fn set_measures_keeps_the_pair_type_bits() {
         assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (16, 12));

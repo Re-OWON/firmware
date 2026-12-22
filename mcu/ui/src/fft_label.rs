@@ -597,7 +597,7 @@ mod tests {
         }
     }
 
-    /// FFT-DBV: a 1 Vpp sine (0.5 V amplitude = 12.5 codes at 1 V/div, 25 codes at 500 mV/div) through the fw's view run,
+    /// A 1 Vpp sine (0.5 V amplitude = 12.5 codes at 1 V/div, 25 codes at 500 mV/div) through the fw's view run,
     /// Flat top: the dBV label / `FFT?` level is -9.0 +-0.5 dBV at both V/div; probe 10X reads +20 dB; the table rows take
     /// the same offset; dBFS and Linear keep the dBFS level.
     #[test]

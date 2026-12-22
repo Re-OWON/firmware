@@ -516,7 +516,7 @@ impl GenUi {
     }
 
     /// Up on the Amplitude field refused by the limit by the last key: (largest amplitude in mV, the load in Ohm; None
-    /// = High Z). Design U42; the other fields' limits have no note text yet.
+    /// = High Z). The other fields' limits have no note text yet.
     pub fn limit_refused(&self, s: &GenSettings) -> Option<(i64, Option<u16>)> {
         self.limit_refused.map(|mv| (mv, s.load_ohm()))
     }
@@ -740,7 +740,7 @@ impl GenUi {
                 s.on = !s.on;
                 GenEvent::Output(s.on)
             }
-            // scope keys: the fw shows the note line text (UX U49)
+            // scope keys: the fw shows the note line text
             k if crate::note::scope_key_refused(k) => GenEvent::Redraw,
             _ => GenEvent::Ignored,
         }

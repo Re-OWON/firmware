@@ -256,7 +256,7 @@ pub struct App {
     /// `restart_with` kept a changed user Setup for RUN on a held record: the front-end shows the note
     /// "Stopped: applies at Run" (`take_stop_note`; key_after_menu and scpi_apply clear it first).
     pub(crate) stop_note: bool,
-    /// The generator settings (R3): the GEN screen, SCPI and the console read and change these.
+    /// The generator settings: the GEN screen, SCPI and the console read and change these.
     pub(crate) gen: GenSettings,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
@@ -398,11 +398,11 @@ impl App {
         w.apply(&mut self.settings);
     }
 
-    /// Event list jump (S7 M2): the horizontal position that puts record sample `sample` of the shown record in the
+    /// Event list jump: the horizontal position that puts record sample `sample` of the shown record in the
     /// screen centre, clamped like every horizontal move (a held record pans, a running one restarts). false = nothing
     /// started.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
         let acq = shown.acq();
@@ -534,7 +534,7 @@ impl App {
         }
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn apply_inner<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, scpi::Error> {
         match cmd {
             Command::SetUser(s) => {
@@ -696,7 +696,7 @@ impl App {
     }
 
     /// Carry out one start sequence (`Start`); the engine's outcome for the caller's reply.
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn start<P: Ports>(&mut self, seq: Start, ports: &mut P) -> P::Outcome {
         match seq {
             Start::Restart => {
@@ -865,7 +865,7 @@ impl App {
         let crate::keyrep::Press { key, repeat } = press;
         self.stop_note = false;
         // arrows the menu ignores move the cursor lines while the Cursor menu is open.
-        // (the stored focus, not the open menu: the lines keep moving after the menu closes or times out, U28)
+        // (the stored focus, not the open menu: the lines keep moving after the menu closes or times out)
         let focus_now = focus(menu, &self.settings);
         let cursor_menu = focus_now == Focus::Cursor;
         let cursor_kind = ui::cursor::Kind::from_menu(&self.settings);

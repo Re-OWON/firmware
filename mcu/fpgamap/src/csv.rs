@@ -211,7 +211,7 @@ pub struct WindowRows {
 }
 
 impl WindowRows {
-    /// The rows of a roll record that hold written samples (review): the first `miss` window points
+    /// The rows of a roll record that hold written samples: the first `miss` window points
     /// (`Window::roll_miss`, rounded up) are stale data of an earlier fill, so a running (or held) roll record exports
     /// only the rest. A zip row = a pair of points, dropped when either point is stale. `rows` = the row samples of the
     /// whole window (`self.rows` of them); the index column of the file counts from the first valid row.

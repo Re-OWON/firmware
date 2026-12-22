@@ -84,7 +84,7 @@ fn second_channel_at_64k_stores_32k() {
     assert_eq!(l.values()[Setting::RecordLength as usize], LENGTH_32K, "two channels: 32K");
 }
 
-/// MUST-HAVE (U52): Trig key, Return, Up changes the trigger level and not the channel position. The old
+/// Must have: Trig key, Return, Up changes the trigger level and not the channel position. The old
 /// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return moved the channel.
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {

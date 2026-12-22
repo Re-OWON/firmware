@@ -85,7 +85,7 @@ impl SpiFlash {
         self.nor(port).read_id()
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn read(&self, port: &PortA, address: u32, buf: &mut [u8]) -> Result<(), FlashError> {
         Self::check_range(address, buf.len())?;
         #[cfg(test)]
@@ -106,7 +106,7 @@ impl SpiFlash {
 
     /// Erase one 4 KB sector, program it with `data` (exactly one sector; pages that are all 0xFF are skipped) and read
     /// it back (`Verify`: a failed program must not pass as written).
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn write_sector(&self, port: &PortA, address: u32, data: &[u8], kick: &mut dyn FnMut()) -> Result<(), FlashError> {
         if data.len() != SECTOR_SIZE || address as usize % SECTOR_SIZE != 0 {
             return Err(FlashError::OutOfRange);

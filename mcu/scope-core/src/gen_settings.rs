@@ -86,7 +86,7 @@ pub enum Kind {
     Pulse,
     Arb,
     /// A steady level set by the Offset (the table is constant, `Shape::Dc`). Appended: a saved form holds the
-    /// `Kind::ALL` index (GEN-SAVE), so the earlier kinds keep their numbers.
+    /// `Kind::ALL` index, so the earlier kinds keep their numbers.
     Dc,
 }
 
@@ -548,7 +548,7 @@ impl GenSettings {
         self.set(Field::Ohm, u16_at(38));
         // a file / serial test frame Type needs its file or bit rate: an Arb with one keeps the power-up shape and Type.
         // Another kind never plays its Type (it stays from the last Arb, e.g. console `GEN BITS0` then `GEN SIN`): the
-        // shape restores and the Type stays the power-up one (GEN-SAVE unit row: Square came back as the power-up Sine)
+        // shape restores and the Type stays the power-up one (on the unit Square came back as the power-up Sine)
         if let Some(&k) = Kind::ALL.get(usize::from(b[0])) {
             let built_in_type = b[1] < FILE_FIRST;
             if built_in_type || k != Kind::Arb {
@@ -942,7 +942,7 @@ mod tests {
         assert_eq!(s.gen().ampl_mv, 5000);
     }
 
-    /// GEN-SAVE: the saved form restores shape, frequency, levels and load into a power-up state; output and
+    /// The saved form restores shape, frequency, levels and load into a power-up state; output and
     /// modulation stay as they are; a file / serial test frame Type and an unknown kind keep the power-up shape.
     #[test]
     fn saved_form_round_trip_and_limits() {
@@ -1011,7 +1011,7 @@ mod tests {
         assert_eq!(r.get(Field::High), r.peak_mv());
     }
 
-    /// GEN-SAVE (unit FAIL 12-21, Square restored as Sine): a non-Arb shape restores over a file / serial test frame
+    /// A non-Arb shape restores over a file / serial test frame
     /// Type the last Arb left (console `GEN BITS0`, then `GEN SIN` / F1 / `:FUNCtion SQUare`); the Type stays power-up.
     #[test]
     fn saved_shape_over_left_file_type() {
@@ -1027,7 +1027,7 @@ mod tests {
         }
     }
 
-    /// GEN-DC: the level is the Offset (+-(peak - 5 mV)); amplitude / High / Low / modulation / noise are refused; a
+    /// DC: the level is the Offset (+-(peak - 5 mV)); amplitude / High / Low / modulation / noise are refused; a
     /// console `take` of a DC Gen and the Kind round trip.
     #[test]
     fn dc_kind() {
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!((t.kind, t.get(Field::Offset), t.get(Field::Ampl)), (Kind::Dc, 700, AMPL_MIN_MV));
     }
 
-    /// GEN-DC-AMPL: leaving DC gives back the amplitude held before it, around the (possibly changed) offset.
+    /// Leaving DC gives back the amplitude held before it, around the (possibly changed) offset.
     #[test]
     fn dc_keeps_ampl() {
         let mut s = GenSettings::new();

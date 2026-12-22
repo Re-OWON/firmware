@@ -381,7 +381,7 @@ pub static MEASURE: MenuDef = MenuDef {
             Item::Sub { title: "FFT", menu: &MEASURE_FFT },
             Item::Next,
         ],
-        // S7 M1: the frequency response (gain CH2 / CH1 over a generator sweep, plotted in the Trend lane)
+        // The frequency response (gain CH2 / CH1 over a generator sweep, plotted in the Trend lane)
         [Item::Sub { title: "Decode", menu: &MEASURE_DECODE }, Item::Sub { title: "Bode", menu: &BODE }, Item::Empty, Item::Next],
     ],
 };
@@ -545,7 +545,7 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
     ],
 };
 
-/// Measure > Bode (S7 M1, fpgamap::bode): log sweep Start .. Stop in Points steps of the own generator, the gain
+/// Measure > Bode (fpgamap::bode): log sweep Start .. Stop in Points steps of the own generator, the gain
 /// CH2 / CH1 at each step in the Trend lane (+20 dB top .. -60 dB bottom, 10 dB / div). Page 1 Start / Stop / Points, page 2 F1 Go / Stop, F2 Export (BODE.CSV).
 pub static BODE: MenuDef = MenuDef {
     name: "Bode",
@@ -955,7 +955,7 @@ pub fn load_values(u: &mut UserSettings, values: &[u8; SETTINGS]) {
 }
 
 /// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not overwrite each other
-/// (UI design 3.x screenshot,:438-440, U46 U47; TODO).
+/// (UI design 3.x screenshot,:438-440; TODO).
 pub fn advance_file_number(u: &mut UserSettings) {
     let n = u.get(Setting::FileNumber) as usize;
     u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.len()) as u8);
@@ -966,9 +966,9 @@ pub fn advance_file_number(u: &mut UserSettings) {
 /// `no_menu_item_whose_setting_has_no_fw_reader` test).
 pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
     match *item {
-        // Cursor A/B/AB hidden while Type is None: design 3.3.1 line 'Cursor A/B/AB with Type None (U29)', 3.3.4 Measure row.
+        // Cursor A/B/AB hidden while Type is None: design 3.3.1 line 'Cursor A/B/AB with Type None', 3.3.4 Measure row.
         Item::Radio { setting: Setting::CursorActive, .. } => values[Setting::CursorType as usize] != 0,
-        // File Source hidden for Type Image (option 1): design 3.3.1 'File Source with Type Image (U45)', 3.3.4 Save row
+        // File Source hidden for Type Image (option 1): design 3.3.1 'File Source with Type Image', 3.3.4 Save row
         // 'Source (Wave only)', 3.9 'Save > File: Source hidden for Image'.
         Item::Choice { setting: Setting::FileSource, .. } => values[Setting::FileKind as usize] == 0,
         // The trigger type's items (regmap_v3 row 0x3F, acq::TrigKind): Cond = pulse width, slope; Time =

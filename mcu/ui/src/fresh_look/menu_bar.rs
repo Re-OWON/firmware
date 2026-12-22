@@ -102,7 +102,7 @@ pub(super) fn list(f: &mut Frame, l: &ListView) {
     }
 }
 
-// More entries than the column holds (15 types + Clear all, S7 M1): `list` shows the peek window around the highlight.
+// More entries than the column holds (15 types + Clear all): `list` shows the peek window around the highlight.
 const _: () = assert!(MEASURE_LIST.len() > PEEK_MAX);
 /// Type list entry layout from the column's first column / the entry's first row: the square (top = the S face cap
 /// top, baseline - 8) and the name's pen.

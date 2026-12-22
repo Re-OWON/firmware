@@ -10,7 +10,7 @@ pub(crate) const POWER_POLL_MS: u32 = 2000;
 /// The pass top: returns the time of this pass (`Pass`) for the later passes.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: per-pass loop timing, hot (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // per-pass loop timing, hot (fw crate at "z")
 pub(crate) fn pass_power(
     fpga: &mut impl fpgamap::Bus,
     time: Time<'_>,

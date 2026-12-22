@@ -42,7 +42,7 @@ pub(crate) fn pass_files(
 /// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). Same work as the pass before the split,
 /// less the settings note and the two per-pass tails that stay in the hot part.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn files_body(
     fpga: &mut impl fpgamap::Bus,
     time: Time<'_>,
@@ -160,7 +160,7 @@ fn render_failed(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiSt
 /// the end shows its note (menu item note in scope mode, the DMM note line in DMM mode).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, kick: &mut dyn FnMut(), ms: u32) {
     use files::logger::{dmm_row, scope_row, Source};
     let mode = acq.app.mode();

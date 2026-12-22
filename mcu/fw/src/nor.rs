@@ -55,7 +55,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
     }
 
     /// True when the flash at `address` holds `data`.
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn equals(&self, address: u32, data: &[u8]) -> bool {
         self.select();
         self.command_with_address(CMD_READ, address);

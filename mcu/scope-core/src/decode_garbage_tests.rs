@@ -1,4 +1,4 @@
-//! S8-GARBAGE-TESTS: each protocol decoder (decode_uart / i2c / spi / can / lin / dmx / onewire / nec / modbus,
+//! Random-input test: each protocol decoder (decode_uart / i2c / spi / can / lin / dmx / onewire / nec / modbus,
 //! built as decode_job::Decoder::new builds them) on random records: random options, sample rate, thresholds and
 //! chunking, records of random runs (idle, bit-like, long) and pure noise. Never a panic, the list never passes
 //! MAX_ENTRIES, every entry renders in every format.

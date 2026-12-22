@@ -1220,7 +1220,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     gm.push("S 1000 8".into());
     gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
-    // NI10-F4-V3STIM (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
+    // (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
     // arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART frames (8N1, 115200 baud =
     // the fastest menu baud, LSB first, idle high) laid on a bit grid of the trigger's bit period T: one table cycle =
     // `bits` bit cells (P = bits x T DAC clocks, 8192 / bits table samples per cell). 'A loop' (replay.py, cosim_top.v
@@ -1422,7 +1422,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         // (truth.py LANE): the same SINGLE edge on pair sample 0 / 1 (lane_single above)
         lane_single("lane_single_s0"),
         lane_single("lane_single_s1"),
-        // NI10-F4-V3STIM (truth.py ser_rows SERHIT / SERMISS): UART frames from the generator, looped to the ADC
+        // (truth.py ser_rows SERHIT / SERMISS): UART frames from the generator, looped to the ADC
         ser_uart,
         ser_uart_miss,
         ser_uart2,

@@ -1,4 +1,4 @@
-//! S8-GARBAGE-TESTS: the arb CSV parser (files::arb::Parser, samples_of) on random text; never a panic, one value
+//! Random-input test: the arb CSV parser (files::arb::Parser, samples_of) on random text; never a panic, one value
 //! at most per line, `samples_of` ends (Ok or Bad file) and hands the sink only table points (index < TABLE_LEN), at most TABLE_LEN of them on Ok.
 use super::{garbage, Vec};
 use crate::arb::{samples_of, Parser};

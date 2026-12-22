@@ -309,7 +309,7 @@ fn d10c_commensurate_phase_times_out() {
     assert!(r.filled < r.total, "{r:?}");
 }
 
-/// ETS-LOCKLOSS: the s7_unit f5ets signal (GEN SIN 27067795.582388 Hz at 125 MSa/s, ratio 40, CH1 + CH2; +-30, 60,
+/// The s7_unit f5ets signal (GEN SIN 27067795.582388 Hz at 125 MSa/s, ratio 40, CH1 + CH2; +-30, 60,
 /// 100 codes) with uniform random crossing fractions gives every bin class of the `ETS?` histogram (`ets_place`
 /// residues) within 1/2 .. 3/2 of its mean (measured 12-21: 157 .. 262 of 200). The unit's starved class (class 16:
 /// 1 of 272 fed records, a unit run) is therefore the source's phase distribution, not the placement.

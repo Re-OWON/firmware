@@ -226,11 +226,11 @@ fn gen_unit_vectors() {
 }
 
 /// Live measure: the measurements the scope shows (fpgamap::measure::Update::of + value, the fw main.rs path) from the
-/// device records of the S2 generator loop (`gen_*.txt` R = the measure input of each held record, 4K, both lanes),
-/// judged against the generator truth with the S2 rules (the generator loop script, F / D): period within 1
+/// device records of the generator loop (`gen_*.txt` R = the measure input of each held record, 4K, both lanes),
+/// judged against the generator truth with the rules of the generator loop script (F / D): period within 1
 /// sample of fs / f (>= 3 rising edges and fs / f >= 4 samples), frequency within the same step, duty (the generator
 /// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs = Acq::rate_milli_sps
-/// of the row's timebase with both channels on (the S2 setup). Rows OFF / SMALL are not F / D rows in S2 either.
+/// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
 #[test]
 fn gen_measure_vs_truth() {
     use fpgamap::meas_stream::{Levels, Levels2, Timing};
@@ -254,7 +254,7 @@ fn gen_measure_vs_truth() {
             }
             let parts: Vec<&str> = row[0].split('_').collect();
             let (shape, f_hz, tb) = (parts[0], parts[1].parse::<u64>().unwrap(), parts[2]);
-            // the S2 judge takes F / D on the full-amplitude rows only (GND row OFF, < 8 codes row SMALL: spans + levels)
+            // the generator loop judge takes F / D on the full-amplitude rows only (GND row OFF, < 8 codes row SMALL: spans + levels)
             if f_hz == 0 || shape == "OFF" || shape == "SMALL" {
                 continue;
             }

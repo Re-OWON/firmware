@@ -352,7 +352,7 @@ pub enum Shape {
     /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file (files::arb), never from
     /// `sample` / `apply` (`sample` gives 0, `apply` is never called with it).
     File(u8),
-    /// DC: a constant table at mid-scale, so the output is the offset alone (GEN-DC; amplitude and frequency have no effect).
+    /// DC: a constant table at mid-scale, so the output is the offset alone (amplitude and frequency have no effect).
     Dc,
 }
 

@@ -1,4 +1,4 @@
-//! DMM Min / Max / Average hold (own feature, S7 M6): the extremes and the mean of the measuring frames since the
+//! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring frames since the
 //! start (Return key), restarted by the reset key (Down) and by a change of what is measured (function, input, unit,
 //! REL). The values are kept as signed counts at 4 decimals (`KEY_EXP`), one i32 per extreme and an i64 sum, so the
 //! struct stays small (`Session` is Copy and the SCPI message copies it).

@@ -166,7 +166,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 
     /// False while a received message waits for execution: the glue leaves Bulk-OUT unread (NAK) until then.
-    /// DECODE-SCPI-UNIT: a flushing message (suspended on a full output buffer) takes Bulk-OUT again while no request
+    /// A flushing message (suspended on a full output buffer) takes Bulk-OUT again while no request
     /// waits: its partial response leaves only on the host's REQUEST_DEV_DEP_MSG_IN, which a NAKed Bulk-OUT never
     /// delivered (unit: 0 bytes, 4 read timeouts). A new message there interrupts it (`bulk_out`).
     pub fn can_receive(&self) -> bool {

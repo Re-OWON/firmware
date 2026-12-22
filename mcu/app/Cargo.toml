@@ -18,5 +18,5 @@ fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }
 
 [features]
-# UI-FRESH: build with the stock-look UI (ui/ui-stock).
+# Build with the stock-look UI (ui/ui-stock).
 ui-stock = ["ui/ui-stock"]

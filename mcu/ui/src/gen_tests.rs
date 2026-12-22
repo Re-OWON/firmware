@@ -300,7 +300,7 @@ fn output_key() {
     assert_eq!(g.key(Key::System), GenEvent::Ignored);
 }
 
-/// UX U49: CH1/2, HOR and Cursor on the GEN screen are refused with the scope-key note (the fw shows it on
+/// CH1/2, HOR and Cursor on the GEN screen are refused with the scope-key note (the fw shows it on
 /// the note line); the generator setting and the output state do not move.
 #[test]
 fn scope_keys_are_refused_with_a_note() {
@@ -1094,7 +1094,7 @@ fn noise_row_follows_load_and_amplitude_band() {
     is(&g, 5, "Noise", "30.6 mVpp");
 }
 
-// ---- the DC kind (GEN-DC) ----
+// ---- the DC kind ----
 
 /// DC shows Offset and Load only (no Frequency, Amplitude, Mod or Noise row).
 #[test]

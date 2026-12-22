@@ -1,4 +1,4 @@
-//! Frequency response (S7 M1, "Bode"): the generator steps over log-spaced frequencies; at each the measure read 0
+//! Frequency response ("Bode"): the generator steps over log-spaced frequencies; at each the measure read 0
 //! of CH1 and CH2 bins the tone (tone.rs) and the gain CH2 / CH1 goes into the Trend lane at a fixed range (no
 //! autoscale). Ratio only: the plot is CH2 against CH1, whatever the generator's own level; the generator clamps
 //! at MAX_HZ. Menu: Measure > Bode (Start, Stop, Points, Go); the app runs it (app::bode), this module is

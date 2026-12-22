@@ -903,7 +903,7 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
     assert!(u.engine.arb.sets[sets..].iter().all(|g| !matches!(g.map(|g| g.shape), Some(fpgamap::gen::Shape::File(_)))), "no file requested");
 }
 
-/// Two Type keys before one fw files pass (review GEN-NEXT-FILE F5, GEN-TWOKEY-PASS: a panel key in `pass_keys` and a
+/// Two Type keys before one fw files pass (a panel key in `pass_keys` and a
 /// console KEY line in the same main-loop pass): ARB1 then ARB2 from built-in 15, both requests reach the engine (the fw
 /// link keeps only ARB2, its take is stale: files `Link::take`). No ARB2.CSV: the revert lands on ARB1, which the table
 /// never got; the fw replays the settings (stale take), so the engine is asked for ARB1 again; no ARB1.CSV either: the

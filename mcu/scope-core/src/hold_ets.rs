@@ -10,8 +10,8 @@
 //! First hit = the sample, later hits mean += (v - mean) / 4; a bin unhit for ETS_AGE fed records is empty.
 //! Lock = coverage (no run of more than ETS_MAX_GAP adjacent trigger-lane bins is empty) and the residue histogram
 //! without excess (no entry above 4x its share + 2 records: an edge faster than one sample gives one residue for most
-//! records and the rest scattered, so its bins can fill without a phase; review "never draw a wrong trace"; a starved
-//! entry is coverage's case, row ETS-LOCKLOSS). Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
+//! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved
+//! entry is coverage's case). Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
 //! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
 //! Clears: a setup_key change, the bin ratio changing, RUN after STOP, ETS_AGE records without lock (= timeout,
 //! "ETS?"). STOP freezes the bins and keeps the shown state.
@@ -218,7 +218,7 @@ impl Hold {
     /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its share of the fed
     /// records + 2 records (the counting noise of the first records). Only an excess is judged: it is the fast-edge
     /// case (one residue for most records: no phase). A starved class is not: its bins age out and coverage judges
-    /// them; a coherent generator starved one class of the session histogram (row ETS-LOCKLOSS: 1 of 272 records,
+    /// them; a coherent generator starved one class of the session histogram (1 of 272 records,
     /// the 1/4 lower bound then failed for good once the total passed 160 records, `lockloss_starved_class_keeps_lock`).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(h.ets_report().hist[16], 4, "class 16 starved: {:?}", h.ets_report());
     }
 
-    /// ETS-LOCKLOSS: the balance rule's fast-edge case (review "never draw a wrong trace"): one residue for 3 of every 4
+    /// The balance rule's fast-edge case (a wrong trace must never be drawn): one residue for 3 of every 4
     /// records (an edge faster than one sample: no sample on it, the placement collapses), the rest scattered over all
     /// residues, so every bin fills; it never locks and times out after ETS_AGE records.
     #[test]
@@ -809,7 +809,7 @@ mod tests {
             std::println!("rise {rise} ratio {ratio}: 64-rec rms ETS {steady:.3} single {single:.3}");
             assert!(steady <= 0.1 * rise, "rise {rise} ratio {ratio}: ETS steady rise error {steady:.3} > 10 %");
         }
-        assert!(within < 9 || half < 6, "ETS-MEAS keep rule now met at first lock ({within}/9, {half}/9): re-open ETS-MEAS D3");
+        assert!(within < 9 || half < 6, "rise keep rule now met at first lock ({within}/9, {half}/9): re-open the question");
     }
 
     /// Ready variants, 16 runs per variant, judged by `ets_meas_judge`.

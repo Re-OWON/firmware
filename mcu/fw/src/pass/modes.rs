@@ -5,7 +5,7 @@ use crate::pass::state::{DmmRequest, Mode, UiState};
 /// DMM: mode requests, the link's plan steps and chip events; the plan slot and the leave state are the session's
 /// (`dmm::Session::next_plan`, `close_due`). True = the screen changed.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn dmm_service(
     ui: &mut UiState,
     app: &mut app::command::App,

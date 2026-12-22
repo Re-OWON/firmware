@@ -1,4 +1,4 @@
-//! FFT peak table + THD (S7-ANALYSIS M5): the top five peaks of the shown spectrum (frequency, dBFS) and the total
+//! FFT peak table + THD: the top five peaks of the shown spectrum (frequency, dBFS) and the total
 //! harmonic distortion of the strongest one, from the trace the view draws (`fft_view::Trace`: what is on the screen,
 //! so Average / Max hold show their own table).
 //!

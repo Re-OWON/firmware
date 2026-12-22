@@ -52,7 +52,7 @@ const OHM_TEXT: &str = "\u{3a9}";
 #[cfg(feature = "ui-stock")]
 const OHM_TEXT: &str = "Ohm";
 
-/// Design 3.3.4 (UI design, :360). Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note (U49).
+/// Design 3.3.4 (UI design, :360). Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note.
 /// Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
     // one mask test on the key number (hot flash: the screens' key() call this)
@@ -168,7 +168,7 @@ impl Note {
         self.shown && now_ms.wrapping_sub(self.since_ms) >= limit && self.clear()
     }
 
-    // ---- Save > Setting (design U15): the slot is 0-based, shown 1-based ----
+    // ---- Save > Setting: the slot is 0-based, shown 1-based ----
 
     #[inline(never)]
     pub fn setting_saved(&mut self, now_ms: u32, slot: usize) {
@@ -191,7 +191,7 @@ impl Note {
         self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("No drive"));
     }
 
-    // ---- File save (design U46, U48) ----
+    // ---- File save ----
 
     /// A finished file save (`result` = the saver's short result): "Saved" -> "Saved WAVE3.CSV", "Full" -> "Full",
     /// "No drive" -> "No drive", "Busy" -> "Busy - retry", "Error" -> "Write error - not saved", "Exists" ->
@@ -224,7 +224,7 @@ impl Note {
         self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{USB_HOST_WRITING}"));
     }
 
-    // ---- Self-cal (design U16): plain words, stays until the next key ----
+    // ---- Self-cal: plain words, stays until the next key ----
 
     /// The Self-cal end tag of the fw ("Done", "Fail sig", "Fail clip", "Fail rng", "Fail conv", "No data", "No cal",
     /// "No acq", "Cancel") in plain words. False = an unknown tag (nothing shown).
@@ -255,7 +255,7 @@ impl Note {
         }
     }
 
-    // ---- GEN limit (design U42) ----
+    // ---- GEN limit ----
 
     /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω" (stock: "Max 2.500 Vpp at 50 Ohm", the stock font
     /// has no omega). `ohm` None = High Z (same pattern; the design shows only the Ohm case).

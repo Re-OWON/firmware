@@ -8,7 +8,7 @@ use crate::pass::state::{AcqState, app_view, FileState, Pass, Pending, PowerStat
 use console::reply::shadow as reply;
 
 /// Console lines of the shadow loop: single runs, loop mode, deferral and depth, run query, measurements.
-/// Cold, size (FLASH-S9EXIT): was optimize(speed) only for its frame (past 1024 B at opt-level z); the
+/// Cold, size: was optimize(speed) only for its frame (past 1024 B at opt-level z); the
 /// frame-heavy arms now have own frames (shadow_query_reply: the composite read-back; shadow_depth_reply: the restart).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -164,7 +164,7 @@ fn shadow_query_reply(
 }
 
 /// `SHADOW?` after finished spans: the composite read-back compare (the screen view, the REF words, the trace compare).
-/// Own frame (FLASH-S9EXIT merge gate): with the state replies in one size frame it was 1188 B > 1024 (limit).
+/// Own frame: with the state replies in one size frame it was 1188 B > 1024 (limit).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 #[allow(clippy::too_many_arguments)]
@@ -200,7 +200,7 @@ fn shadow_compare_reply(
         }, mask, &refs)
 }
 
-/// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame (FLASH-S9EXIT merge gate): the record
+/// The SHCMP record of `SHADOW?` (counts + the shown REF words). Own frame: the record
 /// builder's buffers stay out of the capture frame of shadow_compare_reply (limit 1024 B).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -252,7 +252,7 @@ pub(crate) fn shadow_setting_reply(name: &str, value: u32) -> Action {
 }
 
 /// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold (console only):
-/// own section, out of the fast-flash main loop (R5; the inline formatting was ~0.8 KB of main).
+/// own section, out of the fast-flash main loop (the inline formatting was ~0.8 KB of main).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn shadow_loop_reply(l: &app::shadow_loop::LoopRunner, ms: u32, sweep_us: u32, owed: bool) -> Action {

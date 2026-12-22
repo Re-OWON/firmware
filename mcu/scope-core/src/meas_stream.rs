@@ -343,7 +343,7 @@ impl Acc {
     /// form: x = k + j, so sx = m k + S1, sxx = m k^2 + 2 k S1 + S2 (S1 = sum j, S2 = sum j^2) and sxy = k sv + sjv;
     /// all exact integers = the same sums as m `push` calls (acc_push_run_equals_push). m <= 2^20: S2 < 2^61.
     /// S1 / S2 of a run below 1024 samples in i32 ((m - 1) m (2 m - 1) < 2^31): the i64 `/ 6` is a library divide on the
-    /// M4 (~150 cycles per run; a PEAK record's in-band runs are 1..2 samples, one per pair: FFT-RATE-REFRESH-2).
+    /// M4 (~150 cycles per run; a PEAK record's in-band runs are 1..2 samples, one per pair).
     fn push_run(&mut self, k: i64, m: i64, sv: i64, sjv: i64) {
         let (s1, s2) = if (m as u64) < 1024 {
             let m = m as i32;
@@ -501,7 +501,7 @@ fn zone_thresholds(lv: &Levels2) -> [i16; 7] {
 
 /// Inclusive value range of the zone of `a` among the ascending thresholds `th`: (a, a) when `a` equals one, else the
 /// open interval between the nearest threshold below and above (Timing::add zone fast path). One scan up to the first
-/// threshold >= a (FFT-RATE-REFRESH-2: the unsorted form scanned all 7 twice, ~210 cycles per zone change on the M4
+/// threshold >= a (the unsorted form scanned all 7 twice, ~210 cycles per zone change on the M4
 /// cycle proxy = 18 % of a PEAK 10 kHz run; zone_bounds_equals_reference).
 #[inline(always)]
 fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
@@ -565,12 +565,12 @@ impl Timing {
     /// PEAK: the pairs of `pops` as (m, m) through `add_samples` (u8 codes, the fw's one instance), PAIR_STAGE codes at
     /// a time; an odd end keeps its min for the next call.
     // Hot like add_samples (fw/memory.x: no cold pattern): the per-pop loop of every PEAK Timing measure; from slow
-    // flash it was the largest step of a PEAK run (FFT-RATE-REFRESH-2). Own frame: the stage stays off add's caller.
+    // flash it was the largest step of a PEAK run. Own frame: the stage stays off add's caller.
     // The pair loop holds no state across pops (a pair left open by the call before is closed first, an odd last pop
     // kept after): 2 loads, the mid, 2 stores per pair; the per-pop `pair_min` take / set form cost 26 cycles per pop
     // on the M4 cycle proxy. `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
     fn add_pairs<T: Sample>(&mut self, pops: &[T]) {
         let mid = |lo: i16, c: i16| ((lo + c) >> 1) as i8 as u8;
         let mut pops = pops;
@@ -594,7 +594,7 @@ impl Timing {
         }
     }
 
-    #[cfg_attr(target_os = "none", optimize(speed))] // FS2: hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
     fn add_samples<T: Sample>(&mut self, pops: &[T]) {
         // Zone fast path (replaces an earlier beyond-every-threshold skip, which a sine left
         // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`: strictly between the
@@ -615,7 +615,7 @@ impl Timing {
                 // inlined spilled its state to the stack, ~25 instructions per sample even without a push)
                 // out of the zone as one unsigned compare, (v - lo) as u32 > hi - lo (a v below lo wraps to a huge
                 // value; hi - lo <= 65535): per sample a load, a subtract, a compare (the two signed compares against
-                // i16 bounds took 12 instructions per sample at opt-level "s", FFT-RATE-REFRESH-2)
+                // i16 bounds took 12 instructions per sample at opt-level "s")
                 let rest = &pops[i..];
                 let (lo32, span) = (lo as i32, (hi as i32 - lo as i32) as u32);
                 let out = |p: T| (p.v2() as i32 - lo32) as u32 > span;

@@ -32,7 +32,7 @@ macro_rules! install {
 
 /// File owner: settings saver, reference waveform file, image and CSV saves (opened by `main` afterwards).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static mut FileState {
     // SAFETY: see install!
     unsafe {
@@ -67,7 +67,7 @@ pub(crate) fn init_decode(slot: &'static mut MaybeUninit<fpgamap::decode_job::De
 
 /// USB owner: the bus allocator, then the classes in interface order, the device, the drive, the console and SCPI.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn init_usb(slot: &'static mut MaybeUninit<UsbState>, bufs: UsbBufs, msc_block: &'static mut [u8; spi_flash::SECTOR_SIZE]) -> &'static mut UsbState {
     let UsbBufs { bus, transport: transport_buffer, tmc_state, cdc_tx } = bufs;
     let tmc_state = init_tmc_state(tmc_state);

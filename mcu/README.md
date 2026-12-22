@@ -119,7 +119,7 @@ domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (U
 `pass_menu_act` (mass storage, menu actions), `pass_files` (settings / reference / screenshot / CSV saves), `pass_draw`
 (band sweep). Every step is bounded; the watchdog is kicked in `pass_power` and inside the long waits.
 
-## Hot / cold flash placement (`fw/memory.x`, MCU-STRUCT)
+## Hot / cold flash placement (`fw/memory.x`)
 
 The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name pattern (rule 9), not by
 attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-core`, `regs`, `app::controls`, `ui`, `core`, `libm`, drawing,

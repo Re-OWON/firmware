@@ -243,7 +243,7 @@ struct Run<'a> {
     /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None before it is read.
     align_skip: Option<u16>,
     /// The paired (Math) display read drawn so far when it pops in take::DISPLAY_CHUNK_POPS steps
-    /// (spans::display_math_piece, S7-LPFSTEP); None before it and after its last piece.
+    /// (spans::display_math_piece); None before it and after its last piece.
     disp: Option<crate::spans::MathResume>,
 }
 
@@ -711,7 +711,7 @@ impl<'a> Shadow<'a> {
                 Some(f) => f.kept = true,
                 None => *last = None,
             }
-            // FFT16-RATE diag: with the view off, the restart has done its work here (the kept / pending results of
+            // FFT rate diag: with the view off, the restart has done its work here (the kept / pending results of
             // before the change are dropped above) and no trace consumes it (`update_view_trace` runs only for a
             // result with a view): left set, every later run was unkeepable (no pacing keep, no deferred take). The
             // traces still restart when the view comes back (`set_fft_view`: `on` is a `fft_view::restarts` key).

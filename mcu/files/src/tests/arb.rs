@@ -392,7 +392,7 @@ fn arb_link_request_rendered_running() {
     assert_eq!(NO_FILE, "No file");
 }
 
-/// Review GEN-NEXT-FILE F5 (GEN-TWOKEY-PASS): two Type changes before one files pass (a panel key in `pass_keys`, then
+/// Two Type changes before one files pass (a panel key in `pass_keys`, then
 /// console KEY lines in `console_dispatch`, which runs every buffered line in one pass). ARB1 then ARB2 from built-in 15:
 /// the second request overwrites the first (only slot 2 is taken), the app's revert lands on ARB1, which the table never
 /// got: the take says stale, so the fw replays (requests ARB1, marked `replayed`); ARB1 missing too = the revert of the

@@ -65,7 +65,7 @@ pub enum LoopAction {
 
 /// `SHADOW LOOP`: back-to-back shadow runs (RUN or held), their counts since it was switched on and the decisions of the
 /// main-loop pass: the deferred compute first (`begin`), count the ended run and start the next (`tick` / `started`).
-/// Pure state; the fw maps `LoopAction` to the shadow calls (W23d).
+/// Pure state; the fw maps `LoopAction` to the shadow calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopRunner {
     pub mode: ShadowLoop,
@@ -178,7 +178,7 @@ impl LoopRunner {
             }
             LoopAction::Nothing
         } else if retry && !i.held && !self.console {
-            // FFT-RATE-REFRESH-2 (compute overlap): also over a pending deferred compute; the run's own FFT pops
+            // Compute overlap: also over a pending deferred compute; the run's own FFT pops
             // wait for it (fpgamap::shadow FftWait), its display / measure takes do not
             LoopAction::Start { may_keep: !self.pacer.want_fft() }
         } else {
@@ -228,7 +228,7 @@ impl LoopRunner {
 
 /// `may_keep` of the run about to start (fpgamap::shadow::Shadow::start): the pacer lets it skip the FFT take
 /// (`LoopAction::Start`), or it carries the decode read. A run carrying the FFT take drops its decode read (start),
-/// and since FFT-RATE-REFRESH the pacer wants the take on every run: a decode read would never run in an FFT view.
+/// and since the FFT pacer wants the take on every run: a decode read would never run in an FFT view.
 /// The run with the decode read keeps the last FFT result when there is one (else it carries the take and the
 /// decode read comes with the next run).
 #[inline]
@@ -273,7 +273,7 @@ pub const fn defer_again(compute_pending: bool, last_tag: u8, defer_n: u8, pass_
         && pass_us.saturating_add(est_us) <= PASS_FIT_US
 }
 
-/// Plan compute steps per pass (FFTRATE-CHAIN): the pass's first (a compute step only starts a pass: `step_again`) and
+/// Plan compute steps per pass: the pass's first (a compute step only starts a pass: `step_again`) and
 /// one further (`compute_again`).
 pub const COMPUTE_CHAIN_MAX: u8 = 2;
 
@@ -299,7 +299,7 @@ pub const fn compute_again(on: bool, advanced: bool, last_tag: u8, next_tag: u8,
         && pass_us < budget_us && pass_us.saturating_add(est_us) <= PASS_FIT_US
 }
 
-/// FFT-RATE-REFRESH-2 (compute overlap): shadow time of a pass up to which a pending deferred FFT compute step is
+/// Compute overlap: shadow time of a pass up to which a pending deferred FFT compute step is
 /// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most this + the
 /// slowest compute step (2.53 ms, LOOP? tag 18 max of the 12-19 log) = 3.53 ms of shadow time: the PASS_FIT_US level
 /// of a pass of chained pops, so the loop p99 keeps its margin.
