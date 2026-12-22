@@ -13,13 +13,13 @@ chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .
 pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
 
 # CH1 and CH2 swapped behind the pads
-pads.py	core.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	core.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
 
 # one ADC bit stuck at 0 (CH1 bit 3)
 chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never changes
 
 # CH2 captured one clock earlier than CH1: its pad registers without the second stage
-chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
+chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(core_clk\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
 
 # sample store: the upper read address bit of the 32K block RAMs is stuck at 0
 store.py	raddr.eq(sel_addr[2:14])	raddr.eq(Cat(sel_addr[2:13], Const(0, 1)))	product	32K record: a CH1 sample is not the code at the pins
@@ -43,7 +43,7 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
 
 # 0x49 does not depend on the locks, only on the core flip-flop
 pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
@@ -61,7 +61,7 @@ clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 20
 clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
 # 0x49 watches the PLL0 lock only
-clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
+clocks.py	self.lock.eq(Cat(pll3_lock, pll0_lock))	self.lock.eq(Cat(pll0_lock, pll0_lock))	product	0x49 reads 0 while PLL3 has no lock
 # reset of dac and lcd tied 0
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain == "ps" else 0)	product	reset: no state change in lcd before release
 # reset of core tied 0
