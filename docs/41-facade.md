@@ -16,10 +16,10 @@ status and events.
 |---|---|---|---|
 | write | `strh` to 0x60000000 + reg << 17: address 8 bit, data 16 bit; one write = one event | all W | stock firmware |
 | multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; a group of APPLY rows waits for the record start instead: the MCU writes both words before it starts a record | `regmap_v3.COMMIT` | OWN |
-| 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xEF, 0xF0-0xFF | OWN (A6) |
+| 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xF0, 0xF2-0xF9 | OWN (A6) |
 | boot | the firmware waits for 0x49 to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | R 0x49 | stock firmware (wait), OWN (row) |
 | bus timing | §2 "Bus timing": every number of the MCU side and the limits of the facade | - | DS (GD32F30x user manual), OWN |
-| commands | one 1-clock event per write of an S row (`regmap_v3.COMMANDS` = the fields of `iface.Commands`, e.g. 0xEF -> `cmd.stats_snap`, 0x6A -> `cmd.span_swap`); no stream word | `cmd` | OWN |
+| commands | one 1-clock event per write of an S row (`regmap_v3.COMMANDS` = the fields of `iface.Commands`, e.g. 0xF0 -> `cmd.stats_snap`, 0x6A -> `cmd.span_swap`); no stream word | `cmd` | OWN |
 | write streams | the T / P rows (overlay, span, REF, generator data and their pointers) and the W event gen_jump: one `wstream` word per write at the row's own v3 address, no facade register (`regmap_v3.WSTREAM`) | - | OWN |
 | APPLY | APPLY rows wait in a pending copy until an apply event (docs/46 §0) | `regmap_v3.APPLY` | OWN |
 | FIFO reads | sample FIFOs, screenshot: the source's prefetched element, `pop` at the read end; read k = element k | R | OWN (docs/31 §7) |
@@ -109,7 +109,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 COMMIT and APPLY behaviour, status / events, unmapped = 0), then the same testbench against copies of the source with
 injected faults (`v3_damage.py`), each of which must fail; quick synthesis of the emitted facade. Every S row
 (`regmap_v3.COMMANDS`) gives exactly one clock of its command, no other command and no stream word; every
-`regmap_v3.WSTREAM` row one stream word at its own address; each of 0xF0-0xFF reads its stats record field in the docs/46 packing (hi row = bits 31:16, the
+`regmap_v3.WSTREAM` row one stream word at its own address; each of 0xF2-0xF9 reads its stats record field in the docs/46 packing (hi row = bits 31:16, low word at the lower address, the
 extremes sign-extended); events_hi, then a record change, then events_lo reads the new low word (no facade pair
 snapshot). Damage "stats_snap strobe dead" must fail. Settings registers stay flip-flops (whole-design FF sum ~9.5k of 19.6k); the read mux is two registered levels
 (§2; the 61:1 mux in one clock took 10.57 ns, each extra level costs one clock of the 100 ns between the NOE fall and the data).
@@ -126,6 +126,6 @@ write started by one sample, a pop decided by one address sample, each of which 
 | Item | Rule | Regs | Src |
 |---|---|---|---|
 | full map | every v3 row has exactly one path / source, checked at elaboration (`regmap_v3.check()`); a row without one fails the emit | all `regmap_v3.V3` rows | OWN (docs/31 §9) |
-| top record | `top_settings` = the settings of `clocks.py`: capture phase cap_phase 0xE0; its command: cmd_cap_phase 0xE1 | 0xE0, 0xE1 | OWN (docs/31 §9) |
+| top record | `top_settings` = the settings of `clocks.py`: capture phase cap_phase 0xB0; its command: cmd_cap_phase 0xB1 | 0xB0, 0xB1 | OWN (docs/31 §9) |
 The ADC clock phase is moved by the PLL phase step to cap_phase at cmd_cap_phase (HYPOTHESIS: phase step, not a serial
 setting) in the top (docs/43).

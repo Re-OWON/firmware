@@ -1,7 +1,7 @@
 //! About panel (HDS300 manual p21 System > System 'About: the instrument model, serial number, version
 //! and checksum'): a panel over the trace area, opened by the About item, closed by the next key (that key does not
 //! act otherwise). Our layout (design 3.4 info panel): label + value in two columns, white on the panel colour, a hint line at the bottom.
-//! Shown: model, serial, firmware version, the FPGA image (0xBE image ID; on an interface v3 image also map_rev 0x04 and the
+//! Shown: model, serial, firmware version, the FPGA image (0xBE image ID; on an interface v3 image also map_rev 0x04, shown as major.minor, and the
 //! build commit word 0x06), turned-on time. No checksum line: the new app has no image checksum yet (the stock
 //! bootloader checks the update file itself).
 
@@ -34,7 +34,7 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
     let _ = out[1].1.write_str(a.serial);
     let _ = out[2].1.write_str(a.firmware);
     let _ = match a.v3 {
-        Some((rev, build)) => write!(out[3].1, "{:04X} r{} b{:04x}", a.image_id, u32::from(rev), build),
+        Some((rev, build)) => write!(out[3].1, "{:04X} {} {:04x}", a.image_id, crate::fpga_image::rev_text(rev).as_str(), build),
         None => write!(out[3].1, "{:04X}", a.image_id),
     };
     let _ = turned_on(&mut out[4].1, a.on_ms);
@@ -81,13 +81,13 @@ pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::R
 mod tests {
     use super::*;
 
-    const A: About = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C3, v3: Some((1, 0xa07b)), on_ms: 3_725_000 };
+    const A: About = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C4, v3: Some((0x0100, 0xa07b)), on_ms: 3_725_000 };
 
     #[test]
     fn lines_name_model_serial_firmware_fpga_and_turned_on() {
         let l = lines(&A);
         let shown: [(&str, &str); 5] = core::array::from_fn(|i| (l[i].0, l[i].1.as_str()));
-        assert_eq!(shown, [("Model", "HDS307S"), ("Serial", "0001"), ("Firmware", "0.1"), ("FPGA", "53C3 r1 ba07b"), ("Turned on", "01h:02m")]);
+        assert_eq!(shown, [("Model", "HDS307S"), ("Serial", "0001"), ("Firmware", "0.1"), ("FPGA", "53C4 1.0 a07b"), ("Turned on", "01h:02m")]);
         let old = About { image_id: 0x5307, v3: None, ..A };
         assert_eq!(lines(&old)[3].1.as_str(), "5307", "no v3 rows on a foreign image (stock slot A)");
     }

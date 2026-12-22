@@ -16,10 +16,10 @@ What the model shows today, and where each former scenario is covered:
 | 3 | zero calibration | MCU firmware function (host tests in `mcu/`); FPGA part = offset rows of `frontend/tb_frontend.v` and the facade v3 pass |
 | 4 | auto level | MCU firmware function (host tests in `mcu/`); the FPGA has no measurement registers for it any more |
 | 5 | measurement paths | measurements and FFT run on the MCU; FPGA stats rows: `stats/tb_stats.v` |
-| 6 | frequency counters | stats events / ticks 0xF4-0xFF: `stats/tb_stats.v` |
+| 6 | frequency counters | stats events / ticks 0xF2-0xF9: `stats/tb_stats.v` |
 | 7 | display | trace drawing runs on the MCU; compositor and XY plane: `compose/tb_compose.v`, `xy/tb_xy.v`; whole LCD-pin frames of fw-written UI lists `v3stim/v3/ui_full.lst`, `ui_trace.lst` (palette, overlay incl. overlay_ptr wrap, span lanes 0..2) judged by `truth.py` UIFRAME against `glass::compose::Layers::row` (+ PNG per capture) |
 | 8 | signal generator | gen block 0x80-0x8F: `gen/tb_gen.v` + facade v3 pass |
-| 9 | screenshot | 0xA0-0xA5 read-back: `v3stim/v3/ui_shot.lst` replays `glass::shot_stream::capture` (replay ops `Q` poll, `N` pop), `truth.py` UISHOT = the 76800 popped words equal the LCD-pin frame |
+| 9 | screenshot | 0x60-0x65 read-back: `v3stim/v3/ui_shot.lst` replays `glass::shot_stream::capture` (replay ops `Q` poll, `N` pop), `truth.py` UISHOT = the 76800 popped words equal the LCD-pin frame |
 
 A replay is judged by its own lines: `VERDICT v3stim` (every write replayed, every sample popped), then
 `VERDICT v3stim-truth` and `VERDICT v3stim-eq` (format: `fpga/verify/README.md`).

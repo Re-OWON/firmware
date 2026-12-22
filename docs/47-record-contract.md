@@ -559,7 +559,7 @@ The first element may only be earlier in the model.
   Neighbouring elements differ, so a value can be checked against an expected `idx`; the value alone does not give the
   `idx`.
 - Trigger: `tb_recorder.v` fires 0 to 39 clocks after the arm rise (`$random`), `tb_readout.v` after 20. `idx` is the
-  one of about 4 clocks earlier (`hist[3]`), so it can lie before the arm rise.
+  one of 6 clocks earlier (`hist[5]`, `Trigger.LATENCY`), so it can lie before the arm rise.
 - The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
 
 ### 10.4 The comparison (`verify/model/verify.sh`)
@@ -640,10 +640,10 @@ host read-out. Core clock.
 
 | Row | Bits | Meaning |
 |---|---|---|
-| 0x60 `xy_on` | 1 | XY picture on |
-| 0x61, 0x64 `xy_off` CH1, CH2 | 16, signed | added to the sample |
-| 0x62, 0x65 `xy_scale` CH1, CH2 | 16, unsigned | factor, 1024 = 1 pixel per code |
-| 0x63, 0x66 `xy_pos` CH1, CH2 | 16, signed | position, in pixels |
+| 0xD0 `xy_on` | 1 | XY picture on |
+| 0xD1, 0xD4 `xy_off` CH1, CH2 | 16, signed | added to the sample |
+| 0xD2, 0xD5 `xy_scale` CH1, CH2 | 16, unsigned | factor, 1024 = 1 pixel per code |
+| 0xD3, 0xD6 `xy_pos` CH1, CH2 | 16, signed | position, in pixels |
 | channel enables | 2 | both must be 1, else the plane stays empty |
 | `roll` | 1 | chooses the `kind` |
 

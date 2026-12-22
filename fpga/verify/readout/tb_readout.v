@@ -52,7 +52,7 @@ module tb_readout;
   // ---- front end / trigger ----
   reg rvalid_in = 0, freeze = 0, freeze_on_take = 0; reg [16:0] ridx = 0; reg [1:0] fmt = 0;
   // elane: the event's pair sample (TriggerPort lane, row L)
-  reg ev = 0, elane = 0; reg [16:0] eidx = 0; reg [16:0] hist [0:3]; reg fired = 0, arm_q = 0, evblk = 0; integer armcnt = 0;
+  reg ev = 0, elane = 0; reg [16:0] eidx = 0; reg [16:0] hist [0:5]; reg fired = 0, arm_q = 0, evblk = 0; integer armcnt = 0;
   function [7:0] h(input [16:0] x, input integer l); h = x[7:0] * 8'd7 + l * 61 + x[15:8] + x[16] * 8'd99; endfunction
   wire [31:0] lanes = {h(ridx, 3), h(ridx, 2), h(ridx, 1), h(ridx, 0)};
   // ---- firmware side ----
@@ -107,10 +107,10 @@ module tb_readout;
     end
     rvalid_in <= !freeze;
     if (rvalid_in) ridx <= ridx + 1;
-    hist[0] <= rvalid_in ? ridx + 1 : ridx; hist[1] <= hist[0]; hist[2] <= hist[1]; hist[3] <= hist[2];
+    hist[0] <= rvalid_in ? ridx + 1 : ridx; hist[1] <= hist[0]; hist[2] <= hist[1]; hist[3] <= hist[2]; hist[4] <= hist[3]; hist[5] <= hist[4];
     arm_q <= arm; ev <= 0;
     if (arm && !arm_q) begin fired <= 0; armcnt <= 0; end else if (arm) armcnt <= armcnt + 1;
-    if (arm && arm_q && !fired && !evblk && armcnt >= 20) begin ev <= 1; eidx <= hist[3]; fired <= 1; end
+    if (arm && arm_q && !fired && !evblk && armcnt >= 20) begin ev <= 1; eidx <= hist[5]; fired <= 1; end
     if (ev) nev = nev + 1;
     if (rdone) ndone = ndone + 1;
     if (rtake) begin ntake = ntake + 1; last_kind <= rkind; if (rkind == 2) nk2 = nk2 + 1; if (freeze_on_take) freeze <= 1; end
@@ -311,7 +311,7 @@ module tb_readout;
   task stop_on_bad; begin if (bad != 0) begin $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end end endtask   // a failing run (damage) ends at its row group
   initial begin
     if (!$value$plusargs("rows=%h", rows)) rows = 'hffff;
-    for (i = 0; i < 4; i = i + 1) hist[i] = 0;
+    for (i = 0; i < 6; i = i + 1) hist[i] = 0;
     for (i = 0; i < 65536; i = i + 1) mem[i] = 0;
     repeat (20) @(posedge clk);
     // N: the first run take after the start, before any DONE: NEWER_THAN answered none, the readout retries, READY at the first DONE

@@ -67,7 +67,7 @@ in a timing check.
 detect; every block verification runs at least one and fails if a damage is not caught (`fpga/verify/damage.sh`,
 `fpga/verify/facade/v3_damage.py`).
 
-**debug window** - registers 0x90-0xAC: unit test bank, screenshot read-back, BW-2; present only as the caps bits say
+**debug window** - rows 0x90-0x9F, 0xD8-0xE9 (unit test bank) and 0x60-0x65 (screenshot read-back, BW-2); present only as the caps bits say
 (docs/46 §2).
 
 **deep memory** - one record over the whole 64K x 8 sample store (32K per channel dual, 64K single channel) instead of
@@ -176,7 +176,7 @@ frees it with a release (`iface.READERS`: xy, host; docs/31 §3).
 the same as slot A / slot B.
 
 **reduced image** - the unit-test FPGA image built with `HDS_REDUCED=1`: the data path blocks are left out, the test
-TDC rows 0xB0-0xB8 (caps unit_bank) and the pull probe are added (docs/44).
+TDC rows 0x90, 0xD8-0xDF (caps unit_bank) and the pull probe are added (docs/44).
 
 **REF** - a stored reference trace shown by the compositor (up to 4; docs/39).
 
@@ -259,7 +259,7 @@ product image is the same commit without it (caps bit; docs/46).
 **unit** - the physical HDS307S scope; "on the unit" = measured on the device.
 
 **unit test bank / test image** - read-only test registers: page 1 0x91-0x9F (test-flag and reduced images, caps page1)
-and the TDC rows 0xB0-0xB8 (reduced image, caps unit_bank) (docs/44, docs/46 §3).
+and the TDC rows 0x90, 0xD8-0xDF (reduced image, caps unit_bank) (docs/44, docs/46 §3).
 
 **USBTMC** - USB Test & Measurement Class, the USB transport for SCPI (`mcu/usbtmc`).
 

@@ -95,7 +95,7 @@ impl<'a> TraceCompare<'a> {
     /// One read-back pixel at screen (x, y) where the overlay is key; the span counts ignore pixels outside the plot
     /// area, the composed counts take every pixel.
     pub fn pixel(&mut self, x: usize, y: usize, got: u16) {
-        // the fw never sets 0xCE (dots grid)
+        // the fw never sets grid_solid (0x7C; dots grid)
         let want = crate::glass::compose::Layers { spans: self.spans, refs: self.refs, grid_solid: false, lane2: self.lane2 }.under(x, y);
         if got == want {
             self.r.composed[0] += 1;

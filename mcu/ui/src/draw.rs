@@ -264,7 +264,7 @@ mod fresh_view_tests {
     #[test]
     fn about_values_end_at_their_column_end() {
         use crate::about::{self, About};
-        let a = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C3, v3: Some((1, 0xa07b)), on_ms: 3_725_000 };
+        let a = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C4, v3: Some((0x0100, 0xa07b)), on_ms: 3_725_000 };
         let img = crate::tests::image(|f| about::draw(f, &a));
         only_inside(&img, Code::WHITE, about::PANEL, "About");
         for row in 0..3 {
@@ -285,7 +285,7 @@ mod fresh_view_tests {
             only_inside(&img, c, p, "selfcal");
             assert!(ink_span(&img, c, p.x0 + 1, p.x1 - 1, p.y0 + 1, p.y1 - 1).is_some(), "selfcal text drawn");
         }
-        let n = crate::fpga_image::ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C3, 6) };
+        let n = crate::fpga_image::ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0100) };
         let img = crate::tests::image(|f| crate::fpga_image::draw(f, &n));
         let p = crate::fpga_image::PANEL;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };

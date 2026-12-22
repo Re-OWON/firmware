@@ -345,7 +345,7 @@ fn shot_fill_slower_than_the_stale_window_still_waits_for_the_new_ready() {
 }
 
 #[test]
-fn shot_never_ready_fails_on_the_first_cluster_and_releases_0xa5() {
+fn shot_never_ready_fails_on_the_first_cluster_and_releases_shot_enable() {
     let f = main_frame();
     let m = mock(&f);
     m.borrow_mut().never_ready = true;
@@ -592,7 +592,7 @@ fn shot_stream_end_abort_and_sum() {
 /// Every early end releases 0x65: the host stops taking bytes (row in flight), 0x64 never ready, a window whose
 /// ready 0 was not seen (stale, no end line).
 #[test]
-fn shot_stream_aborts_release_0xa5() {
+fn shot_stream_aborts_release_shot_enable() {
     use fpgamap::glass::shot_stream::Abort;
     let f = main_frame();
     let m = mock(&f);

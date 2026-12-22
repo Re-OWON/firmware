@@ -4,7 +4,7 @@
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row
 
-UNIT_REV = 10
+UNIT_REV = 11
 
 PAGE1 = [
     Row(0x90, "ut_rev", "R", 16, caps="unit_bank"),

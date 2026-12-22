@@ -6,8 +6,8 @@
 //! the FFT view is drawn in CH2) > REF > graticule > black.
 //!
 //! Graticule: frame cols 10/311 x rows 19..220 and rows 19/220 x cols 10..311 (0x4A69), 2-pixel frame ticks inside
-//! at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols 35..285, rows 44..194); dots mode (0xCE
-//! bit 0 = 0) = palette 13 (0xCD) where a grid line meets a tick; solid mode = 0x2124 lines; centre axes 3 px wide
+//! at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols 35..285, rows 44..194); dots mode (grid_solid
+//! = 0) = palette 13 (0xCD) where a grid line meets a tick; solid mode = 0x2124 lines; centre axes 3 px wide
 //! (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority: frame (+ frame ticks) > axis tick / dot >
 //! solid line.
 //!
@@ -43,7 +43,7 @@ fn within(v: usize, b: (usize, usize)) -> bool {
     b.0 <= v && v <= b.1
 }
 
-/// The graticule colour at screen pixel (x, y), None = no graticule there. `solid` = 0xCE bit 0.
+/// The graticule colour at screen pixel (x, y), None = no graticule there. `solid` = grid_solid (row 0x7C).
 pub fn graticule(x: usize, y: usize, solid: bool) -> Option<u16> {
     let on_x5 = x >= GRID_COL0 && (x - GRID_COL0) % 5 == 0;
     let on_y5 = y >= GRID_ROW0 && (y - GRID_ROW0) % 5 == 0;
@@ -84,7 +84,7 @@ pub struct Layers<'a> {
     /// Span lane 2 (caps span3; the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10 (compose.py
     /// stage 4: hit3[2]); None = the image has no third lane (nothing drawn).
     pub lane2: Option<&'a [Span; SPAN_COLS]>,
-    /// 0xCE bit 0 (solid grid lines); the fw never sets it (dots).
+    /// grid_solid, row 0x7C (solid grid lines); the fw never sets it (dots).
     pub grid_solid: bool,
 }
 

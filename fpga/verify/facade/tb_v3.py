@@ -5,7 +5,7 @@
 # (record done, span swap, FIFO underrun, stream overrun), an event in the
 # clearing write stays set, the write-stream rows (regmap_v3.WSTREAM: data words, pointers, gen_jump) = one word at
 # their own address, take_len (0x5A) = the readout's taken-record length on the bus, every S row (regmap_v3.COMMANDS)
-# = one clock of its command and no stream word, the stats rows 0xF4-0xF7 / 0xFC-0xFF in the docs/46
+# = one clock of its command and no stream word, the stats rows 0xF2-0xF5 / 0xF6-0xF9 in the docs/46
 # packing read straight from the stats record (no facade pair snapshot), APPLY rows pending until the record-start bus
 # write, then every consumer at once, cmd.record_start = one clock per record-start bus write (ARM, run 0 -> 1, stop
 # release 1 -> 0) in the clock the settings and the run / stop value change, none for other writes, FIFO underrun also for a read whose valid drops before its
@@ -41,7 +41,7 @@ if not rows_ok:                     # the table is refused: Facade() cannot be b
     sys.exit(0)
 
 CAPS, BUILD = image_caps(False, test=True), 0xBEEF          # test image: every debug row present
-PRODUCT_CAPS = image_caps(False, test=False)                 # product image: the screenshot read-back rows 0xA0-0xA5 (caps [11]), no other debug row
+PRODUCT_CAPS = image_caps(False, test=False)                 # product image: the screenshot read-back rows 0x60-0x65 (caps [11]), no other debug row
 A = V.ADDR
 EV = {n: 1 << b for n, b in V.EVENTS.items()}
 dut = Facade(caps=CAPS, build=BUILD)
@@ -210,7 +210,7 @@ async def tb(ctx):
         looped.add(ea)
     chk(int({A["span_ptr"], A["span_data"], A["gen_jump"], A["gen_data"], A["ref_data"]} <= looped), 1,
         "span / gen / REF rows on the write stream")
-    # S rows (regmap_v3.COMMANDS, e.g. cmd_stats_snap 0xEF, cmd_span_swap 0x6A): exactly one clock of its command, no
+    # S rows (regmap_v3.COMMANDS, e.g. cmd_stats_snap 0xF0, cmd_span_swap 0x6A): exactly one clock of its command, no
     # other command, no write-stream word
     for ca, field in sorted(V.COMMANDS.items()):
         hits, others, words = 0, 0, 0
@@ -228,7 +228,7 @@ async def tb(ctx):
         chk(hits, 1, "0x%02x %s: one cmd.%s clock" % (ca, V.V3[ca][0], field))
         chk(others, 0, "0x%02x %s: no other command" % (ca, V.V3[ca][0]))
         chk(words, 0, "0x%02x %s: no write-stream word" % (ca, V.V3[ca][0]))
-    # stats rows 0xF4-0xF7 / 0xFC-0xFF (docs/46 §4): each row = its stats record field, hi row = bits 31:16 of the
+    # stats rows 0xF2-0xF5 / 0xF6-0xF9 (docs/46 §4): each row = its stats record field, hi row = bits 31:16 of the
     # counter (the extremes rows went in map_rev 7)
     ss = dut.stats_status
     vals = {1: dict(events=0x2ABCDEF, ticks=0x5123456), 2: dict(events=0x1357924, ticks=0x7FEDCBA)}
@@ -360,16 +360,16 @@ async def gated_rows(ctx, d, present):
         debug_rows = {a: present or c in prod for a, c in V.ROW_CAPS.items() if c in V.TEST_FLAG_CAPS}
         chk(int(all((a in d.present) == e for a, e in debug_rows.items())), 1,
             f"{tag}: every debug ROW_CAPS row present = test flag or product caps")
-        shot = present or "shotbuf" in prod                    # the shot rows 0xA0-0xA5 (caps shotbuf)
+        shot = present or "shotbuf" in prod                    # the shot rows 0x60-0x65 (caps shotbuf)
         ctx.set(d.compose_status.shot_ready, 1)
         await ctx.tick().repeat(2)
-        chk(await rd(ctx, A["shot_ready"]), int(shot), f"{tag}: 0xA4 shot_ready (compose ready 1)")
+        chk(await rd(ctx, A["shot_ready"]), int(shot), f"{tag}: shot_ready (compose ready 1)")
         ctx.set(d.compose_status.shot_ready, 0)
         await wr(ctx, A["shot_enable"], 1)
         await wr(ctx, A["shot_addr_lo"], 0x1234)
-        chk(ctx.get(d.compose_settings.shot_enable), int(shot), f"{tag}: 0xA5 shot_enable write")
-        chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234 if shot else 0, f"{tag}: 0xA1 shot_addr_lo write")
-        # 0xA0 strobe: one cmd.shot_strobe clock when present, none when absent
+        chk(ctx.get(d.compose_settings.shot_enable), int(shot), f"{tag}: shot_enable write")
+        chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234 if shot else 0, f"{tag}: shot_addr_lo write")
+        # shot_strobe: one cmd.shot_strobe clock when present, none when absent
         hits = 0
         steps = [(x.addr, A["shot_strobe"]), (x.d_in, 1), (x.ncs, 0)], 5, [(x.nwe, 0)], 10, [(x.nwe, 1)], 1, [(x.ncs, 1)], 12
         for st in steps:
@@ -380,8 +380,8 @@ async def gated_rows(ctx, d, present):
             for _ in range(st):
                 await ctx.tick()
                 hits += ctx.get(d.cmd.shot_strobe)
-        chk(hits, int(shot), f"{tag}: 0xA0 shot_strobe command clocks")
-        # 0xA3 read: one FIFO pop when present (word = the compose word), none and word 0 when absent
+        chk(hits, int(shot), f"{tag}: shot_strobe command clocks")
+        # shot_fifo read: one FIFO pop when present (word = the compose word), none and word 0 when absent
         ctx.set(d.shot.valid, 1)
         ctx.set(d.shot.data, 0x5A5A)
         await ctx.tick().repeat(2)
@@ -393,8 +393,8 @@ async def gated_rows(ctx, d, present):
         for _ in range(6):
             await ctx.tick()
             pops += ctx.get(d.shot.pop)
-        chk(q, 0x5A5A if shot else 0, f"{tag}: 0xA3 shot_fifo read word")
-        chk(pops, int(shot), f"{tag}: 0xA3 shot_fifo pops")
+        chk(q, 0x5A5A if shot else 0, f"{tag}: shot_fifo read word")
+        chk(pops, int(shot), f"{tag}: shot_fifo pops")
         ctx.set(d.shot.valid, 0)
         ctx.set(d.shot.data, 0)
         await wr(ctx, A["shot_enable"], 0)
@@ -622,7 +622,7 @@ async def tb_timed(ctx):
             chk_at("APPLY", shape, ph, ctx.get(depth), before, "depth old before the apply")
             await twr_at(ctx, shape, ph, A["run"], 1); await settle(ctx)
             chk_at("APPLY", shape, ph, ctx.get(depth), v, "depth new after run 0 -> 1")
-            # S row (cmd_stats_snap 0xEF): one clock of its command, no other command, no stream word
+            # S row (cmd_stats_snap 0xF0): one clock of its command, no other command, no stream word
             mon["cmd"].clear(); mon["words"].clear()
             await twr_at(ctx, shape, ph, snap, v); await settle(ctx)
             chk_at("S", shape, ph, mon["cmd"].get("cmd_stats_snap", 0), 1, "one cmd.cmd_stats_snap clock")
