@@ -47,7 +47,7 @@ _STROBE = {name: (a, value, key) for a, (name, value, key) in regmap_v3.STROBE_P
 REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]    # interface v3 (docs/46 §1; the stock image reports 0x5307);
                                                       # bits 13/14 differ, so a missing pad swap shows in the read;
                                                       # key = 0xB007 at the pads (the stock-image key, bit 13/14 swap)
-REG_READY, _, _ = _STROBE["fpga_ready"]               # bit 0 = both PLLs locked
+REG_READY, _, _ = _STROBE["fpga_ready"]               # bit 0 = both PLLs locked and the core released
 REG_LOCK_LOST, _, _ = _STROBE["pll_lock_lost"]        # bit 0 = a lock was lost since the release from reset
 assert set(_STROBE) == {"image_id", "fpga_ready", "pll_lock_lost"} and MBOOT_KEY == regmap_v3.RELOAD_SLOTS["A"][0]
 PAD_OF_BIT = list(range(16))
@@ -148,9 +148,10 @@ class Pads(wiring.Component):
         id_rd = Signal(name="id_rd")
         m.d.comb += [x.ncs.eq(p["exmc_ne0"]), x.nwe.eq(p["exmc_nwe"]), x.noe.eq(p["exmc_noe"]), x.addr.eq(addr),
                      x.d_in.eq(d_in), id_rd.eq((addr == REG_ID) & ~p["exmc_ne0"] & ~p["exmc_noe"])]
-        # fpga_ready 0x49, bit 0 = both PLLs are locked: 1 only after a core clock has taken the core out of its reset (the
-        # core really runs), and 0 at once when a lock is lost, also when that stops the core clock. Answered here and not in
-        # the facade, so a chip whose PLLs never lock reads 0 while 0xBE still answers and still reloads
+        # fpga_ready 0x49, bit 0 = both PLLs are locked and the core is released: 1 only after a core clock has taken the
+        # core out of its reset (the core really runs), and 0 at once when a lock is lost, also when that stops the core
+        # clock. Answered here and not in the facade, so a chip whose PLLs never lock reads 0 while 0xBE still answers
+        # and still reloads
         # (the test bank, testbank.py, answers its own rows)
         ready = self.core_released & self.lock.all()
         ready_rd = Signal(name="ready_rd")

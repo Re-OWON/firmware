@@ -26,6 +26,7 @@ PS_TIMEOUT = 64                         # `ps` clocks after which the stepper st
 # is an estimate, no figure for this chip is at hand. Both steps happen once. A later loss of lock resets nothing, because
 # a reset would drop the settings of the firmware without its knowledge: it sets lock_lost, and the firmware reloads.
 LOCK_STABLE = 2048
+assert LOCK_STABLE & (LOCK_STABLE - 1) == 0      # the count of step 1 wraps to 0 for step 2 by overflowing its register
 
 
 # settings record of the top (clocks and pad layer) block (what the facade hands it; table rows docs/46): one field per quantity,

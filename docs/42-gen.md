@@ -32,8 +32,8 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   rows themselves cross without a synchronizer: they stand still while the pulse crosses. So the generator never works
   with a mix of old and new words, also when a sweep moves the 40-bit phase step across a 16-bit word boundary.
 - **Apply rule: no write of a generator row from the apply command until the load is done.** By design the load is done at
-  most 6 core clocks after the command (`PULSE_CLOCKS` + 1) at every phase between the two clocks. On the routed design it
-  is at most 8, because a crossing path may use 2 `dac` periods. Two bus writes are at least 10 core clocks apart
+  most 6 core clocks after the command (`PULSE_LOGIC_CLOCKS` + 1) at every phase between the two clocks. On the routed
+  design it is at most 8 (`PULSE_CLOCKS` + 1), because a crossing path may use 2 `dac` periods. Two bus writes are at least 10 core clocks apart
   (`WRITE_GAP_MIN`), so the MCU keeps the rule without a wait; a row written right after the command
   belongs to the next apply. `gen.py` asserts the two numbers, a bench row tests the shortest distance, and
   `fpga/verify/chip/cross_bound.py` bounds the paths on the routed design.

@@ -9,7 +9,11 @@ from .iface import WRITE_GAP_MIN
 # pulse_to: core clocks from the clock edge that raises the event to the `domain` edge that uses the pulse, for a domain at
 # the core rate (dac, ps) or faster, at any phase: 1 (toggle register) + 2 (first synchronizer flip-flop: up to one period
 # to the next edge, one more when it just misses it) + 1 (second flip-flop) + 1 (the using register)
-PULSE_CLOCKS = 5
+PULSE_LOGIC_CLOCKS = 5
+# On the routed design a crossing path may use two `domain` periods (cross_bound.py allows 16 ns at the core rate), which
+# adds two core clocks
+ROUTED_CLOCKS = 2
+PULSE_CLOCKS = PULSE_LOGIC_CLOCKS + ROUTED_CLOCKS      # worst case on the routed design
 
 
 def pulse_to(m, name, event, domain, i_domain="sync"):
