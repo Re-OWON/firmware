@@ -11,20 +11,20 @@ registers (OWN).
 - **Verification:** `fpga/verify/chip/verify.sh` (chip testbench reads, incl. `tb_probe.vh`), cell checks
   `fpga/verify/chip/tdc_cells.py`; the results themselves are unit measurements.
 - MCU access: the firmware console command `REG? <addr>` reads any FPGA register (`mcu/console`); the bank is in the
-  debug window of docs/46 §2, caps bit [12] (page 1) marks the test-flag and unit images, [8] (unit test bank) and [9]
-  (pull probe) the unit image. A row whose caps bit is clear is absent (reads 0, docs/46 §1).
+  debug window of docs/46 §2; register 0x05 `image_kind` tells the image (§1). Page 1 is in the debug and unit images, the
+  unit test bank and the pull probe in the unit image only. A row the image does not have reads 0 (docs/46 §1).
 
 ## 1. Images and how to identify them
 
 | image | built with | test registers |
 |---|---|---|
-| product image | default (caps 0x68FF) | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
-| test-flag image | `HDS_TEST_FLAG=1` (caps 0xF8FF) | page 1 bank 0x91-0x9F (caps bit 12 `page1`; + 0x49 and 0xBE on the same strobe path) |
-| unit image | `HDS_REDUCED=1` (caps 0x7BFF; place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF (caps bit 8 `unit_bank`) + pull probe rows 0xE0-0xE9 (caps bit 9 `pull_probe`); the oscilloscope blocks are those of the product image |
-The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, caps) in the interface-v3 windows `unit_tdc` /
+| product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
+| debug image (kind 2) | `HDS_TEST_FLAG=1` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
+| unit image (kind 3) | `HDS_REDUCED=1` (place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
+The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 windows `unit_tdc` /
 `unit_probe` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 11); a host decoder refuses another revision.
 
-## 2. Page 1 bank 0x91-0x9F (test-flag and unit images, caps [12]; read-only, strobe path, no clock needed)
+## 2. Page 1 bank 0x91-0x9F (debug and unit images; read-only, strobe path, no clock needed)
 
 A read of 0x90 + k drives entry k through a mux without a register on the read path, so a unit with a dead PLL still
 reads which clocks run. 0x49 (fpga_ready = 1) and 0xBE (image ID) are answered the same way.

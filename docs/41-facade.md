@@ -25,7 +25,7 @@ status and events.
 | FIFO reads | sample FIFOs, screenshot: the source's prefetched element, `pop` at the read end; read k = element k | R | OWN (docs/31 §7) |
 | address map | readable words = the R / Q / E rows of `regmap_v3` (block fields `STATUS_FIELDS`, FIFO ports, the facade's own words); every other address and every write-only register reads 0x0000 (docs/46 §0) | - | OWN (stock: unused addresses read 0xFFFF, the stock idle word) |
 | status / events | 0x0E status, 0x0F events (write 1 clears) per docs/46 §3; block-driven inputs: recorder done_any / record_done (full image), compose span_pending / span_swap / stream_overrun (top.py) | 0x0E, 0x0F | OWN |
-| image | 0x04 map_rev, 0x05 caps, 0x06 build from the `Facade(caps, build)` arguments (`regmap_v3.image_caps`, env `HDS_BUILD`) | 0x04-0x06 | OWN |
+| image | 0x04 map_rev, 0x05 image_kind, 0x06 build from the `Facade(kind, build)` arguments (`regmap_v3.IMAGE_KINDS`, env `HDS_BUILD`) | 0x04-0x06 | OWN |
 | power-up | settings registers 0 (HYPOTHESIS: stock power-up values are not observable before the boot writes) | - | RTL-IF |
 
 ## 2. New inside

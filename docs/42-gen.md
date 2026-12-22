@@ -10,9 +10,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   pin-visible values: docs/09 out28/29/30 (`../fpga/rtl/human/cap_rest_pwm_h.v`).
 - MCU registers: docs/46 §4 window 0x80-0x8F. Register numbers in the table are stock word addresses (docs/31) unless
   marked v3.
-- The burst / keep-phase rows 0x87, 0x8A-0x8C exist only with caps bit 6 `gen_mod` (S4-5; product caps 0x0070, test
-  image 0x9C70). Without the bit they read 0 and ignore writes, and the logic behaves as before (power-up 0 = plain
-  playback).
+- The burst / keep-phase rows 0x87, 0x8A-0x8C are in every image (S4-5; power-up 0 = plain playback).
 
 ## 1. Contract
 | Item | Behaviour | Registers | Src |
@@ -47,7 +45,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   the next write (>= 16 core clocks).
 - Interfaces: `GenPins` (iface.py: band_pwm 2, gen_off), top port `gen_pins`.
 
-## 3. Burst gate (gen_mode, caps gen_mod)
+## 3. Burst gate (gen_mode)
 | Bit of 0x87 | Meaning |
 |---|---|
 | [0] burst | 1 = burst gate on; 0 = plain playback (power-up) |
@@ -105,7 +103,7 @@ keep phase set; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `
   Off = 0.
 - Limits are the pass rate: modulating frequency <= 10 Hz, sweep time >= 100 ms; the UI / SCPI clamp and say so. The
   firmware runner (`gen::modulate`: GEN_GAIN and / or the phase commit only, `gen_live` untouched, skipped when
-  Off / output off / arb load running / no caps bit; `ModRun` 8 B in `acquire::Fw`) landed in V2691 (S4-5 D6 / D7);
+  Off / output off / arb load running; `ModRun` 8 B in `acquire::Fw`) landed in V2691 (S4-5 D6 / D7);
   the ui / SCPI / console (docs in the UX design "GEN Mod") set `GenMod`.
 
 ## 6. Known risks
@@ -121,9 +119,6 @@ keep phase set; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `
   itself is expected to be at most one carrier sample step (D11 observable, not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
   over the record; the generator frequency is only as exact as the position at the last write.
-- **Older images:** firmware with modulation support on an image without caps bit 6 refuses cleanly: the Mod row shows
-  "Needs image", SCPI answers -241 (except `:FUNCtion:MODulation OFF`), no modulation register is written. The firmware
-  accepts exactly one map_rev (7); S4-5 added the rows by caps bit only.
 - **Timing:** the dac-domain 40-bit add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);
   the seed / slack result is main's chip run, not recorded here. If it ever misses, the fallback is clearing one clock
   late (one extra sample at the burst end), documented then.
