@@ -62,7 +62,7 @@ are therefore in the test and unit images only, never in the product image.
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
 | 0x03 | overlay_ptr | P | word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen alone; values > 19199 are outside the contract |
-| 0x04 | map_rev | R | 12 = this table (2: row 0x5A take_len added; 3: 0x1A = 0 in the sample domain = 65536 samples, packed SINGLE at a divider; 4: row 0x5B cmd_rewindow added; 5: row 0x5C take_short added, a stop request ends a deep record as far as written; 6: a record is deep only when it does not fit one slot, row 0x1A; 7: stats extremes rows 0xF0-0xF3 / 0xF8-0xFB and status [5] gen_complete removed, no reader; 8: segmented memory rows 0x1B / 0x1C / 0x53-0x56, caps [7] segments; 9: hi-res, row 0x23 [4:1] hires_log2, caps [13] hires; 10: serial pattern trigger, 0x3F type 6, rows 0xAE / 0xAF / 0xCE, caps [14] trig_serial; 11: third trace span lane, row 0x68 lane [10:9], caps [0] span3; the same image: the SINGLE read-out window start carries the trigger lane, no register, docs/35) |
+| 0x04 | map_rev | R | 12 = the revision of this table; the history of the revisions is in the section Revision history |
 | 0x05 | caps | R | one bit per optional block / row group (§3) + [15] test flag; the image values are in the §3 table (computed from IMAGE_CAPS + TEST_FLAG_CAPS) |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
 | 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
@@ -114,18 +114,15 @@ docs/44), [13] hires (S4-7: row 0x23 [4:1] hires_log2, docs/32 §2), [14] trig_s
 | test flag | `HDS_TEST_FLAG=1` | 0xF8FF = [15] [14] [13] [12] [11] [7] [6] [5] [4] [3] [2] [1] [0] | page 1, screenshot read-back |
 | unit test (docs/44) | `HDS_REDUCED=1` | 0x7BFF = [14] [13] [12] [11] [9] [8] [7] [6] [5] [4] [3] [2] [1] [0] | product + page 1, TDC, pull probe |
 <!-- regmap_v3 table images end -->
-The product image sets [4] [5] [6] = **0x0070**, the test-flag image (`HDS_TEST_FLAG=1`, the development bundle) **0x9C70**;
-before S4-5 they were 0x0030 / 0x9C30. A firmware without gen_mod support on a 0x0070 / 0x9C70 image never writes the new
-rows (they read 0 and ignore writes without [6], so an older image stays plain playback); a firmware with it on an
-image without [6] (e.g. 0x0030) refuses cleanly: Mod row "Needs image", SCPI -241 (`fpgamap::image::has_row`). The rows
-were added by caps bit only: `map_rev` stays 7.
-Bit [7] (S4-6, `map_rev` 8) announces segmented memory (rows 0x1B seg_log2, 0x1C seg_count, 0x53 seg_sel, 0x54-0x56
-seg_time; docs/34 §2, docs/35): the product image sets it too, so product = 0x00F0 and test flag = 0x9CF0. The rows
-themselves carry no caps name (an APPLY row is never caps-gated), `map_rev` 8 is the compatibility gate: the firmware
-supports exactly one `map_rev`.
-`HDS_TEST_FLAG=1` on a reduced image adds [15] (0x9F20). Source: `fpga/hds307s/regmap_v3.py` `image_caps`; the MCU reads the
-word once per image load and refuses the screenshot read-back paths without [11] (`fpgamap::image::has_row`). Bit [3]
-marks a block outside the v3 design (scratch RAM): no v3 image sets it.
+The caps word is read once per image load. A firmware that needs a row group whose caps bit is missing refuses cleanly:
+for generator modulation (rows 0x87, 0x8A-0x8C, bit [6]) the Mod row shows "Needs image" and SCPI answers -241
+(`fpgamap::image::has_row`); the rows read 0 and ignore writes, so an older image stays plain playback. A caps bit added
+with its rows does not change `map_rev`. Segmented memory (bit [7], `map_rev` 8) is the exception: its rows 0x1B, 0x1C and
+0x53-0x56 carry no caps name (an APPLY row is never caps-gated), so `map_rev` 8 is the compatibility gate, and the
+firmware supports exactly one `map_rev`. The caps words of the three images are in the table above (computed from
+`IMAGE_CAPS` and `TEST_FLAG_CAPS`); the test flag [15] is in the test-flag image only, the unit test image has none. The
+MCU reads the word once per image load and refuses the screenshot read-back paths without [11]
+(`fpgamap::image::has_row`). Every bit named above is set by at least one image; bit [10] is free.
 
 **Known limits (NEXT-STAGE D5, 2026-12-14):** (a) the `map_rev` refusal (firmware boots on an image whose ID/`map_rev` differ
 from the one it supports and keeps the FPGA paths off) is proven host-only (`fpgamap` image tests); no non-v3 image is loaded
@@ -232,3 +229,23 @@ plumbing are gone (ADAPTER-RETIRE V1816, DEAD-FFT-PORTS).
 - TODO(S3-IMPL-c): remove the remaining removed-function code.
 - TODO(S3-IMPL-e): remaining v3 evidence: chip testbench with direct v3 writes and the system-level comparison on v3.
 Plans: [planning/](planning/README.md).
+
+## 7. Revision history
+
+`map_rev` (row 0x04) counts the revisions of the table; the firmware supports exactly one value. Revision 1 is the first
+v3 table (no history kept). The current value is `MAP_REV` in `fpga/hds307s/regtypes.py`; the last revision below must equal
+it.
+
+| map_rev | change |
+|---|---|
+| 2 | row 0x5A take_len added |
+| 3 | 0x1A = 0 in the sample domain means 65536 samples; packed SINGLE at a divider |
+| 4 | row 0x5B cmd_rewindow added: one record per shadow run |
+| 5 | row 0x5C take_short added; a stop request ends a deep record as far as it was written |
+| 6 | a record is deep only when it does not fit one slot (row 0x1A: DUAL 16384, SINGLE 32768 and PEAK 16384 are slot records) |
+| 7 | stats extremes rows 0xF0-0xF3 / 0xF8-0xFB and status [5] gen_complete removed (no reader) |
+| 8 | segmented memory: rows 0x1B seg_log2, 0x1C seg_count, 0x53 seg_sel, 0x54-0x56 seg_time; caps [7] segments |
+| 9 | hi-res: row 0x23 [4:1] hires_log2; caps [13] hires |
+| 10 | serial pattern trigger: row 0x3F type 6, rows 0xAE ser_pattern, 0xAF ser_mask, 0xCE ser_cfg; caps [14] trig_serial |
+| 11 | third trace span lane: row 0x68 span_ptr {lane [10:9], column [8:0]}, lane 2 drawn under CH2 and over REF in the colour of palette_10 (0xCA); caps [0] span3. The same image puts the SINGLE trigger sample at one read-out window index for both pair samples (no register, no caps bit): an image of `map_rev` <= 10 has the lane-blind window; trig_lane rides the record info and the segment table entry (docs/34, docs/35) |
+| 12 | serial engine row 0x90 ser_cfg2: [9] resync, [10] slide; no caps bit was free, the MCU gates both on `map_rev` >= 12 |

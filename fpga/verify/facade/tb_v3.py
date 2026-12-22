@@ -41,7 +41,7 @@ if not rows_ok:                     # the table is refused: Facade() cannot be b
     sys.exit(0)
 
 CAPS, BUILD = image_caps(False, test=True), 0xBEEF          # test image: every debug row present
-PRODUCT_CAPS = image_caps(False, test=False)                 # product image: no debug row (gen_mod rows only)
+PRODUCT_CAPS = image_caps(False, test=False)                 # product image: the screenshot read-back rows 0xA0-0xA5 (caps [11]), no other debug row
 A = V.ADDR
 EV = {n: 1 << b for n, b in V.EVENTS.items()}
 dut = Facade(caps=CAPS, build=BUILD)

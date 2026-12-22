@@ -5,6 +5,7 @@
 # address; See(where) = explained in the docs/46 prose (status, events). DOC_WINDOWS (§2) = content per WINDOWS entry;
 # DOC_IMAGES (§3) = (image, build, reduced, test flag, rows beyond the always-present ones), caps word from image_caps.
 import os
+import re
 
 DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
@@ -119,6 +120,9 @@ def main(rm, argv):
         return 0
     with open(DOC_46) as f:
         old = f.read()
+    section = old.split("\n## 7. Revision history", 1)[-1]
+    history = [int(ln.split("|")[1]) for ln in section.split("\n") if re.match(r"\| \d+ \| ", ln)]
+    assert history[-1:] == [rm.MAP_REV], "docs/46 Revision history: the last revision is %s, MAP_REV = %d" % (history[-1:], rm.MAP_REV)
     new = docs_render(rm, old)
     n = sum(len(t) - 2 for t in doc_tables(rm).values())
     if "--write-docs" in argv:
