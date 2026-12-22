@@ -94,7 +94,7 @@ synth() {
 # quick_synth FILE DIR MODULE...: the cell counts to FILE. Uses the pinned yosys build when it is there, else yosys from PATH.
 quick_synth() {
   local out=$1; shift
-  if [ ! -x toolchain/ext/yosys-fork/result/bin/yosys ] && [ -z "${YOSYS_FORK_BIN:-}" ] && command -v yosys > /dev/null; then
+  if (. toolchain/nextpnr_eg4/yosys_fork.sh) 2>&1 | grep -q 'YOSYS FORK: missing' && [ -z "${YOSYS_FORK_BIN:-}" ] && command -v yosys > /dev/null; then
     YOSYS_FORK_BIN=$(command -v yosys); export YOSYS_FORK_BIN
   fi
   bash toolchain/nextpnr_eg4/probe.sh "$@" | tee "$out"

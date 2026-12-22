@@ -142,7 +142,7 @@ eg4_synth_settings "${PNR_LUT-}" || { echo "PNR PNR_LUT=${PNR_LUT-}: only 4, 4:5
 export PNR_LUT=$EG4_LUT
 # plain yosys-abc (upstream) instead of gf.sh's abcwrap.sh (same fpga.bin); no --ignore-loops / --ignore-rel-clk
 # (upstream default)
-export ABC=$(command -v yosys-abc); [ -x "$ABC" ] || { echo "PNR: no yosys-abc"; exit 1; }
+export ABC=$YOSYS_ABC; [ -x "$ABC" ] || { echo "no yosys-abc beside $YOSYS"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize.py keeps chains whole
 # + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
 echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=$EG4_ABC9 abc=$ABC tdt=upstream r2=upstream"
