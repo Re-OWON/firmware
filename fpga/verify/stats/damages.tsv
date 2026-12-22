@@ -12,3 +12,5 @@ stats.py	sch.eq(s | ~edges_ok)	sch.eq(s)	main	ch2 P=1250
 stats.py	(counted | ticks_full))	(counted | ticks_full | ~started))	main	(f) square 2.0 Hz
 # no blank after a hold span without any event (a vanished signal keeps its last reading)
 stats.py	 | silent_span):	):	main	(g) gone 2.0 Hz
+# edge levels without the block mid-point (thresholds stay around 0: a signal that an offset moves away from 0 gets no edges)
+stats.py	sum_q.eq(block_max + block_min)	sum_q.eq(0)	main	(h) step 100.0 Hz ch1

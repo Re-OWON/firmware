@@ -18,6 +18,8 @@ LEVEL_TICKS = 8
 # ticks per hold span, a power of two, at least 2 and at least LEVEL_TICKS (537 ms, the period of the 1.86 Hz limit): the
 # read-back pair holds between two events; a whole span without any event sets it to 0 / 0 (signal gone)
 SPAN_TICKS = 16
+assert LEVEL_TICKS & (LEVEL_TICKS - 1) == 0 and SPAN_TICKS & (SPAN_TICKS - 1) == 0, "tick counts are powers of two"
+assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a level block and a window (2 ticks)"
 MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
 
 
@@ -142,7 +144,9 @@ class ChannelStats:
         with m.Elif(started):
             with m.If(~ticks_full):
                 m.d.sync += ticks.eq(ticks_next)
-            with m.If(event):
+            # an event after the stop (ticks_full) is not counted: the pair keeps what was counted before it, and a
+            # signal below the stop frequency reads 0 / 0 (no event after the first one) instead of a wrong value
+            with m.If(event & ~ticks_full):
                 m.d.sync += [events.eq(events + n_ev), counted.eq(1), last_ticks.eq(ticks_next)]
         with m.Elif(event):
             m.d.sync += started.eq(1)

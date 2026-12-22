@@ -222,8 +222,8 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     assert_eq!(shown, (2000, 0, None), "no measurement yet");
 }
 
-/// After a V/div, offset, coupling or probe change the source channel has no counter value for 700 ms (longer for a slow
-/// signal), on the screen and in the update the USB replies read; the other channel keeps its value.
+/// After a V/div, offset, coupling, invert, on/off, bandwidth limit or probe change the source channel has no counter
+/// value for 700 ms (longer for a slow signal), on the screen and in the update the USB replies read; the other channel keeps its value.
 #[test]
 fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000 }; // 1 kHz
@@ -238,19 +238,25 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
         counter(&mut shown, &hold, user, s, &ml, ms);
         (shown.2, ml.map(|m| measure::counter_milli_hz(&m.unwrap().stats)))
     };
-    for step in 0..5 {
+    for step in 0..9 {
         match step {
             0 => {} // the first look: levels not known yet
             1 => s.ch[0].range += 1,
             2 => s.ch[0].pos += 20,
             3 => s.ch[0].coupling = if s.ch[0].coupling == fpgamap::fe::Coupling::Ac { fpgamap::fe::Coupling::Dc } else { fpgamap::fe::Coupling::Ac },
-            _ => user.set(Setting::Ch1Probe, 1 - user.get(Setting::Ch1Probe)),
+            4 => user.set(Setting::Ch1Probe, 1 - user.get(Setting::Ch1Probe)),
+            5 => s.ch[0].invert = !s.ch[0].invert,
+            6 => s.ch[0].on = false,
+            7 => s.ch[0].on = true,
+            _ => s.bw_limit[0] = !s.bw_limit[0],
         }
         let ch2 = (step > 0).then_some(1_000_000);
         for dt in (0..700).step_by(100) {
             assert_eq!(tick(&s, &user, raw, t + dt), (None, [None, ch2]), "step {step} +{dt} ms");
         }
-        assert_eq!(tick(&s, &user, raw, t + 700), (Some(1_000_000), [Some(1_000_000); 2]), "step {step}: value back");
+        // a channel that is off shows no counter value (readout), but its reading is back after the hold
+        let shown_back = s.ch[0].on.then_some(1_000_000);
+        assert_eq!(tick(&s, &user, raw, t + 700), (shown_back, [Some(1_000_000); 2]), "step {step}: value back");
         t += 10_000;
     }
     // 5 Hz: a wrong pair can stay up to 3 periods longer

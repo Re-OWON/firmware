@@ -23,7 +23,7 @@ own Schmitt edges, all on the full-rate `raw` stream (the frequency must not dep
 | edge level | per channel from the extremes of the previous level block = 8 ticks (2^25 clocks = 268 ms, `LEVEL_TICKS`), loaded once per block and held for the next: mid = (max + min) / 2, hysteresis = p2p / 8; p2p < 16 -> no events (HYPOTHESIS: stock = trigger window) | - | OWN |
 | event | Schmitt state set at v > mid + hyst, cleared at v < mid - hyst; event = each set (rising edge); SINGLE: both lanes in order (up to 2 per clock) | - | OWN |
 | snapshot | cmd_stats_snap (v3 0xF0, `cmd.stats_snap`): the strobe registered once, then every read row of both channels copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window; no facade snapshot | W 0xEF; every R row above | OWN (A6) |
-| counter | per channel (chosen): window = 2 ticks (2^23 clocks = 67 ms); the first event starts it, ticks +1 per clock (stops at bit 26), each later event: events + n, last = ticks; window end -> latch {events, last}, restart; no event after the first -> the window extends until one comes or ticks stop (low frequencies; then 0 / 0); a window without an event keeps the read-back pair. Hold span: 16 ticks (537 ms, `SPAN_TICKS`), shared by both channels; a span without any event sets the channel's pair to 0 / 0 and restarts its counter. The firmware computes f = events x 1e9 / (ticks x k) | R 0x41/0x42 CH1 events (26 bit: low / high word), 0x43/0x44 CH2; 0x45/0x46 CH1 ticks (27 bit), 0x47/0x48 CH2 | stock firmware; window OWN |
+| counter | per channel (chosen): window = 2 ticks (2^23 clocks = 67 ms); the first event starts it, ticks +1 per clock (stops at bit 26), each later event: events + n, last = ticks; window end -> latch {events, last}, restart; no event after the first -> the window extends until one comes or ticks stop (low frequencies; then 0 / 0); an event after ticks stop is not counted: 0 / 0 (derived, no bench row); a window without an event keeps the read-back pair. Hold span: 16 ticks (537 ms, `SPAN_TICKS`), shared by both channels; a span without any event sets the channel's pair to 0 / 0 and restarts its counter. The firmware computes f = events x 1e9 / (ticks x k) | R 0x41/0x42 CH1 events (26 bit: low / high word), 0x43/0x44 CH2; 0x45/0x46 CH1 ticks (27 bit), 0x47/0x48 CH2 | stock firmware; window OWN |
 **Lower frequency limit and settling** (bench rows (f) of §4: 2-20 Hz squares of 50 % duty, 5 Hz sine; the limits themselves are
 derived, no bench row):
 - A signal needs both of its levels inside every 8-tick block, and the next event must come before `ticks` stops at 2^26
@@ -46,7 +46,7 @@ derived, no bench row):
   (30 Hz or more): no wrong reading later than 20 ticks (671 ms) after the change. For a longer period the limit
   is 20 ticks + 3 P (derived; 20 Hz 0.82 s, 5 Hz 1.27 s, 2 Hz 2.17 s), because the read-back holds the wrong pair until
   the next one is complete. Bench rows (h): 100 Hz and 5 Hz.
-- The firmware covers this after its own changes (V/div, offset, coupling, invert, on / off, probe): the channel has no counter
+- The firmware covers this after its own changes (V/div, offset, coupling, invert, on / off, 20 MHz bandwidth limit, probe): the channel has no counter
   value for 700 ms, plus 3 periods when the last reading had a period above one tick (`CounterHold`). A change of the
   signal itself is not known to the firmware and can show a wrong value for the times above.
 
@@ -73,7 +73,7 @@ Two structures were compared. The block keeps the window.
 |---|---|---|
 | Flip-flops per channel (counted from the register widths) | 189: events 26, `ticks` 27, last ticks 27, read-back 53, snapshot 53, flags 3 | 106: events 26, clock count 27, snapshot 53; plus one 27-bit clock counter for both channels (about 140 less in total) |
 | Firmware | divides one pair, keeps no state | keeps the last pair, a time and a value per channel; subtracts modulo 2^26 / 2^27; decides itself when a signal is gone |
-| Longest gap between two reads | none: a pair is valid whenever it is read | below 0.53 s (2^26 events at 125 million per second); after a longer gap the history must be dropped, or the value is wrong |
+| Longest gap between two reads | none: a pair is valid whenever it is read | below 0.537 s (2^26 events at 125 million per second); after a longer gap the history must be dropped, or the value is wrong |
 | Blank and hold rule | in the block, tested on the emitted Verilog | in the firmware; the testbench could only test a copy of the rule |
 | After a change of the levels | a false event stays in the read-back until the next pair is latched (see 'Settling') | the firmware can drop all events of the settling time |
 

@@ -15,11 +15,11 @@ pub const COUNTER_HOLD_MS: u32 = 700;
 /// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
 
-/// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off or probe change. The
-/// readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
+/// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20 MHz bandwidth
+/// limit or probe change. The readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
 pub struct CounterHold {
-    /// Front end and probe factor of the last look; None = none yet (a hold starts with the first one).
-    seen: [Option<(Channel, u64)>; 2],
+    /// Front end, 20 MHz bandwidth limit and probe factor of the last look; None = none yet (a hold starts with the first one).
+    seen: [Option<(Channel, bool, u64)>; 2],
     since: [u32; 2],
     /// Length of the running hold; 0 = none.
     hold_ms: [u32; 2],
@@ -34,7 +34,7 @@ impl CounterHold {
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
         for ch in 0..2 {
-            let now = Some((setup.ch[ch], u64::from(s.probe_factor(ch))));
+            let now = Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch))));
             if self.seen[ch] != now {
                 let period = self.period_ms[ch];
                 self.seen[ch] = now;
