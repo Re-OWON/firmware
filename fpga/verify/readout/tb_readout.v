@@ -273,7 +273,7 @@ module tb_readout;
   endtask
   // row CL: clb = the sweep starts at a take (0) or at a re-window (1); clc = the command (0 release, 1 re-window, 2 take);
   // cld = clocks from the start to the command; cln = clocks from the start to take_ready (measured)
-  localparam CL_SHOTS = 176;
+  localparam CL_SHOTS = 176, CL_RUN_SHOTS = 56;
   integer clb, clc, cld, cln, cln2, clt, clup, cltakes, clacks; reg clnew, clready;
   task cl_wait;                                   // clt = clocks until take_ready
     begin clt = 0; while (ready !== 1'b1 && clt < 4000) begin @(posedge clk) #1; clt = clt + 1; end
@@ -293,6 +293,18 @@ module tb_readout;
       `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 7; got_mark = 0;
       if (clc == 0) cmd[`C_CMD_RELEASE] = 1; else if (clc == 1) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_TAKE] = 1;
       @(posedge clk) #1 cmd[`C_CMD_RELEASE] = 0; cmd[`C_CMD_REWINDOW] = 0; cmd[`C_CMD_TAKE] = 0;
+    end
+  endtask
+  task cl_run_check;                              // run mode: the outcome of the second take (19 checks)
+    begin
+      `MUST(!ready, ("BAD CL take in run mode %0d clocks after the ack: take_ready %b right after it", cld, ready))
+      else begin
+        ok = ok + 1; wait_ready;
+        `CHECK(nack == clacks + 2 && ndone != nd && got_mark && last_kind == 1,
+          ("BAD CL take in run mode %0d clocks after the ack: %0d records answered, %0d DONE, mark %b kind %0d", cld, nack - clacks, ndone - nd, got_mark, last_kind))
+        chk_len("CLr"); win("CLr", 0, 3, 8);
+      end
+      rel; repeat (20) @(posedge clk);
     end
   endtask
   integer lw, lr, lofs, lq, lc; integer lt [0:4];
@@ -683,6 +695,26 @@ module tb_readout;
           $display("INFO CL start %0d command %0d: load length %0d clocks, ok %0d bad %0d", clb, clc, cln, ok, bad);
         end
       end
+      // CL in run mode: only there a take also marks the newest record as seen, so it must be answered with a record that
+      // is DONE after it. The take's answer comes at no fixed time, so the second take comes cld clocks after the answer
+      // was seen. Window A is short (4 outputs), CL_RUN_SHOTS reaches past its take_ready (clt = shots in a row that found
+      // take_ready 1). The load length depends on the store's turn at the answer, so the sweep alone could miss the step
+      // LOAD -> READY: one more shot is placed on it by the design's state (as in row LR)
+      defaults; clc = 2; clt = 0;
+      for (cld = 0; cld <= CL_RUN_SHOTS; cld = cld + 1) begin
+        #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 3; clacks = nack; req;
+        i = 0; while (nack == clacks && i < 600000) begin @(posedge clk) #1; i = i + 1; end
+        `MUST(nack != clacks, ("BAD CL run mode: no take answered with a record"))
+        if (cld == CL_RUN_SHOTS) begin
+          i = 0; while (!(dut.dut.state === 3'd6 && dut.dut.prefilled === 1'b1) && i < 4000) begin @(posedge clk) #1; i = i + 1; end
+          `MUST(i != 4000, ("BAD CL run mode: no LOAD -> READY clock"))
+        end else if (cld != 0) begin repeat (cld) @(posedge clk); #1; end
+        cl_shot;
+        if (cld < CL_RUN_SHOTS) clt = clready === 1'b1 ? clt + 1 : 0;
+        cl_run_check;
+      end
+      `CHECK(clt >= 2, ("BAD CL run mode: the sweep ends before take_ready (%0d shots after it)", clt))
+      $display("INFO CL run mode: %0d shots after take_ready, ok %0d bad %0d", clt, ok, bad);
     end
     stop_on_bad;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
