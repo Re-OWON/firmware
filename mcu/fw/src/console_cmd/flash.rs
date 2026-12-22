@@ -5,7 +5,7 @@ use crate::console_cmd::dset;
 use crate::pass::acq::image_loaded_start;
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
-use crate::pass::image::load_image;
+use crate::pass::image::{image_features, load_image};
 use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pending, PowerState, time, UiState, UsbState};
@@ -21,10 +21,8 @@ pub(crate) fn after_reload(
 ) -> acquire::Outcome {
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
-        load_image(&mut ui.image, &mut ui.redraw, fpga); // image state + caps (0x05) once per image load
-        crate::pass::image::trig_types_menu(&ui.image, &mut acq.app);
-        crate::pass::image::gen_mod_caps(&ui.image, &mut acq.app, &mut acq.acquire);
-        crate::pass::image::span3_caps(&ui.image, acq);
+        load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
+        image_features(&ui.image, acq);
         // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start below
         // new configuration: power-up phase; the stored phase after its check
         acq.acquire.engine.forget_phase();

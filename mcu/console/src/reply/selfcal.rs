@@ -162,14 +162,14 @@ pub struct Phase<'a> {
     pub how: &'a str,
     /// `clean` / `glitch` / `unproven` of the stored-phase check.
     pub check: Option<&'a str>,
-    /// The configuration key (image id, build, caps) and what the stored phase was at that choice (`match` / `mismatch` / `none`).
+    /// The configuration key (image id, build, kind) and what the stored phase was at that choice (`match` / `mismatch` / `none`).
     pub key: Option<([u16; 3], &'a str)>,
     pub trace: Option<PhaseTrace>,
 }
 
-/// `%PHASE <flags> [<phase> <how> [<check>] [<stored> <image> <build> <caps>] [<att> <settle> <void> <ms> <trim a> <trim b> <steps>]]`
+/// `%PHASE <flags> [<phase> <how> [<check>] [<stored> <image> <build> <kind>] [<att> <settle> <void> <ms> <trim a> <trim b> <steps>]]`
 /// (raw record; how / check / stored string tokens): flags bit 0 known, 1 check, 2 key, 3 trace, 4 noready, 5 budget, 6 void
-/// known, 7 centrebudget. Host text `PHASE <p> <how>[ check <c>][ key <image>/<build>/<caps> stored <u>][ att <n> settle <n>[ noready]
+/// known, 7 centrebudget. Host text `PHASE <p> <how>[ check <c>][ key <image>/<build>/<kind> stored <u>][ att <n> settle <n>[ noready]
 /// [ budget] void <p|-> ms <ms> trim <a>/<b> steps <n>[ centrebudget]]` or `PHASE none` before the first one.
 pub fn phase(p: Option<&Phase>) -> Action {
     rec("PHASE", |r| {

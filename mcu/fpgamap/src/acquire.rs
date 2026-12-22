@@ -118,9 +118,9 @@ impl Acquire {
     pub fn start<B: Bus, P: StartPort + ?Sized>(&mut self, bus: &mut B, port: &P, setup: &Setup) -> Outcome {
         self.bump_gen();
         // A forced scan (rescan_phase) is spent by this start even if it returns early: no pending scan for a later start().
-        // BUNDLE gate; on a Match the one reader has read build 0x06 and caps 0x05 too (the configuration key)
+        // BUNDLE gate; on a Match the one reader has read build 0x06 and the image kind 0x05 too (the configuration key)
         let image = image::Loaded::read(&mut *bus);
-        let (true, Some(build), Some(caps)) = (image.is_match(), image.build, image.caps) else {
+        let (true, Some(build), Some(kind)) = (image.is_match(), image.build, image.kind) else {
             self.choice.drop_forced_scan();
             return Outcome::NotClean(image.id, image.map_rev);
         };
@@ -130,7 +130,7 @@ impl Acquire {
         };
         let loaded = &mut self.loaded;
         let key_of = |_: &mut B| {
-            let key = PhaseKey { image: image.id, build, caps };
+            let key = PhaseKey { image: image.id, build, kind };
             *loaded = Some(key);
             port.stored(key)
         };

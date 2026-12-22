@@ -4,7 +4,6 @@ use crate::{Hw, acquire, clock, console_cmd, display, dma, shot_io};
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use console::{Action, ScreenCmd};
-use crate::pass::image::{shot_caps_err, shot_readback};
 #[cfg(feature = "debug-deep")]
 use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{BandHw, draw_screen, FrameState, Sweep, finish_sweep, held_refresh, screen_view, shot_hold_scope, sweep_finish, task_percent};
@@ -25,14 +24,9 @@ pub(super) fn console_screen(
     // SHOT? / PIX? / XW read 0x60-0x65 as a `Shot` reader of the read-out arbiter: a
     // running flash screenshot save (it owns 0x60-0x65 over many passes and holds the upload) or any other holder the
     // table lets refuse `Shot` (a CSV save) answers the busy reply; a run holds the claim until this handler returns.
-    // The caps guard comes first: refused without the read-back, it never claims.
-    let _readback = if shot_readback(&ui.image) {
-        match console::readback_claim(&cmd, crate::readout::get()) {
-            Ok(claim) => claim,
-            Err(busy) => return busy,
-        }
-    } else {
-        None
+    let _readback = match console::readback_claim(&cmd, crate::readout::get()) {
+        Ok(claim) => claim,
+        Err(busy) => return busy,
     };
     match cmd {
         ScreenCmd::Screen(n) => {
@@ -43,12 +37,8 @@ pub(super) fn console_screen(
             let (words, us) = (ui::FRAME_WORDS, ui.sweep.last_us);
             reply::screen(n, name, words, us)
         }
-        // SHOT? / PIX? / XW read the screenshot buffer 0x60-0x65: refused without it (caps [11])
-        ScreenCmd::Shot(_) | ScreenCmd::Pixels(_) | ScreenCmd::BusWriteTest(_) | ScreenCmd::Screenshot(_) if !shot_readback(&ui.image) => {
-            Action::Reply(shot_caps_err(&ui.image))
-        }
         ScreenCmd::Shot(pace_us) => shot_compare(pace_us, hw, acq, ui, power, files, pending),
-        // The screen as console lines (fpgamap::glass::frame_dump), no read-back (no caps guard), no
+        // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
         // flash write, no FPGA register beyond the band sweep finished first; one handler invocation.
         // Screenshot(target usb|flash) (user 12-11): the FPGA read-back of the glass -> the console
         // (one handler pass, no flash write) | the BMP file (the Save > File > Image path). One arm
@@ -347,7 +337,7 @@ impl FramePump<'_> {
 
 /// FRAME?: the queued console replies first, then per band: draw it (`draw` = draw_screen of this pass's
 /// state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines of `spans` (+ 6 `S 3` lines of `lane2`
-/// with caps span3; the last trace frame
+/// on this fw's image; the last trace frame
 /// written to the span port, shadow::Shadow::shown_spans via FrameState::shadow) and the end
 /// line (`end` = progress percent, shown REF mask, S lines complete = Shadow::shown_all_valid). Nothing else of the main loop runs in between. A stall ends it
 /// with Err(row) (row = the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
@@ -396,7 +386,7 @@ pub(crate) fn frame_dump(
             }
         }
     }
-    // `S 3` lines = span lane 2 (caps span3 only; Shadow::shown_lane2)
+    // `S 3` lines = span lane 2 (this fw's image only; Shadow::shown_lane2)
     if let Some(l2) = lane2 {
         for part in 0..fd::SPAN_LINES {
             let Some(s) = line.first_chunk_mut::<{ fd::SPAN_MAX }>() else { return Err(ui::HEIGHT) };

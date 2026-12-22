@@ -83,7 +83,7 @@ use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
-use pass::image::{boot_ready_wait, load_image, trig_types_menu};
+use pass::image::{boot_ready_wait, image_features, load_image};
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::battery::BatterySource;
 use pass::power::pass_power;
@@ -239,10 +239,8 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     let power = init_power(&mut slots.power);
     // BUNDLE power-on configured the one image at SPI1 offset 0; no switch here (bounded wait for 0x49 = 1 only)
     boot_ready_wait(&mut hw.fpga, &mut kick);
-    load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state + caps (0x05) once per image load
-    trig_types_menu(&ui.image, &mut acq.app);
-    crate::pass::image::gen_mod_caps(&ui.image, &mut acq.app, &mut acq.acquire);
-    crate::pass::image::span3_caps(&ui.image, acq);
+    load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
+    image_features(&ui.image, acq);
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).

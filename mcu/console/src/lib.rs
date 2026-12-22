@@ -166,7 +166,7 @@ pub enum DeviceCmd {
     /// `SLEEPTEST <delay s 0..600>`: after the delay six 60 s states alone (awake, ADC sleep, awake, DAC sleep, awake, both:
     /// FPGA row 0xB9 = 0, 1, 0, 2, 0, 3) for an inline USB meter; a key aborts (app::sleeptest).
     ///
-    /// `SLEEPTEST <s>` -> `SLEEPTEST <s>`, or `ERR SLEEPTEST needs the sleep image (caps sleep)` / `ERR SLEEPTEST running`
+    /// `SLEEPTEST <s>` -> `SLEEPTEST <s>`, or `ERR SLEEPTEST needs this firmware's FPGA image, none running` / `ERR SLEEPTEST running`
     SleepTest(u16),
     /// `GENZ <counts>`: generator zero trim (signed counts on the 0x56 band ref, gen off and the gen-on offset line), applied
     /// at once and stored in NSETUP.BIN (the regress wire loop keeps the generator on CH1/CH2).
@@ -194,13 +194,13 @@ pub enum DeviceCmd {
 
 /// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
 pub enum ProbeCmd {
-    /// `FPGA?` -> `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n> <match|mismatch|missing> caps
+    /// `FPGA?` -> `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n> <match|mismatch|missing> kind
     ///     <hex|->` (BUNDLE 0x49 'design up', the loaded image's 0xBE id, map_rev 0x04 and build 0x06 (v3 id
     ///     only, else map_rev 0 / build -), the (id, map_rev) this app expects and the image state: match = scope
     ///     functions run; mismatch / missing (0x49 != 1) = refused, console + mass storage + S1* + ARM alive; the
-    ///     caps word read at the image load)
+    ///     image kind read at the image load)
     FpgaRead,
-    /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> caps <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
+    /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
     DmaRead,
     /// `DSET <0|6..10>`: EXMC write data setup now (row `dset`, b7_mcu): 6..10 = that setting, 0 = the
     /// boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
@@ -298,7 +298,7 @@ pub enum ScreenCmd {
     /// `FRAME?` -> the whole screen as lines (fpgamap::glass::frame_dump): 240 x `F <y> <320 hex codes>`, 12 x `S
     ///     <ch> <col0> <50 spans>`, then `FRAME end rows 240 sum <hex> progress <n|-> refs <mask hex> lanes <0|1>` |
     ///     `FRAME abort <row>` (host took no bytes 500 ms / 3 s summed); one handler pass (band sweep finished
-    ///     first), no read-back, no caps, no flash; host: mcu/host `uirender --frame`, work/main/unit_shot.py; S
+    ///     first), no read-back, no flash; host: mcu/host `uirender --frame`, work/main/unit_shot.py; S
     ///     lines = the last trace frame written to the span port (XY and no setup = EMPTY; at most one LCD frame
     ///     ahead of the glass while a swap is pending); S lines are the span port content; visible only under key
     ///     pixels (not on DMM/GEN/test screens)
@@ -306,7 +306,7 @@ pub enum ScreenCmd {
     /// `SCREENSHOT [FLASH]`: Screenshot(target usb|flash) of the FPGA read-back (usb = console stream, flash = BMP file).
     ///
     /// `SCREENSHOT [FLASH]` -> Screenshot(target usb|flash) of the FPGA read-back of the glass (regs 0x60..0x65,
-    ///     fpgamap::glass::readback; user 12-11); refused without the screenshot buffer (caps [11]) like SHOT? /
+    ///     fpgamap::glass::readback; user 12-11), like SHOT? /
     ///     PIX?; both targets `ERR SCREENSHOT busy` for FLASH while Shot is refused (a Shot save or a CSV save runs),
     ///     for USB only while a Shot save runs (screenshot_busy, checked before the target): SCREENSHOT = usb: 240 x
     ///     `P <y> <pairs cccc rr: RGB565 colour + run 01..ff>`, then `SHOT end rows 240 sum <hex>` | `SHOT abort
@@ -424,7 +424,7 @@ pub enum SelfcalCmd {
     FeQuery,
     /// `PHASE?`: ADC capture phase of the loaded FPGA configuration and how it was chosen, plus the last
     /// scan's trace: attempts, settle records, noready, void phase, scan ms. `PHASE <p> <how> [check <c>]
-    /// [key <id>/<build>/<caps> stored match|mismatch|none] [att ...]`: the key (hex, regs 0xBE / 0x06 / 0x05) of the
+    /// [key <id>/<build>/<kind> stored match|mismatch|none] [att ...]`: the key (hex, regs 0xBE / 0x06 / 0x05) of the
     /// configuration the phase was chosen on and the stored phase at that choice (match = the stored phase of this key
     /// was used after its check, unless a forced scan; mismatch = stored for another key, scanned; none = none stored,
     /// or an id-only block of the earlier layout, scanned).

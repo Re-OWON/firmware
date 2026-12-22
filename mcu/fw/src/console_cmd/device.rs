@@ -94,15 +94,15 @@ pub(super) fn console_device(
             if fw.modrun.trigger(&mut hw.fpga, fw.gen_live.as_ref(), fw.arb.running(), &acq.app.gen_settings().modulation, ms) {
                 console::reply_lit(console::lit!(b"GEN TRIG OK"))
             } else {
-                console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on and the gen_mod image"))
+                console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on"))
             }
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::SleepTest(delay_s) => {
-            if ui.image.has(fpgamap::regs::caps::SLEEP) && ui.sleeptest.start(ms, u32::from(delay_s)) {
+            if ui.image.is_match() && ui.sleeptest.start(ms, u32::from(delay_s)) {
                 reply::sleeptest(delay_s)
             } else {
-                console::reply_lit(console::lit!(b"ERR SLEEPTEST needs the sleep image (caps sleep), none running"))
+                console::reply_lit(console::lit!(b"ERR SLEEPTEST needs this firmware's FPGA image, none running"))
             }
         }
         #[cfg(feature = "debug-deep")]
@@ -127,21 +127,15 @@ pub(super) fn console_device(
     }
 }
 
-/// `GEN MOD?` = the settings + caps; `GEN MOD <mode>..` sets them as an SCPI set does (the GenMod setters'
-/// clamps, Command::Gen: a running output retunes, the pass then syncs the modulation rows). A non-Off mode needs the
-/// image's gen_mod caps bit.
+/// `GEN MOD?` = the settings; `GEN MOD <mode>..` sets them as an SCPI set does (the GenMod setters'
+/// clamps, Command::Gen: a running output retunes, the pass then syncs the modulation rows).
 #[cfg(feature = "debug-cmds")]
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn console_gen_mod(
     fpga: &mut crate::Fpga, acq: &mut AcqState, redraw: &mut ui::sweep::Redraw, cmd: Option<console::GenModCmd>,
 ) -> Action {
-    use console::GenModCmd;
-    let caps = acq.acquire.fw.modrun.caps();
     if let Some(c) = cmd {
-        if !caps && c != GenModCmd::Off {
-            return console::reply_lit(console::lit!(b"ERR GEN MOD needs the gen_mod image (caps [6])"));
-        }
         let mut next = *acq.app.gen_settings();
         let f = next.f_uhz();
         c.apply(&mut next.modulation, f);
@@ -151,7 +145,7 @@ fn console_gen_mod(
         }
         redraw.request(); // the GEN screen shows it at once
     }
-    reply::gen_mod(&acq.app.gen_settings().modulation, caps)
+    reply::gen_mod(&acq.app.gen_settings().modulation)
 }
 
 /// `HANG`: the spin bound in DWT cycles (25 s at 120 MHz = 3.0e9 < 2^32: one wrapping u32 span, no wrap ambiguity).

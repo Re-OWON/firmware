@@ -1,6 +1,6 @@
 //! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies.
 //! The table (the constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
-//! write slices, COMMIT groups, field packers, CH1/CH2 and A/B row pairs, caps/status/events bits, image caps words,
+//! write slices, COMMIT groups, field packers, CH1/CH2 and A/B row pairs, status/events bits, image kinds,
 //! the SPI1 map) = interface v3, the one FPGA interface (docs/46), generated at build time (build.rs runs
 //! `gen_regs.py`) from fpga/hds307s/regmap_v3.py of the same tree; there is no committed copy. Beside it: the `Bus`
 //! trait (one 16-bit register access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(b.0, want);
     }
 
-    /// The generated N-row read, 3-word commit, pairs, image caps words and SPI1 map.
+    /// The generated N-row read, 3-word commit, pairs, image kinds and SPI1 map.
     #[test]
     fn wide_rows_pairs_and_constants() {
         let mut b = Log::default();
@@ -438,8 +438,8 @@ mod tests {
         assert_eq!(OFFSET_CH, [OFFSET_CH1, OFFSET_CH2]);
         assert_eq!(TRIG_MEAN_CH, [TRIG_MEAN_CH1, TRIG_MEAN_CH2]);
         assert_eq!(EVENTS_CH, [EVENTS_CH1, EVENTS_CH2]);
-        assert_eq!(IMAGE_CAPS_TEST & IMAGE_CAPS_PRODUCT, IMAGE_CAPS_PRODUCT);
-        assert_eq!(IMAGE_CAPS_TEST & !IMAGE_CAPS_PRODUCT, caps::TEST | caps::PAGE1);
+        assert_eq!(image_kind::ALL, [(image_kind::PRODUCT, "product"), (image_kind::DEBUG, "debug"), (image_kind::UNIT, "unit")]);
+        assert!(image_kind::ALL.iter().all(|k| (1..16).contains(&k.0)), "0 = no kind; a mask bit of test_rows::ROWS");
         assert!(SLOT_A_END <= RECORD_BASE && RECORD_BASE + BLOCK <= RELOAD_SLOT_B && RELOAD_SLOT_B < SPI1_SIZE);
         assert_eq!(BLOCK % PAGE, 0);
     }

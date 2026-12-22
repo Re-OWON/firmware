@@ -55,7 +55,7 @@ pub fn screenshot_busy(action: &Action, shot_held: bool, shot_refused: bool) -> 
 
 /// LOOP? (fw console_cmd/loop_stat.rs): the test commands whose handler holds its main-loop pass for a whole read-back of the glass,
 /// so that pass is exempt (as a save): SHOT? (finish the sweep + the 0x60-0x65 composite compare, 0.7-0.9 s on the
-/// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy, caps) is a short
+/// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy) is a short
 /// pass marked too: harmless. PIX? (16 words) stays counted.
 pub fn holds_pass(action: &Action) -> bool {
     matches!(action, Action::Screen(ScreenCmd::Shot(_)) | Action::Screen(ScreenCmd::Frame) | Action::Screen(ScreenCmd::Screenshot(_)) | Action::Probe(ProbeCmd::BusReadTest(_)))

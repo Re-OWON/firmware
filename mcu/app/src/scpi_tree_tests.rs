@@ -936,10 +936,9 @@ fn depmem_64k_not_with_peak() {
     assert!(b.app.user.mode.is_peak());
 }
 
-/// `:ACQuire:MODe HRES` is the third Acquisition option (not Peak, 64K still allowed); without the image's hires
-/// caps bit it is refused (-241) and the value stays; losing the bit stores Sample.
+/// `:ACQuire:MODe HRES` is the third Acquisition option (not Peak, 64K still allowed).
 #[test]
-fn acquire_mode_hres_set_query_and_caps() {
+fn acquire_mode_hres_set_query() {
     let mut b = Bench::new();
     b.run(":ACQ:MOD HRES");
     b.no_error();
@@ -950,13 +949,6 @@ fn acquire_mode_hres_set_query_and_caps() {
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
     b.no_error();
     assert_eq!(b.app.user.depth, Depth::K64, "HiRes is a Sample record: 64K stays");
-    // the image loses the caps bit: the stored HiRes becomes Sample, a new HRES is refused
-    b.app.settings.set_hires(false);
-    assert_eq!(b.run(":ACQ:MOD?"), "SAMPle");
-    b.run(":ACQ:MOD HRES");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    assert_eq!(b.run(":ACQ:MOD?"), "SAMPle");
-    b.app.settings.set_hires(true);
     b.run(":ACQ:MOD HRES");
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
@@ -980,10 +972,9 @@ fn acquire_mode_ets_set_query() {
 }
 
 /// `:ACQuire:LPASs OFF|1|2|3|4` = the acquisition low-pass k (menu Low-pass), query = the word; the Setup carries it into
-/// the 0x23 row (`AcqRegs::lp`) in every mode; without the image's acq_lp caps bit k > 0 is refused (-241) and
-/// losing the bit stores Off; an out-of-range word is a -224/-108 style parameter error and changes nothing.
+/// the 0x23 row (`AcqRegs::lp`) in every mode; an out-of-range word is a -224/-108 style parameter error and changes nothing.
 #[test]
-fn acquire_lpass_set_query_and_caps() {
+fn acquire_lpass_set_query() {
     let mut b = Bench::new();
     assert_eq!(b.run(":ACQ:LPAS?"), "OFF");
     b.run(":ACQ:LPAS 3");
@@ -1001,10 +992,6 @@ fn acquire_lpass_set_query_and_caps() {
     assert_eq!(b.app.user.lp(), 0);
     b.run(":ACQ:LPAS 2");
     b.no_error();
-    b.app.settings.set_acq_lp(false);
-    assert_eq!(b.run(":ACQ:LPAS?"), "OFF");
-    b.run(":ACQ:LPAS 1");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
     b.run(":ACQ:LPAS OFF");
     b.no_error();
 }
@@ -1132,7 +1119,7 @@ fn serial_trigger_nodes_round_trip() {
     assert_eq!(b.app.user().trig_qual.serial(), 167);
     assert_eq!(b.app.user().trig_qual.kind, fpgamap::acq::TrigKind::Serial);
     b.no_error();
-    // UART: a byte; 256 is out of range; the image without caps[14] refuses the type
+    // UART: a byte; 256 is out of range
     b.run(":TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
@@ -1168,27 +1155,6 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:DATA2 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     b.no_error();
-    // an image without caps [3]: EXTended ON / DATA2:STATe ON are -241, queries 0 (OFF); R/W stays
-    b.app.settings.set_trig_serial2(false);
-    b.run(":TRIG:SER:EXT ON");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    b.run(":TRIG:SER:DATA2:STAT ON");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    b.run(":TRIG:SER:RW READ");
-    b.no_error();
-    // CAN triggers only through the engine v2: Mode Serial on CAN is -241 without caps [3] (F4-MCU-CAN)
-    let dec = b.app.settings.decode();
-    b.app.settings.set_decode(fpgamap::decode_menu::with_protocol(dec, fpgamap::decode_menu::Protocol::Can));
-    b.run(":TRIG:TYPE SER");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    b.app.settings.set_decode(dec);
-    b.app.settings.set_trig_serial2(true);
-    b.app.settings.set_trig_serial(false);
-    b.run(":TRIG:TYPE EDGE");
-    b.fold();
-    b.run(":TRIG:TYPE SER");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    assert_eq!(b.run(":TRIG:TYPE?"), "EDGE");
 }
 
 #[test]
@@ -1357,28 +1323,16 @@ fn gen_mod_burst_and_trigger() {
 }
 
 #[test]
-fn gen_mod_caps_gate_and_reset() {
+fn gen_mod_off_and_reset() {
     use fpgamap::gen_settings::ModMode;
     let mut b = Bench::new();
     b.run(":FUNC:MOD AM;:FUNC:AM:DEPT 20");
     b.fold();
-    b.app.set_gen_mod_caps(false);
-    assert!(!b.app.gen_mod_caps());
-    for set in [
-        ":FUNC:MOD SWE", ":FUNC:MOD AM", ":FUNC:MOD FM", ":FUNC:MOD BURS", ":FUNC:SWE:STOP 100", ":FUNC:SWE:TIME 1",
-        ":FUNC:SWE:SPAC LOG", ":FUNC:AM:DEPT 10", ":FUNC:AM:FREQ 1", ":FUNC:FM:DEV 10", ":FUNC:FM:FREQ 1",
-        ":FUNC:BURS:NCYC 2", ":FUNC:BURS:PER 1", ":FUNC:BURS:PER MAN", ":FUNC:BURS:TRIG", "*TRG",
-    ] {
-        b.run(set);
-        assert_eq!(b.err(), "-241,\"Hardware missing\"", "{set}");
-    }
-    assert!(b.i.pending().ops().is_empty());
     // Off and *RST work, queries answer the settings
     b.run(":FUNC:MOD OFF");
     b.fold();
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:AM:DEPT?"), "OFF;20.0");
     b.no_error();
-    b.app.set_gen_mod_caps(true);
     // *RST: mode Off again, the values default
     b.run(":FUNC:MOD FM;:FUNC:FM:DEV 77");
     b.fold();
@@ -1387,12 +1341,11 @@ fn gen_mod_caps_gate_and_reset() {
     b.fold();
     assert_eq!(b.app.gen.modulation.mode, ModMode::Off);
     assert_eq!(b.run(":FUNC:MOD?;:FUNC:FM:DEV?"), "OFF;1.000000e+04");
-    b.app.set_gen_mod_caps(false);
     b.run("*RST");
     b.no_error();
 }
 
-/// `:FUNCtion:NOISe` 0..=7 (0 = off): set / query, clamping, any mode, -241 without the modulation image, *RST = 0.
+/// `:FUNCtion:NOISe` 0..=7 (0 = off): set / query, clamping, any mode, *RST = 0.
 #[test]
 fn gen_noise_level_set_query_gate_reset() {
     let mut b = Bench::new();
@@ -1414,14 +1367,9 @@ fn gen_noise_level_set_query_gate_reset() {
     b.no_error();
     b.run(":FUNC:NOIS");
     assert!(b.err().starts_with("-109"));
-    // without the modulation image: -241, nothing staged
+    // *RST sets 0
     b.run(":FUNC:NOIS 3");
     b.fold();
-    b.app.set_gen_mod_caps(false);
-    b.run(":FUNC:NOIS 1");
-    assert_eq!(b.err(), "-241,\"Hardware missing\"");
-    assert_eq!(b.app.gen.noise(), 3);
-    b.app.set_gen_mod_caps(true);
     b.run("*RST");
     b.fold();
     assert_eq!(b.run(":FUNC:NOIS?"), "0");

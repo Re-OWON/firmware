@@ -725,11 +725,9 @@ fn hor_length_64k_only_with_one_channel() {
     assert!(!seen.contains(&Event::Set(Setting::RecordLength, LENGTH_64K)), "{seen:?}");
 }
 
-/// Acquisition HiRes = choices().mode HiRes (value 2, not Peak); the F1 cycle Sample -> Peak -> HiRes -> Sample with the
-/// image's hires caps bit, skips HiRes without it; the value is saved with the others (a record value 2 stays 2) and
-/// becomes Sample when the image has no hires.
+/// Acquisition HiRes = choices().mode HiRes (value 2, not Peak); the F1 cycle Sample -> Peak -> HiRes -> Sample; the value is saved with the others (a record value 2 stays 2) and
 #[test]
-fn acquisition_hires_choice_cycle_and_caps() {
+fn acquisition_hires_choice_and_cycle() {
     let mut m = Menu::new();
     m.set(Setting::Acquisition, 2);
     assert_eq!(choices(&m.values()).mode, fpgamap::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
@@ -738,19 +736,12 @@ fn acquisition_hires_choice_cycle_and_caps() {
     // F5-ETS: the 4th option ETS (hold::ACQ_ETS) follows HiRes
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| m.key(Key::F1, 10 * t)).collect();
     assert_eq!(seen, [Event::Set(Setting::Acquisition, 1), Event::Set(Setting::Acquisition, 2), Event::Set(Setting::Acquisition, 3), Event::Set(Setting::Acquisition, 0)]);
-    m.user.set_hires(false);
-    let seen: std::vec::Vec<Event> = (5..=8).map(|t| m.key(Key::F1, 10 * t)).collect();
-    assert_eq!(seen, [Event::Set(Setting::Acquisition, 1), Event::Set(Setting::Acquisition, 3), Event::Set(Setting::Acquisition, 0), Event::Set(Setting::Acquisition, 1)]);
-    // saved / recalled with the other settings: a stored HiRes loads as 2 with the caps bit, as Sample without it
+    // saved / recalled with the other settings: a stored HiRes loads as 2
     let mut n = Menu::new();
     let mut v = n.values();
     v[Setting::Acquisition as usize] = 2;
     n.user.set_values(&v, &[255; SETTINGS]);
     assert_eq!(n.values()[Setting::Acquisition as usize], 2);
-    n.user.set_hires(false);
-    assert_eq!(n.values()[Setting::Acquisition as usize], 0, "no hires on the image: Sample");
-    n.user.set_values(&v, &[255; SETTINGS]);
-    assert_eq!(n.values()[Setting::Acquisition as usize], 0);
 }
 
 /// Acquisition Peak = choices().mode Peak (value 1); with Peak the Length cycle skips 64K even with one
@@ -1086,7 +1077,6 @@ fn every_shown_item_changes_a_console_readable_setting() {
     // The TRIG > Serial pages follow the protocol and the image (`serial_page`): `proto` is the decode protocol of the state.
     let user_of = |values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol| {
         let mut m = Menu::new();
-        m.user.set_trig_serial2(true);
         m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), proto));
         m.set_values(values);
         m
@@ -1857,29 +1847,8 @@ fn trigger_pages_3_4_show_the_items_of_the_type() {
     }
 }
 
-#[test]
-fn trigger_pages_3_4_empty_without_the_caps_bit() {
-    let mut m = Menu::new();
-    assert!(m.user.trig_types(), "shown by default");
-    m.set(Setting::TriggerType, 4);
-    m.user.set_trig_types(false);
-    assert_eq!(trig_pages(&mut m), [std::vec::Vec::<&str>::new(), std::vec::Vec::new()], "all five hidden");
-    for page in [2, 3] {
-        assert_eq!(shown_page_for(&TRIGGER, page, &m.user)[3], Item::Next, "page switch stays");
-    }
-    assert_eq!(shown_page_for(&TRIGGER, 0, &m.user), shown_page(&TRIGGER, 0, &m.values()), "pages 1 / 2 unchanged");
-    m.user.set_trig_types(true);
-    assert_eq!(trig_pages(&mut m)[0].len(), 3);
-    // the flag does not touch the Show panel choice it shares a byte with
-    m.user.set_show(3);
-    m.user.set_trig_types(false);
-    assert_eq!(m.user.show(), 3);
-    m.user.set_show(2);
-    assert!(!m.user.trig_types());
-}
-
 /// The page switch skips every page without a shown item and the label counts the reachable pages only:
-/// Edge 1/4..4/4 (never the empty serial page), Serial 1/5..5/5, an image without the trigger types 1/2..2/2.
+/// Edge 1/4..4/4 (never the empty serial page), Serial 1/5..5/5.
 #[test]
 fn trigger_page_label_counts_reachable_pages() {
     let cycle = |m: &mut Menu| {
@@ -1898,9 +1867,6 @@ fn trigger_page_label_counts_reachable_pages() {
     let mut m = Menu::new();
     m.set(Setting::TriggerType, 6);
     assert_eq!(cycle(&mut m), [(0, "1/5"), (1, "2/5"), (2, "3/5"), (3, "4/5"), (4, "5/5"), (0, "1/5")]);
-    let mut m = Menu::new();
-    m.user.set_trig_types(false);
-    assert_eq!(cycle(&mut m), [(0, "1/2"), (1, "2/2"), (0, "1/2"), (1, "2/2"), (0, "1/2"), (1, "2/2")]);
     // the other menus keep their static page counts
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
@@ -1966,10 +1932,10 @@ fn trigger_option_lists_follow_the_tables() {
     assert_eq!(m.key(Key::F2, 70), Event::Set(Setting::TriggerHoldoff, 0), "wraps");
 }
 
-/// Mode Serial = TRIG page 5 "Serial" (review f4-mcu-b D5-D7): its pages follow the protocol and the image (labels
-/// UART v1 1/2, CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W make the
-/// Setup's serial value (0 in every other mode); Ext / Data are stored Std / Off without caps [3]; Next skips page 5
-/// in every other mode; the mode is refused (stored Edge) without caps[14] and for I2C / SPI unless both channels are on.
+/// Mode Serial = TRIG page 5 "Serial" (review f4-mcu-b D5-D7): its pages follow the protocol (labels
+/// CAN Std Data Off 1/2, CAN Ext Data On 1/5, I2C Data On 1/3); the digits, ID Ext, Data and R/W make the
+/// Setup's serial value (0 in every other mode); Next skips page 5
+/// in every other mode; the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
 #[test]
 fn trigger_serial_page_value_and_refusals() {
     use fpgamap::decode_menu::{with_protocol, Protocol};
@@ -1979,10 +1945,6 @@ fn trigger_serial_page_value_and_refusals() {
     let mut m = Menu::new();
     m.set(Setting::TriggerType, 6);
     assert_eq!(m.values()[Setting::TriggerType as usize], 6, "UART: no second channel");
-    m.user.set_trig_serial2(false);
-    assert_eq!(label(&m), "1/2", "UART v1: Protocol; Digit 1 / 0");
-    assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[1], Item::Empty, "no Data without caps [3]");
-    m.user.set_trig_serial2(true);
     proto(&mut m, Protocol::Can);
     assert_eq!(label(&m), "1/2", "CAN Std Data Off");
     for (s, v) in [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 0), (Setting::TriggerDataLo, 0xA)] {
@@ -2004,17 +1966,8 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(label(&m), "1/3", "I2C Data On: Protocol R/W Data; Digit 1 / 0; Data hi / lo");
     assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[1], TRIG_RW);
     assert_eq!(m.user.choices().trig_qual.serial_value(), SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: Some(true) }, "7-bit address");
-    m.user.set_trig_serial2(false);
-    assert_eq!((m.values()[Setting::TriggerIdExt as usize], m.values()[Setting::TriggerDataOn as usize]), (0, 0), "Std / Off without caps [3]");
-    assert_eq!(m.user.choices().trig_qual.serial_value(), SerialValue { id: 0x0A, ext: false, data: None, rw: Some(true) }, "R/W on every image");
-    // CAN triggers only through the engine v2: without caps [3] the Serial mode is refused (stored Edge), F4-MCU-CAN
     proto(&mut m, Protocol::Can);
-    assert_ne!(m.values()[Setting::TriggerType as usize], 6, "CAN without caps [3]: Serial stored as Edge");
-    m.set(Setting::TriggerType, 6);
-    assert_ne!(m.values()[Setting::TriggerType as usize], 6, "CAN without caps [3]: Serial refused");
-    m.user.set_trig_serial2(true);
-    m.set(Setting::TriggerType, 6);
-    assert_eq!(m.values()[Setting::TriggerType as usize], 6, "CAN with caps [3]");
+    assert_eq!(m.values()[Setting::TriggerType as usize], 6, "CAN");
     // Next reaches page 5 in Mode Serial, skips it otherwise
     m.key(Key::Trigger, 0);
     for page in [1, 2, 3, 4, 0] {
@@ -2027,21 +1980,13 @@ fn trigger_serial_page_value_and_refusals() {
         m.key(Key::F4, 10);
         assert_eq!(m.current().unwrap().1, page);
     }
-    // refusals: no caps bit; I2C / SPI with one channel off
+    // refusals: I2C / SPI with one channel off
     let mut m = Menu::new();
-    m.user.set_trig_serial(false);
-    m.set(Setting::TriggerType, 6);
-    assert_eq!(m.values()[Setting::TriggerType as usize], 0, "no caps[14]");
-    m.user.set_trig_serial(true);
     m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
     m.set(Setting::TriggerType, 6);
     assert_eq!(m.values()[Setting::TriggerType as usize], 6, "both channels on");
     m.set(Setting::Ch2Switch, 1);
     assert_eq!(m.values()[Setting::TriggerType as usize], 0, "channel 2 off: refused");
-    m.set(Setting::Ch2Switch, 0);
-    m.set(Setting::TriggerType, 6);
-    m.user.set_trig_serial(false);
-    assert_eq!(m.values()[Setting::TriggerType as usize], 0, "image without the rows");
 }
 
 /// Mode Serial shows the "Serial" sub menu on TRIG page 5 (F1; no other mode shows it); its page 1 starts with Protocol
@@ -2946,18 +2891,10 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     fpgamap::user::put_choices(&mut s, &fpgamap::focus::MenuChoices { xy: true, fft_on: true, ..c });
     assert_eq!((s.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
     assert_eq!(s.acq().regs().lp, 3);
-    // an image without the caps bit: the stored k is Off, a new one is skipped, the item itself stays shown
-    m.user.set_acq_lp(false);
-    assert_eq!(m.values()[Setting::AcqLowPass as usize], 0);
-    let seen: std::vec::Vec<Event> = (6..=7).map(|t| m.key(Key::F3, 100 + 10 * t)).collect();
-    assert_eq!(seen, [Event::Set(Setting::AcqLowPass, 0); 2]);
-    // a saved record: its k loads with the caps bit, as Off without it; clamped to the options
+    // a saved record: its k loads, clamped to the options
     let mut n = Menu::new();
     let mut v = n.values();
     v[Setting::AcqLowPass as usize] = 2;
     n.user.set_values(&v, &value_max());
     assert_eq!(n.values()[Setting::AcqLowPass as usize], 2);
-    n.user.set_acq_lp(false);
-    n.user.set_values(&v, &value_max());
-    assert_eq!(n.values()[Setting::AcqLowPass as usize], 0);
 }

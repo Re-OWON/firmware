@@ -559,11 +559,11 @@ fn cap_phase_block_saved_loaded_and_kept() {
     assert_eq!((get_ph(&b), get_gz(&b)), (None, Some(7)));
 }
 
-/// The loaded configuration of the tests (image id 0xBE, build 0x06, caps 0x05).
-const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, caps: 0x0FFF };
+/// The loaded configuration of the tests (image id 0xBE, build 0x06, image kind 0x05).
+const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, kind: 1 };
 
 // The stored phase is used only on the configuration it was scanned on. Under the
-// id-only rule (before) `stored_phase_for` compared `key.image` alone: the build / caps tests then got Stored(12).
+// id-only rule (before) `stored_phase_for` compared `key.image` alone: the build / kind tests then got Stored(12).
 #[test]
 fn cap_phase_key_match_uses_the_stored_phase() {
     assert_eq!(stored_phase_for(Some(CapPhase { key: KEY, phase: 12 }), KEY), Stored::Match(12));
@@ -583,13 +583,13 @@ fn cap_phase_build_mismatch_scans() {
 }
 
 #[test]
-fn cap_phase_caps_mismatch_scans() {
-    let other = PhaseKey { caps: KEY.caps & !(1 << 11), ..KEY };
+fn cap_phase_kind_mismatch_scans() {
+    let other = PhaseKey { kind: 2, ..KEY };
     assert_eq!(stored_phase_for(Some(CapPhase { key: other, phase: 12 }), KEY), Stored::Mismatch);
 }
 
 /// A file written before a valid settings record (VERSION unchanged) with a format-1 phase block
-/// ("PHAS", image id + phase, no build / caps). It loads with every other setting, the phase as none: the first
+/// ("PHAS", image id + phase, no build / kind). It loads with every other setting, the phase as none: the first
 /// start() scans. The id-only rule read that block as the stored phase of image KEY.image.
 #[test]
 fn cap_phase_old_format_block_scans_and_keeps_the_settings() {

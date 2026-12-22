@@ -1,7 +1,7 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
 use crate::{keypad, msc, settings_io, shadow, dma};
 use crate::pass::battery::{BatterySource, menu_effects, MenuEffects};
-use crate::pass::image::{about_close, shot_caps_err, shot_readback};
+use crate::pass::image::about_close;
 use crate::pass::modes::dmm_service;
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, screen_view, screenshot_flash, task_percent};
@@ -371,16 +371,11 @@ fn file_act(
         // a save already runs: it owns the read-back and the flash write
         ui.menu.set_note(a, "Busy");
         ui.redraw.request();
-    } else if image && shot_readback(&ui.image) {
+    } else if image {
         // Screenshot(target flash); the key cleared the previous note
         let state = FrameState { view: screen_view!(ui, acq, power, files), progress: task_percent(acq.app.selfcal(), files, &usb.disk), shadow: &acq.shadow };
         let _ = screenshot_flash(&mut ui.sweep, ui.frame, &mut ui.redraw, &mut ui.held_drawn, &mut acq.acquire, &state, fpga, dma, time.clock, &mut files.shot);
         shot_mark(&mut files.shot_from_key, shot_key);
-    } else if image {
-        // No screenshot buffer on this image (caps [11]); makes the re-rendered frame the path
-        let _ = usb.cdc_tx.push(shot_caps_err(&ui.image).as_bytes());
-        ui.menu.set_note(a, "ERR caps");
-        ui.redraw.request();
     } else {
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);

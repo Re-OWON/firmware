@@ -267,9 +267,6 @@ pub struct App {
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
-    /// The loaded FPGA image has the generator modulation (sweep / AM / FM / burst) hardware; without it
-    /// SCPI answers -241 to a modulation set (fw `load_image` sets it, `set_gen_mod_caps`).
-    pub(crate) gen_mod_caps: bool,
     /// The Self-cal run / its last end (crate::selfcal).
     pub(crate) selfcal: crate::selfcal::SelfCalState,
     /// The frequency-response sweep (crate::bode).
@@ -309,7 +306,6 @@ impl App {
             gen_console: Ok(None),
             arb_prev: GenSettings::new().type_pair(),
             arb_by_key: false,
-            gen_mod_caps: true,
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: fpgamap::bode::Sweep::new(),
             pair_asked: false,
@@ -381,17 +377,7 @@ impl App {
         menu.overlay_key(&mut self.settings, fft, key, ms, gen_screen)
     }
 
-    /// The loaded FPGA image's menu capabilities (fw image load): trigger types, serial trigger rows, serial
-    /// engine v2, hires acquisition, acquisition low-pass.
-    pub fn set_image_caps(&mut self, trig_types: bool, trig_serial: bool, trig_serial2: bool, hires: bool, acq_lp: bool) {
-        self.settings.set_trig_types(trig_types);
-        self.settings.set_trig_serial(trig_serial);
-        self.settings.set_trig_serial2(trig_serial2);
-        self.settings.set_hires(hires);
-        self.settings.set_acq_lp(acq_lp);
-    }
-
-    /// The loaded image's 3-span lane-1 owner capability (fw image load, `span3_caps`).
+    /// Math and Trend own span lane 2 (fw image load).
     pub fn set_span3(&mut self, on: bool) {
         self.settings.set_span3(on);
     }
@@ -455,17 +441,6 @@ impl App {
     pub fn restore_gen(&mut self, g: &fpgamap::gen_settings::GenSaved) -> bool {
         self.gen.restore(g)
     }
-    /// The loaded image has the generator modulation hardware (default true).
-    pub fn gen_mod_caps(&self) -> bool {
-        self.gen_mod_caps
-    }
-
-    /// fw image load: the loaded image's modulation capability (SCPI -241 gate and the GEN screen's Mod row).
-    pub fn set_gen_mod_caps(&mut self, on: bool) {
-        self.gen_mod_caps = on;
-        self.gen_ui.set_gen_mod(on);
-    }
-
     /// The GEN screen's own state.
     pub fn gen_ui(&self) -> &GenUi {
         &self.gen_ui

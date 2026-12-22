@@ -897,14 +897,11 @@ impl Menu {
     fn choice_step(&mut self, u: &mut UserSettings, setting: Setting, n: usize, slot: u8, back: bool, now_ms: u32) -> Event {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
-        // 64K only with exactly one channel on and Acquisition Sample (deep-depth), HiRes only on
-        // an image with the caps bit: the step skips a refused entry in the travel direction.
+        // 64K only with exactly one channel on and Acquisition Sample (deep-depth): the step skips a refused entry in the travel direction.
         // HYPOTHESIS: a refused entry stays in the peek list (shown) (no mock shows a refused entry)
         for _ in 0..n {
             v = (v + step) % n;
-            let off = (setting == Setting::RecordLength && v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()))
-                || (setting == Setting::Acquisition && v as u8 == fpgamap::user::ACQ_HIRES && !u.hires())
-                || (setting == Setting::AcqLowPass && v != 0 && !u.acq_lp());
+            let off = (setting == Setting::RecordLength && v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()));
             if !off {
                 break;
             }

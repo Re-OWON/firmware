@@ -1257,10 +1257,6 @@ fn settings_setters_match_the_direct_writes() {
     use ui::menu::Setting;
     let mut app = App::new(Setup::default(), UserSettings::new());
     let mut want = UserSettings::new();
-    app.set_image_caps(false, true, true, true, true);
-    want.set_trig_types(false);
-    want.set_trig_serial(true);
-    want.set_hires(true);
     app.set_span3(true);
     want.set_span3(true);
     app.set_log_running(true);
@@ -1273,8 +1269,8 @@ fn settings_setters_match_the_direct_writes() {
     want.set(Setting::RefDisplay, 1);
     assert_eq!(app.settings().values(), want.values());
     assert_eq!(
-        (app.settings().trig_types(), app.settings().trig_serial(), app.settings().hires(), app.settings().span3(), app.settings().log_running()),
-        (want.trig_types(), want.trig_serial(), want.hires(), want.span3(), want.log_running())
+        (app.settings().span3(), app.settings().log_running()),
+        (want.span3(), want.log_running())
     );
     assert_eq!(app.settings().get(Setting::FileNumber), want.get(Setting::FileNumber));
 

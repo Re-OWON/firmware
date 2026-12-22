@@ -16,6 +16,7 @@ fn fpga() -> Fpga {
         (regs::addr::FPGA_READY, 1),
         (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3),
         (regs::addr::MAP_REV, regs::MAP_REV_V3),
+        (regs::addr::IMAGE_KIND, regs::image_kind::PRODUCT),
         (regs::addr::STATUS, 0),
     ]))
 }

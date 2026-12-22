@@ -121,7 +121,7 @@ pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
         acquire::How::Stored => "stored",
         acquire::How::None => "?",
     };
-    // The configuration key the phase was chosen on (image id / build / caps, hex) and what the
+    // The configuration key the phase was chosen on (image id / build / kind, hex) and what the
     // stored phase was at that choice: match (used, after its check), mismatch (another key: scanned), none
     let key = ac.phase_key().map(|(k, used)| {
         let used = match used {
@@ -129,7 +129,7 @@ pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
             acquire::KeyUse::Mismatch => "mismatch",
             acquire::KeyUse::None => "none",
         };
-        ([k.image, k.build, k.caps], used)
+        ([k.image, k.build, k.kind], used)
     });
     let trace = ac.engine.phase().trace().map(|(att, settle, no_ready, budget_out, void, ms)| {
         let (ta, tb, steps, centre_budget_out) = ac.engine.phase().trim();

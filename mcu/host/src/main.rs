@@ -705,13 +705,13 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
 }
 
 /// The console `GEN MOD?` reply (console reply/device.rs gen_mod) as the `GEN MOD <mode>..` set command it reads back
-/// (`GEN MOD SWEEP caps 1 stop 5000 time 2500 LOG` = `GEN MOD SWEEP 5000 2500 LOG`), parsed by the fw console parser itself.
+/// (`GEN MOD SWEEP stop 5000 time 2500 LOG` = `GEN MOD SWEEP 5000 2500 LOG`), parsed by the fw console parser itself.
 fn genmod_of_reply(reply: &str) -> Result<console::GenModCmd, String> {
     use console::{Action, Console, DeviceCmd};
     let bad = |what: &str| format!("GENMOD reply {reply:?}: {what}");
     let w: Vec<&str> = reply.split_whitespace().collect();
-    let [g, m, mode, kc, _caps, rest @ ..] = &w[..] else { return Err(bad("word count")) };
-    if [*g, *m, *kc] != ["GEN", "MOD", "caps"] {
+    let [g, m, mode, rest @ ..] = &w[..] else { return Err(bad("word count")) };
+    if [*g, *m] != ["GEN", "MOD"] {
         return Err(bad("not a GEN MOD? reply"));
     }
     // `<key> <value>` pairs (stop/time, depth/rate, dev/rate, cycles/period); a sweep's LIN|LOG stands alone: keep the values
@@ -1604,8 +1604,8 @@ mod tests {
         }
         // refusals: a foreign reply, a missing key word
         assert!(genmod_of_reply("GEN shape SIN out off").is_err());
-        assert!(genmod_of_reply("GEN MOD SWEEP caps 1 stop 5000").is_err());
-        assert!(genmod_of_reply("GEN MOD AM caps 1 depth 1001 rate 10").is_err());
+        assert!(genmod_of_reply("GEN MOD SWEEP stop 5000").is_err());
+        assert!(genmod_of_reply("GEN MOD AM depth 1001 rate 10").is_err());
     }
 
     /// The fw's `NOTE?` reply (console reply::keys::note) of every GEN limit note parses back to the note text, and the page drawn with

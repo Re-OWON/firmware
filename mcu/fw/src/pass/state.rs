@@ -154,7 +154,7 @@ pub(crate) struct UiState {
     pub(crate) redraw: ui::sweep::Redraw,
     /// `KEY <name> HOLD <ms>`: replaces the keypad scan in the per-pass keyrep update while active.
     pub(crate) console_hold: app::keyrep::ConsoleHold,
-    /// what the last FPGA image load read (caps word, id / map_rev, ready word)
+    /// what the last FPGA image load read (image kind, id / map_rev, ready word)
     pub(crate) image: fpgamap::image::Loaded,
     /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN step and the Upgrade arm;
     /// every screen draws it last (draw_screen).

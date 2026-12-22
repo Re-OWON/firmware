@@ -87,11 +87,10 @@ pub enum Setting {
     TriggerDataHi,
     TriggerDataMid,
     TriggerDataLo,
-    /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp); refused
-    /// (stored 0) on an image without caps bit acq_lp.
+    /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp).
     AcqLowPass,
     /// (Appended, f4-mcu-b D4: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
-    /// 1 = Ext (29 bit, CAN on a caps [3] image only; coerced to Std without it).
+    /// 1 = Ext (29 bit, CAN only).
     TriggerIdExt,
     /// The extended CAN ID's digits 3..7 (hex nibbles, digit 7 = 0 / 1: ID [28]); CAN Ext only.
     TriggerDigit3,
@@ -99,8 +98,7 @@ pub enum Setting {
     TriggerDigit5,
     TriggerDigit6,
     TriggerDigit7,
-    /// TRIG > Serial "Data": 0 = Off, 1 = On: CAN data byte 1, UART byte 2, I2C data byte (caps [3] only; coerced to
-    /// Off without it).
+    /// TRIG > Serial "Data": 0 = Off, 1 = On: CAN data byte 1, UART byte 2, I2C data byte.
     TriggerDataOn,
     /// That data byte, high / low hex nibble.
     TriggerByteHi,
@@ -214,31 +212,7 @@ pub fn serial_lanes_ok(values: &[u8; SETTINGS], decode: DecodeOptions) -> bool {
     !decode_menu::protocol(decode).two_lanes() || (values[Setting::Ch1Switch as usize] == 0 && values[Setting::Ch2Switch as usize] == 0)
 }
 
-fn serial_is_can(decode: DecodeOptions) -> bool {
-    decode_menu::protocol(decode) == decode_menu::Protocol::Can
-}
-
-/// Acquisition HiRes on an image without it is stored as Sample (as `coerce_serial`). true = changed.
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-fn coerce_hires(u: &mut UserSettings) -> bool {
-    let bad = u.values[Setting::Acquisition as usize] == ACQ_HIRES && !u.hires();
-    if bad {
-        u.values[Setting::Acquisition as usize] = 0;
-    }
-    // Serial ID Ext / Data On on an image without engine v2 (caps [3]) are stored as Std / Off (D3)
-    if !u.trig_serial2() {
-        u.values[Setting::TriggerIdExt as usize] = 0;
-        u.values[Setting::TriggerDataOn as usize] = 0;
-    }
-    // Low-pass on an image without caps acq_lp is stored as Off (the same refusal; the FPGA row field stays 0)
-    let lp = u.values[Setting::AcqLowPass as usize] != 0 && !u.acq_lp();
-    if lp {
-        u.values[Setting::AcqLowPass as usize] = 0;
-    }
-    bad || lp
-}
-
-/// Mode Serial that cannot run (no caps bit, or I2C / SPI without both channels) is stored as Edge: refused, as 64K
+/// Mode Serial that cannot run (I2C / SPI without both channels) is stored as Edge: refused, as 64K
 /// is (`coerce_length`). true = changed.
 fn coerce_serial(u: &mut UserSettings) -> bool {
     let bad = u.values[Setting::TriggerType as usize] == crate::acq::TrigKind::Serial as u8 && !u.serial_allowed();
@@ -305,8 +279,6 @@ pub struct UserSettings {
     /// The Measure > Decode options (decode_menu, packed); runtime only (not in the saved record).
     decode: DecodeOptions,
     /// The Measure > Auto > Show panel while Measure is on: 0 = chosen types, 1 = Stats, 2 = All; runtime only.
-    /// Bit 7 (`NO_TRIG_TYPES`) = the loaded image lacks caps bit trig_types (the TRIG menu pages 3 / 4 show
-    /// nothing).
     panel_bits: u8,
     /// The CH menu page 2 Math option (chan_math::MATH_OPTIONS, 0 = Off); runtime only (not saved).
     math_bits: u8,
@@ -317,7 +289,7 @@ pub struct UserSettings {
     /// Measure > Bode (frequency response): Start (bits 0..2, `bode::START_HZ` index), Stop (bits 3..5,
     /// `bode::STOP_HZ`), Points (bits 6..7, `bode::POINTS`); runtime only (not saved).
     bode: u8,
-    /// Image caps flags and the On fail choice (`ON_FAIL_BIT`), runtime only (not saved): bit 0 `NO_ACQ_LP`, bit 1 `NO_TRIG_SERIAL2`.
+    /// The On fail choice (`ON_FAIL_BIT`), runtime only (not saved).
     image_bits: u8,
 }
 
@@ -325,30 +297,15 @@ pub struct UserSettings {
 const MATH_MASK: u8 = 0x7;
 const CUTOFF_SHIFT: u32 = 3;
 const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
-/// Bit 7 of `UserSettings::math_bits` (the option itself is 0..=5) = the image has caps span3 (span lane 2).
+/// Bit 7 of `UserSettings::math_bits` (the option itself is 0..=5) = the traces have span lane 2.
 const SPAN3_BIT: u8 = 1 << 7;
 /// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
 const LIST_BIT: u8 = 1 << 6;
 
-/// Bit 7 of `UserSettings::panel_bits` (the panel choice itself is 0..=2): no trigger types on this image.
-const NO_TRIG_TYPES: u8 = 1 << 7;
-/// Bit 2 of `UserSettings::panel_bits` = the loaded image lacks caps bit 13 `hires` (Acquisition HiRes is refused).
-/// Clear until the fw reads the caps word.
-const NO_HIRES: u8 = 1 << 2;
 /// The Acquisition option index of HiRes (options Sample, Peak, HiRes).
 pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
 pub const ACQ_LP_MAX: u8 = 4;
-/// Bit 0 of `UserSettings::image_bits` = the loaded image lacks caps bit 2 `acq_lp` (Low-pass is refused). Clear until
-/// the fw reads the caps word.
-const NO_ACQ_LP: u8 = 1;
-/// Bit 1 of `UserSettings::image_bits` = the loaded image lacks caps bit 3 `trig_serial2` (serial engine v2: CAN
-/// extended ID / data byte, UART byte 2, I2C data byte; the CAN rows use the destuffed layout). Clear until the fw
-/// reads the caps word.
-const NO_TRIG_SERIAL2: u8 = 1 << 1;
-/// Bit 6 of `UserSettings::panel_bits` = the loaded image lacks caps bit 14 `trig_serial` (Mode Serial is
-/// refused). Clear until the fw reads the caps word.
-const NO_TRIG_SERIAL: u8 = 1 << 6;
 /// The Show panel choice (0..=2) in `UserSettings::panel_bits`.
 const PANEL_MASK: u8 = 0x3;
 /// Bits 3..=5 of `UserSettings::panel_bits` = the HOR page 3 "Segments" choice (0 = Off, n = 2^n segments, at
@@ -432,7 +389,6 @@ impl UserSettings {
         }
         coerce_length(&mut self.values);
         coerce_serial(self);
-        coerce_hires(self);
     }
 
     /// All values (index = Setting as usize): the saved-settings record.
@@ -448,7 +404,6 @@ impl UserSettings {
         }
         coerce_length(&mut self.values);
         coerce_serial(self);
-        coerce_hires(self);
     }
 
     /// The chosen measurement types (bit k = type k).
@@ -516,12 +471,6 @@ impl UserSettings {
         crate::chan_math::pack(self.math(), self.math_cutoff())
     }
 
-    /// The loaded image has caps span3 (span lane 2): Math and Trend draw on lane 2, the CH2 box keeps
-    /// CH2 and the Math label shows the math scale. False until the fw reads a caps word with it. Runtime only.
-    pub fn span3(&self) -> bool {
-        self.math_bits & SPAN3_BIT != 0
-    }
-
     /// Measure > Decode page 2 List: the decode event list table is shown (the fw decodes the whole held record,
     /// decode_job::Key::listing). Runtime only (not saved).
     pub fn decode_list(&self) -> bool {
@@ -530,6 +479,12 @@ impl UserSettings {
 
     pub fn set_decode_list(&mut self, on: bool) {
         self.math_bits = if on { self.math_bits | LIST_BIT } else { self.math_bits & !LIST_BIT };
+    }
+
+    /// Math and Trend draw on span lane 2: the CH2 box keeps CH2 and the Math label shows the math scale. False until
+    /// the fw has read this firmware's image. Runtime only.
+    pub fn span3(&self) -> bool {
+        self.math_bits & SPAN3_BIT != 0
     }
 
     pub fn set_span3(&mut self, on: bool) {
@@ -555,12 +510,6 @@ impl UserSettings {
         self.run_bits = if on { self.run_bits | TREND_BIT } else { self.run_bits & !TREND_BIT };
     }
 
-    /// The loaded image carries the trigger types (caps bit `trig_types`, regs::caps::TRIG_TYPES); true until
-    /// the fw reads the caps word of an image without it. Runtime only.
-    pub fn trig_types(&self) -> bool {
-        self.panel_bits & NO_TRIG_TYPES == 0
-    }
-
     /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the effective count
     /// is `acq::seg_log2_of` (the menu shows the choice clamped to it). Runtime only.
     pub fn seg_choice(&self) -> u8 {
@@ -571,54 +520,9 @@ impl UserSettings {
         self.panel_bits = (self.panel_bits & !SEG_MASK) | (n.min(SEG_CHOICE_MAX) << SEG_SHIFT);
     }
 
-    /// The loaded image has the serial trigger (caps bit 14); true until the fw reads a caps word without it.
-    pub fn trig_serial(&self) -> bool {
-        self.panel_bits & NO_TRIG_SERIAL == 0
-    }
-
-    pub fn set_trig_serial(&mut self, on: bool) {
-        self.panel_bits = if on { self.panel_bits & !NO_TRIG_SERIAL } else { self.panel_bits | NO_TRIG_SERIAL };
-        coerce_serial(self);
-    }
-
-    /// The loaded image has HiRes (caps bit 13); true until the fw reads a caps word without it.
-    pub fn hires(&self) -> bool {
-        self.panel_bits & NO_HIRES == 0
-    }
-
-    /// The loaded image has the acquisition low-pass (caps bit 2); true until the fw reads a caps word without it.
-    pub fn acq_lp(&self) -> bool {
-        self.image_bits & NO_ACQ_LP == 0
-    }
-
-    pub fn set_acq_lp(&mut self, on: bool) {
-        self.image_bits = if on { self.image_bits & !NO_ACQ_LP } else { self.image_bits | NO_ACQ_LP };
-        coerce_hires(self);
-    }
-
-    /// The loaded image has serial engine v2 (caps bit 3); true until the fw reads a caps word without it.
-    pub fn trig_serial2(&self) -> bool {
-        self.image_bits & NO_TRIG_SERIAL2 == 0
-    }
-
-    pub fn set_trig_serial2(&mut self, on: bool) {
-        self.image_bits = if on { self.image_bits & !NO_TRIG_SERIAL2 } else { self.image_bits | NO_TRIG_SERIAL2 };
-        coerce_hires(self);
-    }
-
-    pub fn set_hires(&mut self, on: bool) {
-        self.panel_bits = if on { self.panel_bits & !NO_HIRES } else { self.panel_bits | NO_HIRES };
-        coerce_hires(self);
-    }
-
-    /// Mode Serial can run now: the image has it, for I2C / SPI (two lanes) both channels are on and CAN has the
-    /// image's engine v2 (CAN triggers only destuffed, F4-MCU-CAN).
+    /// Mode Serial can run now: for I2C / SPI (two lanes) both channels are on.
     pub fn serial_allowed(&self) -> bool {
-        self.trig_serial() && serial_lanes_ok(&self.values, self.decode) && (self.trig_serial2() || !serial_is_can(self.decode))
-    }
-
-    pub fn set_trig_types(&mut self, on: bool) {
-        self.panel_bits = if on { self.panel_bits & !NO_TRIG_TYPES } else { self.panel_bits | NO_TRIG_TYPES };
+        serial_lanes_ok(&self.values, self.decode)
     }
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
@@ -735,8 +639,8 @@ impl UserSettings {
         let mut c = choices(values);
         if c.trig_qual.kind == crate::acq::TrigKind::Serial {
             // the serial rows follow the decode options (0 for every mode but Serial)
-            // and the value's meaning: CAN std = 11 bits, ext (caps [3]) 29; I2C = 7-bit address + R/W; Data
-            // (CAN / UART / I2C, caps [3]) the data byte
+            // and the value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data
+            // (CAN / UART / I2C) the data byte
             use decode_menu::Protocol as P;
             let p = decode_menu::protocol(self.decode);
             let get = |s: Setting| values[s as usize];
@@ -760,7 +664,7 @@ impl UserSettings {
                     _ => None,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, self.decode, self.trig_serial2());
+            c.trig_qual = c.trig_qual.with_serial(v, self.decode, true);
         }
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();

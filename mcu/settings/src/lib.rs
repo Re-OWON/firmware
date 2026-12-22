@@ -73,7 +73,7 @@ const GZ_MAGIC: [u8; 4] = *b"GZER";
 const GZ_LEN: usize = 4 + 2 + 4;
 /// The stored capture phase block (configuration key + phase, console PHASE?), right after the gen
 /// zero block, same rules (own magic + CRC, kept by a format change and a factory reset: it belongs to the hardware).
-/// Block format 2 (magic "PHA2"): magic, image id, build, caps (u16 LE each), phase, CRC-32 of the bytes before it.
+/// Block format 2 (magic "PHA2"): magic, image id, build, image kind (u16 LE each), phase, CRC-32 of the bytes before it.
 /// Format 1 (magic "PHAS", image id + phase only, the first layout) reads as no stored phase (`get_ph` None): its
 /// key cannot tell two builds of one image id apart, so the next start() scans; the settings record itself (VERSION)
 /// is untouched by this block, so every other setting of such a file loads as before.
@@ -488,7 +488,7 @@ fn put_ph(p: CapPhase, out: &mut [u8]) {
     out[0..4].copy_from_slice(&PH_MAGIC);
     out[4..6].copy_from_slice(&p.key.image.to_le_bytes());
     out[6..8].copy_from_slice(&p.key.build.to_le_bytes());
-    out[8..10].copy_from_slice(&p.key.caps.to_le_bytes());
+    out[8..10].copy_from_slice(&p.key.kind.to_le_bytes());
     out[10] = p.phase;
     let crc = crc32(0, &out[..PH_PAYLOAD]);
     out[PH_PAYLOAD..PH_LEN].copy_from_slice(&crc.to_le_bytes());
@@ -513,7 +513,7 @@ pub fn get_ph(b: &Sector) -> Option<CapPhase> {
     let blk = &b[PH_AT..PH_AT + PH_LEN];
     let u = |i: usize| u16::from_le_bytes([blk[i], blk[i + 1]]);
     (blk[0..4] == PH_MAGIC && u32::from_le_bytes(blk[PH_PAYLOAD..].try_into().unwrap()) == crc32(0, &blk[..PH_PAYLOAD]))
-        .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), caps: u(8) }, phase: blk[10] })
+        .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), kind: u(8) }, phase: blk[10] })
 }
 
 /// The generator zero trim block of a copy (None: absent, torn or foreign).

@@ -27,8 +27,9 @@ def rs_bool(x):
     return "true" if x else "false"
 
 
-def caps_mask(c):
-    return 0 if c is None else 1 << V.CAPS[c]
+def kind_mask(images):
+    """one bit per image kind, bit = the value of the row image_kind"""
+    return sum(1 << V.IMAGE_KINDS[k] for k in images)
 
 
 def header():
@@ -217,9 +218,9 @@ def commit_list():
 
 
 def bit_modules():
-    """caps / status / events: one mask constant per bit (field) of the row"""
+    """status / events: one mask constant per bit (field) of the row"""
     M = []
-    for mod, table in (("caps", V.CAPS), ("status", V.STATUS), ("events", V.EVENTS)):
+    for mod, table in (("status", V.STATUS), ("events", V.EVENTS)):
         M.append("/// %s (0x%02X) bit positions (docs/46 §3)." % (mod, V.ADDR[mod]))
         M.append("pub mod %s {" % mod)
         for n, pos in table.items():
@@ -229,37 +230,29 @@ def bit_modules():
     return M
 
 
-def image_caps():
-    """the caps word (0x05) of the product image and of the test-flag image (regmap_v3.image_caps)"""
-    return ["/// Caps word (0x05) of the product image (regmap_v3.image_caps(reduced=False, test=False)).",
-            "pub const IMAGE_CAPS_PRODUCT: u16 = 0x%04X;" % V.image_caps(False, test=False),
-            "/// Caps word (0x05) of the test-flag image: product + TEST_FLAG_CAPS (regmap_v3.image_caps(False, test=True)).",
-            "pub const IMAGE_CAPS_TEST: u16 = 0x%04X;" % V.image_caps(False, test=True), ""]
-
-
-def row_caps():
-    """caps-gated v3 rows (regmap_v3.ROW_CAPS, one rule: a row with a caps name exists only with that caps bit)"""
-    M = ["/// Caps-gated v3 rows (regmap_v3.ROW_CAPS): (row, caps mask of the images that have it), by address. A row listed",
-         "/// here exists only on an image whose caps (0x05) has that bit (absent: reads 0, writes ignored); every other v3",
-         "/// row is in every image. `image::has_row` applies it.",
-         "pub const ROW_CAPS: &[(u8, u16)] = &["]
-    M += ["    (0x%02X, 0x%04X), // %s, caps %s" % (a, caps_mask(c), V.V3[a][0], c.upper()) for a, c in sorted(V.ROW_CAPS.items())]
-    return M + ["];", ""]
+def image_kinds():
+    """the values of the row image_kind (0x05) and their names (regmap_v3.IMAGE_KINDS)"""
+    M = ["/// Values of the row `IMAGE_KIND` (0x%02X, regmap_v3.IMAGE_KINDS); 0 (what an absent row reads) is no kind." % V.ADDR["image_kind"],
+         "pub mod image_kind {"]
+    M += ["    pub const %s: u16 = %d;" % (n.upper(), v) for n, v in V.IMAGE_KINDS.items()]
+    M += ["    /// (value, name) of every image kind.",
+          "    pub const ALL: &[(u16, &str)] = &[%s];" % ", ".join('(%s, "%s")' % (n.upper(), n) for n in V.IMAGE_KINDS)]
+    return M + ["}", ""]
 
 
 def test_rows():
-    """unit test rows (docs/44, regmap_v3.TEST_ROWS): read-only rows of the test images, outside the v3 rows"""
-    M = ["/// Unit test rows (docs/44, regmap_v3.TEST_ROWS): reads only, no product function. Each row exists only in an image",
-         "/// whose caps (0x05) has the bit of its caps name (page 1 0x91-0x9F: PAGE1).",
+    """unit test rows (docs/44, regmap_v3.TEST_ROWS): read-only rows of the debug and unit images, outside the v3 rows"""
+    M = ["/// Unit test rows (docs/44, regmap_v3.TEST_ROWS): reads only, no product function. Each row exists only in the",
+         "/// images of the kinds it names (regmap_v3 Row.images); in an image of another kind it reads 0.",
          "pub mod test_rows {",
          "    /// Layout revision the unit bank reads at UT_REV (0x90); a host decoder refuses any other value (a full image reads 0).",
          "    pub const UNIT_REV: u16 = %d;" % V.UNIT_REV]
-    for a, (name, cap) in sorted(V.TEST_ROWS.items()):
-        M.append("    /// read, %s." % ("every image" if cap is None else "images with caps %s" % cap.upper()))
+    for a, (name, images) in sorted(V.TEST_ROWS.items()):
+        M.append("    /// read, image kinds: %s." % ", ".join(images))
         M.append("    pub const %s: u8 = 0x%02X;" % (name.upper(), a))
-    M += ["    /// (row, caps mask of the images that have it, 0 = every image), by address.",
+    M += ["    /// (row, mask of the image kinds that have it: bit 1 << kind), by address.",
           "    pub const ROWS: &[(u8, u16)] = &["]
-    M += ["        (0x%02X, 0x%04X)," % (a, caps_mask(cap)) for a, (name, cap) in sorted(V.TEST_ROWS.items())]
+    M += ["        (0x%02X, 0x%04X)," % (a, kind_mask(images)) for a, (name, images) in sorted(V.TEST_ROWS.items())]
     return M + ["    ];", "}", ""]
 
 
@@ -285,7 +278,7 @@ def read_items():
 def row_kind():
     """access kind of every row address (host register model fpga-model: a wrong-kind access fails); test rows = reads"""
     assert not set(V.V3) & set(V.TEST_ROWS), "a test row on a v3 row"
-    kind_of = {a: (row[0], KIND_NAME[row[1]]) for a, row in V.V3.items()} | {a: (n, "Read") for a, (n, cap) in V.TEST_ROWS.items()}
+    kind_of = {a: (row[0], KIND_NAME[row[1]]) for a, row in V.V3.items()} | {a: (n, "Read") for a, (n, images) in V.TEST_ROWS.items()}
     M = ["/// Access kind of every row address, by address (regmap_v3.V3 kinds + TEST_ROWS as reads): (row name, kind); None =",
          "/// no row (docs/46: writes ignored, reads 0). Host register models check each access against it.",
          "pub const ROW_KIND: [Option<(&str, crate::Kind)>; 256] = ["]
@@ -300,7 +293,7 @@ def keyed_writes():
 
 
 TABLES = (header, typed_rows, numbered_families, pairs, commit_groups, read32s, read_wides, field_packers, addr_module,
-          w_slices, commit_list, bit_modules, image_caps, row_caps, test_rows, read_items, row_kind, keyed_writes)
+          w_slices, commit_list, bit_modules, image_kinds, test_rows, read_items, row_kind, keyed_writes)
 
 
 def main(argv):

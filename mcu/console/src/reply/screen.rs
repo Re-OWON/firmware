@@ -1,6 +1,6 @@
 //! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` / `RELOAD` image text.
 use super::{line, line_bare, raw};
-use crate::{Action, Line};
+use crate::Action;
 use core::fmt::Write;
 
 /// `SCREEN <n> <name> words <n> us <us>` as the record `%SCREEN <n> <name> <words> <us>`.
@@ -33,13 +33,6 @@ pub fn abort_tail(text: &[u8]) -> Action {
     line_bare(|out| {
         let _ = write!(out, "\r\n{}", core::str::from_utf8(text).unwrap_or(""));
     })
-}
-
-/// `ERR caps <hex4>: no screenshot buffer (caps bit 11)` as a line (SHOT? / PIX? / XW / SCREENSHOT without the buffer).
-pub fn caps_err(caps: u16) -> Line {
-    let mut out = Line::new();
-    let _ = write!(out, "ERR caps {:04x}: no screenshot buffer (caps bit 11)\r\n", caps);
-    out
 }
 
 /// `ERR XW needs the fpga image <id> map_rev <n>, read <id> map_rev <n>`.
@@ -119,13 +112,13 @@ pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
     r.tok(l.state);
 }
 
-/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> caps <hex|->`; caps None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
-/// <ctl> <wt> <has caps> <caps>`.
-pub fn fpga(ready_reg: u8, ready: u16, l: &ImageLoaded, bus: (u32, u32), caps: Option<u32>) -> Action {
+/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
+/// <ctl> <wt> <has kind> <kind>`.
+pub fn fpga(ready_reg: u8, ready: u16, l: &ImageLoaded, bus: (u32, u32), kind: Option<u32>) -> Action {
     raw::rec("FPGA", |r| {
         r.ws(&[u32::from(ready_reg), u32::from(ready)]);
         image_tokens(r, l);
-        r.ws(&[bus.0, bus.1, u32::from(caps.is_some()), caps.unwrap_or(0)]);
+        r.ws(&[bus.0, bus.1, u32::from(kind.is_some()), kind.unwrap_or(0)]);
     })
 }
 
@@ -172,8 +165,6 @@ mod tests {
         assert_eq!(text(abort_tail(b"FRAME ERR row 3")), "\r\nFRAME ERR row 3");
         assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
         assert_eq!(text(xw_wrong_image((0x30e1, 4), (0xffff, 0))), "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n");
-        let Action::Reply(l) = Action::Reply(caps_err(0x0800)) else { panic!() };
-        assert_eq!(l.as_bytes(), b"ERR caps 0800: no screenshot buffer (caps bit 11)\r\n");
         assert_eq!(text(pix(12, &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0xffff], true)), "%PIX c 1 1 2 3 4 5 6 7 8 9 a b c d e f ffff\r\n");
         assert_eq!(text(pix(u32::MAX, &[0xffff; 16], false)), "%PIX -1 0 ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff ffff\r\n"); // rawrec.py: ` timeout` tail
     }

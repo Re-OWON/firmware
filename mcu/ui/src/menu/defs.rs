@@ -599,8 +599,7 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Action { title: "Force", label: "", act: Act::Force, confirm: false },
             Item::Next,
         ],
-        // The trigger types; `visible` hides what the type does not use, `shown_page_for` everything without
-        // the image's caps bit. Pages 3 / 4: at most 3 + 2 items of the 5 (Slope shows all of them).
+        // The trigger types; `visible` hides what the type does not use. Pages 3 / 4: at most 3 + 2 items of the 5 (Slope shows all of them).
         [
             Item::Choice { title: "Mode", setting: Setting::TriggerType, options: TRIG_MODES },
             Item::Choice { title: "Cond", setting: Setting::TriggerCondition, options: TRIG_CONDITIONS },
@@ -653,7 +652,7 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
     ],
 };
 
-/// TRIG > Serial page 1 "Data" (CAN data byte 1, UART byte 2, I2C data byte; caps [3]).
+/// TRIG > Serial page 1 "Data" (CAN data byte 1, UART byte 2, I2C data byte).
 const TRIG_DATA_ON: Item = Item::Choice { title: "Data", setting: Setting::TriggerDataOn, options: &["Off", "On"] };
 /// TRIG > Serial page 1 slot 2 for I2C (in place of ID; `serial_page`).
 pub const TRIG_RW: Item = Item::Choice { title: "R/W", setting: Setting::TriggerRw, options: &["Either", "Write", "Read"] };
@@ -1053,22 +1052,17 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
     if u.bode_running() && matches!(out[0], Item::Action { act: Act::BodeGo, .. }) {
         out[0] = BODE_STOP;
     }
-    // An image without the trigger types (caps bit trig_types) shows none of the TRIG pages 3 / 4 items.
-    if !u.trig_types() && core::ptr::eq(def, &TRIGGER) && page >= 2 {
-        out[..3].fill(Item::Empty);
-    }
     out
 }
 
-/// A TRIG > Serial page as shown (review f4-mcu-b D7): ID Std/Ext = CAN on a caps [3] image; R/W (in ID's slot) =
-/// I2C on any image; Data = CAN / UART / I2C on a caps [3] image; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
+/// A TRIG > Serial page as shown (review f4-mcu-b D7): ID Std/Ext = CAN; R/W (in ID's slot) =
+/// I2C; Data = CAN / UART / I2C; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
 /// Data On and shown. Re-packed from F1, F4 = Next.
 fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
     use fpgamap::decode_menu::Protocol as P;
     let p = fpgamap::decode_menu::protocol(u.decode());
     let can = p == P::Can;
-    let v2 = u.trig_serial2();
-    let data = v2 && matches!(p, P::Can | P::Uart | P::I2c);
+    let data = matches!(p, P::Can | P::Uart | P::I2c);
     let mut out = [Item::Empty, Item::Empty, Item::Empty, Item::Next];
     let mut n = 0;
     for &item in &TRIG_SERIAL.pages[page as usize][..3] {
@@ -1078,7 +1072,7 @@ fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
         };
         let shown = match item {
             Item::Choice { setting, .. } => match setting {
-                Setting::TriggerIdExt => can && v2,
+                Setting::TriggerIdExt => can,
                 Setting::TriggerDataOn => data,
                 Setting::TriggerDigit3 | Setting::TriggerDigit4 | Setting::TriggerDigit5 | Setting::TriggerDigit6 | Setting::TriggerDigit7 => {
                     can && u.get(Setting::TriggerIdExt) == 1
@@ -1099,7 +1093,7 @@ fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {
 }
 
 /// Whether `page` of `def` has an item to show in the user's state: the slots before the page switch, after
-/// `visible` and `shown_page_for` (a Trigger page 3 / 4 without the caps bit, the serial page outside Mode Serial).
+/// `visible` and `shown_page_for` (the serial page outside Mode Serial).
 pub fn page_reachable(def: &MenuDef, page: u8, u: &UserSettings) -> bool {
     shown_page_for(def, page, u)[..3].iter().any(|i| *i != Item::Empty)
 }

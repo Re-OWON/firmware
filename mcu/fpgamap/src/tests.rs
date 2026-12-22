@@ -5,7 +5,7 @@ use super::*;
 use crate::acq::Sweep;
 use crate::fe::FrontEnd;
 use regs::addr::*;
-use regs::{caps, COMMIT, POST_LEN, PRE_LEN, SAMPLE_RELOAD, W_SLICES};
+use regs::{COMMIT, POST_LEN, PRE_LEN, SAMPLE_RELOAD, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
 use fpga_model::{Answers, Behaviour, Lanes, Otherwise, RegFile, Status, Take, Written};
@@ -76,17 +76,17 @@ fn start_rows_unique_and_commit_groups_are_settings() {
     assert_eq!(Sweep::Single as u16, 2);
 }
 
-/// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at 0x90, every caps mask
-/// one bit of the caps the test images set (PAGE1 for page 1 0x91-0x9F, UNIT_BANK, PULL_PROBE; no row in every image),
+/// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at 0x90, page 1
+/// (0x91-0x9F) in the debug and the unit image, every other one in the unit image only,
 /// none on a row the start writes.
 #[test]
 fn unit_test_rows_generated() {
     use regs::test_rows::*;
     assert_eq!(UT_REV, 0x90);
     assert!(ROWS.windows(2).all(|w| w[0].0 < w[1].0), "unique, by address");
-    assert!(ROWS.iter().all(|&(_, m)| m == caps::PAGE1 || m == caps::UNIT_BANK || m == caps::PULL_PROBE));
-    assert!(ROWS.iter().all(|&(a, m)| (m == caps::PAGE1) == (0x91..=0x9F).contains(&a)), "page 1 = 0x91-0x9F");
-    assert!(ROWS.contains(&(UT_REV, caps::UNIT_BANK)));
+    let (debug, unit) = (1 << regs::image_kind::DEBUG, 1 << regs::image_kind::UNIT);
+    assert!(ROWS.iter().all(|&(a, m)| m == if (0x91..=0x9F).contains(&a) { debug | unit } else { unit }));
+    assert!(ROWS.contains(&(UT_REV, unit)));
     assert!(UNIT_REV > 0, "0 = a full image without the bank");
     for a in [CMD_ARM, RUN, STATUS, FE_CH1, CMD_TAKE, FIFO_A, IMAGE_ID, MAP_REV, CMD_STATS_SNAP] {
         assert!(!ROWS.iter().any(|r| r.0 == a), "0x{a:02X}");
@@ -559,7 +559,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
         assert_eq!(state(other, rev), image::ImageState::Mismatch, "{other:#06x}");
     }
     let mut v3 = fpga(id, rev);
-    assert_eq!((image::Loaded::read(&mut v3).map_rev, v3.ops()), (rev, std::vec![('r', FPGA_READY), ('r', IMAGE_ID), ('r', MAP_REV), ('r', BUILD), ('r', CAPS)]));
+    assert_eq!((image::Loaded::read(&mut v3).map_rev, v3.ops()), (rev, std::vec![('r', FPGA_READY), ('r', IMAGE_ID), ('r', MAP_REV), ('r', BUILD), ('r', IMAGE_KIND)]));
     for foreign in [0x53C3, 0x5307] {
         let mut old = fpga(foreign, 7);
         assert_eq!(image::Loaded::read(&mut old).map_rev, 0, "map_rev not read on a foreign image");
@@ -571,7 +571,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
 /// ran on the matching one, the result = the writes of `after`.
 fn writes_after_reload(id: u16, rev: u16, before: impl FnOnce(&mut image::Gated<RegFile<(Answers, Otherwise)>>),
                        after: impl FnOnce(&mut image::Gated<RegFile<(Answers, Otherwise)>>)) -> Vec<(u8, u16)> {
-    let rows = Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, regs::IMAGE_ID_V3), (MAP_REV, regs::MAP_REV_V3)]);
+    let rows = Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, regs::IMAGE_ID_V3), (MAP_REV, regs::MAP_REV_V3), (IMAGE_KIND, regs::image_kind::PRODUCT)]);
     let mut bus = image::Gated::new(RegFile::with((rows, Otherwise(0))));
     assert!(bus.load().is_match());
     before(&mut bus);
@@ -1196,7 +1196,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();
     gb.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, true, Some(&g), &m_auto, false), Some(crate::gen::GEN_MODE_BURST));
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, false), crate::gen::GEN_MODE_BURST);
     }));
     gb.push("D 2".into()); // us: the burst words handed over (docs/42 §2), the gate idle before the first sample
     gb.push("S 2600 8".into());
@@ -1206,13 +1206,13 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     let m_man = m_auto;
     let mut gm = upload();
     gm.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, true, Some(&g), &m_man, false), Some(3));
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man, false), 3);
     }));
     gm.push("D 2".into());
     gm.push("S 800 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, true, &m_man, true))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, true))));
     gm.push("S 1000 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, true, &m_man, false))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, false))));
     gm.push("S 1000 8".into());
     // NI10-F4-V3STIM (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
     // arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART frames (8N1, 115200 baud =

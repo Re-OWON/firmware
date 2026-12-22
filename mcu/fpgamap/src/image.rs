@@ -1,4 +1,4 @@
-//! The FPGA image: which one is loaded (`Loaded`, `ImageState`), its caps-gated rows (`has_row`),
+//! The FPGA image: which one is loaded (`Loaded`, `ImageState`), the rows it has (`has_row`),
 //! the configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload trigger (`reload`).
 //! Bundle (RULES, review process/reviews/2026-12-12-bundle-fable.md): one FPGA image + one app, always
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
@@ -125,8 +125,9 @@ impl ImageState {
 pub const EXPECTED: (u16, u16) = (crate::regs::IMAGE_ID_V3, crate::regs::MAP_REV_V3);
 
 /// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE id,
-/// map_rev 0x04 and build 0x06 (both read only on the v3 image ID), caps 0x05 (read only on `ImageState::Match`).
-/// Read by `Loaded::read` at boot / RELOAD (fw pass/image.rs load_image, kept for the panel and the caps gates), on
+/// map_rev 0x04 and build 0x06 (both read only on the v3 image ID), the image kind 0x05 (read
+/// only on this app's id and map_rev).
+/// Read by `Loaded::read` at boot / RELOAD (fw pass/image.rs load_image, kept for the panel), on
 /// About and FPGA?, and as the BUNDLE gate of every scope write (`is_match`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Loaded {
@@ -136,48 +137,50 @@ pub struct Loaded {
     pub map_rev: u16,
     /// Build word (first 4 hex digits of the image commit); None on a foreign image ID.
     pub build: Option<u16>,
-    /// Caps word (0x05); None = not this fw's image (foreign map or none: 0x05 has no caps meaning there).
-    pub caps: Option<u16>,
+    /// Image kind (0x05, regs::image_kind) as read, known or not; None = not this fw's image (0x05 has another meaning
+    /// there).
+    pub kind: Option<u16>,
 }
 
 impl Loaded {
-    /// Before the first read (boot): no image answers (`Missing`), no caps.
-    pub const NONE: Loaded = Loaded { ready: 0, id: 0, map_rev: 0, build: None, caps: None };
+    /// Before the first read (boot): no image answers (`Missing`), no kind.
+    pub const NONE: Loaded = Loaded { ready: 0, id: 0, map_rev: 0, build: None, kind: None };
 
-    /// Read 0x49, 0xBE, then 0x04 and 0x06 on the v3 image ID, then 0x05 on a `Match`.
+    /// Read 0x49, 0xBE, then 0x04 and 0x06 on the v3 image ID, then 0x05 when the image is ready and of this map.
     pub fn read<B: Bus>(bus: &mut B) -> Loaded {
         let ready = bus.read_row(crate::regs::FPGA_READY);
         let id = bus.read_row(crate::regs::IMAGE_ID);
         let v3 = id == crate::regs::IMAGE_ID_V3;
         let map_rev = if v3 { bus.read_row(crate::regs::MAP_REV) } else { 0 };
         let build = v3.then(|| bus.read_row(crate::regs::BUILD));
-        let mut loaded = Loaded { ready, id, map_rev, build, caps: None };
-        if loaded.is_match() {
-            loaded.caps = Some(bus.read_row(crate::regs::CAPS));
+        let mut loaded = Loaded { ready, id, map_rev, build, kind: None };
+        if ready == 1 && (id, map_rev) == EXPECTED {
+            loaded.kind = Some(bus.read_row(crate::regs::IMAGE_KIND));
         }
         loaded
     }
 
-    /// Match only on 0x49 = 1 and this app's (id, map_rev) (`EXPECTED`); a ready foreign image = Mismatch;
+    /// Match only on 0x49 = 1 and this app's (id, map_rev) (`EXPECTED`) with a known image kind; any other ready image = Mismatch;
     /// 0x49 != 1 = Missing whatever 0xBE reads.
     pub const fn state(&self) -> ImageState {
         if self.ready != 1 {
             ImageState::Missing
-        } else if self.id == EXPECTED.0 && self.map_rev == EXPECTED.1 {
+        } else if self.id == EXPECTED.0 && self.map_rev == EXPECTED.1 && self.known_kind() {
             ImageState::Match
         } else {
             ImageState::Mismatch
         }
     }
 
+    /// The kind word is one of regs::image_kind (0, what an absent row reads, is none).
+    const fn known_kind(&self) -> bool {
+        use crate::regs::image_kind::{DEBUG, PRODUCT, UNIT};
+        matches!(self.kind, Some(PRODUCT | DEBUG | UNIT))
+    }
+
     /// The BUNDLE gate: the image of this fw's register map answers.
     pub const fn is_match(&self) -> bool {
         matches!(self.state(), ImageState::Match)
-    }
-
-    /// The caps bit(s) `cap` (regs::caps) are set; false on any image that is not this fw's (no caps word).
-    pub const fn has(&self, cap: u16) -> bool {
-        matches!(self.caps, Some(c) if c & cap != 0)
     }
 }
 
@@ -243,17 +246,10 @@ impl<B: Bus> Bus for Gated<B> {
     }
 }
 
-/// The row `reg` exists on an image with caps word `caps` (0x05, read once per image load): one rule
-/// (regmap_v3.ROW_CAPS + TEST_ROWS, docs/46 §3), a caps-gated v3 row or a unit test row (page 1 0x91-0x9F, unit bank,
-/// pull probe) only with its caps bit; every other row always. An absent row reads 0 and ignores writes.
-pub fn has_row(caps: u16, reg: u8) -> bool {
-    crate::regs::ROW_CAPS.iter().chain(crate::regs::test_rows::ROWS).find(|r| r.0 == reg).map_or(true, |r| caps & r.1 != 0)
-}
-
-/// The screenshot read-back 0x60-0x65 (SHOT?, PIX?, the BMP save) exists: caps [11] shotbuf (the product and the
-/// test-flag image both carry it; regmap_v3 IMAGE_CAPS).
-pub fn shot_readback(caps: u16) -> bool {
-    has_row(caps, crate::regs::addr::SHOT_READY) && has_row(caps, crate::regs::addr::SHOT_FIFO)
+/// The row `reg` exists on an image of kind `kind`: a unit test row only in the images it names
+/// (regs::test_rows::ROWS), every other row in every image. An absent row reads 0 and ignores writes.
+pub fn has_row(kind: u16, reg: u8) -> bool {
+    crate::regs::test_rows::ROWS.iter().find(|r| r.0 == reg).is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
 }
 
 /// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the one image at 0;
@@ -427,7 +423,7 @@ mod tests {
     #[test]
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
-        let l = |ready, id, map_rev| Loaded { ready, id, map_rev, build: None, caps: None };
+        let l = |ready, id, map_rev| Loaded { ready, id, map_rev, build: None, kind: Some(crate::regs::image_kind::PRODUCT) };
         assert_eq!(EXPECTED, (IMAGE_ID_V3, MAP_REV_V3));
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
         assert!(l(1, IMAGE_ID_V3, MAP_REV_V3).is_match());
@@ -445,90 +441,64 @@ mod tests {
         assert_eq!([ImageState::Match, ImageState::Mismatch, ImageState::Missing].map(ImageState::name), ["match", "mismatch", "missing"]);
     }
 
-    /// `Loaded::read` is the one reader: map_rev and build on the v3 image ID only, caps only on a Match (boot,
-    /// RELOAD, About, FPGA?, the scope gate); `has` is false without a caps word.
+    /// `Loaded::read` is the one reader: map_rev and build on the v3 image ID only, the kind only on a ready image of
+    /// this map (boot, RELOAD, About, FPGA?, the scope gate). Every known kind is accepted; 0 and an unknown value are
+    /// refused as a mismatch and close the write gate.
     #[test]
-    fn loaded_read_rows_and_caps() {
-        use crate::regs::{caps, IMAGE_CAPS_PRODUCT, IMAGE_ID_V3, MAP_REV_V3};
-        use crate::regs::addr::{BUILD, CAPS, FPGA_READY, IMAGE_ID, MAP_REV};
+    fn loaded_read_rows_and_kind() {
+        use crate::regs::addr::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV, RUN};
+        use crate::regs::{image_kind, IMAGE_ID_V3, MAP_REV_V3};
         // every row the reader should not read answers 0xDEAD
-        let regs_of = |ready, id, map_rev| {
+        let regs_of = |ready, id, map_rev, kind| {
             RegFile::with((
-                Answers::new(&[(FPGA_READY, ready), (IMAGE_ID, id), (MAP_REV, map_rev), (BUILD, 0x1a2b), (CAPS, IMAGE_CAPS_PRODUCT)]),
+                Answers::new(&[(FPGA_READY, ready), (IMAGE_ID, id), (MAP_REV, map_rev), (BUILD, 0x1a2b), (IMAGE_KIND, kind)]),
                 Otherwise(0xDEAD),
             ))
         };
         let read_rows = |b: &RegFile<(Answers, Otherwise)>| b.log().iter().map(|a| a.1).collect::<Vec<u8>>();
-        // boot / RELOAD of this app's image: all five rows, Match, the caps word
-        let mut v3 = regs_of(1, IMAGE_ID_V3, MAP_REV_V3);
-        let got = Loaded::read(&mut v3);
-        assert_eq!(got, Loaded { ready: 1, id: IMAGE_ID_V3, map_rev: MAP_REV_V3, build: Some(0x1a2b), caps: Some(IMAGE_CAPS_PRODUCT) });
-        assert_eq!(read_rows(&v3), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, CAPS]);
-        assert!(got.is_match() && got.has(caps::TRIG_SERIAL) && got.has(caps::HIRES) && got.has(caps::GEN_MOD));
-        assert!(!got.has(caps::TEST), "product image: no test flag");
-        // another map revision of the v3 image ID: Mismatch, build read, caps not
-        let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1);
+        for (kind, want) in [
+            (image_kind::PRODUCT, ImageState::Match),
+            (image_kind::DEBUG, ImageState::Match),
+            (image_kind::UNIT, ImageState::Match),
+            (0, ImageState::Mismatch),
+            (4, ImageState::Mismatch),
+            (0x68F1, ImageState::Mismatch),
+            (0xFFFF, ImageState::Mismatch),
+        ] {
+            let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, MAP_REV_V3, kind));
+            let got = bus.load();
+            assert_eq!(got, Loaded { ready: 1, id: IMAGE_ID_V3, map_rev: MAP_REV_V3, build: Some(0x1a2b), kind: Some(kind) });
+            assert_eq!(read_rows(bus.ungated()), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]);
+            assert_eq!(got.state(), want, "kind {kind:#x}");
+            bus.write_raw(RUN, 1);
+            assert_eq!(bus.ungated().writes().len(), usize::from(want == ImageState::Match), "write gate, kind {kind:#x}");
+        }
+        // another map revision: Mismatch, build read, kind not; the stock image: only 0x49 and 0xBE read
+        let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1, 1);
         let got = Loaded::read(&mut other_rev);
-        assert_eq!((got.state(), got.build, got.caps), (ImageState::Mismatch, Some(0x1a2b), None));
+        assert_eq!((got.state(), got.build, got.kind), (ImageState::Mismatch, Some(0x1a2b), None));
         assert_eq!(read_rows(&other_rev), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
-        // the stock image: Mismatch, only 0x49 and 0xBE read, no caps bit
-        let mut stock = regs_of(1, 0x5307, 7);
+        let mut stock = regs_of(1, 0x5307, 7, 1);
         let got = Loaded::read(&mut stock);
-        assert_eq!(got, Loaded { ready: 1, id: 0x5307, map_rev: 0, build: None, caps: None });
-        assert_eq!(read_rows(&stock), [FPGA_READY, IMAGE_ID]);
-        assert_eq!(got.state(), ImageState::Mismatch);
-        assert!([caps::SPAN3, caps::TRIG_TYPES, caps::SHOTBUF, 0xFFFF].iter().all(|&c| !got.has(c)));
-        // no image answers (0x49 != 1) on this app's id: Missing, no caps read
-        let mut dead = regs_of(0, IMAGE_ID_V3, MAP_REV_V3);
+        assert_eq!(got, Loaded { ready: 1, id: 0x5307, map_rev: 0, build: None, kind: None });
+        assert_eq!((got.state(), read_rows(&stock)), (ImageState::Mismatch, [FPGA_READY, IMAGE_ID].to_vec()));
+        // no image answers (0x49 != 1) on this app's id: Missing, no kind read
+        let mut dead = regs_of(0, IMAGE_ID_V3, MAP_REV_V3, 1);
         let got = Loaded::read(&mut dead);
-        assert_eq!((got.state(), got.caps), (ImageState::Missing, None));
+        assert_eq!((got.state(), got.kind), (ImageState::Missing, None));
         assert_eq!(read_rows(&dead), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
-        assert!(!Loaded::NONE.has(0xFFFF));
     }
 
-    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page 1 rows
-    /// (0x92 below), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
-    /// (GEN_MODE, GEN_BURST_*), absent on `OLD_PRODUCT`.
+    /// The image kind decides the unit test rows: page 1 (0x92) in the debug and the unit image, the unit bank (0x90)
+    /// in the unit image, none in the product image or for an unknown kind; every other row in every image.
     #[test]
-    fn caps_gated_rows() {
-        use crate::regs::{caps, ROW_CAPS};
-        use crate::regs::addr::{
-            CAPS, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
-            SER_CFG, SER_CFG2, SER_MASK, SER_MASK_1, SER_MASK_2, SER_MASK_3, SER_PATTERN, SER_PATTERN_1, SER_PATTERN_2,
-            SER_PATTERN_3, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE, SLEEP, STATUS,
-        };
-        let shot_rows = [SHOT_STROBE, SHOT_ADDR_LO, SHOT_ADDR_HI, SHOT_FIFO, SHOT_READY, SHOT_ENABLE];
-        let ser_words_2 = [SER_CFG2, SER_PATTERN_1, SER_PATTERN_2, SER_PATTERN_3, SER_MASK_1, SER_MASK_2, SER_MASK_3];
-        const OLD_PRODUCT: u16 = 0x0030;
-        //  (span3): product = regmap_v3 IMAGE_CAPS["product"] (incl. shotbuf), test = product + TEST_FLAG_CAPS
-        use crate::regs::{IMAGE_CAPS_PRODUCT as PRODUCT, IMAGE_CAPS_TEST as TEST};
-        assert_eq!(PRODUCT, caps::SPAN3 | caps::SLEEP | caps::ACQ_LP | caps::XY | caps::TRIG_TYPES | caps::GEN_MOD | caps::SEGMENTS | caps::SHOTBUF | caps::HIRES | caps::TRIG_SERIAL | caps::TRIG_SERIAL2);
-        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1);
-        assert!(shot_readback(TEST) && shot_readback(PRODUCT));
-        for r in [SHOT_STROBE, SHOT_READY] {
-            assert!(has_row(TEST, r) && has_row(PRODUCT, r), "0x{r:02X} shot rows on product");
+    fn unit_test_rows_by_kind() {
+        use crate::regs::addr::{GEN_MODE, SHOT_READY, SLEEP, STATUS};
+        use crate::regs::image_kind::{DEBUG, PRODUCT, UNIT};
+        assert_eq!([PRODUCT, DEBUG, UNIT, 0, 0xFFFF].map(|k| has_row(k, 0x92)), [false, true, true, false, false]);
+        assert_eq!([PRODUCT, DEBUG, UNIT].map(|k| has_row(k, 0x90)), [false, false, true]);
+        for r in [STATUS, SHOT_READY, GEN_MODE, SLEEP] {
+            assert!([PRODUCT, DEBUG, UNIT].iter().all(|&k| has_row(k, r)), "0x{r:02X} in every image");
         }
-        for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
-            assert!(has_row(TEST, r) && has_row(PRODUCT, r) && !has_row(OLD_PRODUCT, r), "0x{r:02X}");
-        }
-        for r in [STATUS, CAPS, IMAGE_ID] {
-            assert!(has_row(TEST, r) && has_row(PRODUCT, r), "0x{r:02X} in every image");
-        }
-        // x2_gate 1219_0232 dma_caps: the page-1 test row 0x92 (ut_clk_pll0ref) was reported present on the product
-        // image (caps 68f1, reads 0): unit test rows are caps-gated too (regs::test_rows::ROWS)
-        assert!(has_row(TEST, 0x92) && !has_row(PRODUCT, 0x92), "0x92 page 1");
-        assert!(crate::regs::test_rows::ROWS.iter().all(|&(a, m)| has_row(m, a) && !has_row(PRODUCT & !m, a)));
-        assert!(ROW_CAPS.windows(2).all(|w| w[0].0 < w[1].0), "by address");
-        assert!(ROW_CAPS.iter().all(|&(a, m)| {
-            (shot_rows.contains(&a) && m == caps::SHOTBUF)
-                || (matches!(a, GEN_MODE | GEN_BURST_COUNT | GEN_BURST_PERIOD_LO | GEN_BURST_PERIOD_HI)
-                    && m == caps::GEN_MOD)
-                //  (map_rev 10): serial trigger rows ser_pattern / ser_mask / ser_cfg
-                || (matches!(a, SER_PATTERN | SER_MASK | SER_CFG) && m == caps::TRIG_SERIAL)
-                // NI10-F4: serial trigger v2 rows ser_cfg2 / ser_pattern_1..3 / ser_mask_1..3
-                || (ser_words_2.contains(&a) && m == caps::TRIG_SERIAL2)
-                // the sleep row
-                || (a == SLEEP && m == caps::SLEEP)
-        }));
     }
 }

@@ -121,17 +121,15 @@ fn segment_state_change_redraws() {
     assert_eq!(m.menu.drawn_change(&again), MenuChange::Same);
 }
 
-/// The choice shares `panel_bits` with the Show panel and the trigger-types bit: none disturbs another.
+/// The choice shares `panel_bits` with the Show panel: neither disturbs another.
 #[test]
 fn seg_choice_shares_its_byte_without_side_effects() {
     let mut u = crate::menu::UserSettings::new();
     u.set_show(3);
-    u.set_trig_types(false);
     u.set_seg_choice(4);
-    assert_eq!((u.show(), u.trig_types(), u.seg_choice()), (3, false, 4));
+    assert_eq!((u.show(), u.seg_choice()), (3, 4));
     u.set_show(2);
-    u.set_trig_types(true);
-    assert_eq!((u.show(), u.trig_types(), u.seg_choice()), (2, true, 4));
+    assert_eq!((u.show(), u.seg_choice()), (2, 4));
     u.set_seg_choice(9);
     assert_eq!(u.seg_choice(), 4, "clamped");
 }

@@ -547,15 +547,6 @@ impl<'v> Remote<'v> {
         self.pending.stage_gen(&g)
     }
 
-    /// The loaded image has the generator modulation hardware (`App::gen_mod_caps`); else -241.
-    pub(super) fn gen_mod_caps(&self) -> Result<(), Error> {
-        if self.app().gen_mod_caps() {
-            Ok(())
-        } else {
-            Err(Error::HARDWARE_MISSING)
-        }
-    }
-
     /// Set a menu value and put the menu choices into the user's Setup (as the key path's apply_menu).
     pub(super) fn set_menu(&mut self, s: Setting, v: u8) -> Result<(), Error> {
         let mut values = self.menu();
@@ -641,29 +632,10 @@ impl<'v> Remote<'v> {
         if s == Setting::RecordLength && v == menu::LENGTH_64K && !menu::length_64k_allowed(&self.menu()) {
             return Err(Error::ILLEGAL_PARAMETER_VALUE);
         }
-        // HiRes needs the image's hires caps bit (-241)
-        if s == Setting::Acquisition && v == fpgamap::user::ACQ_HIRES && !self.app().settings.hires() {
-            return Err(Error::HARDWARE_MISSING);
-        }
-        // the low-pass needs the image's acq_lp caps bit (-241)
-        if s == Setting::AcqLowPass && v != 0 && !self.app().settings.acq_lp() {
-            return Err(Error::HARDWARE_MISSING);
-        }
-        // the Ext ID and the second data (Data 2) need the image's trig_serial2 caps bit (-241)
-        if matches!(s, Setting::TriggerIdExt | Setting::TriggerDataOn) && v != 0 && !self.app().settings.trig_serial2() {
-            return Err(Error::HARDWARE_MISSING);
-        }
-        // Mode Serial needs the image's trig_serial caps bit (-241) and, for I2C / SPI, both channels on
+        // Mode Serial needs, for I2C / SPI, both channels on
         if s == Setting::TriggerType && v == fpgamap::acq::TrigKind::Serial as u8 {
-            if !self.app().settings.trig_serial() {
-                return Err(Error::HARDWARE_MISSING);
-            }
             if !fpgamap::user::serial_lanes_ok(&self.menu(), self.app().settings.decode()) {
                 return Err(Error::SETTINGS_CONFLICT);
-            }
-            // CAN triggers only through the engine v2 (destuffed rows)
-            if !self.app().settings.serial_allowed() {
-                return Err(Error::HARDWARE_MISSING);
             }
         }
         call.params.done()?;

@@ -55,11 +55,11 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
     Box::leak(Box::new(MaybeUninit::uninit()))
 }
 
-/// The FPGA of the harness: a ready v3 image of this fw's map with the product caps (fpgamap image.rs `Loaded::read`);
+/// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs `Loaded::read`);
 /// every other read answers 0 (fpga-model `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
-    use fpgamap::regs::{BUILD, CAPS, FPGA_READY, IMAGE_CAPS_PRODUCT, IMAGE_ID, IMAGE_ID_V3, MAP_REV, MAP_REV_V3};
-    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (CAPS.addr(), IMAGE_CAPS_PRODUCT)]))))
+    use fpgamap::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3};
+    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT)]))))
 }
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).

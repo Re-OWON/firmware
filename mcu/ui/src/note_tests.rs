@@ -238,7 +238,7 @@ fn file_full_and_no_drive() {
 #[test]
 fn file_results_without_a_design_text_are_not_routed() {
     let mut n = Note::new();
-    for r in ["No data", "ERR caps", "Running"] {
+    for r in ["No data", "Running"] {
         assert!(!n.file_result(0, r, "WAVE3.CSV"), "{r}");
         assert_eq!(n.text(), None, "{r}");
     }

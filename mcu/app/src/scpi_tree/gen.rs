@@ -169,16 +169,12 @@ fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
 fn modulation_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.choice(MOD_MODES)?;
     call.params.done()?;
-    if k != 0 {
-        i.gen_mod_caps()?;
-    }
     i.edit_gen(|g| g.set_mod_mode(ModMode::ALL[k]))
 }
 
 /// Shared set body of every `mod_node!` instance (one body in flash, the stubs only pass the setter).
 #[inline(never)]
 fn mod_set(i: &mut Remote, call: &mut Call, f: fn(&mut GenSettings, &mut Call) -> Result<(), Error>) -> Result<(), Error> {
-    i.gen_mod_caps()?;
     let mut g = i.gen();
     f(&mut g, call)?;
     call.params.done()?;
@@ -255,7 +251,6 @@ fn burst_period_get(g: &GenSettings, out: &mut Response) -> fmt::Result {
 
 /// One manual burst trigger: Burst mode in manual start only (else -221), after the message's generator op.
 pub(super) fn gen_trigger(i: &mut Remote) -> Result<(), Error> {
-    i.gen_mod_caps()?;
     let m = i.gen().modulation;
     if m.mode != ModMode::Burst || !m.manual() {
         return Err(Error::SETTINGS_CONFLICT);
@@ -291,7 +286,6 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
         Some(|i: &mut Remote, call: &mut Call| {
             let k = call.params.choice(SPACINGS)?;
             call.params.done()?;
-            i.gen_mod_caps()?;
             i.edit_gen(|g| g.modulation.set_log(k == 1))
         }),
         Some(|i: &mut Remote, call: &mut Call, out: &mut Response| {

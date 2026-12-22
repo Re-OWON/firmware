@@ -17,9 +17,9 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             // BUNDLE read now (not the cached state of the last image load)
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
             // the EXMC write timing as set now, SNCTL0/SNWTCFG0
-            // caps word of the last image load
+            // image kind of the last image load
             console::reply::screen::fpga(fpgamap::regs::addr::FPGA_READY, loaded.ready, &image_loaded(&loaded), hw.fpga.ungated().write_timing(),
-                                         ui.image.caps.map(u32::from))
+                                         ui.image.kind.map(u32::from))
         }
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::DmaRead => {
@@ -27,7 +27,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
             // low address bits, so an incrementing PADDR reads the same register); first write_fixed16
             // on the shadow-only register 0x00; 1024 reads of the varying clock counter 0x92 (v3 row ut_clk_pll0ref, a page-1
-            // row: caps-gated, so it reads 0 on a product image (caps 68f3) and `changes` is n/a there, reported as `row92 0`;
+            // row: only in the debug and unit images, so it reads 0 on a product image (kind 1) and `changes` is n/a there, reported as `row92 0`;
             // on a page-1 image measured 125 MHz: bits 27..12, Gray, one step per 4096 clocks = 32.8 us; the burst is ~197 us = ~6 steps),
             // burst time in DWT cycles; every change must be one Gray step (one bit).
             const CANARY: u16 = 0xC0DE;
@@ -69,7 +69,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
                 ones: words[1..65].iter().filter(|&&w| w == 1).count(), first: words[1], r49_ok: r49.is_ok(), canary,
                 fixed_src, src_ok: r_src.is_ok(), fixed_dst, dst_ok: r_dst.is_ok(), fpga_w_ok: r_w.is_ok(), v92_ok: r92.is_ok(),
                 cycles_92: cyc92, v92_first, v92_last, changes: distinct - 1, gray: gray_ok,
-                caps: ui.image.caps, row_92: ui.image.caps.map(|c| fpgamap::image::has_row(c, 0x92)),
+                kind: ui.image.kind, row_92: ui.image.kind.map(|k| fpgamap::image::has_row(k, 0x92)),
             })
         }
         #[cfg(feature = "debug-cmds")]

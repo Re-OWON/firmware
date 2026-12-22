@@ -167,14 +167,10 @@ pub fn modulate<B: Bus>(bus: &mut B, phase_step: Option<u64>, gain: Option<u16>)
     }
 }
 
-/// The modulation rows for `m` on the generator `g` (None = output off). Without `caps` (the image has no
-/// gen_mod rows) nothing is written. Burst: gen_burst_count, period lo, period hi first, gen_mode last (the mode
+/// The modulation rows for `m` on the generator `g` (None = output off).  Burst: gen_burst_count, period lo, period hi first, gen_mode last (the mode
 /// word starts the gate on the new values); Sweep / AM / FM: gen_mode = keep only; Off or output off: gen_mode = 0.
-/// Returns the gen_mode word written (None = nothing written).
-pub fn mod_hw<B: Bus>(bus: &mut B, caps: bool, g: Option<&Gen>, m: &GenMod, trig_toggle: bool) -> Option<u16> {
-    if !caps {
-        return None;
-    }
+/// Returns the gen_mode word written.
+pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, trig_toggle: bool) -> u16 {
     let mode = match g {
         Some(g) if m.mode == ModMode::Burst => {
             let r = burst_regs(g, m, trig_toggle);
@@ -187,13 +183,13 @@ pub fn mod_hw<B: Bus>(bus: &mut B, caps: bool, g: Option<&Gen>, m: &GenMod, trig
         None => 0,
     };
     bus.set(regs::GEN_MODE, mode);
-    Some(mode)
+    mode
 }
 
 /// One manual burst start: gen_mode with bit [3] = `trig_toggle` (the caller flips it per trigger), the burst
-/// and manual bits kept. Only Burst with the manual start and the caps bit; false = nothing written.
-pub fn mod_trigger<B: Bus>(bus: &mut B, caps: bool, m: &GenMod, trig_toggle: bool) -> bool {
-    if !caps || m.mode != ModMode::Burst || !m.manual() {
+/// and manual bits kept. Only Burst with the manual start; false = nothing written.
+pub fn mod_trigger<B: Bus>(bus: &mut B, m: &GenMod, trig_toggle: bool) -> bool {
+    if m.mode != ModMode::Burst || !m.manual() {
         return false;
     }
     bus.set(regs::GEN_MODE, regs::gen_mode::pack(1, 1, 0, u16::from(trig_toggle), u16::from(m.noise())));
@@ -207,11 +203,10 @@ pub fn mod_trigger<B: Bus>(bus: &mut B, caps: bool, m: &GenMod, trig_toggle: boo
 pub struct ModRun {
     /// uptime ms of the last hardware sync (`sync`): position 0 of the sweep / AM / FM period.
     t0_ms: u32,
-    /// MOD_CAPS | MOD_DIRTY | MOD_RUN | MOD_ARMED | MOD_TRIG.
+    /// MOD_DIRTY | MOD_RUN | MOD_ARMED | MOD_TRIG.
     flags: u8,
 }
 
-const MOD_CAPS: u8 = 1; // the loaded image has the gen_mod rows (caps [6]); without it no write reaches 0x87 / 0x8A..=0x8C
 const MOD_DIRTY: u8 = 2; // a generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync: the pass syncs
 const MOD_RUN: u8 = 4; // Sweep / AM / FM with the output on: one step per pass
 const MOD_ARMED: u8 = 8; // gen_mode was written non-zero (Off then writes 0 once)
@@ -223,18 +218,13 @@ impl ModRun {
         self.flags |= MOD_DIRTY;
     }
 
-    /// Image load: the image's gen_mod caps bit; every row is at its power-up value (gen_mode 0), the pass syncs.
-    pub fn set_caps(&mut self, has: bool) {
-        self.flags = if has { MOD_CAPS | MOD_DIRTY } else { MOD_DIRTY };
+    /// Image load: every row is at its power-up value (gen_mode 0), the pass syncs.
+    pub fn image_loaded(&mut self) {
+        self.flags = MOD_DIRTY;
     }
 
-    /// The loaded image has the gen_mod rows.
-    pub fn caps(&self) -> bool {
-        self.flags & MOD_CAPS != 0
-    }
-
-    /// Once per pass: one flag test unless a sync is due or Sweep / AM / FM runs (Off, output off, Burst and no caps
-    /// bit leave both bits clear after the sync). `cal` = the generator calibration (read only when a step is due).
+    /// Once per pass: one flag test unless a sync is due or Sweep / AM / FM runs (Off, output off and Burst
+    /// leave both bits clear after the sync). `cal` = the generator calibration (read only when a step is due).
     #[inline(always)]
     pub fn pass<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, cal: impl FnOnce() -> Option<GenCal>, loading: bool, m: &GenMod, ms: u32) {
         if self.flags & (MOD_DIRTY | MOD_RUN) != 0 {
@@ -267,19 +257,19 @@ impl ModRun {
         modulate(bus, (m.mode != ModMode::Am).then_some(s.phase), Some(s.gain));
     }
 
-    /// The modulation rows to the output state (`mod_hw`): no caps bit or not this map's image = no write; Off or
+    /// The modulation rows to the output state (`mod_hw`): not this map's image = no write; Off or
     /// output off = gen_mode 0 once (when armed); Sweep / AM / FM = keep + a new time origin; Burst = count, period,
     /// then gen_mode (the trigger toggle kept, so a rewrite starts no burst).
     #[inline(never)]
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
         let mut f = self.flags & !(MOD_DIRTY | MOD_RUN);
         let live = live.filter(|_| m.mode != ModMode::Off || m.noise() != 0); // plain mode with noise still writes gen_mode
-        if f & MOD_CAPS == 0 || (live.is_none() && f & MOD_ARMED == 0) || !crate::image::Loaded::read(bus).is_match() {
+        if (live.is_none() && f & MOD_ARMED == 0) || !crate::image::Loaded::read(bus).is_match() {
             self.flags = f;
             return;
         }
         let trig = f & MOD_TRIG != 0 && m.mode == ModMode::Burst;
-        let word = mod_hw(bus, true, live, m, trig).unwrap_or(0);
+        let word = mod_hw(bus, live, m, trig);
         f &= !(MOD_ARMED | MOD_TRIG);
         if word != 0 {
             f |= MOD_ARMED;
@@ -294,11 +284,11 @@ impl ModRun {
         self.flags = f;
     }
 
-    /// One manual burst start (gen_mode[3] flipped): only with the caps bit, the output on and Burst with the manual
+    /// One manual burst start (gen_mode[3] flipped): only with the output on and Burst with the manual
     /// start; a pending sync runs first. false = nothing written.
     #[inline(never)]
     pub fn trigger<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, loading: bool, m: &GenMod, ms: u32) -> bool {
-        if loading || self.flags & MOD_CAPS == 0 {
+        if loading {
             return false;
         }
         if self.flags & MOD_DIRTY != 0 {
@@ -308,7 +298,7 @@ impl ModRun {
         if f & MOD_ARMED == 0 || live.is_none() || !crate::image::Loaded::read(bus).is_match() {
             return false;
         }
-        if !mod_trigger(bus, true, m, f & MOD_TRIG == 0) {
+        if !mod_trigger(bus, m, f & MOD_TRIG == 0) {
             return false;
         }
         self.flags = f ^ MOD_TRIG;
@@ -506,38 +496,38 @@ mod tests {
         m.count = 3;
         m.set_burst_period_us(1000, g.f_uhz);
         let mut b = RegFile::default();
-        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(GEN_MODE_BURST));
+        assert_eq!(mod_hw(&mut b, Some(&g), &m, false), GEN_MODE_BURST);
         assert_eq!(b.writes(), [(GEN_BURST_COUNT, 3), (GEN_BURST_PERIOD_LO, (125_000u32 & 0xFFFF) as u16), (GEN_BURST_PERIOD_HI, (125_000u32 >> 16) as u16), (GEN_MODE, GEN_MODE_BURST)]);
         // manual: the trigger toggles bit [3] only, nothing but gen_mode written
         m.set_manual(true);
         let mut b = RegFile::default();
-        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(GEN_MODE_BURST | GEN_MODE_MANUAL));
+        assert_eq!(mod_hw(&mut b, Some(&g), &m, false), GEN_MODE_BURST | GEN_MODE_MANUAL);
         assert_eq!(b.writes().last(), Some(&(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL)));
         let mut t = RegFile::default();
-        assert!(mod_trigger(&mut t, true, &m, true));
-        assert!(mod_trigger(&mut t, true, &m, false));
+        assert!(mod_trigger(&mut t, &m, true));
+        assert!(mod_trigger(&mut t, &m, false));
         assert_eq!(t.writes(), [(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL | GEN_MODE_TRIG), (GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL)]);
         // no trigger outside Burst + manual
         let mut t = RegFile::default();
         m.set_manual(false);
-        assert!(!mod_trigger(&mut t, true, &m, true));
+        assert!(!mod_trigger(&mut t, &m, true));
         m.set_manual(true);
         m.mode = ModMode::Sweep;
-        assert!(!mod_trigger(&mut t, true, &m, true));
+        assert!(!mod_trigger(&mut t, &m, true));
         assert!(t.writes().is_empty());
         // Sweep / AM / FM: gen_mode = keep only
         for mode in [ModMode::Sweep, ModMode::Am, ModMode::Fm] {
             m.mode = mode;
             let mut b = RegFile::default();
-            assert_eq!(mod_hw(&mut b, true, Some(&g), &m, true), Some(GEN_MODE_KEEP));
+            assert_eq!(mod_hw(&mut b, Some(&g), &m, true), GEN_MODE_KEEP);
             assert_eq!(b.writes(), [(GEN_MODE, GEN_MODE_KEEP)]);
         }
         // Off, and any mode with the output off: gen_mode = 0 only
         m.mode = ModMode::Off;
         let mut b = RegFile::default();
-        assert_eq!(mod_hw(&mut b, true, Some(&g), &m, true), Some(0));
+        assert_eq!(mod_hw(&mut b, Some(&g), &m, true), 0);
         m.mode = ModMode::Burst;
-        assert_eq!(mod_hw(&mut b, true, None, &m, true), Some(0));
+        assert_eq!(mod_hw(&mut b, None, &m, true), 0);
         assert_eq!(b.writes(), [(GEN_MODE, 0), (GEN_MODE, 0)]);
         // modulate: gain and / or the phase commit, nothing else
         let mut b = RegFile::default();
@@ -551,31 +541,6 @@ mod tests {
         ]);
     }
 
-    /// Without the caps bit no write reaches 0x87 / 0x8A / 0x8B / 0x8C, whatever the mode, output or trigger.
-    #[test]
-    fn mod_hw_no_caps_no_writes() {
-        use regs::addr::{GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE};
-        let g = mg(10_000);
-        let mut b = RegFile::default();
-        for mode in ModMode::ALL {
-            for manual in [false, true] {
-                let mut m = GenMod::new();
-                m.mode = mode;
-                m.set_manual(manual);
-                for out in [Some(&g), None] {
-                    for trig in [false, true] {
-                        assert_eq!(mod_hw(&mut b, false, out, &m, trig), None);
-                        assert!(!mod_trigger(&mut b, false, &m, trig));
-                    }
-                }
-            }
-        }
-        for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
-            assert_eq!(b.writes_to(r), 0, "0x{r:02X}");
-        }
-        assert!(b.writes().is_empty());
-    }
-
     /// `apply` never renders a file slot (debug_assert).
     #[test]
     #[should_panic(expected = "a file slot is loaded")]
@@ -587,7 +552,7 @@ mod tests {
 
     /// The image of this map answers (the sync's and the trigger's image gate, `image::Loaded::read`).
     fn scope() -> RegFile<fpga_model::Answers> {
-        RegFile::with(fpga_model::Answers::new(&[(regs::addr::FPGA_READY, 1), (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3), (regs::addr::MAP_REV, regs::MAP_REV_V3)]))
+        RegFile::with(fpga_model::Answers::new(&[(regs::addr::FPGA_READY, 1), (regs::addr::IMAGE_ID, regs::IMAGE_ID_V3), (regs::addr::MAP_REV, regs::MAP_REV_V3), (regs::addr::IMAGE_KIND, regs::image_kind::PRODUCT)]))
     }
 
     /// The writes of one `modulate` step.
@@ -597,7 +562,7 @@ mod tests {
         b.writes()
     }
 
-    /// ModRun Sweep / AM: no caps = no access; the first pass after the caps syncs (image gate, gen_mode =
+    /// ModRun Sweep / AM: no image load yet = no access; the first pass after it syncs (image gate, gen_mode =
     /// keep, t0 = now) then steps; later passes step only (mod_step of ms - t0, no image read); a generator write
     /// (dirty) syncs again with a new t0; AM writes the gain only; no calibration ends the run.
     #[test]
@@ -608,9 +573,8 @@ mod tests {
         m.mode = ModMode::Sweep;
         let (mut r, mut b) = (ModRun::default(), scope());
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 5);
-        assert!(b.log().is_empty() && !r.caps());
-        r.set_caps(true);
-        assert!(r.caps());
+        assert!(b.log().is_empty());
+        r.image_loaded();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 100);
         let s = mod_step(&c, &g, &m, 100, 100);
         assert_eq!(b.writes(), [std::vec![(GEN_MODE, GEN_MODE_KEEP)], step_writes(Some(s.phase), Some(s.gain))].concat());
@@ -648,7 +612,7 @@ mod tests {
         let mut m = GenMod::new();
         m.mode = ModMode::Fm;
         let (mut r, mut b) = (ModRun::default(), scope());
-        r.set_caps(true);
+        r.image_loaded();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 0);
         assert_eq!(b.writes()[0], (GEN_MODE, GEN_MODE_KEEP));
         b.clear_log();
@@ -693,22 +657,22 @@ mod tests {
         for (mode, base) in [(ModMode::Off, 0), (ModMode::Sweep, GEN_MODE_KEEP), (ModMode::Am, GEN_MODE_KEEP), (ModMode::Fm, GEN_MODE_KEEP), (ModMode::Burst, GEN_MODE_BURST)] {
             m.mode = mode;
             let mut b = RegFile::default();
-            assert_eq!(mod_hw(&mut b, true, Some(&g), &m, false), Some(base | nl(5)), "{mode:?}");
+            assert_eq!(mod_hw(&mut b, Some(&g), &m, false), base | nl(5), "{mode:?}");
         }
         assert_eq!(nl(5), 5 << 4);
         // the manual trigger keeps burst + manual + level, the toggle set
         m.mode = ModMode::Burst;
         m.set_manual(true);
         let mut b = RegFile::default();
-        assert!(mod_trigger(&mut b, true, &m, true));
+        assert!(mod_trigger(&mut b, &m, true));
         assert_eq!(b.writes(), [(GEN_MODE, GEN_MODE_BURST | GEN_MODE_MANUAL | GEN_MODE_TRIG | nl(5))]);
         // output off: 0
         let mut b = RegFile::default();
-        assert_eq!(mod_hw(&mut b, true, None, &m, false), Some(0));
+        assert_eq!(mod_hw(&mut b, None, &m, false), 0);
         // ModRun plain mode: the level alone, a level change writes again, level 0 writes 0 once
         let (mut r, mut b) = (ModRun::default(), scope());
         let mut m = GenMod::new();
-        r.set_caps(true);
+        r.image_loaded();
         r.pass(&mut b, Some(&g), || None, false, &m, 0);
         assert_eq!(b.writes_to(GEN_MODE), 0, "no noise, plain: no gen_mode write");
         for k in [3u16, 7] {
@@ -726,7 +690,7 @@ mod tests {
     }
 
     /// ModRun Burst: a trigger syncs a pending write first (count, period, gen_mode), then flips gen_mode[3]
-    /// per trigger; a resync keeps the toggle (no burst start); no trigger while loading, without caps, with the
+    /// per trigger; a resync keeps the toggle (no burst start); no trigger while loading, before an image load, with the
     /// output off or without the manual start.
     #[test]
     fn modrun_burst_trigger_toggles() {
@@ -740,7 +704,7 @@ mod tests {
         let (mut r, mut b) = (ModRun::default(), scope());
         assert!(!r.trigger(&mut b, Some(&g), false, &m, 0));
         assert!(b.log().is_empty());
-        r.set_caps(true);
+        r.image_loaded();
         assert!(!r.trigger(&mut b, Some(&g), true, &m, 0));
         assert!(b.log().is_empty());
         let (bm, t) = (GEN_MODE_BURST | GEN_MODE_MANUAL, GEN_MODE_TRIG);

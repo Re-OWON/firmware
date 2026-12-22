@@ -113,7 +113,7 @@ pub(crate) fn scpi_apply(
         ui.menu.close(); // like the Mode key (pass::keys), a menu does not follow `:MODe` to the next screen
     }
     // Manual burst triggers, after the message's generator op: one gen_mode[3] flip each (Burst + manual, output
-    // on, caps; the tree checked mode and caps, an output off here starts nothing)
+    // on; the tree checked the mode, an output off here starts nothing)
     for _ in 0..done.gen_trigs {
         let fw = &mut acq.acquire.fw;
         fw.modrun.trigger(&mut *fpga, fw.gen_live.as_ref(), fw.arb.running(), &acq.app.gen_settings().modulation, ms);

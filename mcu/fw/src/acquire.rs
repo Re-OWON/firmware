@@ -60,10 +60,10 @@ pub(crate) struct Fw {
     pub(crate) arb: files::arb::Link,
     /// The self-cal correction every start applies on top of the master (stored in the settings file; ZERO = none).
     correction: Correction,
-    /// The phase stored for a configuration key (settings::PhaseKey: image id 0xBE + build 0x06 + caps 0x05),
+    /// The phase stored for a configuration key (settings::PhaseKey: image id 0xBE + build 0x06 + image kind 0x05),
     /// applied after a check instead of a scan (phase::Choice::establish). None = none (boot loads it).
     stored: Option<CapPhase>,
-    /// The modulation run (sweep / AM / FM time origin, caps, armed / dirty / trigger-toggle bits; 8 B).
+    /// The modulation run (sweep / AM / FM time origin, armed / dirty / trigger-toggle bits; 8 B).
     pub(crate) modrun: gen::ModRun,
 }
 
