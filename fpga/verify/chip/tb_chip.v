@@ -378,36 +378,7 @@ module tb;
   end endtask
 `endif
 `ifndef NETLIST
-  // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
-  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: the synchronized lock is held low until the
-  // start (a force on pll3_lock itself reaches extlock in the PLL model and stops its clocks) and the counter is set close
-  // to its end. The bus is free until 540 us.
-  reg [15:0] q_pll;
-  initial begin
-`ifdef UT
-    #1; force dut.u_clocks.pll3_locked = 1'b0;
-    #4;
-`else
-    #5;
-`endif
-    rd(`R_FPGA_READY, q_pll); chk(q_pll === 16'h0000, "0x49 reads 0 before the PLLs lock");
-    #1000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the start flag");
-`ifdef UT
-    force dut.u_clocks.pll0_start_count = 20'hFFC00; #1; release dut.u_clocks.pll0_start_count;   // 1023 clocks to go
-    #4000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the timeout without PLL3 lock");
-    #6000; chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 starts by the timeout without PLL3 lock");
-    #1000; release dut.u_clocks.pll3_locked;
-`else
-    #(500000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2^16 clocks of PLL3 lock");
-`endif
-    #(535000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
-    rd(`R_PLL_LOCK_LOST, q_pll);
-`ifdef UT
-    chk(q_pll === 16'h0001, "0x4A reads 1 after a PLL0 start by the timeout without PLL3 lock");
-`else
-    chk(q_pll === 16'h0000, "0x4A reads 0 after a start with the PLL3 lock");
-`endif
-  end
+`include "tb_reset.vh"
 `endif
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
@@ -709,18 +680,14 @@ module tb;
     wr(`R_IMAGE_ID, 16'h0000);
     // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
     rd(`R_PLL_LOCK_LOST, q);
-`ifdef UT
-    chk(q === 16'h0001, "0x4A reads 1 before the forced lock loss after a start by the timeout");
-`else
     chk(q === 16'h0000, "0x4A reads 0 before the forced lock loss");
-`endif
-    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    force dut.u_clocks.pll3_lock = 1'b0; #500;                 // 0x4A samples the locks at 10 MHz
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
     rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A reads 1 after PLL3 lost its lock");
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
     wr(`R_IMAGE_ID, 16'h0000);
-    release dut.u_clocks.pll3_lock; #200;
+    release dut.u_clocks.pll3_lock; #500;
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
     rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A stays 1 after the PLL3 lock is back");
     // PLL3 loses its lock while the core clock stands still: 0x49 does not wait for a clock edge of the core

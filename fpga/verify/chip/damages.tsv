@@ -43,22 +43,24 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	m.d.ps += self.lock_lost.eq(0)\n            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
 
 # 0x49 does not depend on the locks, only on the core flip-flop
-pads.py	ready = locked & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
+pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
 
 # 0x49 waits for the synchronised lock only: a lock loss with a stopped core clock is not seen
-pads.py	ready = locked & self.lock.all()	ready = locked	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released	product	0x49 reads 0 while PLL3 has no lock
 
 # PLL0 is not in reset from the configuration on
-clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until the start flag
+clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until PLL3 is stable
 
 # PLL0 starts after 2^8 instead of 2^16 clocks of PLL3 lock
-clocks.py	PLL0_LOCKED = 1 << 16	PLL0_LOCKED = 1 << 8	product	PLL0 reset high until 2^16 clocks of PLL3 lock
+clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
 # PLL0 has no start by the timeout
-clocks.py	| (start_count == PLL0_START_MAX - 1)	| Const(0, 1)	unit	PLL0 starts by the timeout without PLL3 lock
+clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(0)	product	reset: no state change in lcd before release
+top.py	ResetInserter({"core": ~released})	ResetInserter({"core": Const(0, 1)})	product	reset: no state change in core before release
