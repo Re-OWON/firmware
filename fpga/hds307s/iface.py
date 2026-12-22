@@ -285,10 +285,15 @@ SegmentTablePorts = wiring.Signature({
     "seg_time": Out(SEG_TIME_BITS),             # one clock after seg_sel: trigger of ring 0 -> trigger of ring seg_sel;
                                                 # 0 if seg_sel >= seg_count
 })
-# the recorder around the three blocks; it adds settings, cmd and status, whose records live in its own module
-RecorderPorts = wiring.Signature({
+# the three blocks connected (record_capture.py). A setting, command or status signal is the port of the part that has it:
+# same name, width and rule
+RecordCapturePorts = wiring.Signature({
+    **{n: SlotManagerPorts.members[n] for n in ("run", "stop_req", "restart", "mode", "single_sweep", "seg_sel")},
+    "lengths": RecordWriterPorts.members["lengths"],
     "rec": In(RecStream), "trig": In(TriggerPort), "store_wr": Out(StoreWrite),
     **{f"take_{n}": In(TakePort) for n in READERS},
+    **{n: SlotManagerPorts.members[n] for n in ("stopped", "done_any", "seg_count", "record_done")},
+    "seg_time": SegmentTablePorts.members["seg_time"],
     "trace": Out(RecordTrace),
 })
 

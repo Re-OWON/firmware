@@ -75,16 +75,17 @@ def require_pinned_amaranth():
 
 def classes():
     """the emit targets, name -> class: the blocks of top.BLOCKS, the low-pass, the resampler, the
-    recorder's record writer, slot manager and segment table, the core top and the chip top"""
+    record capture and its three parts, the core top and the chip top"""
     from .top import BLOCKS, Top
     from .chip import Chip
     from .lowpass import LowPass
     from .resample import Resampler
+    from .record_capture import RecordCapture
     from .record_writer import RecordWriter
     from .segment_table import SegmentTable
     from .slot_manager import SlotManager
     return dict(BLOCKS, lowpass=LowPass, resample=Resampler, top=Top, chip=Chip,
-                record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable)
+                record_capture=RecordCapture, record_writer=RecordWriter, slot_manager=SlotManager, segment_table=SegmentTable)
 
 
 def image_spec(env):
