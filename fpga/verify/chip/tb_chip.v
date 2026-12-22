@@ -104,6 +104,13 @@ module tb;
     addr = a; ncs = 0; wdata = d; drv = 1; #41.667 nwe = 0; #t wdata = other; #4 wdata = d; #(37.667 - t) nwe = 1;
     #8.333 ncs = 1; drv = 0; #8.333;
   end endtask
+  // a write of d to address a with NE0 at level `ne0` (0 = selected); `twice`: NWE rises a second time 4 ns after the
+  // first rise (a runt low pulse of 4 ns between them), the address, NE0 and data stay as in a normal write
+  task wr_edge(input [7:0] a, input [15:0] d, input ne0, input twice); begin
+    addr = a; ncs = ne0; wdata = d; drv = 1; #41.667 nwe = 0; #41.667 nwe = 1;
+    if (twice) begin #4 nwe = 0; #4 nwe = 1; end
+    #8.333 ncs = 1; drv = 0; #8.333;
+  end endtask
   // one reload by `key` (address `at`) with the other slot's key on the bus for 4 ns, once in the key write and once
   // in the release write
   task reload_spike(input [15:0] key, input [7:0] at, input [15:0] other, input real t); begin
@@ -314,6 +321,37 @@ module tb;
   end endtask
 `endif
 `endif
+`endif
+`ifndef NETLIST
+  // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
+  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: PLL3 never reports its lock until the start
+  // and the counter is set close to its end. The bus is free until 540 us.
+  reg [15:0] q_pll;
+  initial begin
+`ifdef UT
+    #1; force dut.u_clocks.pll3_lock = 1'b0;
+    #4;
+`else
+    #5;
+`endif
+    rd(`R_FPGA_READY, q_pll); chk(q_pll === 16'h0000, "0x49 reads 0 before the PLLs lock");
+    #1000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the start flag");
+`ifdef UT
+    force dut.u_clocks.pll0_start_count = 20'hFFC00; #1; release dut.u_clocks.pll0_start_count;   // 1023 clocks to go
+    #4000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the timeout without PLL3 lock");
+    #6000; chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 starts by the timeout without PLL3 lock");
+    #1000; release dut.u_clocks.pll3_lock;
+`else
+    #(500000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2^16 clocks of PLL3 lock");
+`endif
+    #(535000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
+    rd(`R_PLL_LOCK_LOST, q_pll);
+`ifdef UT
+    chk(q_pll === 16'h0001, "0x4A reads 1 after a PLL0 start by the timeout without PLL3 lock");
+`else
+    chk(q_pll === 16'h0000, "0x4A reads 0 after a start with the PLL3 lock");
+`endif
+  end
 `endif
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
@@ -578,17 +616,58 @@ module tb;
     reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 35.0);
     // the other key without a release in between ends the pulse and starts none, it only selects its slot
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
-    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1,
-        "reload: key B while key A is active");
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
+        "reload: key B while key A is active");                 // it ends the pulse, the address does not move with it
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;                       // a second key B selects slot B
+    chk(reload_n == reload_k + 1 && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1,
+        "reload: the second key B selects slot B without a pulse");
+    wr(`R_IMAGE_ID, 16'h0000);
+    // slot B is selected, rebootn high. Writes that are no key write to 0xBE start nothing and select nothing
+    reload_k = reload_n;
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b1, 1'b0); wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b1, 1'b0);
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b1, 1'b0); wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b1, 1'b0); #100;
+    chk(reload_n == reload_k && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1, "reload: keys with NE0 high");
+    wr(8'hBF, `RELOAD_KEY_B); wr(8'hBF, `RELOAD_KEY_B); wr(8'hBF, `RELOAD_KEY); wr(8'hBF, `RELOAD_KEY); #100;
+    chk(reload_n == reload_k && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1, "reload: keys at address 0xBF");
+    // the same key three times: one fall of rebootn, it stays low
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: the same key three times falls once");
+    wr(`R_IMAGE_ID, 16'h0000); #100;
+    // a double rising edge of NWE inside one write = two writes of the same data: the key of the selected slot fires, the
+    // release releases, the key of the other slot selects and fires
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 2 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: key B with a double NWE edge");
+    wr_edge(`R_IMAGE_ID, 16'h0000, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 2 && `MBOOT.rebootn === 1'b1 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: release with a double NWE edge");
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 3 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_A,
+        "reload: key A with a double NWE edge selects and fires");
     wr(`R_IMAGE_ID, 16'h0000);
     // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
+    rd(`R_PLL_LOCK_LOST, q);
+`ifdef UT
+    chk(q === 16'h0001, "0x4A reads 1 before the forced lock loss after a start by the timeout");
+`else
+    chk(q === 16'h0000, "0x4A reads 0 before the forced lock loss");
+`endif
     force dut.u_clocks.pll3_lock = 1'b0; #100;
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A reads 1 after PLL3 lost its lock");
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
     wr(`R_IMAGE_ID, 16'h0000);
     release dut.u_clocks.pll3_lock; #200;
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A stays 1 after the PLL3 lock is back");
+    // PLL3 loses its lock while the core clock stands still: 0x49 does not wait for a clock edge of the core
+    force dut.u_clocks.clk_cap125_ps = 1'b0; #100;
+    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 on a PLL3 lock loss with the core clock stopped");
+    release dut.u_clocks.pll3_lock; release dut.u_clocks.clk_cap125_ps; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the core clock and the PLL3 lock are back");
     // only PLL0 without a lock
     force dut.u_clocks.pll0_lock = 1'b0; #100;
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL0 has no lock");

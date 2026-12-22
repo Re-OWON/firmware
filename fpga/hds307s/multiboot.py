@@ -16,7 +16,8 @@ class MultibootTrigger(Elaboratable):
     """The reload trigger 0xBE. Two flip-flops: `slot` (0 = A, 1 = B; drives the address of the image) and `rebootn`
     (low = reload). Each slot has a key (regmap_v3.RELOAD_SLOTS: slot -> (key, address)); power-up: rebootn high, slot A.
     A write of
-    - a key of the other slot selects that slot, rebootn is high after it;
+    - a key of the other slot selects that slot when rebootn is high, rebootn is high after it; while rebootn is low it
+      only ends the reload pulse and the slot stays (the address never moves in the clock edge in which rebootn rises);
     - the key of the selected slot takes rebootn low = the reload starts;
     - any other value (the firmware writes 0) takes rebootn high; the slot stays.
     So the key written twice reloads its slot from either state, and the falling edge of rebootn comes at the earliest one
@@ -46,7 +47,7 @@ class MultibootTrigger(Elaboratable):
         m.d.comb += [key_b.eq(self.d_in == code_b), key.eq((self.d_in == code_a) | key_b)]
         with m.If(self.write):
             m.d.nwe += self.rebootn.eq(~(key & (key_b == slot)))
-            with m.If(key):
+            with m.If(key & self.rebootn):               # the address stays while the reload pulse is low
                 m.d.nwe += slot.eq(key_b)
         m.d.comb += self.address.eq(slot.replicate(8) & address_b)
         m.submodules.mboot = Instance("EG_LOGIC_MBOOT", p_ADDR_SOURCE_SEL="DYNAMIC", p_STATIC_ADDR=Const(0, 8),

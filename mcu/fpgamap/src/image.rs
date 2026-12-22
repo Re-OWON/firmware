@@ -58,9 +58,12 @@ pub enum Reloaded {
     Loaded,
 }
 
-/// The reload sequence on `bus`; `wait_ms` waits 1 ms (and kicks the watchdog). Bounded: at most RETURN_MS calls of
+/// The reload sequence on `bus` (key, key, 0); `wait_ms` waits 1 ms (and kicks the watchdog). Bounded: at most RETURN_MS calls of
 /// `wait_ms` in all, so it never hangs. The caller floats PB12-15 first (docs/18 'MCU prerequisites').
 pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
+    // The first key selects the slot (the trigger fires only for the key of the slot already selected), the second
+    // fires; an image with the old one-write trigger fires on the first and ignores the second.
+    bus.write_reload(target.key());
     bus.write_reload(target.key());
     wait_ms();
     bus.write_reload(0);
@@ -252,17 +255,35 @@ mod tests {
     }
 
     /// A simulated image for `reload` (a register-model behaviour): FPGA_READY (0x49) = `ready(ms since the trigger
-    /// release)`, the release = the 0 written to the reload row 0xBE; the clock = the waits so far.
+    /// release)`, the release = the 0 written to the reload row 0xBE; the clock = the waits so far. `slot_b` and
+    /// `fired` model the reload trigger of the image (multiboot.py MultibootTrigger: a key of the other slot selects
+    /// that slot, the key of the selected slot fires, any other value releases); `fired` lists the slot of every
+    /// reload the trigger started.
     struct Sim<'a, F: Fn(u32) -> u16> {
         ready: F,
         clock: &'a core::cell::Cell<u32>,
         released: Option<u32>,
+        slot_b: bool,
+        low: bool,
+        fired: Vec<bool>,
     }
 
     impl<F: Fn(u32) -> u16> Behaviour for Sim<'_, F> {
         fn write(&mut self, reg: u8, value: u16, _: &Written) {
-            if reg == crate::regs::addr::IMAGE_ID && value == 0 {
-                self.released = Some(self.clock.get());
+            if reg == crate::regs::addr::IMAGE_ID {
+                let key_b = value == crate::regs::RELOAD_KEY_B;
+                let key = key_b || value == crate::regs::RELOAD_KEY;
+                let fire = key && key_b == self.slot_b;
+                if key {
+                    self.slot_b = key_b;
+                }
+                if fire && !self.low {
+                    self.fired.push(self.slot_b);
+                }
+                self.low = fire;
+                if value == 0 {
+                    self.released = Some(self.clock.get());
+                }
             }
         }
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
@@ -273,23 +294,45 @@ mod tests {
 
     /// (outcome, ms waited in all, 0xBE writes).
     fn run(target: Target, ready: impl Fn(u32) -> u16) -> (Reloaded, u32, Vec<(u8, u16)>) {
-        let clock = core::cell::Cell::new(0u32);
-        let mut s = RegFile::with(Sim { ready, clock: &clock, released: None });
-        let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
-        (r, clock.get(), s.writes())
+        let (r, ms, w, _) = run_from(target, false, ready);
+        (r, ms, w)
     }
 
-    /// BUNDLE the reload writes key then 0 to 0xBE; Loaded after STABLE ready reads; an image that ignores the key
+    /// `run` with the trigger of the image selecting slot B (`slot_b`) or A before the sequence; also returns the
+    /// slots of the reloads the trigger started.
+    fn run_from(target: Target, slot_b: bool, ready: impl Fn(u32) -> u16) -> (Reloaded, u32, Vec<(u8, u16)>, Vec<bool>) {
+        let clock = core::cell::Cell::new(0u32);
+        let mut s = RegFile::with(Sim { ready, clock: &clock, released: None, slot_b, low: false, fired: Vec::new() });
+        let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
+        let fired = s.rows.fired.clone();
+        (r, clock.get(), s.writes(), fired)
+    }
+
+    /// The trigger of the image starts exactly one reload, of the asked slot, whichever slot it had selected before
+    /// (slot A selected: power-up or after a reload of A; slot B selected: after a reload of B).
+    #[test]
+    fn reload_fires_the_asked_slot_from_either_selected_slot() {
+        for (target, want_b) in [(Target::A, false), (Target::B, true)] {
+            for selected_b in [false, true] {
+                let (r, _, w, fired) = run_from(target, selected_b, |t| if (5..300).contains(&t) { 0 } else { 1 });
+                assert_eq!(r, Reloaded::Loaded);
+                assert_eq!(w, [(0xBE, target.key()), (0xBE, target.key()), (0xBE, 0)]);
+                assert_eq!(fired, [want_b], "target {} with slot_b {} selected", target.name(), selected_b);
+            }
+        }
+    }
+
+    /// BUNDLE the reload writes the key twice then 0 to 0xBE; Loaded after STABLE ready reads; an image that ignores the key
     /// = NoTrigger after LEAVE_MS; an image that never returns = Dead; every outcome within RETURN_MS (never hangs).
     #[test]
     fn reload_outcomes_bounded_by_return_ms() {
         let (r, ms, w) = run(Target::A, |t| if (5..300).contains(&t) { 0 } else { 1 });
         assert_eq!(r, Reloaded::Loaded);
-        assert_eq!(w, [(0xBE, 0xD007), (0xBE, 0)]);
+        assert_eq!(w, [(0xBE, 0xD007), (0xBE, 0xD007), (0xBE, 0)]);
         assert_eq!(ms, 1 + 299 + STABLE, "1 ms pulse, ready again 300 ms after the release, STABLE reads");
         let (r, ms, w) = run(Target::B, |_| 1);
         assert_eq!((r, ms), (Reloaded::NoTrigger, LEAVE_MS));
-        assert_eq!(w, [(0xBE, 0xD00B), (0xBE, 0)]);
+        assert_eq!(w, [(0xBE, 0xD00B), (0xBE, 0xD00B), (0xBE, 0)]);
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0 });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS));
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0xFFFF });

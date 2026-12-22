@@ -25,7 +25,37 @@ chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    
 multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & self.rebootn)	product	slot A release
 
 # reload trigger: the slot follows every write to 0xBE, so the release moves the address
-multiboot.py	with m.If(key):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
+multiboot.py	with m.If(key & self.rebootn):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
+
+# reload trigger: any key fires, the slot match is gone
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~key)	product	reload: key B while key A is active
+
+# reload trigger: the slot loads while a reload pulse is low, the address moves with the release
+multiboot.py	with m.If(key & self.rebootn):	with m.If(key):	product	reload: key B while key A is active
+
+# reload trigger: NE0 is not part of the write
+pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_ID)	product	reload: keys with NE0 high
+
+# reload trigger: address bit 0 is not compared
+pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
+
+# 0x4A: the lock-lost bit follows the locks, it is not sticky
+clocks.py	m.d.ps += self.lock_lost.eq(1)	m.d.ps += self.lock_lost.eq(~pll3_locked | (pll0_was_locked & ~pll0_locked))	product	0x4A stays 1 after the PLL3 lock is back
+
+# 0x49 does not depend on the locks, only on the core flip-flop
+pads.py	ready = locked & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
+
+# 0x49 waits for the synchronised lock only: a lock loss with a stopped core clock is not seen
+pads.py	ready = locked & self.lock.all()	ready = locked	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+
+# PLL0 is not in reset from the configuration on
+clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until the start flag
+
+# PLL0 starts after 2^8 instead of 2^16 clocks of PLL3 lock
+clocks.py	PLL0_LOCKED = 1 << 16	PLL0_LOCKED = 1 << 8	product	PLL0 reset high until 2^16 clocks of PLL3 lock
+
+# PLL0 has no start by the timeout
+clocks.py	| (start_count == PLL0_START_MAX - 1)	| Const(0, 1)	unit	PLL0 starts by the timeout without PLL3 lock
 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
