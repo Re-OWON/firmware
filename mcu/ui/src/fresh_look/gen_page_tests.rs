@@ -59,7 +59,7 @@ fn invented_output_note() {
 /// mode name WHITE in the M face at x 120, and the row's pixels differ from the Off row's.
 #[test]
 fn mod_row_shows_the_mode_when_modulation_is_on() {
-    let mut off = Rig::new();
+    let off = Rig::new();
     let mut on = off;
     on.s.set_mod_mode(ModMode::Sweep);
     let (y0, y1) = row_rows(4);
