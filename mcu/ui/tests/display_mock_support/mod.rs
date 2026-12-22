@@ -175,7 +175,7 @@ pub fn composed_main() -> Vec<u16> {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
         spans[1][c] = Span { top: (40 - (c % 140) as i32) as i8, bottom: (30 - (c % 140) as i32) as i8 };
     }
-    let layers = fpgamap::glass::compose::Layers { spans: &spans, refs: fpgamap::glass::compose::NO_REFS, grid_solid: false, lane2: None };
+    let layers = fpgamap::glass::compose::Layers { spans: &spans, refs: fpgamap::glass::compose::NO_REFS, lane2: None };
     let image = main_frame();
     (0..PIXELS).map(|p| layers.pixel(image.get(p % WIDTH, p / WIDTH).value(), p % WIDTH, p / WIDTH)).collect()
 }

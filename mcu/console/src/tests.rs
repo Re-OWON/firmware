@@ -778,10 +778,10 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let (id, rev) = EXPECTED;
     let ok = image(1, id, rev, Some(image_kind::PRODUCT));
     let wrong = [
-        (image(1, id, rev, Some(4)), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c4 map_rev 512\r\n"),
-        (image(1, id, rev, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c4 map_rev 512\r\n"),
-        (image(1, 0x53c3, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c3 map_rev 0\r\n"),
-        (image(0, 0xffff, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read ffff map_rev 0\r\n"),
+        (image(1, id, rev, Some(4)), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n"),
+        (image(1, id, rev, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n"),
+        (image(1, 0x53c3, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c3 map_rev 0\r\n"),
+        (image(0, 0xffff, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read ffff map_rev 0\r\n"),
     ];
     for (word, text) in [("SHOT?", &b"SHOT?"[..]), ("PIX?", b"PIX? 100"), ("SCREENSHOT", b"SCREENSHOT")] {
         let cmd = shot(&mut c, text);

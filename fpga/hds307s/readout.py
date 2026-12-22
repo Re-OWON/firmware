@@ -24,9 +24,8 @@ FIFO_DEPTH = 1024
 RETRY = 64                                    # clocks between takes while nothing is takeable
 
 
-# settings record of the readout block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the readout block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class ReadoutSettings(data.Struct):
     win_start: 16
     zip: 16
@@ -37,8 +36,8 @@ class ReadoutSettings(data.Struct):
     seg_sel: 4
 
 
-# status record of the readout block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the readout block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class ReadoutStatus(data.Struct):
     take_ready: 1
     seg_time: 40
@@ -235,7 +234,7 @@ class Readout(wiring.Component):
             ratio = Signal(16, name=f"ratio{c}")       # registered: zip_r set at the request, PLACE clocks later
             m.d.sync += ratio.eq(zip_r)
             m.d.comb += [rs.mode.eq(mode), rs.ratio.eq(ratio), rs.restart.eq(keep_reg(m, f"restart_rs{c}", restart_set))]
-            sb = [Signal(8, name=f"sb{c}_{k}") for k in range(4)]
+            sb = [Signal(8, name=f"sb{c}_{k}", reset_less=True) for k in range(4)]     # read only while not drained
             sn, si = Signal(3, name=f"sn{c}"), Signal(3, name=f"si{c}")
             si_next = Signal(4, name=f"si_next{c}")         # one incrementer for the load and the drained compare
             m.d.comb += si_next.eq(si + 1)

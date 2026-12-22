@@ -30,11 +30,12 @@ import eg4_decode  # noqa: E402
 from prjeagle import netlist as NL  # noqa: E402
 from prjeagle.chipfacts import SITE_K  # noqa: E402
 from hds307s import clock_table  # noqa: E402  (stdlib only)
-# PLL cell -> (output number, MHz, short clock name) of every output with a load, from the clock table of the source
+# PLL cell -> (output number, MHz of the analysis, short clock name) of every output with a load, from the clock table of the source
+# (the core clock at its sign-off period, clock_table.py CORE_SIGNOFF_NS)
 OUTS = {}
 for pll_, k_, net_, mhz_ in clock_table.PLL_CLOCKS:
     OUTS.setdefault("%s.%s" % (clock_table.HIER, pll_), []).append(
-        (k_, "%.6g" % mhz_, clock_table.short_name(net_)))
+        (k_, "%.6g" % clock_table.analysis_mhz(net_, mhz_), clock_table.short_name(net_)))
 # the pad-T7 arm: pll3's REFCLK_10 (gclkio pad T7 + explicit GCLK -> a0) is ok only at X40Y71/PLL from pad gclkiot_4
 # x20y71.1 (the one configuration read on silicon); then judged by the TD oracle g1g_T7 (REF10_ARM set in the PLL loop
 # below); any other site / pad = FAIL 'TD-only'

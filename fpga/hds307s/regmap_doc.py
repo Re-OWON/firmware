@@ -11,7 +11,7 @@ DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
     "recorder": "arm, run, scan, stop, run/hold, pre/post trigger lengths, depth",
     "frontend": "sample rate, interleave, peak, front-end arithmetic per ADC lane",
-    "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48, 0x4B "
+    "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 "
                "(the base rows 0x49 / 0x4A between them are answered by pads.py)",
     "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight",
     "readout": "take window, take / release, FIFOs",

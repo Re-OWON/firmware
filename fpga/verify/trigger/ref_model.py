@@ -29,7 +29,7 @@ EV = LATENCY - 1            # clock entry of the event - clock entry of its samp
 SETTLE = 2                  # a settings write acts from the beat that enters this many clocks after it (Trigger.SETTLE)
 SER_LAG = 2                 # the serial engine looks at beat b in clock entry b + SER_LAG (no effect on the position)
 SER_T_MAX = (1 << 20) - 1   # the longest bit time of the serial engine; a longer one counts as this
-FRAMING_PLAIN, FRAMING_CAN, FRAMING_UART_PAIR = range(3)     # ser_cfg2 [3:2]
+FRAMING_PLAIN, FRAMING_CAN, FRAMING_UART_PAIR = range(3)     # ser_cfg [14:13]
 CAN_IDLE = 6                # idle bits before a CAN frame, fixed in the engine
 FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
 RUNT_ARM_PHASE = 3          # the directed runt vectors re-arm every 12 beats at this phase (laid out for an event 3 clocks after its beat; kept as they are)
@@ -234,10 +234,9 @@ class SerModel:
     def step(self, dl, ds, dc, cl, sg, s, chg):
         T = min(s["time"], SER_T_MAX)
         pat, msk, cfg = s.get("ser_pattern", 0), s.get("ser_mask", 0), s.get("ser_cfg", 0)
-        cfg2 = s.get("ser_cfg2", 0)
         t_step, t_half = T - 2, (T >> 1) - 2
-        nm1, mode, spi_fall, k = (cfg & 15) | (cfg2 & 3) << 4, cfg >> 4 & 3, cfg >> 6 & 1, cfg >> 7 & 15
-        framing = cfg2 >> 2 & 3 if mode == 0 else FRAMING_PLAIN      # the frame types exist for the async mode only
+        nm1, mode, spi_fall, k = cfg & 63, cfg >> 6 & 3, cfg >> 8 & 1, cfg >> 9 & 15
+        framing = cfg >> 13 & 3 if mode == 0 else FRAMING_PLAIN      # the frame types exist for the async mode only
         can, pair = framing == FRAMING_CAN, framing == FRAMING_UART_PAIR
         if can:
             k = CAN_IDLE
@@ -297,10 +296,15 @@ SER_TXT = "mcu/testdata/trig_s4_8_serial.txt"
 SER_LEVELS = dict(hi1=30, lo1=-30, hi2=30, lo2=-30)
 
 
-def ser_settings(T, slope, pattern, mask, cfg, cfg2=0):
-    """pattern / mask: 64 bits (rows 0x40-0x43 / 0x44-0x47), cfg2 = row 0x4B (0 = plain framing, N <= 16)"""
+def ser_cfg(n, mode=0, falling=0, idle=0, framing=FRAMING_PLAIN):
+    """row 0x48 for frames of `n` samples; mode 0 async, 1 I2C, 2 SPI"""
+    return n - 1 | mode << 6 | falling << 8 | idle << 9 | framing << 13
+
+
+def ser_settings(T, slope, pattern, mask, cfg):
+    """pattern / mask: 64 bits (rows 0x40-0x43 / 0x44-0x47), cfg = row 0x48 (ser_cfg)"""
     return dict(type=6, cond=0, time=T, holdoff=0, source=0, slope=slope, ser_pattern=pattern, ser_mask=mask,
-                ser_cfg=cfg, ser_cfg2=cfg2, **SER_LEVELS)
+                ser_cfg=cfg, **SER_LEVELS)
 
 
 def ser_clocks(pairs, single):
@@ -318,8 +322,7 @@ def ser_rust_vectors(path):
             continue
         if f[0] == "V":
             single, T, slope, pat, msk, cfg = int(f[2]), int(f[3]), int(f[4]), int(f[5], 0), int(f[6], 0), int(f[7], 0)
-            cfg2 = int(f[8], 0) if len(f) > 8 else 0          # absent = 0 = plain framing, N <= 16
-            out.append([f[1], ser_settings(T, slope, pat, msk, cfg, cfg2), single, [], []])
+            out.append([f[1], ser_settings(T, slope, pat, msk, cfg), single, [], []])
         elif f[0] == "R":
             out[-1][3] += [(int(f[1]), int(f[2]))] * int(f[3])
         elif f[0] == "H":
@@ -341,14 +344,14 @@ def ser_directed():
     # idle K = 3, T = 20, N = 4 (pattern 0 1 0 1): high 100, low 80 (a frame of zeros, no hit), high 2 / 4 bit periods,
     # then the start edge: gap 40 clocks is not > (T >> 1) + (K - 1) T = 50 -> no start; gap 80 -> start at 260, hit at
     # 260 + 10 + 3 x 20 = 330
-    cfg_k3 = 3 | 3 << 7
+    cfg_k3 = ser_cfg(4, idle=3)
     for gap, hits in ((2, []), (4, [330])):
         p = [(H, 0)] * 100 + [(L, 0)] * 80 + [(H, 0)] * (gap * 20) + frame([0, 1, 0, 1], 20, 0, 100)
         v.append(("idle_k3_gap%d" % gap, ser_settings(20, 1, pat([0, 1, 0, 1]), 15, cfg_k3), ser_clocks(p, 0), hits))
     # mask: 8 samples 0 1 1 0 1 0 0 1 (K = 1), pattern bit 3 flipped and masked out (hit) / not masked (none); start at
     # clock 60, last sample at 60 + 10 + 7 x 20 = 210
     bits = [0, 1, 1, 0, 1, 0, 0, 1]
-    cfg8 = 7 | 1 << 7
+    cfg8 = ser_cfg(8, idle=1)
     for lab, msk, hits in (("mask_bit_off", 0xF7, [210]), ("mask_bit_on", 0xFF, [])):
         v.append((lab, ser_settings(20, 1, pat(bits) ^ 8, msk, cfg8), ser_clocks(frame(bits, 20, 60, 60), 0), hits))
     # write pair: A (pattern 0) has a frame running (start 60, 3 samples taken) when B (pattern = that frame's 8
@@ -371,11 +374,11 @@ def ser_directed():
             p += [(d, H)] * 6 + [(d, L)] * 3
         return p + [(L, L)] * 6 + [(L, H)] * 6 + [(H, H)] * 40, rises
     p, rises = i2c(0xA4)
-    cfg_i2c = 7 | 1 << 4
+    cfg_i2c = ser_cfg(8, mode=1)
     v.append(("i2c_a4", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 0), [rises[7]]))
     v.append(("i2c_a6", ser_settings(4, 1, 0xA6, 0xFF, cfg_i2c), ser_clocks(p, 0), []))
     # the framing field acts in the async mode only: the pair framing changes nothing here, nor CAN framing for SPI below
-    v.append(("i2c_a4_pair_framing", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c, FRAMING_UART_PAIR << 2), ser_clocks(p, 0), [rises[7]]))
+    v.append(("i2c_a4_pair_framing", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c | FRAMING_UART_PAIR << 13), ser_clocks(p, 0), [rises[7]]))
     v.append(("i2c_single", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 1), []))
     # SPI (mode 2): MOSI = lane a, SCK = lane b resting at the non-sampling level (rising: low, falling: high); K = 8,
     # T = 4: a start needs > (T >> 1) + 7 T = 30 clocks rest (60 here); 8 pulses, data set 2 clocks before the edge;
@@ -390,9 +393,9 @@ def ser_directed():
             edges.append(len(p))
             p += [(d, act)] * 4 + [(d, rest)] * 2
         p += [(L, rest)] * 60
-        cfg_spi = 7 | 2 << 4 | fall << 6 | 8 << 7
+        cfg_spi = ser_cfg(8, mode=2, falling=fall, idle=8)
         v.append(("spi_%s%s" % ("fall" if fall else "rise", "_can_framing" if framing else ""),
-                  ser_settings(4, 0, word, 0xFF, cfg_spi, framing << 2), ser_clocks(p, 0),
+                  ser_settings(4, 0, word, 0xFF, cfg_spi | framing << 13), ser_clocks(p, 0),
                   [edges[7]]))
     v += ser_directed_long(frame, pat)
     return v
@@ -429,13 +432,13 @@ def ser_directed_long(frame, pat):
     logical = can29(ident)
     line, idx = can_stuff(logical)
     assert len(line) > len(logical)
-    cfg, cfg2 = 32 % 16, 32 >> 4 | FRAMING_CAN << 2          # N - 1 = 32: ser_cfg [3:0] 0, ser_cfg2 [1:0] 2
+    cfg = ser_cfg(33, framing=FRAMING_CAN)
     msk = ones(33) & ~(ones(8) << 1)              # ID bits 7..0 = pattern bits 8..1 (RTR = bit 0)
     hit = lc + T // 2 + idx[-1] * T
-    v.append(("can29_masked", ser_settings(T, 1, pat(can29(ident ^ 0xA5)), msk, cfg, cfg2), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
-    v.append(("can29_wrong_id", ser_settings(T, 1, pat(can29(ident ^ 0x100)), msk, cfg, cfg2), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(("can29_masked", ser_settings(T, 1, pat(can29(ident ^ 0xA5)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
+    v.append(("can29_wrong_id", ser_settings(T, 1, pat(can29(ident ^ 0x100)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
     # plain framing takes the stuff bits as data
-    v.append(("can29_plain_framing", ser_settings(T, 1, pat(logical), msk, cfg | CAN_IDLE << 7, 32 >> 4), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(("can29_plain_framing", ser_settings(T, 1, pat(logical), msk, ser_cfg(33, idle=CAN_IDLE)), ser_clocks(frame(line, T, lc, 60), 0), []))
     bad = list(line)                              # the first stuff bit made equal to its run: 6 equal = stuff error
     s0 = next(i for i in range(len(line)) if i not in idx)
     bad[s0] = 1 - bad[s0]
@@ -449,21 +452,21 @@ def ser_directed_long(frame, pat):
             dec.append(b)
             run, run_bit = (run + 1 if b == run_bit else 1), b
         k += 1
-    v.append(("can29_stuff_error", ser_settings(T, 1, pat(dec), msk, cfg, cfg2), ser_clocks(frame(bad, T, lc, 60), 0), []))
+    v.append(("can29_stuff_error", ser_settings(T, 1, pat(dec), msk, cfg), ser_clocks(frame(bad, T, lc, 60), 0), []))
     # CAN 11-bit ID + data byte 1 (N = 27: SOF, ID 11, RTR, IDE, r0, DLC 4 = 1, data 8), all bits compared
     can11 = lambda ident, d: [0] + bitsof(ident, 11) + [0, 0, 0] + bitsof(1, 4) + bitsof(d, 8)
     logical = can11(0x0F8, 0x83)
     line, idx = can_stuff(logical)
     assert len(line) > len(logical)
-    cfg, cfg2 = 26 % 16, 26 >> 4 | FRAMING_CAN << 2
+    cfg = ser_cfg(27, framing=FRAMING_CAN)
     hit = lc + T // 2 + idx[-1] * T
-    v.append(("can11_data", ser_settings(T, 1, pat(logical), ones(27), cfg, cfg2), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
-    v.append(("can11_data_wrong", ser_settings(T, 1, pat(can11(0x0F8, 0x82)), ones(27), cfg, cfg2), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(("can11_data", ser_settings(T, 1, pat(logical), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
+    v.append(("can11_data_wrong", ser_settings(T, 1, pat(can11(0x0F8, 0x82)), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
     # CAN idle time: 12 dominant bits (dropped as a stuff error), a recessive gap, the frame. The engine counts the bit
     # centres of the gap: 5 are one too few, 6 start the frame
     for gap in (5, 6):
         p = frame([0] * 12 + [1] * gap + line, T, lc, 60)
-        v.append(("can11_idle_%d" % gap, ser_settings(T, 1, pat(logical), ones(27), cfg, cfg2), ser_clocks(p, 0),
+        v.append(("can11_idle_%d" % gap, ser_settings(T, 1, pat(logical), ones(27), cfg), ser_clocks(p, 0),
                   [hit + (12 + gap) * T] if gap == 6 else []))
     # UART 8N1 byte 1 + byte 2 across a 3-bit-time gap (UART pair, N = 20, K = 4): the second byte starts at the second
     # start edge (lead + 13 T); hit at its stop bit sample. Plain framing samples the gap (no hit). The lead is a rest
@@ -472,11 +475,11 @@ def ser_directed_long(frame, pat):
     uart = lambda b: [0] + [b >> i & 1 for i in range(8)] + [1]
     b1, b2 = 0x4B, 0xD2
     line = uart(b1) + [1] * 3 + uart(b2)
-    cfg, cfg2 = 19 % 16 | 4 << 7, 19 >> 4 | FRAMING_UART_PAIR << 2
+    cfg = ser_cfg(20, idle=4, framing=FRAMING_UART_PAIR)
     hit = lead + 13 * T + T // 2 + 9 * T
-    v.append(("uart2_gap", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), cfg, cfg2), ser_clocks(frame(line, T, lead, 60), 0), [hit]))
-    v.append(("uart2_gap_byte2_wrong", ser_settings(T, 1, pat(uart(b1) + uart(b2 ^ 0x10)), ones(20), cfg, cfg2), ser_clocks(frame(line, T, lead, 60), 0), []))
-    v.append(("uart2_gap_plain_framing", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), cfg, cfg2 & 3), ser_clocks(frame(line, T, lead, 60), 0), []))
+    v.append(("uart2_gap", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), [hit]))
+    v.append(("uart2_gap_byte2_wrong", ser_settings(T, 1, pat(uart(b1) + uart(b2 ^ 0x10)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), []))
+    v.append(("uart2_gap_plain_framing", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), ser_cfg(20, idle=4)), ser_clocks(frame(line, T, lead, 60), 0), []))
 
     # I2C address + data byte (mode 1, N = 17: address 8, ACK 0, data 8); hit at the 17th rising edge
     def i2c(bits):
@@ -490,9 +493,9 @@ def ser_directed_long(frame, pat):
         return p + [(L, L)] * 6 + [(L, H)] * 6 + [(H, H)] * 40, rises
     bits = bitsof(0xA4, 8) + [0] + bitsof(0x5C, 8)
     p, rises = i2c(bits)
-    cfg, cfg2 = 16 % 16 | 1 << 4, 16 >> 4
-    v.append(("i2c_addr_data", ser_settings(4, 1, pat(bits), ones(17), cfg, cfg2), ser_clocks(p, 0), [rises[16]]))
-    v.append(("i2c_addr_data_wrong", ser_settings(4, 1, pat(bits) ^ 1, ones(17), cfg, cfg2), ser_clocks(p, 0), []))
+    cfg = ser_cfg(17, mode=1)
+    v.append(("i2c_addr_data", ser_settings(4, 1, pat(bits), ones(17), cfg), ser_clocks(p, 0), [rises[16]]))
+    v.append(("i2c_addr_data_wrong", ser_settings(4, 1, pat(bits) ^ 1, ones(17), cfg), ser_clocks(p, 0), []))
     # I2C at the fastest edge rate, every level 1 clock: START, 3 bits, a repeated START, then the address byte; T = 0 as
     # the firmware writes it. Only the repeated START puts the address into the 8 samples
     p = [(H, H)] * 40 + [(L, H)]
@@ -501,7 +504,7 @@ def ser_directed_long(frame, pat):
     p += [(L, H)]                                 # SDA falls while SCL is high
     for b in bitsof(0xA4, 8):
         p += [(H if b else L, L), (H if b else L, H)]
-    v.append(("i2c_fast_repeated_start", ser_settings(0, 1, 0xA4, 0xFF, 7 | 1 << 4), ser_clocks(p + [(L, L)] * 40, 0), [len(p) - 1]))
+    v.append(("i2c_fast_repeated_start", ser_settings(0, 1, 0xA4, 0xFF, ser_cfg(8, mode=1)), ser_clocks(p + [(L, L)] * 40, 0), [len(p) - 1]))
     # SPI at the fastest edge rate (one sampling edge per 2 beats), N = 40: the compare of the earlier samples (one clock
     # behind) must be current at the last edge; a mismatch only in pattern bit 36 must not hit
     word = 0x9A_5C3E_71B4
@@ -513,9 +516,9 @@ def ser_directed_long(frame, pat):
         edges.append(len(p))
         p.append((d, H))
     p += [(L, L)] * 60
-    cfg, cfg2 = 39 % 16 | 2 << 4 | 8 << 7, 39 >> 4
-    v.append(("spi_fast40", ser_settings(4, 0, word, ones(40), cfg, cfg2), ser_clocks(p, 0), [edges[-1]]))
-    v.append(("spi_fast40_hi_wrong", ser_settings(4, 0, word ^ 1 << 36, ones(40), cfg, cfg2), ser_clocks(p, 0), []))
+    cfg = ser_cfg(40, mode=2, idle=8)
+    v.append(("spi_fast40", ser_settings(4, 0, word, ones(40), cfg), ser_clocks(p, 0), [edges[-1]]))
+    v.append(("spi_fast40_hi_wrong", ser_settings(4, 0, word ^ 1 << 36, ones(40), cfg), ser_clocks(p, 0), []))
     # SPI clock rest before a word (T = 4, K = 8): a start needs more than (T >> 1) + 7 T = 30 clocks. 8 zeros
     # (a complete frame), the rest, the word, all with 1 + 1 clocks per bit
     for rest in (30, 31):
@@ -523,7 +526,7 @@ def ser_directed_long(frame, pat):
         first = len(p)
         for b in bitsof(0x9A, 8):
             p += [(H if b else L, H), (H if b else L, L)]
-        v.append(("spi_rest_%d" % rest, ser_settings(4, 0, 0x9A, 0xFF, 7 | 2 << 4 | 8 << 7), ser_clocks(p + [(L, L)] * 10, 0),
+        v.append(("spi_rest_%d" % rest, ser_settings(4, 0, 0x9A, 0xFF, ser_cfg(8, mode=2, idle=8)), ser_clocks(p + [(L, L)] * 10, 0),
                   [first + 14] if rest == 31 else []))
     return v
 
@@ -1136,7 +1139,7 @@ def restart_rows():
         pair(G_RESTART, "restart, pulse starts at %d" % k, L, (t10, t10), runs((L, k), (H, 20), (L, 12)), [k + 20] * new)
         t10 = dict(type=2, time=10)
         pair(G_RESTART, "restart, idle stay starts at %d" % k, H, (t10, t10), runs((H, k), (L, 24)), [k + 11] * new)
-        ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=1, ser_cfg2=0)       # 2 samples: 8, 24
+        ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))       # 2 samples: 8, 24
         pair(G_RESTART_SER, "restart, serial frame starts at %d" % k, H, (ser, ser), runs((H, k), (L, 44)), [k + 24] * new)
         # each setting changes at the same beat
         pair(G_APPLY, "slope written, falling edge at %d" % k, H, ({}, dict(slope=1)), runs((H, k), (L, 16)), [k] * new)
@@ -1144,12 +1147,12 @@ def restart_rows():
         pair(G_APPLY, "source written, CH2 peak at %d" % k, L, ({}, dict(source=1)), runs((L, k), (H, 1), (L, 16)), [k] * new)
     # K = 3: the line rests for 200 clocks before the write, but only its rest from beat SETTLE on counts. It has to be
     # longer than (T >> 1) + (K - 1) T = 40 clocks: a frame that starts at beat SETTLE + 41 is the first one taken
-    ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=1 | 3 << 7, ser_cfg2=0)
+    ser = dict(type=6, time=16, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2, idle=3))
     for k in (10, SETTLE + 40, SETTLE + 41):
         pair(G_SER_IDLE, "rest before a write, serial frame starts at %d" % k, H, (ser, ser), runs((H, k), (L, 44)),
              [k + 24] * (k > SETTLE + 40), rest=200)
     # a bit time of 2^20 clocks counts as 2^20 - 1: no sample comes soon after the start
-    long_bit = dict(type=6, time=1 << 20, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=1, ser_cfg2=0)
+    long_bit = dict(type=6, time=1 << 20, slope=1, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2))
     pair(G_SER_LONG, "serial, bit time 2^20", H, (long_bit, long_bit), runs((H, 10), (L, 200)), [])
     return out
 
@@ -1181,7 +1184,7 @@ def ser_rows():
     # one event per matching byte, none for the byte in between; 63 clocks per bit = 2 Mbaud, the shortest in use
     T = 63
     p, at = line([(uart(b), g) for b, g in ((0xA5, 0), (0xA5, 0), (0x3C, 0), (0xA5, 1))], T, 200)
-    v.append((G_SER_NEXT, "uart 4 bytes", ser_settings(T, 1, pat(uart(0xA5)), 0x3FF, 9 | 1 << 7), ser_clocks(p, 0),
+    v.append((G_SER_NEXT, "uart 4 bytes", ser_settings(T, 1, pat(uart(0xA5)), 0x3FF, ser_cfg(10, idle=1)), ser_clocks(p, 0),
               [at[i] + T // 2 + 9 * T for i in (0, 1, 3)]))
     # CAN 11-bit frames, a sender 5 % slow or fast. Every falling edge restarts the bit grid, so the last sample counts
     # from the last falling edge
@@ -1189,21 +1192,21 @@ def ser_rows():
     stuffed, idx = can_stuff(logical)
     last = idx[-1]
     j = max(i for i in range(1, last + 1) if stuffed[i] == 0 and stuffed[i - 1] == 1)      # last falling edge
-    cfg, cfg2 = 26 % 16, 26 >> 4 | FRAMING_CAN << 2
+    cfg = ser_cfg(27, framing=FRAMING_CAN)
     # the same frame at the shortest bit period, 16 clocks: a sample is 8 clocks from the restart of the grid
     for T, Tb in ((63, 66), (63, 60), (16, 16)):
         p, at = line([(stuffed, 12), (stuffed, 12)], Tb, 900)
         v.append((G_RESYNC, "can sender %d clocks per bit" % Tb,
-                  ser_settings(T, 1, pat(logical), (1 << 27) - 1, cfg, cfg2), ser_clocks(p, 0),
+                  ser_settings(T, 1, pat(logical), (1 << 27) - 1, cfg), ser_clocks(p, 0),
                   [a + j * Tb + T // 2 + (last - j) * T for a in at]))
     # UART pair: the byte pair 0x4B 0xD2 anywhere in a byte stream (bytes 1-2 and 4-5 of 0-5): every byte is compared
     # together with the one before it. At 63 and at the shortest bit period, 16 clocks
     stream = [(uart(b), g) for b, g in ((0x33, 2), (0x4B, 0), (0xD2, 2), (0x33, 1), (0x4B, 2), (0xD2, 2))]
-    cfg, cfg2 = 19 % 16 | 1 << 7, 19 >> 4 | FRAMING_UART_PAIR << 2
+    cfg = ser_cfg(20, idle=1, framing=FRAMING_UART_PAIR)
     for T in (63, 16):
         p, at = line(stream, T, 200)
         v.append((G_SLIDE, "uart pair in a byte stream, %d clocks per bit" % T,
-                  ser_settings(T, 1, pat(uart(0x4B) + uart(0xD2)), (1 << 20) - 1, cfg, cfg2),
+                  ser_settings(T, 1, pat(uart(0x4B) + uart(0xD2)), (1 << 20) - 1, cfg),
                   ser_clocks(p, 0), [at[i] + T // 2 + 9 * T for i in (2, 5)]))
     return v
 
@@ -1249,9 +1252,7 @@ def base_vectors(ev):
 
 
 def set_word(s, group):
-    sp, sm = s.get("ser_pattern", 0), s.get("ser_mask", 0)     # 64 bits each: [15:0] at 128 / 144, [63:16] at 192 / 240
-    return "%074x" % (group << 288 | (sp & 0xFFFF) << 128 | (sm & 0xFFFF) << 144 | s.get("ser_cfg", 0) << 160
-                      | s.get("ser_cfg2", 0) << 172 | (sp >> 16) << 192 | (sm >> 16) << 240
+    return "%074x" % (group << 288 | s.get("ser_pattern", 0) << 128 | s.get("ser_mask", 0) << 192 | s.get("ser_cfg", 0) << 256
                       | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
                       | (s["lo1"] & 255) << 76 | (s["hi2"] & 255) << 84 | (s["lo2"] & 255) << 92
                       | s["source"] << 100 | s["slope"] << 101)

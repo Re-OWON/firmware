@@ -29,7 +29,7 @@ fn table_of(writes: &[(u8, u16)]) -> Vec<Option<(u16, u8)>> {
     let (mut t, mut at, mut jump) = (vec![None; POINTS], 0usize, 0u8);
     for &(reg, v) in writes {
         match reg {
-            addr::GEN_PTR => at = 0,
+            addr::CMD_GEN_RESTART => at = 0,
             addr::GEN_JUMP => jump = v as u8,
             addr::GEN_DATA => {
                 t[at] = Some((v, jump));

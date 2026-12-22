@@ -1402,7 +1402,7 @@ fn frame_render(dump: &Path, png_path: &Path) -> i32 {
             return 1;
         }
     };
-    let layers = Layers { spans: &c.spans, refs: NO_REFS, grid_solid: false, lane2: Some(&c.lane2) };
+    let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: Some(&c.lane2) };
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
     for y in 0..HEIGHT {
         for x in 0..WIDTH {

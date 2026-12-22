@@ -19,7 +19,7 @@ REG = {                             # per group, native fields: offset, clamp th
     "a": ("adc_ofs_a", "over_thr_a", "under_thr_a", "clamp_vals_a", "gain_a", "gnd_pos_a", "fe_ch1"),
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),
 }
-COUPLING_GND = 2                    # fe_chN coupling code (regmap_v3.FE_FIELDS): GND
+COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
 REC_D = 1                           # rec.valid comes this many clocks after the clock behind the element's last raw beat
 # Settings write -> every element that leaves after this has no old setting in it: the low-pass is settled (settings
@@ -35,9 +35,8 @@ SUM_BITS = MEAN_LSB + 8
 HALF_CODE = 1 << 14
 
 
-# settings record of the frontend block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the frontend block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class FrontendSettings(data.Struct):
     sample_div: 32
     interleave: 1
@@ -66,7 +65,7 @@ class FrontEnd(wiring.Component):
             "raw": Out(RawStream),
             "settings": In(FrontendSettings),
             # no status port: the register table has no frontend read row nor event (regmap_v3 STATUS_FIELDS,
-            # EVENT_SOURCES)
+            # EVENT_BLOCKS)
         })
 
     def sample_path(self, m, g):
@@ -264,17 +263,19 @@ class FrontEnd(wiring.Component):
             m.d.sync += [idx.eq(idx + 1), emit_idx.eq(idx), emit_peak.eq(peak), emit_single.eq(single),
                          emit_packed.eq(packed)]
         # ---- rec stream (registered) ------------------------------------------------------------------------------
+        elem = Signal.like(self.rec.elem, name="rec_elem", reset_less=True)     # loads only under emit, which has the reset
+        m.d.comb += self.rec.elem.eq(elem)
         m.d.sync += [self.rec.valid.eq(emit)]
         with m.If(emit):
-            m.d.sync += [self.rec.elem.idx.eq(emit_idx)]
+            m.d.sync += [elem.idx.eq(emit_idx)]
             with m.If(emit_peak):
-                m.d.sync += [self.rec.elem.fmt.eq(FMT_PEAK)] + [self.rec.elem.lane[i].eq(v) for i, v in enumerate(
+                m.d.sync += [elem.fmt.eq(FMT_PEAK)] + [elem.lane[i].eq(v) for i, v in enumerate(
                     (elem_low["a"], elem_high["a"], elem_low["b"], elem_high["b"]))]
             with m.Else():
-                m.d.sync += [self.rec.elem.fmt.eq(Mux(emit_single, FMT_SINGLE, FMT_DUAL)),
-                             self.rec.elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),
-                             self.rec.elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),
-                             self.rec.elem.lane[2].eq(0), self.rec.elem.lane[3].eq(0)]
+                m.d.sync += [elem.fmt.eq(Mux(emit_single, FMT_SINGLE, FMT_DUAL)),
+                             elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),
+                             elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),
+                             elem.lane[2].eq(0), elem.lane[3].eq(0)]
 
         # ---- raw stream: every clock, the beat the element former takes now ----------------------------------------
         m.d.comb += [

@@ -3,11 +3,22 @@
 # trigger.timebase left unwired
 top.py	m.d.comb += b.trigger.timebase.eq(self.timebase[:len(b.trigger.timebase)])	pass	top	undriven inputs
 
-# zip setting sent to the recorder, which does not read it
-rows_readout.py	sinks=(setting("readout", "zip", pos=1),),	sinks=(setting("recorder", "zip", pos=10), setting("readout", "zip", pos=1)),	regmap	settings field no block source reads: recorder.zip
+# setting gen_output not read by its block
+gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(~st.gen_on[0])	regmap	settings field no block source reads: gen.gen_output
 
 # register rec_deep without a name
 recorder.py	rec_deep = Signal(name="rec_deep") if S > 1	rec_deep = Signal() if S > 1	recorder	emit recorder FAILED: 1 unnamed signals ($signal)
 
 # write ports of the two FIFO memories without a name
 readout.py	wp_, rp_ = write_port(mem, f"fifo{c}_write"),	wp_, rp_ = mem.write_port(),	readout	emit readout FAILED: 6 unnamed signals ($signature__addr
+# a clock domain that two parts use and chip.py does not define
+chip.py	for domain, net in DOMAIN_CLOCK.items():	for domain, net in list(DOMAIN_CLOCK.items())[:3]:	chip	emit chip FAILED: ports that are no pin (a clock domain that chip.py does not define?): ps_clk ps_rst
+
+# a chip-level input left out of the connections of chip.py; only a submodule of the pads reads it
+chip.py	pads.gen_on.eq(core.gen_on), 		chip	undriven inputs (connect them in top.py or chip.py): hds307s_fpga.u_pads.dac_clk_on_sync.gen_on
+
+# a misspelt clock net
+clocks.py	i_fbclk=net["pll0_fb"]	i_fbclk=net["pll0_fbk"]	chip	KeyError: 'pll0_fbk'
+
+# an output pin that nothing drives (the pixel clock pad of the LCD)
+pads.py	m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)	pass	chip	emit chip FAILED: output pins that nothing drives, or tied ones that are driven (pads.py): lcd_pclk

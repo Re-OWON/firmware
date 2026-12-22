@@ -285,8 +285,8 @@ logic-controlled phase. This fits the firmware's "clock phase" calibration item 
 | out35 | E4 | PR23C | 5 | OUT | toggle of counter c at count 0 (clk_10m, counter 0..4999: 1 kHz square) (FACT, cap_rest_c10m_h.v tog_pin); role open |
 | out36 | F3 | PR26D | 5 | OUT | SRMODE=ASYNC; 0x58 gain_code bit 4 (FACT, cap_rest_regs_h.v gain_code_q[4]; CH2 = HYPOTHESIS) |
 | out37 | F4 | PR26C | 5 | OUT | SRMODE=ASYNC; 0x58 gain_code bit 3 (FACT, cap_rest_regs_h.v gain_code_q[3]; CH2 = HYPOTHESIS) |
-| out38 | G3 | PR29A | 5 | OUT | 1 in 64K single-channel mode (0x27 bit 2), else core flop x36y29_s0_q_0 (FACT, cap_rest_sample_mem_h.v out38_drive; role of the flop open) |
-| out39 | J4 | PR41B | 6 | OUT | deep-memory 32K raster: channel 2 only (FACT, disp_glue_top_h.v x32_ch2_only) |
+| out38 | G3 | PR29A | 5 | OUT | 1 in 64K single-channel mode (0x27 bit 2), else core flop x36y29_s0_q_0 (FACT, cap_rest_sample_mem_h.v out38_drive; role of the flop open); project function: ADC input switch, 0 while CH2 is on (board.adc_mux, docs/40) |
+| out39 | J4 | PR41B | 6 | OUT | deep-memory 32K raster: channel 2 only (FACT, disp_glue_top_h.v x32_ch2_only); project function: ADC input switch, 0 while CH1 is on (board.adc_mux, docs/40) |
 | out40 | K3 | PR41A | 6 | OUT | 0x2A atten_relay bit 0 (FACT, rf_atten_relay[0]); CH1 attenuator relay = HYPOTHESIS (bit order) |
 | out41 | L3 | PR53C | 6 | OUT | SRMODE=ASYNC; 0x58 gain_code bit 1 registered (FACT, disp_glue_misc_regs_h.v gain_out[1]; CH1 = HYPOTHESIS, bit order) |
 | out42 | L4 | PR56C | 6 | OUT | SRMODE=ASYNC; 0x58 gain_code bit 0 registered (FACT, disp_glue_misc_regs_h.v gain_out[0]; CH1 = HYPOTHESIS) |

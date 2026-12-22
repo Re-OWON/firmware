@@ -248,12 +248,12 @@ def selftest(tmp):
     out.append(not none("tm_lowbyte", "row_trig_mean", [0x00FF, 0x00FF, 0x04]))               # low byte -1 (old rule), integer 0
     out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x04]))                # clean ramp, front end ignored
     out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x04]))                  # ch1 / ch2 gains swapped
-    # STATUS before / after the force: 0x0C = trig_wait 3 inside the power-up timeout (trigger.py trig_wait / waiting),
-    # 0x0E = + done_any (recorded fpga/build/v3stim/v3/row_cmd_force.log lines 1-2, gf v3stim run)
-    out.append(none("cf", "row_cmd_force", [0x0C, 0x0E], takes=1))
-    out.append(not none("cf_none", "row_cmd_force", [0x0C, 0x0C], takes=1))                   # force without effect
+    # STATUS before / after the force: 0x04 = trig_wait 1 inside the power-up timeout (trigger.py trig_wait / waiting),
+    # 0x06 = + done_any (derived from the RTL; the recorded run of map_rev 2.0 read 0x0C and 0x0E, with a two-bit trig_wait)
+    out.append(none("cf", "row_cmd_force", [0x04, 0x06], takes=1))
+    out.append(not none("cf_none", "row_cmd_force", [0x04, 0x04], takes=1))                   # force without effect
     out.append(not none("cf_wait0", "row_cmd_force", [0x00, 0x02], takes=1))                  # trig_wait 0 at power-up
-    out.append(not none("cf_notake", "row_cmd_force", [0x0C, 0x0E], takes=0))                 # pending take never READY
+    out.append(not none("cf_notake", "row_cmd_force", [0x04, 0x06], takes=0))                 # pending take never READY
     out.append(none("rp", "row_ref_ptr", [0x00, 0x10]))
     out.append(not none("rp_none", "row_ref_ptr", [0x00, 0x00]))                              # overrun of a REF lane not wired
     # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3

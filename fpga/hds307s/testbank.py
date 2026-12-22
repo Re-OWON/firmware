@@ -31,8 +31,10 @@
 # clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xB0 / cmd_cap_phase 0xB1); diff_k = cap_k ^ cap_ref
 # after a second FF: 1 while the capture phase is in [t_ref, t_k) mod 8 ns -> delay_k = 125 ps x sum over the 64 phases
 # of hold_k / 32768. Every DUT keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
-from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Signal
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Signal
+from amaranth.lib import wiring
 from amaranth.lib.memory import Memory
+from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3
 from .iface import TIME_BITS
@@ -68,35 +70,36 @@ def init_word(a):
 
 # rows 0x91..0x98: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
 UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
-LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ps": "clk_125_pll0ref", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
+# the domains only the test bank uses; core, dac, lcd and ps are the shared ones of chip.py
+LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
 
-class UnitTestBank(Elaboratable):
-    def __init__(self, clk, kind):
-        self.clk = clk                  # global clocks by net name (clocks.Clocks.clk)
-        # in: the core's shared timebase (Top.timebase, free-running `core` clock count since power-up): the `core` row
-        self.core_count = Signal(CNT_BITS)
+class UnitTestBank(wiring.Component):
+    def __init__(self, kind):
         self.kind = kind                # image kind (regmap_v3.IMAGE_KINDS): selects the TEST_ROWS built. Page 1 always
-        self.probe = Signal(len(PROBE_BALLS))   # in: probe ball pads (pull_probe image), bit i = PROBE_BALLS[i]
-        self.addr = Signal(8)           # EXMC address pads a16..a23
-        self.ncs = Signal(init=1)
-        self.noe = Signal(init=1)
-        self.pll_lock = Signal(2)       # bit 0 PLL3, bit 1 PLL0
-        self.psdone = Signal()          # PLL0 (`ps` domain)
-        self.psstep = Signal()          # PLL0 (`ps` domain)
-        self.rd = Signal()              # out: a read of the bank is on the bus (drive the pads)
-        self.d_out = Signal(16)         # out: the entry read
+        super().__init__({
+            **{net: In(1) for net in LOCAL_DOMAINS.values()},      # global clocks (clocks.py)
+            "core_count": In(CNT_BITS), # the core's shared timebase (Top.timebase, `core` clocks since power-up): the `core` row
+            "probe": In(len(PROBE_BALLS)),      # probe ball pads (unit image), bit i = PROBE_BALLS[i]
+            "addr": In(8),              # EXMC address pads a16..a23
+            "ncs": In(1, init=1), "noe": In(1, init=1),
+            "pll_lock": In(2),          # bit 0 PLL3, bit 1 PLL0
+            "psdone": In(1),            # PLL0
+            "psstep": In(1),            # PLL0 (`ps` domain)
+            "rd": Out(1),               # a read of the bank is on the bus (drive the pads)
+            "d_out": Out(16),           # the entry read
+        })
 
     def elaborate(self, platform):
         m = Module()
         unit = self.kind == "unit"      # the TDC rows and the pull probe
         for name, net in LOCAL_DOMAINS.items():
             m.domains += ClockDomain(name, reset_less=True)
-            m.d.comb += ClockSignal(name).eq(self.clk[net])
+            m.d.comb += ClockSignal(name).eq(getattr(self, net))
         if unit:                        # delay measurement captures: both edges of the capture clock
             for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
                 m.domains += ClockDomain(name, clk_edge=edge, reset_less=True)
-                m.d.comb += ClockSignal(name).eq(self.clk["clk_cap125_ps"])
+                m.d.comb += ClockSignal(name).eq(ClockSignal("core"))
         entries = {}                    # TEST_ROWS name -> 16-bit value read at its address
 
         def entry(name):

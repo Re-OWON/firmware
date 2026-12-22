@@ -1,11 +1,11 @@
 # Waveform generator (spec docs/42, design docs/29-generator-design): the gen_core.py core (dac domain) behind the block
-# interfaces. core: band PWMs (gen_band_word / gen_band_ref, out28/29), gen_off pin (gen_output), the gen_ptr / gen_data /
+# interfaces. core: band PWMs (gen_band_word / gen_band_ref, out28/29), gen_off pin (gen_output), the gen_data /
 # gen_jump stream words. dac: the settings, all loaded by one apply command (cmd_gen_apply), which also stops the burst gate
 # and, with bit 0 of its word, restarts the phase; the burst trigger (cmd_gen_burst); gen_core Points / Timebase / Source, the
 # output stage (gain MULT18, gen_on, mid code before the first full upload) and the DAC register in pin order.
 # Table playback only (docs/46 §4, §5): no wave-type register, no dwell holds, no test sawtooth.
 # Clock domains: core and dac. Ports: settings = the native gen record (register window 0x80-0x8F, docs/46 §4), wstream
-# (gen_ptr restart, table points, gen_jump), cmd (cmd_gen_apply, cmd_gen_burst), dac (14-bit code to the DAC pads in pads.py), pins (GenPins) (the status bit
+# (table points, gen_jump), cmd (cmd_gen_restart, cmd_gen_apply, cmd_gen_burst), dac (14-bit code to the DAC pads in pads.py), pins (GenPins) (the status bit
 # gen_complete went in map_rev 7: no MCU reader). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -18,17 +18,16 @@ from .cdc import PULSE_CLOCKS, pulse_to
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
 
 BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < gen_band_word / gen_band_ref (stock RTL interface, docs/09 out28/29)
-# write-stream words (regmap_v3.WSTREAM, iface.stream_word): gen_ptr = restart of the table upload (point 0 next; the word's value is not
-# used), gen_data = the next table point, gen_jump = one-shot jump word of the next point
+# write-stream words (regmap_v3.WSTREAM, iface.stream_word): gen_data = the next table point, gen_jump = one-shot jump word of
+# the next point
 # settings the dac domain works with (the others stay in core): loaded together by the apply command
 DAC_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period")
 PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carrying code bit k (gen_core, pad order)
 MID_SCALE_PINS = sum((MID_SCALE >> bit & 1) << pin for bit, pin in enumerate(PIN_OF_BIT))   # the DAC register starts at mid code
 
 
-# settings record of the gen block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the gen block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class GenSettings(data.Struct):
     gen_on: 1
     gen_output: 1
@@ -37,16 +36,15 @@ class GenSettings(data.Struct):
     gen_phase: 40
     gen_gain: 16
     gen_offset: signed(14)
-    gen_mode: 6
+    gen_mode: 5
     gen_burst_count: 16
     gen_burst_period: 32
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(GenModeRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(GenModeRow, value) at the use
 class GenModeRow(data.Struct):
     burst: 1
     manual: 1
-    reserved: 1
     noise_lvl: 3
 
 
@@ -70,10 +68,12 @@ class Gen(wiring.Component):
         m.d.sync += [self.pins.band_pwm[k].eq(band_high[k]) for k in range(2)]
         m.d.sync += self.pins.gen_off.eq(~st.gen_output[0])     # gen_output 1 = connected (pin 1 = off)
 
-        # ---- core -> dac: upload events (gen_ptr restart, gen_data point, gen_jump one-shot; the point and
+        # ---- core -> dac: upload events (cmd_gen_restart, gen_data point, gen_jump one-shot; the point and
         # its jump word latched in core, static while the pulse crosses: cdc.pulse_to)
-        sample_word, point_jump, jump_latch = Signal(14, name="sample_word"), Signal(4, name="point_jump"), Signal(4, name="jump_latch")
-        restart_ev = stream_word(self.wstream, ADDR["gen_ptr"])
+        # sample_word and point_jump load with an upload word and are read only after its pulse: no reset
+        sample_word = Signal(14, name="sample_word", reset_less=True)
+        point_jump, jump_latch = Signal(4, name="point_jump", reset_less=True), Signal(4, name="jump_latch")
+        restart_ev = self.cmd.cmd_gen_restart
         sample_ev = stream_word(self.wstream, ADDR["gen_data"])
         jump_ev = stream_word(self.wstream, ADDR["gen_jump"])
         with m.If(sample_ev):
@@ -86,10 +86,9 @@ class Gen(wiring.Component):
         # ---- core -> dac: settings. The facade rows are static while the apply pulse crosses; `load` (registered: it
         # enables every settings register) takes all of them in one dac clock, so no step or level is ever a mix of an old
         # and a new word. The rule for the firmware: no write of a generator row until the load is done. The bus keeps it by
-        # itself: two writes are >= WRITE_GAP_MIN core clocks apart, the load is done PULSE_CLOCKS + 1 clocks after the command,
-        # and at most 2 clocks later on the routed design, where a crossing path may use 2 dac periods
-        # (verify/chip/cross_bound.py): 8 clocks in all.
-        assert WRITE_GAP_MIN > PULSE_CLOCKS + 1 + 2, "a row written right after the apply command must miss the load"
+        # itself: two writes are >= WRITE_GAP_MIN core clocks apart, the load is done PULSE_CLOCKS + 1 clocks after the command
+        # (PULSE_CLOCKS counts the 2 clocks that a crossing path may use on the routed design, verify/chip/cross_bound.py): 8 clocks in all.
+        assert WRITE_GAP_MIN > PULSE_CLOCKS + 1, "a row written right after the apply command must miss the load"
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.dac += [load.eq(pulse_to(m, "gen_apply", self.cmd.cmd_gen_apply, "dac")),
                     trigger.eq(pulse_to(m, "gen_burst", self.cmd.cmd_gen_burst, "dac"))]

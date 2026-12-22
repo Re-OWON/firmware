@@ -46,3 +46,7 @@ compose.py	start=frame_event	start=C(1, 1)	main	setting change inside the frame
 compose.py	~within(hpos, (1, H_SYNC_END - 1))	~within(hpos, (2, H_SYNC_END))	main	hsync to picture
 # vsync one line late against the picture
 compose.py	~within(self.line, (1, V_SYNC_END - 1))	~within(self.line, (2, V_SYNC_END))	main	vsync to picture
+# settings hand-over: a start during a pass is not kept
+cdc.py	again.eq(sending)	again.eq(0)	main	hand-over: a start during a pass
+# settings hand-over: the end of a pass drops a start in the same clock
+cdc.py	sending.eq(start | again)	sending.eq(again)	main	hand-over: a start in the clock of the last word

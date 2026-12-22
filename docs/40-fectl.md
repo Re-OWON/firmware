@@ -22,16 +22,15 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | buzzer | buzzer bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | buzzer | RTL-IF docs/09 out16 |
 | out35 | free 1 kHz square: toggles at tone counter 0 of 0..5207 (shared with the tone counter), power-up 0 | - | RTL-IF docs/09 out35; role HYPOTHESIS |
 | aux gate | out18 = dmm_aux bit 0 only while a free core counter 0..2314 is < 1204 (54 kHz, 52 %); out19 = bit 1 static | dmm_aux | RTL-IF docs/09 out18 |
-| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26). No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the Rust firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map |
+| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26), constants of the pad layer (`pads.py` HIGH_PINS), no port of this block. No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the Rust firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map |
 | no pin | 0x7F/0xAE (settle, read by the trigger), 0xA6 (progress, read by compose), 0xF9/0xFA (stock display only), 0xFE (the stock FPGA has no decode) | | owner rows only |
 
 ## 2. New inside
 - core: one 15-bit PWM counter, two compares on carry chains (counter - register, sign bit), pins registered.
-- ser2: pins driven constant 1 (idle); no frame logic, no write-stream input.
 - Everything runs in `core`; the slow outputs count ticks of 12 core clocks (10.417 MHz), the tone and the out35 toggle
   share one counter.
 - Interfaces: `Board` (iface.py: coupling/atten/bw_limit 2, gain 6, aux_sw 2, ofs_pwm 2, backlight, buzzer, adc_mux 2,
-  adc_clk0_inv; the progress bar is compose's); `FeSerial` ser pins (idle).
+  adc_clk0_inv; the progress bar is compose's).
 
 ## 3. Not here
 Every stock output has an owner: out35 / out18 gate here (§1), out38/out39 = the ADC input switch (§1), out28/29
@@ -39,7 +38,7 @@ Every stock output has an owner: out35 / out18 gate here (§1), out38/out39 = th
 
 ## 4. Verification: `fpga/verify/fectl/verify.sh`
 Testbench on the emitted block: static pins (two setting sets), offset PWM duty over one period (1000, 29999, 0),
-backlight duty (300, 1200 -> 1001, 0), buzzer duty (off, on = 2604 of 5208 ticks), ser2 pins 1 at every clock of the run.
+backlight duty (300, 1200 -> 1001, 0), buzzer duty (off, on = 2604 of 5208 ticks). The ser2 pins belong to the chip testbench.
 Damage: PWM period end 29999 -> 29998 must FAIL.
 
 ## 5. Known risks
