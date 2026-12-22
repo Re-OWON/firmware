@@ -223,10 +223,9 @@ def _status_fields(block):
 
 
 def event_fields(block):
-    """1-bit event fields of a block's status record: its regmap_v3.EVENT_SOURCES signals that are no read value
-    (one-clock pulses, e.g. recorder record_done); on no read row, pack_words skips them"""
-    return tuple(sig for b, sig, edge in regmap_v3.EVENT_SOURCES.values()
-                 if b == block and sig not in regmap_v3.STATUS_FIELDS)
+    """1-bit event fields of a block's status record: its regmap_v3.EVENT_SOURCES signals (one-clock pulses, e.g.
+    recorder record_done); on no read row, pack_words skips them"""
+    return tuple(sig for b, sig in regmap_v3.EVENT_SOURCES.values() if b == block)
 
 
 def status_layout(block):

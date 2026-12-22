@@ -63,7 +63,7 @@ def chk(got, exp, what, detail=""):
 # ---- the table by row name -------------------------------------------------------------------------------------------
 def row_fields(r):
     """the `fields` cell: sub-fields name:lsb:width of a packed W row; the events row lists every event bit as
-    name:bit:block.signal.edge, the caps row every caps bit as name:bit and the caps names of the product image as
+    name:bit:block.signal, the caps row every caps bit as name:bit and the caps names of the product image as
     product=name,name (these bit numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
     this cell notices a change of them)"""
     if r.name == "events":
@@ -134,7 +134,6 @@ class Model:
         self.value = {n: r.reset for n, r in self.rows.items() if r.settings}     # what the blocks see
         self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
         self.staged = {}                                       # low words of a group waiting for its highest word
-        self.open_groups = set()                               # groups with a staged low word: commit error rule
         self.groups = {}
         for r in sorted(rows.values(), key=lambda r: r.word):
             if r.group:
@@ -165,18 +164,14 @@ class Model:
             self.value.update(self.pending)
         if row.kind == "E":
             self.events &= ~data
-        if row.group:
+        if row.group and row.apply != "row":                   # an APPLY row waits for the record start only
             words = self.groups[row.group]
-            if self.open_groups - {row.group}:
-                self.set_event("commit_error")
             if row is words[-1]:
                 for low in words[:-1]:
                     self.store(low, self.staged.get(low.name, 0))
                 self.store(row, data)
-                self.open_groups.discard(row.group)
             else:
                 self.staged[row.name] = data
-                self.open_groups.add(row.group)
         elif row.settings:
             self.store(row, data)
         return commands, [(addr, data)] if row.stream else []
@@ -381,8 +376,6 @@ class Bench:
             ctx.set(getattr(self.dut, p).data, model.fifo_data[n])
             ctx.set(getattr(self.dut, p).valid, valid)
         await self.clocks(4)
-        await self.bus_write(V.ADDR["events"], 0xFFFF)         # a rising status level may have set its event bit
-        model.events = 0
         for name in ("record_done", "stream_overrun"):         # two events in one clock; a read must not clear them
             ctx.set(self.event_port(name), 1)
             model.set_event(name)
@@ -392,7 +385,7 @@ class Bench:
         await self.clocks(3)
 
     def event_port(self, name):
-        block, field, _ = V.EVENT_SOURCES[name]
+        block, field = V.EVENT_SOURCES[name]
         return getattr(getattr(self.dut, block + "_status"), field)
 
     async def read_sweep(self):
@@ -478,15 +471,13 @@ class Bench:
         chk(effect is not None, True, "event sweep: the clock of a write found")
         if effect is None:
             return
-        by_write = "commit_error"
+        # an event reaches its bit through one register, the clear directly: an event in the clock before the clear stays
         for name, bit in V.EVENTS.items():
-            if name == by_write:
-                continue
-            own, other = 1 << bit, next(1 << b for n, b in V.EVENTS.items() if n not in (name, by_write))
+            own, other = 1 << bit, next(1 << b for n, b in V.EVENTS.items() if n != name)
             for offset in range(effect - 6, effect + 7):
                 await self.bus_write(V.ADDR["events"], 0xFFFF)
                 got = await self.clear_with_event(name, offset, own)
-                chk(got, own if offset >= effect else 0, "event " + name,
+                chk(got, own if offset >= effect - 1 else 0, "event " + name,
                     "event %+d clocks from its clear" % (offset - effect))
             await self.bus_write(V.ADDR["events"], 0xFFFF)
             got = await self.clear_with_event(name, effect - 3, 0xFFFF & ~own)
@@ -497,24 +488,6 @@ class Bench:
             chk(got, own, "event " + name, "bit already set, event in the clock of the clear")
             await self.clear_with_event(name, effect - 3, 0)
             chk((await self.bus_read(V.ADDR["events"]))[0] & other, 0, "event " + name, "another event bit")
-        # the commit error comes from a write itself, so it can never share a clock with the clearing write: the two
-        # writes directly after each other, in both orders
-        own = 1 << V.EVENTS[by_write]
-        (low, *_, high), (other_low, *_, other_high) = V.COMMIT[0], V.COMMIT[1]
-        for first, second, exp in ((other_low, V.ADDR["events"], 0), (V.ADDR["events"], other_low, own)):
-            for idle in range(2, 6):                       # NWE high >= 2 clocks: the strobe filter
-                await self.bus_write(V.ADDR["events"], 0xFFFF)
-                await self.bus_write(low, 1)
-                for addr in (first, second):
-                    ctx.set(x.addr, addr); ctx.set(x.d_in, 0xFFFF); ctx.set(x.ncs, 0); ctx.set(x.nwe, 0)
-                    await self.clocks(5)
-                    ctx.set(x.nwe, 1)
-                    await self.clocks(idle)
-                ctx.set(x.ncs, 1)
-                await self.clocks(8)
-                chk((await self.bus_read(V.ADDR["events"]))[0], exp, "event " + by_write,
-                    "%s the clear, %d idle clocks" % ("before" if not exp else "after", idle))
-                await self.bus_write(high, 0); await self.bus_write(other_high, 0)
 
 
 def field_checks(rows, bench):

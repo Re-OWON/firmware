@@ -87,7 +87,7 @@ IMAGE_CAPS = {"product": ("span3", "sleep", "xy", "trig_types", "gen_mod", "segm
 IMAGE_CAPS["unit"] = IMAGE_CAPS["product"] + ("unit_bank", "pull_probe", "page1")
 TEST_FLAG_CAPS = ("test", "page1", "shotbuf")
 STATUS ={"stopped": 0, "done_any": 1, "trig_wait": (2, 2), "take_ready": 4, "span_pending": 6}
-EVENTS = {"record_done": 0, "take_ready": 1, "span_swap": 2, "fifo_underrun": 3, "stream_overrun": 4, "commit_error": 5}
+EVENTS = {"record_done": 0, "span_swap": 2, "fifo_underrun": 3, "stream_overrun": 4}   # bits 1 and 5 free: read 0
 
 # register windows: one owner block per window, contiguous (docs/46 §2)
 WINDOWS = {"facade": (0x00, 0x0F), "recorder": (0x10, 0x1F), "frontend": (0x20, 0x2F), "trigger": (0x30, 0x3F),
@@ -843,12 +843,9 @@ OWN_READS = {r.name: s.block for r in ROWS if r.kind == "R" for s in r.sinks if 
 # rows the pad layer pads.py answers itself on the strobe path (no core clock; the facade builds no term for them):
 # {addr: (name, read value, write key or None)}; 0xBE: writing RELOAD_KEY and releasing reboots the FPGA (multiboot)
 STROBE_PATH = {r.addr: (r.name,) + tuple(r.strobe) for r in ROWS if r.strobe}
-# event bits (EVENTS) -> (block, signal, edge): the value that sets the sticky bit; "pulse" = a one-clock pulse,
-# "rise" = its rising edge (the facade keeps the previous value); block "facade" = a facade-internal source
-EVENT_SOURCES = {"record_done": ("recorder", "record_done", "pulse"), "take_ready": ("readout", "take_ready", "rise"),
-                 "span_swap": ("compose", "span_swap", "pulse"), "fifo_underrun": ("facade", "fifo_underrun", "pulse"),
-                 "stream_overrun": ("compose", "stream_overrun", "pulse"),
-                 "commit_error": ("facade", "commit_error", "pulse")}
+# event bits (EVENTS) -> (block, signal): the one-clock pulse that sets the sticky bit; block "facade" = a pulse made there
+EVENT_SOURCES = {"record_done": ("recorder", "record_done"), "span_swap": ("compose", "span_swap"),
+                 "fifo_underrun": ("facade", "fifo_underrun"), "stream_overrun": ("compose", "stream_overrun")}
 # MCU readers (consumer check: gen_regs.py emits regs::READ_ITEMS, mcu/fpgamap/tests/readers.rs scans the non-test MCU
 # sources): every R / E / Q row, status bit and event bit has a non-test MCU reader, or a mark here. HOST_ONLY = read
 # by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
@@ -900,7 +897,7 @@ del _r, _b, _f, _p, _w, _s, _rows
 SETTINGS_SINKS = frozenset(NATIVE)
 COMMAND_SINKS = frozenset(s.block for r in ROWS if r.kind == "S" for s in r.sinks) | frozenset(APPLY_COMMAND_SINKS)
 STATUS_SOURCES = (frozenset(blk for blk, rows, lsb, width, sg in STATUS_FIELDS.values())
-                  | frozenset(blk for blk, sig, edge in EVENT_SOURCES.values() if blk != "facade"))
+                  | frozenset(blk for blk, sig in EVENT_SOURCES.values() if blk != "facade"))
 
 
 def native_sources(block):
@@ -1102,12 +1099,9 @@ def check():
     assert len({a for _, a in RELOAD_SLOTS.values()}) == len(keys), "one address per slot"
     # events: one source per EVENTS bit, a block (WINDOWS) or the facade itself
     assert set(EVENT_SOURCES) == set(EVENTS), "EVENT_SOURCES keys = EVENTS"
-    assert all(b in WINDOWS and e in ("pulse", "rise") for b, s, e in EVENT_SOURCES.values()), "EVENT_SOURCES"
-    # a block event source is a status field (a level, "rise") or a 1-bit event field of its record (iface.status_layout,
-    # "pulse"), never both a read field and a pulse
-    assert all(e == "rise" if s in STATUS_FIELDS else e == "pulse" for b, s, e in EVENT_SOURCES.values()
-               if b != "facade"), "EVENT_SOURCES: rise = a status field, pulse = an event field"
-    assert all(STATUS_FIELDS[s][0] == b for b, s, e in EVENT_SOURCES.values() if s in STATUS_FIELDS), "event block"
+    assert all(b in WINDOWS for b, s in EVENT_SOURCES.values()), "EVENT_SOURCES"
+    # a block event source is a 1-bit event field of its record (iface.status_layout), never a read field
+    assert not {s for b, s in EVENT_SOURCES.values()} & set(STATUS_FIELDS), "EVENT_SOURCES: an event is no read field"
     # consumer-check marks name existing items, never both
     keys = {r.name for r in ROWS if r.kind in "REQ"} | {"status:" + n for n in STATUS} | {"events:" + n for n in EVENTS}
     assert set(HOST_ONLY) <= keys and set(NO_READER) <= keys and not set(HOST_ONLY) & set(NO_READER), "reader marks"

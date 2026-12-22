@@ -15,7 +15,7 @@ status and events.
 | Item | Rule | Regs | Src |
 |---|---|---|---|
 | write | `strh` to 0x60000000 + reg << 17: address 8 bit, data 16 bit; one write = one event | all W | stock firmware |
-| multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; another group's word in between = commit error event (docs/46 §0) | `regmap_v3.COMMIT` | OWN |
+| multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; a group of APPLY rows waits for the record start instead: the MCU writes both words before it starts a record | `regmap_v3.COMMIT` | OWN |
 | 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xEF, 0xF0-0xFF | OWN (A6) |
 | boot | the firmware waits for 0x49 to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | R 0x49 | stock firmware (wait), OWN (row) |
 | bus timing | §2 "Bus timing": every number of the MCU side and the limits of the facade | - | DS (GD32F30x user manual), OWN |
@@ -34,9 +34,13 @@ status and events.
   second start and no second end; next to an edge it moves that edge by at most 2 clocks. So one access is one read or
   one write.
 - Write: address / data taken `WR_SAMPLE` = 1 clock after the filtered start; `wr` rises on the same edge; there is no
-  strobe-end event, so a write does not depend on the NWE width beyond the limits below. Register, `cmd`, `wstream` and
-  the commit stage update one clock after `wr`; a direct settings register uses a copy of `wr` / address / data one clock
-  later still (`wr_local`, kept per owner window).
+  strobe-end event, so a write does not depend on the NWE width beyond the limits below. Everything a write
+  changes (settings, `cmd`, `wstream`, waiting rows, event clear) changes on the one edge at the end of the `wr` clock.
+- Record start: a write to 0x10, `run` 0 -> 1 or `stop_req` 1 -> 0 puts the waiting APPLY rows, the new `run` / `stop_req`
+  value and `cmd.record_start` in the same clock T. The recorder registers `record_start` (`restart_q`, T + 1). After
+  `run` 0 -> 1 it may therefore start a record in T; `restart_q` abandons it in T + 1 and the record that counts starts in
+  T + 2, the same as after an ARM write to an idle recorder. After a stop release it sees `stop_req` 0 in T + 1 and
+  starts in T + 2.
 
 ### Bus timing
 MCU side: GD32F30x user manual Rev 2.9, figures 21-6 to 21-9, tables 21-6 and 21-7, at HCLK 120 MHz (8.33 ns); register values

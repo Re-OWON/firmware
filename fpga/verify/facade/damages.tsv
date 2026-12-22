@@ -3,17 +3,17 @@
 # [E] events not cleared by writing 1
 facade.py	events.eq((events & ~clear) | event_set)	events.eq(events | event_set)	v3	event record_done W1C
 
-# [K] commit error never raised
-facade.py	commit_error.eq(Cat(*errors).any())	commit_error.eq(0)	v3	commit pair: low 0x16 then 0x18 = error
-
 # [W] gen_jump not on the write stream
-facade.py	Cat(*(waddr == a for a in rm.WSTREAM)).any()	Cat(*(waddr == a for a in rm.WSTREAM if rm.V3[a][1] != "W")).any()	v3	stream row 0x89: one stream word
+facade.py	Cat(*(write[a] for a in rm.WSTREAM)).any()	Cat(*(write[a] for a in rm.WSTREAM if rm.V3[a][1] != "W")).any()	v3	stream row 0x89: one stream word
 
 # [A] record-start registers applied at every clock
-facade.py	with m.If(apply_ev):	with m.If(1):	v3	apply: readout depth before the apply = old
+facade.py	load.update({a: apply_ev for a in rm.APPLY})	load.update({a: Const(1) for a in rm.APPLY})	v3	apply: readout depth before the apply = old
 
 # [Q] record_start command dead
 facade.py	m.d.sync += self.cmd.record_start.eq(apply_ev)	m.d.sync += self.cmd.record_start.eq(0)	v3	record_start: one clock per 0x10 write
+
+# [O] record_start one clock after the settings and the run / stop value
+facade.py	m.d.sync += self.cmd.record_start.eq(apply_ev)	_late = Signal(); m.d.sync += [_late.eq(apply_ev), self.cmd.record_start.eq(_late)]	v3	one clock: record_start, the waiting depth and run of a run 0 -> 1 write
 
 # [U] valid dropping during a read is no underrun
 facade.py	| (port.pop & ~port.valid))	)	v3	fifo read, valid drops during the read: underrun
@@ -25,7 +25,7 @@ facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords
 facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items() if a in self.present}	v3	take_short 1234 (take_len 16000)
 
 # [S] cmd_stats_snap strobe dead
-facade.py	getattr(self.cmd, field).eq(wr & (waddr == a))	getattr(self.cmd, field).eq(0)	v3	0xef cmd_stats_snap: one cmd.cmd_stats_snap clock
+facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v3	0xef cmd_stats_snap: one cmd.cmd_stats_snap clock
 
 # [C] rows of the test image present in the product image
 facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	rows	caps=0 write gen_burst_count
@@ -72,11 +72,10 @@ fpga/hds307s/facade.py	if a in self.present}   # absent rows: not readable (read
 fpga/hds307s/facade.py	if a in self.present:                    # an absent S row: its command stays 0	if True:	rows	caps=0 write shot_strobe
 fpga/hds307s/facade.py	for a, f in q_rows.items() if a in self.present}	for a, f in q_rows.items()}	rows	caps=0 read shot_fifo
 fpga/hds307s/facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	test caps read fifo_a
-fpga/hds307s/facade.py	.eq(wr & (waddr == a))	.eq(wr & (waddr[:7] == a & 0x7F))	rows	test caps write unmapped_0x95
-fpga/hds307s/facade.py	m.d.sync += rd_addr.eq(0x00)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	test caps read unmapped_0x9c
-fpga/hds307s/facade.py	for la in commit_low.get(a, ()):       # all words of the group in one clock	for la in ():	rows	test caps write gen_phase_lo
-fpga/hds307s/eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	test caps write run
-fpga/hds307s/regmap_v3.py	EVENTS = {"record_done": 0, "take_ready": 1,	EVENTS = {"record_done": 1, "take_ready": 0,	rows	map events
+fpga/hds307s/facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F))	rows	test caps write unmapped_0x95
+fpga/hds307s/facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	test caps read unmapped_0x9c
+fpga/hds307s/facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	test caps write gen_phase_lo
+fpga/hds307s/eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	test caps read map_rev
+fpga/hds307s/regmap_v3.py	EVENTS = {"record_done": 0, "span_swap": 2,	EVENTS = {"record_done": 2, "span_swap": 0,	rows	map events
 fpga/hds307s/regmap_v3.py	"unit_bank": 8, "pull_probe": 9,	"unit_bank": 9, "pull_probe": 8,	rows	map caps
 fpga/hds307s/regmap_v3.py	IMAGE_CAPS = {"product": ("span3", "sleep", "xy", 	IMAGE_CAPS = {"product": ("span3", "sleep", 	rows	map caps
-fpga/hds307s/facade.py	internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": commit_error}	_late = [commit_error]; exec("for _i in range(8):\\n    _n = Signal(); m.d.sync += _n.eq(_late[-1]); _late.append(_n)"); internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": _late[-1]}	rows	event commit_error

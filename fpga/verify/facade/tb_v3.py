@@ -2,13 +2,13 @@
 # under amaranth.sim, the EXMC bus (the MCU's external memory bus) driven in 125 MHz clock steps (write: NWE low 10
 # clocks; read: d_out sampled 15 clocks after NOE).
 # Rows (docs/46 §1, §3): map_rev / caps / build words, status levels (no side effect), events sticky + W1C
-# (record done, take ready rising edge, span swap, FIFO underrun, stream overrun, commit error), an event in the
+# (record done, span swap, FIFO underrun, stream overrun), an event in the
 # clearing write stays set, the write-stream rows (regmap_v3.WSTREAM: data words, pointers, gen_jump) = one word at
 # their own address, take_len (0x5A) = the readout's taken-record length on the bus, every S row (regmap_v3.COMMANDS)
 # = one clock of its command and no stream word, the stats rows 0xF4-0xF7 / 0xFC-0xFF in the docs/46
 # packing read straight from the stats record (no facade pair snapshot), APPLY rows pending until the record-start bus
 # write, then every consumer at once, cmd.record_start = one clock per record-start bus write (ARM, run 0 -> 1, stop
-# release 1 -> 0) on that apply edge, none for other writes, FIFO underrun also for a read whose valid drops before its
+# release 1 -> 0) in the clock the settings and the run / stop value change, none for other writes, FIFO underrun also for a read whose valid drops before its
 # pop (the facade owns the pop decision), the 40-bit generator phase step; caps-gated rows (regmap_v3 ROW_CAPS,
 # X9-TESTFLAG): on the test-image caps (regmap_v3.image_caps test=True) the screenshot rows work, on a second facade
 # with the product caps the rows of the test image alone ignore writes (tb_rows.py checks every absent row with caps = 0).
@@ -21,7 +21,6 @@
 # sample on NOE, on NWE and on the address.
 # Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
 # damaged copy). Last line: RESULT v3 ok=N bad=M
-import os
 import sys
 sys.path.insert(0, sys.argv[1])
 
@@ -136,11 +135,10 @@ async def tb(ctx):
     for name in V.STATUS:
         ctx.set(src[name], 0)
     await ctx.tick().repeat(2)
-    # events: the take-ready edge above set its bit; clear all first (W1C 0xFFFF)
-    await wr(ctx, A["events"], 0xFFFF)
-    chk(await rd(ctx, A["events"]), 0, "events after clear all")
-    for name, (blk, field, edge) in V.EVENT_SOURCES.items():
-        if blk == "facade" or edge != "pulse":       # facade-internal sources and the take-ready edge: own rows below
+    # events (no status level sets one)
+    chk(await rd(ctx, A["events"]), 0, "events after the status rows")
+    for name, (blk, field) in V.EVENT_SOURCES.items():
+        if blk == "facade":                          # the facade's own source: own rows below
             continue
         sig = getattr(getattr(dut, blk + "_status"), field)
         await pulse(ctx, sig)
@@ -148,12 +146,6 @@ async def tb(ctx):
         chk(await rd(ctx, A["events"]), EV[name], f"event {name} sticky (read no side effect)")
         await wr(ctx, A["events"], EV[name])
         chk(await rd(ctx, A["events"]), 0, f"event {name} W1C")
-    # take ready: rising edge only (a steady level does not set it again after a clear)
-    ctx.set(dut.readout_status.take_ready, 1)
-    await ctx.tick().repeat(2)
-    chk(await rd(ctx, A["events"]), EV["take_ready"], "event take_ready on rise")
-    await wr(ctx, A["events"], EV["take_ready"])
-    chk(await rd(ctx, A["events"]), 0, "event take_ready: steady level, no re-set")
     # take_len (0x5A): after a take (ready), the readout's value of that take on the bus; the next take's value next
     for n in (4000, 0xFFFF, 37):
         ctx.set(dut.readout_status.take_len, n)
@@ -171,7 +163,6 @@ async def tb(ctx):
     chk(await rd(ctx, A["take_short"]), 0xFFFF, "take_short 2nd read (no side effect)")
     ctx.set(dut.readout_status.take_short, 0)
     ctx.set(dut.readout_status.take_len, 0)
-    ctx.set(dut.readout_status.take_ready, 0)
     await ctx.tick().repeat(2)
     # W1C clears only the written bits
     await pulse(ctx, dut.recorder_status.record_done); await pulse(ctx, dut.compose_status.span_swap)
@@ -209,16 +200,6 @@ async def tb(ctx):
     chk(pops, 1, "fifo read, valid drops during the read: the facade still pops (pop decision at rd_start)")
     chk(await rd(ctx, A["events"]), EV["fifo_underrun"], "fifo read, valid drops during the read: underrun")
     await wr(ctx, A["events"], 0xFFFF)
-    # commit error: low word staged, then another COMMIT group's word before the high word
-    g1, g2 = V.COMMIT[0], V.COMMIT[1]
-    await wr(ctx, g1[0], 0x1234); await wr(ctx, A["run"], 0); await wr(ctx, g1[-1], 0x0001)
-    chk(await rd(ctx, A["events"]), 0, "commit: other (non-group) write between low and high = no error")
-    await wr(ctx, g1[0], 0x1234); await wr(ctx, g2[0], 0x5678)
-    chk(await rd(ctx, A["events"]), EV["commit_error"], "commit: other group's word before high = error")
-    await wr(ctx, g1[-1], 0x0001); await wr(ctx, g2[-1], 0x0002)
-    await wr(ctx, A["events"], 0xFFFF)
-    await wr(ctx, g1[-1], 0x0001)
-    chk(await rd(ctx, A["events"]), 0, "commit: high word alone = no error")
     # write-stream rows (regmap_v3.WSTREAM: data words, pointers, gen_jump 0x89) = one word at the row's own address
     looped = set()
     for ea in sorted(V.WSTREAM):
@@ -290,7 +271,6 @@ async def tb(ctx):
         k = [i for i, g in enumerate(got) if g[0]]
         return k[0] if len(k) == 1 else None
 
-    # the commit-group rows above wrote 0x16-0x19 (APPLY rows) without an apply: the first ARM carries them
     got = await wr_watch(ctx, A["cmd_arm"], 1); k = arm_clock(got)
     chk(int(k is not None), 1, "apply: one cmd.cmd_arm clock per 0x10 write")
     got = await wr_watch(ctx, A["cmd_arm"], 1)
@@ -313,18 +293,14 @@ async def tb(ctx):
     chk(sum(g[1] for g in got), 1, "record_start: one clock per 0x10 write")
     chk(ctx.get(fs.peak), 1, "apply: frontend peak after the apply")
     chk(ctx.get(rs.peak), 1, "apply: recorder peak after the apply")
-    # an APPLY COMMIT group keeps its stage: an ARM between its low and high word applies nothing of it
-    await wr(ctx, A["pre_len_lo"], 0x0002)
-    await wr(ctx, A["cmd_arm"], 1)
-    chk(ctx.get(rs.pre_len), 0x11234, "apply group: low word alone + ARM = no half group applied")
-    await wr(ctx, A["pre_len_hi"], 0x0000); await wr(ctx, A["cmd_arm"], 1)
-    chk(ctx.get(rs.pre_len), 0x00002, "apply group: high word commits the group, the next ARM applies it")
     # run 0 -> 1 and stop release apply (the scan record start needs no ARM); a run write without an edge does not.
-    # cmd.record_start (the recorder's restart, no edge detector there): one clock per record-start write, in the clock
-    # the settings are new, one clock before the run / stop row value itself; none for other writes
+    # cmd.record_start (the recorder's restart, no edge detector there): one clock per record-start write; the settings, the
+    # run / stop value and record_start of one write change in one clock; none for other writes
     async def wr_starts(ctx, a, d):
-        """wr() plus 12 idle clocks; per cmd.record_start clock (readout depth, recorder run, recorder stop_req)"""
-        seen = []
+        """wr() plus 12 idle clocks; (readout depth, recorder run, recorder stop_req) per cmd.record_start clock: their
+        values in the clock before and in that clock"""
+        now = lambda: (ctx.get(ro.depth), ctx.get(rs.run), ctx.get(rs.stop_req))
+        seen, before = [], now()
         steps = [(x.addr, a), (x.d_in, d), (x.ncs, 0)], 5, [(x.nwe, 0)], 10, [(x.nwe, 1)], 1, [(x.ncs, 1)], 12
         for st in steps:
             if isinstance(st, list):
@@ -334,14 +310,15 @@ async def tb(ctx):
             for _ in range(st):
                 await ctx.tick()
                 if ctx.get(dut.cmd.record_start):
-                    seen.append((ctx.get(ro.depth), ctx.get(rs.run), ctx.get(rs.stop_req)))
+                    seen.append((before, now()))
+                before = now()
         return seen
 
     chk(len(await wr_starts(ctx, A["run"], 0)), 0, "record_start: run 0 -> 0 (no edge) none")
     chk(len(await wr_starts(ctx, A["depth"], 0x4000)), 0, "record_start: a settings write none")
     chk(ctx.get(ro.depth), 0, "apply: readout depth before the apply = old")
     seen = await wr_starts(ctx, A["run"], 1)
-    chk(seen, [(0x4000, 0, 0)], "record_start: run 0 -> 1 = one clock, depth new, run still 0 (row one clock later)")
+    chk(seen, [((0, 0, 0), (0x4000, 1, 0))], "one clock: record_start, the waiting depth and run of a run 0 -> 1 write")
     chk(ctx.get(ro.depth), 0x4000, "apply: run 0 -> 1 applies (readout depth)")
     chk(len(await wr_starts(ctx, A["depth"], 0x2000)), 0, "record_start: a settings write none (2)")
     chk(len(await wr_starts(ctx, A["run"], 1)), 0, "record_start: run 1 -> 1 (no edge) none")
@@ -349,11 +326,11 @@ async def tb(ctx):
     chk(len(await wr_starts(ctx, A["stop_req"], 1)), 0, "record_start: stop request 0 -> 1 none")
     chk(ctx.get(ro.depth), 0x4000, "apply: stop request applies nothing")
     seen = await wr_starts(ctx, A["stop_req"], 0)
-    chk(seen, [(0x2000, 1, 1)], "record_start: stop release 1 -> 0 = one clock, depth new, stop_req still 1")
+    chk(seen, [((0x4000, 1, 1), (0x2000, 1, 0))], "one clock: record_start, the waiting depth and stop_req of a stop release")
     chk(ctx.get(ro.depth), 0x2000, "apply: stop release 1 -> 0 applies")
     chk(len(await wr_starts(ctx, A["stop_req"], 0)), 0, "record_start: stop 0 -> 0 (no edge) none")
     await wr(ctx, A["cmd_arm"], 1)
-    chk(ctx.get(rs.pre_len), 0x00002, "apply: an apply without a write keeps the values")
+    chk(ctx.get(rs.pre_len), 0x11234, "apply: an apply without a write keeps the values")
     # generator phase (docs/46 §4 rows 0x84-0x86): 40-bit phase step, 0x86 = bits 39:32 (its bits 15:8 dropped); the high word commits
     gs = dut.gen_settings
     await wr(ctx, A["gen_phase_lo"], 0x1111); await wr(ctx, A["gen_phase_mid"], 0x2222); await wr(ctx, A["gen_phase_hi"], 0x01FF)
@@ -831,148 +808,6 @@ async def tb_limits(ctx):
         chk(mon["words"], [(stream_row, 0xE000 + p)], f"stray sample on NWE {p - 6} clocks from its fall: one write")
     ctx.set(xt.ncs, 1)
 
-
-# ---- commit-check rows (review 2026-12-13 S4-4 timing path D2): the COMMIT membership flags w_low / w_high (loaded
-# with waddr, facade D1) against the waddr compares they replace, every ordered group pair, each group's commit clock,
-# a per-clock event trace around an error write. Own facade (fresh power-up state), handles = Facade.commit_probe.
-# COMMIT_EXP / EVENT_TRACE_EXP = the clocks measured on the facade before D1 (per-word waddr compares, facade.py at
-# b359c4ef6~1 plus the same commit_probe handles), local amaranth 0.5.10 run 2026-12-13.
-dutc = Facade(caps=CAPS, build=BUILD)
-xc = dutc.exmc
-flag_chk = {"clocks": 0, "bad": 0}
-
-
-async def flag_checker(ctx):
-    """every clock: each w_low[g] / w_high[g] = the waddr compare it replaces (same source, same enable)"""
-    p = dutc.commit_probe
-    lows, highs = [p["w_low"][g] for g in V.COMMIT], [p["w_high"][g] for g in V.COMMIT]
-    n = len(V.COMMIT)
-    async for _clk, _rst, wa, *fl in ctx.tick().sample(p["waddr"], *lows, *highs):
-        flag_chk["clocks"] += 1
-        for gi, g in enumerate(V.COMMIT):
-            if fl[gi] != int(wa in g[:-1]) or fl[n + gi] != int(wa == g[-1]):
-                if flag_chk["bad"] < 5:
-                    print(f"BAD flag clock {flag_chk['clocks']}: waddr 0x{wa:02x} group {g}")
-                flag_chk["bad"] += 1
-
-
-def settings_now(ctx):
-    from amaranth.hdl import Value
-    return tuple(ctx.get(Value.cast(getattr(dutc, b + "_settings"))) for b in dutc.settings_blocks)
-
-
-async def cwr(ctx, a, d, trace=None, tail=12):
-    """wr() on dutc; with trace (a list): per clock from the NWE fall (t = 0 = first clock with NWE low) the tuple
-    (t, wr, commit_error, event_set bit, events bit, pending per group, settings snapshot); tail = idle clocks"""
-    p, bit = dutc.commit_probe, V.EVENTS["commit_error"]
-    t = [0]
-
-    async def tick(n):
-        for _ in range(n):
-            await ctx.tick()
-            if trace is not None:
-                trace.append((t[0], ctx.get(p["wr"]), ctx.get(p["commit_error"]), (ctx.get(p["event_set"]) >> bit) & 1,
-                              (ctx.get(p["events"]) >> bit) & 1, tuple(ctx.get(p["pending"][g]) for g in V.COMMIT),
-                              settings_now(ctx)))
-            t[0] += 1
-    ctx.set(xc.addr, a); ctx.set(xc.d_in, d); ctx.set(xc.ncs, 0)
-    await ctx.tick().repeat(5)
-    ctx.set(xc.nwe, 0)
-    await tick(10)
-    ctx.set(xc.nwe, 1)
-    await tick(1)
-    ctx.set(xc.ncs, 1)
-    await tick(tail)
-
-
-async def crd(ctx, a):
-    ctx.set(xc.addr, a); ctx.set(xc.ncs, 0); ctx.set(xc.noe, 0)
-    await ctx.tick().repeat(15)
-    q = ctx.get(xc.d_out)
-    ctx.set(xc.noe, 1); ctx.set(xc.ncs, 1)
-    await ctx.tick().repeat(4)
-    return q
-
-
-def first(trace, col, val=1):
-    return next((r[0] for r in trace if r[col] == val), None)
-
-
-# {high word: (pending clear clock, settings change clock or None = APPLY group)}, clocks from the NWE fall
-COMMIT_EXP = {0x17: (5, None), 0x19: (5, None), 0x21: (5, None), 0x3A: (5, 6), 0x3C: (5, 6), 0x86: (5, 6)}
-# (wr clocks, commit_error clocks, event_set clocks, events clocks) of the error write, clocks from its NWE fall
-EVENT_TRACE_EXP = ((4,), (4,), (5,), tuple(range(6, 23)))
-
-
-async def tb_commit(ctx):
-    for s in (xc.ncs, xc.nwe, xc.noe):
-        ctx.set(s, 1)
-    await ctx.tick().repeat(8)
-    ev_a, ce = A["events"], EV["commit_error"]
-    await cwr(ctx, ev_a, 0xFFFF)
-    # every ordered pair: low word of g, then each word of h = commit error; clean up both groups (high words)
-    for g in V.COMMIT:
-        for h in V.COMMIT:
-            if h == g:
-                continue
-            for a in h:
-                await cwr(ctx, g[0], 0x1111); await cwr(ctx, a, 0x2222)
-                chk(await crd(ctx, ev_a) & ce, ce, f"commit pair: low 0x{g[0]:02x} then 0x{a:02x} = error")
-                await cwr(ctx, g[-1], 0); await cwr(ctx, h[-1], 0); await cwr(ctx, ev_a, 0xFFFF)
-                chk(await crd(ctx, ev_a) & ce, 0, f"commit pair 0x{g[0]:02x}/0x{a:02x}: cleared after both highs")
-        # every low word of g, a non-group write in between, then the high word = no error; the high word alone = none
-        for la in g[:-1]:
-            await cwr(ctx, la, 0x3333); await cwr(ctx, A["run"], 0); await cwr(ctx, g[-1], 0)
-            chk(await crd(ctx, ev_a) & ce, 0, f"commit 0x{la:02x}: non-group write between low and high = no error")
-        await cwr(ctx, g[-1], 0)
-        chk(await crd(ctx, ev_a) & ce, 0, f"commit 0x{g[-1]:02x}: high word alone = no error")
-    # each group's high word: pending clears and (direct groups) the settings change in the same clock as before D1
-    got = {}
-    for i, g in enumerate(V.COMMIT):
-        for j, la in enumerate(g[:-1]):
-            await cwr(ctx, la, 0x0101 * (i + 2) + j)
-        tr = []
-        await cwr(ctx, g[-1], i + 1, trace=tr)
-        gi = V.COMMIT.index(g)
-        clr = next((r[0] for r in tr if r[5][gi] == 0), None)
-        s0 = tr[0][6]
-        chg = next((r[0] for r in tr if r[6] != s0), None)
-        apply_grp = bool(set(g) & set(V.APPLY))
-        got[g[-1]] = (clr, None if apply_grp else chg)
-        if apply_grp:
-            chk(chg, None, f"commit 0x{g[-1]:02x} (APPLY group): no settings change at the high word")
-            await cwr(ctx, A["cmd_arm"], 1)
-    print("COMMIT clocks", {"0x%02x" % k: v for k, v in got.items()})
-    for k, v in got.items():
-        chk(int(v[0] is not None), 1, f"commit 0x{k:02x}: pending clears at the high word")
-        if COMMIT_EXP is not None:
-            chk(v, COMMIT_EXP.get(k), f"commit 0x{k:02x}: (pending clear, settings change) clock as before D1")
-    chk(sorted(got), sorted(g[-1] for g in V.COMMIT), "commit clocks: every COMMIT group measured")
-    # per-clock trace of commit_error / event_set / events around an error write (first group low, last group word)
-    await cwr(ctx, ev_a, 0xFFFF)
-    g, h = V.COMMIT[0], V.COMMIT[-1]
-    await cwr(ctx, g[0], 0x4444)
-    tr = []
-    await cwr(ctx, h[0], 0x5555, trace=tr)
-    seq = tuple(tuple(r[0] for r in tr if r[c]) for c in (1, 2, 3, 4))
-    print("EVENT trace", seq)
-    if EVENT_TRACE_EXP is not None:
-        chk(seq, EVENT_TRACE_EXP, "commit error write: per-clock (wr, commit_error, event_set, events) as before D1")
-    chk(int(len(seq[2]) == 1 and seq[3][:1] == (seq[2][0] + 1,) and seq[1] == seq[0]), 1,
-        "commit error write: error in the wr clock, event_set one clock later, events sticky the clock after")
-    await cwr(ctx, g[-1], 0); await cwr(ctx, h[-1], 0); await cwr(ctx, ev_a, 0xFFFF)
-    chk(int(flag_chk["clocks"] > 1000), 1, f"flag checker ran ({flag_chk['clocks']} clocks)")
-    chk(flag_chk["bad"], 0, "membership flags = waddr compares in every clock")
-
-
-simc = Simulator(dutc)
-simc.add_clock(8e-9)
-simc.add_process(flag_checker)
-simc.add_testbench(tb_commit)
-simc.run()
-if os.environ.get("TB_V3_ONLY") == "commit":       # local / debug: the commit rows alone
-    print(f"RESULT v3 ok={res['ok']} bad={res['bad']}")
-    sys.exit(0)
 
 sim = Simulator(dut)
 sim.add_clock(8e-9)
