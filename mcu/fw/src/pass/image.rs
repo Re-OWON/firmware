@@ -4,11 +4,11 @@ use crate::pass::state::About;
 
 /// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader, `fpgamap::image::Loaded::read`
 /// (0x49, id, map_rev, build, and the caps word only on this fw's image), kept in `UiState::image` for the panel and
-/// the caps gates.
+/// the caps gates. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
 // Cold (boot / RELOAD): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn load_image(image: &mut fpgamap::image::Loaded, redraw: &mut ui::sweep::Redraw, fpga: &mut impl fpgamap::Bus) {
-    *image = fpgamap::image::Loaded::read(fpga);
+pub(crate) fn load_image(image: &mut fpgamap::image::Loaded, redraw: &mut ui::sweep::Redraw, fpga: &mut crate::Fpga) {
+    *image = fpga.load();
     redraw.request(); // the panel follows the state
 }
 

@@ -98,11 +98,11 @@ use gd32f3::gd32f303 as pac;
 
 use usb_device::prelude::*;
 
-/// The FPGA bus of `Hw`: EXMC on the target; the host harness's FPGA double in the host test (FWHOST).
+/// The FPGA bus of `Hw` behind the write gate of the loaded image (`fpgamap::image::Gated`): EXMC on the target; the host harness's FPGA double in the host test (FWHOST).
 #[cfg(not(test))]
-pub(crate) type Fpga = fpga_bus::FpgaBus;
+pub(crate) type Fpga = fpgamap::image::Gated<fpga_bus::FpgaBus>;
 #[cfg(test)]
-pub(crate) type Fpga = console_cmd::host_harness::HostFpga;
+pub(crate) type Fpga = fpgamap::image::Gated<console_cmd::host_harness::HostFpga>;
 
 /// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after boot).
 pub(crate) struct Hw {
@@ -186,7 +186,7 @@ fn main() -> ! {
     // FPGA bus (EXMC) and battery ADC: read-only bring-up (phase 1); neither can block USB.
     // the ports (no register write here), lent to the boot drivers and kept by the loop
     let (gpiob, gpioc, gpiod, gpioe) = (ports::PortB::new(dp.GPIOB), ports::PortC::new(dp.GPIOC), ports::PortD::new(dp.GPIOD), ports::PortE::new(dp.GPIOE));
-    let fpga = fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiob, &gpiod, &gpioe);
+    let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiob, &gpiod, &gpioe));
     let dmm = dmm_link::DmmLink::new(dp.USART1);
     let battery = adc::BatteryAdc::new(dp.ADC0, &dp.RCU, &gpiob, &gpioc);
     let uptime = uptime::Uptime::new(clock.now_cycles());

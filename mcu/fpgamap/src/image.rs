@@ -181,6 +181,68 @@ impl Loaded {
     }
 }
 
+/// The rows written whatever image answers: the overlay, its palette and the backlight (the image message is drawn with
+/// them) and the reload trigger (0xBE, the way to another image). Every other row has its meaning only on the image of
+/// this register map.
+pub const fn written_on_any_image(reg: u8) -> bool {
+    use crate::regs::addr;
+    matches!(reg, addr::OVERLAY_DATA | addr::OVERLAY_PTR | addr::PALETTE_0..=addr::PALETTE_13 | addr::BACKLIGHT | addr::IMAGE_ID)
+}
+
+/// The register bus with the write gate of the loaded image, the one place that decides which writes reach the FPGA:
+/// until `load` has read this fw's image (`Loaded::is_match`) only the rows of `written_on_any_image` are written, every
+/// other write is dropped. A job that was running before a reload to another image therefore writes nothing there. Reads
+/// always pass.
+pub struct Gated<B> {
+    bus: B,
+    /// The image of this register map was loaded at the last `load`.
+    matching: bool,
+}
+
+impl<B: Bus> Gated<B> {
+    /// Closed until the first `load`.
+    pub const fn new(bus: B) -> Self {
+        Gated { bus, matching: false }
+    }
+
+    /// Read the image that answers now (after boot and every reload) and set the gate for it.
+    pub fn load(&mut self) -> Loaded {
+        let loaded = Loaded::read(&mut self.bus);
+        self.matching = loaded.is_match();
+        loaded
+    }
+
+    /// The bus without the gate: the console diagnosis commands only.
+    pub fn ungated(&mut self) -> &mut B {
+        &mut self.bus
+    }
+
+    /// Out of line: the settings writes are many call sites and none is time critical.
+    #[inline(never)]
+    fn write_matching(&mut self, reg: u8, value: u16) {
+        if self.matching {
+            self.bus.write_raw(reg, value)
+        }
+    }
+}
+
+impl<B: Bus> Bus for Gated<B> {
+    // inline: a constant row decides at compile time, so the overlay words are written without a check
+    #[inline(always)]
+    fn write_raw(&mut self, reg: u8, value: u16) {
+        if written_on_any_image(reg) {
+            self.bus.write_raw(reg, value)
+        } else {
+            self.write_matching(reg, value)
+        }
+    }
+
+    #[inline(always)]
+    fn read_raw(&mut self, reg: u8) -> u16 {
+        self.bus.read_raw(reg)
+    }
+}
+
 /// The row `reg` exists on an image with caps word `caps` (0x05, read once per image load): one rule
 /// (regmap_v3.ROW_CAPS + TEST_ROWS, docs/46 §3), a caps-gated v3 row or a unit test row (page 1 0x91-0x9F, unit bank,
 /// pull probe) only with its caps bit; every other row always. An absent row reads 0 and ignores writes.

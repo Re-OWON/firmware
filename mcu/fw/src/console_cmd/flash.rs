@@ -10,6 +10,34 @@ use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pending, PowerState, time, UiState, UsbState};
 
+/// What follows the reload sequence: the image that answers is read, which sets the write gate of the bus, and the
+/// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops every write but those of
+/// the image message (`fpgamap::image::Gated`), so nothing here and no job that was running needs its own check.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn after_reload(
+    fpga: &mut crate::Fpga, dmm: &crate::dmm_link::DmmLink, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState,
+    reloaded: fpgamap::image::Reloaded,
+) -> acquire::Outcome {
+    let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
+    if fresh {
+        load_image(&mut ui.image, &mut ui.redraw, fpga); // image state + caps (0x05) once per image load
+        crate::pass::image::trig_types_menu(&ui.image, &mut acq.app);
+        crate::pass::image::gen_mod_caps(&ui.image, &mut acq.app, &mut acq.acquire);
+        crate::pass::image::span3_caps(&ui.image, acq);
+        // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start below
+        // new configuration: power-up phase; the stored phase after its check
+        acq.acquire.engine.forget_phase();
+        dmm.image_loaded(fpga);
+    } else if reloaded == fpgamap::image::Reloaded::Dead {
+        load_image(&mut ui.image, &mut ui.redraw, fpga); // missing (no image answers until a power cycle)
+    }
+    // Every register may be at its power-up value: palette + overlay, then the acquisition (the
+    // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA).
+    ui.redraw.request();
+    image_loaded_start(acq, &mut files.ref_io, fpga, fresh)
+}
+
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -79,27 +107,16 @@ pub(super) fn console_flash(
             scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
             // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
             selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
-            // the last measure results and a running autoset go with the image (image_loaded_start below)
+            // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
+            if ui.sleeptest.active() {
+                crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
+            }
+            // the last measure results and a running autoset go with the image (after_reload)
             // BUNDLE one reload through the loaded image's own trigger (the bundle image reloads
             // offset 0; RELOAD B = the slot B key), bounded by RETURN_MS (fpgamap::image::reload).
             dset::restore_normal(&mut hw.fpga, &mut hw.dma); // the loaded image is unknown
             let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, target, &mut kick);
-            let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
-            if fresh {
-                load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state + caps (0x05) once per image load
-                crate::pass::image::trig_types_menu(&ui.image, &mut acq.app);
-                crate::pass::image::gen_mod_caps(&ui.image, &mut acq.app, &mut acq.acquire);
-                crate::pass::image::span3_caps(&ui.image, acq);
-                // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start below
-                // new configuration: power-up phase; the stored phase after its check
-                acq.acquire.engine.forget_phase();
-            } else if reloaded == fpgamap::image::Reloaded::Dead {
-                load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // missing (no image answers until a power cycle)
-            }
-            // Every register may be at its power-up value: palette + overlay, then the acquisition (the
-            // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA).
-            ui.redraw.request();
-            let outcome = image_loaded_start(acq, &mut files.ref_io, &mut hw.fpga, fresh);
+            let outcome = after_reload(&mut hw.fpga, &hw.dmm, acq, ui, files, reloaded);
             console::reply::screen::reload(match reloaded {
                 fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
                 fpgamap::image::Reloaded::Dead => Err("no image answers"),

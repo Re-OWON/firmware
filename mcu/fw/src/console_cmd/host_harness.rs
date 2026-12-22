@@ -57,9 +57,9 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
 
 /// The FPGA of the harness: a ready v3 image of this fw's map with the product caps (fpgamap image.rs `Loaded::read`);
 /// every other read answers 0 (fpga-model `()`: no record, no status bit).
-pub(crate) fn fpga() -> HostFpga {
+pub(crate) fn fpga() -> crate::Fpga {
     use fpgamap::regs::{BUILD, CAPS, FPGA_READY, IMAGE_CAPS_PRODUCT, IMAGE_ID, IMAGE_ID_V3, MAP_REV, MAP_REV_V3};
-    HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (CAPS.addr(), IMAGE_CAPS_PRODUCT)])))
+    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (CAPS.addr(), IMAGE_CAPS_PRODUCT)]))))
 }
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).
@@ -271,6 +271,42 @@ mod tests {
         let want: Vec<String> = (1..=15).map(|n| format!("ARB{n}")).chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from)).collect();
         assert_eq!(steps, want, "Type walk (consecutive repeats folded): {walk:?}");
         assert_eq!(walk.iter().filter(|s| *s == "FILE1").count(), 8, "FILE1 = slot 1 + the 7 missing slots: {walk:?}");
+    }
+
+    /// After a reload to an image of another map (the old image ID, an older major map revision) the main loop writes only
+    /// the rows of the image message, whatever ran before it: the acquisition, a sleep-current test, the generator with an
+    /// ARB file load, then the generator keys and lines. The control (the same steps, reloaded to the matching image) writes
+    /// other rows. The passes without host double (drawing, trace upload, DMM link) are not in it (fpgamap tests.rs has them).
+    #[test]
+    fn fwhost_reload_to_another_map_writes_only_the_message_rows() {
+        use fpgamap::regs::{IMAGE_ID, IMAGE_ID_V3, MAP_REV, MAP_REV_V3};
+        let foreign_writes = |id: u16, rev: u16| {
+            let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+            h.line("GEN SIN 100 2000 0");
+            assert!(h.s.ui.sleeptest.start(h.ms, 1));
+            h.s.files.arb.render_start(&mut h.s.hw.fpga);
+            let rows = &mut h.s.hw.fpga.ungated().0.rows;
+            rows.answer(IMAGE_ID.addr(), id);
+            rows.answer(MAP_REV.addr(), rev);
+            h.s.hw.fpga.ungated().0.clear_log();
+            let s = &mut h.s;
+            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded);
+            h.passes(300); // past the delay of the sleep test
+            for l in ["KEY MODE", "KEY MODE", "KEY F1", "KEY F2", "KEY F4", "GEN SIN 200 1000 0", "GEN OFF"] {
+                h.line(l);
+            }
+            let mut w: Vec<u8> = h.s.hw.fpga.ungated().0.writes().iter().map(|w| w.0).collect();
+            w.sort_unstable();
+            w.dedup();
+            w.retain(|&r| !fpgamap::image::written_on_any_image(r));
+            w
+        };
+        assert_eq!(foreign_writes(0x53C3, 12), [], "old image ID");
+        assert_eq!(foreign_writes(IMAGE_ID_V3, MAP_REV_V3 - 0x100), [], "old major");
+        let own = foreign_writes(IMAGE_ID_V3, MAP_REV_V3);
+        for r in [fpgamap::regs::addr::SLEEP, fpgamap::regs::addr::DMM_AUX, fpgamap::regs::addr::REF_SHOW, fpgamap::regs::addr::GEN_ON] {
+            assert!(own.contains(&r), "matching image: row {r:02X} written, {own:02X?}");
+        }
     }
 
     /// FWHOST-D4: the harness as a console on stdin / stdout for work/main/etsgen_unit.py `--host` (its transport; the

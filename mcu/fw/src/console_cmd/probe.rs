@@ -18,7 +18,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
             // the EXMC write timing as set now, SNCTL0/SNWTCFG0
             // caps word of the last image load
-            console::reply::screen::fpga(fpgamap::regs::addr::FPGA_READY, loaded.ready, &image_loaded(&loaded), hw.fpga.write_timing(),
+            console::reply::screen::fpga(fpgamap::regs::addr::FPGA_READY, loaded.ready, &image_loaded(&loaded), hw.fpga.ungated().write_timing(),
                                          ui.image.caps.map(u32::from))
         }
         #[cfg(feature = "debug-cmds")]
@@ -43,7 +43,8 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
             let dst_now = unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
             let fixed_dst = dst_now == [3, CANARY];
-            let r_w = hw.dma.write_register(&mut hw.fpga, &[0, 0, 0, 0], 0x00);
+            // (a DMA write does not pass the bus gate: only on this fw's image)
+            let r_w = if ui.image.is_match() { hw.dma.write_register(&mut hw.fpga, &[0, 0, 0, 0], 0x00) } else { Ok(()) };
             // the 1024 halfwords (2 KB, over the 1 KB stack guard) land in the lent MSC block (4 KB; None while a host
             // READ/WRITE holds it, or if the block is not 2-byte aligned): then an ERR line instead of the DMA line
             let burst = usb.disk.lend(|block| {
@@ -75,7 +76,8 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
         ProbeCmd::RegRead(reg) => reply::reg(reg, hw.fpga.read_raw(reg)),
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegWrite(reg, value) => {
-            hw.fpga.write_raw(reg, value);
+            // on any image, past the write gate (a diagnosis command of the debug build)
+            hw.fpga.ungated().write_raw(reg, value);
             reply::reg(reg, value)
         }
         // Row dset: the write data setup now (0 = the boot init value), read back
@@ -84,7 +86,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             // the timing stays in force after the reply (console measurement): no guard here, the next DSET 0 / flash restores
             let (ctl, wt) = if d == 0 {
                 dset::restore_normal(&mut hw.fpga, &mut hw.dma);
-                hw.fpga.write_timing()
+                hw.fpga.ungated().write_timing()
             } else {
                 dset::hold(&mut hw.fpga, &mut hw.dma, d)
             };
@@ -94,7 +96,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
         // Row busread: n CPU reads alternating 0xBE / 0x06 (a test command: loop-exempt pass)
         a @ ProbeCmd::BusReadTest(n) => {
             pending.loop_exempt |= console::holds_pass(&Action::Probe(a));
-            let timing = hw.fpga.write_timing();
+            let timing = hw.fpga.ungated().write_timing();
             bus_read_test(hw.clock, &mut hw.fpga, timing, n)
         }
         #[cfg(not(feature = "debug-deep"))]

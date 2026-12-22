@@ -6,7 +6,7 @@
 //! timer and the watchdog out of the way while `active`.
 
 /// The sleep row (docs/46 0xB9, caps::SLEEP).
-pub const SLEEP_ROW: u8 = 0xB9;
+pub const SLEEP_ROW: u8 = fpgamap::regs::addr::SLEEP;
 /// Seconds per state.
 pub const STATE_S: u32 = 60;
 /// Longest delay accepted (s).

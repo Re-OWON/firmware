@@ -54,11 +54,8 @@ mod tests {
 }
 
 /// The DMM auxiliary row (docs/46, regmap_v3 DMM_AUX_FIELDS): [0] DMM power, [1] pattern line.
-/// Only on the image of this register map (another image may have another row at that address).
+/// Written only on the image of this register map: the write gate of the bus (`image::Gated`).
 pub fn write_dmm_aux<B: Bus>(bus: &mut B, power: bool, aux1: bool) {
-    if !crate::image::Loaded::read(bus).is_match() {
-        return;
-    }
     bus.set(regs::DMM_AUX, regs::dmm_aux::pack(u16::from(power), u16::from(aux1)));
 }
 

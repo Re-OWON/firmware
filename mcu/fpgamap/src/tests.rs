@@ -567,20 +567,96 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     }
 }
 
-/// No write reaches an image of another register map: the old image ID and another major map revision (the DMM aux row's
-/// address was another row there); the matching image gets the one write.
+/// The write gate (`image::Gated`) behind an image that answers `id` / `rev`, after a reload from the matching image: `before`
+/// ran on the matching one, the result = the writes of `after`.
+fn writes_after_reload(id: u16, rev: u16, before: impl FnOnce(&mut image::Gated<RegFile<(Answers, Otherwise)>>),
+                       after: impl FnOnce(&mut image::Gated<RegFile<(Answers, Otherwise)>>)) -> Vec<(u8, u16)> {
+    let rows = Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, regs::IMAGE_ID_V3), (MAP_REV, regs::MAP_REV_V3)]);
+    let mut bus = image::Gated::new(RegFile::with((rows, Otherwise(0))));
+    assert!(bus.load().is_match());
+    before(&mut bus);
+    bus.ungated().rows.0.answer(IMAGE_ID, id);
+    bus.ungated().rows.0.answer(MAP_REV, rev);
+    bus.load();
+    bus.ungated().clear_log();
+    after(&mut bus);
+    bus.ungated().writes()
+}
+
+/// The images another register map answers with: the old image ID, an older and a newer major map revision.
+const OTHER_MAPS: [(u16, u16); 3] =
+    [(0x53C3, 12), (regs::IMAGE_ID_V3, regs::MAP_REV_V3 - 0x100), (regs::IMAGE_ID_V3, regs::MAP_REV_V3 + 0x100)];
+
+/// The gate over every row address: on another map only the rows of the image message and the reload trigger are written; a
+/// bus that has not read an image yet is as closed; the matching image gets every write.
 #[test]
-fn dmm_aux_is_written_only_on_this_map() {
-    let writes = |id: u16, rev: u16| {
-        let mut b = RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev)]), Otherwise(0)));
-        crate::fe::write_dmm_aux(&mut b, true, true);
-        b.writes()
+fn another_map_gets_only_the_rows_of_the_image_message() {
+    struct All(Vec<u8>, Option<[u16; 3]>);
+    impl Bus for All {
+        fn write_raw(&mut self, reg: u8, _: u16) {
+            self.0.push(reg)
+        }
+        fn read_raw(&mut self, reg: u8) -> u16 {
+            let [ready, id, rev] = self.1.unwrap_or([0; 3]);
+            match reg { FPGA_READY => ready, IMAGE_ID => id, MAP_REV => rev, _ => 0 }
+        }
+    }
+    let rows = |answer: Option<[u16; 3]>| {
+        let mut bus = image::Gated::new(All(Vec::new(), answer));
+        if answer.is_some() {
+            bus.load();
+        }
+        (0..=255u8).for_each(|r| bus.write_raw(r, 1));
+        core::mem::take(&mut bus.ungated().0)
     };
-    let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!(writes(0x53C3, 12), [], "old image ID");
-    assert_eq!(writes(id, rev - 0x100), [], "old major");
-    assert_eq!(writes(id, rev + 0x100), [], "newer major");
-    assert_eq!(writes(id, rev).iter().map(|w| w.0).collect::<Vec<_>>(), [regs::addr::DMM_AUX]);
+    let mut message = vec![OVERLAY_DATA, OVERLAY_PTR, BACKLIGHT, IMAGE_ID];
+    message.extend(regs::PALETTE.iter().map(|p| p.addr()));
+    message.sort_unstable();
+    for (id, rev) in OTHER_MAPS {
+        assert_eq!(rows(Some([1, id, rev])), message, "image {id:04X} map_rev {rev:04X}");
+    }
+    assert_eq!(rows(Some([0, regs::IMAGE_ID_V3, regs::MAP_REV_V3])), message, "no image answers");
+    assert_eq!(rows(None), message, "before the first read");
+    assert_eq!(rows(Some([1, regs::IMAGE_ID_V3, regs::MAP_REV_V3])).len(), 256, "the matching image");
+}
+
+/// The jobs that write without reading the image, on another map after a reload: the trace frame's clear upload once the setup
+/// is gone, the REF layer, the acquisition start / stop / force, takes and the window, the generator table, the front end's
+/// DMM row, the capture phase, the progress bar and the sleep row. On the matching image each of them writes.
+#[test]
+fn a_running_job_writes_nothing_to_another_map() {
+    use image::Gated;
+    type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
+    let cal = crate::fe::Cal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+    let setup = start::Setup::default();
+    let jobs: [(&str, &dyn Fn(&mut Fpga)); 12] = [
+        ("ref upload", &|b| { refwave::upload(b, 0, 0, [0x8080u16; 300]); }),
+        ("ref hide", &|b| { refwave::hide(b, 1, 0); }),
+        ("ref clear", &|b| refwave::clear(b)),
+        ("start", &|b| { start::start(b, &cal, &setup); }),
+        ("stop", &|b| start::stop(b, &setup)),
+        ("force", &|b| start::force(b)),
+        ("release", &|b| window::release(b)),
+        ("rewindow", &|b| window::rewindow(b)),
+        ("generator stop", &|b| gen::stop(b)),
+        ("dmm aux", &|b| fe::write_dmm_aux(b, true, true)),
+        ("phase", &|b| phase::apply(b, 3)),
+        ("progress and sleep", &|b| { glass::display::progress(b, Some(5)); b.set(regs::SLEEP, 1); }),
+    ];
+    for (name, job) in jobs {
+        for (id, rev) in OTHER_MAPS {
+            assert_eq!(writes_after_reload(id, rev, |_| (), |b| job(b)), [], "{name} on {id:04X} map_rev {rev:04X}");
+        }
+        assert!(!writes_after_reload(regs::IMAGE_ID_V3, regs::MAP_REV_V3, |_| (), |b| job(b)).is_empty(), "{name}: matching image");
+    }
+    // the trace frame of the matching image, then the setup is gone
+    for (id, rev) in OTHER_MAPS.into_iter().chain([(regs::IMAGE_ID_V3, regs::MAP_REV_V3)]) {
+        let frame = core::cell::RefCell::new(spans::FrameUpload::new());
+        let up = writes_after_reload(id, rev,
+            |b| { frame.borrow_mut().start(); frame.borrow_mut().finished(true); assert!(frame.borrow_mut().pass(b, true).uploaded); },
+            |b| { frame.borrow_mut().pass(b, false); });
+        assert_eq!(up.is_empty(), id != regs::IMAGE_ID_V3 || rev != regs::MAP_REV_V3, "clear upload on {id:04X} map_rev {rev:04X}");
+    }
 }
 
 /// Register-write stimulus for the FPGA simulation: the fw's own host write lists per scenario, replayed by the chip
