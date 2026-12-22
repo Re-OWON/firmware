@@ -10,7 +10,9 @@
 //             screenshot rows 0x60-0x65 answer
 //   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
 //   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
-//   -DNETLIST netlist after place and route: pin and bus rows only; with -DTEST for a test image
+//   -DNETLIST netlist after place and route: pin and bus rows only, in the product image with the signal path; with -DTEST
+//             for a test image
+// +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends after the signal path rows.
 // The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
 `timescale 1ns/1ps
 // LUT4 sim model: toolchain/sim/eg4_logic_sim.v (shared with emit_check.sh)
@@ -34,6 +36,7 @@ module tb;
   `define TB_END 25600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
   `define TB_END 20600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define SIGNAL_PATH      // task adc_rows, on the RTL and on the netlist
 `endif
   integer ok = 0, bad = 0;
   wire lcd_pclk, adc_clk0, dac_clk, out30, out38, out39, out46, lcd_18;
@@ -41,7 +44,8 @@ module tb;
   // stage' of the board notes): bits 0..7 of CH1 = adc_d8 .. adc_d15, bits 0..7 of CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1.
   reg [7:0] adc_ch1 = 0, adc_ch2 = 0;
   wire [15:0] adc_d;
-  assign adc_d[15:8] = adc_ch1;
+  reg adc_bit_stuck = 0;                             // damage run: a dead pad, the codes of the pin history stay as they were
+  assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0;
   always @(posedge lcd_18) t_on = $realtime;
@@ -215,9 +219,7 @@ module tb;
     if (inv_ocv38) force `UT_BANK.ut_ocv_cap_38 = ~`UT_BANK.ut_tdc_cap_ref;
   end
 `endif
-`ifndef TEST
-`ifndef UT
-`ifndef NETLIST
+`ifdef SIGNAL_PATH
   // ---- Signal path: ADC pins -> capture -> front end -> recorder -> read-out -> bus (product image, task adc_rows).
   // Both converters give a new pseudo-random code at every rising edge of adc_clk0. With both channels on, the chip
   // captures the pads half a period (4 ns, plus the capture phase setting) later, so the data never changes at the capture
@@ -320,8 +322,6 @@ module tb;
     chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
   end endtask
 `endif
-`endif
-`endif
 `ifndef NETLIST
   // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
   // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: the synchronized lock is held low until the
@@ -372,6 +372,10 @@ module tb;
 `else
     rd(`R_IMAGE_KIND, q); chk(q === `KIND_PRODUCT, "0x05 image_kind: not the product image");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
+`endif
+`ifdef SIGNAL_PATH
+    adc_bit_stuck = $test$plusargs("adc_bit_stuck");
+    if (adc_bit_stuck) begin adc_rows; $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end
 `endif
     // multiboot (multiboot.py MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
     // reboot; key A -> rebootn low pulse + address 0x00; key B -> pulse + address 0x10, held across the release (0)
@@ -551,13 +555,15 @@ module tb;
     rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
 `else
+`ifdef SIGNAL_PATH
+    adc_rows;
+`endif
 `ifndef NETLIST
     rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0x90 absent, reads 0");
     rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xE0 absent, reads 0");
 `ifdef TEST
     rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else
-    adc_rows;
     // product image: page 1 (0x91-0x9F) is absent and reads 0; 0x49 / 0xBE answer without them
     rd(`R_UT_CLK_PLL0REF, q); chk(q === 16'h0000, "product: 0x92 page 1 absent, reads 0");
     rd(`R_UT_BRAM_STATUS, q); chk(q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");
