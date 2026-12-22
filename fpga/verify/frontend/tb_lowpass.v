@@ -1,9 +1,10 @@
 // Acquisition low-pass alone (fpga/hds307s/lowpass.py) against an integer model: every value of log2_samples (0..7), two
 // channels and one merged channel. Rows: "bypass" (k = 0) and "filter" (k = 1..7).
 `timescale 1ns/1ps
+`include "frontend_n.vh"       // LP_LATENCY, LP_SETTLE_CLOCKS (emit_n.py: from lowpass.py, no typed copy)
 module tb_lowpass;
-  localparam LATENCY = 8;
-  localparam SETTLE = 48;      // 2 setting registers + LATENCY + 2 x 16 samples, rounded up
+  localparam LATENCY = `LP_LATENCY;
+  localparam SETTLE = `LP_SETTLE_CLOCKS;      // 2 setting registers + LATENCY + 2 x 16 samples
   localparam CLOCKS = 448;     // clocks per setting
   reg clk = 0;
   reg [2:0] k = 0;

@@ -1,6 +1,6 @@
 """Executable model of the record and read-out contract (docs/47-record-contract.md).
 
-Plain Python, no packages. One call of `Model.step()` is one core clock. The model follows the contract's rules, not the
+Plain Python; only SETTLE_CLOCKS is read from the front end (hds307s.frontend, so Amaranth has to be importable). One call of `Model.step()` is one core clock. The model follows the contract's rules, not the
 gates of any implementation: numbers of clocks that the contract leaves open (section 8) are simply small here.
 
     m = Model()
@@ -14,8 +14,14 @@ faulty design that the rule prevents; selftest.py uses this to show that its row
 Next to each stored byte the model keeps a tag (idx, lane) that names the sample. Tags are not part of the contract.
 They let a test compare by sample index and not only by an 8-bit value.
 """
+import os
+import sys
 from collections import deque, namedtuple
 from dataclasses import dataclass
+
+# the front end exports the clock counts that the contract takes from it (needs the Amaranth that the package imports)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from hds307s.frontend import SETTLE_CLOCKS
 
 DUAL, SINGLE, PEAK = 0, 1, 2                    # Element.fmt
 AUTO, NORMAL, SINGLE_SWEEP = 0, 1, 2            # Settings.sweep
@@ -27,7 +33,7 @@ IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
 TRIG_LATENCY = 4                # clocks of the trigger block = elements at one element per clock
 TRIG_AHEAD = 1                  # elements by which trig.idx may lead the stream
-SETTLE_CLOCKS = 48              # HYPOTHESIS: settings write -> clean sample; the front end has to export the real value
+# SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the front end exports it
 FIFO_WORDS = 1024
 READY_WORDS = 1000
 XY, HOST = 0, 1                 # port numbers

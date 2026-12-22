@@ -53,3 +53,12 @@ lowpass.py	log2_samples > i for i in range(len(DISTANCES))	log2_samples > i for 
 
 # low-pass not bypassed at k = 0
 lowpass.py	enable.eq(log2_samples != 0),	enable.eq(1),	lowpass	bypass
+
+# settle time of the low-pass one boxcar too short (the bench takes SETTLE_CLOCKS from the damaged package): the settle row must fail
+lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	short	settle
+
+# same in the low-pass bench
+lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	lowpass	filter
+
+# REC_D one too large (the bench takes it from the damaged package): the element no longer matches its raw beats
+frontend.py	REC_D = 1  	REC_D = 2  	short	raw.idx

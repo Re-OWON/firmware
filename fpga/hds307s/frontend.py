@@ -12,7 +12,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import mult18
-from .lowpass import LowPass
+from .lowpass import LowPass, SETTLE_CLOCKS as LOWPASS_SETTLE_CLOCKS
 
 GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C (../docs/14); DUAL: lane 0 = a, lane 1 = b
 REG = {                             # per group, native fields: offset, clamp thresholds + values, gain, GND value, relays
@@ -20,6 +20,12 @@ REG = {                             # per group, native fields: offset, clamp th
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),
 }
 COUPLING_GND = 2                    # fe_chN coupling code (regmap_v3.FE_FIELDS): GND
+# Timing the record model and the benches rely on (clocks):
+REC_D = 1                           # rec.valid comes this many clocks after the clock behind the element's last raw beat
+# Settings write -> every element that leaves after this has no old setting in it: the low-pass is settled (settings
+# registers, stage registers, two boxcars of the longest length), then the sample register (1) and the rec delay.
+# In simulation the low-pass alone settles 9 clocks earlier (33 against 42); the sum is an upper bound.
+SETTLE_CLOCKS = LOWPASS_SETTLE_CLOCKS + 1 + REC_D
 INTERVAL_BITS = 30                  # sample interval in clocks: the MCU writes at most 2 x 500,000,000 - 1 (slowest rate, PEAK)
 # High resolution: the mean of 2^k samples, k = 0..15. The samples are added as sample x 2^(15 - k), so the mean always sits
 # in bits [15:23] of the sum and needs no output shifter. The sum starts at half a code (2^14) for the rounding.

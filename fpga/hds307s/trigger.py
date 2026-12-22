@@ -12,6 +12,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import carry_split, down_counter
+from .frontend import REC_D
 from .trigser import SerialTrigger
 
 
@@ -23,6 +24,10 @@ class Trigger(wiring.Component):
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
         # stock: tick 2^20 clocks (8.39 ms), auto timeout 2^26 (0.537 s), mean period 2^22; smaller only in the tb build
         assert tick_bits <= mean_bits and self.LATENCY <= TRIG_LATENCY_MAX
+        # the event of a raw beat comes LATENCY clocks after the beat; at interval 1 the element with that beat leaves the
+        # front end REC_D + 1 clocks after it, so the event is not earlier than its element: the record model's
+        # TRIG_AHEAD = 1 (trig.idx ahead of the element stream by at most one element) holds
+        assert self.LATENCY >= REC_D + 1
         assert 0 < self.RUNT_DEPTH < 128    # thr -+ RUNT_DEPTH stays signed(9) for sat() (item-4 D6)
         self.tick_bits, self.timeout_bits, self.mean_bits = tick_bits, timeout_bits, mean_bits
         super().__init__({

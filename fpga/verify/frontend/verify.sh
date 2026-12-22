@@ -12,9 +12,11 @@ B=frontend; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
 dut() {
   case $1 in lowpass) (cd "$2" && $PY -m hds307s.emit lowpass "$ABS/$3") ;; *) (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3") ;; esac
+  # frontend_n.vh: REC_D, SETTLE_CLOCKS and the low-pass numbers from the same package copy (a damaged copy = damaged numbers)
+  (cd "$2" && $PY "$ABS/$V/emit_n.py" "$ABS/$3")
 }
 sim() {
-  case $1 in lowpass) VVP_ARGS=; run_tb $V/tb_lowpass.v "$3" "$2/lowpass.v"; return ;; esac
+  case $1 in lowpass) VVP_ARGS=; run_tb $V/tb_lowpass.v "$3" "$2/lowpass.v" "-I $2"; return ;; esac
   case $1 in short) VVP_ARGS=+short ;; *) VVP_ARGS= ;; esac
   run_tb $V/tb_$B.v "$3" "$2/$B.v" "-I $2"
 }

@@ -84,11 +84,16 @@ Writer states:
 | ARMED | the event arrives. The end is then fixed: `end_idx = trig.idx + post` |
 | POST | an element with `(idx - end_idx) mod 2^17 < 2^16` has been written. The comparison is "at or past the end", so it also works when the event comes late |
 
-- **DROP** removes elements that still carry the old settings. `SETTLE_CLOCKS` is a constant that the front end exports:
-  the longest time from a settings write to a clean sample at the element former. Today that is `ACQ_LP_LATENCY + 2 * L`
-  clocks for the acquisition low-pass (`L` = its length, at most 16 samples: 40 clocks) plus the registers before and
-  after it. The one element after that is the one that was being formed. The time is in clocks, not in elements, because
-  at slow time bases one element can last a large part of a second. OPEN: the exact sum; the model uses 48.
+- **DROP** removes elements that still carry the old settings. `SETTLE_CLOCKS` is a constant that the front end exports
+  (`frontend.SETTLE_CLOCKS`, imported by the model): the longest time from a settings write to a clean sample at the
+  element former. It is the sum 2 (setting registers) + 8 (`lowpass.LATENCY`, the stage registers) + 32 (two boxcars of
+  at most 16 samples) = 42 clocks for the acquisition low-pass, plus 1 (the sample register behind the low-pass) and
+  `REC_D` = 1 (clocks from the last raw beat of an element to `rec.valid`): 44 clocks. The one element after that is the
+  one that was being formed. The time is in clocks, not in elements, because at slow time bases one element can last a
+  large part of a second. The sum is an upper bound: in simulation the low-pass alone settles in 33 clocks (42 counted).
+  `tb_frontend.v` (rows S, `set_lp_settle`) checks every raw beat and every element from the one after `SETTLE_CLOCKS` on
+  against the new setting, for a k change and for a mode change, and takes the number from the package
+  (`verify/frontend/emit_n.py`); `tb_lowpass.v` does the same for the low-pass alone.
 - Between two records of equal settings nothing is dropped. The next record may start in the clock after the slot manager
   has handled the end of the last one. There is no waiting time for readers.
 - The last element is the trigger element + `post`. The first is at least `pre` elements before the trigger, if
@@ -439,8 +444,9 @@ if the bench gave up. OPEN: `tb_recorder.v` also makes DONE_ELSE_FILLING takes o
 as the answer when none has finished. The contract has no such kind; list these rows under `want_grant`.
 
 ### 10.5 Open points
-- `SETTLE_CLOCKS`: add up the registers of the front end before and after the low-pass; the front end exports the sum.
-- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: a check of `trig.idx` against the element stream at the front end's output.
+- `SETTLE_CLOCKS` is closed: the front end exports the sum (DROP above) and a bench row checks it.
+- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is built; a check of
+  `trig.idx` against the element stream at the front end's output is still open.
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.

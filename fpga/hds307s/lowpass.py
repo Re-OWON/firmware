@@ -18,6 +18,8 @@ from .eg4 import lut_ram, read_port, write_port
 # Longest distance first: the deepest delay lines then hold the narrowest values.
 DISTANCES = (8, 4, 2, 1)
 LATENCY = 2 * len(DISTANCES)        # one register per stage
+MAX_LENGTH = 1 << len(DISTANCES)    # longest boxcar: 2^k samples at k = 4 (k = 5..7 = 4)
+SETTLE_CLOCKS = 2 + LATENCY + 2 * MAX_LENGTH    # 2 setting registers, the stage registers, two boxcars (the header)
 RAM_DEPTH = 16                      # delay lines of 4 and 8 clocks: LUT RAM of its native depth
 
 
