@@ -375,7 +375,7 @@ mod tests {
         s.ch[1].pos = 0;
         s.trig_source = 0;
         s.trig_level_px = 12;
-        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(SerialValue::default(), o, true);
+        s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(SerialValue::default(), o);
         s
     }
 
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
         assert_eq!(serial_setup(uart & !2).trig_channel(), 0);
         // one home: the channel is the one the register writer puts in the source row
-        assert_eq!(crate::serial_rows::trigger_rows(i2c, SerialValue::default(), true).source_ch2, serial_setup(i2c).trig_channel() == 1);
+        assert_eq!(crate::serial_rows::trigger_rows(i2c, SerialValue::default()).source_ch2, serial_setup(i2c).trig_channel() == 1);
     }
 
     /// Every other trigger type keeps the Source item's channel, whatever the decode options say.

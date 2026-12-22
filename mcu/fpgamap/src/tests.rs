@@ -1219,8 +1219,8 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     // the fastest menu baud, LSB first, idle high) laid on a bit grid of the trigger's bit period T: one table cycle =
     // `bits` bit cells (P = bits x T DAC clocks, 8192 / bits table samples per cell). 'A loop' (replay.py, cosim_top.v
     // adc_loop) feeds the DAC back to both ADC inputs, so CH1 carries the frames. Trigger = Normal, CH1, serial type with
-    // the decode menu's UART rows: ser_uart = the fw's own start() path (v1 one-byte rows, serial_rows, on the v2
-    // engine: cfg2 stays 0); ser_uart2 = the engine v2 two-byte rows (serial_rows_for v2: N 20, seg 10, K 10) written in
+    // the decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows; the list leaves
+    // out the zero rows behind ser_cfg); ser_uart2 = the two-byte rows (serial_rows_for: N 20, seg 10, K 10) written in
     // place of the one-byte rows of the same start(). Hit lists: K4 DUAL, a PASS window over the whole record, one take
     // (it completes only on a trigger); the table holds near-miss frames before the matching one in every cycle. Miss
     // lists: the same setup on a table without the matching message: STATUS after >= 3 table cycles (no record done),
@@ -1281,7 +1281,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         v
     };
     let ser_setup = |tb: u8| {
-        let q = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(crate::serial_rows::SerialValue { id: 0xA7, ..Default::default() }, uart, false);
+        let q = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(crate::serial_rows::SerialValue { id: 0xA7, ..Default::default() }, uart);
         Setup { tb, depth: Depth::K4, sweep: Sweep::Normal, trig_qual: q, ..base }
     };
     // tb: the fastest one with >= 4 samples per bit cell whose pre-trigger part holds more than one table cycle (the
@@ -1307,18 +1307,18 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         let mut w = st.writes();
         let v1 = serial_rows(uart, 0xA7);
         assert_eq!((v1.period, v1.rising, v1.source_ch2), (t_bit, false, false));
+        let at = w.iter().position(|x| x.0 == crate::regs::addr::SER_PATTERN).expect("serial rows in start()");
+        assert_eq!((w[at + 9].0, w[at + 10].0), (crate::regs::addr::SER_CFG2, crate::regs::addr::TRIG_TYPE));
         if let Some(b2) = two {
-            // engine v2 rows in place of the one-byte rows (the type word follows them in TrigRegs::write)
-            let r = serial_rows_for(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None }, true).unwrap();
+            // the two-byte rows in place of the one-byte rows (the type word follows them in TrigRegs::write)
+            let r = serial_rows_for(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None });
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
-            let at = w.iter().position(|x| x.0 == crate::regs::addr::SER_PATTERN).expect("serial rows in start()");
-            assert_eq!(w[at..at + 4].iter().map(|x| x.0).collect::<Vec<_>>(), {
-                use crate::regs::addr::{SER_CFG, SER_MASK, SER_PATTERN, TRIG_TYPE};
-                [SER_PATTERN, SER_MASK, SER_CFG, TRIG_TYPE]
-            });
             let mut rv = Rec::default();
             crate::acq::write_serial(&mut rv, &r);
-            w.splice(at..at + 3, rv.writes());
+            w.splice(at..at + 10, rv.writes());
+        } else {
+            // the one-byte lists leave out the writes of pattern / mask [63:16] and cfg2: 0 = the reset value
+            assert!(w.drain(at + 3..at + 10).all(|x| x.1 == 0));
         }
         let mut win_w = Rec::default();
         Window { mode: Mode::Pass, win_start: 0, win_len: depth }.write(&mut win_w);

@@ -153,7 +153,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             band: get(S::TriggerBand),
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO,
-        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0, false), // the decode options, the image's engine v2 and the protocol's value meaning come with `choices_of`
+        }.with_serial(crate::acq::SerialValue { id: serial_value(values), ..crate::acq::SerialValue::default() }, 0), // the decode options and the protocol's value meaning come with `choices_of`
         xy: get(S::XyMode) == 1,                // Off, On
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {       // Sample, Peak, HiRes, ETS (= Sample on the bus, hold_ets.rs)
@@ -664,7 +664,7 @@ impl UserSettings {
                     _ => None,
                 },
             };
-            c.trig_qual = c.trig_qual.with_serial(v, self.decode, true);
+            c.trig_qual = c.trig_qual.with_serial(v, self.decode);
         }
         c.invert = [self.invert(0) == 1, self.invert(1) == 1];
         c.segments = self.seg_choice();
