@@ -28,6 +28,13 @@ pub struct ImageNote {
 pub const PANEL: Area = Area { x0: 60, x1: 259, y0: 70, y1: 150 };
 const LINE_H: i32 = 16;
 
+/// A map_rev word as "major.minor" ([15:8] major, [7:0] minor), e.g. 0x0100 -> "1.0".
+pub(crate) fn rev_text(rev: u16) -> Text24 {
+    let mut t = Text24::new();
+    let _ = write!(t, "{}.{}", rev >> 8, rev & 0xFF);
+    t
+}
+
 /// Title and the three body lines.
 pub fn lines(n: &ImageNote) -> [Text24; 4] {
     let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
@@ -35,9 +42,9 @@ pub fn lines(n: &ImageNote) -> [Text24; 4] {
     let _ = if n.missing {
         write!(out[1], "Read  none (49={:04X})", n.ready)
     } else {
-        write!(out[1], "Read  {:04X} r{}", n.id, u32::from(n.map_rev))
+        write!(out[1], "Read  {:04X} {}", n.id, rev_text(n.map_rev).as_str())
     };
-    let _ = write!(out[2], "Needs {:04X} r{}", n.expect.0, u32::from(n.expect.1));
+    let _ = write!(out[2], "Needs {:04X} {}", n.expect.0, rev_text(n.expect.1).as_str());
     let _ = out[3].write_str("Scope off, console on");
     out
 }
@@ -63,16 +70,16 @@ mod tests {
     extern crate std;
     use super::*;
 
-    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C3, 6) };
+    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0100) };
 
     #[test]
     fn lines_name_the_state_the_read_and_the_expected_image() {
         let shown = |n: &ImageNote| lines(n).iter().map(|t| std::string::String::from(t.as_str())).collect::<std::vec::Vec<_>>();
-        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 r0", "Needs 53C3 r6", "Scope off, console on"]);
-        let rev = ImageNote { id: 0x53C3, map_rev: 5, ..MISMATCH };
-        assert_eq!(shown(&rev)[1], "Read  53C3 r5");
+        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 0.0", "Needs 53C4 1.0", "Scope off, console on"]);
+        let rev = ImageNote { id: 0x53C4, map_rev: 0x0003, ..MISMATCH };
+        assert_eq!(shown(&rev)[1], "Read  53C4 0.3");
         let dead = ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, ..MISMATCH };
-        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C3 r6"]);
+        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 1.0"]);
     }
 
     #[test]
