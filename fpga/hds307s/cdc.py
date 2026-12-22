@@ -13,6 +13,11 @@ def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=
     receiver writes that copy word and toggles ack. One full refresh = len(words) round trips (two 2-flop synchronizers
     each, ~0.5 us at the 6.49 MHz lcd clock); a change is visible within one refresh, the words of one setting up to one
     refresh apart.
+    Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
+    sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
+    periods later than req arrives at its first flip-flop: 16 ns for dac (125 MHz), 308 ns for lcd (6.49 MHz). The same
+    bound holds for the data latched beside an event_to. verify/chip/cross_bound.py checks it on the routed design,
+    without the credit for the delay of req.
     start: a core pulse; the sender then makes one pass over the words per pulse and rests until the next one, so the
     copy changes only during a pass (compose.py: once per frame in vertical blank). The next pulse comes after the pass.
     change_pulse: also return a `domain` pulse, high the clock after a write that changed its word (the copy holds the
