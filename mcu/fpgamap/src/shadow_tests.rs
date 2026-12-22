@@ -1,5 +1,5 @@
 //! Host tests of the shadow step machine on a FIFO model (Bus + Burst): one full run (display spans,
-//! measure, 8K FFT) equals the direct results (spans::display_lane on the record, meas_stream Levels / Timing over the
+//! measure, 8K FFT) equals the direct results (spans::display_lanes on the record, meas_stream Levels / Timing over the
 //! whole measure record in one call, fft_mcu::Run loaded with the whole FFT read), and a failed burst ends the run.
 //! Every test has its own arena, ShadowBufs and read-out arbiter (no shared state, no lock).
 
@@ -9,45 +9,78 @@ use crate::spans::EMPTY;
 use std::boxed::Box;
 use std::vec::Vec;
 
-/// Records of both lanes in pop order (window independent: every take of a run pops the same record from its start).
-/// Lane signal: a sine of period 97 pops, +-60 codes, plus a deterministic +-5 jitter; the high byte = the next code
-/// (both bytes of a pop differ, so a path reading the wrong byte would not match).
-fn record(lane: usize) -> Vec<u16> {
+/// The samples of a channel: a sine of period 97, +-60 codes, plus a deterministic +-5 jitter, so that neighbours and
+/// channels differ.
+fn record(lane: usize) -> Vec<i8> {
     let code = |k: usize| -> i8 {
         let ph = 2.0 * core::f64::consts::PI * k as f64 / 97.0 + lane as f64;
         ((60.0 * libm::sin(ph)) as i32 + ((k * 7919 + lane * 13) % 11) as i32 - 5) as i8
     };
-    (0..65536).map(|k| (code(k) as u8 as u16) | ((code(k + 1) as u8 as u16) << 8)).collect()
+    (0..65536).map(code).collect()
 }
 
-/// FIFO model of the FPGA bus: the shared take model (fpga-model Take) holding both lane records.
-/// - STATUS reads DONE_ANY, and TAKE_READY on the claimed record: a CMD_TAKE claims at once (the record is held;
-///   window::ready polls TAKE_READY).
-/// - CMD_TAKE / CMD_REWINDOW restart both lanes' pop streams at index 0 (take.rs Step::Take doc: CMD_TAKE, or
-///   CMD_REWINDOW for every read after the run's first; each read pops its lane stream from index 0, Step::Pop
-///   `first`); a pop without the READY claim fails the test.
-/// - a FIFO_A / FIFO_B read pops one element (Bus: spans::display_lane), a burst (regs::Burst on RegFile<Take>) pops
-///   `buf.len()` of them through the register file into `buf` and then runs `during` (fw Dma::read_while: fill the
-///   buffer, `during` overlapping, end awaited); `fail_after` = a burst after that many fails at its start.
-/// - every other read row reads 0 (capture_run_means' TRIG_MEAN etc.; run_mean is not compared).
+/// The bus of a stopped scope: the model of the read-out (fpga_model::Take, docs/47 section 7) holds one record.
 type Model = fpga_model::RegFile<fpga_model::Take>;
 
-fn model() -> Model {
-    fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY))
+/// Ring position of the first sample of a record.
+const START: usize = 1000;
+
+/// A whole DUAL record of the setup `s`: sample k of the record = `ch[..][k]`, the trigger at its place. A roll record has
+/// no trigger and is the one in flight.
+fn take_of(s: &Setup, ch: [&[i8]; 2]) -> fpga_model::Take {
+    let acq = s.acq();
+    let (n, regs) = (acq.depth.samples() as usize, acq.regs());
+    assert!(!regs.single() && !acq.peak_active(), "a DUAL record");
+    let roll = acq.roll(s.sweep, s.xy);
+    let trigger = (!roll).then_some((acq.trig_sample() as usize, 0));
+    let record = fpga_model::Record::new(fpga_model::Fmt::Dual, regs.ring_log2(), START, [&ch[0][..n], &ch[1][..n]], trigger);
+    let mut take = fpga_model::Take::held(vec![record.clone()], regs::status::STOPPED | regs::status::DONE_ANY);
+    take.live = roll.then_some(record);
+    take
+}
+
+fn model_of(s: &Setup, ch: [&[i8]; 2]) -> Model {
+    let mut m = fpga_model::RegFile::with(take_of(s, ch));
+    regs::Bus::set(&mut m, crate::regs::ROLL, s.acq().roll(s.sweep, s.xy) as u16);
+    m
+}
+
+fn model(s: &Setup) -> Model {
+    model_of(s, [&record(0), &record(1)])
+}
+
+/// The first `n` samples of a channel of the model's record as pops of one lane (the code in the low byte), read
+/// from the ring's bytes (docs/47 section 2.1, DUAL).
+fn lane_pops(m: &Model, ch: usize, n: usize) -> Vec<u16> {
+    let bytes = &m.records[0].bytes;
+    (0..n).map(|k| bytes[(2 * (START + k) + ch) % bytes.len()] as u16).collect()
 }
 
 /// A model whose first burst fails.
-fn failing_model() -> Model {
-    let mut m = model();
+fn failing_model(s: &Setup) -> Model {
+    let mut m = model(s);
     m.fail_after = Some(0);
     m
 }
 
-/// A model with the record claimed (a direct read of a lane from its start).
-fn claimed_model() -> Model {
-    let mut m = model();
+/// The bus with the window `win` of the record taken and ready, and the written part.
+fn taken(mut m: Model, s: &Setup, win: &Window) -> (Model, crate::take::Partial) {
+    let (acq, roll) = (s.acq(), s.acq().roll(s.sweep, s.xy));
+    crate::window::write(&mut m, &crate::window::take_window(win), s.place());
     regs::Bus::strobe(&mut m, crate::regs::CMD_TAKE);
-    m
+    assert!(crate::window::ready(&mut m));
+    let part = crate::take::read_part(&mut m, &acq, roll);
+    (m, part)
+}
+
+/// Both lanes of the display window of `s`, read directly (spans::display_lanes; its columns: tests/display_reads.rs).
+fn direct_lanes(m: Model, s: &Setup) -> [[Span; SPAN_COLS]; 2] {
+    let win = crate::start::display_window(s, &REC);
+    let (mut m, part) = taken(m, s, &win);
+    let (mut out, r) = ([[EMPTY; SPAN_COLS]; 2], Render::default());
+    let count = crate::window::take_pops(&win);
+    crate::spans::display_lanes(&mut m, false, [true; 2], &mut out, r.y, r.vectors, &win, &s.acq(), part, count, &mut Default::default(), None);
+    out
 }
 
 /// The model has no cycle counter: the measure split counters read 0.
@@ -58,7 +91,7 @@ fn no_cycles() -> u32 {
 fn setup() -> Setup {
     let s = Setup { depth: Depth::S8K, ..Setup::default() };
     let acq = s.acq();
-    // the model has no TAKE_LEN / TAKE_SHORT: a roll or deep record would read them (Shadow::poll WaitReady)
+    // a whole record: no written part to read
     assert!(!acq.roll(s.sweep, s.xy) && !acq.deep());
     s
 }
@@ -107,7 +140,7 @@ fn bufs_init_matches_new() {
 fn compare_extents_in_arena() {
     let s = setup();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    let mut m = model();
+    let mut m = model(&s);
     // free arena (no run yet): both lent; the extents are that generation's
     let mark = Span { top: 9, bottom: -9 };
     {
@@ -159,7 +192,7 @@ fn run(sh: &mut Shadow, m: &mut Model, s: &Setup) -> usize {
 fn full_run_equals_direct() {
     let s = setup();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    let mut m = model();
+    let mut m = model(&s);
     let carries = sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), false, false, REC, crate::readout::Holder::Shadow, None);
     assert_eq!(carries, Ok(true));
     run(&mut sh, &mut m, &s);
@@ -167,24 +200,19 @@ fn full_run_equals_direct() {
     // measure and FFT popped by bursts, the display by register reads
     assert!(m.burst_pops >= FftSize::K8.n() as usize && (m.pops as usize - m.burst_pops) > 0, "{} {}", m.burst_pops, (m.pops as usize - m.burst_pops));
 
-    // spans: display_lane straight on the record (fresh model = pops from index 0)
+    // spans: the same window read directly
     let win = crate::start::display_window(&s, &REC);
-    let count = win.interp_source().map_or(win.win_len, |(w, _)| w.win_len);
-    let r = Render::default();
     let acq = s.acq();
-    for (ch, fifo) in [(0, crate::regs::FIFO_A), (1, crate::regs::FIFO_B)] {
-        let mut direct = [EMPTY; SPAN_COLS];
-        let mut model = claimed_model();
-        let part = crate::take::read_part(&mut model, &acq, false);
-        crate::spans::display_lane(&mut model, fifo, &mut direct, r.y[ch], r.vectors, &win, &acq, part, count);
-        assert!(direct.iter().any(|sp| !sp.is_empty()), "lane {ch}: empty direct spans");
-        assert_eq!(sh.spans()[ch], direct, "spans lane {ch}");
+    let direct = direct_lanes(model(&s), &s);
+    for ch in 0..2 {
+        assert!(direct[ch].iter().any(|sp| !sp.is_empty()), "lane {ch}: empty direct spans");
+        assert_eq!(sh.spans()[ch], direct[ch], "spans lane {ch}");
     }
 
     // The 8K run measured the due lane 0 only; the next run (same ms, lane 0 now fresh) measures lane 1
     // and carries lane 0's values: both lanes' results stand
     assert!(sh.meas(0).levels.is_some() && sh.meas(1).levels.is_none() && sh.meas(1).timing.is_none());
-    let mut m = model();
+    let mut m = model(&s);
     assert_eq!(sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), false, false, REC, crate::readout::Holder::Shadow, None),
                Ok(true));
     run(&mut sh, &mut m, &s);
@@ -196,7 +224,7 @@ fn full_run_equals_direct() {
         Plan::new(cfg).unwrap().measure_pops() as usize
     };
     for ch in 0..2 {
-        let pops = &m.lanes[ch][..n];
+        let pops = &lane_pops(&m, ch, n)[..];
         let mut lv = Levels::default();
         lv.add(pops);
         let levels = lv.finish();
@@ -212,7 +240,7 @@ fn full_run_equals_direct() {
     // 8K FFT: one read of 8192 pops of CH1 loaded at once, then every compute step
     let mut direct = fft_mcu::Run::view(FftSize::K8, fft::Window::Hann, fft_mcu::Fold::default(), true);
     let a = arena();
-    direct.load(0, 0, &m.lanes[0][..FftSize::K8.n() as usize], a);
+    direct.load(0, 0, &lane_pops(&m, 0, FftSize::K8.n() as usize), a);
     for step in 0..FFT_COMPUTE_STEPS {
         direct.compute(0, step, a);
     }
@@ -230,7 +258,7 @@ fn full_run_equals_direct() {
 fn latest_fft_summary_survives_a_running_loop_run() {
     let s = setup();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    let mut m = model();
+    let mut m = model(&s);
     let start = |sh: &mut Shadow, m: &mut Model, fft| sh.start(m, Some(&s), true, 0, fft, false, false, REC, crate::readout::Holder::Shadow, None);
     assert_eq!(start(&mut sh, &mut m, Some((FFT8K, fft::Window::Hann, false))), Ok(true));
     assert!(sh.latest_fft(Some(&s), REC).is_none(), "no summary before the first Done");
@@ -240,7 +268,7 @@ fn latest_fft_summary_survives_a_running_loop_run() {
     sh.fft_with(|f| assert_eq!((done.peak_bin, done.peak_code), (f.unwrap().spectrum.peak_bin, f.unwrap().spectrum.peak_code)));
 
     // the next loop run is Running: the page source is gone, the summary stays
-    let mut m = model();
+    let mut m = model(&s);
     assert_eq!(start(&mut sh, &mut m, Some((FFT8K, fft::Window::Hann, false))), Ok(true));
     assert_eq!(sh.outcome, Outcome::Running);
     assert!(sh.current(Some(&s), REC).is_none(), "the run-bound result is gone while Running");
@@ -264,7 +292,7 @@ fn latest_fft_summary_survives_a_running_loop_run() {
 fn burst_error_fails_the_run() {
     let s = setup();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-    let mut m = failing_model();
+    let mut m = failing_model(&s);
     assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None), Ok(false));
     run(&mut sh, &mut m, &s);
     assert_eq!(sh.outcome, Outcome::Failed("measure DMA pop error"));
@@ -283,7 +311,7 @@ fn fresh() -> (Shadow<'static>, &'static ReadOut) {
 fn done_releases_the_shadow_claim() {
     let s = setup();
     let (mut sh, ro) = fresh();
-    let mut m = model();
+    let mut m = model(&s);
     assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, Holder::Shadow, None), Ok(false));
     assert!(ro.is_held(Holder::Shadow), "the run holds from start");
     run(&mut sh, &mut m, &s);
@@ -299,25 +327,25 @@ fn abort_and_failed_poll_release_the_claims() {
     for who in [Holder::Shadow, Holder::ShadowLoop] {
         // abort after some polls
         let (mut sh, ro) = fresh();
-        let mut m = model();
+        let mut m = model(&s);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, who, None), Ok(false));
         for _ in 0..3 {
             sh.poll(&mut m, Some(&s), 0, REC, &mut ());
         }
         assert!(sh.active() && ro.is_held(who), "mid-run");
-        sh.abort(&mut m, Some(&s));
+        sh.abort(&mut m);
         assert!(!sh.active());
         assert!(!ro.is_held(Holder::Shadow) && !ro.is_held(Holder::ShadowLoop), "abort {who:?}");
         // a failed poll: the burst error
         let (mut sh, ro) = fresh();
-        let mut m = failing_model();
+        let mut m = failing_model(&s);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, who, None), Ok(false));
         run(&mut sh, &mut m, &s);
         assert_eq!(sh.outcome, Outcome::Failed("measure DMA pop error"));
         assert!(!ro.is_held(Holder::Shadow) && !ro.is_held(Holder::ShadowLoop), "burst error {who:?}");
         // a failed poll: the record changed under the run
         let (mut sh, ro) = fresh();
-        let mut m = model();
+        let mut m = model(&s);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, who, None), Ok(false));
         let other = RecordView { stopped: true, gen: REC.gen + 1 };
         let mut passes = 0;
@@ -337,7 +365,7 @@ fn start_is_busy_while_screen_or_csv_holds() {
     let s = setup();
     for holder in [Holder::Screen, Holder::Csv] {
         let (mut sh, ro) = fresh();
-        let mut m = model();
+        let mut m = model(&s);
         let _held = ro.claim(holder).unwrap();
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, Holder::Shadow, None), Err("read-out busy"), "{holder:?}");
         assert_eq!(m.writes_to(crate::regs::addr::CMD_TAKE), 0, "no CMD_TAKE under {holder:?}");
@@ -359,7 +387,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
     let want = |cfg: &fft::Fft| {
         let mut r = fft_mcu::Run::view(FftSize::K8, cfg.window, fft_mcu::Fold { start: 0, zoom: cfg.zoom }, true);
         let a = arena();
-        r.load(0, 0, &model().lanes[0][..FftSize::K8.n() as usize], a);
+        r.load(0, 0, &lane_pops(&model(&s), 0, FftSize::K8.n() as usize), a);
         for step in 0..FFT_COMPUTE_STEPS {
             r.compute(0, step, a);
         }
@@ -387,7 +415,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
             } else if i == 6 {
                 break;
             }
-            let mut m = model();
+            let mut m = model(&s);
             let may_keep = i % 3 != 0;
             sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), may_keep, true, REC, Holder::Shadow, None)
                 .expect("start");
@@ -421,7 +449,7 @@ fn fft_view_change_reaches_the_drawn_lane() {
 
 /// The Math trace on lane 1 from the FIFO model. The same sine on both
 /// lanes (+-40 codes, no jitter: A+B stays inside the screen rows) gives A-B = the zero row in all 300 columns and
-/// A+B = 2x the CH1 span +- 1 row; CH1's lane equals the direct display_lane read (the paired read leaves it as is).
+/// A+B = 2x the CH1 span +- 1 row; CH1's lane equals the direct read of the lane (the paired read leaves it as is).
 /// A PASS display window (every sample one point) is the base case; a ZIP window's (max, min) pairs combine as
 /// interval bounds, so there A-B of the same sine = the band [min - max, max - min] about the zero
 /// row (`math_trace_zip_bounds`).
@@ -465,27 +493,15 @@ fn lane1_owner(sh: &Shadow) -> crate::chan_math::LaneOwner {
     }
 }
 
-/// The (A-B, A+B, CH1) lanes of runs of `s` on the same sine in both FIFO lanes; asserts the CH1 lane of both math runs
-/// = the direct display_lane read, all columns drawn, and the owner enum (Math while set, CH2 after Off).
+/// The (A-B, A+B, CH1) lanes of runs of `s` on the same sine in both channels; asserts the CH1 lane of both math runs
+/// = the direct read of the lane, all columns drawn, and the owner enum (Math while set, CH2 after Off).
 fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_COLS]) {
-    let sine: Vec<u16> = (0..65536)
-        .map(|k| {
-            let c = (40.0 * libm::sin(2.0 * core::f64::consts::PI * k as f64 / 97.0)) as i32 as i8;
-            c as u8 as u16
-        })
-        .collect();
-    let held = || fpga_model::RegFile::with(fpga_model::Take::held([sine.clone(), sine.clone()], regs::status::DONE_ANY));
+    let sine: Vec<i8> = (0..65536).map(|k| (40.0 * libm::sin(2.0 * core::f64::consts::PI * k as f64 / 97.0)) as i32 as i8).collect();
     let s = *s;
+    let held = || model_of(&s, [&sine, &sine]);
     let acq = s.acq();
     assert_eq!(acq.ch_on, [true, true], "both lanes on (chan_math::ch_on_with_math)");
-    let win = crate::start::display_window(&s, &REC);
-    let count = win.interp_source().map_or(win.win_len, |(w, _)| w.win_len);
-    let r = Render::default();
-    let mut ch1 = [EMPTY; SPAN_COLS];
-    let mut direct = held();
-    regs::Bus::strobe(&mut direct, crate::regs::CMD_TAKE);
-    let part = crate::take::read_part(&mut direct, &acq, false);
-    crate::spans::display_lane(&mut direct, crate::regs::FIFO_A, &mut ch1, r.y[0], r.vectors, &win, &acq, part, count);
+    let ch1 = direct_lanes(held(), &s)[0];
     assert!(ch1.iter().all(|sp| !sp.is_empty()), "CH1 drawn in all columns");
     let lanes = |op: u8| {
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
@@ -509,7 +525,7 @@ fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_C
     (sub[1], add[1], ch1)
 }
 
-/// The A+B run draws CH1 on lane 0, CH2 on lane 1 (= its direct display_lane read) and the Math trace on lane 2; the
+/// The A+B run draws CH1 on lane 0, CH2 on lane 1 (= its direct read) and the Math trace on lane 2; the
 /// upload writes all three lanes (S 3 = the Math trace).
 #[test]
 fn math_on_lane_2_keeps_ch2() {
@@ -518,19 +534,9 @@ fn math_on_lane_2_keeps_ch2() {
         .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
         .expect("a PASS timebase");
     let (_, add, ch1) = math_lanes(&s);
-    let sine: Vec<u16> = (0..65536)
-        .map(|k| ((40.0 * libm::sin(2.0 * core::f64::consts::PI * k as f64 / 97.0)) as i32 as i8) as u8 as u16)
-        .collect();
-    let held = || fpga_model::RegFile::with(fpga_model::Take::held([sine.clone(), sine.clone()], regs::status::DONE_ANY));
-    let acq = s.acq();
-    let win = crate::start::display_window(&s, &REC);
-    let count = win.interp_source().map_or(win.win_len, |(w, _)| w.win_len);
-    let r = Render::default();
-    let mut ch2 = [EMPTY; SPAN_COLS];
-    let mut direct = held();
-    regs::Bus::strobe(&mut direct, crate::regs::CMD_TAKE);
-    let part = crate::take::read_part(&mut direct, &acq, false);
-    crate::spans::display_lane(&mut direct, crate::regs::FIFO_B, &mut ch2, r.y[1], r.vectors, &win, &acq, part, count);
+    let sine: Vec<i8> = (0..65536).map(|k| (40.0 * libm::sin(2.0 * core::f64::consts::PI * k as f64 / 97.0)) as i32 as i8).collect();
+    let held = || model_of(&s, [&sine, &sine]);
+    let ch2 = direct_lanes(held(), &s)[1];
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
     let mut m = held();
     sh.set_math(1, [1, 1], false);
@@ -561,7 +567,7 @@ fn trend_on_lane_2_keeps_ch2() {
     let mut want = [EMPTY; SPAN_COLS];
     sh.hold().draw_trend(&mut want);
     assert_eq!(want.iter().filter(|s| !s.is_empty()).count(), 40);
-    let mut m = model();
+    let mut m = model(&s);
     sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
     run(&mut sh, &mut m, &s);
     assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
@@ -586,15 +592,15 @@ fn math_source_fft_and_measure() {
     let acq = s.acq();
     assert_eq!(acq.ch_on, [true, true]);
     let n = FftSize::K8.n() as usize;
-    let lane = |c: usize| -> Vec<u16> {
+    let lane = |c: usize| -> Vec<i8> {
         (0..65536)
             .map(|k| {
                 let v = s.ch[c].pos as f64 + A * libm::sin(2.0 * core::f64::consts::PI * (CYCLES * k) as f64 / n as f64);
-                libm::round(v) as i32 as i8 as u8 as u16
+                libm::round(v) as i32 as i8
             })
             .collect()
     };
-    let held = || fpga_model::RegFile::with(fpga_model::Take::held([lane(0), lane(1)], regs::status::DONE_ANY));
+    let held = || model_of(&s, [&lane(0), &lane(1)]);
     let mut m = held();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
     sh.set_math(3, [1, 1], true); // AxB, Measure Source Math
@@ -634,7 +640,7 @@ fn math_source_fft_and_measure() {
 fn hold_mode_reaches_the_finished_frame() {
     let s = setup();
     let once = |sh: &mut Shadow, rec: RecordView| {
-        let mut m = model();
+        let mut m = model(&s);
         sh.start(&mut m, Some(&s), true, 0, None, false, false, rec, crate::readout::Holder::Shadow, None).unwrap();
         while sh.active() {
             sh.poll(&mut m, Some(&s), 0, rec, &mut ());
@@ -661,18 +667,18 @@ fn hold_mode_reaches_the_finished_frame() {
 fn small_n_view_matches_the_8k_take() {
     const CYCLES: usize = 256;
     let s = setup();
-    let lane = |c: usize| -> Vec<u16> {
+    let lane = |c: usize| -> Vec<i8> {
         (0..65536)
             .map(|k| {
                 let v = s.ch[c].pos as f64 + 40.0 * libm::sin(2.0 * core::f64::consts::PI * (CYCLES * k) as f64 / 8192.0);
-                libm::round(v) as i32 as i8 as u8 as u16
+                libm::round(v) as i32 as i8
             })
             .collect()
     };
     let mut level = None;
     for shift in 0u8..=3 {
         let view = fft::Fft { on: true, size: fft::Size::from_code(shift).unwrap(), ..fft::Fft::DEFAULT };
-        let mut m = fpga_model::RegFile::with(fpga_model::Take::held([lane(0), lane(1)], regs::status::DONE_ANY));
+        let mut m = model_of(&s, [&lane(0), &lane(1)]);
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
         sh.set_fft_view(&view);
         let take = fft::view_take(Some(view), [true, true]).unwrap();
@@ -696,7 +702,7 @@ fn leaving_ch1_ch2_returns_lane_0_to_the_time_trace_and_hold_feeds_again() {
     let s = setup();
     let live = RecordView { stopped: false, gen: 7 };
     let run = |sh: &mut Shadow, take: Option<(FftTake, fft::Window, bool)>| {
-        let mut m = model();
+        let mut m = model(&s);
         sh.start(&mut m, Some(&s), true, 0, take, false, false, live, Holder::Shadow, None).unwrap();
         while sh.active() {
             sh.poll(&mut m, Some(&s), 0, live, &mut ());
@@ -748,17 +754,17 @@ fn fft_pace_truth_table() {
 /// so a spectrum or a Timing from the wrong run's codes does not match).
 fn overlap_record(m: &mut Model, k: usize) {
     let base = record(0);
-    let v: Vec<u16> = (0..base.len()).map(|n| base[n * (k + 1) % base.len()]).collect();
-    m.lanes[0].copy_from_slice(&v);
+    let v: Vec<i8> = (0..base.len()).map(|n| base[n * (k + 1) % base.len()]).collect();
+    m.records = take_of(&setup(), [&v, &record(1)]).records;
 }
 
 /// The 8K Hann spectrum of `overlap_record` k, computed directly in an own arena.
 fn overlap_direct(k: usize) -> Spectrum {
-    let mut m = model();
+    let mut m = model(&setup());
     overlap_record(&mut m, k);
     let mut direct = fft_mcu::Run::view(FftSize::K8, fft::Window::Hann, fft_mcu::Fold::default(), true);
     let a = arena();
-    direct.load(0, 0, &m.lanes[0][..FftSize::K8.n() as usize], a);
+    direct.load(0, 0, &lane_pops(&m, 0, FftSize::K8.n() as usize), a);
     for step in 0..FFT_COMPUTE_STEPS {
         direct.compute(0, step, a);
     }
@@ -812,7 +818,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
         let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);
         for k in 0..RUNS {
             let rec = RecordView { stopped: true, gen: k as u32 };
-            let mut m = model();
+            let mut m = model(&s);
             overlap_record(&mut m, k);
             // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
             let pending = sh.compute_pending();
@@ -827,7 +833,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
             }
             assert!(matches!(sh.outcome, Outcome::Spans { .. }), "every {every} run {k}: {:?}", sh.outcome);
             // the Timing of this run's own codes
-            let pops = &m.lanes[0][..n];
+            let pops = &lane_pops(&m, 0, n)[..];
             let mut lv = Levels::default();
             lv.add(pops);
             let mut t = Timing::with_pairs(Levels2::of(lv.finish().as_ref().unwrap()).unwrap(), acq.peak_active());
@@ -860,7 +866,7 @@ fn overlap_abort_keeps_the_pending_fft() {
     let take = Some((FFT8K, fft::Window::Hann, false));
     for own_pops in [false, true] {
         let (mut sh, _ro) = fresh();
-        let mut m = model();
+        let mut m = model(&s);
         for k in 0..3 {
             overlap_record(&mut m, k);
             let rec = RecordView { stopped: true, gen: k as u32 };
@@ -874,7 +880,7 @@ fn overlap_abort_keeps_the_pending_fft() {
                 while own_pops && (sh.fft_pop_waits() || passes == 0) {
                     passes += !overlap_pass(&mut sh, &mut m, &s, rec, false) as usize;
                 }
-                sh.abort(&mut m, Some(&s));
+                sh.abort(&mut m);
                 assert_eq!(sh.compute_pending(), !own_pops, "own pops {own_pops}");
             }
             while sh.active() {
@@ -1004,7 +1010,7 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
         let mut passes = 0usize;
         for k in 0..RUNS {
             let rec = RecordView { stopped: true, gen: k as u32 };
-            let mut io = LateReady { m: model(), late: false };
+            let mut io = LateReady { m: model(&s), late: false };
             overlap_record(&mut io.m, k);
             // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
             assert_eq!(sh.compute_pending(), k >= 2, "every {every} run {k}: the run before left its compute pending");
@@ -1024,7 +1030,7 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
             // (FIFO read 1); the other lane carries its published value (run 0: none)
             let (due, other) = (k % 2, 1 - k % 2);
             let what = ["CH1 Timing (replay)", "CH2 Timing (FIFO read 1)"][due];
-            assert_eq!(sh.meas(due).timing, Some(direct_timing(&io.m.lanes[due][..n], acq.peak_active())), "every {every} run {k}: {what}");
+            assert_eq!(sh.meas(due).timing, Some(direct_timing(&lane_pops(&io.m, due, n), acq.peak_active())), "every {every} run {k}: {what}");
             assert_eq!(sh.meas(other).timing.is_some(), k >= 1, "every {every} run {k}: the other lane carries");
             // shown at this Done: the run before's result (run 0: its own; run 1: run 0's, kept)
             let shown = k.saturating_sub(1);
@@ -1061,7 +1067,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
         let (mut sh, _ro) = fresh();
         for k in 0..4 {
             let rec = RecordView { stopped: true, gen: k as u32 };
-            let mut io = LateReady { m: model(), late: false };
+            let mut io = LateReady { m: model(&s), late: false };
             overlap_record(&mut io.m, k);
             assert_eq!(sh.start(&mut io, Some(&s), true, 1000 * k as u32, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
             // The lanes take turns (run 2: CH1 due = the FFT lane, replay behind the FFT pops, no measure-1
@@ -1073,10 +1079,10 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
                 }
                 assert!(sh.compute_pending() && sh.carries_next());
                 if abort {
-                    sh.abort(&mut io, Some(&s));
+                    sh.abort(&mut io);
                     assert!(!sh.active());
                 } else {
-                    // another record generation: `poll` fails the run ("record changed"), then Release / Restore / Done
+                    // another record generation: `poll` fails the run ("record changed"), then Release / Done
                     let other = RecordView { stopped: true, gen: 99 };
                     while sh.active() {
                         let ran = late_pass(&mut sh, &mut io, &s, other, true);
@@ -1109,7 +1115,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
     assert!(!s.acq().roll(s.sweep, s.xy) && !s.acq().deep());
     let k16 = Some((FftTake { size: FftSize::K16, source: take::FftSource::Ch1 }, fft::Window::Hann, false));
     let run16 = |sh: &mut Shadow, pending: bool| {
-        let mut m = model();
+        let mut m = model(&s);
         assert_eq!(sh.compute_pending(), pending);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, k16, false, true, REC, Holder::ShadowLoop, None), Ok(true));
         assert!(!sh.compute_pending(), "the pending 8K FFT is dropped");
@@ -1124,7 +1130,7 @@ fn overlap_16k_run_drops_the_pending_8k() {
     let want = run16(&mut fresh_sh, false);
     let (mut sh, _ro) = fresh();
     for k in 0..2 {
-        let mut m = model();
+        let mut m = model(&s);
         overlap_record(&mut m, k);
         sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), false, true, REC, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
@@ -1151,7 +1157,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
         // the inline path: a fresh shadow, defer off, one run on record k
         let inline: Vec<Spectrum> = (0..RUNS).map(|k| {
             let (mut sh, _ro) = fresh();
-            let mut m = model();
+            let mut m = model(&s);
             overlap_record(&mut m, k);
             let rec = RecordView { stopped: true, gen: k as u32 };
             assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, false, rec, Holder::ShadowLoop, None), Ok(true));
@@ -1166,7 +1172,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
         let (mut waits, mut takes_over_pending) = (0usize, 0usize);
         for k in 0..RUNS {
             let rec = RecordView { stopped: true, gen: k as u32 };
-            let mut m = model();
+            let mut m = model(&s);
             overlap_record(&mut m, k);
             let pending = sh.compute_pending();
             assert_eq!(pending, k >= 2, "{window:?} run {k}: the run before left its read-1 compute pending");
@@ -1224,7 +1230,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         sh.set_fft_view(&fft::Fft::DEFAULT);
         for k in 0..3usize {
             let rec = RecordView { stopped: true, gen: k as u32 };
-            let mut m = model();
+            let mut m = model(&s);
             overlap_record(&mut m, k);
             assert_eq!(sh.compute_pending(), k >= 2, "{size:?} run {k}: the run before left its compute pending");
             assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, true, rec, Holder::ShadowLoop, None), Ok(true), "{size:?} run {k}");
@@ -1245,7 +1251,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         // the view back on restarts the traces again (`on` is a restarts key): the next run is unkeepable
         sh.set_fft_view(&fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT });
         let rec = RecordView { stopped: true, gen: 3 };
-        let mut m = model();
+        let mut m = model(&s);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
         assert_eq!(sh.run.as_ref().map(|r| r.deferred), Some(false), "{size:?}: the view switch-on run computes inline");
     }
@@ -1277,18 +1283,17 @@ impl DecodeSink for DecodeSpy {
 }
 
 ///  (replaces decode_take `pairs_stay_paired_across_chunk_edges`): a run's two-lane decode read feeds
-/// pair k = (A[first + k], B[first + k]) across three Pop step edges (3 x 512 + 200 samples), pops = len x 2; a one-lane
-/// read feeds its lane's samples, pops = len; begin / end once per read, Pop steps tagged DECODE_TAG.
+/// pair k = (A[first + k], B[first + k]) across three Pop step edges (3 x 512 + 200 samples); a one-lane read feeds its
+/// lane's samples; one FIFO word holds both channels, so each pops len words; begin / end once per read, Pop steps tagged DECODE_TAG.
 #[test]
 fn decode_read_pairs_stay_paired_across_step_edges() {
     let mut s = setup();
     (s.ch[0].on, s.ch[1].on) = (true, true);
     let (first, len) = (300u32, 3 * take::TIMING_CHUNK_POPS as u32 + 200);
-    let (a, b) = (record(0), record(1));
+    let [a, b] = [0, 1].map(|l| record(l).iter().map(|&c| c as u8 as u16).collect::<Vec<_>>());
     for lane in [take::DECODE_PAIRS, 0, 1] {
         let (mut sh, _ro) = fresh();
-        let mut m = model();
-        m.from_window = true;
+        let mut m = model(&s);
         let d = take::DecodeTake { first, len, lane, live: false };
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, Holder::Shadow, Some(d)), Ok(false));
         let mut spy = DecodeSpy::default();
@@ -1310,7 +1315,7 @@ fn decode_read_pairs_stay_paired_across_step_edges() {
         assert_eq!(tagged, len.div_ceil(take::TIMING_CHUNK_POPS as u32), "lane {lane}");
         let at = |k: usize| first as usize + k;
         if lane == take::DECODE_PAIRS {
-            assert_eq!(decode_pops, 2 * len);
+            assert_eq!(decode_pops, len);
             assert!(spy.ones.is_empty());
             assert_eq!(spy.pairs.len(), len as usize);
             for (k, p) in spy.pairs.iter().enumerate() {
@@ -1333,7 +1338,7 @@ fn fft_run_carries_no_decode_read() {
     let d = take::DecodeTake { first: 0, len: 2000, lane: 0, live: true };
     for (fft, decodes) in [(Some((FFT8K, fft::Window::Hann, false)), false), (None, true)] {
         let (mut sh, _ro) = fresh();
-        let mut m = model();
+        let mut m = model(&s);
         let carries = sh.start(&mut m, Some(&s), true, 0, fft, false, false, REC, Holder::Shadow, Some(d));
         assert_eq!(carries, Ok(fft.is_some()));
         let mut spy = DecodeSpy::default();
@@ -1366,14 +1371,15 @@ fn held_decode_rides_on_the_loop_runs() {
     let o = DecodeItem::Baud.put(DecodeItem::OnOff.put(decode_menu::DEFAULT, 1), code);
     let spb = (rate / BAUDS[code as usize]) as usize;
     let pat = &scope_core::decode_patterns::PATTERNS[0];
-    let lane0: Vec<u16> = (0..65536).map(|k| (if pat.level(k / spb % pat.nbits as usize) { 50i8 } else { -50 }) as i16 as u16).collect();
+    let lane0: Vec<i8> = (0..65536).map(|k| if pat.level(k / spb % pat.nbits as usize) { 50 } else { -50 }).collect();
+    let feed: Vec<u16> = lane0.iter().map(|&c| c as u8 as u16).collect();
     let k = decode_job::want(o, false, Some(&s), &REC, |_| true).expect("held key");
     assert!(!k.live);
     // the reference: the job fed the window's samples directly, two held runs
     let mut direct = DecodeJob::new();
     while let Some(t) = direct.run_take(Some(k), 0) {
         direct.run_begin(0, t, 0);
-        direct.feed(&lane0[t.first as usize..(t.first + t.len) as usize]);
+        direct.feed(&feed[t.first as usize..(t.first + t.len) as usize]);
         direct.run_end(0, 0);
     }
     let want: Vec<_> = direct.entries().0.to_vec();
@@ -1381,8 +1387,7 @@ fn held_decode_rides_on_the_loop_runs() {
     let mut job = DecodeJob::new();
     for run in 0..3 {
         let (mut sh, _ro) = fresh();
-        let mut m = fpga_model::RegFile::with(fpga_model::Take::held([lane0.clone(), record(1)], regs::status::DONE_ANY));
-        m.from_window = true;
+        let mut m = model_of(&s, [&lane0, &record(1)]);
         let d = job.run_take(Some(k), 0);
         assert_eq!(d.is_some(), run < 2, "run {run}");
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, None, false, false, REC, Holder::ShadowLoop, d), Ok(false));
@@ -1399,9 +1404,9 @@ fn held_decode_rides_on_the_loop_runs() {
     assert_eq!(job.entries().0, &want[..]);
 }
 
-/// The written-part registers are read once per run, at the display take's READY, though the run takes the
-/// record again for measure and FFT (every later READY is a re-window of the same claim): a roll record reads TAKE_LEN
-/// once (0x5A, never TAKE_SHORT), a non-roll deep record TAKE_LEN then TAKE_SHORT once, a whole record neither.
+/// The rows of the written part (TAKE_LEN, TAKE_START, TAKE_REF) hold their value from the grant on, so a run reads them
+/// once, at the display take's READY, though it reads the record again for measure and FFT (re-windows of the same
+/// claim). A whole record reads none of them.
 #[test]
 fn part_registers_read_once_per_run() {
     let roll_tb = crate::acq::ROLL_FROM_TB;
@@ -1411,22 +1416,20 @@ fn part_registers_read_once_per_run() {
     assert!(roll.acq().roll(roll.sweep, roll.xy), "a roll record");
     assert!(cut.acq().deep() && !cut.acq().roll(cut.sweep, cut.xy), "a non-roll deep record");
     for (name, s, want) in [
-        ("roll", roll, &[regs::addr::TAKE_LEN][..]),
-        ("cut", cut, &[regs::addr::TAKE_LEN, regs::addr::TAKE_SHORT][..]),
-        ("whole", whole, &[][..]),
+        ("roll", roll, 1),
+        ("cut", cut, 1),
+        ("whole", whole, 0),
     ] {
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-        let mut m = model();
-        // a complete record (TAKE_LEN saturated, TAKE_SHORT 0): the whole record is valid, so the run reads measure and FFT
-        (m.rows.take_len, m.rows.take_short) = (0xFFFF, 0);
+        let mut m = model(&s);
         let carries = sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), false, false, REC, crate::readout::Holder::Shadow, None);
         assert_eq!(carries, Ok(true), "{name}");
         run(&mut sh, &mut m, &s);
         let takes = m.log().iter().filter(|&&(k, reg, _)| k == 'w' && reg == regs::addr::CMD_REWINDOW).count();
         assert!(takes >= 1, "{name}: the run re-windows its claim for the later reads ({takes})");
-        let reads: Vec<u8> =
-            m.log().iter().filter(|&&(k, reg, _)| k == 'r' && (reg == regs::addr::TAKE_LEN || reg == regs::addr::TAKE_SHORT)).map(|&(_, reg, _)| reg).collect();
-        assert_eq!(reads, want, "{name}: TAKE_LEN / TAKE_SHORT reads of one run");
+        for row in [regs::addr::TAKE_LEN, regs::addr::TAKE_START, regs::addr::TAKE_REF] {
+            assert_eq!(m.reads_of(row), want, "{name}: reads of row {row:#x} in one run");
+        }
     }
 }
 
@@ -1438,7 +1441,7 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
         .expect("a PASS timebase");
-    let held = || fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY));
+    let held = || model(&s);
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
     sh.set_math(u8::from(math), [1, 1], false);
     let mut port = crate::span_port::SpanPort::bus();
@@ -1476,7 +1479,7 @@ fn math_run_ends_when_the_swap_never_clears() {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
         .expect("a PASS timebase");
-    let held = || fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY));
+    let held = || model(&s);
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
     sh.set_math(1, [1, 1], false);
     let mut port = crate::span_port::SpanPort::bus();
@@ -1543,7 +1546,7 @@ fn ready_waits_count_per_take_kind() {
     use core::sync::atomic::Ordering::Relaxed;
     let s = setup();
     let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), ready_clock);
-    let mut m = model();
+    let mut m = model(&s);
     assert_eq!(sh.ready_cycles(false), [ReadyKind::default(); 2]);
     READY_CLOCK.store(1000, Relaxed);
     let carries = sh.start(&mut m, Some(&s), true, 0, Some((FFT8K, fft::Window::Hann, false)), false, false, REC, crate::readout::Holder::Shadow, None);
@@ -1589,7 +1592,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     let k16 = Some((FftTake { size: FftSize::K16, source: take::FftSource::Ch1 }, fft::Window::Hann, false));
     let (mut sh, _ro) = fresh();
     let mut run = |s: &Setup, ms: u32| -> (LatestMeas, u32) {
-        let mut m = model();
+        let mut m = model(&s);
         sh.start(&mut m, Some(s), true, ms, k16, false, true, REC, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
             // The run before's deferred read-1 compute runs while this run's FFT pops wait (fw loop)
@@ -1639,7 +1642,7 @@ fn unthinned_runs_publish_renewed() {
     let (mut sh, _ro) = fresh();
     let mut last = 0;
     for ms in [0, 10] {
-        let mut m = model();
+        let mut m = model(&s);
         sh.start(&mut m, Some(&s), true, ms, None, false, true, REC, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
             sh.poll(&mut m, Some(&s), ms, REC, &mut ());
@@ -1659,7 +1662,7 @@ fn k8_runs_measure_one_lane_in_turn() {
     let k8 = Some((FftTake { size: FftSize::K8, source: take::FftSource::Ch1 }, fft::Window::Hann, false));
     let (mut sh, _ro) = fresh();
     for (ms, seq) in [(0, 1), (0, 2), (0, 2), (500, 3)] {
-        let mut m = model();
+        let mut m = model(&s);
         sh.start(&mut m, Some(&s), true, ms, k8, false, true, REC, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
             if sh.compute_pending() {
@@ -1697,16 +1700,13 @@ fn lpf_zip_display_read_through_the_plan() {
         assert!(matches!(win.mode, crate::window::Mode::Zip(_)) && read.win_len > take::CHUNK_POPS, "{win:?} {read:?}");
         let r = Render::default();
         let mut want = [[EMPTY; SPAN_COLS]; 2];
-        // a complete deep record: TAKE_LEN x sample_dom >= depth, TAKE_SHORT 0 (window::cut_mask)
-        let mut direct = claimed_model();
-        direct.rows.take_len = u16::MAX;
-        let part = crate::take::read_part(&mut direct, &acq, acq.roll(s.sweep, s.xy));
+        // the window of the filter's read, with its lead (chan_math::display_read)
+        let (mut direct, part) = taken(model(&s), &s, &read);
         let mut l2 = [EMPTY; SPAN_COLS];
         crate::spans::display_math(&mut direct, &mut want, (r.y[1], &mut l2), r.y[0], m, r.vectors, &win, &acq, part, read.win_len).unwrap();
         assert!(l2.iter().filter(|sp| !sp.is_empty()).count() >= 280, "{depth:?}: direct Math lane drawn");
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-        let mut md = model();
-        md.rows.take_len = u16::MAX;
+        let mut md = model(&s);
         sh.set_math(op, [1, 1], false);
         sh.start(&mut md, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
         run(&mut sh, &mut md, &s);
@@ -1745,7 +1745,7 @@ impl<B: crate::Burst> crate::Burst for PopCount<'_, B> {
 }
 
 /// (Unit case m8deep: LPF1 at 1 ms/div 64K LOOP? max 102421 us, tag 4 maxsh 100875 us): one shadow
-/// step of the Math LPF ZIP display read pops at most take::TIMING_CHUNK_POPS record indices of both FIFOs (the
+/// step of the Math LPF ZIP display read pops at most take::TIMING_CHUNK_POPS points of both lanes (the
 /// loop-p99 step bound, ~2.1 us per index on the unit: <= ~1.1 ms, PASS_FIT_US chains them like the Timing steps);
 /// the read was one Pop of the whole span + lead (m8deep ~48K indices in one step). The m8lpf (200 us/div 4K) and
 /// m8deep settings of `lpf_zip_display_read_through_the_plan`; its equality to the direct read stays that test's.
@@ -1758,7 +1758,7 @@ fn lpf_zip_display_step_is_bounded() {
     for (tb, depth) in [(tb("200us"), Depth::K4), (tb("1.0ms"), scope_core::focus::coerce_depth([true, true], Depth::K64, false))] {
         let s = Setup { tb, depth, ..Setup::default() };
         let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
-        let mut md = model();
+        let mut md = model(&s);
         sh.set_math(op, [1, 1], false);
         sh.start(&mut md, Some(&s), true, 0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
         let (mut steps, mut max, mut total, mut passes) = (0u32, 0u32, 0u32, 0u32);
@@ -1804,19 +1804,17 @@ fn ets_run_bus_measure_decode_equal_sample() {
     s.tb = tb.expect("an INTERP timebase");
     let acq = s.acq();
     assert!(!acq.roll(s.sweep, s.xy) && !acq.deep());
-    // the model pops from the written WIN_START (`from_window`): record index = acquisition sample index
     let ti = acq.trig_sample() as f64;
-    let rec = |frac: f64| -> [Vec<u16>; 2] {
+    let rec = |frac: f64| -> [Vec<i8>; 2] {
         let code = |lane: usize, k: usize| -> i8 {
             let u = k as f64 - (ti - frac);
             ((60.0 - 20.0 * lane as f64) * libm::sin(2.0 * core::f64::consts::PI * u / 9.7)).round() as i8
         };
-        [0, 1].map(|l| (0..65536).map(|k| (code(l, k) as u8 as u16) | ((code(l, k + 1) as u8 as u16) << 8)).collect())
+        [0, 1].map(|l| (0..65536).map(|k| code(l, k)).collect())
     };
     let d = take::DecodeTake { first: 300, len: 2 * take::TIMING_CHUNK_POPS as u32 + 50, lane: take::DECODE_PAIRS, live: false };
-    let once = |sh: &mut Shadow, lanes: [Vec<u16>; 2], s: &Setup, r: RecordView| {
-        let mut m: Model = fpga_model::RegFile::with(fpga_model::Take::held(lanes, regs::status::DONE_ANY));
-        m.from_window = true;
+    let once = |sh: &mut Shadow, lanes: [Vec<i8>; 2], s: &Setup, r: RecordView| {
+        let mut m = model_of(s, [&lanes[0], &lanes[1]]);
         sh.start(&mut m, Some(s), true, 0, None, false, false, r, Holder::Shadow, Some(d)).unwrap();
         let mut spy = DecodeSpy::default();
         while sh.active() {

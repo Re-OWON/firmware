@@ -249,7 +249,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     let start = bus.take();
-    assert!(start.contains(&(regs::addr::SEG_LOG2, 3)) && start.contains(&(regs::addr::SEG_SEL, 7)), "{start:?}");
+    assert!(start.contains(&(regs::addr::SEQUENCE, 1)) && start.contains(&(regs::addr::SEG_SEL, 7)), "{start:?}");
     let mut claim = crate::readout::test_claim(Holder::Console);
     // filling: STATUS stopped = 0, three segments finished
     bus.answer(regs::addr::SEG_COUNT, 3);

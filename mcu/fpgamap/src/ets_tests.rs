@@ -1,23 +1,24 @@
-//! ETS host tests of the display read: synthetic records on the FIFO
-//! model (fpga_model Lanes, both lanes), the trigger lane (FIFO A, edge rising at level 0) read first, the other lane
-//! (FIFO B, half amplitude) drawn with its skip, as shadow::pops does. A record's level crossing lies `frac` samples
+//! ETS host tests of the display read (`display_lanes`): synthetic records on the record FIFO (`lane2_tests::fifo`), one read
+//! for both lanes. The trigger lane (the first shown one, edge rising at level 0) places the record, the other lane (half
+//! amplitude) is drawn with its skip, as shadow::pops does. A record's level crossing lies `frac` samples
 //! before the trigger sample (trig_align::trig_index), `frac` uniform random (an asynchronous signal) unless a test
 //! says otherwise.
 
+use super::lane2_tests::fifo;
 use super::*;
 use crate::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use crate::hold::{EtsRun, EtsState, Hold};
+use crate::take::Partial;
 use crate::window::Window;
 use std::vec::Vec;
 
 const RUN: EtsRun = EtsRun { key: 7, stopped: false, eligible: true };
 const EDGE: trig_align::Edge = trig_align::Edge { level: 0, falling: false };
-const Y: ChanY = ChanY { off: 0, scale: 1024, pos: 0 };
+const BOTH: [bool; 2] = [true, true];
 
 /// The first INTERP display setting (timebase x depth) of ratio `ratio` that the display aligns and ETS draws
-/// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there): CH1 + CH2 on (`dual`) or CH1 only.
-fn setting(ratio: u16, dual: bool) -> Option<(Acq, Window)> {
-    let ch_on = [true, dual];
+/// (source fits trig_align::SRC_MAX, a 300-point window, not 64K: real-time there) with the channels `ch_on`.
+fn setting(ratio: u16, ch_on: [bool; 2]) -> Option<(Acq, Window)> {
     (0..TIMEBASES as u8).flat_map(|tb| Depth::ALL.into_iter().filter(|&d| d != Depth::K64).map(move |depth| (tb, depth))).find_map(|(tb, depth)| {
         let acq = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let win = Window::of(&acq);
@@ -39,7 +40,7 @@ impl Rng {
 }
 
 /// One record: signal `sig(u)` (codes, u = samples after the level crossing) with the crossing `frac` samples before
-/// the trigger sample; lane 1 = half of lane 0.
+/// the trigger sample; the other lane = half of the trigger lane.
 struct Rec<'a> {
     acq: &'a Acq,
     win: &'a Window,
@@ -53,8 +54,13 @@ impl Rec<'_> {
         trig_align::trig_index(self.win, self.acq) as f64 - self.frac
     }
 
+    /// The first shown lane.
+    fn trigger_lane(&self) -> usize {
+        !self.acq.ch_on[0] as usize
+    }
+
     fn code(&self, lane: usize, k: usize) -> i8 {
-        let v = (self.sig)(k as f64 - self.t0()) * if lane == 0 { 1.0 } else { 0.5 };
+        let v = (self.sig)(k as f64 - self.t0()) * if lane == self.trigger_lane() { 1.0 } else { 0.5 };
         v.round().clamp(-128.0, 127.0) as i8
     }
 
@@ -62,33 +68,20 @@ impl Rec<'_> {
         self.win.interp_source().expect("INTERP").0.win_len
     }
 
-    /// Both display lanes of the record: `ets` None = Acquisition Sample (`display_lane_at`), Some = ETS
-    /// (`display_lane_ets`, the trigger lane with the record's facts). Returns the lanes, the trigger lane's skip and
-    /// the bus log of the read.
+    /// The shown lanes of the record: `ets` None = Acquisition Sample, Some = ETS with the record's facts. Returns the
+    /// lanes (one that is off stays EMPTY), the trigger lane's skip and the bus log of the read.
     fn read(&self, ets: Option<(&mut Hold, EtsRun)>) -> ([[Span; SPAN_COLS]; 2], u16, Vec<fpga_model::Access>) {
-        let mut bus = fpga_model::RegFile::with(fpga_model::Lanes::new(|lane, k| self.code(lane, k) as u8 as u16));
-        let part = crate::take::Partial::Whole;
+        let (single, trigger, count) = (self.acq.regs().single(), self.trigger_lane(), self.count());
+        // SINGLE: the one channel is the trigger lane
+        let mut bus = fifo(single, |ch, k| self.code(if single { trigger } else { ch }, k) as i32);
         let mut out = [[EMPTY; SPAN_COLS]; 2];
-        let mut al = Align { edge: Some(EDGE), lane: 0, skip: None };
-        let count = self.count();
-        let (a, b) = out.split_at_mut(1);
-        match ets {
-            Some((hold, run)) => {
-                display_lane_ets(&mut bus, crate::regs::FIFO_A, &mut a[0], Y, true, self.win, self.acq, part, count, &mut al, Some((&mut *hold, 0, Some(run))));
-                let mut other = Align { edge: None, ..al };
-                display_lane_ets(&mut bus, crate::regs::FIFO_B, &mut b[0], Y, true, self.win, self.acq, part, count, &mut other, Some((hold, 1, None)));
-            }
-            None => {
-                display_lane_at(&mut bus, crate::regs::FIFO_A, &mut a[0], Y, true, self.win, self.acq, part, count, &mut al);
-                let mut other = Align { edge: None, ..al };
-                display_lane_at(&mut bus, crate::regs::FIFO_B, &mut b[0], Y, true, self.win, self.acq, part, count, &mut other);
-            }
-        }
-        assert_eq!(bus.pops, [count as usize; 2]);
+        let mut al = Align { edge: Some(EDGE), lane: trigger as u8, skip: None };
+        display_lanes(&mut bus, single, self.acq.ch_on, &mut out, [ChanY::default(); 2], true, self.win, self.acq, Partial::Whole, count, &mut al, ets);
+        assert_eq!(bus.pops, if single { count.div_ceil(2) } else { count } as usize, "one read for both lanes");
         (out, al.skip.expect("aligned read"), bus.log().to_vec())
     }
 
-    /// The real-time (Lanczos) points of `lane` drawn with `skip` (as display_lane_ets' interpolation).
+    /// The real-time (Lanczos) points of `lane` drawn with `skip` (as the read of `display_lanes` interpolates).
     fn realtime(&self, lane: usize, skip: u16) -> Vec<i8> {
         let ratio = self.win.interp_source().unwrap().1;
         let mut sh = crate::interp::Shift::<1>::with_skip(ratio, self.win.win_len, skip);
@@ -100,11 +93,11 @@ impl Rec<'_> {
     }
 }
 
-/// The lane drawn from the bin means through ColumnSpans (display_lane_ets' locked draw).
+/// The lane drawn from the bin means through ColumnSpans (the locked draw of `ets_lane`).
 fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_COLS] {
     let mut out = [EMPTY; SPAN_COLS];
-    let (miss, tail) = crate::take::Partial::Whole.mask(acq, win);
-    let mut cs = ColumnSpans::new(&mut out, Y, Style::of(true, win.mode), 0, crate::window::COLS as u16 - 1, win.win_len as u32, miss).tail(tail);
+    let (miss, tail) = Partial::Whole.mask(acq, win);
+    let mut cs = ColumnSpans::new(&mut out, ChanY::default(), Style::of(true, win.mode), 0, crate::window::COLS as u16 - 1, win.win_len as u32, miss).tail(tail);
     hold.ets_points(lane, |v| cs.push(v));
     cs.finish();
     out
@@ -117,7 +110,7 @@ fn ets_on() -> Hold {
 }
 
 /// Feeds `records` records of `sig` with crossing fractions from `frac(i)`; per record checks (the ETS read's bus
-/// log equals Sample's) and (locked: both lanes = ColumnSpans of the bin means; else pixel-identical to Sample).
+/// log equals Sample's) and (locked: the shown lanes = ColumnSpans of the bin means; else pixel-identical to Sample).
 /// Returns the hold and the states after each record.
 fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut frac: impl FnMut(usize) -> f64) -> (Hold, Vec<EtsState>) {
     let mut hold = ets_on();
@@ -130,7 +123,7 @@ fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut f
         assert!(log_e == log_s, "record {i}: the ETS read's bus log equals Sample's");
         let st = hold.ets_state();
         if st == EtsState::Lock {
-            for lane in 0..2 {
+            for lane in (0..2).filter(|&l| acq.ch_on[l]) {
                 assert_eq!(ets[lane], bins_frame(&hold, lane, acq, win), "record {i} lane {lane}: locked = the bin means");
             }
         } else {
@@ -142,22 +135,28 @@ fn feed(acq: &Acq, win: &Window, sig: &dyn Fn(f64) -> f64, records: usize, mut f
 }
 
 /// At INTERP ratios 5, 10, 20, 40 a sine (period 9.7 samples, +-60 codes) of random
-/// phase first draws Sample's frame (bins filling), then locks and draws both lanes from the bin means; the bus log of
-/// every ETS read equals Sample's.
+/// phase first draws Sample's frame (bins filling), then locks and draws the shown lanes from the bin means; the bus log of
+/// every ETS read equals Sample's. CH1 + CH2, CH1 alone and CH2 alone (SINGLE records among them).
 #[test]
 fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
     let sig = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
+    let mut singles = 0;
     for ratio in [5u16, 10, 20, 40] {
-        let (acq, win) = setting(ratio, true).or_else(|| setting(ratio, false)).unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));
-        let mut rng = Rng(0x2545_f491 ^ ratio as u32);
-        let (hold, states) = feed(&acq, &win, &sig, 400, |_| rng.next());
-        let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| panic!("ratio {ratio}: no lock in 400 records ({:?})", hold.ets_report()));
-        assert!(first > 0 && states[0] == EtsState::Fill, "ratio {ratio}: filling first");
-        let kept = states[first..].iter().filter(|&&s| s == EtsState::Lock).count();
-        std::println!("ratio {ratio}: locked {kept} of {} records after the first lock; {:?}", 400 - first, hold.ets_report());
-        assert!(kept * 10 >= (400 - first) * 9, "ratio {ratio}: stays locked");
-        std::println!("ratio {ratio} tb {} {:?}: lock after {} records", acq.tb, acq.depth, first + 1);
+        let settings: Vec<_> = [BOTH, [true, false], [false, true]].into_iter().filter_map(|on| setting(ratio, on)).collect();
+        assert!(!settings.is_empty(), "no INTERP setting of ratio {ratio}");
+        for (acq, win) in settings {
+            singles += acq.regs().single() as u32;
+            let mut rng = Rng(0x2545_f491 ^ ratio as u32);
+            let (hold, states) = feed(&acq, &win, &sig, 400, |_| rng.next());
+            let first = states.iter().position(|&s| s == EtsState::Lock).unwrap_or_else(|| panic!("ratio {ratio}: no lock in 400 records ({:?})", hold.ets_report()));
+            assert!(first > 0 && states[0] == EtsState::Fill, "ratio {ratio}: filling first");
+            let kept = states[first..].iter().filter(|&&s| s == EtsState::Lock).count();
+            std::println!("ratio {ratio}: locked {kept} of {} records after the first lock; {:?}", 400 - first, hold.ets_report());
+            assert!(kept * 10 >= (400 - first) * 9, "ratio {ratio}: stays locked");
+            std::println!("ratio {ratio} tb {} {:?}: lock after {} records", acq.tb, acq.depth, first + 1);
+        }
     }
+    assert!(singles > 0, "no SINGLE setting");
 }
 
 /// The error of `pts` against `truth(c)` (codes), max over the columns.
@@ -174,7 +173,7 @@ fn max_err(pts: &[i8], truth: impl Fn(usize) -> f64) -> f64 {
 #[test]
 fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     let ratio = 40;
-    let (acq, win) = setting(ratio, true).expect("a CH1 + CH2 ratio 40 setting");
+    let (acq, win) = setting(ratio, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
     let mut rng = Rng(0x9e37_79b9);
@@ -234,7 +233,7 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
 fn lock_by_coverage() {
     let sine = |u: f64| 60.0 * (2.0 * core::f64::consts::PI * u / 9.7).sin();
     for ratio in [5u16, 10, 20, 40] {
-        let (acq, win) = setting(ratio, true).or_else(|| setting(ratio, false)).unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));
+        let (acq, win) = setting(ratio, BOTH).or_else(|| setting(ratio, [true, false])).unwrap_or_else(|| panic!("no INTERP setting of ratio {ratio}"));
         let mut locked = 0;
         for seed in 0..100u32 {
             let mut rng = Rng(0x9e37_79b9 ^ seed.wrapping_mul(0x85eb_ca6b).wrapping_add(ratio as u32));
@@ -252,7 +251,7 @@ fn lock_by_coverage() {
         std::println!("ratio {ratio}: {locked} of 100 seeds locked within 40 fed records");
         assert!(locked >= 99, "ratio {ratio}: {locked} of 100 seeds locked within 40 fed records");
     }
-    let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");
+    let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
     let k = (trig_align::nominal_skip(&win, 40) + 1) as f64 / 40.0 + 3.0 - trig_align::trig_index(&win, &acq) as f64;
@@ -286,7 +285,7 @@ fn lock_by_coverage() {
 /// the edge (one residue), so ETS never locks and times out; every frame is Sample's, with Sample's bus log.
 #[test]
 fn d10b_2ns_edge_never_locks_and_times_out() {
-    let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");
+    let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let sig = |u: f64| 60.0 * (u / 0.125).clamp(-1.0, 1.0);
     let mut rng = Rng(0x1234_5678);
     let (hold, states) = feed(&acq, &win, &sig, 700, |_| rng.next());
@@ -298,7 +297,7 @@ fn d10b_2ns_edge_never_locks_and_times_out() {
 /// and 0.6 only) fills 2 of every 40 columns: ETS never locks and times out, every frame Sample's.
 #[test]
 fn d10c_commensurate_phase_times_out() {
-    let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");
+    let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * 0.4;
     let sig = move |u: f64| 60.0 * (w * u).sin();
     let (hold, states) = feed(&acq, &win, &sig, 600, |i| if i % 2 == 0 { 0.1 } else { 0.6 });
@@ -315,7 +314,7 @@ fn d10c_commensurate_phase_times_out() {
 /// 1 of 272 fed records, a unit run) is therefore the source's phase distribution, not the placement.
 #[test]
 fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
-    let (acq, win) = setting(40, true).expect("a CH1 + CH2 ratio 40 setting");
+    let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let w = 2.0 * core::f64::consts::PI * (27_067_795.582388 / 125e6);
     for amp in [30.0, 60.0, 100.0] {
         let sig = move |u: f64| amp * (w * u).sin();

@@ -223,11 +223,11 @@ impl Acquire {
     /// position change from the shown setup `shown` to `user` only moves the readout window over the kept record, which
     /// keeps its pre/post split (user h_pos clamps to the record's own range; `start::pan`);
     /// Some(the new shown setup) = done that way (no restart, the record stays). HYPOTHESIS: the readout re-renders the
-    /// held record from the new WIN_START (unit check: pan after STOP). A running roll ignores h_pos
+    /// held record through the new window (unit check: pan after STOP). A running roll ignores h_pos
     /// (start::display_window: the window stays at the record end, no restart). None = running: the caller restarts.
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &mut Setup) -> Option<Setup> {
-        let held = self.held(&mut *bus, shown);
-        crate::start::pan(bus, shown, user, held, &self.record())
+        let held = self.held(bus, shown);
+        crate::start::pan(shown, user, held, &self.record())
     }
 
     /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual 'Single: When a trigger is

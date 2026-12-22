@@ -28,7 +28,7 @@ pub const FALLBACK: u8 = 16;
 /// sensitive range with the input near GND (noise flips the mid-scale code); glitch codes seen: -120, +44, +117..119
 /// (on the device). Stock window 13..25 (0x0D/0x19).
 pub const LIMIT: i8 = 12;
-/// Read-out words per lane and phase.
+/// Read-out words per record: one sample of each lane per word.
 pub const WORDS: usize = 512;
 /// Range of the scan (1 V/div): at GND the code flips -1/0 (raw 0x7F/0x80, all bits) on both lanes there (eye scan
 /// eye). In the least sensitive range (RANGE_MAX) CH1 did not flip and its bad zone stayed invisible: scan -> 63,
@@ -70,7 +70,23 @@ pub fn apply<B: Bus>(bus: &mut B, phase: u8) {
     bus.strobe_word(regs::CMD_CAP_PHASE, 1);
 }
 
-/// Samples (both bytes of a read-out word, signed) further than `LIMIT` from 0.
+/// The read-out window of the scan records: the display window of the scan setup. It is a ZIP window, so each sample
+/// read is the maximum or the minimum of a group of captured samples; the sign counts below were measured on such
+/// samples (a lane at the flip shows 512 of 1024: every minimum negative, every maximum not).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanWindow {
+    window: crate::window::Window,
+    at: crate::window::Place,
+}
+
+impl ScanWindow {
+    /// The window for the running setup `scan` (`scan_setup`).
+    pub fn of(scan: &crate::start::Setup) -> ScanWindow {
+        ScanWindow { window: crate::start::display_window(scan, &crate::acquire::RecordView::RUNNING), at: scan.place() }
+    }
+}
+
+/// Samples (both bytes of a read-out word {CH2, CH1}, signed) further than `LIMIT` from 0.
 pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
     let far = |b: u8| (b as i8).unsigned_abs() > LIMIT as u8;
     words.into_iter().map(|w| far(w as u8) as u32 + far((w >> 8) as u8) as u32).sum()
@@ -79,13 +95,14 @@ pub fn glitches(words: impl IntoIterator<Item = u16>) -> u32 {
 /// Samples of each sign (< 0, >= 0) each lane must show over a phase's judged records before a clean phase counts: the
 /// scan only sees a bad phase where the GND code flips mid-scale (-1/0 = raw 0x7F/0x80, all bits). Settled records on the device
 /// (1024 samples per lane): 516/508, 512/512, 802/222 negative/other. After a SLOT the scan ran before CH2
-/// flipped, its zone stayed invisible and the centre landed next to it (30). Summed over the phase's records, not
+/// flipped, its zone stayed invisible and the centre landed next to it (30). The read-out of that time counted every
+/// sample twice (its high byte was the sign): the constants here are half the counts of 1024. Summed over the phase's records, not
 /// per record: on the device (PHASE LOG?, 5 scans) CH2 sits at 14..160 negative of 1024 per record at every phase (lane a
-/// ~512), so a per-record 64 voided 6 of 10 attempts on single dips while the lane kept flipping.
-pub const MIN_SIGN: u32 = 64;
+/// ~512), so a per-record 64 of 1024 voided 6 of 10 attempts on single dips while the lane kept flipping.
+pub const MIN_SIGN: u32 = 32;
 /// Samples of each sign per lane that make a record count as flipping in the settle wait: a lane whose offset has not
-/// reached GND shows one sign only (0); the low-duty CH2 (>= 14) passes.
-pub const SETTLE_SIGN: u32 = 4;
+/// reached GND shows one sign only (0); the low-duty CH2 (>= 7 of 512) passes.
+pub const SETTLE_SIGN: u32 = 2;
 /// Records at FALLBACK before the scan, at most, until `SETTLED_RUN` in a row flip (~8.4 ms each: ~8.4 s, inside the
 /// caller's budget). The lanes flip only once the channel offset DACs (PWM regs 0x50/0x51, docs/09 out46/out47, board RC
 /// filter; HYPOTHESIS: RC time constant, no schematic) have settled after the scan setup's offset step. Measured: CH2
@@ -95,12 +112,12 @@ pub const SETTLE_RECORDS: u32 = 1000;
 /// its way to GND to show one sign again.
 pub const SETTLED_RUN: u32 = 20;
 /// Records a phase may take (after its discarded one) to collect `MIN_SIGN` of each sign on both lanes before the
-/// scan is void (measured: CH2 ~60 negative per record, so 1..2 records as a rule).
+/// scan is void (measured: CH2 ~30 of 512 negative per record, so 1..2 records as a rule).
 pub const RETRIES: u32 = 8;
 /// Offset centring before the scan (centring): a lane counts as centred on the code flip once its rarer sign has this many
-/// of the 1024 samples (20 %). Measured: CH2 at the scan range sat at 2..160 negative (0.2..16 %), drifting
+/// of the 512 samples (20 %). Measured: CH2 at the scan range sat at 1..80 negative (0.2..16 %), drifting
 /// with time, so the summed judgment alone needed up to ~30 records per phase.
-pub const CENTRED: u32 = 205;
+pub const CENTRED: u32 = 103;
 /// Trim steps of the centring, at most (half a code first, halved on every direction change).
 pub const CENTRE_STEPS: u32 = 8;
 /// Records after a trim step before its judged record (~100 ms; self-cal settles a full offset step within
@@ -142,13 +159,14 @@ pub const ATTEMPTS: u32 = 2;
 pub struct Record {
     /// `glitches` over both lanes.
     pub glitches: u32,
-    /// Negative samples per lane (lane a, lane b; 0..=2 * WORDS): the offset's side of GND (scan log).
+    /// Negative samples per lane (lane a, lane b; 0..=WORDS): the offset's side of GND (scan log).
     pub negative: [u16; 2],
 }
 
-/// One read-out record (take, READY, `WORDS` pops per lane, release), or None when READY did not come within `polls`
-/// calls of `wait`. `claim`: the read-out claim (readout `Holder::Scan`) held around the phase choice (`window::take`).
-pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, mut wait: impl FnMut()) -> Option<Record> {
+/// One read-out record (`window` written, take, READY, `WORDS` pops, release), or None when READY did not come within
+/// `polls` calls of `wait`. `claim`: the read-out claim (readout `Holder::Scan`) held around the phase choice (`window::take`).
+pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, window: &ScanWindow, polls: u32, mut wait: impl FnMut()) -> Option<Record> {
+    crate::window::write(bus, &window.window, window.at);
     crate::window::take(bus, claim);
     let mut ready = false;
     for _ in 0..polls {
@@ -160,14 +178,12 @@ pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, mut wait: imp
     }
     let mut rec = Record { glitches: 0, negative: [0; 2] };
     if ready {
-        for (i, lane) in regs::FIFO.into_iter().enumerate() {
-            let mut negative = 0;
-            for _ in 0..WORDS {
-                let w = bus.pop(lane);
-                rec.glitches += glitches([w]);
-                negative += ((w as u8) >> 7) as u32 + ((w >> 15) as u32);
+        for _ in 0..WORDS {
+            let word = bus.pop(regs::RECORD_FIFO);
+            rec.glitches += glitches([word]);
+            for (negative, sample) in rec.negative.iter_mut().zip(word.to_le_bytes()) {
+                *negative += (sample >> 7) as u16;
             }
-            rec.negative[i] = negative as u16;
         }
     }
     crate::window::release(bus);
@@ -177,7 +193,7 @@ pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, mut wait: imp
 impl Record {
     /// Samples per lane of the rarer sign (min of negative, other).
     pub fn rarer(&self) -> [u32; 2] {
-        self.negative.map(|n| (n as u32).min(2 * WORDS as u32 - n as u32))
+        self.negative.map(|n| (n as u32).min(WORDS as u32 - n as u32))
     }
 }
 
@@ -231,6 +247,7 @@ pub struct Trace {
 /// with no polls left counts as no READY. `log` gets every record with the phase it was taken at (unit diagnosis).
 struct Polls<'a, 'c> {
     claim: &'a mut Claim<'c>,
+    window: ScanWindow,
     per_record: u32,
     left: u32,
     phase: u8,
@@ -245,7 +262,7 @@ fn take<B: Bus>(bus: &mut B, p: &mut Polls, wait: &mut dyn FnMut(), trace: &mut 
         return None;
     }
     let mut used = 0u32;
-    let r = measure(bus, p.claim, p.per_record.min(p.left), || {
+    let r = measure(bus, p.claim, &p.window, p.per_record.min(p.left), || {
         used += 1;
         wait()
     });
@@ -311,7 +328,7 @@ fn centre<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace:
                 continue;
             }
             // too few negative samples = the trace sits above the flip: move it down
-            let dir = if (r.negative[lane] as u32) < WORDS as u32 { -1 } else { 1 };
+            let dir = if (r.negative[lane] as usize) < WORDS / 2 { -1 } else { 1 };
             if last_dir[lane] != 0 && dir != last_dir[lane] {
                 step[lane] = (step[lane] / 2).max(1);
             }
@@ -342,7 +359,7 @@ fn judge<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: 
         }
         for (lane, &n) in signs.iter_mut().zip(&r.negative) {
             lane[0] += n as u32;
-            lane[1] += 2 * WORDS as u32 - n as u32;
+            lane[1] += WORDS as u32 - n as u32;
         }
         if signs.iter().flatten().all(|&n| n >= MIN_SIGN) {
             return Some(true);
@@ -395,13 +412,15 @@ pub fn calibrate<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, wait: impl 
 #[cfg(test)]
 pub fn calibrate_traced<B: Bus>(bus: &mut B, claim: &mut Claim, polls: u32, budget: u32, wait: impl FnMut(), trace: &mut Trace)
                                -> Scan {
-    calibrate_logged(bus, claim, budget, wait, ScanCtx { polls, trace, log: &mut |_, _| {}, ofs: None })
+    calibrate_logged(bus, claim, budget, wait, ScanCtx { window: ScanWindow::of(&scan_setup(&Default::default())), polls, trace, log: &mut |_, _| {}, ofs: None })
 }
 
-/// What a scan or a check carries besides the bus, the claim and the budget: `polls` = the poll limit of one record
+/// What a scan or a check carries besides the bus, the claim and the budget: `window` = the read-out window of every
+/// record, `polls` = the poll limit of one record
 /// (READY wait), `trace` = the run's trace, `log` = gets every record with its phase (FALLBACK while settling), `ofs` =
 /// centre both lanes on the code flip first (`centre`; the trim stays until the caller writes its setup).
 pub struct ScanCtx<'a> {
+    pub window: ScanWindow,
     pub polls: u32,
     pub trace: &'a mut Trace,
     pub log: &'a mut dyn FnMut(u8, &Record),
@@ -410,10 +429,10 @@ pub struct ScanCtx<'a> {
 
 /// `calibrate` with a total poll budget `budget` that hands every record to `cx.log` and, with `cx.ofs`, centres first.
 pub fn calibrate_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: u32, mut wait: impl FnMut(), cx: ScanCtx) -> Scan {
-    let ScanCtx { polls: per_record, trace, log, ofs } = cx;
+    let ScanCtx { window, polls: per_record, trace, log, ofs } = cx;
     let mut last = Scan::Unsettled;
     *trace = Trace::default();
-    let polls = &mut Polls { claim, per_record, left: budget, phase: FALLBACK, log };
+    let polls = &mut Polls { claim, window, per_record, left: budget, phase: FALLBACK, log };
     if let Some(ofs) = ofs {
         centre(bus, polls, &mut wait, trace, ofs);
     }
@@ -453,10 +472,10 @@ pub struct CheckBudget {
 /// (FALLBACK when unsettled): the caller applies the phase it keeps.
 pub fn check_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: CheckBudget, mut wait: impl FnMut(), cx: ScanCtx,
                             phase: u8) -> Check {
-    let ScanCtx { polls: per_record, trace, log, ofs } = cx;
+    let ScanCtx { window, polls: per_record, trace, log, ofs } = cx;
     *trace = Trace::default();
     trace.attempts = 1;
-    let polls = &mut Polls { claim, per_record, left: budget.centre, phase: FALLBACK, log };
+    let polls = &mut Polls { claim, window, per_record, left: budget.centre, phase: FALLBACK, log };
     if let Some(ofs) = ofs {
         centre(bus, polls, &mut wait, trace, ofs);
         // `take` flags any budget out in trace.budget_out: here it was the centring's

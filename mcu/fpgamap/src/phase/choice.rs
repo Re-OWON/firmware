@@ -5,7 +5,7 @@
 //! scan log ring are the caller's (`ScanHost`: the fw's DWT + static ring). The configuration key (scope_core::phase::PhaseKey)
 //! and the stored phase stay with the caller: it hands in the lookup result (`Stored`) and stores a clean
 //! scan (`Choice::take_scanned`). Host tests: tests/phase_choice.rs (bus model `Eye`).
-use super::{calibrate_logged, check_logged, scan_offsets, scan_setup, Check, CheckBudget, Record, Scan, ScanCtx, Trace};
+use super::{calibrate_logged, check_logged, scan_offsets, scan_setup, Check, CheckBudget, Record, Scan, ScanCtx, ScanWindow, Trace};
 use super::{FALLBACK, PERIOD};
 use crate::fe::Cal;
 use crate::readout::Claim;
@@ -307,7 +307,7 @@ impl Choice {
             n += 1;
         };
         let ofs = scan_offsets(cal, &scan);
-        run(bus, &mut wait, ScanCtx { polls: SCAN_RECORD_POLLS, trace: &mut trace, log: &mut log, ofs: Some(&ofs) });
+        run(bus, &mut wait, ScanCtx { window: ScanWindow::of(&scan), polls: SCAN_RECORD_POLLS, trace: &mut trace, log: &mut log, ofs: Some(&ofs) });
         self.log_count = n;
         self.scan_ms = host.ms_since(t0);
         self.trim = trace.trim_milli;
