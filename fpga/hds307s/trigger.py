@@ -339,11 +339,10 @@ class Trigger(wiring.Component):
 
     def _event(self, m, merged, lane, force, consumed, restart, is_timeout):
         """stage 6: the first real or forced event after a rise of `arm`. The holdoff counter starts at a real event and
-        blocks the next one until it is negative; forced events neither wait for it nor start it. A settings write ends
-        it: the last event of the old settings is over at `restart`, the first of the new ones comes later"""
-        holdoff = Signal(33, name="holdoff_ext")
-        m.d.comb += holdoff.eq(self.settings.trig_holdoff)
-        holdoff_start = carry_split(m, "holdoff_start", holdoff, 1, 33, lo=16, subtract=True)
+        blocks the next one until it is negative: H + 1 clocks, so the next event comes H + 2 clocks later or more. With
+        H = 0 that is one clock, in which `fired` blocks too: no holdoff. Forced events neither wait for the counter nor
+        start it. A settings write ends it: the last event of the old settings is over at `restart`, the first of the new
+        ones comes later"""
         holdoff_count = Signal(33, init=1 << 32)
         real = merged & holdoff_count[32]
         armed_before = Signal()
@@ -353,7 +352,7 @@ class Trigger(wiring.Component):
         idx = delay(m, self.raw.beat.idx, self.LATENCY - 1, "idx")
         m.d.sync += [armed_before.eq(self.trig.arm), self.trig.event.eq(fire),
                      fired.eq(fire | (fired & ~arm_rise)),
-                     holdoff_count.eq(down_counter(holdoff_count, fire & real, holdoff_start)),
+                     holdoff_count.eq(down_counter(holdoff_count, fire & real, self.settings.trig_holdoff)),
                      consumed.eq(is_timeout & fire & real)]
         with m.If(restart):
             m.d.sync += holdoff_count.eq(1 << 32)

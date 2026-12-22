@@ -190,7 +190,7 @@ class Model:
         arm_rise = arm and not self.arm_q
         if t - self.ev - SETTLE in self.writes[-8:]:  # a write ends the holdoff, also when the next one follows at once
             self.last_real = None
-        hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1]
+        hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1] + 1
         real = qv and hold_ok
         fire = arm and (not self.fired or arm_rise) and (real or self.force)
         out = (0, 0, 0)
@@ -849,10 +849,10 @@ def gen_directed(ev):
     # tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
     # the timeout fires once at the first armed clock, for the beat that is there then (34)
     tmo("tmo_late_arm", 0, [(12, 18)], [(23 + ev, 34 + ev)], 80, [34])
-    # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 41 beats later); arm
+    # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 42 beats later); arm
     # low for 2 clocks after that event (the re-arm, high otherwise); active 38..41, edge to idle at beat 42 -> due at
-    # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 70
-    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 70])
+    # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 71
+    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 71])
 
     # window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
     # = [-2, 2], 5 codes; mcu/scope-core acq.rs band_codes). Per vector one threshold X (hi or lo) is crossed 3 times
@@ -1084,8 +1084,9 @@ def literal_rows():
     for T in (10, 11):
         literal(out, G_TIMEOUT_ONCE, "timeout T %d, armed again two clocks after the event" % T, runs((I, 4), (A, 6), (I, 40)),
                 [(10 + T + 1, 0)], type=2, time=T)
-    # holdoff: an edge in every clock (slot 1): the next event comes H + 1 beats later (at least 2: arm must go low once)
-    for H, gap in ((0, 2), (1, 2), (2, 3), (3, 4), (17, 18), (300, 301), (5000, 5001)):
+    # holdoff: an edge in every clock (slot 1): the next event comes H + 2 beats later; H = 0 is no holdoff, as
+    # arm must go low once between two events
+    for H, gap in ((0, 2), (1, 3), (2, 4), (3, 5), (17, 19), (300, 302), (5000, 5002)):
         literal(out, G_HOLDOFF, "holdoff %d" % H, runs(((I, I), 8), ((I, A), 3 * gap + 1), ((I, I), 1)),
                 [(8 + n * gap, 1) for n in range(4)], single=1, holdoff=H, quiet=H)
     return out

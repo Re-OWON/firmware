@@ -27,7 +27,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 | type | 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
 | condition | 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type 6 reads it as its bit time, §2.2); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
-| holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
+| holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires H + 2 clocks after the last real event or later (H = the count); forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
 (docs/34).
 
@@ -97,10 +97,12 @@ phase) each one is in. The 32-bit time gives at most 2^32 - 1 clocks
 = 34.4 s; the lower limit is 16 ns (">" needs more than one clock; runt mid time >= 2 clocks), and the firmware clamps
 every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offers a 28-entry 1-2-5 table 20 ns .. 20 s.
 A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
-Holdoff: a second 33-bit down-counter, loaded with H - 1 at each real event; a qualified event fires only once it is
+Holdoff: a second 33-bit down-counter, loaded with H at each real event, so the next one
+fires H + 2 clocks after it or later (H = 0: 2 clocks = the shortest re-arm, no holdoff); a qualified event fires only once it is
 negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to any trigger
 row ends a running holdoff (section 2).
-H = 1 acts as 0 (re-arm takes at least 2 clocks). It is effective only above the re-arm interval (record + read-out):
+The firmware writes the menu time in clocks as H, so the shortest distance is 2 clocks (16 ns) longer than the menu time.
+The holdoff is effective only above the re-arm interval (record + read-out):
 Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
 ~30 ms changes nothing visible. The auto timeout and the auto tick restart at the qualified event, not at the raw edge
 (type 0: the same).

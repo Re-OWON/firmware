@@ -41,7 +41,7 @@ ROWS = [
     Row(0x3B, "trig_holdoff_lo", "W",
         apply="high", sinks=(setting("trigger", "trig_holdoff"),),
         doc=("32-bit holdoff in clocks of 8 ns (COMMIT: the write of 0x3C changes both words): a real (not forced) event fires "
-             "only more than this many clocks after the last real event; 0 = off")),
+             "H + 2 clocks after the last real event or later (H = this value); 0 = off (2 clocks are the shortest re-arm)")),
     Row(0x3C, "trig_holdoff_hi", "W",
         apply="high", sinks=(setting("trigger", "trig_holdoff"),),
         doc=Follows(0x3B)),

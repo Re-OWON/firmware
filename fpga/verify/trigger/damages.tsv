@@ -26,7 +26,7 @@ trigger.py	Mux(falling, enter, leave)	Mux(falling, enter, leave & z.hi)	ref	ref 
 # window: no hysteresis (noise at a threshold fires)
 trigger.py	(z.from_lo & z.to_hi & between) |	between |	ref	ref type 5
 # holdoff: a forced event restarts the holdoff
-trigger.py	down_counter(holdoff_count, fire & real, holdoff_start)	down_counter(holdoff_count, fire, holdoff_start)	ref	ref type 0
+trigger.py	down_counter(holdoff_count, fire & real, 	down_counter(holdoff_count, fire, 	ref	ref type 0
 # 'longer than' and timeout limits one clock too low
 trigger.py	less.eq(1 + shorter)	less.eq(2)	ref	ref type 1
 # 'shorter than 0' accepts an elapsed time of 0
@@ -83,7 +83,7 @@ trigger.py	& (real | force)	& (real | (force & holdoff_count[32]))	ref	group 3
 # runt: a stay of one clock between the thresholds is enough
 trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 0, self.settings.trig_time)	ref	group 4
 # holdoff: only 12 bits are used
-trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff[:12])	ref	group 5
+trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff[:12])	ref	group 5
 # type 7 is not an edge trigger
 trigger.py	(kind.type == TrigType.EDGE) | (kind.type == TrigType.EDGE_ALIAS)	(kind.type == TrigType.EDGE)	ref	group 6
 # time limit: only 20 bits are used
@@ -97,7 +97,7 @@ trigser.py	open_edge & (is_can | ~running)	open_edge & ~running	ref	group 10
 # serial, UART pair: the frame ends at the first compare
 trigser.py	(is_pair & running & stop)	(is_pair & running & stop & ~at_last)	ref	group 11
 # holdoff: the largest values are taken as negative
-trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff.as_signed())	ref	group 12
+trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff.as_signed())	ref	group 12
 # serial: a frame that starts next to a write still fires
 trigger.py	ser.cfg_chg.eq(settling)	ser.cfg_chg.eq(self.restart)	ref	group 14
 # the slope and the type act one beat after the blanking ends

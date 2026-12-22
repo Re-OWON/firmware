@@ -310,7 +310,7 @@ module tb_trigger;
       else ok = ok + 1;
     end
     // ---- phase F: holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
-    // once after each event: the gap between two real events = max(2, H + 1) clocks (2 = the shortest re-arm)
+    // once after each event: the gap between two real events = H + 2 clocks (2 = the shortest re-arm: H = 0 is no holdoff)
     @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 0; `F_TRIG_TYPE = 0; `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = -10;
     single = 1;
     for (k = 0; k < (LONG ? 4 : 3); k = k + 1) begin
@@ -322,7 +322,7 @@ module tb_trigger;
         beat(-100, 100);
         if (ev) begin
           if (forced) begin bad = bad + 1; $display("BAD forced event H %0d", `F_TRIG_HOLDOFF); end
-          if (j > 0 && T - ev_t !== ((k == 3) ? 32'h100001 : (k == 2 ? 3 : 2))) begin
+          if (j > 0 && T - ev_t !== ((k == 3) ? 32'h100002 : k + 2)) begin
             bad = bad + 1; $display("BAD holdoff %0d gap %0d", `F_TRIG_HOLDOFF, T - ev_t);
           end else if (j > 0) ok = ok + 1;
           ev_t = T; j = j + 1; arm = 0; @(negedge clk); arm = 1; la = -100; lb = 100;
@@ -335,10 +335,10 @@ module tb_trigger;
       for (t = 0; t < 4; t = t + 1) begin beat(-100, 100); if (ev) begin evcount = evcount + 1; nforced = nforced + forced; end end
       if (k == 3 && (evcount != 1 || nforced != 1)) begin bad = bad + 1; $display("BAD force under holdoff %0d: %0d events %0d forced", `F_TRIG_HOLDOFF, evcount, nforced); end
       else if (k == 3) ok = ok + 1;
-      if (k == 3) begin   // the force did not reload the holdoff: the next real event still waits for 2^20 + 1 after s0
+      if (k == 3) begin   // the force did not reload the holdoff: the next real event still waits for 2^20 + 2 after s0
         @(negedge clk); arm = 0; @(negedge clk); arm = 1;
         for (t = 0; t < 32'h100010 && !ev; t = t + 1) beat(-100, 100);
-        if (!ev || forced || T - ev_t !== 32'h100001) begin bad = bad + 1; $display("BAD after force gap %0d", T - ev_t); end else ok = ok + 1;
+        if (!ev || forced || T - ev_t !== 32'h100002) begin bad = bad + 1; $display("BAD after force gap %0d", T - ev_t); end else ok = ok + 1;
       end
     end
     single = 0; arm = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TYPE = 0;
