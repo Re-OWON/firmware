@@ -201,7 +201,7 @@ impl PairReads {
 }
 
 /// Single-bit neighbours of the overlay data register 0x01 that a write leaves without effect in interface v3 (docs/46:
-/// 0x00/0x09 not mapped, 0x05 = caps, read-only; 0x03 = overlay_ptr is a real register, so it is not one of them):
+/// 0x00/0x09 not mapped, 0x05 = image_kind, read-only; 0x03 = overlay_ptr is a real register, so it is not one of them):
 /// a mis-decoded address adds or drops an overlay word = a pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 

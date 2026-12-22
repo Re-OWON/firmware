@@ -375,7 +375,7 @@ const OPTIONS: [Opt; 14] = [
     // key pixels = 0) + the Gen setting. `GEN=SQU,1000,1000,0,HZ` = console `GEN SQU 1000 1000 0 HZ`, `GEN=OFF` = `GEN OFF`; every form of the fw console
     // GEN parser (console crate) is taken: `GEN=RAMP,1.5,1000,0,HZ,SYM=250`, `GEN=PULS,10,1000,DUTY=100,RISE=40,FALL=40`.
     // `GENUI=<GENUI? reply>` (one argument, the whole console reply line) = the page state the unit reads back
-    // (selected row, alternate fields, window, caps bit, digit cursors, output note), taken where it stands (put it after the GEN=).
+    // (selected row, alternate fields, window, digit cursors, output note), taken where it stands (put it after the GEN=).
     // `GENMOD=<GEN MOD? reply>` = the modulation settings the unit reads back (mode and the active mode's values, drawn in
     // the Mod rows); put it after the GEN= (the burst period is judged against the carrier).
     // `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does
