@@ -1,8 +1,11 @@
 """Replay one MCU register write list (build host, run by fpga/verify/v3stim/run.sh; <name>.lst from
 mcu/fpgamap/src/tests.rs v3stim_scenarios) on the s7top cosim lib through RawFpga (raw register writes, no
-translation): `W rr vvvv` = write, `T n` = take (CMD_TAKE, poll READY, read take_len 0x5A, pop n per lane, release),
+translation): `W rr vvvv` = write, `T n` = take by docs/47 section 7: write cmd_take 0x58, poll STATUS take_ready, read
+take_len 0x5A, take_start 0x5C, take_ref 0x5D, pop n words of the one FIFO record_fifo 0x5E, write cmd_release 0x59. The list
+writes the window rows 0x50-0x52 before the `T` (they are copied at the take; n may differ from win_words, the fetch
+goes on round the ring),
 `P n` = the pop half of a take whose CMD_TAKE the list wrote itself (`W 58`, a take pending across later
-writes: the MCU shadow run's one take before a FORCE, scope-core take.rs; poll READY, take_len, pop, release),
+writes: the MCU shadow run's one take before a FORCE, scope-core take.rs; from the poll of take_ready on as `T`),
 `R rr` = one register read (value + ns from the end of the last write to the end of the read), `D us` = let the
 simulation run us microseconds, `L n` = capture the 20 LCD pins at n rising pixel clocks (RawFpga.lcd_start: lcd_q =
 {de, vsync, hsync, rgb[15:0]} with sync active low, fpga/verify/cosim/cosim_top.v lcd_q; pixel clock period 2 x 77.042 ns,
@@ -28,7 +31,44 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import cosim_new  # noqa: E402
 
 # take path: ready = (register, mask) = STATUS 0x0E bit take_ready 0x10 (docs/46)
-ADDR = dict(take=0x58, release=0x59, ready=(0x0E, 0x10), fifo=(0x5E, 0x5F), take_len=0x5A)
+ADDR = dict(take=0x58, release=0x59, ready=(0x0E, 0x10), fifo=0x5E, take_len=0x5A, take_start=0x5C, take_ref=0x5D,
+            zip_m1=0x51, events=0x0F)
+EV_UNDERRUN = 0x08            # events 0x0F bit 3: a FIFO read that got no valid word; write 1 clears it (docs/46 section 3)
+
+
+APPLY_ROWS = (0x22, 0x23)     # interleave, peak: a write waits for the next record start (docs/46 section 0, APPLY rows)
+
+
+class Format:
+    """record format DUAL / SINGLE / PEAK as the list's writes set it: rows 0x22 [0] interleave and 0x23 [0] peak, taken over at
+    an APPLY event (any write of 0x10, 0x12 run 0 -> 1, 0x14 stop request 1 -> 0)"""
+
+    def __init__(self):
+        self.waiting = dict.fromkeys(APPLY_ROWS, 0)
+        self.rows = dict(self.waiting)
+        self.level = {0x12: 0, 0x14: 0}
+
+    def write(self, reg, value):
+        if reg in APPLY_ROWS:
+            self.waiting[reg] = value
+        old = self.level.get(reg)
+        if reg in self.level:
+            self.level[reg] = value & 1
+        if reg == 0x10 or (reg == 0x12 and old == 0 and value & 1) or (reg == 0x14 and old == 1 and not value & 1):
+            self.rows = dict(self.waiting)
+
+    def name(self):
+        return "PEAK" if self.rows[0x23] & 1 else "SINGLE" if self.rows[0x22] & 1 else "DUAL"
+
+
+def split_words(words, fmt):
+    """FIFO words -> signed sample codes per channel, oldest first (docs/47 section 7.3: low byte = first item). DUAL, PEAK:
+    [CH1, CH2], one sample of each per word; SINGLE: [CH1], two samples per word. With zip on the samples of a channel are
+    maximum, minimum, maximum, .. in every format"""
+    s8 = [((w & 0xFF) ^ 0x80) - 0x80 for w in words], [((w >> 8) ^ 0x80) - 0x80 for w in words]
+    return [[x for pair in zip(*s8) for x in pair]] if fmt == "SINGLE" else list(s8)
+
+
 # a flat input never triggers and the FPGA auto timeout is 2^26 clocks (0.537 s, trigger.py), so a short READY bound
 # fails every take. Stimulus = the cosim ADC ramp (sawtooth (rca >> SH)[7:0], SH 11 = ~4.2 ms period), on from
 # power-up; READY bound above the auto timeout.
@@ -47,7 +87,7 @@ def main():
     sha = hashlib.sha256(text.encode()).hexdigest()[:16]
     ops = [ln.split() for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
     want_w = sum(o[0] == "W" for o in ops)
-    want_p = sum(2 * int(o[1]) for o in ops if o[0] in ("T", "P")) + sum(int(o[2]) for o in ops if o[0] == "N")
+    want_p = sum(int(o[1]) for o in ops if o[0] in ("T", "P")) + sum(int(o[2]) for o in ops if o[0] == "N")
     want_s = sum(int(o[1]) for o in ops if o[0] == "S")
     # list directives '# ramp sh N' / '# ramp bofs N' (tests.rs single_fast / record_single, truth.py TRIG row): faster ramp for fast time bases
     stim = dict(RAMP)
@@ -57,6 +97,7 @@ def main():
     f = cosim_new.RawFpga("s7top", lib=os.environ.get("S7TOP_LIB"))
     f.ramp(**stim)
     wrote = popped = sampled = 0
+    zip_m1, fmt = 0, Format()                      # row 0x51 (power-up 0) and the record format: kept with each take
     takes, reads, samples, lcd, polls, pops = [], [], [], [], [], []
     t_wr = f.now()                                 # end of the last write (R reads: ns since it)
     for o in ops:
@@ -64,6 +105,9 @@ def main():
             f.write(int(o[1], 16), int(o[2], 16))
             wrote += 1
             t_wr = f.now()
+            fmt.write(int(o[1], 16), int(o[2], 16))
+            if int(o[1], 16) == amap["zip_m1"]:
+                zip_m1 = int(o[2], 16)
         elif o[0] == "R":
             v = f.read(int(o[1], 16))
             reads.append(dict(reg=int(o[1], 16), value=v, after_write_ns=f.now() - t_wr, after_takes=len(takes)))
@@ -119,13 +163,22 @@ def main():
                 takes.append(None)
                 continue
             t_ready = f.now() - t0
-            take_len = f.read(amap["take_len"])
-            lanes = [f.read_n(a, n) for a in amap["fifo"]]
-            popped += sum(len(x) for x in lanes)
+            take_len, start, ref = (f.read(amap[k]) for k in ("take_len", "take_start", "take_ref"))
+            before = f.read(amap["events"]) & EV_UNDERRUN
+            words = f.read_n(amap["fifo"], n)
+            after = f.read(amap["events"]) & EV_UNDERRUN
+            if after and not before:               # a word of this take was not valid: it does not count as popped
+                print("BAD take %d: FIFO underrun within the %d words" % (len(takes), n), flush=True)
+            else:
+                popped += len(words)
+            if before:                             # the bit was set by an earlier read of the list: nothing seen here
+                print("take %d: underrun not judged, event bit 3 was set before the take" % len(takes), flush=True)
             f.write(amap["release"], 1)
-            takes.append(dict(n=n, t_ready_ns=t_ready, take_len=take_len, lanes=lanes))
-            print("take %d: READY after %.1f us, take_len %d, popped %d x 2" % (len(takes) - 1, t_ready / 1e3, take_len, n),
-                  flush=True)
+            takes.append(dict(n=n, t_ready_ns=t_ready, take_len=take_len, take_start=start, take_ref=ref & 0x7FFF,
+                              triggered=ref >> 15, underrun=None if before else bool(after), zip_m1=zip_m1, fmt=fmt.name(), words=words,
+                              lanes=split_words(words, fmt.name())))
+            print("take %d: READY after %.1f us, take_len %d start %d ref %d triggered %d, popped %d words" %
+                  (len(takes) - 1, t_ready / 1e3, take_len, start, ref & 0x7FFF, ref >> 15, len(words)), flush=True)
         else:
             raise SystemExit("unknown op %r" % (o,))
     with open(out, "wb") as fh:

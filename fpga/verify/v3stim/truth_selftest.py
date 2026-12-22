@@ -1,51 +1,228 @@
-"""Self-test of truth.py (local, light; split out of truth.py): synthetic ramp pickles incl. a 2x
-PEAK scale, a falling-step damage and the centre cases: centred PASS, a wrap 3 columns off, TRIGPOS 5 samples off, a take
-with no wrap; a centred PEAK case with the wrap pair (bottom, top) and the same PEAK case 3 samples late; LANE / LANESEQ:
-lane-aware PASS, lane-blind, s1 stimulus not one sample earlier, all 8 edges equal but 1 off, a / b swapped in every
-element (both lists; s0 only: LANE PASS, LANESEQ FAIL) and window 1 sample early FAIL; the regmap_v3 row-name check of
-REG_ROWS (clean, and one renamed row FAIL); the UIFRAME / UISHOT control pair (frame unchanged PASS, one pixel flipped FAIL with that (x,y)). Last line: SELFTEST PASS|FAIL [case results].
+"""Self-test of truth.py (local, light; split out of truth.py). Every row of truth.py gets one good input that passes
+(no FAIL row at all) and one damaged input that the row catches (that row FAIL). The inputs are the checked-in lists
+v3/<name>.lst (what the replay ran) with made-up takes: the take maker derives take_start / take_ref / take_len / fmt /
+zip_m1 / triggered from the list's own rows by the contract of docs/47 section 7 (take_rows of truth.py: pre + trigger +
+post in the ring of the format), the lanes are synthetic cosim ramps. Cases: WORDS (lane one short, underrun), EXTENT
+(post + 1, pre - 1, triggered 0), MONO, ORDER, TRIG, SCALE, RATE, APPLY, MERGE, ROLL, TRIGPOS / CENTRE, SEG*, LANE / LANESEQ,
+TQPOS / TQHOLD, the row_* lists (TAKESHORT ...), GEN*, SPAN, UIFRAME / UISHOT, SERHIT / SERMISS, REGMAP. Last line:
+SELFTEST PASS|FAIL [(row, input, ok) ...]; the table of every case above it.
 Usage: python3 -I fpga/verify/v3stim/truth_selftest.py   (or truth.py --selftest)"""
+import contextlib
+import io
 import os
 import pickle
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)                                         # -I drops the script dir from sys.path
 import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 
+TMP = [None]
+TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
 
-def selftest(tmp):
-    """Synthetic pickles: an ideal ramp passes every row; a 2x PEAK scale fails SCALE; a falling step fails MONO;
-    a min-first PEAK pair fails ORDER; an untriggered take 1 fails TRIG."""
-    import tempfile
 
-    def ramp(step, n, ph, peak=False, gain=1.0, straddle=False):
-        out = []
-        for k in range(n // 2):
-            a = int(gain * ((ph + (2 * k + 1) * step) % 256)) - 128
-            b = int(gain * ((ph + 2 * k * step) % 256)) - 128
-            out += [a, b]
-        if straddle:    # PEAK pairs over a wrap = (top, bottom); the merged a/b lanes are offset, so the wrap pair
-            # and the next one straddle (e.g. peak words 119, -120, 119, -120)
-            for k in [k for k in range(0, len(out) - 2, 2) if out[k + 2] < out[k]]:
-                out[k:k + 4] = [int(gain * 255) - 128, -128] * 2
-        return [x & 0xFFFF for x in out]
+def lst(name):
+    """the checked-in list v3/<name>.lst (written by mcu/fpgamap/src/tests.rs v3stim_scenarios)"""
+    with open(os.path.join(HERE, "v3", name + ".lst")) as fh:
+        return fh.read()
 
-    def rec(n, per, hold3=False):
-        # hold3: the gain < 1 holds one output code over 3 ramp codes (codes 40..42 read as 40), as seen in record_single
-        return [(((c - (c in (41, 42)) - (c == 42) if hold3 else c) % 256) - 128) & 0xFFFF
-                for c in (int(k / per) for k in range(n))]
 
-    def mk(d, name, lanes_by_take, lst):
-        with open(os.path.join(d, name + ".pkl"), "wb") as fh:
-            pickle.dump(dict(list=lst, stim=dict(sh=11), takes=[dict(lanes=lt) for lt in lanes_by_take]), fh)
+def fmt_of(r):
+    return "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL"
 
-    def wrapped(n, at):
-        # rising lane with one wrap: index `at` = the first sample after the drop (None: no wrap)
-        return [((100 + k // 50 if at is None or k < at else -120 + (k - at) // 50) & 0xFFFF) for k in range(n)]
 
-    def peak_centre(zip_wrap_pair, wrap_sample):
+def make_take(r, lanes, **over):
+    """one take as replay.py keeps it, made with the rows r (take_rows) the way docs/47 section 7 says: the record holds
+    pre elements, the trigger element and post elements (the whole ring when they do not fit), start 0, take_ref = the
+    element after the newest one's position of the trigger element; lanes = signed samples (SINGLE: one lane of 2 n)"""
+    fmt = fmt_of(r)
+    ring = ring_elements(r[0x1B], fmt)
+    pre, post = r[0x16], r[0x18]
+    before = pre if pre + post + 1 <= ring else ring - 1 - post
+    t = dict(n=len(lanes[0]) // (2 if fmt == "SINGLE" else 1), fmt=fmt, take_start=0, take_ref=before % ring,
+             take_len=min(ring, before + 1 + post), triggered=1, underrun=False, zip_m1=r[0x51], t_ready_ns=5e4,
+             lanes=lanes)
+    t.update(over)
+    return t
+
+
+def make_takes(text, lanes_by_take, over=None):
+    """the takes of the list `text` (one per T / P), lanes from lanes_by_take (the last entry repeats); over = dict or
+    function(take index, rows) -> dict of fields overridden"""
+    out = []
+    for i, r in enumerate(take_rows(text)):
+        o = over(i, r) if callable(over) else (over or {})
+        out.append(make_take(r, lanes_by_take[min(i, len(lanes_by_take) - 1)], **o))
+    return out
+
+
+def write_pkl(dd, name, text, takes, stim=None, **extra):
+    d = dict(list=text, stim=stim if stim is not None else dict(sh=11), takes=takes, reads=[], samples=[], pops=[], lcd=[])
+    d.update(extra)
+    with open(os.path.join(dd, name + ".pkl"), "wb") as fh:
+        pickle.dump(d, fh)
+
+
+def run_dir(dd):
+    """judge(dd) with its output caught: [(row, list name, ok)] of the ROW lines"""
+    ROWS.clear()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        judge(dd)
+    res = []
+    for ln in buf.getvalue().splitlines():
+        p = ln.split()
+        if p[:1] == ["ROW"]:
+            res.append((p[1], p[2], p[3] == "PASS"))
+        elif p[:1] in (["UIFRAME"], ["UISHOT"]):       # ui_rows prints these without the ROW prefix
+            res.append((p[0], p[1], "PASS" in p[2:4]))
+    return res, buf.getvalue()
+
+
+def new_dir(tag):
+    return tempfile.mkdtemp(prefix=tag + "_", dir=TMP[0])
+
+
+def lists_case(tag, specs):
+    """specs = {list name: (list text, lanes_by_take, kwargs of make_takes / write_pkl: over=, stim=, extra=)}"""
+    dd = new_dir(tag)
+    for name, (text, lbt, kw) in specs.items():
+        kw = dict(kw)
+        over = kw.pop("over", None)
+        write_pkl(dd, name, text, make_takes(text, lbt, over), **kw)
+    return run_dir(dd)
+
+
+def good(row_name, label, res, rows=None):
+    """good input: the row is present, and no row at all failed"""
+    ok = any(r == row_name for r, _, _ in res) and all(o for _, _, o in res)
+    TABLE.append((row_name, "good " + label, ok))
+    return ok
+
+
+def damaged(row_name, label, res):
+    """damaged input: the row row_name has a FAIL"""
+    ok = any(r == row_name and not o for r, _, o in res)
+    TABLE.append((row_name, "damaged " + label, ok))
+    return ok
+
+
+def ramp(step, n, ph, peak=False, gain=1.0, straddle=False):
+    out = []
+    for k in range(n // 2):
+        a = int(gain * ((ph + (2 * k + 1) * step) % 256)) - 128
+        b = int(gain * ((ph + 2 * k * step) % 256)) - 128
+        out += [a, b]
+    if straddle:    # PEAK pairs over a wrap = (top, bottom); the merged a/b lanes are offset, so the wrap pair
+        # and the next one straddle (e.g. peak words 119, -120, 119, -120)
+        for k in [k for k in range(0, len(out) - 2, 2) if out[k + 2] < out[k]]:
+            out[k:k + 4] = [int(gain * 255) - 128, -128] * 2
+    return out
+
+
+def rec(n, per, hold3=False):
+    # hold3: the gain < 1 holds one output code over 3 ramp codes (codes 40..42 read as 40), as seen in record_single
+    return [((c - (c in (41, 42)) - (c == 42) if hold3 else c) % 256) - 128 for c in (int(k / per) for k in range(n))]
+
+
+def generic_rows():
+    """WORDS / EXTENT / MONO / ORDER / TRIG / SCALE / RATE / APPLY of the boot, peak, deep, record, k2_noarm lists"""
+    texts = {n: lst(n) for n in ("boot", "peak", "deep", "record")}
+
+    def base(**over):
+        lanes = dict(boot=[[ramp(0.6, 600, 10)] * 2] * 2, peak=[[ramp(0.6, 600, 10)] * 2] * 2,
+                     deep=[[ramp(0.6, 600, 10)] * 2] * 2, record=[[rec(1000, 2048 / 250)] * 2] * 2)
+        lanes.update(over)
+        return lists_case("gen", {n: (texts[n], lanes[n], {}) for n in texts})[0]
+
+    def one(name, lanes_by_take, **kw):
+        return lists_case("one", {name: (lst(name), lanes_by_take, kw)})[0]
+
+    ok = good("MONO", "ideal ramps", base())
+    out = [ok and good("TRIG", "ideal ramps", base()) and good("ORDER", "ideal ramps", base())
+           and good("SCALE", "ideal ramps", base()) and good("RATE", "ideal ramps", base())]
+    out.append(damaged("SCALE", "peak 2x step", base(peak=[[ramp(1.2, 600, 10)] * 2] * 2)))
+    out.append(good("SCALE", "peak pair over a wrap", base(peak=[[ramp(0.6, 600, 10, straddle=True)] * 2] * 2)))
+    bad = ramp(0.6, 600, 10)
+    bad[300] = bad[300] - 5
+    out.append(damaged("MONO", "falling step", base(deep=[[bad] * 2] * 2)))
+    swp = ramp(0.6, 600, 10)
+    a, b = swp[100], swp[101]
+    swp[100], swp[101] = b - 1, a                   # min-first pair
+    out.append(damaged("ORDER", "min-first pair", base(peak=[[swp] * 2] * 2)))
+    out.append(damaged("TRIG", "take 1 phase +80", base(boot=[[ramp(0.6, 600, 10)] * 2, [ramp(0.6, 600, 90)] * 2])))
+    z = dict(peak=[[ramp(23, 600, 10)] * 2] * 2, deep=[[ramp(23, 600, 10)] * 2] * 2)   # zip-like step for SCALE
+    out.append(good("TRIG", "phase 4 codes", base(boot=[[ramp(23, 600, 10)] * 2, [ramp(23, 600, 6)] * 2], **z)))
+    out.append(damaged("TRIG", "phase 60 codes", base(boot=[[ramp(23, 600, 10)] * 2, [ramp(23, 600, 70)] * 2], **z)))
+    out.append(good("RATE", "3-code run", base(record=[[rec(500, 2048 / 250, hold3=True)] * 2] * 2)))
+    out.append(damaged("RATE", "5 % slow", base(record=[[rec(500, 1.05 * 2048 / 250, hold3=True)] * 2] * 2)))
+    # WORDS: a lane one sample short; a read of an empty FIFO. EXTENT: post + 1, pre - 1 (start 1), triggered 0
+    ln = [[ramp(0.6, 600, 10)] * 2, [[x for x in ramp(0.6, 600, 10)]] * 2]
+    out.append(good("WORDS", "2 takes", base()))
+    out.append(good("EXTENT", "pre + trigger + post", base()))
+    short = [[ramp(0.6, 600, 10), ramp(0.6, 600, 10)[:-1]]] + ln[1:]
+    out.append(damaged("WORDS", "lane 1 one sample short", one("boot", short)))
+    out.append(damaged("WORDS", "underrun", one("boot", ln, over=lambda i, r: dict(underrun=True) if i == 1 else {})))
+    out.append(damaged("EXTENT", "post + 1", one("boot", ln, over=lambda i, r: dict(take_len=r[0x16] + r[0x18] + 2))))
+    out.append(damaged("EXTENT", "pre - 1", one("boot", ln, over=lambda i, r: dict(take_start=1, take_len=r[0x16] + r[0x18]))))
+    out.append(damaged("EXTENT", "triggered 0", one("boot", ln, over=lambda i, r: dict(triggered=0))))
+    # APPLY: k2_noarm = reload 249 take, reload 249 take (APPLY write without ARM), then the ARM: reload 499
+    old, new = [rec(1000, 2048 / 250)] * 2, [rec(1000, 2048 / 500)] * 2
+    out.append(good("APPLY", "old, old, new", one("k2_noarm", [old, old, new])))
+    out.append(damaged("APPLY", "applied without ARM", one("k2_noarm", [old, new, new])))
+    out.append(damaged("APPLY", "ARM did not apply", one("k2_noarm", [old, old, old])))
+    return all(out)
+
+
+def wrapped(n, at):
+    """rising lane with one wrap: index `at` = the first sample after the drop (None: no wrap)"""
+    return [(100 + k // 50 if at is None or k < at else -120 + (k - at) // 50) for k in range(n)]
+
+
+def merge_rows():
+    """MERGE: merged CH1 stream a = ramp, b = ramp + 64 (cosim bofs), 2 samples per element, gain 0.94 (record_single
+    pickles: codes -119..118); phase 1 = the window starts on pair sample b; one lane per take (SINGLE)"""
+    def case(phases, off=False, two_lanes=False):
+        takes = []
+        for ph in phases:
+            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 else 0)) % 256)) - 120 for s in range(4000)]
+            if off:      # one element's pair broken (b - a 10 codes off)
+                x[201] += 10
+            takes.append(dict(lanes=[x, x] if two_lanes else [x], fmt="SINGLE"))
+        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes))
+    ok = case([0, 1])[0] and case([1, 0])[0] and case([0, 1])[1].count("phase 1") == 1
+    TABLE.append(("MERGE", "good phases 0 / 1 and 1 / 0", ok))
+    bad = not case([1, 1], off=True)[0]
+    TABLE.append(("MERGE", "damaged element pair 10 codes off", bad))
+    bad2 = not case([0, 1], two_lanes=True)[0]
+    TABLE.append(("MERGE", "damaged two lanes", bad2))
+    return ok and bad and bad2
+
+
+def roll_rows():
+    """ROLL (roll.lst: 7 takes of the live record, triggered 0, take_ref = the position after the newest element)"""
+    text = lst("roll")
+    rd = [[1, 2], [3, 4], [5, 6], [5, 6], [7, 8], [9, 9], [1, 1]]
+
+    def case(lens, status=0x11, ref_off=None):
+        over = lambda i, r: dict(triggered=0, take_start=0, take_len=lens[i],
+                                 take_ref=lens[i] + (1 if ref_off == i else 0))
+        rds = [dict(reg=0x0E, value=status, after_write_ns=100, after_takes=2)]
+        return lists_case("roll", {"roll": (text, [[v, v] for v in rd], dict(over=over, reads=rds))})[0]
+    out = [good("ROLL", "growing, held, stop, resume", case([20, 40, 45, 45, 3, 18, 33]))]
+    out.append(damaged("ROLL", "take_ref one off (start + len != ref)", case([20, 40, 45, 45, 3, 18, 33], ref_off=3)))
+    out.append(damaged("ROLL", "held take still growing", case([20, 40, 45, 60, 3, 18, 33])))
+    out.append(damaged("ROLL", "not STOPPED after stop", case([20, 40, 45, 45, 3, 18, 33], status=0x10)))
+    out.append(damaged("ROLL", "SCAN 0 restarted the record", case([20, 40, 45, 45, 3, 18, 2])))
+    return all(out)
+
+
+def centre_rows_cases():
+    """TRIGPOS / CENTRE of the centre_* lists: the wrap sits at the trigger element of take 1 (window sample = trigger
+    index from row 0x50), take 0 shows it in column 150 of 300"""
+    def pk(zip_wrap_pair, wrap_sample):
         # centre_peak_zip: take 0 = 300 ZIP (max, min) pairs (ratio 10) of a rising ramp with the wrap in pair
         # `zip_wrap_pair`; take 1 = 500 raw PEAK (min, max) pairs of 1000 samples with the wrap inside the pair at
         # sample `wrap_sample` (that pair = (bottom, top))
@@ -53,231 +230,255 @@ def selftest(tmp):
             return 100 + k // 50 if k < at else -120 + (k - at) // 50
         z = []
         for p in range(300):
-            lo, hi = 10 * p, 10 * p + 9
-            vals = [code(x, 10 * zip_wrap_pair) for x in range(lo, hi + 1)]
+            vals = [code(x, 10 * zip_wrap_pair) for x in range(10 * p, 10 * p + 10)]
             z += [max(vals), min(vals)]
         r = []
         for p in range(500):
             a, b = code(2 * p, wrap_sample + 1), code(2 * p + 1, wrap_sample + 1)
             r += [min(a, b), max(a, b)] if 2 * p != wrap_sample else [-120, 127]
-        return [[x & 0xFFFF for x in z]] * 2, [[x & 0xFFFF for x in r]] * 2
+        return [[z] * 2, [r] * 2]
 
-    def case(k2=None, roll=None, centre=None, pcentre=None, hpos=None, **over):
-        d = tempfile.mkdtemp(dir=tmp)
-        if pcentre:   # centre_peak_zip: (take-0 wrap pair of 300, take-1 wrap pair start sample of 1000)
-            mk(d, "centre_peak_zip", list(peak_centre(*pcentre)),
-               "# trig_sample 1968\n# centre mode zip ratio 10 win_len 600 tb 15\nW 22 0000\nW 23 0001\n")
-        if centre:   # centre_dual_pass: (take-0 wrap index of 300 points, take-1 wrap index of 1000 samples)
-            mk(d, "centre_dual_pass", [[wrapped(300, centre[0])] * 2, [wrapped(1000, centre[1])] * 2],
-               "# trig_sample 1975\n# centre mode pass ratio 1 win_len 300 tb 5\nW 22 0000\n")
-        if hpos:   # centre_hpos_min / _max: (name, take-1 lane, take_len per take) next to the centre_dual_zip reference
-            mk(d, "centre_dual_zip", [[wrapped(300, 150)] * 2, [wrapped(1000, 500)] * 2],
-               "# trig_sample 1975\n# centre mode zip ratio 10 win_len 600 tb 13\nW 22 0000\n")
-            nm, v1, tl = hpos
-            t, st = (3992, 3000) if nm == "min" else (0, 0)
-            lst = ("# trig_sample %d\n# centre mode zip ratio 10 win_len 600 tb 13\n# take1 start %d len 1000\n"
-                   "# take_len_min 4000\n# centre target none\nW 22 0000\n" % (t, st))
-            with open(os.path.join(d, "centre_hpos_%s.pkl" % nm), "wb") as fh:
-                pickle.dump(dict(list=lst, stim=dict(sh=11),
-                                 takes=[dict(lanes=[wrapped(600, None)] * 2, take_len=n) for n in tl[:1]]
-                                 + [dict(lanes=[v1] * 2, take_len=n) for n in tl[1:]]), fh)
-        if roll:   # roll: (take_len per take, data per take, STATUS value after stop)
-            with open(os.path.join(d, "roll.pkl"), "wb") as fh:
-                pickle.dump(dict(list="", stim=dict(sh=11), reads=[dict(reg=0x0E, value=roll[2], after_write_ns=100,
-                                                                         after_takes=2)],
-                                 takes=[dict(take_len=n, t_ready_ns=5e4, lanes=[v, v]) for n, v in zip(roll[0], roll[1])]),
-                            fh)
-        if k2:   # k2_noarm list: old reload 249, take, new reload 499 (no ARM), take, ARM, take
-            mk(d, "k2_noarm", k2, "W 20 00f9\nW 21 0000\nW 10 0000\nT 1000\nW 20 01f3\nW 21 0000\nT 1000\nW 10 0000\nT 1000\n")
-        base = "W 20 00f9\nW 21 0000\n"
-        cfg = dict(boot=[[ramp(0.6, 600, 10)] * 2] * 2,
-                   peak=[[ramp(0.6, 600, 10)] * 2] * 2,
-                   deep=[[ramp(0.6, 600, 10)] * 2] * 2,
-                   record=[[rec(1000, 2048 / 250)] * 2] * 2)
-        cfg.update(over)
-        for k, v in cfg.items():
-            mk(d, k, v, base + ("W 23 0001\n" if k == "peak" else ""))
-        ROWS.clear()
-        return judge(d)
+    def case(name, lbt, extra=()):
+        specs = {name: (lst(name), lbt, {})}
+        for e in extra:
+            specs[e] = (lst(e), [[wrapped(300 if e == "x" else 600, 150)] * 2, [wrapped(1000, 500)] * 2], {})
+        return lists_case("centre", specs)[0]
+    out = [good("CENTRE", "dual pass, wrap at 150 / 500", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, 500)] * 2]))]
+    out.append(good("TRIGPOS", "dual pass, wrap at the trigger", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, 500)] * 2])))
+    out.append(damaged("CENTRE", "dual pass, wrap 3 columns off", case("centre_dual_pass", [[wrapped(300, 153)] * 2, [wrapped(1000, 500)] * 2])))
+    out.append(damaged("TRIGPOS", "dual pass, trigger 5 samples late", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, 505)] * 2])))
+    out.append(damaged("CENTRE", "dual pass, no wrap in take 0", case("centre_dual_pass", [[wrapped(300, None)] * 2, [wrapped(1000, 500)] * 2])))
+    out.append(damaged("TRIGPOS", "dual pass, no wrap in take 1", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, None)] * 2])))
+    out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk(150, 500))))
+    out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk(150, 500))))
+    out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(150, 504))))
+    # hpos: trigger near the window's edges, take 1 starts 993 samples before the trigger / at it
+    zref = [[wrapped(600, 300)] * 2, [wrapped(1000, 500)] * 2]
+    rise = [(-120 + k // 50) for k in range(1000)]
+    mn = lambda w: case("centre_hpos_min", [[wrapped(600, None)] * 2, [wrapped(1000, w)] * 2])
+    out.append(good("TRIGPOS", "hpos min, wrap at 993", lists_case("centre", {
+        "centre_hpos_min": (lst("centre_hpos_min"), [[wrapped(600, None)] * 2, [wrapped(1000, 993)] * 2], {})})[0]))
+    out.append(damaged("TRIGPOS", "hpos min, trigger 3 samples late", mn(996)))
+    mx = lambda v: lists_case("centre", {"centre_hpos_max": (lst("centre_hpos_max"), [[wrapped(600, None)] * 2, [v] * 2], {}),
+                                          "centre_dual_zip": (lst("centre_dual_zip"), zref, {})})[0]
+    out.append(good("TRIGPOS", "hpos max, no wrap, floor = the zip floor", mx(rise)))
+    out.append(damaged("TRIGPOS", "hpos max, a wrap inside the take", mx(wrapped(1000, 300))))
+    return all(out)
 
-    out = [case()]
-    out.append(not case(peak=[[ramp(1.2, 600, 10)] * 2] * 2))
-    out.append(case(peak=[[ramp(0.6, 600, 10, straddle=True)] * 2] * 2))   # a straddling pair keeps SCALE 1
-    bad = ramp(0.6, 600, 10)
-    bad[300] = (s16(bad[300]) - 5) & 0xFFFF
-    out.append(not case(deep=[[bad] * 2] * 2))
-    swp = ramp(0.6, 600, 10)
-    a, b = s16(swp[100]), s16(swp[101])
-    swp[100], swp[101] = (b - 1) & 0xFFFF, a & 0xFFFF   # min-first pair
-    out.append(not case(peak=[[swp] * 2] * 2))
-    out.append(not case(boot=[[ramp(0.6, 600, 10)] * 2, [ramp(0.6, 600, 90)] * 2]))
-    z = dict(peak=[[ramp(23, 600, 10)] * 2] * 2, deep=[[ramp(23, 600, 10)] * 2] * 2)   # zip-like step for SCALE
-    out.append(case(boot=[[ramp(23, 600, 10)] * 2, [ramp(23, 600, 6)] * 2], **z))   # 4-code phase, wraps in the window
-    out.append(not case(boot=[[ramp(23, 600, 10)] * 2, [ramp(23, 600, 70)] * 2], **z))   # 60 codes > one element: fails
-    out.append(case(record=[[rec(500, 2048 / 250, hold3=True)] * 2] * 2))     # 3-code run = 3 codes
-    out.append(not case(record=[[rec(500, 1.05 * 2048 / 250, hold3=True)] * 2] * 2))   # 5 % slow rate fails
-    old, new = [rec(1000, 2048 / 250)] * 2, [rec(1000, 2048 / 500)] * 2
-    out.append(case(k2=[old, old, new]))                  # APPLY: old until the ARM, new after it
-    out.append(not case(k2=[old, new, new]))              # applied without ARM fails
-    out.append(not case(k2=[old, old, old]))              # ARM did not apply fails
-    rd = [[1, 2], [3, 4], [5, 6], [5, 6], [7, 8], [9, 9], [1, 1]]
-    out.append(case(roll=([20, 40, 45, 45, 3, 18, 33], rd, 0x11)))
-    out.append(not case(roll=([20, 40, 45, 60, 3, 18, 33], rd, 0x11)))    # held roll still growing fails
-    out.append(not case(roll=([20, 40, 45, 45, 3, 18, 33], rd, 0x10)))    # not STOPPED after stop fails
-    out.append(not case(roll=([20, 40, 45, 45, 3, 18, 2], rd, 0x11)))     # SCAN 0 restarted the record fails
-    out.append(case(centre=(150, 500)))                   # centred: TRIGPOS + CENTRE pass
-    out.append(not case(centre=(153, 500)))               # wrap 3 columns right of the centre fails CENTRE
-    out.append(not case(centre=(150, 505)))               # trigger 5 samples late fails TRIGPOS
-    out.append(not case(centre=(None, 500)))              # no wrap in the display take fails CENTRE
-    out.append(case(pcentre=(150, 500)))                  # PEAK centred: two drops at the wrap pair, ORDER both takes
-    out.append(not case(pcentre=(150, 504)))              # PEAK trigger 4 samples late fails TRIGPOS (tol 2)
-    rise = lambda n, lo=-120: [(lo + k // 50) & 0xFFFF for k in range(n)]
-    out.append(case(hpos=("min", wrapped(1000, 992), (4000, 4000))))      # hpos min: trigger 992 into the take, take_len = depth
-    out.append(not case(hpos=("min", wrapped(1000, 995), (4000, 4000))))  # trigger 3 samples late fails TRIGPOS
-    out.append(not case(hpos=("min", wrapped(1000, 992), (4000, 3999))))  # take_len below the depth fails TAKELEN
-    out.append(case(hpos=("max", rise(1000), (4000, 4096))))              # hpos max: trigger = the first sample, floor = reference
-    out.append(not case(hpos=("max", rise(1000, -117), (4000, 4000))))    # first sample 3 codes above the floor fails
-    out.append(not case(hpos=("max", wrapped(1000, 300), (4000, 4000))))  # a wrap inside the take (trigger later) fails
 
-    def seg(tag, count=8, late=0, time_off=0, rw_shift=0):
-        """synthetic seg_dual (layout of tests.rs v3stim_scenarios seg_*): fill takes 300 / 1000 with the wrap at the
-        trigger, hold takes of segments 7, 0, 5 (wrap `late` samples after it), SEG_COUNT `count` (recorder.py@8603e0673
-        seg_count), SEG_TIME = k ramp periods + 3 clocks of sampling phase (recorder.py@8603e0673 segment table ts: segment
-        0 = 0) + `time_off` on segment 5, STATUS take_ready (readout.py status [4]) and the re-window pops = the last
-        hold take's words 400.. (`rw_shift` words later = a damage)"""
-        def wr(n, at):
-            return [((i - at) % 2000 // 8 - 100) & 0xFFFF for i in range(n)]
-        sels, t = [7, 0, 5], 1975
-        ops = ["W 20 0009", "W 21 0000", "W 1b 0003", "W 53 0007", "T 300", "T 1000", "D 67109", "R 1c"]
-        takes = [dict(take_len=4096, lanes=[wr(300, 150)] * 2), dict(take_len=4096, lanes=[wr(1000, 500)] * 2)]
-        reads, sel, nt = [], 7, 0
-        hold = wr(1000, 500 + late)
-        for k in sels:
-            ops += ["W 53 %04x" % k, "R 54", "R 55", "R 56", "T 1000"]
-        ops += ["W 58 0001", "D 200", "R 0e", "W 51 0001", "W 50 0753", "W 52 0020", "W 5b 0001", "D 200", "R 0e"]
-        ops += ["R 5e"] * 32 + ["R 5f"] * 32 + ["W 59 0001"]
-        fifo = {0x5E: iter(hold[400 + rw_shift:]), 0x5F: iter(hold[400 + rw_shift:])}
-        for o in ops:
-            p = o.split()
-            if p[0] == "W" and p[1] == "53":
-                sel = int(p[2], 16)
-            elif p[0] == "T":
-                nt += 1
-                if nt > 2:                       # takes 0 / 1 = the fill takes above
-                    takes.append(dict(take_len=4096, lanes=[hold] * 2))
-            elif p[0] == "R":
-                r = int(p[1], 16)
-                ts = 0 if sel == 0 else sel * SEG_PERIOD + 3 + (time_off if sel == 5 else 0)
-                v = {0x1C: count, 0x54: ts & 0xFFFF, 0x55: ts >> 16 & 0xFFFF, 0x56: ts >> 32, 0x0E: TAKE_READY}.get(r)
-                v = next(fifo[r]) if v is None else v
-                reads.append(dict(reg=r, value=v, after_write_ns=100, after_takes=len(takes)))
-        text = "\n".join(["# trig_sample %d" % t, "# centre mode pass ratio 1 win_len 300 tb 5",
-                          "# seg segments 8 sels 7 0 5", "# seg rewindow off 400 len 32"] + ops) + "\n"
-        d = os.path.join(tmp, "seg_" + tag)
-        os.makedirs(d)
-        with open(os.path.join(d, "seg_dual.pkl"), "wb") as fh:
-            pickle.dump(dict(list=text, stim=dict(sh=11), takes=takes, reads=reads), fh)
-        ROWS.clear()
-        return judge(d)
+def list_reads(text, value_of):
+    """pickle reads for the list's R ops, in list order: value_of(reg, sel, takes so far) with sel = the SEG_SEL (W 53) last
+    written; the takes so far = the T / P ops before the read (replay.py: after_takes)"""
+    out, sel, nt = [], 0, 0
+    for ln in text.splitlines():
+        p = ln.split()
+        if p[:2] == ["W", "53"]:
+            sel = int(p[2], 16)
+        elif p[:1] in (["T"], ["P"]):
+            nt += 1
+        elif p[:1] == ["R"]:
+            reg = int(p[1], 16)
+            out.append(dict(reg=reg, value=value_of(reg, sel, nt), after_write_ns=100, after_takes=nt))
+    return out
 
-    out.append(seg("ok"))
-    out.append(not seg("count", count=7))            # SEG_COUNT short of 2^n fails SEGCOUNT
-    out.append(not seg("late", late=2))              # hold takes 2 samples late (DUAL tol 1) fail SEGPOS
-    out.append(not seg("time", time_off=-SEG_PERIOD))   # segment 5 at 4 periods (< 5: a missed order) fails SEGTIME
-    out.append(not seg("phase", time_off=100))       # 103 clocks off a whole period (tol 2 x 10) fails SEGTIME
-    out.append(not seg("rewin", rw_shift=1))         # re-window words one later fail SEGREWIN
 
-    def tq(tag, shift=0, gap=7 * 2048):
-        # trig_pulse: the checked-in list (v3/trig_pulse.lst: falling, hi 12, ramp sh 3, reload 0, holdoff
-        # 12500, gain_a 0x2C = 0x3C3); takes = cosim_top.v ramp value (rca >> 3)[7:0] - 128 with the wrap 1128 clocks
-        # (= samples) before trig_sample 1975 (fe_code: hi 12 is first reached at ADC code 13, (13 + 128) x 8 = 1128;
-        # recorded gf s7_v3stim_pc6 trig_pulse.pkl, all 5 takes: wrap 847, trigger 1128 later, take code 12 there);
-        # SEG_TIME gaps = 7 periods (tests.rs tq holdoff model: the first period after H = 12500 clocks = 7 x 2048)
-        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3", "trig_pulse.lst")).read()
-        wrap = 1975 - 1128 + shift
-        lane = [((((k - wrap) // 8) % 256) - 128) & 0xFFFF for k in range(4000)]
-        reads = [dict(reg=0x1C, value=4, after_write_ns=100, after_takes=1)]
+def seg_rows_cases():
+    """SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN (and the fill takes' TRIGPOS / CENTRE) of seg_dual: the two fill takes (pass window of
+    300 / 1000, wrap at the trigger), three hold takes of segments 7, 0, 5 (wrap `late` samples after the trigger), SEG_COUNT
+    8, SEG_TIME of segment k = k ramp periods + 1 clock of sampling phase (segment 0 = 0; the trigger lands on the first
+    sample after its wrap, within 2 x (reload + 1) = 2 clocks, docs/47 section 7.2 SEG_TIME), STATUS take_ready, and the
+    re-window pops = the last hold take from sample 400 on (`rw_shift` samples later = a damage)"""
+    text = lst("seg_dual")
+
+    def case(count=8, late=0, time_off=0, rw_shift=0):
+        hold = [((i - 500 - late) % 2000 // 8 - 128) for i in range(1000)]   # 1 code per 8 samples: a shift shows
+        words = [(a & 0xFF) | (b & 0xFF) << 8 for a, b in zip(hold[400 + rw_shift:], hold[400 + rw_shift:])]
+        pops = iter(words)
+
+        def val(reg, sel, nt):
+            ts = 0 if sel == 0 else sel * SEG_PERIOD + 1 + (time_off if sel == 5 else 0)
+            return {0x1C: count, 0x54: ts & 0xFFFF, 0x55: ts >> 16 & 0xFFFF, 0x56: ts >> 32, 0x0E: TAKE_READY}.get(
+                reg) if reg != 0x5E else next(pops)
+        lbt = [[wrapped(300, 150)] * 2, [wrapped(1000, 500)] * 2] + [[hold] * 2] * 3
+        return lists_case("seg", {"seg_dual": (text, lbt, dict(reads=list_reads(text, val)))})[0]
+    out = [good("SEGCOUNT", "8 segments", case()), good("SEGPOS", "wrap at the trigger", case()),
+           good("SEGTIME", "periods + 1 clock", case()), good("SEGREWIN", "pops = the hold take from 400", case())]
+    out.append(damaged("SEGCOUNT", "SEG_COUNT 7", case(count=7)))
+    out.append(damaged("SEGPOS", "hold takes 2 samples late", case(late=2)))
+    out.append(damaged("SEGTIME", "segment 5 at 4 periods", case(time_off=-SEG_PERIOD)))
+    out.append(damaged("SEGTIME", "103 clocks off a whole period", case(time_off=100)))
+    out.append(damaged("SEGREWIN", "pops one sample later (SEGREWIN shift)", case(rw_shift=1)))
+    return all(out)
+
+
+def lane_rows_cases():
+    """LANE / LANESEQ of lane_single_s0 / _s1 (SINGLE, one lane of 1000 samples per take, trigger at window sample 500): window
+    sample i = merged sample r = i - trigger - bofs + shift, pad code ((r + stim_b) // 2) % 256 - 128 on group a (even r) /
+    b (odd r) through fe_code (the list's own 0x24..0x2D rows); swap = the groups exchanged; blind = lane-blind readout
+    (the s1 window one sample early)"""
+    both = ("lane_single_s0", "lane_single_s1")
+
+    def case(shift=0, stim_b1=1, swap=(), blind=False):
+        specs = {}
+        for name, bofs in LANE_LISTS:
+            text = lst(name)
+            w = list_regs(text)
+            near = trigger_index(take_rows(text)[0])
+            sb = stim_b1 if bofs else 0
+            s = shift - (1 if blind and bofs else 0)
+
+            def code(i):
+                r = i - near - bofs + s
+                g = "ab"[(r & 1) ^ (name in swap)]
+                return fe_code(w, g, (((r + sb) // 2) % 256) - 128)
+            v = [code(i) for i in range(1000)]
+            specs[name] = (text, [[v]], dict(stim=dict(sh=0, bofs=sb)))
+        return lists_case("lane", specs)[0]
+    pick = lambda res, row_name: [o for r, _, o in res if r == row_name]
+    out = [good("LANE", "edges at the trigger", case()), good("LANESEQ", "every sample on the model", case())]
+    out.append(damaged("LANE", "lane-blind s1 window", case(blind=True)))
+    out.append(damaged("LANE", "all 8 edges one sample late", case(shift=1)))
+    out.append(damaged("LANE", "s1 stimulus not one sample earlier", case(stim_b1=0)))
+    out.append(damaged("LANESEQ", "a / b swapped in both lists", case(swap=both)))
+    r = case(swap=both[:1])
+    out.append(pick(r, "LANE") == [True] and pick(r, "LANESEQ") == [False])
+    TABLE.append(("LANESEQ", "damaged swap in s0 alone (LANE passes)", out[-1]))
+    out.append(damaged("LANESEQ", "window one sample early", case(shift=-1)))
+    return all(out)
+
+
+def tq_rows_cases():
+    """TQPOS / TQHOLD of the trigger-type lists: lane value = the cosim ramp pad code ((clock >> sh) % 256) - 128 with the
+    last wrap tq_window clocks before the trigger sample (docs/33 section 2.1); SINGLE (trig_runt): one lane of a, b
+    (b = -1 - a) per clock, 2 samples per clock, the window starting on sample a or b; SEG_TIME gaps = k ramp periods > the
+    holdoff H (0x3B / 0x3C), at most H + one period (tests.rs tq holdoff model)"""
+    def headers(text):
+        sh, binv = 11, 0
+        for ln in text.splitlines():
+            p = ln.split()
+            if p[:3] == ["#", "ramp", "sh"]:
+                sh = int(p[3])
+            elif p[:3] == ["#", "ramp", "binv"]:
+                binv = int(p[3])
+        return sh, binv
+
+    def case(name, shift=0, gap_periods=None, first=0, good_cnt=4):
+        text = lst(name)
+        w = list_rows(text)
+        sh, binv = headers(text)
+        win = tq_window(w, sh, bool(binv))
+        assert not isinstance(win, str), (name, win)
+        spc = samples_per_clock(w)
+        t = trigger_index(take_rows(text)[0])
+        w0 = t - int(win[0] * spc) + shift
+        n = {"DUAL": 4000, "SINGLE": 2 * 2000}[fmt_of(take_rows(text)[0])]
+        if binv:
+            w0 += (w0 - first) % 2                       # the wrap sample is a group a sample
+            lane = [(((i - w0) // 2 >> sh) % 256 - 128) if (i - w0) % 2 == 0 else -1 - (((i - w0) // 2 >> sh) % 256 - 128)
+                    for i in range(n)]
+            lbt = [[lane]]
+        else:
+            lane = [(((i - w0) >> sh) % 256) - 128 for i in range(n)]
+            lbt = [[lane, lane]]
+        hold = w.get(0x3B, 0) | w.get(0x3C, 0) << 16
+        period = 256 << sh
+        gap = (gap_periods or hold // period + 1) * period
+        reads = [dict(reg=0x1C, value=good_cnt, after_write_ns=100, after_takes=1)]
         for i, sel in enumerate([3, 0, 1, 2]):
             ts = sel * gap
             reads += [dict(reg=r, value=v, after_write_ns=100, after_takes=1 + i)
                       for r, v in ((0x54, ts & 0xFFFF), (0x55, ts >> 16 & 0xFFFF), (0x56, ts >> 32))]
-        d = os.path.join(tmp, "tq_" + tag)
-        os.makedirs(d)
-        with open(os.path.join(d, "trig_pulse.pkl"), "wb") as fh:
-            pickle.dump(dict(list=text, stim=dict(sh=3), takes=[dict(lanes=[lane, lane])] * 5, reads=reads), fh)
-        ROWS.clear()
-        return judge(d)
+        return lists_case("tq", {name: (text, lbt, dict(stim=dict(sh=sh, binv=binv), reads=reads))})[0]
+    out = []
+    for nm in ("trig_pulse", "trig_slope", "trig_timeout", "trig_window", "trig_runt"):
+        r = case(nm)
+        out.append(good("TQPOS", nm + " at the rule's clock", r) and good("TQHOLD", nm + " gaps in H .. H + period", r))
+    out.append(damaged("TQPOS", "trig_pulse trigger 8 samples later after the wrap", case("trig_pulse", shift=-8)))
+    out.append(damaged("TQPOS", "trig_pulse at the ADC-code position (no front-end gain)", case("trig_pulse", shift=8)))
+    out.append(good("TQPOS", "trig_runt SINGLE, window starts on b", case("trig_runt", first=1)))
+    out.append(damaged("TQPOS", "trig_runt SINGLE, window starts on a, 8 samples off", case("trig_runt", shift=-8)))
+    out.append(damaged("TQPOS", "trig_runt SINGLE, window starts on b, 8 samples off", case("trig_runt", shift=8, first=1)))
+    out.append(damaged("TQHOLD", "trig_pulse 3-period gaps (holdoff not acting)", case("trig_pulse", gap_periods=3)))
+    out.append(damaged("TQHOLD", "trig_pulse 8-period gaps", case("trig_pulse", gap_periods=8)))
+    out.append(damaged("TQHOLD", "trig_pulse SEG_COUNT 3", case("trig_pulse", good_cnt=3)))
+    return all(out)
 
-    out.append(tq("ok"))
-    out.append(not tq("pos", shift=-8))              # trigger 8 samples later after the wrap (tol 3) fails TQPOS
-    out.append(not tq("adc", shift=8))               # at the ADC-code position (1120, no front-end gain) fails TQPOS
-    out.append(not tq("hold", gap=3 * 2048))         # 3-period gaps = holdoff not acting (< 12500) fail TQHOLD
-    out.append(not tq("long", gap=8 * 2048))         # 8 periods > H + one period fails TQHOLD
 
-    def none(tag, name, regs_values, takes=0, sh=11, take_lens=None):
-        # The checked-in list with the reads none_rows expects by its docstring (regs_values = the read
-        # values in list order); a damage case changes one value
-        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3", name + ".lst")).read()
+def none_rows_cases():
+    """row_* lists (none_rows): the list's R reads with made-up values (values in list order), the list's own takes (P / T
+    ops: 4 samples per lane, only the take count matters here)"""
+    def case(name, values, takes=None, over=None):
+        text = lst(name)
         regs = [int(ln.split()[1], 16) for ln in text.splitlines() if ln.startswith("R ")]
-        assert len(regs) == len(regs_values), (name, regs)
-        d = os.path.join(tmp, "none_" + tag)
-        os.makedirs(d)
-        with open(os.path.join(d, name + ".pkl"), "wb") as fh:
-            tk = [dict(lanes=[[0] * 4, [0] * 4], take_len=x) for x in take_lens] if take_lens is not None \
-                else [dict(lanes=[[0] * 4, [0] * 4])] * takes
-            pickle.dump(dict(list=text, stim=dict(sh=sh), takes=tk,
-                             reads=[dict(reg=r, value=v, after_write_ns=100, after_takes=takes)
-                                    for r, v in zip(regs, regs_values)]), fh)
-        ROWS.clear()
-        return judge(d)
+        assert len(regs) == len(values), (name, regs)
+        nt = len([1 for ln in text.splitlines() if ln[:2] in ("T ", "P ")])
+        k = nt if takes is None else takes
+        rd = [dict(reg=r, value=v, after_write_ns=100, after_takes=k) for r, v in zip(regs, values)]
+        lanes = [[0] * 4] if nt and fmt_of(take_rows(text)[0]) == "SINGLE" else [[0] * 4, [0] * 4]   # one lane in SINGLE
+        specs = {name: (text, [lanes], dict(reads=rd, over=over))}
+        dd = new_dir("none")
+        for nm, (tx, lbt, kw) in specs.items():
+            kw = dict(kw)
+            tks = make_takes(tx, lbt, kw.pop("over"))[:k]
+            write_pkl(dd, nm, tx, tks, **kw)
+        return run_dir(dd)[0]
+    out = []
+    se = [0x06, 0x01, 0x01, 0x0000, 0x09]        # STATUS, events polls 0x0F x 2, pop 0x5E, poll
+    r = case("row_status_events", se)
+    out.append(all(good(x, "status / events", r) for x in ("DONEANY", "TRIGWAIT", "EVRECDONE", "EVUNDER")))
+    out.append(damaged("DONEANY", "done_any 0", case("row_status_events", [0x04] + se[1:])))
+    out.append(damaged("EVUNDER", "the pop sets no underrun", case("row_status_events", se[:4] + [0x01])))
+    out.append(damaged("EVRECDONE", "no record done", case("row_status_events", [0x06, 0x00] + se[2:])))
+    out.append(damaged("TRIGWAIT", "trig_wait 0", case("row_status_events", [0x02] + se[1:])))
+    # 0xFF89 / 0xFF8A: the sums of the front-end codes over the 256 pad codes of the list's gains 0x3C3 / 0x3BB (fe_code)
+    # at 2^14 x S, the integer part (high byte) -1
+    out.append(good("TRIGMEAN", "S = 0xFF89 / 0xFF8A", case("row_trig_mean", [0xFF89, 0xFF8A, 0x04])))
+    out.append(damaged("TRIGMEAN", "low byte -1 (integer 0)", case("row_trig_mean", [0x00FF, 0x00FF, 0x04])))
+    out.append(damaged("TRIGMEAN", "clean ramp, front end ignored", case("row_trig_mean", [0xFF80, 0xFF80, 0x04])))
+    out.append(damaged("TRIGMEAN", "ch1 / ch2 swapped", case("row_trig_mean", [0xFF8A, 0xFF89, 0x04])))
+    # STATUS before / after the force: 0x04 = trig_wait inside the power-up timeout, 0x06 = + done_any (docs/46 section 3)
+    out.append(good("CMDFORCE", "0x04 -> 0x06, one take", case("row_cmd_force", [0x04, 0x06])))
+    out.append(damaged("CMDFORCE", "force without effect", case("row_cmd_force", [0x04, 0x04])))
+    out.append(damaged("CMDFORCE", "trig_wait 0 at power-up", case("row_cmd_force", [0x00, 0x02])))
+    out.append(damaged("CMDFORCE", "the pending take never READY", case("row_cmd_force", [0x04, 0x06], takes=0)))
+    out.append(good("REFPTR", "overrun after span_ptr lane 6 column 300", case("row_ref_ptr", [0x00, 0x10])))
+    out.append(damaged("REFPTR", "overrun of a REF lane not wired", case("row_ref_ptr", [0x00, 0x00])))
+    # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3 (low word first, docs/46 rows 0xF2..0xF9)
+    stv = [16, 0, 0, 0x80, 15, 0, 3, 0x78]
+    out.append(good("STATS", "events 16 / 15, ticks x period + 3", case("row_stats", stv)))
+    out.append(damaged("STATS", "high word first", case("row_stats", [0, 16, 0x80, 0, 0, 15, 0x78, 3])))
+    out.append(damaged("STATS", "counter dead", case("row_stats", [0] * 8)))
+    out.append(damaged("STATS", "ticks off by 1024", case("row_stats", stv[:6] + [0x403, 0x78])))
+    # row_take_short: record 0 = cut deep record (stop request): triggered, before the trigger in pre .. pre + TRIG_LATENCY + one
+    # ramp period in elements + 1, 0 < after < post, take_len = the list's wait (cut_wait_us) in elements -3 .. +2; record 1 =
+    # complete: the whole ring (32768) with post elements after the trigger, start 100 (ref 16484 = start + pre)
+    text = lst("row_take_short")
+    written = cut_wait_us(text) * 125 / (reload_of(text) + 1)
+    n0 = round(written)
+    cut = dict(take_start=0, take_ref=17000, take_len=n0, triggered=1)
+    full = dict(take_start=100, take_ref=16484, take_len=32768, triggered=1)
 
-    # STATUS 0x0E, events polls 0x0F x 2, pop 0x5E, poll: the reads of a gf v3stim run (row_status_events.log; the
-    # list clears every event bit after each poll)
-    se_ok = [0x06, 0x01, 0x00, 0x0000, 0x08]
-    out.append(none("se", "row_status_events", se_ok, takes=1))
-    out.append(not none("se_doneany", "row_status_events", [0x04] + se_ok[1:], takes=1))       # done_any 0
-    out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x00], takes=1))         # pop sets no underrun
-    out.append(not none("se_recdone", "row_status_events", [0x06, 0x00] + se_ok[2:], takes=1))  # no record done
-    # 0xFF89 / 0xFF8A, STATUS 0x06: the reads of a gf v3stim run (row_trig_mean.log); trigger.py Trigger mean =
-    # total[nb-8:nb+8]
-    out.append(none("tm", "row_trig_mean", [0xFF89, 0xFF8A, 0x06]))
-    out.append(not none("tm_zero", "row_trig_mean", [0, 0, 0x06]))                            # mean stuck at 0
-    out.append(not none("tm_8bit", "row_trig_mean", [0xFFFF, 0xFFFF, 0x06]))                  # pre-8.8 register (no fraction)
-    out.append(not none("tm_int0", "row_trig_mean", [0x0089, 0x008A, 0x06]))                  # right fraction, integer 0
-    out.append(not none("tm_lowbyte", "row_trig_mean", [0x00FF, 0x00FF, 0x06]))               # low byte -1 (old rule), integer 0
-    out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x06]))                # clean ramp, front end ignored
-    out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x06]))                  # ch1 / ch2 gains swapped
-    # STATUS before / after the force: 0x04 = trig_wait 1 inside the power-up timeout (trigger.py trig_wait / waiting),
-    # 0x06 = + done_any (derived from the RTL; the recorded run of map_rev 2.0 read 0x0C and 0x0E, with a two-bit trig_wait)
-    out.append(none("cf", "row_cmd_force", [0x04, 0x06], takes=1))
-    out.append(not none("cf_none", "row_cmd_force", [0x04, 0x04], takes=1))                   # force without effect
-    out.append(not none("cf_wait0", "row_cmd_force", [0x00, 0x02], takes=1))                  # trig_wait 0 at power-up
-    out.append(not none("cf_notake", "row_cmd_force", [0x04, 0x06], takes=0))                 # pending take never READY
-    out.append(none("rp", "row_ref_ptr", [0x00, 0x10]))
-    out.append(not none("rp_none", "row_ref_ptr", [0x00, 0x00]))                              # overrun of a REF lane not wired
-    # 16 periods of 2^19 clocks per 2^23 window; ticks = 15 x 2^19 + 3
-    stv = [16, 0, 0, 0x80, 15, 0, 3, 0x78]                                                    # low word first
-    out.append(none("st", "row_stats", stv))
-    out.append(not none("st_order", "row_stats", [0, 16, 0x80, 0, 0, 15, 0x78, 3]))           # high word first
-    out.append(not none("st_zero", "row_stats", [0] * 8))                                     # counter dead
-    out.append(not none("st_ticks", "row_stats", stv[:6] + [0x403, 0x78]))                     # ticks off by 1024
-    # row_take_short (none_rows TAKESHORT; list pre_len 0x400f, post_len 0x4011, reload 249): cut record = need 16423
-    # (recorder.py@8603e0673:93 need) + 1000 waiting elements (< one ramp period 2^19 / 250 = 2098, replay.py RAMP) + 8000
-    # written after the trigger: take_len 25423 (recorder.py@8603e0673:301 live.length = count), take_short = post 16408 - 8000
-    # = 8408 (recorder.py@8603e0673:463-464 end_idx - last_idx); complete record: take_len 32768 (recorder.py@8603e0673:107 count =
-    # capacity, wrapped), take_short 0 (recorder.py@8603e0673:302); the take's own take_len read = R 0x5A (replay.py 'P')
-    tks = [25423, 8408, 32768, 0]
-    out.append(none("ts", "row_take_short", tks, take_lens=[25423, 32768]))
-    out.append(not none("ts_zero", "row_take_short", [25423, 0, 32768, 0], take_lens=[25423, 32768]))     # not cut
-    out.append(not none("ts_end", "row_take_short", [25423, 8408 + 4096, 32768, 0], take_lens=[25423, 32768]))  # wrong end
-    out.append(not none("ts_full", "row_take_short", [25423, 8408, 32768, 64], take_lens=[25423, 32768]))  # complete cut
-    out.append(not none("ts_post", "row_take_short", [25423, 16408, 32768, 0], take_lens=[25423, 32768]))  # nothing after
-    out.append(not none("ts_claim", "row_take_short", tks, take_lens=[25000, 32768]))                       # other take
-    # gen_rows: synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback
-    # = table point (phase >> 30) of the staircase (clean jumps: a segment plays its lower point, gen_core.py weight 0 at
-    # jump position 7) through gen_stage; burst gate = phase held at 0 outside [start, start + N x P) (docs/42 §3)
-    def gen_case(tag, name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None):
-        text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3", name + ".lst")).read()
+    def ts(a, b, reads=None):
+        rd = reads or [a["take_ref"] | a["triggered"] << 15, a["take_len"], a["take_start"],
+                       b["take_ref"] | b["triggered"] << 15, b["take_len"], b["take_start"]]
+        return case("row_take_short", rd, over=lambda i, r: (a, b)[i])
+    out.append(good("TAKESHORT", "cut record + complete record", ts(cut, full)))
+    out.append(damaged("TAKESHORT", "cut record not triggered", ts(dict(cut, triggered=0), full)))
+    out.append(damaged("TAKESHORT", "cut record 50 elements too long", ts(dict(cut, take_len=n0 + 50), full)))
+    out.append(damaged("TAKESHORT", "cut record 4 elements too short", ts(dict(cut, take_len=n0 - 4), full)))
+    out.append(damaged("TAKESHORT", "record 0 not cut (nothing after the trigger)", ts(dict(cut, take_len=17001), full)))
+    out.append(damaged("TAKESHORT", "complete record 64 short", ts(cut, dict(full, take_len=32768 - 64, take_start=164))))
+    rd = [17000 | 0x8000, n0, 0, 16484 | 0x8000, 32768, 100]
+    out.append(damaged("TAKESHORT", "TAKE_LEN read differs from the take", ts(cut, full, reads=rd[:1] + [n0 + 5] + rd[2:])))
+    return all(out)
+
+
+def gen_rows_cases():
+    """GEN* rows: synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback = table point (phase >>
+    30) of the staircase (clean jumps: a segment plays its lower point, gen_core.py weight 0 at jump position 7) through
+    gen_stage; burst gate = phase held at 0 outside [start, start + N x P) (docs/42 section 3)"""
+    def case(name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None):
+        text = lst(name)
         text = text_fix(text) if text_fix else text
         pts, bl = gen_list(text)
         if pts_fix:
@@ -301,96 +502,54 @@ def selftest(tmp):
                     ph = (t - s0[0]) * step % (1 << 40) if s0 else 0
                 raw.append(gen_raw(gen_stage(pts[ph >> 30], gain, 0)))
             sm.append(dict(gap_ns=b["gap"], raw=raw, first_after_write_ns=b["gap"], after_writes=0))
-        dd = os.path.join(tmp, "gen_" + tag)
-        os.makedirs(dd)
-        with open(os.path.join(dd, name + ".pkl"), "wb") as fh:
-            pickle.dump(dict(list=text, stim={}, takes=[], reads=[], samples=sm), fh)
-        ROWS.clear()
-        judge(dd)
-        return all(ROWS) and bool(ROWS)
-
+        dd = new_dir("gen")
+        write_pkl(dd, name, text, [], stim={}, samples=sm)
+        return run_dir(dd)[0]
+    out = []
     tb = [dict(phase0=0x1234567890)]
-    out.append(gen_case("tab", "row_gen_table", tb))
-    out.append(not gen_case("tab_cut", "row_gen_table", tb, n_cut=1))                       # one DAC sample missing (S op)
-    out.append(not gen_case("tab_gain", "row_gen_table", tb, gain_fix=0xFFFF))              # gain not applied
-    out.append(not gen_case("tab_rev", "row_gen_table", [dict(phase0=0x1234567890, dir=-1)]))   # table played backwards
-    out.append(not gen_case("tab_lvl", "row_gen_table", tb,                                  # one level 64 codes off
-                            pts_fix=lambda k, v: v + 64 if 384 <= k < 512 else v))
-    out.append(not gen_case("tab_mid", "row_gen_table", [dict(mid=1)]))                     # mid code (never on)
-    # row_gen_burst: the block starts 2 us = 250 clocks after the gen_mode write (idle), starts one period (625
-    # clocks) apart from one period after that write
+    r = case("row_gen_table", tb)
+    out.append(good(r[-1][0], "table playback", r))
+    names = sorted({x for x, _, _ in r})
+    TABLE.append(("GEN*", "rows %s" % "/".join(names), True))
+    gen_fail = lambda res: any(not o for _, _, o in res)
+    dmg = []
+
+    def d(label, res):
+        ok = gen_fail(res)
+        TABLE.append(("GEN*", "damaged " + label, ok))
+        dmg.append(ok)
+    d("table: one DAC sample missing", case("row_gen_table", tb, n_cut=1))
+    d("table: gain not applied", case("row_gen_table", tb, gain_fix=0xFFFF))
+    d("table: played backwards", case("row_gen_table", [dict(phase0=0x1234567890, dir=-1)]))
+    d("table: one level 64 codes off", case("row_gen_table", tb, pts_fix=lambda k, v: v + 64 if 384 <= k < 512 else v))
+    d("table: mid code (never on)", case("row_gen_table", [dict(mid=1)]))
+    # row_gen_burst: the block starts 2 us = 250 clocks after the gen_mode write (idle), starts one period (625 clocks) apart
     bb = dict(starts=[375, 1000, 1625, 2250])
-    out.append(gen_case("bur", "row_gen_burst", [bb]))
-    out.append(not gen_case("bur_n1", "row_gen_burst", [dict(bb, ncyc=4)]))                # N + 1 cycles
-    out.append(not gen_case("bur_idle", "row_gen_burst", [dict(phase0=5)]))                 # no idle (plain playback)
-    out.append(not gen_case("bur_per", "row_gen_burst", [dict(bb, starts=[375, 1040, 1705])]))   # period 665
-    out.append(not gen_case("bur_lead", "row_gen_burst", [dict(bb, lead=70, phase0=0x2345678901)]))  # gate on late
+    rb = case("row_gen_burst", [bb])
+    out.append(good(rb[-1][0], "burst", rb))
+    d("burst: N + 1 cycles", case("row_gen_burst", [dict(bb, ncyc=4)]))
+    d("burst: no idle (plain playback)", case("row_gen_burst", [dict(phase0=5)]))
+    d("burst: period 665", case("row_gen_burst", [dict(bb, starts=[375, 1040, 1705])]))
+    d("burst: gate on late", case("row_gen_burst", [dict(bb, lead=70, phase0=0x2345678901)]))
     # row_gen_manual: block 0 idle, one burst after each burst command (start 70 clocks into the block)
     mb = [dict(starts=[]), dict(starts=[70]), dict(starts=[70])]
-    out.append(gen_case("man", "row_gen_manual", mb))
-    out.append(not gen_case("man_rep", "row_gen_manual", [mb[0], dict(starts=[70, 695]), mb[2]]))   # automatic repeat
-    out.append(not gen_case("man_none", "row_gen_manual", [mb[0], dict(starts=[]), mb[2]]))         # command ignored
-    out.append(not gen_case("man_early", "row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))  # burst untriggered
-    out.append(not gen_case("man_two", "row_gen_manual", mb,                                # two commands, one burst
-                            text_fix=lambda t: t.replace("W a9 0001\n", "W a9 0001\n" * 2, 1)))
-    # LANE (NEXT-IMAGE D3a): merged record stream x(r) = ((r + bofs) // 2) % 256 (cosim ramp sh 0, b = a + bofs);
-    # wrap (first sample after the drop) at r = 1536 - bofs = trigger element 768 (s0 slot 0) / 767 (s1 slot 1).
-    # lane-aware readout: window from the trigger sample - 500 + 32; lane-blind: from the trigger element's first sample.
-    # Front end: the 0x24..0x2D rows of the checked-in v3stim/v3/lane_single_s0.lst (adc_ofs a 0 / b 1, over / under
-    # thresholds, clamp, gain 0x3C3) through fe_code, pad group a at even r (cosim_top.v adc a = rv, adc b = rv + bofs).
-    # shift: window `shift` samples late (-1 = 1 sample early) in every list; swap: lists whose elements carry (b, a).
-    fe_rows = "W 24 0000\nW 25 0001\nW 26 007e\nW 27 007d\nW 28 0382\nW 29 0381\nW 2a 7e82\nW 2b 7e82\nW 2c 03c3\nW 2d 03c3\n"
+    rm = case("row_gen_manual", mb)
+    out.append(good(rm[-1][0], "manual burst", rm))
+    d("manual: automatic repeat", case("row_gen_manual", [mb[0], dict(starts=[70, 695]), mb[2]]))
+    d("manual: command ignored", case("row_gen_manual", [mb[0], dict(starts=[]), mb[2]]))
+    d("manual: burst untriggered", case("row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))
+    d("manual: two commands, one burst", case("row_gen_manual", mb,
+                                              text_fix=lambda t: t.replace("W a9 0001\n", "W a9 0001\n" * 2, 1)))
+    return all(out) and all(dmg)
 
-    def lane_case(tag, aware, s1_bofs=1, shift=0, swap=()):
-        dd = os.path.join(tmp, "lane_" + tag)
-        os.makedirs(dd)
-        w = list_regs(fe_rows)
-        for name, bofs in LANE_LISTS:
-            trig = 1536 - bofs
-            st = (trig if aware else trig & ~1) - 500 + 32 + shift
-            stim_b = s1_bofs if name.endswith("s1") else 0
 
-            def word(r):
-                r ^= 1 if name in swap else 0
-                return fe_code(w, "ab"[r & 1], (((r + stim_b) // 2) % 256) - 128) & 0xFFFF
-            v = [word(st + i) for i in range(1000)]
-            text = "# trig_sample 1504\n# take1 start 1036 len 1000\n" + fe_rows + "T 1000\nT 1000\n"
-            with open(os.path.join(dd, name + ".pkl"), "wb") as fh:
-                pickle.dump(dict(list=text, stim=dict(sh=0, bofs=stim_b), takes=[dict(lanes=[v, v])] * 2), fh)
-        ROWS.clear()
-        judge(dd)
-        return list(ROWS)     # [LANE, LANESEQ]
-
-    both = ("lane_single_s0", "lane_single_s1")
-    out.append(lane_case("aware", True) == [True, True])
-    out.append(lane_case("blind", False) == [False, False])             # s1 edge one index later
-    out.append(not any(lane_case("stim", True, s1_bofs=0)))             # s1 stimulus not one sample earlier
-    out.append(lane_case("late1", True, shift=1)[0] is False)            # all 8 equal but 1 off
-    out.append(lane_case("swap", True, swap=both)[1] is False)           # a / b swapped in every element
-    out.append(lane_case("swap_s0", True, swap=both[:1]) == [True, False])  # swap in s0 alone: LANE blind to the s0 swap
-    out.append(lane_case("early1", True, shift=-1) == [False, False])    # window 1 sample early
-    # MERGE (NEXT-IMAGE D3b): merged CH1 stream a = ramp, b = ramp + 64 (cosim bofs), 2 samples per element, gain 0.94
-    # (record_single pickles: codes -119..118); phase 1 = the window starts on pair sample b (lane-0 trigger record)
-    def merge_case(phases, differ=False, off=False):
-        takes = []
-        for ph in phases:
-            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 else 0)) % 256)) - 120 for s in range(4000)]
-            if off:      # one element's pair broken (b - a 10 codes off) on both FIFOs
-                x[201] += 10
-            y = list(x)
-            if differ:   # FIFO_B differs from FIFO_A in one word
-                y[100] += 5
-            takes.append(dict(lanes=[[c & 0xFFFF for c in x], [c & 0xFFFF for c in y]]))
-        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes))
-
-    out.append(merge_case([0, 1])[0] and merge_case([1, 0])[0])
-    out.append(merge_case([0, 1])[1].count("phase 1") == 1)
-    out.append(not merge_case([0, 1], differ=True)[0])
-    out.append(not merge_case([1, 1], off=True)[0])
-    # LCD pins: a synthetic LCD capture of the compositor pins. Model sources: pin word layout cosim_top.v lcd_q; frame
-    # 375 clocks x 264 lines, hsync hpos 1..4, vsync lines 1..4, picture hpos 52..371 x lines 17..256, sync active low
-    # (compose.py H_TOTAL / V_TOTAL / H_START / V_START, stage 4 ~hs3 / ~vs3); the capture starts mid frame (offset) and holds two frame periods + 1 like replay.py 'L 198000'
+def span_ui_rows_cases():
+    """SPAN (row_span3: the two events polls), UIFRAME / UISHOT (an expected frame file, the same frame as LCD pins and as
+    the 0x63 shot pops: every row PASS; one pixel flipped in the pins: UIFRAME FAIL naming it; one in the pops: UISHOT FAIL)"""
     def lcd_words(colour_at, offset):
+        # a synthetic LCD capture of the compositor pins: pin word layout cosim_top.v lcd_q; frame 375 clocks x 264 lines,
+        # hsync hpos 1..4, vsync lines 1..4, picture hpos 52..371 x lines 17..256, sync active low (compose.py H_TOTAL /
+        # V_TOTAL / H_START / V_START); the capture starts mid frame (offset) and holds two frame periods + 1 (replay.py 'L 198000')
         out = []
         for i in range(198000):
             k = (i + offset) % (375 * 264)
@@ -400,61 +559,118 @@ def selftest(tmp):
             out.append(rgb | (0 if 1 <= hpos <= 4 else 1) << 16 | (0 if 1 <= line <= 4 else 1) << 17 | de << 18)
         return out
 
-    def span3_case(tag, ev=(0x14, 0x14)):
-        dd = os.path.join(tmp, "span3_" + tag)
-        os.makedirs(dd)
-        with open(os.path.join(dd, "row_span3.pkl"), "wb") as fh:
-            pickle.dump(dict(list="# v3stim row_span3 selftest\n", stim={}, takes=[], samples=[],
-                             reads=[dict(reg=0x0F, value=ev[0], after_write_ns=0, after_takes=0),
-                                    dict(reg=0x0F, value=ev[1], after_write_ns=0, after_takes=0)], lcd=[]), fh)
-        ROWS.clear()
-        judge(dd)
-        return all(ROWS) and len(ROWS) == 1
-    out.append(span3_case("ok", ev=(0x04, 0x14)))
-    out.append(not span3_case("ev", ev=(0x04, 0x04)))                                 # lane 7 without event [4]
-    # UIFRAME / UISHOT control pair (NATIVE-COSIM D8): an expected frame file, the same frame as LCD pins (lcd_words above,
-    # capture of 198000 clocks like replay.py 'L 198000') and as the 0x63 shot pops -> every row PASS; one pixel flipped in
-    # the pins -> UIFRAME FAIL naming that pixel; one pixel flipped in the pops -> UISHOT FAIL naming it
-    import contextlib
-    import io
+    def span3(ev):
+        dd = new_dir("span3")
+        write_pkl(dd, "row_span3", "# v3stim row_span3 selftest\n", [], stim={},
+                  reads=[dict(reg=0x0F, value=e, after_write_ns=0, after_takes=0) for e in ev])
+        return run_dir(dd)[0]
+    out = [good("SPAN3EVENT", "lane 7 event [4]", span3((0x04, 0x14))), damaged("SPAN3EVENT", "lane 7 without event [4]", span3((0x04, 0x04)))]
     frame = [[(r * 7 + c * 13) & 0xFFFF for c in range(320)] for r in range(240)]
-    expdir = os.path.join(tmp, "uiexp")
-    os.makedirs(expdir)
+    expdir = new_dir("uiexp")
     with open(os.path.join(expdir, "ui_selftest_0.rgb565"), "wb") as fh:
         fh.write(b"".join(w.to_bytes(2, "big") for r in frame for w in r))
     truth.EXP_DIR = expdir
 
-    def ui_case(tag, lcd_flip=None, shot_flip=None):
+    def ui(lcd_flip=None, shot_flip=None):
         pins = [r[:] for r in frame]
         if lcd_flip:
             pins[lcd_flip[1]][lcd_flip[0]] ^= 0x0020
         pops = [w for r in frame for w in r]
         if shot_flip:
             pops[shot_flip[1] * 320 + shot_flip[0]] ^= 0x0001
-        dd = os.path.join(tmp, "ui_" + tag)
-        os.makedirs(dd)
-        with open(os.path.join(dd, "ui_selftest.pkl"), "wb") as fh:
-            pickle.dump(dict(list="# v3stim ui_selftest\n", stim={}, takes=[], samples=[], reads=[],
-                             lcd=[dict(clocks=198000, words=lcd_words(lambda r, c: pins[r][c], 41000), after_writes=3)],
-                             pops=[dict(reg=0x63, words=pops, after_writes=3)]), fh)
-        ROWS.clear()
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            judge(dd)
-        txt = buf.getvalue()
-        return all(ROWS) and len(ROWS) == 2, txt, os.path.exists(os.path.join(dd, "ui_selftest_0.png"))
-    ok, txt, png = ui_case("ok")
-    out.append(ok and png and "UIFRAME ui_selftest 0 PASS diff=0/76800 first=none" in txt
-               and "UISHOT ui_selftest PASS popped=76800/76800 diff=0/76800" in txt)
-    ok, txt, _ = ui_case("pin", lcd_flip=(123, 45))
-    out.append(not ok and "UIFRAME ui_selftest 0 FAIL diff=1/76800 first=(123,45," in txt and "UISHOT ui_selftest FAIL" in txt)
-    ok, txt, _ = ui_case("pop", shot_flip=(7, 200))
-    out.append(not ok and "UIFRAME ui_selftest 0 PASS" in txt and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt)
-    # REG_ROWS literals vs regmap_v3 (X2-19): the checked-in table matches; one renamed row is reported
-    out.append(regmap_check() == [])
-    out.append(regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")])
-    print("SELFTEST %s %s" % ("PASS" if all(out) else "FAIL", out))
+        dd = new_dir("ui")
+        write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={},
+                  lcd=[dict(clocks=198000, words=lcd_words(lambda r, c: pins[r][c], 41000), after_writes=3)],
+                  pops=[dict(reg=0x63, words=pops, after_writes=3)])
+        res, txt = run_dir(dd)
+        return res, txt, os.path.exists(os.path.join(dd, "ui_selftest_0.png"))
+    res, txt, png = ui()
+    ok = good("UIFRAME", "frame = file", res) and good("UISHOT", "pops = file", res) and png \
+        and "UIFRAME ui_selftest 0 PASS diff=0/76800 first=none" in txt \
+        and "UISHOT ui_selftest PASS popped=76800/76800 diff=0/76800" in txt
+    res, txt, _ = ui(lcd_flip=(123, 45))
+    d1 = damaged("UIFRAME", "pin (123,45) flipped", res) and "UIFRAME ui_selftest 0 FAIL diff=1/76800 first=(123,45," in txt
+    res, txt, _ = ui(shot_flip=(7, 200))
+    d2 = damaged("UISHOT", "pop (7,200) flipped", res) and "UIFRAME ui_selftest 0 PASS" in txt \
+        and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
+    return all(out) and ok and d1 and d2
+
+
+def uart_lane(n, frames, tb, idle=100, low=-100):
+    """a lane of n samples: idle high, 8N1 frames [(first low sample, byte)], cell k = [s - 0.5 + k tb, s - 0.5 + (k + 1) tb)"""
+    v = [idle] * n
+    for s, b in frames:
+        bits = [0] + [(b >> k) & 1 for k in range(8)] + [1]
+        for i in range(s, min(n, int(s + 10 * tb))):
+            v[i] = idle if bits[min(9, int((i - (s - 0.5)) / tb))] else low
+    return v
+
+
+def ser_rows_cases():
+    """SERHIT / SERMISS: the UART frames of the lists (ser_uart: one byte a7 after a6, 27; ser_uart2: the two bytes a7, 5a),
+    period 1085 clocks per bit, 8N1; hit: the message ends where the trigger sample lies (the last frame's start + (T / 2 +
+    9 T) x samples per clock before it); miss: the forced take shows the stimulus bytes, never the wanted message"""
+    def hit(name, msgs, shift=0, last_bytes=None):
+        text = lst(name)
+        w = list_rows(text)
+        h = ser_headers(text)
+        spc = samples_per_clock(w)
+        tb, t0 = h["period"] * spc, trigger_index(take_rows(text)[0])
+        off = ((h["period"] >> 1) + (h["frame"] - 1) * h["period"]) * spc
+        frames, e = [], round(t0 - off + 0.5) + shift      # the last frame's first low sample
+        flat = [b for m in msgs for b in m]
+        # frames back to back (11 cells apart) inside a message, 30 cells between messages, from the last backwards
+        pos, k = [], len(flat) - 1
+        for m in reversed(msgs):
+            for b in reversed(m):
+                pos.append((e, b if not last_bytes or k else last_bytes))
+                e -= round(11 * tb)
+                k -= 1
+            e -= round(19 * tb)
+        n = 4000
+        lane = uart_lane(n, pos, tb)
+        return lists_case("ser", {name: (text, [[lane, [100] * n]], {})})[0]
+
+    def miss(name, bytes_, st=(0x04, 0x06)):
+        text = lst(name)
+        w = list_rows(text)
+        tb = ser_headers(text)["period"] * samples_per_clock(w)
+        frames = [(round(700 + i * 11 * tb), b) for i, b in enumerate(bytes_)]
+        lane = uart_lane(4000, frames, tb)
+        rd = [dict(reg=0x0E, value=v, after_write_ns=100, after_takes=0) for v in st]
+        return lists_case("ser", {name: (text, [[lane, [100] * 4000]], dict(reads=rd))})[0]
+    out = [good("SERHIT", "ser_uart message a7 at the trigger", hit("ser_uart", [[0xA6], [0x27], [0xA7]])),
+           good("SERHIT", "ser_uart2 message a7 5a at the trigger", hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x5A]])),
+           damaged("SERHIT", "ser_uart last byte 27, not a7", hit("ser_uart", [[0xA6], [0x27]])),
+           damaged("SERHIT", "ser_uart 12 samples late", hit("ser_uart", [[0xA6], [0x27], [0xA7]], shift=12)),
+           damaged("SERHIT", "ser_uart2 message a7 11 (5a missing)", hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x11]]))]
+    out += [good("SERMISS", "ser_uart a6 27 26", miss("ser_uart_miss", [0xA6, 0x27, 0x26])),
+            good("SERMISS", "ser_uart2 a7 11 a6 5a a7 5b", miss("ser_uart2_miss", [0xA7, 0x11, 0xA6, 0x5A, 0xA7, 0x5B])),
+            damaged("SERMISS", "ser_uart message a7 present", miss("ser_uart_miss", [0xA6, 0x27, 0xA7])),
+            damaged("SERMISS", "ser_uart2 message a7 5a present", miss("ser_uart2_miss", [0xA7, 0x11, 0xA6, 0x5A, 0xA7, 0x5A])),
+            damaged("SERMISS", "ser_uart no done_any after the force", miss("ser_uart_miss", [0xA6, 0x27, 0x26], st=(0x04, 0x04)))]
     return all(out)
+
+
+def regmap_cases():
+    # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
+    ok = regmap_check() == []
+    TABLE.append(("REGMAP", "good checked-in table", ok))
+    bad = regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
+    TABLE.append(("REGMAP", "damaged renamed row", bad))
+    return ok and bad
+
+
+def selftest(tmp):
+    TMP[0] = tmp
+    del TABLE[:]
+    ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), seg_rows_cases(), lane_rows_cases(),
+              tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), regmap_cases()])
+    for r, label, o in TABLE:
+        print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
+    bad = [(r, label) for r, label, o in TABLE if not o]
+    print("SELFTEST %s %d cases, %d wrong %s" % ("PASS" if ok and not bad else "FAIL", len(TABLE), len(bad), bad))
+    return ok and not bad
 
 
 if __name__ == "__main__":

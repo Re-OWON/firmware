@@ -1,5 +1,5 @@
 # v3stim centre_dual_pass (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 1975
+# trig_sample 2000
 # centre mode pass ratio 1 win_len 300 tb 5
 W a1 0005
 W a2 0005
@@ -22,12 +22,10 @@ W 20 0000
 W 21 0000
 W 22 0000
 W 23 0000
-W 1a 0fa0
-W 1b 0000
-W 16 07df
-W 17 0000
-W 18 07e1
-W 19 0000
+W 1a 0000
+W 1b 0001
+W 16 07d0
+W 18 07cf
 W 53 0000
 W 35 000c
 W 36 0000
@@ -40,9 +38,6 @@ W 3a 0000
 W 3b 0000
 W 3c 0000
 W 3f 0000
-W 51 0001
-W 50 0721
-W 52 012c
 W d1 0000
 W d2 0400
 W d3 0000
@@ -55,8 +50,11 @@ W 14 0000
 W 12 0001
 W 15 0000
 W 10 0000
+W 51 0000
+W 50 ff6a
+W 52 012c
 T 300
-W 51 0001
-W 50 05c3
+W 51 0000
+W 50 fe0c
 W 52 03e8
 T 1000

@@ -1,5 +1,5 @@
 # v3stim centre_k64_zip (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 32736
+# trig_sample 32768
 # centre mode zip ratio 100 win_len 600 tb 13
 W a1 0005
 W a2 0005
@@ -24,10 +24,8 @@ W 22 0001
 W 23 0000
 W 1a 0000
 W 1b 0000
-W 16 800f
-W 17 0000
-W 18 8011
-W 19 0000
+W 16 4000
+W 18 3fff
 W 53 0000
 W 35 000c
 W 36 0000
@@ -40,9 +38,6 @@ W 3a 0000
 W 3b 0000
 W 3c 0000
 W 3f 0000
-W 51 0064
-W 50 4548
-W 52 0258
 W d1 0000
 W d2 0400
 W d3 0000
@@ -55,8 +50,11 @@ W 14 0000
 W 12 0001
 W 15 0000
 W 10 0000
-T 600
-W 51 0001
-W 50 7dec
-W 52 03e8
-T 1000
+W 51 0063
+W 50 c568
+W 52 012c
+T 300
+W 51 0000
+W 50 fe0c
+W 52 01f4
+T 500

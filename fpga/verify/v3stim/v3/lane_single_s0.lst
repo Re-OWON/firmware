@@ -1,7 +1,7 @@
 # v3stim lane_single_s0 (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
 # ramp sh 0
-# trig_sample 1969
-# take1 start 1468 len 1000
+# trig_sample 2000
+# take1 start 1500 len 1000
 # tb 0
 W a1 0005
 W a2 0005
@@ -24,12 +24,10 @@ W 20 0000
 W 21 0000
 W 22 0001
 W 23 0000
-W 1a 0fa0
-W 1b 0000
-W 16 07df
-W 17 0000
-W 18 07e1
-W 19 0000
+W 1a 0000
+W 1b 0001
+W 16 03e8
+W 18 03e8
 W 53 0000
 W 35 000c
 W 36 0000
@@ -42,9 +40,6 @@ W 3a 0000
 W 3b 0000
 W 3c 0000
 W 3f 0000
-W 51 0001
-W 50 07a9
-W 52 012c
 W d1 0000
 W d2 0400
 W d3 0000
@@ -57,8 +52,11 @@ W 14 0000
 W 12 0001
 W 15 0000
 W 10 0000
-W 51 0001
-W 50 05bc
-W 52 03e8
-T 1000
-T 1000
+W 51 0000
+W 50 fe0c
+W 52 01f4
+T 500
+W 51 0000
+W 50 fe0c
+W 52 01f4
+T 500
