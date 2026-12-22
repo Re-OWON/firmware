@@ -77,3 +77,6 @@ gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a
 
 # board: two gain pads of CH1 swapped
 pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# trigger position: one element more after the trigger (the step moves one element)
+recorder.py	POST_ADD = 7 	POST_ADD = 8 	product	trigger: the CH1 step is not at the element of the post-trigger length

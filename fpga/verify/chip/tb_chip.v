@@ -229,13 +229,13 @@ module tb;
   reg [15:0] adc_log [0:ADC_LOG - 1];
   reg [15:0] adc_read [0:2 * ADC_WORDS - 1];         // words from the bus: CH1, then CH2
   integer adc_n = 0, adc_seed = 1;
-  integer adc_step_at = -1;                          // >= 0: CH1 is 0 until this clock, 0x40 at it, random after; CH2 0
+  integer adc_step_at = -1;                          // >= 0: CH1 is 0xC0 until this clock, 0x40 at it, random after; CH2 0
   always @(posedge adc_clk0) if (adc_run) begin
     adc_next = $random(adc_seed);
     if (adc_next[7:0] == adc_ch1) adc_next[7:0] = ~adc_ch1;         // a new code in every clock
     if (adc_next[15:8] == adc_ch2) adc_next[15:8] = ~adc_ch2;
     if (adc_step_at >= 0) begin
-      if (adc_n < adc_step_at) adc_next[7:0] = 8'h00; else if (adc_n == adc_step_at) adc_next[7:0] = 8'h40;
+      if (adc_n < adc_step_at) adc_next[7:0] = 8'hC0; else if (adc_n == adc_step_at) adc_next[7:0] = 8'h40;
       adc_next[15:8] = 8'h00;
     end
     {adc_ch2, adc_ch1} = adc_next;
@@ -334,13 +334,14 @@ module tb;
     chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
   end endtask
 
-  // ---- Trigger rows: quiet input, no force except in the last row. CH1 is 0 until clock adc_step_at, then one step to 0x40
-  // (above the +16 level) and random codes. Row 1: the edge stops the record by itself and the step lies where the
-  // pre-trigger length puts the trigger element (the record has PRE_LEN = 527 elements before the trigger sample + the
-  // fixed latency of the trigger path: the middle of the 1024 elements, 512, +- 16, up to 527 + 16). The read window
-  // (elements 490 .. 553) holds the step, so its position follows from the pin history: element = 490 + (step clock -
-  // clock of the first word). Row 2: constant input never triggers; one force ends the record.
-  localparam STEP_CLOCK = 3000, TRIG_ELEM_MIN = 496, TRIG_ELEM_MAX = 543;
+  // ---- Trigger rows: quiet input, no force except in the last row. CH1 sits at 0xC0 (-64, below the -16 level, so the
+  // hysteresis state is defined) until clock adc_step_at, then one step to 0x40 (above the +16 level) and random codes.
+  // Row 1: the edge stops the record by itself and the step lies at the element the post-trigger length puts it: the
+  // recorder keeps POST_LEN + 7 elements after the trigger sample, so the trigger sample is element 1024 - (529 + 7 + 1)
+  // = 487 of 1024, whatever the latency of the trigger path. The read window (elements 455 .. 518) holds the step as
+  // word 32, with word 31 = 0xC0, so its position follows from the pin history: element = 455 + (step clock - clock of
+  // the first word). Row 2: constant input never triggers; one force ends the record.
+  localparam STEP_CLOCK = 3000, TRIG_WIN = 455, TRIG_ELEM = 1024 - (529 + 7 + 1);
   integer trig_first, trig_elem;
   task trig_take(input integer words); begin     // take the finished record and read `words` words of both channels
     wr(`R_CMD_TAKE, 16'h0001);
@@ -351,7 +352,7 @@ module tb;
     wr(`R_CMD_RELEASE, 16'h0001);
   end endtask
   task trig_rows; begin
-    wr(`R_WIN_START, 16'd490);
+    wr(`R_WIN_START, TRIG_WIN);
     adc_n = 0; adc_step_at = STEP_CLOCK; adc_run = 1;
     wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
     q = 0; k = 0;                                    // the step comes after 24 us, the record ends 4.2 us later
@@ -359,10 +360,11 @@ module tb;
     adc_run = 0;
     chk(q[1:0] === 2'b11, "trigger: a CH1 step did not stop the record without a force");
     trig_take(ADC_WORDS);
-    trig_first = adc_exact(1'b0, ADC_WORDS); trig_elem = 490 + STEP_CLOCK - trig_first;
+    trig_first = adc_exact(1'b0, ADC_WORDS); trig_elem = TRIG_WIN + STEP_CLOCK - trig_first;
     $display("INFO trigger: the CH1 step is at element %0d of the record (first word = clock %0d)", trig_elem, trig_first);
-    chk(trig_first >= 0 && trig_elem >= TRIG_ELEM_MIN && trig_elem <= TRIG_ELEM_MAX,
-        "trigger: the CH1 step is not at the element of the pre-trigger length");
+    chk(trig_first >= 0 && trig_elem == TRIG_ELEM,
+        "trigger: the CH1 step is not at the element of the post-trigger length");
+    chk(adc_read[31] === 16'hFFC0 && adc_read[32] === 16'h0040, "trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40");
     adc_n = 0; adc_step_at = 1 << 30; adc_run = 1;   // quiet input: no edge, no trigger
     wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
     #40000; rd(`R_STATUS, q);
