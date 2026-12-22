@@ -76,13 +76,13 @@ fn start_rows_unique_and_commit_groups_are_settings() {
     assert_eq!(Sweep::Single as u16, 2);
 }
 
-/// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at 0xB0, every caps mask
+/// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at 0x90, every caps mask
 /// one bit of the caps the test images set (PAGE1 for page 1 0x91-0x9F, UNIT_BANK, PULL_PROBE; no row in every image),
 /// none on a row the start writes.
 #[test]
 fn unit_test_rows_generated() {
     use regs::test_rows::*;
-    assert_eq!(UT_REV, 0xB0);
+    assert_eq!(UT_REV, 0x90);
     assert!(ROWS.windows(2).all(|w| w[0].0 < w[1].0), "unique, by address");
     assert!(ROWS.iter().all(|&(_, m)| m == caps::PAGE1 || m == caps::UNIT_BANK || m == caps::PULL_PROBE));
     assert!(ROWS.iter().all(|&(a, m)| (m == caps::PAGE1) == (0x91..=0x9F).contains(&a)), "page 1 = 0x91-0x9F");
@@ -537,39 +537,50 @@ fn phase_scan_setup_flips_at_gnd() {
     assert!(!s.mode.is_peak() && !s.acq().peak_active(), "the scan reads Sample records, not the user's Peak");
 }
 
-/// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C3 (interface v3) AND map_rev (0x04) =
-/// the generated MAP_REV_V3; every other image (older layouts 0x53C2 / 0x53C1, stock-map fpga 0x5307, its bit
-/// 13/14-swapped read, bus idle/float values) or another v3 map revision is refused (image::Loaded::state Mismatch).
+/// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3 with the owner map)
+/// AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3; every other image (the map before it
+/// 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1, stock-map fpga 0x5307, its bit 13/14-swapped read, bus
+/// idle/float values) or another map revision is refused (image::Loaded::state Mismatch).
 /// Loaded::read reads 0x04 only on the v3 image ID.
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
-    assert_eq!(regs::IMAGE_ID_V3, 0x53C3);
-    let rev = regs::MAP_REV_V3;
-    // Map_rev 5 = row 0x5C take_short and the deep record cut at STOP; map_rev 6 = a
-    // record is deep only when it does not fit one slot (AcqRegs::deep); map_rev 7 = the stats
-    // extremes rows 0xF0-0xF3 / 0xF8-0xFB and status [5] gen_complete removed (no reader); map_rev 8 = segmented
-    // memory (0x1B seg_log2, 0x1C seg_count, 0x53 seg_sel, 0x54-0x56 seg_time); map_rev 9 = row 0x23 [4:1] hires_log2 + caps[13]
-    // hires; map_rev 10 = rows 0xAE / 0xAF / 0xCE + caps[14] trig_serial; map_rev 11 = span_ptr lane [10:9] + caps[0] span3;
-    // map_rev 12 = row 0x90 [9] CAN resync + [10] UART slide (ni11-trigser); map_rev 4-11 images are refused
-    assert_eq!((rev, regs::addr::TAKE_SHORT, regs::addr::EVENTS_HI_CH1, regs::addr::EVENTS_HI_CH2), (12, 0x5C, 0xF4, 0xFC));
-    assert_eq!((regs::addr::SEG_LOG2, regs::addr::SEG_COUNT, regs::addr::SEG_SEL, regs::addr::SEG_TIME_LO), (0x1B, 0x1C, 0x53, 0x54));
+    let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
+    assert_eq!((id, rev), (0x53C4, 0x0100));
     let fpga = |id: u16, rev: u16| RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev)]), Otherwise(0xDEAD)));
     let state = |id, rev| image::Loaded::read(&mut fpga(id, rev)).state();
-    for old in [4, 5, 6, 7, 8, 9, 10, 11] {
-        assert_eq!(state(0x53C3, old), image::ImageState::Mismatch, "map_rev {old}");
+    assert_eq!(state(id, rev), image::ImageState::Match);
+    for old in (4..=12).chain([rev]) {
+        assert_eq!(state(0x53C3, old), image::ImageState::Mismatch, "old image, map_rev {old}");
     }
-    assert_eq!(state(0x53C3, rev), image::ImageState::Match);
-    for other in [0, rev + 1, rev.wrapping_sub(1), 0xFFFF] {
-        assert_eq!(state(0x53C3, other), image::ImageState::Mismatch, "map_rev {other}");
+    for other in [0, 12, rev + 1, rev - 1, rev + 0x100, rev - 0x100, 0xFFFF] {
+        assert_eq!(state(id, other), image::ImageState::Mismatch, "map_rev {other:#06x}");
     }
-    for id in [0x53C2u16, 0x53C1, 0x5307, 0x3307, 0x33C3, 0x0000, 0xFFFF] {
-        assert_eq!(state(id, rev), image::ImageState::Mismatch, "{id:#06x}");
+    for other in [0x53C2u16, 0x53C1, 0x5307, 0x3307, 0x33C4, 0x0000, 0xFFFF] {
+        assert_eq!(state(other, rev), image::ImageState::Mismatch, "{other:#06x}");
     }
-    let mut v3 = fpga(0x53C3, rev);
+    let mut v3 = fpga(id, rev);
     assert_eq!((image::Loaded::read(&mut v3).map_rev, v3.ops()), (rev, std::vec![('r', FPGA_READY), ('r', IMAGE_ID), ('r', MAP_REV), ('r', BUILD), ('r', CAPS)]));
-    let mut stock = fpga(0x5307, 7);
-    assert_eq!(image::Loaded::read(&mut stock).map_rev, 0, "map_rev not read on a foreign image");
-    assert_eq!(stock.ops(), [('r', FPGA_READY), ('r', IMAGE_ID)]);
+    for foreign in [0x53C3, 0x5307] {
+        let mut old = fpga(foreign, 7);
+        assert_eq!(image::Loaded::read(&mut old).map_rev, 0, "map_rev not read on a foreign image");
+        assert_eq!(old.ops(), [('r', FPGA_READY), ('r', IMAGE_ID)]);
+    }
+}
+
+/// No write reaches an image of another register map: the old image ID and another major map revision (the DMM aux row's
+/// address was another row there); the matching image gets the one write.
+#[test]
+fn dmm_aux_is_written_only_on_this_map() {
+    let writes = |id: u16, rev: u16| {
+        let mut b = RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev)]), Otherwise(0)));
+        crate::fe::write_dmm_aux(&mut b, true, true);
+        b.writes()
+    };
+    let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
+    assert_eq!(writes(0x53C3, 12), [], "old image ID");
+    assert_eq!(writes(id, rev - 0x100), [], "old major");
+    assert_eq!(writes(id, rev + 0x100), [], "newer major");
+    assert_eq!(writes(id, rev).iter().map(|w| w.0).collect::<Vec<_>>(), [regs::addr::DMM_AUX]);
 }
 
 /// Register-write stimulus for the FPGA simulation: the fw's own host write lists per scenario, replayed by the chip
@@ -1225,7 +1236,10 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             let r = serial_rows_for(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None }, true).unwrap();
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
             let at = w.iter().position(|x| x.0 == crate::regs::addr::SER_PATTERN).expect("serial rows in start()");
-            assert_eq!(w[at..at + 4].iter().map(|x| x.0).collect::<Vec<_>>(), [0xAE, 0xAF, 0xCE, 0x3F]);
+            assert_eq!(w[at..at + 4].iter().map(|x| x.0).collect::<Vec<_>>(), {
+                use crate::regs::addr::{SER_CFG, SER_MASK, SER_PATTERN, TRIG_TYPE};
+                [SER_PATTERN, SER_MASK, SER_CFG, TRIG_TYPE]
+            });
             let mut rv = Rec::default();
             crate::acq::write_serial(&mut rv, &r);
             w.splice(at..at + 3, rv.writes());
@@ -1709,12 +1723,12 @@ mod ui_lists {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Longest simulated settle after 0xA5 = 1 (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
+    /// Longest simulated settle after 0x65 = 1 (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
     /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the gf wall bound.
     const SETTLE_US_MAX: u32 = 40_000;
     type Log = Rc<RefCell<Vec<String>>>;
 
-    /// The recording bus: writes -> `W rr vvvv`, the first 0xA4 read after a 0xA0 strobe -> `Q`, consecutive 0xA3 pops -> `N`.
+    /// The recording bus: writes -> `W rr vvvv`, the first 0x64 read after a 0x60 strobe -> `Q`, consecutive 0x63 pops -> `N`.
     struct UiBus {
         log: Log,
         words: Vec<u16>,
@@ -1911,7 +1925,7 @@ mod ui_lists {
         s.capture(&layers);
         let (ops, frames) = s.finish();
         let trace = ("ui_trace", ops, frames);
-        // ui_shot: the screen, then the fw's screenshot capture (0xA5, settle, 40 windows of 1920 pixels, 0xA5 = 0) and an
+        // ui_shot: the screen, then the fw's screenshot capture (0x65, settle, 40 windows of 1920 pixels, 0x65 = 0) and an
         // LCD capture of the same picture; truth.py UISHOT compares the 76800 popped words with the LCD pins
         struct Null;
         impl shot_stream::Port for Null {

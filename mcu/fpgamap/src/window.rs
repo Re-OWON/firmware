@@ -159,6 +159,7 @@ fn write_regs<B: Bus>(bus: &mut B, zip: u16, start: u16, len: u16) {
 mod tests {
     use super::*;
     use fpga_model::{RegFile, Status};
+    use regs::addr;
 
     #[test]
     fn write_order() {
@@ -170,7 +171,8 @@ mod tests {
         let mut b = RegFile::default();
         Render::default().write(&mut b);
         // XY block rows: ch1 off/scale/pos, ch2, XY_ON last.
-        assert_eq!(b.writes(), vec![(0x61, 0), (0x62, 0x400), (0x63, 0), (0x64, 0), (0x65, 0x400), (0x66, 0), (0x60, 0)]);
+        assert_eq!(b.writes(), vec![(addr::XY_OFF_CH1, 0), (addr::XY_SCALE_CH1, 0x400), (addr::XY_POS_CH1, 0), (addr::XY_OFF_CH2, 0),
+                                    (addr::XY_SCALE_CH2, 0x400), (addr::XY_POS_CH2, 0), (addr::XY_ON, 0)]);
     }
 
     /// The window register writes of a screen take that finds no record (take window written,
@@ -234,7 +236,7 @@ impl crate::WriteRegs for Window {
 
 impl crate::WriteRegs for Render {
     fn write<B: Bus>(&self, bus: &mut B) {
-        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0x60..0x66,
+        // no FPGA trace render in interface v3; its Y rows are the XY block rows 0xD0..0xD6,
         // COL_* / TRACE_STYLE have no register (the MCU draws; `vectors` stays a UI setting).
         let rows = [
             (regs::XY_OFF_CH1, regs::XY_SCALE_CH1, regs::XY_POS_CH1),

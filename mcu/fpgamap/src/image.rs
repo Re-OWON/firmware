@@ -188,7 +188,7 @@ pub fn has_row(caps: u16, reg: u8) -> bool {
     crate::regs::ROW_CAPS.iter().chain(crate::regs::test_rows::ROWS).find(|r| r.0 == reg).map_or(true, |r| caps & r.1 != 0)
 }
 
-/// The screenshot read-back 0xA0-0xA5 (SHOT?, PIX?, the BMP save) exists: caps [11] shotbuf (the product and the
+/// The screenshot read-back 0x60-0x65 (SHOT?, PIX?, the BMP save) exists: caps [11] shotbuf (the product and the
 /// test-flag image both carry it; regmap_v3 IMAGE_CAPS).
 pub fn shot_readback(caps: u16) -> bool {
     has_row(caps, crate::regs::addr::SHOT_READY) && has_row(caps, crate::regs::addr::SHOT_FIFO)
@@ -432,8 +432,11 @@ mod tests {
         use crate::regs::{caps, ROW_CAPS};
         use crate::regs::addr::{
             CAPS, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
-            SHOT_READY, SHOT_STROBE, STATUS,
+            SER_CFG, SER_CFG2, SER_MASK, SER_MASK_1, SER_MASK_2, SER_MASK_3, SER_PATTERN, SER_PATTERN_1, SER_PATTERN_2,
+            SER_PATTERN_3, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE, SLEEP, STATUS,
         };
+        let shot_rows = [SHOT_STROBE, SHOT_ADDR_LO, SHOT_ADDR_HI, SHOT_FIFO, SHOT_READY, SHOT_ENABLE];
+        let ser_words_2 = [SER_CFG2, SER_PATTERN_1, SER_PATTERN_2, SER_PATTERN_3, SER_MASK_1, SER_MASK_2, SER_MASK_3];
         const OLD_PRODUCT: u16 = 0x0030;
         //  (span3): product = regmap_v3 IMAGE_CAPS["product"] (incl. shotbuf), test = product + TEST_FLAG_CAPS
         use crate::regs::{IMAGE_CAPS_PRODUCT as PRODUCT, IMAGE_CAPS_TEST as TEST};
@@ -455,15 +458,15 @@ mod tests {
         assert!(crate::regs::test_rows::ROWS.iter().all(|&(a, m)| has_row(m, a) && !has_row(PRODUCT & !m, a)));
         assert!(ROW_CAPS.windows(2).all(|w| w[0].0 < w[1].0), "by address");
         assert!(ROW_CAPS.iter().all(|&(a, m)| {
-            ((0xA0..=0xA5).contains(&a) && m == caps::SHOTBUF)
+            (shot_rows.contains(&a) && m == caps::SHOTBUF)
                 || (matches!(a, GEN_MODE | GEN_BURST_COUNT | GEN_BURST_PERIOD_LO | GEN_BURST_PERIOD_HI)
                     && m == caps::GEN_MOD)
                 //  (map_rev 10): serial trigger rows ser_pattern / ser_mask / ser_cfg
-                || (matches!(a, 0xAE | 0xAF | 0xCE) && m == caps::TRIG_SERIAL)
+                || (matches!(a, SER_PATTERN | SER_MASK | SER_CFG) && m == caps::TRIG_SERIAL)
                 // NI10-F4: serial trigger v2 rows ser_cfg2 / ser_pattern_1..3 / ser_mask_1..3
-                || (matches!(a, 0x90 | 0xDA..=0xDF) && m == caps::TRIG_SERIAL2)
+                || (ser_words_2.contains(&a) && m == caps::TRIG_SERIAL2)
                 // the sleep row
-                || (a == 0xB9 && m == caps::SLEEP)
+                || (a == SLEEP && m == caps::SLEEP)
         }));
     }
 }
