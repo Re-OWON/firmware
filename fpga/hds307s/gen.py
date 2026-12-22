@@ -56,7 +56,7 @@ class Gen(wiring.Component):
     def __init__(self):
         super().__init__({
             "wstream": In(WStream),
-            "dac": Out(14, init=MID_SCALE_PINS),   # DAC code in pin order, rising edge (DDR pad in pads.py)
+            "dac": Out(14, init=MID_SCALE_PINS),   # DAC code in pin order
             "dac_clk_on": Out(1),                  # the DAC clock pad runs
             "pins": Out(GenPins),
             "settings": In(GenSettings),

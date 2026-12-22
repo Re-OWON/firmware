@@ -40,7 +40,7 @@ build tools and the yosys fork; without them the script ends with `FAIL-synth` e
 
 ## Modules
 
-Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every block), `dac` 125 MHz (generator output),
+Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every block, the generator and the DAC pads),
 `lcd` 6.49 MHz pixel clock (compositor scan); the front-end slow outputs (buzzer, backlight) count ticks of `core`. No
 domain has a reset. `pads.py` adds local pad domains, `clocks.py` the 125 MHz clock of the PLL0 start and the phase
 stepper, `testbank.py` the clocks it counts.
