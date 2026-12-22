@@ -4,7 +4,7 @@ Specifies the host facade: EXMC bus capture, the register decode of interface v3
 records, commands and write streams, the read mux (no 32-bit snapshot: cmd_stats_snap latches in stats), FIFO reads,
 status and events.
 
-- **Code:** `fpga/hds307s/facade.py` (decode table: `fpga/hds307s/regmap_v3.py`; bit packing: `iface.pack_words`).
+- **Code:** `fpga/hds307s/facade.py` (decode table: `fpga/hds307s/regmap_v3.py`; bit packing: `regrecords.pack_words`).
 - **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + `v3_damage.py` faults
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
 - **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
@@ -84,7 +84,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 ### Registers, read mux, FIFO reads
 - One register per W row a settings field reads, at the row's own address, its stored width (`r_<name>`, the bits
   above dropped); a COMMIT low word is staged until its high word, an APPLY row waits in its pending copy. Each block's
-  `settings` = its native record (`regmap_v3.NATIVE`, `iface.settings_layout`): each field = the registers of its rows,
+  `settings` = its native record (`regmap_v3.NATIVE`; the block's `<Block>Settings` struct, checked against it by `regrecords.check_records`): each field = the registers of its rows,
   low word first.
 - Read: address taken at the filtered NOE start (a readable row = itself, any other address -> 0x00). Two registered mux
   levels: level 1 = per address group (`raddr[7:4]`) the AND-OR of its 16 words by the one-hot low address, registered at

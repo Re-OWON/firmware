@@ -129,8 +129,8 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
   **freezes** the mux output for the whole read strobe; no facade snapshot: cmd_stats_snap latches in stats (the stats
   rows are the only 32-bit pairs; both words read the block's last snapshot, in any order).
 - Register formats: a status record holds plain typed values (full width, signed where signed; one field per
-  `regmap_v3.STATUS_FIELDS` entry: block, v3 rows low word first, lsb, width, signed). The facade alone packs them
-  (`iface.pack_words`: fields at lsb, topmost sign-/zero-extended to the group, split into 16-bit words, MCU bit
+  `regmap_v3.STATUS_FIELDS` entry, written as the block's `<Block>Status` struct in its own module and checked against the table: block, v3 rows low word first, lsb, width, signed). The facade alone packs them
+  (`regrecords.pack_words`: fields at lsb, topmost sign-/zero-extended to the group, split into 16-bit words, MCU bit
   order); block emits are wrapped with the same packing (`emit.Packed`), so block testbenches check the read words.
 - FIFO reads `FifoRead` (sample FIFOs, screenshot pixels): the source gives `data` 16 + `valid` (prefetched element)
   and takes `pop` (1-clock pulse at the synchronised end of the read strobe). Read k returns element k (no dummy read).

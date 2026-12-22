@@ -144,7 +144,7 @@ docs/43).
 **MSC** - USB mass storage: the user drive `1:` on SPI0 that receives `Scope.upp` (`mcu/fat`).
 
 **native record / settings record** - the settings port of a block: the list of its register fields (name, width,
-sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, `iface.settings_layout`; docs/31 §6).
+sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, the block's `<Block>Settings` struct; docs/31 §6).
 
 **OPEN-1** - this chip reads an unconnected primitive input as 1, so every used input is driven explicitly
 (headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/30-amaranth-fpga §7).
