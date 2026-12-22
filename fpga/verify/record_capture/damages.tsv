@@ -3,6 +3,10 @@
 # a claimed ring is never written: a START while each reader owns one of the two rings
 slot_manager.py	ring_free.eq(~(older_owned & slot_owned[newest[0]]))	ring_free.eq(1)	main	store_wr.we row writer_both_rings_owned.0
 
+# a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE: the store
+# write goes into a ring that the reader owns (port rule owned_ring_rule, recorder/port_rules.v)
+slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	port rules row sequence_live_ring.0
+
 # SINGLE hold: the next record starts although the recorder holds
 slot_manager.py	can_start = ~hold & 	can_start = 	main	stopped row writer_single_hold.0
 

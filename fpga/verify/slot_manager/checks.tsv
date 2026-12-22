@@ -1,4 +1,6 @@
-# number of checks a full undamaged run makes (variant TAB number)
-# 194032 clocks of the vectors (sequence_live_ring 754, port_commands 74606, port_restart 38668, port_random_0 to 3 80004) x 17 outputs
-# + 324 orders of take, finish and restart x 4 + 4 of the overwritten newest + 1 port rules
-main	3299845
+# number of checks of the undamaged run (variant TAB number)
+# main and table: ../model/replay.py slot_manager DIR segment_table DIR prints them (lines `<block> checks=<n>`)
+main	7908608
+table	1056486
+# race: 324 orders of take, finish and restart x 4 + 4 of the overwritten newest + 1 port rules
+race	1301
