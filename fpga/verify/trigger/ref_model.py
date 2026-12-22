@@ -702,16 +702,20 @@ def bound_matrix(vecs, expect, ev):
 
 def bound_long(vecs, expect, ev):
     """D4: pulse T = 65535 / 65536 / 65537, elapsed T-1, T, T+1, both conditions (DUAL, ~200k clocks per vector), and the
-    SINGLE "<" T = 65536 vector with elapsed 0 (same clock) and 1 (slot 1 -> slot 0 of the next clock)"""
+    SINGLE "<" T = 65536 vector with elapsed 0 (same clock) and 1 (slot 1 -> slot 0 of the next clock); the pulse ">" at
+    T = 131073 (above 2^17) with elapsed T (no event) and T + 1 only"""
     for T in (65535, 65536, 65537):
         for cond in (0, 1):
             label = "bnd_long_pulse_%s_T%d" % ("lt" if cond else "gt", T)
             bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect[label], ev)
     label = "bnd_long_pulse_lt_T65536_S_e0"
     bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect[label], ev)
+    label = "bnd_long_pulse_gt_T131073"
+    bound_vec(vecs, label, 1, 0, 131073, 0, 0, [(e, 0, 0) for e in (131073, 131074)], expect[label], ev)
 
 
 BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), derived by hand from docs/33 §2.1, see above
+    'bnd_long_pulse_gt_T131073': [262188],
     'bnd_long_pulse_gt_T65535': [196661],
     'bnd_long_pulse_gt_T65536': [196664],
     'bnd_long_pulse_gt_T65537': [196667],

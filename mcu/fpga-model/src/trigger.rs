@@ -343,7 +343,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(vectors, 1414, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 1200 random settings writes while armed + 50 restart / apply rows (25 pairs) + 7 long)");
+        assert_eq!(vectors, 1415, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 1200 random settings writes while armed + 50 restart / apply rows (25 pairs) + 8 long)");
         let n = want.len().min(got.len());
         for i in 0..n {
             let (g, w) = (got[i], want[i]);
