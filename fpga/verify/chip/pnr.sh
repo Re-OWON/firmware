@@ -56,7 +56,7 @@ HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # sma
 # references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
 # pll<K>_clkc_<n>, any layout).
 # nextpnr fork: binary $BIN + chip database $DBN from the snap directory of the nextpnr fork tree (not published; lineage in <bin>.src, which must
-# name $TAR). Each entry = its predecessor + the listed change; the default is the newest, fd34o. The older entries
+# name $TAR). Each entry = its predecessor + the listed change; the default is the row with default=1. The older entries
 # stay selectable for comparisons; recorded runs on them are judged from their logs, not re-run.
 . fpga/verify/chip/fork.sh   # the fork table fpga/verify/chip/forks.tsv (one row per fork: DBN, BIN, TAR, knobs, what each adds)
 PNR_FORK=${PNR_FORK:-$(fork_default)}
