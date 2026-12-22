@@ -4,6 +4,7 @@
 # dividers. Standard library only, so the flow scripts run it without Amaranth:
 #   python3 -m hds307s.clock_table sdc|sta|hold_min
 # Parameter values and buffer names are the stock design's.
+import math
 import re
 import sys
 
@@ -83,10 +84,25 @@ _PRE = {net: pre for _, pre, net in GCLKS}
 # clock frequency of a domain, for the crossings (cdc.py)
 DOMAIN_MHZ = {domain: {net: mhz for _, _, net, mhz in PLL_CLOCKS}[_PRE[net]] for domain, net in DOMAIN_CLOCK.items()}
 
-# Constraint of the core clock for place and route in ns, instead of its 8 ns: 0.25 ns of margin, because the timing
-# analysis of the finished bitstream uses its own delays and judges the path at the true period (PLL_CLOCKS, sta_args())
-CORE_CONSTRAINT_NS = 7.75
-assert CORE_CONSTRAINT_NS < 1000 / DOMAIN_MHZ["core"]
+# Two periods of the core clock besides its true 8 ns, both judged in ns:
+#  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): a phase step of the capture clock moves
+#    its edge by one eighth of the oscillator period of PLL0 and so shortens one core period by that much, to 7.875 ns.
+#    Every setup path of the core is judged at that period; the jitter of the two cascaded PLLs comes on top and is
+#    covered by the extra step below, not by the analysis.
+#  - place and route (sdc()): one more step shorter, 7.75 ns. The router stops improving a path once it meets this
+#    number, so a path that passes there keeps 0.125 ns against the sign-off figure, for the jitter and for the
+#    differences between the delay model of the router and the analysis of the bitstream (a margin chosen, not measured).
+PHASE_STEP_NS = 1000 / (output_mhz("pll0", 0) * PLL0_PARAMS["CLKC0_DIV"]) / 8
+CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - PHASE_STEP_NS
+CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - PHASE_STEP_NS
+assert (CORE_SIGNOFF_NS, CORE_CONSTRAINT_NS) == (7.875, 7.75)
+
+
+def analysis_mhz(net, mhz):
+    """frequency at which the analysis of the finished bitstream judges a PLL output (net before the buffer): the core
+    clock at CORE_SIGNOFF_NS or below (the frequency rounded up to the kHz the arguments print), every other clock at
+    its true frequency"""
+    return math.ceil(1e6 / CORE_SIGNOFF_NS) / 1e3 if net == _PRE[DOMAIN_CLOCK["core"]] else mhz
 
 
 def short_name(net):
@@ -105,9 +121,10 @@ def sdc():
 
 
 def sta_args():
-    """--clock arguments of the timing analysis of the decoded bitstream, by the net name behind each global buffer"""
+    """--clock arguments of the timing analysis of the decoded bitstream, by the net name behind each global buffer;
+    the core clock at CORE_SIGNOFF_NS"""
     out = {pre: net for _, pre, net in GCLKS}
-    return ["--clock %s=%.6g" % (out[net], mhz) for _, _, net, mhz in PLL_CLOCKS] + ["--clock %s=%.6g" % c for c in PIN_CLOCKS]
+    return ["--clock %s=%.6g" % (out[net], analysis_mhz(net, mhz)) for _, _, net, mhz in PLL_CLOCKS] + ["--clock %s=%.6g" % c for c in PIN_CLOCKS]
 
 
 if __name__ == "__main__":

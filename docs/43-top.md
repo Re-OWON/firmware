@@ -38,8 +38,11 @@ reload trigger.
 - Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
   = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock), C2 125 MHz = `dac`, C3 / C4 off; stock parameters, one GCLK per
-  clock (`clock_table.py`). Place and route gets the core clock with 7.75 ns instead of 8 ns, a margin; the timing analysis of
-  the finished bitstream judges it at 8 ns. The three domains `core`, `dac`, `lcd` and the phase
+  clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
+  finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
+  oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; 7.75 ns for place and route, one
+  more step, a margin for the jitter of the two cascaded PLLs and for the differences between the delay model of the
+  router and the analysis (chosen, not measured). The three domains `core`, `dac`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable.
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
