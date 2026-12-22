@@ -10,4 +10,5 @@ fat = { path = "../fat" }
 scope-core = { path = "../scope-core" }
 
 [dev-dependencies]
+recorded = { path = "../testdata/recorded" }
 fat = { path = "../fat", features = ["test-support"] }

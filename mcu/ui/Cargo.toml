@@ -18,6 +18,7 @@ ui-stock = ["fpgamap/ui-stock"]
 host-fixture = []
 
 [dev-dependencies]
+recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 # the span port model for the compose test of the uploaded trace
 fpgamap = { path = "../fpgamap", features = ["span-port-model", "host-collect"] }

@@ -86,6 +86,7 @@ fn chunks(r: &mut Lcg, p: &[u16]) -> Vec<(usize, usize)> {
     out
 }
 
+#[recorded::recorded("scope-core/tests/vectors/d7f_measure.txt")]
 #[test]
 fn measure_matches_pre_edit_vectors() {
     let vec = std::fs::read_to_string(format!("{VECTORS}/d7f_measure.txt")).unwrap();
@@ -142,6 +143,7 @@ fn fft_new(size: FftSize, win: Window, p: &[u16], cs: &[(usize, usize)], start: 
     rn.spectrum()
 }
 
+#[recorded::recorded("scope-core/tests/vectors/d7f_fft_old_err.txt")]
 #[test]
 fn fft_precision_vs_pre_edit_vectors() {
     use crate::fft_ref::{bin_db, fold, DB_PER_CODE};
@@ -179,6 +181,7 @@ fn fft_precision_vs_pre_edit_vectors() {
 /// bit-exact, only correct) on the records, pop chunks and folds of `fft_precision_vs_pre_edit_vectors`:
 /// the recorded spectra vector (`tests/vectors/`, not published) holds the spectra of the bit-exact arithmetic (fft_mcu
 /// tests GOLDEN hash 0x85e4c449709514cb) on these cases; the vector is never regenerated from a later arithmetic.
+#[recorded::recorded("scope-core/tests/vectors/d7f_fft_spectra.txt")]
 #[test]
 fn fft_s2_vs_bit_exact_spectra() {
     use crate::fft_mcu::tests::assert_s2;

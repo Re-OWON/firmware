@@ -935,9 +935,24 @@ fn gen_square() -> GenSaved {
     g.saved_bytes()
 }
 
+#[recorded::recorded("testdata/nsetup_v6_m37.bin")]
 #[test]
 fn checked_in_v6_record_loads_with_slots() {
-    let b: Sector = std::fs::read(FIXTURE_V6).unwrap().try_into().unwrap();
+    record_without_generator_loads(std::fs::read(FIXTURE_V6).unwrap().try_into().unwrap());
+}
+
+/// The same content written by this build: two saves, S1 then S3, without a generator block.
+#[test]
+fn record_without_generator_block_loads_with_slots() {
+    let mut s = saved(3);
+    s.gen_zero = Some(-12);
+    let mut b = [0u8; SECTOR];
+    encode(&s, &SlotOp::Put(0, state(1)), false, 6, &mut b);
+    encode(&s, &SlotOp::Put(2, state(5)), true, 7, &mut b);
+    record_without_generator_loads(b);
+}
+
+fn record_without_generator_loads(b: Sector) {
     let mut want = saved(3);
     want.gen_zero = Some(-12);
     assert_eq!(decode::<M>(&b), Some((7, want)), "the record before the block loads: no generator block = None");

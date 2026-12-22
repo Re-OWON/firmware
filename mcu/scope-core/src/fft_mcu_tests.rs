@@ -636,9 +636,12 @@ fn gnd_floor() {
 /// -6.6 dBFS, floor bins -82..-90 dBFS). Every column vs f64 within Rect 0.2 / Hann 0.25 / FlatTop 0.45 dB, mean
 /// bias <= 0.03 dB (new core: 0.09 / 0.14 / 0.33, 0.005; the i16 stages + full-scale i16 store: 0.33 / 0.56 / 0.80,
 /// +0.08 mean: FAILS). A synthetic ramp does not reproduce it (its floor = the added noise, old core 0.06 dB).
+#[recorded::recorded("scope-core/src/testdata/ramp_1210.hex")]
 #[test]
 fn ramp_floor_exact() {
-    let h = include_str!("testdata/ramp_1210.hex").trim();
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/testdata/ramp_1210.hex");
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let h = text.trim();
     let codes: Vec<i8> = (0..h.len() / 2).map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap() as i8).collect();
     assert_eq!(codes.len(), 8192);
     for (win, lim) in [(Window::Rect, 0.2), (Window::Hann, 0.25), (Window::FlatTop, 0.45)] {
@@ -1450,6 +1453,7 @@ pub(crate) fn assert_s2_f64(key: &str, got: &Spectrum, offset: i32, want: &str, 
 /// master 1b0f7041a; it passed in the commit that recorded the vector) gave on the same cases. The hash itself cannot
 /// hold once a step rounds differently, so the cases are judged on the spectrum; the vector is never regenerated
 /// from a later arithmetic.
+#[recorded::recorded("scope-core/tests/vectors/fft_golden_spectra.txt")]
 #[test]
 fn golden_within_s2() {
     let vec = std::fs::read_to_string(format!("{VECTORS}/fft_golden_spectra.txt")).unwrap();
@@ -1470,6 +1474,7 @@ fn golden_within_s2() {
 
 /// ARITH_FLOOR_DBFS holds for the 8K spectra (the arithmetic the 16K read 0 shares): every K8 golden case passes
 /// assert_s2_f64 at -100 dBFS.
+#[recorded::recorded("scope-core/tests/vectors/fft_golden_spectra.txt")]
 #[test]
 fn s2_f64_k8_floor() {
     let vec = std::fs::read_to_string(format!("{VECTORS}/fft_golden_spectra.txt")).unwrap();

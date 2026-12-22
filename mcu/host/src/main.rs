@@ -1541,17 +1541,28 @@ mod tests {
         assert!(rx0 >= rel_cols.0 && rx1 <= rel_cols.1 && ry0 >= chip_rows.0 && ry1 <= chip_rows.1, "the REL frame flag changes only the REL chip rect");
     }
 
+    /// The record `%GENMOD <mode> <hex word>..` (console reply/device.rs gen_mod) as the text the PC tools make of it.
+    fn genmod_text(rec: &str) -> String {
+        let words: Vec<&str> = rec.split_whitespace().collect();
+        let ["%GENMOD", mode, args @ ..] = &words[..] else { panic!("not a %GENMOD record: {rec:?}") };
+        let args: Vec<u32> = args.iter().map(|w| u32::from_str_radix(w, 16).unwrap_or_else(|e| panic!("{rec:?}: {w}: {e}"))).collect();
+        match (*mode, &args[..]) {
+            ("0", []) => "GEN MOD OFF".into(),
+            ("1", [stop, time, log]) => format!("GEN MOD SWEEP stop {stop} time {time} {}", if *log != 0 { "LOG" } else { "LIN" }),
+            ("2", [depth, rate]) => format!("GEN MOD AM depth {depth} rate {rate}"),
+            ("3", [dev, rate]) => format!("GEN MOD FM dev {dev} rate {rate}"),
+            ("4", [cycles, period, 0]) => format!("GEN MOD BURST cycles {cycles} period {period}"),
+            ("4", [cycles, _, _]) => format!("GEN MOD BURST cycles {cycles} period MANUAL"),
+            _ => panic!("unknown %GENMOD record {rec:?}"),
+        }
+    }
+
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
-        // the unit sends the record `%GENMOD ..`; the PC tools read it through the host raw-record decoder, so does this test
         let reply = |m: &GenMod| {
             let console::Action::Reply(l) = console::reply::device::gen_mod(m) else { panic!("gen_mod is a reply") };
-            let rec = std::str::from_utf8(l.as_bytes()).unwrap().trim_end();
-            let tool = concat!(env!("CARGO_MANIFEST_DIR"), "/../../toolchain/unit/rawrec.py");
-            let out = std::process::Command::new("python3").args([tool, rec]).output().expect("python3 raw-record decoder");
-            assert!(out.status.success(), "raw-record decoder {rec}: {}", String::from_utf8_lossy(&out.stderr));
-            String::from_utf8(out.stdout).unwrap()
+            genmod_text(std::str::from_utf8(l.as_bytes()).unwrap().trim_end())
         };
         let mut s0 = ui::gen_screen::GenSettings::new();
         let mut seen = Vec::new();

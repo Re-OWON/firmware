@@ -8,6 +8,7 @@ use scope_core::fft_ref;
 
 use std::collections::HashMap;
 
+#[recorded::recorded("fpgamap/tests/vectors/fft_*.txt")]
 #[test]
 fn fft_unit_vectors() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
@@ -188,6 +189,7 @@ fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
 
 /// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation checked when written): per
 /// row + lane, host measure of R == OWNM and host spans of D == OWNS, exact; FPGAM = stored FPGA result (not asserted).
+#[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 fn gen_unit_vectors() {
     use fpgamap::window::Mode;
@@ -231,6 +233,7 @@ fn gen_unit_vectors() {
 /// sample of fs / f (>= 3 rising edges and fs / f >= 4 samples), frequency within the same step, duty (the generator
 /// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs = Acq::rate_milli_sps
 /// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
+#[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 fn gen_measure_vs_truth() {
     use fpgamap::meas_stream::{Levels, Levels2, Timing};
@@ -543,6 +546,7 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
     (rows.len(), blocks.len())
 }
 
+#[recorded::recorded("fpgamap/tests/vectors/fe_*.txt", "testdata/calib_master.bin")]
 #[test]
 fn fe_unit_vectors() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");

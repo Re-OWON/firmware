@@ -7,3 +7,6 @@ description = "Host-only recording FPGA register model of the HDS307S app (`regs
 
 [dependencies]
 regs = { path = "../regs" }
+
+[dev-dependencies]
+recorded = { path = "../testdata/recorded" }

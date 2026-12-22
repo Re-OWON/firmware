@@ -284,6 +284,7 @@ fn end_line_and_sum() {
 /// Fixture: the dump of screen 0 (all key) with the trace pattern, as the fw would send it; mcu/host
 /// `uirender --frame` renders it and the unit-shot stub run replays it. FRAME_FIXTURE_WRITE=1
 /// rewrites the file.
+#[recorded::recorded("testdata/frame_screen0.txt")]
 #[test]
 fn screen0_fixture() {
     let text = dump(crate::screens::ALL[0].1, &pattern(), None, 0);
