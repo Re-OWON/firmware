@@ -212,9 +212,10 @@ for S in $SEEDS; do
   grep '^BUS_IO' $O/s7pnr_s$S.run
   { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
   # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its decoded term or sits on the listed
-  # no-bit table, and no unused block RAM / multiplier / pad input is tied to constant 0 (eg4_bitgen drops an
-  # unknown PROPERTY silently; damage cases: net_terms_check.py --selftest)
-  NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -6
+  # no-bit table, no unused block RAM / multiplier / pad input is tied to constant 0 (eg4_bitgen drops an
+  # unknown PROPERTY silently), and the INIT_xx / INITP_xx start content of every block RAM equals the memory blocks
+  # dumped from fpga.bin ($R/dump/bram); damage cases: net_terms_check.py --selftest
+  NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
   echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
   # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing rules)
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }
