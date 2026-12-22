@@ -1249,16 +1249,28 @@ def ser_random(rnd):
     """random serial vectors of every line and frame type: (kind, settings, clock entries). Frames with the pattern, with
     a wrong bit and with random bits, pauses around the K idle bits, bit times off by up to 1/8, short glitches, slow
     edges, frames cut off (also by the next vector = a settings write inside a frame, armed). The limits of trigser.py hold.
-    The expected events are those of the Model"""
+    The expected events are those of the Model. The settings of the firmware are drawn too: I2C with T = 0, SPI with
+    T = 125 and K = 8, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE (no clock line: no event).
+    Every clean matching frame that was built must be a hit of the Model (assert): its bits are the pattern, the frame is not
+    cut and the one before it is not, the idle before it is K + 2 bit times or more, no glitch or slow edge touches it or the
+    idle before it, and its last sample is inside the clocks of the vector"""
     out = []
-    for kind in ("async", "can", "pair", "i2c", "spi") * SER_RANDOM_EACH:
+    for n, kind in enumerate(("async", "can", "pair", "i2c", "spi") * SER_RANDOM_EACH):
         mode = {"i2c": 1, "spi": 2}.get(kind, 0)
         T = rnd.randint(4, 24) if kind == "spi" else rnd.choice([16, 17, rnd.randint(18, 30)])
         N = rnd.choice([rnd.randint(2, 12), rnd.randint(2, 12), rnd.randint(8, 24), rnd.randint(2, 64)])
         if kind == "pair":
             N = 2 * rnd.randint(4, 11)
-        slope, spi_falling, single = rnd.randint(0, 1), rnd.randint(0, 1), int(mode == 0 and rnd.random() < 0.4)
+        slope, spi_falling, single = rnd.randint(0, 1), rnd.randint(0, 1), int(rnd.random() < (0.4 if mode == 0 else 0.25))
         K = rnd.randint(int(kind == "spi"), 4)
+        single = single or n in (8, 9)                          # the second I2C and SPI vector: SINGLE
+        if kind == "i2c" and rnd.random() < 0.7:
+            T = 0                                               # the firmware writes T = 0 for I2C
+        if kind == "spi" and (n == 4 or rnd.random() < 0.25):
+            T, K, N = 125, 8, rnd.randint(2, 12)                # the firmware: 1 MHz SPI clock, K = 8
+        if n == 0:
+            T, K, N = 1085 + rnd.randint(0, 40), 1, rnd.randint(2, 8)   # one async vector at 115.2 kbaud
+        Tl = T or 16                                            # the pace of the line; an I2C line does not use T
         idle, steps = slope, 2 if single else 1                 # async: rest level; samples per clock
         bits = [rnd.randint(0, 1) for _ in range(N)]
         for i in {"async": (0,), "can": (0,), "pair": (0, N // 2)}.get(kind, ()):
@@ -1276,13 +1288,16 @@ def ser_random(rnd):
         def hold(d, c, clocks):
             line.extend([(d, c)] * max(1, int(clocks * steps)))
         jitter = rnd.choice([0, 0, 0, T // 16, T // 8])
+        frames = []                                             # (start, end of the last bit, clean so far) in samples
+        prev_end, prev_ok = 0, True
         cell = lambda: T + rnd.randint(-jitter, jitter) + rnd.choice([0, 0.5]) * (jitter > 0)
         rest = 1 - spi_falling if kind == "spi" and rnd.random() < 0.3 else spi_falling
-        hold(idle if mode == 0 else 1, rest if kind == "spi" else 1, (K + 8) * T)
-        length = rnd.randint(4, 8) * (N + 4) * steps * (10 if kind == "i2c" else T)
+        hold(idle if mode == 0 else 1, rest if kind == "spi" else 1, (K + 8) * Tl)
+        length = (rnd.randint(2, 3) if T >= 1000 else rnd.randint(4, 8)) * (N + 4) * steps * (10 if kind == "i2c" else T)
         while len(line) < length:
             b = list(bits)
             what = rnd.random()
+            start, intact = len(line), what >= 0.35
             if what < 0.2:
                 b[rnd.randrange(1, N)] ^= 1
             elif what < 0.35:
@@ -1291,42 +1306,78 @@ def ser_random(rnd):
                 b = can_stuff(b)[0]
             if rnd.random() < 0.15:
                 b = b[:rnd.randint(1, len(b))]
+                intact = False
             if kind == "i2c":
                 half = lambda: rnd.randint(2, 7)
                 hold(1, 1, half()), hold(0, 1, half())          # start
                 for d in b:
                     hold(line[-1][0], 0, 1), hold(d, 0, half()), hold(d, 1, half())
+                end = len(line)
                 hold(line[-1][0], 0, 1), hold(rnd.randint(0, 1), 0, half())     # the clock low, then a stop or a new start
                 hold(line[-1][0], 1, half()), hold(1, 1, half())
             elif kind == "spi":
                 half = lambda: rnd.randint(1, max(1, T // 2))
                 for d in b:                                     # data settle on the edge that is not taken
                     hold(d, spi_falling, half()), hold(d, 1 - spi_falling, half())
+                end = len(line)
                 hold(rnd.randint(0, 1), rest, rnd.choice([1, K + 1, K + 2, K + 2]) * T + rnd.randint(0, T))
             else:
                 for n, d in enumerate(b):
                     hold(d, 1, cell())
                     if kind == "pair" and n == N // 2 - 1:
                         hold(idle, 1, rnd.choice([1, rnd.randint(1, 3 * T)]))
+                end = len(line)
                 hold(idle, 1, rnd.choice([1, rnd.randint(1, (K + 3) * T)] + [((CAN_IDLE if kind == "can" else K) + 2) * T] * 3))
+            waited = (start - prev_end) / steps               # clocks of idle line before this frame
+            kidle = CAN_IDLE if kind == "can" else K
+            frames.append((start, end, intact and prev_ok and (kind == "i2c" or waited >= (kidle + 2) * Tl)))
+            prev_end, prev_ok = end, intact
         level = lambda v: rnd.randint(30, 100) if v else rnd.randint(-100, -30)      # thresholds included
         data = [level(d) for d, _ in line]
         clock = [level(c) for _, c in line]
-        for _ in range(len(line) // (40 * T) if rnd.random() < 0.4 else 0):          # glitches
+        touched = set()                                         # samples with a glitch or a slow edge
+        for _ in range(len(line) // (40 * Tl) if rnd.random() < 0.4 else 0):          # glitches
             at, target = rnd.randrange(len(line)), rnd.choice([data, clock])
             for i in range(at, min(at + rnd.randint(1, 3), len(line))):
                 target[i] = level(target[i] < 0)
+                touched.add(i)
         for i in range(1, len(line)):                           # slow edges: a sample between the thresholds changes nothing
             if rnd.random() < 0.1:
                 data[i] = rnd.randint(-29, 29)
+                touched.add(i)
         if single:
             pairs = list(zip(data[::2], data[1::2]))
         else:
             pairs = [(c, d) if s["source"] else (d, c) for d, c in zip(data, clock)]
         clocks = ser_clocks(pairs[:rnd.randint(len(pairs) // 2, len(pairs))], single)
         clocks[0]["arm"] = rnd.randint(0, 1)
+        ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl)
         out.append((kind, s, clocks))
     return out
+
+
+def ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl):
+    """D7: a vector of I2C / SPI in SINGLE has no event; every clean matching frame (ser_random) has an event of the Model
+    with the beat of its last sample between its start and the end of its last bit"""
+    m, run, beats = Model(), [dict(e) for e in clocks], []
+    for i in range(len(run)):
+        ev, lane, forced = m.step(run[i], s)
+        if ev and not forced:
+            beats.append(i - EV)
+            if i + 1 < len(run):
+                run[i + 1]["arm"] = 0                             # armed again after every event, as in the replay
+    if single and kind in ("i2c", "spi"):
+        assert not beats, "SER-RANDOM %s in SINGLE: events at beats %s, settings %r" % (kind, beats[:5], s)
+        return
+    prev_end = 0
+    for start, end, clean in frames:
+        clean = clean and not any(prev_end <= i < end for i in touched)
+        last = -(-end // steps)
+        clean = clean and last + EV + 2 < len(clocks)
+        if clean and not any(start // steps <= b <= last for b in beats):
+            raise AssertionError("SER-RANDOM %s: clean matching frame at clocks %d .. %d has no hit; events at beats %s; "
+                                 "settings %r" % (kind, start // steps, last, beats[:12], s))
+        prev_end = end
 
 
 def armed_writes(rnd):
