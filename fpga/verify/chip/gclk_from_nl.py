@@ -9,7 +9,7 @@ either way, simulation is its check):
 - a pad GCLK whose only load is the PLL refclk arm is refused by the fork (eg4.cc pack_gclk); the TD reference
   g1g_T7_x40y71 lists its pad GCLK with fabric loads (10 fabric clocks + pll2).
 The cap is 16 global nets PER CHIP HALF (ctmux x16y18/19 = rows 0-35, x16y54/55 = rows 36-71; track numbers reused per
-half = separate wires; ../docs/08 'Global clocks'), so a chip-wide count > 16 is legal when each half <= 16.
+half = separate wires), so a chip-wide count > 16 is legal when each half <= 16.
 usage: gclk_from_nl.py NL_DIR OUT.json"""
 import json, sys
 nl, out = sys.argv[1], sys.argv[2]

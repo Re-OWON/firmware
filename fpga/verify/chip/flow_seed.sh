@@ -14,7 +14,7 @@ echo "$NAME flow rc=$rc $(grep -E 'Router2 time' $O/pnr.log | tail -1) $(grep -E
 grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 [ -f $P/hdssim/hds_$NAME.v ] || exit 1
 . toolchain/timing_tables.sh || exit 1
-. toolchain/prjeagle_env.sh || exit 1      # TF-D17 pin helper: PRJEAGLE, PYTHONPATH, PRJEAGLE_DB (refuses unless the clone = prjeagle_pin.txt)
+. toolchain/prjeagle_env.sh || exit 1      # pin helper: PRJEAGLE, PYTHONPATH, PRJEAGLE_DB (refuses unless the clone = prjeagle_pin.txt)
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
 STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every clock of fpga/hds307s/clock_table.py

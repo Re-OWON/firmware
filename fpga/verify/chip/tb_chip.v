@@ -15,7 +15,7 @@
 // +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends after the signal path rows.
 // The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
 `timescale 1ns/1ps
-// LUT4 sim model: toolchain/sim/eg4_logic_sim.v (shared with emit_check.sh)
+// LUT4 sim model: eg4_logic_sim (not published; shared with emit_check.sh)
 module tb;
   reg clk_in = 0;
   always #50 clk_in = ~clk_in;                       // 10 MHz board oscillator

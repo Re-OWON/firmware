@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cell-input kinds per net for pll_post.py's no-register-domain rule (D9 review D14).
+"""Cell-input kinds per net for pll_post.py's no-register-domain rule.
 A PLL output whose loads are only the PLL feedback pin and / or the clock-forwarding output pad has no register, hence no
 STA endpoint (decoded STA, prjeagle.sta.analyze: constrained clock, endpoints = register data pins). EG_PHY_PAD 'clk' is the clock of the
 pad's output register: it counts as a no-register load only while the pad's data input 'do' is the same clock net or a

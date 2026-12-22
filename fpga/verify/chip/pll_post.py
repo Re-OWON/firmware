@@ -2,17 +2,17 @@
 """Per-seed post-route PLL check + decoded STA (build host, cwd = hds307s/; called by chip/pnr.sh). PLL placement is
 free (no placement pins); every rule below exists because TD (Anlogic Tang Dynasty, the vendor tool) or the scope's
 silicon was seen to do it, and a configuration TD never produced has no reference ("TD-seen" / "oracle" = a TD-built
-reference design under toolchain/ext/simtest/<name>, decoded the same way).
+reference design in the simtest directory (<name>, not published), decoded the same way).
 1. Per routed PLL cell: its pll_m tile configured (COMP), a TD-seen reference source:
    REFCLK_11 (a pad only over a global and not where TD takes PIO2PLL; same rule at y0 and y71) or the PIO2PLL terms of
    prjeagle.netlist.PIO2PLL (REFCLK_10 a0 = FAIL except pll3 at X40Y71 from pad T7 behind a GCLK, the one arm read on
    silicon: "the pad-T7 arm"); fbclk connected -> FBCLK_8; a configured pll_m tile without a placed cell = FAIL.
 2. prjeagle.sta.analyze per placed PLL output under its decoded names at the PLACED site (any layout):
-   toolchain/data/net_names.json pll<K>.clkc_<n> (the decode's y0 names) and pll<K>_clkc_<n>
+   net_names.json pll<K>.clkc_<n> (the decode's y0 names) and pll<K>_clkc_<n>
    (K = site of the routed BEL: X0Y0 0, X0Y71 1, X40Y71 2, X40Y0 3), frequency of the cell; a clock with 0 endpoints on
    both names = VOID; sta_r.tsv / newfail.txt rebuilt from this STA.
 3. IO-register clock kind of every clocked IOL register (ioclk_kinds.py): tileclk / iogclk / ioclkbk, no clkswi arc = tileclk-default, else FAIL;
-   one "IOCLK net" line per pad net (compared by toolchain/package/pkg_diff_print.sh).
+   one "IOCLK net" line per pad net (compared by the package diff script pkg_diff_print).
 Usage: pll_post.py RUN_DIR NAME META   (RUN_DIR = fpga/build/pnr/runs/s7pnr_s<SEED>, META = eg4x20_meta.json of the run chipdb)"""
 import hashlib
 import json
@@ -25,7 +25,7 @@ sys.path.insert(0, "toolchain/bitstream")
 sys.path.insert(0, "toolchain")
 sys.path.insert(0, "fpga")
 import prjeagle_env  # noqa: E402
-sys.path.insert(0, prjeagle_env.check())      # TF-D17: the pinned prjeagle (REFUSES at another commit)
+sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES at another commit)
 import eg4_decode  # noqa: E402
 from prjeagle import netlist as NL  # noqa: E402
 from prjeagle.chipfacts import SITE_K  # noqa: E402
@@ -124,7 +124,7 @@ def own_gpll_loads(ptype, bits):
 
 
 def ora_decode(o, src=None):
-    """decoded tiles + netlist (cells, nets) of TD oracle toolchain/ext/simtest/<o> (or bitstream src) decoded once into R/oracles/<o>,
+    """decoded tiles + netlist (cells, nets) of TD oracle simtest/<o> (not published; or bitstream src) decoded once into R/oracles/<o>,
     None if absent"""
     W, src = "%s/oracles/%s" % (R, o), src or "toolchain/ext/simtest/%s/t.bin" % o
     if not os.path.exists(src):
@@ -134,7 +134,7 @@ def ora_decode(o, src=None):
     if not os.path.exists(W + "/nl/cells.json") or (open(W + "/src.md5").read() if os.path.exists(W + "/src.md5") else "") != md5:
         os.makedirs(W, exist_ok=True)
         open(W + "/src.md5", "w").write("")
-        with open(W + "/decode.log", "w") as log:     # dump + unpack + netlist (eg4_decode.py), one log
+        with open(W + "/decode.log", "w") as log:     # dump + unpack + netlist (eg4_decode), one log
             if eg4_decode.decode(src, W, log=log):
                 return None
         open(W + "/src.md5", "w").write(md5)
@@ -145,7 +145,7 @@ NO_REF = False   # set by the 4th argument --no-stock-ref (pnr.sh, PNR_NO_STOCK_
 
 
 def not_run(what):
-    """A check that could not run because its reference is not available: printed, and kept in R/not_run.txt so that
+    """A check that could not run because its reference is not available: printed, and kept in not_run.txt of R so that
     pnr.sh puts it in the verdict and the stamp. Only reached with --no-stock-ref and a reference file that is not there."""
     print("NOT RUN " + what)
     with open(R + "/not_run.txt", "a") as f:
@@ -186,7 +186,7 @@ def intent(n, p):
     return b if b in ("0", "1", "z") else "signal" if b is not None else "absent"
 
 
-# stock = silicon oracle: the FACTORY image toolchain/ext/stock307/fpga.bin (runs on the scope; usercode 0x00860000 =
+# stock = silicon oracle: the FACTORY image, the stock fpga.bin (not published; runs on the scope; usercode 0x00860000 =
 # golden slot A), not a TD rebuild of the stock design (usercode 0x00811681). Per stock-backed
 # PLL: whole pll_m term set vs the stock tile (term names are site-free) minus the DECLARED diffs, pin forms of every decoded pin
 # (non-user pins too), GND tie sets of both pib tiles (same x side only, letters identical at x40y0 / x40y71), raw PLL
@@ -700,7 +700,7 @@ def main():
     # cell input kinds per net: a domain whose PLL output feeds only the PLL feedback pin and / or the clock-forwarding output
     # pad has no register, hence no STA endpoint (decoded STA, prjeagle.sta.analyze: constrained clock, endpoints = register data pins)
     sys.path.insert(0, "fpga/verify/chip")
-    from noreg_loads import NOREG_LOADS, load_kinds  # noqa: E402  (the pad clk rule: D9 review D14, noreg_loads.py --selftest)
+    from noreg_loads import NOREG_LOADS, load_kinds  # noqa: E402  (the pad clk rule, noreg_loads.py --selftest)
     load_kinds = load_kinds(mod["cells"])
     noreg_doms = {}
     clocks, names, loads = [], {}, {}      # domain -> decoded names of its PLL output at the placed site
@@ -779,7 +779,7 @@ def main():
     json.dump(names, open(R + "/sta_domains.json", "w"))     # rewritten with the pad clock domain
     json.dump(loads, open(R + "/sta_loads.json", "w"))
     sys.path.insert(0, "toolchain")
-    import prjeagle_env  # noqa: E402  (TF-D17 pin helper, python twin: REFUSES unless the clone = prjeagle_pin.txt)
+    import prjeagle_env  # noqa: E402  (pin helper, python twin: REFUSES unless the clone = prjeagle_pin.txt)
     args = ["python3", "-m", "prjeagle.sta.analyze", "--db", prjeagle_env.setup(), R + "/hds.v", "%s/dec.sdf" % R,
             "--tsv", "%s/sta.tsv" % R]
     for c in clocks:

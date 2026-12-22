@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Pad drive check (local or build host, light; run by the image packaging step, which is not in this tree yet - see
-toolchain/README.md; docs/44): pad drive must be equal to or less than stock's, stock is the reference. Per ball of our
-decoded package vs the stock decode (toolchain/ext/stock307): every driven ball (mode OUT / BI) has stock's IOTYPE and a
+"""Pad drive check (local or build host, light; run by the image packaging step, which is not in this tree yet; docs/44): pad drive must be equal to or less than stock's, stock is the reference. Per ball of our
+decoded package vs the stock decode (not published): every driven ball (mode OUT / BI) has stock's IOTYPE and a
 DRIVE <= stock's (decode names are not mA: compare only at equal IOTYPE), no SLEWRATE FAST where stock has none; a ball
 stock does not drive passes only as listed in DRIVE_OK ("ball:IOTYPE:DRIVE ..." exact). Exit 1 on a breach.
-Usage: drive_check.py STOCK/decoded.json OURS/decoded.json   (env DRIVE_OK)"""
+Usage: drive_check.py STOCK_JSON OURS_JSON   (the decoded.json of each; env DRIVE_OK)"""
 import json
 import os
 import re
@@ -13,7 +12,7 @@ import sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../..")
 sys.path.insert(0, os.path.join(ROOT, "toolchain"))
 import prjeagle_env  # noqa: E402
-DB_DIR = prjeagle_env.setup()            # TF-D17: the pinned prjeagle + its chip db (REFUSES at another commit)
+DB_DIR = prjeagle_env.setup()            # the pinned prjeagle + its chip db (REFUSES at another commit)
 from prjeagle import padtable as eg4_pins  # noqa: E402
 
 pads = eg4_pins.load_pads(os.path.join(DB_DIR, "arch.txt"))
