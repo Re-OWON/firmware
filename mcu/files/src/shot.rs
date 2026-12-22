@@ -138,14 +138,14 @@ impl ShotIo {
                         self.shot.written();
                         return None;
                     }
-                    Ok(Err(ClusterError::Capture)) => "Error", // fill released 0xA5
+                    Ok(Err(ClusterError::Capture)) => "Error", // fill released 0x65
                     Ok(Err(ClusterError::Write)) => {
                         self.shot.abort(fpga);
                         "Error"
                     }
                 }
             }
-            // a window accepted without seeing ready 0 (0xA4 stuck at 1) may hold stale pixels.
+            // a window accepted without seeing ready 0 (0x64 stuck at 1) may hold stale pixels.
             Poll::Done if self.shot.readback.zero_missed > 0 => "Error",
             Poll::Done => "Saved",
             Poll::Failed(_) => "Error",

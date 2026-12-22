@@ -632,11 +632,11 @@ fn xw_args() {
 }
 
 /// The FPGA register file shared by reference (fpga-model Shared): the writes in order (the read-back registers
-/// 0xA0-0xA5 of fpgamap::glass::readback); reads return 0.
+/// 0x60-0x65 of fpgamap::glass::readback); reads return 0.
 type RecBus = fpga_model::Shared<()>;
 
 /// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy check first, the
-/// read-back (0xA5 = 1 .. 0xA5 = 0) only when screenshot_busy lets it run.
+/// read-back (0x65 = 1 .. 0x65 = 0) only when screenshot_busy lets it run.
 fn dispatch(c: &mut Console, text: &[u8], save: &fpgamap::glass::shot::Shot, bus: &RecBus) -> Option<Vec<u8>> {
     let a = line(c, text, b'\n');
     match screenshot_busy(&a, save.active(), save.active()) {
@@ -649,7 +649,7 @@ fn dispatch(c: &mut Console, text: &[u8], save: &fpgamap::glass::shot::Shot, bus
     }
 }
 
-/// 0xA5 (read-back enable) writes so far.
+/// 0x65 (read-back enable) writes so far.
 fn a5(bus: &RecBus) -> Vec<u16> {
     bus.borrow().writes().iter().filter(|w| w.0 == fpgamap::regs::addr::SHOT_ENABLE).map(|w| w.1).collect()
 }
@@ -659,7 +659,7 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     let mut c = Console::new();
     let bus = RecBus::with(());
     let mut save = fpgamap::glass::shot::Shot::new();
-    save.start(&mut &bus, 0); // SCREENSHOT FLASH / Save > File > Image running: 0xA5 = 1 until its last cluster
+    save.start(&mut &bus, 0); // SCREENSHOT FLASH / Save > File > Image running: 0x65 = 1 until its last cluster
     assert!(save.active());
     assert_eq!(a5(&bus), [1]);
     for (cmd, busy) in [
@@ -678,7 +678,7 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert_eq!(a5(&bus), [1], "no 0xA5 write while the save runs: its capture stays enabled");
     // other commands are not gated
     assert!(screenshot_busy(&line(&mut c, b"FRAME?", b'\n'), true, true).is_none());
-    // the save ended: SCREENSHOT runs its own read-back (0xA5 = 1 .. 0)
+    // the save ended: SCREENSHOT runs its own read-back (0x65 = 1 .. 0)
     save.abort(&mut &bus);
     assert_eq!(a5(&bus), [1, 0]);
     assert_eq!(dispatch(&mut c, b"SCREENSHOT", &save, &bus), None);

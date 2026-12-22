@@ -1,7 +1,7 @@
 //! Host tests of `display` against a register mock of the FPGA overlay + read-back.
 //! Mock model (interface v3, register 0x03): 0x03 = word address of the next 0x01 word, each 0x01 word + 1 (19199 -> 0);
-//! 0xA0 = 1 starts a capture of 1,920 composite pixels from 0xA1/0xA2; for `stale_us` after the start 0xA4 still
-//! shows the previous request's "done"; the scan fills the FIFO at `fill_us`; 0xA3 before the fill reads 0x0000
+//! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; for `stale_us` after the start 0x64 still
+//! shows the previous request's "done"; the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
 //! (an empty FIFO) and consumes nothing. Time advances only through the test's `wait_us` closure.
 extern crate std;
 mod display_mock_support;
@@ -326,7 +326,7 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     assert_eq!((s.readback.zero_seen as usize, s.readback.zero_missed), (starts, 0), "each window: stale 1 -> 0 -> ready");
     assert!(starts <= 2 * FILE_CLUSTERS as usize);
     assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
-    // No block request before the settle time; 0xA5 = 1 first.
+    // No block request before the settle time; 0x65 = 1 first.
     let w = m.borrow().writes();
     assert_eq!(w[0], (SHOT_ENABLE, 1));
 }
@@ -500,7 +500,7 @@ fn collect_stream(text: &[u8]) -> Box<fpgamap::glass::shot_stream::Collector> {
 
 
 /// The stream of a numbered composite (every pixel its own colour: worst case, every run 1) and of the composed
-/// main screen decodes to the read-back pixels; 0xA5 = 1 first, 0 at the end; one kick per window (+ the settle).
+/// main screen decodes to the read-back pixels; 0x65 = 1 first, 0 at the end; one kick per window (+ the settle).
 #[test]
 fn shot_stream_round_trip() {
     use fpgamap::glass::shot_stream::*;
@@ -589,7 +589,7 @@ fn shot_stream_end_abort_and_sum() {
     assert_eq!(collect_stream(&text[..start]).verdict(), Err(Error::NoEnd));
 }
 
-/// Every early end releases 0xA5: the host stops taking bytes (row in flight), 0xA4 never ready, a window whose
+/// Every early end releases 0x65: the host stops taking bytes (row in flight), 0x64 never ready, a window whose
 /// ready 0 was not seen (stale, no end line).
 #[test]
 fn shot_stream_aborts_release_0xa5() {

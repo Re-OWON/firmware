@@ -18,8 +18,8 @@ impl ScreenCmd {
 }
 
 /// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
-/// save (fw shot_io::ShotIo::active) owns 0xA0-0xA5 over many passes (0xA5 = 1 until its last cluster) and holds the frame
-/// upload, so a second read-back (its own 0xA5 = 0 at the end, a band upload first) would corrupt the BMP.
+/// save (fw shot_io::ShotIo::active) owns 0x60-0x65 over many passes (0x65 = 1 until its last cluster) and holds the frame
+/// upload, so a second read-back (its own 0x65 = 0 at the end, a band upload first) would corrupt the BMP.
 fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
     match action {
         Action::Screen(cmd) if busy => cmd.busy_line().map(reply),
@@ -27,10 +27,10 @@ fn busy_reply(action: &Action, busy: bool) -> Option<Action> {
     }
 }
 
-/// SHOT? / PIX? / XW read the screenshot buffer 0xA0-0xA5 as a `Shot` reader of the read-out arbiter
+/// SHOT? / PIX? / XW read the screenshot buffer 0x60-0x65 as a `Shot` reader of the read-out arbiter
 /// (fpgamap::readout rule table: `Shot` is refused by a Shot save and by a CSV save), not by the Shot save's own flag:
 /// every holder the table lets refuse `Shot` refuses them, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
-/// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0xA0-0xA5 compare / dump command (no
+/// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0x60-0x65 compare / dump command (no
 /// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
 pub fn readback_claim<'a>(cmd: &ScreenCmd, readout: &'a fpgamap::readout::ReadOut) -> Result<Option<fpgamap::readout::Claim<'a>>, Action> {
     let Some(busy) = cmd.busy_line().filter(|_| !matches!(cmd, ScreenCmd::Screenshot(_))) else {
@@ -54,7 +54,7 @@ pub fn screenshot_busy(action: &Action, shot_held: bool, shot_refused: bool) -> 
 }
 
 /// LOOP? (fw console_cmd/loop_stat.rs): the test commands whose handler holds its main-loop pass for a whole read-back of the glass,
-/// so that pass is exempt (as a save): SHOT? (finish the sweep + the 0xA0-0xA5 composite compare, 0.7-0.9 s on the
+/// so that pass is exempt (as a save): SHOT? (finish the sweep + the 0x60-0x65 composite compare, 0.7-0.9 s on the
 /// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy, caps) is a short
 /// pass marked too: harmless. PIX? (16 words) stays counted.
 pub fn holds_pass(action: &Action) -> bool {

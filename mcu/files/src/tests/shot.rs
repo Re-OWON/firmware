@@ -7,7 +7,7 @@ use fpgamap::glass::shot::{Shot, FILE_BYTES};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 
 
-/// How the 0xA4 ready of the glass read-back answers (protocol: fpgamap::glass::readback::ReadBack::window).
+/// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::ReadBack::window).
 #[derive(Clone, Copy, PartialEq)]
 enum Ready {
     /// The stale "done" (0) first, then 1.
@@ -95,7 +95,7 @@ fn ready0(o: &Outcome) -> (u16, u16) {
     }
 }
 
-/// The last 0xA5 (read-back enable) write of the bus.
+/// The last 0x65 (read-back enable) write of the bus.
 fn last_enable(b: &GlassBus) -> Option<u16> {
     b.writes().iter().rev().find(|w| w.0 == SHOT_ENABLE).map(|w| w.1)
 }

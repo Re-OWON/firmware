@@ -1,5 +1,5 @@
 //! The MCU's own model of the FPGA composite picture (no progress bar), used by FRAME? and the SHOT? compare;
-//! the screenshot BMP itself comes from the FPGA read-back through 0xA0-0xA5 (5aa773521). Rules = fpga/hds307s/compose.py (graticule stage 0, layers stage 4 `picture`) and
+//! the screenshot BMP itself comes from the FPGA read-back through 0x60-0x65 (5aa773521). Rules = fpga/hds307s/compose.py (graticule stage 0, layers stage 4 `picture`) and
 //! docs/39-compose rows 'layers under the key', 'graticule', 'live spans':
 //!
 //! overlay code != key -> its palette colour; key -> XY dot > CH1 span (palette 2, 0xC2) > CH2 span (palette 3, 0xC3;

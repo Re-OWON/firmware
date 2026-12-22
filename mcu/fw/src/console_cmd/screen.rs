@@ -22,8 +22,8 @@ pub(super) fn console_screen(
     cmd: ScreenCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
     power: &PowerState, pending: &mut Pending
 ) -> Action {
-    // SHOT? / PIX? / XW read 0xA0-0xA5 as a `Shot` reader of the read-out arbiter: a
-    // running flash screenshot save (it owns 0xA0-0xA5 over many passes and holds the upload) or any other holder the
+    // SHOT? / PIX? / XW read 0x60-0x65 as a `Shot` reader of the read-out arbiter: a
+    // running flash screenshot save (it owns 0x60-0x65 over many passes and holds the upload) or any other holder the
     // table lets refuse `Shot` (a CSV save) answers the busy reply; a run holds the claim until this handler returns.
     // The caps guard comes first: refused without the read-back, it never claims.
     let _readback = if shot_readback(&ui.image) {
@@ -43,7 +43,7 @@ pub(super) fn console_screen(
             let (words, us) = (ui::FRAME_WORDS, ui.sweep.last_us);
             reply::screen(n, name, words, us)
         }
-        // SHOT? / PIX? / XW read the screenshot buffer 0xA0-0xA5: refused without it (caps [11])
+        // SHOT? / PIX? / XW read the screenshot buffer 0x60-0x65: refused without it (caps [11])
         ScreenCmd::Shot(_) | ScreenCmd::Pixels(_) | ScreenCmd::BusWriteTest(_) | ScreenCmd::Screenshot(_) if !shot_readback(&ui.image) => {
             Action::Reply(shot_caps_err(&ui.image))
         }
@@ -491,7 +491,7 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
 
 /// Screenshot(target usb|flash) (user 12-11: "Screenshot(target={usb,flash}) Framebuffer->$(target)"): the FPGA
 /// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file (screenshot_flash). Both
-/// targets refused while a flash save runs (console::screenshot_busy: it owns 0xA0-0xA5 and holds the upload).
+/// targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 #[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // shot: only the SCREENSHOT FLASH target (debug-deep) saves
@@ -528,7 +528,7 @@ pub(crate) fn shot_reply(r: &fpgamap::glass::display::ShotCompare) -> Action {
 
 /// Screenshot(target usb) (console SCREENSHOT): finish a running / requested band sweep (the screen frozen:
 /// nothing else of the main loop runs until the end), the queued console replies first, then the FPGA read-back of
-/// the glass straight to the CDC port (fpgamap::glass::shot_stream::capture: window by window, no frame buffer, 0xA5 = 0 on every
+/// the glass straight to the CDC port (fpgamap::glass::shot_stream::capture: window by window, no frame buffer, 0x65 = 0 on every
 /// exit, stalls as FRAME?: FRAME_STALL_MS / FRAME_STALL_TOTAL_MS); no flash write. A running recorder is stopped
 /// for the read-back (acquire::shot_hold, as the flash target) and resumed on every exit (one acquire::shot_release).
 /// Reply = None or the abort line.

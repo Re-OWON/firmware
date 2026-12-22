@@ -1,7 +1,7 @@
 //! ADC capture phase calibration: the scan that picks the PLL0 phase of the ADC capture clock.
 //!
-//! PLL0 moves the ADC capture clock in steps (CAP_PHASE 0xE0 = absolute target: [8] negative, [7:0] steps from the
-//! power-up phase; CMD_CAP_PHASE 0xE1 = walk there, docs/46 + docs/43-top 'capture phase'). At the power-up phase CH1
+//! PLL0 moves the ADC capture clock in steps (CAP_PHASE 0xB0 = absolute target: [8] negative, [7:0] steps from the
+//! power-up phase; CMD_CAP_PHASE 0xB1 = walk there, docs/46 + docs/43-top 'capture phase'). At the power-up phase CH1
 //! captures the mid-scale code flip 0x7F <-> 0x80 with two data bits late (measured: 7 % of the words 0xFF88 at GND).
 //! Eye scan on the device (4-step grid, 256 words per lane): CH1 fails at -4..0 (= +60..+64), CH2 at +-32, every
 //! other phase clean: the pattern repeats every `PERIOD` steps (one 8 ns clock period, so a step is ~125 ps).

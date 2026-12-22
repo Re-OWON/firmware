@@ -9,7 +9,7 @@
 //!                      (4 digits) + run length 01..ff (2 digits; a longer run is split); the runs add up to 320
 //!   `SHOT end rows 240 sum <u32 hex>`  sum = wrapping sum of every P payload digit value (`line_sum`)
 //!   `SHOT abort <row> host|ready|stale`  row = the P row being sent; host = the host took no bytes (fw: 500 ms, 3 s
-//!                      summed, as FRAME?), ready = 0xA4 stayed 0 (READY_TIMEOUT_US), stale = a window's ready 0 was not
+//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US), stale = a window's ready 0 was not
 //!                      seen (its pixels may be stale; sent instead of the end line)
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
@@ -37,7 +37,7 @@ const PREFIX: usize = 6;
 pub enum Abort {
     /// The host took no bytes (the sink returned false).
     Host,
-    /// 0xA4 stayed 0 for READY_TIMEOUT_US.
+    /// 0x64 stayed 0 for READY_TIMEOUT_US.
     Ready,
     /// A window's ready 0 was not seen: its pixels may be the previous window's.
     Stale,
@@ -173,8 +173,8 @@ pub trait Port {
     fn kick(&mut self);
 }
 
-/// The usb screenshot: 0xA5 = 1, SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
-/// end line; 0xA5 = 0 on every exit. Err = (the P row in flight, why); the caller sends the abort line.
+/// The usb screenshot: 0x65 = 1, SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
+/// end line; 0x65 = 0 on every exit. Err = (the P row in flight, why); the caller sends the abort line.
 pub fn capture(bus: &mut impl Bus, wait_us: &dyn Fn(u32), port: &mut dyn Port) -> Result<(), (usize, Abort)> {
     ReadBack::enable(bus);
     let r = stream(bus, wait_us, port);

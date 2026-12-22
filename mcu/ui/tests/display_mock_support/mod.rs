@@ -25,7 +25,7 @@ pub struct Screen {
     pub stale_us: u32,
     pub fill_us: u32,
     pub never_ready: bool,
-    /// The FIFO delivers the word of this pixel twice (a duplicated 0xA3 word: later pixels shift by one).
+    /// The FIFO delivers the word of this pixel twice (a duplicated 0x63 word: later pixels shift by one).
     pub dup_at: Option<usize>,
     pub start: Option<u32>,
     pub prev_done: bool,

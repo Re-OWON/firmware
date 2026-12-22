@@ -3,7 +3,7 @@
 //! File: 320 x 240, 16 bit RGB565 (BI_BITFIELDS = the read-back word as is, lossless), bottom-up rows (the most widely
 //! read BMP form), 66 header bytes + 153,600 pixel bytes = 153,666 B (38 clusters of 4096 B).
 //! The flash target of the screenshot (Screenshot(target usb|flash), user 12-11): source = the FPGA read-back
-//! (crate::glass::readback: 0xA5 = 1, SETTLE_MS, windows of 1,920 pixels, 0xA4 handshake, 0xA5 = 0); every window is drained
+//! (crate::glass::readback: 0x65 = 1, SETTLE_MS, windows of 1,920 pixels, 0x64 handshake, 0x65 = 0); every window is drained
 //! whole (as stock). The usb target is crate::glass::shot_stream.
 //! No buffer of its own (RAM): each file cluster is built directly in the caller's 4096 B sector (the lent MSC block)
 //! from the <= 2 windows covering its rows, every word scattered to its bottom-up file position; the caller writes
@@ -47,7 +47,7 @@ pub fn header(out: &mut [u8]) {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
-    /// 0xA4 stayed 0 for the ready timeout (cluster number).
+    /// 0x64 stayed 0 for the ready timeout (cluster number).
     Timeout(u8),
 }
 
@@ -57,7 +57,7 @@ pub enum Poll {
     Busy,
     /// Build cluster `n` with `fill`, write it, then call `written`.
     Cluster(u32),
-    /// All FILE_CLUSTERS clusters written; 0xA5 is back to 0.
+    /// All FILE_CLUSTERS clusters written; 0x65 is back to 0.
     Done,
     Failed(Error),
 }
@@ -99,13 +99,13 @@ impl Shot {
         matches!(self.state, State::Settling(_) | State::Clusters)
     }
 
-    /// Start a capture at `ms`: 0xA5 = 1.
+    /// Start a capture at `ms`: 0x65 = 1.
     pub fn start(&mut self, bus: &mut impl Bus, ms: u32) {
         ReadBack::enable(bus);
         *self = Shot { state: State::Settling(ms), ..Shot::new() };
     }
 
-    /// Abort (a write failure): 0xA5 = 0.
+    /// Abort (a write failure): 0x65 = 0.
     pub fn abort(&mut self, bus: &mut impl Bus) {
         if self.active() {
             ReadBack::disable(bus);
@@ -142,7 +142,7 @@ impl Shot {
     }
 
     /// Build cluster `n` of the file in `out` (bytes past FILE_BYTES = 0). `wait_us` busy-waits; `ready_timeout_us`
-    /// bounds one window's 0xA4 wait. On a timeout 0xA5 = 0 and the shot has failed.
+    /// bounds one window's 0x64 wait. On a timeout 0x65 = 0 and the shot has failed.
     pub fn fill(&mut self, bus: &mut impl Bus, n: u32, out: &mut Sector, wait_us: impl Fn(u32), ready_timeout_us: u32) -> Result<(), Error> {
         out.fill(0);
         let base = n as usize * SECTOR;

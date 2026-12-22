@@ -112,7 +112,7 @@ impl ProgressBar {
     }
 }
 
-// Screen capture = stock 0x080410A0 (../docs/10 regs 0xA0..0xA5): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
+// Screen capture = stock 0x080410A0 (../docs/10, stock regs 0xA0..0xA5 = our shot_* rows): 0xA5 = 1, ~100 ms, then 40 blocks of 1,920 pixels:
 // pixel address -> 0xA1 (low 16) + 0xA2 (high 16) (stock 32-bit writer 0x08015626), 0xA0 = 1, poll 0xA4 != 0, read
 // 1,920 RGB565 words from 0xA3 (row-major); finally 0xA5 = 0. Stock polls 0xA4 without a timeout; here it is bounded.
 // The read loop (with the stale-ready handshake) is crate::glass::readback, shared by all screenshot targets and SHOT? / PIX?.
@@ -125,13 +125,13 @@ pub struct ShotCompare {
     pub key: u32,
     pub ready_timeouts: u32,
     /// Mismatches whose read colour equals the expected colour of the previous / next pixel in read order
-    /// (a duplicated / skipped 0xA3 word shows up here).
+    /// (a duplicated / skipped 0x63 word shows up here).
     pub shift_prev: u32,
     pub shift_next: u32,
     /// x, y, read colour, expected colour of the first mismatch.
     pub first: Option<(u16, u16, u16, u16)>,
-    /// Windows whose 0xA4 ready 0 was seen / missed (ReadBack::zero_seen / zero_missed; missed = a stuck or stale
-    /// 0xA4, the window may hold the previous window's pixels): SHOT? `ready0 <seen>/<missed>`.
+    /// Windows whose 0x64 ready 0 was seen / missed (ReadBack::zero_seen / zero_missed; missed = a stuck or stale
+    /// 0x64, the window may hold the previous window's pixels): SHOT? `ready0 <seen>/<missed>`.
     pub ready0_seen: u16,
     pub ready0_missed: u16,
 }
@@ -150,8 +150,8 @@ fn expected_at(frame: &impl BandFrame, p: usize) -> Option<u16> {
 /// inside the ~19 s watchdog.
 pub const MAX_PACE_US: u32 = 10;
 
-/// `wait_us(us)` busy-waits; `ready_timeout_us` bounds each 0xA4 poll (the first timeout aborts the capture);
-/// `pace_us` (<= MAX_PACE_US) waits between two 0xA3 reads; `kick` feeds the watchdog once per block.
+/// `wait_us(us)` busy-waits; `ready_timeout_us` bounds each 0x64 poll (the first timeout aborts the capture);
+/// `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; `kick` feeds the watchdog once per block.
 /// The expected overlay comes from `draw` band by band (no full frame in RAM); the caller uploaded the same
 /// state first (`upload_all`). `trace` (span shadow check) gets every key pixel (x, y, read colour).
 // Cold (SCREEN / trace compare test commands): own section, kept out of the fast-flash hot patterns (fw/memory.x).
@@ -241,7 +241,7 @@ pub fn capture_compare<F: BandFrame>(
 
 /// 16 raw read-back words from pixel `start` (row-major): the capture window starts at `start` (pixel granular,
 /// ../docs/14 'Window'); the rest of the 1920-word window is drained.
-/// Returns false when 0xA4 stayed 0 for `ready_timeout_us`.
+/// Returns false when 0x64 stayed 0 for `ready_timeout_us`.
 pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us: impl Fn(u32), ready_timeout_us: u32) -> bool {
     ReadBack::enable(bus);
     wait_us(crate::glass::readback::SETTLE_MS * 1000);

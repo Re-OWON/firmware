@@ -1,6 +1,6 @@
 //! Span shadow check, compare half: the fw compares its own (ymin, ymax) per column with the composite
 //! read-back (SHOT?-style counts ...), equal at pass/zip, <= 1 row interpolated. The own spans come from
-//! crate::spans (the MCU's model of the render); the composite is the 0xA3 read-back that `capture_compare` walks.
+//! crate::spans (the MCU's model of the render); the composite is the 0x63 read-back that `capture_compare` walks.
 //!
 //! Geometry (docs/39-compose 'live spans' + layers): plot column c = screen column 11 + c (c < 300), a
 //! span row y = screen row 119 - y (y = -100 ..= 100 -> rows 19 ..= 219, compose's PLOT_ROWS), the span covers bottom ..= top; layers:

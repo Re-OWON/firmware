@@ -305,12 +305,12 @@ pub enum ScreenCmd {
     Frame,
     /// `SCREENSHOT [FLASH]`: Screenshot(target usb|flash) of the FPGA read-back (usb = console stream, flash = BMP file).
     ///
-    /// `SCREENSHOT [FLASH]` -> Screenshot(target usb|flash) of the FPGA read-back of the glass (regs 0xA0..0xA5,
+    /// `SCREENSHOT [FLASH]` -> Screenshot(target usb|flash) of the FPGA read-back of the glass (regs 0x60..0x65,
     ///     fpgamap::glass::readback; user 12-11); refused without the screenshot buffer (caps [11]) like SHOT? /
     ///     PIX?; both targets `ERR SCREENSHOT busy` for FLASH while Shot is refused (a Shot save or a CSV save runs),
     ///     for USB only while a Shot save runs (screenshot_busy, checked before the target): SCREENSHOT = usb: 240 x
     ///     `P <y> <pairs cccc rr: RGB565 colour + run 01..ff>`, then `SHOT end rows 240 sum <hex>` | `SHOT abort
-    ///     <row> host|ready|stale` (host took no bytes 500 ms / 3 s summed | 0xA4 never ready | a window's ready 0
+    ///     <row> host|ready|stale` (host took no bytes 500 ms / 3 s summed | 0x64 never ready | a window's ready 0
     ///     not seen); one handler pass (band sweep finished first, screen frozen), no flash write
     ///     (fpgamap::glass::shot_stream; host: mcu/host `uirender --shot`, work/main/unit_shot.py --shot); SCREENSHOT
     ///     FLASH = flash: the Save > File > Image path (IMAGE<File no.>.BMP, fpgamap::glass::shot) -> `SCREENSHOT
@@ -318,14 +318,14 @@ pub enum ScreenCmd {
     ///     recorder is stopped for the read-back (acquire::shot_hold, both targets: one record over all windows) and
     ///     resumed at the end; the DMM and GEN screens leave it running
     Screenshot(ShotTarget),
-    /// `SHOT? [pace]`: capture the LCD composite (0xA0..0xA5) and compare it with the overlay frame;
-    /// pace = extra microseconds between two 0xA3 reads (read-pace diagnosis).
+    /// `SHOT? [pace]`: capture the LCD composite (0x60..0x65) and compare it with the overlay frame;
+    /// pace = extra microseconds between two 0x63 reads (read-pace diagnosis).
     ///
     /// `SHOT? [us] (us <= 10)` -> `SHOT match <n> mismatch <n> key <n> timeouts <n> prev <n> next <n> ready0
-    ///     <seen>/<missed> [first x y got exp]` (display.rs: LCD read-back of regs 0xA0..0xA5, every non-key overlay
-    ///     pixel vs its code's RGB565; key pixels = FPGA layers, not judged; us = wait between two 0xA3 reads;
-    ///     prev/next = mismatches equal to the left/right neighbour's colour; ready0 = windows whose 0xA4 ready 0 was
-    ///     seen / missed, missed = stuck or stale 0xA4); `ERR SHOT? busy` while a flash screenshot save or a CSV save
+    ///     <seen>/<missed> [first x y got exp]` (display.rs: LCD read-back of regs 0x60..0x65, every non-key overlay
+    ///     pixel vs its code's RGB565; key pixels = FPGA layers, not judged; us = wait between two 0x63 reads;
+    ///     prev/next = mismatches equal to the left/right neighbour's colour; ready0 = windows whose 0x64 ready 0 was
+    ///     seen / missed, missed = stuck or stale 0x64); `ERR SHOT? busy` while a flash screenshot save or a CSV save
     ///     holds the read-out (readback_claim)
     Shot(u32),
     /// `XW <dset> <frames> [<seed>] [N|D]` (bus write timing test; D = DMA push, see XwMode): `frames` random overlay frames (codes 0..15) uploaded at
@@ -333,10 +333,10 @@ pub enum ScreenCmd {
     /// the stock write timing; N = every overlay word followed by a write to an unmapped single-bit neighbour of 0x01.
     /// `ERR XW busy` while a flash screenshot or CSV save holds the read-out (readback_claim).
     BusWriteTest(BusWriteTest),
-    /// `PIX? <p>`: 16 raw 0xA3 words from pixel p (row-major) of a fresh capture (read-back diagnosis).
+    /// `PIX? <p>`: 16 raw 0x63 words from pixel p (row-major) of a fresh capture (read-back diagnosis).
     ///
     /// `PIX? <p>` -> `PIX <p> <16 x hex RGB565>` (raw read-back words from pixel p, same capture sequence; ` timeout`
-    ///     if 0xA4 stayed 0); `ERR PIX? busy` while a flash screenshot or CSV save holds the read-out
+    ///     if 0x64 stayed 0); `ERR PIX? busy` while a flash screenshot or CSV save holds the read-out
     ///     (readback_claim)
     Pixels(u32),
     /// `NOTE?`: the note line, read-only: `NOTE <tag or -> <text or ->` (tag = `ui::note::Note::tag`, text = `text`); the note the page now up draws (the shared line, the DMM session note or the GEN output note of that page, `-` tag; fw `pass::notes::shown_note`).
