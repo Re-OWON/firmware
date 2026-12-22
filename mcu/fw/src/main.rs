@@ -83,7 +83,7 @@ use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
-use pass::image::{boot_ready_wait, image_features, load_image};
+use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::battery::BatterySource;
 use pass::power::pass_power;
@@ -273,6 +273,10 @@ pub(crate) fn main_pass(s: &mut State) {
         };
     }
     let t = pass_power(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut s.hw.power_key, &s.hw.battery, &s.hw.gpiob, s.acq, s.ui, &mut s.usb.disk, s.files, s.power, s.diag, s.pending);
+    // before the passes that use the FPGA
+    if t.ms.wrapping_sub(s.ui.lock_polled_ms) >= fpgamap::lock::POLL_MS {
+        lock_poll(s.hw, s.acq, s.ui, s.files, s.power, s.pending, t.ms);
+    }
     lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
     {

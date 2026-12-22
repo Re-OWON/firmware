@@ -97,7 +97,7 @@ const FRAMED: bool = cfg!(not(feature = "ui-stock"));
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 28] = [
+    let table: [(&str, Put, Tone, Option<u32>); 31] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -118,6 +118,9 @@ fn tone_table_every_put_site() {
         ("Did not converge", |n| assert!(n.selfcal_result(0, "Fail conv")), Tone::Error, UNTIL_KEY),
         ("No acquisition - retry", |n| assert!(n.selfcal_result(0, "No acq")), Tone::Error, UNTIL_KEY),
         ("Cancelled", |n| assert!(n.selfcal_result(0, "Cancel")), Tone::Info, UNTIL_KEY),
+        ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
+        ("FPGA clock fault: restarted, generator off", |n| n.fpga_restarted(0, true), Tone::Error, UNTIL_KEY),
+        ("FPGA clock fault: switch off and on", |n| n.fpga_clock_fault(0), Tone::Error, UNTIL_KEY),
         ("Max 2.500", |n| n.gen_limit(0, 2500, Some(50)), Tone::Hint, Some(ERROR_MS)),
         ("Max 5.000", |n| n.gen_limit(0, 5000, None), Tone::Hint, Some(ERROR_MS)),
         ("Max offset 1.250", |n| n.gen_offset_limit(0, 1250), Tone::Hint, Some(ERROR_MS)),

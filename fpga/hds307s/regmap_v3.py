@@ -140,7 +140,7 @@ EVENT_BLOCKS = {s.field: s.block for s in ROW[ADDR["events"]].sinks}
 # by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
 # (W11 scan 12-12: the stats extremes rows and status gen_complete, removed in map_rev 7); a marked item that gains a
 # reader fails the check (stale mark)
-HOST_ONLY = {"pll_lock_lost": "read with the register read of the console"}
+HOST_ONLY = {}
 NO_READER = {}
 
 

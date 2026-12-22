@@ -231,23 +231,22 @@ def selftest(tmp):
         ROWS.clear()
         return judge(d)
 
-    # STATUS 0x0E, events polls 0x0F x 2, pop 0x5E, poll
-    se_ok = [0x06, 0x01, 0x01, 0x0000, 0x09]
+    # STATUS 0x0E, events polls 0x0F x 2, pop 0x5E, poll: the reads of a gf v3stim run (row_status_events.log; the
+    # list clears every event bit after each poll)
+    se_ok = [0x06, 0x01, 0x00, 0x0000, 0x08]
     out.append(none("se", "row_status_events", se_ok, takes=1))
     out.append(not none("se_doneany", "row_status_events", [0x04] + se_ok[1:], takes=1))       # done_any 0
-    out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x01], takes=1))         # pop sets no underrun
+    out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x00], takes=1))         # pop sets no underrun
     out.append(not none("se_recdone", "row_status_events", [0x06, 0x00] + se_ok[2:], takes=1))  # no record done
-    # 0xFF89 / 0xFF8A: computed for a gain that rounds to the nearest code, not recorded yet. With the gain that cut
-    # 0xFF09 / 0xFF0A: the low bytes 9, 10 recorded by a gf v3stim run ('trig_mean ch1, ch2 [9, 10]'), high
-    # byte 0xFF = the bits total[22:30] the pre-8.8 register read as 0xffff (fpga/build/v3stim/v3/row_trig_mean.log
-    # lines 1-2); trigger.py Trigger mean = total[nb-8:nb+8]
-    out.append(none("tm", "row_trig_mean", [0xFF89, 0xFF8A, 0x04]))
-    out.append(not none("tm_zero", "row_trig_mean", [0, 0, 0x04]))                            # mean stuck at 0
-    out.append(not none("tm_8bit", "row_trig_mean", [0xFFFF, 0xFFFF, 0x04]))                  # pre-8.8 register (no fraction)
-    out.append(not none("tm_int0", "row_trig_mean", [0x0089, 0x008A, 0x04]))                  # right fraction, integer 0
-    out.append(not none("tm_lowbyte", "row_trig_mean", [0x00FF, 0x00FF, 0x04]))               # low byte -1 (old rule), integer 0
-    out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x04]))                # clean ramp, front end ignored
-    out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x04]))                  # ch1 / ch2 gains swapped
+    # 0xFF89 / 0xFF8A, STATUS 0x06: the reads of a gf v3stim run (row_trig_mean.log); trigger.py Trigger mean =
+    # total[nb-8:nb+8]
+    out.append(none("tm", "row_trig_mean", [0xFF89, 0xFF8A, 0x06]))
+    out.append(not none("tm_zero", "row_trig_mean", [0, 0, 0x06]))                            # mean stuck at 0
+    out.append(not none("tm_8bit", "row_trig_mean", [0xFFFF, 0xFFFF, 0x06]))                  # pre-8.8 register (no fraction)
+    out.append(not none("tm_int0", "row_trig_mean", [0x0089, 0x008A, 0x06]))                  # right fraction, integer 0
+    out.append(not none("tm_lowbyte", "row_trig_mean", [0x00FF, 0x00FF, 0x06]))               # low byte -1 (old rule), integer 0
+    out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x06]))                # clean ramp, front end ignored
+    out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x06]))                  # ch1 / ch2 gains swapped
     # STATUS before / after the force: 0x04 = trig_wait 1 inside the power-up timeout (trigger.py trig_wait / waiting),
     # 0x06 = + done_any (derived from the RTL; the recorded run of map_rev 2.0 read 0x0C and 0x0E, with a two-bit trig_wait)
     out.append(none("cf", "row_cmd_force", [0x04, 0x06], takes=1))
