@@ -1,5 +1,5 @@
 # Sample front end (spec docs/32): per ADC pad group offset + clamp + gain + saturation + GND select (the stock
-# arithmetic, ../docs/14 'ADC input stage'), then the element former: rec stream (DUAL / SINGLE / PEAK, decimation =
+# arithmetic, stock ADC input stage), then the element former: rec stream (DUAL / SINGLE / PEAK, decimation =
 # valid low) and the raw stream (every clock) with the element index (docs/31 §1).
 # Clock domain: core. Ports: adc (AdcIn) in; rec (RecStream) to the recorder, raw (RawStream) to trigger and stats;
 # settings = the native frontend record (register window 0x20-0x2F, docs/46 §4); the GND select is loaded from the record
@@ -14,7 +14,7 @@ from .iface import *
 from .eg4 import mult18
 from .lowpass import LowPass, SETTLE_CLOCKS as LOWPASS_SETTLE_CLOCKS
 
-GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C (../docs/14); DUAL: lane 0 = a, lane 1 = b
+GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C; DUAL: lane 0 = a, lane 1 = b
 REG = {                             # per group, native fields: offset, clamp thresholds + values, gain, GND value, relays
     "a": ("adc_ofs_a", "over_thr_a", "under_thr_a", "clamp_vals_a", "gain_a", "gnd_pos_a", "fe_ch1"),
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),

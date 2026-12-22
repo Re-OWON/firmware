@@ -49,7 +49,7 @@ TriggerPort = wiring.Signature({
     "forced": Out(1),               # auto timeout, no edge. No RTL reader (the recorder needs only event / idx / lane;
                                     # lane is 0 for a forced event; Trig/Auto on screen = status 0x0E [3:2]): a block
                                     # observable of the real / forced decision, checked per event by tb_trigger and
-                                    # tb_trigger_ref (ref_model.py); synthesis drops it in the chip (IFACE-DEAD-BITS)
+                                    # tb_trigger_ref (ref_model.py); synthesis drops it in the chip
 })
 
 # ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
@@ -74,10 +74,10 @@ RecordInfo = data.StructLayout({
     "deep": 1,                      # one record over the whole store (slot 0, docs/34 §2)
     "short": 16,                    # elements between the last written one and the nominal end (trigger + post) of a
                                     # deep record cut by a stop request with its trigger got, else 0; saturated at 0xFFFF
-                                    # (STOP-DEEP D2, v3 0x5C take_short); appended last: the fields above keep their bits
+                                    # (v3 0x5C take_short); appended last: the fields above keep their bits
     "trig_lane": 1,                 # SINGLE: the pair sample of the trigger element that crossed (TriggerPort lane, latched
                                     # with the event; 0 for a forced event or no trigger); the readout's SINGLE window
-                                    # start carries it in (NEXT-IMAGE D3b, readout.py first_raw); appended after short
+                                    # start carries it in (readout.py first_raw); appended after short
 })
 SlotPort = wiring.Signature({
     "take": Out(1),                 # pulse; releases the reader's previous claim in the same step
@@ -87,16 +87,16 @@ SlotPort = wiring.Signature({
     "ack": In(1),                  # answer to take, 1+ clocks later
     "none": In(1),                  # with ack: nothing takeable
     "slot": In(SLOT_BITS),          # with ack
-    "info": In(RecordInfo),         # one clock after ack (recorder answer stage, S4-6 D6), written by every answer (a none answer too; readers load it only at info_due)
+    "info": In(RecordInfo),         # one clock after ack (recorder answer stage), written by every answer (a none answer too; readers load it only at info_due)
     "done": In(1),                  # broadcast: a record became DONE
     "done_slot": In(SLOT_BITS),     # with done: the slot / record_no of the record that became DONE. No reader block
     "done_record_no": In(16),       # reads them (a reader learns both from its take answer): recorder observables
                                     # checked by tb_recorder (record numbering, no DONE in a held slot); synthesis
-                                    # drops them in the chip (IFACE-DEAD-BITS)
+                                    # drops them in the chip
     "single_hold": In(1),           # SINGLE sweep held after its record: no newer record comes until the re-arm (registered;
                                     # readout hold = ~run or single_hold, docs/46 §4 row `run`); also a finished or
-                                    # stopped segment sequence (S4-6)
-    # segmented memory (S4-6 D3, docs/34): seg_sel = the segment a hold take (TAKE_DONE_ELSE_FILLING) wants in segment
+                                    # stopped segment sequence
+    # segmented memory (docs/34): seg_sel = the segment a hold take (TAKE_DONE_ELSE_FILLING) wants in segment
     # mode (host: v3 0x53; xy: 0); one clock after ack (as info): seg_log2 = the taken record's segment layout n (0 = a slot / deep record),
     # seg_idx = its segment (store byte base seg_idx x (65536 >> n), size 65536 >> n; info positions segment relative);
     # seg_time = core clocks from segment 0's trigger to segment seg_sel's trigger (0 while seg_sel >= seg_count),
@@ -129,8 +129,8 @@ def record_words(slot, deep, seg_log2, seg_idx, slots):
     """(mask, base) of a taken record's store words (STORE_ADDR_BITS - 2 bits each): word address = (record word
     pointer & mask) | base; mask + 1 = the record's ring in words (DUAL elements = 2 x (mask + 1), PEAK = mask + 1).
     A slot record = its slot's words (the pointer wraps inside the slot), a deep record (RecordInfo.deep) the whole
-    store, segment n >= 1 (seg_log2) the ring of 65536 >> n bytes at segment seg_idx (replaces store_word_addr,
-    S4-6). Comb (a constant mux on the take's answer): the reader registers both at the take's ack (no shifter /
+    store, segment n >= 1 (seg_log2) the ring of 65536 >> n bytes at segment seg_idx (replaces store_word_addr).
+    Comb (a constant mux on the take's answer): the reader registers both at the take's ack (no shifter /
     adder on the read path)"""
     WB = STORE_ADDR_BITS - 2
     full = (1 << WB) - 1

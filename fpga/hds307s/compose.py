@@ -22,7 +22,7 @@ LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2,
 REF_EMPTY = 0x00FF                               # REF word {top 0, bottom 255} (unsigned compare): never hits
 REF_LANE0, REF_SLOTS = 4, 4                     # span_ptr lanes 4..7: REF slots 0..3 (one buffer each); lane 3 is absent
 
-# LCD scan (HYPOTHESIS H-s7-cp-lcd, ../docs/14 'LCD': 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
+# LCD scan (HYPOTHESIS H-s7-cp-lcd, the stock LCD: 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
 # evidence: unit 0824: 65.53 swaps/s vs 65.59 Hz computed from 6.4935 MHz / (375 x 264); hsync details stay HYPOTHESIS
 H_TOTAL, H_SYNC_END, H_START = 375, 5, 52       # hsync = hpos 1..4, picture columns = hpos 52..371
 V_TOTAL, V_SYNC_END, V_START = 264, 5, 17       # vsync = line 1..4, picture rows = line 17..256, line 0 = front porch (stock: 375 x 264)

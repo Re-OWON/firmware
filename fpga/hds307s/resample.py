@@ -1,6 +1,6 @@
 # Resampler (spec docs/35 §2, interface docs/31 §5), used by readout.py: one sample stream in, one out.
 # Clock domain: the user's (core). Verified through fpga/verify/readout/.
-# PASS: as is. ZIP: per group of `ratio` inputs the max then the min (stock order, ../docs/14). Any other mode value
+# PASS: as is. ZIP: per group of `ratio` inputs the max then the min (stock order). Any other mode value
 # accepts nothing (i_ready 0). No interpolation here: the MCU interpolates (docs/35).
 from amaranth.hdl import *
 from amaranth.lib import wiring

@@ -1,4 +1,4 @@
-# Helpers for the Anlogic EG4X20 (EG4) FPGA: what the open EG4 flow (toolchain/nextpnr_eg4/) maps well, as small
+# Helpers for the Anlogic EG4X20 (EG4) FPGA: what the open EG4 flow maps well, as small
 # Amaranth helpers used by every block (no vendor platform; pads and PLLs are instantiated in pads.py and clocks.py). Each helper
 # states the synthesis fact it relies on. Adders and compares need no helper: write a + b and a < b, synthesis puts each
 # two-operand sum, difference or compare on an EG4 carry chain.
