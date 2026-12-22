@@ -222,7 +222,7 @@ def wide_list():
 def bit_modules():
     """status / events: one mask constant per bit (field) of the row"""
     M = []
-    for mod, table in (("status", V.STATUS), ("events", V.EVENTS)):
+    for mod, table in (("status", V.STATUS_BITS), ("events", V.EVENTS)):
         M.append("/// %s (0x%02X) bit positions (docs/46 §3)." % (mod, V.ADDR[mod]))
         M.append("pub mod %s {" % mod)
         for n, pos in table.items():

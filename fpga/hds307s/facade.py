@@ -12,7 +12,7 @@ from functools import reduce
 from operator import or_
 
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3 as rm
@@ -48,6 +48,12 @@ class Facade(wiring.Component):
         in_order = lambda blk: (blk not in order, order.index(blk) if blk in order else 0, blk)
         self.settings_blocks = tuple(sorted(rm.SETTINGS_SINKS, key=in_order))
         self.status_blocks = tuple(sorted(rm.STATUS_SOURCES, key=in_order))
+        # the structs of the ports carry the (width, signed) the register table reads from the same source files; a field
+        # whose width differs would be cut silently by the `.eq` that fills it
+        for role, structs, blocks in (("Settings", SETTINGS, self.settings_blocks), ("Status", STATUS, self.status_blocks)):
+            for blk in blocks:
+                have = {f: (Shape.cast(fld.shape).width, Shape.cast(fld.shape).signed) for f, fld in data.Layout.cast(structs[blk])}
+                assert have == dict(rm.struct_of(blk, role)), "struct of %s %s differs from the register table" % (blk, role)
         q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
         assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
         self.fifo_addrs = q_rows
@@ -158,14 +164,10 @@ class Facade(wiring.Component):
         for a, field in rm.COMMANDS.items():
             m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
-        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). A register
-        # copy of waddr / wdata: these already drive the write decode and the data input of every settings register, the copy
-        # keeps the long routes to the table and palette logic of gen and compose off them
-        stream_addr = Signal.like(self.wstream.addr, name="stream_addr", reset_less=True)
-        stream_data = Signal.like(self.wstream.data, name="stream_data", reset_less=True)
-        m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
-                     stream_addr.eq(waddr), stream_data.eq(wdata)]
-        m.d.comb += [self.wstream.addr.eq(stream_addr), self.wstream.data.eq(stream_data)]
+        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). waddr / wdata
+        # hold until the next write, so they are the address and data of the stream while `valid` is high
+        m.d.sync += self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any())
+        m.d.comb += [self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
 
     def _segment_time(self, m, live, write):
         """the recorder status with seg_time held from one write of seg_sel to the next (SEG_TIME_LOAD)"""
