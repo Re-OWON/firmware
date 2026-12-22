@@ -1,20 +1,16 @@
 # Resampler (spec docs/35 §2, interface docs/31 §5), used by readout.py: one sample stream in, one out.
 # Clock domain: the user's (core). Verified through fpga/verify/readout/.
-# PASS: as is. ZIP: per group of `ratio` inputs the max then the min (stock order). Any other mode value
-# accepts nothing (i_ready 0). No interpolation here: the MCU interpolates (docs/35).
+# PASS (zip = 0): as is. ZIP (zip = 1): per group of `ratio` inputs the max then the min (stock order).
+# No interpolation here: the MCU interpolates (docs/35).
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 
-MODE_PASS, MODE_ZIP = 0, 1
-
-
-
 class Resampler(wiring.Component):
     def __init__(self):
         super().__init__({
-            "mode": In(2), "ratio": In(16),
+            "zip": In(1), "ratio": In(16),
             "restart": In(1),                       # pulse: forget the group
             "i_valid": In(1), "i_data": In(signed(8)), "i_ready": Out(1),
             "space": In(1),                         # downstream has >= 3 free entries
@@ -23,12 +19,12 @@ class Resampler(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        mode, ratio = self.mode, self.ratio
-        # mode decodes registered (reader mode -> 2-bit compare -> i_ready -> reader CE had almost no timing margin);
-        # mode is quasi-static per window, load point = mode + 1 clock, first use after the
-        # restart, which comes >= 2 clocks after the readers set mode (readout CALC)
-        is_pass, is_zip = Signal(name="is_pass"), Signal(name="is_zip")
-        m.d.sync += [is_pass.eq(mode == MODE_PASS), is_zip.eq(mode == MODE_ZIP)]
+        ratio = self.ratio
+        # the resample mode registered (reader flag -> i_ready -> reader CE had almost no timing margin);
+        # zip is quasi-static per window, load point = zip + 1 clock, first use after the
+        # restart, which comes >= 2 clocks after the readers set zip (readout CALC)
+        is_zip = Signal(name="is_zip")
+        m.d.sync += is_zip.eq(self.zip)
         take = Signal()                           # an input sample is accepted this clock
         m.d.comb += take.eq(self.i_valid & self.i_ready)
         m.d.sync += self.o_valid.eq(0)
@@ -51,11 +47,11 @@ class Resampler(wiring.Component):
 
         with m.If(self.restart):
             m.d.sync += [zcnt.eq(0), zpend.eq(0), z_v.eq(0)]
-        with m.Elif(is_pass):
+        with m.Elif(~is_zip):
             m.d.comb += self.i_ready.eq(self.space)
             with m.If(take):
                 m.d.sync += [self.o_valid.eq(1), self.o_data.eq(self.i_data)]
-        with m.Elif(is_zip):
+        with m.Else():
             m.d.comb += self.i_ready.eq((zpend == 0) & ~(z_v & z_last))
             m.d.sync += [z_v.eq(take), z_in.eq(self.i_data), z_first.eq(zcnt == 0), z_last.eq(zcnt == ratio_m1)]
             with m.If(take):

@@ -45,7 +45,7 @@ report 2 "gd32f3|cortex_m outside mcu/fw" $V
 #   - files -> console only in [dev-dependencies] (files hands plain data, fw console_cmd file_reply formats
 #     the SAVE and REF? lines)
 #   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src (all files, the inline #[cfg(test)]
-#     modules too; `use regs`, `regs::<ROOT_CONST>`) must be one of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg|ser_cfg2)::`
+#     modules too; `use regs`, `regs::<ROOT_CONST>`) must be one of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::`
 : > $V
 for tf in "$MCU"/*/Cargo.toml; do
   crate=$(basename "$(dirname "$tf")")
@@ -64,9 +64,9 @@ done
 # scope-core: strip `//` comments, drop the allowed packer paths, flag what is left of `regs::` / `use regs` / `extern crate regs`
 find "$MCU/scope-core/src" -name '*.rs' | sort | xargs awk '
   { l = $0; sub(/\/\/.*/, "", l)
-    gsub(/(^|[^A-Za-z0-9_.])regs::(gen_mode|fe_ch|ser_cfg|ser_cfg2)::/, " ", l)
+    gsub(/(^|[^A-Za-z0-9_.])regs::(gen_mode|fe_ch|ser_cfg)::/, " ", l)
     if (l ~ /(^|[^A-Za-z0-9_.])regs::/ || l ~ /(^|[^A-Za-z0-9_])use[ \t]+(::)?\{?[ \t]*regs([^A-Za-z0-9_]|$)/ || l ~ /extern[ \t]+crate[ \t]+regs/)
-      print FILENAME ":" FNR ": scope-core regs use outside the packer paths gen_mode|fe_ch|ser_cfg|ser_cfg2: " $0 }' | sed "s|^$ROOT/||" >> $V
+      print FILENAME ":" FNR ": scope-core regs use outside the packer paths gen_mode|fe_ch|ser_cfg: " $0 }' | sed "s|^$ROOT/||" >> $V
 report 3 "forbidden Cargo edges (fpga-model, console -> app, files -> console), scope-core regs allowlist" $V
 
 # 4: file.rs:line references in comments

@@ -3,9 +3,9 @@
 from hds307s.regtypes import Row, Follows, setting, command
 
 SLEEP = [
-    Row(0xB9, "sleep", "W", 2,
-        sinks=(setting("top", "sleep", pos=1),),
-        fields=(("sleep_adc", 0, 1), ("sleep_dac", 1, 1)),
+    Row(0xB9, "sleep", "W",
+        sinks=(setting("top", "sleep"),),
+        packed="SleepRow",
         doc=("sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of "
              "0 restores both. A settings register like the others (taken by the pad layer pads.py): the core clock never "
              "stops, so the write that wakes is taken like any other write (none is while a PLL is unlocked); bit 2 (core clock stop) is not built (no global-buffer CE "
@@ -13,12 +13,12 @@ SLEEP = [
 ]
 
 CAPTURE = [
-    Row(0xB0, "cap_phase", "W", 9,
-        sinks=(setting("top", "cap_phase", pos=0),),
+    Row(0xB0, "cap_phase", "W",
+        sinks=(setting("top", "cap_phase"),),
         doc=("absolute PLL capture phase and the strobe that moves it there (docs/43); the fw stores the "
              "settled phase keyed on image id 0xBE + build 0x06 + image kind 0x05, a key mismatch or an old record "
              "scans (mcu/settings)")),
-    Row(0xB1, "cmd_cap_phase", "S", 16,
+    Row(0xB1, "cmd_cap_phase", "S",
         sinks=(command("top"),),
         doc=Follows(0xB0)),
 ]

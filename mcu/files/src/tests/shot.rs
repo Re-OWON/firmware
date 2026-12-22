@@ -4,7 +4,7 @@ use super::*;
 use crate::shot::ShotIo;
 use fpgamap::readout::Holder;
 use fpgamap::glass::shot::{Shot, FILE_BYTES};
-use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 
 
 /// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::ReadBack::window).
@@ -65,7 +65,7 @@ type GlassBus = fpga_model::RegFile<Glass>;
 fn bmp() -> Vec<u8> {
     let mut b = glass(Ready::Normal);
     let mut shot = Shot::new();
-    shot.start(&mut b, 0);
+    shot.start(0);
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];
@@ -95,11 +95,6 @@ fn ready0(o: &Outcome) -> (u16, u16) {
     }
 }
 
-/// The last 0x65 (read-back enable) write of the bus.
-fn last_enable(b: &GlassBus) -> Option<u16> {
-    b.writes().iter().rev().find(|w| w.0 == SHOT_ENABLE).map(|w| w.1)
-}
-
 #[test]
 fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsck_clean() {
     let ro = readout();
@@ -110,7 +105,6 @@ fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsc
     let (o, ms) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!((o.note, o.name), ("Busy", "IMAGE3.BMP"), "a lend refused past the deadline ends the shot Busy");
     assert!(ms >= LEND_DEADLINE_MS, "the Busy comes only after the lend deadline");
-    assert_eq!(last_enable(&b), Some(0), "the read-back is switched off (0xA5 = 0) when the shot is abandoned");
     assert!(ro.claim(Holder::Shot).is_some(), "the Shot claim of the read-out arbiter is released");
     d.grants = None;
     let f = file(&mut d, "IMAGE3.BMP").expect("the created file stays: no remove path in the shot");
@@ -133,7 +127,6 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
     io.request(5, ro);
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), ("Error", "IMAGE6.BMP"), "a window never ready ends the shot with Error");
-    assert_eq!(last_enable(&b), Some(0), "the read-back is switched off after the timeout");
     assert_eq!(b.strobes, 4, "3 ready windows, the one that timed out, and no window after it");
     assert!(ro.claim(Holder::Shot).is_some(), "the Shot claim is released");
     assert!(d.changed >= 2, "UNIT ATTENTION on create and at the end");

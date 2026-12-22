@@ -23,8 +23,8 @@ assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a le
 MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
 
 
-# status record of the stats block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the stats block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class StatsStatus(data.Struct):
     events_ch1: EVENT_BITS
     ticks_ch1: TICKS_BITS

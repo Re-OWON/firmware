@@ -11,12 +11,12 @@ DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
     "recorder": "arm, run, scan, stop, run/hold, pre/post trigger lengths, depth",
     "frontend": "sample rate, interleave, peak, front-end arithmetic per ADC lane",
-    "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48, 0x4B "
+    "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 "
                "(the base rows 0x49 / 0x4A between them are answered by pads.py)",
     "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight",
     "readout": "take window, take / release, FIFOs",
     "xy": "XY plot",
-    "compose": "screenshot read-back 0x60-0x65; trace span layers 0x68-0x6F; REF layers, grid, progress "
+    "compose": "screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress "
                "0x70-0x7F; palette 0xC0-0xCD (base rows)",
     "gen": "",
     "unit_page1": "unit test bank: layout revision 0x90 (unit image), page 1 0x91-0x9F (debug and unit images, docs/44)",

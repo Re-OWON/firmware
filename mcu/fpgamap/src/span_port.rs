@@ -1,13 +1,13 @@
 //! Test model of the compositor's trace port, built from fpga/hds307s/compose.py (`_layer_writers`, the power-up content
 //! in `elaborate`, the frame-start swap in `_scan`), NOT from `spans::push_lanes`, so the upload tests judge the writer
 //! against the port's rules:
-//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 4..7 = REF slots; a column > 299 or
-//!    the absent lane 3 is a stream overrun (event [4]) (regmap_v3 row 0x68);
+//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 3..6 = REF slots; a column > 299 or
+//!    the absent lane 7 is a stream overrun (event [4]) (regmap_v3 row 0x68);
 //!  - each span_data (0x69) word goes to that lane at the column, a live lane in its back buffer (the one the LCD does not
-//!    show), then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4);
+//!    show), then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 3 -> 4 -> 5 -> 6 -> 3);
 //!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending = filled != front
 //!    (status [6]) until `frame()` (an LCD frame start) takes it;
-//!  - both buffers of all live lanes start EMPTY (0x807F), the REF slots hold the empty word 0x00FF (top 0, bottom 255, never hits).
+//!  - both buffers of all live lanes and every REF slot start EMPTY (0x807F).
 //!
 //! Any live lane write or swap request while a swap is pending is counted in `pending_writes` (the words would land in the buffer about
 //! to be shown, or the swap would be ignored): the upload contract is "no write while pending".
@@ -20,16 +20,14 @@ use crate::spans::{Span, EMPTY_WORD, SPAN_COLS};
 
 use fpga_model::{Behaviour, RegFile, Written};
 
-/// Power-up word of a REF slot (compose.py `REF_EMPTY`): top 0, bottom 255, never hits.
-const REF_EMPTY_WORD: u16 = 0x00FF;
-
 /// Span RAM depth per buffer (compose.py block_ram 2 x 512: {buffer, column 9 bit}).
 const RAM_COLS: usize = 512;
 
-/// Live lanes of the port; lane 3 is absent, lanes 4..7 are the REF slots.
+/// Live lanes of the port; lanes 3..6 are the REF slots, lane 7 is absent.
 const LANES: usize = 3;
-const REF_LANE0: usize = 4;
+const REF_LANE0: usize = LANES;
 const REFS: usize = 4;
+const ABSENT_LANE: usize = REF_LANE0 + REFS;
 
 pub struct SpanPort {
     lane: usize,
@@ -44,7 +42,7 @@ pub struct SpanPort {
     filled: usize,
     /// Live lane writes (0x68 / 0x69) and swap requests (0x6A) while a swap was pending.
     pub pending_writes: u32,
-    /// span_ptr writes with a column > 299 or lane 3 (stream overrun, docs/46 event [4]).
+    /// span_ptr writes with a column > 299 or lane 7 (stream overrun, docs/46 event [4]).
     pub overruns: u32,
 }
 
@@ -56,7 +54,7 @@ impl Default for SpanPort {
 
 impl SpanPort {
     pub const fn new() -> Self {
-        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[REF_EMPTY_WORD; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
+        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[EMPTY_WORD; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
                    overruns: 0 }
     }
 
@@ -116,7 +114,7 @@ impl Behaviour for SpanPort {
             regs::addr::SPAN_PTR => {
                 self.lane = (value >> 9) as usize & 7;
                 self.col = value as usize & (RAM_COLS - 1);
-                if self.col > SPAN_COLS - 1 || self.lane == LANES {
+                if self.col > SPAN_COLS - 1 || self.lane == ABSENT_LANE {
                     self.overruns += 1;
                     self.lane = 0; // the model's choice for a word after an overrun (the tests require none)
                 }

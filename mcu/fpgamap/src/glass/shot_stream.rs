@@ -173,16 +173,9 @@ pub trait Port {
     fn kick(&mut self);
 }
 
-/// The usb screenshot: 0x65 = 1, SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
-/// end line; 0x65 = 0 on every exit. Err = (the P row in flight, why); the caller sends the abort line.
+/// The usb screenshot: SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
+/// end line. Err = (the P row in flight, why); the caller sends the abort line.
 pub fn capture(bus: &mut impl Bus, wait_us: &dyn Fn(u32), port: &mut dyn Port) -> Result<(), (usize, Abort)> {
-    ReadBack::enable(bus);
-    let r = stream(bus, wait_us, port);
-    ReadBack::disable(bus);
-    r
-}
-
-fn stream(bus: &mut impl Bus, wait_us: &dyn Fn(u32), port: &mut dyn Port) -> Result<(), (usize, Abort)> {
     port.kick();
     wait_us(SETTLE_MS * 1000);
     let mut rb = ReadBack::new();

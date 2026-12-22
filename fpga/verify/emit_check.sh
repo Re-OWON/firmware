@@ -1,8 +1,10 @@
 #!/bin/bash
 # Emit check (build host, cwd = hds307s/): emit <block> and the top, iverilog compile both with the EG4 simulation
 # primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
-# negative tests (emit.py must refuse a Signal and a memory port without a name), then the register
-# table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
+# negative tests (emit.py must refuse a Signal and a memory port without a name) and the four of the chip level (a clock
+# domain that the chip does not define, an input that chip.py does not connect, a misspelt clock net, an output pin
+# without a driver), then the register table self-check (regmap_v3.py check() + --block-sources) and the unread-settings
+# negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   bash fpga/verify/emit_check.sh <block>
 set -e
 . fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile
@@ -27,29 +29,30 @@ fi
 grep -q 'emit top FAILED: undriven inputs .*: top\.trigger\.timebase$' "$D/emit.log" || {
   tail -5 "$D/emit.log"; echo "UNDRIVEN damage failed without the error of the check"; exit 1; }
 echo "UNDRIVEN damage caught: trigger.timebase ($D/emit.log)"
-# unnamed net negative tests (emit.py): the emit of a copied tree with one unnamed Signal / memory port must FAIL with
-# the text of its line in $T
+# negative tests of the emit itself (emit.py): a copied tree with one unnamed Signal / memory port, or with a clock domain
+# that the chip does not define (port_check.py foreign_ports), a chip-level input without a connection (undriven) or a
+# misspelt clock net (clocks.py), must FAIL with the text of its line in $T
 python3 -I fpga/verify/damage.py list $T > "$D/damages.list"
-for n in 3 4; do
+for n in 3 4 5 6 7 8; do
   IFS=$'\t' read -r _ file blk want _ < <(sed -n "${n}p" "$D/damages.list")
-  N=$(mktemp -d "$ABS/fpga/build/unnamed_dmg.XXXXXX"); mkdir "$N/fpga" "$N/toolchain"
+  N=$(mktemp -d "$ABS/fpga/build/emit_dmg.XXXXXX"); mkdir "$N/fpga" "$N/toolchain"
   cp -r fpga/hds307s "$N/fpga/"; cp toolchain/amaranth_pin.txt "$N/toolchain/"
   python3 -I -B fpga/verify/damage.py apply $T $n "$N/fpga/hds307s/$file"
   if (cd "$N/fpga" && ${AMARANTH_PY:-python3} -m hds307s.emit $blk "$N" > "$N/emit.log" 2>&1); then
-    echo "UNNAMED damage ($file) emitted: NOT caught"; exit 1
+    echo "EMIT damage ($file) emitted: NOT caught"; exit 1
   fi
   grep -qF -- "$want" "$N/emit.log" || {
-    tail -5 "$N/emit.log"; echo "UNNAMED damage ($file) failed without the unnamed-net error"; exit 1; }
-  echo "UNNAMED damage caught: $file ($N/emit.log)"
+    tail -5 "$N/emit.log"; echo "EMIT damage ($file) failed without its error"; exit 1; }
+  echo "EMIT damage caught: $file ($N/emit.log)"
 done
-# unread-settings negative test (regmap_v3.unread_settings): a copied tree where the zip row sinks into
-# the recorder again (it never reads zip) must FAIL the block-source check with its error text.
+# unread-settings negative test (regmap_v3.unread_settings): a copied tree where gen.py no longer
+# reads its setting gen_output must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
-python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/rows_readout.py"
+python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/gen.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then
-  echo "UNREAD damage (recorder zip sink re-added) passed the check: NOT caught"; exit 1
+  echo "UNREAD damage (gen_output not read) passed the check: NOT caught"; exit 1
 fi
-grep -q 'settings field no block source reads: recorder\.zip' "$Z/check.log" || {
+grep -q 'settings field no block source reads: gen\.gen_output' "$Z/check.log" || {
   tail -5 "$Z/check.log"; echo "UNREAD damage failed without the unread-settings error"; exit 1; }
-echo "UNREAD damage caught: recorder.zip ($Z/check.log)"
+echo "UNREAD damage caught: gen.gen_output ($Z/check.log)"
 python3 -I -B fpga/hds307s/regmap_v3.py --no-docs --block-sources && echo "EMIT_CHECK $B PASS"   # docs/46 stale compare: MCU host test docs46_current.rs, not an RTL gate

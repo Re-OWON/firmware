@@ -636,22 +636,21 @@ fn xw_args() {
 type RecBus = fpga_model::Shared<()>;
 
 /// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy check first, the
-/// read-back (0x65 = 1 .. 0x65 = 0) only when screenshot_busy lets it run.
+/// read-back (modelled by one 0x60 strobe) only when screenshot_busy lets it run.
 fn dispatch(c: &mut Console, text: &[u8], save: &fpgamap::glass::shot::Shot, bus: &RecBus) -> Option<Vec<u8>> {
     let a = line(c, text, b'\n');
     match screenshot_busy(&a, save.active(), save.active()) {
         Some(busy) => Some(reply_text(busy)),
         None => {
-            fpgamap::glass::readback::ReadBack::enable(&mut { bus });
-            fpgamap::glass::readback::ReadBack::disable(&mut { bus });
+            fpgamap::Bus::strobe_word(&mut { bus }, fpgamap::regs::SHOT_STROBE, 1);
             None
         }
     }
 }
 
-/// 0x65 (read-back enable) writes so far.
-fn a5(bus: &RecBus) -> Vec<u16> {
-    bus.borrow().writes().iter().filter(|w| w.0 == fpgamap::regs::addr::SHOT_ENABLE).map(|w| w.1).collect()
+/// 0x60 (read-back strobe) writes so far.
+fn strobes(bus: &RecBus) -> usize {
+    bus.borrow().writes().iter().filter(|w| w.0 == fpgamap::regs::addr::SHOT_STROBE).count()
 }
 
 #[test]
@@ -659,9 +658,9 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     let mut c = Console::new();
     let bus = RecBus::with(());
     let mut save = fpgamap::glass::shot::Shot::new();
-    save.start(&mut &bus, 0); // SCREENSHOT FLASH / Save > File > Image running: 0x65 = 1 until its last cluster
+    save.start(0); // SCREENSHOT FLASH / Save > File > Image running until its last cluster
     assert!(save.active());
-    assert_eq!(a5(&bus), [1]);
+    assert_eq!(strobes(&bus), 0);
     for (cmd, busy) in [
         (&b"SCREENSHOT"[..], &b"ERR SCREENSHOT busy\r\n"[..]),
         (b"SCREENSHOT FLASH", b"ERR SCREENSHOT busy\r\n"),
@@ -675,14 +674,14 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
         }
         assert_eq!(dispatch(&mut c, cmd, &save, &bus).as_deref(), Some(busy), "{:?}", core::str::from_utf8(cmd));
     }
-    assert_eq!(a5(&bus), [1], "no 0xA5 write while the save runs: its capture stays enabled");
+    assert_eq!(strobes(&bus), 0, "no 0x60 strobe while the save runs");
     // other commands are not gated
     assert!(screenshot_busy(&line(&mut c, b"FRAME?", b'\n'), true, true).is_none());
-    // the save ended: SCREENSHOT runs its own read-back (0x65 = 1 .. 0)
-    save.abort(&mut &bus);
-    assert_eq!(a5(&bus), [1, 0]);
+    // the save ended: SCREENSHOT runs its own read-back
+    save.abort();
+    assert!(!save.active());
     assert_eq!(dispatch(&mut c, b"SCREENSHOT", &save, &bus), None);
-    assert_eq!(a5(&bus), [1, 0, 1, 0]);
+    assert_eq!(strobes(&bus), 1);
 }
 
 /// `LOOP CLEAR`, `SCREENSHOT FLASH`, `SHOT?`, `LOOP?` gave max 917701 (measured on a unit): the save's
@@ -778,10 +777,10 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let (id, rev) = EXPECTED;
     let ok = image(1, id, rev, Some(image_kind::PRODUCT));
     let wrong = [
-        (image(1, id, rev, Some(4)), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c4 map_rev 512\r\n"),
-        (image(1, id, rev, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c4 map_rev 512\r\n"),
-        (image(1, 0x53c3, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read 53c3 map_rev 0\r\n"),
-        (image(0, 0xffff, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 512, read ffff map_rev 0\r\n"),
+        (image(1, id, rev, Some(4)), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n"),
+        (image(1, id, rev, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n"),
+        (image(1, 0x53c3, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c3 map_rev 0\r\n"),
+        (image(0, 0xffff, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 768, read ffff map_rev 0\r\n"),
     ];
     for (word, text) in [("SHOT?", &b"SHOT?"[..]), ("PIX?", b"PIX? 100"), ("SCREENSHOT", b"SCREENSHOT")] {
         let cmd = shot(&mut c, text);

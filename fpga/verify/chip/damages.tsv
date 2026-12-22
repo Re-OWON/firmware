@@ -13,13 +13,13 @@ chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .
 pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
 
 # CH1 and CH2 swapped behind the pads
-pads.py	core.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	core.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
+pads.py	self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	self.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
 
 # one ADC bit stuck at 0 (CH1 bit 3)
 chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never changes
 
 # CH2 captured one clock earlier than CH1: its pad registers without the second stage
-chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
+chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(core_clk\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
 
 # sample store: the upper read address bit of the 32K block RAMs is stuck at 0
 store.py	raddr.eq(sel_addr[2:14])	raddr.eq(Cat(sel_addr[2:13], Const(0, 1)))	product	32K record: a CH1 sample is not the code at the pins
@@ -43,22 +43,87 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	m.d.ps += self.lock_lost.eq(0)\n            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
 
 # 0x49 does not depend on the locks, only on the core flip-flop
-pads.py	ready = locked & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
+pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
 
 # 0x49 waits for the synchronised lock only: a lock loss with a stopped core clock is not seen
-pads.py	ready = locked & self.lock.all()	ready = locked	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+pads.py	ready = self.core_released & self.lock.all()	ready = self.core_released	product	0x49 reads 0 while PLL3 has no lock
 
 # PLL0 is not in reset from the configuration on
-clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until the start flag
+clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until PLL3 is stable
 
-# PLL0 starts after 2^8 instead of 2^16 clocks of PLL3 lock
-clocks.py	PLL0_LOCKED = 1 << 16	PLL0_LOCKED = 1 << 8	product	PLL0 reset high until 2^16 clocks of PLL3 lock
+# each reset step waits for half the clocks
+clocks.py	LOCK_STABLE = 2048	LOCK_STABLE = 1024	product	PLL0 reset high until 2048 clocks of PLL3 lock
 
-# PLL0 has no start by the timeout
-clocks.py	| (start_count == PLL0_START_MAX - 1)	| Const(0, 1)	unit	PLL0 starts by the timeout without PLL3 lock
+# a gap in a lock does not start the count again
+clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a gap in the PLL3 lock starts the count again
 
 # 0x49 watches the PLL0 lock only
-clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock
+clocks.py	self.lock.eq(Cat(pll3_lock, pll0_lock))	self.lock.eq(Cat(pll0_lock, pll0_lock))	product	0x49 reads 0 while PLL3 has no lock
+# block frontend without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "frontend" else ResetInserter({"core": ~released})(blk)	product	reset: frontend changes before the release
+# block trigger without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "trigger" else ResetInserter({"core": ~released})(blk)	product	reset: trigger changes before the release
+# block recorder without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "recorder" else ResetInserter({"core": ~released})(blk)	product	reset: recorder changes before the release
+# block store without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "store" else ResetInserter({"core": ~released})(blk)	product	reset: store changes before the release
+# block readout without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "readout" else ResetInserter({"core": ~released})(blk)	product	reset: readout changes before the release
+# block stats without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "stats" else ResetInserter({"core": ~released})(blk)	product	reset: stats changes before the release
+# block compose without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "compose" else ResetInserter({"core": ~released})(blk)	product	reset: compose changes before the release
+# block gen without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "gen" else ResetInserter({"core": ~released})(blk)	product	reset: gen changes before the release
+# block fectl without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "fectl" else ResetInserter({"core": ~released})(blk)	product	reset: fectl changes before the release
+# block facade without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade takes a bus write before the release
+# write path of the facade (strobe filter, sample clock, write strobe) without reset: a write before the release is taken
+facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **{**k, "reset_less": True}, src_loc_at=1)):	product	reset: settings read 0 after the release
+# block xy without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "xy" else ResetInserter({"core": ~released})(blk)	product	reset: xy changes before the release
+# timebase without its reset
+top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebase + 1)	product	reset: timebase counts before the release
+# reset of domain dac tied 0
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "dac" else 0)	product	reset: dac domain (gen) changes before the release
+# reset of domain lcd tied 0
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (compose scan) changes before the release
+# reset of domain ps tied 0 (in the emitted text: the bench also reads the net ps_released)
+chip.v	assign ps_rst = ~ ps_released;	assign ps_rst = 1'h0;	product	reset: ps domain (phase stepper) changes before the release
+# LCD-on delay without its reset
+pads.py	name="lcd_on_left", init=LCD_ON_DELAY)	name="lcd_on_left", init=LCD_ON_DELAY, reset_less=True)	product	reset: lcd domain (LCD-on delay) changes before the release
+
+# phase stepper: a fixed gap of 64 clocks, the answer psdone is not used
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follows the answer of the last step
+# phase stepper: no time limit, a missing answer stops it for good
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	Mux(ps_answered, 0, ps_wait)	product	phase step: 64 clocks after the last one without an answer
+# phase stepper: steps without waiting for the answer
+clocks.py	Mux(ps_answered, 0, ps_wait - 1)	0	product	phase step: none before a late answer
+
+# trigger: the trigger event never fires (a dead edge trigger; no force helps the row)
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	trigger: a CH1 step did not stop the record without a force
+
+# trigger: the force command does nothing
+trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the record on a quiet input
+
+# LCD: two entries of the RGB pad order swapped (B0 and B1)
+pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
+
+# DAC: two code bits swapped on their pads
+gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order
+
+# board: two gain pads of CH1 swapped
+pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# trigger position: one element more after the trigger (the step moves one element)
+recorder.py	POST_ADD = 7 	POST_ADD = 8 	product	trigger: the CH1 step is not at the element of the post-trigger length
+
+# board: CH1 coupling and CH1 attenuator pads swapped (both carried the same pattern in the old pad row)
+pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# bus: the data pads are driven by a read strobe while NE0 is high
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high

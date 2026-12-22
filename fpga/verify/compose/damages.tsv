@@ -5,9 +5,11 @@ compose.v	16'hb9f7	16'hb9f6	main	lcd col
 # XY dot colour
 compose.v	16'ha3df	16'ha3de	main	lcd col
 # screenshot start + 1
-compose.py	start.eq(self.settings.shot_start[:17])	start.eq(self.settings.shot_start[:17] + 1)	main	shot
+compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start + 1)	main	shot
+# screenshot start loses bit 16: a capture above pixel 65535 starts elsewhere
+compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start[:16])	main	shot at start
 # screenshot strobe dead
-compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	shot_ready right after shot_strobe
+compose.v	re:assign shot_strobe = cmd\[@C_SHOT_STROBE@\];	assign shot_strobe = 1'h0;	main	shot_ready right after shot_strobe
 # screenshot ready stuck 1
 compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	shot_ready right after shot_strobe
 # overlay nibble pairs swapped
@@ -16,16 +18,18 @@ compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstr
 compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
 compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
-# reference lane 4 does not advance to lane 5 (live lanes unchanged)
-compose.py	, 0, span_lane[:2] + 1)[:2], is_ref)	, 0, span_lane[:2] + ~is_ref)[:2], is_ref)	main	lcd col
-# reference lane 4 does not advance to lane 5
-compose.py	Mux(~is_ref & span_lane[1]	Mux(is_ref	main	lcd col
+# reference lane 3 does not advance to lane 4
+compose.py	Mux(span_lane == LANES - 1, REF_LANE0, span_lane + 1))	Mux(span_lane == LANES - 1, REF_LANE0, span_lane + (span_lane != REF_LANE0)))	main	lcd col
+# reference lane 6 does not wrap to lane 3
+compose.py	Mux(span_lane == LANES - 1, REF_LANE0,	Mux(span_lane == LANES, REF_LANE0,	main	lcd col
+# live lane 2 does not wrap to lane 0 but goes on into the reference lanes
+compose.py	Mux(span_lane == LIVE_LANES - 1, 0,	Mux(span_lane == LIVE_LANES, 0,	main	lcd col
 # reference lanes: column above 299 not reported
-compose.py	(span_col > PLOT_COLS - 1) | lane_absent	~is_ref & (span_col > PLOT_COLS - 1) | lane_absent	main	stream_overrun
+compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & (ws.data[9:12] < REF_LANE0))	main	stream_overrun
 # span column 299 does not advance the lane
 compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col == PLOT_COLS)	main	lcd col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
-compose.py	~is_ref & span_lane[1]	~is_ref & span_lane[0]	main	lcd col
+compose.py	Mux(span_lane == LIVE_LANES - 1, 0,	Mux(span_lane == LIVE_LANES - 2, 0,	main	lcd col
 # span lane 2 not drawn in its own colour
 compose.py	picture.eq(LANE2)	picture.eq(CH2)	main	lcd col
 # span swap strobe ignored
@@ -46,3 +50,20 @@ compose.py	start=frame_event	start=C(1, 1)	main	setting change inside the frame
 compose.py	~within(hpos, (1, H_SYNC_END - 1))	~within(hpos, (2, H_SYNC_END))	main	hsync to picture
 # vsync one line late against the picture
 compose.py	~within(self.line, (1, V_SYNC_END - 1))	~within(self.line, (2, V_SYNC_END))	main	vsync to picture
+# settings hand-over: a start during a pass is not kept
+cdc.py	again.eq(sending)	again.eq(0)	main	hand-over: a start during a pass
+# settings hand-over: the end of a pass drops a start in the same clock
+cdc.py	sending.eq(start | again)	sending.eq(again)	main	hand-over: a start in the clock of the last word
+# screenshot data reported valid before the first capture
+compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main	shot start 76800
+# screenshot data still valid after the last word
+compose.py	(rd_ptr != SHOT_WORDS)	(rd_ptr != SHOT_WORDS + 1)	main	shot_valid after the last word
+# overlay pointer bit 15 dropped from the overrun compare
+compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun
+# span pointer bits above the lane not reported as overrun
+compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun
+
+# the lane that does not exist (7) is not reported as overrun
+compose.py	(ws.data[9:12] >= LANES)	(ws.data[9:12] > LANES)	main	stream_overrun
+# reference tops compared unsigned: a negative top covers the whole column
+compose.py	rp.data[8:16].as_signed()\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	rp.data[8:16]\n            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n]	main	lcd col

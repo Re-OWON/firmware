@@ -85,27 +85,31 @@ good() {
 
 # synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted DIR; sets LUT FF BRAM B32K MULT
 # (LUT = LUT4 + 2 x LUT5 + 4 x LUT6)
-# (cell sums), DEPTH (logic levels per module) and SYNF (not empty: no usable numbers)
+# (cell sums), DEPTH (logic levels per module) and SYNF (not empty: synth=FAILED or synth=not-run, see synf)
 synth() {
   quick_synth "$O/synth.txt" "$@"; SYNF=$(synf "$O/synth.txt"); S=$(cat "$O/synth.txt")
   LUT=$(( $(cnt LUT4) + 2 * $(cnt '[$]lut_5') + 4 * $(cnt '[$]lut_6') )); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
   DEPTH=$(echo "$S" | grep -o "levels=[0-9-]*" | cut -d= -f2 | paste -sd,) || true
 }
-# quick_synth FILE DIR MODULE...: the cell counts to FILE. Uses the pinned yosys build when it is there, else yosys from PATH.
+# quick_synth FILE DIR MODULE...: the cell counts to FILE. A tree without the probe script (a published export carries no
+# synthesis tools) writes the line `synth=not-run` instead: the counts stay 0 and the result rests on simulation and damages.
 quick_synth() {
   local out=$1; shift
-  if (. toolchain/nextpnr_eg4/yosys_fork.sh) 2>&1 | grep -q 'YOSYS FORK: missing' && [ -z "${YOSYS_FORK_BIN:-}" ] && command -v yosys > /dev/null; then
-    YOSYS_FORK_BIN=$(command -v yosys); export YOSYS_FORK_BIN
-  fi
+  if [ ! -f toolchain/nextpnr_eg4/probe.sh ]; then echo "synth=not-run" | tee "$out"; return 0; fi
   bash toolchain/nextpnr_eg4/probe.sh "$@" | tee "$out"
 }
-synf() { if grep -q "yosys FAILED\|YOSYS FORK: missing" "$1" || ! grep -q "levels=" "$1"; then echo " synth=FAILED"; fi; }
+# synf FILE: " synth=not-run" (no probe script), " synth=FAILED" (script ran, no usable numbers), or nothing
+synf() {
+  if grep -q "^synth=not-run" "$1"; then echo " synth=not-run"
+  elif grep -q "yosys FAILED\|YOSYS FORK: missing" "$1" || ! grep -q "levels=" "$1"; then echo " synth=FAILED"; fi
+}
 cnt() { echo "$S" | grep -oE "[A-Za-z0-9_\$]*($1)[A-Za-z0-9_\$]*=[0-9]+" | awk -F= '{s+=$2} END{print s+0}'; }
 
 # verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; the gate script reads it) and end the
-# script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth.
+# script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth; a missing one (synth=not-run)
+# leaves the result as it is and the maintainers' gate refuses the word.
 verdict() {
-  local r=$1; [ -z "$SYNF" ] || r=FAIL-synth
+  local r=$1; [ "$SYNF" != " synth=FAILED" ] || r=FAIL-synth
   echo "VERDICT $B $r $2 LUT=$LUT FF=$FF BRAM=$BRAM B32K=$B32K MULT=$MULT depth=$DEPTH$SYNF"
   [ "$r" = PASS ] || exit 1
   exit 0

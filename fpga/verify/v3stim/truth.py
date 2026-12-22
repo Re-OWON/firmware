@@ -781,7 +781,7 @@ def tq_rows(name, d):
 
 # the NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
 # function the fw uses; R reads in list order). Bits: docs/46 §3 (status 0x0E, events 0x0F).
-ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x0C
+ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04
 EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
 STATS_WINDOW = 1 << 23        # docs/37 counter: window = 2 ticks = 2^23 core clocks
 MEAN_RAMP = -1                # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
@@ -821,12 +821,12 @@ def lcd_frame(words):
 
 def span_rows(name, d):
     """row_span3 (three span words at column 150 on lanes 0..2 through span_ptr {lane [11:9], column [8:0]} + span_data,
-    cmd_span_swap, two EVENTS reads around span_ptr lane 3; the LCD checks of this list are the ui_* lists, UIFRAME):
-      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 3):
+    cmd_span_swap, two EVENTS reads around span_ptr lane 7; the LCD checks of this list are the ui_* lists, UIFRAME):
+      SPAN3EVENT  EVENTS read 1 (after the swap): [2] span swap = 1, [4] stream overrun = 0; read 2 (span_ptr = lane 7):
                   [4] = 1 (docs/46 row 0x68: an absent lane sets event [4])."""
     ev = reads_of(d, 0x0F)
     row("SPAN3EVENT", name, len(ev) == 2 and ev[0] >> 2 & 1 == 1 and ev[0] >> 4 & 1 == 0 and ev[1] >> 4 & 1 == 1,
-        "events after the swap / after span_ptr lane 3: %s" % ["0x%02x" % e for e in ev])
+        "events after the swap / after span_ptr lane 7: %s" % ["0x%02x" % e for e in ev])
 
 
 # ---- ui_* lists: the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the top ------------
@@ -928,13 +928,13 @@ def none_rows(name, d):
                 (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89 / 0xFF8A). Integer part (high byte) = -1 each.
       TRIGWAIT  STATUS [3:2] != 0 (Acquire::read_trig_state = true).
     row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force, 'P' pops it):
-      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [3:2] = 3 (trigger.py trig_wait: the
+      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1 (trigger.py trig_wait: the
                 source CH1's enable on both bits while `waiting`, i.e. inside the 2^26-clock power-up timeout = 537 ms;
-                the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 3 (a forced event is no
+                the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1 (a forced event is no
                 `edge`: since_edge keeps counting, docs/46 0x3F 'the qualified event restarts the auto timeout'); the
                 one pending take completes with samples (no BAD take; judge()).
-    row_ref_ptr (refwave::upload slot 3: span_ptr lane 7 + 300 words, the port wraps to lane 4):
-      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after span_ptr lane 7 column 300 [4] = 1
+    row_ref_ptr (refwave::upload slot 3: span_ptr lane 6 + 300 words, the port wraps to lane 3):
+      REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after span_ptr lane 6 column 300 [4] = 1
                 (docs/46 §3: a pointer row written beyond its stream).
     row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels, 302-369 ms, docs/37; stats_regs snap + read_stats ch 0, 1 = 8 reads: events
     hi, lo, ticks hi, lo per channel):
@@ -983,7 +983,7 @@ def none_rows(name, d):
             (["0x%04x" % s for s in st], len(d["takes"])))
     elif name == "row_ref_ptr":
         ok = len(ev) == 2 and ev[0] & EV_OVERRUN == 0 and ev[1] & EV_OVERRUN != 0
-        row("REFPTR", name, ok, "events after the upload / after span_ptr lane 7 column 300: %s" % ["0x%02x" % e for e in ev])
+        row("REFPTR", name, ok, "events after the upload / after span_ptr lane 6 column 300: %s" % ["0x%02x" % e for e in ev])
     elif name == "row_take_short":
         tl, ts = reads_of(d, 0x5A), reads_of(d, 0x5C)
         if len(tl) != 2 or len(ts) != 2 or len(d["takes"]) != 2:
@@ -1028,7 +1028,7 @@ def none_rows(name, d):
 
 
 # gen_rows (RTL interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit
-# k), regmap_v3.py gen_data (point address wraps at 1024) / gen_ptr (address 0), gen_core.py PHASE_BITS 40, DAC clock
+# k), regmap_v3.py gen_data (point address wraps at 1024) / cmd_gen_restart (address 0), gen_core.py PHASE_BITS 40, DAC clock
 # 125 MHz (docs/42 §1 DAC row)
 GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
 GEN_POINTS, GEN_PHASE_BITS, DAC_NS = 1024, 40, 8
@@ -1358,7 +1358,7 @@ REG_ROWS = {
     0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
     0x5A: "take_len", 0x5C: "take_short", 0x5E: "fifo_a", 0x5F: "fifo_b", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
-    0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8D: "gen_ptr", 0x8E: "gen_data", 0x8F: "gen_offset",
+    0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8E: "gen_data", 0x8F: "gen_offset",
     0xA1: "fe_ch1", 0xA2: "fe_ch2",
 }
 

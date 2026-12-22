@@ -5,6 +5,8 @@
 # A read: one address register, sampled every clock and taken at the start of the read strobe; two mux levels; the word is
 # held until the next read. FIFO rows pop at the end of their read.
 # The rows come from regmap_v3 (docs/46, the one register table), the bit packing from regrecords.pack_words.
+# Reset (rule: docs/43): strobes, valid bits, commands and events have it. Data that loads under a strobe or is read only
+# under a valid bit is reset_less: while the strobes are held in reset it keeps its power-up value, 0.
 # One clock domain (sync = `core` in top.py). Register window: the whole bus. Verification: fpga/verify/facade/.
 from functools import reduce
 from operator import or_
@@ -15,7 +17,7 @@ from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3 as rm
 from .iface import *
-from .regrecords import SETTINGS, STATUS, check_records, pack_words
+from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
 
 FIFO_OF = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
@@ -23,6 +25,10 @@ FIFO_SOURCES = tuple(FIFO_OF.values())
 # Bus timing in numbers: docs/41 section 2
 WR_SAMPLE = 1                       # clocks after the filtered NWE fall: address/data taken 32-40 ns after NWE low, on the
                                     # edge that raises `wr`
+# Settings that keep the reset: a wrong 1 in one of them would start something before the first write (a record, the DAC
+# clock, the XY engine, a pulse on the buzzer, aux switch or backlight pin, the sleep mode of a converter), or the facade
+# compares the next write with it (run, stop_req: the edge that starts a record)
+RESET_SETTINGS = ("run", "stop_req", "gen_on", "dmm_aux", "buzzer", "backlight", "sleep", "xy_on")
 
 
 class Facade(wiring.Component):
@@ -32,7 +38,6 @@ class Facade(wiring.Component):
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of the per-block ports
         (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
-        check_records()
         self.kind, self.build = rm.IMAGE_KINDS[kind], build
         # the blocks with a settings port / a status port here = the register table's sinks (regmap_v3 SETTINGS_SINKS,
         # STATUS_SOURCES; "top" = the settings of the clocks: capture phase, clocks.py)
@@ -82,24 +87,32 @@ class Facade(wiring.Component):
         # (no strobe-end event, so a write does not depend on the NWE width). waddr / wdata stay until the next write's
         # sample, >= WRITE_GAP_MIN clocks later
         sample_at = Signal(WR_SAMPLE)
-        waddr = Signal(8)
-        wdata = Signal(16)
+        waddr = Signal(8, reset_less=True)
+        wdata = Signal(16, reset_less=True)
         wr = Signal()
         m.d.sync += [sample_at.eq(Cat(we_start, sample_at[:-1])), wr.eq(sample_at[-1])]
         with m.If(sample_at[-1]):
             m.d.sync += [waddr.eq(x.addr), wdata.eq(x.d_in)]
-        # the one write decode; every register a write changes loads at the end of the `wr` clock
+        # the one write decode, in two one-hot codes as on the read side: group = address[7:4] with the strobe, low =
+        # address[3:0]. A row is the AND of its two bits, so waddr loads the two codes and not one compare per row.
+        # Every register a write changes loads at the end of the `wr` clock
         write = {a: Signal(name="write_%s" % r.name) for a, r in rm.ROW.items() if r.kind in "WSTPE"}
-        for a in write:
-            m.d.comb += write[a].eq(wr & (waddr == a))
+        group_hot = {g: Signal(name=f"wr_group_{g:x}_hot") for g in sorted({a >> 4 for a in write})}
+        low_hot = Signal(16, name="wr_low_hot")
+        m.d.comb += [group_hot[g].eq(wr & (waddr[4:] == g)) for g in group_hot]
+        m.d.comb += low_hot.eq(Cat(waddr[:4] == low for low in range(16)))
+        m.d.comb += [write[a].eq(group_hot[a >> 4] & low_hot[a & 15]) for a in write]
         return write, waddr, wdata, rd_start, rd_end
 
     def _settings_and_commands(self, m, write, waddr, wdata):
         """settings registers and records, the record start, commands and the write stream"""
         # one register per W row a block settings field reads, its stored width, named r_<v3 name> (power-up 0,
-        # HYPOTHESIS: the stock power-up values are not observable before the boot writes)
-        native = sorted({a for b in self.settings_blocks for sl in rm.native_sources(b).values() for a, w in sl})
-        reg = {a: Signal(rm.ROW[a].width, name="r_%s" % rm.ROW[a].name) for a in native}
+        # HYPOTHESIS: the stock power-up values are not observable before the boot writes). Nothing writes one before the
+        # release, because `wr` is held at 0, so only RESET_SETTINGS have a reset
+        native = sorted({a for b in self.settings_blocks for _, rows in rm.NATIVE[b] for a in rows})
+        assert set(RESET_SETTINGS) <= {rm.ROW[a].name for a in native}, "RESET_SETTINGS: no such settings row"
+        reg = {a: Signal(rm.ROW[a].width, name="r_%s" % rm.ROW[a].name, reset_less=rm.ROW[a].name not in RESET_SETTINGS)
+               for a in native}
         # record start (rm.APPLY_EVENTS: any ARM write, run 0 -> 1, stop release 1 -> 0): the write itself. New settings,
         # the new run / stop value, cmd_arm and record_start reach the blocks in one clock (docs/41 "Record start")
         starts = []
@@ -112,13 +125,14 @@ class Facade(wiring.Component):
         apply_ev = Signal(name="acq_apply_ev")
         m.d.comb += apply_ev.eq(Cat(*starts).any())
         m.d.sync += self.cmd.record_start.eq(apply_ev)
-        # rows whose value waits for a later write: an acquisition setting (rm.APPLY) for the record start, a low word of
-        # any other multi-word group (rm.COMMIT) for the group's high word. Every other row changes with its own write
-        load = {low: write[g[-1]] for g in rm.COMMIT for low in g[:-1]}
+        # rows whose value waits for a later write: an acquisition setting (rm.APPLY) for the record start, a low word that
+        # the block uses at once (rm.STAGED: the 32-bit trigger times) for its high word, so the trigger never runs with
+        # half a value. Every other row changes with its own write; the generator takes its rows with its apply command
+        load = {low: write[high] for low, high in rm.STAGED.items()}
         load.update({a: apply_ev for a in rm.APPLY})
         for a, value in reg.items():
             if a in load:
-                waiting = Signal(len(value), name="wait_%s" % rm.ROW[a].name)
+                waiting = Signal(len(value), name="wait_%s" % rm.ROW[a].name, reset_less=True)
                 with m.If(write[a]):
                     m.d.sync += waiting.eq(wdata)
                 with m.If(load[a]):
@@ -130,21 +144,25 @@ class Facade(wiring.Component):
         # settings records (native, regmap_v3.NATIVE): each field = the registers of its rows, low word first
         for b in self.settings_blocks:
             view = getattr(self, b + "_settings")
-            for f, sl in rm.native_sources(b).items():
-                if all(a in reg for a, w in sl):     # a field on absent rows stays 0 (regmap_v3 check: wholly in or out)
-                    m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a, w in sl)))
+            for f, rows in rm.NATIVE[b]:
+                m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a in rows)))
 
-        # a write to any trigger row restarts the trigger's qualifier (docs/33 section 2); ch_enable is no trigger row
-        trigger_rows = {a for f, sl in rm.native_sources("trigger").items() if f != "ch_enable" for a, w in sl}
-        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in sorted(trigger_rows))).any())
+        # a write to any settings row of the trigger window restarts the trigger's qualifier (docs/33 section 2)
+        restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")
+        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())
 
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():
             m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
-        # `data` also carries the word of a command, from the command's clock until the next write (gen.py)
+        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). A register
+        # copy of waddr / wdata: these already drive the write decode and the data input of every settings register, the copy
+        # keeps the long routes to the table and palette logic of gen and compose off them
+        stream_addr = Signal.like(self.wstream.addr, name="stream_addr", reset_less=True)
+        stream_data = Signal.like(self.wstream.data, name="stream_data", reset_less=True)
         m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
-                     self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
+                     stream_addr.eq(waddr), stream_data.eq(wdata)]
+        m.d.comb += [self.wstream.addr.eq(stream_addr), self.wstream.data.eq(stream_data)]
 
     def _read_mux(self, m, rd_start):
         """read words, the read address and the read mux; returns (rd_addr, events)"""
@@ -154,8 +172,10 @@ class Facade(wiring.Component):
         for b in self.status_blocks:                 # the status row 0x0E holds bits of several blocks
             for a, w in pack_words(b, getattr(self, b + "_status")).items():
                 rwords[a] = rwords[a] | w if a in rwords else w
-        for a, f in self.fifo_addrs.items():         # BRAM outputs registered before the read mux (unregistered, dob ->
-            data_q = Signal(16, name=f"{f}_data_q")  # 9 LUTs -> rd_word took 10.5 ns); one clock more after a pop
+        # BRAM outputs registered before the read mux (unregistered, dob -> 9 LUTs -> rd_word took 10.5 ns); one clock more
+        # after a pop
+        for a, f in self.fifo_addrs.items():
+            data_q = Signal(16, name=f"{f}_data_q", reset_less=True)
             m.d.sync += data_q.eq(getattr(self, f).data)
             rwords[a] = data_q
         # events (0x0F): sticky bits, driven in _fifo_pops_and_events; a bit number without an event reads 0
@@ -170,10 +190,10 @@ class Facade(wiring.Component):
         # firmware sets the address up 25 ns before NOE falls, EXMC mode A, docs/41 section 2), decoded into two one-hot
         # codes: group = address[7:4], low = address[3:0]. One-hot, so both mux levels are AND-OR: a binary 16:1 mux took
         # 5 LUT levels and missed timing, as did the whole mux in one clock
-        rd_addr = Signal(8)
+        rd_addr = Signal(8, reset_less=True)
         m.d.sync += rd_addr.eq(x.addr)
         groups = sorted({a >> 4 for a in rwords})
-        group_hot = {g: Signal(name=f"rd_group_{g:x}_hot") for g in groups}
+        group_hot = {g: Signal(name=f"rd_group_{g:x}_hot", reset_less=True) for g in groups}
         with m.If(rd_start):
             m.d.sync += [group_hot[g].eq(rd_addr[4:] == g) for g in groups]
         # the low code in one kept copy per 4 groups (a single copy: 17-63 loads over 22 tiles, missed timing)
@@ -185,8 +205,8 @@ class Facade(wiring.Component):
         # ---- read mux: clock 1 after the start: one word per group; clock 2: the word of the group, held until the next read
         read_at, pick_at = Signal(name="read_at"), Signal(name="pick_at")
         m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]
-        group_word = {g: Signal(16, name=f"rd_group_{g:x}") for g in groups}
-        rd_word = Signal(16)
+        group_word = {g: Signal(16, name=f"rd_group_{g:x}", reset_less=True) for g in groups}
+        rd_word = Signal(16, reset_less=True)
         pick = lambda terms: reduce(or_, (Mux(hot, word, 0) for hot, word in terms))
         with m.If(read_at):
             for g in groups:
@@ -221,13 +241,13 @@ class Facade(wiring.Component):
             # element the FIFO no longer holds = underrun, like a read of an empty FIFO
             m.d.comb += port.pop.eq(rd_end & at_fifo & valid_q)
             underrun.append((rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid))
-        # events (regmap_v3.EVENT_SOURCES): a one-clock pulse of a block's status record or of the facade sets its bit,
+        # events (regmap_v3.EVENT_BLOCKS): a one-clock pulse of a block's status record or of the facade sets its bit,
         # writing 1 clears it. The pulses are registered first (FIFO valid and the span swap compare in front of the
         # sticky bits missed timing). An event that meets its clear stays set
         internal = {"fifo_underrun": Cat(*underrun).any()}
         event_set = Signal(len(events), name="v3_event_set")
-        for name, (blk, sig) in rm.EVENT_SOURCES.items():
-            pulse = internal[sig] if blk == "facade" else getattr(getattr(self, blk + "_status"), sig)
+        for name, blk in rm.EVENT_BLOCKS.items():
+            pulse = internal[name] if blk == "facade" else getattr(getattr(self, blk + "_status"), name)
             m.d.sync += event_set[rm.EVENTS[name]].eq(pulse)
         clear = Mux(write[rm.ADDR["events"]], wdata[:len(events)], 0)
         m.d.sync += events.eq((events & ~clear) | event_set)

@@ -30,16 +30,20 @@ module tb;
 `endif
 `ifdef UT
   `define DEBUG_ROWS       // page 1 and screenshot rows present (debug and unit image)
-  `define TB_END 5200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
+  `define TB_END 8200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 25600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 28600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
-  `define TB_END 20600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 23600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
   `define SIGNAL_PATH      // task adc_rows, on the RTL and on the netlist
 `endif
   integer ok = 0, bad = 0;
-  wire lcd_pclk, adc_clk0, dac_clk, out30, out38, out39, out46, lcd_18;
+  wire lcd_pclk, adc_clk0, adc_clk1, dac_clk, lcd_18;
+  wire [19:0] lcd_pad;                               // lcd_<n> pads (lcd_18 = the LCD-on flag, wire lcd_18; lcd_pad[18] unused)
+  wire [13:0] dac_pad;                               // dac_d<n> pads
+  wire out0, out2, out16, out18, out19, out20, out26, out28, out29, out30, out31, out32, out33, out34, out35, out36, out37,
+       out38, out39, out40, out41, out42, out43, out44, out45, out46, out47;   // board pads
   // The two analog-to-digital converters: one 8-bit code per channel, wired to the pads as on the board (table 'ADC input
   // stage' of the board notes): bits 0..7 of CH1 = adc_d8 .. adc_d15, bits 0..7 of CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1.
   reg [7:0] adc_ch1 = 0, adc_ch2 = 0;
@@ -48,6 +52,10 @@ module tb;
   assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0;
+  realtime t_release = 411000;                       // the reset generator releases all domains (tb_reset.vh)
+`ifndef NETLIST
+  always @(posedge dut.u_clocks.running) t_release = $realtime;
+`endif
   always @(posedge lcd_18) t_on = $realtime;
   `define B13 bus[14]
   `define B14 bus[13]
@@ -65,7 +73,10 @@ module tb;
     .exmc_d0(bus[0]), .exmc_d1(bus[1]), .exmc_d2(bus[2]), .exmc_d3(bus[3]), .exmc_d4(bus[4]), .exmc_d5(bus[5]), .exmc_d6(bus[6]),
     .exmc_d7(bus[7]), .exmc_d8(bus[8]), .exmc_d9(bus[9]), .exmc_d10(bus[10]), .exmc_d11(bus[11]), .exmc_d12(bus[12]),
     .exmc_d13(`B13), .exmc_d14(`B14), .exmc_d15(bus[15]),
-    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .dac_clk(dac_clk), .out30(out30), .out38(out38), .out39(out39), .out46(out46), .lcd_18(lcd_18));
+    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .adc_clk1(adc_clk1), .dac_clk(dac_clk), .lcd_18(lcd_18),
+    .lcd_0(lcd_pad[0]), .lcd_1(lcd_pad[1]), .lcd_2(lcd_pad[2]), .lcd_3(lcd_pad[3]), .lcd_4(lcd_pad[4]), .lcd_5(lcd_pad[5]), .lcd_6(lcd_pad[6]), .lcd_7(lcd_pad[7]), .lcd_8(lcd_pad[8]), .lcd_9(lcd_pad[9]), .lcd_10(lcd_pad[10]), .lcd_11(lcd_pad[11]), .lcd_12(lcd_pad[12]), .lcd_13(lcd_pad[13]), .lcd_14(lcd_pad[14]), .lcd_15(lcd_pad[15]), .lcd_16(lcd_pad[16]), .lcd_17(lcd_pad[17]), .lcd_19(lcd_pad[19]),
+    .dac_d0(dac_pad[0]), .dac_d1(dac_pad[1]), .dac_d2(dac_pad[2]), .dac_d3(dac_pad[3]), .dac_d4(dac_pad[4]), .dac_d5(dac_pad[5]), .dac_d6(dac_pad[6]), .dac_d7(dac_pad[7]), .dac_d8(dac_pad[8]), .dac_d9(dac_pad[9]), .dac_d10(dac_pad[10]), .dac_d11(dac_pad[11]), .dac_d12(dac_pad[12]), .dac_d13(dac_pad[13]),
+    .out0(out0), .out2(out2), .out16(out16), .out18(out18), .out19(out19), .out20(out20), .out26(out26), .out28(out28), .out29(out29), .out30(out30), .out31(out31), .out32(out32), .out33(out33), .out34(out34), .out35(out35), .out36(out36), .out37(out37), .out38(out38), .out39(out39), .out40(out40), .out41(out41), .out42(out42), .out43(out43), .out44(out44), .out45(out45), .out46(out46), .out47(out47));
   // Internal signals of the chip. Every other expectation is at a pin or on the bus; these have no pin:
   //   PLL_*    the phase step interface of the capture / DAC PLL. The capture clock leaves the chip nowhere, so its
   //            position is the count of the steps the PLL takes; the PLL also needs a stable output select for 4 clocks
@@ -129,12 +140,13 @@ module tb;
   task chk(input c, input [8*80-1:0] what); begin
     if (c) ok = ok + 1; else begin bad = bad + 1; $display("BAD %0s", what); end
   end endtask
-  integer n_pclk = 0, n_adc = 0, n_dac = 0, n_step = 0;
+  integer n_pclk = 0, n_adc = 0, n_adc1 = 0, n_dac = 0, n_step = 0, n_p0, n_a0, n_b0;
   integer n_adc_s = 0, n_dac_s = 0;                  // sleep row: edge counts at the start of a window
   realtime t_slp = 0, slp_off0 = 0, slp_off1 = 0;
   always @(posedge lcd_pclk) n_pclk = n_pclk + 1;
   always @(posedge adc_clk0) n_adc = n_adc + 1;
   always @(posedge dac_clk) n_dac = n_dac + 1;
+  always @(posedge adc_clk1) n_adc1 = n_adc1 + 1;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) n_step = n_step + 1;
 `endif
@@ -170,7 +182,7 @@ module tb;
     if (n_last != n_step) chk(1'b0, "capture phase stepper still moving after 200 us");
 `endif
   end endtask
-  // phase of dac_clk vs adc_clk0 around capture phase steps and sleep, steps per PLL output, psclksel hold, out38 / out39 edges
+  // phase of dac_clk vs adc_clk0 around capture phase steps and sleep, steps per PLL output, psclksel hold
   real off0, off1, off2, off3, dt_r;
   function real wrap8(input real x); begin
     wrap8 = x; while (wrap8 > 4.0) wrap8 = wrap8 - 8.0; while (wrap8 < -4.0) wrap8 = wrap8 + 8.0;
@@ -187,16 +199,6 @@ module tb;
   task dac_offset(output real off); realtime ta; begin
     adc_edge; ta = $realtime; dac_edge; off = $realtime - ta;
   end endtask
-  integer n38 = 0, n39 = 0, t38_dac = 0;
-  reg b38 = 0;
-  realtime t38_0 = 0, t38_1 = 0, t_dac = 0, t38_off = 0;
-  always @(posedge dac_clk) t_dac = $realtime;
-  always @(out38) begin
-    if (n38 == 0) t38_0 = $realtime; if (n38 == 1) t38_1 = $realtime; n38 = n38 + 1;
-    if (n38 == 1) t38_off = $realtime - t_dac;                              // first edge's offset after dac_clk
-    if (n38 > 1 && ($realtime - t_dac - t38_off > 0.01 || $realtime - t_dac - t38_off < -0.01)) t38_dac = t38_dac + 1;
-  end
-  always @(out39) n39 = n39 + 1;
 `ifndef NETLIST
   integer ps_sel_moved = 0;
   integer c1z = 0;
@@ -231,10 +233,15 @@ module tb;
   reg [15:0] adc_log [0:ADC_LOG - 1];
   reg [15:0] adc_read [0:2 * ADC_WORDS - 1];         // words from the bus: CH1, then CH2
   integer adc_n = 0, adc_seed = 1;
+  integer adc_step_at = -1;                          // >= 0: CH1 is 0xC0 until this clock, 0x40 at it, random after; CH2 0
   always @(posedge adc_clk0) if (adc_run) begin
     adc_next = $random(adc_seed);
     if (adc_next[7:0] == adc_ch1) adc_next[7:0] = ~adc_ch1;         // a new code in every clock
     if (adc_next[15:8] == adc_ch2) adc_next[15:8] = ~adc_ch2;
+    if (adc_step_at >= 0) begin
+      if (adc_n < adc_step_at) adc_next[7:0] = 8'hC0; else if (adc_n == adc_step_at) adc_next[7:0] = 8'h40;
+      adc_next[15:8] = 8'h00;
+    end
     {adc_ch2, adc_ch1} = adc_next;
     if (adc_n < ADC_LOG) adc_log[adc_n] = adc_next;
     adc_n = adc_n + 1;
@@ -260,6 +267,15 @@ module tb;
     adc_first = -1; n = 0;
     while (adc_first < 0 && n + words <= ADC_LOG && n + words <= adc_n) begin
       if (adc_differ(ch, n, words) < words * 8 / 4) adc_first = n;
+      n = n + 1;
+    end
+  end endfunction
+
+  // Clock of the pin history where the words read of channel ch begin, all bits equal; -1 = none
+  function integer adc_exact(input ch, input integer words); integer n; begin
+    adc_exact = -1; n = 0;
+    while (adc_exact < 0 && n + words <= ADC_LOG && n + words <= adc_n) begin
+      if (adc_differ(ch, n, words) == 0) adc_exact = n;
       n = n + 1;
     end
   end endfunction
@@ -305,9 +321,9 @@ module tb;
     adc_run = 1;
     wr(`R_SCAN, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001);
     wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
-    // the record ends by itself: status [0] stopped; the forced trigger only helps when no edge comes
+    // the record ends by itself at an edge of the random codes: status [0] stopped (no force: a dead trigger stays armed)
     q = 0; k = 0;
-    while (q[0] !== 1'b1 && k < 40) begin #1000; wr(`R_CMD_FORCE, 16'h0001); rd(`R_STATUS, q); k = k + 1; end
+    while (q[0] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
     chk(q[1:0] === 2'b11, "signal path: no finished record (status [0] stopped, [1] record there)");
     wr(`R_CMD_TAKE, 16'h0001);
     q = 0; k = 0;
@@ -320,6 +336,50 @@ module tb;
     adc_judge(1'b0, adc_first1);
     adc_judge(1'b1, adc_first2);
     chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
+  end endtask
+
+  // ---- Trigger rows: quiet input, no force except in the last row. CH1 sits at 0xC0 (-64, below the -16 level, so the
+  // hysteresis state is defined) until clock adc_step_at, then one step to 0x40 (above the +16 level) and random codes.
+  // Row 1: the edge stops the record by itself and the step lies at the element the post-trigger length puts it: the
+  // recorder keeps POST_LEN + 7 elements after the trigger sample, so the trigger sample is element 1024 - (529 + 7 + 1)
+  // = 487 of 1024, whatever the latency of the trigger path. The read window (elements 455 .. 518) holds the step as
+  // word 32, with word 31 = 0xC0, so its position follows from the pin history: element = 455 + (step clock - clock of
+  // the first word). Row 2: constant input never triggers; one force ends the record.
+  localparam STEP_CLOCK = 3000, TRIG_WIN = 455, TRIG_ELEM = 1024 - (529 + 7 + 1);
+  integer trig_first, trig_elem;
+  task trig_take(input integer words); begin     // take the finished record and read `words` words of both channels
+    wr(`R_CMD_TAKE, 16'h0001);
+    q = 0; k = 0;
+    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    for (k = 0; k < words; k = k + 1) begin rd(`R_FIFO_A, q); adc_read[k] = q; end
+    for (k = 0; k < words; k = k + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + k] = q; end
+    wr(`R_CMD_RELEASE, 16'h0001);
+  end endtask
+  task trig_rows; begin
+    wr(`R_WIN_START, TRIG_WIN);
+    adc_n = 0; adc_step_at = STEP_CLOCK; adc_run = 1;
+    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    q = 0; k = 0;                                    // the step comes after 24 us, the record ends 4.2 us later
+    while (q[0] !== 1'b1 && k < 80) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    adc_run = 0;
+    chk(q[1:0] === 2'b11, "trigger: a CH1 step did not stop the record without a force");
+    trig_take(ADC_WORDS);
+    trig_first = adc_exact(1'b0, ADC_WORDS); trig_elem = TRIG_WIN + STEP_CLOCK - trig_first;
+    $display("INFO trigger: the CH1 step is at element %0d of the record (first word = clock %0d)", trig_elem, trig_first);
+    chk(trig_first >= 0 && trig_elem == TRIG_ELEM,
+        "trigger: the CH1 step is not at the element of the post-trigger length");
+    chk(adc_read[31] === 16'hFFC0 && adc_read[32] === 16'h0040, "trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40");
+    adc_n = 0; adc_step_at = 1 << 30; adc_run = 1;   // quiet input: no edge, no trigger
+    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    #40000; rd(`R_STATUS, q);
+    chk(q[0] === 1'b0, "trigger: the record stopped on a quiet input without a trigger event");
+    wr(`R_CMD_FORCE, 16'h0001);
+    q = 0; k = 0;
+    while (q[0] !== 1'b1 && k < 80) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    adc_run = 0; adc_step_at = -1;
+    chk(q[1:0] === 2'b11, "trigger: one force did not end the record on a quiet input");
+    trig_take(0);
+    wr(`R_WIN_START, 16'd400);
   end endtask
 
   // ---- A record of 32768 elements over the whole sample store, right after adc_rows (its settings stay). An element is
@@ -356,7 +416,7 @@ module tb;
     adc_n = 0; adc_run = 1;
     wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
     q = 0; k = 0;                                    // 32800 clocks = 262 us
-    while (q[0] !== 1'b1 && k < 400) begin #1000; wr(`R_CMD_FORCE, 16'h0001); rd(`R_STATUS, q); k = k + 1; end
+    while (q[0] !== 1'b1 && k < 400) begin #1000; rd(`R_STATUS, q); k = k + 1; end
     adc_run = 0;
     chk(q[1:0] === 2'b11, "32K record: no finished record (status [0] stopped, [1] record there)");
     wr(`R_CMD_TAKE, 16'h0001);
@@ -378,45 +438,199 @@ module tb;
   end endtask
 `endif
 `ifndef NETLIST
-  // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
-  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: the synchronized lock is held low until the
-  // start (a force on pll3_lock itself reaches extlock in the PLL model and stops its clocks) and the counter is set close
-  // to its end. The bus is free until 540 us.
-  reg [15:0] q_pll;
-  initial begin
-`ifdef UT
-    #1; force dut.u_clocks.pll3_locked = 1'b0;
-    #4;
-`else
-    #5;
+`include "tb_reset.vh"
+`include "tb_phase.vh"
 `endif
-    rd(`R_FPGA_READY, q_pll); chk(q_pll === 16'h0000, "0x49 reads 0 before the PLLs lock");
-    #1000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the start flag");
-`ifdef UT
-    force dut.u_clocks.pll0_start_count = 20'hFFC00; #1; release dut.u_clocks.pll0_start_count;   // 1023 clocks to go
-    #4000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the timeout without PLL3 lock");
-    #6000; chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 starts by the timeout without PLL3 lock");
-    #1000; release dut.u_clocks.pll3_locked;
-`else
-    #(500000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2^16 clocks of PLL3 lock");
+
+`ifndef UT
+  // ---- LCD pads, sampled at the falling pixel clock edge. The pad order of RGB565 bit 0 .. 15 is typed here: B0..B4 =
+  // lcd_3 lcd_4 lcd_8 lcd_7 lcd_14, G0..G5 = lcd_15 lcd_17 lcd_16 lcd_0 lcd_19 lcd_2, R0..R4 = lcd_1 lcd_6 lcd_10 lcd_5 lcd_9;
+  // hsync lcd_12, vsync lcd_11, data enable lcd_13 (docs/43, pin table). The frame of the graticule is drawn in 0x4A69; its top edge is
+  // a run of 302 pixels in a line. Every line is judged (hsync period and width, 320 pixels of data enable); on the RTL
+  // the pad colour must equal the core colour at every pixel of the picture.
+  wire [15:0] lcd_rgb = {lcd_pad[9], lcd_pad[5], lcd_pad[10], lcd_pad[6], lcd_pad[1], lcd_pad[2], lcd_pad[19], lcd_pad[0],
+                         lcd_pad[16], lcd_pad[17], lcd_pad[15], lcd_pad[14], lcd_pad[7], lcd_pad[8], lcd_pad[4], lcd_pad[3]};
+  wire lcd_hs = lcd_pad[12], lcd_vs = lcd_pad[11], lcd_de = lcd_pad[13];
+  integer lcd_pix = 0, lcd_run = 0, lcd_run_max = 0, lcd_hs_low = 0, lcd_hs_len = 0, lcd_hs_t = 0, lcd_hs_period = 0;
+  integer lcd_hs_bad = 0, lcd_hs_lines = 0, lcd_core_bad = 0;
+  integer lcd_de_run = 0, lcd_de_bad = 0, lcd_de_lines = 0, lcd_vs_cnt = 0, lcd_vs_len = 0;
+  reg lcd_hs_q = 1, lcd_de_q = 0, lcd_vs_q = 1;
+  reg [15:0] lcd_seen1 = 16'h0000, lcd_seen0 = 16'h0000;       // colour bits seen at 1 / at 0 on a pixel of the picture
+  always @(negedge lcd_pclk) begin
+    lcd_pix = lcd_pix + 1;
+    if (lcd_de === 1'b1 && lcd_rgb === 16'h4A69) begin
+      lcd_run = lcd_run + 1; if (lcd_run > lcd_run_max) lcd_run_max = lcd_run;
+    end else lcd_run = 0;
+    if (lcd_de === 1'b1) begin
+      lcd_seen1 = lcd_seen1 | lcd_rgb; lcd_seen0 = lcd_seen0 | ~lcd_rgb;
+`ifndef NETLIST
+      if (lcd_rgb !== dut.lcd__rgb) lcd_core_bad = lcd_core_bad + 1;
 `endif
-    #(535000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
-    rd(`R_PLL_LOCK_LOST, q_pll);
-`ifdef UT
-    chk(q_pll === 16'h0001, "0x4A reads 1 after a PLL0 start by the timeout without PLL3 lock");
-`else
-    chk(q_pll === 16'h0000, "0x4A reads 0 after a start with the PLL3 lock");
-`endif
+    end
+    if (lcd_hs === 1'b0) lcd_hs_low = lcd_hs_low + 1;
+    if (lcd_hs_q === 1'b1 && lcd_hs === 1'b0) begin               // hsync falls: one line
+      lcd_hs_period = lcd_pix - lcd_hs_t; lcd_hs_t = lcd_pix; if (lcd_vs === 1'b0) lcd_vs_cnt = lcd_vs_cnt + 1;
+      if (lcd_hs_lines > 0 && lcd_hs_period != 375) lcd_hs_bad = lcd_hs_bad + 1;
+      lcd_hs_low = 1; lcd_hs_lines = lcd_hs_lines + 1;            // lines are judged from the first fall on
+    end
+    if (lcd_hs_q === 1'b0 && lcd_hs === 1'b1 && lcd_hs_lines > 0) begin
+      lcd_hs_len = lcd_hs_low; lcd_hs_low = 0; if (lcd_hs_len != 4) lcd_hs_bad = lcd_hs_bad + 1;
+    end
+    if (lcd_vs_q === 1'b1 && lcd_vs === 1'b0) lcd_vs_cnt = 0;      // vsync falls: count the lines it stays low
+    if (lcd_vs_q === 1'b0 && lcd_vs === 1'b1) lcd_vs_len = lcd_vs_cnt;
+    if (lcd_de === 1'b1) lcd_de_run = lcd_de_run + 1;
+    if (lcd_de_q === 1'b1 && lcd_de === 1'b0) begin
+      if (lcd_de_run != 320) lcd_de_bad = lcd_de_bad + 1; else lcd_de_lines = lcd_de_lines + 1;
+      lcd_de_run = 0;
+    end
+    lcd_hs_q = lcd_hs; lcd_de_q = lcd_de; lcd_vs_q = lcd_vs;
   end
+  // Five overlay colours (codes 3 .. 7 = palette_0 .. 4) in 20 pixels of picture row 100, set early so that the first
+  // frame shows them: colour bit k is 1 in colour j when bit j of k + 1 is set, so every one of the 16 colour bits has
+  // its own non-zero pattern over the five colours and the black around them, and any two swapped pads differ on screen.
+  integer lc_j, lc_k;
+  reg [15:0] lc_colour;
+  task lcd_colours; begin
+    for (lc_j = 0; lc_j < 5; lc_j = lc_j + 1) begin
+      for (lc_k = 0; lc_k < 16; lc_k = lc_k + 1) lc_colour[lc_k] = ((lc_k + 1) >> lc_j) & 1;
+      wr(`R_PALETTE_0 + lc_j, lc_colour);
+    end
+    wr(`R_OVERLAY_PTR, 16'd8000);                    // word 8000 = pixel 32000 = row 100, column 0
+    for (lc_j = 0; lc_j < 5; lc_j = lc_j + 1) wr(`R_OVERLAY_DATA, {4{lc_j[3:0] + 4'd3}});
+  end endtask
+  // Judged right after the span swap row on the RTL: the picture of the first frame is complete there
+  task lcd_rows; begin
+    $display("INFO LCD pads: frame colour run %0d, hsync low %0d clocks every %0d (%0d off), %0d lines of 320 (%0d off), vsync low %0d lines, colour bits seen 1 %b 0 %b, off the core colour %0d",
+             lcd_run_max, lcd_hs_len, lcd_hs_period, lcd_hs_bad, lcd_de_lines, lcd_de_bad, lcd_vs_len, lcd_seen1, lcd_seen0,
+             lcd_core_bad);
+    chk(lcd_run_max == 302, "LCD pads: no run of the frame colour 4A69 in the board pad order");
+    chk(lcd_hs_lines > 0 && lcd_hs_bad == 0 && lcd_hs_len == 4 && lcd_hs_period == 375,
+        "LCD hsync pad: not 4 pixel clocks low every 375");
+    chk(lcd_de_bad == 0 && lcd_de_lines >= 200, "LCD data enable pad: a line does not carry 320 pixels");
+    chk(lcd_vs_len == 4, "LCD vsync pad: not low for 4 lines");
+    chk(&lcd_seen1 && &lcd_seen0, "LCD pads: a colour bit pad is stuck, not seen at 0 and at 1");
+`ifndef NETLIST
+    chk(lcd_core_bad == 0, "LCD pads: the pad colour is not the core colour on every pixel");
 `endif
+  end endtask
+`endif
+
+  // ---- Pad rows. Every pad order below is typed here from the board wiring (docs/09 pin names), not read from the design.
+  // DAC: code bit k leaves on pad dac_d<n>, k = 0 .. 13 -> n = 0 1 7 13 6 10 5 12 4 9 3 8 2 11
+  function [13:0] dac_pads_of(input [13:0] code); begin
+    dac_pads_of = 14'h0;
+    dac_pads_of[0] = code[0];  dac_pads_of[1] = code[1];  dac_pads_of[7] = code[2];  dac_pads_of[13] = code[3];
+    dac_pads_of[6] = code[4];  dac_pads_of[10] = code[5]; dac_pads_of[5] = code[6];  dac_pads_of[12] = code[7];
+    dac_pads_of[4] = code[8];  dac_pads_of[9] = code[9];  dac_pads_of[3] = code[10]; dac_pads_of[8] = code[11];
+    dac_pads_of[2] = code[12]; dac_pads_of[11] = code[13];
+  end endfunction
+  // Four constant codes (gain 0: code = 8192 + offset, whatever the table holds): bit k is set in code j when bit j of
+  // k + 1 is set, so every code bit has its own pattern over the four codes and any two swapped pads differ in one.
+  integer d_j, d_k, dac_bad;
+  reg [13:0] d_code;
+  task dac_rows; begin
+    wr(`R_CMD_GEN_RESTART, 16'h0001);
+    for (d_k = 0; d_k < 1024; d_k = d_k + 1) wr(`R_GEN_DATA, 16'h0000);   // the table must be complete before the DAC leaves mid code
+    wr(`R_GEN_GAIN, 16'h0000); wr(`R_GEN_ON, 16'h0001); dac_bad = 0;
+    for (d_j = 0; d_j < 4; d_j = d_j + 1) begin
+      d_code = 14'h0; for (d_k = 0; d_k < 14; d_k = d_k + 1) d_code[d_k] = ((d_k + 1) >> d_j) & 1;
+      wr(`R_GEN_OFFSET, {2'b00, d_code ^ 14'h2000}); wr(`R_CMD_GEN_APPLY, 16'h0001); #3000;
+      if (dac_pad !== dac_pads_of(d_code)) begin dac_bad = dac_bad + 1; $display("INFO DAC code %h: pads %b", d_code, dac_pad); end
+    end
+    chk(dac_bad == 0, "DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order");
+  end endtask
+
+  // Board pads (BOARD_PINS of pads.py are not read): counters of the pads that switch
+  integer n16 = 0, n18 = 0, n20 = 0, n35 = 0, c16, c18, c20, c35, b_bad;
+  always @(out16) n16 = n16 + 1;
+  always @(out18) n18 = n18 + 1;
+  always @(out20) n20 = n20 + 1;
+  always @(out35) n35 = n35 + 1;
+  // fe row: coupling [1:0] (the pin is bit 0), atten [2], bw_limit [3], gain [6:4]. The 12 pads, in this order (bit i of a
+  // 12-bit vector): CH1 coupling out45, attenuator out40, bandwidth limit out43, gain bit 0..2 out42 out41 out44; CH2
+  // coupling out31, attenuator out32, bandwidth limit out33, gain bit 0..2 out37 out36 out34. Four patterns: pad i has
+  // the signature FE_SIG[i] = i + 1 (4 bits, never 0, all different) and carries bit j of it in pattern j, so a pad that
+  // is swapped with another one, stuck low or stuck high is wrong in at least one pattern.
+  localparam [47:0] FE_SIG = {4'd12, 4'd11, 4'd10, 4'd9, 4'd8, 4'd7, 4'd6, 4'd5, 4'd4, 4'd3, 4'd2, 4'd1};
+  integer fe_i;
+  reg [11:0] fe_want, fe_got;
+  task fe_pads(input integer j); begin
+    for (fe_i = 0; fe_i < 12; fe_i = fe_i + 1) fe_want[fe_i] = FE_SIG[4 * fe_i + j];
+    wr(`R_FE_CH1, {9'h0, fe_want[5:1], 1'b0, fe_want[0]});
+    wr(`R_FE_CH2, {9'h0, fe_want[11:7], 1'b0, fe_want[6]}); #500;
+    fe_got = {out34, out36, out37, out33, out32, out31, out44, out41, out42, out43, out40, out45};
+    if (fe_got !== fe_want) begin
+      b_bad = b_bad + 1; $display("INFO FE pattern %0d: pads %b, want %b", j, fe_got, fe_want);
+    end
+  end endtask
+  task ch_pads(input [1:0] en, input [1:0] want); begin   // out38 = not CH2 on, out39 = not CH1 on
+    wr(`R_CH_ENABLE, {14'h0, en}); #500; if ({out38, out39} !== want) b_bad = b_bad + 1;
+  end endtask
+  // PWM pads {out20 backlight, out47 offset CH2, out28 band word, out29 band ref, out30 gen_off}; gen_off is 1 while
+  // gen_output is 0 (generator disconnected)
+  integer pwm_k, pwm_i;
+  reg [4:0] pwm_bad, pwm_want, pwm_got;
+  task pwm_step(input integer k); begin
+    wr(`R_BACKLIGHT, k == 1 ? 16'hFFFF : 16'h0000); wr(`R_OFFSET_CH2, k == 2 ? 16'hFFFF : 16'h0000);
+    wr(`R_GEN_BAND_WORD, k == 3 ? 16'hFFFF : 16'h0000); wr(`R_GEN_BAND_REF, k == 4 ? 16'hFFFF : 16'h0000);
+    wr(`R_GEN_OUTPUT, k == 5 ? 16'h0001 : 16'h0000); #130000;
+    pwm_want = 5'b00001;
+    if (k >= 1 && k <= 4) pwm_want[5 - k] = 1'b1; else if (k == 5) pwm_want[0] = 1'b0;
+    pwm_got = {out20, out47, out28, out29, out30};
+    for (pwm_i = 0; pwm_i < 5; pwm_i = pwm_i + 1) if (pwm_got[pwm_i] !== pwm_want[pwm_i]) pwm_bad[pwm_i] = 1'b1;
+    if (pwm_got !== pwm_want) $display("INFO PWM step %0d: pads %b, want %b", k, pwm_got, pwm_want);
+  end endtask
+  task board_rows; reg bl_bad, ofs_bad, band_bad, off_bad, aux_bad, bz_bad, tg_bad; begin
+    b_bad = 0; fe_pads(0); fe_pads(1); fe_pads(2); fe_pads(3); wr(`R_FE_CH1, 16'h0000); wr(`R_FE_CH2, 16'h0000);
+    chk(b_bad == 0, "FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row");
+    b_bad = 0; ch_pads(2'b01, 2'b10); ch_pads(2'b10, 2'b01); ch_pads(2'b11, 2'b00); ch_pads(2'b00, 2'b11);
+    chk(b_bad == 0, "out38 / out39 do not follow ch_enable (out38 = not CH2, out39 = not CH1)");
+    // PWM pads at their ends (the period of each is under 130 us), one register per step: step 1 .. 4 sets backlight,
+    // CH2 offset, band word, band ref to FFFF with the others 0, step 5 sets gen_output (out30 = not gen_output); step 0
+    // has all registers 0. Only the pad of the set register may differ from the step 0 level.
+    pwm_bad = 5'b0; for (pwm_k = 0; pwm_k < 6; pwm_k = pwm_k + 1) pwm_step(pwm_k);
+    wr(`R_GEN_OUTPUT, 16'h0000); wr(`R_GEN_BAND_REF, 16'hFFFF);
+    bl_bad = pwm_bad[4]; ofs_bad = pwm_bad[3]; band_bad = |pwm_bad[2:1]; off_bad = pwm_bad[0];
+    // running pads: backlight 500 of 1001, aux power, buzzer on for 700 us
+    c16 = n16; c18 = n18; c20 = n20; c35 = n35;
+    wr(`R_BACKLIGHT, 16'd500); wr(`R_DMM_AUX, 16'h0001); wr(`R_BUZZER, 16'h0001); #700000;
+    bl_bad = bl_bad | (n20 - c20 < 10); aux_bad = (n18 - c18 < 10) | (out19 !== 1'b0);
+    bz_bad = n16 - c16 < 2; tg_bad = n35 - c35 < 1;
+    // all off: no pad moves for 260 us (half a tone period) and all rest low; aux pattern bit on out19
+    wr(`R_BACKLIGHT, 16'h0000); wr(`R_DMM_AUX, 16'h0002); wr(`R_BUZZER, 16'h0000); #5000;
+    c16 = n16; c18 = n18; c20 = n20; #260000;
+    bl_bad = bl_bad | (n20 != c20) | (out20 !== 1'b0);
+    aux_bad = aux_bad | (n18 != c18) | (out18 !== 1'b0) | (out19 !== 1'b1);
+    bz_bad = bz_bad | (n16 != c16) | (out16 !== 1'b0);
+    wr(`R_DMM_AUX, 16'h0000);
+    chk(!bl_bad, "out20 backlight PWM: not high at FFFF, low at 0 or not switching at 500");
+    chk(!ofs_bad, "out47 offset PWM CH2: not high at FFFF or low at 0");
+    chk(!band_bad, "out28 / out29 band PWMs: pad order or levels (word FFFF/ref 0, then swapped)");
+    chk(!off_bad, "out30 gen_off: not low with gen_output 1 or high with 0");
+    chk(!aux_bad, "out18 / out19 aux switch: gated clock on out18, pattern bit on out19");
+    chk(!bz_bad, "out16 buzzer: no tone with buzzer 1 or a tone / high level with 0");
+    chk(!tg_bad, "out35 does not toggle");
+    // the ser2 pads have no frame source in this image (no register starts a frame): all three rest high
+    chk(out0 === 1'b1 && out2 === 1'b1 && out26 === 1'b1, "out0 / out2 / out26 (ser2 clk, data, latch) not idle high");
+  end endtask
+  // the bus pads are released when no read cycle is on: after one, and for a read strobe with NE0 high at the image ID
+  // and at a register answered by the core
+  task bus_release_rows; begin
+    chk(bus === 16'hzzzz, "bus pads still driven after a read cycle");
+    addr = `R_IMAGE_ID; ncs = 1; noe = 0; #50; chk(bus === 16'hzzzz, "bus pads driven by a read strobe with NE0 high"); noe = 1; #20;
+    addr = `R_STATUS; ncs = 1; noe = 0; #50; chk(bus === 16'hzzzz, "bus pads driven by a status read strobe with NE0 high"); noe = 1; #20;
+  end endtask
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
-    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
+    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after the reset release");   // low ~1000 pixel clocks (154 us), then high
     #440000;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
-    chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
+    n_p0 = n_pclk; n_a0 = n_adc; n_b0 = n_adc1; #10000;     // 10 us: 64.9 pixel clocks at 6.4935 MHz, 1250 at 125 MHz
+    chk(n_pclk - n_p0 >= 64 && n_pclk - n_p0 <= 66 && n_adc - n_a0 >= 1248 && n_adc - n_a0 <= 1252 &&
+        n_adc1 - n_b0 >= 1248 && n_adc1 - n_b0 <= 1252, "clocks: lcd_pclk / adc_clk0 / adc_clk1 not at their frequency");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
     rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "0xBE image ID"); $display("INFO 0xBE = %h", q);
+    bus_release_rows;
     // boot reads the fw checks before it trusts an image
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "0x04 map_rev = regmap_v3.MAP_REV");
 `ifdef UT
@@ -471,6 +685,7 @@ module tb;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
     wr(`R_GEN_ON, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
+    dac_rows; board_rows;
     // sleep 0xB9 (settings row, gates in pads.py): 0b011 holds adc_clk0 and dac_clk
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
     // trigger holds through the 0xB9 writes; a write of 0 restores both pad clocks at the
@@ -492,7 +707,7 @@ module tb;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (rows cap_phase / cmd_cap_phase): cap_phase = absolute value,
-    // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
+    // pulses = |new - old| position; the pace of the steps: tb_phase.vh
     phase_move(16'h0005);
 `ifndef NETLIST
     chk(n_step == 5 && ps_net == 5, "psstep pulses != cap_phase = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
@@ -519,7 +734,7 @@ module tb;
 `endif
     wr(`R_CAP_PHASE, 16'h0000); wr(`R_CMD_CAP_PHASE, 16'h0001); wr(`R_OFFSET_CH1, 16'h0000); phase_rest;
 `ifndef NETLIST
-    chk(n_step == 544 && ps_net == 0, "0x000: +16 -> 0 = 16 down");
+    chk(n_step == 544 && ps_net == 0 && pos1 == 0, "0x000: +16 -> 0 = 16 down, back at 0 on output 1");
 `endif
     chk(out46 === 1'b0, "write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)");
     $display("INFO psstep pulses total = %0d", n_step);
@@ -610,8 +825,9 @@ module tb;
     rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
 `else
+    lcd_colours;
 `ifdef SIGNAL_PATH
-    adc_rows; deep_rows;
+    adc_rows; trig_rows; deep_rows;
 `endif
 `ifndef NETLIST
     rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0x90 absent, reads 0");
@@ -622,10 +838,7 @@ module tb;
     // product image: page 1 (0x91-0x9F) is absent and reads 0; 0x49 / 0xBE answer without them
     rd(`R_UT_CLK_PLL0REF, q); chk(q === 16'h0000, "product: 0x92 page 1 absent, reads 0");
     rd(`R_UT_BRAM_STATUS, q); chk(q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");
-    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "product: 0x49 = 1 without the bank");
-    rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "product: 0xBE image ID without the bank");
 `endif
-    rd(8'h90, q); chk(q === 16'h0000, "full: 0x90 reads 0");
     // interface v3 status / events from the blocks (docs/46 §3; top.py wiring): span_ptr 0 + one span_data word + the
     // swap strobe -> status [6] span_pending until the next LCD frame start (polled, <= one frame), then events [2]
     // span_swap (W1C); overlay_ptr 19200 (past its stream) -> events [4] stream_overrun
@@ -640,34 +853,21 @@ module tb;
     wr(`R_OVERLAY_PTR, 16'd19200); #200;
     rd(`R_EVENTS, q); chk(q[4] === 1'b1, "events [4] stream_overrun after overlay_ptr 19200");
     wr(`R_EVENTS, 16'hFFFF);
-`ifdef TEST
+    lcd_rows;
     // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
     // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
-    wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
-    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "test: shot_ready 0 right after the shot_strobe (capture open)");
+    wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
+    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "shot_ready 0 right after the shot_strobe (capture open)");
     k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end
     $display("INFO shot ready after %0d x 10 us", k);
-    chk(q === 16'h0001, "test: shot_ready within one LCD frame");
+    chk(q === 16'h0001, "shot_ready within one LCD frame");
     rd(`R_SHOT_FIFO, q); rd(`R_SHOT_FIFO, q);   // the pixel values = v3stim ui_shot (UISHOT); here: two pops, then no underrun
-    rd(`R_EVENTS, q); chk(q[3] === 1'b0, "test: no FIFO underrun on the shot reads");
-    wr(`R_SHOT_ENABLE, 16'h0000);
-`else
-    // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
-    // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
-    wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
-    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "product: shot path answers: shot_ready 0 right after the shot_strobe (capture open)");
-    k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end
-    $display("INFO product shot ready after %0d x 10 us", k);
-    chk(q === 16'h0001, "product: shot path answers: shot_ready within one LCD frame");
-    rd(`R_SHOT_FIFO, q); rd(`R_SHOT_FIFO, q);   // the pixel values = v3stim ui_shot (UISHOT); here: two pops, then no underrun
-    rd(`R_EVENTS, q); chk(q[3] === 1'b0, "product: shot path answers: no FIFO underrun on the shot reads");
-    wr(`R_SHOT_ENABLE, 16'h0000);
+    rd(`R_EVENTS, q); chk(q[3] === 1'b0, "no FIFO underrun on the shot reads");
 `endif
 `endif
-`endif
-    while (lcd_18 !== 1'b1 && $realtime < 400000) #1000;
-    $display("INFO lcd_18 on at %0t (power-up preset)", t_on);
-    chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
+    while (lcd_18 !== 1'b1 && $realtime < t_release + 250000) #1000;
+    $display("INFO lcd_18 on at %0t, reset release at %0t", t_on, t_release);
+    chk(lcd_18 === 1'b1 && t_on - t_release > 150000 && t_on - t_release < 160000, "lcd_18 on 1000 px after the reset release");
 `ifndef NETLIST
     // Reload trigger under data bus transients: each slot after the other one, early and late in the write
     wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;     // select slot B
@@ -709,18 +909,14 @@ module tb;
     wr(`R_IMAGE_ID, 16'h0000);
     // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
     rd(`R_PLL_LOCK_LOST, q);
-`ifdef UT
-    chk(q === 16'h0001, "0x4A reads 1 before the forced lock loss after a start by the timeout");
-`else
     chk(q === 16'h0000, "0x4A reads 0 before the forced lock loss");
-`endif
-    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    force dut.u_clocks.pll3_lock = 1'b0; #500;                 // 0x4A samples the locks at 10 MHz
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
     rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A reads 1 after PLL3 lost its lock");
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
     wr(`R_IMAGE_ID, 16'h0000);
-    release dut.u_clocks.pll3_lock; #200;
+    release dut.u_clocks.pll3_lock; #500;
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
     rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A stays 1 after the PLL3 lock is back");
     // PLL3 loses its lock while the core clock stands still: 0x49 does not wait for a clock edge of the core
@@ -744,6 +940,9 @@ module tb;
     chk(reload_n == reload_k + 2 && reload_at === `RELOAD_ADDR_A, "reload to slot A with all PLL clocks stopped");
     wr(`R_IMAGE_ID, 16'h0000); #100;
     chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");
+`endif
+`ifdef NETLIST
+    lcd_rows;                                        // the netlist has no span swap row: judged at the end
 `endif
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end

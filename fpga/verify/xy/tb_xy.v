@@ -146,6 +146,10 @@ module tb_xy;
     info[47:32] = 100; info[64:48] = 3000;
     setp(0, 16'h400, 60, 0, 16'h400, 0); model(100, 3000, 32768, 16384, 1); pass("C1");
     setp(0, 16'h400, 0, 0, 16'h400, -60); model(100, 3000, 32768, 16384, 1); pass("C2");
+    // C3 / C4: far off-range dots (large offset x full scale: product beyond the 20 bits after the shift) are
+    // clipped, never wrapped back into the box: s = -1 .. 1 of the pushed channel would land on 2^20 + y
+    setp(16384, 16'hFFFF, 0, 0, 16'h400, 0); model(100, 3000, 32768, 16384, 1); pass("C3");
+    setp(0, 16'h400, 0, 16384, 16'hFFFF, 0); model(100, 3000, 32768, 16384, 1); pass("C4");
     // D: SINGLE / PEAK record, one channel off, empty record -> empty plane (the dots of C2 cleared)
     info[66:65] = 1; model(0, 0, 0, 1, 0); pass("D-SINGLE");
     setp(1, 16'h500, 5, -1, 16'h380, 3); info[66:65] = 0; model(100, 3000, 32768, 16384, 1); pass("D0");

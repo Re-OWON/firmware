@@ -1,17 +1,16 @@
 //! The MCU's own model of the FPGA composite picture (no progress bar), used by FRAME? and the SHOT? compare;
-//! the screenshot BMP itself comes from the FPGA read-back through 0x60-0x65 (5aa773521). Rules = fpga/hds307s/compose.py (graticule stage 0, layers stage 4 `picture`) and
+//! the screenshot BMP itself comes from the FPGA read-back through 0x60-0x64 (5aa773521). Rules = fpga/hds307s/compose.py (graticule stage 0, layers stage 4 `picture`) and
 //! docs/39-compose rows 'layers under the key', 'graticule', 'live spans':
 //!
 //! overlay code != key -> its palette colour; key -> XY dot > CH1 span (palette 2, 0xC2) > CH2 span (palette 3, 0xC3;
 //! the FFT view is drawn in CH2) > REF > graticule > black.
 //!
 //! Graticule: frame cols 10/311 x rows 19..220 and rows 19/220 x cols 10..311 (0x4A69), 2-pixel frame ticks inside
-//! at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols 35..285, rows 44..194); dots mode (grid_solid
-//! = 0) = palette 13 (0xCD) where a grid line meets a tick; solid mode = 0x2124 lines; centre axes 3 px wide
-//! (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority: frame (+ frame ticks) > axis tick / dot >
-//! solid line.
+//! at 5-pixel pitch (cols 15..305, rows 24..214); grid lines every 25 (cols 35..285, rows 44..194), drawn as
+//! dots in palette 13 (0xCD) where a grid line meets a tick; centre axes 3 px wide
+//! (cols 159..161 / rows 118..120) with tick dots in palette 13. Priority: frame (+ frame ticks) > axis tick / dot.
 //!
-//! REF (8.x-REF): slot words as uploaded (crate::refwave), one colour for all slots (palette 12 = 0xB9F7, compose.py
+//! REF (8.x-REF): record words of the slots (crate::refwave; the upload converts them to the layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose.py
 //! REF_COLOUR), every column 0..299 (an empty word never hits), hit rule refwave::word_hit.
 //! Not drawn here: the XY plane (fw sets XY_ON, crate::window::Render::write); the FPGA composes it under the overlay and its
 //! screenshot read-back captures it (fpga/hds307s/compose.py:3-4,447), so a host re-render lacks it (TODO_later).
@@ -22,7 +21,6 @@ use crate::spans::{Span, SPAN_COLS};
 use crate::glass::{code_rgb565, STOCK_PALETTE, WIDTH};
 
 pub const FRAME_COLOUR: u16 = 0x4A69;
-pub const GRID_COLOUR: u16 = 0x2124;
 pub const BLACK: u16 = 0x0000;
 
 const GRID_COL0: usize = 10; // grid / tick phase origin = the frame's top-left corner
@@ -43,8 +41,8 @@ fn within(v: usize, b: (usize, usize)) -> bool {
     b.0 <= v && v <= b.1
 }
 
-/// The graticule colour at screen pixel (x, y), None = no graticule there. `solid` = grid_solid (row 0x7C).
-pub fn graticule(x: usize, y: usize, solid: bool) -> Option<u16> {
+/// The graticule colour at screen pixel (x, y), None = no graticule there.
+pub fn graticule(x: usize, y: usize) -> Option<u16> {
     let on_x5 = x >= GRID_COL0 && (x - GRID_COL0) % 5 == 0;
     let on_y5 = y >= GRID_ROW0 && (y - GRID_ROW0) % 5 == 0;
     let on_x25 = x >= GRID_COL0 && (x - GRID_COL0) % 25 == 0;
@@ -63,10 +61,8 @@ pub fn graticule(x: usize, y: usize, solid: bool) -> Option<u16> {
     let grid_dot = v_line && y_tick || h_line && x_tick;
     if on_frame || frame_tick {
         Some(FRAME_COLOUR)
-    } else if axis_tick || !solid && grid_dot {
+    } else if axis_tick || grid_dot {
         Some(STOCK_PALETTE[13])
-    } else if solid && (v_line || h_line) {
-        Some(GRID_COLOUR)
     } else {
         None
     }
@@ -84,8 +80,6 @@ pub struct Layers<'a> {
     /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10 (compose.py
     /// stage 4: hit3[2]); None = not given (nothing drawn).
     pub lane2: Option<&'a [Span; SPAN_COLS]>,
-    /// grid_solid, row 0x7C (solid grid lines); the fw never sets it (dots).
-    pub grid_solid: bool,
 }
 
 /// No REF slot shown.
@@ -113,7 +107,7 @@ impl Layers<'_> {
                 return REF_COLOUR;
             }
         }
-        graticule(x, y, self.grid_solid).unwrap_or(BLACK)
+        graticule(x, y).unwrap_or(BLACK)
     }
 
     /// The screenshot colour of pixel (x, y) with overlay code `code`.
@@ -140,7 +134,7 @@ mod tests {
 
     #[test]
     fn frame_ticks_dots_axes() {
-        let g = |x, y| graticule(x, y, false);
+        let g = graticule;
         assert_eq!(g(10, 19), Some(FRAME_COLOUR)); // corner
         assert_eq!(g(311, 220), Some(FRAME_COLOUR));
         assert_eq!(g(9, 100), None); // outside
@@ -152,7 +146,7 @@ mod tests {
         assert_eq!(g(309, 24), Some(FRAME_COLOUR)); // right frame tick
         assert_eq!(g(35, 44), Some(STOCK_PALETTE[13])); // grid crossing = dot
         assert_eq!(g(35, 49), Some(STOCK_PALETTE[13])); // v line x y tick
-        assert_eq!(g(35, 46), None); // dots mode: no line between ticks
+        assert_eq!(g(35, 46), None); // no line between ticks
         assert_eq!(g(40, 119), Some(STOCK_PALETTE[13])); // centre axis tick
         assert_eq!(g(40, 118), Some(STOCK_PALETTE[13]));
         assert_eq!(g(40, 121), None);
@@ -161,22 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn solid_lines() {
-        assert_eq!(graticule(35, 46, true), Some(GRID_COLOUR));
-        assert_eq!(graticule(36, 44, true), Some(GRID_COLOUR));
-        assert_eq!(graticule(35, 44, true), Some(GRID_COLOUR)); // crossing: no dot in solid mode
-        assert_eq!(graticule(40, 119, true), Some(STOCK_PALETTE[13])); // axis ticks stay dots
-        assert_eq!(graticule(308, 44, true), Some(GRID_COLOUR)); // h line up to the frame tick
-        assert_eq!(graticule(310, 44, true), Some(FRAME_COLOUR)); // frame tick over the line
-        assert_eq!(graticule(35, 220, true), Some(FRAME_COLOUR));
-    }
-
-    #[test]
     fn layer_order() {
         let mut s = none();
         s[0][24] = Span { top: 0, bottom: 0 }; // x 35, y 119
         s[1][24] = Span { top: 5, bottom: -5 };
-        let l = Layers { spans: &s, refs: NO_REFS, grid_solid: false, lane2: None };
+        let l = Layers { spans: &s, refs: NO_REFS, lane2: None };
         assert_eq!(l.under(35, 119), STOCK_PALETTE[2]); // CH1 over CH2 + axis tick
         assert_eq!(l.under(35, 114), STOCK_PALETTE[3]); // CH2 over the grid dot
         assert_eq!(l.under(35, 115), STOCK_PALETTE[3]);
@@ -190,7 +173,7 @@ mod tests {
     fn plot_bounds() {
         let mut s = none();
         s[0] = [Span { top: 127, bottom: -128 }; SPAN_COLS];
-        let l = Layers { spans: &s, refs: NO_REFS, grid_solid: false, lane2: None };
+        let l = Layers { spans: &s, refs: NO_REFS, lane2: None };
         assert_eq!(l.under(11, 19), STOCK_PALETTE[2]); // plot rows 19..219 (row 19 = y 100)
         assert_eq!(l.under(310, 219), STOCK_PALETTE[2]);
         assert_eq!(l.under(10, 100), FRAME_COLOUR); // col 10 = frame, not plot
@@ -224,26 +207,26 @@ mod tests {
         r[24] = refwave::word(Span { top: 2, bottom: -2 }); // under CH1 at y 0, over the axis tick rows
         r[0] = refwave::word(Span { top: 99, bottom: -100 });
         r[299] = refwave::word(Span { top: 99, bottom: -100 });
-        let l = Layers { spans: &s, refs: [None, Some(&r), None, None], grid_solid: false, lane2: None };
+        let l = Layers { spans: &s, refs: [None, Some(&r), None, None], lane2: None };
         assert_eq!(l.under(35, 119), STOCK_PALETTE[2], "CH1 over REF");
         assert_eq!(l.under(35, 118), REF_COLOUR, "REF over the axis tick");
-        assert_eq!(graticule(35, 118, false), Some(STOCK_PALETTE[13]));
+        assert_eq!(graticule(35, 118), Some(STOCK_PALETTE[13]));
         assert_eq!(l.under(35, 121), REF_COLOUR);
         assert_eq!(l.under(35, 122), BLACK);
         let mut s2 = none();
         s2[1][24] = Span { top: 1, bottom: 1 };
-        let l2 = Layers { spans: &s2, refs: [None, Some(&r), None, None], grid_solid: false, lane2: None };
+        let l2 = Layers { spans: &s2, refs: [None, Some(&r), None, None], lane2: None };
         assert_eq!(l2.under(35, 118), STOCK_PALETTE[3], "CH2 over REF");
         assert_eq!(l.under(11, 20), REF_COLOUR, "column 0, y 99");
         assert_eq!(l.under(310, 219), REF_COLOUR, "column 299, y -100");
         assert_eq!(l.under(11, 19), FRAME_COLOUR, "row 19 = y 100: not in the word");
-        let hidden = Layers { spans: &s, refs: NO_REFS, grid_solid: false, lane2: None };
+        let hidden = Layers { spans: &s, refs: NO_REFS, lane2: None };
         assert_eq!(hidden.under(35, 118), STOCK_PALETTE[13]);
         let empty = [refwave::EMPTY_WORD; refwave::COLS];
         let zero = [0u16; refwave::COLS];
         let n = none();
-        let blank = Layers { spans: &n, refs: [Some(&empty), Some(&zero), None, None], grid_solid: false, lane2: None };
-        let plain = Layers { spans: &n, refs: NO_REFS, grid_solid: false, lane2: None };
+        let blank = Layers { spans: &n, refs: [Some(&empty), Some(&zero), None, None], lane2: None };
+        let plain = Layers { spans: &n, refs: NO_REFS, lane2: None };
         for x in [11, 12, 160, 309, 310] {
             for y in 20..=219 {
                 assert_eq!(blank.under(x, y), plain.under(x, y), "x {x} y {y}");
@@ -269,8 +252,8 @@ mod tests {
         port.frame();
         let shown = port.front_spans();
         assert_eq!(shown, mirror, "the upload mirror = the shown spans");
-        let uploaded = Layers { spans: &shown, refs: NO_REFS, grid_solid: false, lane2: None };
-        let direct = Layers { spans: &own, refs: NO_REFS, grid_solid: false, lane2: None };
+        let uploaded = Layers { spans: &shown, refs: NO_REFS, lane2: None };
+        let direct = Layers { spans: &own, refs: NO_REFS, lane2: None };
         for y in 0..240 {
             for x in 0..WIDTH {
                 assert_eq!(uploaded.under(x, y), direct.under(x, y), "x {x} y {y}");

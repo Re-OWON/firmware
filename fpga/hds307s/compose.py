@@ -1,11 +1,11 @@
 # LCD compositor (spec docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4 bits per pixel; code 0
-# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 4..7),
+# is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 3..6),
 # graticule (0x7C), black.
 #
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
 #   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer memories and the palette
 #   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour index, pins
-#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x65)
+#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x64)
 # Settings: the compose record (regmap_v3 NATIVE), sent to the lcd clock once per frame in vertical blank.
 # Verification: fpga/verify/compose/.
 from amaranth.hdl import *
@@ -19,8 +19,8 @@ from .cdc import handover_words
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
 LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
-REF_EMPTY = 0x00FF                               # REF word {top 0, bottom 255} (unsigned compare): never hits
-REF_LANE0, REF_SLOTS = 4, 4                     # span_ptr lanes 4..7: REF slots 0..3 (one buffer each); lane 3 is absent
+REF_LANE0, REF_SLOTS = LIVE_LANES, 4            # span_ptr lanes 3..6: REF slots 0..3 (one buffer each)
+LANES = REF_LANE0 + REF_SLOTS                   # span_ptr lane 7 does not exist: a pointer to it is an overrun
 
 # LCD scan (HYPOTHESIS H-s7-cp-lcd, the stock LCD: 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
 # evidence: unit 0824: 65.53 swaps/s vs 65.59 Hz computed from 6.4935 MHz / (375 x 264); hsync details stay HYPOTHESIS
@@ -40,7 +40,6 @@ CENTRE_COL, CENTRE_ROW = 160, 119                # row 119 = trace y 0, +y up
 # trace columns (stock simulation: trace on cols 11..310, inside the frame 10/311): plot column c = screen column 11 + c
 PLOT_COL0, PLOT_COLS = 11, 300
 PLOT_ROWS = (19, 219)
-REF_ROW_BIAS = CENTRE_ROW + 128                  # REF byte b = trace y b - 128: compare b with REF_ROW_BIAS - row
 # progress bar (stock RTL disp_pixel.v geometry; colours OWN, table below)
 BAR_COLS, BAR_ROWS = (106, 210), (111, 127)
 BAR_AREA_COLS, BAR_AREA_ROWS = (108, 208), (112, 125)
@@ -56,7 +55,7 @@ KEY = 0
 PALETTE = 3
 CH1, CH2, LANE2 = PALETTE + 2, PALETTE + 3, PALETTE + 10     # trace colours: palette_2, palette_3, palette_10
 GRID_DOT = PALETTE + 13                                      # palette_13
-XY_DOT, REF, FRAME, GRID_LINE, BAR_FILL, BAR_AREA, BAR_EDGE = range(17, 24)
+XY_DOT, REF, FRAME, BAR_FILL, BAR_AREA, BAR_EDGE = range(17, 23)
 # initial RGB565 of the colour table; the palette rows are 0 until the MCU writes them
 COLOURS = {
     KEY: 0x0000,
@@ -65,7 +64,6 @@ COLOURS = {
     XY_DOT: 0xA3DF,                              # as stock (disp_pix_comp)
     REF: 0xB9F7,                                 # stock simulation (hardwired)
     FRAME: 0x4A69,                               # stock simulation (not a palette value)
-    GRID_LINE: 0x2124,                           # stock simulation (not a palette value)
     BAR_FILL: 0x42F0,
     BAR_AREA: 0x0001,
     BAR_EDGE: 0x1904,
@@ -73,8 +71,8 @@ COLOURS = {
 PALETTE_ROW = regmap_v3.ADDR["palette_0"]
 assert PALETTE_ROW % 16 == 0 and regmap_v3.ADDR["palette_13"] == PALETTE_ROW + 13
 
-# settings sent to the lcd clock, one word each
-LCD_SETTINGS = ["grid_solid", "ref_show", "progress"]
+# settings sent to the lcd clock: one 12-bit word
+LCD_SETTINGS = data.StructLayout({"ref_show": 4, "progress": 8})
 PROGRESS_FIELDS = data.StructLayout({"show": 1, "percent": 7})      # progress row: bar on, fill percent (0..100)
 
 
@@ -82,19 +80,16 @@ def within(x, bounds):
     return (x >= bounds[0]) & (x <= bounds[1])
 
 
-# settings record of the compose block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the compose block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class ComposeSettings(data.Struct):
     ref_show: 4
-    grid_solid: 1
     progress: 8
-    shot_start: 32
-    shot_enable: 16
+    shot_start: 17
 
 
-# status record of the compose block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the compose block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class ComposeStatus(data.Struct):
     span_pending: 1
     shot_ready: 1
@@ -126,7 +121,7 @@ class Compose(wiring.Component):
             self.spans.append(mem)
         self.refs = []                                           # one per slot, word column = {top, bottom}, no swap
         for n in range(REF_SLOTS):
-            mem = block_ram(16, 512, [REF_EMPTY] * 512)       # power-up: empty words, a slot never written shows nothing
+            mem = block_ram(16, 512, [EMPTY_SPAN] * 512)       # power-up: empty words, a slot never written shows nothing
             m.submodules["ref%d" % n] = mem
             self.refs.append(mem)
         m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
@@ -145,8 +140,8 @@ class Compose(wiring.Component):
         frame_event = Signal()
         m.d.sync += frame_seen.eq(self.xy_plane.frame)
         m.d.comb += frame_event.eq(self.xy_plane.frame != frame_seen)
-        copy = handover_words(m, [getattr(self.settings, n) for n in LCD_SETTINGS], "lcd", start=frame_event)
-        settings = {n: copy[i][:len(getattr(self.settings, n))] for i, n in enumerate(LCD_SETTINGS)}
+        copy = handover_words(m, [Cat(self.settings.ref_show, self.settings.progress)], "lcd", start=frame_event)
+        settings = LCD_SETTINGS(copy[0][:LCD_SETTINGS.size])
 
         self._scan(m)
         picture = self._pixel(m, settings)
@@ -163,7 +158,7 @@ class Compose(wiring.Component):
         # palette (0xC0..0xCD): registered, then one colour table word
         colour_we = Signal()
         colour_index = Signal(5)
-        colour_rgb = Signal(16)
+        colour_rgb = Signal(16, reset_less=True)                 # stream data: read only under colour_we
         m.d.sync += [
             colour_we.eq(ws.valid & within(ws.addr, (PALETTE_ROW, PALETTE_ROW + 13))),
             colour_index.eq(ws.addr[:4] + PALETTE),
@@ -176,12 +171,10 @@ class Compose(wiring.Component):
         # address 0..19199 of the next word, then + 1 (19199 -> 0)
         ovl_w = write_port(self.overlay, "overlay_write")
         ovl_addr = Signal(range(PIXELS))
-        ovl_word = Signal(16)
+        ovl_word = Signal(16, reset_less=True)                   # stream data: read only while ovl_busy
         ovl_nibble = Signal(2)
         ovl_busy = Signal()
-        ovl_ptr_new = Signal()                                   # the clock after an overlay_ptr word
         m.d.comb += [ovl_w.en.eq(ovl_busy), ovl_w.addr.eq(ovl_addr), ovl_w.data.eq(ovl_word.word_select(ovl_nibble, 4))]
-        m.d.sync += ovl_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]))
         with m.If(ovl_busy):
             m.d.sync += [ovl_addr.eq(Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)), ovl_nibble.eq(ovl_nibble + 1)]
             with m.If(ovl_nibble == 3):
@@ -193,19 +186,16 @@ class Compose(wiring.Component):
 
         # trace upload (docs/46 rows 0x68, 0x69), live traces and references alike: span_ptr = {lane [11:9], column [8:0]};
         # each span_data word {top, bottom} goes to that lane at the column, then column + 1, column 299 -> column 0 of the
-        # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 4 -> 5 -> 6 -> 7 -> 4). A live lane is written in its back
-        # buffer (~front), a REF lane directly. Lane 3 does not exist: it drops its words and wraps to lane 0.
+        # next lane of its group (live 0 -> 1 -> 2 -> 0, REF 3 -> 4 -> 5 -> 6 -> 3). A live lane is written in its back
+        # buffer (~front), a REF lane directly. Lane 7 does not exist: it drops its words and wraps to lane 0.
         front_core = Signal()
         m.submodules += FFSynchronizer(self.front, front_core, o_domain="sync")
         span_lane = Signal(3)
         span_col = Signal(9)
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
-        span_ptr_new = Signal()                                  # the clock after a span_ptr word
         span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
-        m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"]))]
-        is_ref = span_lane[2]
-        next_lane = Cat(Mux(~is_ref & span_lane[1], 0, span_lane[:2] + 1)[:2], is_ref)
-        lane_absent = span_lane == LIVE_LANES
+        m.d.sync += span_col_last.eq(span_col == PLOT_COLS - 1)
+        next_lane = Mux(span_lane == LIVE_LANES - 1, 0, Mux(span_lane == LANES - 1, REF_LANE0, span_lane + 1))
         with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
             m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:12])]
         with m.Elif(span_word & span_col_last):
@@ -216,7 +206,7 @@ class Compose(wiring.Component):
         span_we_q = Signal()
         span_col_q = Signal(9)
         span_lane_q = Signal(3)
-        span_data_q = Signal(16)
+        span_data_q = Signal(16, reset_less=True)                # stream data: read only under span_we_q
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
             wp = write_port(mem, f"span{lane + 1}_write")
@@ -242,12 +232,14 @@ class Compose(wiring.Component):
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream; wraps by data words never set it. The
-        # range compares are registered one clock after the pointer register, their OR one clock later.
+        # compares look at the whole 16-bit pointer word (bits the pointer register does not keep count too), registered at
+        # the word, their OR one clock later.
         ovl_beyond = Signal()
         span_beyond = Signal()
         m.d.sync += [
-            ovl_beyond.eq(ovl_ptr_new & (ovl_addr > PIXELS - 1)),
-            span_beyond.eq(span_ptr_new & ((span_col > PLOT_COLS - 1) | lane_absent)),
+            ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
+            span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
+                           & ((ws.data[:9] >= PLOT_COLS) | (ws.data[9:12] >= LANES) | (ws.data[12:] != 0))),
             self.status.stream_overrun.eq(ovl_beyond | span_beyond),
         ]
 
@@ -290,7 +282,7 @@ class Compose(wiring.Component):
         with m.If(frame_start_d):
             m.d.lcd += frame_toggle.eq(~frame_toggle)
 
-    def _graticule(self, m, grid_solid):
+    def _graticule(self, m):
         """colour index of the graticule at the present position (KEY = nothing here)"""
         col, row = self.col, self.row
         # phase counters of the 25-pixel grid and the 5-pixel ticks (0 = on a line / tick)
@@ -321,10 +313,8 @@ class Compose(wiring.Component):
         index = Signal(5, name="graticule_index")
         with m.If(frame | frame_tick):
             m.d.comb += index.eq(FRAME)
-        with m.Elif(axis_dot | ~grid_solid & grid_dot):
+        with m.Elif(axis_dot | grid_dot):
             m.d.comb += index.eq(GRID_DOT)
-        with m.Elif(grid_solid & (v_line | h_line)):
-            m.d.comb += index.eq(GRID_LINE)
         return index
 
     def _progress_bar(self, m, progress):
@@ -368,15 +358,12 @@ class Compose(wiring.Component):
             m.d.comb += [rp.addr.eq(Cat(plot_col_next, self.front)),
                          span_hit[lane].eq(in_plot & (bottom <= trace_y) & (trace_y <= top))]
 
-        # REF traces: bytes biased by 128; a column without a trace holds bottom 255, top 0 and never hits
-        ref_y = Signal(8)
-        assert REF_ROW_BIAS - CENTRE_ROW == 128                  # ref_y = trace_y + 128 = trace_y with bit 7 inverted
-        m.d.comb += ref_y.eq(Cat(trace_y[0:7], ~trace_y[7]))
+        # REF traces: the same signed span words; a column without a trace holds EMPTY_SPAN and never hits
         ref_hit = Signal(REF_SLOTS)
         for n, mem in enumerate(self.refs):
             rp = read_port(mem, f"ref{n}_read", domain="lcd")
-            bottom, top = rp.data[0:8], rp.data[8:16]
-            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings["ref_show"][n] & (bottom <= ref_y) & (ref_y <= top))]
+            bottom, top = rp.data[0:8].as_signed(), rp.data[8:16].as_signed()
+            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings.ref_show[n] & (bottom <= trace_y) & (trace_y <= top))]
 
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()
@@ -397,8 +384,8 @@ class Compose(wiring.Component):
         xy_hit = xy_on & in_box & xy_r.data
 
         # the first layer that shows here gives the colour
-        graticule = self._graticule(m, settings["grid_solid"])
-        bar = self._progress_bar(m, PROGRESS_FIELDS(settings["progress"]))
+        graticule = self._graticule(m)
+        bar = self._progress_bar(m, PROGRESS_FIELDS(settings.progress))
         picture = Signal(5)                                      # everything but the progress bar
         with m.If(overlay_r.data != KEY):
             m.d.comb += picture.eq(overlay_r.data)
@@ -429,7 +416,7 @@ class Compose(wiring.Component):
 
     # ---- screenshot: request and read-back in the core, capture in the lcd clock ------------------------------------------
     def _screenshot(self, m, picture):
-        """a strobe (0x60, enabled by 0x65) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
+        """a strobe (0x60) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
         progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
         open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
         is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is
@@ -448,22 +435,23 @@ class Compose(wiring.Component):
         strobe = Signal(name="shot_strobe")
         idle = Signal(name="shot_idle")
         accept = Signal(name="shot_accept")
-        start = Signal(17, name="shot_start")
+        start = Signal.like(self.settings.shot_start, name="shot_start")
         start_valid = Signal(name="shot_start_valid")            # registered: the start rows are written before the strobe
         m.d.sync += start_valid.eq(self.settings.shot_start < PIXELS)
-        m.d.comb += [strobe.eq(self.cmd.shot_strobe & self.settings.shot_enable[0]), idle.eq(ack_core == req),
+        m.d.comb += [strobe.eq(self.cmd.shot_strobe), idle.eq(ack_core == req),
                      accept.eq(strobe & idle & start_valid)]
         with m.If(accept):
-            m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start[:17])]
-        m.d.comb += [self.status.shot_ready.eq(idle & ~accept), self.shot.valid.eq(idle & ~accept)]
+            m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start)]
+        m.d.comb += self.status.shot_ready.eq(idle & ~accept)
 
         # core: read-back, the element at rd_ptr prefetched, `pop` moves on (docs/31 §7 FifoRead; the facade registers data)
-        rd_ptr = Signal(11)
+        rd_ptr = Signal(11, init=SHOT_WORDS)                     # SHOT_WORDS = no capture, or every word read: nothing valid
         rd_bank = Signal()                                       # bank of the words on the RAM outputs
         rd_index = Signal(5)
+        m.d.comb += self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))
         with m.If(accept):
             m.d.sync += rd_ptr.eq(0)
-        with m.Elif(self.shot.pop):
+        with m.Elif(self.shot.pop & self.shot.valid):
             m.d.sync += rd_ptr.eq(rd_ptr + 1)
         reads = [read_port(mem, f"shot{k}_read") for k, mem in enumerate(banks)]
         m.d.comb += [rp.addr.eq(rd_ptr[:10]) for rp in reads]

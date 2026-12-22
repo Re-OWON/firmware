@@ -183,7 +183,6 @@ pub fn capture_compare<F: BandFrame>(
     ) -> ShotCompare {
         let pace_us = pace_us.min(MAX_PACE_US);
         let mut r = ShotCompare { matched: 0, mismatched: 0, key: 0, ready_timeouts: 0, shift_prev: 0, shift_next: 0, first: None, ready0_seen: 0, ready0_missed: 0 };
-        ReadBack::enable(bus);
         wait_us(crate::glass::readback::SETTLE_MS * 1000);
         let mut rb = ReadBack::new();
         // Band held in `frame` (None = not drawn yet: the caller's frame may hold any band or stale content). The shift
@@ -231,7 +230,6 @@ pub fn capture_compare<F: BandFrame>(
                 break;
             }
         }
-        ReadBack::disable(bus);
         r.ready0_seen = rb.zero_seen;
         r.ready0_missed = rb.zero_missed;
         r
@@ -242,7 +240,6 @@ pub fn capture_compare<F: BandFrame>(
 /// 16 raw read-back words from pixel `start` (row-major): the capture window starts at `start` (pixel granular); the rest of the 1920-word window is drained.
 /// Returns false when 0x64 stayed 0 for `ready_timeout_us`.
 pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us: impl Fn(u32), ready_timeout_us: u32) -> bool {
-    ReadBack::enable(bus);
     wait_us(crate::glass::readback::SETTLE_MS * 1000);
     // The rest of the window is drained as the stock loop does (the next request starts from an empty read side).
     let keep = |i: usize, word: u16| {
@@ -252,6 +249,5 @@ pub fn read_pixels(bus: &mut impl Bus, start: u32, out: &mut [u16; 16], wait_us:
         true
     };
     let ready = ReadBack::new().window(bus, start as usize, &wait_us, ready_timeout_us, keep) == Window::Read;
-    ReadBack::disable(bus);
     ready
 }

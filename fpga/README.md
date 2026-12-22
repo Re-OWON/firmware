@@ -48,7 +48,7 @@ stepper, `testbank.py` the clocks it counts.
 | module | function | spec | verification |
 |---|---|---|---|
 | `iface.py` | shared signatures (streams, ports, commands, two packed rows); no register table | docs/31 | (all blocks) |
-| `regrecords.py` | settings / status struct registry, status packing (`pack_words`), `check_records` (every block struct = the register table) | docs/31 §6 | facade, emit |
+| `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31 §6 | facade, emit |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
@@ -61,7 +61,7 @@ stepper, `testbank.py` the clocks it counts.
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |
 | `gen.py`, `gen_core.py` | waveform generator: table upload, phase accumulator, interpolating source, gain / offset stage | docs/42, docs/29-generator-design | `fpga/verify/gen/` |
 | `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, idle ser2 pins, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
-| `facade.py` | host register decode on the EXMC bus: one register per settings row, COMMIT / APPLY staging, commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
+| `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
 | `testbank.py`, `probe.py` | unit test bank (on-device self-tests read over the bus), pull probe of unused balls | docs/44 | `fpga/verify/chip/` |
@@ -73,8 +73,8 @@ stepper, `testbank.py` the clocks it counts.
 
 - `regmap_v3.py` - the host interface ("interface v3", image ID 0x53C4, `docs/46`), the one register table: every
   register the MCU sees, owner windows, image kinds, status / event bits, the write path of each written row (block settings
-  field `NATIVE`, command `COMMANDS`, write stream `WSTREAM`) and the source of each read row (`STATUS_FIELDS`,
-  `OWN_READS`). `top.py` builds the facade with it (one register per settings row at its own address); the block
+  field `NATIVE`, command `COMMANDS`, write stream `WSTREAM`) and the source of each read row (`STATUS_FIELDS`
+  or `own_read`). `top.py` builds the facade with it (one register per settings row at its own address); the block
   settings / status records and `iface.Commands` are built from it; the MCU constants (`regs`) are generated from it at
   every build (`mcu/regs/build.rs` runs `gen_regs.py`); the docs/46 register tables (§1-§4) are generated from it
   (`DOC_*` notes, `IMAGE_KINDS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run fails
@@ -125,7 +125,7 @@ is an interface change. The fault injections match exact source lines
 One rule (docs/46 §1): the images differ in the unit test rows only; a unit test row names the image kinds that have it
 (`Row.images`, `regmap_v3.has_row`, `regmap_v3.IMAGE_KINDS`); an absent row reads 0, ignores writes and its logic is not
 built. Register 0x05 `image_kind` reads the kind (product 1, debug 2, unit 3).
-- product image (default): every block, with the screenshot read-back 0x60-0x65, without test rows.
+- product image (default): every block, with the screenshot read-back 0x60-0x64, without test rows.
 - debug image (`HDS_TEST_FLAG=1`): the product + unit test bank page 1 (0x91-0x9F).
 - unit image (`HDS_REDUCED=1`, the on-device unit test image): the product + unit test bank page 1, the unit test TDC
   rows 0x90 and 0xD8-0xDF and the pull probe 0xE0-0xE9.

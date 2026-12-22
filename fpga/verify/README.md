@@ -21,15 +21,18 @@ HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
    damage counts as caught only by that row, and only when the undamaged run of the same variant passes. One damage not
    caught fails the block.
 4. **Quick synth**: the quick-synthesis script of the build tools = yosys with the chip flow's synthesis pass, for cell counts and logic
-   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS.
+   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS. A tree without `toolchain/nextpnr_eg4/probe.sh`
+   (an export carries no synthesis tools) skips this step: the line ends with `synth=not-run`, the counts are 0 and the
+   result rests on the testbench and the damages. That PASS is a bench result only; the maintainers' gate
+   (`toolchain/gate.sh`) judges `synth=not-run` as FAIL.
 
 Exit status 0 only for PASS. Last line of every block verify.sh:
 
-    VERDICT <blk> PASS|FAIL|FAIL-synth sim=<ok>/<bad> [extra runs] dmg=<caught>/<total> LUT=<n> FF=<n> BRAM=<n> B32K=<n> MULT=<n> depth=<levels>[ synth=FAILED]
+    VERDICT <blk> PASS|FAIL|FAIL-synth sim=<ok>/<bad> [extra runs] dmg=<caught>/<total> LUT=<n> FF=<n> BRAM=<n> B32K=<n> MULT=<n> depth=<levels>[ synth=FAILED| synth=not-run]
 
 | field | meaning |
 |---|---|
-| `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran |
+| `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran (or `synth=not-run`: no synthesis tools in the tree) |
 | `sim=ok/bad` | checks passed / failed in the good run |
 | extra runs | chip `test=` and `ut=` (test-flag and unit-test image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; recorder `deep=` (deep-memory emit) and `deeprt=` (runtime deep switch); facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
 | `dmg=caught/total` | damages caught / damages run |
@@ -107,9 +110,14 @@ never weaken a damage to get a PASS. A change of the number of checks needs the 
 `chip/verify.sh` - testbench `tb_chip.v` on the emitted chip as three images (product, test image `HDS_TEST_FLAG=1`
 with `-DTEST`, unit-test image `HDS_REDUCED=1` with `-DUT`), the damages of `chip/damages.tsv`, the ADC pin order of
 the emitted chip against the board wiring (`chip/adc_pins_check.py`) and the quick synth of the product and the test
-image against the chip budget (EG4X20: BRAM9K 64, BRAM32K 16, MULT18 32; docs/31 §8). The product run includes the
-signal path: pseudo-random codes at the 16 ADC pins, one record, 64 words per channel read over the bus and compared
-with the codes that were at the pins. Last line
+image against the chip budget (EG4X20: LUT4 19600, flip-flops 19600, BRAM9K 64, BRAM32K 16, MULT18 32; docs/31 §8). The
+product run includes the signal path: pseudo-random codes at the 16 ADC pins, one record, 64 words per channel read over
+the bus and compared with the codes that were at the pins, and the trigger rows (a step on a quiet CH1 stops the record
+without a force, at the element the post-trigger length puts it (487 of 1024); a quiet input does not stop it; one force ends it). Every
+output pad is connected: the LCD pads (one scan line of the graticule frame colour in the pad order typed in the
+testbench, hsync, vsync, data enable), the 14 DAC pads (four codes with one bit pattern per code bit), the board pads
+(relays and gain, input switch, PWMs, buzzer, aux switch, serial pins), the converter and DAC clocks; the bus pads are
+checked for release outside a read. Last line
 `VERDICT chip PASS|FAIL|FAIL-budget|FAIL-synth|FAIL-rule4 sim= test= ut= dmg= ...`.
 
 `chip/pnr.sh [SEED...]` (default seeds 1-6, all in parallel, fresh `-j` job tree) - per seed, in this order:

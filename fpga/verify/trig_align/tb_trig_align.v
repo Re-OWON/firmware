@@ -22,7 +22,7 @@ module tb_trig_align;
   wire rec_valid, ev, ev_lane_w, ev_forced_w; wire [50:0] rec_elem; wire [33:0] raw_beat; wire [16:0] tidx;
   trig_align dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings), .tset(tset), .restart(restart),
                  .cmd(cmd), .timebase(tb_time), .trig__arm(arm), .trig__event(ev), .trig__idx(tidx), .trig__lane(ev_lane_w),
-                 .trig__forced(ev_forced_w), .rec__valid(rec_valid), .rec__elem(rec_elem), .raw__beat(raw_beat));
+                 .debug__forced(ev_forced_w), .rec__valid(rec_valid), .rec__elem(rec_elem), .raw__beat(raw_beat));
   always #4 clk = ~clk;
   always @(posedge clk) begin tb_time <= rst ? 8'd0 : tb_time + 1'b1; tset_before <= tset; end
 

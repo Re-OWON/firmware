@@ -55,7 +55,7 @@ type GlassBus = fpga_model::RegFile<Glass>;
 fn bmp() -> Vec<u8> {
     let mut b = GlassBus::with(Glass::default());
     let mut shot = Shot::new();
-    shot.start(&mut b, 0);
+    shot.start(0);
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];
@@ -193,7 +193,7 @@ fn ref_io(d: &mut Ram) -> RefIo {
 }
 
 /// The words of `slot` read back from NREF.BIN by a RefIo opened afresh (None: empty slot).
-fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
+pub(super) fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
     let mut words: fpgamap::shadow::RefWords = [[0u16; COLS]; SLOTS];
     let refs = ref_io(d).ref_words_into_arena(1 << slot, Ok(&mut words), d).unwrap();
     refs[slot].map(|w| w.to_vec())

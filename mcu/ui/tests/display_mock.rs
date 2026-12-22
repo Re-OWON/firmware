@@ -8,7 +8,7 @@ extern crate std;
 mod test_record;
 mod display_mock_support;
 use display_mock_support::*;
-use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ENABLE, SHOT_STROBE};
+use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_STROBE};
 use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
 use ui::{screens, Frame, Image, BAND_WORDS, FRAME_WORDS, HEIGHT, UI_PALETTE, WIDTH};
@@ -113,7 +113,6 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         assert_eq!(r.matched + r.key, PIXELS as u32, "{name}");
         assert_eq!(kicks, 40, "watchdog kick per block");
         assert_eq!((r.ready0_seen, r.ready0_missed), (fpgamap::glass::readback::WINDOWS as u16, 0), "SHOT? ready0 {name}");
-        assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0, "capture disabled at the end");
     }
 }
 
@@ -140,7 +139,6 @@ fn never_ready_stops_with_one_timeout() {
     m.borrow_mut().never_ready = true;
     let (r, kicks) = shot(&m, ui::main_screen::reference);
     assert_eq!((r.ready_timeouts, r.matched, r.mismatched, kicks), (1, 0, 0, 1));
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
     let mut out = [0u16; 16];
     assert!(!read_pixels(&mut &m, 0, &mut out, |us| m.borrow_mut().wait(us), 50_000));
 }
@@ -164,11 +162,11 @@ fn run_shot(m: &Mock, unconfirmed: Option<u32>) -> Result<(std::vec::Vec<u8>, fp
     use fpgamap::glass::shot::*;
     let mut sector = [0u8; SECTOR];
     let mut s = Shot::new();
-    s.start(&mut { m }, 0);
+    s.start(0);
     let mut file = Vec::new();
     let mut skipped = unconfirmed;
     for ms in 0..10_000u32 {
-        match s.poll(&mut { m }, ms) {
+        match s.poll(ms) {
             Poll::Busy => {}
             Poll::Cluster(n) => {
                 if ms < SETTLE_MS {
@@ -208,8 +206,8 @@ fn composed_picture_with_ref() {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
         r1[c] = refwave::word(Span { top: (c % 120) as i8 - 40, bottom: (c % 120) as i8 - 60 });
     }
-    let with = Layers { spans: &spans, refs: [Some(&r1), None, None, None], grid_solid: false, lane2: None };
-    let without = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    let with = Layers { spans: &spans, refs: [Some(&r1), None, None, None], lane2: None };
+    let without = Layers { spans: &spans, refs: NO_REFS, lane2: None };
     let image = main_frame();
     let mut ref_pixels = 0;
     for y in 0..HEIGHT {
@@ -327,10 +325,9 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     let starts = m.borrow().writes().iter().filter(|(r, v)| *r == SHOT_STROBE && *v == 1).count();
     assert_eq!((s.readback.zero_seen as usize, s.readback.zero_missed), (starts, 0), "each window: stale 1 -> 0 -> ready");
     assert!(starts <= 2 * FILE_CLUSTERS as usize);
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
-    // No block request before the settle time; 0x65 = 1 first.
+    // The first write is a window start, not a strobe.
     let w = m.borrow().writes();
-    assert_eq!(w[0], (SHOT_ENABLE, 1));
+    assert_ne!(w[0].0, SHOT_STROBE);
 }
 
 #[test]
@@ -352,7 +349,6 @@ fn shot_never_ready_fails_on_the_first_cluster_and_releases_shot_enable() {
     let m = mock(&f);
     m.borrow_mut().never_ready = true;
     assert_eq!(run_shot(&m, None).err(), Some(fpgamap::glass::shot::Error::Timeout(0)));
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
 }
 
 /// The progress bar words (0x7D) written so far: every word but the last shown (bit 0) with a percent 0..=100 that
@@ -521,8 +517,7 @@ fn shot_stream_round_trip() {
         assert_eq!(c.verdict().map(|e| e.rows), Ok(HEIGHT as u32));
         assert!(c.pixels[..] == m.borrow().composite[..], "pixels differ");
         let w = m.borrow().writes();
-        assert_eq!(w[0], (SHOT_ENABLE, 1));
-        assert_eq!(*w.last().unwrap(), (SHOT_ENABLE, 0));
+        assert_eq!(w.iter().filter(|&&(r, v)| r == SHOT_STROBE && v == 1).count(), fpgamap::glass::readback::WINDOWS);
         assert!(text.ends_with(b"\r\n") && text.starts_with(b"P 000 "));
     }
     // a run longer than RUN_MAX is split; one row of one colour = 255 + 65
@@ -604,19 +599,15 @@ fn shot_stream_aborts_release_shot_enable() {
     let (got, r, _) = stream_shot(&m, row50 + 10);
     assert!(matches!(r, Err((50 | 51, Abort::Host))), "{r:?}"); // the row whose bytes were in the refused chunk
     assert!(got.len() <= row50 + 10);
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
     let (_, r, _) = stream_shot(&m, whole.len() - 5); // the end line refused
     assert_eq!(r, Err((HEIGHT, Abort::Host)));
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
     m.borrow_mut().never_ready = true;
     let (got, r, kicks) = stream_shot(&m, usize::MAX);
     assert_eq!((got.len(), r, kicks), (0, Err((0, Abort::Ready)), 2));
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
     m.borrow_mut().never_ready = false;
     m.borrow_mut().stale_us = 30; // longer than the handshake's STALE_MAX_US: the ready 0 is never seen
     let (got, r, _) = stream_shot(&m, usize::MAX);
     assert_eq!(r, Err((HEIGHT, Abort::Stale)));
     assert!(!got.windows(9).any(|w| w == b"SHOT end "), "no end line");
-    assert_eq!(m.borrow().written().or(SHOT_ENABLE, 0), 0);
 }
 

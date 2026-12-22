@@ -1,15 +1,17 @@
 // compose (compositor) block tb (docs/39 §4): emitted `compose`; the tb uploads palette, overlay (overlay_data 0x01),
-// REF 0/1 (span_ptr lanes 4 / 5, ref_show 0x73), progress bar (0x7D) and the live spans as the MCU does (span_ptr 0x68,
+// REF 0/1 (span_ptr lanes 3 / 4, ref_show 0x73), progress bar (0x7D) and the live spans as the MCU does (span_ptr 0x68,
 // span_data 0x69 on the write stream; cmd_span_swap 0x6A = command span_swap), then compares every DE pixel of one LCD frame and the 1920 words of one screenshot with the
 // docs/39 §1 model. Span rows (docs/39 §4): (a) one pointer write + 600 data words fill both lanes (lane crossing at
 // column 299), shown from the next frame start; (b) span_pending = 1 from the strobe until the swap, span_swap one clock
 // per swap at a frame start; (c) a second 0x6A while pending changes nothing (one swap, the same picture); (d) the next
 // pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
 // column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
-// for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 3, not for 19199 / 299 nor a full overlay upload.
+// for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 7 and for pointer bits above the registers (overlay bit 15, span bits 12 / 15), not for 19199 / 299 nor a full overlay upload;
+// shot_valid is 0 before the first capture and after the last word of a read-back.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
-// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works.
+// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works;
+// a start of the settings hand-over (cdc.py handover_words; the settings cross as one word) in the clock of the word, and another one while the pass that follows waits for its ack, each gives one more pass.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
 module tb_compose;
@@ -30,6 +32,7 @@ module tb_compose;
   always #4 clk = ~clk;          // core
   always #20 lcd_clk = ~lcd_clk; // lcd (faster than 6.49 MHz: same clock counts, shorter sim)
 
+  localparam SHOT_LAST = 74880;                // PIXELS - 1920: the last capture that fits, start bit 16 set
   localparam SHOT_START = 35620;               // row 111 col 100: crosses the progress bar rows (not in the shot)
 
   // ---- model (docs/39 §1) -------------------------------------------------------------------------------------------
@@ -48,7 +51,9 @@ module tb_compose;
   function ch_empty(input integer c);
     ch_empty = c % 37 == 0;
   endfunction
-  // the four REF slots: distinct byte ranges (y + 128), distinct column ranges; the empty word outside (ref_sent)
+  // the four REF slots: distinct byte ranges (y + 128), distinct column ranges; the empty word outside. The model keeps the
+  // biased bytes of the saved reference file (ref_word, ref_sent: top 0 / bottom 255 = empty); what the MCU writes (ref_sent)
+  // is the signed span word, both top bits flipped, the empty span 16'h807F
   function [15:0] ref_word(input integer n, input integer c);
     begin
       ref_word[15:8] = n == 0 ? 178 + c % 10 : n == 1 ? 70 + c % 15 : n == 2 ? 124 + c % 12 : 46 + c % 6;
@@ -58,7 +63,7 @@ module tb_compose;
   function ref_in(input integer n, input integer c);
     ref_in = n == 0 ? (c >= 10 && c <= 250) : n == 1 ? (c >= 100 && c <= 299) : n == 2 ? (c >= 40 && c <= 160) : (c >= 200 && c <= 299);
   endfunction
-  function [15:0] ref_sent(input integer n, input integer c); ref_sent = ref_in(n, c) ? ref_word(n, c) : 16'h00FF; endfunction
+  function [15:0] ref_sent(input integer n, input integer c); ref_sent = (ref_in(n, c) ? ref_word(n, c) : 16'h00FF) ^ 16'h8080; endfunction
   // XY plane: 200 rows x 100 bit columns, bit column = 2 screen columns, box cols 61..260 rows 19..218
   function xy_dot(input integer pr, input integer pc);
     xy_dot = (pr + 2 * pc) % 7 == 0 || (pr == 199 && pc == 99);
@@ -147,7 +152,7 @@ module tb_compose;
       swap_cmd;
       if (span_pending === 1'b1) ok = ok + 1; else begin bad = bad + 1; $display("BAD span_pending not set after 0x6A"); end
       if (ref_up) begin                                // REF 0 columns 10..29 again (same words) while the swap is pending
-        wstream(`WS_SPAN_PTR, 4 * 512 + 10);
+        wstream(`WS_SPAN_PTR, 3 * 512 + 10);
         for (c = 10; c < 30; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(0, c));
         if (span_pending === 1'b1 && n_swap == n0) ok = ok + 1;
         else begin bad = bad + 1; $display("BAD REF upload while pending: swap taken during the upload (pending %0d)", span_pending); end
@@ -172,17 +177,66 @@ module tb_compose;
     end
   endtask
 
+  // the last 1920 pixels (start 74880, above bit 15 of the 17-bit start): every word is the picture pixel
+  task shot_last;
+    integer j;
+    reg [15:0] want;
+    begin
+      `F_SHOT_START = SHOT_LAST;
+      repeat (10) @(posedge clk);
+      cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+      repeat (10) @(posedge clk);
+      fork : last_wait
+        begin wait (shot_ready); disable last_wait; end
+        begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD shot_ready never set after the shot at start %0d", SHOT_LAST); disable last_wait; end
+      join
+      for (j = 0; j < 1920; j = j + 1) begin
+        repeat (16) @(posedge clk);
+        want = model((SHOT_LAST + j) % 320, (SHOT_LAST + j) / 320, 0);
+        if (shot_data === want && shot_valid) ok = ok + 1;
+        else begin bad = bad + 1; if (bad < 40) $display("BAD shot at start %0d word %0d got %h exp %h", SHOT_LAST, j, shot_data, want); end
+        @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
+      end
+      `F_SHOT_START = SHOT_START;
+    end
+  endtask
+
   // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
   // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
-  task shot_beyond(input integer start);
+  // exp_valid: shot_valid in the idle state: 0 before the first capture (nothing to read), 1 inside a read-back
+  task shot_beyond(input integer start, input exp_valid);
     begin
       `F_SHOT_START = start;
       repeat (10) @(posedge clk);
       cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
       repeat (100) @(posedge clk); #1;
-      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, shot_ready not set", start); end
+      if (shot_ready && shot_valid === exp_valid) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, shot_ready %b shot_valid %b (exp %b)", start, shot_ready, shot_valid, exp_valid); end
       `F_SHOT_START = SHOT_START;
       repeat (10) @(posedge clk);
+    end
+  endtask
+
+  // settings hand-over: the frame toggle starts it once per frame, so further starts are forced. The settings cross as one
+  // word, so a pass is one round trip: its first start sends the word in the next clock
+  integer n_sent = 0;
+  always @(dut.dut.hw_req) n_sent = n_sent + 1;
+  task start_pulse;                       // one clock, from falling edge to falling edge
+    begin force dut.dut.frame_event = 1'b1; @(negedge clk) release dut.dut.frame_event; end
+  endtask
+  task second_start(input third);         // a second start in the clock of the word; third: and one clock later, while that second pass waits for its ack
+    begin
+      @(negedge clk); n_sent = 0; start_pulse;
+      while (!(dut.dut.hw_sending === 1'b1 && dut.dut.hw_ack_near === dut.dut.hw_req)) @(negedge clk);
+      start_pulse;
+      if (third) start_pulse;
+      #10000;                             // a pass takes ~2 us
+      if (n_sent == 2 + third) ok = ok + 1;
+      else begin
+        bad = bad + 1;
+        if (third) $display("BAD hand-over: a start during a pass is lost, %0d words sent, expected 3", n_sent);
+        else $display("BAD hand-over: a start in the clock of the last word is lost, %0d words sent, expected 2", n_sent);
+      end
     end
   endtask
 
@@ -233,7 +287,6 @@ module tb_compose;
 
   initial begin
     check = 0; idx = 0;
-    `F_GRID_SOLID = 0;
     `F_PROGRESS = (50 << 1) | 1;
     repeat (10) @(posedge clk);
     // palette rows 0xC0..0xCD on the write stream
@@ -255,13 +308,13 @@ module tb_compose;
       wstream(`WS_OVERLAY_DATA, word);
     end
     // REF 0..3 (300 words each; traces on columns 10..250, 100..299, 40..160, 200..299, the empty word outside). span_ptr:
-    // from lane 4 column 150 across each lane end (299 -> column 0 of the next lane, up to lane 7 column 298), then
-    // lane 7 column 299 by a pointer write, and the wrap lane 7 -> lane 4 for slot 0 columns 0..149
-    wstream(`WS_SPAN_PTR, 4 * 512 + 150);
+    // from lane 3 column 150 across each lane end (299 -> column 0 of the next lane, up to lane 6 column 298), then
+    // lane 6 column 299 by a pointer write, and the wrap lane 6 -> lane 3 for slot 0 columns 0..149
+    wstream(`WS_SPAN_PTR, 3 * 512 + 150);
     for (c = 150; c < 300; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(0, c));
     for (n = 1; n < 4; n = n + 1)
       for (c = 0; c < (n == 3 ? 299 : 300); c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(n, c));
-    wstream(`WS_SPAN_PTR, 7 * 512 + 299);
+    wstream(`WS_SPAN_PTR, 6 * 512 + 299);
     wstream(`WS_SPAN_DATA, ref_sent(3, 299));
     for (c = 0; c < 150; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(0, c));
     `F_REF_SHOW = 15;
@@ -273,8 +326,8 @@ module tb_compose;
     check = 1;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
-    // screenshot: shot_enable = 1, shot_addr_lo = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
-    `F_SHOT_ENABLE = 1; shot_beyond(76800);
+    // screenshot: shot_addr_lo / hi = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
+    shot_beyond(76800, 0);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD shot_ready right after shot_strobe"); end
     // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
@@ -295,8 +348,13 @@ module tb_compose;
       if (shot_data === exp && shot_valid) ok = ok + 1;
       else begin bad = bad + 1; if (bad < 40) $display("BAD shot %0d got %h exp %h", k, shot_data, exp); end
       @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
-      if (k == 960) shot_beyond(131072 + SHOT_START);   // bit 17: not taken as SHOT_START
+      if (k == 1919) begin
+        repeat (16) @(posedge clk);
+        if (shot_ready && !shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid after the last word: ready %b valid %b", shot_ready, shot_valid); end
+      end
+      if (k == 960) shot_beyond(131071, 1);   // the largest 17-bit start: beyond the last pixel, ignored
     end
+    shot_last;
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
     @(posedge clk) xyw <= 0;
@@ -321,9 +379,9 @@ module tb_compose;
     // (e) pointer in the middle: lane 1 column 150, 452 words (to lane 1 column 299, all of lane 2, then lane 0 columns
     // 0..1) into the back buffer, which still holds pass 1
     span_words(1, 150, 452, 13);
-    // lane 3 does not exist: its pointer write is an overrun and the data words after it (top 99, bottom -100, a full
+    // lane 7 does not exist: its pointer write is an overrun and the data words after it (top 99, bottom -100, a full
     // column bar where one lands) reach no buffer: the picture of pass 3 stays as the model says
-    over_row(`WS_SPAN_PTR, 3 * 512, 1);
+    over_row(`WS_SPAN_PTR, 7 * 512, 1);
     for (c = 0; c < 20; c = c + 1) wstream(`WS_SPAN_DATA, 16'h639C);
     span_swap_row(0, 0); pic = 3;
     @(frame); @(frame); check = 1; wait (capture); wait (!capture);
@@ -331,10 +389,15 @@ module tb_compose;
     $display("INFO pass 3 (pointer lane 1 column 150) ok=%0d bad=%0d", ok, bad);
     // (f) stream overrun: a pointer row beyond its stream, one clock; the last value inside never
     over_row(`WS_OVERLAY_PTR, 19199, 0); over_row(`WS_OVERLAY_PTR, 19200, 1);
-    over_row(`WS_SPAN_PTR, 7 * 512 + 299, 0); over_row(`WS_SPAN_PTR, 4 * 512 + 300, 1); over_row(`WS_SPAN_PTR, 7 * 512 + 300, 1);
+    over_row(`WS_SPAN_PTR, 6 * 512 + 299, 0); over_row(`WS_SPAN_PTR, 3 * 512 + 300, 1); over_row(`WS_SPAN_PTR, 6 * 512 + 300, 1);
     over_row(`WS_SPAN_PTR, 299, 0); over_row(`WS_SPAN_PTR, 300, 1); over_row(`WS_SPAN_PTR, 512 + 299, 0);
     over_row(`WS_SPAN_PTR, 512 + 300, 1);
-    over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 1);   // lane 2 ok, lane 3 beyond
+    over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 0);   // lane 2 ok, lane 3 = REF 0 ok, lane 7 beyond
+    over_row(`WS_SPAN_PTR, 7 * 512, 1);
+    // bits above the pointer register count: overlay word address bit 15, span pointer bits 12 and 15
+    over_row(`WS_OVERLAY_PTR, 32768, 1); over_row(`WS_SPAN_PTR, 4096, 1); over_row(`WS_SPAN_PTR, 32768, 1);
+    // (g) hand-over of the settings: clear of the start that the frame toggle gives
+    @(frame); #10000; second_start(0); second_start(1);
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

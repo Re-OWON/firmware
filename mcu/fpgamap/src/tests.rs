@@ -5,7 +5,7 @@ use super::*;
 use crate::acq::Sweep;
 use crate::fe::FrontEnd;
 use regs::addr::*;
-use regs::{COMMIT, POST_LEN, PRE_LEN, SAMPLE_RELOAD, W_SLICES};
+use regs::{POST_LEN, PRE_LEN, SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
 use fpga_model::{Answers, Behaviour, Lanes, Otherwise, RegFile, Status, Take, Written};
@@ -25,7 +25,7 @@ fn slice_mask(reg: u8) -> u16 {
 #[test]
 fn reg32_low_word_first() {
     let mut b = Rec::default();
-    PRE_LEN.write(&mut b, 0x1234_5678);
+    PRE_LEN.write(&mut b, 0x1234_5678u32);
     assert_eq!(b.writes(), vec![(0x16, 0x5678), (0x17, 0x1234)]);
     assert_eq!(SAMPLE_RELOAD.hi(), 0x21);
 }
@@ -58,9 +58,9 @@ fn slices_disjoint_and_in_word() {
 }
 
 /// The rows the acquisition start writes / polls (recorder, trigger, fectl windows) are distinct addresses, and every
-/// COMMIT group word is a settings row with a write slice.
+/// word of a wide value is a settings row with a write slice.
 #[test]
-fn start_rows_unique_and_commit_groups_are_settings() {
+fn start_rows_unique_and_wide_values_are_settings() {
     let rows = [CMD_ARM, RUN, SCAN, STOP_REQ, CMD_RUN_HOLD, PRE_LEN.lo(), PRE_LEN.hi(), POST_LEN.lo(), POST_LEN.hi(), DEPTH,
                 STATUS, SAMPLE_RELOAD.lo(), SAMPLE_RELOAD.hi(), INTERLEAVE, PEAK, CH_ENABLE, FE_CH1, FE_CH2, OFFSET_CH1,
                 OFFSET_CH2, CMD_FORCE, TRIG_SOURCE, TRIG_SLOPE, TRIG_SWEEP, TRIG_LEVEL_MODE, TRIG_HI_CH1, TRIG_LO_CH1,
@@ -68,9 +68,9 @@ fn start_rows_unique_and_commit_groups_are_settings() {
     for (i, a) in rows.iter().enumerate() {
         assert!(!rows[..i].contains(a), "0x{a:02X} twice");
     }
-    for g in COMMIT {
+    for g in WIDE_ROWS {
         for a in g.iter() {
-            assert!(W_SLICES.iter().any(|s| s.0 == *a), "COMMIT word 0x{a:02X} has no write slice");
+            assert!(W_SLICES.iter().any(|s| s.0 == *a), "word 0x{a:02X} has no write slice");
         }
     }
     assert_eq!(Sweep::Single as u16, 2);
@@ -545,7 +545,7 @@ fn phase_scan_setup_flips_at_gnd() {
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!((id, rev), (0x53C4, 0x0200));
+    assert_eq!((id, rev), (0x53C4, 0x0300));
     let kind_of = |id: u16, rev: u16, kind: u16| {
         RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]), Otherwise(0xDEAD)))
     };
@@ -1066,7 +1066,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         b.log().iter().map(|&(op, r, x)| if op == 'w' { format!("W {r:02x} {x:04x}") } else { format!("R {r:02x}") }).collect()
     };
     let poll = |b: &mut RegFile<(Answers, Otherwise)>| crate::events::EventCounts::new().poll(b, &crate::readout::ReadOut::new());
-    // row_status_events: STATUS 0x0E [1] done_any / [3:2] trig_wait (window::ready reads the whole word), events 0x0F
+    // row_status_events: STATUS 0x0E [1] done_any / [2] trig_wait (window::ready reads the whole word), events 0x0F
     // [0] record done (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one pop past the
     // release)
     let mut se = ops(&base, &[], &[disp(&base)]);
@@ -1087,7 +1087,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         a.read_trig_state(b);
     }));
     // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force (no record; trig_wait
-    // = 3 inside the power-up timeout, trigger.py trig_wait), the shadow run's one take (window::take, scope-core
+    // = 1 inside the power-up timeout, trigger.py trig_wait), the shadow run's one take (window::take, scope-core
     // take.rs: taken before the record it reads), acquire::force_trigger (0x30), STATUS after (done_any), then the pops
     // of that pending take ('P'). A run-mode take answers only a record DONE after it (docs/35 'request' NEWER_THAN:
     // a take after the forced record waits for a second trigger, none on a flat input)
@@ -1104,17 +1104,17 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         crate::window::ready(b);
     }));
     cf.push(format!("P {}", disp(&normal)));
-    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 7, 300 words: the port wraps to lane 4, no overrun), events
-    // poll; then a span_ptr beyond the lane (lane 7 column 300, docs/46 §3 event [4] stream overrun) and a poll
+    // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3, no overrun), events
+    // poll; then a span_ptr beyond the lane (lane 6 column 300, docs/46 §3 event [4] stream overrun) and a poll
     let rp = calls(&mut |b| {
         crate::refwave::upload(b, 0, 3, (0..300u16).map(|i| i << 8 | (255 - i % 256)));
         poll(b);
-        b.set_ptr(crate::regs::SPAN_PTR, 7 << 9 | 300);
+        b.set_ptr(crate::regs::SPAN_PTR, 6 << 9 | 300);
         poll(b);
     });
     // row_span3 (truth.py SPAN3EVENT; the LCD-pin checks of this list moved to the ui_* lists):
     // one word per lane at column 150 via span_ptr {lane [11:9], column [8:0]} + span_data {top, bottom}, cmd_span_swap,
-    // wait for a frame start, an events read, span_ptr lane 3 (an absent lane = stream overrun) and a second read
+    // wait for a frame start, an events read, span_ptr lane 7 (an absent lane = stream overrun) and a second read
     let span3 = {
         use crate::regs::addr;
         let word = |top: i8, bottom: i8| (top as u8 as u16) << 8 | bottom as u8 as u16;
@@ -1124,7 +1124,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             v.push(format!("W {:02x} {:04x}", addr::SPAN_DATA, word(top, bottom)));
         }
         v.extend([format!("W {:02x} 0001", addr::CMD_SPAN_SWAP), "D 17000".into(), format!("R {:02x}", addr::EVENTS),
-                  format!("W {:02x} {:04x}", addr::SPAN_PTR, 3u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
+                  format!("W {:02x} {:04x}", addr::SPAN_PTR, 7u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
         v
     };
     // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from the second
@@ -1226,8 +1226,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // the fastest menu baud, LSB first, idle high) laid on a bit grid of the trigger's bit period T: one table cycle =
     // `bits` bit cells (P = bits x T DAC clocks, 8192 / bits table samples per cell). 'A loop' (replay.py, cosim_top.v
     // adc_loop) feeds the DAC back to both ADC inputs, so CH1 carries the frames. Trigger = Normal, CH1, serial type with
-    // the decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows; the list leaves
-    // out the zero rows behind ser_cfg); ser_uart2 = the two-byte rows (trigger_rows: N 20, UART pair, K 1) written in
+    // the decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows); ser_uart2 = the two-byte rows (trigger_rows: N 20, UART pair, K 1) written in
     // place of the one-byte rows of the same start(). Hit lists: K4 DUAL, a PASS window over the whole record, one take
     // (it completes only on a trigger); the table holds near-miss frames before the matching one in every cycle. Miss
     // lists: the same setup on a table without the matching message: STATUS after >= 3 table cycles (no record done),
@@ -1314,18 +1313,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let mut w = st.writes();
         let v1 = serial_rows(uart, 0xA7);
         assert_eq!((v1.period, v1.rising, v1.source_ch2), (t_bit, false, false));
-        let at = w.iter().position(|x| x.0 == crate::regs::addr::SER_PATTERN).expect("serial rows in start()");
-        assert_eq!((w[at + 9].0, w[at + 10].0), (crate::regs::addr::SER_CFG2, crate::regs::addr::TRIG_TYPE));
+        let at = w.iter().position(|x| x.0 == crate::regs::addr::SER_PATTERN_0).expect("serial rows in start()");
+        assert_eq!((w[at + 8].0, w[at + 9].0), (crate::regs::addr::SER_CFG, crate::regs::addr::TRIG_TYPE));
         if let Some(b2) = two {
             // the two-byte rows in place of the one-byte rows (the type word follows them in TrigRegs::write)
             let r = trigger_rows(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None });
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
             let mut rv = Rec::default();
             crate::acq::write_serial(&mut rv, &r);
-            w.splice(at..at + 10, rv.writes());
-        } else {
-            // the one-byte lists leave out the writes of pattern / mask [63:16] and cfg2: 0 = the reset value
-            assert!(w.drain(at + 3..at + 10).all(|x| x.1 == 0));
+            w.splice(at..at + 9, rv.writes());
         }
         let mut win_w = Rec::default();
         Window { mode: Mode::Pass, win_start: 0, win_len: depth }.write(&mut win_w);
@@ -1808,7 +1804,7 @@ mod ui_lists {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Longest simulated settle after 0x65 = 1 (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
+    /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
     /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the gf wall bound.
     const SETTLE_US_MAX: u32 = 40_000;
     type Log = Rc<RefCell<Vec<String>>>;
@@ -1967,7 +1963,7 @@ mod ui_lists {
 
     pub fn lists() -> Vec<UiList> {
         let empty = [[EMPTY; SPAN_COLS]; 2];
-        let bare = compose::Layers { spans: &empty, refs: compose::NO_REFS, lane2: None, grid_solid: false };
+        let bare = compose::Layers { spans: &empty, refs: compose::NO_REFS, lane2: None };
         // ui_full: palette + full overlay -> capture 0; one changed band (upload_band) and a write run across word 19199 -> 0
         // -> capture 1
         let mut s = Sess::new();
@@ -2005,11 +2001,11 @@ mod ui_lists {
         fu.finished(true);
         assert!(fu.pass(&mut s.bus, true).uploaded);
         s.op("D 17000");
-        let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: Some(fu.shown_lane2()), grid_solid: false };
+        let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: Some(fu.shown_lane2()) };
         s.capture(&layers);
         let (ops, frames) = s.finish();
         let trace = ("ui_trace", ops, frames);
-        // ui_shot: the screen, then the fw's screenshot capture (0x65, settle, 40 windows of 1920 pixels, 0x65 = 0) and an
+        // ui_shot: the screen, then the fw's screenshot capture (settle, 40 windows of 1920 pixels) and an
         // LCD capture of the same picture; truth.py UISHOT compares the 76800 popped words with the LCD pins
         struct Null;
         impl shot_stream::Port for Null {

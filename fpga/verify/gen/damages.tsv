@@ -3,8 +3,8 @@
 # band PWM period one clock short
 gen.v	14'h30d3	14'h30d2	main	band ref duty
 
-# gen_ptr does not restart the upload
-gen.py	restart_ev = stream_word(self.wstream, ADDR["gen_ptr"])	restart_ev = C(0, 1)	main	last segment point 1023 -> point 0
+# cmd_gen_restart does not restart the upload
+gen.py	restart_ev = self.cmd.cmd_gen_restart	restart_ev = C(0, 1)	main	last segment point 1023 -> point 0
 
 # gen_jump ignored
 gen.v	re:^(    jump_s3 <= ).*;$	\g<1>1'h0;	main	jumps: clean step at position 7
@@ -25,7 +25,7 @@ gen.py	load & self.wstream.data[0]	C(0, 1)	quick	apply with the restart bit
 gen.py	with m.If(load):	with m.If(C(1, 1)):	quick	apply: a row without the command
 
 # the apply pulse crosses too slowly: the next row write is taken
-cdc.py	PulseSynchronizer(i_domain="sync", o_domain=domain)	PulseSynchronizer(i_domain="sync", o_domain=domain, stages=9)	quick	apply: a row written the shortest write distance
+cdc.py	PulseSynchronizer(i_domain=i_domain, o_domain=domain)	PulseSynchronizer(i_domain=i_domain, o_domain=domain, stages=9)	quick	apply: a row written the shortest write distance
 
 # the apply command leaves a burst running
 gen.py	gate_stop.eq(load)	gate_stop.eq(0)	quick	manual: the apply command stops

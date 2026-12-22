@@ -36,9 +36,8 @@ def delay(m, value, clocks, name):
     return value
 
 
-# settings record of the trigger block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the trigger block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class TriggerSettings(data.Struct):
     trig_source: 1
     trig_slope: 1
@@ -52,27 +51,20 @@ class TriggerSettings(data.Struct):
     trig_type: 4
     trig_time: 32
     trig_holdoff: 32
-    ser_pattern: 16
-    ser_mask: 16
-    ser_cfg: 11
-    ser_pattern_1: 16
-    ser_pattern_2: 16
-    ser_pattern_3: 16
-    ser_mask_1: 16
-    ser_mask_2: 16
-    ser_mask_3: 16
-    ser_cfg2: 4
+    ser_pattern: 64
+    ser_mask: 64
+    ser_cfg: 15
 
 
-# status record of the trigger block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the trigger block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class TriggerStatus(data.Struct):
-    trig_wait: 2
+    trig_wait: 1
     trig_mean_ch1: signed(16)
     trig_mean_ch2: signed(16)
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(TrigTypeRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(TrigTypeRow, value) at the use
 class TrigTypeRow(data.Struct):
     type: 3
     cond: 1
@@ -98,6 +90,7 @@ class Trigger(wiring.Component):
         super().__init__({
             "raw": In(RawStream),
             "trig": Out(TriggerPort),
+            "debug": Out(TriggerDebug),
             "settings": In(TriggerSettings),
             "restart": In(1),                      # a trigger row was written; high in the first clock of its new value
             "cmd": In(Commands),
@@ -288,9 +281,7 @@ class Trigger(wiring.Component):
         m.d.comb += [getattr(ser, name).eq(value) for name, value in serial_in.items()]
         m.d.comb += [ser.c_lvl.eq(clock_now), ser.single.eq(self.raw.beat.single),
                      ser.serial.eq(serial_type), ser.cfg_chg.eq(restarts.any()), ser.time.eq(bit_time),
-                     ser.pattern.eq(st.ser_pattern), ser.mask.eq(st.ser_mask), ser.cfg.eq(st.ser_cfg), ser.cfg2.eq(st.ser_cfg2),
-                     ser.pattern_hi.eq(Cat(st.ser_pattern_1, st.ser_pattern_2, st.ser_pattern_3)),
-                     ser.mask_hi.eq(Cat(st.ser_mask_1, st.ser_mask_2, st.ser_mask_3))]
+                     ser.pattern.eq(st.ser_pattern), ser.mask.eq(st.ser_mask), ser.cfg.eq(st.ser_cfg)]
         return ser.hit
 
     def _merge(self, m, event, lane, serial_hit, consumed):
@@ -319,7 +310,7 @@ class Trigger(wiring.Component):
         source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])
         m.d.sync += [tick.eq(self.timebase[:self.tick_bits] == 0), auto.eq(st.trig_sweep == 0),
                      force.eq(Mux(auto, tick & ~(source_on & waiting), self.cmd.cmd_force))]
-        m.d.comb += self.status.trig_wait.eq(Mux(waiting, source_on.replicate(2), 0))
+        m.d.comb += self.status.trig_wait.eq(waiting & source_on)
         return force
 
     def _event(self, m, merged, lane, force, consumed):
@@ -340,4 +331,4 @@ class Trigger(wiring.Component):
                      holdoff_count.eq(down_counter(holdoff_count, fire & real, holdoff_start)),
                      consumed.eq(self.is_timeout & fire & real)]
         with m.If(fire):
-            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.trig.forced.eq(~real)]
+            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.debug.forced.eq(~real)]

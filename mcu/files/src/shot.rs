@@ -113,14 +113,14 @@ impl ShotIo {
                     if created {
                         drive.medium_changed();
                     }
-                    self.shot.start(fpga, ms);
+                    self.shot.start(ms);
                     self.phase = Phase::Open(Open { volume, entry, name: NAMES[n], started_ms: ms });
                     return None;
                 }
             }
         }
         let Phase::Open(o) = &self.phase else { return None };
-        let note = match self.shot.poll(fpga, ms) {
+        let note = match self.shot.poll(ms) {
             Poll::Busy => return None,
             Poll::Cluster(c) => {
                 let shot = &mut self.shot;
@@ -131,16 +131,16 @@ impl ShotIo {
                 match self.deadline.settle(r, ms) {
                     Err(false) => return None, // MSC transfer in progress: next pass
                     Err(true) => {
-                        self.shot.abort(fpga);
+                        self.shot.abort();
                         "Busy"
                     }
                     Ok(Ok(())) => {
                         self.shot.written();
                         return None;
                     }
-                    Ok(Err(ClusterError::Capture)) => "Error", // fill released 0x65
+                    Ok(Err(ClusterError::Capture)) => "Error", // fill failed
                     Ok(Err(ClusterError::Write)) => {
-                        self.shot.abort(fpga);
+                        self.shot.abort();
                         "Error"
                     }
                 }

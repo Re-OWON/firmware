@@ -16,6 +16,8 @@ readout.v	= ~ slot__single_hold;	= 1'h1;	main	SH kind (run + single_hold)
 readout.py	cmd.cmd_rewindow & claimed	cmd.cmd_rewindow	main	RW 0x5B without a claim acted
 # a re-window keeps the old window
 readout.py	w_start.eq(st.win_start),\n                         w_depth.eq(st.depth), w_len.eq(st.win_len), zip_r.eq(st.zip)]	w_depth.eq(st.depth)]	main	F8K ch 0
+# the resample mode never reaches the resampler (every window passes as is)
+resample.py	m.d.sync += is_zip.eq(self.zip)	m.d.sync += is_zip.eq(0)	main	F8K ch 0
 # CH1 FIFO data are the CH2 data
 readout.v	re:^(  assign fifo_ch1__data = ).*;$	\g<1>fifo_ch2__data;	main	N ch 0
 # a release keeps the claim
