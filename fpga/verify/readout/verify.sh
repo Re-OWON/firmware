@@ -31,15 +31,16 @@ srcdmg S "0x5B re-window keeps the old window (row RW: the new window rows ignor
                          w_depth.eq(st.depth), w_len.eq(st.win_len), zip_r.eq(st.zip)]' 'w_depth.eq(st.depth)]'
 dmg stream "FIFO CH1 data = CH2 data" 's/^\(  assign fifo_ch1__data = \).*;$/\1fifo_ch2__data;/' $NV
 # B27-FOLLOWUP D19: one damage per clear term of the claim mirror (rows RW last check, RC)
-srcdmg S "claim kept at 0x59 release (row RW: 0x5B after the release re-windows)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):'
-srcdmg S "claim kept at a second 0x58 (row RC: 0x5B while it retries re-windows the dropped record)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):'
-srcdmg S "claim kept one clock after cmd_arm (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_run_hold | host_drop_q):'
-srcdmg S "claim kept one clock after cmd_run_hold (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | host_drop_q):'
-srcdmg S "host_drop_q term dropped (row RC: an arm in the take clock, the ack's claim survives)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):'
+srcdmg S "claim kept at 0x59 release (row RW: 0x5B after the release re-windows)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):' 'cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):'
+srcdmg S "claim kept at a second 0x58 (row RC: 0x5B while it retries re-windows the dropped record)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):' 'cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold):'
+srcdmg S "claim kept at cmd_arm (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_run_hold):'
+srcdmg S "claim kept at cmd_run_hold (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm):'
 # READOUT-LOAD-RACE: the LOAD -> READY step as a later assignment outside the state switch (the design before the fix)
 srcdmg S "LOAD -> READY overrides a command of the same clock (row LR: release / re-window / take lost)" 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])' 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])
         with m.If((state == LOAD) & prefilled):
             m.d.sync += state.eq(READY)'
+# READOUT-ARM-STOP: the design before the fix (arm / run_hold clear only the claim); rows N + AR only (row RC sees it too)
+VVP_ARGS=+rows=100 srcdmg S "arm / run_hold leave the read-out running (row AR: take_ready / FIFO words after the command)" 'with m.Elif(cmd.cmd_arm | cmd.cmd_run_hold):' 'with m.Elif(Const(0)):'
 # S4-6 D5 (segmented memory, row Z): segment base off by one slot; segment ring mask stuck to slot; seg_sel / seg_time dead
 SRC=iface.py srcdmg inv "segment base off by one slot (row Z: segment k read at k + 1)" 'Cat(Const(0, bits - n), seg_idx[:n])' 'Cat(Const(0, bits - n), (seg_idx + 1)[:n])'
 SRC=iface.py srcdmg inv "segment ring mask stuck to slot size (row Z: cap_mask ignores seg_log2)" 'mask = Mux(sel, (1 << (bits - n)) - 1, mask)' 'mask = Mux(sel, mask, mask)'

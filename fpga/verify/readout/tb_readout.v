@@ -344,23 +344,23 @@ module tb_readout;
       rewin; repeat (20000) @(posedge clk); #1; fail("RW 0x5B without a claim acted", ready || ntake != k);
       $display("INFO RW ok %0d bad %0d", ok, bad);
       // RC: each claim clear term ends the re-window (hold: the take is answered at once). 0x5B in the clock after
-      // cmd_arm / cmd_run_hold, and after an arm in the take_q clock (host_drop_q meets the ack): READY stays 1, no take
+      // cmd_arm / cmd_run_hold, and after an arm in the clock before the ack: no READY, no take
       #1 `F_RUN = 0; repeat (10) @(posedge clk);
       for (f = 0; f < 2; f = f + 1) begin
         req; wait_ready; k = ntake;
         @(posedge clk) #1 if (f == 0) cmd[`C_CMD_ARM] = 1; else cmd[`C_CMD_RUN_HOLD] = 1;
         @(posedge clk) #1 cmd[`C_CMD_ARM] = 0; cmd[`C_CMD_RUN_HOLD] = 0; cmd[`C_CMD_REWINDOW] = 1;
         @(posedge clk) #1 cmd[`C_CMD_REWINDOW] = 0;
-        repeat (3) @(posedge clk); #1;
-        if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B right after cmd %0d acted: 0x3B %0d, %0d takes", f, ready, ntake - k); end
+        repeat (20000) @(posedge clk); #1;
+        if (ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B right after cmd %0d acted: 0x3B %0d, %0d takes", f, ready, ntake - k); end
         else ok = ok + 1;
         rel; repeat (3) @(posedge clk);
       end
       req; @(posedge clk) #1 cmd[`C_CMD_ARM] = 1;
       @(posedge clk) #1 cmd[`C_CMD_ARM] = 0;
-      wait_ready; k = ntake;
-      rewin; repeat (3) @(posedge clk); #1;
-      if (!ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B after an arm in the take_q clock acted: 0x3B %0d, %0d takes", ready, ntake - k); end
+      k = ntake; repeat (20000) @(posedge clk); #1; fail("RC READY after an arm in the clock before the ack", ready);
+      rewin; repeat (20000) @(posedge clk); #1;
+      if (ready || ntake != k) begin bad = bad + 1; $display("BAD RC 0x5B after an arm in the clock before the ack acted: 0x3B %0d, %0d takes", ready, ntake - k); end
       else ok = ok + 1;
       rel; repeat (3) @(posedge clk);
       // RC: 0x5B while a second 0x58 retries on none (run, no trigger events: no newer DONE) does nothing

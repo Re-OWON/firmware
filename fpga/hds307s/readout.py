@@ -65,9 +65,8 @@ class Readout(wiring.Component):
         r_span = Signal(ELEM_BITS + 2, name="r_span")
         mode = Signal(2)
         # the recorder holds this reader's claim on the taken record: set at the take's ack (not none), cleared where the recorder
-        # drops it (release, the next take, the host drop arm / run_hold). Gates the re-window.
+        # drops it (release, the next take, arm / run_hold). Gates the re-window.
         claimed = Signal(name="claimed")
-        host_drop_q = Signal(name="host_drop_q")         # = recorder.py host_drop (arm / run_hold one clock later)
         IDLE, TAKE, WAITACK, RETRYW, CALC, PLACE, LOAD, READY = range(8)
         state = Signal(range(8))
         # == (state == LOAD) | (state == READY), registered (unregistered, state decode -> req -> grant -> wptr CE took
@@ -141,6 +140,10 @@ class Readout(wiring.Component):
         with m.If(cmd.cmd_release):
             rec.release(m)
             m.d.sync += [state.eq(IDLE), active.eq(0)]
+        with m.Elif(cmd.cmd_arm | cmd.cmd_run_hold):
+            # the recorder may overwrite the record from here on: the read-out ends (no slot.release: the recorder drops
+            # the claim itself, recorder.py host_drop)
+            m.d.sync += [state.eq(IDLE), active.eq(0)]
         with m.Elif(cmd.cmd_rewindow & claimed):
             # re-window (B27-FORCE-NORMAL D5): no slot.mark, no slot.take: a run-mode take marks the newest DONE as
             # released and answers only a later one (recorder.py host_rel / TAKE_NEWER_THAN), so a second take per
@@ -185,11 +188,9 @@ class Readout(wiring.Component):
         # CALC's chain (end_elem .. first_byte, CALC_CLOCKS) starts from them
         rec.load(m, lambda i: [r_fmt.eq(i.fmt), r_short.eq(i.short), r_lane.eq(i.trig_lane),
                                r_span.eq(carry(m, "r_span_next", i.length + i.short, ELEM_BITS + 2))])
-        # claim cleared after the ack's set (a drop wins): the recorder drops the claim at the release / the next take,
-        # and at its host_drop, which is the arm / run_hold command one clock later (both clocks cleared here; a drop
-        # in the ack clock itself wins there too)
-        m.d.sync += host_drop_q.eq(cmd.cmd_arm | cmd.cmd_run_hold)
-        with m.If(cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):
+        # claim cleared where the recorder drops it: release, the next take, arm / run_hold (its host_drop, one clock
+        # later: no ack can set the claim there, the command above left WAITACK)
+        with m.If(cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):
             m.d.sync += claimed.eq(0)
 
         # ---- channel pipelines: word fetch -> samples -> resampler -> FIFO ----------------------------------------------
