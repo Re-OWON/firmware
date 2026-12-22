@@ -4,8 +4,9 @@
     python3 -I adc_pins_check.py CHIP.v
 
 CHIP.v is the emitted chip (python -m hds307s.emit chip). The check starts at the sample inputs `adc__a` (CH1) and `adc__b`
-(CH2) of the front end and follows every bit up through the module instances to the output q0 (the rising-edge sample) of an
-input register EG_LOGIC_IDDR, and from its input d to the pin of the top module. BOARD below is the wiring of the converters
+(CH2) of the front end and follows every bit through the module instances (up to the parent, or into the instance that drives
+it) to the output q0 (the rising-edge sample) of an input register EG_LOGIC_IDDR, and from its input d up to the pin of the
+top module. BOARD below is the wiring of the converters
 on the circuit board, not a copy of the design's own table.
 
 That the front end computes with these inputs is shown by the simulation (tb_chip.v, signal path).
@@ -27,6 +28,7 @@ TOP, FRONTEND, PAD_REGISTER = "hds307s_fpga", ".frontend", "EG_LOGIC_IDDR"
 NAME = r"(?:\\\S+|[A-Za-z_][\w$]*)"                       # a Verilog name, plain or escaped (\name up to a space)
 MODULE = re.compile(rf"^module ({NAME}) *\(.*?^endmodule", re.M | re.S)
 INSTANCE = re.compile(rf"^  ({NAME}) +(?:#\(.*?\n  \) )?({NAME}) +\(\n(.*?)\n  \);", re.M | re.S)
+OUTPUT = re.compile(rf"^  output (?:\[[^\]]*\] )?({NAME}) *;", re.M)
 CONNECTION = re.compile(rf"\.({NAME}) *\(([^()]*)\)")
 
 
@@ -35,12 +37,14 @@ def plain(name):
 
 
 class Chip:
-    """modules[name] = its text; inside[module] = its instances; users[module] = where it is instantiated"""
+    """modules[name] = its text; inside[module] = its instances; users[module] = where it is instantiated;
+    outputs[module] = its output ports"""
 
     def __init__(self, text):
         self.modules, self.inside, self.users = {}, {}, {}
         for module in MODULE.finditer(text):
             self.modules[plain(module[1])] = module[0]
+        self.outputs = {name: {plain(port) for port in OUTPUT.findall(body)} for name, body in self.modules.items()}
         for parent, body in self.modules.items():
             self.inside[parent] = []
             for kind, _, pins in INSTANCE.findall(body):
@@ -59,11 +63,19 @@ class Chip:
 
     def pad_of(self, module, net):
         """the pin of the top module behind the sample bit `net` of `module`"""
+        seen = set()
         while True:
+            if (module, net) in seen:
+                raise ValueError(f"{net} of {module} has no driver")
+            seen.add((module, net))
             drivers = [pins for kind, pins in self.inside[module] if kind == PAD_REGISTER and net in (pins.get("q0"), pins.get("q1"))]
             if drivers:
                 break
-            module, net = self.outside(module, net)
+            sources = [(kind, pin) for kind, pins in self.inside[module] for pin, there in pins.items()
+                       if there == net and pin in self.outputs.get(kind, ())]
+            if len(sources) > 1:
+                raise ValueError(f"{net} of {module} has {len(sources)} drivers")
+            module, net = sources[0] if sources else self.outside(module, net)
         if len(drivers) != 1 or drivers[0].get("q0") != net:
             raise ValueError(f"{net} is not the q0 of one {PAD_REGISTER}")
         net = drivers[0]["d"]

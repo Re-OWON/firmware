@@ -567,7 +567,9 @@ The first element may only be earlier in the model.
    file. The benches stay unchanged. Icarus Verilog 13 compiles two top modules with the options of `run_tb`, for the
    three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files.
 2. Trace: element runs (clock, first `idx`, `fmt`, count), events, changes of settings and commands, store write runs,
-   finished records with their information, take answers, FIFO reads (channel, value). In the write clock the `idx` of
+   finished records with their information, take answers, FIFO reads (channel, value), the reset input of the design at
+   each change (`N`). The benches reset the design between their parts; the chip has no reset. The state after a reset is
+   the one after power-up (section 12), and nothing counts while the reset is active. In the write clock the `idx` of
    the element being written is `dut.dut.last_idx` in `tb_recorder.v` and `rec.dut.last_idx` in `tb_readout.v`. The tap
    should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
 3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
