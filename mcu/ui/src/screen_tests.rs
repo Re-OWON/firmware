@@ -1289,7 +1289,7 @@ fn overlay_about_beats_image() {
     assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
 }
 
-/// `Drawn` holds change keys, not the S7 views' values: its size is what `Drawn::update` holds twice on its fw stack
+/// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack
 /// frame (stack_frames.sh: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
