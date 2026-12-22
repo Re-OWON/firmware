@@ -28,12 +28,12 @@ module tb;
 `endif
 `ifdef UT
   `define DEBUG_ROWS       // page 1 and screenshot rows present (caps page1 / shotbuf)
-  `define TB_END 4600000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
+  `define TB_END 5200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 25000000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 25600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
-  `define TB_END 20000000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 20600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
 `endif
   integer ok = 0, bad = 0;
   wire lcd_pclk, adc_clk0, dac_clk, out38, out39, out46, lcd_18;
@@ -315,7 +315,7 @@ module tb;
 `endif
 `endif
   initial begin
-    #3000;                                           // PLL lock (model: 2 reference edges) + synchronisers
+    #540000;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
@@ -579,7 +579,7 @@ module tb;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
         "reload: key B while key A is active");
     wr(`R_IMAGE_ID, 16'h0000);
-    // PLL3 loses its lock (this also resets PLL0 and stops the core clock): 0x49 reads 0, 0xBE still starts a reload
+    // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
     force dut.u_clocks.pll3_lock = 1'b0; #100;
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;

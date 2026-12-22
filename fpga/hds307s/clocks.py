@@ -15,6 +15,13 @@ PS_GAP = 64                             # psclk clocks per phase step = 512 ns. 
                                         # known (psdone answers after 4 in the simulation model); a move of a whole
                                         # capture clock period (64 steps) takes 33 us
 
+# Start of PLL0 (`ps` clocks, 8 ns each): its reference is an output of PLL3, so it stays in reset until PLL3 has
+# reported lock for PLL0_LOCKED clocks in a row (0.52 ms), or for PLL0_START_MAX clocks (8.4 ms) since configuration
+# whatever the lock output does. The start happens once: a later change of the lock output never resets PLL0, because
+# that would cut the core clock while the registers of the core keep their state.
+PLL0_LOCKED = 1 << 16
+PLL0_START_MAX = 1 << 20
+
 
 class Clocks(Elaboratable):
     def __init__(self, clk_in):
@@ -28,7 +35,8 @@ class Clocks(Elaboratable):
 
     def elaborate(self, platform):
         m = Module()
-        net = dict(self.clk, pll0_psdone=self.psdone, pll0_psstep=self.psstep)
+        pll0_reset = Signal(init=1, name="pll0_reset")
+        net = dict(self.clk, pll0_psdone=self.psdone, pll0_psstep=self.psstep, pll0_reset=pll0_reset)
 
         def n(name, width=1):
             if name not in net:
@@ -56,16 +64,26 @@ class Clocks(Elaboratable):
             o_extlock=n("pll0_lock"), o_psdone=n("pll0_psdone"),
             **ctl0(i_fbclk=n("pll0_fb"), i_psclk=n("clk_125_pll0ref"), i_psclksel=n("pll0_psclksel", 3),
                    i_psdown=n("pll0_psdown"), i_psstep=n("pll0_psstep"), i_refclk=n("clk_125_pll0ref"),
-                   i_reset=~n("pll3_lock")))                 # its reference is a PLL3 output: start after PLL3 has locked
+                   i_reset=n("pll0_reset")))                 # a flip-flop, 1 from configuration until the start below
         for inst, clki, clko in GCLKS:
             m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=n(clki), o_clko=n(clko))
         m.d.comb += self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))
         # No domain has a reset: every register starts from its configuration value, and the firmware writes the settings
-        # after 0x49 reads 1. The one state that must follow a PLL reset is the position of the phase stepper (below).
+        # after 0x49 reads 1. PLL0 is reset only before its start, so the position of the phase stepper stays valid.
         for d in DOMAINS:
             m.d.comb += ResetSignal(d).eq(0)
         m.domains += ClockDomain("ps", local=True, reset_less=True)     # the PLL phase-shift clock
         m.d.comb += ClockSignal("ps").eq(n("clk_125_pll0ref"))
+
+        # ---- PLL0 start (`ps` is a PLL3 output and runs without PLL0): pll0_reset only ever falls
+        pll3_locked = Signal(name="pll3_locked")         # pll3_lock in `ps`
+        m.submodules.pll3_lock_sync = FFSynchronizer(n("pll3_lock"), pll3_locked, o_domain="ps")
+        lock_count = Signal(range(PLL0_LOCKED), name="pll3_lock_count")        # clocks in a row with lock
+        start_count = Signal(range(PLL0_START_MAX), name="pll0_start_count")   # clocks since configuration
+        with m.If(pll0_reset):
+            m.d.ps += [start_count.eq(start_count + 1), lock_count.eq(Mux(pll3_locked, lock_count + 1, 0))]
+            with m.If((pll3_locked & (lock_count == PLL0_LOCKED - 1)) | (start_count == PLL0_START_MAX - 1)):
+                m.d.ps += pll0_reset.eq(0)
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
@@ -92,9 +110,4 @@ class Clocks(Elaboratable):
             with m.If((ps_gap == 0) & ps_away):     # >= PS_GAP clocks after the last step
                 m.d.ps += [n("pll0_psstep").eq(1), n("pll0_psdown").eq(~ps_up),
                            ps_pos.eq(Mux(ps_up, ps_pos + 1, ps_pos - 1))]
-        # a loss of the PLL3 lock resets PLL0, which puts the capture clock back to its power-up phase: position 0
-        ref_locked = Signal(name="ps_ref_locked")
-        m.submodules.ps_lock_sync = FFSynchronizer(n("pll3_lock"), ref_locked, o_domain="ps")
-        with m.If(~ref_locked):
-            m.d.ps += [n("pll0_psstep").eq(0), ps_target.eq(0), ps_pos.eq(0), ps_gap.eq(0)]
         return m

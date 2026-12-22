@@ -35,6 +35,9 @@ PLLs and global clocks, the capture phase stepper, the image ID and the multiboo
 - Clocks: clk_in pad -> PLL3 refclk directly (no GCLK) (C0 10 MHz feedback = `fe`, C1 adc pads, C2 lcd_pclk, C3
   125 MHz -> PLL0 ref + psclk, C4 6.49 MHz = `lcd`); PLL0 (C0 feedback, C1 = `core` capture, C2 = `dac`), stock
   parameters; one GCLK per clock.
+- PLL0 start (clocks.py): PLL0 is held in reset by one flip-flop in the 125 MHz PLL3 domain. It is released after 2^16
+  clocks in a row with the PLL3 lock (0.52 ms), or 2^20 clocks after configuration (8.4 ms) if that never happens. It is
+  released once and never set again, so a lock output that toggles or stays low cannot stop or shorten the core clock.
 - `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. Its domain resets are tied 0
   (power-up values only).
 - Pad-side domains are local: `ps` (stepper: toggle-synchronised start, count + direction sampled then), `lcdpad`

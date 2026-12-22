@@ -191,8 +191,8 @@ STOCK_DECLARED = {
     "u_clocks.pll3": {
         "-ARCVAL(REFCLK,REFCLK_11)": "stock REFCLK_11 from GCLK1; ours pad T7 PIO2PLL (locks on silicon)",
     },
-    # pll0 reset: both sides fabric, so nothing is declared (stock: the write strobe of register 0xD1; ours: "PLL3 has no
-    # lock", because the PLL0 reference is a PLL3 output)
+    # pll0 reset: both sides fabric, so nothing is declared (stock: the write strobe of register 0xD1; ours: the
+    # flip-flop pll0_reset of clocks.py, 1 until PLL3 has settled)
     "u_clocks.pll0": {},
 }
 # PLL outputs that the stock design runs and ours leaves off (clock_table.py PLL_NETS): cell -> (output, stock-only phase and
