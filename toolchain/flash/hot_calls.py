@@ -34,13 +34,13 @@ ALLOW = {
     r'core::cell::panic_already': 'panic path',
     r'rust_begin_unwind': 'panic path',
     r'ui::screen::draw_(dmm|gen)$|dmm_screen::|gen_screen::|(^|<)dmm::|(fpgamap|scope_core)::gen(_mod)?::': 'DMM / GEN mode screens: cold by design (memory.x cold block), no scope trace load',
-    r'ui::screen::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x S7 M5)',
-    r'ui::screen::fft_label_table$|fft_label::(FftLabel::(with_table|table_row|thd_line)|draw_table|table_row|thd_text)': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x S7-FB-D9)',
-    r'scope_core::decode_menu::(label_s7|entry_text_s7)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four S7 M10 protocols, entered only while one is selected (cold by design, memory.x S7-FB-D8b)',
+    r'ui::screen::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
+    r'ui::screen::fft_label_table$|fft_label::(FftLabel::(with_table|table_row|thd_line)|draw_table|table_row|thd_text)': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
+    r'scope_core::decode_menu::(label_s7|entry_text_s7)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four protocols, entered only while one is selected (cold by design, memory.x)',
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',
-    r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x T4)',
-    r'^ui::event_list::|decode_job::(Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list (S7-FB-D7): the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
+    r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
+    r'^ui::event_list::|decode_job::(Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list: the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
     # Crate + function name, any module path in between: a pure module move (B42 menu.rs -> menu/draw.rs) keeps matching.
     r'^ui::(\w+::)*(about::draw|fpga_image::draw|selfcal_panel)$': 'modal screens (About, FPGA image, self-cal panel): no trace / measure load while shown',
 }

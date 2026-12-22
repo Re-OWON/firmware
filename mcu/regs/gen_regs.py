@@ -165,7 +165,7 @@ def field_packers():
     layouts = {}
     for a, t in sorted(V.FIELDS.items()):
         layouts.setdefault(tuple(t), []).append(V.V3[a][0])
-    arg = lambda f: "r#" + f if f in RUST_KEYWORDS else f   # S4-4 trig_type field "type"
+    arg = lambda f: "r#" + f if f in RUST_KEYWORDS else f   # the trig_type field "type"
     M = []
     for t, names in layouts.items():
         t = [f for f in t if f[0] != "reserved"]          # reserved bits: no Field, 0 in the packed word

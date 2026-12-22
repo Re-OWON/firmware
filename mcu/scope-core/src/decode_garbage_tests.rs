@@ -167,7 +167,7 @@ fn garbage_decoders() {
             render(&list);
         });
     }
-    std::eprintln!("S8-GARBAGE decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus]: {built:?}");
+    std::eprintln!("garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus]: {built:?}");
     assert!(built.iter().all(|&b| b > 0), "a protocol never ran: {built:?}");
 }
 

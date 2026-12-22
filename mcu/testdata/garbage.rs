@@ -4,7 +4,7 @@
 //! `garbage::run(name, seed, garbage::ROUNDS, |rng, round| ...)`.
 //!
 //! One round = one fresh `Lcg` whose seed derives from (seed, round): a failing round prints
-//! `S8-GARBAGE <name>: seed .. round .. round-seed ..` on stderr before the panic goes on, and
+//! `garbage <name>: seed .. round .. round-seed ..` on stderr before the panic goes on, and
 //! `garbage::replay(name, round_seed, f)` re-runs exactly that round on fresh state. State kept across rounds
 //! (a persistent decoder / state machine) is reproduced by running from the base seed.
 //! "Bounded step count": every loop a round drives itself takes `Budget::tick`, which panics past its limit.
@@ -80,7 +80,7 @@ pub fn run(name: &str, seed: u32, rounds: u32, mut f: impl FnMut(&mut Lcg, u32))
         let rs = round_seed(seed, round);
         let mut rng = Lcg::new(rs);
         if let Err(e) = catch_unwind(AssertUnwindSafe(|| f(&mut rng, round))) {
-            std::eprintln!("S8-GARBAGE {name}: seed {seed:#x} round {round} round-seed {rs:#x}");
+            std::eprintln!("garbage {name}: seed {seed:#x} round {round} round-seed {rs:#x}");
             resume_unwind(e);
         }
     }
