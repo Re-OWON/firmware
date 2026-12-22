@@ -1139,9 +1139,29 @@ mod tests {
 #[cfg(test)]
 mod lane2_tests {
     use super::*;
-    use crate::acq::AcqMode;
+    use crate::acq::{Acq, AcqMode, Depth};
     use crate::span_port::SpanPort;
+    use crate::take::Partial;
+    use crate::window::Window;
+    use fpga_model::{RegFile, Words};
     use std::vec::Vec;
+
+    /// The record FIFO of a window whose point k is `point(channel, k)`, no record behind it. docs/47 section 7.3: a word
+    /// holds one point of CH1 (low byte) and of CH2, in SINGLE two points of the one channel.
+    fn fifo(single: bool, point: impl Fn(usize, usize) -> i32) -> RegFile<Words<impl FnMut(usize) -> u16>> {
+        RegFile::with(Words::new(move |k| {
+            let [lo, hi] = if single { [point(0, 2 * k), point(0, 2 * k + 1)] } else { [point(0, k), point(1, k)] };
+            u16::from_le_bytes([lo as i8 as u8, hi as i8 as u8])
+        }))
+    }
+
+    /// The lanes that are on, of a whole record, from one read of `win`; a lane that is off stays EMPTY.
+    fn lanes<B: Bus>(bus: &mut B, acq: &Acq, win: &Window, y: [ChanY; 2], vectors: bool, align: &mut Align) -> [[Span; SPAN_COLS]; 2] {
+        let mut out = [[EMPTY; SPAN_COLS]; 2];
+        let count = crate::window::take_pops(win);
+        display_lanes(bus, acq.regs().single(), acq.ch_on, &mut out, y, vectors, win, acq, Partial::Whole, count, align, None);
+        out
+    }
 
     fn lane(seed: u32) -> [Span; SPAN_COLS] {
         core::array::from_fn(|c| {
@@ -1243,14 +1263,12 @@ mod lane2_tests {
     }
 
     /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz edge whose level crossing lies
-    /// 0.37 sample before the trigger sample. The trigger lane's read (FIFO A, edge set) stores the skip of its
-    /// crossing (nominal - round(0.37 ratio) + 1, vectors); the other lane's read (FIFO B, same signal, no edge) draws with that
-    /// skip = the same spans; display_math_at with either lane as trigger lane draws CH1 / CH2 alike and stores the same
-    /// skip; no crossing (flat record) = the nominal read (`display_lane`).
+    /// 0.37 sample before the trigger sample, the same on both channels. The trigger lane stores the skip of its crossing
+    /// (nominal - round(0.37 ratio) + 1, vectors) and the other lane takes it: both draw the same spans, whichever of them
+    /// is the trigger lane. display_math_at draws CH1 / CH2 alike and stores the same skip; no crossing (flat record) = the
+    /// nominal read (no edge).
     #[test]
     fn aligned_reads_share_the_trigger_lanes_skip() {
-        use crate::acq::{Acq, Depth};
-        use crate::window::Window;
         use scope_core::chan_math::{Lane, Math, Op};
         let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let win = Window::of(&acq);
@@ -1258,54 +1276,44 @@ mod lane2_tests {
         assert!(ratio >= trig_align::MIN_RATIO, "{win:?}");
         let ti = trig_align::trig_index(&win, &acq) as f64;
         let count = src.win_len;
-        // source pop k = record sample src.win_start + k; rising zero crossing at ti - 0.37 (both lanes alike)
-        let edge_fifo = |flat: bool| fpga_model::RegFile::with(fpga_model::Lanes::new(move |_, k| {
+        // source point k = record sample src.win_start + k; rising zero crossing at ti - 0.37
+        let edge_fifo = |flat: bool| fifo(false, move |_, k| {
             let ph = 2.0 * core::f64::consts::PI * (k as f64 - (ti - 0.37)) / 12.5;
-            let v = if flat { 20 } else { (60.0 * ph.sin()).round() as i32 };
-            (v as i8) as u8 as u16
-        }));
-        let y = ChanY { off: 0, scale: 1024, pos: 0 };
+            if flat { 20 } else { (60.0 * ph.sin()).round() as i32 }
+        });
+        let y = ChanY::default();
         let edge = trig_align::Edge { level: 0, falling: false };
         // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column right of the outputs
         let want = trig_align::nominal_skip(&win, ratio) - ((0.37 * ratio as f64).round() as u16) + 1;
-        let part = crate::take::Partial::Whole;
-        let mut bus = edge_fifo(false);
-        let (mut a, mut b) = ([EMPTY; SPAN_COLS], [EMPTY; SPAN_COLS]);
-        let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-        display_lane_at(&mut bus, crate::regs::FIFO_A, &mut a, y, true, &win, &acq, part, count, &mut al);
-        // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn outputs) on column 150; above
-        // ratio 16 the drawn staircase lags the samples' crossing by up to one output
-        assert!(al.skip.is_some_and(|s| s.abs_diff(want) <= 1), "ratio {ratio}: skip {:?}, want {want} +-1", al.skip);
-        let skip0 = al.skip;
-        let mut other = Align { edge: None, ..al };
-        display_lane_at(&mut bus, crate::regs::FIFO_B, &mut b, y, true, &win, &acq, part, count, &mut other);
-        assert_eq!(a, b, "the other lane drawn with the trigger lane's skip");
-        assert_eq!(bus.pops, [count as usize; 2]);
-        // unaligned: a different trace
-        let mut n = [EMPTY; SPAN_COLS];
-        display_lane(&mut edge_fifo(false), crate::regs::FIFO_A, &mut n, y, true, &win, &acq, part, count);
-        assert_ne!(n, a);
-        // the paired (Math) read, trigger lane CH1 or CH2
+        let nominal = lanes(&mut edge_fifo(false), &acq, &win, [y; 2], true, &mut Align::default());
         let math = Math::new(Op::Add, Lane { pos: 0, vdiv_uv: 1_000_000 }, Lane { pos: 0, vdiv_uv: 1_000_000 });
         for lane in [0u8, 1] {
-            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
             let mut al = Align { edge: Some(edge), lane, skip: None };
             let mut bus = edge_fifo(false);
-            display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, part, count, &mut al).unwrap();
-            assert_eq!((al.skip, out[0], out[1]), (skip0, a, a), "trigger lane {lane}");
-            assert_eq!(bus.pops, [count as usize; 2]);
+            let [a, b] = lanes(&mut bus, &acq, &win, [y; 2], true, &mut al);
+            // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn outputs) on column 150;
+            // above ratio 16 the drawn staircase lags the samples' crossing by up to one output
+            assert!(al.skip.is_some_and(|s| s.abs_diff(want) <= 1), "ratio {ratio}: skip {:?}, want {want} +-1", al.skip);
+            assert_eq!(a, b, "the other lane drawn with the trigger lane's skip");
+            assert_eq!(bus.pops, count as usize);
+            assert_ne!(nominal[0], a);
+            // the Math read of the same window
+            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+            let mut am = Align { edge: Some(edge), lane, skip: None };
+            let mut bus = edge_fifo(false);
+            display_math_at(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, Partial::Whole, count, &mut am).unwrap();
+            assert_eq!((am.skip, out[0], out[1]), (al.skip, a, a), "trigger lane {lane}");
+            assert_eq!(bus.pops, count as usize);
         }
         // no crossing near the trigger sample: the nominal read
-        let (mut f, mut g) = ([EMPTY; SPAN_COLS], [EMPTY; SPAN_COLS]);
         let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-        display_lane_at(&mut edge_fifo(true), crate::regs::FIFO_A, &mut f, y, true, &win, &acq, part, count, &mut al);
-        display_lane(&mut edge_fifo(true), crate::regs::FIFO_A, &mut g, y, true, &win, &acq, part, count);
+        let f = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut al);
+        let g = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
     }
 
-
     /// Sub-sample trigger alignment end to end: every INTERP setting of the setting matrix (timebase x depth x
-    /// channels) draws a 2.5-sample rising edge (amplitude +-90 codes, level 0) through `display_lane_at` at 24
+    /// channels) draws a 2.5-sample rising edge (amplitude +-90 codes, level 0) through `display_lanes` at 24
     /// sub-sample phases of the crossing (the trigger sample = the first sample at or above the level, as the FPGA
     /// fires); the drawn edge (`drawn_edge_column`: the unit check's line fit; the crossing between two drawn columns
     /// measured the staircase step of ratio > 16, not the edge, so this test passed while the unit's edge wandered by
@@ -1313,32 +1321,27 @@ mod lane2_tests {
     /// the phases (+0.1 for the band difference, see the bound).
     #[test]
     fn drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting() {
-        use crate::acq::{Acq, Depth, TIMEBASES};
-        use crate::window::Window;
+        use crate::acq::TIMEBASES;
         const PHASES: usize = 24;
-        let y = ChanY { off: 0, scale: 1024, pos: 0 };
         let edge = trig_align::Edge { level: 0, falling: false };
-        let part = crate::take::Partial::Whole;
         let (mut settings, mut bad) = (0, std::vec::Vec::new());
         for tb in 0..TIMEBASES as u8 {
             for depth in Depth::ALL {
                 for (ch_on, vectors) in [[true, true], [true, false], [false, true]].into_iter().flat_map(|c| [(c, false), (c, true)]) {
                     let acq = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
                     let win = Window::of(&acq);
-                    let Some((src, ratio)) = win.interp_source() else { continue };
+                    let Some((_, ratio)) = win.interp_source() else { continue };
+                    // the trigger lane = the first shown one
+                    let lane = !ch_on[0] as usize;
                     settings += 1;
                     let ti = trig_align::trig_index(&win, &acq) as f64;
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
-                        let mut bus = fpga_model::RegFile::with(fpga_model::Lanes::new(move |_, k| {
-                            let v = (90.0 * (k as f64 - tc) / 1.25).round().clamp(-90.0, 90.0);
-                            (v as i8) as u8 as u16
-                        }));
-                        let mut out = [EMPTY; SPAN_COLS];
-                        let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-                        display_lane_at(&mut bus, crate::regs::FIFO_A, &mut out, y, vectors, &win, &acq, part, src.win_len, &mut al);
-                        cols.push(drawn_edge_column(&out, 0.0).unwrap_or(f64::NAN));
+                        let mut bus = fifo(acq.regs().single(), move |_, k| (90.0 * (k as f64 - tc) / 1.25).round().clamp(-90.0, 90.0) as i32);
+                        let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
+                        let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], vectors, &mut al);
+                        cols.push(drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN));
                     }
                     let mean = cols.iter().sum::<f64>() / PHASES as f64;
                     std::eprintln!("STAT vectors {vectors} ratio {ratio} mean {mean:.2} min {:.2} max {:.2}", cols.iter().cloned().fold(f64::MAX, f64::min), cols.iter().cloned().fold(f64::MIN, f64::max));
@@ -1410,17 +1413,10 @@ mod lane2_tests {
         41, 42, 42, 42, 42, 42, 42, 42, 43, 43, 43, 43, 43, 43, 43, 43, 43
     ];
 
-    /// The recorded edge `edge` (drawn points, 40 columns per sample; its interpolation staircase smoothed to the line
-    /// through the steps' centre columns) sampled at 24 sub-sample phases of its level-0 crossing (the trigger sample =
-    /// the first sample at or above the level) and drawn through `display_lane_at` in every INTERP setting with the
-    /// trace style `vectors`: -> (settings, the settings whose drawn edge (`drawn_edge_column`) is not within 1.0 column
-    /// of the trigger column 150 on average or wanders by more than 1.1 column over the phases).
-    fn recorded_edge_off_settings(edge: &[i8], vectors: bool) -> (usize, std::vec::Vec<std::string::String>) {
-        use crate::acq::{Acq, Depth, TIMEBASES};
-        use crate::window::Window;
-        const PHASES: usize = 24;
-        // (centre column, value) of each run of equal drawn points: the line through them = the edge without the steps
-        let mut steps: std::vec::Vec<(f64, f64)> = std::vec::Vec::new();
+    /// The recorded edge without the steps of its interpolation: the line through the (centre column, value) of each run of
+    /// equal drawn points, and the column where it crosses 0.
+    fn edge_line(edge: &[i8]) -> (impl Fn(f64) -> f64, f64) {
+        let mut steps: Vec<(f64, f64)> = Vec::new();
         let mut a = 0;
         for c in 1..=edge.len() {
             if c == edge.len() || edge[c] != edge[a] {
@@ -1436,30 +1432,37 @@ mod lane2_tests {
             }
         };
         let c0 = (1..2400).map(|i| 100.0 + i as f64 / 24.0).find(|&c| f(c) >= 0.0).expect("recorded edge crosses 0");
-        let y = ChanY { off: 0, scale: 1024, pos: 0 };
+        (f, c0)
+    }
+
+    /// The recorded edge `edge` (drawn points, 40 columns per sample; its interpolation staircase smoothed to the line
+    /// through the steps' centre columns) sampled at 24 sub-sample phases of its level-0 crossing (the trigger sample =
+    /// the first sample at or above the level) and drawn through `display_lanes` in every INTERP setting with the
+    /// trace style `vectors`: -> (settings, the settings whose drawn edge (`drawn_edge_column`) is not within 1.0 column
+    /// of the trigger column 150 on average or wanders by more than 1.1 column over the phases).
+    fn recorded_edge_off_settings(edge: &[i8], vectors: bool) -> (usize, std::vec::Vec<std::string::String>) {
+        use crate::acq::TIMEBASES;
+        const PHASES: usize = 24;
+        let (f, c0) = edge_line(edge);
         let edge = trig_align::Edge { level: 0, falling: false };
-        let part = crate::take::Partial::Whole;
         let (mut settings, mut bad) = (0, std::vec::Vec::new());
         for tb in 0..TIMEBASES as u8 {
             for depth in Depth::ALL {
                 for ch_on in [[true, true], [true, false], [false, true]] {
                     let acq = Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
                     let win = Window::of(&acq);
-                    let Some((src, ratio)) = win.interp_source() else { continue };
+                    let Some((_, ratio)) = win.interp_source() else { continue };
+                    // the trigger lane = the first shown one
+                    let lane = !ch_on[0] as usize;
                     settings += 1;
                     let ti = trig_align::trig_index(&win, &acq) as f64;
                     let mut cols = std::vec::Vec::new();
                     for j in 0..PHASES {
                         let tc = ti - j as f64 / PHASES as f64;
-                        let f = f.clone();
-                        let mut bus = fpga_model::RegFile::with(fpga_model::Lanes::new(move |_, k| {
-                            let v = f(c0 + (k as f64 - tc) * 40.0).round();
-                            (v as i8) as u8 as u16
-                        }));
-                        let mut out = [EMPTY; SPAN_COLS];
-                        let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-                        display_lane_at(&mut bus, crate::regs::FIFO_A, &mut out, y, vectors, &win, &acq, part, src.win_len, &mut al);
-                        cols.push(drawn_edge_column(&out, 0.0).unwrap_or(f64::NAN));
+                        let mut bus = fifo(acq.regs().single(), |_, k| f(c0 + (k as f64 - tc) * 40.0).round() as i32);
+                        let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
+                        let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], vectors, &mut al);
+                        cols.push(drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN));
                     }
                     let mean = cols.iter().sum::<f64>() / PHASES as f64;
                     let spread = cols.iter().cloned().fold(f64::MIN, f64::max) - cols.iter().cloned().fold(f64::MAX, f64::min);
@@ -1512,29 +1515,10 @@ mod lane2_tests {
     #[test]
     #[ignore]
     fn g3_noise_spread_of_19_captures() {
-        use crate::acq::{Acq, Depth};
-        use crate::window::Window;
-        let mut steps: std::vec::Vec<(f64, f64)> = std::vec::Vec::new();
-        let mut a = 0;
-        for c in 1..=D11_EDGE.len() {
-            if c == D11_EDGE.len() || D11_EDGE[c] != D11_EDGE[a] {
-                steps.push(((a + c - 1) as f64 / 2.0, D11_EDGE[a] as f64));
-                a = c;
-            }
-        }
-        let f = move |col: f64| -> f64 {
-            match steps.iter().position(|s| s.0 >= col) {
-                Some(0) => steps[0].1,
-                None => steps[steps.len() - 1].1,
-                Some(i) => { let (p, q) = (steps[i - 1], steps[i]); p.1 + (q.1 - p.1) * (col - p.0) / (q.0 - p.0) }
-            }
-        };
-        let c0 = (1..2400).map(|i| 100.0 + i as f64 / 24.0).find(|&c| f(c) >= 0.0).unwrap();
+        let (f, c0) = edge_line(&D11_EDGE);
         let acq = Acq { tb: 0, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let win = Window::of(&acq);
-        let (src, _ratio) = win.interp_source().unwrap();
         let ti = trig_align::trig_index(&win, &acq) as f64;
-        let y = ChanY { off: 0, scale: 1024, pos: 0 };
         let edge = trig_align::Edge { level: 0, falling: false };
         let mut st = 0x9e3779b97f4a7c15u64;
         let mut uni = move || { st ^= st << 13; st ^= st >> 7; st ^= st << 17; (st >> 11) as f64 / (1u64 << 53) as f64 };
@@ -1546,15 +1530,10 @@ mod lane2_tests {
                 for _ in 0..19 {
                     let tc = ti - uni();
                     let noise: std::vec::Vec<f64> = (0..SRC_N).map(|_| sigma * (-2.0 * uni().max(1e-12).ln()).sqrt() * (2.0 * core::f64::consts::PI * uni()).cos()).collect();
-                    let f = f.clone();
-                    let mut bus = fpga_model::RegFile::with(fpga_model::Lanes::new(move |_, k| {
-                        let v = (f(c0 + (k as f64 - tc) * 40.0) + noise[k as usize % SRC_N]).round();
-                        (v as i8) as u8 as u16
-                    }));
-                    let mut out = [EMPTY; SPAN_COLS];
+                    let mut bus = fifo(false, |_, k| (f(c0 + (k as f64 - tc) * 40.0) + noise[k % SRC_N]).round() as i32);
                     let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-                    display_lane_at(&mut bus, crate::regs::FIFO_A, &mut out, y, true, &win, &acq, crate::take::Partial::Whole, src.win_len, &mut al);
-                    cols.push(drawn_edge_column(&out, 0.0).unwrap());
+                    let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], true, &mut al);
+                    cols.push(drawn_edge_column(&out[0], 0.0).unwrap());
                 }
                 let (lo, hi) = cols.iter().fold((f64::MAX, f64::MIN), |(l, h), &c| (l.min(c), h.max(c)));
                 spreads.push(hi - lo);
@@ -1614,48 +1593,39 @@ mod lane2_tests {
         })
     }
 
-    /// Math: lane 0 = CH1 and lane 1 = CH2 as their own display_lane reads draw them, lane 2 = the Math trace, every
-    /// column as `sum_trace` computes it from the input samples, for PASS, ZIP and INTERP windows.
+    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as `sum_trace` computes it from
+    /// the input samples (a lane alone = its sum with 0). The Math read draws the lanes as the read without Math does,
+    /// also with a position and a scale on CH2, whose trace is the one of its own ChanY.
     #[test]
-    fn display_math_lane2_keeps_ch2() {
-        use crate::acq::{Acq, Depth};
-        use crate::window::{Mode, Window};
+    fn display_math_draws_both_lanes_and_their_sum() {
+        use crate::window::Mode;
         use scope_core::chan_math::{Lane, Math, Op};
         let (a, b) = (|k: i32| k * 7 % 160 - 80, |k: i32| 60 - k * 3 % 120);
-        let fifo = || fpga_model::RegFile::with(fpga_model::Lanes::new(move |lane, k| {
-            let v = if lane == 0 { a(k as i32) } else { b(k as i32) };
-            (v as i8) as u8 as u16
-        }));
-        let (y1, y2) = (ChanY { off: 0, scale: 1024, pos: 0 }, ChanY { off: 3, scale: 900, pos: -20 });
+        let read = || fifo(false, move |ch, k| if ch == 0 { a(k as i32) } else { b(k as i32) });
+        let (y1, y2) = (ChanY::default(), ChanY { off: 3, scale: 900, pos: -20 });
         let math = Math::new(Op::Add, Lane { pos: 0, vdiv_uv: 1_000_000 }, Lane { pos: 0, vdiv_uv: 1_000_000 });
         let acq_of = |tb: u8| Acq { tb, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
-        let pass_tb = (0..crate::acq::TIMEBASES as u8).find(|&tb| Window::of(&acq_of(tb)).mode == crate::window::Mode::Pass).unwrap();
+        let pass_tb = (0..crate::acq::TIMEBASES as u8).find(|&tb| Window::of(&acq_of(tb)).mode == Mode::Pass).unwrap();
         let mut modes = [0; 3];
         for tb in [0u8, 3, 15, pass_tb] {
             let acq = acq_of(tb);
             let win = Window::of(&acq);
             modes[match win.mode { Mode::Pass => 0, Mode::Zip(_) => 1, Mode::Interp(_) => 2 }] += 1;
-            let count = win.interp_source().map_or(win.win_len, |(s, _)| s.win_len);
+            let count = crate::window::take_pops(&win);
             for vectors in [true, false] {
-                let mut ch1 = [EMPTY; SPAN_COLS];
-                let mut b1 = fifo();
-                let part = crate::take::read_part(&mut b1, &acq, false);
-                display_lane(&mut b1, regs::FIFO_A, &mut ch1, y1, vectors, &win, &acq, part, count);
-                let (mut three, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                let mut bus = fifo();
-                let part = crate::take::read_part(&mut bus, &acq, false);
-                display_math(&mut bus, &mut three, (y2, &mut l2), y1, math, vectors, &win, &acq, part, count).unwrap();
-                assert_eq!(bus.pops, [count as usize, count as usize], "tb {tb}: one paired read");
-                let mut ch2 = [EMPTY; SPAN_COLS];
-                // CH2 alone: its pops on FIFO_A of a bus whose lane 0 is CH2's data
-                let mut b2 = fpga_model::RegFile::with(fpga_model::Lanes::new(|_, k| ((60 - (k as i32 * 3 % 120)) as i8) as u8 as u16));
-                let part = crate::take::read_part(&mut b2, &acq, false);
-                display_lane(&mut b2, regs::FIFO_A, &mut ch2, y2, vectors, &win, &acq, part, count);
-                assert_eq!(three[0], ch1, "tb {tb}: CH1 lane");
-                assert_eq!(l2, sum_trace(&win, vectors, a, b), "tb {tb} vectors {vectors}: Math trace on lane 2");
-                assert!(l2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: Math trace drawn");
-                assert_eq!(three[1], ch2, "tb {tb}: CH2 stays on lane 1");
-                assert!(ch2.iter().filter(|s| !s.is_empty()).count() >= 280, "tb {tb}: CH2 drawn");
+                let what = std::format!("tb {tb} vectors {vectors}");
+                let plain = lanes(&mut read(), &acq, &win, [y1; 2], vectors, &mut Align::default());
+                assert_eq!(plain[0], sum_trace(&win, vectors, a, |_| 0), "{what}: CH1");
+                assert_eq!(plain[1], sum_trace(&win, vectors, |_| 0, b), "{what}: CH2");
+                for y in [y1, y2] {
+                    let own = lanes(&mut read(), &acq, &win, [y1, y], vectors, &mut Align::default());
+                    let (mut out, mut sum) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+                    let mut bus = read();
+                    display_math(&mut bus, &mut out, (y, &mut sum), y1, math, vectors, &win, &acq, Partial::Whole, count).unwrap();
+                    assert_eq!(bus.pops, count as usize, "{what}: one read");
+                    assert_eq!(out, own, "{what}: the lanes beside Math");
+                    assert_eq!(sum, sum_trace(&win, vectors, a, b), "{what}: Math trace on lane 2");
+                }
             }
         }
         assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
@@ -1669,10 +1639,10 @@ mod lane2_tests {
     /// display window's samples; ZIP = a PASS window of its span), so the read's lead hides the filter's start.
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
-        use crate::acq::{Acq, Depth, TIMEBASES};
-        use crate::window::{take_window, Mode, Window};
+        use crate::acq::TIMEBASES;
+        use crate::window::{self, take_window, Mode, Place};
+        use fpga_model::{Fmt, Record, Take};
         use scope_core::chan_math::{display_read, Lane, Math, Op, CUTOFF_SHIFTS};
-        use std::vec::Vec;
         let acq_of = |tb: u8| Acq { tb, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let mode = |tb: u8| Window::of(&acq_of(tb)).mode;
         let tbs = 0..TIMEBASES as u8;
@@ -1680,19 +1650,16 @@ mod lane2_tests {
             .max_by_key(|&tb| Window::of(&acq_of(tb)).span()).unwrap();
         let pass_tb = tbs.clone().find(|&tb| mode(tb) == Mode::Pass).unwrap();
         let zip_tb = tbs.clone().find(|&tb| matches!(mode(tb), Mode::Zip(_))).unwrap();
-        // record model: a PASS read pops record samples from its start, a ZIP read (max, min) per zip samples
-        let fifo = |rec: Vec<i8>, read: Window| fpga_model::RegFile::with(fpga_model::Lanes::new(move |_, k| {
-            let at = |s: i64| rec[s.rem_euclid(rec.len() as i64) as usize];
-            let c = match read.mode {
-                Mode::Zip(z) => {
-                    let s0 = read.win_start as i64 + (k / 2 * z as usize) as i64;
-                    let it = (0..z as i64).map(|j| at(s0 + j));
-                    if k % 2 == 0 { it.max() } else { it.min() }.unwrap()
-                }
-                _ => at(read.win_start as i64 + k as i64),
-            };
-            c as u8 as u16
-        }));
+        // the read `read` of a record with CH1 = `x` and its trigger in the middle
+        let taken = |acq: &Acq, x: &[i8], read: &Window| {
+            let quiet = std::vec![0; x.len()];
+            let record = Record::new(Fmt::Dual, acq.regs().ring_log2(), 0, [x, &quiet], Some((x.len() / 2, 0)));
+            let mut b = RegFile::with(Take::held(std::vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+            window::write(&mut b, read, Place::of(acq, false));
+            window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Shadow));
+            assert!(window::ready(&mut b));
+            b
+        };
         let pp = |l: &[Span; SPAN_COLS]| {
             let d: Vec<&Span> = l[30..].iter().filter(|s| !s.is_empty()).collect();
             assert!(d.len() >= 250, "drawn columns {}", d.len());
@@ -1715,13 +1682,13 @@ mod lane2_tests {
                     .with_cutoff(cutoff);
                 let (read, _) = display_read(&math, &win, &acq);
                 let count = read.win_len;
-                let mut bus = fifo(x.clone(), read);
+                let mut bus = taken(&acq, &x, &read);
                 let mut out = [[EMPTY; SPAN_COLS]; 2];
                 let y = ChanY::default();
                 let mut l2 = [EMPTY; SPAN_COLS];
-                display_math(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, crate::take::Partial::Whole, count).unwrap();
+                display_math(&mut bus, &mut out, (y, &mut l2), y, math, true, &win, &acq, Partial::Whole, count).unwrap();
                 out[1] = l2; // the Math trace is the lane judged below
-                assert_eq!(bus.pops, [count as usize; 2], "tb {tb}");
+                assert_eq!((bus.window.words, bus.pops), (count, count as u32), "tb {tb}: the read = its window");
                 let a = 1.0 / (1 << k) as f64;
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
                 let ratio = pp(&out[1]) as f64 / pp(&out[0]) as f64;
@@ -1734,10 +1701,10 @@ mod lane2_tests {
                     _ => win,
                 };
                 let src = take_window(&rw);
-                let mut rb = fifo(r, src);
+                let mut rb = taken(&acq, &r, &src);
                 let mut want = [EMPTY; SPAN_COLS];
                 let mut cs = ColumnSpans::new(&mut want, y, Style::of(true, win.mode), 0, 299, rw.win_len as u32, 0);
-                crate::window::window_points(&mut rb, regs::FIFO_A, &rw, src.win_len, |c| cs.push(c));
+                window::window_points(&mut rb, false, &rw, src.win_len, |[c, _]| cs.push(c));
                 cs.finish();
                 for c in 0..30 {
                     let (g, e) = (out[1][c], want[c]);
@@ -1749,13 +1716,13 @@ mod lane2_tests {
     }
 
     /// The PASS / ZIP lanes of `display_math` before the burst read (per-pop chunks of 64, PairStream),
-    /// kept verbatim as the oracle of `display_math_bursts_match_per_pop_read`.
+    /// kept as the oracle of `display_math_bursts_match_per_pop_read`.
     #[allow(clippy::too_many_arguments)]
     fn display_math_per_pop<B: crate::Bus>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                            y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                            count: u16) {
         use scope_core::chan_math::{span_code, PairStream, STAGE_POPS};
-            let n = win.win_len as u32;
+        let n = win.win_len as u32;
         let x1 = crate::window::COLS as u16 - 1;
         let style = Style::of(vectors, win.mode);
         let [o0, o1] = out;
@@ -1770,11 +1737,9 @@ mod lane2_tests {
         let mut at = 0u16;
         while at < count {
             let k = ((count - at) as usize).min(STAGE_POPS);
-            for p in pa[..k].iter_mut() {
-                *p = bus.pop(fifo[0]);
-            }
-            for p in pb[..k].iter_mut() {
-                *p = bus.pop(fifo[1]);
+            for (a, b) in pa[..k].iter_mut().zip(&mut pb[..k]) {
+                let w = bus.pop(regs::RECORD_FIFO);
+                (*a, *b) = (w & 0xFF, w >> 8);
             }
             ps.lane_a(&pa[..k]);
             let got = ps.lane_b(&pb[..k], &mut m[..k]);
@@ -1796,14 +1761,9 @@ mod lane2_tests {
     /// ops at equal and unequal V/div, vectors / dots, full and odd / short pop counts.
     #[test]
     fn display_math_bursts_match_per_pop_read() {
-        use crate::acq::{Acq, Depth};
-        use crate::window::Window;
         use scope_core::chan_math::{Lane, Math, Op};
-        let fifo = || fpga_model::RegFile::with(fpga_model::Lanes::new(|lane, k| {
-            let v = if lane == 0 { (k as i32 * 37 % 256) - 128 } else { ((k * k) as i32 * 11 % 251) - 125 };
-            (v as i8) as u8 as u16 | 0x3C00
-        }));
-        let (y1, y2) = (ChanY { off: 0, scale: 1024, pos: 0 }, ChanY { off: 3, scale: 900, pos: -20 });
+        let read = || fifo(false, |ch, k| if ch == 0 { (k as i32 * 37 % 256) - 128 } else { ((k * k) as i32 * 11 % 251) - 125 });
+        let (y1, y2) = (ChanY::default(), ChanY { off: 3, scale: 900, pos: -20 });
         let maths = [
             Math::new(Op::Add, Lane { pos: 0, vdiv_uv: 1_000_000 }, Lane { pos: 0, vdiv_uv: 1_000_000 }),
             Math::new(Op::Sub, Lane { pos: 30, vdiv_uv: 20_000 }, Lane { pos: -40, vdiv_uv: 500_000 }),
@@ -1826,17 +1786,14 @@ mod lane2_tests {
             for count in [full, full - 1, 1, 2, 33, 34, 62, 64, 66, 96, 97].into_iter().filter(|c| odd_ok || c % 2 == 0) {
                 for math in maths {
                     for vectors in [true, false] {
-                        {
-                            let (mut a, mut a2, mut b, mut b2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS], [[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-                            let mut bus = fifo();
-                            let part = crate::take::read_part(&mut bus, &acq, false);
-                            display_math(&mut bus, &mut a, (y2, &mut a2), y1, math, vectors, &win, &acq, part, count).unwrap();
-                            let mut ref_bus = fifo();
-                            display_math_per_pop(&mut ref_bus, &mut b, (y2, &mut b2), y1, math, vectors, &win, count);
-                            let at = (tb, count, math.op(), vectors);
-                            assert_eq!(bus.pops, [count as usize; 2], "{at:?}: pops");
-                            assert!(a == b && a2 == b2, "{at:?}: lanes differ");
-                        }
+                        let (mut a, mut a2, mut b, mut b2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS], [[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+                        let mut bus = read();
+                        display_math(&mut bus, &mut a, (y2, &mut a2), y1, math, vectors, &win, &acq, Partial::Whole, count).unwrap();
+                        let mut ref_bus = read();
+                        display_math_per_pop(&mut ref_bus, &mut b, (y2, &mut b2), y1, math, vectors, &win, count);
+                        let at = (tb, count, math.op(), vectors);
+                        assert_eq!(bus.pops, count as usize, "{at:?}: pops");
+                        assert!(a == b && a2 == b2, "{at:?}: lanes differ");
                     }
                 }
             }
