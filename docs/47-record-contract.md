@@ -601,25 +601,11 @@ as the answer when none has finished. The contract has no such kind; list these 
 
 ### 10.5 Open points
 - `SETTLE_CLOCKS` is closed: the front end exports the sum (DROP above) and a bench row checks it.
-- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is built; a check of
-  `trig.idx` against the element stream at the front end's output is still open. How a bench would do it:
-  - It needs the front end and the trigger block together, connected by `raw`. Today each has its own bench. Two links
-    exist already: `raw.beat.idx` is the `idx` of the element that will hold the beat (`verify/frontend/tb_frontend.v`,
-    check `raw.idx`), and `trig.idx` is the `raw.beat.idx` of the crossing beat (`verify/trigger/tb_trigger.v`, array
-    `EI`). Missing is the distance at the event.
-  - In every clock: if `rec.valid`, `newest = rec.elem.idx`. If `trig.event`, after that update:
-    `d = (trig.idx - newest) mod 2^17`, taken as a signed 17-bit number. Error if `d < -TRIG_LATENCY` or `d > TRIG_AHEAD`.
-  - Exact value from the two latencies: let the crossing beat be `k` beats before the last beat of its element, and an
-    element `D` beats long. The element comes `k + 2` clocks after the beat, the event `LATENCY` clocks after it (6 today). So
-    `d = +1` if `k > LATENCY - 2`, else `d = -floor((LATENCY - 2 - k) / D)`. At one element per clock that is always
-    `-(LATENCY - 2)` = -4.
-  - Independent of `idx`: high resolution off, the input flat below the level, then one step to a value above it that
-    stays. The element with `idx = trig.idx` must be the first one that holds the new value (PEAK: as the maximum of the
-    source channel). In SINGLE with one element per clock `trig.lane` must be the first lane that holds it.
-  - Settings: DUAL, SINGLE and PEAK; `D` = 1, 2, 3, 4 and a large one; each `k` from 0 to `D - 1` for the small ones; a
-    forced event for each `D` (range check only); one event with `idx` close to 2^17. The run counts how often `d` was
-    -2, -1, 0 and +1; a count of 0 is an error, because that case has then not been tried. `-TRIG_LATENCY` itself is a
-    bound with a margin of 2 and is not reached.
+- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is built, and the bench
+  `verify/trig_align/` (front end and trigger connected by `raw`) checks at every event that `d = trig.idx - newest` lies in
+  [-TRIG_LATENCY, TRIG_AHEAD], equals `+1` if `k > LATENCY - 2`, else `-floor((LATENCY - 2 - k) / D)`, that `trig.idx` is the
+  `idx` of the first element that holds the new value, and that each of -2, -1, 0 and +1 occurs; `-TRIG_LATENCY` itself is a
+  bound with a margin of 2 and is not reached.
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.

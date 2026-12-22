@@ -62,6 +62,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
 | `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | build host |
+| `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | build host |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | build host |
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | build host |

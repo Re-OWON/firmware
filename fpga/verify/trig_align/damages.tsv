@@ -1,0 +1,12 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# the trigger loses one pipeline stage (the event comes a clock early) and keeps its LATENCY constant
+trigger.py	merged.eq((waited & ~consumed) | serial_hit)	merged.eq((event & ~consumed) | serial_hit)	main	latency
+# the trigger names a beat one element after the crossing beat
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	main	first
+# the raw stream names the element before the one that holds the beat
+frontend.py	self.raw.beat.idx.eq(idx),	self.raw.beat.idx.eq(idx - 1),	main	rawidx
+# SINGLE: the trigger reports the other lane of the pair
+trigger.py	self.trig.lane.eq(real & lane)	self.trig.lane.eq(real & ~lane)	main	lane
+# the LATENCY constant grows by one without a stage
+trigger.py	LATENCY = 6 	LATENCY = 7 	main	latency
