@@ -212,9 +212,9 @@ TakePort = wiring.Signature({
 
 # source = slot manager. start, drop and finish are one-clock strobes and never meet
 WriterControl = wiring.Signature({
-    "start": Out(1),                # begin a record; only while progress.busy = 0. The writer copies RecordLengths here
-    "drop": Out(1),                 # restart or run 1 -> 0: end the record in flight without a result, in any state, and
-                                    # wait for the front end to settle before the next one
+    "start": Out(1),                # begin a record; only while progress.busy = 0. RecordLengths are copied in this clock
+    "drop": Out(1),                 # restart, or run 1 -> 0 without a stop request: end the record in flight, if there is
+                                    # one, without a result and let the front end settle before the next one
     "finish": Out(1),               # the ended record is in the table: go idle
     "stop": Out(1),                 # stop request, level. The writer applies the stop rule of the record's mode
     "ring": Out(RING_BITS),         # ring and mode of the record in flight: they change in the clock after `start` and
@@ -223,8 +223,9 @@ WriterControl = wiring.Signature({
 
 # source = record writer; all members change together
 RecordProgress = wiring.Signature({
-    "busy": Out(1),                 # a record is in flight: from the clock after `start` to the clock of finish / drop
-    "live": Out(1),                 # it has an element and has not ended: a LIVE take can be answered
+    "busy": Out(1),                 # a record is in flight: from the clock after `start` to the clock of finish / drop, or
+                                    # until the writer gives it up by itself (stop rule, change of fmt)
+    "live": Out(1),                 # it has an element and has not ended: a LIVE take can be answered (frozen roll, too)
     "ended": Out(1),                # its last element is written; high until `finish` or `drop`
     "extent": Out(RecordExtent),    # valid while live or ended; final while ended
     "event": Out(1),                # one clock: the trigger event of this record was accepted
@@ -236,7 +237,7 @@ TableAccess = wiring.Signature({
     "ring": Out(RING_BITS),         # the ring in flight; the event of ring 0 is the zero of the segment time
     "rd_ring": Out(RING_BITS),
     "rd_extent": In(RecordExtent),  # entry rd_ring, in the same clock
-    "sel_ok": Out(1),               # seg_sel names a finished ring of the sequence; 0 makes seg_time 0
+    "sel_ok": Out(1),               # one clock after seg_sel: it names a finished ring of the sequence; 0 makes seg_time 0
 })
 
 # for test benches only: nothing in the design reads it, synthesis drops it
@@ -252,7 +253,7 @@ RecordTrace = wiring.Signature({
 
 SlotManagerPorts = wiring.Signature({
     "run": In(1), "stop_req": In(1),            # levels
-    "restart": In(1),               # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0
+    "restart": In(1),               # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0. All settings are new here
     "mode": In(RecordMode),         # copied at a start, as single_sweep
     "single_sweep": In(1),          # hold after one record
     "seg_sel": In(RING_BITS),       # looked at in every clock
@@ -260,10 +261,11 @@ SlotManagerPorts = wiring.Signature({
     "writer": Out(WriterControl),
     "progress": In(RecordProgress),
     "table": Out(TableAccess),
-    "stopped": Out(1),              # no record can finish until the next restart; a frozen roll record counts as stopped
+    "stopped": Out(1),              # hold or stop request, and no record that can still finish (a roll record never does):
+                                    # final until the next restart; never 1 before done_any and seg_count show the record
     "done_any": Out(1),             # a finished record exists
     "seg_count": Out(range(2 ** SEG_LOG2_MAX + 1)),     # finished rings of the sequence
-    "record_done": Out(1),          # one clock per finished record
+    "record_done": Out(1),          # one clock per finished record, not before done_any shows it
 })
 RecordWriterPorts = wiring.Signature({
     "rec": In(RecStream), "trig": In(TriggerPort), "lengths": In(RecordLengths),
@@ -273,7 +275,7 @@ RecordWriterPorts = wiring.Signature({
 SegmentTablePorts = wiring.Signature({
     "access": In(TableAccess), "progress": In(RecordProgress),
     "seg_sel": In(RING_BITS),
-    "seg_time": Out(SEG_TIME_BITS),             # trigger of ring 0 -> trigger of ring seg_sel, one clock after seg_sel
+    "seg_time": Out(SEG_TIME_BITS),             # trigger of ring 0 -> trigger of ring seg_sel, 2 clocks after seg_sel
 })
 # the recorder around the three blocks; it adds settings, cmd and status, whose records live in its own module
 RecorderPorts = wiring.Signature({
