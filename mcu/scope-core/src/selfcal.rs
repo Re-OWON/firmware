@@ -843,8 +843,8 @@ mod tests {
     /// a marker offset between two codes (`bias_mc`), low-frequency noise (AR(1), `noise_mc` innovation), a response
     /// slope factor (`gain`), the first update after a restart still the old level and an exponential settle (tau 90 ms).
     /// HYPOTHESIS (r9 p1 CH1 codes -4..+4 show no plateau, steps 0.64-1.77x nominal, so
-    /// the staircase of the floored 8-bit mean, fpga/hds307s/frontend.py:58-60, is ruled out): the uneven step as a
-    /// DAC property (counter PWM, fpga/hds307s/fectl.py:59-66) or analog path, cause open. `even` stands for it as an
+    /// the staircase of the floored 8-bit mean, fpga/hds307s/frontend.py `MEAN_LSB`, is ruled out): the uneven step as a
+    /// DAC property (counter PWM, fpga/hds307s/fectl.py `OFS_PWM_PERIOD`) or analog path, cause open. `even` stands for it as an
     /// uneven local slope.
     struct Noisy {
         master: Cal,

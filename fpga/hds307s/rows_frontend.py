@@ -7,7 +7,7 @@ PEAK_FIELDS = (("peak", 0, 1), ("hires_log2", 1, 4), ("acq_lp", 5, 3))   # row 0
 ROWS = [
     Row(0x20, "sample_reload_lo", "W", 16,
         group="sample_div", apply="row", sinks=(setting("frontend", "sample_div", pos=0),),
-        doc=("32-bit sample interval - 1 in 125 MHz clocks: the MCU writes 2 x div - 1 for dual-channel PEAK, "
+        doc=("sample interval - 1 in 125 MHz clocks, 30 bits (the low word and bits 13:0 of the high word; the frontend reads `INTERVAL_BITS` = 30 bits, the top two stay unused): the MCU writes 2 x div - 1 for dual-channel PEAK, "
              "else max(div, 1) - 1 (`mcu/fpgamap/src/acq.rs`); the frontend only reloads its counter with it")),
     Row(0x21, "sample_reload_hi", "W", 16,
         group="sample_div", apply="row", sinks=(setting("frontend", "sample_div", pos=0, word=1),),
