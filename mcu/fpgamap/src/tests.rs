@@ -1036,10 +1036,11 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
                   format!("W {:02x} {:04x}", addr::SPAN_PTR, 3u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
         v
     };
-    // row_stats: stats_regs snap + read of both channels (fw measure path) after 3 counter windows (2^23 clocks each,
-    // docs/37 counter) on the DUAL ramp
+    // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from the second
+    // counter window (302-369 ms) after the first edge levels (7 ticks = 235 ms from power-up): the levels load in the
+    // middle of a rise of this ramp (code 0), which is not counted, so the first window holds one event less (docs/37 §1)
     let mut st = ops(&base, &[], &[]);
-    st.push("D 220000".into());
+    st.push("D 400000".into());
     st.extend(calls(&mut |b| {
         crate::stats_regs::snap_stats(b);
         crate::stats_regs::read_stats(b, 0);
