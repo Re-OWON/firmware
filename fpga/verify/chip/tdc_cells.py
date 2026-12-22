@@ -48,13 +48,13 @@ def main():
     print("A3 load FFs: %d nets, %d distinct DFF drivers (want 64)" % (len(loads), nd))
     if len(loads) != 64 or nd != 64:
         bad.append("load")
-    caps = drivers(r"ut_tdc_cap_(half|lut|carry|fan|bram|dsp|ref)", "DFF")
-    cd = {c for c in caps.values() if c}
+    captures = drivers(r"ut_tdc_cap_(half|lut|carry|fan|bram|dsp|ref)", "DFF")
+    cd = {c for c in captures.values() if c}
     dnets = {tuple(cells[c]["connections"]["D"]) for c in cd}
-    dof = {re.search(r"cap_(\w+)$", n).group(1): tuple(cells[c]["connections"]["D"]) for n, c in caps.items() if c}
+    dof = {re.search(r"cap_(\w+)$", n).group(1): tuple(cells[c]["connections"]["D"]) for n, c in captures.items() if c}
     print("captures: %d nets, %d distinct DFF drivers, %d distinct D nets (want 7 / 7 / 6, half D = ref D)"
-          % (len(caps), len(cd), len(dnets)))
-    if not (len(caps) == len(cd) == 7 and len(dnets) == 6 and dof.get("half") == dof.get("ref")):
+          % (len(captures), len(cd), len(dnets)))
+    if not (len(captures) == len(cd) == 7 and len(dnets) == 6 and dof.get("half") == dof.get("ref")):
         bad.append("cap")
     ocv = drivers(r"ut_ocv_cap_\d+", "DFF")                       # A6: own CE each, D = the launch net direct
     od = {c for c in ocv.values() if c}

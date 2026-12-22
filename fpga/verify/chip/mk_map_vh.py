@@ -1,13 +1,12 @@
 # Chip tb helper (build host, cwd = fpga/, Amaranth venv; run by chip/verify.sh): writes OUT/chip_map.vh = one `define
 # per interface v3 register and per unit test row (TEST_ROWS), R_<NAME> = its address (fpga/hds307s/regmap_v3.py, the
-# one source), plus IMAGE_ID = IMAGE_ID_V3, MAP_REV, UT_REV = UNIT_REV, CAPS_PRODUCT/CAPS_TEST/CAPS_UNIT
-# (regmap_v3.image_caps) and BUILD (env HDS_BUILD, the same value chip/verify.sh gives the emit).
+# one source), plus IMAGE_ID = IMAGE_ID_V3, MAP_REV, UT_REV = UNIT_REV, KIND_PRODUCT/KIND_DEBUG/KIND_UNIT
+# (regmap_v3.IMAGE_KINDS) and BUILD (env HDS_BUILD, the same value chip/verify.sh gives the emit).
 # The chip tb writes and reads registers by these names.   python verify/chip/mk_map_vh.py OUT
 import os, sys
 sys.path.insert(0, os.getcwd())
 
 from hds307s import regmap_v3 as R
-from hds307s.regmap_v3 import image_caps
 
 R.check()
 names = [R.V3[a][0] for a in sorted(R.V3)]
@@ -21,13 +20,13 @@ with open(out, "w") as f:
     for a in sorted(R.V3):
         f.write("`define R_%s 8'h%02X   // %s\n" % (R.V3[a][0].upper(), a, R.V3[a][1]))
     f.write("`define MAP_REV %d\n" % R.MAP_REV)
-    # boot reads the fw checks before it trusts an image (G6 at v3 item (c)): caps word of each image + build word 0x06
-    # (the tb picks by define: none = product, -DTEST = test-flag image, -DUT = unit image)
-    f.write("`define CAPS_PRODUCT 16'h%04X\n`define CAPS_TEST 16'h%04X\n`define CAPS_UNIT 16'h%04X\n"
-            % (image_caps(False, test=False), image_caps(False, test=True), image_caps(True, test=False)))
+    # boot reads the fw checks before it trusts an image (G6 at v3 item (c)): image kind of each image + build word 0x06
+    # (the tb picks by define: none = product, -DTEST = debug image, -DUT = unit image)
+    for kind, value in R.IMAGE_KINDS.items():
+        f.write("`define KIND_%s 16'h%04X\n" % (kind.upper(), value))
     f.write("`define BUILD 16'h%04X   // env HDS_BUILD of the emit (chip/verify.sh)\n" % int(os.environ.get("HDS_BUILD", "0"), 16))
-    f.write("`define UT_REV %d\n" % R.UNIT_REV)                     # unit test rows (docs/44), caps name in the comment
+    f.write("`define UT_REV %d\n" % R.UNIT_REV)                     # unit test rows (docs/44), image kinds in the comment
     for a in sorted(R.TEST_ROWS):
-        f.write("`define R_%s 8'h%02X   // unit test, caps %s\n" % (R.TEST_ROWS[a][0].upper(), a, R.TEST_ROWS[a][1] or "any"))
+        f.write("`define R_%s 8'h%02X   // unit test, images %s\n" % (R.TEST_ROWS[a][0].upper(), a, " ".join(R.TEST_ROWS[a][1])))
 print("chip_map.vh: %d v3 registers, %d unit test rows (rev %d), image 0x%04X" % (len(R.V3), len(R.TEST_ROWS), R.UNIT_REV,
                                                                                     R.IMAGE_ID_V3))

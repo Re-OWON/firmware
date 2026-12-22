@@ -6,7 +6,7 @@
 // gen_off pin, the output gate (mid code after 1023 points, the table after point 1023, still the table after a gen_ptr
 // restart; the gate was also status [5] gen_complete until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py
 // gen: settings fields, WS_* stream addresses).
-// S4-5 rows (gen_mode / burst, caps gen_mod; review 2026-12-13-s4-5-gen D4) on a ramp table pat[k] = 16 k + 8 (clean jump
+// S4-5 rows (gen_mode / burst; review 2026-12-13-s4-5-gen D4) on a ramp table pat[k] = 16 k + 8 (clean jump
 // into point 0, so the last segment plays flat): burst N = 1, 3 at 4 and 1024 samples per cycle (auto, period exact to
 // the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual; +QUICK = the phase sweep and most damage runs: 4 samples per
 // cycle auto rows only, no N = 65535),
@@ -263,7 +263,7 @@ module tb_gen;
     for (i = 0; i < 12500; i = i + 1) begin @(posedge clk); n = n + band[0]; n2 = n2 + band[1]; end
     check("band word duty", n, 1250); check("band ref duty", n2, 12499); check("gen_off pin while gen_output 0", gen_off, 1);
 
-    // ---- S4-5: burst gate, keep phase (gen_mode, caps gen_mod). Ramp table, clean jump into point 0
+    // ---- S4-5: burst gate, keep phase (gen_mode). Ramp table, clean jump into point 0
     quick = $test$plusargs("QUICK");
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
     upload_nat(0, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; settle; settle;

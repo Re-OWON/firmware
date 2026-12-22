@@ -16,7 +16,7 @@
 # eg4_legalize.py (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
 # (pack.cc legalize(), the C++ port of eg4_legalize.py) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -o options.
 # Image (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset), HDS_TEST_FLAG=1 =
-# the test-flag image (caps = regmap_v3 IMAGE_CAPS test + TEST_FLAG_CAPS, debug rows), unset = the product image (caps = IMAGE_CAPS product); both reach the log line below
+# the debug image (page 1 of the unit test bank), unset = the product image; both reach the log line below
 # and the stamp DEVIATIONS line (image=..., build=...).
 set -u
 case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;

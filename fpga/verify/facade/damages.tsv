@@ -19,10 +19,10 @@ facade.py	m.d.sync += self.cmd.record_start.eq(apply_ev)	_late = Signal(); m.d.s
 facade.py	| (port.pop & ~port.valid))	)	v3	fifo read, valid drops during the read: underrun
 
 # [R] take_len reads 0
-facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (Const(0, 16) if rm.V3.get(a, ("",))[0] == "take_len" else w) for a, w in rwords.items() if a in self.present}	v3	take_len 4000 after a take
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords = {a: (Const(0, 16) if rm.V3.get(a, ("",))[0] == "take_len" else w) for a, w in rwords.items()}; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	v3	take_len 4000 after a take
 
 # [T] take_short reads take_len
-facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items() if a in self.present}	v3	take_short 1234 (take_len 16000)
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items()}; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	v3	take_short 1234 (take_len 16000)
 
 # [S] cmd_stats_snap strobe dead
 facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v3	0xf0 cmd_stats_snap: one cmd.cmd_stats_snap clock
@@ -31,7 +31,6 @@ facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v
 facade.py	m.d.sync += value.eq(wdata)	m.d.sync += value.eq(wdata | (value if rm.ROW[a].name == "sleep" else 0))	v3	sleep: ADC off
 
 # [C] rows of the test image present in the product image
-facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	rows	caps=0 write gen_burst_count
 
 # [X] write taken 5 clocks after the start of NWE
 facade.py	WR_SAMPLE = 1 	WR_SAMPLE = 4 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
@@ -60,24 +59,21 @@ facade.py	wr.eq(sample_at[-1])]	wr.eq(we_start)]	v3	stream row 0x01: stream data
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(addr=next(q.addr for q in ROWS if q.name == "offset_ch1")) if r.name == "offset_ch2" else r for r in ROWS]	rows	table check duplicate row address
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(name="offset_ch1") if r.name == "offset_ch2" else r for r in ROWS]	rows	table check duplicate row name
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=tuple(s._replace(word=0) for s in r.sinks)) if r.name == "gen_burst_period_hi" else r for r in ROWS]	rows	table check not 0..n-1
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gain_a": "gain_b", "gain_b": "gain_a"}; ROWS[:] = [r._replace(sinks=next(q.sinks for q in ROWS if q.name == _other.get(r.name, r.name))) for r in ROWS]	rows	test caps write gain_a
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gen_burst_period_lo": 1, "gen_burst_period_hi": 0}; ROWS[:] = [r._replace(sinks=tuple(s._replace(word=_other[r.name]) for s in r.sinks)) if r.name in _other else r for r in ROWS]	rows	test caps write gen_burst_period_lo
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gain_a": "gain_b", "gain_b": "gain_a"}; ROWS[:] = [r._replace(sinks=next(q.sinks for q in ROWS if q.name == _other.get(r.name, r.name))) for r in ROWS]	rows	product write gain_a
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	_other = {"gen_burst_period_lo": 1, "gen_burst_period_hi": 0}; ROWS[:] = [r._replace(sinks=tuple(s._replace(word=_other[r.name]) for s in r.sinks)) if r.name in _other else r for r in ROWS]	rows	product write gen_burst_period_lo
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(width=r.width - 1) if r.name == "gen_offset" else r for r in ROWS]	rows	record gen settings
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(signed=False) if r.name == "gen_offset" else r for r in ROWS]	rows	record gen settings
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	record xy settings
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(caps=None) if r.name == "gen_burst_count" else r for r in ROWS]	rows	caps=0 write gen_burst_count
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row") if r.name == "gen_gain" else r for r in ROWS]	rows	map gen_gain
-facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	rows	test caps power-up run
+facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	rows	product power-up run
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq(Mux(clear.any(), events & ~clear, events | event_set))	rows	event fifo_underrun
-facade.py	if a in self.present}   # absent rows: not readable (read 0)	}	rows	caps=0 read shot_ready
-facade.py	if a in self.present:                    # an absent S row: its command stays 0	if True:	rows	caps=0 write shot_strobe
-facade.py	for a, f in q_rows.items() if a in self.present}	for a, f in q_rows.items()}	rows	caps=0 read shot_fifo
-facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	test caps read fifo_a
-facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F))	rows	test caps write unmapped_0x95
-facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	test caps read unmapped_0x9c
-facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	test caps write gen_phase_lo
-eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	test caps read map_rev
+facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read fifo_a
+facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F))	rows	product write unmapped_0x95
+facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	product read unmapped_0x9c
+facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write gen_phase_lo
+eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
 regmap_v3.py	EVENTS = {"record_done": 0, "span_swap": 2,	EVENTS = {"record_done": 2, "span_swap": 0,	rows	map events
-regmap_v3.py	"unit_bank": 8, "pull_probe": 9,	"unit_bank": 9, "pull_probe": 8,	rows	map caps
-regmap_v3.py	IMAGE_CAPS = {"product": ("span3", "sleep", "xy", 	IMAGE_CAPS = {"product": ("span3", "sleep", 	rows	map caps
+regmap_v3.py	"product": 1, "debug": 2	"product": 2, "debug": 1	rows	map image_kind
+facade.py	rm.IMAGE_KINDS[kind], build	rm.IMAGE_KINDS["product"], build	rows	debug read image_kind
+rows_unit_test.py	"ut_rev", "R", 16, images=("unit",)	"ut_rev", "R", 16, images=("units",)	rows	table check unknown image kind

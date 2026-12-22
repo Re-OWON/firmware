@@ -11,7 +11,7 @@ What the model shows today, and where each former scenario is covered:
 
 | # | Function | Evidence on the v3 top |
 |---|---|---|
-| 1 | boot (base registers 0x04-0x06, 0x49, 0xBE) | `chip/tb_chip.v` (fpga_ready 0x49, image id 0xBE, map_rev 0x04, caps 0x05 per image, build 0x06, multiboot key); `v3stim/v3/boot.lst` |
+| 1 | boot (base registers 0x04-0x06, 0x49, 0xBE) | `chip/tb_chip.v` (fpga_ready 0x49, image id 0xBE, map_rev 0x04, image kind 0x05 per image, build 0x06, multiboot key); `v3stim/v3/boot.lst` |
 | 2 | acquisition read-out | `v3stim/run.sh` + `truth.py` (boot / single / zip / peak / deep / hpos / record lists against the ramp stimulus) |
 | 3 | zero calibration | MCU firmware function (host tests in `mcu/`); FPGA part = offset rows of `frontend/tb_frontend.v` and the facade v3 pass |
 | 4 | auto level | MCU firmware function (host tests in `mcu/`); the FPGA has no measurement registers for it any more |

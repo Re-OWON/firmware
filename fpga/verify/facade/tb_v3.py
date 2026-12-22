@@ -1,7 +1,7 @@
 # Facade tb, register interface v3 (build host, amaranth venv; run by fpga/verify/facade/verify.sh): Facade()
 # under amaranth.sim, the EXMC bus (the MCU's external memory bus) driven in 125 MHz clock steps (write: NWE low 10
 # clocks; read: d_out sampled 15 clocks after NOE).
-# Rows (docs/46 §1, §3): map_rev / caps / build words, status levels (no side effect), events sticky + W1C
+# Rows (docs/46 §1, §3): map_rev / image kind / build words, status levels (no side effect), events sticky + W1C
 # (record done, span swap, FIFO underrun, stream overrun), an event in the
 # clearing write stays set, the write-stream rows (regmap_v3.WSTREAM: data words, pointers, gen_jump) = one word at
 # their own address, take_len (0x5A) = the readout's taken-record length on the bus, every S row (regmap_v3.COMMANDS)
@@ -9,9 +9,8 @@
 # packing read straight from the stats record (no facade pair snapshot), APPLY rows pending until the record-start bus
 # write, then every consumer at once, cmd.record_start = one clock per record-start bus write (ARM, run 0 -> 1, stop
 # release 1 -> 0) in the clock the settings and the run / stop value change, none for other writes, FIFO underrun also for a read whose valid drops before its
-# pop (the facade owns the pop decision), the 40-bit generator phase step; caps-gated rows (regmap_v3 ROW_CAPS,
-# X9-TESTFLAG): on the test-image caps (regmap_v3.image_caps test=True) the screenshot rows work, on a second facade
-# with the product caps the rows of the test image alone ignore writes (tb_rows.py checks every absent row with caps = 0).
+# pop (the facade owns the pop decision), the 40-bit generator phase step; the screenshot rows,
+# the image kind of a second facade.
 # Every row of the table (settings routing, read and write sweep of all addresses, absent rows, power-up values, events
 # against their clear): tb_rows.py, run from here, counted in RESULT v3.
 # Timed section (tb_timed, EXMC-FACADE D3/D4): the bus on a ns time base in the chip tb's write / mode-A read shapes and
@@ -30,7 +29,6 @@ from amaranth.sim import Simulator
 from hds307s.facade import Facade
 from hds307s import regmap_v3 as V
 from hds307s.iface import WRITE_GAP_MIN
-from hds307s.regmap_v3 import image_caps
 import tb_rows                      # every row of the register table (rows.tsv); models the flip-flop cell of keep_reg
 
 rows_ok = tb_rows.run()             # first: these checks also name the row when a broken table stops the sections below
@@ -40,11 +38,10 @@ if not rows_ok:                     # the table is refused: Facade() cannot be b
     print(f"RESULT v3 ok={tb_rows.res['ok']} bad={tb_rows.res['bad']}")
     sys.exit(0)
 
-CAPS, BUILD = image_caps(False, test=True), 0xBEEF          # test image: every debug row present
-PRODUCT_CAPS = image_caps(False, test=False)                 # product image: the screenshot read-back rows 0x60-0x65 (caps [11]), no other debug row
+KIND, BUILD = V.IMAGE_KINDS["product"], 0xBEEF
 A = V.ADDR
 EV = {n: 1 << b for n, b in V.EVENTS.items()}
-dut = Facade(caps=CAPS, build=BUILD)
+dut = Facade(build=BUILD)
 x = dut.exmc
 res = dict(tb_rows.res)           # RESULT v3 counts the table checks and the sections below
 res_f1 = {"ok": 0, "bad": 0}      # F1 case (D4) + D6 window sweep: its own RESULT line (valid_q, EXMC-FACADE D6)
@@ -113,7 +110,7 @@ async def tb(ctx):
     await ctx.tick().repeat(8)
     # base rows
     chk(await rd(ctx, A["map_rev"]), V.MAP_REV, "map_rev")
-    chk(await rd(ctx, A["caps"]), CAPS, "caps")
+    chk(await rd(ctx, A["image_kind"]), KIND, "image_kind")
     chk(await rd(ctx, A["build"]), BUILD, "build")
     # status: each source alone at its bit(s), then all; two reads = no side effect
     src = status_sources(dut)
@@ -344,32 +341,24 @@ async def tb(ctx):
         await wr(ctx, A["sleep"], word)
         chk(sleep(), exp, f"sleep: {what}")
         chk(await rd(ctx, A["sleep"]), 0, f"sleep: {what}, the row reads 0")
-    await gated_rows(ctx, dut, present=True)
+    await shot_rows(ctx, dut)
 
 
-async def gated_rows(ctx, d, present):
-    """caps-gated rows (regmap_v3 ROW_CAPS) on facade d: present -> they work; absent -> read 0, writes ignored. The bus
-    helpers wr / rd drive the global x: set to d's bus here"""
+async def shot_rows(ctx, d):
+    """the screenshot rows 0x60-0x65 on facade d. The bus helpers wr / rd drive the global x: set to d's bus here"""
     global x
-    tag = "test caps" if present else "product caps"
+    tag = "screenshot"
     x_saved, x = x, d.exmc
     try:
-        # test-flag rows absent in the product unless the product image has their caps too (shotbuf: product since
-        # NEXT-STAGE D2, 8ccfc43c6); gen_mod rows: in the product too
-        prod = set(V.IMAGE_CAPS["product"])
-        debug_rows = {a: present or c in prod for a, c in V.ROW_CAPS.items() if c in V.TEST_FLAG_CAPS}
-        chk(int(all((a in d.present) == e for a, e in debug_rows.items())), 1,
-            f"{tag}: every debug ROW_CAPS row present = test flag or product caps")
-        shot = present or "shotbuf" in prod                    # the shot rows 0x60-0x65 (caps shotbuf)
         ctx.set(d.compose_status.shot_ready, 1)
         await ctx.tick().repeat(2)
-        chk(await rd(ctx, A["shot_ready"]), int(shot), f"{tag}: shot_ready (compose ready 1)")
+        chk(await rd(ctx, A["shot_ready"]), 1, f"{tag}: shot_ready (compose ready 1)")
         ctx.set(d.compose_status.shot_ready, 0)
         await wr(ctx, A["shot_enable"], 1)
         await wr(ctx, A["shot_addr_lo"], 0x1234)
-        chk(ctx.get(d.compose_settings.shot_enable), int(shot), f"{tag}: shot_enable write")
-        chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234 if shot else 0, f"{tag}: shot_addr_lo write")
-        # shot_strobe: one cmd.shot_strobe clock when present, none when absent
+        chk(ctx.get(d.compose_settings.shot_enable), 1, f"{tag}: shot_enable write")
+        chk(ctx.get(d.compose_settings.shot_start) & 0xFFFF, 0x1234, f"{tag}: shot_addr_lo write")
+        # shot_strobe: one cmd.shot_strobe clock
         hits = 0
         steps = [(x.addr, A["shot_strobe"]), (x.d_in, 1), (x.ncs, 0)], 5, [(x.nwe, 0)], 10, [(x.nwe, 1)], 1, [(x.ncs, 1)], 12
         for st in steps:
@@ -380,8 +369,8 @@ async def gated_rows(ctx, d, present):
             for _ in range(st):
                 await ctx.tick()
                 hits += ctx.get(d.cmd.shot_strobe)
-        chk(hits, int(shot), f"{tag}: shot_strobe command clocks")
-        # shot_fifo read: one FIFO pop when present (word = the compose word), none and word 0 when absent
+        chk(hits, 1, f"{tag}: shot_strobe command clocks")
+        # shot_fifo read: one FIFO pop when present (word = the compose word)
         ctx.set(d.shot.valid, 1)
         ctx.set(d.shot.data, 0x5A5A)
         await ctx.tick().repeat(2)
@@ -393,8 +382,8 @@ async def gated_rows(ctx, d, present):
         for _ in range(6):
             await ctx.tick()
             pops += ctx.get(d.shot.pop)
-        chk(q, 0x5A5A if shot else 0, f"{tag}: shot_fifo read word")
-        chk(pops, int(shot), f"{tag}: shot_fifo pops")
+        chk(q, 0x5A5A, f"{tag}: shot_fifo read word")
+        chk(pops, 1, f"{tag}: shot_fifo pops")
         ctx.set(d.shot.valid, 0)
         ctx.set(d.shot.data, 0)
         await wr(ctx, A["shot_enable"], 0)
@@ -402,21 +391,20 @@ async def gated_rows(ctx, d, present):
         x = x_saved
 
 
-dutp = Facade(caps=PRODUCT_CAPS, build=BUILD)
+dutu = Facade(kind="unit", build=BUILD)
 
 
-async def tb_product(ctx):
+async def tb_unit(ctx):
     global x
-    for sig in (dutp.exmc.ncs, dutp.exmc.nwe, dutp.exmc.noe):
+    for sig in (dutu.exmc.ncs, dutu.exmc.nwe, dutu.exmc.noe):
         ctx.set(sig, 1)
     await ctx.tick().repeat(8)
-    x_saved, x = x, dutp.exmc
+    x_saved, x = x, dutu.exmc
     try:
-        chk(await rd(ctx, A["caps"]), PRODUCT_CAPS, "product caps: 0x05 caps = image_caps(product)")
-        chk(await rd(ctx, A["map_rev"]), V.MAP_REV, "product caps: map_rev")
+        chk(await rd(ctx, A["image_kind"]), V.IMAGE_KINDS["unit"], "unit image: image_kind")
+        chk(await rd(ctx, A["map_rev"]), V.MAP_REV, "unit image: map_rev")
     finally:
         x = x_saved
-    await gated_rows(ctx, dutp, present=False)
 
 
 # ==== ns-timed EXMC bus (EXMC-FACADE D3 / D4, review process/reviews/2026-12-12-exmc-facade-fable.md F1, F4) ==========
@@ -455,7 +443,7 @@ BURST_SPACING_NS = 192             # D4: FIFO burst, one read every 192 ns (star
 LIVE_LEAD_NS = 48                  # live source: element k pushed 48 ns before read k starts
 F1_PUSH_NS = 40                    # F1 case: element pushed 40 ns after NOE fell (valid rises after read_at, before rd_end)
 
-dutt = Facade(caps=CAPS, build=BUILD)       # own instance: the timed sweep starts from power-up
+dutt = Facade(build=BUILD)       # own instance: the timed sweep starts from power-up
 xt = dutt.exmc
 sweep = {}                                       # (path, shape) -> {phase: all checks ok}
 
@@ -773,9 +761,9 @@ async def tb_limits(ctx):
         await ctx.tick().repeat(4)
         await align(ctx, ph, 0)
         got = [await trd(ctx, READ_SHAPE_MIN_GAP, fifo_a) for _ in elems]
-        got += [await trd(ctx, READ_SHAPE_MIN_GAP, A[row]) for row in ("build", "caps")]
+        got += [await trd(ctx, READ_SHAPE_MIN_GAP, A[row]) for row in ("build", "image_kind")]
         await settle(ctx)
-        chk_at("read gap", "16 ns", ph, (got, fm.pops), (elems + [BUILD, CAPS], 4), "each read its own word, 4 pops")
+        chk_at("read gap", "16 ns", ph, (got, fm.pops), (elems + [BUILD, KIND], 4), "each read its own word, 4 pops")
     # late address: NOE falls first, the address follows (before it: the other row of the pair)
     for ph in PHASES:
         for row, before, exp, pops in (("fifo_a", "build", 0xB000 + ph, 1), ("build", "fifo_a", BUILD, 0)):
@@ -821,9 +809,9 @@ sim = Simulator(dut)
 sim.add_clock(8e-9)
 sim.add_testbench(tb)
 sim.run()
-simp = Simulator(dutp)
+simp = Simulator(dutu)
 simp.add_clock(8e-9)
-simp.add_testbench(tb_product)
+simp.add_testbench(tb_unit)
 simp.run()
 simt = Simulator(dutt)
 simt.add_clock(CLK_NS * NS)

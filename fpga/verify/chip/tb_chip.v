@@ -5,7 +5,7 @@
 // bits 13 and 14 on the way to the pads) and, in the product image, the two analog-to-digital converters (task adc_rows: the
 // signal path from the ADC pins to the bus).
 //
-// Images, one per define (register rows of each image: regmap_v3.image_caps):
+// Images, one per define (regmap_v3.IMAGE_KINDS):
 //   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
 //             screenshot rows 0x60-0x65 answer
 //   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
@@ -27,7 +27,7 @@ module tb;
   `endif
 `endif
 `ifdef UT
-  `define DEBUG_ROWS       // page 1 and screenshot rows present (caps page1 / shotbuf)
+  `define DEBUG_ROWS       // page 1 and screenshot rows present (debug and unit image)
   `define TB_END 5200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
@@ -365,12 +365,12 @@ module tb;
     // boot reads the fw checks before it trusts an image
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "0x04 map_rev = regmap_v3.MAP_REV");
 `ifdef UT
-    rd(`R_CAPS, q); chk(q === `CAPS_UNIT, "0x05 caps = regmap_v3.image_caps(unit)");
+    rd(`R_IMAGE_KIND, q); chk(q === `KIND_UNIT, "0x05 image_kind: not the unit image");
 `elsif TEST
-    rd(`R_CAPS, q); chk(q === `CAPS_TEST, "0x05 caps = regmap_v3.image_caps(test flag) = CAPS_TEST");
+    rd(`R_IMAGE_KIND, q); chk(q === `KIND_DEBUG, "0x05 image_kind: not the debug image");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
 `else
-    rd(`R_CAPS, q); chk(q === `CAPS_PRODUCT, "0x05 caps = regmap_v3.image_caps(product)");
+    rd(`R_IMAGE_KIND, q); chk(q === `KIND_PRODUCT, "0x05 image_kind: not the product image");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
 `endif
     // multiboot (multiboot.py MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
@@ -465,7 +465,7 @@ module tb;
     chk(out46 === 1'b0, "write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)");
     $display("INFO psstep pulses total = %0d", n_step);
 `ifdef DEBUG_ROWS
-    // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
+    // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path
     for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
     #100000;
     for (k = 1; k <= 8; k = k + 1) begin
@@ -499,7 +499,6 @@ module tb;
 `ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "unit image: map_rev = regmap_v3.MAP_REV");
-    rd(`R_CAPS, q); chk(q[8] === 1'b1 && q[9] === 1'b1, "unit image: caps unit_bank [8] + pull_probe [9]");
     // pull probe: levels follow the pads (2 FF in ps), 'changed' stays 0 before arm, sticky after
     probe = {9'h1A5, 64'hDEADBEEF_0123ABCD}; #200;
     rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'hABCD, "level 0 = balls 0..15"); rd(`R_UT_PROBE_LEVEL_1, q); chk(q === 16'h0123, "level 1 = balls 16..31");
@@ -581,7 +580,7 @@ module tb;
     rd(`R_EVENTS, q); chk(q[4] === 1'b1, "events [4] stream_overrun after overlay_ptr 19200");
     wr(`R_EVENTS, 16'hFFFF);
 `ifdef TEST
-    // screenshot path (caps shotbuf, docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
+    // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
     // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
     wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
     rd(`R_SHOT_READY, q); chk(q === 16'h0000, "test: shot_ready 0 right after the shot_strobe (capture open)");
@@ -592,7 +591,7 @@ module tb;
     rd(`R_EVENTS, q); chk(q[3] === 1'b0, "test: no FIFO underrun on the shot reads");
     wr(`R_SHOT_ENABLE, 16'h0000);
 `else
-    // screenshot path (caps shotbuf, docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
+    // screenshot path (docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
     // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
     wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
     rd(`R_SHOT_READY, q); chk(q === 16'h0000, "product: shot path answers: shot_ready 0 right after the shot_strobe (capture open)");

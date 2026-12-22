@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Whole chip on its pins: tb_chip.v on the emitted chip of three images (register rows per image: regmap_v3.image_caps),
+# Whole chip on its pins: tb_chip.v on the emitted chip of three images (regmap_v3.IMAGE_KINDS),
 # damages, the ADC pin order of the emitted chip against the board (adc_pins_check.py), quick synthesis with the block RAM
 # and multiplier budget of the EG4X20.
 # Variants: product = the default emit; test = HDS_TEST_FLAG=1 (debug rows, DAC phase stepper); unit = HDS_REDUCED=1
@@ -19,7 +19,7 @@ if [ -n "${NETLIST_V:-}" ]; then
   [ -f "$NETLIST_V" ] || { echo "VERDICT chip-netlist FAIL-sim no netlist '$NETLIST_V'"; exit 1; }
   [ -z "${HDS_BUILD_NL:-}" ] || export HDS_BUILD=$HDS_BUILD_NL
   TF=${HDS_TEST_FLAG:+-DTEST}
-  (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")   # chip_map.vh: register addresses, caps, build word
+  (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")   # chip_map.vh: register addresses, image kinds, build word
   ivl -g2005 -DNETLIST $TF -I $V -I $O/base -s tb -o $O/tb_nl.vvp $V/tb_$B.v "$NETLIST_V" toolchain/sim/eg4_prims.v \
     toolchain/sim/eg4_logic_sim.v || { echo "VERDICT chip-netlist FAIL-sim iverilog"; exit 1; }
   NOK=; NBAD=; read -r NOK NBAD <<< "$(run_vvp $O/tb_nl.vvp tb_netlist)" || true

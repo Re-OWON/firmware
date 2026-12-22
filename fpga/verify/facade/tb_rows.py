@@ -1,15 +1,15 @@
 # Facade bench over every row of the register table (fpga/hds307s/regmap_v3.py), Amaranth simulation.
-# rows.tsv beside this file is the expected table by row name: kind, width, sign, caps, group, apply, sinks, sub-fields,
+# rows.tsv beside this file is the expected table by row name: kind, width, sign, group, apply, sinks, sub-fields,
 # power-up value. Addresses are not in it: rows may be renumbered, a row must not change what it does. The register model
 # (class Model) is built from rows.tsv and takes only the address of a name from regmap_v3, so an error in the table and
 # an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
-# Checks, each printed as "BAD <row label>: ..." when it fails (<image> = test caps | product caps | caps=0):
+# Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
 #                    a refusal by one of TABLE_RULES prints "table check <rule>";
 #                    regrecords.check_records() accepts the typed structs of the blocks (name, width, sign, order of
 #                    every field), a refusal prints "record <block> settings"
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `caps` also holds
-#                    the event bits and sources, the caps bits and the caps names of the product image
+#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `image_kind` also holds
+#                    the event bits and sources, the value of every image kind
 #   field <name>     width and sign of the settings record fields the row feeds
 #   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or event
 #   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
@@ -19,7 +19,7 @@
 #                             commands, the write stream and the event word equal the model's
 #                 (an address without a row is called unmapped_0xNN)
 #   event <name>     a one-clock event at each clock offset around the write that clears its bit
-# An absent row (its caps bit is 0) reads 0 and ignores writes; caps=0 is the image without any optional row.
+# An address without a row reads 0 and ignores writes. Every image has every row of the facade.
 # Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s package: fpga/ or a damaged
 # copy; --print-map prints the table in the form of rows.tsv). tb_v3.py runs these checks too and adds them to its count.
 import os
@@ -42,11 +42,12 @@ assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_
 sim_dff.install(eg4)
 
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
-COLUMNS = ("name", "kind", "width", "signed", "caps", "group", "apply", "sinks", "fields")
+COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields")
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
-TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1")    # assertion texts of regmap_v3.check()
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1",
+               "unknown image kind")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
 _printed = {}
@@ -67,14 +68,12 @@ def chk(got, exp, what, detail=""):
 # ---- the table by row name -------------------------------------------------------------------------------------------
 def row_fields(r):
     """the `fields` cell: sub-fields name:lsb:width of a packed W row; the events row lists every event bit as
-    name:bit:block.signal, the caps row every caps bit as name:bit and the caps names of the product image as
-    product=name,name (these bit numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
+    name:bit:block.signal, the image_kind row every image kind as name:value (these numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
     this cell notices a change of them)"""
     if r.name == "events":
         return " ".join("%s:%d:%s" % (n, V.EVENTS[n], ".".join(V.EVENT_SOURCES[n])) for n in sorted(V.EVENTS, key=V.EVENTS.get))
-    if r.name == "caps":
-        return " ".join(["%s:%d" % (n, V.CAPS[n]) for n in sorted(V.CAPS, key=V.CAPS.get)]
-                        + ["product=" + ",".join(sorted(V.IMAGE_CAPS["product"]))])
+    if r.name == "image_kind":
+        return " ".join("%s:%d" % kv for kv in V.IMAGE_KINDS.items())
     return " ".join("%s:%d:%d" % f for f in r.fields) or "-"
 
 
@@ -82,7 +81,7 @@ def table_rows():
     """regmap_v3.ROWS as text cells: {name: {column: text}}; sinks = block.field:word:lsb:width"""
     out = {}
     for r in V.ROWS:
-        cells = (r.name, r.kind, r.width, int(r.signed), r.caps or "-", r.group or "-", r.apply or "-",
+        cells = (r.name, r.kind, r.width, int(r.signed), r.group or "-", r.apply or "-",
                  " ".join("%s.%s:%d:%d:%d" % (s.block, s.field, s.word, s.lsb, s.width) for s in r.sinks) or "-",
                  row_fields(r))
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
@@ -118,7 +117,7 @@ class Row:
     def __init__(self, cells):
         self.name, self.kind, self.width = cells["name"], cells["kind"], int(cells["width"])
         self.signed = cells["signed"] == "1"
-        self.caps, self.group, self.apply = (cells[c].strip("-") for c in ("caps", "group", "apply"))
+        self.group, self.apply = (cells[c].strip("-") for c in ("group", "apply"))
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
         self.word = self.settings[0].word if self.settings else 0
@@ -129,11 +128,10 @@ class Row:
 class Model:
     """what the facade must show at its ports after each bus access: the register interface rules, one step per access"""
 
-    def __init__(self, rows, caps):
-        self.caps = caps
-        self.rows = {n: r for n, r in rows.items() if not r.caps or caps >> V.CAPS[r.caps] & 1}
-        self.all_rows = rows
-        self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row, absent rows too
+    def __init__(self, rows, kind):
+        self.kind = V.IMAGE_KINDS[kind]
+        self.rows = rows
+        self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row
         self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
         self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
         self.staged = {}                                       # low words of a group waiting for its highest word
@@ -190,7 +188,7 @@ class Model:
             if not self.fifo_valid:
                 self.set_event("fifo_underrun")
             return self.fifo_data[row.name], row.name if self.fifo_valid else None
-        own = {"map_rev": V.MAP_REV, "caps": self.caps, "build": BUILD}
+        own = {"map_rev": V.MAP_REV, "image_kind": self.kind, "build": BUILD}
         if row.name in own:
             return own[row.name], None
         word = 0                                               # W, S, T, P rows and pad-layer rows read 0 here
@@ -205,11 +203,11 @@ class Model:
 class Bench:
     """one facade with its ports gathered into two wide signals, the bus master, and the model beside it"""
 
-    def __init__(self, tag, rows, caps):
-        self.tag, self.rows = tag, rows
-        self.model = Model(rows, caps)
+    def __init__(self, kind, rows):
+        self.tag, self.rows = kind, rows
+        self.model = Model(rows, kind)
         self.rng = random.Random(SEED)
-        self.dut = dut = facade_mod.Facade(caps=caps, build=BUILD)
+        self.dut = dut = facade_mod.Facade(kind=kind, build=BUILD)
         self.top = m = Module()
         m.submodules.dut = dut
         self.fields, settings = {}, []                         # (block, field) -> (lsb in self.settings, width)
@@ -530,14 +528,12 @@ def run():
     if not table_check():
         return False
     rows = {n: Row(c) for n, c in rows.items()}
-    images = (("test caps", V.image_caps(False, test=True)), ("product caps", V.image_caps(False, test=False)),
-              ("caps=0", 0))
-    for tag, caps in images:
-        b = Bench(tag, rows, caps)
-        if caps == images[0][1]:
+    for kind in V.IMAGE_KINDS:
+        b = Bench(kind, rows)
+        if kind == "product":
             field_checks(rows, b)
         b.run(b.power_up, b.read_sweep, b.write_sweep, b.row_patterns, b.random_walk)
-    b = Bench("test caps", rows, images[0][1])
+    b = Bench("product", rows)
     b.run(b.event_sweep)
     print("ROWS ok=%d bad=%d" % (res["ok"], res["bad"]))
     return True

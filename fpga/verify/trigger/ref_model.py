@@ -320,8 +320,8 @@ def ser_rust_vectors(path):
             out[-1][3] += [(int(f[1]), int(f[2]))] * int(f[3])
         elif f[0] == "H":
             out[-1][4].append(int(f[1]))
-    # F4-MCU-CAN: CAN comes only in the destuffed v2 layout (can11*, can29*; the MCU writes it on every caps [3]
-    # image and refuses CAN without it; the v1 stuffed CAN rows are removed); the v2 rows (can*, uart2_*, i2c2_*) carry their ser_cfg2
+    # F4-MCU-CAN: CAN comes only in the destuffed v2 layout (can11*, can29*, always written by the MCU);
+    # there are no v1 stuffed CAN rows; the v2 rows (can*, uart2_*, i2c2_*) carry their ser_cfg2
     # in the V line, the v1 rows (uart_*, lin_*) none = ser_cfg2 0 = the v1 engine
     return [(lb, s, ser_clocks(p, sg), h) for lb, s, sg, p, h in out]
 
