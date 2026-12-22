@@ -28,7 +28,7 @@ fn range_kick_on_low_input_range_0() {
     assert_eq!(d.frames, 2);
 }
 
-/// 8.5-DMM Fable the two recorded V-input frames. `30 00 00 00 00 20 00` (start state, no AC/DC bit) measures
+/// The two recorded V-input frames. `30 00 00 00 00 20 00` (start state, no AC/DC bit) measures
 /// nothing: no shown value, no state, no press; `31 00 12 0c 01 20 00` (DCV, open leads) measures.
 #[test]
 fn start_state_frame_is_not_measuring() {
@@ -147,8 +147,8 @@ fn goal_step_presses_settles_reaches_gives_up() {
     assert_eq!(d.goal_step(&auto), crate::range_plan(auto.state()));
 }
 
-/// 8.5-DMM Fable REL comes from the frame flag (b7 bit 6, stock stock decompile) only, no app-kept state, until the
-/// unit check(d).
+/// REL comes from the frame flag (b7 bit 6) only, no app-kept state, until a unit check shows whether a REL press
+/// changes the reading.
 #[test]
 fn rel_from_frame_flag_only() {
     let mut d = running();
@@ -356,4 +356,48 @@ fn stats_skip_overload_and_nonmeasuring_and_scale_exp() {
     d.stats.toggle();
     assert!(!d.stats.on);
     assert_eq!(d.stats.n, 0);
+}
+
+/// A reload resets the chip's power: `restart_after_reload` returns the start plan again and keeps the function, input and
+/// manual range of the last measuring frame for the first measuring frame of the new start (not back to DCV).
+#[test]
+fn restart_after_reload_keeps_function_input_and_range() {
+    let mv = pl(1, 1, 5, 0x03, 0x02, 0, 0); // mV input, manual
+    let dcv_manual = pl(3, 2, 1234, 0x10, 0x01, 0, 0); // DC V, manual range 2
+    let mut d = running();
+    let _ = d.frame(&mv);
+    assert_eq!(d.restart_after_reload(), Some(crate::mode_plan()));
+    assert_eq!((d.link, d.frames, d.state()), (Link::Starting, 0, None));
+    // the chip starts as DCV auto: the first measuring frame asks for the mV input
+    let start = [0x31, 0x00, 0x12, 0x0c, 0x01, 0x20, 0x00];
+    let p = d.frame(&start).expect("plan to the kept input");
+    assert!(p.steps().contains(&crate::Step::Pattern(crate::PAT_MV)), "{:?}", p.steps());
+    assert_eq!(d.frame(&mv), None, "settling after the input switch");
+    assert_eq!(d.range_goal.map(|g| g.index), Some(0));
+    assert_eq!((d.frame(&mv), d.frame(&mv)), (None, None), "the kept range 0 of the mV input is the one shown");
+    assert_eq!(d.range_goal, None);
+    // a manual DC V range: no plan to the function (same), the range goal is the kept index
+    let mut d = running();
+    let _ = d.frame(&dcv_manual);
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!(d.frame(&start), Some(crate::Plan::key(crate::ChipKey::Range)), "first RANGE press toward range 2");
+    assert_eq!(d.range_goal.map(|g| g.index), Some(2));
+    // auto range stays auto: no goal
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!((d.frame(&start), d.range_goal), (None, None));
+}
+
+/// DMM mode not entered (or left): no start plan; no measuring frame before: the plain entry plan, nothing kept.
+#[test]
+fn restart_after_reload_needs_the_dmm_open() {
+    let mut d = Session::new();
+    assert_eq!(d.restart_after_reload(), None);
+    let mut d = running();
+    let _ = d.leave();
+    assert_eq!(d.restart_after_reload(), None);
+    let mut d = running();
+    assert_eq!(d.restart_after_reload(), Some(crate::mode_plan()));
+    assert_eq!(d.frame(&DCV), None);
 }

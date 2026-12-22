@@ -402,7 +402,7 @@ fn plan_same_input_no_pattern() {
 
 #[test]
 fn mode_plan_is_stock_mode_key() {
-    // stock <stock routine>(1) = power on, 500 ms, 0xEE, pattern 0; no power-off, no 0xCC (start).
+    // the stock mode entry = power on, 500 ms, 0xEE, pattern 0; no power-off, no 0xCC (start).
     assert_eq!(
         mode_plan().steps(),
         &[

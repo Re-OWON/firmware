@@ -4,11 +4,10 @@
 //! timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session` and maps keys to
 //! plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
 
-use crate::{Plan, Reading, State, Stats, Variant};
+use crate::{Plan, Reading, State, Stats, Target, Variant};
 
-/// Chip link after the DMM mode entry (`crate::mode_plan`, stock <stock routine>(1)). The stock entry has no answer
-/// handshake (it clears the pending-start flag <stock variable>; 0xBB / 0xEE count only after the 0xCC start
-/// <stock routine>), so the first frame is the only sign of life; what the meter shows is `Meter`.
+/// Chip link after the DMM mode entry (`crate::mode_plan`, the stock mode entry). The stock entry has no answer
+/// handshake (it clears the pending-start flag; 0xBB / 0xEE count only after the 0xCC start), so the first frame is the only sign of life; what the meter shows is `Meter`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
     /// Not in DMM mode.
@@ -65,6 +64,16 @@ pub struct Session {
     leaving: bool,
     /// Min / Max / Average of the measuring frames (`Stats`; off until the Return key).
     pub stats: Stats,
+    /// The function and range the user had set before the chip lost its power (`restart_after_reload`): applied by the
+    /// first measuring frame of the new start.
+    resume: Option<Resume>,
+}
+
+/// What `restart_after_reload` keeps across the new start: the target function / input and the manual range (None = auto).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Resume {
+    target: Target,
+    range: Option<u8>,
 }
 
 /// A manual range reached by RANGE presses, closed loop on the frames (own design: the stock press counts per range
@@ -110,10 +119,11 @@ impl Session {
             plan: None,
             leaving: false,
             stats: Stats::new(),
+            resume: None,
         }
     }
 
-    /// REL shown / reported: the chip's frame flag (b7 bit 6, stock stock decompile) only. 8.5-DMM Fable no app-kept
+    /// REL shown / reported: the chip's frame flag (b7 bit 6) only. No app-kept
     /// REL state until the unit check(d) shows whether a REL press changes the reading on this chip.
     pub fn rel_active(&self) -> bool {
         self.last.is_some_and(|r| r.rel)
@@ -145,6 +155,35 @@ impl Session {
     pub fn enter(&mut self) -> Plan {
         *self = Session { variant: self.variant, link: Link::Starting, ..Session::new() };
         crate::mode_plan()
+    }
+
+    /// The chip lost its power (an FPGA reload resets the power bit): the start plan again, and the first measuring frame of
+    /// the new start brings the chip back to the function, input and manual range the user had set (not to the plan's
+    /// DCV). None = DMM mode is not entered (no link, no plan). Without a measuring frame before, the chip simply starts
+    /// as an entry does.
+    pub fn restart_after_reload(&mut self) -> Option<Plan> {
+        if self.link == Link::Off {
+            return None;
+        }
+        let range = self.range_goal.map(|g| g.index);
+        let resume = self.last_measuring.and_then(|r| {
+            let s = r.state()?;
+            let range = range.or_else(|| (!r.auto).then(|| r.range_index(self.variant)));
+            Some(Resume { target: Target { func: s.func, low: s.input.is_low() }, range })
+        });
+        let plan = self.enter();
+        self.resume = resume;
+        Some(plan)
+    }
+
+    /// The first measuring frame after `restart_after_reload`: the plan to the kept function, and the kept manual range as
+    /// the goal (pressed after the function change settled).
+    fn resume_step(&mut self, r: &Reading) -> Option<Plan> {
+        let res = self.resume.take()?;
+        let plan = crate::plan_to(r.state(), res.target);
+        let moved = !plan.steps().is_empty();
+        self.range_goal = res.range.map(|index| RangeGoal { index, presses: GOAL_PRESSES, wait: if moved { GOAL_SETTLE_FRAMES } else { 0 } });
+        if moved { Some(plan) } else { self.goal_step(r) }
     }
 
     /// Leaving DMM mode: the same stock mode key plan; the chip stays powered. Drops a queued plan; the fw reports
@@ -242,6 +281,9 @@ impl Session {
         self.stats.add(&r, self.variant);
         if !r.measuring() {
             return None;
+        }
+        if self.resume.is_some() {
+            return self.resume_step(&r);
         }
         if r.range_kick() {
             return Some(crate::kick_plan());

@@ -12,19 +12,19 @@
 //! - single tx bytes = the chip's own keys (SELECT, HOLD, REL, RANGE, AUTO) and 0xEE on every DMM mode key (C1, C4).
 //!
 //! The chip streams frames "f " + payload + "\r\n" (C2); 0xBB / 0xEE outside a frame answer only the stock 0xCC
-//! start (<stock routine>), which the DMM key never sends (see `mode_plan`).
+//! start, which the DMM key never sends (see `mode_plan`).
 //! A pattern change resets the chip to the first function of the new input group (DC, Ohm); SELECT cycles inside the
 //! group (C6). Plans below are step lists the driver executes with `STEP_GAP_MS` between actions.
 #![cfg_attr(not(test), no_std)]
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
-/// tx: the stock special start <stock routine> (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB / 0xEE).
-/// Stock sends it only from a menu soft key (<stock routine> argument 0) and an SCPI handler (<stock routine>), never from
+/// tx: the stock special start (power cycle, pattern 5, 0xCC, then a progress bar until 0xBB / 0xEE).
+/// Stock sends it only from a menu soft key and an SCPI handler, never from
 /// the DMM key or at boot; HYPOTHESIS: a chip calibration / self-test mode (unit > 60 s of zero frames
 /// `30 00 00 00 00 20 00`, then `30 ee ..`, no 0xBB). Our app does not send it (console `DMMTX CC` only).
 pub const TX_START: u8 = 0xCC;
-/// tx: the byte the stock DMM mode entry / leave <stock routine>(1) sends after the 500 ms power wait (`mode_plan`, C1).
+/// tx: the byte the stock DMM mode entry / leave sends after the 500 ms power wait (`mode_plan`, C1).
 /// HYPOTHESIS: the chip's "normal measuring" command (it also cancels a pending 0xCC start in the stock app).
 pub const TX_MODE: u8 = 0xEE;
 /// rx outside a frame: start ok.
@@ -432,7 +432,7 @@ impl Variant {
 }
 
 impl Reading {
-    /// The frame measures: it names a function. A V / A frame needs the b5 AC or DC bit (8.5-DMM Fable a frame
+    /// The frame measures: it names a function. A V / A frame needs the b5 AC or DC bit (a frame
     /// without one, e.g. the start state 30 00 00 00 00 20 00, is no reading; no rule reads it as open leads).
     pub fn measuring(&self) -> bool {
         self.func.is_some()
@@ -576,14 +576,14 @@ impl Plan {
     }
 }
 
-/// DMM mode key plan (C1), stock <stock routine> with argument 1: pending-start flag 0, DMM power on, 500 ms, TX_MODE,
-/// pattern 0 (DCV). Stock runs it on every DMM mode change: the DMM key (key handler case 5, <stock routine> toggles
-/// the mode, then <stock routine>(1) while the 300 s chip hold timer <stock variable> is 0), the SCPI mode select
-/// (<stock routine> argument 1) and boot with DMM mode restored (<stock routine>, after <stock routine> power off / on).
+/// DMM mode key plan (C1), the stock DMM mode entry: pending-start flag 0, DMM power on, 500 ms, TX_MODE,
+/// pattern 0 (DCV). Stock runs it on every DMM mode change: the DMM key (it toggles the mode, then runs the entry
+/// while the 300 s chip hold timer is 0), the SCPI mode select and boot with DMM mode restored (after the chip
+/// power off / on).
 /// So entry and leave send the same bytes and no 0xCC (start: our 0xCC entry left the chip in the zero
 /// state for > 60 s, unit dmmplan; power cycle + pattern 0 without 0xCC measured DCV in 5 s, dmmnocc).
 /// The chip stays powered after the leave; stock powers it off outside DMM mode only after the hold timer
-/// (<stock routine> from <stock routine>) - not modelled.
+/// (a timer routine of the stock app) - not modelled.
 pub fn mode_plan() -> Plan {
     let mut p = Plan::new();
     p.push(Step::Power(true));
