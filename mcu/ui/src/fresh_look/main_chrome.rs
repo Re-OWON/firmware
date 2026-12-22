@@ -44,7 +44,6 @@ const MENU_CELLS_Y: i32 = 196;
 /// The fresh look draws the status cells at the menu stage while a menu is open (`screen::draw`).
 pub const MENU_CELLS: bool = true;
 
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 fn fill(f: &mut Frame, x0: i32, y0: i32, x1: i32, y1: i32, c: Code) {
     rect(f, Area { x0, x1, y0, y1 }, c);
 }
@@ -96,7 +95,6 @@ fn edge_icon(f: &mut Frame, x: i32, y: i32, rising: bool, ink: Code) {
 }
 
 /// The pill shape: x0..=x1, rows 2..=16 filled with `c`, the 4 corner pixels cut (GROUND).
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
     let (y0, y1) = (STATE_PILL.2, STATE_PILL.3);
     fill(f, x0, y0, x1, y1, c);
@@ -107,7 +105,6 @@ fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
 
 /// The state pill x0..=x1, rows 2..=16, the 4 corner pixels cut, the ink of `text` centred on the pill columns (as many
 /// blank columns left as right; also the DMM / GEN page label and the GEN output pill).
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub(crate) fn pill(f: &mut Frame, x0: i32, x1: i32, fill_c: Code, text: &str, ink: Code) {
     cut_corner_box(f, x0, x1, fill_c);
     face::text(f, T2.s, text, tab_tag_pen(T2.s, text, (x0, x1)), STRIP_BASE, ink);
@@ -333,7 +330,6 @@ pub(crate) fn value_parts(text: &str, room: i32) -> (&str, &str) {
 
 /// Draw a status-cell value `text` from pen column `x` on `base` into a slot of `room` columns (number in M, prefix +
 /// unit in S on the same baseline, `value_parts`); returns the drawn width.
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 fn value_text(f: &mut Frame, text: &str, x: i32, room: i32, base: i32, ink: Code) -> i32 {
     let (number, unit) = value_parts(text, room);
     let w = face::text(f, T2.m, number, x, base, ink);
@@ -361,7 +357,6 @@ pub(crate) const HOR_VALUE_X: i32 = 14;
 pub(crate) const HOR_VALUE_ROOM: i32 = 47;
 
 /// Bottom status cell k at row `y0`: identity bar y0..=y0+1, body y0+2..=y0+18.
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
     let (x0, x1) = cell_x(k as i32);
     let ident = IDENT[k];
@@ -440,7 +435,6 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
 }
 
 /// Draw the whole main screen overlay for `v` (status cells at row 221 while no menu is open; `menu_cells` else).
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
