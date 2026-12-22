@@ -6,7 +6,7 @@
 #   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/image_emit_sums.sh
 set -e
 ABS=$PWD; O=fpga/build/image_emit_sums; mkdir -p $O
-PY=~/amaranth-venv/bin/python
+PY=${AMARANTH_PY:-python3}
 for v in product test unit; do
   case $v in
     product) E="";;

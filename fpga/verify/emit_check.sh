@@ -6,9 +6,9 @@
 set -e
 . fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile (TB-PORTW)
 B=$1; O=fpga/build/$B; mkdir -p $O
-ABS=$PWD
+ABS=$PWD; T=fpga/verify/emit_damages.tsv   # the source changes of the two negative tests
 for t in $B top; do
-  (cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit $t $ABS/$O)
+  (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit $t $ABS/$O)
   M=$t; [ $t = chip ] && M=hds307s_fpga
   ivl -g2005 -o $O/$t.vvp -s $M $O/$t.v toolchain/sim/eg4_prims.v toolchain/sim/eg4_logic_sim.v \
     fpga/hds307s/eg4_async.v || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
@@ -18,9 +18,8 @@ done
 # the timebase list: trigger.timebase, an In member = a silent constant 0) must FAIL to emit top with the ledger's
 # error text; the undamaged top emitted above. Fresh mktemp dir under fpga/build (no deletes).
 D=$(mktemp -d "$ABS/fpga/build/ledger_dmg.XXXXXX"); cp -r fpga/hds307s "$D/"
-python3 -I -B fpga/verify/srcdmg.py "$D/hds307s/top.py" \
-  'for name in ("trigger", "stats"):' 'for name in ("stats",):'
-if (cd "$D" && env -u HDS_REDUCED -u HDS_TEST_FLAG ~/amaranth-venv/bin/python -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
+python3 -I -B fpga/verify/damage.py apply $T 1 "$D/hds307s/top.py"
+if (cd "$D" && env -u HDS_REDUCED -u HDS_TEST_FLAG ${AMARANTH_PY:-python3} -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
   echo "LEDGER damage (trigger.timebase unwired) emitted: NOT caught"; exit 1
 fi
 grep -q 'top: port ledger: unwired block ports.*trigger\.timebase' "$D/emit.log" || {
@@ -29,8 +28,7 @@ echo "LEDGER damage caught: trigger.timebase ($D/emit.log)"
 # unread-settings negative test (regmap_v3.unread_settings, review 12-17 D2): a copied tree where the zip row sinks into
 # the recorder again (it never reads zip: F1-04) must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
-python3 -I -B fpga/verify/srcdmg.py "$Z/hds307s/regmap_v3.py" \
-  'tag="-", sinks=(Sink("readout", "zip", 1),),' 'tag="-", sinks=(Sink("recorder", "zip", 10), Sink("readout", "zip", 1)),'
+python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/regmap_v3.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then
   echo "UNREAD damage (recorder zip sink re-added) passed the check: NOT caught"; exit 1
 fi

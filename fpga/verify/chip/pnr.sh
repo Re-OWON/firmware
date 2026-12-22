@@ -30,7 +30,7 @@ if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
   cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
   echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
 else
-(cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
+(cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
 fi
 # the yosys fork (yosys_fork.sh) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh

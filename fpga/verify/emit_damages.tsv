@@ -1,0 +1,7 @@
+# file	old	new	variant	expected text of the emit or table check (format: fpga/verify/damage.py; used by emit_check.sh)
+
+# trigger.timebase left unwired
+top.py	for name in ("trigger", "stats"):	for name in ("stats",):	top	top: port ledger: unwired block ports
+
+# zip setting sent to the recorder, which does not read it
+regmap_v3.py	tag="-", sinks=(Sink("readout", "zip", 1),),	tag="-", sinks=(Sink("recorder", "zip", 10), Sink("readout", "zip", 1)),	regmap	settings field no block source reads: recorder.zip

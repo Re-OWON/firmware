@@ -1,74 +1,41 @@
-# Damage anchor check (local, light; cwd = hds307s/): run before a build-host launch of a block verify.sh (or of
-# fpga/verify/emit_check.sh): every source damage must find its OLD text exactly once, so a stale anchor shows here and
-# not on the build host as "anchor missing = not caught". Call forms (damage.sh srcdmg; emit_check.sh ledger damage):
-#   [VAR=val ...] srcdmg CLASS LABEL OLD NEW [RUNARGS]   OLD in fpga/hds307s/<SRC> (SRC=<file>.py among the VARs, else
-#                                                        <B>.py, B = the script's `B=` value)
-#   python3 ... fpga/verify/srcdmg.py "<dir>/hds307s/<file>.py" OLD NEW   OLD in fpga/hds307s/<file>.py
-# A quoted OLD / NEW may span lines (a trailing '\' or an open quote). The sed damages (dmg) act on the emitted Verilog
-# and are not checked here (gf_preflight.sh: 'sed did not apply').
-# Last line of a clean run: "dmg_check <B>: <n> anchors, 0 bad"; exit 1 lists the misses (or no source damage at all).
-# Usage: python3 -I fpga/verify/dmg_check.py fpga/verify/<blk>/verify.sh [more scripts]
-import re
-import shlex
+"""Check of damage tables before a run: every damage of a .py file must find its text exactly once in the design source.
+
+    python3 -I fpga/verify/dmg_check.py [TABLE or BLOCK ...]     run from the directory that holds fpga/
+
+TABLE = a damages.tsv file, BLOCK = a directory name in fpga/verify/; without arguments every table there. Needs no
+Amaranth. Damages of generated files (Verilog, include files) are only counted: they can be checked after an emit, which
+toolchain/gf_preflight.sh does. Prints "dmg_check <table>: <n> anchors, 0 bad" per table; exit 1 = a text was not found, or a
+table has no damage. Format of the table: damage.py.
+"""
+import glob
+import os
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
 
-def calls(text):
-    """(argv, line number) of every srcdmg / srcdmg.py call in a shell script, continuation lines joined"""
-    lines = text.splitlines()
-    i = 0
-    while i < len(lines):
-        line, at = lines[i], i + 1
-        i += 1
-        if "srcdmg" not in line or line.lstrip().startswith("#") or re.match(r"\s*srcdmg\(\)", line):
-            continue
-        while line.rstrip().endswith("\\") and i < len(lines):   # shell line continuation
-            line = line.rstrip()[:-1] + " " + lines[i]
-            i += 1
-        while True:               # a quoted OLD / NEW spanning lines: join until shlex closes every quote
-            try:
-                a = shlex.split(line, comments=True)
-                break
-            except ValueError:
-                if i >= len(lines):
-                    raise
-                line += "\n" + lines[i]
-                i += 1
-        yield a, at
-
-
-def anchors(path):
-    """[(source file, OLD, label, line)] of the script's source damages"""
-    text = open(path).read()
-    m = re.search(r"^B=(\w+)", text, re.M)
-    blk = m.group(1) if m else None
-    out = []
-    for a, at in calls(text):
-        k = 0
-        env = {}
-        while k < len(a) and re.match(r"^[A-Za-z_]\w*=", a[k]):
-            n, v = a[k].split("=", 1)
-            env[n] = v
-            k += 1
-        if a[k:k + 1] == ["srcdmg"]:
-            out.append((env.get("SRC", f"{blk}.py"), a[k + 3], a[k + 2], at))
-        elif any(w.endswith("fpga/verify/srcdmg.py") for w in a):
-            j = next(j for j, w in enumerate(a) if w.endswith("fpga/verify/srcdmg.py"))
-            out.append((a[j + 1].split("/hds307s/", 1)[1], a[j + 2], "srcdmg.py call", at))
-    return blk, out
-
+import damage  # noqa: E402  (needs the path above)
 
 rc = 0
-for path in sys.argv[1:]:
-    blk, out = anchors(path)
-    miss = []
-    for src, old, label, at in out:
-        c = open(f"fpga/hds307s/{src}").read().count(old)
-        if c != 1:
-            miss.append(f"line {at} {label!r}: {c} matches in {src} of {old!r}")
-    print(f"dmg_check {blk or path}: {len(out)} anchors, {len(miss)} bad")
-    for m in miss:
-        print("  " + m)
-    if miss or not out:
+tables = [a if os.path.isfile(a) else os.path.join(HERE, a, "damages.tsv") for a in sys.argv[1:]]
+for path in tables or sorted(glob.glob(HERE + "/*/damages.tsv") + glob.glob(HERE + "/*damages.tsv")):
+    if not os.path.isfile(path):
+        sys.exit(f"no damage table {path}")
+    rows, missed, generated = damage.rows(path), [], 0
+    for number, (file, old, new, _, _, label) in enumerate(rows, 1):
+        if not file.endswith(".py"):
+            generated += 1
+            continue
+        file = file.removeprefix("fpga/hds307s/")
+        with open(f"fpga/hds307s/{file}", encoding="utf-8") as f:
+            why = damage.damaged(f.read(), file, old, new)[1]
+        if why:
+            missed.append(f"damage {number} ({label}): {why}")
+    print(f"dmg_check {os.path.relpath(path)}: {len(rows) - generated} anchors, {len(missed)} bad"
+          + (f" ({generated} damages of generated files not checked)" if generated else ""))
+    for line in missed:
+        print("  " + line)
+    if missed or not rows:
         rc = 1
 sys.exit(rc)
