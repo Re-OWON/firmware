@@ -542,7 +542,7 @@ mod tests {
     use super::*;
     use crate::fe::front_end;
 
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     /// The first step at an end point waits past the FPGA auto timeout (idle inputs = no edge) plus one update.
     #[test]

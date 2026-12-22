@@ -10,7 +10,7 @@ use fpgamap::gen::{self, point, Gen, GenCal, Load, POINTS, TABLE_LEN};
 use fpgamap::regs::addr;
 use std::{format, string::String, vec, vec::Vec};
 
-const TABLE: &[u8] = include_bytes!("../../../testdata/TABLE.BIN");
+use crate::test_drive::record::TABLE;
 const STAIR: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 const STAIR_POINTS: &str = include_str!("../../../testdata/arb_staircase_points.txt");
 

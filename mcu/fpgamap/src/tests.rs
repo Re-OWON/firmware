@@ -633,7 +633,7 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
 fn a_running_job_writes_nothing_to_another_map() {
     use image::Gated;
     type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
-    let cal = crate::fe::Cal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = start::Setup::default();
     let jobs: [(&str, &dyn Fn(&mut Fpga)); 12] = [
         ("ref upload", &|b| { refwave::upload(b, 0, 0, [0x8080u16; 300]); }),
@@ -674,7 +674,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
     use crate::start::{start, Setup};
     use crate::window::Window;
-    let cal = crate::fe::Cal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let ops = |setup: &Setup, extra: &[(u8, u16)], takes: &[u16]| -> Vec<String> {
         let mut b = Rec::default();
         start(&mut b, &cal, setup);
@@ -1174,7 +1174,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     // plateaus; point 0 = the lowest level, distinct from every other one and from the mid code), played at
     // 125 MHz / 128 (phase step 2^33 exactly, 128 DAC clocks per cycle, 16 per level). 'S n gap_ns' = n DAC samples
     // (replay.py probe1) every gap_ns.
-    let gcal = crate::gen::GenCal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+    let gcal = crate::gen::GenCal::parse(crate::test_record::TABLE).unwrap();
     let g = crate::gen::Gen { shape: crate::gen::Shape::File(1), f_uhz: 976_562_500_000, ampl_mv: 2000, ..crate::gen::Gen::default() };
     assert_eq!(crate::gen::phase_step(g.f_uhz), 1 << 33, "128 DAC clocks per cycle");
     let level = |i: usize| 1000 + 2000 * (i / 1024) as u16;

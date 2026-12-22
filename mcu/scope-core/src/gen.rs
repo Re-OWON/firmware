@@ -752,7 +752,7 @@ pub fn point(s: impl Fn(usize) -> u16, k: usize) -> (u16, u8) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     pub(crate) fn cal() -> GenCal {
         GenCal::parse(TABLE).unwrap()

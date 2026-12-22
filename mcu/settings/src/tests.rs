@@ -4,7 +4,6 @@ use super::*;
 use fat::Disk;
 use std::process::Command;
 
-const DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/reported.bin");
 /// Menu value count of the test records (the fw passes ui::menu::SETTINGS).
 const M: usize = 37;
 
@@ -31,7 +30,7 @@ fn get_cal(b: &Sector) -> Option<Correction> {
 }
 
 fn dump() -> Mem {
-    Mem::new(std::fs::read(DUMP).unwrap())
+    Mem::new(crate::test_drive::drive())
 }
 
 /// Unique temp file names (tests run in parallel threads of one process).

@@ -44,3 +44,7 @@ mod tests;
 pub trait WriteRegs {
     fn write<B: Bus>(&self, bus: &mut B);
 }
+
+#[cfg(test)]
+#[path = "../../testdata/record.rs"]
+mod test_record;

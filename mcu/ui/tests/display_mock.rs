@@ -4,6 +4,8 @@
 //! shows the previous request's "done"; the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
 //! (an empty FIFO) and consumes nothing. Time advances only through the test's `wait_us` closure.
 extern crate std;
+#[path = "../../testdata/record.rs"]
+mod test_record;
 mod display_mock_support;
 use display_mock_support::*;
 use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ENABLE, SHOT_STROBE};
@@ -392,7 +394,7 @@ fn progress_word_layout_matches_compose() {
 /// (idle inputs), Failed (a signal on the inputs, p2p 40) or cancelled by a key after `cancel_after` steps.
 fn selfcal_bar(p2p: u8, cancel_after: Option<u32>) -> (Vec<u8>, Option<fpgamap::selfcal::Progress>) {
     use fpgamap::selfcal::{Progress, Sample, SelfCal};
-    let master = fpgamap::fe::Cal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+    let master = fpgamap::fe::Cal::parse(test_record::TABLE).unwrap();
     let m = mock(&Image::new());
     let mut bar = ProgressBar::new();
     let mut run = Some(SelfCal::new());

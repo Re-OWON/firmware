@@ -375,7 +375,7 @@ impl Fe {
 mod tests {
     use super::*;
 
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     #[test]
     fn pos_zero_is_mid_dac_and_ends_hit_lo_hi() {
@@ -548,7 +548,7 @@ mod k5_tests {
 mod invert_tests {
     use super::*;
 
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     /// The FPGA sample path of ADC group `g` for one pad code, from the register rows the fw writes (fpgamap::fe
     /// WriteFe::write: masks below) = fpga/hds307s/frontend.py `sample_path`: offset + clamp, signed 12-bit

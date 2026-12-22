@@ -880,7 +880,7 @@ mod tests {
     fn amplitude_limit_follows_frequency() {
         // the record's flatness overflows the gain word at 30 MHz above max_mv_at: the setter refuses more, a frequency
         // change re-clamps, GEN? (gen()) reads the applied value (High Z: the amplitude at the load = open circuit).
-        let c = GenCal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+        let c = GenCal::parse(crate::test_record::TABLE).unwrap();
         let mut s = GenSettings::new();
         s.set_cal(&c);
         s.set_high_z(true);
@@ -901,7 +901,7 @@ mod tests {
 
     #[test]
     fn amplitude_limit_covers_sweep_and_fm() {
-        let c = GenCal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+        let c = GenCal::parse(crate::test_record::TABLE).unwrap();
         let m30 = c.max_mv_at(30_000_000_000_000);
         assert_eq!(m30, 4948);
         let mut s = GenSettings::new();

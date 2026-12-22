@@ -5,7 +5,6 @@
 use super::*;
 use crate::test_support::MemDisk;
 
-const DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/reported.bin");
 
 #[path = "../../testdata/garbage.rs"]
 mod garbage;
@@ -68,7 +67,7 @@ fn walk(v: &Volume, d: &mut Counting, dir: Dir, depth: u32, budget: &mut u32) {
 
 #[test]
 fn garbage_mount_and_walk() {
-    let image = std::fs::read(DUMP).unwrap();
+    let image = crate::test_drive::drive();
     let mut d = Counting { m: MemDisk::new(image), reads: 0 };
     let v0 = Volume::mount(&mut d).expect("the unmutated dump mounts");
     // The metadata of the volume (boot sectors, FAT, root, the first data clusters) takes most hits.

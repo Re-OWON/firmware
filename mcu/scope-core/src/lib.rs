@@ -79,3 +79,7 @@ pub mod window;
 // test builds only.
 #[cfg(test)]
 mod d7f_vectors;
+
+#[cfg(test)]
+#[path = "../../testdata/record.rs"]
+mod test_record;

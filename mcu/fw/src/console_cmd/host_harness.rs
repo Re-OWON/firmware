@@ -18,8 +18,6 @@ use fpga_model::{Answers, RegFile};
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::{Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power, shadow, spi1_flash, spi_flash, uptime};
 
-/// The SPI0 dump of the device's drive (as the fat / files / settings host tests).
-pub(crate) const DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/reported.bin");
 /// fw time of one harness pass (the unit's loop runs a pass in a few ms; a reply comes after many).
 pub(crate) const PASS_MS: u32 = 10;
 /// Harness passes after each console line (the unit script's next line comes >= 100 ms later).
@@ -105,7 +103,7 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
             Ok(())
         }
     }
-    let mut d = Mem(std::fs::read(DUMP).expect("SPI0 dump of the unit"));
+    let mut d = Mem(crate::test_drive::drive());
     for (name, bytes) in files {
         let v = fat::Volume::mount(&mut d).unwrap();
         let mut s = [0u8; fat::SECTOR];

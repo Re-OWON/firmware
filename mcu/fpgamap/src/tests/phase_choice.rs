@@ -8,7 +8,7 @@ use crate::start::{self, Setup};
 use crate::readout::{test_claim, Holder::Scan};
 use std::cell::{Cell, RefCell};
 
-const TABLE: &[u8] = include_bytes!("../../../testdata/TABLE.BIN");
+use crate::test_record::TABLE;
 
 /// Time base of the model: one ms per poll; the log kept as (n, entry, ms).
 #[derive(Default)]

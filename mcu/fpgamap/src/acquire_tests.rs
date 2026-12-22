@@ -6,7 +6,7 @@ use crate::readout::Holder;
 use fpga_model::{Answers, RegFile};
 use std::vec::Vec;
 
-const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+use crate::test_record::TABLE;
 
 /// Register model: the v3 image of this map answers (image::scope_image), STATUS as set (`answer`); every access logged.
 type Fpga = RegFile<Answers>;

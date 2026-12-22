@@ -8,7 +8,7 @@ mod tests {
     use super::*;
     use fpga_model::RegFile;
 
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     #[test]
     fn clean_writes_take_the_slices() {

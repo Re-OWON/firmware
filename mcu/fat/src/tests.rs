@@ -4,13 +4,12 @@
 use super::*;
 use std::process::Command;
 
-const DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/reported.bin");
-const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+use crate::test_drive::record::TABLE;
 
 use crate::test_support::MemDisk as Mem;
 
 fn dump() -> Mem {
-    Mem::new(std::fs::read(DUMP).unwrap())
+    Mem::new(crate::test_drive::drive())
 }
 
 fn tmp(name: &str, bytes: &[u8]) -> std::path::PathBuf {

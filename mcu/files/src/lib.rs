@@ -380,3 +380,7 @@ impl FileSave {
         Pass::Abandoned
     }
 }
+
+#[cfg(test)]
+#[path = "../../testdata/drive.rs"]
+mod test_drive;

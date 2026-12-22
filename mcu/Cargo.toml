@@ -2,7 +2,7 @@
 # the host crate (UI/logic rendered to PNG) = mcu/host, its own workspace so the target in .cargo/config.toml stays simple.
 [workspace]
 resolver = "2"
-members = ["app", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "ui", "usbd", "usbtmc"]
+members = ["app", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "testdata/recorded", "ui", "usbd", "usbtmc"]
 
 # SB-C5: usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
 # diff vs upstream = capacity 16 -> 1 (device.rs Config + the language-id buffer 32 -> 2 B, device_builder.rs docs).

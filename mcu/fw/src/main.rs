@@ -102,6 +102,10 @@ use usb_device::prelude::*;
 #[cfg(not(test))]
 pub(crate) type Fpga = fpgamap::image::Gated<fpga_bus::FpgaBus>;
 #[cfg(test)]
+#[path = "../../testdata/drive.rs"]
+mod test_drive;
+
+#[cfg(test)]
 pub(crate) type Fpga = fpgamap::image::Gated<console_cmd::host_harness::HostFpga>;
 
 /// Drivers and the peripheral blocks the loop still names (moved out of the PAC peripherals after boot).

@@ -385,7 +385,7 @@ impl ModRun {
 mod tests {
     use super::*;
     use fpga_model::RegFile;
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     fn mg(g_f_hz: u64) -> Gen {
         Gen { shape: Shape::Sine, f_uhz: g_f_hz * 1_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::HighZ }
@@ -620,7 +620,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "a file slot is loaded")]
     fn apply_refuses_a_file_slot() {
-        let cal = GenCal::parse(include_bytes!("../../testdata/TABLE.BIN")).unwrap();
+        let cal = GenCal::parse(TABLE).unwrap();
         let mut bus = RegFile::default();
         apply(&mut bus, &cal, &Gen { shape: Shape::File(1), ..Gen::default() }, &mut Applied::default());
     }

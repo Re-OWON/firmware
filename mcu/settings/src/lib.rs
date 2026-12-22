@@ -806,3 +806,7 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../testdata/drive.rs"]
+mod test_drive;

@@ -665,7 +665,7 @@ mod tests {
         pops: usize,
     }
 
-    const TABLE: &[u8] = include_bytes!("../../testdata/TABLE.BIN");
+    use crate::test_record::TABLE;
 
     /// The recorder's stop rules as a bus (roll review): the FILL-state abandon term of
     /// recorder.py:380 `(~run & ~stop_req) | (stop_req & ~scan & ~trig_got & ~sweep_auto)` evaluated after every write

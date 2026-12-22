@@ -20,7 +20,7 @@ fn master_bytes() -> &'static [u8] {
     // FWHOST host test double (console_cmd/host_harness.rs): the master record of the unit's calibration dump (a device dump, not published)
     // (internal flash 0x0807D000.., the master at +0x800, as scope_core fe tests master_record_gives_the_same_cal).
     #[cfg(test)]
-    return &include_bytes!("../../../testdata/calib_master.bin")[0x800..0x800 + MASTER_LEN];
+    return &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN];
 }
 
 /// Generator calibration from the internal-flash master record with the GENZ trim `trim`.

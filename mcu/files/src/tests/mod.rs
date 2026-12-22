@@ -26,7 +26,6 @@ mod refs;
 mod save;
 mod shot;
 
-const DUMP: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/reported.bin");
 
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
 /// = NoDrive, a host transfer = Busy (`refuse`), else the closure with a block of its own.
@@ -76,7 +75,7 @@ impl Lend for Ram {
 }
 
 fn ram() -> Ram {
-    Ram { d: std::fs::read(DUMP).unwrap(), present: true, refuse: false, grants: None, changed: 0 }
+    Ram { d: crate::test_drive::drive(), present: true, refuse: false, grants: None, changed: 0 }
 }
 
 /// The file's bytes on the image (None: no such file).

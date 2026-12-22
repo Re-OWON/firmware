@@ -1,0 +1,9 @@
+[package]
+name = "recorded"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Test attribute for host tests that need a recording which is not published"
+
+[lib]
+proc-macro = true
