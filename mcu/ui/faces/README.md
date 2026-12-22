@@ -1,6 +1,6 @@
 # Fresh-look faces
 
-The source of `mcu/ui/src/face_tables.rs`: edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt` here, then regenerate. The generator first converts the three `.txt` files to `H1_S.bdf` / `H1_M.bdf` / `H1_XL.bdf`, then writes the tables. The generator script is not part of this tree.
+The source of `mcu/ui/src/face_tables.rs`: edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt` here, then regenerate. The generator first converts the three `.txt` files to `H1_S.bdf` / `H1_M.bdf` / `H1_XL.bdf`, then writes the tables. The generator is `fontgen.py` in this directory (`python3 -I mcu/ui/faces/fontgen.py --device mcu/ui/faces --out mcu/ui/src/face_tables.rs`; it calls `glyphtxt2bdf.py`).
 
 Two runs are byte-identical for the BDFs and `face_tables.rs`. The ui test `tables_equal_the_bdf_sources` checks the statics against the BDFs;
 `face_clean` asserts zero touching over all 100 x 100 ordered pairs of the charset for S and M, and zero touching with at least 4 empty columns on every shared row over all ordered pairs of the 14 inked XL glyphs.

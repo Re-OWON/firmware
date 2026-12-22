@@ -1,6 +1,6 @@
 //! Proportional bitmap faces of the fresh look (faces = own drawing H1: S =
 //! FACE_S H1_S 8 px cap, M = FACE_M H1_M 10 px cap, XL = FACE_XL H1_XL 46 px cap) and their band
-//! blitter. The tables are generated from the files of mcu/ui/faces alone (by a font generator script that is not in this tree: H1_S.txt / H1_M.txt / H1_XL.txt -> BDF -> `face_tables.rs`). Format:
+//! blitter. The tables are generated from the files of mcu/ui/faces alone (by `mcu/ui/faces/fontgen.py`: H1_S.txt / H1_M.txt / H1_XL.txt -> BDF -> `face_tables.rs`). Format:
 //! per glyph a record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the code point
 //! is the index in the face's dense range or the key of an extras entry) and the packed 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`), never
 //! 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S in the fresh look and FONT_6X12 in the stock look.
