@@ -50,16 +50,18 @@ module cosim_top (
     $display("WR %0t %h %h %0d", $time, d.store_wr__addr, d.store_wr__data, d.store_wr__wide); wrlog_n = wrlog_n + 1;
   end
 `endif
-`ifdef RDLOG   // diagnosis: host readout store reads of channel 2 (0x4C): RA = accepted request (byte address), RD = its data
+`ifdef RDLOG   // diagnosis of the host read-out (docs/47 section 7), the first RDLOG accepted store requests:
+  // RA = accepted request (byte address), RD = its data (lanes 3..0), PU = word into the FIFO, PO = word popped by 0x5E,
+  // GR = grant of a take (the raw RecordDesc word, fpga/hds307s/iface.py)
   integer rdlog_n = 0;
   always @(posedge clk_core) if (rdlog_n < `RDLOG) begin
-    if (d.readout.rd__valid && d.readout.rd__ready && d.readout.grant) begin
+    if (d.readout.rd__valid && d.readout.rd__ready) begin
       $display("RA %0t %h", $time, d.readout.rd__addr); rdlog_n = rdlog_n + 1;
     end
-    if (d.readout.rd__rvalid && d.readout.tag3) $display("RD %0t %h", $time, d.readout.rd__rdata);
-    // channel 2 resampler output (FIFO push side) and the host pops of 0x4C (FIFO read side)
-    if (d.readout.resample1.o_valid) $display("RS %0t %h", $time, d.readout.resample1.o_data);
-    if (d.readout.fifo_ch2__pop && d.readout.fifo_ch2__valid) $display("PO %0t %h", $time, d.readout.fifo_ch2__data);
+    if (d.readout.rd__rvalid) $display("RD %0t %h", $time, d.readout.rd__rdata);
+    if (d.readout.prefetch.samples.o_valid) $display("PU %0t %h", $time, d.readout.prefetch.samples.o_data);
+    if (d.readout.fifo__pop && d.readout.fifo__valid) $display("PO %0t %h", $time, d.readout.fifo__data);
+    if (d.readout.take__want && d.readout.take__done) $display("GR %0t %h", $time, d.readout.take__record);
   end
 `endif
 `ifdef PROBE1
