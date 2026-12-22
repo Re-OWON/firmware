@@ -246,9 +246,11 @@ module eg4_slice_regs (d, clk, ce, sr, q);
 `endif
       always @* if (rs) q = RV; else if (open && open_f) q = d;
     end else if (SRMODE == "ASYNC") begin : fa
-      always @(posedge ck or posedge rs) if (rs) q <= RV; else if (en) q <= d;
+      // $time > 0: a clock that starts at 1 gives an x->1 edge at time 0, while d and en are still z; it loaded z over the
+      // power-up value (netlist bench of ni12: the flip-flops on exmc_nwe). Silicon powers up at REGSET (docs/26 si1).
+      always @(posedge ck or posedge rs) if (rs) q <= RV; else if (en && $time > 0) q <= d;
     end else begin : fs
-      always @(posedge ck) if (rs) q <= RV; else if (en) q <= d;
+      always @(posedge ck) if (rs) q <= RV; else if (en && $time > 0) q <= d;
     end
   endgenerate
 endmodule

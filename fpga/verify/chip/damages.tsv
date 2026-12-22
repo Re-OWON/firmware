@@ -40,7 +40,7 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	m.d.ps += self.lock_lost.eq(1)	m.d.ps += self.lock_lost.eq(~pll3_locked | (pll0_was_locked & ~pll0_locked))	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	m.d.ps += self.lock_lost.eq(0)\n            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	product	0x4A stays 1 after the PLL3 lock is back
 
 # 0x49 does not depend on the locks, only on the core flip-flop
 pads.py	ready = locked & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock

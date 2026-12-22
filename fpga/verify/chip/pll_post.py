@@ -141,6 +141,17 @@ def ora_decode(o, src=None):
     return tuple(json.load(open(W + f)) for f in ("/tiles/decoded.json", "/nl/cells.json", "/nl/nets.json"))
 
 
+NO_REF = False   # set by the 4th argument --no-stock-ref (pnr.sh, PNR_NO_STOCK_REF=1): references the reader does not have
+
+
+def not_run(what):
+    """A check that could not run because its reference is not available: printed, and kept in R/not_run.txt so that
+    pnr.sh puts it in the verdict and the stamp. Only reached with --no-stock-ref and a reference file that is not there."""
+    print("NOT RUN " + what)
+    with open(R + "/not_run.txt", "a") as f:
+        f.write("NOT RUN " + what + "\n")
+
+
 def pin_forms(nets_, cells_, cell):
     """input pin -> driver form (open / const x / own <pin> / pll / pad / fabric) of decoded PLL cell `cell`; every input
     (refclk/fbclk source, DRP, ps*), not only ps*"""
@@ -324,7 +335,13 @@ def main():
     # flushed start marker: the boundary between pnr.sh's and this script's part of a seed's log
     print("pll_post: start", flush=True)
 
+    global NO_REF
     R, NAME, META = sys.argv[1], sys.argv[2], sys.argv[3]
+    NO_REF = sys.argv[4:] == ["--no-stock-ref"]
+    if sys.argv[4:] and not NO_REF:
+        print("pll_post.py: R NAME META [--no-stock-ref]")
+        sys.exit(2)
+    open(R + "/not_run.txt", "w").close()
     DEC_NAMES = json.load(open(R + "/net_names.json" if os.path.exists(R + "/net_names.json") else "toolchain/data/net_names.json"))   # decode names of the y0 PLL outputs ("pll0.clkc_1" -> net)
     REF10_ARM = False
     PLL3_R11_PAD = False   # pll3 on refclk_11 from its pad over a global (y0 sites, like stock)
@@ -511,6 +528,9 @@ def main():
         t, ptype = "pll_m_" + s, {"x0y0": "pll0", "x0y71": "pll1", "x40y71": "pll2", "x40y0": "pll3"}[s]
         ours = set(dec.get(t, {}).get("terms", []))
         od = ora_decode("%s_%s" % (o, s))
+        if od is None and NO_REF and not os.path.exists("toolchain/ext/simtest/%s_%s/t.bin" % (o, s)):
+            not_run("TD oracle compare of %s: toolchain/ext/simtest/%s_%s/t.bin is not available" % (n, o, s))
+            continue
         if od is None:
             print("PNR VOID: TD oracle %s_%s for %s missing or not decodable (push toolchain/ext/simtest/%s_%s with -i)" % (o, s, n, o, s))
             rc = 1
@@ -569,7 +589,9 @@ def main():
                 len(pins), " ".join("%s=%s" % (p, pf.get(p)) for p in pins if pf.get(p) != "open"), o, s))
 
     sdec = None
-    if not os.path.exists(STOCK_BIN) or hashlib.sha256(open(STOCK_BIN, "rb").read()).hexdigest() != STOCK_SHA:
+    if NO_REF and not os.path.exists(STOCK_BIN):
+        not_run("factory stock compare of the PLLs and the pll3 raw bits: %s is not available" % STOCK_BIN)
+    elif not os.path.exists(STOCK_BIN) or hashlib.sha256(open(STOCK_BIN, "rb").read()).hexdigest() != STOCK_SHA:
         print("PNR VOID: factory stock %s missing or sha256 != %s" % (STOCK_BIN, STOCK_SHA[:16]))
         rc = 1
     else:
@@ -607,7 +629,9 @@ def main():
                     else:
                         print("PLL FAIL u_clocks.pll3 on %s: declared %s not in TD g4p_T7_%s" % (bels["u_clocks.pll3"], t_, s3))
                         rc = 1
-            if go is None or None in (ro, rt, rs, rr):
+            if NO_REF and go is None and not os.path.exists("toolchain/ext/simtest/g4p_T7_%s/t.bin" % s3):
+                not_run("pll3 raw record compare: toolchain/ext/simtest/g4p_T7_%s/t.bin is not available" % s3)
+            elif go is None or None in (ro, rt, rs, rr):
                 print("PNR VOID: pll3 raw records missing (ours %s, g4p_T7_%s %s, stock %s, g4p_T7_%s %s; push both oracles with -i)" % (
                     ro is not None, s3, rt is not None, rs is not None, STOCK_RAW_PLL3_REF, rr is not None))
                 rc = 1

@@ -324,12 +324,13 @@ module tb;
 `endif
 `ifndef NETLIST
   // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
-  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: PLL3 never reports its lock until the start
-  // and the counter is set close to its end. The bus is free until 540 us.
+  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: the synchronized lock is held low until the
+  // start (a force on pll3_lock itself reaches extlock in the PLL model and stops its clocks) and the counter is set close
+  // to its end. The bus is free until 540 us.
   reg [15:0] q_pll;
   initial begin
 `ifdef UT
-    #1; force dut.u_clocks.pll3_lock = 1'b0;
+    #1; force dut.u_clocks.pll3_locked = 1'b0;
     #4;
 `else
     #5;
@@ -340,7 +341,7 @@ module tb;
     force dut.u_clocks.pll0_start_count = 20'hFFC00; #1; release dut.u_clocks.pll0_start_count;   // 1023 clocks to go
     #4000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the timeout without PLL3 lock");
     #6000; chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 starts by the timeout without PLL3 lock");
-    #1000; release dut.u_clocks.pll3_lock;
+    #1000; release dut.u_clocks.pll3_locked;
 `else
     #(500000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2^16 clocks of PLL3 lock");
 `endif
