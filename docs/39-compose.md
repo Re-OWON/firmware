@@ -82,3 +82,10 @@ pairs, overlay_ptr ignored, overlay wrap, ref_ptr slot 3 base, REF column 299, s
 the palette_10 colour, span swap strobe ignored, span swap strobe while pending not ignored, 0xCD not stored, progress
 bar in the screenshot, second 0xA0 while busy accepted, start 76800 accepted, settings sent all the time, hsync one clock late, vsync one line
 late. The quick synthesis at the end prints the LUT, FF and BRAM9K counts. An overlay upload during the scan tears (stock the same, single buffer).
+
+Old against new, run by hand (not in `all.sh`): `fpga/verify/compose/old_new/verify.sh` feeds the same bus writes, 10
+clocks apart, to the compositor before the rewrite (commit bf0b9ffd8) and to the present one. Four whole frames must be
+equal in rgb, de, hsync and vsync at every lcd clock counted from the vsync edge: nothing written; dots graticule, four
+REF and three live lanes; overlay, all 14 palette rows changed, solid grid, progress bar; XY plane and the other span
+buffer. Then the 1920 words of one screenshot. Only settled frames are compared: inside the frame of a change the two
+differ by design (settings once per frame, palette at once).
