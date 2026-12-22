@@ -1402,7 +1402,7 @@ fn frame_render(dump: &Path, png_path: &Path) -> i32 {
             return 1;
         }
     };
-    let layers = Layers { spans: &c.spans, refs: NO_REFS, grid_solid: false, lane2: c.has_lane2().then_some(&c.lane2) };
+    let layers = Layers { spans: &c.spans, refs: NO_REFS, grid_solid: false, lane2: Some(&c.lane2) };
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -1544,7 +1544,7 @@ mod tests {
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
-        let reply = |m: &GenMod| match console::reply::device::gen_mod(m, true) {
+        let reply = |m: &GenMod| match console::reply::device::gen_mod(m) {
             console::Action::Reply(l) => String::from_utf8(l.as_bytes().to_vec()).unwrap(),
             _ => panic!("gen_mod is a reply"),
         };

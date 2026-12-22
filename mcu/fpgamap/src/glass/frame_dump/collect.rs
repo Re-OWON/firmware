@@ -19,7 +19,7 @@ pub fn decode_row(line: &[u8], out: &mut [u8; WIDTH]) -> Option<usize> {
     Some(y)
 }
 
-/// Decode an `S` line into `spans` (`S 1` / `S 2`: lanes 0 / 1) or `lane2` (`S 3`: span lane 2, caps span3 only); returns
+/// Decode an `S` line into `spans` (`S 1` / `S 2`: lanes 0 / 1) or `lane2` (`S 3`: span lane 2); returns
 /// (lane 0..=2, col0), None = not a well-formed S line (spans and lane2 untouched).
 pub fn decode_span_line(
     line: &[u8],
@@ -130,7 +130,7 @@ impl Default for CodeImage {
 pub struct Collector {
     pub image: CodeImage,
     pub spans: [[Span; SPAN_COLS]; 2],
-    /// Span lane 2 (`S 3` lines); EMPTY until received, see `has_lane2`.
+    /// Span lane 2 (`S 3` lines); EMPTY until received.
     pub lane2: [Span; SPAN_COLS],
     pub end: Option<End>,
     pub abort: Option<u32>,
@@ -183,13 +183,8 @@ impl Collector {
         false
     }
 
-    /// The dump carries span lane 2 (all six `S 3` lines; the fw sends them only with caps span3).
-    pub fn has_lane2(&self) -> bool {
-        self.span_seen[2].iter().all(|&s| s)
-    }
-
-    /// The end line when the dump is whole: every row and the span lines once (lanes 1 and 2, plus all of lane 3 or none
-    /// of it: a two-lane image sends no `S 3`), well formed, the sum equal.
+    /// The end line when the dump is whole: every row and all 18 span lines (`S 1`, `S 2`, `S 3`), well formed, the sum
+    /// equal.
     pub fn verdict(&self) -> Result<End, Error> {
         if let Some(r) = self.abort {
             return Err(Error::Abort(r));
@@ -197,9 +192,7 @@ impl Collector {
         let end = self.end.ok_or(Error::NoEnd)?;
         let rows = self.tally.distinct();
         let span_lines = self.span_seen.iter().flatten().filter(|&&s| s).count() as u32;
-        let lane2_lines = self.span_seen[2].iter().filter(|&&s| s).count();
-        let lines_ok = span_lines == (2 * SPAN_LINES + lane2_lines) as u32 && (lane2_lines == 0 || self.has_lane2());
-        if rows != HEIGHT as u32 || end.rows != rows || !lines_ok || self.tally.bad != 0 {
+        if rows != HEIGHT as u32 || end.rows != rows || span_lines != 3 * SPAN_LINES as u32 || self.tally.bad != 0 {
             return Err(Error::Rows { rows, span_lines, end_rows: end.rows, bad: self.tally.bad });
         }
         if self.tally.sum != end.sum {
