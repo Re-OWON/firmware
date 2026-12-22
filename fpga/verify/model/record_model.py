@@ -71,6 +71,7 @@ class Rules:
     unshown_waits: bool = True          # a deep record waits until a reader was given the last one
     stop_drops_auto: bool = True        # stop request, normal mode: no trigger yet = dropped, also in the AUTO sweep
     stop_waits_for_finish: bool = True  # not "held" while a record that will finish is running
+    stopped_after_finish: bool = True   # `stopped` only when no record in flight can still finish
     live_check_choose: bool = True      # look at `want` of this clock when an operation is chosen
     live_check_apply: bool = True       # ... and again when it is applied
     release_at_arm: bool = True         # the host lowers `want` on arm
@@ -258,7 +259,10 @@ class Recorder:
         return self.time[sel] if sel < self.count else 0
 
     def stopped(self, s):
-        return self.hold or (s.stop and (not self._in_flight() or self.rec.roll))
+        """final until the next restart. A roll record never finishes, so it does not hold the bit back"""
+        if not self.rules.stopped_after_finish:                 # faulty: `hold` counts before the FINISH of an ended ring
+            return self.hold or (s.stop and not self._will_finish())
+        return (self.hold or s.stop) and not self._will_finish()
 
     # ---- commands (section 4, table) -------------------------------------------------------------------------------
     def _drop_record(self):

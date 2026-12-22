@@ -17,8 +17,8 @@ import compare
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 45              # rows with the contract's rules
-EXPECTED_FAULTS = 44            # the same rows with one rule switched off
+EXPECTED_ROWS = 46              # rows with the contract's rules
+EXPECTED_FAULTS = 45            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -472,6 +472,35 @@ def row_stop_wait(rules):
     check(b.out.stopped, "stopped")
 
 
+def row_stopped_after_finish(rules):
+    """`stopped` = 1 is final: no record finishes after it. A stop meets ring 1 when it has ended but waits for its FINISH,
+    because the manager is busy with a grant; `lead` moves the host's request through that clock"""
+    for lead in range(10):
+        b = Bench(rules, n=2, sequence=True, pre=10, post=20, run=True)
+        b.finished(1)
+        b.until(lambda: b.rec.state == "POST" and b.rec.end_idx - b.rec.last_idx == 12, 300, "ring 1 is about to end")
+        b.run(lead)
+        b.step(take=True)
+        b.until(lambda: b.rec.state == "ENDED", 20, "ring 1 has ended")
+        b.set.stop = True
+        b.step()
+        b.until(lambda: b.out.stopped, 10, "stopped")
+        check(b.out.count == 2, f"request {lead} clocks later: stopped = 1 with seg_count = {b.out.count}, ring 1 is missing")
+        b.run(20)
+        check(b.out.stopped and b.out.count == 2 and len(b.rec.log) == 2, "nothing changes after stopped = 1")
+    # a roll record never finishes: it stays in flight, frozen, and does not hold `stopped` back
+    b = Bench(rules, roll=True, run=True)
+    b.run(200)
+    check(b.rec.length and not b.out.stopped, "roll is running")
+    b.set.stop = True
+    b.step()
+    check(b.out.stopped, "a frozen roll record counts as stopped")
+    last = b.rec.last_idx
+    info = b.take()
+    b.run(20)
+    check(info.length and b.rec.last_idx == last and b.out.stopped, "the live record stays readable and does not grow")
+
+
 def row_unshown_request(rules):
     b = Bench(rules, n=0, pre=10, post=10, run=True)
     rec = b.finished(1)
@@ -711,6 +740,7 @@ ROWS = {
     row_live_check_choose: ["live_check_choose"],
     row_live_check_apply: ["live_check_apply"],
     row_stop_wait: ["stop_waits_for_finish"],
+    row_stopped_after_finish: ["stopped_after_finish"],
     row_unshown_request: ["unshown_waits"],
     row_unshown_stop: ["unshown_waits"],
     row_stop_auto: ["stop_drops_auto"],
