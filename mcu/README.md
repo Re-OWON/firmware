@@ -154,8 +154,8 @@ They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` o
 Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry
 `#[recorded("FILE")]` (`testdata/recorded`). In the authors' tree they run and fail when a file is missing. The checks that
-follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests, long
-searches and measurements, are ignored in every tree.) One left-out test can be run anywhere: make its 12 MB file
+follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests of the first command and one of the second, long
+measurements and a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 12 MB file
 with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
 
     python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trig_s4_4_vectors.txt
