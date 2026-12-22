@@ -93,7 +93,7 @@ module tb_compose;
               && w[7:0] <= refrow && refrow <= w[15:8]) model = 16'hB9F7;
         end
         if (model == 0) begin
-          // stock graticule (as the stock bitstream draws it, ../docs/28): frame 10/311 x 19/220, ticks 2 deep, axes 3 wide, dots
+          // stock graticule (as the stock bitstream draws it, docs/28): frame 10/311 x 19/220, ticks 2 deep, axes 3 wide, dots
           xt = c >= 15 && c <= 305 && (c - 10) % 5 == 0; yt = r >= 24 && r <= 214 && (r - 19) % 5 == 0;
           if (((c == 10 || c == 311) && r >= 19 && r <= 220) || ((r == 19 || r == 220) && c >= 10 && c <= 311)
               || (xt && (r == 20 || r == 21 || r == 218 || r == 219)) || (yt && (c == 11 || c == 12 || c == 309 || c == 310)))
@@ -198,7 +198,7 @@ module tb_compose;
     end
     hs_d = hs;
     if (!vs && vs_d) begin
-      // frame length 375 x 264 clocks (as stock: 375 clocks per line, 264 lines; docs/39 §1, ../docs/27)
+      // frame length 375 x 264 clocks (as stock: 375 clocks per line, 264 lines; docs/39 §1)
       if (vlast != 0) begin if (hcount - vlast == 375 * 264) ok = ok + 1;
         else begin bad = bad + 1; $display("BAD vsync period %0d", hcount - vlast); end end
       vlast = hcount;

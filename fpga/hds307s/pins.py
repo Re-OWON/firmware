@@ -28,8 +28,7 @@ PINS = (
 # whole row incl. SRMODE into pads.json (bitstream generator option --pads); no stock decode is read. Values = group rules below, one
 # reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (fpga/verify/chip/pnr.sh).
 # Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the rows reproduce the electrical
-# bits of the images built so far except SRMODE (below); the mode / iotype / drive columns of the chip build's pin table = this table
-# (fpga/verify/chip/pad_table_test.py).
+# bits of the images built so far except SRMODE (below); the chip build's pin table columns mode / iotype / drive = this table (fpga/verify/chip/pad_table_test.py).
 UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
 PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
 PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")   # pin-file order; SRMODE never via the pin file (pads.json)

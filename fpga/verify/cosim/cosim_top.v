@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // Co-simulation wrapper of this design's top (fpga/build/top/top.v, module `top`; Verilated by cosim/build.sh) with the
-// port list of the stock cosim wrapper, so toolchain/cosim/cosim_c.cpp (bus timing, ramp, LCD capture) links unchanged.
+// port list of the stock cosim wrapper, so the C harness of the build tools (bus timing, ramp, LCD capture) links unchanged.
 // Bus bits = MCU data bits: `top` has no D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge
 // uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz, dac 125 MHz,
 // lcd 6.49 MHz (docs/31).
@@ -10,7 +10,7 @@
 // complement ADC code, the code taken from the pin-ordered DAC register dac_w through gen.py PIN_OF_BIT (pin carrying
 // code bit k = 0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11), sampled on the same falling core edge as the ramp.
 // Formats: the DAC code is offset binary (mid code 8192 = 0 V; fpga/hds307s/gen.py dac output stage, bias = bit 13
-// inverted), the ADC pins carry two's complement (../docs/14 'ADC input stage': the offset adds to a signed value;
+// inverted), the ADC pins carry two's complement (stock ADC input stage: the offset adds to a signed value;
 // frontend.py pad is signed 8), so the loop inverts the MSB: ADC = (code >> 6) - 128, DAC mid code -> ADC 0.
 // HYPOTHESIS (no board document of the generator-to-input path): code 0..16383 maps to ADC -128..127 linearly with the
 // 6 low bits dropped, same polarity, no analog gain / offset / bandwidth model; the loop is a stimulus path, not a

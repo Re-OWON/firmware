@@ -10,8 +10,8 @@
 module tb_xy;
   reg clk = 0, rst = 0;
   reg [99:0] settings = 0;
-  reg ack = 0, none = 0, frame = 0, sslot = 1, none_cfg = 0; reg [100:0] info = 0;   // info[83] = deep record, [99:84] short (STOP-DEEP D2; xy ignores it)
-  reg [2:0] slog = 0; reg [3:0] sidx = 0; wire [3:0] ssel_xy;                       // segment geometry on the take (S4-6 D3)
+  reg ack = 0, none = 0, frame = 0, sslot = 1, none_cfg = 0; reg [100:0] info = 0;   // info[83] = deep record, [99:84] short (xy ignores it)
+  reg [2:0] slog = 0; reg [3:0] sidx = 0; wire [3:0] ssel_xy;                       // segment geometry on the take
   reg swe = 0, swide = 1; reg [15:0] saddr = 0; reg [31:0] sdata = 0;
   reg hq = 0; reg [15:0] haddr = 0;              // host reader (store contention rows)
   wire xy, xy_we, xy_bit; wire [15:0] xy_addr;
@@ -171,7 +171,7 @@ module tb_xy;
     `XYON = 0; noclaim("I-OFF", 0);
     if (xy !== 1'b0) begin bad = bad + 1; $display("BAD I plane.xy %b exp 0", xy); end else ok = ok + 1;
     `XYON = 1; model(15000, 8000, 32768, 16384, 1); pass("I-ON");   // back on: the next frame draws again
-    // Z (S4-6 D3): segmented DUAL records n = 1..4 wrapping inside segment sidx at byte sidx * (65536 >> n);
+    // Z: segmented DUAL records n = 1..4 wrapping inside segment sidx at byte sidx * (65536 >> n);
     // short len (32 elements crossing the ring wrap) so only a subset of the 256 hb residues is drawn and any
     // wrong segment base shifts the dots on the plane
     if (ssel_xy !== 4'd0) begin bad = bad + 1; $display("BAD Z xy seg_sel %0d exp 0", ssel_xy); end else ok = ok + 1;

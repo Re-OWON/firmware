@@ -1,5 +1,5 @@
 // frontend block tb (docs/32 §4; run by frontend/verify.sh): emitted frontend.v against a behavioural model of the stock arithmetic
-// (../docs/14 ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
+// (stock ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY (emit_n.py: from the package, no typed copy)
@@ -41,13 +41,13 @@ module tb_frontend;
   localparam HM = 131071;
   reg [7:0] ra [0:HM], rb [0:HM]; reg [16:0] ri [0:HM];
   integer last_valid = -1, interval = 1, last_idx = -1;
-  // packed SINGLE (docs/32, deep-depth D19): interleave, no PEAK, reload != 0 -> element = group a at two consecutive
+  // packed SINGLE (docs/32): interleave, no PEAK, reload != 0 -> element = group a at two consecutive
   // interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals; n_packed counts checked packed elements
   integer span, n_packed = 0; reg packed;
   localparam REC_D = `FE_REC_D;   // the rec element leaves REC_D clocks after the clock behind its last raw beat
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
-  // hi-res (S4-7 D3, docs/32 §2): 0x23 = {k, peak}; outside PEAK a stored sample = (sum of the last min(2^k, interval)
+  // hi-res (docs/32 §2): 0x23 = {k, peak}; outside PEAK a stored sample = (sum of the last min(2^k, interval)
   // raw samples of its interval + 2^(k-1)) >> k. wr_cyc = clock of the last set_hires write: an element is checked
   // only when the element before it left >= 8 clocks after the write (that element's end applied the new settings,
   // 2 stage registers + REC_D + 1 < 8), raw.single likewise; n_chk = checked elements; kchg = a k change pending
@@ -63,7 +63,7 @@ module tb_frontend;
       wmean = sum[7:0];
     end
   endfunction
-  // acquisition low-pass (NI10 D5, docs/32): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) = two cascaded 2^k-sample
+  // acquisition low-pass (docs/32): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) = two cascaded 2^k-sample
   // boxcars over the corrected samples, rounded, LP_LAT clocks after the unfiltered raw beat. SINGLE: the sequence
   // a0 b0 a1 b1 .. (lane 0 = even samples); DUAL: per lane. ua/ub = the unfiltered raw (model) per clock.
   localparam LP_LAT = `LP_LATENCY;
@@ -294,7 +294,7 @@ module tb_frontend;
     set_acq(0, 2, 0); sweep(200, 1);
     $display("INFO packed SINGLE elements checked %0d", n_packed);
     set_acq(1, 0, 0); sweep(200, 1);
-    // H (S4-7 D6): hi-res, default arithmetic, random data; small intervals first, then k = 0..15 at interval 2^k and
+    // H: hi-res, default arithmetic, random data; small intervals first, then k = 0..15 at interval 2^k and
     // 2^k + 1 (DUAL), then the 1-2-5 intervals
     set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0);
     // packed SINGLE with k: lanes = group-a means of intervals n, n + 1
@@ -325,7 +325,7 @@ module tb_frontend;
       if (n >= 2 && n <= 1000) begin set_hires(n - 1, 2, 0, kk); run_elems(3); end
     end
     $display("INFO hi-res checked elements %0d", n_chk);
-    // L (NI10 D5): acq_lp k = 1..4 and 7 (= 4), DUAL and SINGLE at 250/125 MSa/s, then slow rates, PEAK and hi-res
+    // L: acq_lp k = 1..4 and 7 (= 4), DUAL and SINGLE at 250/125 MSa/s, then slow rates, PEAK and hi-res
     // (the rec rows check rec against raw: trigger tap and record see the same filtered samples); a step and the
     // full-scale corners (sweep 0) for the rounding / range; then k = 0 again = the ni9 path (arith rows, LAT)
     set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0);

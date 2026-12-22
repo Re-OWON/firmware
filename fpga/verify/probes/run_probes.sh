@@ -1,7 +1,7 @@
 #!/bin/bash
 # Memory mapping probes (build host, cwd = hds307s/): emit the RAM shapes of probes/mem_probes.py and synthesize them
-# with the quick synth (toolchain/nextpnr_eg4/probe.sh). Last line: VERDICT probes <cell counts per probe>.
-#   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/probes/run_probes.sh
+# with the quick synth of the build tools. Last line: VERDICT probes <cell counts per probe>.
+#   bash fpga/verify/probes/run_probes.sh
 set -e
 O=fpga/build/probes; mkdir -p $O; ABS=$PWD
 (cd fpga && ${AMARANTH_PY:-python3} -m verify.probes.mem_probes $ABS/$O)

@@ -1,7 +1,7 @@
 // trigger block tb (docs/33 §4) on the tb build (emit_tb.py: tick 2^6, timeout 2^9, mean 2^8 clocks):
-// phase B = cycle model of the hysteresis edge + arm/event logic (relative levels; the absolute-level phase A went to the ref tb, S4-8 D7), phase C = auto
-// tick/timeout properties, phase D = 0x30 force + 0x3C (trig_state = v3 status [3:2]), phase E = S4-4 D4 (qualified auto reset, saturation),
-// phase F = S4-4 D5 (holdoff). One line per failure ("BAD ..."), counts at the end.
+// phase B = cycle model of the hysteresis edge + arm/event logic (relative levels; the absolute-level phase A went to the ref tb), phase C = auto
+// tick/timeout properties, phase D = 0x30 force + 0x3C (trig_state = v3 status [3:2]), phase E = qualified auto reset, saturation,
+// phase F = holdoff. One line per failure ("BAD ..."), counts at the end.
 // The tb drives the block's settings record (fields.vh from fpga/verify/native/mk_fields_vh.py trigger);
 // cfg(source, slope, sweep) = fields trig_source (0 CH1 / 1 CH2), trig_slope (1 falling), trig_sweep (0 auto).
 `timescale 1ns/1ps
@@ -120,7 +120,7 @@ module tb_trigger;
 
   integer seg, wave, slope, v, srcsel, evcount, delay, nforced, ev_t;
   initial begin
-    // ---- phase A (absolute-level edge segments) deleted S4-8 D7: tb_trigger_ref.v replays the same edge damages
+    // ---- phase A (absolute-level edge segments) deleted: tb_trigger_ref.v replays the same edge damages
     // (low compare inclusive, idx + 1) with larger counts; phase B starts with check = 0 for 700 clocks (state resync by the -128 samples).
     // ---- phase B: relative levels; period-16 signals with one -128 sample (state resync), constant means --------
     for (seg = 0; seg < 12; seg = seg + 1) begin
@@ -242,9 +242,9 @@ module tb_trigger;
       if (evcount == 0) begin bad = bad + 1; $display("BAD source select: src %0d never fired on its channel", k); end else ok = ok + 1;
       @(negedge clk); arm = 0;
     end
-    // ---- phase E (S4-4 D4): the auto timeout and 0x0E trig_wait follow the QUALIFIED event, not the raw edge ------
+    // ---- phase E: the auto timeout and 0x0E trig_wait follow the QUALIFIED event, not the raw edge ------
     // pulse width "> 1000" on 16-clock pulses (raw edges every 16 clocks, none qualifies): auto forces, trig_wait 0;
-    // "< 1000": every pulse qualifies: real events only, trig_wait 3. (Before D4 raw edges kept auto waiting.)
+    // "< 1000": every pulse qualifies: real events only, trig_wait 3. (Raw edges used to keep auto waiting.)
     for (k = 0; k < 2; k = k + 1) begin
       @(negedge clk); arm = 0; cfg(1, 0, 0); `F_TRIG_HI_CH2 = 100; `F_TRIG_LO_CH2 = 90; `F_CH_ENABLE = 2; `F_TRIG_LEVEL_MODE = 0;
       `F_TRIG_TYPE = k ? 4'b1001 : 4'b0001; `F_TRIG_TIME = 1000; single = 0;
@@ -293,7 +293,7 @@ module tb_trigger;
       if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD D6 saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
       else ok = ok + 1;
     end
-    // ---- phase F (S4-4 D5): holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
+    // ---- phase F: holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
     // once after each event: the gap between two real events = max(2, H + 1) clocks (2 = the shortest re-arm)
     @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 0; `F_TRIG_TYPE = 0; `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = -10;
     single = 1;
