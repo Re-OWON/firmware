@@ -603,8 +603,9 @@ as the answer when none has finished. The contract has no such kind; list these 
   - In every clock: if `rec.valid`, `newest = rec.elem.idx`. If `trig.event`, after that update:
     `d = (trig.idx - newest) mod 2^17`, taken as a signed 17-bit number. Error if `d < -TRIG_LATENCY` or `d > TRIG_AHEAD`.
   - Exact value from the two latencies: let the crossing beat be `k` beats before the last beat of its element, and an
-    element `D` beats long. The element comes `k + 2` clocks after the beat, the event 4 clocks after it. So `d = +1` if
-    `k > 2`, else `d = -floor((2 - k) / D)`. At one element per clock that is always -2.
+    element `D` beats long. The element comes `k + 2` clocks after the beat, the event `LATENCY` clocks after it (6 today). So
+    `d = +1` if `k > LATENCY - 2`, else `d = -floor((LATENCY - 2 - k) / D)`. At one element per clock that is always
+    `-(LATENCY - 2)` = -4.
   - Independent of `idx`: high resolution off, the input flat below the level, then one step to a value above it that
     stays. The element with `idx = trig.idx` must be the first one that holds the new value (PEAK: as the maximum of the
     source channel). In SINGLE with one element per clock `trig.lane` must be the first lane that holds it.

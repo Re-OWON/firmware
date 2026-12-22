@@ -346,7 +346,7 @@ mod tests {
             let mut ev = None;
             for t in 0..60 {
                 let x = if (20..30).contains(&t) { 50 } else { -50 };
-                if let Some(e) = m.clock(&s, x, x, t >= 10, false) { // arm after the settings settle (start: rows, then arm)
+                if let Some(e) = m.clock(&s, x, x, t >= 10, false, t == 0) { // arm after the settings settle (start: rows, then arm)
                     assert!(ev.is_none() && !e.forced, "{e:?}");
                     ev = Some(e.idx);
                 }
