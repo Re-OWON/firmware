@@ -168,14 +168,16 @@ class Source(wiring.Component):
         rise_s4, eighths_s4 = Signal(signed(15), name="rise_s4"), Signal(4, name="eighths_s4")
         after_jump = fraction_s3 > jump_pos_s3
         m.d.sync += [rise_s4.eq(upper_s3 - lower_s3), eighths_s4.eq(Mux(jump_s3, Cat(C(0, 3), after_jump), fraction_s3))]
-        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x 16383, without its bits 1:0
+        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x 16383, without its bits 1:0;
+        # stage 8 needs it modulo 2^15 only
         product_s6 = mult18(m, "step_mult", Cat(rise_s4, rise_s4[14].replicate(3)), Cat(eighths_s4, C(0, 14)), signed=True)
-        product_s7 = Signal(signed(16), name="product_s7")
-        m.d.sync += product_s7.eq(product_s6[2:18])
+        product_s7 = Signal(15, name="product_s7")
+        m.d.sync += product_s7.eq(product_s6[2:17])
         lower_s7 = delayed(m, lower_s3, 4, "sync", name="lower", first=4)
         # stage 8: lower + ((product + 4) >> 3), which rounds the wave value half up on rising and falling segments alike.
         # One carry chain: twice the lower point + 1 + product / 4, then half of it. The sum lies between the two points
-        doubled = Signal(16, name="sample_x2")
+        # (twice their values: 0 .. 32767), so 15 bits hold it and the sign of the product is not needed
+        doubled = Signal(15, name="sample_x2")
         m.d.comb += doubled.eq(Cat(C(1, 1), lower_s7) + product_s7)
         m.d.sync += self.sample.eq(doubled[1:15])
         return m

@@ -15,8 +15,8 @@ gen_core.py	last.eq(remaining == 2)	last.eq(remaining == 1)	quick	auto burst N=3
 # interpolation without its x2 part
 gen_core.py	Cat(eighths_s4, C(0, 14))	Cat(eighths_s4[0], C(0, 1), eighths_s4[2:], C(0, 14))	main	last segment point 1023 -> point 0
 
-# the product register one bit short: only steps near full scale overflow
-gen_core.py	Signal(signed(16), name="product_s7")	Signal(signed(15), name="product_s7")	quick	full-scale steps: points 0 and 16383 in turn
+# the product register one bit short: only steps above half scale come out wrong
+gen_core.py	Signal(15, name="product_s7")	Signal(14, name="product_s7")	quick	full-scale steps: points 0 and 16383 in turn
 
 # interpolation rounds down
 gen_core.py	Cat(C(1, 1), lower_s7)	Cat(C(0, 1), lower_s7)	quick	interpolation: every address of a random table
