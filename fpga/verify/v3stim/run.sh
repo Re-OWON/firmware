@@ -11,7 +11,7 @@ D=fpga/verify/v3stim/v3
 # GF_PREFLIGHT=1 (toolchain/gf_preflight.sh, PACE-5b): emit the top + the Verilator tie copy, byte-compile the Python,
 # check the lists exist; no Verilator build (it would write the shared toolchain/ext), no replay
 if [ -n "${GF_PREFLIGHT:-}" ]; then
-  mkdir -p fpga/build/top; (cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit top $PWD/../fpga/build/top)
+  mkdir -p fpga/build/top; (cd fpga && "${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}" -m hds307s.emit top $PWD/../fpga/build/top)
   python3 fpga/verify/cosim/vl_tie.py fpga/build/top/top.v fpga/build/top/top_vl.v
   python3 -m py_compile fpga/verify/v3stim/replay.py fpga/verify/v3stim/truth.py fpga/verify/v3stim/truth_selftest.py \
     fpga/verify/cosim/vl_tie.py

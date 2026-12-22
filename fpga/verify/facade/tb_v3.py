@@ -15,7 +15,7 @@
 # Timed section (tb_timed, EXMC-FACADE D3/D4): the bus on a ns time base in the chip tb's write / mode-A read shapes and
 # the stock mode-1 shapes, strobe phase swept 0..7 ns per write path / read kind ("SWEEP" lines); a FIFO model with a
 # live source (readout.py pop & valid); the F1 case and the D6 window sweep count apart ("RESULT f1").
-# Usage: cd fpga && ~/amaranth-venv/bin/python verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
+# Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
 # damaged copy). Last line: RESULT v3 ok=N bad=M
 import os
 import sys
