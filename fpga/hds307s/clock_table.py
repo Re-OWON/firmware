@@ -46,6 +46,7 @@ PLL_NETS = {
 
 # global clock buffers: instance (stock site name) -> (input net, output net)
 GCLKS = (
+    ("gclk_clk_in", "clk_in_pad", "clk_in_ref"),                       # `ref`: the reset generator, runs without a PLL
     ("gclk_clk_10m", "clk_10m_pre", "clk_10m"),                       # PLL3 feedback
     ("gclk_clk_125_pll0ref", "clk_125_pll0ref_pre", "clk_125_pll0ref"),   # PLL0 reference, psclk (`ps`), ADC clock pads
     ("gclk_clk_lcd_out", "clk_lcd_out_pre", "clk_lcd_out"),           # lcd_pclk pad
@@ -75,7 +76,7 @@ def output_mhz(pll, k):
 PLL_CLOCKS = tuple((pll, k, net, output_mhz(pll, k)) for pll, nets in PLL_NETS.items() for k, net in enumerate(nets) if net)
 PIN_CLOCKS = [("clk_in", CLK_IN_MHZ)] + [(pin, 1000 / ns) for pin, ns in BUS_CLOCKS]      # (pin, MHz)
 assert float(PLL3_PARAMS["FIN"]) == CLK_IN_MHZ and float(PLL0_PARAMS["FIN"]) == output_mhz("pll3", 3)
-assert {net for _, _, net, _ in PLL_CLOCKS} == {pre for _, pre, _ in GCLKS}
+assert {net for _, _, net, _ in PLL_CLOCKS} | {"clk_in_pad"} == {pre for _, pre, _ in GCLKS}
 assert set(DOMAIN_CLOCK.values()) <= {net for _, _, net in GCLKS}
 
 

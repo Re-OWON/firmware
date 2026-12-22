@@ -1,7 +1,7 @@
 # 43 - Chip top: pads, clocks, multiboot
 
 Specifies the chip top: the pad layer (bus bit swap, ADC / DAC / LCD pins, board pins, pad electrical settings), the
-PLLs and global clocks, the PLL0 start, the capture phase stepper, the image ID, the ready and lock-lost rows and the
+PLLs and global clocks, the reset generator, the capture phase stepper, the image ID, the ready and lock-lost rows and the
 reload trigger.
 
 - **Code:** `fpga/hds307s/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
@@ -22,7 +22,7 @@ reload trigger.
 | EXMC bus | MCU bit 13 on pad exmc_d14, bit 14 on pad exmc_d13, both directions; everything inside is MCU order | exmc_d* | unit fact visible to the firmware, docs/09 + imageswitch.S |
 | image ID | a read of 0xBE drives `regmap_v3.IMAGE_ID_V3` = 0x53C3 (interface v3, docs/46 §1; in MCU order; stock IDs 0xBE01 / 0x27C1 differ) | R 0xBE | OWN (docs/18) |
 | multiboot | two flip-flops clocked by the write strobe: slot (DYNAMIC address: A = offset 0, B = 0x100000) and rebootn. Keys (MCU order): 0xD007 = A, 0xD00B = B. A write to 0xBE of the key of the other slot, while rebootn is high, selects that slot; of the key of the selected slot takes rebootn low (reload); of the key of the other slot, while rebootn is low, takes it high and keeps the slot; of any other value takes it high. The firmware writes key, key, 0 | W 0xBE | OWN (docs/18, imageswitch.S) |
-| ready, lock lost | 0x49 bit 0 = 1 when both PLL locks are high and have been seen high by two core clocks; 0 at once when a lock is lost. 0x4A bit 0 = a lock was lost since the start of PLL0, sticky until the next FPGA load, answered without the core clock. Both are read by the pad layer, so they answer while a PLL is down; an image without 0x4A reads 0 there (`map_rev` unchanged, docs/46 §1) | R 0x49, 0x4A | OWN (docs/46) |
+| ready, lock lost | 0x49 bit 0 = 1 when the core has left its reset and both PLL locks are high; 0 at once when a lock is lost. 0x4A bit 0 = a lock was lost since the release from reset, sticky until the next FPGA load, answered without the core clock. Both are read by the pad layer, so they answer while a PLL is down; an image without 0x4A reads 0 there (`map_rev` unchanged, docs/46 §1) | R 0x49, 0x4A | OWN (docs/46) |
 | ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (ADC input stage) |
 | ADC clocks | adc_clk0/1 = the 125 MHz PLL3 output C3 forwarded through ODDR (d0 0, d1 1 = inverted, stock values) | adc_clk0/1 | RTL-IF |
 | capture phase | 0xE0 = absolute phase value; each 0xE1 write (also bare, = re-apply) moves PLL0 to (0xE0 bit 8 ? -1 : +1) x 0xE0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse per 64 `ps` clocks (512 ns), no PLL0 reset. A new 0xE1 write replaces the target also during a move. The position is not cleared by a lock loss | W 0xE0, 0xE1 | stock firmware |
@@ -38,18 +38,21 @@ reload trigger.
 - Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
   = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock), C2 125 MHz = `dac`, C3 / C4 off; stock parameters, one GCLK per
-  clock (`clock_table.py`). There are three domains, `core`, `dac`, `lcd`; none has a reset (every register starts from
-  its configuration value).
-- PLL0 start (clocks.py): PLL0 is held in reset by one flip-flop in the 125 MHz PLL3 domain (`ps`). It is released after
-  2^16 clocks in a row with the PLL3 lock (0.52 ms), or 2^20 clocks after configuration (8.4 ms) if that never happens.
-  It is released once and never set again, so a lock output that toggles or stays low cannot stop or shorten the core
-  clock, and the position of the phase stepper stays valid.
-- Ready and lock lost: 0x49 = 1 needs both locks (PLL3 and PLL0). After the start, `ps` sets the sticky flag behind 0x4A
-  when PLL3 is low, or when PLL0 is low after its first lock; locks are sampled every 8 ns, so a shorter low pulse can be
-  missed. The firmware waits for 0x49 = 1 before it writes any setting.
-- `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. Its domain resets are tied 0
-  (power-up values only).
-- Pad-side domains are local: `ps` (PLL0 start and the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
+  clock (`clock_table.py`). The three domains `core`, `dac`, `lcd` and the phase
+  stepper's `ps` are held in reset until both PLLs are stable.
+- Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
+  PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
+  with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks 0x49 never
+  reads 1 and the firmware writes nothing. The release happens once. Two flip-flops per domain carry it into the clock
+  of the domain; `core` adds one kept register per block, because one register for all its flip-flops would have too
+  slow a net and the router offers no global buffer for a set / reset pin.
+- Ready and lock lost: 0x49 = 1 needs the released core and both locks. After the release, `ref` sets the sticky flag
+  behind 0x4A when a lock is low; locks are sampled every 100 ns, so a shorter low pulse can be missed. A loss resets
+  nothing: the firmware would not know that its settings are gone. The firmware waits for 0x49 = 1 before it writes any
+  setting.
+- `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. In the chip it has the input
+  `released`; the core emitted alone (testbenches) starts from its power-up values.
+- Pad-side domains are local: `ps` (the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
   pulse synchroniser, `cap_phase` is static by then), `lcdpad` (the lcd_18 counter), `dacpad` and `adcpad` (the clocks of
   the DAC and ADC pads; every control bit crosses into them through a 2-flip-flop synchroniser, `FFSynchronizer`).
 - 0xB9 sleep: a settings register of the facade, power-up 0 = awake (`top_settings.sleep`; pads.py synchronises

@@ -47,7 +47,7 @@ REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]    # interface v3 (docs/46 §1
                                                       # bits 13/14 differ, so a missing pad swap shows in the read;
                                                       # key = 0xB007 at the pads (the stock-image key, bit 13/14 swap)
 REG_READY, _, _ = _STROBE["fpga_ready"]               # bit 0 = both PLLs locked
-REG_LOCK_LOST, _, _ = _STROBE["pll_lock_lost"]        # bit 0 = a lock was lost since the start of PLL0
+REG_LOCK_LOST, _, _ = _STROBE["pll_lock_lost"]        # bit 0 = a lock was lost since the release from reset
 assert set(_STROBE) == {"image_id", "fpga_ready", "pll_lock_lost"} and MBOOT_KEY == regmap_v3.RELOAD_SLOTS["A"][0]
 PAD_OF_BIT = list(range(16))
 PAD_OF_BIT[13], PAD_OF_BIT[14] = 14, 13  # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/09)
@@ -66,6 +66,7 @@ class Pads(Elaboratable):
         self.clk = clk                                   # global clocks by net name (clocks.Clocks.clk)
         self.lock = Signal(2)                            # in: PLL locks, asynchronous (clocks.Clocks.lock)
         self.lock_lost = Signal()                        # in: a lock was lost, sticky (clocks.Clocks.lock_lost)
+        self.core_released = Signal()                    # in (core): the core is out of its reset (clocks.Clocks.released)
         self.bank_rd = Signal()                          # in: a read of the test bank is on the bus ...
         self.bank_d = Signal(16)                         # ... and its data; both 0 in an image without the bank
 
@@ -146,13 +147,11 @@ class Pads(Elaboratable):
         id_rd = Signal(name="id_rd")
         m.d.comb += [x.ncs.eq(p["exmc_ne0"]), x.nwe.eq(p["exmc_nwe"]), x.noe.eq(p["exmc_noe"]), x.addr.eq(addr),
                      x.d_in.eq(d_in), id_rd.eq((addr == REG_ID) & ~p["exmc_ne0"] & ~p["exmc_noe"])]
-        # fpga_ready 0x49, bit 0 = both PLLs are locked: 1 only after two core clocks with both locks high (the core
-        # really runs), and 0 at once when a lock is lost, also when that stops the core clock. Answered here and not in
+        # fpga_ready 0x49, bit 0 = both PLLs are locked: 1 only after a core clock has taken the core out of its reset (the
+        # core really runs), and 0 at once when a lock is lost, also when that stops the core clock. Answered here and not in
         # the facade, so a chip whose PLLs never lock reads 0 while 0xBE still answers and still reloads
         # (the test bank, testbank.py, answers its own rows)
-        locked = Signal(name="pll_locked")
-        m.submodules.lock_sync = FFSynchronizer(self.lock.all(), locked, o_domain="core")
-        ready = locked & self.lock.all()
+        ready = self.core_released & self.lock.all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
         # 0x4A: answered here for the same reason; the bit only ever rises, so a read needs no synchroniser

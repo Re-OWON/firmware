@@ -15,6 +15,7 @@ from amaranth.lib.wiring import In, Out, connect
 
 from .iface import *
 from .clocks import TopSettings
+from .eg4 import keep_reg
 from .frontend import FrontEnd
 from .trigger import Trigger
 from .recorder import Recorder
@@ -69,7 +70,9 @@ class Top(wiring.Component):
             raise TypeError("Top(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
         self.own_domains = own_domains
-        super().__init__({"clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
+        # released (`core`): 0 = the core is held in reset; the core emitted alone starts from its power-up values instead
+        release = {} if own_domains else {"released": In(1)}
+        super().__init__({**release, "clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
                           # (cap_phase, sleep), gen_on (bit 0)
@@ -84,14 +87,24 @@ class Top(wiring.Component):
             for d in DOMAINS:
                 m.domains += ClockDomain(d)
                 m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs (undriven = constant logic)
-        core = lambda blk: DomainRenamer({"sync": "core"})(blk)
+
+        def core(name, blk):
+            blk = DomainRenamer({"sync": "core"})(blk)
+            if self.own_domains:
+                return blk
+            # One reset register per block: a single one for all flip-flops of `core` would have too long a net for one
+            # clock, and the router has no path from a global buffer to a set / reset pin. All blocks start with the same
+            # clock edge. Active low, because the chip powers a flip-flop up to 0 (= reset)
+            released = keep_reg(m, name + "_released", self.released, "core")
+            return ResetInserter({"core": ~released})(blk)
+
         args = {name: {} for name in BLOCKS}
         # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register table)
         args["facade"] = {"kind": self.spec.kind, "build": self.spec.build, "block_order": (*BLOCKS, "top")}
         self.blocks = {name: cls(**args[name]) for name, cls in BLOCKS.items()}
         b = SimpleNamespace(**self.blocks)
         for name, blk in self.blocks.items():
-            m.submodules[name] = core(blk)
+            m.submodules[name] = core(name, blk)
 
         # Connections. Amaranth gives a block input that is left out here a constant 0 without a message; emit.py finds it
         # in the emitted text (port_check.py) and refuses to write the file.
@@ -144,6 +157,9 @@ class Top(wiring.Component):
 
         # shared core timebase: one free-running counter, read by trigger and stats
         m.d.core += self.timebase.eq(self.timebase + 1)
+        if not self.own_domains:
+            with m.If(~self.released):
+                m.d.core += self.timebase.eq(0)
         m.d.comb += b.trigger.timebase.eq(self.timebase[:len(b.trigger.timebase)])
         m.d.comb += b.stats.timebase.eq(self.timebase[:len(b.stats.timebase)])
 

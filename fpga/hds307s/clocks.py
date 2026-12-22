@@ -1,6 +1,6 @@
-# Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the PLL0 start and the PLL0 phase stepper (the domains have no reset)
+# Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the reset generator and the PLL0 phase stepper
 # (cap_phase / cmd_cap_phase: moves the capture clock). Parameters, output nets and buffers: clock_table.py. The core
-# gets its clocks core / dac / lcd from here (chip.py). PLL and buffer instance names are the stock design's.
+# gets its clocks core / dac / lcd and their release from reset from here (chip.py). PLL and buffer instance names are the stock design's.
 #
 # The chip reads an open primitive input as 1, so every used primitive input is driven. PLL di / daddr stay 0;
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
@@ -16,12 +16,15 @@ PS_GAP = 64                             # psclk clocks per phase step = 512 ns. 
                                         # known (psdone answers after 4 in the simulation model); a move of a whole
                                         # capture clock period (64 steps) takes 33 us
 
-# Start of PLL0 (`ps` clocks, 8 ns each): its reference is an output of PLL3, so it stays in reset until PLL3 has
-# reported lock for PLL0_LOCKED clocks in a row (0.52 ms), or for PLL0_START_MAX clocks (8.4 ms) since configuration
-# whatever the lock output does. The start happens once: a later change of the lock output never resets PLL0, because
-# that would cut the core clock while the registers of the core keep their state.
-PLL0_LOCKED = 1 << 16
-PLL0_START_MAX = 1 << 20
+# Reset generator, on the 10 MHz reference clock (domain `ref`), which runs whether or not a PLL does. Two steps, each
+# after LOCK_STABLE clocks in a row with lock:
+#   1. PLL3 locked: PLL0 leaves its reset (its reference is an output of PLL3)
+#   2. both locked: `running` rises and every domain on a PLL output leaves its reset
+# LOCK_STABLE = 2048 clocks = 0.2 ms, so 0.4 ms for both: a lock output can toggle while its loop still settles, which
+# takes some hundred periods of the comparison frequency (10 MHz at PLL3, 125 MHz at PLL0). HYPOTHESIS: the settling time
+# is an estimate, no figure for this chip is at hand. Both steps happen once. A later loss of lock resets nothing, because
+# a reset would drop the settings of the firmware without its knowledge: it sets lock_lost, and the firmware reloads.
+LOCK_STABLE = 2048
 
 
 # settings record of the top (clocks and pad layer) block (what the facade hands it; table rows docs/46): one field per quantity,
@@ -39,7 +42,9 @@ class Clocks(Elaboratable):
         self.cap_phase = Signal(9)                       # in (core): absolute capture phase, bit 8 = direction
         self.cmd_cap_phase = Signal()                    # in (core): one-clock pulse, apply cap_phase
         self.lock = Signal(2)                            # out: bit 0 PLL3, bit 1 PLL0 (asynchronous)
-        self.lock_lost = Signal(name="pll_lock_lost")    # out (`ps`): a lock was lost since the start of PLL0, sticky
+        self.lock_lost = Signal(name="pll_lock_lost")    # out (`ref`): a lock was lost since the release, sticky
+        # out, by domain and in its clock: 0 = held in reset, 1 from the release on
+        self.released = {domain: Signal(name=domain + "_released") for domain in (*DOMAINS, "ps")}
         self.psdone = Signal(name="pll0_psdone")         # out: PLL0 step done (clk_125_pll0ref)
         self.psstep = Signal(name="pll0_psstep")         # out: PLL0 step request (clk_125_pll0ref)
 
@@ -55,8 +60,8 @@ class Clocks(Elaboratable):
 
         # PLL3 reference = the 10 MHz pad itself, pad-direct (y71 PIO2PLL route class; locks on the device). The stock
         # pll3 takes REFCLK_11 from GCLK1; the pad-direct REFCLK_10 route is silicon-validated only for pad T7 into
-        # X40Y71 (an earlier test image, docs/44 rev 6, added gclk_clk_in on the same pad with fabric loads = TD's
-        # REFCLK_10 class).
+        # X40Y71. The same pad drives the global buffer gclk_clk_in for the reset generator, so the routed reference must be
+        # the REFCLK_10 one at that site; pll_post.py refuses every other combination.
         # every unused PLL control input (DRP daddr/di/dclk/dcs/dwe, stdby, ps*) const 0, as in the stock pll3/pll0;
         # left open, the PLL never locked on the device (an open primitive input reads 1);
         # fpga/verify/chip/pll_post.py fails an open control pin
@@ -74,37 +79,34 @@ class Clocks(Elaboratable):
             o_extlock=n("pll0_lock"), o_psdone=n("pll0_psdone"),
             **ctl0(i_fbclk=n("pll0_fb"), i_psclk=n("clk_125_pll0ref"), i_psclksel=n("pll0_psclksel", 3),
                    i_psdown=n("pll0_psdown"), i_psstep=n("pll0_psstep"), i_refclk=n("clk_125_pll0ref"),
-                   i_reset=n("pll0_reset")))                 # a flip-flop, 1 from configuration until the start below
+                   i_reset=n("pll0_reset")))                 # a flip-flop, 1 from configuration until PLL3 is stable
         for inst, clki, clko in GCLKS:
             m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=n(clki), o_clko=n(clko))
         m.d.comb += self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))
-        # No domain has a reset: every register starts from its configuration value, and the firmware writes the settings
-        # after 0x49 reads 1. PLL0 is reset only before its start, so the position of the phase stepper stays valid.
-        for d in DOMAINS:
-            m.d.comb += ResetSignal(d).eq(0)
-        m.domains += ClockDomain("ps", reset_less=True)     # the PLL phase-shift clock
-        m.d.comb += ClockSignal("ps").eq(n("clk_125_pll0ref"))
 
-        # ---- PLL0 start (`ps` is a PLL3 output and runs without PLL0): pll0_reset only ever falls
-        pll3_locked = Signal(name="pll3_locked")         # pll3_lock in `ps`
-        m.submodules.pll3_lock_sync = FFSynchronizer(n("pll3_lock"), pll3_locked, o_domain="ps")
-        lock_count = Signal(range(PLL0_LOCKED), name="pll3_lock_count")        # clocks in a row with lock
-        start_count = Signal(range(PLL0_START_MAX), name="pll0_start_count")   # clocks since configuration
-        with m.If(pll0_reset):
-            m.d.ps += [start_count.eq(start_count + 1), lock_count.eq(Mux(pll3_locked, lock_count + 1, 0))]
-            with m.If((pll3_locked & (lock_count == PLL0_LOCKED - 1)) | (start_count == PLL0_START_MAX - 1)):
-                m.d.ps += pll0_reset.eq(0)
-        # Lock lost since the start (register 0x4A), set only. PLL3 low after the start counts, so a start by
-        # PLL0_START_MAX without a lock sets it as well; PLL0 counts from its first lock on. The locks are sampled every
-        # 8 ns: a shorter low pulse can be missed. If the loss stops this clock, the bit follows when the clock is back
-        pll0_locked = Signal(name="pll0_locked")         # pll0_lock in `ps`
-        pll0_was_locked = Signal(name="pll0_was_locked")
-        m.submodules.pll0_lock_sync = FFSynchronizer(n("pll0_lock"), pll0_locked, o_domain="ps")
-        with m.If(~pll0_reset):
-            with m.If(pll0_locked):
-                m.d.ps += pll0_was_locked.eq(1)
-            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):
-                m.d.ps += self.lock_lost.eq(1)
+        # ---- reset generator
+        m.domains += ClockDomain("ref", reset_less=True)
+        m.d.comb += ClockSignal("ref").eq(n("clk_in_ref"))
+        pll3_locked, pll0_locked = Signal(name="pll3_locked"), Signal(name="pll0_locked")   # the locks in `ref`
+        m.submodules.pll3_lock_sync = FFSynchronizer(n("pll3_lock"), pll3_locked, o_domain="ref")
+        m.submodules.pll0_lock_sync = FFSynchronizer(n("pll0_lock"), pll0_locked, o_domain="ref")
+        lock_count = Signal(range(LOCK_STABLE), name="lock_count")      # clocks in a row with the locks of this step
+        running = Signal(name="running")                                # rises once
+        locked = pll3_locked & (pll0_locked | pll0_reset)               # PLL0 cannot lock before its reset falls
+        with m.If(~running):
+            m.d.ref += lock_count.eq(Mux(locked, lock_count + 1, 0))    # wraps to 0 for the second step
+            with m.If(locked & (lock_count == LOCK_STABLE - 1)):
+                m.d.ref += [pll0_reset.eq(0), running.eq(~pll0_reset)]
+        # register 0x4A, set only. The locks are sampled every 100 ns: a shorter low pulse can be missed
+        with m.Elif(~locked):
+            m.d.ref += self.lock_lost.eq(1)
+        # The release reaches each domain through two flip-flops on its own clock, so all its registers leave the reset
+        # with the same edge. They power up 0 = reset, also while the clock stands still
+        for domain, released in self.released.items():
+            m.submodules["release_" + domain] = FFSynchronizer(running, released, o_domain=domain)
+
+        m.domains += ClockDomain("ps")                      # the PLL phase-shift clock
+        m.d.comb += [ClockSignal("ps").eq(n("clk_125_pll0ref")), ResetSignal("ps").eq(~self.released["ps"])]
 
         # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
