@@ -1,7 +1,7 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
 //! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3.py read_items) - has a non-test MCU reader, or a mark in
 //! regmap_v3 (HOST_ONLY: host tools only; NO_READER: removal pending). A marked item that has an MCU reader fails too
-//! (stale mark). Reader = a use of the generated constant (`regs::NAME`, `status::NAME`, `events::NAME`, or the bare
+//! (stale mark). Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`, `events::NAME`, or the bare
 //! name in a file that imports from that module with `::{`) in an MCU crate's src/ outside tests: files tests.rs /
 //! *_tests.rs and everything from a file's first `#[cfg(test)]` on are skipped; mcu/host (host tools) is not MCU code.
 use std::fs;
@@ -38,7 +38,8 @@ fn pair_array(name: &str) -> Option<&str> {
 fn has_reader(text: &str, module: &str, name: &str) -> bool {
     let m = if module.is_empty() { "regs" } else { module };
     let one = |name: &str| word_at(text, &format!("{m}::{name}")) || (text.contains(&format!("{m}::{{")) && word_at(text, name));
-    one(name) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
+    // a row with bits beyond its value (TAKE_REF [15]) is read raw by its address
+    one(name) || (module.is_empty() && word_at(text, &format!("addr::{name}"))) || pair_array(name).is_some_and(|array| module.is_empty() && one(array))
 }
 
 #[test]
