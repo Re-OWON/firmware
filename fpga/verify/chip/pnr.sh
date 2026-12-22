@@ -184,8 +184,11 @@ for S in $SEEDS; do
   # w17fd34h name would otherwise run another predict unnoticed)
   [ -z "${PNR_PREDICT:-}" ] && case $BIN in w17fd34h|w17fd34m|w17fd34n|w17fd34o) true;; *) false;; esac && PW="estimate 250 + 92|40*|dx| + 91|38*|dy| ps (slope after 4 tiles"
   [ -z "$PW" ] || grep -qF "[timing3] placer delay $PW" $L || { echo "PNR FAILED (predict=$PNR_PREDICT not applied by $BIN)"; rc=1; continue; }
-  # the PLL premux log line proves the binary is fd34o, not a stale fd34n under its name
-  [ "$BIN" != w17fd34o ] || grep -q "PLL outputs on their dedicated premux path" $L || { echo "PNR FAILED (w17fd34o without its R11 clk_dedicated line)"; rc=1; continue; }
+  # the PLL premux log line proves the binary is fd34o (not a stale fd34n under its name) or a fork-ref binary: every row whose
+  # forks.tsv tar column is fork-version=<describe> (ec25787n1 and later, the same rows that must print their version above)
+  # carries the R11 clk_dedicated rule too
+  PREMUX=0; { [ "$BIN" = w17fd34o ] || case "$(fork_get_bin $BIN tar)" in fork-version=*) true;; *) false;; esac; } && PREMUX=1
+  [ "$PREMUX" = 0 ] || grep -q "PLL outputs on their dedicated premux path" $L || { echo "PNR FAILED ($BIN without its R11 clk_dedicated line)"; rc=1; continue; }
   # LUT5/LUTG packing and the router estimate are not checked against TD -> a log with them is no evidence
   grep -q "\[pack\] modes\|\[upstream\] router estimate" $L && { echo "PNR FAILED (unreviewed fork option: [pack] / router estimate in $L)"; rc=1; continue; }
   grep -q "^flow: synth_anlogic -eg4 " $R.out || { echo "PNR FAILED (flow did not run synth_anlogic -eg4: $R.out)"; rc=1; continue; }
