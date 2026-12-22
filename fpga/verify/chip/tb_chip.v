@@ -141,10 +141,17 @@ module tb;
   realtime t_slp = 0, slp_off0 = 0, slp_off1 = 0;
   always @(posedge lcd_pclk) n_pclk = n_pclk + 1;
   always @(posedge adc_clk0) n_adc = n_adc + 1;
-  always @(posedge dac_clk) n_dac = n_dac + 1;
-  // input register of the DAC: the code it took last, and how often it took the mid code
+  // input register of the DAC: the code it took last, its clock edges, and how often it took the mid code. An edge counts
+  // if the pad is still high 0.1 ns later: the ODDR model of the simulation gives a pulse of no length at the first falling
+  // edge of the core clock after its data has gone to 0 (its output shows the old value until its register has loaded), so
+  // each stop of dac_clk would count one edge more than the chip makes
   reg [13:0] dac_taken = 14'h0; integer n_dac_mid = 0;
-  always @(posedge dac_clk) begin dac_taken = dac_pad; if (dac_pad === dac_pads_of(14'h2000)) n_dac_mid = n_dac_mid + 1; end
+  always @(posedge dac_clk) begin
+    #0.1;
+    if (dac_clk === 1'b1) begin
+      n_dac = n_dac + 1; dac_taken = dac_pad; if (dac_pad === dac_pads_of(14'h2000)) n_dac_mid = n_dac_mid + 1;
+    end
+  end
   always @(posedge adc_clk1) n_adc1 = n_adc1 + 1;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) n_step = n_step + 1;
@@ -160,7 +167,7 @@ module tb;
 `ifdef UT
   reg h;                         // rd_ut: the unit bank drove the read
 `endif
-  reg [15:0] c0 [1:8];
+  reg [15:0] c0 [1:7];
   function [15:0] ungray(input [15:0] g); integer i; begin
     ungray[15] = g[15]; for (i = 14; i >= 0; i = i - 1) ungray[i] = ungray[i + 1] ^ g[i];
   end endfunction
@@ -225,12 +232,12 @@ module tb;
   // Both converters give a new pseudo-random code at every rising edge of adc_clk0. With both channels on, the chip
   // captures the pads half a period (4 ns, plus the capture phase setting) later, so the data never changes at the capture
   // edge. adc_log holds what was at the pins: {CH2 code, CH1 code} of clock n. A record of consecutive samples read over the
-  // bus must be the same codes in the same order.
+  // bus must be the same codes in the same order: one FIFO word {CH2, CH1} per clock (docs/47 section 7.3).
   localparam ADC_LOG = 40960, ADC_WORDS = 64;        // clocks of pin history (both records end before), words per channel
   reg adc_run = 0;
   reg [15:0] adc_next;
   reg [15:0] adc_log [0:ADC_LOG - 1];
-  reg [15:0] adc_read [0:2 * ADC_WORDS - 1];         // words from the bus: CH1, then CH2
+  reg [7:0] adc_read [0:2 * ADC_WORDS - 1];          // samples from the bus: CH1, then CH2
   integer adc_n = 0, adc_seed = 1;
   integer adc_step_at = -1;                          // >= 0: CH1 is 0xC0 until this clock, 0x40 at it, random after; CH2 0
   always @(posedge adc_clk0) if (adc_run) begin
@@ -246,13 +253,10 @@ module tb;
     adc_n = adc_n + 1;
   end
 
-  // the word a sample must read as: two's complement, sign-extended to 16 bits (ch 0 = CH1, 1 = CH2)
-  function [15:0] adc_word(input ch, input integer n); reg [7:0] code; begin
-    code = ch ? adc_log[n][15:8] : adc_log[n][7:0];
-    adc_word = {{8{code[7]}}, code};
-  end endfunction
+  // the byte a sample must read as: the code at the pins (ch 0 = CH1, 1 = CH2)
+  function [7:0] adc_word(input ch, input integer n); adc_word = ch ? adc_log[n][15:8] : adc_log[n][7:0]; endfunction
   // number of code bits that differ between the first `words` words read of channel ch and the pin history from clock n on
-  function integer adc_differ(input ch, input integer n, input integer words); integer w, b; reg [15:0] x; begin
+  function integer adc_differ(input ch, input integer n, input integer words); integer w, b; reg [7:0] x; begin
     adc_differ = 0;
     for (w = 0; w < words; w = w + 1) begin
       x = adc_read[ch * ADC_WORDS + w] ^ adc_word(ch, n + w);
@@ -280,10 +284,10 @@ module tb;
   end endfunction
 
   // the rows of one channel; first = where its words begin in the pin history
-  task adc_judge(input ch, output integer first); integer w, wrong; reg [7:0] was1, was0, differ; reg [15:0] r; begin
+  task adc_judge(input ch, output integer first); integer w, wrong; reg [7:0] was1, was0, differ, r; begin
     first = adc_first(ch, ADC_WORDS); wrong = 0; was1 = 0; was0 = 0; differ = 0;
     for (w = 0; w < ADC_WORDS; w = w + 1) begin
-      r = adc_read[ch * ADC_WORDS + w]; was1 = was1 | r[7:0]; was0 = was0 | ~r[7:0];
+      r = adc_read[ch * ADC_WORDS + w]; was1 = was1 | r; was0 = was0 | ~r;
       if (first < 0 || r !== adc_word(ch, first + w)) wrong = wrong + 1;
       if (first >= 0) differ = differ | (r ^ adc_word(ch, first + w));
     end
@@ -297,6 +301,26 @@ module tb;
                            : "CH1 signal path: a sample bit never changes");
   end endtask
 
+  // a new record with the settings as they are: the run / hold event, then the restart, which also applies the waiting rows
+  task record_start; begin wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001); end endtask
+  // wait for the end of the record, at most `us` microseconds: status [0] stopped, [1] a record is there
+  task record_wait(input integer us); begin
+    q = 0; k = 0; while (q[0] !== 1'b1 && k < us) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+  end endtask
+  // take the record, wait until the window is in the FIFO (status [4])
+  task record_take; begin
+    wr(`R_CMD_TAKE, 16'h0001); q = 0; k = 0;
+    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+  end endtask
+  // the next `words` words of the FIFO: {CH2, CH1}
+  task fifo_read(input integer words); integer w; begin
+    for (w = 0; w < words; w = w + 1) begin rd(`R_RECORD_FIFO, q); {adc_read[ADC_WORDS + w], adc_read[w]} = q; end
+  end endtask
+
+  // Records of both channels at every sample (DUAL, 2 bytes per element). Ring size n = 4: the smallest ring, 2048 elements.
+  // `pre` elements at least before the trigger element and exactly `post` after it. The window is placed from the trigger
+  // sample on.
+  localparam RING_LOG2 = 4, RING = 2048, PRE = 487, POST = 536;
   integer adc_first1, adc_first2;
   task adc_rows; begin
     // front end neutral: offset 0, limits -128 .. 127, gain 1024 / 1024, DC coupling (code 1)
@@ -304,32 +328,29 @@ module tb;
     wr(`R_ADC_OFS_B, 16'h0000); wr(`R_OVER_THR_B, 16'h007F); wr(`R_UNDER_THR_B, 16'hFF80); wr(`R_CLAMP_VALS_B, 16'h7F80);
     wr(`R_GAIN_A, 16'd1024); wr(`R_GND_POS_A, 16'h0000); wr(`R_FE_CH1, 16'h0001);
     wr(`R_GAIN_B, 16'd1024); wr(`R_GND_POS_B, 16'h0000); wr(`R_FE_CH2, 16'h0001);
-    // both channels, every sample (interval 1 clock, no averaging), record of 1024 elements around the trigger
-    // (lengths as the MCU firmware sets them: half the depth + 15 before, + 17 after)
+    // both channels, every sample (interval 1 clock, no averaging)
     wr(`R_CH_ENABLE, 16'h0003);
     wr(`R_SAMPLE_RELOAD_LO, 16'h0000); wr(`R_SAMPLE_RELOAD_HI, 16'h0000);
     wr(`R_INTERLEAVE, 16'h0000); wr(`R_PEAK, 16'h0000);
-    wr(`R_DEPTH, 16'd1024); wr(`R_SEG_LOG2, 16'h0000);
-    wr(`R_PRE_LEN_LO, 16'd527); wr(`R_PRE_LEN_HI, 16'h0000); wr(`R_POST_LEN_LO, 16'd529); wr(`R_POST_LEN_HI, 16'h0000);
+    wr(`R_SEQUENCE, 16'h0000); wr(`R_RING_LOG2, RING_LOG2); wr(`R_PRE, PRE); wr(`R_POST, POST);
     // edge trigger on CH1 at +-16 codes, single sweep: one record, then stop
     wr(`R_TRIG_HI_CH1, 16'h0010); wr(`R_TRIG_LO_CH1, 16'hFFF0);
     wr(`R_TRIG_LEVEL_MODE, 16'h0000); wr(`R_TRIG_SOURCE, 16'h0000); wr(`R_TRIG_SLOPE, 16'h0000); wr(`R_TRIG_SWEEP, 16'h0002);
     wr(`R_TRIG_TYPE, 16'h0000);
-    // window: ADC_WORDS elements from the middle of the record, no reduction
-    wr(`R_ZIP, 16'h0001); wr(`R_WIN_START, 16'd400); wr(`R_WIN_LEN, ADC_WORDS);
+    // window: ADC_WORDS samples that end 24 samples before the trigger sample, no reduction
+    wr(`R_ZIP_M1, 16'h0000); wr(`R_WIN_OFFSET, -87); wr(`R_WIN_WORDS, ADC_WORDS);
     adc_run = 1;
-    wr(`R_SCAN, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001);
-    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    wr(`R_ROLL, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001); record_start;
     // the record ends by itself at an edge of the random codes: status [0] stopped (no force: a dead trigger stays armed)
-    q = 0; k = 0;
-    while (q[0] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    record_wait(40);
     chk(q[1:0] === 2'b11, "signal path: no finished record (status [0] stopped, [1] record there)");
-    wr(`R_CMD_TAKE, 16'h0001);
-    q = 0; k = 0;
-    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    wr(`R_EVENTS, 16'hFFFF); rd(`R_EVENTS, q);
+    chk(q[1] === 1'b0, "signal path: events [1] record_ready before a take");
+    record_take;
     chk(q[4] === 1'b1, "signal path: the taken record is not ready (status [4])");
-    for (k = 0; k < ADC_WORDS; k = k + 1) begin rd(`R_FIFO_A, q); adc_read[k] = q; end
-    for (k = 0; k < ADC_WORDS; k = k + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + k] = q; end
+    rd(`R_EVENTS, q); chk(q[1] === 1'b1, "signal path: events [1] record_ready not set by the taken record");
+    fifo_read(ADC_WORDS);
+    rd(`R_EVENTS, q); chk(q[3] === 1'b0, "signal path: FIFO underrun in the window");
     wr(`R_CMD_RELEASE, 16'h0001);
     adc_run = 0;
     adc_judge(1'b0, adc_first1);
@@ -339,46 +360,44 @@ module tb;
 
   // ---- Trigger rows: quiet input, no force except in the last row. CH1 sits at 0xC0 (-64, below the -16 level, so the
   // hysteresis state is defined) until clock adc_step_at, then one step to 0x40 (above the +16 level) and random codes.
-  // Row 1: the edge stops the record by itself and the step lies at the element the post-trigger length puts it: the
-  // recorder keeps POST_LEN + 7 elements after the trigger sample, so the trigger sample is element 1024 - (529 + 7 + 1)
-  // = 487 of 1024, whatever the latency of the trigger path. The read window (elements 455 .. 518) holds the step as
-  // word 32, with word 31 = 0xC0, so its position follows from the pin history: element = 455 + (step clock - clock of
-  // the first word). Row 2: constant input never triggers; one force ends the record.
-  localparam STEP_CLOCK = 3000, TRIG_WIN = 455, TRIG_ELEM = 1024 - (529 + 7 + 1);
-  integer trig_first, trig_elem;
-  task trig_take(input integer words); begin     // take the finished record and read `words` words of both channels
-    wr(`R_CMD_TAKE, 16'h0001);
-    q = 0; k = 0;
-    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
-    for (k = 0; k < words; k = k + 1) begin rd(`R_FIFO_A, q); adc_read[k] = q; end
-    for (k = 0; k < words; k = k + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + k] = q; end
-    wr(`R_CMD_RELEASE, 16'h0001);
-  end endtask
+  // Row 1: the edge stops the record by itself. The trigger sample is the step, whatever the latency of the trigger path: a
+  // window from 32 samples before it on holds the step as word 32, with word 31 = 0xC0. The clock of the first word follows
+  // from the pin history. The record ends POST elements after the step: by the rows of the taken record, and by its samples:
+  // a window around the newest element is the pins up to clock STEP_CLOCK + POST, and behind it, once round the full ring,
+  // the oldest elements, RING - 1 clocks before that. Row 2: constant input never triggers; one force ends the record.
+  localparam STEP_CLOCK = 3000, TRIG_WIN = 32, NEWEST = STEP_CLOCK + POST;
+  integer trig_first, trig_wrong, trig_len, trig_after;
   task trig_rows; begin
-    wr(`R_WIN_START, TRIG_WIN);
+    wr(`R_WIN_OFFSET, -TRIG_WIN);
     adc_n = 0; adc_step_at = STEP_CLOCK; adc_run = 1;
-    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
-    q = 0; k = 0;                                    // the step comes after 24 us, the record ends 4.2 us later
-    while (q[0] !== 1'b1 && k < 80) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    record_start; record_wait(80);                   // the step comes after 24 us, the record ends 4.3 us later
     adc_run = 0;
     chk(q[1:0] === 2'b11, "trigger: a CH1 step did not stop the record without a force");
-    trig_take(ADC_WORDS);
-    trig_first = adc_exact(1'b0, ADC_WORDS); trig_elem = TRIG_WIN + STEP_CLOCK - trig_first;
-    $display("INFO trigger: the CH1 step is at element %0d of the record (first word = clock %0d)", trig_elem, trig_first);
-    chk(trig_first >= 0 && trig_elem == TRIG_ELEM,
-        "trigger: the CH1 step is not at the element of the post-trigger length");
-    chk(adc_read[31] === 16'hFFC0 && adc_read[32] === 16'h0040, "trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40");
+    record_take; fifo_read(ADC_WORDS);
+    trig_first = adc_exact(1'b0, ADC_WORDS);
+    rd(`R_TAKE_LEN, q); trig_len = q;
+    rd(`R_TAKE_START, q); trig_after = q + trig_len - 1;
+    rd(`R_TAKE_REF, q); trig_after = (trig_after - q[14:0]) & (RING - 1);
+    $display("INFO trigger: the CH1 step is clock %0d, the trigger sample clock %0d; record of %0d elements, %0d after the trigger element, triggered %b",
+             STEP_CLOCK, trig_first + TRIG_WIN, trig_len, trig_after, q[15]);
+    chk(trig_first >= 0 && trig_first + TRIG_WIN == STEP_CLOCK, "trigger: the trigger sample is not the CH1 step");
+    chk(adc_read[31] === 8'hC0 && adc_read[32] === 8'h40, "trigger: words 31 / 32 are not the quiet level 0xC0 and the step 0x40");
+    chk(q[15] === 1'b1 && trig_len == RING && trig_after == POST,
+        "trigger: take_len / start / ref are not a full ring, POST after the trigger");
+    wr(`R_WIN_OFFSET, POST - 31); wr(`R_CMD_REWINDOW, 16'h0001);
+    q = 0; k = 0; while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    fifo_read(ADC_WORDS); trig_wrong = 0;
+    for (k = 0; k < ADC_WORDS; k = k + 1)
+      if (adc_read[k] !== adc_word(1'b0, NEWEST - 31 + k - (k > 31 ? RING : 0))) trig_wrong = trig_wrong + 1;
+    chk(trig_wrong == 0, "trigger: the record does not end POST elements after the CH1 step");
+    wr(`R_CMD_RELEASE, 16'h0001);
     adc_n = 0; adc_step_at = 1 << 30; adc_run = 1;   // quiet input: no edge, no trigger
-    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    record_start;
     #40000; rd(`R_STATUS, q);
     chk(q[0] === 1'b0, "trigger: the record stopped on a quiet input without a trigger event");
-    wr(`R_CMD_FORCE, 16'h0001);
-    q = 0; k = 0;
-    while (q[0] !== 1'b1 && k < 80) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    wr(`R_CMD_FORCE, 16'h0001); record_wait(80);
     adc_run = 0; adc_step_at = -1;
     chk(q[1:0] === 2'b11, "trigger: one force did not end the record on a quiet input");
-    trig_take(0);
-    wr(`R_WIN_START, 16'd400);
   end endtask
 
   // ---- A record of 32768 elements over the whole sample store, right after adc_rows (its settings stay). An element is
@@ -387,18 +406,18 @@ module tb;
   // k * 8192 and k * 8192 + 2^b, k = 0 .. 3, b = 4 .. 12, and the last 16 elements. Where the record begins in the store
   // is not visible on the bus and does not matter: + 2^b turns element bit b over, k * 8192 takes the same place in each
   // row, and 16 elements have both values of bits 3:0. So every one of the 16 RAMs is read with both values of each of its
-  // address bits. Not read: the elements between the windows (656 of 32768 are read).
-  localparam DEEP_WORDS = 16;
+  // address bits. Not read: the elements between the windows (656 of 32768 are read). The ring is full, so element 0, the
+  // oldest, is RING_DEEP - 1 - DEEP_POST samples before the trigger sample.
+  localparam DEEP_WORDS = 16, RING_DEEP = 32768, DEEP_POST = 16384, DEEP_PRE = RING_DEEP - 1 - DEEP_POST;
   integer deep_first1, deep_first2, deep_wrong1, deep_wrong2, deep_late, deep_n, deep_k, deep_b;
   realtime t_deep;
   // the 16 elements from `start` of the taken record on: words of both channels against the pin history
   task deep_window(input integer start); integer w, wrong1, wrong2; begin
-    wr(`R_WIN_START, start); wr(`R_CMD_REWINDOW, 16'h0001);
+    wr(`R_WIN_OFFSET, start - DEEP_PRE); wr(`R_CMD_REWINDOW, 16'h0001);
     q = 0; w = 0;
     while (q[4] !== 1'b1 && w < 200) begin #200; rd(`R_STATUS, q); w = w + 1; end
     if (q[4] !== 1'b1) deep_late = deep_late + 1;
-    for (w = 0; w < DEEP_WORDS; w = w + 1) begin rd(`R_FIFO_A, q); adc_read[w] = q; end
-    for (w = 0; w < DEEP_WORDS; w = w + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + w] = q; end
+    fifo_read(DEEP_WORDS);
     if (deep_n == 0) begin deep_first1 = adc_first(1'b0, DEEP_WORDS); deep_first2 = adc_first(1'b1, DEEP_WORDS); end
     wrong1 = 0; wrong2 = 0;
     for (w = 0; w < DEEP_WORDS; w = w + 1) begin
@@ -411,22 +430,18 @@ module tb;
   end endtask
   task deep_rows; begin
     t_deep = $realtime; deep_wrong1 = 0; deep_wrong2 = 0; deep_late = 0; deep_n = 0;
-    wr(`R_DEPTH, 16'd32768); wr(`R_PRE_LEN_LO, 16'd16399); wr(`R_POST_LEN_LO, 16'd16401); wr(`R_WIN_LEN, DEEP_WORDS);
+    wr(`R_RING_LOG2, 16'h0000); wr(`R_PRE, DEEP_PRE); wr(`R_POST, DEEP_POST); wr(`R_WIN_WORDS, DEEP_WORDS);
     adc_n = 0; adc_run = 1;
-    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
-    q = 0; k = 0;                                    // 32800 clocks = 262 us
-    while (q[0] !== 1'b1 && k < 400) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    record_start; record_wait(400);                  // 32800 clocks = 262 us
     adc_run = 0;
     chk(q[1:0] === 2'b11, "32K record: no finished record (status [0] stopped, [1] record there)");
-    wr(`R_CMD_TAKE, 16'h0001);
-    q = 0; k = 0;
-    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    record_take;
     if (q[4] !== 1'b1) deep_late = deep_late + 1;
     for (deep_k = 0; deep_k < 4; deep_k = deep_k + 1) begin
       deep_window(deep_k * 8192);
       for (deep_b = 4; deep_b <= 12; deep_b = deep_b + 1) deep_window(deep_k * 8192 + (1 << deep_b));
     end
-    deep_window(32768 - DEEP_WORDS);
+    deep_window(RING_DEEP - DEEP_WORDS);
     wr(`R_CMD_RELEASE, 16'h0001);
     $display("INFO 32K record: first element = clock %0d (CH1), %0d (CH2) of the pin history, %0d windows, wrong samples CH1 %0d CH2 %0d, %0.1f us",
              deep_first1, deep_first2, deep_n, deep_wrong1, deep_wrong2, ($realtime - t_deep) / 1000.0);
@@ -755,12 +770,13 @@ module tb;
     $display("INFO psstep pulses total = %0d", n_step);
 `ifdef DEBUG_ROWS
     // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path
-    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
+    for (k = 1; k <= 7; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
     #100000;
-    for (k = 1; k <= 8; k = k + 1) begin
+    for (k = 1; k <= 7; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
-      if (k == 2 || k == 3 || k == 7 || k == 8) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
+      if (k == 2 || k == 3 || k == 7) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
     end
+    rd(8'h98, q); chk(q === 16'h0000, "0x98 is no bank row: reads 0");
     rd(8'h99, q); chk(q === 16'h0003, "bank PLL locks != 3"); $display("INFO bank 0x99 locks = %h", q);
     rd(8'h9B, q); chk(ungray(q) == 544, "bank psstep count != 544"); $display("INFO bank 0x9B psstep = %0d", ungray(q));
     rd(8'h9A, q); chk(ungray(q) == 545, "bank psdone count != 544 + 1 (idle high)"); $display("INFO bank 0x9A psdone = %0d", ungray(q));
@@ -820,8 +836,8 @@ module tb;
     rd(`R_UT_TDC_HOLD_DSP, q); chk(q === 16'h0000, "A5 unaffected (a dsp hold wired to A1 reads 32768)");
     inv_a1 = 0; release `UT_BANK.ut_tdc_lut7;
     // the bank answers its rows only: the rev-9 addresses (v3 rows now) and the free window ends are not bank reads
-    rd_ut(8'h52, q, h); chk(h === 1'b0, "0x52 (v3 win_len) not a bank read");
-    rd_ut(8'h5E, q, h); chk(h === 1'b0, "0x5E (v3 fifo_a) not a bank read");
+    rd_ut(8'h52, q, h); chk(h === 1'b0, "0x52 (v3 win_words) not a bank read");
+    rd_ut(8'h5E, q, h); chk(h === 1'b0, "0x5E (v3 record_fifo) not a bank read");
     rd_ut(8'h0F, q, h); chk(h === 1'b0, "0x0F (v3 events) not a bank read");
     rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hE0, q, h); chk(h === 1'b0, "0xE0 (free, after the TDC rows) not a bank read");
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read");

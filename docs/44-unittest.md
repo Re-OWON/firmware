@@ -20,7 +20,7 @@ registers (OWN).
 | product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core timebase counter stays (top.py `timebase`) |
 | debug image (kind 2) | `HDS_IMAGE=debug` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
 | unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF; the oscilloscope blocks are those of the product image |
-The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 12); a host decoder refuses another revision.
+The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 13); a host decoder refuses another revision.
 
 ## 2. Page 1 bank 0x91-0x9F (debug and unit images; read-only, strobe path, no clock needed)
 
@@ -28,7 +28,7 @@ A read of 0x90 + k drives entry k through a mux without a register on the read p
 reads which clocks run. 0x49 (fpga_ready = 1) and 0xBE (image ID) are answered the same way.
 | addr | entry |
 |---|---|
-| 0x91..0x98 | Gray-coded bits 27..12 of a free-running 28-bit counter in clk_10m, clk_125_pll0ref, clk_adc125, clk_lcd_out, clk_lcd_pix, pll0_fb, clk_cap125_ps; 0x98 has no clock behind it and reads 0 |
+| 0x91..0x97 | Gray-coded bits 27..12 of a free-running 28-bit counter in clk_10m, clk_125_pll0ref, clk_adc125, clk_lcd_out, clk_lcd_pix, pll0_fb, clk_cap125_ps. 0x98 is no row (reads 0) |
 | 0x99 | bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide) |
 | 0x9A / 0x9B | PLL0 psdone / psstep pulse counts since power-up (Gray; one psdone per psstep is a HYPOTHESIS the count checks) |
 | 0x9C | BRAM probe: bit 0 done, bit 1 INIT mismatch seen |
@@ -40,7 +40,7 @@ There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would ad
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an
 ADC phase sweep with a signal on the inputs.
 
-## 3. TDC rows (unit image, `UNIT_REV` 12)
+## 3. TDC rows (unit image, `UNIT_REV` 13)
 
 | addr | entry |
 |---|---|
@@ -58,6 +58,7 @@ ADC phase sweep with a signal on the inputs.
 | 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows; earlier map) |
 | 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pin experiment rows 0xE0-0xE9 (docs/46 §2) |
 | 12 | rows 0xE0-0xE9 removed (the experiment is described in docs/09) |
+| 13 | row 0x98 (counter of the DAC clock) removed: the DAC clock is the capture clock, row 0x97 |
 Addresses of revisions 7-9 are the rev-9 layout (page 2 0x04-0x0F, row 5). Revisions 1-6 (test PLLs, DRP self-test, reference-clock tests) are no longer built; their layouts and measured results
 are history and not part of this tree.
 
@@ -69,7 +70,7 @@ launch polarity (even inversions, BRAM INIT inverted), else the hold reads 1 - d
 (INIT 0x5555, black box so the inverters are not folded), A2 = 48-bit carry chain (ones = `armed`), A3 = 4 LUT4 stages x
 16 kept load FFs, A4 = block RAM clk -> do[0], A5 = 4 LUT4 + MULT18 a[0] input register, A6 = capture pairs on the launch
 net.
-Host procedure: refuse 0x90 != 12 (a full image reads 0); require 0xD8 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
+Host procedure: refuse 0x90 != 13 (a full image reads 0); require 0xD8 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
 0..63 set the capture phase to k and check the 0x9A/0x9B delta equals the commanded move (else the firmware interfered:
 VOID), wait until the 0xD8 sequence advanced >= 2; per hold the median of 3 reads; sweep up and down; count psdone /
 psstep from a checked start at phase 0 as one running total and return to phase 0. Run at warm steady state.
