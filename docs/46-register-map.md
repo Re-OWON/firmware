@@ -94,11 +94,10 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | 0xC0-0xCF | compose | screenshot read-back 0x60-0x64; trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F; palette 0xC0-0xCD (base rows) |
 | 0xD0-0xD7 | xy | XY plot |
 | 0xD8-0xDF | unit_tdc | unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, unit image) |
-| 0xE0-0xEF | unit_probe | unit test pull probe rows 0xE0-0xE9 (docs/44, unit image) |
 | 0xF0-0xFF | stats | snapshot strobe + per-channel rows |
 <!-- regmap_v3 table windows end -->
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7-0xAC, 0xAE, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
-0xEA-0xEF, 0xF1, 0xFA-0xFF.
+0xF1, 0xFA-0xFF. No window owns 0xE0-0xEF.
 
 ## 3. image_kind (0x05), status (0x0E), events (0x0F)
 
@@ -108,8 +107,8 @@ else: what a product function needs is told by `map_rev` alone. 0 is no kind (an
 | image kind | value | build | rows beyond the always-present ones |
 |---|---|---|---|
 | product | 1 | default | none |
-| debug | 2 | `HDS_TEST_FLAG=1` | unit test page 1 0x91-0x9F |
-| unit | 3 | `HDS_REDUCED=1` | unit test rows 0x90-0x9F, TDC, pull probe (docs/44) |
+| debug | 2 | `HDS_IMAGE=debug` | unit test page 1 0x91-0x9F |
+| unit | 3 | `HDS_IMAGE=unit` | unit test rows 0x90-0x9F, TDC (docs/44) |
 <!-- regmap_v3 table images end -->
 The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a value that is not in the
 table is refused like one with another `map_rev` (`fpgamap::image::Loaded::state`).
@@ -236,6 +235,6 @@ it.
 | 10 | serial pattern trigger: row 0x3F type 6, rows 0xAE ser_pattern, 0xAF ser_mask, 0xCE ser_cfg; caps [14] trig_serial |
 | 11 | third trace span lane: row 0x68 span_ptr {lane [10:9], column [8:0]}, lane 2 drawn under CH2 and over REF in the colour of palette_10 (0xCA); caps [0] span3. The same image puts the SINGLE trigger sample at one read-out window index for both pair samples (no register, no caps bit): an image of `map_rev` <= 10 has the lane-blind window; trig_lane rides the record info and the segment table entry (docs/34, docs/35) |
 | 12 | serial engine row 0x90 ser_cfg2: [9] resync, [10] slide; no caps bit was free, the MCU gates both on `map_rev` >= 12 |
-| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, pull probe to 0xE0-0xE9. The base rows (§1) stay. Row 0x05 is image_kind (§3) instead of the caps word with one bit per feature: every image has every product function |
+| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, the pin experiment of docs/09 to 0xE0-0xE9 (removed later). The base rows (§1) stay. Row 0x05 is image_kind (§3) instead of the caps word with one bit per feature: every image has every product function |
 | 2.0 | meanings of rows changed. Trace spans: row 0x68 span_ptr lane [11:9] (lanes 4..7 = REF slots 0..3, y + 128), the separate REF pointer, data and window rows 0x70, 0x72 and 0x74-0x7B are gone. Serial trigger: row 0x4B ser_cfg2 = [1:0] N - 1 bits [5:4] and [3:2] framing (0 plain, 1 CAN, 2 UART byte pair; destuff, seg, resync and slide are gone, N = 2 .. 64). Generator: row 0x87 gen_mode = [0] burst, [1] manual trigger, [2] reserved, [5:3] noise_lvl (keep-phase and trigger-toggle bits gone); a changed setting no longer restarts the phase or a burst by itself: commands 0xA8 cmd_gen_apply (word bit 0 = restart the phase) and 0xA9 cmd_gen_burst added |
 | 3.0 | addresses and meanings changed. Serial trigger: one config row, 0x48 ser_cfg = [5:0] N - 1, [7:6] mode, [8] SPI clock edge, [12:9] idle count K, [14:13] framing; row 0x4B is gone. Pattern and mask are one 64-bit value each: the rows are named ser_pattern_0..3 and ser_mask_0..3, the addresses 0x40-0x47 stay. Generator: 0x87 gen_mode [4:2] = noise_lvl (the reserved bit is gone); 0x8D is the command cmd_gen_restart. Status 0x0E: trig_wait = [2] only, [3] reads 0. Row 0x7C grid_solid is gone: the graticule is always dots. Screenshot: shot_start is 17 bits (0x61 low word, 0x62 bit 0 = start bit 16), the row 0x65 shot_enable is gone: a strobe always captures. Trace port: one signed span format in every lane (the REF byte bias of 128 is gone), lanes 0..2 live, 3..6 REF slots 0..3, lane 7 is an overrun; the resample mode is one bit (internal).. Records (47-record-contract.md): 0x13 roll, 0x16 pre, 0x18 post (exact, 15 bits), 0x1A sequence, 0x1B ring_log2; 0x50 win_offset, 0x51 zip_m1, 0x52 win_words, 0x5C take_start, 0x5D take_ref / take_triggered, one FIFO row 0x5E record_fifo, event [1] record_ready; 0x17, 0x19 and 0x5F are gone |

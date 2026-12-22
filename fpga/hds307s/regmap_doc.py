@@ -22,13 +22,12 @@ DOC_WINDOWS = {
     "unit_page1": "unit test bank: layout revision 0x90 (unit image), page 1 0x91-0x9F (debug and unit images, docs/44)",
     "pads": "capture phase (clocks.py), sleep, base row 0xBE image ID",
     "unit_tdc": "unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, unit image)",
-    "unit_probe": "unit test pull probe rows 0xE0-0xE9 (docs/44, unit image)",
     "stats": "snapshot strobe + per-channel rows",
 }
 DOC_IMAGES = [
     ("product", "default", "none"),
-    ("debug", "`HDS_TEST_FLAG=1`", "unit test page 1 0x91-0x9F"),
-    ("unit", "`HDS_REDUCED=1`", "unit test rows 0x90-0x9F, TDC, pull probe (docs/44)"),
+    ("debug", "`HDS_IMAGE=debug`", "unit test page 1 0x91-0x9F"),
+    ("unit", "`HDS_IMAGE=unit`", "unit test rows 0x90-0x9F, TDC (docs/44)"),
 ]
 DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "46-register-map.md")
 

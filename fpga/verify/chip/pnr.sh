@@ -11,17 +11,20 @@
 # pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script hds307s_header, per-seed gate
 # chip/pad_table_check.py. the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
 # Knobs (env): PNR_NO_STOCK_REF=1 (references not available, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
-# PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
+# PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork: forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
 # eg4_legalize (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
 # (pack.cc legalize(), the C++ port of eg4_legalize) with the EG4_RIPPLE_SLICE / EG4_NO_RIPPLE_FF / EG4_LUTG knobs as -o options.
-# Image (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset), HDS_TEST_FLAG=1 =
-# the debug image (page 1 of the unit test bank), unset = the product image; both reach the log line below
-# and the stamp DEVIATIONS line (image=..., build=...).
+# Image (required): HDS_BUILD=<4 hex digits of the image commit> (register 0x06; refused when unset), HDS_IMAGE=product|debug|unit (default product;
+# debug = page 1 of the unit test bank, unit = the whole bank, an unknown value is refused); both reach the log line
+# below and the stamp DEVIATIONS line (image=..., build=...).
 set -u
 case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
+case "${HDS_IMAGE:-product}" in product|debug|unit) ;;
+  *) echo "PNR refused: HDS_IMAGE='$HDS_IMAGE' is not product, debug or unit"; exit 1;; esac
+export HDS_IMAGE=${HDS_IMAGE:-product}
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
 # PNR_RECORDED_NL_DIR=DIR (used by the fork replay scripts): replay a RECORDED netlist instead of emitting this tree's:
 # chip.v + chip_nl.v of DIR (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
@@ -95,7 +98,7 @@ python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/
 # Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them (eg4_synthopt); without them
 # every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
-echo "PNR image: HDS_REDUCED=${HDS_REDUCED:-0} ($([ "${HDS_REDUCED:-0}" = 1 ] && echo reduced || echo full)) HDS_TEST_FLAG=${HDS_TEST_FLAG:-0} ($([ "${HDS_TEST_FLAG:-0}" = 1 ] && echo test-flag || echo product)) HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=${PNR_FORK:-fd34o}"
+echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=${PNR_FORK:-fd34o}"
 # carry chains as LSLICE ripples (l, default) or MSLICE (m, kept as an A/B reference). Stock LSLICE ripples use one INIT
 # template only; an image with free-form LSLICE ripples was dead on the scope although its decoded netlist simulated
 # correctly. l therefore legalizes to the stock/TD template + a whitelist of TD-seen ripple configurations (RIPLS_SEEN,
@@ -156,10 +159,10 @@ DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
 # YOSYS_FORK_BIN (yosys_fork) skips the pin check: the stamp says so, so the packaging step sees a differing DEVIATIONS line
 [ -z "${YOSYS_FORK_BIN:-}" ] || DEV="$DEV yosys_unpinned=1"
-# the image this run builds (two images of one commit differ here only: test flag; build = register 0x06)
-DEV="$DEV test_flag=${HDS_TEST_FLAG:-0} build=$HDS_BUILD"
+# the image this run builds (two images of one commit differ here only: image kind; build = register 0x06)
+DEV="$DEV image=$HDS_IMAGE build=$HDS_BUILD"
 echo "PNR $DEV"
-# unit-test images (HDS_REDUCED=1, docs/44) check the TDC cells on synth.json before placement (flow_build.sh)
+# unit-test images (HDS_IMAGE=unit, docs/44) check the TDC cells on synth.json before placement (flow_build.sh)
 touch $O/pnr_start
 # emitted-RTL sums of this job's own tree (tool versions in line 1) = the package's emit_sums.txt (the packaging step copies it)
 bash fpga/verify/emit_sums_tree.sh $O/emit_sums.txt . > $O/emit_sums.log 2>&1 &
@@ -203,10 +206,10 @@ for S in $SEEDS; do
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }
   # a PAD configuration without TD IOPATH data has no arc (fork w17p14b) -> refused here
   N=$(grep -c "td_pad_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_pad_nodata PAD arcs without TD data: oracle them)"; grep -m3 "td_pad_nodata:" $L | cut -c1-200; rc=1; }
-  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(); unit-test
-  # image HDS_REDUCED=1 + the probe balls of fpga/hds307s/probe.py); damage case: pad_table_check.py --selftest
+  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(), every image);
+  # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
-  PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json $([ "${HDS_REDUCED:-}" = 1 ] && echo --probe) 2>&1); echo "$PT" | tail -4
+  PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
   echo "$PT" | grep -q '^PAD_TABLE_CHECK PASS' || { echo "PNR FAILED (pad electrical terms != own pad table: pad_table_check.py)"; rc=1; }
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run

@@ -2,8 +2,8 @@
 # Whole chip on its pins: tb_chip.v on the emitted chip of three images (regmap_v3.IMAGE_KINDS),
 # damages, the ADC pin order of the emitted chip against the board (adc_pins_check.py), quick synthesis with the block RAM
 # and multiplier budget of the EG4X20.
-# Variants: product = the default emit; test = HDS_TEST_FLAG=1 (debug rows, DAC phase stepper); unit = HDS_REDUCED=1
-# (pull probe and timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
+# Variants: product = the default emit; test = HDS_IMAGE=debug (debug rows, DAC phase stepper); unit = HDS_IMAGE=unit
+# (product + timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; other results: FAIL,
 # FAIL-budget, FAIL-synth, FAIL-rule4 = a general multiply in the fabric). Run from the directory that holds fpga/ and
 # toolchain/:
@@ -11,7 +11,7 @@
 # Netlist mode, only the pin and bus rows on the netlist after place and route (chip/pnr.sh writes hds_s7pnr_s<S>.v). A
 # product image also gets the signal path rows and, when they pass, one damage run on the same netlist: a dead ADC pad
 # (testbench plusarg +adc_bit_stuck) that must be caught:
-#   NETLIST_V=<netlist> [HDS_TEST_FLAG=1 for a test image] HDS_BUILD_NL=<build word of the image> bash fpga/verify/chip/verify.sh
+#   NETLIST_V=<netlist> [HDS_IMAGE=debug for a test image] HDS_BUILD_NL=<build word of the image> bash fpga/verify/chip/verify.sh
 # Its last line is `VERDICT chip-netlist PASS|FAIL-sim|FAIL-mboot|FAIL-dmg ok=<n> bad=<n> dmg=<caught/run> mboot=<line of mboot_log_check.sh>`.
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
@@ -20,7 +20,7 @@ export HDS_BUILD=C0DE   # known build word (register 0x06); the testbench reads 
 if [ -n "${NETLIST_V:-}" ]; then
   [ -f "$NETLIST_V" ] || { echo "VERDICT chip-netlist FAIL-sim no netlist '$NETLIST_V'"; exit 1; }
   [ -z "${HDS_BUILD_NL:-}" ] || export HDS_BUILD=$HDS_BUILD_NL
-  TF=${HDS_TEST_FLAG:+-DTEST}
+  TF=; [ "${HDS_IMAGE:-product}" != debug ] || TF=-DTEST
   (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$O/base")   # chip_map.vh: register addresses, image kinds, build word
   ivl -g2005 -DNETLIST $TF -I $V -I $O/base -s tb -o $O/tb_nl.vvp $V/tb_$B.v "$NETLIST_V" toolchain/sim/eg4_prims.v \
     toolchain/sim/eg4_logic_sim.v || { echo "VERDICT chip-netlist FAIL-sim iverilog"; exit 1; }
@@ -50,7 +50,7 @@ BASE=$O/base; cp $V/tb_$B.v $BASE/
 (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$BASE")
 dut() {
   local flag=
-  case $1 in test) flag=HDS_TEST_FLAG=1 ;; unit) flag=HDS_REDUCED=1 ;; esac
+  case $1 in test) flag=HDS_IMAGE=debug ;; unit) flag=HDS_IMAGE=unit ;; esac
   (cd "$2" && env $flag $PY -m hds307s.emit $B "$ABS/$3")
 }
 sim() {

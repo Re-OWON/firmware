@@ -64,7 +64,7 @@ stepper, `testbank.py` the clocks it counts.
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, the values that wait (trigger times, APPLY rows), commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and the image kind | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
-| `testbank.py`, `probe.py` | unit test bank (on-device self-tests read over the bus), pull probe of unused balls | docs/44 | `fpga/verify/chip/` |
+| `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
 | `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
@@ -87,7 +87,7 @@ stepper, `testbank.py` the clocks it counts.
    other Amaranth it exits with the install line; the pin file explains it. The other packages: `fpga/requirements.txt`.
 
 1. Emit one block (a key of the dict returned by `classes()` in `emit.py`) or the core top (`top`), with optional constructor parameters, or the
-   chip (`HDS_REDUCED=1` in front of the command gives the on-device test image):
+   chip (`HDS_IMAGE=unit` in front of the command gives the on-device test image):
 
        (cd fpga && "$AMARANTH_PY" -m hds307s.emit recorder build/emit slots=1)
        (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
@@ -126,7 +126,7 @@ One rule (docs/46 §1): the images differ in the unit test rows only; a unit tes
 (`Row.images`, `regmap_v3.has_row`, `regmap_v3.IMAGE_KINDS`); an absent row reads 0, ignores writes and its logic is not
 built. Register 0x05 `image_kind` reads the kind (product 1, debug 2, unit 3).
 - product image (default): every block, with the screenshot read-back 0x60-0x64, without test rows.
-- debug image (`HDS_TEST_FLAG=1`): the product + unit test bank page 1 (0x91-0x9F).
-- unit image (`HDS_REDUCED=1`, the on-device unit test image): the product + unit test bank page 1, the unit test TDC
-  rows 0x90 and 0xD8-0xDF and the pull probe 0xE0-0xE9.
+- debug image (`HDS_IMAGE=debug`): the product + unit test bank page 1 (0x91-0x9F).
+- unit image (`HDS_IMAGE=unit`, the on-device unit test image): the product + unit test bank page 1, the unit test TDC
+  rows 0x90 and 0xD8-0xDF.
 - `HDS_BUILD=<hex>` = the build word (register 0x06); `fpga/verify/chip/pnr.sh` refuses an unset one.

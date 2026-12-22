@@ -45,7 +45,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [41](41-facade.md) | Host facade | bus capture, decode, read mux | `fpga/hds307s/facade.py` |
 | [42](42-gen.md) | Generator outer contract | hand-over, upload, output stage, band PWMs | `fpga/hds307s/gen.py` |
 | [43](43-top.md) | Chip top | pads, clocks, reload trigger, ready and lock-lost rows, image ID | `fpga/hds307s/chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py` |
-| [44](44-unittest.md) | Unit test bank and test image | test registers, unit image, TDC, pull probe | `fpga/hds307s/testbank.py`, `probe.py` |
+| [44](44-unittest.md) | Unit test bank and test image | test registers, unit image, TDC | `fpga/hds307s/testbank.py` |
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT (modules removed); numerics the MCU FFT reproduces | - |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over and read-out as they are to be rebuilt (not the design built today) | `fpga/verify/model/` |

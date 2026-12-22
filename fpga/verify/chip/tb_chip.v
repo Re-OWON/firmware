@@ -8,8 +8,8 @@
 // Images, one per define (regmap_v3.IMAGE_KINDS):
 //   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
 //             screenshot rows 0x60-0x65 answer
-//   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
-//   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
+//   -DTEST    test image (emitted with HDS_IMAGE=debug): page 1
+//   -DUT      unit-test image (HDS_IMAGE=unit): product + timing test bank
 //   -DNETLIST netlist after place and route: pin and bus rows only, in the product image with the signal path; with -DTEST
 //             for a test image
 // +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends after the signal path rows.
@@ -59,11 +59,7 @@ module tb;
   always @(posedge lcd_18) t_on = $realtime;
   `define B13 bus[14]
   `define B14 bus[13]
-  reg [72:0] probe = 73'h0;
   hds307s_fpga dut (
-`ifdef UT
-`include "tb_probe.vh"
-`endif
     .clk_in(clk_in), .cfg_cclk(1'b0), .cfg_csi_b(1'b1), .cfg_cso_b(1'b1), .cfg_din(1'b0),
     .adc_d0(adc_d[0]), .adc_d1(adc_d[1]), .adc_d2(adc_d[2]), .adc_d3(adc_d[3]), .adc_d4(adc_d[4]), .adc_d5(adc_d[5]),
     .adc_d6(adc_d[6]), .adc_d7(adc_d[7]), .adc_d8(adc_d[8]), .adc_d9(adc_d[9]), .adc_d10(adc_d[10]),
@@ -790,26 +786,11 @@ module tb;
 `ifndef NETLIST
     chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
-`ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
+`ifdef UT   // unit-test image (HDS_IMAGE=unit emit, docs/44): TDC rows (regmap_v3.TEST_ROWS), no test PLLs
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "unit image: map_rev = regmap_v3.MAP_REV");
-    // pull probe: levels follow the pads (2 FF in ps), 'changed' stays 0 before arm, sticky after
-    probe = {9'h1A5, 64'hDEADBEEF_0123ABCD}; #200;
-    rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'hABCD, "level 0 = balls 0..15"); rd(`R_UT_PROBE_LEVEL_1, q); chk(q === 16'h0123, "level 1 = balls 16..31");
-    rd(`R_UT_PROBE_LEVEL_2, q); chk(q === 16'hBEEF, "level 2 = balls 32..47"); rd(`R_UT_PROBE_LEVEL_3, q); chk(q === 16'hDEAD, "level 3 = balls 48..63");
-    rd(`R_UT_PROBE_LEVEL_4, q); chk(q === 16'h01A5, "level 4 = balls 64..72");
-    rd(`R_UT_PROBE_CHANGED_0, q); chk(q === 16'h0000, "changed 0: none before arm (pads moved before arm)");
     `UT_BANK.ut_arm_cnt = 25'h0FFFFF0; #300;          // arm now (2^24 ps clocks in silicon)
     rd(`R_UT_TDC_STATUS, q); chk(q[4] === 1'b1, "tdc_status bit 4 armed");
-    probe[5] = ~probe[5]; probe[70] = ~probe[70]; #200; probe[5] = ~probe[5]; #200;   // a pulse on ball 5, a step on 70
-    rd(`R_UT_PROBE_CHANGED_0, q); chk(q === 16'h0020, "changed 0 = ball 5 only"); rd(`R_UT_PROBE_CHANGED_1, q); chk(q === 16'h0000, "changed 1 none");
-    rd(`R_UT_PROBE_CHANGED_2, q); chk(q === 16'h0000, "changed 2 none"); rd(`R_UT_PROBE_CHANGED_3, q); chk(q === 16'h0000, "changed 3 none");
-    rd(`R_UT_PROBE_CHANGED_4, q); chk(q === 16'h0040, "changed 4 = ball 70 (bit 6)");
-    rd(`R_UT_PROBE_LEVEL_4, q); chk(q === 16'h01E5, "level 4: ball 70 now 1");
-    probe[17] = ~probe[17]; probe[34] = ~probe[34]; probe[51] = ~probe[51]; #200;      // one ball per word: a word swap
-    probe[17] = ~probe[17]; probe[34] = ~probe[34]; probe[51] = ~probe[51]; #200;      // or a dead word reads wrong
-    rd(`R_UT_PROBE_CHANGED_1, q); chk(q === 16'h0002, "changed 1 = ball 17 (bit 1)"); rd(`R_UT_PROBE_CHANGED_2, q); chk(q === 16'h0004, "changed 2 = ball 34 (bit 2)");
-    rd(`R_UT_PROBE_CHANGED_3, q); chk(q === 16'h0008, "changed 3 = ball 51 (bit 3)");
     // TDC (zero-delay sim): A1..A4 keep the launch polarity and sample the reference instant -> hold 0; A0 (falling edge)
     // is all-or-nothing per phase (0 or 32768); a polarity slip reads 32768 on A1..A4, an uncounted capture 32767
     rd(`R_UT_TDC_STATUS, q); cc = q[3:0]; #600000;
@@ -842,8 +823,8 @@ module tb;
     rd_ut(8'h52, q, h); chk(h === 1'b0, "0x52 (v3 win_len) not a bank read");
     rd_ut(8'h5E, q, h); chk(h === 1'b0, "0x5E (v3 fifo_a) not a bank read");
     rd_ut(8'h0F, q, h); chk(h === 1'b0, "0x0F (v3 events) not a bank read");
-    rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
-    rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
+    rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hE0, q, h); chk(h === 1'b0, "0xE0 (free, after the TDC rows) not a bank read");
+    rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read");
 `else
     lcd_colours;
 `ifdef SIGNAL_PATH
@@ -851,7 +832,6 @@ module tb;
 `endif
 `ifndef NETLIST
     rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0x90 absent, reads 0");
-    rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xE0 absent, reads 0");
 `ifdef TEST
     rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else

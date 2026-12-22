@@ -6,8 +6,8 @@ tb_chip.v	`define B13 bus[14]\n  `define B14 bus[13]	`define B13 bus[13]\n  `def
 # PLL phase select on output 2, which is off: the phase steps do not reach the capture clock, which is the DAC clock
 chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps move dac_clk
 
-# addresses of ut_probe_level_0 and ut_probe_level_1 swapped
-chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .*)$	\g<1>1\g<2>\n\g<1>0\g<3>	unit	level 0 = balls 0..15
+# the A1 hold read at the address of the A3 hold
+chip_map.vh	`define R_UT_TDC_HOLD_LUT 8'hDA	`define R_UT_TDC_HOLD_LUT 8'hDC	unit	A1 counts 32768 when inverted
 
 # two ADC bits swapped (CH2 bits 6 and 7)
 pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins

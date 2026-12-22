@@ -7,7 +7,7 @@
 # Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt + pads.json for
 # prjeagle.bitgen --pads); header = own header script hds307s_header ($W/params_own.json). The decoded stock config (not published) is
 # checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), not read here.
-# env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_REDUCED, PNR_STOPITER, EG4_* knobs
+# env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS (gf): GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3
@@ -59,7 +59,7 @@ fi
 # pads.json for prjeagle.bitgen --pads
 python3 fpga/verify/chip/pins_elec.py $W/pins.txt $W/pads.json --from-csv toolchain/data/pins.csv || exit 1
 # unit-test images (docs/44) check the TDC cells before placement
-[ "${HDS_REDUCED:-}" != 1 ] || python3 fpga/verify/chip/tdc_cells.py $W/synth.json || exit 1
+[ "${HDS_IMAGE:-}" != unit ] || python3 fpga/verify/chip/tdc_cells.py $W/synth.json || exit 1
 # router2/stopIter: the owonre core patch stopped at the first overused wire after 300 iterations by default; the fork
 # (nextpnr router2.cc Router2Cfg) defaults to 0 = never. The flow keeps 300 for every binary by passing it explicitly through
 # the uarch option router2_set (route_settings in the fork's eg4 route_clock.cc; one -o router2_set only: an own
