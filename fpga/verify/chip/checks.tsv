@@ -1,6 +1,6 @@
 # number of checks a full undamaged run makes (variant TAB number)
-product	138
-test	130
-unit	153
+product	152
+test	144
+unit	167
 netlist	59
 netlist_test	52

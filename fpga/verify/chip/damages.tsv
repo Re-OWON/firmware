@@ -62,10 +62,38 @@ clocks.py	Mux(locked, lock_count + 1, 0)	lock_count + locked	unit	PLL0 reset: a 
 
 # 0x49 watches the PLL0 lock only
 clocks.py	self.lock.eq(Cat(pll3_lock, pll0_lock))	self.lock.eq(Cat(pll0_lock, pll0_lock))	product	0x49 reads 0 while PLL3 has no lock
-# reset of dac and lcd tied 0
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain == "ps" else 0)	product	reset: no state change in lcd before release
-# reset of core tied 0
-top.py	ResetInserter({"core": ~released})	ResetInserter({"core": Const(0, 1)})	product	reset: no state change in core before release
+# block frontend without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "frontend" else ResetInserter({"core": ~released})(blk)	product	reset: frontend changes before the release
+# block trigger without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "trigger" else ResetInserter({"core": ~released})(blk)	product	reset: trigger changes before the release
+# block recorder without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "recorder" else ResetInserter({"core": ~released})(blk)	product	reset: recorder changes before the release
+# block store without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "store" else ResetInserter({"core": ~released})(blk)	product	reset: store changes before the release
+# block readout without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "readout" else ResetInserter({"core": ~released})(blk)	product	reset: readout changes before the release
+# block stats without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "stats" else ResetInserter({"core": ~released})(blk)	product	reset: stats changes before the release
+# block compose without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "compose" else ResetInserter({"core": ~released})(blk)	product	reset: compose changes before the release
+# block gen without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "gen" else ResetInserter({"core": ~released})(blk)	product	reset: gen changes before the release
+# block fectl without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "fectl" else ResetInserter({"core": ~released})(blk)	product	reset: fectl changes before the release
+# block facade without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade takes a bus write before the release
+# block xy without its reset
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "xy" else ResetInserter({"core": ~released})(blk)	product	reset: xy changes before the release
+# timebase without its reset
+top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebase + 1)	product	reset: timebase counts before the release
+# reset of domain dac tied 0
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "dac" else 0)	product	reset: dac domain (gen) changes before the release
+# reset of domain lcd tied 0
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (compose scan) changes before the release
+# reset of domain ps tied 0 (in the emitted text: the bench also reads the net ps_released)
+chip.v	assign ps_rst = ~ ps_released;	assign ps_rst = 1'h0;	product	reset: ps domain (phase stepper) changes before the release
+# LCD-on delay without its reset
+pads.py	name="lcd_on_left", init=LCD_ON_DELAY)	name="lcd_on_left", init=LCD_ON_DELAY, reset_less=True)	product	reset: lcd domain (LCD-on delay) changes before the release
 
 # phase stepper: a fixed gap of 64 clocks, the answer psdone is not used
 clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follows the answer of the last step
