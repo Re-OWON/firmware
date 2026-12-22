@@ -763,6 +763,40 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     assert_eq!(reply_text(gate(&flash).unwrap()), b"ERR SCREENSHOT busy\r\n");
 }
 
+/// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
+/// ready word) answer at once with the XW wording and the image read; on the matching image they run, and the other
+/// screen commands are never refused by it.
+#[test]
+fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
+    use fpgamap::{image::{Loaded, EXPECTED}, regs::image_kind};
+    let mut c = Console::new();
+    let image = |ready, id, map_rev, kind| Loaded { ready, id, map_rev, build: None, kind };
+    let shot = |c: &mut Console, text: &[u8]| match line(c, text, b'\n') {
+        Action::Screen(cmd) => cmd,
+        _ => panic!("{text:?} is no screen command"),
+    };
+    let (id, rev) = EXPECTED;
+    let ok = image(1, id, rev, Some(image_kind::PRODUCT));
+    let wrong = [
+        (image(1, id, rev, Some(4)), "ERR SHOT? needs the fpga image 53c4 map_rev 256, read 53c4 map_rev 256\r\n"),
+        (image(1, id, rev, None), "ERR SHOT? needs the fpga image 53c4 map_rev 256, read 53c4 map_rev 256\r\n"),
+        (image(1, 0x53c3, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 256, read 53c3 map_rev 0\r\n"),
+        (image(0, 0xffff, 0, None), "ERR SHOT? needs the fpga image 53c4 map_rev 256, read ffff map_rev 0\r\n"),
+    ];
+    for (word, text) in [("SHOT?", &b"SHOT?"[..]), ("PIX?", b"PIX? 100"), ("SCREENSHOT", b"SCREENSHOT")] {
+        let cmd = shot(&mut c, text);
+        assert!(image_refusal(&cmd, &ok).is_none(), "{word} on the matching image");
+        for (bad, want) in &wrong {
+            let got = reply_text(image_refusal(&cmd, bad).unwrap_or_else(|| panic!("{word} on {bad:?} ran")));
+            assert_eq!(got, want.replace("SHOT?", word).as_bytes(), "{word}");
+        }
+    }
+    for text in [&b"SCREEN 1"[..], b"FRAME?", b"XW 6 1"] {
+        let cmd = shot(&mut c, text);
+        assert!(image_refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
+    }
+}
+
 /// SHOT? / PIX? / XW claim `Holder::Shot` of the read-out arbiter, so every holder the table lets
 /// refuse `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the others does. Derived
 /// from the table: a new refuser row is covered without a change here.

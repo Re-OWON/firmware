@@ -17,6 +17,26 @@ impl ScreenCmd {
     }
 }
 
+impl ScreenCmd {
+    /// The command word of a read-back that needs this app's FPGA image (SHOT?, PIX?, SCREENSHOT); None = any other command.
+    fn image_word(&self) -> Option<&'static str> {
+        match self {
+            ScreenCmd::Shot(_) => Some("SHOT?"),
+            ScreenCmd::Pixels(_) => Some("PIX?"),
+            ScreenCmd::Screenshot(_) => Some("SCREENSHOT"),
+            _ => None,
+        }
+    }
+}
+
+/// SHOT?, PIX? and SCREENSHOT read the screenshot rows 0x60-0x65, which only an image of this app's map has: on an image whose
+/// state is not Match they would wait for a ready that never comes. The refusal at once, the wording of `XW` on a wrong
+/// image (`reply::screen::wrong_image`); None = the command runs (it is no such read-back, or the image matches).
+pub fn image_refusal(cmd: &ScreenCmd, image: &fpgamap::image::Loaded) -> Option<Action> {
+    let word = cmd.image_word().filter(|_| !image.is_match())?;
+    Some(crate::reply::screen::wrong_image(word, fpgamap::image::EXPECTED, (image.id, image.map_rev)))
+}
+
 /// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
 /// save (fw shot_io::ShotIo::active) owns 0x60-0x65 over many passes (0x65 = 1 until its last cluster) and holds the frame
 /// upload, so a second read-back (its own 0x65 = 0 at the end, a band upload first) would corrupt the BMP.

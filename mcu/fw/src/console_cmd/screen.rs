@@ -21,6 +21,10 @@ pub(super) fn console_screen(
     cmd: ScreenCmd, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState,
     power: &PowerState, pending: &mut Pending
 ) -> Action {
+    // SHOT? / PIX? / SCREENSHOT on an image that is not this app's: refused at once (its rows 0x60-0x65 never get ready).
+    if let Some(refusal) = console::image_refusal(&cmd, &ui.image) {
+        return refusal;
+    }
     // SHOT? / PIX? / XW read 0x60-0x65 as a `Shot` reader of the read-out arbiter: a
     // running flash screenshot save (it owns 0x60-0x65 over many passes and holds the upload) or any other holder the
     // table lets refuse `Shot` (a CSV save) answers the busy reply; a run holds the claim until this handler returns.

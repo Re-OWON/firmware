@@ -35,11 +35,17 @@ pub fn abort_tail(text: &[u8]) -> Action {
     })
 }
 
+/// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
+/// image that is not this app's).
+pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> Action {
+    line(|out| {
+        let _ = write!(out, "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}", need.0, u32::from(need.1), read.0, u32::from(read.1));
+    })
+}
+
 /// `ERR XW needs the fpga image <id> map_rev <n>, read <id> map_rev <n>`.
 pub fn xw_wrong_image(need: (u16, u16), read: (u16, u16)) -> Action {
-    line(|out| {
-        let _ = write!(out, "ERR XW needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}", need.0, u32::from(need.1), read.0, u32::from(read.1));
-    })
+    wrong_image("XW", need, read)
 }
 
 /// The X2 gate pair reads of an `XW D` run.
