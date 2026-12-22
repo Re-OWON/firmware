@@ -19,7 +19,7 @@ Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). T
 
 ## Quick start
 
-Needs Python 3.9 or newer and iverilog; no other tool.
+Needs Python 3 (used with 3.15) and iverilog; no other tool.
 
     python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
     export AMARANTH_PY=$PWD/venv/bin/python
