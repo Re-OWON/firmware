@@ -12,7 +12,7 @@ from functools import reduce
 from operator import or_
 
 from amaranth.hdl import *
-from amaranth.lib import wiring
+from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3 as rm
@@ -45,6 +45,12 @@ class Facade(wiring.Component):
         in_order = lambda blk: (blk not in order, order.index(blk) if blk in order else 0, blk)
         self.settings_blocks = tuple(sorted(rm.SETTINGS_SINKS, key=in_order))
         self.status_blocks = tuple(sorted(rm.STATUS_SOURCES, key=in_order))
+        # the structs of the ports carry the (width, signed) the register table reads from the same source files; a field
+        # whose width differs would be cut silently by the `.eq` that fills it
+        for role, structs, blocks in (("Settings", SETTINGS, self.settings_blocks), ("Status", STATUS, self.status_blocks)):
+            for blk in blocks:
+                have = {f: (Shape.cast(fld.shape).width, Shape.cast(fld.shape).signed) for f, fld in data.Layout.cast(structs[blk])}
+                assert have == dict(rm.struct_of(blk, role)), "struct of %s %s differs from the register table" % (blk, role)
         q_rows = {a: FIFO_OF[r.name] for a, r in rm.ROW.items() if r.kind == "Q"}
         assert sorted(q_rows.values()) == sorted(FIFO_SOURCES), "FIFO ports = the v3 Q rows"
         self.fifo_addrs = q_rows

@@ -131,7 +131,7 @@ SIGNED = tuple(r.addr for r in ROWS if r.signed and r.kind == "W")
 # {addr: (name, read value, write key or None)}; 0xBE: writing RELOAD_KEY and releasing reboots the FPGA (multiboot)
 STROBE_PATH = {r.addr: (r.name,) + tuple(r.strobe) for r in ROWS if r.strobe}
 # the bits of the status row (0x0E) and of the events row (0x0F), named after the fields that fill them
-STATUS = {s.field: s.lsb if width == 1 else (s.lsb, width)            # bit, or (lsb, width)
+STATUS_BITS = {s.field: s.lsb if width == 1 else (s.lsb, width)            # bit, or (lsb, width)
           for s in ROW[ADDR["status"]].sinks if s.field for width, _ in [_shape(s, "Status")]}
 EVENTS = {s.field: s.lsb for s in ROW[ADDR["events"]].sinks}          # a bit without an event reads 0
 # event -> the block whose status struct has the one-clock pulse of that name; "facade" = a pulse made there
@@ -149,7 +149,7 @@ def read_items():
     """the consumer-check items [(module, NAME, mark)]: module "" = an R / E / Q row (regs::NAME), "status" /
     "events" = a bit (regs::status::NAME); mark "" = needs a non-test MCU reader, "host: .." / "none: .." = marked"""
     items = [("", r.name, r.name) for r in ROWS if r.kind in "REQ"]
-    items += [("status", n, "status:" + n) for n in STATUS] + [("events", n, "events:" + n) for n in EVENTS]
+    items += [("status", n, "status:" + n) for n in STATUS_BITS] + [("events", n, "events:" + n) for n in EVENTS]
     return [(mod, n.upper(), ("host: " + HOST_ONLY[k]) if k in HOST_ONLY else ("none: " + NO_READER[k])
              if k in NO_READER else "") for mod, n, k in items]
 
@@ -284,7 +284,7 @@ def check():
     assert len(set(EVENTS.values())) == len(EVENTS), "two events on one bit"
 
     # consumer-check marks name existing items, never both
-    keys = {r.name for r in ROWS if r.kind in "REQ"} | {"status:" + n for n in STATUS} | {"events:" + n for n in EVENTS}
+    keys = {r.name for r in ROWS if r.kind in "REQ"} | {"status:" + n for n in STATUS_BITS} | {"events:" + n for n in EVENTS}
     assert set(HOST_ONLY) <= keys and set(NO_READER) <= keys and not set(HOST_ONLY) & set(NO_READER), "reader marks"
     return len(V3)
 
