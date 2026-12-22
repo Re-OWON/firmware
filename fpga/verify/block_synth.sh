@@ -9,8 +9,8 @@ B=block_synth; O=$PWD/fpga/build/block_synth; mkdir -p "$O"
 failed=0
 for b in "$@"; do
   (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit "$b" "$O") > "$O/$b.emit" 2>&1 || { echo "BLOCK $b emit FAILED, see $O/$b.emit"; failed=1; continue; }
-  synth "$O" "$b" > /dev/null 2>&1
-  [ -z "$SYNF" ] || { echo "BLOCK $b synthesis FAILED"; failed=1; continue; }
+  synth "$O" "$b" > "$O/$b.synth" 2>&1
+  [ -z "$SYNF" ] || { echo "BLOCK $b synthesis FAILED, see $O/$b.synth"; tail -n 5 "$O/$b.synth"; failed=1; continue; }
   echo "BLOCK $b LUT=$LUT FF=$FF carry=$(cnt AL_MAP_ADDER) BRAM=$BRAM B32K=$B32K MULT=$MULT levels=$DEPTH"
 done
 echo "VERDICT block_synth $([ $failed = 0 ] && echo PASS || echo FAIL)"
