@@ -4,10 +4,10 @@ The port contract for the recorder, the sample store's readers (host read-out an
 them. It describes the design to be built. The design built today is described in 34-recorder.md and 35-readout.md;
 section 9 lists how the two differ.
 
-- **Executable form (not written yet):** `fpga/verify/model/record_model.py`, plain Python. Section 10 holds what its
-  author needs.
-- Nothing here has been simulated. The rules come from reading the design built today. Points marked OPEN are not
-  checked.
+- **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
+  `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
+- The rules come from reading the design built today. The self-test shows that the rules fit together and that each one
+  is needed. It does not show that the front end keeps its side (section 1). Points marked OPEN are not checked.
 
 Terms: an **element** is one entry of the record stream (DUAL: one sample of each channel; SINGLE: two consecutive
 samples of one channel; PEAK: minimum and maximum of each channel). A **ring** is a part of the store that is written
@@ -160,6 +160,10 @@ SINGLE or if this was the last ring of a sequence.
 | stop request, sequence | the ring in flight is dropped, `hold` is set, `count` and the finished rings stay |
 | stop request, roll | no more elements are written; the live record stays readable |
 
+`run` and the stop request are levels. The **run/hold command** is a strobe of its own, which the MCU sends after it has
+written `run`. It acts on the host read-out only (section 5); a change of a level alone takes no record away from a
+reader.
+
 A restart does not clear `valid`. A finished record with the same layout stays readable until a START needs its ring.
 
 `stopped` = `hold`, or a stop request with the writer idle or a frozen roll record. A stop request waits for a normal
@@ -306,7 +310,7 @@ Each one has a short name. The comparison runner prints these names. A differenc
 Nothing in this section is part of the contract. File names are relative to `fpga/`.
 
 ### 10.1 Rows to have in the self-test
-Each row must fail when its rule is switched off.
+Each row must fail when its rule is switched off. `selftest.py` has these rows (some of them as two) and does both runs.
 
 | Rule | Row |
 |---|---|

@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md, section 10.1.
+
+    python3 selftest.py            all rows
+    python3 selftest.py -v         also show why each row fails without its rule
+
+Each row runs once with the contract's rules and must pass. Then it runs again with each of its rules switched off and
+must fail with a failed check; any other exception is a bad row, too. Last line: RESULT model ok=<n> bad=<n>. The exit
+code is 0 only if bad = 0, the number of runs is as expected, and every switch of `Rules` belongs to a row.
+"""
+import sys
+from dataclasses import fields
+
+from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
+                          TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
+
+EXPECTED_ROWS = 30              # rows with the contract's rules
+EXPECTED_FAULTS = 29            # the same rows with one rule switched off
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def check(ok, text):
+    if not ok:
+        raise CheckFailed(text)
+
+
+def byte(idx, lane):
+    """test signal: neighbouring samples differ"""
+    x = (idx * 4 + lane) * 0x9E3779B1 & 0xFFFFFFFF
+    return x >> 13 & 0xFF
+
+
+def signed(value):
+    return value - 256 if value > 127 else value
+
+
+class Bench:
+    """A model with an element stream and a trigger. `behind`: distance from the newest delivered element back to the
+    trigger element (-1 = the element that is still being formed). The event comes `wait` clocks after the rise of arm."""
+
+    def __init__(self, rules, fmt=DUAL, period=1, idx=1000, behind=2, wait=3, lane=0, fire=True, **settings):
+        self.m = Model(rules)
+        self.fmt, self.period, self.idx = fmt, period, idx
+        self.behind, self.wait, self.lane, self.fire = behind, wait, lane, fire
+        for name, value in settings.items():
+            assert hasattr(self.m.set, name), name
+            setattr(self.m.set, name, value)
+        self.set, self.rec, self.host, self.xy = self.m.set, self.m.rec, self.m.host, self.m.xy
+        self.clock = self.armed_for = 0
+        self.fired = False
+        self.events = []                # clocks
+        self.delivered = {}             # idx -> clock
+        self.out = self.m.step()
+
+    def step(self, **commands):
+        elem = event = None
+        if self.clock % self.period == self.period - 1:
+            self.idx = self.idx + 1 & IDX_MASK
+            elem = Element(self.idx, self.fmt, [byte(self.idx, k) for k in range(ELEM_BYTES[self.fmt])])
+            self.delivered[self.idx] = self.clock
+        if not self.out.arm:
+            self.armed_for, self.fired = 0, False
+        elif not self.fired:
+            self.armed_for += 1
+            # an event that is ahead cannot come in the clock of a delivery and still be early: wait for a free clock
+            if self.fire and self.armed_for > self.wait and not (self.behind < 0 and elem):
+                self.fired = True
+                event = Event(self.idx - self.behind & IDX_MASK, self.lane)
+                self.events.append(self.clock)
+        self.out = self.m.step(elem, event, **commands)
+        self.clock += 1
+        check(not self.rec.violations, "; ".join(self.rec.violations[:1]))
+        return self.out
+
+    def run(self, clocks):
+        for _ in range(clocks):
+            self.step()
+
+    def until(self, condition, limit, what):
+        for _ in range(limit):
+            if condition():
+                return
+            self.step()
+        check(condition(), f"not within {limit} clocks: {what}")
+
+    def finished(self, count, limit=3000):
+        """run until `count` records have finished; returns the last one"""
+        self.until(lambda: len(self.rec.log) >= count, limit, f"record {count} finishes")
+        return self.rec.log[count - 1]
+
+    def granted(self):
+        return self.m.ports[HOST].grant and self.host.state == "OWNED"
+
+    def take(self, limit=10):
+        """take and wait for the grant; returns the record information"""
+        self.step(take=True)
+        self.until(self.granted, limit, "host request granted")
+        return self.host.info
+
+    def no_grant(self, clocks, what):
+        for _ in range(clocks):
+            self.step()
+            check(not self.m.ports[HOST].grant, what)
+
+    def words(self, count):
+        """the first words of the window: [(value, tags)]"""
+        self.until(lambda: self.out.ready, 4000, "ready")
+        got = []
+        for _ in range(8 * count + 100):
+            out = self.step(pop=True)
+            if out.word is not None:
+                got.append((out.word, out.word_tags))
+                if len(got) == count:
+                    return got
+        raise CheckFailed(f"only {len(got)} of {count} FIFO words")
+
+    def samples(self, count, channel=0):
+        """[(value, (idx, lane))] of a window without zip, one channel"""
+        single = self.host.info.fmt == SINGLE
+        got = []
+        for word, tags in self.words((count + 1) // 2 if single else count):
+            pair = [(signed(word & 0xFF), tags[0]), (signed(word >> 8), tags[1])]
+            got += pair if single else [pair[channel]]
+        return got[:count]
+
+
+def check_record(rec, pre, post):
+    """trigger and last element exact, at least `pre` elements before the trigger"""
+    check(rec.info.triggered, "record has a trigger")
+    after = rec.last_idx - rec.trig_idx & IDX_MASK
+    check(after == post, f"{after} elements after the trigger, not {post}")
+    before = rec.info.length - 1 - after
+    check(before >= pre, f"{before} elements before the trigger, less than {pre}")
+
+
+def check_sequence(samples, first, what):
+    """DUAL samples of consecutive elements from idx `first` on"""
+    for k, (value, tag) in enumerate(samples):
+        idx = first + k & IDX_MASK
+        check(tag == (idx, 0), f"{what}: sample {k} is {tag}, not element {idx}")
+        check(value == signed(byte(idx, 0)), f"{what}: sample {k} has the wrong value")
+
+
+def check_xy(b, rec, limit):
+    """XY draws exactly the elements of the finished record"""
+    seen = len(b.xy.frames)
+    b.step(toggle=True)
+    b.until(lambda: len(b.xy.frames) > seen, limit, "XY frame")
+    info, dots = b.xy.frames[-1]
+    check(info.length == rec.info.length, "XY has the length of the record")
+    check_sequence([d[0] for d in dots], rec.last_idx + 1 - info.length, "XY")
+
+
+# ---- rows ------------------------------------------------------------------------------------------------------------
+def cut_record(rules):
+    """deep record stopped after its trigger: common part of the two rows below"""
+    b = Bench(rules, n=0, pre=50, post=3000, run=True, xy_on=True)
+    b.until(lambda: b.rec.state == "POST", 300, "trigger")
+    b.run(200)
+    b.set.stop = True
+    rec = b.finished(1, 10)
+    check(rec.info.length < 400 and rec.info.triggered, "the record is cut after its trigger")
+    return b, rec
+
+
+def row_cut_record_xy(rules):
+    check_xy(*cut_record(rules), 1000)
+
+
+def row_cut_record_window(rules):
+    b, rec = cut_record(rules)
+    b.set.win_offset, b.set.win_words = -20, 40
+    b.take()
+    check_sequence(b.samples(40), rec.trig_idx - 20, "window")
+
+
+def row_stop_before_trigger(rules):
+    b = Bench(rules, n=0, pre=50, post=3000, run=True, fire=False)
+    b.run(300)
+    b.set.stop = True
+    rec = b.finished(1, 10)
+    check(not rec.info.triggered, "no trigger")
+    b.set.win_offset, b.set.win_words = -10, 10
+    b.take()
+    check_sequence(b.samples(10), rec.last_idx - 9, "newest samples")
+
+
+def row_stop_before_trigger_element(rules):
+    b = Bench(rules, n=0, pre=5, post=300, run=True, period=16, behind=-1)
+    b.until(lambda: b.rec.state == "POST", 2000, "trigger")
+    b.set.stop = True
+    rec = b.finished(1, 5)
+    check(not rec.info.triggered, "the trigger element was never written: triggered = 0")
+    check(rec.info.ref == (rec.last_idx + 1) % capacity(0, DUAL), "ref is the next position")
+
+
+def row_event_ahead(rules):
+    for fmt in (DUAL, PEAK):
+        b = Bench(rules, fmt=fmt, period=8, behind=-1, pre=20, post=30, run=True)
+        check_record(b.finished(1), 20, 30)
+
+
+def row_xy_waits_in_roll(rules):
+    b = Bench(rules, pre=10, post=10, run=True, xy_on=True, fire=False)
+    b.step(toggle=True)
+    b.run(200)
+    check(b.xy.state == "WAIT", "XY waits, nothing has finished")
+    b.set.roll = True
+    b.step(arm=True)
+    b.run(150)
+    b.step(toggle=True)
+    b.until(lambda: b.xy.frames, 2000, "XY frame in roll")
+    info, dots = b.xy.frames[0]
+    check(not info.triggered, "a roll record has no trigger")
+    check_sequence([d[0] for d in dots], dots[0][0][1][0], "XY in roll")
+
+
+def owned_record(rules):
+    b = Bench(rules, pre=10, post=100, run=True)
+    b.finished(1)
+    b.fire = False
+    b.set.win_offset, b.set.win_words = -5, 20
+    b.take()
+    b.words(5)
+    return b
+
+
+def check_released(b):
+    b.run(3)
+    port = b.m.ports[HOST]
+    check(not port.want and not port.grant, "want and grant are low")
+    check(b.rec.owned[HOST] is None, "the ring is free")
+    check(not b.out.ready, "ready is low")
+    for _ in range(20):
+        check(b.step(pop=True).word is None, "no further FIFO word")
+
+
+def row_release_at_arm(rules):
+    b = owned_record(rules)
+    b.step(arm=True)
+    check_released(b)
+
+
+def row_release_at_run_hold(rules):
+    b = owned_record(rules)
+    b.set.run = False
+    b.step()
+    check(b.granted(), "the level alone takes nothing away")
+    b.step(run_hold=True)
+    check_released(b)
+
+
+def row_release_before_grant(rules):
+    b = Bench(rules, pre=10, post=10, run=True, fire=False)
+    b.step(take=True)
+    b.run(100)
+    b.step(release=True)
+    b.run(2)
+    b.fire = True
+    before = len(b.rec.log)
+    b.no_grant(300, "a released request gets no record")
+    check(len(b.rec.log) > before, "a record finished meanwhile")
+
+
+def one_read(rules, **settings):
+    """one record finished and read by the host, which has released it; the next record waits for its trigger"""
+    b = Bench(rules, **{"pre": 10, "post": 10, "run": True, **settings})
+    b.finished(1)
+    b.fire = False
+    first = b.take()
+    b.step(release=True)
+    b.until(lambda: b.out.arm, 300, "next record armed")
+    check(len(b.rec.log) == 1, "one record")
+    return b, first
+
+
+def row_fresh(rules):
+    b = Bench(rules, pre=10, post=10, run=True)
+    rec = b.finished(1)
+    b.fire = False
+    b.run(200)
+    check(b.take() == rec.info, "the record that finished while the host was busy is given at once")
+
+
+def row_fresh_once(rules):
+    b, _ = one_read(rules)
+    b.step(take=True)
+    b.no_grant(300, "the same record is not given twice")
+    b.fire = True
+    b.until(b.granted, 300, "granted with the next FINISH")
+    check(b.host.info == b.rec.log[1].info, "the second record")
+
+
+def row_fresh_after_overwrite(rules):
+    b = Bench(rules, pre=10, post=10, run=True)
+    b.finished(1)
+    first = b.take()
+    b.finished(2)
+    b.fire = False
+    b.until(lambda: b.out.arm, 300, "third record armed")
+    check(b.rec.ring != first.ring and len(b.rec.log) == 2, "the third record overwrites the second")
+    b.step(take=True)
+    b.no_grant(300, "no record is new")
+    b.fire = True
+    b.until(b.granted, 300, "granted with the next FINISH")
+    check(b.host.info == b.rec.log[2].info, "the third record")
+
+
+def row_start_clears_valid(rules):
+    b = Bench(rules, n=0, pre=10, post=10, run=True, xy_on=True)
+    b.finished(1)
+    b.fire = False
+    b.until(lambda: b.out.arm, 300, "second record armed")
+    b.step(toggle=True)
+    b.run(300)
+    check(b.xy.state == "WAIT", "the ring in flight is not a finished record")
+    b.fire = True
+    b.until(lambda: b.xy.frames, 2000, "XY frame")
+    check(b.xy.frames[0][0] == b.rec.log[1].info, "the second record")
+
+
+def row_next_stop_request(rules):
+    b, first = one_read(rules)
+    b.step(take=True)
+    b.no_grant(100, "NEXT waits while the acquisition runs")
+    b.set.stop = True
+    b.until(b.granted, 10, "granted after the stop request")
+    check(b.host.info == first and b.out.stopped, "the newest record, stopped")
+
+
+def row_next_run_off(rules):
+    b, first = one_read(rules)
+    b.step(take=True)
+    b.no_grant(100, "NEXT waits while the acquisition runs")
+    b.set.run = False
+    b.until(b.granted, 10, "granted after run 1 -> 0")
+    check(b.host.info == first, "the newest record")
+
+
+def row_next_want_in_hold(rules):
+    b, first = one_read(rules)
+    b.set.stop = True
+    b.run(20)
+    check(b.take() == first, "the newest record is given again while held")
+
+
+def row_next_held_sequence(rules):
+    b = Bench(rules, n=2, sequence=True, pre=10, post=10, run=True)
+    b.finished(4)
+    b.until(lambda: b.out.stopped, 10, "held")
+    for sel in (2, 0, 3, 1):
+        b.set.sel = sel
+        check(b.take() == b.rec.log[sel].info, f"ring {sel} of the sequence")
+    b = Bench(rules, n=2, sequence=True, pre=10, post=10, run=True, sel=3)
+    b.finished(2)
+    b.set.stop = True
+    b.run(10)
+    check(b.out.count == 2 and b.out.stopped, "stopped with two rings")
+    b.step(take=True)
+    b.no_grant(100, "sel >= count waits")
+    b.set.sel = 1
+    b.until(b.granted, 10, "granted after sel is changed")
+    check(b.host.info == b.rec.log[1].info, "ring 1")
+
+
+def live_check(rules, clocks_high):
+    """a NEWEST request that is taken back after `clocks_high` clocks and renewed as NEXT. The lines are driven by hand"""
+    b, _ = one_read(rules)
+    b.run(5)
+    port = b.m.ports[HOST]
+    port.want, port.kind = True, NEWEST
+    b.run(clocks_high)
+    check(not port.grant, "not granted yet")
+    port.want = False
+    b.step()
+    port.want, port.kind = True, NEXT
+    for _ in range(50):
+        b.step()
+        check(not port.grant, "the NEXT request got the answer of the NEWEST request")
+
+
+def row_live_check_choose(rules):
+    live_check(rules, 1)
+
+
+def row_live_check_apply(rules):
+    live_check(rules, 2)
+
+
+def row_stop_wait(rules):
+    b = Bench(rules, pre=10, post=500, run=True)
+    b.finished(1)
+    b.take()
+    b.step(release=True)
+    b.until(lambda: b.rec.state == "POST", 300, "second record has its trigger")
+    b.set.stop = True
+    b.step(take=True)
+    b.no_grant(200, "waits for the record that will still finish")
+    b.until(b.granted, 600, "granted with the FINISH")
+    check(b.host.info == b.rec.log[1].info, "the second record")
+    check(b.out.stopped, "stopped")
+
+
+def row_odd_zip(rules):
+    for ratio in (3, 5):
+        for lane, offset in ((0, -21), (1, -20), (1, -21)):
+            b = Bench(rules, fmt=SINGLE, lane=lane, pre=100, post=100, run=True,
+                      win_offset=offset, win_words=10, zip_m1=ratio - 1)
+            rec = b.finished(1)
+            b.take()
+            first = 2 * rec.trig_idx + lane + offset
+            for k, (word, _) in enumerate(b.words(10)):
+                group = [signed(byte(x >> 1, x & 1)) for x in range(first + k * ratio, first + (k + 1) * ratio)]
+                got = signed(word & 0xFF), signed(word >> 8)
+                check(got == (max(group), min(group)), f"ratio {ratio}, group {k}: {got}")
+
+
+def row_lossless(rules):
+    b = Bench(rules, pre=30, post=30, run=True)
+    b.finished(5)
+    for old, new in zip(b.rec.log, b.rec.log[1:]):
+        lost = new.last_idx - new.info.length - old.last_idx & IDX_MASK
+        check(lost <= 8, f"{lost} elements lost between two records")
+
+
+def row_drop_after_restart(rules):
+    for period in (1, 8, 100):
+        b = Bench(rules, period=period, pre=10, post=10, run=True)
+        b.finished(1, 6000)
+        count = len(b.rec.log)
+        restart = b.clock
+        b.step(arm=True)
+        rec = b.finished(count + 1, 6000)
+        first = rec.last_idx + 1 - rec.info.length
+        formed_from = b.delivered[first] - period + 1           # first clock whose sample is in this element
+        check(formed_from >= restart + SETTLE_CLOCKS, f"period {period}: an element with old settings in the record")
+        check(formed_from <= restart + SETTLE_CLOCKS + 2 * period, f"period {period}: too much is dropped")
+
+
+def row_margin(rules):
+    for behind in (0, TRIG_LATENCY):
+        b = Bench(rules, behind=behind, wait=0, pre=100, post=50, run=True)
+        check_record(b.finished(1), 100, 50)
+
+
+def row_small_post(rules):
+    b = Bench(rules, behind=TRIG_LATENCY, pre=20, post=0, run=True, win_offset=-10, win_words=11)
+    rec = b.finished(1, 300)
+    check(rec.last_idx - rec.trig_idx <= TRIG_LATENCY, "at most TRIG_LATENCY elements late")
+    b.take()
+    check_sequence(b.samples(11), rec.trig_idx - 10, "window")
+
+
+def row_idx_wrap(rules):
+    b = Bench(rules, idx=IDX_MASK - 120, pre=20, post=60, run=True, xy_on=True)
+    rec = b.finished(1, 2000)
+    check(rec.trig_idx > rec.last_idx, "idx wraps between the trigger and the end")
+    check_record(rec, 20, 60)
+    check_xy(b, rec, 1000)
+
+
+def row_ring_wrap(rules):
+    settings = dict(pre=20, post=20, run=True)
+    probe = Bench(rules, **settings).finished(1)
+    first = probe.last_idx + 1 - probe.info.length
+    b = Bench(rules, idx=1000 + capacity(1, DUAL) - 1 - first, xy_on=True, win_offset=-20, win_words=40, **settings)
+    rec = b.finished(1)
+    b.fire = False
+    check(rec.info.start == capacity(1, DUAL) - 1, "the record starts at the last position")
+    check_xy(b, rec, 1000)
+    b.take()
+    check_sequence(b.samples(40), rec.trig_idx - 20, "window")
+
+
+def row_segment_time(rules):
+    b = Bench(rules, n=2, sequence=True, pre=10, post=10, run=True)
+    for k in range(4):
+        b.wait = 10 + 37 * k
+        b.finished(k + 1)
+    b.until(lambda: b.out.stopped, 10, "held")
+    for sel in range(4):
+        b.set.sel = sel
+        b.run(2)
+        check(b.out.seg_time == b.events[sel] - b.events[0], f"segment time {sel}: {b.out.seg_time}")
+    b.set.sel = 4
+    b.run(2)
+    check(b.out.seg_time == 0, "sel >= count: 0")
+
+
+def full_window(rules, lane):
+    """a window over the whole ring of a SINGLE record: (index of the trigger, all samples are in order)"""
+    post, size = 8000, capacity(1, SINGLE)
+    b = Bench(rules, fmt=SINGLE, lane=lane, pre=size - post - 1, post=post, run=True)
+    rec = b.finished(1, 40000)
+    check(rec.info.length == size, "the ring is full")
+    b.set.win_offset, count = full_single_window(1, post, b.m.rules)
+    b.set.win_words = window_words(SINGLE, count)
+    b.fire = False
+    b.take()
+    tags = [2 * idx + half for _, (idx, half) in b.samples(count)]
+    return tags.index(2 * rec.trig_idx + lane), all(b - a == 1 for a, b in zip(tags, tags[1:]))
+
+
+def row_full_single_window(rules):
+    (index0, whole0), (index1, whole1) = full_window(rules, 0), full_window(rules, 1)
+    check(whole0 and whole1, "only samples of the record, in order")
+    check(index0 == index1, f"the trigger is at sample {index0} or {index1}")
+
+
+def row_full_single_window_off(rules):
+    """what the switch is for: without it the window has the full length and the trigger moves by one sample"""
+    rules.short_full_window = False
+    (index0, whole0), (index1, whole1) = full_window(rules, 0), full_window(rules, 1)
+    check(whole0 and whole1, "only samples of the record, in order")
+    check(index1 - index0 == 1, f"the trigger is at sample {index0} or {index1}")
+
+
+# row -> rules without which it must fail
+ROWS = {
+    row_cut_record_xy: ["cut_start_written"],
+    row_cut_record_window: ["cut_ref_fixed"],
+    row_stop_before_trigger: ["untriggered_ref_next"],
+    row_stop_before_trigger_element: ["triggered_needs_element"],
+    row_event_ahead: ["end_from_trig_idx"],
+    row_xy_waits_in_roll: ["xy_asks_again"],
+    row_release_at_arm: ["release_at_arm"],
+    row_release_at_run_hold: ["release_at_run_hold"],
+    row_release_before_grant: ["release_before_grant"],
+    row_fresh: ["fresh"],
+    row_fresh_once: ["fresh_cleared_by_grant"],
+    row_fresh_after_overwrite: ["overwrite_clears_fresh"],
+    row_start_clears_valid: ["start_clears_valid"],
+    row_next_stop_request: ["hold_seen_by_manager"],
+    row_next_run_off: ["hold_seen_by_manager"],
+    row_next_want_in_hold: ["hold_ignores_fresh"],
+    row_next_held_sequence: ["hold_sequence_sel"],
+    row_live_check_choose: ["live_check_choose"],
+    row_live_check_apply: ["live_check_apply"],
+    row_stop_wait: ["stop_waits_for_finish"],
+    row_odd_zip: ["odd_zip"],
+    row_lossless: ["lossless"],
+    row_drop_after_restart: ["drop_after_restart"],
+    row_margin: ["margin"],
+    row_small_post: ["end_at_or_past"],
+    row_idx_wrap: ["idx_modulo"],
+    row_ring_wrap: ["ring_wrap"],
+    row_segment_time: ["seg_time_without_request"],
+    row_full_single_window: ["short_full_window"],
+    row_full_single_window_off: [],
+}
+
+
+def attempt(row, rules):
+    """None = passed, else (kind, text)"""
+    try:
+        row(rules)
+    except CheckFailed as e:
+        return "check", str(e)
+    except Exception as e:                                      # a crash is never the expected failure
+        return "crash", f"{type(e).__name__}: {e}"
+    return None
+
+
+def main():
+    verbose = "-v" in sys.argv[1:]
+    ok = bad = rows = faults = 0
+    for row, needed in ROWS.items():
+        name = row.__name__[4:]
+        rows += 1
+        result = attempt(row, Rules())
+        if result:
+            bad += 1
+            print(f"BAD {name}: {result[0]}: {result[1]}")
+        else:
+            ok += 1
+            print(f"ok  {name}")
+        for rule in needed:
+            faults += 1
+            result = attempt(row, Rules(**{rule: False}))
+            if result is None or result[0] != "check":
+                bad += 1
+                print(f"BAD {name} without {rule}: " + ("still passes" if result is None else result[1]))
+            else:
+                ok += 1
+                if verbose:
+                    print(f"      without {rule}: {result[1]}")
+    if (rows, faults) != (EXPECTED_ROWS, EXPECTED_FAULTS):
+        bad += 1
+        print(f"BAD {rows} rows and {faults} faults run, {EXPECTED_ROWS} and {EXPECTED_FAULTS} expected")
+    unused = {f.name for f in fields(Rules)} - {rule for needed in ROWS.values() for rule in needed}
+    if unused:
+        bad += 1
+        print(f"BAD rules without a row: {', '.join(sorted(unused))}")
+    print(f"RESULT model ok={ok} bad={bad}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
