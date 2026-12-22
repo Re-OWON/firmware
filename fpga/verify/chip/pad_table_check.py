@@ -9,7 +9,7 @@ Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: e
 term (case 2 of bitgen_pads_test). A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
 expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
---probe (unit-test images: pnr.sh HDS_REDUCED=1, s7pkg PKG_NOMODE_PROBE=1): fpga/hds307s/probe.py probe_pins() balls
+--probe (unit-test images: pnr.sh HDS_IMAGE=unit, s7pkg PKG_NOMODE_PROBE=1): fpga/hds307s/probe.py probe_pins() balls
 too, as pins_elec.py writes them (MODE IN, IOTYPE, PULLMODE); their sites (not in pins.csv) from the TD pad table
 (--db, default = arch.txt of the prjeagle chip db = chip/flow_build.sh $DB_DIR/arch.txt; prjeagle.padtable load_pads, package prjeagle.chipfacts.PACKAGE).
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).

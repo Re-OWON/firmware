@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Pre-placement gate of the unit-test image (docs/44; build host, light; called by chip/flow_build.sh when
-HDS_REDUCED=1): the TDC test structures survive synthesis as built. On the legalized synth.json of the unit image (HDS_REDUCED=1): A1 / A3 / A5 = 16 distinct LUT4
+HDS_IMAGE=unit): the TDC test structures survive synthesis as built. On the legalized synth.json of the unit image (HDS_IMAGE=unit): A1 / A3 / A5 = 16 distinct LUT4
 cells driving ut_tdc_lut0..7 / ut_tdc_fan0..3 / ut_tdc_dsplut0..3, 64 distinct DFF driving ut_tdc_fanI_loadJ, 6 distinct DFF driving
 ut_tdc_cap_{half,lut,carry,fan,bram,dsp,ref} with 6 distinct D nets (half and ref both take the launch net by design: A0 differs
 only in its falling-edge clock), ut_tdc_carry top bit from a carry chain of >= 24 legalized carry slices (2 bits each,

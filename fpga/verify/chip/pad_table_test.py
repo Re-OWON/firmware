@@ -2,7 +2,7 @@
 """Host test of the own pad table (parts D3 and D4; light, no stock input, cwd = hds307s/).
 D3: fpga/hds307s/pins.py pad_table() = pins.csv mode / iotype / drive per net (113 nets, UNSET = empty
     cell); every row has all PAD_KEYS; fpga/verify/chip/pad_clk.txt = pins.py pad_clk_text().
-D4: pins_elec.py --from-csv (pin file from pins.csv as chip/flow_build.sh makes it), product and HDS_REDUCED=1, vs the recorded
+D4: pins_elec.py --from-csv (pin file from pins.csv as chip/flow_build.sh makes it), product and HDS_IMAGE=unit, vs the recorded
     outputs of the stock-copy code (pins_elec_ref/product.txt, reduced.txt; pins_elec.py at 42d05b934): every line equal
     except IN / BI lines that gain exactly " PULLMODE=PULLUP" (listed); no SRMODE in the pin file; pads.json = table rows.
 Last line PAD_TABLE_TEST PASS|FAIL."""
@@ -46,7 +46,7 @@ def check_csv(table):
 def run_pins_elec(reduced):
     d = tempfile.mkdtemp(prefix="pad_table_test_")
     p, j = os.path.join(d, "pins.txt"), os.path.join(d, "pads.json")
-    env = dict(os.environ, HDS_REDUCED="1" if reduced else "")
+    env = dict(os.environ, HDS_IMAGE="unit" if reduced else "product")
     r = subprocess.run([sys.executable, os.path.join(HERE, "pins_elec.py"), p, j, "--from-csv",
                         os.path.join(ROOT, "toolchain/data/pins.csv")], env=env, capture_output=True, text=True)
     print(("reduced " if reduced else "product ") + (r.stdout + r.stderr).strip())

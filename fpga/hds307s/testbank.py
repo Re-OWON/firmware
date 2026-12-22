@@ -1,7 +1,7 @@
 # Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
 # Instantiated by chip.py (u_testbank) in the test and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
 # page 1 0x91..0x9F (debug and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 and the pull probe
-# rows 0xE0..0xE9 only in the unit image (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
+# rows 0xE0..0xE9 only in the unit image (HDS_IMAGE=unit). The product image has no bank. OWN feature: no MCU firmware
 # function reads or writes it
 # (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
 # the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,

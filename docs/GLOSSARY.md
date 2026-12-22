@@ -172,7 +172,7 @@ frees it with a release (`iface.READERS`: xy, host; docs/31 §3).
 **record slot** - one of the store's record areas (2 normally, 1 in deep memory) with an owner state (docs/31 §3). Not
 the same as slot A / slot B.
 
-**reduced image** - the unit-test FPGA image built with `HDS_REDUCED=1`: the data path blocks are left out, the test
+**reduced image** - the unit-test FPGA image built with `HDS_IMAGE=unit`: the data path blocks are left out, the test
 TDC rows 0x90, 0xD8-0xDF and the pull probe are added (docs/44).
 
 **REF** - a stored reference trace shown by the compositor (up to 4; docs/39).

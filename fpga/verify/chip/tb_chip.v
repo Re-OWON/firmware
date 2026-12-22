@@ -8,8 +8,8 @@
 // Images, one per define (regmap_v3.IMAGE_KINDS):
 //   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
 //             screenshot rows 0x60-0x65 answer
-//   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
-//   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
+//   -DTEST    test image (emitted with HDS_IMAGE=debug): page 1
+//   -DUT      unit-test image (HDS_IMAGE=unit): product + pull probe and timing test bank
 //   -DNETLIST netlist after place and route: pin and bus rows only, in the product image with the signal path; with -DTEST
 //             for a test image
 // +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends after the signal path rows.
@@ -770,7 +770,7 @@ module tb;
 `ifndef NETLIST
     chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
-`ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
+`ifdef UT   // unit-test image (HDS_IMAGE=unit emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "unit image: map_rev = regmap_v3.MAP_REV");
     // pull probe: levels follow the pads (2 FF in ps), 'changed' stays 0 before arm, sticky after

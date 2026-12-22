@@ -108,8 +108,8 @@ else: what a product function needs is told by `map_rev` alone. 0 is no kind (an
 | image kind | value | build | rows beyond the always-present ones |
 |---|---|---|---|
 | product | 1 | default | none |
-| debug | 2 | `HDS_TEST_FLAG=1` | unit test page 1 0x91-0x9F |
-| unit | 3 | `HDS_REDUCED=1` | unit test rows 0x90-0x9F, TDC, pull probe (docs/44) |
+| debug | 2 | `HDS_IMAGE=debug` | unit test page 1 0x91-0x9F |
+| unit | 3 | `HDS_IMAGE=unit` | unit test rows 0x90-0x9F, TDC, pull probe (docs/44) |
 <!-- regmap_v3 table images end -->
 The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a value that is not in the
 table is refused like one with another `map_rev` (`fpgamap::image::Loaded::state`).

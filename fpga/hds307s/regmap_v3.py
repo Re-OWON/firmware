@@ -30,7 +30,7 @@ from hds307s.rows_unit_test import UNIT_REV                                     
 
 # Image kinds: name -> the value of the row image_kind (0x05). Every image has every row of the facade and every product
 # function; the revision MAP_REV tells what those are. The kinds differ in the unit test rows only (testbank.py): product
-# has none, debug (emit.py HDS_TEST_FLAG=1) has page 1 0x91-0x9F, unit (HDS_REDUCED=1) has all of them. A row names its
+# has none, debug (emit.py HDS_IMAGE=debug) has page 1 0x91-0x9F, unit (HDS_IMAGE=unit) has all of them. A row names its
 # kinds in Row.images; in an image of another kind it reads 0. 0 (what an absent row reads) is no kind.
 IMAGE_KINDS = {"product": 1, "debug": 2, "unit": 3}
 

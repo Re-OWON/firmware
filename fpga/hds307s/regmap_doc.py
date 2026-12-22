@@ -27,8 +27,8 @@ DOC_WINDOWS = {
 }
 DOC_IMAGES = [
     ("product", "default", "none"),
-    ("debug", "`HDS_TEST_FLAG=1`", "unit test page 1 0x91-0x9F"),
-    ("unit", "`HDS_REDUCED=1`", "unit test rows 0x90-0x9F, TDC, pull probe (docs/44)"),
+    ("debug", "`HDS_IMAGE=debug`", "unit test page 1 0x91-0x9F"),
+    ("unit", "`HDS_IMAGE=unit`", "unit test rows 0x90-0x9F, TDC, pull probe (docs/44)"),
 ]
 DOC_46 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "46-register-map.md")
 

@@ -104,8 +104,8 @@ never weaken a damage to get a PASS. A change of the number of checks needs the 
 
 ## Chip flow (`chip/`)
 
-`chip/verify.sh` - testbench `tb_chip.v` on the emitted chip as three images (product, test image `HDS_TEST_FLAG=1`
-with `-DTEST`, unit-test image `HDS_REDUCED=1` with `-DUT`), the damages of `chip/damages.tsv`, the ADC pin order of
+`chip/verify.sh` - testbench `tb_chip.v` on the emitted chip as three images (product, test image `HDS_IMAGE=debug`
+with `-DTEST`, unit-test image `HDS_IMAGE=unit` with `-DUT`), the damages of `chip/damages.tsv`, the ADC pin order of
 the emitted chip against the board wiring (`chip/adc_pins_check.py`) and the quick synth of the product and the test
 image against the chip budget (EG4X20: LUT4 19600, flip-flops 19600, BRAM9K 64, BRAM32K 16, MULT18 32; docs/31 §8). The
 product run includes the signal path: pseudo-random codes at the 16 ADC pins, one record, 64 words per channel read over

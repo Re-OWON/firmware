@@ -19,8 +19,8 @@ registers (OWN).
 | image | built with | test registers |
 |---|---|---|
 | product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
-| debug image (kind 2) | `HDS_TEST_FLAG=1` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
-| unit image (kind 3) | `HDS_REDUCED=1` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
+| debug image (kind 2) | `HDS_IMAGE=debug` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
+| unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
 The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 windows `unit_tdc` /
 `unit_probe` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 11); a host decoder refuses another revision.
 

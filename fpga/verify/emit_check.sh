@@ -23,7 +23,7 @@ done
 D=$(mktemp -d "$ABS/fpga/build/undriven_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"
 cp -r fpga/hds307s "$D/fpga/"; cp toolchain/amaranth_pin.txt "$D/toolchain/"   # emit.py reads its pin from there
 python3 -I -B fpga/verify/damage.py apply $T 1 "$D/fpga/hds307s/top.py"
-if (cd "$D/fpga" && env -u HDS_REDUCED -u HDS_TEST_FLAG ${AMARANTH_PY:-python3} -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
+if (cd "$D/fpga" && env -u HDS_IMAGE ${AMARANTH_PY:-python3} -m hds307s.emit top "$D" > "$D/emit.log" 2>&1); then
   echo "UNDRIVEN damage (trigger.timebase not connected) emitted: NOT caught"; exit 1
 fi
 grep -q 'emit top FAILED: undriven inputs .*: top\.trigger\.timebase$' "$D/emit.log" || {

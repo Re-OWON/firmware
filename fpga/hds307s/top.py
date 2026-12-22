@@ -2,7 +2,7 @@
 # Clock domains core / dac / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
 # clocks, pads and the reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3
 # (docs/46). Image variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py
-# (environment HDS_REDUCED / HDS_TEST_FLAG / HDS_BUILD) and passed down chip.py -> Top: product (default),
+# (environment HDS_IMAGE / HDS_BUILD) and passed down chip.py -> Top: product (default),
 # debug (test flag) and unit (product + unit test bank + pull probe). The core is the same in all. This module reads no
 # environment, so a testbench result does not depend on the shell.
 # Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the core).
