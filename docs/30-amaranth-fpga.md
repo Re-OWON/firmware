@@ -1,7 +1,7 @@
 # 30 - FPGA design overview
 
 The FPGA design of this firmware: an Amaranth (Python HDL) design for the Anlogic EG4X20 on the HDS307S board, written
-from scratch. The stock bitstream and its reverse-engineered description (`../docs/10`, `../docs/14`) are evidence of
+from scratch. The stock bitstream and its reverse-engineered description are evidence of
 what the board and the firmware need, never a template: no recovered RTL is instantiated or ported.
 
 - **Code:** `fpga/hds307s/` (one Python module per block, `top.py` wires them, `chip.py` = chip top, `emit.py` writes
@@ -76,7 +76,7 @@ Every block document (docs/31 .. docs/45, after the docs/29-generator-design pat
 Provenance classes of a contract row, strongest first: FW (stock firmware listing), stock simulation (black-box
 simulation of the stock bitstream), DS (datasheet), OWN (own design, no stock counterpart), RTL-IF (interface of the
 recovered stock RTL). RTL-IF rows are HYPOTHESIS with a named scenario; what the firmware cannot observe is not a
-contract row. HYPOTHESIS marks every contract item that is not proven by ../docs/10, ../docs/14 or a simulation.
+contract row. HYPOTHESIS marks every contract item that is not proven by the stock description or a simulation.
 
 ## 5. (removed)
 

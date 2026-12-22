@@ -56,14 +56,12 @@ addresses, which key the facade's shadows (docs/31, introduction).
 Folders:
 - [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the redistributed image layout (A = stock, B = ours, glitch into B).
 
-## Reference documents outside this tree (read-only)
+## Reverse-engineering documents of the stock unit (not part of this tree)
 
-The live documents point to these reverse-engineering documents of the stock firmware and bitstream:
-| doc | what |
-|---|---|
-| `../docs/08` | EG4 chip database decode, PLL memory blocks, stock resource use |
-| `../docs/10` | the stock MCU <-> FPGA register interface (registers, bus, display path, read-out sequences) |
-| `../docs/11` | the stock FPGA design overview |
-| `../docs/14` | stock FPGA behaviour from black-box simulation (ADC input, trigger, sample memory, LCD, screenshot) |
-| `../docs/15` | reading the unit's flash without a teardown; stock flash contents |
-| `../docs/22` | the stock cosim (palette codes, LCD timing) |
+The live documents rest on these documents about the stock firmware and bitstream; they are not published:
+- EG4 chip database decode, PLL memory blocks, stock resource use.
+- The stock MCU <-> FPGA register interface (registers, bus, display path, read-out sequences).
+- The stock FPGA design overview.
+- Stock FPGA behaviour from black-box simulation (ADC input, trigger, sample memory, LCD, screenshot).
+- Reading the unit's flash without a teardown; stock flash contents.
+- The stock co-simulation (palette codes, LCD timing).

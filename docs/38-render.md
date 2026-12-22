@@ -6,7 +6,7 @@ are live: the y model (§1 row 'y') and the XY plot (§5, `xy.py`).
 
 - **Code:** `fpga/hds307s/xy.py` (XY plot, with the y and XY constants).
 - **Verification:** `fpga/verify/xy/verify.sh`.
-- **Stock behaviour it is modelled on:** ../docs/10 "Display path" + rows 0x6C-0x71, ../docs/14 (the FPGA draws each
+- **Stock behaviour it is modelled on:** the stock display path (rows 0x6C-0x71) and the stock simulation (the FPGA draws each
   record itself, no read-out request; trace colours 0xC2/0xC3; colour key: compose). Register numbers below are stock
   word addresses (docs/31). Cursors and trigger marker are MCU overlay pixels (docs/39).
 
@@ -19,7 +19,7 @@ are live: the y model (§1 row 'y') and the XY plot (§5, `xy.py`).
 | SINGLE window | FMT_SINGLE in samples: ZIP first = 2 x end + 0x1C - 0x1A + s(0x22 bits 12:0) + 6 x 0x1E - 9 (stock window start = 0x1C + fine offset, from the recovered `cap_ctl_glue_h.v`; 6 x 0x1E - 9 = fit to stock simulation at ZIP 5/10/20, HYPOTHESIS elsewhere); PASS lead 42, INTERP 45 (HYPOTHESIS) | | |
 | y | y = clamp(((s + 0x70) x 0x6C >> 10) + 0x6E, -100..+99) per channel (top +99: stock top clip row 20) (0x6D/0x6F/0x71 for CH2), +y = up from the screen centre | 0x6C-0x71 | stock firmware (meaning); RTL-IF (order + clamp, 200-row trace area) |
 | x | the 0x20 points spread evenly over columns 0x60..0x61 (default 0..299); needs 0x20 >= columns | 0x60, 0x61 | stock firmware (0/299); spreading OWN |
-| channels | DUAL: each channel with its 0x27 bit; SINGLE: the active channel only, both lanes in time order; PEAK: (min, max) per element; 0x27 bit 2 (64K single-channel mode writes 7) = CH1 only (CH2 bit masked, as fectl) | reads 0x27 | stock firmware (../docs/10); fmt OWN |
+| channels | DUAL: each channel with its 0x27 bit; SINGLE: the active channel only, both lanes in time order; PEAK: (min, max) per element; 0x27 bit 2 (64K single-channel mode writes 7) = CH1 only (CH2 bit masked, as fectl) | reads 0x27 | stock firmware; fmt OWN |
 | roll | 0x26 = 1: take the FILLING record; window points before its first written element are not record data: the MCU masks them by take_len (v3 0x5A) and leaves their columns empty, so the written part sits right-aligned and grows (stock: 58/62/66 trace columns in 3 frames) | 0x26 | stock simulation; INTERP mark = centre tap HYPOTHESIS |
 | style | 0x76 = 0: a column span includes the next column's first point (the last column alone); 1: vectors (includes the previous point) | 0x76 | 0 = stock simulation (one point per column; the firmware writes 0 in every recorded run); 1 = HYPOTHESIS; ZIP (0x1E > 1): neither join nor previous point, min..max only (stock simulation) |
 | spans | per channel and column one (top, bottom) pair to compose (the retired render span port: addr = ch << 9 + column, data = top << 8 + bottom, signed y); columns without a point and channels off = empty (top -128 < bottom 127); `filled` toggles when the back buffer is complete | | OWN |

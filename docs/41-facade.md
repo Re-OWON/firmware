@@ -7,8 +7,8 @@ status and events.
 - **Code:** `fpga/hds307s/facade.py` (decode table: `fpga/hds307s/regmap_v3.py`; bit packing: `regrecords.pack_words`).
 - **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + the faults of `damages.tsv`
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
-- **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
-  timing (../docs/10: address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the converter clock pads, the reload
+- **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors, the boot wait, the EXMC
+  timing (address setup 5, data phase 10 HCLK at 120 MHz). Pad order D13/D14, the converter clock pads, the reload
   trigger and the rows 0x49 / 0x4A / 0xBE are the top's (docs/43).
 
 ## 1. Contract

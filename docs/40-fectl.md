@@ -5,8 +5,8 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 
 - **Code:** `fpga/hds307s/fectl.py`.
 - **Verification:** `fpga/verify/fectl/verify.sh`.
-- **Stock behaviour it is modelled on:** ../docs/10 "Channels, vertical, front end" + "Other GPIO" (stock firmware
-  writers), ../docs/14 (0xFC/0xFD one register); RTL-IF only for pin-visible values the others leave open: the
+- **Stock behaviour it is modelled on:** the stock channel / vertical / front-end registers and other GPIO (stock firmware
+  writers) and the stock simulation (0xFC/0xFD one register); RTL-IF only for pin-visible values the others leave open: the
   ctrl_out table of docs/09 (from the recovered RTL of the 10 MHz serial block, the PWM block and the LCD control block).
 - MCU registers (docs/46 §4): window 0xA0-0xAF (ch_enable 0xA0, fe_ch1 0xA1, fe_ch2 0xA2, offset_ch1 0xA3, offset_ch2
   0xA4, dmm_aux 0xA5, buzzer 0xA6) and backlight 0xAD. The tables below give the v3 names; the stock word addresses the
@@ -16,7 +16,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | Item | Behaviour | Registers | Src |
 |---|---|---|---|
 | relays + gain | pins = register bits, registered once: coupling = bit 0 of each channel's fe_chN, attenuator, bandwidth limit and gain (3 bits per channel) from fe_chN, aux switch bit 0 / bit 1 = dmm_aux power / pattern; CH1 = low pin bit | fe_ch1, fe_ch2, dmm_aux | stock firmware (bits per channel); pin per bit RTL-IF docs/09; CH order HYPOTHESIS (docs/09) |
-| ADC input switch | ch_enable (bit 0 CH1, bit 1 CH2): out38 = 0 while CH2 on, out39 = 0 while CH1 on; adc_clk0 DDR data inverted vs adc_clk1 unless both on (synchronised into the ADC pad clock, pads.py). The stock 0x27 bit 2 (64K single-channel mode) has no register bit; the firmware writes ch_enable = 1 for CH1 only | ch_enable | stock simulation (../docs/14 'What 0x27 does on the ADC side', 0x27 = 3/1/2/7) + unit (pins 0: the second ADC samples CH2 in the 250 MSa/s merge); other values HYPOTHESIS |
+| ADC input switch | ch_enable (bit 0 CH1, bit 1 CH2): out38 = 0 while CH2 on, out39 = 0 while CH1 on; adc_clk0 DDR data inverted vs adc_clk1 unless both on (synchronised into the ADC pad clock, pads.py). The stock 0x27 bit 2 (64K single-channel mode) has no register bit; the firmware writes ch_enable = 1 for CH1 only | ch_enable | stock simulation (what 0x27 does on the ADC side, 0x27 = 3/1/2/7) + unit (pins 0: the second ADC samples CH2 in the 250 MSa/s merge); other values HYPOTHESIS |
 | offset DACs | PWM per channel, period 30000 core clocks (4.17 kHz), high while counter < offset_ch1 / offset_ch2 | offset_ch1, offset_ch2 | stock firmware (values); PWM RTL-IF docs/09 out46/47 |
 | backlight | PWM, period 1001 ticks (10.4 kHz; a tick = 12 core clocks = 96 ns), high while backlight > counter (0 off, >= 1000 on) | 0xAD | stock firmware (min(1000, ...)) docs/09 out20; period RTL-IF |
 | buzzer | buzzer bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | buzzer | RTL-IF docs/09 out16 |

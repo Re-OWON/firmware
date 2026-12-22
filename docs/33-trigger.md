@@ -5,25 +5,25 @@ the trigger hand-over to the recorder (docs/31 §2).
 
 - **Code:** `fpga/hds307s/trigger.py`.
 - **Verification:** `fpga/verify/trigger/verify.sh`.
-- **Stock behaviour it is modelled on:** ../docs/14 "Trigger and read-out window" (black-box simulation of the stock
-  bitstream; wins at the MCU boundary), ../docs/10 Trigger; recovered stock headers `../fpga/rtl/human/trig_*_h.v`
+- **Stock behaviour it is modelled on:** the black-box simulation of the stock bitstream (trigger and
+  read-out window; wins at the MCU boundary) and the stock trigger registers; recovered stock headers `../fpga/rtl/human/trig_*_h.v`
   only for the RTL-IF rows (their register labels are netlist latch names).
-- MCU registers: docs/46 §4 window 0x30-0x3F; register numbers below are stock word addresses (docs/31), except the S4-4
+- MCU registers: docs/46 §4 window 0x30-0x3F; register numbers below are stock word addresses (docs/31), except the
   rows (types, time, holdoff: 0x39-0x3C, 0x3F), which are native v3 rows of docs/46 and have no stock address.
 
 ## 1. Contract
 | Item | Stock behaviour kept | Registers | Src |
 |---|---|---|---|
 | source | W = {0x32[3:0], 0x31[15:0]}: the firmware writes W[16:14] = source 0 = CH1, 1 = CH2 -> W14 = CH2 = group b (DUAL lane 1, 0x4C), else CH1 = group a (lane 0, 0x4B); W15/W16 never written (HYPOTHESIS: ignored) | 0x31/0x32 | stock firmware |
-| levels | source CH1: hi 0x33, lo 0x34; source CH2: hi 0x35, lo 0x36 (stock firmware level table; the ../docs/14 'W14 -> 0x33' row is not a firmware state); 8-bit signed (0x400 acts as 0x00) | 0x33-0x36 | stock firmware |
+| levels | source CH1: hi 0x33, lo 0x34; source CH2: hi 0x35, lo 0x36 (stock firmware level table; the stock simulation's 'W14 -> 0x33' row is not a firmware state); 8-bit signed (0x400 acts as 0x00) | 0x33-0x36 | stock firmware |
 | relative | 0x2F[1:0] == 1: threshold = level + running mean of the group, saturated to -128..127 (the stock design wraps at 8 bits) | 0x2F | RTL-IF |
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo, else held; rising event = state 0 -> 1, falling (W[0] = 1) = 1 -> 0 | 0x31 bit 0 | stock simulation |
 | SINGLE | two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | (0x14 bit 1) | OWN |
 | settle | 0xAE[0] = 1: edges do not count; 0x7F[0] = 1: no auto ticks (HYPOTHESIS which is which) | 0x7F, 0xAE | RTL-IF |
-| auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and a real edge came in the last 2^26 clocks (0.537 s, chosen) | 0x31, 0x27 | stock firmware W[13:12] (../docs/10); constants OWN |
-| force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware (../docs/10) |
+| auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and a real edge came in the last 2^26 clocks (0.537 s, chosen) | 0x31, 0x27 | stock firmware W[13:12]; constants OWN |
+| force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware |
 | running mean | per group: sum over 2^22 clocks (chosen), mean = sum[29:22], latched at each period end; read at 0xB2 (a) / 0xB3 (b) sign-extended | R 0xB2/0xB3 | RTL-IF (stock firmware reads it signed) |
-| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while a real edge came within the auto timeout 2^26 clocks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (../docs/14: reads 3 with both channels on) | R 0x3C | stock simulation (../docs/14) |
+| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while a real edge came within the auto timeout 2^26 clocks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
 | type | S4-4: 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (S4-8, §2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
 | condition | S4-4: 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
 | time | S4-4: 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |

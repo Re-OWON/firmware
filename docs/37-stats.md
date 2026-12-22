@@ -6,7 +6,7 @@ own Schmitt edges, all on the full-rate `raw` stream (the frequency must not dep
 - **Code:** `fpga/hds307s/stats.py`.
 - **Verification:** `fpga/verify/stats/verify.sh`.
 - **Stock behaviour it is modelled on:** the stock firmware's readers of the extremes (0x62/0x63/0x65/0x66,
-  0xDA-0xDD) and of the frequency counter (0x41-0x48, 32-bit reads), and ../docs/14 "Measurement registers"
+  0xDA-0xDD) and of the frequency counter (0x41-0x48, 32-bit reads), and the stock simulation of the measurement registers
   (0x65/0x66 = CH2 max/min, +127/-128 on a full ramp); provenance per row in §1 'Src'. The recovered RTL is not stock
   evidence here.
 - MCU registers: docs/46 §4 rows 0xF0-0xF9 (`regmap_v3.STATUS_FIELDS`). Register numbers below are stock word
