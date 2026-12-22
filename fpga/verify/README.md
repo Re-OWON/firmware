@@ -34,7 +34,7 @@ Exit status 0 only for PASS. Last line of every block verify.sh:
 |---|---|
 | `PASS` | `ok > 0`, `bad = 0`, number of checks as in `checks.tsv`, every damage caught, quick synth ran (or `synth=not-run`: no synthesis tools in the tree) |
 | `sim=ok/bad` | checks passed / failed in the good run |
-| extra runs | chip `test=` and `ut=` (test-flag and unit-test image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; recorder `deep=` (deep-memory emit) and `deeprt=` (runtime deep switch); facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
+| extra runs | chip `test=` and `ut=` (test-flag and unit-test image) and the cell counts of the test image `test:LUT=..,BRAM=..,B32K=..,MULT=..`; facade has `v3=ok/bad f1=ok/bad v3dmg=<id><+ caught, - not caught, ? anchor missing>...` in place of `sim=` / `dmg=` (`f1` = a FIFO element that becomes valid inside a read) |
 | `dmg=caught/total` | damages caught / damages run |
 | `LUT FF BRAM B32K MULT` | quick-synth cell counts (BRAM = 9K block RAMs, B32K = 32K block RAMs, MULT = MULT18) |
 | `depth` | longest LUT chain(s) between registers, per module |
@@ -58,7 +58,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 |---|---|---|---|
 | `frontend/` | sample front end (gain, offset, saturation, decimation reload) | `verify.sh` | build host |
 | `trigger/` | trigger (levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | build host |
-| `recorder/` | recorder + sample store (records, slots, deep mode, hold / stop rules) | `verify.sh` | build host |
+| `recorder/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof (`port_rules.sh`) | `verify.sh` | build host |
 | `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | build host |
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | build host |
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |

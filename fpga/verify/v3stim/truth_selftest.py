@@ -141,8 +141,8 @@ def selftest(tmp):
 
     def seg(tag, count=8, late=0, time_off=0, rw_shift=0):
         """synthetic seg_dual (layout of tests.rs v3stim_scenarios seg_*): fill takes 300 / 1000 with the wrap at the
-        trigger, hold takes of segments 7, 0, 5 (wrap `late` samples after it), SEG_COUNT `count` (recorder.py
-        seg_count), SEG_TIME = k ramp periods + 3 clocks of sampling phase (recorder.py segment table ts: segment
+        trigger, hold takes of segments 7, 0, 5 (wrap `late` samples after it), SEG_COUNT `count` (recorder.py@8603e0673
+        seg_count), SEG_TIME = k ramp periods + 3 clocks of sampling phase (recorder.py@8603e0673 segment table ts: segment
         0 = 0) + `time_off` on segment 5, STATUS take_ready (readout.py status [4]) and the re-window pops = the last
         hold take's words 400.. (`rw_shift` words later = a damage)"""
         def wr(n, at):
@@ -263,10 +263,10 @@ def selftest(tmp):
     out.append(not none("st_zero", "row_stats", [0] * 8))                                     # counter dead
     out.append(not none("st_ticks", "row_stats", stv[:6] + [0x403, 0x78]))                     # ticks off by 1024
     # row_take_short (none_rows TAKESHORT; list pre_len 0x400f, post_len 0x4011, reload 249): cut record = need 16423
-    # (recorder.py:93 need) + 1000 waiting elements (< one ramp period 2^19 / 250 = 2098, replay.py RAMP) + 8000
-    # written after the trigger: take_len 25423 (recorder.py:301 live.length = count), take_short = post 16408 - 8000
-    # = 8408 (recorder.py:463-464 end_idx - last_idx); complete record: take_len 32768 (recorder.py:107 count =
-    # capacity, wrapped), take_short 0 (recorder.py:302); the take's own take_len read = R 0x5A (replay.py 'P')
+    # (recorder.py@8603e0673:93 need) + 1000 waiting elements (< one ramp period 2^19 / 250 = 2098, replay.py RAMP) + 8000
+    # written after the trigger: take_len 25423 (recorder.py@8603e0673:301 live.length = count), take_short = post 16408 - 8000
+    # = 8408 (recorder.py@8603e0673:463-464 end_idx - last_idx); complete record: take_len 32768 (recorder.py@8603e0673:107 count =
+    # capacity, wrapped), take_short 0 (recorder.py@8603e0673:302); the take's own take_len read = R 0x5A (replay.py 'P')
     tks = [25423, 8408, 32768, 0]
     out.append(none("ts", "row_take_short", tks, take_lens=[25423, 32768]))
     out.append(not none("ts_zero", "row_take_short", [25423, 0, 32768, 0], take_lens=[25423, 32768]))     # not cut

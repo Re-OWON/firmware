@@ -27,7 +27,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 ## 2. One shadow run
 One record per run, in run and hold alike (re-window rule of docs/35 'request'): the first read
 (the display take) writes CMD_TAKE, every later FIFO read writes its window and CMD_REWINDOW, the run's one CMD_RELEASE
-follows the last FIFO read. Reason `recorder.py:245-252`: the release and the mark of a run-mode take set host_rel of
+follows the last FIFO read. Reason (first-design `recorder.py`, deleted FR2-D7W; git history): the release and the mark of a run-mode take set host_rel of
 the record, and NEWER_THAN answers only a DONE record without it, so a second CMD_TAKE per run waited for a second
 record (NORMAL + one Force: the measure take ran into the READY deadline on the unit; every run mode read display and
 measure from two records). Host test `one_record_feeds_the_whole_run` (fpgamap tests.rs).
