@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Run every block's verify.sh (or the blocks named as arguments), one after the other, and print the VERDICT lines.
-# Exit 0 only when all pass. Run from the directory that holds fpga/ and toolchain/:
+# Exit 0 only when all pass. A passing verdict without synthesis (a line with the word synth=not-run: no synthesis tools
+# on this machine) is marked in the last line: `ALL PASS n/n synth=not-run`. Run from the directory that holds fpga/
+# and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/all.sh [BLOCK...]
 # Logs: fpga/build/verify_<block>.log
 [ $# -gt 0 ] || set -- frontend trigger recorder readout stats xy compose gen fectl facade chip
-mkdir -p fpga/build; failed=0
+mkdir -p fpga/build; failed=0; unsynth=
 for b in "$@"; do
   bash "fpga/verify/$b/verify.sh" > "fpga/build/verify_$b.log" 2>&1; rc=$?
   line=$(grep "^VERDICT $b " "fpga/build/verify_$b.log" | tail -1)
   echo "${line:-VERDICT $b FAIL no VERDICT line, see fpga/build/verify_$b.log}"
   case $rc:$line in "0:VERDICT $b PASS "*) ;; *) failed=$((failed + 1)) ;; esac
+  case $line in *synth=not-run*) unsynth=" synth=not-run" ;; esac
 done
-echo "ALL $([ $failed = 0 ] && echo PASS || echo FAIL) $(($# - failed))/$#"
+echo "ALL $([ $failed = 0 ] && echo PASS || echo FAIL) $(($# - failed))/$#$unsynth"
 [ $failed = 0 ]
