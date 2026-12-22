@@ -47,11 +47,12 @@ sim_dff.install(eg4)
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
 COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields", "addr")
 BUILD = 0xBEEF
+SEG_TIME = ("recorder", "seg_time")       # status field the facade holds from 3 clocks after a write of seg_sel
 SEED = 307
 RANDOM_WRITES = 600
 TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent", "no row carries",
                "unknown image kind")    # assertion texts of regmap_v3.check()
-FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
+FIFOS = {"record_fifo": "record_fifo", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
 _printed = {}
 
@@ -170,6 +171,8 @@ class Model:
                 self.words.setdefault(r.settings[0].key, []).append(r)
         self.events = 0
         self.status = {}                                       # (block, field) -> value driven into the facade
+        self.seg_time_held = 0                                 # what the seg_time rows show: the value taken when the last
+                                                               # write of seg_sel was 3 clocks old (facade._segment_time); 0 at power-up
         self.fifo_data, self.fifo_valid = {n: 0 for n in FIFOS}, 1
 
     def name_at(self, addr):
@@ -188,6 +191,8 @@ class Model:
         if row is None or row.name not in self.rows:
             return set(), []
         commands = {row.name} if row.kind == "S" else set()
+        if row.name == "seg_sel":                              # the bus gives every access >= WRITE_GAP_MIN clocks, no status
+            self.seg_time_held = self.status.get(SEG_TIME, 0)  # moves in the 3 clocks of the load: the value at the write
         if row.apply == "any" or (row.apply in ("rise", "fall") and
                                   (self.value[row.name], data & 1) == ((0, 1) if row.apply == "rise" else (1, 0))):
             commands.add("record_start")
@@ -224,7 +229,8 @@ class Model:
         if row.kind == "R":
             for s in row.sinks:
                 if s.field:
-                    word |= self.status[s.block, s.field] << s.lsb >> 16 * s.word & 0xFFFF
+                    value = self.seg_time_held if (s.block, s.field) == SEG_TIME else self.status[s.block, s.field]
+                    word |= value << s.lsb >> 16 * s.word & 0xFFFF
         return word, None
 
 
@@ -489,18 +495,18 @@ class Bench:
         """the valid of a FIFO drops inside a read (valid at the start of the read, gone before its end, e.g. a FIFO
         reset): the facade pops (its decision is taken at the start; the source removes nothing without valid) and the
         read counts as an underrun"""
-        x, ctx, port, what = self.dut.exmc, self.ctx, self.dut.fifo_ch1, "%s fifo read, valid drops during the read" % self.tag
+        x, ctx, port, what = self.dut.exmc, self.ctx, self.dut.record_fifo, "%s fifo read, valid drops during the read" % self.tag
         await self.drive_inputs(False, 1)
         await self.bus_write(V.ADDR["events"], 0xFFFF)
         self.model.events = 0
-        ctx.set(x.addr, V.ADDR["fifo_a"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
+        ctx.set(x.addr, V.ADDR["record_fifo"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
         await self.clocks(14)
         ctx.set(port.valid, 0)
         seen = self.record()
         await self.clocks(1, seen)
         ctx.set(x.noe, 1); ctx.set(x.ncs, 1)
         await self.clocks(4, seen)
-        chk(seen["pops"], ["fifo_a"], what, "the facade still pops")
+        chk(seen["pops"], ["record_fifo"], what, "the facade still pops")
         self.model.set_event("fifo_underrun")
         await self.read(V.ADDR["events"], what + " event word")
         await self.bus_write(V.ADDR["events"], 0xFFFF)
@@ -546,7 +552,7 @@ class Bench:
         by_read = name == "fifo_underrun"                      # its event is the end of a read of an empty FIFO:
         lead = 24                                              # release the read strobe 3 clocks (synchroniser, strobe filter) before
         if by_read:
-            ctx.set(x.addr, V.ADDR["fifo_a"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
+            ctx.set(x.addr, V.ADDR["record_fifo"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
         for clock in range(-lead, 24):
             if clock == -8:                                    # the read has taken its address: the bus is free
                 ctx.set(x.addr, V.ADDR["events"]); ctx.set(x.d_in, bits); ctx.set(x.ncs, 0)

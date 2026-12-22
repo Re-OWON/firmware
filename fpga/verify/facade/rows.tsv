@@ -11,28 +11,26 @@ map_rev	R	16	0	-	facade.:0:0:0	rev:768	0x04
 image_kind	R	16	0	-	facade.:0:0:0	product:1 debug:2 unit:3	0x05
 build	R	16	0	-	facade.:0:0:0	-	0x06
 status	R	16	0	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:1 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-	0x0e
-events	E	16	0	-	recorder.record_done:0:0:1 compose.span_swap:0:2:1 facade.fifo_underrun:0:3:1 compose.stream_overrun:0:4:1	-	0x0f
+events	E	16	0	-	recorder.record_done:0:0:1 readout.record_ready:0:1:1 compose.span_swap:0:2:1 facade.fifo_underrun:0:3:1 compose.stream_overrun:0:4:1	-	0x0f
 fpga_ready	R	16	0	-	pads.:0:0:0	-	0x49
 pll_lock_lost	R	16	0	-	pads.:0:0:0	-	0x4a
 backlight	W	16	0	-	fectl.backlight:0:0:16	-	0xad
 image_id	R	16	0	-	pads.:0:0:0	-	0xbe
 sleep	W	2	0	-	top.sleep:0:0:2	sleep_adc:0:1 sleep_dac:1:1	0xb9
 cmd_arm	S	16	0	any	recorder.:0:0:0 readout.:0:0:0	-	0x10
-run	W	1	0	rise	recorder.run:0:0:1 readout.run:0:0:1	-	0x12
-scan	W	1	0	row	recorder.scan:0:0:1 readout.scan:0:0:1 xy.scan:0:0:1	-	0x13
+run	W	1	0	rise	recorder.run:0:0:1	-	0x12
+roll	W	1	0	row	recorder.roll:0:0:1 readout.roll:0:0:1 xy.roll:0:0:1	-	0x13
 stop_req	W	1	0	fall	recorder.stop_req:0:0:1	-	0x14
-cmd_run_hold	S	16	0	-	recorder.:0:0:0 readout.:0:0:0	-	0x15
-pre_len_lo	W	16	0	row	recorder.pre_len:0:0:32	-	0x16
-pre_len_hi	W	16	0	row	recorder.pre_len:1:0:32	-	0x17
-post_len_lo	W	16	0	row	recorder.post_len:0:0:32	-	0x18
-post_len_hi	W	16	0	row	recorder.post_len:1:0:32	-	0x19
-depth	W	16	0	row	recorder.depth:0:0:16 readout.depth:0:0:16	-	0x1a
-seg_log2	W	3	0	row	recorder.seg_log2:0:0:3	-	0x1b
+cmd_run_hold	S	16	0	-	readout.:0:0:0	-	0x15
+pre	W	15	0	row	recorder.pre:0:0:15	-	0x16
+post	W	15	0	row	recorder.post:0:0:15	-	0x18
+sequence	W	1	0	row	recorder.sequence:0:0:1	-	0x1a
+ring_log2	W	3	0	row	recorder.n:0:0:3	-	0x1b
 seg_count	R	5	0	-	recorder.seg_count:0:0:5	-	0x1c
 sample_reload_lo	W	16	0	row	frontend.sample_div:0:0:32	-	0x20
 sample_reload_hi	W	16	0	row	frontend.sample_div:1:0:32	-	0x21
-interleave	W	1	0	row	recorder.interleave:0:0:1 frontend.interleave:0:0:1	-	0x22
-peak	W	8	0	row	recorder.peak:0:0:8 frontend.peak:0:0:8	peak:0:1 hires_log2:1:4 acq_lp:5:3	0x23
+interleave	W	1	0	row	frontend.interleave:0:0:1	-	0x22
+peak	W	8	0	row	frontend.peak:0:0:8	peak:0:1 hires_log2:1:4 acq_lp:5:3	0x23
 adc_ofs_a	W	8	1	-	frontend.adc_ofs_a:0:0:8	-	0x24
 adc_ofs_b	W	8	1	-	frontend.adc_ofs_b:0:0:8	-	0x25
 over_thr_a	W	10	1	-	frontend.over_thr_a:0:0:10	-	0x26
@@ -77,27 +75,27 @@ offset_ch1	W	16	0	-	fectl.offset_ch1:0:0:16	-	0xa3
 offset_ch2	W	16	0	-	fectl.offset_ch2:0:0:16	-	0xa4
 dmm_aux	W	2	0	-	fectl.dmm_aux:0:0:2	power:0:1 pattern:1:1	0xa5
 buzzer	W	1	0	-	fectl.buzzer:0:0:1	-	0xa6
-win_start	W	16	0	-	readout.win_start:0:0:16	-	0x50
-zip	W	16	0	-	readout.zip:0:0:16	-	0x51
-win_len	W	16	0	-	readout.win_len:0:0:16	-	0x52
-seg_sel	W	4	0	-	readout.seg_sel:0:0:4	-	0x53
-seg_time_lo	R	16	0	-	readout.seg_time:0:0:40	-	0x54
-seg_time_mid	R	16	0	-	readout.seg_time:1:0:40	-	0x55
-seg_time_hi	R	8	0	-	readout.seg_time:2:0:40	-	0x56
+win_offset	W	16	0	-	readout.win_offset:0:0:16	-	0x50
+zip_m1	W	16	0	-	readout.zip_m1:0:0:16	-	0x51
+win_words	W	16	0	-	readout.win_words:0:0:16	-	0x52
+seg_sel	W	4	0	-	recorder.seg_sel:0:0:4	-	0x53
+seg_time_lo	R	16	0	-	recorder.seg_time:0:0:40	-	0x54
+seg_time_mid	R	16	0	-	recorder.seg_time:1:0:40	-	0x55
+seg_time_hi	R	8	0	-	recorder.seg_time:2:0:40	-	0x56
 cmd_take	S	16	0	-	readout.:0:0:0	-	0x58
 cmd_release	S	16	0	-	readout.:0:0:0	-	0x59
 take_len	R	16	0	-	readout.take_len:0:0:16	-	0x5a
 cmd_rewindow	S	16	0	-	readout.:0:0:0	-	0x5b
-take_short	R	16	0	-	readout.take_short:0:0:16	-	0x5c
-fifo_a	Q	16	0	-	-	-	0x5e
-fifo_b	Q	16	0	-	-	-	0x5f
+take_start	R	16	0	-	readout.take_start:0:0:15	-	0x5c
+take_ref	R	16	0	-	readout.take_ref:0:0:15 readout.take_triggered:0:15:1	-	0x5d
+record_fifo	Q	16	0	-	-	-	0x5e
 xy_on	W	1	0	-	xy.xy_on:0:0:1	-	0xd0
-xy_off_ch1	W	16	0	-	xy.xy_off_ch1:0:0:16	-	0xd1
+xy_off_ch1	W	16	1	-	xy.xy_off_ch1:0:0:16	-	0xd1
 xy_scale_ch1	W	16	0	-	xy.xy_scale_ch1:0:0:16	-	0xd2
-xy_pos_ch1	W	16	0	-	xy.xy_pos_ch1:0:0:16	-	0xd3
-xy_off_ch2	W	16	0	-	xy.xy_off_ch2:0:0:16	-	0xd4
+xy_pos_ch1	W	16	1	-	xy.xy_pos_ch1:0:0:16	-	0xd3
+xy_off_ch2	W	16	1	-	xy.xy_off_ch2:0:0:16	-	0xd4
 xy_scale_ch2	W	16	0	-	xy.xy_scale_ch2:0:0:16	-	0xd5
-xy_pos_ch2	W	16	0	-	xy.xy_pos_ch2:0:0:16	-	0xd6
+xy_pos_ch2	W	16	1	-	xy.xy_pos_ch2:0:0:16	-	0xd6
 span_ptr	P	12	0	-	compose.:0:0:0	-	0x68
 span_data	T	16	0	-	compose.:0:0:0	-	0x69
 cmd_span_swap	S	16	0	-	compose.:0:0:0	-	0x6a
@@ -136,11 +134,10 @@ gen_offset	W	14	1	-	gen.gen_offset:0:0:14	-	0x8f
 cmd_gen_apply	S	16	0	-	gen.:0:0:0	-	0xa8
 cmd_gen_burst	S	16	0	-	gen.:0:0:0	-	0xa9
 shot_strobe	S	16	0	-	compose.:0:0:0	-	0x60
-shot_addr_lo	W	16	0	-	compose.shot_start:0:0:32	-	0x61
-shot_addr_hi	W	16	0	-	compose.shot_start:1:0:32	-	0x62
+shot_addr_lo	W	16	0	-	compose.shot_start:0:0:17	-	0x61
+shot_addr_hi	W	1	0	-	compose.shot_start:1:0:17	-	0x62
 shot_fifo	Q	16	0	-	-	-	0x63
 shot_ready	R	16	0	-	compose.shot_ready:0:0:1	-	0x64
-shot_enable	W	16	0	-	compose.shot_enable:0:0:16	-	0x65
 cap_phase	W	9	0	-	top.cap_phase:0:0:9	-	0xb0
 cmd_cap_phase	S	16	0	-	top.:0:0:0	-	0xb1
 cmd_stats_snap	S	16	0	-	stats.:0:0:0	-	0xf0
