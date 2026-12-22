@@ -984,7 +984,7 @@ def directed_check(vecs):
 # model gives anything else, and the testbench compares the RTL with the same events. A mismatch prints
 # "BAD group <number>" besides the "BAD ref type" line.
 G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
-    G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG = range(1, 17)
+    G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE = range(1, 18)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
@@ -1074,6 +1074,11 @@ def literal_rows():
             literal(out, G_LONG_T, "slope T %d cond %d" % (T, cond), runs((I, 4), (M, 5), (A, 10)), [(9, 0)] if cond else [],
                     type=4, cond=cond, time=T)
         literal(out, G_LONG_T, "timeout T %d" % T, runs((I, 4), (A, 6), (I, 30)), [], type=2, time=T)
+    # a fired timeout stays due for the beats that are already on the way to the event; the arm that rises again two clocks
+    # after the event must not take one of them
+    for T in (10, 11):
+        literal(out, G_TIMEOUT_ONCE, "timeout T %d, armed again two clocks after the event" % T, runs((I, 4), (A, 6), (I, 40)),
+                [(10 + T + 1, 0)], type=2, time=T)
     # holdoff: an edge in every clock (slot 1): the next event comes H + 1 beats later (at least 2: arm must go low once)
     for H, gap in ((0, 2), (1, 2), (2, 3), (3, 4), (17, 18), (300, 301), (5000, 5001)):
         literal(out, G_HOLDOFF, "holdoff %d" % H, runs(((I, I), 8), ((I, A), 3 * gap + 1), ((I, I), 1)),
