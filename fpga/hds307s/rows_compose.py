@@ -8,7 +8,7 @@ LAYERS = [
         sinks=(stream("compose"),),
         doc=("{lane [11:9], column [8:0]}, columns 0..299: lanes 0..2 = live traces (back buffer), lanes 4..7 = REF "
              "slots 0..3 (one buffer, no swap); each data word then column + 1, column 299 -> column 0 of the next lane "
-             "(0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299 or lane 3 sets event [4]. Lane 2 is empty at "
+             "(0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299, lane 3 or any of the bits [15:12] sets event [4]. Lane 2 is empty at "
              "power-up and drawn under CH2 and over REF in the colour of palette_10 (0xCA)")),
     Row(0x69, "span_data", "T",
         sinks=(stream("compose"),),

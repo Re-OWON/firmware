@@ -176,9 +176,7 @@ class Compose(wiring.Component):
         ovl_word = Signal(16)
         ovl_nibble = Signal(2)
         ovl_busy = Signal()
-        ovl_ptr_new = Signal()                                   # the clock after an overlay_ptr word
         m.d.comb += [ovl_w.en.eq(ovl_busy), ovl_w.addr.eq(ovl_addr), ovl_w.data.eq(ovl_word.word_select(ovl_nibble, 4))]
-        m.d.sync += ovl_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]))
         with m.If(ovl_busy):
             m.d.sync += [ovl_addr.eq(Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)), ovl_nibble.eq(ovl_nibble + 1)]
             with m.If(ovl_nibble == 3):
@@ -197,12 +195,10 @@ class Compose(wiring.Component):
         span_lane = Signal(3)
         span_col = Signal(9)
         span_col_last = Signal()                                 # registered: compare and lane mux do not fit one clock
-        span_ptr_new = Signal()                                  # the clock after a span_ptr word
         span_word = stream_word(ws, regmap_v3.ADDR["span_data"])
-        m.d.sync += [span_col_last.eq(span_col == PLOT_COLS - 1), span_ptr_new.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"]))]
+        m.d.sync += span_col_last.eq(span_col == PLOT_COLS - 1)
         is_ref = span_lane[2]
         next_lane = Cat(Mux(~is_ref & span_lane[1], 0, span_lane[:2] + 1)[:2], is_ref)
-        lane_absent = span_lane == LIVE_LANES
         with m.If(stream_word(ws, regmap_v3.ADDR["span_ptr"])):
             m.d.sync += [span_col.eq(ws.data[:9]), span_lane.eq(ws.data[9:12])]
         with m.Elif(span_word & span_col_last):
@@ -239,12 +235,14 @@ class Compose(wiring.Component):
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
         # stream overrun (docs/46 §3 event [4]): a pointer word beyond its stream; wraps by data words never set it. The
-        # range compares are registered one clock after the pointer register, their OR one clock later.
+        # compares look at the whole 16-bit pointer word (bits the pointer register does not keep count too), registered at
+        # the word, their OR one clock later.
         ovl_beyond = Signal()
         span_beyond = Signal()
         m.d.sync += [
-            ovl_beyond.eq(ovl_ptr_new & (ovl_addr > PIXELS - 1)),
-            span_beyond.eq(span_ptr_new & ((span_col > PLOT_COLS - 1) | lane_absent)),
+            ovl_beyond.eq(stream_word(ws, regmap_v3.ADDR["overlay_ptr"]) & (ws.data >= PIXELS // 4)),
+            span_beyond.eq(stream_word(ws, regmap_v3.ADDR["span_ptr"])
+                           & ((ws.data[:9] >= PLOT_COLS) | (ws.data[9:12] == LIVE_LANES) | (ws.data[12:] != 0))),
             self.status.stream_overrun.eq(ovl_beyond | span_beyond),
         ]
 
@@ -450,15 +448,16 @@ class Compose(wiring.Component):
                      accept.eq(strobe & idle & start_valid)]
         with m.If(accept):
             m.d.sync += [req.eq(~req), start.eq(self.settings.shot_start[:17])]
-        m.d.comb += [self.status.shot_ready.eq(idle & ~accept), self.shot.valid.eq(idle & ~accept)]
+        m.d.comb += self.status.shot_ready.eq(idle & ~accept)
 
         # core: read-back, the element at rd_ptr prefetched, `pop` moves on (docs/31 §7 FifoRead; the facade registers data)
-        rd_ptr = Signal(11)
+        rd_ptr = Signal(11, init=SHOT_WORDS)                     # SHOT_WORDS = no capture, or every word read: nothing valid
         rd_bank = Signal()                                       # bank of the words on the RAM outputs
         rd_index = Signal(5)
+        m.d.comb += self.shot.valid.eq(self.status.shot_ready & (rd_ptr != SHOT_WORDS))
         with m.If(accept):
             m.d.sync += rd_ptr.eq(0)
-        with m.Elif(self.shot.pop):
+        with m.Elif(self.shot.pop & self.shot.valid):
             m.d.sync += rd_ptr.eq(rd_ptr + 1)
         reads = [read_port(mem, f"shot{k}_read") for k, mem in enumerate(banks)]
         m.d.comb += [rp.addr.eq(rd_ptr[:10]) for rp in reads]

@@ -6,7 +6,8 @@
 // per swap at a frame start; (c) a second 0x6A while pending changes nothing (one swap, the same picture); (d) the next
 // pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
 // column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
-// for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 3, not for 19199 / 299 nor a full overlay upload.
+// for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 3 and for pointer bits above the registers (overlay bit 15, span bits 12 / 15), not for 19199 / 299 nor a full overlay upload;
+// shot_valid is 0 before the first capture and after the last word of a read-back.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
 // open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works;
@@ -175,13 +176,15 @@ module tb_compose;
 
   // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
   // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
-  task shot_beyond(input integer start);
+  // exp_valid: shot_valid in the idle state: 0 before the first capture (nothing to read), 1 inside a read-back
+  task shot_beyond(input integer start, input exp_valid);
     begin
       `F_SHOT_START = start;
       repeat (10) @(posedge clk);
       cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
       repeat (100) @(posedge clk); #1;
-      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, shot_ready not set", start); end
+      if (shot_ready && shot_valid === exp_valid) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, shot_ready %b shot_valid %b (exp %b)", start, shot_ready, shot_valid, exp_valid); end
       `F_SHOT_START = SHOT_START;
       repeat (10) @(posedge clk);
     end
@@ -295,7 +298,7 @@ module tb_compose;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
     // screenshot: shot_enable = 1, shot_addr_lo = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
-    `F_SHOT_ENABLE = 1; shot_beyond(76800);
+    `F_SHOT_ENABLE = 1; shot_beyond(76800, 0);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD shot_ready right after shot_strobe"); end
     // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
@@ -316,7 +319,11 @@ module tb_compose;
       if (shot_data === exp && shot_valid) ok = ok + 1;
       else begin bad = bad + 1; if (bad < 40) $display("BAD shot %0d got %h exp %h", k, shot_data, exp); end
       @(posedge clk) pop <= 1; @(posedge clk) pop <= 0;
-      if (k == 960) shot_beyond(131072 + SHOT_START);   // bit 17: not taken as SHOT_START
+      if (k == 1919) begin
+        repeat (16) @(posedge clk);
+        if (shot_ready && !shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid after the last word: ready %b valid %b", shot_ready, shot_valid); end
+      end
+      if (k == 960) shot_beyond(131072 + SHOT_START, 1);   // bit 17: not taken as SHOT_START
     end
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
@@ -356,6 +363,8 @@ module tb_compose;
     over_row(`WS_SPAN_PTR, 299, 0); over_row(`WS_SPAN_PTR, 300, 1); over_row(`WS_SPAN_PTR, 512 + 299, 0);
     over_row(`WS_SPAN_PTR, 512 + 300, 1);
     over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 1);   // lane 2 ok, lane 3 beyond
+    // bits above the pointer register count: overlay word address bit 15, span pointer bits 12 and 15
+    over_row(`WS_OVERLAY_PTR, 32768, 1); over_row(`WS_SPAN_PTR, 4096, 1); over_row(`WS_SPAN_PTR, 32768, 1);
     // (g) hand-over of the settings: clear of the start that the frame toggle gives
     @(frame); #10000; second_start(0); second_start(1);
     $display("RESULT ok=%0d bad=%0d", ok, bad);

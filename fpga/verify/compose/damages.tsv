@@ -21,7 +21,7 @@ compose.py	, 0, span_lane[:2] + 1)[:2], is_ref)	, 0, span_lane[:2] + ~is_ref)[:2
 # reference lane 4 does not advance to lane 5
 compose.py	Mux(~is_ref & span_lane[1]	Mux(is_ref	main	lcd col
 # reference lanes: column above 299 not reported
-compose.py	(span_col > PLOT_COLS - 1) | lane_absent	~is_ref & (span_col > PLOT_COLS - 1) | lane_absent	main	stream_overrun
+compose.py	(ws.data[:9] >= PLOT_COLS)	((ws.data[:9] >= PLOT_COLS) & ~ws.data[11])	main	stream_overrun
 # span column 299 does not advance the lane
 compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col == PLOT_COLS)	main	lcd col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
@@ -50,3 +50,11 @@ compose.py	~within(self.line, (1, V_SYNC_END - 1))	~within(self.line, (2, V_SYNC
 cdc.py	again.eq(sending)	again.eq(0)	main	hand-over: a start during a pass
 # settings hand-over: the end of a pass drops a start in the same clock
 cdc.py	sending.eq(start | again)	sending.eq(again)	main	hand-over: a start in the clock of the last word
+# screenshot data reported valid before the first capture
+compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main	shot start 76800
+# screenshot data still valid after the last word
+compose.py	(rd_ptr != SHOT_WORDS)	(rd_ptr != SHOT_WORDS + 1)	main	shot_valid after the last word
+# overlay pointer bit 15 dropped from the overrun compare
+compose.py	(ws.data >= PIXELS // 4)	(ws.data[:15] >= PIXELS // 4)	main	stream_overrun
+# span pointer bits above the lane not reported as overrun
+compose.py	| (ws.data[12:] != 0))	)	main	stream_overrun

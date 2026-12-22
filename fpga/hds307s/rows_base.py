@@ -10,7 +10,7 @@ ROWS = [
     Row(0x03, "overlay_ptr", "P", 15,
         base=True, sinks=(stream("compose"),),
         doc=("word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen "
-             "alone; values > 19199 are outside the contract")),
+             "alone; a value > 19199 (bit 15 included) sets event [4]")),
     Row(0x04, "map_rev", "R",
         base=True, sinks=(own_read("facade"),),
         doc=("0x%04X = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section "

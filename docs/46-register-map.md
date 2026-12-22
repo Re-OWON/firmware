@@ -60,7 +60,7 @@ are in the debug and unit images only, never in the product image.
 | addr | name | kind | note |
 |---|---|---|---|
 | 0x01 | overlay_data | T | next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0) |
-| 0x03 | overlay_ptr | P | word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen alone; values > 19199 are outside the contract |
+| 0x03 | overlay_ptr | P | word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen alone; a value > 19199 (bit 15 included) sets event [4] |
 | 0x04 | map_rev | R | 0x0300 = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section Revision history |
 | 0x05 | image_kind | R | which image is loaded, one value per kind (§3); the firmware refuses an image with any other value |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
@@ -170,7 +170,7 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0x5C | take_short | R | elements between the last written element and the nominal end (trigger + post) of the taken record: a deep record cut by a stop request with its trigger got, else 0 (0 for every complete record); saturated at 0xFFFF; valid as take_len. The window is placed from the nominal end (start + take_len + take_short), so the trigger stays at `Acq::trig_sample`; the MCU masks the window points after the written part (take_short) and before it (take_len, `mcu/fpgamap/src/window.rs` cut_mask) |
 | 0x5E/0x5F | fifo_a, fifo_b | Q | read stream per lane, read k returns element k; an underrun sets event [3] |
 | 0x60-0x65 | shot_strobe, shot_addr_lo, shot_addr_hi, shot_fifo, shot_ready, shot_enable | S, W, W, Q, R, W | screenshot read-back, debug only: strobe, pixel address lo/hi, FIFO, ready, enable |
-| 0x68 | span_ptr | P | {lane [11:9], column [8:0]}, columns 0..299: lanes 0..2 = live traces (back buffer), lanes 4..7 = REF slots 0..3 (one buffer, no swap); each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299 or lane 3 sets event [4]. Lane 2 is empty at power-up and drawn under CH2 and over REF in the colour of palette_10 (0xCA) |
+| 0x68 | span_ptr | P | {lane [11:9], column [8:0]}, columns 0..299: lanes 0..2 = live traces (back buffer), lanes 4..7 = REF slots 0..3 (one buffer, no swap); each data word then column + 1, column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4); a column > 299, lane 3 or any of the bits [15:12] sets event [4]. Lane 2 is empty at power-up and drawn under CH2 and over REF in the colour of palette_10 (0xCA) |
 | 0x69 | span_data | T | {top, bottom} bytes. Lanes 0..2: signed, empty = (top -128, bottom 127) (`mcu/fpgamap/src/spans.rs`); the back buffer holds the frame before last: write all 300 columns of all three lanes per frame; words written while status [6] = 1 land in the buffer waiting to be shown. Lanes 4..7: y + 128, empty = (top 0, bottom 255) (`mcu/fpgamap/src/refwave.rs`); a word shows at once, clear the slot's ref_show bit first |
 | 0x6A | cmd_span_swap | S | back buffer of the live lanes 0..2 shown from the next frame start, one swap for all three (status [6] until then); event [2]; ignored while status [6] = 1 |
 | 0x73, 0x7D | ref_show, progress | W | REF slots shown (bit n = slot n), progress bar |
