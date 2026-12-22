@@ -243,7 +243,7 @@ ROWS = [
         fields=(("sleep_adc", 0, 1), ("sleep_dac", 1, 1)),
         doc=("sleep: bit 0 holds the ADC clock pads (adc_clk0 / adc_clk1) low, bit 1 the DAC clock pad low; a write of "
              "0 restores both. A settings register like the others (taken by the pad layer pads.py): the core clock never "
-             "stops, so the write that wakes is always taken; bit 2 (core clock stop) is not built (no global-buffer CE "
+             "stops, so the write that wakes is taken like any other write (none is while a PLL is unlocked); bit 2 (core clock stop) is not built (no global-buffer CE "
              "timing / sim model in the toolchain); write-only, reads 0")),
     # recorder
     Row(0x10, "cmd_arm", "S", 16,
