@@ -2,7 +2,7 @@
 //! expected columns are worked out from docs/47 section 7.3: a FIFO word holds one sample of each channel, in SINGLE two
 //! samples of the one channel, with zip the (max, min) pair of a group; the window counts from the trigger sample.
 use fpga_model::{Fmt, Record, RegFile, Request, Take};
-use fpgamap::acq::{Acq, AcqMode, Depth, Sweep, TIMEBASES};
+use fpgamap::acq::{Acq, AcqMode, Depth, Sweep, ROLL_FROM_TB, TIMEBASES};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, addr, Bus};
 use fpgamap::chan_math::{Lane, Math, Op};
@@ -35,8 +35,14 @@ fn draw(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2]) -> (Lane
     draw_aligned(acq, roll, take, win, on, &mut Align::default())
 }
 
-/// Take, READY, the written part (placed again from the end without a trigger), one read of the lanes `on`.
+/// `draw_style` in the style Vectors.
 fn draw_aligned(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], align: &mut Align) -> (Lanes, RegFile<Take>) {
+    draw_style(acq, roll, take, win, on, true, align)
+}
+
+/// Take, READY, the written part (placed again from the end without a trigger), one read of the lanes `on` in the style
+/// Vectors or Join (vectors off).
+fn draw_style(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], vectors: bool, align: &mut Align) -> (Lanes, RegFile<Take>) {
     let mut b = RegFile::with(take);
     b.set(regs::ROLL, roll as u16);
     let readout = ReadOut::new();
@@ -52,7 +58,7 @@ fn draw_aligned(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], 
         })
         .expect("a placed window");
     let mut out = [[OLD; SPAN_COLS]; 2];
-    display_lanes(&mut b, at.single, on, &mut out, [ChanY::default(); 2], true, win, acq, part, window::take_pops(win), align, None);
+    display_lanes(&mut b, at.single, on, &mut out, [ChanY::default(); 2], vectors, win, acq, part, window::take_pops(win), align, None);
     (out, b)
 }
 
@@ -64,6 +70,20 @@ fn joined(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
         (Some(p), None) => Span { top: p, bottom: p },
         _ => EMPTY,
     })
+}
+
+/// The same window in the style Join: column k is joined to the first point of the next column, not to the one before.
+fn joined_to_next(point: impl Fn(usize) -> Option<i8>) -> [Span; SPAN_COLS] {
+    std::array::from_fn(|k| match (point(k), Some(k + 1).filter(|&n| n < SPAN_COLS).and_then(&point)) {
+        (Some(p), Some(q)) => Span { top: p.max(q), bottom: p.min(q) },
+        (Some(p), None) => Span { top: p, bottom: p },
+        _ => EMPTY,
+    })
+}
+
+/// The column of one ZIP group.
+fn extremes(group: &[i8]) -> Span {
+    Span { top: *group.iter().max().unwrap(), bottom: *group.iter().min().unwrap() }
 }
 
 fn check(what: &str, got: &[Span; SPAN_COLS], want: &[Span; SPAN_COLS]) {
@@ -203,6 +223,96 @@ fn filling_roll_record_grows_from_the_right() {
         }
         assert_eq!(b.kind, Request::Live);
         assert_eq!((b.window.offset, b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (-300, 1, 0));
+    }
+}
+
+/// The ZIP window of a running roll record (`Window::roll`: the last 300 groups) in every format, the record filled with
+/// one group, half of the window and one element more, the whole window, the whole record. A column shows the extremes of
+/// its group, or nothing when a sample of the group lies before the record.
+#[test]
+fn filling_roll_record_in_a_zip_window() {
+    for (depth, on, mode, format) in [
+        (Depth::K4, [true, true], AcqMode::Sample, Fmt::Dual), (Depth::K32, [true, true], AcqMode::Sample, Fmt::Dual),
+        (Depth::K64, [true, false], AcqMode::Sample, Fmt::Single), (Depth::K4, [true, true], AcqMode::Peak, Fmt::Peak),
+        (Depth::K32, [true, true], AcqMode::Peak, Fmt::Peak),
+    ] {
+        let a = Acq { tb: ROLL_FROM_TB, depth, ch_on: on, mode, split: 0, seg_choice: 0, lp: 0 };
+        assert!(a.roll(Sweep::Auto, false));
+        let win = Window::roll(&a);
+        let Mode::Zip(zip) = win.mode else { panic!("{win:?}") };
+        let (zip, n) = (zip as usize, a.depth.samples() as usize);
+        assert_eq!(win.win_len, 600);
+        // samples of one element
+        let dom = if format == Fmt::Dual { 1 } else { 2 };
+        for filled in [zip.next_multiple_of(dom), 150 * zip + dom, 300 * zip, n] {
+            let ch = [wave(filled, 3), wave(filled, 7)];
+            let samples: [&[i8]; 2] = [&ch[0], if format == Fmt::Single { &[] } else { &ch[1] }];
+            let mut take = Take::running();
+            take.live = Some(Record::new(format, a.regs().ring_log2(), 40, samples, None));
+            let (out, b) = draw(&a, true, take, &win, on);
+            for l in 0..2 {
+                // the window and the record end together: group k begins 300 zip - k zip samples before the end
+                let want: [Span; SPAN_COLS] = std::array::from_fn(|k| match filled.checked_sub((300 - k) * zip) {
+                    _ if !on[l] => OLD,
+                    Some(first) => extremes(&ch[l][first..][..zip]),
+                    None => EMPTY,
+                });
+                check(&format!("{format:?} {depth:?}, {filled} samples, lane {l}"), &out[l], &want);
+            }
+            assert_eq!(b.reads_of(addr::RECORD_FIFO), if format == Fmt::Single { 300 } else { 600 });
+        }
+    }
+}
+
+/// Stopped 40 elements after the trigger: the record holds its trigger, the window reaches past its end, where the ring
+/// holds nothing of it. Those columns stay empty; a ZIP group with one sample past the end is not drawn at all. Every
+/// format, both styles, windows from an even and an odd sample. A SINGLE trigger is one of two samples and the FPGA does not
+/// tell which, so its last sample is never drawn.
+#[test]
+fn record_stopped_shortly_after_its_trigger() {
+    const POST: usize = 40;
+    let peak = (0..TIMEBASES as u8)
+        .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 })
+        .find(|a| a.deep() && a.peak_active())
+        .expect("a deep PEAK record");
+    for (a, format, lane) in [
+        (deep(Depth::K32, [true, true]), Fmt::Dual, 0), (peak, Fmt::Peak, 0),
+        (deep(Depth::K64, [true, false]), Fmt::Single, 0), (deep(Depth::K64, [true, false]), Fmt::Single, 1),
+    ] {
+        let (dom, single) = (if format == Fmt::Dual { 1 } else { 2 }, format == Fmt::Single);
+        // the first half of a K32 PEAK record is 8192 elements
+        let pre = a.trig_sample() as usize / dom;
+        let ch = [wave((pre + 1 + POST) * dom, 3), wave((pre + 1 + POST) * dom, 7)];
+        let samples: [&[i8]; 2] = [&ch[0], if single { &[] } else { &ch[1] }];
+        let record = Record::new(format, 0, 30000 % Record::capacity(format, 0), samples, Some((pre, lane)));
+        let trigger = pre * dom + lane as usize;
+        // samples from the trigger sample on that are certain
+        let after = (1 + POST) * dom - single as usize;
+        for vectors in [true, false] {
+            for before in [200, 201] {
+                let what = |l| format!("{format:?} lane bit {lane}, vectors {vectors}, from -{before}: lane {l}");
+                let drawn = |win: &Window| {
+                    draw_style(&a, false, Take::held(vec![record.clone()], HELD), win, a.ch_on, vectors, &mut Align::default())
+                };
+                let shown = |l: usize| a.ch_on[l];
+                // PASS: column k = point k
+                let (out, b) = drawn(&pass(a.trig_sample() - before as i32));
+                for l in (0..2).filter(|&l| shown(l)) {
+                    let point = |k: usize| (k < before + after).then(|| ch[l][trigger - before + k]);
+                    check(&what(l), &out[l], &if vectors { joined(point) } else { joined_to_next(point) });
+                }
+                assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (1, 0));
+                // ZIP 3: column k = the samples 3 k .. 3 k + 3, the same in both styles
+                let (out, _) = drawn(&Window { mode: Mode::Zip(3), win_start: a.trig_sample() - before as i32, win_len: 600 });
+                for l in (0..2).filter(|&l| shown(l)) {
+                    let want = std::array::from_fn(|k| match 3 * k + 3 <= before + after {
+                        true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
+                        false => EMPTY,
+                    });
+                    check(&what(l), &out[l], &want);
+                }
+            }
+        }
     }
 }
 
