@@ -8,9 +8,9 @@ map generations existed during development; they are described in
 **Frozen (P1, S3 exit 2026-12-14, S3-IMPL-g D47):** interface v3 `map_rev` 10 as flashed in the product image d8prod
 (build 1a7c, caps 0x68F0). A change after this point is a new `map_rev` with its own Fable review (map_rev 11: NEXT-IMAGE D2, third span lane, caps 0x68F1).
 
-- **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, caps / status /
+- **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
   event bits, COMMIT groups, APPLY rows). The tables of §1-§4 are generated from it (row notes = its `DOC_*` data,
-  caps words = `IMAGE_CAPS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
+  image kinds = `IMAGE_KINDS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
   `fpga/hds307s/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
@@ -53,10 +53,10 @@ writing 1 clears that bit).
 ## 1. Base ABI
 
 Answered by every v3 image (product, test and reduced images alike) and frozen: a later map revision keeps these rows.
-Every other row follows one rule (`regmap_v3` CAPS, X9-TESTFLAG, RULES Q-D6 / P10): a row with a caps name
-(`regmap_v3.ROW_CAPS` / `TEST_ROWS`) exists only in an image whose caps word (0x05) has that bit; an absent row reads 0
-and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
-are therefore in the test and unit images only, never in the product image.
+Every image with this image ID and `map_rev` has every row of the tables below and every product function. Only the unit
+test rows (`regmap_v3.TEST_ROWS`) depend on the image: each names the image kinds that have it (`images=`, §3). In an image
+of another kind it reads 0 and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
+are in the debug and unit images only, never in the product image.
 <!-- regmap_v3 table base (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | note |
 |---|---|---|---|
@@ -72,7 +72,7 @@ are therefore in the test and unit images only, never in the product image.
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |
 <!-- regmap_v3 table base end -->
-0xB9 is the sleep row (caps bit 1, a settings row the pad layer takes); the screenshot read-back 0x60-0x65 is a debug row (§2, caps bit 11), not base ABI. 0x49, 0x4A and
+0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x65 is for diagnosis (§2), in every image, not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (Q-D6; chip tb product rows).
 
 ## 2. Windows
@@ -100,15 +100,10 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 Free inside their windows: 0x4C-0x4F, 0x66, 0x67, 0xA7-0xAC, 0xAE, 0xAF, 0xB2-0xB8, 0xBA-0xBD, 0xBF, 0xCE, 0xCF, 0xD7,
 0xEA-0xEF, 0xF1, 0xFA-0xFF.
 
-## 3. caps (0x05), status (0x0E), events (0x0F)
+## 3. image_kind (0x05), status (0x0E), events (0x0F)
 
-**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: sleep row 0xB9, pads.py), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x4B / 0x41-0x43 / 0x45-0x47, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
-(S4-5: generator burst gate and keep phase, rows 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi;
-docs/42 §3), [7] segments (S4-6: rows 0x1B / 0x1C / 0x53-0x56), [8] unit test TDC rows 0x90, 0xD8-0xDF, [9] pull probe rows
-0xE0-0xE9, [10] free, [11] screenshot buffer 0x60-0x65, [12] unit test bank page 1 0x91-0x9F
-(clock counters, PLL locks, phase-step counts, BRAM probe; the core timebase counters behind it stay in every image,
-docs/44), [13] hires (S4-7: row 0x23 [4:1] hires_log2, docs/32 §2), [14] trig_serial (S4-8: serial pattern trigger rows
-0x40 / 0x44 / 0x48), [15] test flag (`regmap_v3.CAPS`). A row with a caps name exists only with its bit (§1).
+**image_kind:** one value per kind of image (`regmap_v3.IMAGE_KINDS`). It tells which unit test rows are there, nothing
+else: what a product function needs is told by `map_rev` alone. 0 is no kind (an absent row reads 0).
 <!-- regmap_v3 table images (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | image kind | value | build | rows beyond the always-present ones |
 |---|---|---|---|
@@ -116,15 +111,8 @@ docs/44), [13] hires (S4-7: row 0x23 [4:1] hires_log2, docs/32 §2), [14] trig_s
 | debug | 2 | `HDS_TEST_FLAG=1` | unit test page 1 0x91-0x9F |
 | unit | 3 | `HDS_REDUCED=1` | unit test rows 0x90-0x9F, TDC, pull probe (docs/44) |
 <!-- regmap_v3 table images end -->
-The caps word is read once per image load. A firmware that needs a row group whose caps bit is missing refuses cleanly:
-for generator modulation (rows 0x87, 0x8A-0x8C, bit [6]) the Mod row shows "Needs image" and SCPI answers -241
-(`fpgamap::image::has_row`); the rows read 0 and ignore writes, so an older image stays plain playback. A caps bit added
-with its rows does not change `map_rev`. Segmented memory (bit [7], `map_rev` 8) is the exception: its rows 0x1B, 0x1C and
-0x53-0x56 carry no caps name (an APPLY row is never caps-gated), so `map_rev` 8 is the compatibility gate, and the
-firmware supports exactly one `map_rev`. The caps words of the three images are in the table above (computed from
-`IMAGE_CAPS` and `TEST_FLAG_CAPS`); the test flag [15] is in the test-flag image only, the unit test image has none. The
-MCU reads the word once per image load and refuses the screenshot read-back paths without [11]
-(`fpgamap::image::has_row`). Every bit named above is set by at least one image; bit [10] is free.
+The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a value that is not in the
+table is refused like one with another `map_rev` (`fpgamap::image::Loaded::state`).
 
 **Known limits (NEXT-STAGE D5, 2026-12-14):** (a) the `map_rev` refusal (firmware boots on an image whose ID/`map_rev` differ
 from the one it supports and keeps the FPGA paths off) is proven host-only (`fpgamap` image tests); no non-v3 image is loaded
@@ -215,8 +203,8 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0xF6-0xF9 | events_lo_ch2, events_hi_ch2, ticks_lo_ch2, ticks_hi_ch2 | R | rows read the last snapshot, 0 before the first strobe |
 <!-- regmap_v3 table blocks end -->
 
-Generator rows of S4-5 (caps [6] gen_mod): 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi are
-caps-gated plain W rows (no COMMIT group, no APPLY, no strobe); power-up 0 = plain playback bit for bit. The MCU writes
+Generator modulation rows: 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi are
+plain W rows (no COMMIT group, no APPLY, no strobe); power-up 0 = plain playback bit for bit. The MCU writes
 count and period first and gen_mode last; the period is not a COMMIT group, so it is only valid together with the
 gen_mode write that follows. The 40-bit phase step 0x84-0x86 reaches the DAC domain atomically (docs/42 §2, docs/29 §3.2).
 With these the generator window 0x80-0x8F is fully used (no free address).
@@ -252,4 +240,4 @@ it.
 | 10 | serial pattern trigger: row 0x3F type 6, rows 0xAE ser_pattern, 0xAF ser_mask, 0xCE ser_cfg; caps [14] trig_serial |
 | 11 | third trace span lane: row 0x68 span_ptr {lane [10:9], column [8:0]}, lane 2 drawn under CH2 and over REF in the colour of palette_10 (0xCA); caps [0] span3. The same image puts the SINGLE trigger sample at one read-out window index for both pair samples (no register, no caps bit): an image of `map_rev` <= 10 has the lane-blind window; trig_lane rides the record info and the segment table entry (docs/34, docs/35) |
 | 12 | serial engine row 0x90 ser_cfg2: [9] resync, [10] slide; no caps bit was free, the MCU gates both on `map_rev` >= 12 |
-| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, pull probe to 0xE0-0xE9. The base rows (§1) stay |
+| 1.0 | image ID 0x53C4: address [7:4] names the owner of a row (§2), every wide value low word first. Serial trigger rows to 0x40-0x48 / 0x4B, front-end control to 0xA0-0xA6, screenshot read-back to 0x60-0x65, XY to 0xD0-0xD6, capture phase to 0xB0 / 0xB1, statistics to 0xF0 and 0xF2-0xF9; unit test rows: layout revision to 0x90, TDC to 0xD8-0xDF, pull probe to 0xE0-0xE9. The base rows (§1) stay. Row 0x05 is image_kind (§3) instead of the caps word with one bit per feature: every image has every product function |
