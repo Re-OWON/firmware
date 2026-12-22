@@ -406,7 +406,7 @@ fn press(g: &mut Rig, key: Key, n: usize) {
     }
 }
 
-/// Design 3.16 T34: 1 kHz -> 10 MHz = Left x4, Up, Right x4, Down = 10 presses (39 before the free cursor).
+/// 1 kHz -> 10 MHz = Left x4, Up, Right x4, Down = 10 presses (39 before the free cursor).
 #[test]
 fn t34_frequency_entry_is_10_presses() {
     let mut g = Rig::new();
@@ -432,7 +432,7 @@ fn t34_frequency_entry_is_10_presses() {
 #[test]
 fn free_cursor_fixed_digits() {
     let mut g = Rig::new();
-    // 1 kHz, the cursor on the 10^6 digit: "0001.0000kHz" (design 3.7), the cursor on the first 0.
+    // 1 kHz, the cursor on the 10^6 digit: "0001.0000kHz", the cursor on the first 0.
     press(&mut g, Key::Left, 3);
     assert_eq!(val(&g, Field::Freq), ("0001.0000kHz".into(), Some(0)));
     // The leading zeros reach up to the cursor digit and no further; the prefix stays that of the value.

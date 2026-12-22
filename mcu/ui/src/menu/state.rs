@@ -38,7 +38,7 @@ pub struct Menu {
     /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened; it stays when the
     /// menu closes (manual p12: "press the CH1/CH2 key to select the channel", then the direction keys).
     channel: u8,
-    /// What the arrows act on (UI design 3.1.1): set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
+    /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
     /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
     focus: fpgamap::focus::FocusState,
     /// The Type list popup (`Item::Checklist`) is open over its box; the highlighted entry is `Setting::MeasureType`.
@@ -292,7 +292,7 @@ impl Menu {
         self.current().is_some_and(|(def, page)| def.pages[page as usize].iter().any(is))
     }
 
-    /// What the arrows act on (the stored focus, UI design 3.1.1).
+    /// What the arrows act on (the stored focus).
     ///
     /// CURSOR with Cursor Type None has no line to move (Type set to None by `set_values`: SCPI, a settings recall, Factory
     /// default): derived here, at read time, so every set path is covered, the arrows go to the focus before.
@@ -311,7 +311,7 @@ impl Menu {
         self.focus = fpgamap::focus::FocusState::of(f);
     }
 
-    /// An FFT on/off from outside the menu (console FFT view, SCPI): UI design 3.1.1 FFT rows.
+    /// An FFT on/off from outside the menu (console FFT view, SCPI): the focus follows the On/Off.
     pub fn fft_switched(&mut self, on: bool) {
         self.focus = self.focus.after(fpgamap::focus::FocusEvent::FftSwitched(on));
     }
@@ -471,7 +471,7 @@ impl Menu {
         self.last_key_ms = now_ms;
         self.note = None;
         let key = match key {
-            // CH1/2 rule (UI design 3.1.1): an open channel menu switches to the other one; with no
+            // CH1/2 rule: an open channel menu switches to the other one; with no
             // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
             Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH1)) => Key::Ch2,
             Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &CH2)) => Key::Ch1,
@@ -512,7 +512,7 @@ impl Menu {
                 self.channel = 1;
             }
             if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def)) && self.level() == 1 {
-                self.path = [None; DEPTH]; // same key closes: the focus stays (UI design 3.1.1)
+                self.path = [None; DEPTH]; // same key closes: the focus stays
             } else {
                 self.path = open_top(def);
                 self.focus_key(def);
@@ -551,7 +551,7 @@ impl Menu {
                 self.path[l - 1] = None;
                 return Event::Redraw;
             }
-            // Design 3.4: every other key cancels the confirm and then does its job (the caller's: Auto, Run/Stop, arrows).
+            // Every other key cancels the confirm and then does its job (the caller's: Auto, Run/Stop, arrows).
             _ => {
                 self.cancelled |= self.disarm();
                 return Event::Ignored;
@@ -576,7 +576,7 @@ impl Menu {
                 Event::Set(setting, value)
             }
             Item::Checklist { .. } => {
-                // UI design 3.3.3: the first press opens the popup and changes nothing
+                // The first press opens the popup and changes nothing
                 self.list_open = true;
                 Event::Redraw
             }
@@ -626,7 +626,7 @@ impl Menu {
                     self.focus = self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
                 }
                 if core::ptr::eq(menu, &MEASURE_FFT) {
-                    // UI design 3.1.1: Measure > FFT opened while FFT is On -> focus FFT
+                    // Measure > FFT opened while FFT is On -> focus FFT
                     self.focus = self.focus.after(fpgamap::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
                 }
                 Event::Redraw
@@ -799,7 +799,7 @@ impl Menu {
 
     /// A press on a Measure > FFT item: the next option of its field, reported as `Event::Fft(item)`; the owner of the FFT
     /// view config applies it (app::controls::fft_item_store: the same `Fft` field the console FFT command writes,
-    /// fpgamap::fft::MenuItem). Switching On / Off moves the focus (UI design 3.1.1). `back` (peek Up): the
+    /// fpgamap::fft::MenuItem). Switching On / Off moves the focus. `back` (peek Up): the
     /// previous option, `Event::FftBack` (a two-option item toggles: `Event::Fft` as the press).
     #[inline(never)]
     fn fft_item_press(&mut self, fft: fpgamap::fft::MenuOptions, item: fpgamap::fft::MenuItem, back: bool) -> Event {
@@ -810,7 +810,7 @@ impl Menu {
         if back && item.options() > 2 { Event::FftBack(item) } else { Event::Fft(item) }
     }
 
-    /// A key while the Type list popup is open (UI design 3.3.3): Up / Down move the highlight, the list's F key checks
+    /// A key while the Type list popup is open: Up / Down move the highlight, the list's F key checks
     /// the highlighted type and moves to the next one, Return closes the popup only; any other key closes it and acts
     /// (None: the caller handles the key as without a popup). The first check sets Measure On; a 7th check is
     /// refused with the "Max 6" note.

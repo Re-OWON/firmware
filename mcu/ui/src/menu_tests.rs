@@ -159,7 +159,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
 /// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs, scpi_tree);
 /// Refresh had none and are retired (RETIRED: slot kept, item gone). The list below is the reviewed set of
 /// shown settings (from a grep of fw/src and ui/src); a new menu item must be added here deliberately.
-/// Language had no reader either: it is retired too (design 3.3.4 System row), slot kept.
+/// Language had no reader either: it is retired too, slot kept.
 #[test]
 fn no_menu_item_whose_setting_has_no_fw_reader() {
     use Setting::*;
@@ -271,7 +271,7 @@ fn radio_and_menu_time() {
     let mut m = Menu::new();
     m.key(Key::Measure, 1000);
     m.key(Key::F2, 1000); // Measure F2 = Cursor (manual)
-    m.key(Key::F1, 1000); // Type CH1 V: A / B / AB show (visible-if, design 3.3.1)
+    m.key(Key::F1, 1000); // Type CH1 V: A / B / AB show (visible-if)
     assert_eq!(m.key(Key::F4, 1000), Event::Set(Setting::CursorActive, 2));
     assert_eq!(m.key(Key::F4, 1000), Event::Set(Setting::CursorActive, 2), "radio: no toggle");
     assert!(!m.tick(10_999), "default 10 s");
@@ -332,7 +332,7 @@ fn set_values_clamps_to_the_menu_ranges() {
 
 #[test]
 fn chan_key_reopens_the_last_channel_first() {
-    // UI design 3.1.1 CH1/2 rule: after working on CH2 one press reopens CH2, a second press switches
+    // CH1/2 rule: after working on CH2 one press reopens CH2, a second press switches
     let mut m = Menu::new();
     m.key(Key::Chan, 0); // CH1 (power-up count unchanged)
     m.key(Key::Chan, 10); // CH2
@@ -406,7 +406,7 @@ fn measure_show_cycles_off_on_stats_all() {
     assert_eq!((m.user.show(), m.measures_shown(), m.get(Setting::MeasureOn)), (0, 0, 0), "back to Off");
 }
 
-/// (design 3.3.3): Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves
+/// Measure > Auto > Type opens a list popup; its F key checks the highlighted type and moves
 /// on; at most six; the first check sets Measure On; Up / Down move; Return closes only the popup.
 #[test]
 fn measure_type_list_checks_up_to_six() {
@@ -430,7 +430,7 @@ fn measure_type_list_checks_up_to_six() {
     assert!(!m.list_open() && m.is_open(), "Return closes the popup, the menu stays");
 }
 
-/// The Type list ends in "Clear all" (design 3.3.3): a press on it unchecks every type, leaves Measure On
+/// The Type list ends in "Clear all": a press on it unchecks every type, leaves Measure On
 /// and wraps the highlight to the first type; Up from the first type reaches it.
 #[test]
 fn measure_type_list_clear_all() {
@@ -449,7 +449,7 @@ fn measure_type_list_clear_all() {
     assert_eq!(m.get(Setting::MeasureType), 16);
 }
 
-/// Any key but the list's own closes the popup and acts (design 3.3.3); the menu time closes it with the menu.
+/// Any key but the list's own closes the popup and acts; the menu time closes it with the menu.
 #[test]
 fn measure_type_list_other_key_closes_and_acts() {
     use Key::*;
@@ -495,7 +495,7 @@ fn type_list_checks_gain_phase_delay() {
     assert_eq!(m.measures(), 0b01_1111);
 }
 
-/// T9 (design 3.16): six types Freq, Period, Max, PK-PK, Mean, RMS in 11 key presses (study: 16).
+/// Six types Freq, Period, Max, PK-PK, Mean, RMS in 11 key presses (16 before the Type list).
 #[test]
 fn t9_six_types_take_eleven_presses() {
     use Key::*;
@@ -510,7 +510,7 @@ fn t9_six_types_take_eleven_presses() {
     assert_eq!(m.measures_shown(), want, "the readout shows them: Measure is On");
 }
 
-/// The Measure bar: F1 Auto, F2 Cursor, F3 FFT (design 3.12).
+/// The Measure bar: F1 Auto, F2 Cursor, F3 FFT.
 #[test]
 fn measure_f3_opens_the_fft_menu() {
     let mut m = Menu::new();
@@ -518,7 +518,7 @@ fn measure_f3_opens_the_fft_menu() {
     assert_eq!(m.current().map(|(d, _)| d.name), Some(MEASURE_FFT.name));
 }
 
-/// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (design 3.12; the console FFT
+/// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (the console FFT
 /// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
 fn fft_menu_items_write_the_view_fields() {
@@ -586,7 +586,7 @@ fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
     assert_eq!(view(&m), Fft { mode: Mode::Average, avg_k: 3, ..held });
 }
 
-/// (menu part, design 3.1.1): Measure > FFT opened while FFT is On -> focus FFT; with FFT Off it stays; switching
+/// (menu part): Measure > FFT opened while FFT is On -> focus FFT; with FFT Off it stays; switching
 /// On from the menu enters FFT focus, Off goes back to the focus before.
 #[test]
 fn fft_menu_sets_the_fft_focus() {
@@ -1011,7 +1011,7 @@ fn shot_key_routes_to_the_image_save_on_every_screen() {
     assert_eq!(m.note(Act::SaveFile), None, "Menu::key(Shot) would clear the note, so the fw never calls it for Shot");
 }
 
-/// Rule R-LANG (design 3.3.4 System row, 'Language removed (English only)'): System > System page 1 starts with
+/// Rule R-LANG (Language removed, English only): System > System page 1 starts with
 /// Shutdown, not the one-option Language item; the Language setting keeps its record slot (RETIRED, clamped to 0).
 #[test]
 fn visible_if_language_item_is_gone() {
@@ -1023,7 +1023,7 @@ fn visible_if_language_item_is_gone() {
     assert_eq!(m.get(Setting::LogInterval), 2, "the old Language slot is the log interval now (3 options, clamped)");
 }
 
-/// Rule R-CURSOR (design 3.3.1 'Cursor A/B/AB with Type None' and 3.3.4 Measure row 'A/B/AB hidden while None'):
+/// Rule R-CURSOR (Cursor A/B/AB hidden while Type is None):
 /// with Type None the Cursor menu shows only Type; F2..F4 do nothing. Type CH1 Voltage shows A / B / AB again.
 #[test]
 fn visible_if_cursor_ab_hidden_while_type_none() {
@@ -1043,7 +1043,7 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     assert_eq!(m.key(Key::F3, 2005), Event::Ignored, "back to None: hidden again");
 }
 
-/// Rule R-FILESRC (design 3.3.4 Save row 'Source (Wave only)', 3.9 'Save > File: Source hidden for Image'):
+/// Rule R-FILESRC (File Source applies to Wave only):
 /// with File Type Image, Source is hidden and the page re-packs: F3 = Save, no empty F-key before it.
 #[test]
 fn visible_if_file_source_hidden_for_image_and_page_repacks() {
@@ -1189,9 +1189,9 @@ fn every_shown_item_changes_a_console_readable_setting() {
     assert_eq!(shown.len(), SETTINGS - RETIRED.len(), "shown settings = all but the retired ones");
 }
 
-// ---- confirm panel (design 3.4) -------------------------------------------------------------------------
+// ---- confirm panel -------------------------------------------------------------------------
 
-/// The panel rectangle of design 3.4: cols 40..279, rows 80..140.
+/// The panel rectangle: cols 40..279, rows 80..140.
 const PANEL_X0: i32 = 40;
 const PANEL_X1: i32 = 279;
 const PANEL_Y0: i32 = 80;
@@ -1307,7 +1307,7 @@ fn confirm_panel_texts_differ_per_action() {
     assert_ne!(d, s);
 }
 
-/// Design 3.4: every other key cancels the confirm and then does its job (Auto / Run-Stop / arrows are the fw's, handed
+/// Every other key cancels the confirm and then does its job (Auto / Run-Stop / arrows are the fw's, handed
 /// back as Ignored); the old code swallowed them (Redraw).
 #[test]
 fn confirm_other_keys_are_handed_back_to_the_fw() {
@@ -1318,7 +1318,7 @@ fn confirm_other_keys_are_handed_back_to_the_fw() {
     }
 }
 
-/// (UI design): after a Shot-key image save File no. advances by one, 8 wraps to 1.
+/// After a Shot-key image save File no. advances by one, 8 wraps to 1.
 #[test]
 fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
     let mut m = Menu::new();
@@ -1330,7 +1330,7 @@ fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
     assert_eq!(m.get(Setting::FileNumber), 0, "IMAGE8 -> IMAGE1");
 }
 
-// ---- the running Self-cal panel (design 3.4) ------------------------------------------------------------
+// ---- the running Self-cal panel ------------------------------------------------------------
 
 /// What the fw draws for a screen with this menu: the menu, then the run panel (draw_screen's two calls).
 fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
@@ -1340,7 +1340,7 @@ fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
     })
 }
 
-/// Design 3.4: "Self-cal running - any key cancels" stays up from the run's start until its end or cancel. The old code
+/// "Self-cal running - any key cancels" stays up from the run's start until its end or cancel. The old code
 /// drew nothing during the run (only the item box "Running").
 #[test]
 fn selfcal_running_shows_its_panel_until_end_or_cancel() {
@@ -1373,7 +1373,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
     assert!(!panel_up(&m), "only the Self-cal note");
 }
 
-/// (design 3.3.4 System row): System > System is one page, Shutdown F1 / About F2 / Upgrade F3, no page key.
+/// System > System is one page, Shutdown F1 / About F2 / Upgrade F3, no page key.
 #[test]
 fn d2_system_system_is_one_page_without_next() {
     assert_eq!(SYSTEM_SYSTEM.pages.len(), 1, "one page");
@@ -1393,14 +1393,14 @@ fn d2_system_system_is_one_page_without_next() {
     assert_eq!(m.key(Key::F2, 30), Event::Do(Act::About), "System, F2, F2 = About");
 }
 
-/// (design 3.3.4 Trig row): the Trigger Auto/Normal/Single item is titled "Type".
+/// The Trigger Auto/Normal/Single item is titled "Type".
 #[test]
 fn d2_trigger_mode_item_is_titled_type() {
     let Item::Choice { title, setting, options } = TRIGGER.pages[0][2] else { panic!("Trigger page 1 slot 3 is not a Choice") };
     assert_eq!((title, setting, options), ("Type", Setting::TriggerMode, &["Auto", "Normal", "Single"][..]));
 }
 
-/// (design 3.3.4 Save row): the File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
+/// The File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
 /// number - 1 as before, so the F-key still cycles it.
 #[test]
 fn d2_file_number_item_shows_the_file_name_by_type() {
@@ -1425,7 +1425,7 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
     assert_ne!(item_box(0, 2), item_box(0, 3), "WAVE3 and WAVE4 differ");
 }
 
-// ---- the stored arrow focus (UI design 3.1.1) ----
+// ---- the stored arrow focus ----
 
 #[test]
 fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
@@ -2736,7 +2736,7 @@ fn event_size_unchanged_by_the_fft_back_step() {
 }
 
 /// (HYPOTHESIS): with the focus on CURSOR or FFT and no menu open, F1..F4 move the
-/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes; UI design 3.1.1
+/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes;
 /// key rows keep the stored "before"), and open no menu.
 #[cfg(not(feature = "ui-stock"))]
 #[test]

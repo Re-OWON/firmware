@@ -98,7 +98,7 @@ fn recall_setup(
 pub(crate) use app::controls::focus;
 
 /// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
-/// focus table follows its On/Off (UI design 3.1.1). Out of line and cold: the main loop stays small.
+/// focus follows its On/Off. Out of line and cold: the main loop stays small.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn fft_view_store(menu: &mut ui::menu::Menu, math_on: bool, view: &fpgamap::fft::Fft, shadow: &mut shadow::Shadow) {
@@ -310,7 +310,7 @@ fn menu_act_run(
         SAVE_AFTER_HOST_WRITE_MS,
     );
     if let Some(why) = refusal {
-        // the design texts (note line); the item box keeps only state
+        // the note line texts; the item box keeps only state
         note_show(&mut ui.note, |n| match why {
             app::low_battery::SaveRefusal::BatteryLow => n.battery_low(ms),
             app::low_battery::SaveRefusal::HostWriting => n.usb_host_writing(ms),
@@ -471,7 +471,7 @@ fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, a
             if files.saver.slot_op(settings_io::SlotOp::Put(slot, now), ms) {
                 note_show(&mut ui.note, |n| n.setting_saved(ms, slot));
             } else if files.saver.has_store() {
-                ui.menu.set_note(a, "Busy, retry"); // no design text yet
+                ui.menu.set_note(a, "Busy, retry"); // no fixed note text yet
                 ui.redraw.request();
             } else {
                 note_show(&mut ui.note, |n| n.no_drive(ms));
@@ -489,7 +489,7 @@ fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, a
                 None
             }
             Err(e) => {
-                ui.menu.set_note(a, e.note()); // "USB busy", "Read error": no design text yet
+                ui.menu.set_note(a, e.note()); // "USB busy", "Read error": no fixed note text yet
                 ui.redraw.request();
                 None
             }

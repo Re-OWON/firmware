@@ -1,4 +1,4 @@
-//! The note line (UI design 3.4): one line of text at the top centre
+//! The note line: one line of text at the top centre
 //! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s), a white hint (a refused
 //! key or a limit, 5 s), a red failure (not saved, write error, Full, Busy, exists, No drive, USB host writing, battery
 //! low, Self-cal fail; 5 s). The result of a long run (Self-cal)
@@ -6,10 +6,10 @@
 //! LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by the fw main loop, drawn last by
 //! every screen (`draw`).
 //!
-//! The texts come from the design table only; a result the table has no text for stays where it was (the menu item
+//! The texts are the fixed ones below only; a result with no text here stays where it was (the menu item
 //! box, `menu::Menu::set_note`) and its method here returns false (the caller keeps the old path). The fresh look writes
 //! a number touching its unit and the Ohm sign as the Greek capital omega (the fresh faces carry it): "2.500Vpp at
-//! 50Ω"; the stock look keeps "2.500 Vpp at 50 Ohm" (its font is ASCII, design §3.4).
+//! 50Ω"; the stock look keeps "2.500 Vpp at 50 Ohm" (its font is ASCII).
 
 #[cfg(not(feature = "ui-stock"))]
 use crate::draw::outline;
@@ -19,7 +19,7 @@ use crate::{stock, Code, Frame, WIDTH};
 use core::fmt::{self, Write};
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
-/// area, covers the trigger-time marker while shown (design §3.4: accepted for 3 s). Fresh: rows 20..=34 = the LINE frame
+/// area, covers the trigger-time marker while shown (accepted for 3 s). Fresh: rows 20..=34 = the LINE frame
 /// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side); stock: the FONT_6X12 cell
 /// rows 21..=32, no frame.
 #[cfg(not(feature = "ui-stock"))]
@@ -27,8 +27,8 @@ pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 20, y1: 34 };
 #[cfg(feature = "ui-stock")]
 pub const BAND: Area = Area { x0: 0, x1: WIDTH as i32 - 1, y0: 21, y1: 32 };
 pub(crate) const BASELINE: i32 = 30;
-/// Longest note text. The design says 40 characters (240 px); its own "Upgrade armed: switch off and on to update"
-/// is 42, so the slot takes 44 (264 px, inside the trace area x 10..=311).
+/// Longest note text. The longest text, "Upgrade armed: switch off and on to update",
+/// is 42 characters, so the slot takes 44 (264 px, inside the trace area x 10..=311).
 pub const MAX_CHARS: usize = 44;
 /// Margin of the PANEL fill left and right of the text (the fresh frame takes its outer column).
 pub(crate) const PAD: i32 = 4;
@@ -52,7 +52,7 @@ const OHM_TEXT: &str = "\u{3a9}";
 #[cfg(feature = "ui-stock")]
 const OHM_TEXT: &str = "Ohm";
 
-/// Design 3.3.4 (UI design, :360). Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note.
+/// Keys that belong to the scope screen only: on the DMM and GEN screens they show the scope-key note.
 /// Save and System are not in the set (their overlays are).
 pub const fn scope_key_refused(key: Key) -> bool {
     // one mask test on the key number (hot flash: the screens' key() call this)
@@ -195,8 +195,8 @@ impl Note {
 
     /// A finished file save (`result` = the saver's short result): "Saved" -> "Saved WAVE3.CSV", "Full" -> "Full",
     /// "No drive" -> "No drive", "Busy" -> "Busy - retry", "Error" -> "Write error - not saved", "Exists" ->
-    /// "<name> exists" (design §3.4, batch2): a save that did not happen is an `Error`; "No file" (nothing to load) is a
-    /// `Hint`. Other results ("No data", ...) have no design text: false, the caller
+    /// "<name> exists": a save that did not happen is an `Error`; "No file" (nothing to load) is a
+    /// `Hint`. Other results ("No data", ...) have no note text: false, the caller
     /// keeps them in the item box.
     #[inline(never)]
     pub fn file_result(&mut self, now_ms: u32, result: &str, name: &str) -> bool {
@@ -258,7 +258,7 @@ impl Note {
     // ---- GEN limit ----
 
     /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω" (stock: "Max 2.500 Vpp at 50 Ohm", the stock font
-    /// has no omega). `ohm` None = High Z (same pattern; the design shows only the Ohm case).
+    /// has no omega). `ohm` None = High Z (same pattern).
     #[inline(never)]
     pub fn gen_limit(&mut self, now_ms: u32, max_mv: i64, ohm: Option<u16>) {
         let (v, mv) = (max_mv / 1000, max_mv % 1000);
@@ -271,7 +271,7 @@ impl Note {
         }
     }
 
-    /// An Offset step refused by the level limit: "Max offset 1.250V at this amplitude" (design §3.4, batch2).
+    /// An Offset step refused by the level limit: "Max offset 1.250V at this amplitude".
     /// `max_mv` = the largest offset magnitude the amplitude leaves, in mV.
     #[inline(never)]
     pub fn gen_offset_limit(&mut self, now_ms: u32, max_mv: i64) {
@@ -279,7 +279,7 @@ impl Note {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max offset {v}.{mv:03}{UNIT_GAP}V at this amplitude"));
     }
 
-    /// A Freq/Period step clamped at the shape's top frequency: "Max 25.000MHz for Sine" (design §3.4, batch2).
+    /// A Freq/Period step clamped at the shape's top frequency: "Max 25.000MHz for Sine".
     /// `max_uhz` = the shape's highest frequency in uHz (all shapes are >= 1 MHz), `shape` = its name.
     #[inline(never)]
     pub fn gen_freq_max(&mut self, now_ms: u32, max_uhz: u64, shape: &str) {
@@ -287,7 +287,7 @@ impl Note {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Max {mhz}.{khz:03}{UNIT_GAP}MHz for {shape}"));
     }
 
-    /// A Freq/Period step clamped at the lowest frequency: "Min 0.1Hz" (design §3.4, batch2).
+    /// A Freq/Period step clamped at the lowest frequency: "Min 0.1Hz".
     #[inline(never)]
     pub fn gen_freq_min(&mut self, now_ms: u32) {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Min 0.1{UNIT_GAP}Hz"));
@@ -295,7 +295,7 @@ impl Note {
 
     /// A scope key (`scope_key_refused`: CH1, CH2, CH1/2, HOR, Cursor) on the DMM / GEN screen: a white `Hint`, 5 s, one
     /// text for every such key, "Scope key - Mode to the scope" (what was refused - what to do, as "Busy - retry";
-    /// replaced the second "CH1/2: scope key - .." text of UI design, review F6).
+    /// replaced the second "CH1/2: scope key - .." text).
     #[inline(never)]
     pub fn scope_key(&mut self, now_ms: u32, key: Key) {
         debug_assert!(scope_key_refused(key), "{key:?} is no scope key");

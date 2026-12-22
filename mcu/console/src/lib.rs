@@ -341,7 +341,7 @@ pub enum ScreenCmd {
     Pixels(u32),
     /// `NOTE?`: the note line, read-only: `NOTE <tag or -> <text or ->` (tag = `ui::note::Note::tag`, text = `text`); the note the page now up draws (the shared line, the DMM session note or the GEN output note of that page, `-` tag; fw `pass::notes::shown_note`).
     NoteQuery,
-    /// `FOCUS?`: what the arrows act on (UI design 3.1.1): `FOCUS CH1|CH2|HOR|TRIG|CURSOR|FFT`, read-only.
+    /// `FOCUS?`: what the arrows act on: `FOCUS CH1|CH2|HOR|TRIG|CURSOR|FFT`, read-only.
     FocusQuery,
     /// `GENUI?`: the GEN page's own state (selected row, alternate fields, window, digit cursors, output note), read-only:
     /// `GENUI sel <n> alt <n> sc <n> dg <d,..> md <hh,hh,hh,hh> nt <note|->` (reply::keys::gen_ui). a host render

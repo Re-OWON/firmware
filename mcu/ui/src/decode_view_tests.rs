@@ -320,7 +320,7 @@ fn per_protocol_menus_input_and_setup_items() {
     }
     press(&mut m, &[Key::F1]);
     assert!(!decode_menu::is_on(m.decode()));
-    // Inputs: one lane = CH1 / CH2; I2C / SPI = lane order (swap bit), per UI design 3.13
+    // Inputs: one lane = CH1 / CH2; I2C / SPI = lane order (swap bit)
     assert_eq!(titles(&menu_for(1), 1), ("Input", std::vec!["CH1", "CH2"]));
     let mut m = menu_for(2);
     assert_eq!(titles(&m, 1), ("Inputs", std::vec!["SCL1 SDA2", "SCL2 SDA1"]));

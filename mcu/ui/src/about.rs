@@ -1,6 +1,6 @@
 //! About panel (HDS300 manual p21 System > System 'About: the instrument model, serial number, version
 //! and checksum'): a panel over the trace area, opened by the About item, closed by the next key (that key does not
-//! act otherwise). Our layout (design 3.4 info panel): label + value in two columns, white on the panel colour, a hint line at the bottom.
+//! act otherwise). Our layout (info panel): label + value in two columns, white on the panel colour, a hint line at the bottom.
 //! Shown: model, serial, firmware version, the FPGA image (0xBE image ID; on an interface v3 image also map_rev 0x04, shown as major.minor, and the
 //! build commit word 0x06), turned-on time. No checksum line: the new app has no image checksum yet (the stock
 //! bootloader checks the update file itself).
@@ -24,7 +24,7 @@ pub struct About<'a> {
     pub on_ms: u64,
 }
 
-/// Panel area: the info panel of design 3.4 (the confirm panel's rectangle: cols 40..279, rows 80..140).
+/// Panel area: the info panel (the confirm panel's rectangle: cols 40..279, rows 80..140).
 pub const PANEL: Area = crate::menu::PANEL_AREA;
 
 /// The value lines, in order.
@@ -49,7 +49,7 @@ pub(crate) const RIGHT_X: i32 = crate::menu::PANEL_TEXT_X + 6 * 18;
 #[inline(never)]
 pub fn draw(f: &mut Frame, a: &About) {
     crate::menu::panel_frame(f, "About");
-    // Left: Model, Firmware, Turned on; right: Serial, FPGA, the interfaces (design 3.4 "USB: drive + SCPI").
+    // Left: Model, Firmware, Turned on; right: Serial, FPGA, the interfaces ("USB: drive + SCPI").
     let l = lines(a);
     for (row, (left, right)) in [(0usize, Some(1usize)), (2, Some(3)), (4, None)].into_iter().enumerate() {
         let y = crate::menu::PANEL_LINE_Y[row];

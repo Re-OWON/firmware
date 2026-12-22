@@ -22,13 +22,13 @@ pub enum Focus {
     Channel(usize),
     Horizontal,
     Trigger,
-    /// The cursor lines (UI design 3.1.1): moved by `ui::cursor`, not by `arrow` (no Setup change).
+    /// The cursor lines: moved by `ui::cursor`, not by `arrow` (no Setup change).
     Cursor,
-    /// The FFT view (UI design 3.1.1): reference level and pan; they are FFT view settings, not the Setup (`fft_arrow`).
+    /// The FFT view: reference level and pan; they are FFT view settings, not the Setup (`fft_arrow`).
     Fft,
 }
 
-/// What changes the focus (UI design 3.1.1 table, rows other than "unchanged"; Return, the same key, menu time, the Mode
+/// What changes the focus (every event but "unchanged": Return, the same key, menu time, the Mode
 /// key and every other key are no event).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusEvent {
@@ -114,7 +114,7 @@ impl FocusState {
         if (self.0 >> 4) & 7 == Self::FFT { FocusState(self.0 & 15) } else { self }
     }
 
-    /// The focus after `event`: UI design 3.1.1 table. A key row keeps the stored "before".
+    /// The focus after `event`. A key row keeps the stored "before".
     // Cold (one call per key press that opens a menu): out of the fast-flash hot patterns.
     #[inline(never)]
     pub const fn after(self, event: FocusEvent) -> FocusState {
@@ -187,7 +187,7 @@ pub const fn coerce_depth(on: [bool; 2], depth: Depth, peak: bool) -> Depth {
     if depth_allowed(on, depth, peak) { depth } else { Depth::K32 }
 }
 
-/// Held-arrow step multiplier by the repeat number (UI design 3.1.4 table): x1 for the press and repeats 1-5 (the first
+/// Held-arrow step multiplier by the repeat number: x1 for the press and repeats 1-5 (the first
 /// 500 ms of repeating), x5 for repeats 6-15, x25 from repeat 16 on (repeats come every 100 ms after 500 ms, so x5 from
 /// 1.0 s and x25 from 2.0 s of hold). A single press (repeat 0) is always one step. Channel position, trigger level
 /// (here) and the cursor lines (ui::cursor, via app::keyrep) use it; the horizontal position has `h_step_mult`.

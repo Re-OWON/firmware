@@ -122,7 +122,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             Item::Choice { title, setting, options } => {
                 let v = u.get(setting) as usize;
                 let entries: &'static [&'static str] = if setting == Setting::FileNumber {
-                    // (design 3.3.4 Save row): the number shows the file name, WAVE<n> / IMAGE<n> by Type.
+                    // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
                     // The GEN Save overlay saves images only
                     let kind = if core::ptr::eq(def, &SAVE_GEN) { 1 } else { u.get(Setting::FileKind) as usize };
                     &FILE_NAMES[kind.min(2)]
@@ -239,7 +239,7 @@ pub fn draw(f: &mut Frame, v: &MenuView) {
     }
 }
 
-/// The confirm / info panel of design 3.4 in the trace area centre: cols 40..279, rows 80..140.
+/// The confirm / info panel in the trace area centre: cols 40..279, rows 80..140.
 pub const PANEL_AREA: Area = Area { x0: 40, x1: 279, y0: 80, y1: 140 };
 /// Text baselines inside the panel (FONT_6X12 / FACE_S cells, `draw::text`): title, up to three lines, the key line.
 const PANEL_TITLE_Y: i32 = 90;
@@ -304,7 +304,7 @@ fn panel_draw(f: &mut Frame, p: &PanelView) {
     text(f, slow_str!(": confirm   Return: cancel"), PANEL_TEXT_X + crate::draw::text_width(key), PANEL_KEY_Y, crate::look::TEXT_DIM);
 }
 
-/// The Self-cal run panel of design 3.4 ("Self-cal running - any key cancels"): up while the item box holds the
+/// The Self-cal run panel ("Self-cal running - any key cancels"): up while the item box holds the
 /// "Running" note (the fw sets it at the run's start; its end and cancel paths clear it, `selfcal_note`).
 // Cold (a Self-cal runs): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]

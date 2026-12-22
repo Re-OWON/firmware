@@ -1,4 +1,4 @@
-//! FFT labels of the main screen (UI design 3.4: the FFT range start-stop Hz
+//! FFT labels of the main screen (the FFT range start-stop Hz
 //! is shown WITH the timebase readout).
 //!
 //! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time marker): line 1
@@ -15,7 +15,7 @@ use fpgamap::fft::{self, Fft, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
 use fpgamap::fft_peaks::{self, PeakTable};
 
-/// Label rows (UI design :484) and the right margin inside the trace-area frame.
+/// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
 pub const ROW_BOTTOM: i32 = 56;
 const RIGHT: i32 = KEY_AREA.x1 - 3;

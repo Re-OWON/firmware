@@ -255,7 +255,7 @@ mod route {
         }
     }
 
-    /// (UI design 3.5): with an overlay open every key but Shot / Mode (and the About close) goes to the overlay
+    /// With an overlay open every key but Shot / Mode (and the About close) goes to the overlay
     /// on DMM and GEN; the scope route is unchanged by the flag.
     #[test]
     fn overlay_open_takes_every_key_on_dmm_and_gen() {

@@ -468,7 +468,7 @@ impl GenUi {
         }
         e
     }
-    /// Digit range of the cursor: free over all digits of the field (design 3.7), the leading zeros up to the
+    /// Digit range of the cursor: free over all digits of the field, the leading zeros up to the
     /// cursor digit are shown.
     fn cursor_range(&self, s: &GenSettings, f: Field, sp: &Spec) -> (i32, i32) {
         let lo = self.min_e(s, f, sp);
@@ -522,14 +522,14 @@ impl GenUi {
     }
 
     /// Up / Down on the Offset field cut short or refused by the level limit by the last key: the largest offset
-    /// magnitude (mV) the amplitude leaves (peak - amplitude / 2). Batch2 (design 3.4).
+    /// magnitude (mV) the amplitude leaves (peak - amplitude / 2).
     pub fn offset_limit_refused(&self, s: &GenSettings) -> Option<i64> {
         (self.refused == Clip::Offset).then(|| s.offset_room())
     }
 
     /// Up / Down on the Frequency or Period field cut short or refused at the shape's top frequency
     /// (`FreqLimit::Max(uHz)`) or at the lowest frequency (`Min`) by the last key. On Period the direction is
-    /// reversed (Up = longer = lower frequency). Batch2 (design 3.4).
+    /// reversed (Up = longer = lower frequency).
     pub fn freq_limit_refused(&self, s: &GenSettings) -> Option<FreqLimit> {
         match self.refused {
             Clip::FreqMax => Some(FreqLimit::Max(s.shape().max_uhz())),

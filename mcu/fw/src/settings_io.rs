@@ -72,7 +72,7 @@ pub enum LoadError {
 }
 
 impl LoadError {
-    /// The note text (UsbBusy, ReadError: no design text yet).
+    /// The note text (UsbBusy, ReadError: no fixed note text yet).
     pub const fn note(self) -> &'static str {
         match self {
             LoadError::NoDrive => "No drive",

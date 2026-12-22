@@ -1,4 +1,4 @@
-//! Protocol decode bus row of the main screen (UI design 3.13).
+//! Protocol decode bus row of the main screen.
 //!
 //! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol label ("UART 9600
 //! 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end, then per decoded entry one box with angled
@@ -30,7 +30,7 @@ use fpgamap::decode_job::Idle;
 use fpgamap::decode_menu::{self, DecodeOptions};
 use fpgamap::decode_uart::{Entry, Fault};
 
-/// The bus row (UI design 3.13: 14 rows).
+/// The bus row (14 rows).
 pub const ROW_TOP: i32 = 179;
 pub const ROW_BOTTOM: i32 = 192;
 /// Text baseline inside a box (`draw::text` cell: glyph top = baseline - 9 for stock FONT_6X12, FACE_S cap 8 sits inside, so the glyphs occupy 180..189).

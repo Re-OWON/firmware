@@ -579,7 +579,7 @@ fn chord_routing() {
     for f in [Focus::Channel(0), Focus::Channel(1), Focus::Horizontal, Focus::Trigger, Focus::Cursor] {
         assert_eq!(chord(f, ChordKey::LeftRight), Chord::HorCentre, "Left+Right in {f:?}");
     }
-    // (UI design 3.1.1): Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
+    // Chords: Cursor Up+Down = the lines to the centre, FFT Up+Down = reference to default,
     // FFT Left+Right = start to 0 Hz
     assert_eq!(chord(Focus::Cursor, ChordKey::UpDown), Chord::CursorCentre);
     assert_eq!(chord(Focus::Fft, ChordKey::UpDown), Chord::FftRefDefault);
@@ -617,7 +617,7 @@ fn trigger_focus_left_changes_h_position_equal_to_hor_focus_for_repeats_0_11_21(
     assert_eq!(u.h_pos_ps, 0);
 }
 
-// ---- the stored focus, one test per row of UI design 3.1.1 ----
+// ---- the stored focus, one test per row of the focus table ----
 fn fs(f: Focus) -> FocusState {
     FocusState::POWER_UP.after(match f {
         Focus::Channel(c) => FocusEvent::ChannelKey(c),

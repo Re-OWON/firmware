@@ -177,11 +177,11 @@ pub enum Item {
     Choice { title: &'static str, setting: Setting, options: &'static [&'static str] },
     /// One of several slots of one setting (cursor A / B / AB): highlighted while selected.
     Radio { title: &'static str, setting: Setting, value: u8 },
-    /// A Measure > FFT or Measure > Decode item: each press selects the next option of that field (UI design 3.12, 3.13);
+    /// A Measure > FFT or Measure > Decode item: each press selects the next option of that field;
     /// the value lives in the FFT menu options the caller passes in and in `UserSettings::decode`, not in a `Setting` (not in the
     /// saved-settings record). One variant for both: a second `Item` variant grew the hot main loop by 1.4 KB.
     Field { title: &'static str, item: Field, options: &'static [&'static str] },
-    /// A long list opened as a popup on its first press (UI design 3.3.3): the highlighted entry is `setting`, the checked
+    /// A long list opened as a popup on its first press: the highlighted entry is `setting`, the checked
     /// entries are `UserSettings::measures` (Measure > Auto > Type).
     Checklist { title: &'static str, setting: Setting, options: &'static [&'static str] },
     /// `confirm` = a second press of the same key carries it out (manual: Default F3 twice, Factory F2 twice).
@@ -258,7 +258,7 @@ const BANDWIDTH: &[&str] = &["Full", "20MHz"];
 /// The measurement types (Kind::ALL order): the one name table `measure_view::TYPE_NAMES` (fresh, a type's
 /// list entry and readout label are one name).
 pub const MEASURE_TYPES: &[&str] = &crate::measure_view::TYPE_NAMES;
-/// The Type popup's entries: the types, then "Clear all" (UI design 3.3.3 / 3.3.1 list: no type checked).
+/// The Type popup's entries: the types, then "Clear all" (no type checked).
 /// The last entry is no type: it has no bit in the measures mask and no box.
 pub(super) const MEASURE_LIST: [&str; 17] = {
     let n = crate::measure_view::TYPE_NAMES;
@@ -386,7 +386,7 @@ pub static MEASURE: MenuDef = MenuDef {
     ],
 };
 
-/// Measure > Decode (UI design 3.13): Decode Off / UART / I2C / SPI / CAN / LIN, Input(s), Setup >, Format.
+/// Measure > Decode: Decode Off / UART / I2C / SPI / CAN / LIN, Input(s), Setup >, Format.
 /// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one and the target of the
 /// Measure menu's Decode slot; opening it and every press on the Decode item swap in `decode_def` of the chosen
 /// protocol (`DECODE_MENUS`, indexed by `Protocol`).
@@ -452,7 +452,7 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
     ]],
 };
 
-/// I2C has nothing to set up (UI design 3.13 "(I2C): -").
+/// I2C has nothing to set up (its Setup item shows "-").
 static DECODE_SETUP_I2C: MenuDef = MenuDef { name: "I2C setup", pages: &[[Item::Empty; 4]] };
 
 static DECODE_SETUP_SPI: MenuDef = MenuDef {
@@ -520,7 +520,7 @@ pub static MEASURE_AUTO: MenuDef = MenuDef {
     ]],
 };
 
-/// Measure > FFT (UI design 3.12): the view fields (three pages); the FFT is always the 16K take (Depth::S16K via menu_choices; K8..K1 stay console-only); a running roll record has no FFT, the held one has the 16K FFT.
+/// Measure > FFT: the view fields (three pages); the FFT is always the 16K take (Depth::S16K via menu_choices; K8..K1 stay console-only); a running roll record has no FFT, the held one has the 16K FFT.
 pub static MEASURE_FFT: MenuDef = MenuDef {
     name: "FFT",
     pages: &[
@@ -833,7 +833,7 @@ pub static SAVE: MenuDef = MenuDef {
     ]],
 };
 
-/// (UI design 3.5): the Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the
+/// The Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the
 /// file number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File Type ignored).
 pub static SAVE_GEN: MenuDef = MenuDef {
     name: "Save",
@@ -870,7 +870,7 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     name: "System",
-    // One page (design 3.3.4 System row): Shutdown, About, Upgrade, no Next. Feature decision (memory
+    // One page: Shutdown, About, Upgrade, no Next. Feature decision (memory
     // feature-decisions): no CJK, English only; the one-option Language item is not shown, its `Setting` slot
     // stays (`RETIRED`).
     pages: &[[
@@ -954,22 +954,20 @@ pub fn load_values(u: &mut UserSettings, values: &[u8; SETTINGS]) {
     u.set_values(values, &value_max());
 }
 
-/// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not overwrite each other
-/// (UI design 3.x screenshot,:438-440; TODO).
+/// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not overwrite each other.
 pub fn advance_file_number(u: &mut UserSettings) {
     let n = u.get(Setting::FileNumber) as usize;
     u.set(Setting::FileNumber, ((n + 1) % SLOTS_8.len()) as u8);
 }
 
-/// Visible-if rules (design 3.3.1 'Visible-if'): false = the item is hidden in this state. One rule per hidden
-/// case, each naming its design line; every other item is always shown (the fw acts on each of them, see the
+/// Visible-if rules: false = the item is hidden in this state. One rule per hidden
+/// case; every other item is always shown (the fw acts on each of them, see the
 /// `no_menu_item_whose_setting_has_no_fw_reader` test).
 pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
     match *item {
-        // Cursor A/B/AB hidden while Type is None: design 3.3.1 line 'Cursor A/B/AB with Type None', 3.3.4 Measure row.
+        // Cursor A/B/AB hidden while Type is None (no line to select).
         Item::Radio { setting: Setting::CursorActive, .. } => values[Setting::CursorType as usize] != 0,
-        // File Source hidden for Type Image (option 1): design 3.3.1 'File Source with Type Image', 3.3.4 Save row
-        // 'Source (Wave only)', 3.9 'Save > File: Source hidden for Image'.
+        // File Source hidden for Type Image (option 1): the source applies to Wave only.
         Item::Choice { setting: Setting::FileSource, .. } => values[Setting::FileKind as usize] == 0,
         // The trigger type's items (regmap_v3 row 0x3F, acq::TrigKind): Cond = pulse width, slope; Time =
         // pulse width, timeout, slope (runt and window ignore it); Band = runt, slope, window; Mode, Holdoff always.
@@ -991,7 +989,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
     }
 }
 
-/// The four slots of `page` of `def` as the bar shows and the F keys act (design 3.3.1: a hidden item draws as Empty;
+/// The four slots of `page` of `def` as the bar shows and the F keys act (a hidden item draws as Empty;
 /// the page re-packs, so the shown items follow each other from F1 with no empty F-key between them). Empty
 /// slots of the static page go to the end; the page switch stays on F4.
 pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {

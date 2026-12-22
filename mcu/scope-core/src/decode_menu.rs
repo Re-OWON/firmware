@@ -1,4 +1,4 @@
-//! Measure > Decode menu fields (UI design 3.13): the packed option bits the menu keeps (like
+//! Measure > Decode menu fields: the packed option bits the menu keeps (like
 //! `fft::MenuItem` / `fft::MenuOptions`: a small `u16` in `ui::menu::Menu`, never a big struct: the fw main loop holds
 //! the menu on its stack and a bigger one shifts the hot code) and the pure helpers on them: the UART `Config`, the
 //! bus-row label per protocol ("UART 9600 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600"), the entry text per
@@ -18,7 +18,7 @@ use core::fmt::Write;
 /// protocol (10..12), SPI edge / order (13, 14) and the lane swap (15).
 pub type DecodeOptions = u16;
 
-/// The Baud list in units of 50 baud (UI design 3.13 "Baud (list)"; a u16 table is half the flash of `BAUDS`); the
+/// The Baud list in units of 50 baud (the Baud list; a u16 table is half the flash of `BAUDS`); the
 /// default is index 3 = 9600. Indexes 0..7 are the 3-bit list of LIN (and of every options word of before), 8..15 are
 /// UART / Modbus only (the high bit of the index is bit 14).
 const BAUD_UNITS: [u16; 16] = [24, 48, 96, 192, 384, 768, 1152, 2304, 4608, 5000, 9216, 10_000, 18_432, 20_000, 30_000, 40_000];

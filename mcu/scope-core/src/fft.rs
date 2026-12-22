@@ -200,7 +200,7 @@ impl Default for Fft {
     }
 }
 
-/// The six view fields the Measure > FFT menu shows (UI design 3.12): the keypad writes the same `Fft` fields the console
+/// The six view fields the Measure > FFT menu shows: the keypad writes the same `Fft` fields the console
 /// `FFT` command writes (one config path, no take command: `view_take` follows the view). Option order = the menu's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {

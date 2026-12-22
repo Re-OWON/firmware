@@ -28,7 +28,7 @@ pub enum KeyRoute {
 }
 
 /// The route of `key` with the About page open (`about`), on the `mode` screen and a menu open over the DMM / GEN
-/// screen (`overlay`, UI design 3.5 "Save and System work in every mode").
+/// screen (`overlay`: Save and System work in every mode).
 pub const fn key_route(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRoute {
     let gen_save = matches!((mode, key), (Mode::Gen, Key::Save));
     if matches!(key, Key::Shot) {
@@ -79,8 +79,7 @@ impl App {
     /// image on every screen (the stock Shot key works in every mode); any other key closes an open About
     /// page and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25); the DMM and GEN
     /// screens take the other keys. The generator output stays as set in every mode (manual p25: watch it on the scope
-    /// input). Save (GEN only; DMM Save = the data log) and System open a menu over the DMM / GEN soft-key rows
-    /// (UI design 3.5).
+    /// input). Save (GEN only; DMM Save = the data log) and System open a menu over the DMM / GEN soft-key rows.
     pub fn key_route<P: Ports>(&mut self, ports: &mut P, ui: &mut KeyUi<'_>, key: Key, ms: u32) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again
@@ -156,7 +155,7 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
     }
 }
 
-/// The note line for a GEN step the limit cut short (design 3.4): amplitude past the load limit, offset past the level
+/// The note line for a GEN step the limit cut short (note line): amplitude past the load limit, offset past the level
 /// limit (batch2), frequency / period past the shape's top or the lowest frequency. At most one applies.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

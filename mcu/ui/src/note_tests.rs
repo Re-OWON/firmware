@@ -1,4 +1,4 @@
-//! Host tests of the note line (ui/src/note.rs, UX design §3.4): per text, the state that produces it -> the note
+//! Host tests of the note line (ui/src/note.rs): per text, the state that produces it -> the note
 //! string and tone, and the rows drawn: only inside the note band, nothing of the trace area outside it changes.
 extern crate std;
 use crate::gen_screen::{Field, GenUi};
@@ -378,7 +378,7 @@ fn gen_down_and_other_fields_are_no_limit_refusal() {
     g.set(Field::Ampl, 2500);
     g.key(Key::Down);
     assert_eq!(g.limit_refused(), None);
-    g.key(Key::F4); // Offset row: no design text for its limit
+    g.key(Key::F4); // Offset row: no note text for its limit
     g.set(Field::Offset, 1250);
     g.key(Key::Up);
     assert_eq!(g.limit_refused(), None);

@@ -10,7 +10,7 @@ pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {
     note.expire(ms);
 }
 
-/// A finished file save on the note line (design 3.4, routed by `Note::file_result`): "Saved WAVE3.CSV", "Full",
+/// A finished file save on the note line (routed by `Note::file_result`): "Saved WAVE3.CSV", "Full",
 /// "No drive", "Busy - retry", "Write error - not saved", "<NAME> exists". Only a result the note line does not take
 /// ("No data", ...) stays in the Save item box. Saving onto an existing image file
 /// replaces it silently (shot_io `open_len`); "Exists" (CSV: another file under the name) stays the red "<NAME> exists" note.
