@@ -87,7 +87,7 @@ mod tests {
     fn lines_name_model_serial_firmware_fpga_and_turned_on() {
         let l = lines(&A);
         let shown: [(&str, &str); 5] = core::array::from_fn(|i| (l[i].0, l[i].1.as_str()));
-        assert_eq!(shown, [("Model", "HDS307S"), ("Serial", "0001"), ("Firmware", "0.1"), ("FPGA", "53C4 1.0 a07b"), ("Turned on", "01h:02m")]);
+        assert_eq!(shown, [("Model", "HDS307S"), ("Serial", "0001"), ("Firmware", "0.1"), ("FPGA", "53C4 2.0 a07b"), ("Turned on", "01h:02m")]);
         let old = About { image_id: 0x5307, v3: None, ..A };
         assert_eq!(lines(&old)[3].1.as_str(), "5307", "no v3 rows on a foreign image (stock slot A)");
     }
