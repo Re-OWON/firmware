@@ -23,6 +23,8 @@
 // 4K, deep 64K and segment records triggered on pair sample 0 / 1: only record samples, the trigger at one window index).
 // 128 LR (READOUT-LOAD-RACE: a release / re-window / take in every clock of LOAD, the LOAD -> READY clock included).
 // 256 AR (READOUT-ARM-STOP: an arm / a run/hold in every read-out state and every clock of LOAD ends the read-out).
+// 512 CL (command sweep: a release / re-window / take in every clock from a take, and from a re-window, to past
+// take_ready; the take also in run mode).
 // SINGLE window model (readout.py first_cin): one sample before the pair-aligned start unless the record's trigger lane
 // (info [100]) is 1 or the depth reaches the ring (ring full).
 `timescale 1ns/1ps
@@ -94,7 +96,7 @@ module tb_readout;
 
   // store mirror (store.py write lanes) and bus taps
   reg [7:0] mem [0:65535];
-  integer ok = 0, bad = 0, i, ntake = 0, nrel = 0, nnone = 0, nk2 = 0, ndone = 0, nev = 0;
+  integer ok = 0, bad = 0, i, ntake = 0, nrel = 0, nnone = 0, nk2 = 0, ndone = 0, nev = 0, nack = 0;   // nack = takes answered with a record
   reg [1:0] last_kind = 0; reg got_mark = 0, due_q = 0;
   reg [100:0] tinfo = 0; reg tslot = 0; reg [2:0] tlog = 0; reg [3:0] tidx = 0;   // the last answered take (info_due)
   always @(posedge clk) begin
@@ -115,6 +117,7 @@ module tb_readout;
     if (rrel) nrel = nrel + 1;
     if (rmark) got_mark = 1;
     if (rack && rnone) nnone = nnone + 1;
+    if (rack && !rnone) nack = nack + 1;
     due_q <= rack && !rnone;
     if (due_q) begin tinfo <= rinfo; tslot <= rslot; tlog <= rslog; tidx <= rsidx; end
   end
@@ -267,6 +270,30 @@ module tb_readout;
   task ar_check;                                  // the visible outcome of the shot
     `CHECK(!arr && arup == 0 && ntake == k,
       ("BAD AR %0s in state %0d (shot clock %0d): state %0d take_ready %0d right after it, take_ready / FIFO valid in %0d clocks, %0d takes", arc == 0 ? "arm" : "run/hold", ars, ark, ara, arr, arup, ntake - k))
+  endtask
+  // row CL: clb = the sweep starts at a take (0) or at a re-window (1); clc = the command (0 release, 1 re-window, 2 take);
+  // cld = clocks from the start to the command; cln = clocks from the start to take_ready (measured)
+  localparam CL_SHOTS = 176;
+  integer clb, clc, cld, cln, cln2, clt, clup, cltakes, clacks; reg clnew, clready;
+  task cl_wait;                                   // clt = clocks until take_ready
+    begin clt = 0; while (ready !== 1'b1 && clt < 4000) begin @(posedge clk) #1; clt = clt + 1; end
+      `MUST(ready, ("BAD CL no take_ready within 4000 clocks: start %0d command %0d clock %0d", clb, clc, cld)) end
+  endtask
+  // the store serves its readers in turn, so the load length depends on the turn at the start: start at the same one
+  task cl_turn; while (hready !== 1'b1) begin @(posedge clk) #1; end endtask
+  task cl_start;                                  // window A (33 outputs before take_ready), then the start command
+    begin
+      #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 32; cltakes = ntake; clacks = nack; cl_turn; req;
+      if (clb == 1) begin cl_wait; cl_turn; rewin; end
+    end
+  endtask
+  task cl_shot;                                   // window B and command clc in this clock; the counts just before it
+    begin
+      k = ntake; r = nrel; nd = ndone; clready = ready; clnew = nack != clacks;
+      `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 7; got_mark = 0;
+      if (clc == 0) cmd[`C_CMD_RELEASE] = 1; else if (clc == 1) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_TAKE] = 1;
+      @(posedge clk) #1 cmd[`C_CMD_RELEASE] = 0; cmd[`C_CMD_REWINDOW] = 0; cmd[`C_CMD_TAKE] = 0;
+    end
   endtask
   integer lw, lr, lofs, lq, lc; integer lt [0:4];
   task stop_on_bad; begin if (bad != 0) begin $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end end endtask   // a failing run (damage) ends at its row group
@@ -606,6 +633,58 @@ module tb_readout;
       `CHECK(lt[0] == 2017 && lt[1] == lt[0] && lt[4] == lt[0] && lt[3] == lt[2] + 1,
         ("BAD L trigger index: slot lane 0 %0d (exp 2017) lane 1 %0d, segment lane 1 %0d, deep lane 0 %0d lane 1 %0d (exp + 1)", lt[0], lt[1], lt[4], lt[2], lt[3]))
     end
+    stop_on_bad;
+    if (rows & 512) begin
+      // CL: hold takes of one DONE record with the stream frozen and every start at the same turn of the store,
+      // so every load of window A takes the same cln clocks (measured twice; also checked at every shot). The command comes cld clocks after the start, together with the
+      // rows of window B; the command sampled at cld = cln - 1 meets the step LOAD -> READY, cln and cln + 1 meet READY.
+      // CL_SHOTS is fixed so that the number of checks does not depend on cln; it must reach cln + 1. Only the ports
+      // of the design are used. Expected, for every cld:
+      //   release    take_ready 0 in the next clock and for cln + 100 clocks, one slot release, no slot take; then a plain
+      //              take delivers window B
+      //   re-window  no second slot take; window B if the take was answered before the command's clock, else the
+      //              command is dropped (nothing is claimed yet) and window A comes
+      //   take       take_ready 0 in the next clock, one more slot take, window B. This includes a second take between a
+      //              take and its answer (the first clocks of the sweep from a take): the later take replaces the
+      //              earlier one, whose answer is not used
+      defaults; arm_cmd; wait_done(2); #1 `F_RUN = 0; repeat (100) @(posedge clk); #1 freeze = 1; repeat (100) @(posedge clk);
+      for (clb = 0; clb < 2; clb = clb + 1) begin
+        clc = 0; cld = 0;
+        cl_start; cl_wait; cln2 = clt; rel; repeat (20) @(posedge clk);
+        cl_start; cl_wait; cln = clt; rel; repeat (20) @(posedge clk);
+        `CHECK(cln == cln2 && cln + 2 <= CL_SHOTS,
+          ("BAD CL load length: %0d and %0d clocks from start %0d, the sweep has %0d", cln2, cln, clb, CL_SHOTS))
+        for (clc = 0; clc < 3; clc = clc + 1) begin
+          for (cld = 0; cld < CL_SHOTS; cld = cld + 1) begin
+            cl_start; if (cld != 0) begin repeat (cld) @(posedge clk); #1; end
+            cl_shot;
+            `MUST(clready === (cld >= cln), ("BAD CL load length: take_ready %b at clock %0d, measured %0d", clready, cld, cln))
+            `MUST(!ready, ("BAD CL %0s in clock %0d of %0d after start %0d: take_ready %b right after it", clc == 0 ? "release" : clc == 1 ? "re-window" : "take", cld, cln, clb, ready))
+            else begin   // (a lost command: the one BAD line above, no follow-up checks)
+              ok = ok + 1;
+              if (clc == 0) begin
+                clup = 0; repeat (cln + 100) begin @(posedge clk) #1; if ((ready || v1 || v2) !== 1'b0) clup = clup + 1; end
+                `CHECK(clup == 0 && nrel == r + 1 && ntake == k,
+                  ("BAD CL release in clock %0d of %0d after start %0d: take_ready / FIFO valid in %0d clocks, %0d releases, %0d takes", cld, cln, clb, clup, nrel - r, ntake - k))
+                req;
+              end
+              cl_wait;
+              if (clc == 1) begin
+                `CHECK(ntake == cltakes + 1, ("BAD CL re-window in clock %0d of %0d after start %0d: %0d slot takes", cld, cln, clb, ntake - cltakes))
+              end else begin
+                `CHECK(ntake == k + 1, ("BAD CL %0s in clock %0d of %0d after start %0d: %0d slot takes after it", clc == 0 ? "release" : "take", cld, cln, clb, ntake - k))
+              end
+              chk_len("CL");
+              if (clc == 1 && !clnew) begin #1 `F_WIN_START = 10; `F_ZIP = 1; `F_WIN_LEN = 32; win("CL", 0, 1, 8); end
+              else win("CL", 0, 3, 8);
+            end
+            rel; repeat (20) @(posedge clk);
+          end
+          $display("INFO CL start %0d command %0d: load length %0d clocks, ok %0d bad %0d", clb, clc, cln, ok, bad);
+        end
+      end
+    end
+    stop_on_bad;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
