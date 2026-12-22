@@ -3,7 +3,7 @@
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting
 SER_CFG_FIELDS = (("n_minus_1", 0, 4), ("mode", 4, 2), ("spi_falling", 6, 1), ("idle", 7, 4))   # ser_cfg
-SER_CFG2_FIELDS = (("n_minus_1_hi", 0, 2), ("destuff", 2, 1), ("seg", 3, 6), ("resync", 9, 1), ("slide", 10, 1))   # ser_cfg2 (engine v2)
+SER_CFG2_FIELDS = (("n_minus_1_hi", 0, 2), ("framing", 2, 2))                                  # ser_cfg2
 
 ROWS = [
     Row(0x40, "ser_pattern", "W", 16,
@@ -11,7 +11,7 @@ ROWS = [
         doc=("serial trigger (type 6) pattern: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2)")),
     Row(0x41, "ser_pattern_1", "W", 16,
         sinks=(setting("trigger", "ser_pattern_1", pos=15),),
-        doc="serial trigger v2 pattern bits [31:16] / [47:32] / [63:48] (rows 0x41 / 0x42 / 0x43; row 0x40 = bits [15:0])"),
+        doc="serial trigger pattern bits [31:16] / [47:32] / [63:48] (rows 0x41 / 0x42 / 0x43; row 0x40 = bits [15:0])"),
     Row(0x42, "ser_pattern_2", "W", 16,
         sinks=(setting("trigger", "ser_pattern_2", pos=16),),
         doc=Follows(0x41)),
@@ -23,7 +23,7 @@ ROWS = [
         doc=("serial trigger compare mask: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0")),
     Row(0x45, "ser_mask_1", "W", 16,
         sinks=(setting("trigger", "ser_mask_1", pos=18),),
-        doc="serial trigger v2 mask bits [31:16] / [47:32] / [63:48] (rows 0x45 / 0x46 / 0x47; row 0x44 = bits [15:0])"),
+        doc="serial trigger mask bits [31:16] / [47:32] / [63:48] (rows 0x45 / 0x46 / 0x47; row 0x44 = bits [15:0])"),
     Row(0x46, "ser_mask_2", "W", 16,
         sinks=(setting("trigger", "ser_mask_2", pos=19),),
         doc=Follows(0x45)),
@@ -34,13 +34,12 @@ ROWS = [
         fields=SER_CFG_FIELDS, sinks=(setting("trigger", "ser_cfg", pos=14),),
         doc=("serial trigger config: [3:0] N - 1 samples, [5:4] mode 0 async / 1 I2C / 2 SPI (modes 1 / 2: the other "
              "channel is the clock, DUAL only), [6] SPI clock edge (1 = falling), [10:7] idle count K (bit cells "
-             "unchanged before a start, modes 0 / 2); a write drops a running frame (docs/33 §2.2)")),
-    Row(0x4B, "ser_cfg2", "W", 11,
+             "unchanged before a start, modes 0 / 2; not used with CAN framing); a write drops a running frame (docs/33 §2.2)")),
+    Row(0x4B, "ser_cfg2", "W", 4,
         fields=SER_CFG2_FIELDS, sinks=(setting("trigger", "ser_cfg2", pos=21),),
-        doc=("serial trigger v2 config: [1:0] N - 1 bits [5:4] (N = 1 .. 64 logical bits with ser_cfg [3:0]), [2] "
-             "destuff (the sample after 5 equal samples is skipped; equal to them = stuff error, the frame is dropped), "
-             "[8:3] seg (async only, 0 = off: after seg logical bits the frame pauses until the next start edge, then "
-             "samples on from (T >> 1)), [9] resync (async: a start edge in a running unpaused frame restarts the bit grid, "
-             "T >= 4; map_rev 12), [10] slide (async, seg != 0, destuff 0: no end at a compare, every further seg bits "
-             "compares the latest N); 0 = the v1 engine; a write drops a running frame (docs/33 §2.2)")),
+        doc=("serial trigger frame: [1:0] N - 1 bits [5:4] (N = 2 .. 64 with ser_cfg [3:0]), [3:2] framing (async only): "
+             "0 plain, 1 CAN (stuff bits skipped, a stuff error drops the frame, every start edge restarts the bit grid, "
+             "idle count K = 6 instead of the ser_cfg field), 2 UART byte pair (N = 2 F: waits for a start edge after each "
+             "byte of F bits, compares the latest two bytes at each byte end); trig_time >= 16 for CAN and UART, >= 4 for SPI; "
+             "a write drops a running frame (docs/33 §2.2)")),
 ]

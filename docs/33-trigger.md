@@ -105,26 +105,29 @@ Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (same re
 Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A type change restarts the acquisition
 (firmware). Write order: time and holdoff first, type last. The menu is design.md 3.20.
 
-### 2.2 Serial pattern trigger (type 6, S4-8)
+### 2.2 Serial pattern trigger (type 6)
 `fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = 0x3F [2:0] = 6 (7 stays edge).
-One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N <= 16
+One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N = 2 .. 64
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit
-N - 1 - i (the first bit on the wire = the highest pattern bit, so the pattern reads like the frame). Rows: 0x40 ser_pattern (+ 0x41-0x43),
-0x44 ser_mask (+ 0x45-0x47), 0x48 ser_cfg ([3:0] N - 1, [5:4] mode, [6] SPI clock polarity, [10:7] idle count K), 0x39/0x3A time T (docs/46).
+N - 1 - i (the first bit on the wire = the highest pattern bit, so the pattern reads like the frame). Rows: 0x40-0x43 ser_pattern
+and 0x44-0x47 ser_mask (low word first), 0x48 ser_cfg ([3:0] N - 1 low bits, [5:4] mode, [6] SPI clock polarity, [10:7]
+idle count K), 0x4B ser_cfg2 ([1:0] N - 1 high bits, [3:2] framing), 0x39/0x3A time T (docs/46).
 Modes (cfg [5:4]):
 - 0 async: start = the data edge in the slope direction (the falling bit of the slope row, as for the edge type) while no frame runs and the idle rule below holds; sample i at
   (T >> 1) + i x T clocks after the start clock (the middle of bit cell i, the start bit = cell 0), T = the bit period in
-  8 ns clocks (2 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns / D9).
+  8 ns clocks (16 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns).
 - 1 I2C: start = data falls while the clock channel is high (this clock and the one before; a repeated START restarts the
   frame); samples at the clock's rising edges. DUAL beats only (data = one channel, clock = the other).
 - 2 SPI: start = the first clock edge of the selected polarity with no frame running and the idle rule on the clock; that
   edge is sample 0, the next N - 1 edges of that polarity follow. DUAL only.
-Idle rule (D3 CHANGED, V2783): the idle count steps on the line's sample grid, (T >> 1) + i x T clocks after its last
+Idle rule: the idle count steps on the line's sample grid, (T >> 1) + i x T clocks after its last
 change (data in modes 0 / 1, clock in mode 2) and saturates at 15; a start needs count >= K, i.e. the line unchanged for
 more than (T >> 1) + (K - 1) T clocks = K bit cells seen at their centres = >= K - 0.5 bit periods (not K: UART with K = 1
 and back-to-back bytes has its next start bit edge exactly one bit after the last stop-bit change at +-2 % baud error).
-Power-up counts as idle since ever.
+A write to any trigger row counts as such a change at the first beat of the new settings, so rest before the write
+opens no frame: after a write the line has to rest for K cells again. The same holds after power-up and while the engine
+is stopped.
 Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
 the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
 as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the first beat of the new
@@ -133,49 +136,42 @@ bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
 is harmless while `single` is static for a timebase (it only changes with the timebase, which restarts the acquisition).
-Engine v2 (NI10 D3): N = 1..64 logical bits, N-1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0]) (row
-0x4B ser_cfg2: [1:0] n_minus_1_hi, [2] destuff, [8:3] seg, [9] resync, [10] slide; map_rev 12); 64-bit pattern / mask = 0x40-0x43 / 0x44-0x47 (ser_pattern, ser_pattern_1..3 / ser_mask, ser_mask_1..3, low word first);
-hit when (shift ^ pattern) & mask == 0. Destuff (any mode): after 5 equal raw samples the next one is a stuff sample and
-is skipped; a 6th equal sample drops the frame. Seg (async only): after seg logical bits the frame pauses (still busy, no
-timeout) until the next start edge, which restarts the bit grid at T/2 (UART 8N1: seg = 10). A 0x4B write drops a running
-frame. Hit latency unchanged from v1 for every mode, N, destuff and seg; ser_cfg2 = 0 = v1 clock for clock (`trigser.py`).
-125 MHz (NI10-SERLAST, review ni10-pnr3 F2): the frame counter counts down (`ser_left` = N - 1 - samples taken,
-loaded at a start from the registers N - 1 / N - 2); the at_last register's D is `ser_left == 1` (a constant compare) or
-the registered N decodes `ser_n_is0` / `ser_n_is1`, all loaded from the record in the clock of the cfg copies; at_last is
-read only inside a frame, which a changed N aborts. The mode one-hot, the sample / SPI clock edges, the I2C start and
-seg_on are registers whose D decodes the record and the inputs (built like `ser_idle_ok`), equal to the old comb decodes
-in every clock. Hit clock unchanged.
-Registered serial gates (NI10-SERGATE, review ni10-pnr4 F2): `ser_take_ok` / `ser_stuff_ok` / `ser_busy` take no
-increment and no 6-bit compare in their D. The stuff decision is written per case of the run counter's next value (a
-sample inside the frame: equal to the run bit and `run_cnt == 4`; else no start, no skip and `run_cnt == 5`), and the
-segment end is the register `ser_seg_zero` = `ser_seg_left == 0` (D: `ser_seg_left == 1` at a sample, the registered
-`ser_seg_m1_is0` at a start / resume, else hold). Both are the same functions as before in every clock (random old/new
-compare over async / I2C / SPI with destuff and seg, `work/trigser_eq2/run.sh`). Hit clock unchanged.
-ni11 (review 2026-12-21-ni11-serial D4-D7, map_rev 12): [9] resync (mode 0): while a frame runs and is not
-paused, each data edge in the trig_slope direction restarts the bit grid only: next sample (T >> 1) clocks after the edge
-clock, then every T; a sample due in the edge's clock is taken first; no sample added or dropped, destuff run and idle
-count untouched, hit at the last sample. Needs T >= 4 (two samples >= 2 clocks apart; the MCU never writes
-resync with T < 4, CAN T >= 125). Tolerance with resync: about 5 % of bit rate ideal (half a bit over the <= 10 bits
-between resync edges, CAN stuffing); +-3 % is what the vectors and the unit check. [10] slide (mode 0, seg != 0,
-destuff 0; else ignored): the frame does not end at a compare; it pauses at each seg end as with seg, and after the
-first N samples every further seg samples compares the latest N (the MCU's mask is 0 above N); only a write / type /
-time change or SINGLE in modes 1 / 2 ends it. UART byte pair: N = 2F, seg = F, slide = 1, K = 1 matches every adjacent
-byte pair, also across a gap; bytes are framed from the first idle gap (a start mid-burst can misframe until then).
-NI10-SERGATE retime (ni11 (a)): `ser_take_ok` / `ser_stuff_ok` D as one-hot frame states (idle / take / stuff /
-paused), the run counter's 4 / 5 decodes as registers `ser_stuff_arm` / `ser_stuff_pend`; no start or take mux select in
-front of them; equal at `trig.idx` to the ni10 engine with ser_cfg2 [10:9] = 0.
-SERGATE-TAKEOK: the `ser_take_ok` D is `~abort & (idle start | take kept | stuff sample taken or resume)`; the stuff
-sample term reads `ser_stuff_ok`, the sample strobe and no stuff error instead of the next `ser_busy` (the same
-function in every clock by the frame-state invariants), so the D is <= 3 LUT4 levels. Hit clock unchanged.
-Limits (v2): CAN with destuff = 1: N <= 64 logical bits (29-bit ID through RTR = 33; 11-bit ID + DLC + data byte = 27).
-(v1 limits, kept for ser_cfg2 = 0:) CAN matches the exact 11-bit ID only (stuff bits in the pattern, no in-frame data); no in-frame
-data for any protocol (UART one byte, LIN the ID byte, I2C address + RW, SPI the first word after clock idle); a LIN ID
-byte also matches an equal data byte of the frame (the engine sees bytes, not the LIN frame); the LIN break is the
-pulse-width type (§2.1). The I2C / SPI clock channel uses its own level rows 0x35-0x38.
-MCU side (f4-mcu-b, F4-MCU-CAN): the trigger write (`serial_rows::trigger_rows`) uses the v2 layout
-(CAN always destuff = 1; the v1 stuffed 11-bit CAN rows are gone); UART without byte 2 and I2C without a data byte
-keep the one-frame rows (0x4B = 0); the UART byte pair has K = F: it matches only after one frame time of idle, so a
-pair inside a back-to-back burst (e.g. CR LF) does not trigger.
+#### What the firmware writes
+Every combination of engine options that `mcu/scope-core/src/serial_rows.rs` (`trigger_rows`) can write; the engine has to
+support these and no others. F = bits of one UART frame (start, 7 or 8 data bits, parity if set, stop) = 9, 10 or 11.
+T = `trig_time` in 8 ns clocks.
+
+| protocol | mode | framing | N | K | T |
+|---|---|---|---|---|---|
+| UART one byte, Modbus, 1-Wire, NEC | async | plain | F | 1 | 63 .. 104167 (2 Mbit/s .. 1200 bit/s) |
+| DMX512 | async | plain | 10 | 1 | 500 (250 kbit/s) |
+| LIN | async | plain | 10 | 1 | 1085 .. 104167 (115200 .. 1200 bit/s) |
+| UART two bytes | async | UART pair | 2 F | 1 | as UART one byte |
+| CAN 11-bit ID, + data byte | async | CAN | 19, 27 | 6, fixed in the engine | 125 .. 12500 (1 Mbit/s .. 10 kbit/s) |
+| CAN 29-bit ID, + data byte | async | CAN | 33, 47 | 6, fixed in the engine | as CAN 11-bit |
+| I2C address, + data byte | I2C | plain | 8, 17 | 0 | 0 (not a bit period, not used) |
+| SPI | SPI | plain | 8 | 8 | 125 (1 us, unit of the clock rest, not a bit period) |
+
+Limits the firmware keeps: N >= 2; mask bits above N - 1 are 0; N even for the UART pair; SPI K >= 1; T >= 16 for async
+(checked at compile time against every bit rate of the menus) and T >= 4 for SPI. I2C does not use T.
+
+Framing (ser_cfg2 [3:2], async mode only; the other modes use plain):
+- 0 plain: N samples, one bit period apart.
+- 1 CAN: after 5 equal samples the next one is a stuff bit: it is not taken. A 6th equal sample drops the frame. Every
+  start edge inside the frame restarts the bit grid (next sample T >> 1 clocks after the edge, then every T); it adds or
+  drops no sample. A sender may be about 5 % off (half a bit over at most 10 bits between two such edges); the vectors
+  check +-3 %. A frame starts after 6 idle bits, one more than stuffing allows inside a frame; K of ser_cfg is not used.
+- 2 UART pair: two bytes of F = N / 2 bits. After each byte the frame waits, without a time limit, for the next start
+  edge, which restarts the bit grid. From the second byte on every byte is compared together with the one before it, so
+  the pair matches anywhere in the data, also across a gap or inside a burst. The frame ends only when a trigger row is
+  written. Bytes are framed from the first idle gap: a start in the middle of a burst can misframe until then.
+
+The clock of the hit does not depend on mode, framing or N. I2C and SPI take one clock edge of each polarity per 2 beats,
+the fastest the hysteresis state can show.
+
+What a match does not say: LIN compares the ID byte only, so an equal data byte of the frame matches too; the LIN break
+is the pulse-width type (section 2.1). SPI compares the first word after the clock rest. CAN compares the ID and the
+first data byte. The I2C / SPI clock channel has its own level rows 0x35-0x38.
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 
 ## ETS (equivalent-time sampling, F5-ETS, MCU only)

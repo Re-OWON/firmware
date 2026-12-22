@@ -63,7 +63,7 @@ trig_type	W	4	0	-	-	trigger.trig_type:0:0:0	type:0:3 cond:3:1
 ser_pattern	W	16	0	-	-	trigger.ser_pattern:0:0:0	-
 ser_mask	W	16	0	-	-	trigger.ser_mask:0:0:0	-
 ser_cfg	W	11	0	-	-	trigger.ser_cfg:0:0:0	n_minus_1:0:4 mode:4:2 spi_falling:6:1 idle:7:4
-ser_cfg2	W	11	0	-	-	trigger.ser_cfg2:0:0:0	n_minus_1_hi:0:2 destuff:2:1 seg:3:6 resync:9:1 slide:10:1
+ser_cfg2	W	4	0	-	-	trigger.ser_cfg2:0:0:0	n_minus_1_hi:0:2 framing:2:2
 ser_pattern_1	W	16	0	-	-	trigger.ser_pattern_1:0:0:0	-
 ser_pattern_2	W	16	0	-	-	trigger.ser_pattern_2:0:0:0	-
 ser_pattern_3	W	16	0	-	-	trigger.ser_pattern_3:0:0:0	-

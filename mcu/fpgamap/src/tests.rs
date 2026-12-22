@@ -1226,7 +1226,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     // `bits` bit cells (P = bits x T DAC clocks, 8192 / bits table samples per cell). 'A loop' (replay.py, cosim_top.v
     // adc_loop) feeds the DAC back to both ADC inputs, so CH1 carries the frames. Trigger = Normal, CH1, serial type with
     // the decode menu's UART rows: ser_uart = the fw's own start() path (one-byte rows; the list leaves
-    // out the zero rows behind ser_cfg); ser_uart2 = the two-byte rows (serial_rows_for: N 20, seg 10, K 10) written in
+    // out the zero rows behind ser_cfg); ser_uart2 = the two-byte rows (trigger_rows: N 20, UART pair, K 1) written in
     // place of the one-byte rows of the same start(). Hit lists: K4 DUAL, a PASS window over the whole record, one take
     // (it completes only on a trigger); the table holds near-miss frames before the matching one in every cycle. Miss
     // lists: the same setup on a table without the matching message: STATUS after >= 3 table cycles (no record done),
@@ -1234,7 +1234,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     // Headers: '# trig_sample N', '# ser uart period T frame F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the
     // table, bytes joined by '+').
     use crate::decode_menu::{self as dm, DecodeItem};
-    use crate::serial_rows::{bit_period, serial_rows, serial_rows_for, SerialValue};
+    use crate::serial_rows::{bit_period, serial_rows, trigger_rows, SerialValue};
     let uart = DecodeItem::Baud.put(dm::with_protocol(dm::DEFAULT, dm::Protocol::Uart), 7);
     assert_eq!(dm::baud(uart), 115_200);
     let t_bit = bit_period(115_200);
@@ -1317,7 +1317,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         assert_eq!((w[at + 9].0, w[at + 10].0), (crate::regs::addr::SER_CFG2, crate::regs::addr::TRIG_TYPE));
         if let Some(b2) = two {
             // the two-byte rows in place of the one-byte rows (the type word follows them in TrigRegs::write)
-            let r = serial_rows_for(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None });
+            let r = trigger_rows(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None });
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
             let mut rv = Rec::default();
             crate::acq::write_serial(&mut rv, &r);

@@ -25,7 +25,7 @@ impl crate::WriteRegs for TrigRegs {
     /// time and the holdoff (low word first, the high word commits) and the type word LAST, so a new type never runs
     /// on the old time. The caller writes these at a start only (a change restarts the acquisition: Setup inequality).
     ///
-    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN always destuffed): the source is the decode
+    /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN with its stuff-bit framing): the source is the decode
     /// input (the data lane for I2C / SPI), the slope the start edge, `trig_time` the bit period; I2C / SPI take the
     /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
@@ -282,7 +282,7 @@ mod tests {
         // a long frame: [63:16] and cfg2 last
         let can = dm::with_protocol(uart, Protocol::Can);
         let v = crate::serial_rows::SerialValue { id: 0x0F83_E0F5, ext: true, data: Some(0x5A), rw: None };
-        let r = crate::serial_rows::serial_rows_for(can, v);
+        let r = crate::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
         let word = |sh: u32| move |w: u64| (w >> sh) as u16;
@@ -304,9 +304,9 @@ mod tests {
         assert_eq!((r.samples(), r.cfg2), (47, 46 >> 4 | 1 << 2));
     }
 
-    /// A CAN standard ID writes the destuffed layout (0x4B destuff = 1).
+    /// A CAN standard ID writes the CAN framing (0x4B [3:2] = 1).
     #[test]
-    fn can_writes_the_destuffed_layout() {
+    fn can_writes_the_can_framing() {
         use crate::decode_menu::{self as dm, Protocol};
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
@@ -324,7 +324,7 @@ mod tests {
         let mut bus = Rec::default();
         Trig { source: 0, slope: Slope::Rising, sweep: Sweep::Normal, relative: false, level: 0, qual }.regs().write(&mut bus);
         let cfg2 = bus.0.iter().find(|x| x.0 == addr::SER_CFG2).expect("a serial start writes ser_cfg2").1;
-        assert_eq!(cfg2 & 1 << 2, 1 << 2, "destuff");
+        assert_eq!(regs::ser_cfg2::FRAMING.get(cfg2), crate::serial_rows::FRAMING_CAN);
     }
 
     /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse fires a

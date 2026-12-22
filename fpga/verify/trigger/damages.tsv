@@ -42,28 +42,36 @@ trigger.py	zones, restarts[3], consumed	zones, Const(0), consumed	ref	group 13
 # the timer restarts one beat too early
 trigger.py	zones, restarts[3], consumed	zones, restarts[2], consumed	ref	group 13
 # serial: first sample at the edge instead of half a bit later
-trigser.py	t_half.eq(h_ext - 2)	t_half.eq(t_ext - t_ext - 1)	ref	ref type 6
+trigser.py	half_period.eq(self.time[1:] - 3)	half_period.eq(-1)	ref	ref type 6
 # serial: the mask is ignored for pattern bits 63 to 1
-trigser.py	return (v ^ pattern_q[1:nf]) & mask_q[1:nf]	return (v ^ pattern_q[1:nf])	ref	ref type 6
+trigser.py	 & Cat(self.mask, self.mask_hi)[1:]		ref	ref type 6
 # serial: the idle count is ignored
-trigser.py	Mux(line_chg, k_next == 0, Mux(idle_inc, (idle + 1) >= k_next, idle >= k_next))	1	ref	ref type 6
+trigser.py	Mux(line_changed, idle_min == 0, idle_count >= idle_min)	1	ref	ref type 6
 # serial: one sample too many per frame
-trigser.py	n_m1.eq(n_last_next), n_m2.eq(n_last_next - 1)]	n_m1.eq(n_last_next + 1), n_m2.eq(n_last_next)]	ref	ref type 6
-# serial: stuff bits are taken as data
-trigser.py	stuff_next = Cat(	stuff_next = Const(0, 2) & Cat(	ref	ref type 6
-# serial: a stuff error does not drop the frame
-trigser.py	stuff_bad = d_lvl_r == run_bit	stuff_bad = Const(0)	ref	ref type 6
-# serial: the pause between two bytes is ignored
-trigser.py	seg_end = seg_on & seg_zero	seg_end = Const(0)	ref	ref type 6
-# serial: a mismatch in pattern bits 15 to 62 is ignored
-trigser.py	n_ok = at_last & ~hi_bad.any() & 	n_ok = at_last & 	ref	ref type 6
+trigser.py	n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi))	n_last.eq(Cat(cfg.n_minus_1, cfg2.n_minus_1_hi) + 1)	ref	ref type 6
+# serial: a mismatch in pattern bits 17 to 63 is ignored
+trigser.py	for k in range(4))	for k in range(1))	ref	ref type 6
 # serial: a frame that started before a settings change still fires
-trigser.py	self.cfg_chg | rows_chg.any() | 		ref	ref type 6
+trigser.py	abort = self.cfg_chg | 	abort = 	ref	ref type 6
+# serial, CAN: stuff bits are taken as data
+trigser.py	stuff_bit.eq(is_can & (run_length == self.STUFF_RUN))	stuff_bit.eq(0)	ref	ref type 6
+# serial, CAN: a stuff error does not drop the frame
+trigser.py	Mux(stuff_bit, equal, at_end)	~stuff_bit & at_end	ref	ref type 6
+# serial, CAN: a frame starts after the idle count of ser_cfg instead of 6 bits
+trigser.py	Mux(framing == CAN, self.CAN_IDLE, cfg.idle)	cfg.idle	ref	ref type 6
+# serial: the framing field acts in the I2C and SPI modes too
+trigser.py	Mux(cfg.mode == ASYNC, cfg2.framing, PLAIN)	cfg2.framing	ref	ref type 6
+# serial, UART pair: the frame does not wait for the second byte
+trigser.py	(left == 0) | (is_pair & (left == byte_last + 1))	left == 0	ref	ref type 6
+# serial, I2C: a repeated START inside a frame does not restart the sample count
+trigser.py	i2c_start | ~(running | between)	~(running | between)	ref	ref type 6
+# serial, SPI: always samples at the rising clock edge
+trigser.py	clock_changes & (self.c_lvl ^ clock_falling)	clock_changes & self.c_lvl	ref	ref type 6
 
 # One damage per check group, "group N" = the rows with written-out expectations in ref_model.py: 1 edge, 2 lane,
 # 3 forced event, 4 runt width, 5 holdoff, 6 type 7, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
-# 10 serial resync, 11 serial pair slide, 12 holdoff 2^32 - 1,
-# 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20
+# 10 serial CAN bit grid restart, 11 serial UART pair, 12 holdoff 2^32 - 1,
+# 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20, 18 serial rest before a write
 
 # edge: a sample exactly at the upper threshold is not high
 trigger.py	sample >= hi	sample > hi	ref	group 1
@@ -82,11 +90,11 @@ trigger.py	time.eq(self.settings.trig_time)	time.eq(self.settings.trig_time[:20]
 # pulse width: counted from the start of the closing edge
 trigger.py	by_zone = is_runt | is_slope	by_zone = is_runt | is_slope | is_pulse	ref	group 8
 # serial: only the first matching frame after a settings change fires
-trigser.py	        m.d.sync += self.hit.eq(~abort & 	        once = Signal()\n        m.d.sync += [once.eq(~self.cfg_chg & (once | self.hit))]\n        m.d.sync += self.hit.eq(~once & ~abort & 	ref	group 9
-# serial: resync is ignored
-trigser.py	(rec_f.mode == 0) & rec2_f.resync	(rec_f.mode == 0) & Const(0)	ref	group 10
-# serial: the pair slide is ignored
-trigser.py	~rec2_f.destuff & rec2_f.slide	~rec2_f.destuff & Const(0)	ref	group 11
+trigser.py	        mismatch = Signal(4) 	        once = Signal()\n        m.d.sync += once.eq(~self.cfg_chg & (once | self.hit))\n        running = running & ~once\n        mismatch = Signal(4) 	ref	group 9
+# serial, CAN: the edges inside a frame do not restart the bit grid
+trigser.py	open_edge & (is_can | ~running)	open_edge & ~running	ref	group 10
+# serial, UART pair: the frame ends at the first compare
+trigser.py	(is_pair & running & stop)	(is_pair & running & stop & ~at_last)	ref	group 11
 # holdoff: the largest values are taken as negative
 trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff.as_signed())	ref	group 12
 # serial: a frame that starts next to a write still fires
@@ -99,5 +107,7 @@ trigger.py	self.SETTLE, "source"	self.SETTLE - 1, "source"	ref	group 15
 trigger.py	hi.eq(sum_hi), lo	hi.eq(sat(level_hi + offset)), lo	ref	group 15
 # serial: a bit time of 2^20 loses its top bit
 trigger.py	Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest,	Mux(Const(0), longest,	ref	group 16
+# serial: the rest of the line before a settings write counts for the next frame
+trigser.py	clock_changes, self.d_chg) | abort)	clock_changes, self.d_chg))	ref	group 18
 # timeout: a fired timeout stays due in the stages before the event
 trigger.py	(waited & ~consumed)	waited	ref	ref type 2

@@ -71,8 +71,8 @@
          v3/<list>_<n>.rgb565 (+ <list>_<n>.png in the pickle dir), 'UISHOT <list> PASS|FAIL popped=<n>/76800 diff=.. first=..' (ui_shot);
          rules in ui_rows.
   SER rows ser_* (tests.rs, NI10-F4-V3STIM: UART 8N1 115200 frames in a generator table, replay.py 'A loop' = DAC looped
-         to both ADC inputs; Normal, CH1, serial type; ser_uart = fw start() one-byte rows, ser_uart2 = engine v2 two-byte
-         rows): SERHIT the take completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
+         to both ADC inputs; Normal, CH1, serial type; ser_uart = fw start() one-byte rows, ser_uart2 = two-byte rows
+         with the UART pair framing): SERHIT the take completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
          restarted at the last segment's start edge) after the start edge of a frame (message) decoded from the take as the
          header's want bytes, within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
          cycles, 1 after the force, and the forced take decodes the near-miss frames; rules in ser_rows.
