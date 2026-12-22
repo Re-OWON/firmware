@@ -17,8 +17,8 @@ import compare
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 40              # rows with the contract's rules
-EXPECTED_FAULTS = 39            # the same rows with one rule switched off
+EXPECTED_ROWS = 41              # rows with the contract's rules
+EXPECTED_FAULTS = 40            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -610,6 +610,10 @@ def row_trace_stop_at_trigger(rules):
     compared(compare.toy_stop_at_trigger, rules)
 
 
+def row_trace_release_waiting(rules):
+    compared(compare.toy_release_waiting, rules)
+
+
 def row_trace_odd_zip(rules):
     compared(compare.toy_odd_zip, rules)
 
@@ -658,6 +662,7 @@ ROWS = {
     row_trace_run_off: ["hold_seen_by_manager"],
     row_trace_stop_after_trigger: ["stop_waits_for_finish"],
     row_trace_stop_at_trigger: ["triggered_needs_element"],
+    row_trace_release_waiting: ["release_before_grant"],
     row_trace_odd_zip: ["odd_zip"],
     row_trace_full_window: ["short_full_window"],
 }
