@@ -2,8 +2,7 @@
 //! Single) or, in the shadow loop (app::shadow_loop, run by fw pass/shadow.rs, on by default), the newest finished one. Console `SHADOW` starts one run:
 //! fpgamap::take's plan, one step per main-loop pass (as
 //! start::ScreenWait): the display window as written (a screen take reads the render's window, docs/35-readout
-//! 'window'), the shown lanes popped straight into fpgamap::spans (no sample buffer), release, the display window
-//! restored. `SHADOW?` (fw console_cmd/shadow.rs) then reads the composite back (capture_compare + fpgamap::glass::trace_compare) and replies the
+//! 'window'), the shown lanes popped straight into fpgamap::spans (no sample buffer), release. `SHADOW?` (fw console_cmd/shadow.rs) then reads the composite back (capture_compare + fpgamap::glass::trace_compare) and replies the
 //! counts.
 //! Measure (the only measurement path: interface v3 has no FPGA measure engine): read 0 feeds Levels (the levels
 //! lane from its FFT read 0 pops: shared FFT pops) and Timing runs from the read-0 codes kept in the arena
@@ -224,7 +223,7 @@ pub enum Outcome {
     Spans { setup: Setup, win: Window, gen: u32 },
     Failed(&'static str),
     /// The run's take got no record within Acq::ready_deadline_ms in Normal sweep (no trigger event yet,
-    /// take::Plan::ready_timeout_waits): ended like a failure (release, restore, no spans), counted apart.
+    /// take::Plan::ready_timeout_waits): ended like a failure (release, no spans), counted apart.
     Waiting,
 }
 
@@ -771,7 +770,7 @@ impl<'a> Shadow<'a> {
         Ok(carries_fft)
     }
 
-    /// Releases / restores (same setup only, B2/B5) at once: a new start, a host read-out (preempts: B4 Failed).
+    /// Releases at once: a new start, a host read-out (preempts: B4 Failed).
     pub fn abort<B: Bus>(&mut self, mut bus: B) {
         if self.outcome == Outcome::Running {
             self.outcome = Outcome::Failed("preempted");

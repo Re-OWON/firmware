@@ -184,7 +184,7 @@ pub(super) fn pop_pairs<T: Burst>(io: &mut T, cycles: fn() -> u32, count: usize,
     })
 }
 
-/// A failed run step: the plan aborts (its release / restore steps follow), the outcome names `why`; returns
+/// A failed run step: the plan aborts (its release step follows), the outcome names `why`; returns
 /// `Shadow::poll`'s false (no step done).
 pub(super) fn fail(plan: &mut Plan, outcome: &mut Outcome, why: &'static str) -> bool {
     plan.abort();
@@ -254,10 +254,9 @@ impl DecodeSink for crate::decode_job::DecodeJob {
 }
 
 impl<'a> Shadow<'a> {
-    /// One step per main-loop pass. A changed acquisition / record or the READY deadline aborts (release; restore only
-    /// on the same setup, B2/B5).
+    /// One step per main-loop pass. A changed acquisition / record or the READY deadline aborts (release).
     /// Slowest-pass source (a LOOP? max of 39.7 ms was traced this way): the step the next `poll` runs, as a LOOP? tag: 0 idle, (1 unused), 2 Take,
-    /// 3 WaitReady, 4 Pop (Display / Fft), 5 Release, 6 Restore, 7 Done, 8 / 9 = Pop Measure read 0 (levels) / read 1
+    /// 3 WaitReady, 4 Pop (Display / Fft), 5 Release, (6 unused), 7 Done, 8 / 9 = Pop Measure read 0 (levels) / read 1
     /// (timing), COMPUTE_BASE_TAG + n = Compute step n; DEFER_TAG = a deferred FFT compute step (not a plan step);
     /// SPAN_UPLOAD_TAG = the trace span upload after a finished run (fpgamap::spans::FrameUpload::pass, not a plan step);
     /// DECODE_TAG = a Pop step of the decode read.
@@ -292,7 +291,7 @@ impl<'a> Shadow<'a> {
         }
         let Run { plan, setup: s, win, gen, deferred, claim, at, part, align_skip, disp } = run;
         // Lane 2 = the math of CH1 and CH2 (both lanes on; `set_math` runs only between runs in the fw): the
-        // CH1 display step pops both FIFOs (spans::display_math), the CH2 display step pops nothing. Not kept in Run:
+        // one display read gives both channels and the math (spans::display_math_piece). Not kept in Run:
         // AcqState size guard (fw pass/state.rs).
         let math = crate::chan_math::of_setup(self.res.math.op, s, self.res.math.probe).filter(|_| s.ch[0].on && s.ch[1].on);
         let bus = io;
@@ -319,7 +318,7 @@ impl<'a> Shadow<'a> {
                 self.res.ready.seen(cycles());
                 self.since_ms = ms; // the wait for the owed frame below has the whole deadline from here
                 // A roll record is valid only up to TAKE_LEN (valid from take ready); a non-roll
-                // deep record cut by a stop request only in its TAKE_LEN / TAKE_SHORT part. Read once per run, at the
+                // deep record cut by a stop request only in its written part (TAKE_LEN, TAKE_START, TAKE_REF). Read once per run, at the
                 // display take's READY (the run's first; the later READYs re-window the same claim): the plan's
                 // measure / FFT reads (take::Plan::set_roll_take_len / set_cut) and the display lanes follow it
                 if part.is_none() {
@@ -345,7 +344,7 @@ impl<'a> Shadow<'a> {
                 let r = Render::default();
                 let acq = s.acq();
                 // roll review running / held roll record = the written part only (TAKE_LEN), right-aligned;
-                // a cut deep record = its TAKE_LEN / TAKE_SHORT part (read at the READY)
+                // a cut deep record = its written part (take::read_part, at the READY)
                 let part = part.unwrap_or(take::Partial::Whole);
                 // sub-sample trigger alignment (trig_align): the trigger lane finds the crossing (edge trigger), the
                 // other lane is drawn with its skip

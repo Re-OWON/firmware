@@ -382,11 +382,11 @@ fn read_source<B: crate::Bus>(bus: &mut B, single: bool, count: u16, buf: &mut [
     });
 }
 
-/// The Acquisition ETS part of one aligned lane read (`display_lane_ets`, scope_core hold_ets.rs): the trigger lane's
+/// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the trigger lane's
 /// read (`run` Some) places the record's crossing (`trig_align::with_place`, the windowed-sinc search: an ETS read only)
 /// when the lane has the trigger edge, then `Hold::ets_read` feeds the bins; true = the lane was drawn from the bin
 /// means into `cs` (`Hold::ets_points`), false = the caller draws the real-time trace. Not generic over the bus and
-/// never inlined: the fw's one display-lane read (`display_lane_ets`, speed) carries only this call, and the ETS code
+/// never inlined: the fw's one display read (`display_lanes`, speed) carries only this call, and the ETS code
 /// builds once at the crate's size level (flash growth).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -535,7 +535,7 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
 }
 
 /// `display_math_at` over the pieces of one read (take::DISPLAY_CHUNK_POPS): `piece` = (the read's first index of
-/// this piece, its pop count per FIFO); the pieces come in order. `resume` = None at the read's start (the lanes
+/// this piece, its count of FIFO words); the pieces come in order. `resume` = None at the read's start (the lanes
 /// are cleared), the state of the earlier pieces after it; the read's last piece finishes the lanes and leaves None.
 /// `resume` None: one call that finishes the lanes after `count` pops (`display_math_at`).
 /// A PASS / ZIP window only: an INTERP window's read is one piece (`resume` stays None). The pops, filter and drawn
