@@ -59,7 +59,7 @@ ROWS = [
              "active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows "
              "0x40 / 0x44 / 0x48), 7 = edge; [3] "
              "condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the "
-             "source; relative levels saturate to -128..127 for types 1-5 (type 0 wraps, stock); "
+             "source; relative levels saturate to -128..127 for every type; "
              "runt depth limits: thr_lo + 4 / thr_hi - 4; "
              "the qualified event restarts the auto timeout (status bit 2, trig_wait). Write time / "
              "holdoff first, type last")),
