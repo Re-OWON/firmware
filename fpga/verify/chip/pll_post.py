@@ -207,22 +207,25 @@ STOCK_DECLARED = {
     # flip-flop pll0_reset of clocks.py, 1 until PLL3 has settled)
     "u_clocks.pll0": {},
 }
-# PLL outputs that the stock design runs and ours leaves off (clock_table.py PLL_NETS): cell -> (output, stock-only phase and
+# PLL outputs that the stock design runs and ours leaves off (clock_table.py PLL_NETS): cell -> list of (output, stock-only phase and
 # divider bits of the fields "divider - 1" and "phase", raw record bits). Off = divider 1, phase 1, not enabled, as TD writes
 # every unused output. The WIRE term decodes from the enable bit. Raw bits = the encoder's record (prjeagle.pack) of the stock
 # tile with these terms removed, compared with the stock record
 STOCK_OFF = {
-    "u_clocks.pll3": (1, ("CPHASE,1", "DIV,0", "DIV,1"), [52, 61, 62, 212]),
-    "u_clocks.pll0": (3, ("CPHASE,1", "CPHASE,2", "DIV,0", "DIV,1", "DIV,2"), [87, 88, 96, 97, 98, 213]),
+    "u_clocks.pll3": [(1, ("CPHASE,1", "DIV,0", "DIV,1"), [52, 61, 62, 212])],
+    "u_clocks.pll0": [(2, ("CPHASE,1", "CPHASE,2", "DIV,0", "DIV,1", "DIV,2"), [69, 70, 78, 79, 80, 183]),
+                      (3, ("CPHASE,1", "CPHASE,2", "DIV,0", "DIV,1", "DIV,2"), [87, 88, 96, 97, 98, 213])],
 }
 
 
 def off_terms(n):
     """declared terms of STOCK_OFF[n], as in STOCK_DECLARED"""
-    k, fields, _ = STOCK_OFF[n]
-    assert clock_table.PLL_NETS[n.split(".")[1]][k] is None, "%s output %d is in use" % (n, k)
-    return {a: "output %d is off, no load" % k for a in
-            ["-PROPERTY(PLL.CLKC%d_ENABLE,ENABLE)" % k, "-WIRE(PLL_CLKC%d)" % k] + ["-SELECTOR(PLL,CLKC%d_%s)" % (k, f) for f in fields]}
+    r = {}
+    for k, fields, _ in STOCK_OFF[n]:
+        assert clock_table.PLL_NETS[n.split(".")[1]][k] is None, "%s output %d is in use" % (n, k)
+        for a in ["-PROPERTY(PLL.CLKC%d_ENABLE,ENABLE)" % k, "-WIRE(PLL_CLKC%d)" % k] + ["-SELECTOR(PLL,CLKC%d_%s)" % (k, f) for f in fields]:
+            r[a] = "output %d is off, no load" % k
+    return r
 
 
 # raw PLL record bits (0..287) that differ from stock, measured once; any other differing bit = FAIL
@@ -662,7 +665,7 @@ def main():
                 continue
             os_ = "x%sy%s" % m.groups()
             STOCK_DECLARED[n].update(off_terms(n))
-            STOCK_RAW[n] = sorted(set(STOCK_RAW[n]) | set(STOCK_OFF[n][2]))
+            STOCK_RAW[n] = sorted(set(STOCK_RAW[n]).union(*(bits for _, _, bits in STOCK_OFF[n])))
             bad = silicon_cmp(n, os_, ss, sd, smm, SW + "/dump", sn, sc, sp, STOCK_DECLARED[n], "stock", raw_bits=STOCK_RAW[n])
             if bad:
                 print("PLL FAIL %s on %s vs stock %s %s: %s" % (n, bels[n], sp, ss, " ".join(bad)[:600]))
