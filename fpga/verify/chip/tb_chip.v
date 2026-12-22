@@ -141,10 +141,17 @@ module tb;
   realtime t_slp = 0, slp_off0 = 0, slp_off1 = 0;
   always @(posedge lcd_pclk) n_pclk = n_pclk + 1;
   always @(posedge adc_clk0) n_adc = n_adc + 1;
-  always @(posedge dac_clk) n_dac = n_dac + 1;
-  // input register of the DAC: the code it took last, and how often it took the mid code
+  // input register of the DAC: the code it took last, its clock edges, and how often it took the mid code. An edge counts
+  // if the pad is still high 0.1 ns later: the ODDR model of the simulation gives a pulse of no length at the first falling
+  // edge of the core clock after its data has gone to 0 (its output shows the old value until its register has loaded), so
+  // each stop of dac_clk would count one edge more than the chip makes
   reg [13:0] dac_taken = 14'h0; integer n_dac_mid = 0;
-  always @(posedge dac_clk) begin dac_taken = dac_pad; if (dac_pad === dac_pads_of(14'h2000)) n_dac_mid = n_dac_mid + 1; end
+  always @(posedge dac_clk) begin
+    #0.1;
+    if (dac_clk === 1'b1) begin
+      n_dac = n_dac + 1; dac_taken = dac_pad; if (dac_pad === dac_pads_of(14'h2000)) n_dac_mid = n_dac_mid + 1;
+    end
+  end
   always @(posedge adc_clk1) n_adc1 = n_adc1 + 1;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) n_step = n_step + 1;
