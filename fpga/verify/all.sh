@@ -5,7 +5,7 @@
 # and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/all.sh [BLOCK...]
 # Logs: fpga/build/verify_<block>.log
-[ $# -gt 0 ] || set -- frontend trigger recorder slot_manager record_writer record_capture readout stats xy compose gen fectl facade chip
+[ $# -gt 0 ] || set -- frontend trigger recorder slot_manager record_writer record_capture prefetch readout stats xy compose gen fectl facade chip
 mkdir -p fpga/build; failed=0; unsynth=
 for b in "$@"; do
   bash "fpga/verify/$b/verify.sh" > "fpga/build/verify_$b.log" 2>&1; rc=$?
