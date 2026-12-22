@@ -4,7 +4,7 @@
 frontend.py	fits = (scaled[7] == scaled[9]) & (scaled[8] == scaled[9])	fits = Const(1, 1)	short	clamp
 
 # CH2 gain LSB dropped
-frontend.v	settings[166:155]	{settings[166:156], 1'h0}	short	clamp
+frontend.v	settings[166:155]	{settings[166:156], 1'h0}	short	arith
 
 # dual-channel PEAK doubles the interval
 frontend.py	reload_next.eq(reload_s1),	reload_next.eq(Mux(peak_s1 & ~single_s1, Cat(Const(1, 1), reload_s1), reload_s1)),	short	spacing
