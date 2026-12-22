@@ -36,7 +36,6 @@ pub struct PFont {
 
 impl PFont {
     /// The glyph of code point `c` in the dense range (O(1)) or the extras list.
-    #[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
     fn lookup(&self, c: u32) -> Option<&Glyph> {
         if let Some(i) = c.checked_sub(self.first as u32) {
             if let Some(g) = self.glyphs.get(i as usize) {
@@ -47,7 +46,6 @@ impl PFont {
     }
 
     /// The glyph of `ch`; a character the face lacks draws as its space (as the mock canvas does).
-    #[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
     pub fn glyph(&self, ch: char) -> Option<&Glyph> {
         self.lookup(ch as u32).or_else(|| self.glyph_space())
     }
@@ -57,7 +55,6 @@ impl PFont {
     }
 
     /// Pen advance of `s` in pixels (the sum of the glyph advances).
-    #[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
     pub fn width(&self, s: &str) -> i32 {
         s.chars().map(|c| self.glyph(c).map_or(0, |g| g.adv as i32)).sum()
     }
@@ -109,7 +106,6 @@ pub const T2: Look = Look { s: &crate::face_tables::FACE_S, m: &crate::face_tabl
 
 /// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are
 /// visited (a line that misses the band costs the row test only).
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) -> i32 {
     let (band0, band1) = (f.y0() as i32, (f.y0() + BAND_ROWS) as i32);
     let mut pen = x;
@@ -129,14 +125,12 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
 }
 
 /// Text centred between x0 and x1 (inclusive), as the mock canvas `text_c`.
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub fn text_c(f: &mut Frame, face: &PFont, s: &str, x0: i32, x1: i32, base: i32, c: Code) {
     let w = face.width(s);
     text(f, face, s, x0 + (x1 - x0 + 1 - w) / 2, base, c);
 }
 
 /// Text ending at `x_end` (the last pen position + 1).
-#[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
 pub fn text_r(f: &mut Frame, face: &PFont, s: &str, x_end: i32, base: i32, c: Code) {
     text(f, face, s, x_end - face.width(s), base, c);
 }

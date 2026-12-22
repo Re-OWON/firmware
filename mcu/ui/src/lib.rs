@@ -224,7 +224,6 @@ impl Frame {
     }
 
     /// Out-of-range coordinates and rows outside the band are ignored (clipping).
-    #[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
     pub fn set(&mut self, x: usize, y: usize, code: Code) {
         if x >= WIDTH || y < self.y0 || y >= self.y0 + BAND_ROWS {
             return;
@@ -363,7 +362,6 @@ impl DrawTarget for Frame {
     }
 
     /// Rectangle fill by rows (clipped to the band): odd edge pixels by nibble, the even-aligned middle as whole bytes.
-    #[cfg_attr(target_os = "none", optimize(speed))] // FFTRATE-16K: per-band render hot path (every band of every sweep pass), ui crate is at "z"
     fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
         let band = Rectangle::new(Point::new(0, self.y0 as i32), Size::new(WIDTH as u32, BAND_ROWS as u32));
         let area = area.intersection(&band);
