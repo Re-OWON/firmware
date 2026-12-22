@@ -83,7 +83,7 @@ good() {
   OK=; BAD=; read -r OK BAD < "$r" || true
 }
 
-# synth DIR MODULE...: quick synthesis (toolchain/nextpnr_eg4/probe.sh) of the emitted DIR; sets LUT FF BRAM B32K MULT
+# synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted DIR; sets LUT FF BRAM B32K MULT
 # (LUT = LUT4 + 2 x LUT5 + 4 x LUT6)
 # (cell sums), DEPTH (logic levels per module) and SYNF (not empty: no usable numbers)
 synth() {
@@ -102,7 +102,7 @@ quick_synth() {
 synf() { if grep -q "yosys FAILED\|YOSYS FORK: missing" "$1" || ! grep -q "levels=" "$1"; then echo " synth=FAILED"; fi; }
 cnt() { echo "$S" | grep -oE "[A-Za-z0-9_\$]*($1)[A-Za-z0-9_\$]*=[0-9]+" | awk -F= '{s+=$2} END{print s+0}'; }
 
-# verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; toolchain/gate.sh reads it) and end the
+# verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; the gate script reads it) and end the
 # script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth.
 verdict() {
   local r=$1; [ -z "$SYNF" ] || r=FAIL-synth

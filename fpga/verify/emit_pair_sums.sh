@@ -1,9 +1,9 @@
 #!/bin/bash
-# [main] RTL-IMAGE-A review D1 (12-17): emitted-RTL identity of two image commits, product variant, one host + venv.
+# Emitted-RTL identity of two image commits, product variant, one host + venv.
 # Input: fpga/emitpair/{a,b}/{fpga,toolchain} = `git archive <commit> hds307s/fpga hds307s/toolchain/amaranth_pin.txt` trees (made on the
 # desktop, pushed with -i fpga/emitpair). Emits every target of hds307s.emit (11 blocks, resample, top, chip) in each
 # tree with the pinned Amaranth fork (its text does not depend on the hash seed) and prints one 'SAME|DIFF <file>' line per target, then EMIT_PAIR DONE.
-#   toolchain/gf.sh run -j -n NAME -i fpga/emitpair -- bash fpga/verify/emit_pair_sums.sh
+#   bash fpga/verify/emit_pair_sums.sh
 set -e
 P=$PWD/fpga/emitpair
 PY=${AMARANTH_PY:-python3}

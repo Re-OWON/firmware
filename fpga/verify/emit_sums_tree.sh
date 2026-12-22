@@ -1,9 +1,9 @@
 #!/bin/sh
-# [main] NI8-PKG-TOOLS D9 (ni8-diff review): per-file sha256 of the emitted RTL of THIS tree (the pnr job's own tree, same venv and
-# yosys backend as the image build), line 1 = the tool versions. pnr.sh runs it once per job; s7pkg.sh copies the file into the
-# package (pkg_diff_print.sh store); pkg_diff_print.sh print FAILs (via s7pkg pkgdiff_guard) on a live baseline whose line 1 differs.
+# Per-file sha256 of the emitted RTL of THIS tree (the pnr job's own tree, same venv and
+# yosys backend as the image build), line 1 = the tool versions. pnr.sh runs it once per job; the packaging script copies the file into the
+# package (package diff script, store); its print step FAILs on a live baseline whose line 1 differs.
 #   sh fpga/verify/emit_sums_tree.sh OUT_FILE [TREE_ROOT]     (cwd or TREE_ROOT = hds307s/, gf: AMARANTH_PY = the Python that has Amaranth; PKG_EMIT_PY overrides it)
-# Same targets as fpga/verify/emit_pair_sums.sh; no forced hash seed (the pinned Amaranth fork makes the text seed-independent). Sums of two hosts or venvs differ (V4285): compare only equal line 1.
+# Same targets as fpga/verify/emit_pair_sums.sh; no forced hash seed (the pinned Amaranth fork makes the text seed-independent). Sums of two hosts or venvs differ: compare only equal line 1.
 OUT=$1; JT=${2:-.}; PY=${PKG_EMIT_PY:-${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}}
 T="frontend trigger recorder store readout stats compose gen fectl facade xy resample top chip"
 [ -d "$JT/fpga" ] && [ -x "$PY" ] || { echo "EMIT SUMS none: no $JT/fpga or $PY"; exit 0; }
