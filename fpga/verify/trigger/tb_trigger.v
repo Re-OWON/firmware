@@ -309,6 +309,25 @@ module tb_trigger;
       if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
       else ok = ok + 1;
     end
+    // a write of level_mode on DC levels, no record: lanes at 40 for good (the means are 40), edge rising, armed. Absolute
+    // levels 20 / 10 hold the state high, relative ones 60 / 50 make it low: every write moves the state, and the one back to
+    // the absolute levels would be a rising edge made by the write alone. No event may come from the writes; a real
+    // edge afterwards still gives one.
+    @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 0; `F_TRIG_TYPE = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TIME = 0; single = 0;
+    `F_TRIG_HI_CH1 = 20; `F_TRIG_LO_CH1 = 10;
+    for (t = 0; t < 700; t = t + 1) beat(40, 40);
+    @(negedge clk); arm = 1; evcount = 0;
+    for (k = 0; k < 6; k = k + 1) begin
+      for (t = 0; t < 12; t = t + 1) begin beat(40, 40); if (ev) evcount = evcount + 1; end
+      @(negedge clk); `F_TRIG_LEVEL_MODE = ~k[0];
+      if (ev) evcount = evcount + 1;
+    end
+    for (t = 0; t < 12; t = t + 1) begin beat(40, 40); if (ev) evcount = evcount + 1; end
+    if (evcount !== 0 || `F_TRIG_LEVEL_MODE !== 0) begin bad = bad + 1; $display("BAD level_mode write on DC levels: %0d events", evcount); end else ok = ok + 1;
+    @(negedge clk); arm = 0; for (t = 0; t < 12; t = t + 1) beat(-100, -100);
+    @(negedge clk); arm = 1; evcount = 0;
+    for (t = 0; t < 12; t = t + 1) begin beat(40, 40); if (ev) evcount = evcount + 1; end
+    if (evcount !== 1) begin bad = bad + 1; $display("BAD edge after the level_mode writes: %0d events", evcount); end else ok = ok + 1;
     // ---- phase F: holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
     // once after each event: the gap between two real events = H + 2 clocks (2 = the shortest re-arm: H = 0 is no holdoff)
     @(negedge clk); arm = 0; cfg(0, 0, 1); `F_TRIG_LEVEL_MODE = 0; `F_TRIG_TYPE = 0; `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = -10;

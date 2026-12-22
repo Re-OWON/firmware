@@ -30,6 +30,10 @@ from amaranth.lib.wiring import In, Out
 
 from .eg4 import down_counter
 
+SETTLE_CLOCKS = 2                       # the restart beat enters the engine this many clocks after a settings write
+BEAT_TO_STAGE3 = 2                      # clocks a beat needs from its entry to stage 3, where the qualifier and this engine see it
+SETTLING_CLOCKS = SETTLE_CLOCKS + BEAT_TO_STAGE3   # a row write blanks stage 3 for this many clocks, the last clock = the restart beat
+
 ASYNC, I2C, SPI = range(3)              # ser_cfg.mode
 PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg.framing
 
@@ -57,7 +61,7 @@ class SerialTrigger(wiring.Component):
         super().__init__({
             "d_lvl": In(1), "d_start": In(1), "d_chg": In(1), "c_lvl": In(1), "single": In(1),   # stage 3, comb
             "serial": In(1),            # type 6 selected
-            "cfg_chg": In(1),           # a trigger row was written 1 .. 4 clocks ago
+            "cfg_chg": In(1),           # a trigger row was written 1 .. SETTLING_CLOCKS clocks ago
             "time": In(self.PERIOD_BITS), "cfg": In(CFG_BITS),
             "pattern": In(self.FRAME_BITS), "mask": In(self.FRAME_BITS),
             "hit": Out(1),

@@ -21,7 +21,7 @@ from amaranth.lib.wiring import In, Out
 from .iface import *
 from .eg4 import carry_split, down_counter
 from .frontend import REC_D
-from .trigser import SerialTrigger
+from .trigser import SerialTrigger, SETTLE_CLOCKS, SETTLING_CLOCKS
 
 
 def sat(v):
@@ -87,7 +87,7 @@ class TrigTypeRow(data.Struct):
 
 class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
-    SETTLE = 2                          # the restart beat enters this many clocks after a settings write
+    SETTLE = SETTLE_CLOCKS              # the restart beat enters this many clocks after a settings write
     RUNT_DEPTH = 4                      # the inner band starts this many codes inside the thresholds (runt, window)
 
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
@@ -115,7 +115,7 @@ class Trigger(wiring.Component):
         m = Module()
         beat = self.raw.beat
         mean = self._means(m, {"a": beat.lane[0].as_signed(), "b": beat.lane[1].as_signed()})
-        restarts = Signal(self.SETTLE + 2)         # the restart 1 .. SETTLE + 2 clocks ago; the last = with the first beat at stage 3
+        restarts = Signal(SETTLING_CLOCKS)         # the restart 1 .. SETTLE + BEAT_TO_STAGE3 clocks ago; the last = with the restart beat at stage 3
         m.d.sync += restarts.eq(Cat(self.restart, restarts[:-1]))
         settling = restarts.any()                  # stage 3 holds a beat that enters up to SETTLE clocks after the write
         samples, clock_sample = self._samples(m, self.settings.trig_source)
@@ -338,11 +338,11 @@ class Trigger(wiring.Component):
         m.d.comb += self.status.trig_wait.eq(waiting & source_on)
         return force
 
-    def _event(self, m, merged, lane, force, consumed, restart, is_timeout):
+    def _event(self, m, merged, lane, force, consumed, restart_beat, is_timeout):
         """stage 6: the first real or forced event after a rise of `arm`. The holdoff counter starts at a real event and
         blocks the next one until it is negative: H + 1 clocks, so the next event comes H + 2 clocks later or more. With
         H = 0 that is one clock, in which `fired` blocks too: no holdoff. Forced events neither wait for the counter nor
-        start it. A settings write ends it: the last event of the old settings is over at `restart`, the first of the new
+        start it. A settings write ends it: the last event of the old settings is over at the restart beat (`restart_beat`: the clock with it at stage 3), the first of the new
         ones comes later"""
         holdoff_count = Signal(33, init=1 << 32)
         real = merged & holdoff_count[32]
@@ -355,7 +355,7 @@ class Trigger(wiring.Component):
                      fired.eq(fire | (fired & ~arm_rise)),
                      holdoff_count.eq(down_counter(holdoff_count, fire & real, self.settings.trig_holdoff)),
                      consumed.eq(is_timeout & fire & real)]
-        with m.If(restart):
+        with m.If(restart_beat):
             m.d.sync += holdoff_count.eq(1 << 32)
         with m.If(fire):
             m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.debug.forced.eq(~real)]
