@@ -96,7 +96,6 @@ class PortVectors:
             "rec.valid": elem is not None,
             "rec.elem": elem and dict(idx=elem.idx, lane=[*elem.lanes, 0, 0][:4], fmt=elem.fmt),
             "trig.event": event is not None, "trig.idx": event and event.idx, "trig.lane": event and event.lane,
-            "trig.forced": None,
             "trig.arm": rec.arm,
             "writer.start": op == "START", "writer.drop": drop, "writer.finish": op == "FINISH", "writer.stop": stop,
             "writer.ring": rec.ring if started else None, "writer.mode": mode(rec.rec) if started else None,
