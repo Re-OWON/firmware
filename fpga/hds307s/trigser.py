@@ -14,8 +14,8 @@
 #              the bit grid. From the second byte on the latest two bytes are compared at the end of every byte; the frame
 #              never ends
 # Idle count: steps T/2 + i T clocks after the last change of the line (ASYNC, I2C: data; SPI: clock), saturates at 15.
-# Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD where a period is used (I2C uses none); 2 <= N <= 64;
-# the mask is 0 above bit N - 1; K >= 1 for SPI; N even for UART_PAIR.
+# Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD for ASYNC; T >= 4 for SPI (there T only counts the rest of
+# the clock); I2C uses no T; 2 <= N <= 64; the mask is 0 above bit N - 1; K >= 1 for SPI; N even for UART_PAIR.
 # Timing: two samples are at least 2 clocks apart (I2C, SPI: one clock edge of a polarity per 2 beats), so the compare of
 # the earlier samples and the decodes of the sample counter each have a clock of their own. ASYNC samples are at least
 # MIN_PERIOD / 2 clocks apart, also around a restart of the bit grid: the stuff-bit decision has a clock more.
@@ -52,7 +52,7 @@ CFG2_BITS = SerCfg2Row.as_shape().size    # the ser_cfg2 row
 
 class SerialTrigger(wiring.Component):
     PERIOD_BITS = 20                    # T < 2^20 clocks (8.4 ms per bit, >= 120 baud)
-    MIN_PERIOD = 16                     # T >= 16 clocks
+    MIN_PERIOD = 16                     # ASYNC: T >= 16 clocks
     FRAME_BITS = 64                     # N <= 64
     CAN_IDLE = 6                        # K of CAN
     STUFF_RUN = 5                       # equal CAN samples before a stuff bit
