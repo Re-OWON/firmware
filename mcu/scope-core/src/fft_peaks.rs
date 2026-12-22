@@ -70,6 +70,22 @@ impl PeakTable {
         self.thd1.checked_sub(1)
     }
 
+    /// Words of `words`.
+    pub const WORDS: usize = ROWS + 3;
+
+    /// The whole table as plain words, every field in full width (equal words = equal tables, exact as `PartialEq`): the ui's
+    /// FFT label memo compares and keeps it within one integer array (ui screen::FftMemo).
+    pub fn words(&self) -> [u32; PeakTable::WORDS] {
+        let mut w = [0; PeakTable::WORDS];
+        for i in 0..ROWS {
+            w[i] = u32::from(self.col[i]) | u32::from(self.tenth_db[i] as u16) << 16;
+        }
+        w[ROWS] = self.exact0 as u32;
+        w[ROWS + 1] = self.thd1;
+        w[ROWS + 2] = u32::from(self.n);
+        w
+    }
+
     /// A change key of the table (the screen's `Drawn` keeps this instead of the 32 B table): equal tables give equal keys,
     /// different ones differ except for a 2^-64 hash collision.
     pub fn key(&self) -> u64 {

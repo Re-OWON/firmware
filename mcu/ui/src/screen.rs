@@ -405,51 +405,80 @@ fn fnv(h: u32, s: &str) -> u32 {
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn` (`Drawn::update`): building the label
 /// (`fft_label`: soft u64 divisions, ui is opt-level z) took ~40 % of an update's instructions in an FFT view at
 /// 100 us/div (unit diag V5509), while the inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB
-/// included) give the same key, so the key is taken from here; a changed input rebuilds it. Of the shown `Setup` only what
-/// `fft_label` reads is kept: the sample rate (`shown.acq().rate_milli_sps()`), which channels are on and their ranges; the peak
-/// table is kept whole (`PeakTable` is exact `PartialEq`, a copy of 40 B) and compared like the rest. No FFT config = no
-/// label = key None, nothing kept.
+/// included) give the same key, so the key is taken from here; a changed input rebuilds it. The inputs the label reads are
+/// packed once into plain words (`memo_inputs`, the peak table's included), compared and copied as one array (flash: no
+/// derived compare chains of the Option / enum inputs, V5511). No FFT config = no label = key None, nothing kept.
 pub struct FftMemo {
-    valid: bool,
-    rate_milli_sps: u64,
-    on: [bool; 2],
-    range: [u8; 2],
-    cfg: Option<fpgamap::fft::Fft>,
-    peak: Option<((u16, i16), bool)>,
-    lanes: [Option<(u16, i16)>; 2],
-    probe: [u16; 2],
-    table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
+    /// `memo_inputs` of the last built key; all zero = nothing built yet (a packing has `MEMO_VALID` set).
+    inputs: [u32; MEMO_WORDS],
     key: Option<u64>,
+}
+
+/// Words of `memo_inputs`: 7 of the label's own inputs, then the peak table's.
+const MEMO_WORDS: usize = 7 + fpgamap::fft_peaks::PeakTable::WORDS;
+/// Set in every packing (word 1): a fresh memo (all zero) never equals one.
+const MEMO_VALID: u32 = 1 << 4;
+
+/// Every input `fft_label_of` reads, packed into words (equal words = equal inputs: each value in full width or, an enum /
+/// bool, in bits no other value shares). Read by the label (`fft_label`, `fft_label::FftLabel::new` / `set_lanes` /
+/// `set_table`, `dbv_label`) and so packed:
+/// - shown `Setup`: the sample rate (`Setup::acq().rate_milli_sps()` = `Acq::rate_index` of the time base, the record depth
+///   and the channels on, so those raw fields), the channels on (lanes) and their ranges (dBV level offset);
+/// - view config: on, window, the source's kind (CH1 / CH2 / Math / CH1+CH2; not the CH1+CH2 turn), size (N), zoom and
+///   start bin (span), dBV (marker, mode, averaging, linear, reference, gain and Peaks are not read: the table is its own
+///   input);
+/// - the shown peak (`fft_label::shown_peak`: all the label takes of the run's peak), the lane peaks (presence kept: the
+///   label tests it), the probe factors (dBV level offset), the table's lane (0 = no table; the lane is 0 or 1,
+///   `fft_table`) and the table (`PeakTable::words`; zero without one).
+#[inline(never)] // one body of plain loads and stores into `out` (inlined into `FftMemo::key`, opt-level z spills the loads)
+fn memo_inputs(v: &Screen<'_>, cfg: &fpgamap::fft::Fft, probe: [u16; 2], out: &mut [u32; MEMO_WORDS]) {
+    use fpgamap::fft::Source;
+    let (s, b) = (v.shown, |x: bool| x as u32);
+    let source = match cfg.source {
+        Source::Ch1 => 0,
+        Source::Ch2 => 1,
+        Source::Math => 2,
+        Source::Both { .. } => 3,
+    };
+    let pair = |bin: u16, code: i16| bin as u32 | (code as u16 as u32) << 16;
+    let lane = |l: Option<(u16, i16)>| l.map_or(0, |(bin, code)| pair(bin, code));
+    let (peak_bin, peak_code) = fft_label::shown_peak(v.fft_peak);
+    let table = match &v.fft_table {
+        Some((lane, t)) => {
+            if let Some(w) = out.last_chunk_mut() {
+                *w = t.words();
+            }
+            1 + *lane as u32
+        }
+        None => 0,
+    };
+    out[0] = s.tb as u32 | (s.depth as u32) << 8 | (s.ch[0].range as u32) << 16 | (s.ch[1].range as u32) << 24;
+    out[1] = b(s.ch[0].on) | b(s.ch[1].on) << 1 | b(cfg.on) << 2 | b(cfg.dbv) << 3 | MEMO_VALID | (cfg.window as u32) << 8 | source << 12
+        | (cfg.size as u32) << 16
+        | (cfg.zoom as u32) << 24;
+    out[2] = cfg.start_bin as u32 | table << 16 | b(v.fft_lanes[0].is_some()) << 24 | b(v.fft_lanes[1].is_some()) << 25;
+    out[3] = pair(peak_bin, peak_code);
+    out[4] = lane(v.fft_lanes[0]);
+    out[5] = lane(v.fft_lanes[1]);
+    out[6] = probe[0] as u32 | (probe[1] as u32) << 16;
 }
 
 impl FftMemo {
     /// Nothing valid yet: the first `key` builds the label (const: no runtime init code in the sweep).
     pub const fn new() -> Self {
-        FftMemo { valid: false, rate_milli_sps: 0, on: [false; 2], range: [0; 2], cfg: None, peak: None, lanes: [None; 2], probe: [0; 2], table: None, key: None }
+        FftMemo { inputs: [0; MEMO_WORDS], key: None }
     }
 
     /// The FFT label's change key of this pass (None = no label; the whole label is built for it), from the memo when this pass's
     /// label inputs equal the last pass's. The one place the key is built.
     #[inline(never)] // its own stack frame (fw stack_frames.sh): beside `Drawn::build`, not under `Drawn::update`'s new Drawn
     fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
-        v.fft_cfg?;
-        let (shown, probe) = (v.shown, probes(v.user));
-        let rate_milli_sps = shown.acq().rate_milli_sps();
-        let (on, range) = ([shown.ch[0].on, shown.ch[1].on], [shown.ch[0].range, shown.ch[1].range]);
-        let same = self.valid
-            && self.rate_milli_sps == rate_milli_sps
-            && self.on == on
-            && self.range == range
-            && self.cfg == v.fft_cfg
-            && self.peak == v.fft_peak
-            && self.lanes == v.fft_lanes
-            && self.probe == probe
-            && self.table == v.fft_table;
-        if !same {
-            (self.rate_milli_sps, self.on, self.range) = (rate_milli_sps, on, range);
-            (self.cfg, self.peak, self.lanes, self.probe, self.table) = (v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table);
-            self.key = fft_label_of(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
-            self.valid = true;
+        let probe = probes(v.user);
+        let mut inputs = [0; MEMO_WORDS];
+        memo_inputs(v, v.fft_cfg.as_ref()?, probe, &mut inputs);
+        if inputs != self.inputs {
+            self.inputs = inputs;
+            self.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
         }
         self.key
     }
