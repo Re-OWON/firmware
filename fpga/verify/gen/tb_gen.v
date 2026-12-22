@@ -368,8 +368,11 @@ module tb_gen;
     check("auto: a burst command adds no burst", n + berr == 0 && bfirst - bprev == 304, 1);
     // an apply command that takes effect 3 clocks before to 1 clock after the period count runs out
     `F_GEN_BURST_PERIOD = PER; settle; edge_err = 0; edge_seen = 0;
-    for (sweep = 0; sweep < 6 && edge_seen != 5'h1F; sweep = sweep + 1)
+    // `sweep` bursts pass between two sweeps: equal sweeps can meet the same clock phases again and miss one clock each time
+    for (sweep = 0; sweep < 6 && edge_seen != 5'h1F; sweep = sweep + 1) begin
       for (kk = PER - 34; kk <= PER - 16; kk = kk + 1) edge_run(kk);
+      repeat (sweep) next_burst(s0);
+    end
     $display("INFO apply around the borrow clock: %0d sweeps, clocks reached %b", sweep, edge_seen);
     check("apply in the borrow clock starts no burst", edge_err == 0 && edge_seen == 5'h1F, 1);
     // manual trigger: no burst without a command, one burst per command; count 0 = no burst
