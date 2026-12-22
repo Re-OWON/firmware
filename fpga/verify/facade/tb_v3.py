@@ -205,8 +205,8 @@ async def tb(ctx):
         chk(seen[0][0] if seen else 0, ea, "stream row 0x%02x: stream address" % ea)
         chk(seen[0][1] if seen else 0, 0x000B, "stream row 0x%02x: stream data" % ea)
         looped.add(ea)
-    chk(int({A["span_ptr"], A["span_data"], A["gen_jump"], A["gen_data"], A["ref_data"]} <= looped), 1,
-        "span / gen / REF rows on the write stream")
+    chk(int({A["span_ptr"], A["span_data"], A["gen_jump"], A["gen_data"]} <= looped), 1,
+        "span / gen rows on the write stream")
     # S rows (regmap_v3.COMMANDS, e.g. cmd_stats_snap 0xF0, cmd_span_swap 0x6A): exactly one clock of its command, no
     # other command, no write-stream word
     for ca, field in sorted(V.COMMANDS.items()):

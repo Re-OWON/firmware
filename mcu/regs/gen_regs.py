@@ -84,7 +84,7 @@ def typed_rows():
 
 
 def numbered_families():
-    """numbered settings rows name_0 .. name_n (palette, ref_first / ref_last slots): one array per family, index = n"""
+    """numbered settings rows name_0 .. name_n (palette): one array per family, index = n"""
     fam = {}
     for a, row in sorted(V.V3.items()):
         base, _, n = row[0].rpartition("_")

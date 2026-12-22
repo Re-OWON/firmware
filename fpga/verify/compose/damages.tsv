@@ -16,14 +16,16 @@ compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstr
 compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
 compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
-# reference pointer: base of slot 3 one too low (1199 -> slot 3 column 300)
-compose.py	Mux(ref_ge[2], 900,	Mux(ref_ge[2], 899,	main	lcd col
-# reference column 299 does not advance the slot
-compose.py	ref_col == REF_COLS - 1	ref_col == REF_COLS	main	lcd col
+# reference lanes wrap to the live lanes (lane 7 -> lane 0)
+compose.py	, 0, span_lane[:2] + 1)[:2], is_ref)	, 0, span_lane[:2] + 1)[:2], C(0, 1))	main	lcd col
+# reference lane 4 does not advance to lane 5
+compose.py	Mux(~is_ref & span_lane[1]	Mux(is_ref	main	lcd col
+# reference lanes: column above 299 not reported
+compose.py	(span_col > PLOT_COLS - 1) | lane_absent	~is_ref & (span_col > PLOT_COLS - 1) | lane_absent	main	stream_overrun
 # span column 299 does not advance the lane
 compose.py	span_col_last.eq(span_col == PLOT_COLS - 1)	span_col_last.eq(span_col == PLOT_COLS)	main	lcd col
 # span lane 1 wraps to lane 0 (lane 2 skipped)
-compose.py	Mux(span_lane[1], 0, span_lane + 1)	Mux(span_lane[0], 0, span_lane + 1)	main	lcd col
+compose.py	~is_ref & span_lane[1]	~is_ref & span_lane[0]	main	lcd col
 # span lane 2 not drawn in its own colour
 compose.py	picture.eq(LANE2)	picture.eq(CH2)	main	lcd col
 # span swap strobe ignored

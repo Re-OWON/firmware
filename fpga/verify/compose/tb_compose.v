@@ -1,12 +1,12 @@
 // compose (compositor) block tb (docs/39 §4): emitted `compose`; the tb uploads palette, overlay (overlay_data 0x01),
-// REF 0/1 (ref_data 0x72, ref rows 0x73-0x7B), progress bar (0x7D) and the live spans as the MCU does (span_ptr 0x68,
+// REF 0/1 (span_ptr lanes 4 / 5, ref_show 0x73), progress bar (0x7D) and the live spans as the MCU does (span_ptr 0x68,
 // span_data 0x69 on the write stream; cmd_span_swap 0x6A = command span_swap), then compares every DE pixel of one LCD frame and the 1920 words of one screenshot with the
 // docs/39 §1 model. Span rows (docs/39 §4): (a) one pointer write + 600 data words fill both lanes (lane crossing at
 // column 299), shown from the next frame start; (b) span_pending = 1 from the strobe until the swap, span_swap one clock
 // per swap at a frame start; (c) a second 0x6A while pending changes nothing (one swap, the same picture); (d) the next
 // pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
 // column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
-// for overlay_ptr 19200, ref_ptr 1200, span_ptr column 300 and lane 3, not for 19199 / 1199 / 299 nor a full overlay upload.
+// for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 3, not for 19199 / 299 nor a full overlay upload.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
 // open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works.
@@ -31,7 +31,6 @@ module tb_compose;
   always #20 lcd_clk = ~lcd_clk; // lcd (faster than 6.49 MHz: same clock counts, shorter sim)
 
   // settings record (fields.vh): the ref first/last pairs are contiguous -> indexed by their first field
-  `define REF_P(n) settings[`F_REF_FIRST_0_LSB + 9 * (n) +: 9]   // n = 2 x slot + (0 first, 1 last)
   localparam SHOT_START = 35620;               // row 111 col 100: crosses the progress bar rows (not in the shot)
 
   // ---- model (docs/39 §1) -------------------------------------------------------------------------------------------
@@ -56,6 +55,8 @@ module tb_compose;
       ref_word[7:0] = n == 0 ? 175 + c % 10 : 68 + c % 15;
     end
   endfunction
+  function ref_in(input integer n, input integer c); ref_in = c >= (n ? 100 : 10) && c <= (n ? 299 : 250); endfunction
+  function [15:0] ref_sent(input integer n, input integer c); ref_sent = ref_in(n, c) ? ref_word(n, c) : 16'h00FF; endfunction
   // XY plane: 200 rows x 100 bit columns, bit column = 2 screen columns, box cols 61..260 rows 19..218
   function xy_dot(input integer pr, input integer pc);
     xy_dot = (pr + 2 * pc) % 7 == 0 || (pr == 199 && pc == 99);
@@ -86,7 +87,7 @@ module tb_compose;
         model = 16'h0000; w = 0;
         for (n = 0; n < 2; n = n + 1) begin
           w = ref_word(n, pc);
-          if (pc >= 0 && pc < 300 && grid && pc >= (n ? 100 : 10) && pc <= (n ? 299 : 250)
+          if (pc >= 0 && pc < 300 && grid && ref_in(n, pc)
               && w[7:0] <= refrow && refrow <= w[15:8]) model = 16'hB9F7;
         end
         if (model == 0) begin
@@ -245,16 +246,16 @@ module tb_compose;
       for (i = 0; i < 4; i = i + 1) word[4 * i +: 4] = code_at((4 * r + i) % 320, (4 * r + i) / 320);
       wstream(`WS_OVERLAY_DATA, word);
     end
-    // REF 0 / 1 (300 words each), shown REF 0 on columns 10..250, REF 1 on 100..299. ref_ptr (0x70) = slot x 300 +
-    // column: from 150 (slot 0) across the slot end (299 -> slot 1 column 0), then 1199 (slot 3 column 299, not shown)
-    // and the wrap 1199 -> 0 for slot 0 columns 0..149
-    wstream(`WS_REF_PTR, 150);
-    for (c = 150; c < 300; c = c + 1) wstream(`WS_REF_DATA, ref_word(0, c));
-    for (c = 0; c < 300; c = c + 1) wstream(`WS_REF_DATA, ref_word(1, c));
-    wstream(`WS_REF_PTR, 1199);
-    wstream(`WS_REF_DATA, 16'h0000);
-    for (c = 0; c < 150; c = c + 1) wstream(`WS_REF_DATA, ref_word(0, c));
-    `F_REF_SHOW = 3; `REF_P(0) = 10; `REF_P(1) = 250; `REF_P(2) = 100; `REF_P(3) = 299;
+    // REF 0 / 1 (300 words each), REF 0 with a trace on columns 10..250, REF 1 on 100..299, empty words outside. span_ptr:
+    // from lane 4 column 150 across the lane end (299 -> lane 5 column 0), then lane 7 column 299 (slot 3, not shown)
+    // and the wrap lane 7 -> lane 4 for slot 0 columns 0..149
+    wstream(`WS_SPAN_PTR, 4 * 512 + 150);
+    for (c = 150; c < 300; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(0, c));
+    for (c = 0; c < 300; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(1, c));
+    wstream(`WS_SPAN_PTR, 7 * 512 + 299);
+    wstream(`WS_SPAN_DATA, 16'h0000);
+    for (c = 0; c < 150; c = c + 1) wstream(`WS_SPAN_DATA, ref_sent(0, c));
+    `F_REF_SHOW = 3;
     if (n_over == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD stream_overrun on REF uploads / wraps"); end
     // (a) live spans: one pointer write + 900 words (lane 0 columns 0..299, crossing to lane 1, then lane 2 at 299), (b) swap strobe
     span_words(0, 0, 900, 0);
@@ -317,7 +318,7 @@ module tb_compose;
     $display("INFO pass 3 (pointer lane 1 column 150) ok=%0d bad=%0d", ok, bad);
     // (f) stream overrun: a pointer row beyond its stream, one clock; the last value inside never
     over_row(`WS_OVERLAY_PTR, 19199, 0); over_row(`WS_OVERLAY_PTR, 19200, 1);
-    over_row(`WS_REF_PTR, 1199, 0); over_row(`WS_REF_PTR, 1200, 1);
+    over_row(`WS_SPAN_PTR, 7 * 512 + 299, 0); over_row(`WS_SPAN_PTR, 4 * 512 + 300, 1); over_row(`WS_SPAN_PTR, 7 * 512 + 300, 1);
     over_row(`WS_SPAN_PTR, 299, 0); over_row(`WS_SPAN_PTR, 300, 1); over_row(`WS_SPAN_PTR, 512 + 299, 0);
     over_row(`WS_SPAN_PTR, 512 + 300, 1);
     over_row(`WS_SPAN_PTR, 1024 + 299, 0); over_row(`WS_SPAN_PTR, 1024 + 300, 1); over_row(`WS_SPAN_PTR, 1536, 1);   // lane 2 ok, lane 3 beyond

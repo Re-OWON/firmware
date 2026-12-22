@@ -1,15 +1,15 @@
-//! Test model of the compositor's live span port, built from fpga/hds307s/compose.py:211-246
-//! (+ the power-up content at 174-176 and the frame-start swap at 348-353), NOT from `spans::upload`, so the upload
-//! tests judge `upload` against the port's rules:
-//!  - span_ptr (0x68) latches {lane [10:9], column [8:0]}; a column > 299 or the absent lane 3
-//!    is a stream overrun (event [4]) (regmap_v3 row 0x68);
-//!  - each span_data (0x69) word goes to the back buffer (the one the LCD does not show) of that lane at the column,
-//!    then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0);
+//! Test model of the compositor's trace port, built from fpga/hds307s/compose.py (`_layer_writers`, the power-up content
+//! in `elaborate`, the frame-start swap in `_scan`), NOT from `spans::push_lanes`, so the upload tests judge the writer
+//! against the port's rules:
+//!  - span_ptr (0x68) latches {lane [11:9], column [8:0]}: lanes 0..2 = live traces, 4..7 = REF slots; a column > 299 or
+//!    the absent lane 3 is a stream overrun (event [4]) (regmap_v3 row 0x68);
+//!  - each span_data (0x69) word goes to that lane at the column, a live lane in its back buffer (the one the LCD does not
+//!    show), then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4);
 //!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending = filled != front
 //!    (status [6]) until `frame()` (an LCD frame start) takes it;
-//!  - both buffers of all lanes start EMPTY (0x807F).
+//!  - both buffers of all live lanes start EMPTY (0x807F), the REF slots all-0.
 //!
-//! Any port write while a swap is pending is counted in `pending_writes` (the words would land in the buffer about
+//! Any live lane write or swap request while a swap is pending is counted in `pending_writes` (the words would land in the buffer about
 //! to be shown, or the swap would be ignored): the upload contract is "no write while pending".
 //! A `fpga_model::Behaviour`: the test drives it through `fpga_model::RegFile` (`SpanPort::bus()`), which checks every
 //! access against the row kinds and logs it; the port state is reached through the register file's `Deref`.
@@ -22,21 +22,25 @@ use fpga_model::{Behaviour, RegFile, Written};
 /// Span RAM depth per buffer (compose.py block_ram 2 x 512: {buffer, column 9 bit}).
 const RAM_COLS: usize = 512;
 
-/// Span lanes of the port.
+/// Live lanes of the port; lane 3 is absent, lanes 4..7 are the REF slots.
 const LANES: usize = 3;
+const REF_LANE0: usize = 4;
+const REFS: usize = 4;
 
 pub struct SpanPort {
     lane: usize,
     col: usize,
     /// [lane][buffer][column]
     ram: [[[u16; RAM_COLS]; 2]; LANES],
+    /// [slot][column]
+    refs: [[u16; RAM_COLS]; REFS],
     /// The buffer the LCD shows.
     front: usize,
     /// Toggled by an accepted cmd_span_swap.
     filled: usize,
-    /// Port writes (0x68 / 0x69 / 0x6A) while a swap was pending.
+    /// Live lane writes (0x68 / 0x69) and swap requests (0x6A) while a swap was pending.
     pub pending_writes: u32,
-    /// span_ptr writes with a column > 299 (stream overrun, docs/46 event [4]).
+    /// span_ptr writes with a column > 299 or lane 3 (stream overrun, docs/46 event [4]).
     pub overruns: u32,
 }
 
@@ -48,7 +52,7 @@ impl Default for SpanPort {
 
 impl SpanPort {
     pub const fn new() -> Self {
-        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], front: 0, filled: 0, pending_writes: 0,
+        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[0; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
                    overruns: 0 }
     }
 
@@ -77,6 +81,11 @@ impl SpanPort {
         &self.ram[lane][self.front ^ 1][..SPAN_COLS]
     }
 
+    /// The words of REF slot `slot`, plot columns 0..299.
+    pub fn reference(&self, slot: usize) -> &[u16] {
+        &self.refs[slot][..SPAN_COLS]
+    }
+
     /// The shown spans as the compositor reads its words (compose.py stage 3: top = word[15:8], bottom = word[7:0],
     /// both signed).
     pub fn front_spans(&self) -> [[Span; SPAN_COLS]; 2] {
@@ -91,23 +100,36 @@ impl SpanPort {
 
 impl Behaviour for SpanPort {
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
-        let port = matches!(reg, regs::addr::SPAN_PTR | regs::addr::SPAN_DATA | regs::addr::CMD_SPAN_SWAP);
+        let port = match reg {
+            regs::addr::SPAN_PTR => value >> 9 & 7 < REF_LANE0 as u16,
+            regs::addr::SPAN_DATA => self.lane < REF_LANE0,
+            _ => reg == regs::addr::CMD_SPAN_SWAP,
+        };
         if port && self.pending() {
             self.pending_writes += 1;
         }
         match reg {
             regs::addr::SPAN_PTR => {
-                self.lane = (value >> 9) as usize & 3;
+                self.lane = (value >> 9) as usize & 7;
                 self.col = value as usize & (RAM_COLS - 1);
-                if self.col > SPAN_COLS - 1 || self.lane >= LANES {
+                if self.col > SPAN_COLS - 1 || self.lane == LANES {
                     self.overruns += 1;
                     self.lane = 0; // the model's choice for a word after an overrun (the tests require none)
                 }
             }
             regs::addr::SPAN_DATA => {
-                self.ram[self.lane][self.front ^ 1][self.col] = value;
+                let next = match self.lane.checked_sub(REF_LANE0) {
+                    Some(slot) => {
+                        self.refs[slot][self.col] = value;
+                        REF_LANE0 + (slot + 1) % REFS
+                    }
+                    None => {
+                        self.ram[self.lane][self.front ^ 1][self.col] = value;
+                        (self.lane + 1) % LANES
+                    }
+                };
                 if self.col == SPAN_COLS - 1 {
-                    (self.col, self.lane) = (0, (self.lane + 1) % LANES);
+                    (self.col, self.lane) = (0, next);
                 } else {
                     self.col = (self.col + 1) & (RAM_COLS - 1);
                 }
