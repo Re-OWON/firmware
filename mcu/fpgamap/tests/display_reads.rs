@@ -5,7 +5,7 @@ use fpga_model::{Fmt, Record, RegFile, Request, Take};
 use fpgamap::acq::{Acq, AcqMode, Depth, Sweep, ROLL_FROM_TB, TIMEBASES};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, addr, Bus};
-use fpgamap::chan_math::{Lane, Math, Op};
+use fpgamap::chan_math::{display_read, Lane, Math, Op};
 use fpgamap::spans::{display_lanes, display_math_at, display_math_piece, Span, EMPTY, SPAN_COLS};
 use fpgamap::trig_align::{Align, Edge};
 use fpgamap::window::{self, ChanY, Mode, Place, Window};
@@ -405,14 +405,15 @@ fn draw_math(a: &Acq, take: Take, win: &Window, math: Math, piece: u16, align: &
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Shadow).unwrap();
     let mut at = Place::of(a, false);
-    let taken = window::take_window(win);
+    // the filter reads some samples before the window, and every sample of a ZIP group
+    let (taken, _) = display_read(&math, win, a);
     window::write(&mut b, &taken, at);
     window::take(&mut b, &mut claim);
     assert!(window::ready(&mut b));
     let part = fpgamap::take::placed_part(&mut b, a, false, &taken, &mut at).expect("a record with its trigger");
     let (mut out, mut lane2) = ([[OLD; SPAN_COLS]; 2], [OLD; SPAN_COLS]);
     let y = ChanY::default();
-    let count = window::take_pops(win);
+    let count = taken.win_len;
     // display_math_piece: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
     if piece == 0 {
         display_math_at(&mut b, &mut out, (y, &mut lane2), y, math, true, win, a, part, count, align).unwrap();
@@ -468,6 +469,64 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
         check("CH2", &out[1], &lane(1));
         let math = std::array::from_fn(|k| Span { top: group(0, k).0 + group(1, k).0, bottom: group(0, k).1 + group(1, k).1 });
         check("CH1 + CH2", &out[2], &math);
+    }
+}
+
+/// Math of a record stopped 40 samples after its trigger: the three traces end at the same column, PASS and ZIP, in one call
+/// and in pieces. The low-pass filter of a constant gives the constant, although it reads a ZIP window sample by sample.
+#[test]
+fn math_ends_where_a_stopped_record_ends() {
+    let a = deep(Depth::K32, [true, true]);
+    let n = 16384 + 1 + 40;
+    let half = |step| wave(n, step).iter().map(|v| v / 2).collect::<Vec<i8>>();
+    let filter = Math::new(Op::Lpf1, Lane { pos: 0, vdiv_uv: 100_000 }, Lane { pos: 0, vdiv_uv: 100_000 });
+    let first = 16384 - 200;
+    let windows = [pass(a.trig_sample() - 200), Window { mode: Mode::Zip(3), win_start: a.trig_sample() - 200, win_len: 600 }];
+    for (ch, math) in [([half(3), half(7)], sum()), ([vec![40; n], half(7)], filter)] {
+        let record = Record::new(Fmt::Dual, 0, 30000, [&ch[0], &ch[1]], Some((16384, 0)));
+        let result: Vec<i8> = if math.op() == Op::Add { (0..n).map(|k| ch[0][k] + ch[1][k]).collect() } else { ch[0].clone() };
+        for (win, piece) in windows.iter().flat_map(|w| [(w, 0), (w, 128)]) {
+            let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), win, math, piece, &mut Align::default());
+            let group = |x: &[i8], k: usize| (first + 3 * k + 3 <= n).then(|| extremes(&x[first + 3 * k..][..3]));
+            let trace = |x: &[i8]| match win.mode {
+                Mode::Pass => joined(|k| x.get(first + k).copied()),
+                _ => std::array::from_fn(|k| group(x, k).unwrap_or(EMPTY)),
+            };
+            let what = |name| format!("{name}, {:?} {:?}, pieces of {piece}", math.op(), win.mode);
+            check(&what("CH1"), &out[0], &trace(&ch[0]));
+            check(&what("CH2"), &out[1], &trace(&ch[1]));
+            // Math of a ZIP group: the sums of the extremes, not the extremes of the sums
+            let zip_sum = std::array::from_fn(|k| match (group(&ch[0], k), group(&ch[1], k)) {
+                (Some(p), Some(q)) => Span { top: p.top + q.top, bottom: p.bottom + q.bottom },
+                _ => EMPTY,
+            });
+            let both = math.op() == Op::Add && win.mode != Mode::Pass;
+            check(&what("Math"), &out[2], &if both { zip_sum } else { trace(&result) });
+        }
+    }
+}
+
+/// The window begins 100 samples before the first sample of the record, or shortly after it. The filter starts at that sample, not at what an
+/// earlier record left before it in the ring: the low-pass of a constant is the constant from the first drawn column on.
+#[test]
+fn filter_starts_at_the_first_sample_of_the_record() {
+    let a = deep(Depth::K32, [true, true]);
+    let ch = [vec![-40i8; 16434], wave(16434, 7)];
+    let record = Record::new(Fmt::Dual, 0, 20000, [&ch[0], &ch[1]], Some((50, 0)));
+    let lane = Lane { pos: 0, vdiv_uv: 100_000 };
+    for cutoff in [0, 4] {
+        let filter = Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff);
+        // ZIP is read sample by sample for the filter: column 33 = samples 99 .. 102 of the window, two of them written
+        // from 10 samples after the first one: the samples that are only filtered begin before the record
+        for (mode, win_len, before, empty) in [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)] {
+            let win = Window { mode, win_start: a.trig_sample() - before, win_len };
+            for piece in [0, 128, 58] {
+                let (out, _) = draw_math(&a, Take::held(vec![record.clone()], HELD), &win, filter, piece, &mut Align::default());
+                let want = std::array::from_fn(|k| if k < empty { EMPTY } else { Span { top: -40, bottom: -40 } });
+                check(&format!("CH1, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"), &out[0], &want);
+                check(&format!("LPF, {mode:?} -{before}, cutoff {cutoff}, pieces of {piece}"), &out[2], &want);
+            }
+        }
     }
 }
 

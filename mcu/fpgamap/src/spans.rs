@@ -585,6 +585,8 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
             let mut m = [0i16; MATH_CHUNK];
             // the read's index of the next popped pair (the first `lead` only combined)
             let mut at_pop = first as usize;
+            // the read's points before the first sample of the record (whole pairs in ZIP): the filter starts after them
+            let unwritten = part.mask(acq, &read).0 as usize;
             // one piece = pops of the same record indices of A and B: combined (PairStream), then drawn in order (the
             // first `lead` pops only combined); every piece but the window's last starts at an even index (ZIP pairs
             // stay whole)
@@ -595,8 +597,9 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
                     let [lo, hi] = w.to_le_bytes();
                     (*a, *b) = (u16::from(lo), u16::from(hi));
                 }
-                ps.lane_a(&pa[..k]);
-                let got = ps.lane_b(&pb[..k], &mut m[..k]);
+                let written = unwritten.saturating_sub(at_pop).min(k);
+                ps.lane_a(&pa[written..k]);
+                let got = written + ps.lane_b(&pb[written..k], &mut m[written..k]);
                 let from = (lead as usize).saturating_sub(at_pop).min(k);
                 at_pop += k;
                 for i in from..k {
