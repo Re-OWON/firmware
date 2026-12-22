@@ -12,7 +12,7 @@ use crate::pass::state::{AcqState, DiagState};
 /// pass is the sweep's alone (no plan step, no span upload, no run start), so the sweep gets its full SWEEP_BUDGET_US
 /// instead of the ~1 ms the 3 ms of shadow steps left of PASS_TARGET_US. The acquisition pauses for the redraw
 /// (one or two sweeps, ~30 ms); a failed band push ends the pause (Sweep::step).
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: per-step shadow loop, hot (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // per-step shadow loop, hot (fw crate at "z")
 pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, acq: &mut AcqState, diag: &mut DiagState, ms: u32,
                           page_sweep: bool) {
     if page_sweep {
@@ -60,7 +60,7 @@ pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::B
                 continue;
             }
         }
-        // FFTRATE-CHAIN: a plan compute step chains one further plan compute step when the pass fits
+        // A plan compute step chains one further plan compute step when the pass fits
         // (app::shadow_loop::compute_again; console SHADOW CHAIN 0 = one per pass)
         if app::shadow_loop::is_plan_compute(tag) {
             compute_n += 1;
@@ -157,7 +157,7 @@ fn pass_usb_loop_run(fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, acq: &mut
 /// every main-loop pass_* hot. Own frame.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn loop_start(fpga: &mut impl fpgamap::Bus, dma: &mut dma::Dma, acq: &mut AcqState, diag: &mut DiagState, defer_mode: u8, ms: u32,
               clock: crate::clock::Clock, pass_t0: u32, may_keep: bool, want: Result<fpgamap::decode_job::Key, fpgamap::decode_job::Idle>) {
     if crate::readout::get().refusing(fpgamap::readout::Holder::ShadowLoop).is_none() {

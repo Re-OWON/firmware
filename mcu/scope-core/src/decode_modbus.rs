@@ -86,7 +86,7 @@ impl Modbus {
 
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per call.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
         for &p in pops {
             let idx = self.s.samples();
@@ -221,7 +221,7 @@ mod tests {
         assert_eq!((c as u8, (c >> 8) as u8), (0xC5, 0xCD));
     }
 
-    /// DECODE-LIVE-PREROLL: a window's left edge (the list's pre-roll floor) between the two CRC bytes drops the
+    /// A window's left edge (the list's pre-roll floor) between the two CRC bytes drops the
     /// Check entry whole (never one CRC byte as Data); an edge before the CRC keeps both bytes in it.
     #[test]
     fn crc_pair_on_the_left_edge() {
@@ -339,7 +339,7 @@ mod tests {
         }
     }
 
-    /// DECODE-MODBUS-PAGEFULL: one frame stream decoded as event list page `page`: the stored rows are the stored
+    /// One frame stream decoded as event list page `page`: the stored rows are the stored
     /// rows of the whole-record decode (`want`), the count is its length, whatever page the CRC bytes land on.
     fn paged(bits: &[bool], page: u8) -> (Vec<Entry>, u16) {
         let p = pops(bits);

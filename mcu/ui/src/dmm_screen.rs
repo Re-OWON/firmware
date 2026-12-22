@@ -80,7 +80,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
             d.set_hold(!d.hold);
             DmmEvent::Run(dmm::hold_plan())
         }
-        // scope keys: the fw shows the note line text (UX U49)
+        // scope keys: the fw shows the note line text
         k if crate::note::scope_key_refused(k) => DmmEvent::Redraw,
         _ => DmmEvent::Ignored,
     }

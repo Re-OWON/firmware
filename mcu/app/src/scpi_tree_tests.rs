@@ -274,7 +274,7 @@ fn measurement_nodes() {
     assert!(b.err().starts_with("-"));
 }
 
-/// MEAS-SCPI4: Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
+/// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
 /// read like the other items; no bin / no timing = 9.9e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
@@ -1754,7 +1754,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     assert_eq!(b.i.decode_next, None);
 }
 
-/// GEN-SAVE (unit row FAIL 12-21: Square came back as Sine): the saved generator form restores the shape set over
+/// Square came back as Sine on the unit: the saved generator form restores the shape set over
 /// `:FUNCtion` (and the console `GEN`) after a serial test frame left its Type (console `GEN BITS0`, then `GEN SIN`):
 /// a non-Arb shape never plays the Type, so the stale file / bits Type must not drop the shape at restore.
 #[test]
@@ -1784,7 +1784,7 @@ fn gen_saved_shape_after_bits_type() {
     assert_eq!((boot.gen_settings().kind, boot.gen_settings().f_uhz()), (Kind::Square, 12_345_000_000));
 }
 
-// ---- :DECode:TYPE / :BAUD / :INPut (DECODE-SCPI-SET) ----
+// ---- :DECode:TYPE / :BAUD / :INPut ----
 
 /// TYPE UART; BAUD 115200; INPut CH2 in one message set the options word the menu edits (`DecodeItem::put` on the App's
 /// word), and the three queries read it back, in the message itself (the staged word) and after it (the App's).

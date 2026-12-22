@@ -216,7 +216,7 @@ pub struct Config {
     pub fft: Option<FftTake>,
     /// Deferred FFT compute: the last FFT read's compute steps (`deferred_read`) run after this plan (the fw shadow's
     /// pending FFT, overlapping the next runs): the FFT take ends with Release right after its pops. 16K (2 reads):
-    /// read 0 computes in the plan (read 1 reuses the arena), read 1's compute is the deferred one .
+    /// read 0 computes in the plan (read 1 reuses the arena), read 1's compute is the deferred one.
     pub defer_compute: bool,
     /// The arena is not free at the run's start (`arena_owner` != Free: a deferred FFT compute of an earlier run)
     /// and the run has no deferred FFT take of its own: no read-0 codes are kept (ram_lanes empty), measure reads
@@ -737,7 +737,7 @@ impl Plan {
         if self.measuring() {
             // one-read measure: the replay of the lanes with codes in the arena right behind the FFT read-0 pops (the
             // levels of fft_codes_lane are finished, its codes complete), then read 1 from the FIFO for the other
-            // lanes. The replay first (FFT-RATE-REFRESH-2 part D): the FFT input codes are free from its end, so a
+            // lanes. The replay first (early compute start): the FFT input codes are free from its end, so a
             // deferred carrier's compute may start in the READY wait of that measure read 1 (fpgamap shadow: FFT_NEXT
             // is Loaded at the replay's last step). RAM lanes (no FFT) have no FIFO read 1 at all: same order as before.
             if self.has_lanes(Purpose::Measure, REPLAY) {
@@ -781,7 +781,7 @@ impl Plan {
         let per_lane = self.pops_per_lane(purpose);
         // A display read is one Pop per lane (the display step draws a lane's whole read in one call: fpgamap shadow
         // Step::Pop Display, spans::display_lane_at), except a paired PASS / ZIP read: DISPLAY_CHUNK_POPS steps, the
-        // display step resumes it (the Math LPF read of a ZIP window, S7-LPFZIP: its span + lead, up to u16::MAX)
+        // display step resumes it (the Math LPF read of a ZIP window: its span + lead, up to u16::MAX)
         let chunk = match purpose {
             Purpose::Display if self.display_paired && self.cfg.display.interp_source().is_none() => DISPLAY_CHUNK_POPS as u32,
             Purpose::Display => per_lane.max(1),
@@ -1142,7 +1142,7 @@ mod tests {
         }
     }
 
-    /// S7-LPFZIP: `set_display_read` (the Math LPF's read of a ZIP display: PASS, its span + lead) is the display take's
+    /// `set_display_read` (the Math LPF's read of a ZIP display: PASS, its span + lead) is the display take's
     /// window and pop count, the display window is restored after the run; the display window itself = no write.
     #[test]
     fn display_read_is_taken_and_restored() {
@@ -1156,7 +1156,7 @@ mod tests {
             p.done();
         }
         assert!(seen.contains(&Step::Take { purpose: Purpose::Display, window: Some(read), read: 0, rewindow: false }), "{seen:?}");
-        // S7-LPFSTEP: a paired read = lane 0 only (it pops both FIFOs), in DISPLAY_CHUNK_POPS steps from index 0 on
+        // A paired read = lane 0 only (it pops both FIFOs), in DISPLAY_CHUNK_POPS steps from index 0 on
         let mut next = 0;
         for s in &seen {
             if let Step::Pop { purpose: Purpose::Display, lane, first, count, .. } = *s {
@@ -1252,7 +1252,7 @@ mod tests {
 
     /// Deferred FFT compute: a deferred 8K FFT take = the same pops and takes, no Compute step; the FFT pops are followed
     /// by the replay of their codes (the FFT source lane's Timing), that by the re-window of the other lane's measure
-    /// read 1 (its READY wait = a compute step of this take, FFT-RATE-REFRESH-2 part D), the run's one Release right
+    /// read 1 (its READY wait = a compute step of this take, early compute start), the run's one Release right
     /// after the last FIFO pop; arena_busy (no FFT) = no RAM lane, every measured lane reads twice (16K:
     /// `deferred_compute_16k`).
     #[test]
@@ -1833,7 +1833,7 @@ mod tests {
     /// Fallback, every plan cut / roll / whole whose levels lane replays the FFT input codes: the Replay steps
     /// of that lane are one block right behind the last FFT read-0 pop (its levels finished, the codes complete) and
     /// before the first Compute step (compute step 0 windows the arena in place); a deferred carrier has no Compute
-    /// step in its plan. FFT-RATE-REFRESH-2 part D: a second measured lane's read 1 (its Take + READY wait) comes
+    /// step in its plan. Early compute start: a second measured lane's read 1 (its Take + READY wait) comes
     /// after the block, so the codes are free in that wait; no FFT pop follows the block (the arena is not rewritten).
     #[test]
     fn fft_codes_replay_between_fft_pops_and_compute() {
@@ -1996,7 +1996,7 @@ mod tests {
         assert_eq!(Plan::new(cfg(8192, [true, false], false, k8)).err(), Some(Error::FftSourceOff));
     }
 
-    /// FFT pacing (FFT-RATE-REFRESH): FFT runs of the pacer for steady trace / FFT run times.
+    /// FFT pacing: FFT runs of the pacer for steady trace / FFT run times.
     fn pace(trace_ms: u32, fft_ms: u32, runs: usize) -> (usize, u32) {
         let mut p = FftPacer::new();
         let (mut ffts, mut total) = (0, 0);

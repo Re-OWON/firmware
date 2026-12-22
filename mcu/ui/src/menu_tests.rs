@@ -332,7 +332,7 @@ fn set_values_clamps_to_the_menu_ranges() {
 
 #[test]
 fn chan_key_reopens_the_last_channel_first() {
-    // UI design 3.1.1 CH1/2 rule (P6 + U54): after working on CH2 one press reopens CH2, a second press switches
+    // UI design 3.1.1 CH1/2 rule: after working on CH2 one press reopens CH2, a second press switches
     let mut m = Menu::new();
     m.key(Key::Chan, 0); // CH1 (power-up count unchanged)
     m.key(Key::Chan, 10); // CH2
@@ -416,12 +416,12 @@ fn measure_type_list_checks_up_to_six() {
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert!(m.list_open(), "the first press opens the list and checks nothing");
     assert_eq!((m.measures(), m.get(Setting::MeasureOn), m.get(Setting::MeasureType)), (0, 0, 0));
-    assert_eq!(press(&mut m, &[F3]), Event::Set(Setting::MeasureOn, 1), "first check sets Measure On (U21)");
+    assert_eq!(press(&mut m, &[F3]), Event::Set(Setting::MeasureOn, 1), "first check sets Measure On");
     assert_eq!((m.measures(), m.measures_shown(), m.get(Setting::MeasureType)), (1, 1, 1), "Freq checked, next = Period");
     press(&mut m, &[F3, F3, F3, F3, F3]);
     assert_eq!(m.measures(), 0b11_1111, "Freq..PK-PK");
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
-    assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "7th refused (U23)");
+    assert_eq!((m.measures(), m.note(Act::MeasureTypes)), (0b11_1111, Some("Max 6")), "7th refused");
     press(&mut m, &[Up, Up]); // Mean (6) -> PK-PK -> Max
     assert_eq!(m.get(Setting::MeasureType), 4);
     press(&mut m, &[F3]);
@@ -464,7 +464,7 @@ fn measure_type_list_other_key_closes_and_acts() {
     assert!(m.tick(1_000_000) && !m.list_open());
 }
 
-/// M1-PAIR-MASK: Gain, Phase and Delay (entries 12-14) tick like any other type; the 7th check is still refused.
+/// Gain, Phase and Delay (entries 12-14) tick like any other type; the 7th check is still refused.
 #[test]
 fn type_list_checks_gain_phase_delay() {
     use Key::*;
@@ -519,7 +519,7 @@ fn measure_f3_opens_the_fft_menu() {
 }
 
 /// Measure > FFT, one test row per item: key sequence -> `Fft` field -> `view_take` (design 3.12; the console FFT
-/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (FFT-DROP-8K: the length is always 16K).
+/// command writes the same fields). Page 1 F1 On, F2 Source, F3 Window; page 2 (F4) F1 Mode, F2 Zoom, F3 Unit; there is no page 3 (the length is always 16K).
 #[test]
 fn fft_menu_items_write_the_view_fields() {
     use fpgamap::fft::{view_take, Fft, Mode, Window};
@@ -1043,7 +1043,7 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     assert_eq!(m.key(Key::F3, 2005), Event::Ignored, "back to None: hidden again");
 }
 
-/// Rule R-FILESRC (design 3.3.4 Save row 'Source (Wave only)', 3.9 'Save > File: Source hidden for Image (U45)'):
+/// Rule R-FILESRC (design 3.3.4 Save row 'Source (Wave only)', 3.9 'Save > File: Source hidden for Image'):
 /// with File Type Image, Source is hidden and the page re-packs: F3 = Save, no empty F-key before it.
 #[test]
 fn visible_if_file_source_hidden_for_image_and_page_repacks() {
@@ -1393,14 +1393,14 @@ fn d2_system_system_is_one_page_without_next() {
     assert_eq!(m.key(Key::F2, 30), Event::Do(Act::About), "System, F2, F2 = About");
 }
 
-/// (design 3.3.4 Trig row, U19): the Trigger Auto/Normal/Single item is titled "Type".
+/// (design 3.3.4 Trig row): the Trigger Auto/Normal/Single item is titled "Type".
 #[test]
 fn d2_trigger_mode_item_is_titled_type() {
     let Item::Choice { title, setting, options } = TRIGGER.pages[0][2] else { panic!("Trigger page 1 slot 3 is not a Choice") };
     assert_eq!((title, setting, options), ("Type", Setting::TriggerMode, &["Auto", "Normal", "Single"][..]));
 }
 
-/// (design 3.3.4 Save row, U46): the File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
+/// (design 3.3.4 Save row): the File page number item shows WAVE<n> / IMAGE<n> by Type; the stored index is the
 /// number - 1 as before, so the F-key still cycles it.
 #[test]
 fn d2_file_number_item_shows_the_file_name_by_type() {
@@ -1471,7 +1471,7 @@ fn focus_cursor_rows_through_the_menu() {
     m.key(Key::Return, 40);
     m.key(Key::Return, 50);
     assert!(!m.is_open());
-    assert_eq!(m.focus(), Focus::Cursor, "menu closed: the cursor lines keep the arrows (U28)");
+    assert_eq!(m.focus(), Focus::Cursor, "menu closed: the cursor lines keep the arrows");
     m.key(Key::Measure, 60);
     m.key(Key::F2, 70); // Cursor menu opened with Type != None
     assert_eq!(m.focus(), Focus::Cursor);
@@ -2251,7 +2251,7 @@ fn decode_off_format_change_is_kept_after_on() {
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
 }
 
-/// UART-BAUD-HI: the Baud item of the UART / Modbus Setup steps through 16 bauds up to 2000000 and wraps to 1200; the LIN
+/// The Baud item of the UART / Modbus Setup steps through 16 bauds up to 2000000 and wraps to 1200; the LIN
 /// Setup stays at 8 (115200, then 1200).
 #[test]
 fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
@@ -2820,7 +2820,7 @@ fn math_lpf_options_and_the_cutoff_item() {
     assert_eq!(CH1.pages.len(), 3);
 }
 
-/// Measure page 2 F2 = Bode (S7 M1): Start / Stop / Points step the `UserSettings::bode` bytes (runtime only),
+/// Measure page 2 F2 = Bode: Start / Stop / Points step the `UserSettings::bode` bytes (runtime only),
 /// page 2 F1 Go sets the run bit and takes the Trend lane (Math off), the slot then reads Stop, which clears the run bit;
 /// F2 Export is the act BodeExport.
 #[cfg(not(feature = "ui-stock"))]

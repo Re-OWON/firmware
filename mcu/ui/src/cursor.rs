@@ -484,7 +484,7 @@ pub(crate) mod tests {
         assert_eq!(c.cols[0], COL_MIN);
     }
 
-    // ---- (UI design, U27): active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
+    // ---- (UI design): active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
 
     fn scale() -> Scale {
         Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] }

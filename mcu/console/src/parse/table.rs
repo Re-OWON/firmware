@@ -119,7 +119,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     rest(b"GEN ", GEN, b"ERR GEN OFF | GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8> <Hz[.dddddd]> <mVpp> [<offset mV> [<ohm>|HZ]] [SYM=<permille>] [DUTY=<permille> RISE=<ns> FALL=<ns>]"),
     #[cfg(feature = "debug-deep")]
     dec(b"BL ", BL, 0, 1000, b"ERR duty 0..1000"),
-    // NI10-F1: the sleep-current test for an inline USB meter (app::sleeptest)
+    // The sleep-current test for an inline USB meter (app::sleeptest)
     #[cfg(feature = "debug-cmds")]
     dec(b"SLEEPTEST ", SLEEPTEST, 0, 600, b"ERR SLEEPTEST <delay s 0..600>"),
     // Probe

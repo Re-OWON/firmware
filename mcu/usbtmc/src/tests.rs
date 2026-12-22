@@ -726,7 +726,7 @@ fn replies_around_the_1024_byte_output_buffer() {
     }
 }
 
-/// DECODE-SCPI-UNIT: a response larger than the output buffer streams (a `:DECode:DATA?` page through the fw's 1024 B
+/// A response larger than the output buffer streams (a `:DECode:DATA?` page through the fw's 1024 B
 /// OUTPUT_SIZE). The message suspends on a full buffer, `flush` sends the part in transfers without EOM, `drained`
 /// tells the glue to resume, the last transfer carries EOM; the host's reads (Linux usbtmc_read) get every byte once.
 #[test]

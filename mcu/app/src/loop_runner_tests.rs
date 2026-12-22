@@ -1,5 +1,5 @@
 //! Host tests of the shadow loop runner (shadow_loop::LoopRunner: run accounting, next-run start, hold, END, deferred
-//! compute decision, step budget) and the shadow step statistics (diag::StepStats). W23d.
+//! compute decision, step budget) and the shadow step statistics (diag::StepStats).
 use crate::diag::{StepStats, STEP_TAGS};
 use crate::shadow_loop::{step_again, LoopAction, LoopInputs, LoopRunner, RunEnd, GAP_LONG_MS, LOOP_RETRY_MS};
 use fpgamap::shadow_args::{ShadowFft, ShadowLoop};
@@ -161,7 +161,7 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
     i.fft_take_on = true;
     assert_eq!(tick_start(&mut l, i, true), LoopAction::Start { may_keep: false });
     assert_eq!(l.fft, 1);
-    // slow FFT run (200 ms, 16K or a slow timebase): the next run carries the take all the same (FFT-RATE-REFRESH;
+    // slow FFT run (200 ms, 16K or a slow timebase): the next run carries the take all the same (
     // the 50 ms trace-period debt let this run keep the last result)
     let mut i = ended(210, RunEnd::Spans);
     i.fft_take_on = true;
@@ -174,7 +174,7 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
     assert_eq!((l.ok, l.fft), (3, 2));
 }
 
-/// FFT-RATE-REFRESH-2 cadence (compute overlap): the next run starts in the pass the carrier ended, over its pending
+/// Cadence of the compute overlap: the next run starts in the pass the carrier ended, over its pending
 /// deferred compute; the run's passes before its FFT pops go on, the FFT pop pass waits while compute steps are left
 /// (`begin` then runs one every pass) and each run carries the take (the model of the fw pass: `begin`, the run's
 /// steps or one compute step, `tick`, `started`).
@@ -272,12 +272,12 @@ fn compute_in_wait_truth_table() {
 /// `begin` / `compute_in_wait`: the compute in passes of its own at the FFT pops = the ~66 ms cycle of the log;
 /// with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5 ms shorter and no pass has more
 /// shadow time than a pass of chained pops.
-/// FFT-RATE-REFRESH-2 part D (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of
+/// Early compute start (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of
 /// Timing), take 4 = the other lane's measure read 1 (12 ms); the take is Loaded at the replay's end (fpgamap shadow
 /// `load_next`), not at Done, so a compute step overlaps the 4th READY wait (measure 1) too: >= 1.7 ms shorter again.
 /// The carrier's own last step (the publish) waits for its Done (fpgamap Shadow::compute_pending). The spread
 /// (`begin`: a compute pass per 4500 us of run-step time while one is pending) is modelled in all three.
-/// 12-19 model update (FFTRR-MODEL): lanes 6.3 ms (WORK_US 8.3 / 6.3 ms), compute step 1.45 ms, READY of a run's
+/// Model: lanes 6.3 ms (WORK_US 8.3 / 6.3 ms), compute step 1.45 ms, READY of a run's
 /// first take = the next record end of period T (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
 #[test]
 fn compute_in_ready_waits_shortens_the_cycle() {

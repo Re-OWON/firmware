@@ -75,7 +75,7 @@ const FUNCTIONS: &[&str] = &[
     "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8",
     // The serial test frames (Type UART, LIN, CAN = 24..26: decode_patterns uart_4b, LIN good, CAN good)
     "UART", "LIN", "CAN",
-    // GEN-DC: Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
+    // Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
     "DC",
 ];
 const SHAPES: usize = 4;

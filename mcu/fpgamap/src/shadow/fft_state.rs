@@ -108,7 +108,7 @@ pub(crate) fn fft_pace(keepable: bool, loaded_same: bool, defer: bool, may_keep:
     FftPace { keep_next, defer_now, keep_last: keepable && (may_keep || keep_next || defer_now) }
 }
 
-/// FFT-RATE-REFRESH-2 (compute overlap): the deferred take (8K or 16K) of a run started while the deferred FFT of the run
+/// Compute overlap: the deferred take (8K or 16K) of a run started while the deferred FFT of the run
 /// before it is still computing (`fft_pace`: keep_next and defer_now). That FFT owns the arena and FFT_NEXT until its
 /// last compute step, so this take has no FftState yet: the run's display / measure takes run meanwhile (the fw
 /// runs the pending compute steps in their READY waits), its first FFT Pop step waits until FFT_NEXT is free

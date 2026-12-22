@@ -512,7 +512,7 @@ pub fn math_scale_text<W: core::fmt::Write>(w: &mut W, u: fpgamap::chan_math::Un
 }
 
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
-/// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (DEPTH-LABEL: 65536 showed "65K").
+/// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
 fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw (hot_calls.py).
     if len >= 1024 && len % 1024 == 0 {

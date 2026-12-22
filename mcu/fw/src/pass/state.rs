@@ -101,7 +101,7 @@ pub(crate) struct AcqState {
     /// FFT is overdue (default). In both deferred modes the next run starts over the pending compute and its FFT pops
     /// wait for it (fpgamap Shadow::fft_pop_waits).
     pub(crate) shadow_defer: u8,
-    /// SHADOW CHAIN (FFTRATE-CHAIN A/B switch): true = a plan compute step chains one further one in its pass when it
+    /// SHADOW CHAIN (A/B switch): true = a plan compute step chains one further one in its pass when it
     /// fits (app::shadow_loop::compute_again; default); false = one plan compute step per pass.
     pub(crate) compute_chain: bool,
     /// NB fft the shadow loop had an FFT take at the last pass (FftPacer::take_switched edge).
@@ -270,12 +270,12 @@ pub(crate) struct DiagState {
 // +4 B (GenMod 16 -> 20 B: the sweep time and the burst period are two fields): within the bound.
 // +16 B (shadow Results::meas_renewed, 8 B of K16 measure thinning renew times + alignment; AcqState
 // 4312 B): bound + 16.
-// +8 B (S7 M4 sub-sample trigger alignment: shadow Run::align_skip Option<u16>, take::Plan::display_first u8, padding):
+// +8 B (sub-sample trigger alignment: shadow Run::align_skip Option<u16>, take::Plan::display_first u8, padding):
 // bound + 8.
-// +128 B (S7 M1 frequency response / phase: the 12 B tone bin in LevelResult, 24 -> 40 B in each of its six copies
+// +128 B (frequency response / phase: the 12 B tone bin in LevelResult, 24 -> 40 B in each of its six copies
 // here (shadow meas_out, LatestMeas, App::meas_last); App::bode, the 24 B Sweep; Shadow::tone_uhz, 8 B;
 // UserSettings 50 -> 52 B, the Bode byte): bound + 128.
-// +56 B (S7-LPFSTEP: shadow Run::disp, Option<spans::MathResume>: the Math display read drawn in take::DISPLAY_CHUNK_POPS
+// +56 B (the stepped Math display read: shadow Run::disp, Option<spans::MathResume>: the Math display read drawn in take::DISPLAY_CHUNK_POPS
 // steps, three 14 B ColumnPos + the LPF state + next index; take::Plan::display_paired fits Plan's padding; AcqState
 // 4448 -> 4504 B): bound + 56.
 // +16 B (ModRun 8 -> 24 B: the generator rows as of the last apply command, gen::Applied): bound + 16.
@@ -447,14 +447,14 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, B> {
 impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     /// The one caller of the engine's start is App::start_shown (app/src/acquisition.rs).
     type Outcome = acquire::Outcome;
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn start(&mut self, setup: &fpgamap::start::Setup) -> acquire::Outcome {
         self.ac.start(&mut *self.bus, setup)
     }
     fn started(outcome: &acquire::Outcome) -> bool {
         matches!(outcome, acquire::Outcome::Started)
     }
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     fn pan(&mut self, shown: &fpgamap::start::Setup, user: &mut fpgamap::start::Setup) -> Option<fpgamap::start::Setup> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
     }

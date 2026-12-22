@@ -67,7 +67,7 @@ pub fn set_update_flag(block: &mut [u8], held: bool, armed: bool, kick: &mut dyn
     }
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     // SAFETY: the FMC register block is a fixed peripheral address; every access below goes through its volatile register API.
     let fmc = unsafe { &*pac::FMC::ptr() };

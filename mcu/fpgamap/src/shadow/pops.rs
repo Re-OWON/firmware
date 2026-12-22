@@ -51,7 +51,7 @@ pub(super) fn kept_codes<'r>(arena: &'r mut Arena, plan: &Plan, lane: u8, owner:
 /// Acq::peak_active) is timed by its pair mids (Timing::with_pairs).
 // Cold (once per measure read): own section, out of the fast-flash hot patterns (see fw/memory.x).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(super) fn timing_state(out: &MeasShadow, setup: &Setup) -> MeasState {
     match out.levels.as_ref().and_then(Levels2::of) {
         Some(l2) => MeasState::Timing(Timing::with_pairs(l2, setup.acq().peak_active())),
@@ -61,7 +61,7 @@ pub(super) fn timing_state(out: &MeasShadow, setup: &Setup) -> MeasState {
 
 /// The tone bin of a channel lane's measure read 0 of `total` pops (None: no tone, the Math lane, a peak-detect
 /// record of min / max pairs, too few periods; tone::Cfg::of).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn tone_cfg(f_uhz: u64, lane: u8, setup: &Setup, total: u32) -> Option<crate::tone::Cfg> {
     let acq = setup.acq();
     if lane == take::MATH_LANE || acq.peak_active() {
@@ -88,7 +88,7 @@ pub(super) const DMA_STAGE: usize = 128;
 /// the next piece while `consume(offset, piece)` runs on the current one (FIFO order kept: one transfer at a time, each
 /// started after the previous one ended). The burst is idle at every return (fw: the display push and the debug reads
 /// find the DMA free; Dma::wait disables the channel on an error too). Ok = cycles spent waiting for the burst.
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn pop_burst<T: Burst>(io: &mut T, cycles: fn() -> u32, fifo: regs::Fifo, count: usize, mut consume: impl FnMut(usize, &[u16])) -> Result<u32, T::Error> {
     let mut bufs = [[0u16; DMA_STAGE]; 2];
     let mut wait = 0u32;
@@ -125,7 +125,7 @@ pub(super) fn pop_burst<T: Burst>(io: &mut T, cycles: fn() -> u32, fifo: regs::F
 /// chan_math::PairStream::lane_b_pops into i8 math codes as pops; `consume(offset, codes)` as pop_burst.
 /// No read-ahead (one 64-pop buffer: a smaller frame than pop_burst's two DMA pieces). Ok = cycles spent waiting.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FS2: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn pop_math<T: Burst>(io: &mut T, cycles: fn() -> u32, math: crate::chan_math::Math, count: usize, mut consume: impl FnMut(usize, &[u16])) -> Result<u32, T::Error> {
     use crate::chan_math::{PairStream, STAGE_POPS};
     let mut ps = PairStream::new(math, false);
@@ -165,7 +165,7 @@ fn pop_ab<T: Burst, const N: usize>(io: &mut T, cycles: fn() -> u32, count: usiz
 
 /// Pops `count` elements of plan lane `lane`: a channel FIFO (pop_burst) or, take::MATH_LANE, the Math
 /// stream of `math` (pop_math; None = the caller's error, checked before).
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn pop_lane<T: Burst>(io: &mut T, cycles: fn() -> u32, lane: u8, math: Option<crate::chan_math::Math>, count: usize, consume: impl FnMut(usize, &[u16]))
                       -> Result<u32, T::Error> {
     match math.filter(|_| lane == take::MATH_LANE) {
@@ -180,7 +180,7 @@ pub(super) const PAIR_STAGE: usize = STAGE;
 /// Pops `count` record indices of both channels as sample pairs: per piece of <= PAIR_STAGE (pop_ab),
 /// so pair k = (A[k], B[k]); `consume(pairs)` per piece, in order. No read-ahead. Ok = cycles spent waiting for the reads.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FS2: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn pop_pairs<T: Burst>(io: &mut T, cycles: fn() -> u32, count: usize, mut consume: impl FnMut(&[[u16; 2]])) -> Result<u32, T::Error> {
     let mut pairs = [[0u16; 2]; PAIR_STAGE];
     pop_ab::<T, PAIR_STAGE>(io, cycles, count, |lane, _, chunk| {
@@ -203,7 +203,7 @@ pub(super) fn fail(plan: &mut Plan, outcome: &mut Outcome, why: &'static str) ->
 
 /// Timing of a measure read (FIFO read 1 or the FFT-input-codes replay): `codes` as their low bytes `low(c)` (the u8
 /// code), staged STAGE at a time. Timing runs on u8 codes only in fw (one Timing::add instance; fast flash).
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn feed_timing<C: Copy>(t: &mut Timing, codes: &[C], low: impl Fn(C) -> u8) {
     let mut stage = [0u8; STAGE];
     for c in codes.chunks(STAGE) {
@@ -291,7 +291,7 @@ impl<'a> Shadow<'a> {
     /// steps in the same pass within SHADOW_PASS_BUDGET_US); false = waiting (READY), aborted, ended or idle.
     #[inline(never)] // own frame; memory.x places it hot (`.text.*6Shadow4poll*`)
     /// `decode` = the sink of the run's decode read (the fw's decode job).
-    #[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
     pub fn poll<T: Bus + Burst, D: DecodeSink>(&mut self, io: &mut T, setup: Option<&Setup>, ms: u32, rec: RecordView, decode: &mut D) -> bool {
         let cycles = self.cycles;
         let Some(run) = self.run.as_mut() else { return false };
@@ -478,7 +478,7 @@ impl<'a> Shadow<'a> {
                 }
                 if (first + count) as u32 >= total {
                     finish_state(state, &mut self.res.meas_out[ch]);
-                    // FFT-RATE-REFRESH-2 part D: the last reader of the FFT input codes is done (the plan has the
+                    // Early compute start: the last reader of the FFT input codes is done (the plan has the
                     // replay right behind the FFT pops, no FFT pop after it), so a deferred carrier's FFT is Loaded
                     // now, not at Done: its compute step 0 may window the codes in the READY wait of the other
                     // lane's measure read 1

@@ -264,7 +264,7 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
 /// `UsbState::buffer` and reads the CDC queue in place of the USB passes).
 #[inline(always)] // main's loop body, as before the split (main frame gate of stack_frames.sh)
 pub(crate) fn main_pass(s: &mut State) {
-    // FFTRATE-STAGES (LOOP STAGES?): one cycle-counter read per stage boundary, each stage's span summed per stage
+    // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
     // (app::diag::StageStats); a stage built out of the host harness keeps 0
     let mut lap = s.hw.clock.now_cycles();
     macro_rules! lap {

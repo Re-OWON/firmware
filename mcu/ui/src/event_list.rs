@@ -1,4 +1,4 @@
-//! The decode event list table (S7 M2; Measure > Decode page 2 List On): the held record's decoded entries as rows over
+//! The decode event list table (Measure > Decode page 2 List On): the held record's decoded entries as rows over
 //! the plot, one opaque panel above the bus row.
 //!
 //! Panel (`PANEL`, columns COL_MIN + 2 .. COL_MAX - 2, rows 24 .. 157): a title line "Event list" with the selection

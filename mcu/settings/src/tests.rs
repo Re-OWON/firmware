@@ -250,7 +250,7 @@ fn superfloppy_and_host_changes() {
     assert_eq!(m.writes.len(), n);
 }
 
-/// M1-PAIR-MASK: a mask with the Gain / Phase / Delay bits (12-14) survives the record unchanged; MEAS-DUTY: the old
+/// A mask with the Gain / Phase / Delay bits (12-14) survives the record unchanged; the old
 /// masks (bits 0-14) keep their types and bit 15 (Duty) is stored like any other.
 #[test]
 fn measures_mask_keeps_the_pair_type_bits() {
@@ -925,7 +925,7 @@ fn serial_value_above_12_bits_is_rejected() {
 /// seq 7, current = state(3), gen zero -12, S1 = state(1), S3 = state(5).
 const FIXTURE_V6: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/nsetup_v6_m37.bin");
 
-/// The GEN-SAVE row's generator: Square 12.345 kHz 1.5 Vpp.
+/// The saved generator: Square 12.345 kHz 1.5 Vpp.
 fn gen_square() -> GenSaved {
     use scope_core::gen_settings::{Field, GenSettings, Kind};
     let mut g = GenSettings::new();

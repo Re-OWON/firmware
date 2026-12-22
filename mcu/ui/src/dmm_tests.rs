@@ -146,7 +146,7 @@ fn scope_keys_are_refused_with_a_note_in_every_link_state() {
     }
 }
 
-/// UX U49: CH1/2, HOR and Cursor on the DMM screen are refused with the scope-key note (the fw shows it on
+/// CH1/2, HOR and Cursor on the DMM screen are refused with the scope-key note (the fw shows it on
 /// the note line); Save and System stay as they were (Ignored here, overlays are).
 #[test]
 fn scope_keys_are_refused_with_a_note() {

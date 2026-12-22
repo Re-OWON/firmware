@@ -191,7 +191,7 @@ pub(crate) struct ByteSampler {
     level: Option<bool>,
     /// In a frame: the bit being read (0 = start bit), else 0xFF.
     bit: u8,
-    /// Frames are given (`step`); false after `wait_idle` until the line was idle long enough (DECODE-LIVE-PREROLL).
+    /// Frames are given (`step`); false after `wait_idle` until the line was idle long enough.
     synced: bool,
 }
 
@@ -469,7 +469,7 @@ mod tests {
     // Vector 4: 7N1 'z' = 0x7A, 7 bits LSB first 0101 111; then 7E1 is not mixed: 'K' = 0x4B, 1101 001.
     const V4: &str = "1111 0 0101111 1 11 0 1101001 1 1111";
 
-    /// UART-IDLE-LOW: an idle-low (RS-232 level) line carrying 55 A7 (8N1, every level swapped) read through CH Invert
+    /// An idle-low (RS-232 level) line carrying 55 A7 (8N1, every level swapped) read through CH Invert
     /// On. fe.rs `Channel::invert` negates the ADC samples (every reader of the record sees the negated trace) and
     /// the decoder holds no polarity of its own (a record of codes, 50 % threshold), so the negated codes decode as
     /// the normal line and the un-negated record (Invert Off) does not give 55 A7.
@@ -497,7 +497,7 @@ mod tests {
         assert!((e[0].end() as i64 - (417 + 1041)).abs() <= 1, "{:?}", e[0]);
     }
 
-    /// UART-BAUD-HI: ARB UART 55 A7 at 230400 and 921600 baud (menu Baud indexes 8 and 12, bit 14 of the options word):
+    /// ARB UART 55 A7 at 230400 and 921600 baud (menu Baud indexes 8 and 12, bit 14 of the options word):
     /// the decoder config of the menu word decodes both bytes, and the bus label names the baud.
     #[test]
     fn menu_high_bauds_decode_55_a7() {
@@ -704,7 +704,7 @@ mod tests {
         ((n, e[..n].iter().map(|e| e.byte()).collect()), e.to_vec())
     }
 
-    /// DECODE-LIVE-PREROLL: the same starts with `wait_idle` list no mis-framed byte; the first entry is the first
+    /// The same starts with `wait_idle` list no mis-framed byte; the first entry is the first
     /// frame after the burst's idle gap (pattern bit 96 + 16), every later frame is listed.
     #[test]
     fn wait_idle_drops_the_misframed_bytes() {
@@ -731,7 +731,7 @@ mod tests {
         }
     }
 
-    /// DECODE-SCPI-UNIT window edge (S9 exit run, window 55 1A 0A 55 A7 ..): a decode STARTING at a sample inside a
+    /// Window edge (unit run, window 55 1A 0A 55 A7 ..): a decode STARTING at a sample inside a
     /// frame of the back-to-back burst locks on a data bit's falling edge and mis-frames until the burst's idle gap:
     /// up to 3 bytes (start in bit 0..1 of the first frame: 55 1A 0A, the unit's bytes). Prints the mis-framed leading
     /// bytes per start bit (0..9 of frames 0..3). The held window decode does not start there (decode_job pre-roll,

@@ -1,4 +1,4 @@
-//! Tone bin (S7 M1 frequency response, M3 phase / delay): one single-bin DFT (Goertzel bin, computed as a direct
+//! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a direct
 //! correlation) of a record lane at a known frequency, the generator's. It runs inside the measure take's read 0
 //! (meas_stream::Levels::with_tone: the same pops, no sample copy, no new buffer), so CH1 and CH2 of one shown record
 //! each give one complex bin; gain, phase and delay are ratios of the two bins.

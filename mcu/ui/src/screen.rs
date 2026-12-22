@@ -246,7 +246,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             let math_label = math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
             fft_label::draw_math(frame, fpgamap::chan_math::MATH_OPTIONS[user.math() as usize], math_label, user.probe_amp(0) && user.probe_amp(1));
             // A readout box dodged to the top right starts below the label block's last row
-            // (U27): the active cursor line solid + labelled, the inactive one dashed
+            // the active cursor line solid + labelled, the inactive one dashed
             cursor::draw_stacked(
                 frame,
                 cursors,

@@ -401,7 +401,7 @@ impl RefIo {
     /// with the Display write when the saved slot was shown (the caller applies it).
     #[unsafe(link_section = ".text.slow.ref_poll_save")]
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll_save(&mut self, shadow: &impl ShadowRun, acq_setup: Option<&Setup>, u: &UserSettings, ms: u32,
                      drive: &mut impl Lend, fpga: &mut impl Bus) -> Option<SaveEnd> {
         let p = self.save.take()?; // put back at the two waiting exits

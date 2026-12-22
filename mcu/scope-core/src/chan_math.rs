@@ -234,7 +234,7 @@ impl PairStream {
     }
 
     /// `new` continued at filter state `acc` (`filter_state` of the stream that combined the earlier indices of the
-    /// same pass): a Math display read drawn over several plan steps (fpgamap spans::display_math_at, S7-LPFSTEP).
+    /// same pass): a Math display read drawn over several plan steps (fpgamap spans::display_math_at).
     pub fn resume(math: Math, peak: bool, acc: Option<i32>) -> PairStream {
         let mut p = PairStream::new(math, peak);
         if let Some(f) = p.lpf.as_mut() {
@@ -448,9 +448,9 @@ pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Opti
     op_of(index).map(|op| Math::new(op, lane(0), lane(1)).with_cutoff(index >> 4))
 }
 
-/// The display take of window `display` with the Math trace `math` on (S7-LPFZIP): (the window the display take
+/// The display take of window `display` with the Math trace `math` on: (the window the display take
 /// reads, the lead samples at its start that are filtered but not drawn).
-/// LPF (S7-LPFZIP): a ZIP window of a Sample record is read as a PASS window of its span (the filter runs per record
+/// LPF: a ZIP window of a Sample record is read as a PASS window of its span (the filter runs per record
 /// sample, `ColumnSpans` bins the span to the columns; a Peak-detect record holds (max, min) pairs only: its ZIP
 /// window stays, the filter runs over its pops). Pre-roll: the read starts min(4 << k, samples before it)
 /// samples early (the start transient decays to e^-4 before the first drawn sample); those `lead` samples are

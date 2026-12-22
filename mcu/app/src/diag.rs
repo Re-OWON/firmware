@@ -1,6 +1,6 @@
 //! Main-loop time histogram + stack high-water mark, read by `LOOP?`.
 //! Targets they check: pass p99 <= 10 ms, max <= 30 ms outside the exception set (save, self-cal, slot write);
-//! stack free >= 8192 B above the MPU guard under save + USB + SCPI (end-of-run b7_mcu `LOOP?`; S4 ram-floor review).
+//! stack free >= 8192 B above the MPU guard under save + USB + SCPI (end-of-run b7_mcu `LOOP?`).
 //! Pure logic (host tests in loop_gate_tests.rs and the inline fault_record_tests); the fw main loop feeds `record` once per pass and scans the painted stack.
 
 /// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.

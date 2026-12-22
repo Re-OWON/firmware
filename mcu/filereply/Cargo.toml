@@ -3,7 +3,7 @@ name = "filereply"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "The pure field-to-argument mapping of the files crate's console lines (CODE-AUDIT C12, row C12-FW-MAP): files::Outcome / files::refs::RefQuery -> console::reply::save / console::reply::refs. The one crate that depends on both files and console (files has no console dependency, console none on app), so fw console_cmd file_reply stays a thin cold wrapper and the mapping is host-tested. no_std. Host tests: cargo test -p filereply --target x86_64-unknown-linux-gnu"
+description = "The pure field-to-argument mapping of the files crate's console lines files::Outcome / files::refs::RefQuery -> console::reply::save / console::reply::refs. The one crate that depends on both files and console (files has no console dependency, console none on app), so fw console_cmd file_reply stays a thin cold wrapper and the mapping is host-tested. no_std. Host tests: cargo test -p filereply --target x86_64-unknown-linux-gnu"
 
 [dependencies]
 console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)

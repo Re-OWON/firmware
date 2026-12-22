@@ -148,7 +148,7 @@ impl Saver {
     /// Record the running state (called every pass; a difference restarts the debounce) and the generator state
     /// (`gen`: taken silently, a generator change alone arms no write (flash wear); it rides the next save).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn note(&mut self, now: State, gen: &fpgamap::gen_settings::GenSettings, ms: u32) {
         if self.saved.take(saved_form(now), gen.saved_bytes()) {
             self.touch(ms);

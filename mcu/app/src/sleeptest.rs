@@ -1,4 +1,4 @@
-//! Sleep-current test (NI10-F1, console `SLEEPTEST <delay s>`): after the delay the unit runs six 60 s states alone (no USB
+//! Sleep-current test (console `SLEEPTEST <delay s>`): after the delay the unit runs six 60 s states alone (no USB
 //! needed) while the user reads an inline USB meter once per state. The states write the FPGA sleep row 0xB9
 //! (docs/46: bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, 0 restores both):
 //! 1/6 AWAKE (0), 2/6 ADC SLEEP (1), 3/6 AWAKE (0), 4/6 DAC SLEEP (2), 5/6 AWAKE (0), 6/6 BOTH SLEEP (3).

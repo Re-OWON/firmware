@@ -8,11 +8,11 @@
 //!
 //! A run read is the shown window's samples (`Window::first` .. + `Window::span`, at the record's sample rate; live:
 //! at most take::LIVE_DECODE_MAX with the pre-roll) popped in take::TIMING_CHUNK_POPS steps, after a pre-roll
-//! (`Key::preroll`, the samples before the window; DECODE-SCPI-UNIT): a frame stream cut by the window's first
+//! (`Key::preroll`, the samples before the window): a frame stream cut by the window's first
 //! sample (back-to-back UART frames) keeps the framing the record's decode (the event list) has, where a decode
 //! starting at the window's first sample read up to 3 mis-framed bytes (decode_uart test
 //! `window_start_in_burst_misframes`); the pre-roll's entries are dropped (decode_list `EntryList::set_floor`). Held,
-//! the read starts at the record's first sample. Live (DECODE-LIVE-PREROLL) the pre-roll is at most `LIVE_PREROLL`
+//! the read starts at the record's first sample. Live, the pre-roll is at most `LIVE_PREROLL`
 //! samples, inside the LIVE_DECODE_MAX read (the worst read time stays); a live read that then starts inside the
 //! record gives no UART byte before the line was idle for a frame (decode_uart `ByteSampler::wait_idle`: leading rows
 //! dropped, never a mis-framed byte). ONE pass per read: it decodes with the
@@ -41,7 +41,7 @@
 //! full: stop listing). `new` runs once per decode read, with the previous read's thresholds (of the whole window). The state
 //! must fit `DECODER_MAX` and be `no_std`, no heap; no `core::fmt` (per-pass path, hot flash).
 //!
-//! Event list (S7 M2): a held key made `Key::listing` reads the WHOLE record (samples 0 .. depth, not the window;
+//! Event list: a held key made `Key::listing` reads the WHOLE record (samples 0 .. depth, not the window;
 //! the window is left out of the key, so a jump to a frame does not restart the job) and lists one page of
 //! decode_list::MAX_ENTRIES entries (`set_page`, decode_list `clear_paged`) while counting all of them; a page change
 //! re-decodes with the kept thresholds (one read, no Range read). `page()` is the table's input; the bus row shows
@@ -289,7 +289,7 @@ pub enum Decoder {
     Modbus(Modbus),
 }
 
-/// Live pre-roll bound (DECODE-LIVE-PREROLL), samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps,
+/// Live pre-roll bound, samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps,
 /// counted in the LIVE_DECODE_MAX read (worst read time unchanged: a window over 7168 samples decodes 1024 fewer of
 /// them; a shorter one reads up to 1024 more, ~1.2-2.6 ms per live read at 1.14-2.54 us per sample, <= 10 reads/s).
 /// It reaches 34 frames before the window at 3 samples per bit (the decodable minimum), 1 frame at 9600 Bd and 1 MS/s;
@@ -318,10 +318,10 @@ impl Decoder {
         })
     }
 
-    /// The decoder of the four S7 M10 protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
+    /// The decoder of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
     /// `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn new_s7(o: DecodeOptions, sample_rate: u32, th: Threshold) -> Result<Decoder, CfgError> {
         Ok(match decode_menu::protocol(o) {
             Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
@@ -458,7 +458,7 @@ pub struct DecodeJob {
     begun_ms: u32,
     ///  (`DECODE?` live / age): live decodes finished with a list (wrapping), the time of the last one.
     live_done: u32,
-    /// Meaningful once `live_done` != 0 (a plain u32, not an Option: the 4 B paid for the event list page, S7 M2;
+    /// Meaningful once `live_done` != 0 (a plain u32, not an Option: the 4 B paid for the event list page;
     /// `live_done` wraps to 0 only after 2^32 live decodes = 13 years at 10 per second).
     live_done_ms: u32,
 }
@@ -863,7 +863,7 @@ mod tests {
         runs
     }
 
-    /// DECODE-SCPI-UNIT (S9 exit run: the window listed 55 1A 0A 55 A7 .. where the record has 55 A7 3C E1 ..): a held
+    /// (Unit run: the window listed 55 1A 0A 55 A7 .. where the record has 55 A7 3C E1 ..): a held
     /// window whose first sample cuts GEN BITS0's back-to-back frames at any bit (0..9, two sample phases) of any of
     /// its 4 frames lists exactly the frames starting in the window, at their window samples: the read's pre-roll
     /// keeps the record's framing (decoding from the window's first sample mis-frames up to 3 bytes, decode_uart
@@ -902,7 +902,7 @@ mod tests {
         assert_eq!(cases, 240);
     }
 
-    /// DECODE-LIVE-PREROLL: a live (RUN) window whose first sample cuts GEN BITS0's back-to-back frames at any bit
+    /// A live (RUN) window whose first sample cuts GEN BITS0's back-to-back frames at any bit
     /// (0..9, two sample phases) of any of its 4 frames lists no mis-framed byte. 50 kS/s: the LIVE_PREROLL read
     /// (197 bits) reaches the idle before the burst, every frame starting in the read window is listed (the live half's
     /// first LIVE_ENTRIES). 1 MS/s: the pre-roll (9.8 bits) reaches no idle frame; the entries are true frames only
@@ -1052,7 +1052,7 @@ mod tests {
     fn ram_size() {
         let (job, dec, list) = (core::mem::size_of::<DecodeJob>(), core::mem::size_of::<Decoder>(), core::mem::size_of::<EntryList>());
         println!("DecodeJob {job} B, Decoder {dec} B, EntryList {list} B, Uart {} B", core::mem::size_of::<Uart>());
-        // the event list's page + counter (S7 M2) went into the padding: 896 B before and after
+        // the event list's page + counter went into the padding: 896 B before and after
         assert!(job == 896 && dec <= DECODER_MAX && list == 776);
     }
 
@@ -1457,7 +1457,7 @@ mod tests {
         (rec, frames)
     }
 
-    /// DECODE-RATE-NOTE: a record under 3 samples per bit (UART 115200 at 300 kS/s = 2.6) is refused by the decoder
+    /// A record under 3 samples per bit (UART 115200 at 300 kS/s = 2.6) is refused by the decoder
     /// (`CfgError::TooFewSamplesPerBit`): the finished job has no entries and no page, its reason is `Idle::Rate`
     /// (`DECODE?` why `rate`, the bus row's and the event list's text); a fast enough rate (1 MS/s = 8.7) decodes bytes,
     /// and a key change drops the reason.
@@ -1495,7 +1495,7 @@ mod tests {
         assert_eq!((j.phase(), j.idle()), (Phase::Done, None));
     }
 
-    /// Event list (S7 M2): the whole-record key of a held 64K UART record; page by page (one re-decode read per page,
+    /// Event list: the whole-record key of a held 64K UART record; page by page (one re-decode read per page,
     /// no Range read) the listed frames concatenate to the host decode of the record (count, bytes, start samples
     /// within one sample), `total` = the frame count, a window move keeps the key, the bus row shows nothing.
     #[test]

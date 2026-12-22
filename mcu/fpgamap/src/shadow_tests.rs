@@ -422,8 +422,8 @@ fn fft_view_change_reaches_the_drawn_lane() {
 /// The Math trace on lane 1 from the FIFO model. The same sine on both
 /// lanes (+-40 codes, no jitter: A+B stays inside the screen rows) gives A-B = the zero row in all 300 columns and
 /// A+B = 2x the CH1 span +- 1 row; CH1's lane equals the direct display_lane read (the paired read leaves it as is).
-/// A PASS display window (every sample one point) = the review's case; a ZIP window's (max, min) pairs combine as
-/// interval bounds (review Design 6), so there A-B of the same sine = the band [min - max, max - min] about the zero
+/// A PASS display window (every sample one point) is the base case; a ZIP window's (max, min) pairs combine as
+/// interval bounds, so there A-B of the same sine = the band [min - max, max - min] about the zero
 /// row (`math_trace_zip_bounds`).
 #[test]
 fn math_trace_on_lane_2() {
@@ -573,7 +573,7 @@ fn trend_on_lane_2_keeps_ch2() {
     assert!(drawn(&sh.spans()[0]), "lane 0 = CH1 drawn");
 }
 
-///  (review host test): AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both
+/// AxB of a bin-centred tone f (8K record, `CYCLES` periods) of amplitude A on both
 /// lanes (around each channel's ground `pos`) = A^2 / 2 x (1 - cos 2 f): the Math FFT source (8K, paired chunks per
 /// read through fft_mcu::Run::load) peaks at bin 2f, and the Math measure source (Levels / Timing, the slot of
 /// take::MATH_LANE = lane 0) measures the period of 2f within 1 step and the mean A^2 / 2 (math units: A = 2 div ->
@@ -787,7 +787,7 @@ fn overlap_pass(sh: &mut Shadow, m: &mut Model, s: &Setup, rec: RecordView, spre
     false
 }
 
-/// Arena safety of the compute overlap, 8K (FFT-RATE-REFRESH-2): every loop run carries the deferred take and starts
+/// Arena safety of the compute overlap, 8K: every loop run carries the deferred take and starts
 /// in the pass the run before it ended, with that run's compute still pending. For every compute spread (never
 /// outside the wait at the FFT pops .. every `n`-th pass) each run's published spectrum is the direct FFT of its own
 /// record, its Timing (replayed from the FFT input codes in the arena) the direct Timing of its own record, and
@@ -890,8 +890,8 @@ fn overlap_abort_keeps_the_pending_fft() {
 }
 
 /// The FIFO model with READY one poll late after every CMD_TAKE / CMD_REWINDOW: `late_pass` sets `late` behind each
-/// Take step (after its own bus traffic), the next STATUS read (the WaitReady poll) has TAKE_READY clear. On the unit a re-window's READY comes ~2.2 ms after the command (LOOP? 12-19 log,
-/// FFT-RATE-REFRESH-2 part D), so a pass polls it not ready: the READY wait that carries a compute step
+/// Take step (after its own bus traffic), the next STATUS read (the WaitReady poll) has TAKE_READY clear. On the unit a re-window's READY comes ~2.2 ms after the command (LOOP? log of the unit),
+/// so a pass polls it not ready: the READY wait that carries a compute step
 /// (app::shadow_loop::compute_in_wait). `Model` alone is READY at once (no pass waits).
 struct LateReady {
     m: Model,
@@ -978,7 +978,7 @@ fn direct_timing(pops: &[u16], peak: bool) -> TimingResult {
     t.finish()
 }
 
-/// Arena safety of FFT-RATE-REFRESH-2 part D (the compute starts in the carrier's own measure-1 READY wait), 8K,
+/// Arena safety of the early compute start (the compute starts in the carrier's own measure-1 READY wait), 8K,
 /// CH1 + CH2: the replay of the FFT input codes stands right behind the FFT pops and FFT_NEXT is Loaded at its last
 /// step, so compute step 0 runs behind the READY wait of CH2's measure read 1, inside the carrier. For every compute
 /// spread: no Replay step runs with the compute started (`late_pass`), each run's spectrum is the direct FFT of its
@@ -1616,7 +1616,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     // nothing due (0: 200 ms, 1: 100 ms old): no measure read, both carried, still a new publish
     let (r3, p3) = run(&s, 200);
     assert!(same(&r3.ch[0], &r2.ch[0]) && same(&r3.ch[1], &r2.ch[1]) && r3.seq == r2.seq);
-    // MEAS-CARRY-AUTOSET: a publish of a measured lane takes a new seq (autoset / self-cal count it), a carry-only keeps it
+    // A publish of a measured lane takes a new seq (autoset / self-cal count it), a carry-only keeps it
     assert_eq!((r2.seq, r3.seq), (2, 2));
     assert_eq!((p1 - p3, p2 - p3), (n, 2 * n), "CH1 Timing only (levels shared), CH2 levels + Timing");
     // 600: CH1 600 ms old, CH2 500: both due, the older first; then CH2 (turns)
@@ -1630,7 +1630,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     assert!(r4.seq > r3.seq);
 }
 
-/// MEAS-CARRY-AUTOSET: runs without FFT-run thinning (no FFT take) measure every lane each run: `LatestMeas::renewed`
+/// Runs without FFT-run thinning (no FFT take) measure every lane each run: `LatestMeas::renewed`
 /// is true at any age: the seq is +1 per run. A run with an FFT take (8K too: `Plan::thin_slot`) measures
 /// one lane: see `k8_runs_measure_one_lane_in_turn`.
 #[test]

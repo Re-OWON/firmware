@@ -128,7 +128,7 @@ pub struct ColumnSpans<'a> {
 }
 
 /// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` + `at` continue there): a
-/// window drawn over several calls (fpgamap spans::display_math_piece, a Math display read in plan steps, S7-LPFSTEP).
+/// window drawn over several calls (fpgamap spans::display_math_piece, a Math display read in plan steps).
 /// 14 B (kept in the shadow run, fw AcqState): the window's fixed parts are the caller's (the same `kept` arguments),
 /// `npts` <= u16::MAX, a pending (Join) column is the one before `col`.
 #[derive(Clone, Copy, Debug)]

@@ -74,7 +74,7 @@ pub enum Depth {
     K4,
     K8,
     /// Shadow record depths 8192 / 16384 (../docs/30-take-plan §2 step 4: FFT test rows, test rows
-    /// T1/T2); set by the console `SHADOW DEPTH`, and S16K also by menu_choices when Measure > FFT > Points is 16K (FFT16-VIEW; the held roll record has the 16K FFT, a running one none); K8's rate row (same sample rate, longer record).
+    /// T1/T2); set by the console `SHADOW DEPTH`, and S16K also by menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a running one none); K8's rate row (same sample rate, longer record).
     S8K,
     S16K,
     /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768

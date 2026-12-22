@@ -388,7 +388,7 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     }
 }
 
-/// The label of the four S7 M10 protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from `label`
+/// The label of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from `label`
 /// only while one of them is selected.
 #[inline(never)]
 fn label_s7<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
@@ -477,7 +477,7 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
     }
 }
 
-/// The box text of the entry kinds only the S7 M10 decoders produce (1-Wire Reset / Device / Command, NEC Repeat / Code):
+/// The box text of the entry kinds only the decoders produce (1-Wire Reset / Device / Command, NEC Repeat / Code):
 /// cold (memory.x), called from `entry_text` only for those kinds. Any other kind never reaches it.
 #[inline(never)]
 fn entry_text_s7<W: Write>(w: &mut W, e: &Entry) -> core::fmt::Result {

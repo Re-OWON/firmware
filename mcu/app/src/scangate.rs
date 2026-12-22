@@ -1,4 +1,4 @@
-//! Entry gate of the capture-phase scan paths .
+//! Entry gate of the capture-phase scan paths.
 //! Console `PHASE SCAN`, console `RELOAD` and the Self-cal Done restart each rescan the capture phase (or reload the FPGA)
 //! inside the main-loop pass and restart the acquisition. That must not run under a read-out that waits for the record
 //! (SCPI CHn? screen wait, CSV file save), under a running flash screenshot (it owns the 0xA0-0xA5 read-back; a scan

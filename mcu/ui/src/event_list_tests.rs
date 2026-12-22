@@ -105,7 +105,7 @@ fn decoding_and_empty_states() {
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
 }
 
-/// DECODE-RATE-NOTE: with the job refusing the rate (`Idle::Rate`) the page never comes and the rows read "Timebase too
+/// With the job refusing the rate (`Idle::Rate`) the page never comes and the rows read "Timebase too
 /// slow" (orange, not the "Decoding..." text), through `event_list::view` as `screen::list_view` builds it.
 #[test]
 fn slow_timebase_says_why() {

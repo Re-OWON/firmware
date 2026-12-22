@@ -9,7 +9,7 @@ console = { path = "../console", default-features = false }   # debug-cmds: hds3
 dmm = { path = "../dmm" }
 fat = { path = "../fat" }
 files = { path = "../files" }   # the file-save step machines (CSV), host-tested
-filereply = { path = "../filereply" }   # files -> console line mapping, host-tested (C12-FW-MAP)
+filereply = { path = "../filereply" }   # files -> console line mapping, host-tested
 fpgamap = { path = "../fpgamap" }
 app = { path = "../app" }   # the application layer (crate mcu/app)
 settings = { path = "../settings" }
@@ -17,7 +17,7 @@ ui = { path = "../ui" }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = { version = "0.7", features = ["paint-stack"] }   # stack high-water mark (console LOOP?)
 gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303", "rt"] }
-usbd = { path = "../usbd" }   # own GD32F303 USBD bus driver (from stm32-usbd 0.8.0), row TMC-EP0-CADENCE
+usbd = { path = "../usbd" }   # own GD32F303 USBD bus driver (from stm32-usbd 0.8.0)
 # control-buffer-256: the configuration descriptor (CDC+IAD, MSC, USBTMC) exceeds the default 128 B control buffer;
 # an overflow there is not stalled by usb-device 0.3.3 (accept_in returns early) = host -110 timeouts.
 usb-device = { version = "0.3.3", features = ["control-buffer-256"] }
@@ -34,7 +34,7 @@ debug-cmds = ["console/debug-cmds"]
 # The deep tail of the debug set (the command list and the rule: console/Cargo.toml debug-deep). Default on;
 # `--no-default-features --features debug-cmds` builds without the deep tail. Implies debug-cmds.
 debug-deep = ["debug-cmds", "console/debug-deep"]
-# UI-FRESH: build with the stock-look UI (ui/ui-stock).
+# Build with the stock-look UI (ui/ui-stock).
 ui-stock = ["ui/ui-stock"]
 
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)

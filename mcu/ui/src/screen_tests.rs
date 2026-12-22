@@ -169,7 +169,7 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     assert_eq!(run.trig_mean_px, [7, 9][(s.trig_source & 1) as usize]);
 }
 
-/// I2C-ARB: with the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane (I2C: the data
+/// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane (I2C: the data
 /// lane CH2) although the edge Source item says CH1; the lane swap bit moves it to CH1; Edge keeps the Source item.
 #[test]
 fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
@@ -1289,7 +1289,7 @@ fn overlay_about_beats_image() {
     assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
 }
 
-/// `Drawn` holds change keys, not the S7 views' values: its size is what `Drawn::update` holds twice on its fw stack
+/// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack
 /// frame (stack_frames.sh: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
@@ -1328,7 +1328,7 @@ fn dirty_fft_peak_table_change_marks_every_band() {
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 }
 
-/// FFTRATE-DRAW: `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no `fft_label`
+/// `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no `fft_label`
 /// call), gives the `Drawn::of` result, and rebuilds it when an input changes (the peak's shown value, the view config).
 #[test]
 fn update_memoizes_the_fft_label_key() {
@@ -1362,7 +1362,7 @@ fn update_memoizes_the_fft_label_key() {
     }
 }
 
-/// FFTRATE-DRAW3: the `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on, ranges): a changed
+/// The `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on, ranges): a changed
 /// field the label reads (a time base = the sample rate, a channel's range with the dBV Unit) rebuilds the key, a changed field it
 /// does not read (a channel's position, the trigger source) keeps it.
 #[test]

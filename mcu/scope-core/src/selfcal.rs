@@ -377,7 +377,7 @@ impl SelfCal {
     ///   TRIG_AWAY_PX = 40 px on the far side of the centre, 115 px from the trace at +-POS_SPAN = 75 px (fpga
     ///   trigger.py, hysteresis edge), and a correction moves the trace <= CORR_MAX_CODES = 12.5 px, so the records
     ///   keep coming at the running Auto cadence and the first update after the DAC write is a fresh one. Waiting
-    ///   the Auto timeout on every iteration step would cost 550 ms for nothing (evidence: S3 exit run 1239, selfcal.log).
+    ///   the Auto timeout on every iteration step would cost 550 ms for nothing (evidence: a unit run, selfcal.log).
     pub fn settle_ms(&self) -> u32 {
         let records = crate::autoset::settle_ms(&self.setup());
         if !self.first_at_point() {

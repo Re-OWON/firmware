@@ -8,7 +8,7 @@ use crate::pass::state::{AcqState, app_view, UiState};
 /// generator, mode, measurements, the shown acquisition) is read through the Remote, not copied. Into the Instrument go
 /// only the DMM screen state, a cleared DMM plan and the read-out availability (3 fields). Status = the top bar's
 /// (main_screen, draw_screen's `shown` setup).
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn scpi_sync<'a>(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
@@ -63,7 +63,7 @@ pub(crate) fn scpi_sync<'a>(
 }
 
 /// After each execute / resume of a message: apply its ops (`scpi_apply`) and queue the error the apply reports.
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn scpi_after(
     session: &mut scpi::ScpiSession<instrument::Instrument>,
     i: &mut instrument::Instrument,

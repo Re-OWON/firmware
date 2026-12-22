@@ -318,7 +318,7 @@ pub fn display_lane<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out: &m
     display_lane_at(bus, fifo, out, y, vectors, win, acq, part, count, &mut Align::default());
 }
 
-/// `display_lane` with the sub-sample trigger alignment (trig_align, S7 M4): an INTERP window of ratio >=
+/// `display_lane` with the sub-sample trigger alignment (trig_align): an INTERP window of ratio >=
 /// trig_align::MIN_RATIO is drawn from the interpolated source started `align.skip` outputs late; the trigger lane's read
 /// (`align.edge` Some) buffers its source pops, finds the crossing and stores the skip for the other lane. Any other
 /// window (or no stored skip) = the nominal start, as `display_lane`.
@@ -337,7 +337,7 @@ pub fn display_lane_at<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out:
 /// and, while ETS is locked, draws the lane from the bin means (`Hold::ets_points`) instead of the interpolation.
 // No inline attribute, as display_lane before it: the fw's one call (shadow::pops) inlines it into Shadow::poll (hot).
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lane_ets<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out: &mut [Span; SPAN_COLS], y: ChanY, vectors: bool,
                                       win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
                                       align: &mut Align, ets: Option<(&mut crate::hold::Hold, usize, Option<crate::hold::EtsRun>)>) {
@@ -453,7 +453,7 @@ pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Sp
     display_math_piece(bus, out, lane2, y, math, vectors, win, acq, part, (0, count), None, align)
 }
 
-/// The state of a paired display read drawn over several plan steps (take::DISPLAY_CHUNK_POPS, S7-LPFSTEP): the
+/// The state of a paired display read drawn over several plan steps (take::DISPLAY_CHUNK_POPS): the
 /// column binning of the lanes and the LPF state after the record indices drawn so far, kept by the shadow run
 /// between the steps (`display_math_piece`).
 #[derive(Clone, Copy, Debug)]
@@ -476,7 +476,7 @@ impl MathResume {
 /// own frame so its sample buffer and interpolators do not add to the chunked read's stack frame.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
                        (ca, cb, cm): (&mut ColumnSpans<'_>, &mut ColumnSpans<'_>, &mut ColumnSpans<'_>),
                        math: scope_core::chan_math::Math, win: &crate::window::Window, acq: &crate::acq::Acq,
@@ -534,7 +534,7 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
 /// points equal one call over the whole read (test lpf_zip_display_read_through_the_plan).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(speed))] // FB2-FW-OPTZ: hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
                                    y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                    acq: &crate::acq::Acq, part: crate::take::Partial, piece: (u16, u16),
@@ -634,8 +634,8 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
     Ok(())
 }
 
-/// Pops per lane of one `display_math` burst (two chunk slots of both lanes = 224 B of frame). 28, not 32: the S7-LPFSTEP
-/// resume state put display_math_piece's frame at 1052 B > the 1024 B stack_frames limit (FS2/S7 merge 12-20).
+/// Pops per lane of one `display_math` burst (two chunk slots of both lanes = 224 B of frame). 28, not 32: the
+/// resume state put display_math_piece's frame at 1052 B > the 1024 B stack_frames limit.
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
 
@@ -1438,7 +1438,7 @@ mod lane2_tests {
         clean(&p);
     }
 
-    /// Sub-sample trigger alignment (trig_align, S7 M4) on the display reads: a 20 MHz edge whose level crossing lies
+    /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz edge whose level crossing lies
     /// 0.37 sample before the trigger sample. The trigger lane's read (FIFO A, edge set) stores the skip of its
     /// crossing (nominal - round(0.37 ratio) + 1, vectors); the other lane's read (FIFO B, same signal, no edge) draws with that
     /// skip = the same spans; display_math_at with either lane as trigger lane draws CH1 / CH2 alike and stores the same

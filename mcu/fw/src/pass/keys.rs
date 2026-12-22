@@ -100,7 +100,7 @@ pub(crate) use app::controls::focus;
 /// The console's FFT view (FFT 0|1, FFT view) into the shadow config and the menu: the Measure > FFT items show it and the
 /// focus table follows its On/Off (UI design 3.1.1). Out of line and cold: the main loop stays small.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn fft_view_store(menu: &mut ui::menu::Menu, math_on: bool, view: &fpgamap::fft::Fft, shadow: &mut shadow::Shadow) {
     app::controls::fft_view_store(menu, math_on, view, shadow);
 }
@@ -147,7 +147,7 @@ pub(crate) fn trigger_centre_pending(acq: &mut AcqState, ui: &mut UiState, fpga:
 /// ran (the LOOP? exempt flag), and what the app did beyond the menu (`KeyDid`, for the console reply).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 pub(crate) fn key_press(
     ui: &mut UiState,
     acq: &mut AcqState,
@@ -276,7 +276,7 @@ pub(crate) fn pass_menu_act(
 /// per action) and toolchain/check/mcu_arch.sh CHECK 6 keeps every main-loop pass_* hot.
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn menu_act_run(
     fpga: &mut impl fpgamap::Bus,
     dma: &mut dma::Dma,
@@ -349,7 +349,7 @@ fn menu_act_run(
 /// CSV request) so that menu_act_run stays under the 1024 B non-main frame limit (stack_frames.sh).
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn file_act(
     fpga: &mut impl fpgamap::Bus,
     dma: &mut dma::Dma,
@@ -456,7 +456,7 @@ fn list_act(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, 
 /// Save -> Setting / Call / Default / Factory of `menu_act_run`: its own frame (the settings State copies:
 /// `now`, the loaded one) so that menu_act_run stays under the 1024 B non-main frame limit (stack_frames.sh).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn setting_act(fpga: &mut impl fpgamap::Bus, time: Time<'_>, store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     if !matches!(a, ui::menu::Act::SaveSetting | ui::menu::Act::CallSetting | ui::menu::Act::DefaultSetting | ui::menu::Act::FactorySetting) {
         return;
@@ -534,7 +534,7 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'
 /// stopped (its end note comes from `pass_files`), else a log starts into LOG<File no.>.CSV at the Interval; an existing
 /// file is kept ("Exists": the log never overwrites).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+#[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use files::logger::{Source, LOG_FILE_NAMES};
     use app::scpi_tree::Mode;

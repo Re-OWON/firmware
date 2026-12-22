@@ -256,7 +256,7 @@ impl Parser {
 
     /// The values of `data` to `each` in order, then the `end` value when `data` is the file's last part; false =
     /// `each` refused a value (the rest is not parsed).
-    #[cfg_attr(target_os = "none", optimize(size))] // FS2-FWS: cold, fw crate at "s" (the hot path keeps s)
+    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Dec) -> bool) -> bool {
         for &b in data {
             if let Some(v) = self.byte(b) {

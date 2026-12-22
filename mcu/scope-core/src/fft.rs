@@ -350,7 +350,7 @@ impl MenuItem {
     pub const fn with_option(self, mut f: Fft, option: u8) -> Fft {
         let o = if option < self.options() { option } else { self.options() - 1 };
         match self {
-            // The menu's FFT is always the 16K take (FFT-DROP-8K): switching On from a console-set 8K / 4K.. view moves it to K16
+            // The menu's FFT is always the 16K take: switching On from a console-set 8K / 4K.. view moves it to K16
             MenuItem::OnOff => {
                 f.on = o == 1;
                 if f.on && !matches!(f.size, Size::K16) {

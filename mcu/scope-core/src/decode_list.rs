@@ -187,7 +187,7 @@ impl EntryList {
         (self.n, self.lo, self.cap, self.shown, self.mode) = (0, 0, MAX_ENTRIES as u8, 0, ListMode::Bus { floor: 0 });
     }
 
-    /// The decode read starts `floor` samples before the shown window (DECODE-SCPI-UNIT: the held window read's
+    /// The decode read starts `floor` samples before the shown window (the held window read's
     /// pre-roll, so a frame stream cut by the window's first sample keeps the framing of the samples before it): entries
     /// starting before it are dropped, the rest count from the window's first sample. Set after `clear` / `begin_half`.
     /// A paged list (the event list reads from its first sample) keeps none; a floor past 65535 samples (no window

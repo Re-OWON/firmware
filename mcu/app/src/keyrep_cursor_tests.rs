@@ -1,4 +1,4 @@
-//! The held-key travel of the cursor lines (keyrep Repeater -> ui::cursor::Cursors), moved from ui/src/cursor.rs (W17b), assertions unchanged.
+//! The held-key travel of the cursor lines (keyrep Repeater -> ui::cursor::Cursors), moved from ui/src/cursor.rs, assertions unchanged.
 use crate::keyrep::{Held, Repeater};
 use ui::cursor::{Cursors, Kind, COL_MAX, COL_MIN, PX_PER_DIV, ROW_MAX, ROW_MIN};
 use ui::menu::Key;

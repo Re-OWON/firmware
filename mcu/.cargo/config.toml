@@ -3,5 +3,5 @@ target = "thumbv7em-none-eabihf"   # GD32F303 = Cortex-M4F
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["-C", "link-arg=-Tlink.x"]
-# FB2-LINKCOLD: two-pass rust-lld wrapper (writes cold_auto.x, INCLUDEd by fw/memory.x .text_fmt_slow); path relative to mcu/
+# Two-pass rust-lld wrapper (writes cold_auto.x, INCLUDEd by fw/memory.x .text_fmt_slow); path relative to mcu/
 linker = "../toolchain/flash/link_cold.py"

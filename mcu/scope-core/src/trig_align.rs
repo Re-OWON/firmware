@@ -1,4 +1,4 @@
-//! Sub-sample trigger alignment (S7 M4): at the fastest timebases (INTERP windows, >= MIN_RATIO columns per sample) the
+//! Sub-sample trigger alignment: at the fastest timebases (INTERP windows, >= MIN_RATIO columns per sample) the
 //! trigger fires on a whole sample (the v3 trigger compares per 8 ns clock, two slot samples: fpga trigger.py stage 1),
 //! so the edge's true crossing lies up to a sample or two before the trigger sample and the drawn trace jitters by up to
 //! `ratio` columns from record to record. The record already holds the samples around the crossing (the display's

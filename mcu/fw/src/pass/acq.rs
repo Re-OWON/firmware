@@ -283,7 +283,7 @@ fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, fpga
 /// A clean phase scan (boot without a stored phase, Self-cal, PHASE SCAN, a Glitch check) is stored for its configuration
 /// key (image id + build + image kind; debounced save; written only when changed).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FB2-MARK2: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn tasks_store_phase(acq: &mut AcqState, files: &mut FileState, scanned: settings::CapPhase, ms: u32) {
     let stored = Some(scanned);
     if files.saver.saved.phase != stored {

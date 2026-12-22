@@ -1,4 +1,4 @@
-//! The decode event list's table (S7 M2), pure: the selected row's page (decode_job `DecodeJob::set_page`), the
+//! The decode event list's table, pure: the selected row's page (decode_job `DecodeJob::set_page`), the
 //! row moves (one row, one page, first / last), the time column (ps from the trigger), the jump-to-frame horizontal
 //! position, the kind / fault words and the CSV export row (the file save streams page by page: one re-decode per
 //! page, decode_job module doc). No list of its own: the rows are the job's page (`decode_job::Page`).
@@ -150,7 +150,7 @@ pub const CSV_HEADER: &str = "Index,Time(s),Type,Data,Error\r\n";
 /// (`data` = `entry_text` of the entry in the screens' sink; one non-generic body for the file and the SCPI reply sinks; ASCII data is
 /// written as hex: a comma or quote byte would break the row), Error; CRLF ended.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // FLASH-S9EXIT: slow zone = cold, size
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn csv_row(w: &mut dyn Write, number: u16, e: &Entry, trig_sample: i32, rate_milli_sps: u64, data: &str)
     -> core::fmt::Result {
     write!(w, "{},", number as u32 + 1)?;
