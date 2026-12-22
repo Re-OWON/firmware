@@ -52,11 +52,11 @@ reload trigger.
   setting.
 - `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. In the chip it has the input
   `released`; the core emitted alone (testbenches) starts from its power-up values.
-- Pad-side domains are local: `ps` (the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
-  pulse synchroniser, `cap_phase` is static by then), `lcdpad` (the lcd_18 counter), `dacpad` and `adcpad` (the clocks of
-  the DAC and ADC pads; every control bit crosses into them through a 2-flip-flop synchroniser, `FFSynchronizer`).
+- `ps` (the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
+  pulse synchroniser, `cap_phase` is static by then) also clocks the ADC
+  clock pads, `dac` the DAC pads and `lcd` the lcd_18 counter; every control bit of the pads crosses into its domain through a 2-flip-flop synchroniser, `FFSynchronizer`.
 - 0xB9 sleep: a settings register of the facade, power-up 0 = awake (`top_settings.sleep`; pads.py synchronises
-  each bit into `adcpad` / `dacpad`); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores
+  each bit into `ps` / `dac`); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores
   both. The internal clocks keep running, `core` included, so the write that wakes is taken like any other write (none is while a PLL is unlocked). Core clock stop is not built (no global-buffer CE timing /
   sim model in the toolchain).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers

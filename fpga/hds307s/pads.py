@@ -80,10 +80,6 @@ class Pads(Elaboratable):
                 net[name] = Signal(width, name=name)
             return net[name]
 
-        for name, clk in (("lcdpad", "clk_lcd_pix"), ("dacpad", "clk_dac125_ps"), ("adcpad", "clk_125_pll0ref")):
-            m.domains += ClockDomain(name, reset_less=True)
-            m.d.comb += ClockSignal(name).eq(n(clk))
-
         # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more rising-edge stage, H-p16s2-iddr; q1 unused)
         adc_q = {}
         for bit, inst in ADC_IDDR.items():
@@ -101,24 +97,24 @@ class Pads(Elaboratable):
             m.d.comb += p[pin].eq(n(pin + "_ddr"))
 
         # sleep (settings row 0xB9, power-up 0 = awake): each bit synchronised into the clock of the pads it holds low
-        # (adcpad / dacpad never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
+        # (`ps` / `dac` never stop); asleep = 1 -> both ODDR data inputs 0 = the pad low from the next edge
         sleep = data.View(SleepRow, core.top_settings.sleep)
         adc_asleep, dac_asleep = Signal(name="adc_asleep"), Signal(name="dac_asleep")
-        m.submodules.adc_sleep_sync = FFSynchronizer(sleep.sleep_adc, adc_asleep, o_domain="adcpad")
-        m.submodules.dac_sleep_sync = FFSynchronizer(sleep.sleep_dac, dac_asleep, o_domain="dacpad")
+        m.submodules.adc_sleep_sync = FFSynchronizer(sleep.sleep_adc, adc_asleep, o_domain="ps")
+        m.submodules.dac_sleep_sync = FFSynchronizer(sleep.sleep_dac, dac_asleep, o_domain="dac")
         adc_on = ~adc_asleep
         adc_clk0_inv = Signal(name="adc_clk0_inv")
-        m.submodules.adc_clk0_inv_sync = FFSynchronizer(core.board.adc_clk0_inv, adc_clk0_inv, o_domain="adcpad")
+        m.submodules.adc_clk0_inv_sync = FFSynchronizer(core.board.adc_clk0_inv, adc_clk0_inv, o_domain="ps")
         oddr("pad_iol4_r_x40y35_3", "adc_clk0", n("clk_125_pll0ref"), ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", n("clk_125_pll0ref"), adc_on, 0)
         dac_clk_on = Signal(name="dac_clk_on")
-        m.submodules.dac_clk_on_sync = FFSynchronizer(core.gen_on, dac_clk_on, o_domain="dacpad")
+        m.submodules.dac_clk_on_sync = FFSynchronizer(core.gen_on, dac_clk_on, o_domain="dac")
         oddr("pad_iol4_b_x17y0_2", "dac_clk", n("clk_dac125_ps"), dac_clk_on & ~dac_asleep, 0)
         for bit in range(14):                            # the same word on both edges
             oddr("dacq_d%d" % bit, "dac_d%d" % bit, n("clk_dac125_ps"), core.dac[bit], core.dac[bit])
         m.d.comb += p["lcd_pclk"].eq(n("clk_lcd_out"))
 
-        # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter preset at power-up, pin =
+        # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter that starts at the release from reset, pin =
         #      registered 'counter at zero' (as the stock disp_lcd_ctl_h lcd_on / disp_lcd_rb_h, stock simulation);
         #      no re-preset (the stock run strobe has no firmware user)
         for k, pin in enumerate(LCD_RGB):
@@ -128,8 +124,8 @@ class Pads(Elaboratable):
         lcd_on_left = Signal(range(LCD_ON_DELAY + 1), name="lcd_on_left", init=LCD_ON_DELAY)
         lcd_on = Signal(name="lcd_on", init=0)
         with m.If(lcd_on_left != 0):
-            m.d.lcdpad += lcd_on_left.eq(lcd_on_left - 1)
-        m.d.lcdpad += lcd_on.eq(lcd_on_left == 0)
+            m.d.lcd += lcd_on_left.eq(lcd_on_left - 1)
+        m.d.lcd += lcd_on.eq(lcd_on_left == 0)
         m.d.comb += p["lcd_%d" % LCD_F8].eq(lcd_on)
 
         # ---- board pins
