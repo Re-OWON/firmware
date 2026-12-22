@@ -87,10 +87,15 @@ class Facade(wiring.Component):
         m.d.sync += [sample_at.eq(Cat(we_start, sample_at[:-1])), wr.eq(sample_at[-1])]
         with m.If(sample_at[-1]):
             m.d.sync += [waddr.eq(x.addr), wdata.eq(x.d_in)]
-        # the one write decode; every register a write changes loads at the end of the `wr` clock
+        # the one write decode, in two one-hot codes as on the read side: group = address[7:4] with the strobe, low =
+        # address[3:0]. A row is the AND of its two bits, so waddr loads the two codes and not one compare per row.
+        # Every register a write changes loads at the end of the `wr` clock
         write = {a: Signal(name="write_%s" % r.name) for a, r in rm.ROW.items() if r.kind in "WSTPE"}
-        for a in write:
-            m.d.comb += write[a].eq(wr & (waddr == a))
+        group_hot = {g: Signal(name=f"wr_group_{g:x}_hot") for g in sorted({a >> 4 for a in write})}
+        low_hot = Signal(16, name="wr_low_hot")
+        m.d.comb += [group_hot[g].eq(wr & (waddr[4:] == g)) for g in group_hot]
+        m.d.comb += low_hot.eq(Cat(waddr[:4] == low for low in range(16)))
+        m.d.comb += [write[a].eq(group_hot[a >> 4] & low_hot[a & 15]) for a in write]
         return write, waddr, wdata, rd_start, rd_end
 
     def _settings_and_commands(self, m, write, waddr, wdata):
@@ -142,7 +147,7 @@ class Facade(wiring.Component):
             m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
         # `data` also carries the word of a command, from the command's clock until the next write (gen.py). A register
-        # copy of waddr / wdata: these already drive every row decoder and the data input of every settings register, the copy
+        # copy of waddr / wdata: these already drive the write decode and the data input of every settings register, the copy
         # keeps the long routes to the table and palette logic of gen and compose off them
         m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
                      self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]

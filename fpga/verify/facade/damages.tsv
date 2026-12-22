@@ -69,7 +69,7 @@ facade.py	name="r_%s" % rm.ROW[a].name)	name="r_%s" % rm.ROW[a].name, init=1)	ro
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq(Mux(clear.any(), events & ~clear, events | event_set))	rows	event fifo_underrun
 facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read fifo_a
-facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F))	rows	product write unmapped_0x95
+facade.py	group_hot[g].eq(wr & (waddr[4:] == g))	group_hot[g].eq(wr & (waddr[4:7] == g & 7))	rows	product write unmapped_0x95
 facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	product read unmapped_0x9c
 facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write trig_time_lo
 eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
