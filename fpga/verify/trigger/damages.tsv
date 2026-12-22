@@ -124,3 +124,7 @@ trigser.py	open_edge.eq(~abort & ((is_async & self.d_start) | spi_edge))	open_ed
 trigger.py	Signal(self.timeout_bits - self.tick_bits + 1,	Signal(self.timeout_bits - self.tick_bits,	block_short	auto timeout
 # auto: the timeout counts clocks instead of ticks
 trigger.py	ticks + (waiting & tick)	ticks + waiting	block_short	auto timeout
+# I2C: a fall of the data line that comes from a settings write starts a frame
+trigser.py	i2c_start.eq(~abort & is_i2c	i2c_start.eq(is_i2c	ref	group 21
+# serial, plain frames: an edge inside the frame restarts the bit grid
+trigser.py	restart_grid = open_edge & (is_can | ~running)	restart_grid = open_edge	ref	group 22

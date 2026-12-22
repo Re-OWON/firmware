@@ -209,6 +209,9 @@ the auto / mean counters for the testbench build): ramps and random signals in D
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
 force, 0x3C, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
+Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
+of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,
+jitter, glitches, slow edges, frames cut off, also by a settings write). `ref_model.py OUT TXT SEED` makes other sets.
 The model is independent of the RTL structure (elapsed times as beat differences) but SHARES the RTL's semantics
 (per-sample zones, timer restart rules, runt depth and window inside states): its random vectors prove RTL = model,
 not RTL = intent; the intent is pinned only by the directed vectors with literal expectations and their damages.
