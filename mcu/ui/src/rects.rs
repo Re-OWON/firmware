@@ -1,5 +1,5 @@
-//! The layout rects, rows and columns the unit checkers (`work/main` fresh_unit / d37_rows / uic_unit) compare the screen against,
-//! read from the ui consts themselves (30h review): `uirender --rects` prints `entries` as JSON, the scripts
+//! The layout rects, rows and columns the unit checker scripts compare the screen against,
+//! read from the ui consts themselves: `uirender --rects` prints `entries` as JSON, the scripts
 //! read that and keep no copy of a rect, row or column. Rects are `[x0, x1, y0, y1]` inclusive; other entries are plain
 //! number lists named in the doc line. Host only (feature `host-fixture`); the fresh-look entries exist in the fresh build.
 use crate::cursor::{COL_MAX, COL_MIN, ROW_MAX, ROW_MIN};

@@ -404,10 +404,10 @@ fn fnv(h: u32, s: &str) -> u32 {
 
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn` (`Drawn::update`): building the label
 /// (`fft_label`: soft u64 divisions, ui is opt-level z) took ~40 % of an update's instructions in an FFT view at
-/// 100 us/div (unit diag V5509), while the inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB
+/// 100 us/div (unit measurement), while the inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB
 /// included) give the same key, so the key is taken from here; a changed input rebuilds it. The inputs the label reads are
 /// packed once into plain words (`memo_inputs`, the peak table's included), compared and copied as one array (flash: no
-/// derived compare chains of the Option / enum inputs, V5511). No FFT config = no label = key None, nothing kept.
+/// derived compare chains of the Option / enum inputs). No FFT config = no label = key None, nothing kept.
 pub struct FftMemo(Option<MemoState>);
 
 /// What `FftMemo` keeps once a label key was asked for (None until then: a `Sweep` starts with one tag store, not 80 zero bytes).
@@ -685,7 +685,7 @@ pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u
     #[cfg(test)]
     fft_label_calls::bump();
     let cfg = cfg?;
-    // (fw-block review 2026-12-12): the dBFS peak, and only from a run of the shown view
+    // the dBFS peak, and only from a run of the shown view
     let (peak_bin, peak_code) = fft_label::shown_peak(peak);
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     let rate = shown.acq().rate_milli_sps();

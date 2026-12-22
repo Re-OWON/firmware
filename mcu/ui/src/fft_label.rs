@@ -1,5 +1,5 @@
-//! FFT labels of the main screen (next-block review 2026-12-12; UI design 3.4:484-486 + the user's 11-26 direction
-//! "FFT range start-stop Hz shown WITH the timebase readout").
+//! FFT labels of the main screen (UI design 3.4: the FFT range start-stop Hz
+//! is shown WITH the timebase readout).
 //!
 //! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time marker): line 1
 //! "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span "<start>-<stop>" under the `M:` box
@@ -103,7 +103,7 @@ pub struct FftLabel {
 }
 
 /// The label's peak (bin, dBFS power code) of the last finished shadow FFT run (fw shadow::Shadow::fft_peak: the run's
-/// fft_mcu::Run::peak_dbfs and whether its `view` is Some; fw-block review 2026-12-12). Only a run of the shown
+/// fft_mcu::Run::peak_dbfs and whether its `view` is Some). Only a run of the shown
 /// FFT view counts: a run without a view (a K16 take, another window / source / N) has bins of another N, which the
 /// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the FPGA-unit Spectrum::peak_code. No
 /// run / no view = (0, FLOOR_CODE): FftLabel::new gives no peak ("Pk -", `FFT?` `peak_hz - peak_db -`).
@@ -561,7 +561,7 @@ mod tests {
 
     /// Full-scale sine (amplitude 127 = -0.07 dBFS) on bin 1000 through the fw's view run (shadow.rs: Run::view(size,
     /// win, fold, fpga = true)) -> shown_peak -> FftLabel: the label / `FFT?` level is dBFS (within 0.2 dB of 0.0) for
-    /// every window and both sizes (fw-block review 2026-12-12; HEAD 13424415f gave ~+84 dB with Hann).
+    /// every window and both sizes (an earlier version gave ~+84 dB with Hann).
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
         use fpgamap::fft_mcu::{Fold, Run, M};

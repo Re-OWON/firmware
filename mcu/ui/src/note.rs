@@ -1,4 +1,4 @@
-//! The note line (UX design §3.4, process/reviews/ux-design-2026-12-10/design.md): one line of text at the top centre
+//! The note line (UI design 3.4): one line of text at the top centre
 //! of the screen (`BAND`), in every mode, in one of three tones (`Tone`): white information (3 s), a white hint (a refused
 //! key or a limit, 5 s), a red failure (not saved, write error, Full, Busy, exists, No drive, USB host writing, battery
 //! low, Self-cal fail; 5 s). The result of a long run (Self-cal)
@@ -313,7 +313,7 @@ impl Note {
     }
 
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held record's Setup, the
-    /// change waits for RUN (SCPI-MENU-CHOICES D2). A white `Hint`, no tag.
+    /// change waits for RUN. A white `Hint`, no tag.
     #[inline(never)]
     pub fn stopped_applies_at_run(&mut self, now_ms: u32) {
         let text = crate::menu::slow_str!("Stopped: applies at Run");

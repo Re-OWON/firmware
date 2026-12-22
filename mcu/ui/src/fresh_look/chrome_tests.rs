@@ -75,7 +75,7 @@ fn focus_fills_exactly_its_cell() {
 /// Slot fit (A1b asserted): the widest text of every formatted slot of the fresh chrome
 /// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
 /// draws it (the scale, level, timebase and Math scale: `main_chrome::value_parts`, two tiers: M number + S unit, whole
-/// S text; the unit is smaller than the number, user 12-17). Every
+/// S text; the unit is smaller than the number). Every
 /// overflow is printed one per line (`SLOT-FIT overflow ...`, `cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
 #[test]
@@ -332,7 +332,7 @@ fn zero_marker_tag_ink_inside_the_tab() {
 ///  (replaces live_chrome_uses_the_looks_kilo_glyph and the fresh arm of the zero texts):
 /// the fresh chrome unit rule, number + prefix + unit with no gap and micro = U+03BC, through `live()` for the chrome
 /// texts (scale, level, rate, delay, timebase) and the Math scale (lower-case kilo).
-/// (user 12-17 "The V next to the number looks too Big"): the bottom status cells draw the number in the M face and the
+/// (the unit next to the number is smaller than the number): the bottom status cells draw the number in the M face and the
 /// prefix + unit in the S face on the same baseline, directly after the number ("1.00" + "V", "500" + "μs", "400" + "mV").
 /// The "Auto" ink in the 2..=41 state pill has as many blank columns left as right.
 #[test]
@@ -407,7 +407,7 @@ fn fresh_chrome_unit_rule() {
     assert_eq!((first - 2, 41 - last), (8, 8), "Auto ink cols {first}..={last} in the 2..=41 pill");
 }
 
-/// (fresh_unit run F 1218_1134: the Wait rim outside the stock `mode` slot = 148 px host mismatch): the
+/// (a unit run found the Wait rim outside the stock `mode` slot: 148 px host mismatch): the
 /// host scope mask uses STATE_PILL; every pixel that differs between the Trig / Wait / Stop pills lies inside it, and the
 /// differing pixels reach all four of its edges.
 #[test]
@@ -429,7 +429,7 @@ fn state_pill_rect_covers_every_pill_state() {
     assert_eq!((lo_x, hi_x, lo_y, hi_y), (x0, x1, y0, y1), "pill state pixels span vs STATE_PILL");
 }
 
-/// (pages_png run F 1218_1134: the USB plug on external power = 107 px host mismatch): the host GEN mask uses
+/// (a unit run found the USB plug on external power outside the mask: 107 px host mismatch): the host GEN mask uses
 /// POWER_ICONS; every pixel that differs between power states (USB, battery bars, charging, low-battery warn) lies inside it.
 #[test]
 fn power_icons_rect_covers_every_power_state() {

@@ -1,24 +1,21 @@
-# Fresh-look faces (FONT-CLEAN D4 pick C1, V3734; ported FONT-PORT V3745; S / M = face H1 since FONT-PORT-H1, user 12-18; XL = face H1 XL since LDM-XL-PORT)
+# Fresh-look faces
 
-The only source of `mcu/ui/src/face_tables.rs`: edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt` here (format: `glyphtxt2bdf.py` docstring), then run
-`python3 hds307s/process/reviews/ux-design-2026-12-10/live/fontgen.py --device mcu/ui/faces --out mcu/ui/src/face_tables.rs`
-(from the repo root; it runs `glyphtxt2bdf.py` on the three `.txt` files first -> `H1_S.bdf` / `H1_M.bdf` / `H1_XL.bdf`, then writes the tables; two runs
-are byte-identical for the BDFs and `face_tables.rs`; ui test `tables_equal_the_bdf_sources` checks the statics against the BDFs,
-`face_clean` asserts zero touching over all 100 x 100 ordered pairs of the charset for S and M, and zero touching with at least 4 empty columns on every shared row over all ordered pairs of the 14 inked XL glyphs).
+The source of `mcu/ui/src/face_tables.rs`: edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt` here, then regenerate. The generator first converts the three `.txt` files to `H1_S.bdf` / `H1_M.bdf` / `H1_XL.bdf`, then writes the tables. The generator script is not part of this tree.
+
+Two runs are byte-identical for the BDFs and `face_tables.rs`. The ui test `tables_equal_the_bdf_sources` checks the statics against the BDFs;
+`face_clean` asserts zero touching over all 100 x 100 ordered pairs of the charset for S and M, and zero touching with at least 4 empty columns on every shared row over all ordered pairs of the 14 inked XL glyphs.
 
 | Static | File | Face | Source | Version | Licence |
 |---|---|---|---|---|---|
-| FACE_S | H1_S.txt -> H1_S.bdf | H1 S: own drawing, cap 8, x-height 6, desc 2, stem 1, digit advance 6, 100 glyphs | hand-drawn `.txt` (work/main/font_modern_sheet/draw/H1_S.txt, copied unchanged); drawn from stock metric numbers only; 35/99 S and 4/99 M glyph shapes coincide with helvR08/helvB14 (forced shapes at this grid); no stock pixel comparison recorded | H1 | own work (project licence) |
-| FACE_M | H1_M.txt -> H1_M.bdf | H1 M: own drawing, cap 10, x-height 8, desc 3, stem 2, digit advance 8, 100 glyphs | hand-drawn `.txt` (work/main/font_modern_sheet/draw/H1_M.txt, copied unchanged); same provenance line as FACE_S | H1 | own work (project licence) |
-| FACE_XL | H1_XL.txt -> H1_XL.bdf | H1 XL: own drawing, cap 46, stem 7, digit ink 28, digit advance 34, 1 bpp, digits + `. -`, space, O, L (15 glyphs) | hand-drawn `.txt`; own drawing (project licence), drawn to the rules of review 2026-12-18-l-digits-match-fable D1-D2; no Noto or stock pixel comparison recorded. The former Noto Sans Condensed Bold 64 px face (`NotoSans-CondensedBold-64.bdf`, Fedora `google-noto-sans-fonts`, upstream https://github.com/notofonts/latin-greek-cyrillic) and its `OFL.txt` moved to `work/main/font_modern_sheet/xl_noto/` | H1 | own work (project licence) |
+| FACE_S | H1_S.txt -> H1_S.bdf | H1 S: own drawing, cap 8, x-height 6, desc 2, stem 1, digit advance 6, 100 glyphs | hand-drawn `.txt`; drawn from stock metric numbers only; 35/99 S and 4/99 M glyph shapes coincide with helvR08/helvB14 (forced shapes at this grid); no stock pixel comparison recorded | H1 | own work (project licence) |
+| FACE_M | H1_M.txt -> H1_M.bdf | H1 M: own drawing, cap 10, x-height 8, desc 3, stem 2, digit advance 8, 100 glyphs | hand-drawn `.txt`; same provenance line as FACE_S | H1 | own work (project licence) |
+| FACE_XL | H1_XL.txt -> H1_XL.bdf | H1 XL: own drawing, cap 46, stem 7, digit ink 28, digit advance 34, 1 bpp, digits + `. -`, space, O, L (15 glyphs) | hand-drawn `.txt`; no Noto or stock pixel comparison recorded. The former XL face was Noto Sans Condensed Bold 64 px (OFL); it is not in this tree | H1 | own work (project licence) |
 
-The former S / M faces (C1: Adobe Helvetica `helvR08.bdf` 100 dpi / `helvB14.bdf` 75 dpi, X.Org `font-adobe-*dpi` 1.0.4, Markus Kuhn
-ISO10646-1 extension, `Ω` / `Δ` hand-drawn in them) and their `COPYING` (Adobe / DEC permission notice) moved at FONT-PORT-H1 to
-`work/main/font_modern_sheet/c1/` (`helvR08.bdf`, `helvB14.bdf`, `COPYING`). Last commit with the C1 product faces: `615788327b4054b366bbdd45df517a7be854634b` (older
-`UIRENDER` / `D37_EXP` replays of fresh-look records need a uirender built from that commit); the face-sheet lists of
-`work/main/font_modern_sheet` name the c1 BDFs as sources.
+The former S / M faces were Adobe Helvetica `helvR08.bdf` 100 dpi / `helvB14.bdf` 75 dpi (X.Org `font-adobe-*dpi` 1.0.4, Markus Kuhn
+ISO10646-1 extension, `Ω` / `Δ` hand-drawn in them, Adobe / DEC permission notice). They are not in this tree. The H1 faces replaced them; the
+research below names them "C1".
 
-## Fresh look style sheet (UIC-D12; the code version, one rule per line: rule - source item)
+## Fresh look style sheet (the code version, one rule per line: rule - source item)
 
 - Faces per role: S = FACE_S for tray, menu, notes, labels; M = FACE_M for the DMM function name and unit; XL = FACE_XL for the large DMM digits (rows of the table above) - `face::T2` (`.s` / `.m` / `.xl`), `fresh_look/dmm_page.rs`.
 - Ink roles: primary text WHITE, secondary text (key hints, About labels, tray titles) grey - `look::TEXT_DIM` (= `carbon::GREY2`); selected fill WHITE with BLACK ink - `look::SELECT_FILL`, `look::SELECT_INK`.
@@ -27,7 +24,7 @@ ISO10646-1 extension, `Ω` / `Δ` hand-drawn in them) and their `COPYING` (Adobe
 - Delta in cursor labels is "Δ" ("ΔT:", "1/ΔT:"), line labels "A:" / "B:" - `cursor::DELTA_T`, `cursor::INV_DELTA_T`, `cursor::LINE_LABELS`.
 - Menu tab: ALL CAPS (the title is upper-cased when drawn) - `fresh_look/menu_bar.rs` (`to_ascii_uppercase`); menu titles themselves are Title case ("Switch", "Coupling").
 - Values are Title case, including "Off": "On" / "Off" - `menu::defs::ON_OFF`; "Switch" means on / off only, never "alternate" - `menu::defs` channel menu.
-- Status pill: one word, Title case: Auto / Trig / Ready / Scan / Stop - `MainView::mode` (`main_screen::Status` strings in `live`); the retired mock's pill text equaled it (host `fresh/screens.rs` `top_strip`, last at ab6b6b861).
+- Status pill: one word, Title case: Auto / Trig / Ready / Scan / Stop - `MainView::mode` (`main_screen::Status` strings in `live`).
 - Tray cell, two lines: title (S, grey) at `tray::TITLE_BASE`, value (S, white) at `tray::VALUE_BASE`.
 - Tray cell, action: title only, one line centred in the value ink at `tray::TITLE_ONLY_BASE`.
 - GEN tray cells: F2 "Swap to" over the alternate field, F3 "Previous", F4 "Next" (one-line actions) - `gen_page::TRAY_ALTERNATE_TITLE`, `TRAY_PREV_ROW`, `TRAY_NEXT_ROW`.
@@ -37,16 +34,9 @@ ISO10646-1 extension, `Ω` / `Δ` hand-drawn in them) and their `COPYING` (Adobe
 - Note tone Error: red, 5 s - failures: not saved, write error, Full, Busy, "exists", No drive, battery low, Self-cal fail - `note::Tone::Error`, `note::ERROR_MS`.
 - A long-run result (Self-cal) stays until the next key; any key clears the note and still does its job - `note::Span`.
 
-## FONT-RESEARCH (user 12-18 'I want a font research'; review process/reviews/2026-12-18-font-research-fable.md)
+## Font research
 
-Tool (retired by CAS-FRESH-RETIRE 12-19: `uirender --face-sheet` and host/src/fresh/ are gone; the last uirender with it is
-commit ab6b6b861, `uirender --face-sheet <dir> cands_modern.tsv`, a rerun of the sheets below needs a uirender built there); TTF/OTF -> mono BDF by
-`process/reviews/ux-design-2026-12-10/live/fontresearch_ttf2bdf.c` (FreeType, native + auto hinter, lowest-defect variant kept),
-driver `fontresearch.py` (one mode, `modern`: writes `cands_modern.tsv` + `variants_modern.txt`; the first research mode and its
-`cands.tsv` / `variants.txt` were removed by FONTRESEARCH-MODE, that list is kept as `work/main/font_research_sheet/retired/cands.tsv`).
-Inputs: `bash work/main/font_modern_sheet/fetch_downloads.sh <dir>` (every source below, checked against the tracked
-`work/main/font_modern_sheet/downloads_sha256.txt`), then `DL_SRC=<dir> bash work/main/font_modern_sheet/make_inputs.sh`;
-downloads are not committed. Run on master after FACE-S-YQ-TOUCH (C1 product = `ui::face_tables`).
+Tool (retired: `uirender --face-sheet` is gone): TTF/OTF -> mono BDF by a FreeType program (native + auto hinter, lowest-defect variant kept). The rank list below comes from the face sheets it made. The tool and the downloaded font files are not part of this tree; the download list below is kept as a record.
 Rules: S cap 7..8 px, M cap 10..11 px, proportional, Ω μ Δ only from the same face; class b only at pixel-grid sizes.
 No family has a bold M inside the size rule except where listed; Ark Pixel, Pixel Operator, PixelMplus, Pixelify borrow C1 M.
 
@@ -71,10 +61,10 @@ Ranked (touching = touching pairs on screen + specimen strings; digadv = digit a
 | 15 | Carlito 13 + Bold 15 (auto) | c | OFL-1.1 | 5 / 7 / 10 | 14 / 8 / 0 | 2902 |
 | 16 | Pixelify Sans 11 + C1 M | b | OFL-1.1 | 0 / mixed / 6 (2 lost counters) | C1 | 2874 |
 | 17 | Source Sans 3 10 + w600 15 (native) | c | OFL-1.1 | 29 / 5 / 1 | 7 / 8 / 0 | 2746 |
-| ref | C1 raw (before FONT-PORT D7 edits) | - | - | 11 / 6 / 0 | 18 / 8 / 0 | 2884 |
+| ref | C1 raw (before hand edits) | - | - | 11 / 6 / 0 | 18 / 8 / 0 | 2884 |
 | ref | C0 / C2 / C3 | builtin | - | 90 / 50 / 9 touching | 22 / 21 / 1 touching | 3118 / 2939 / 4611 |
 
-Downloads (version, sha256 first 16 hex, licence file):
+Downloads (version, sha256 first 16 hex, licence file; the font files are not kept in this tree):
 - B612, Atkinson Hyperlegible, Pixelify Sans `[wght]`, Fira Sans, Source Sans 3 `[wght]`: github.com/google/fonts ofl/* (main);
   B612 139dce659100a83b / 91749541ac7b2c32, Atkinson 7fb917c89019896d / 5a3b0c8cc8ca5451, Pixelify 9ba86cd010a4de30,
   Fira c29556a2719bf613 / db0321f83eb3e9f5 / a4d8e149ecdd4874, Source Sans 3 042fe2cc0b933e32; OFL.txt each.
@@ -85,7 +75,7 @@ Downloads (version, sha256 first 16 hex, licence file):
 - Ark Pixel 2026.11.10 (github TakWolf/ark-pixel-font) 10px 4ff006d3c3566ecc, 12px f8f2880a97acb834, proportional BDF, OFL.txt.
 - Pixel Operator (dafont pixel_operator, no tag) 95b33667e4884f57, LICENSE.txt (CC0).
 - PixelMplus v1.0.0 (github itouhiro/PixelMplus, 20130602 zip) ca4b5eecc9cf869e, LICENSE_E.
-- FONT-MODERN D6 (fetch_downloads.sh; hashes in downloads_sha256.txt): Bitcount Prop Single `[CRSV,ELSH,ELXP,slnt,wght]` and
+- Later round: Bitcount Prop Single `[CRSV,ELSH,ELXP,slnt,wght]` and
   PT Sans Caption (google/fonts ofl/*, main, OFL.txt); Roboto v2.136 hinted zip (github googlefonts/roboto-2; v2.138 has no
   hinted zip); Selawik 1.01 (github microsoft/Selawik release, LICENSE.txt OFL); Clear Sans (github intel/clear-sans main TTF,
   LICENSE.txt Apache-2.0); Pixeloid Sans (itch.io ggbot/pixeloid-font, signed URL per fetch; LICENSE.txt from

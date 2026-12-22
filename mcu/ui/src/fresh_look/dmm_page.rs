@@ -1,5 +1,4 @@
-//! The fresh look of the DMM page (user-approved mock r1_5, retired (last at ab6b6b861) mcu/host/src/fresh/screens.rs; pixel reference
-//! `uirender --fresh-check`): page label pill + power symbol on top, function name (M face), range (S face, right-aligned),
+//! The fresh look of the DMM page (pixel reference `uirender --fresh-check`): page label pill + power symbol on top, function name (M face), range (S face, right-aligned),
 //! the value in the XL face right-aligned to the unit (M face), the HOLD chip, a LINE rule over the tray (`crate::tray`).
 //! States the mock lacks (invented here, listed in the A2 hand-back): REL chip left of HOLD, the session note under the
 //! rule, OL in RED, and the page without a reading: "----" in the value place in GREY2 and a short user
@@ -43,7 +42,7 @@ pub const VALUE_END: i32 = 247;
 pub const UNIT_X: i32 = 254;
 pub const VALUE_BASE: i32 = 128;
 /// The reading's rows (y0, y1): the XL digits reach `VALUE_BASE - 46` (the face cap) and the unit / value ink ends by row 134. The host DMM check skips these rows
-/// (the reading follows the live meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit tops (run F 1218_1134 dmm_hold, 29 px).
+/// (the reading follows the live meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit tops (29 px).
 #[cfg(any(test, feature = "host-fixture"))] // host checker rects only (rects.rs), not firmware
 pub const READING_ROWS: (i32, i32) = (VALUE_BASE - 46, 134);
 /// HOLD chip and (invented) REL chip: x0, x1; rows CHIP_ROWS; text baseline CHIP_BASE.

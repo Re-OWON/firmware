@@ -8,9 +8,9 @@
 /// so the fw top-bar redraw key (bars, external power, power-off note) also covers the warning.
 pub const MEASUREMENT_WARN_MV: u32 = 3500;
 /// Lowest battery READING (mV, as `BAT?` shows it) at which the app writes flash on the user's behalf: Save -> File,
-/// Upgrade arm (menu + console `ARM`) and the slot-B erase `S1E` (RULES.md). = the true 3.4 V flash rule x
+/// Upgrade arm (menu + console `ARM`) and the slot-B erase `S1E`. = the true 3.4 V flash rule x
 /// `app::low_battery::READING_HIGH_PERMILLE` (3502, rounded to 3500). One constant on purpose: a change goes here only
-/// (the host scripts' copy in toolchain/flash/battery.py is checked against this line by rescue_unit_test.py --selftest).
+/// (the host flash scripts keep a copy of this value and check it against this line in their self-test).
 pub const FLASH_MIN_READING_MV: u32 = 3500;
 
 /// Why [`flash_floor`] refused.

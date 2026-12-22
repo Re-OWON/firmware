@@ -1289,8 +1289,8 @@ fn overlay_about_beats_image() {
     assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
 }
 
-/// `Drawn` holds change keys, not the S7 views' values (D9): its size is what `Drawn::update` holds twice on its fw stack
-/// frame (stack_frames.sh: update <= 960 B with s7-m1 and s7-m56 merged). Host sizes (816 with s7-m2's `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings of f4-mcu-b, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
+/// `Drawn` holds change keys, not the S7 views' values: its size is what `Drawn::update` holds twice on its fw stack
+/// frame (stack_frames.sh: update <= 960 B). Host sizes (816 with `Menu::list_sel`: the host Menu had no padding left, the fw Menu stays within its 72 B guard; 832 with the ten serial-trigger Settings, +10 B of UserSettings padded to 16 on the host, main sizes the fw frame); the fw's are smaller (8 B `&str`).
 #[test]
 fn drawn_holds_keys_not_view_values() {
     assert!(core::mem::size_of::<screen::Drawn>() <= 832, "Drawn {} B", core::mem::size_of::<screen::Drawn>());

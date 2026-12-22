@@ -1,13 +1,13 @@
-//! Proportional bitmap faces of the fresh look (review 2026-12-17-ui-fresh-fable §4; faces = own drawing H1: S =
+//! Proportional bitmap faces of the fresh look (faces = own drawing H1: S =
 //! FACE_S H1_S 8 px cap, M = FACE_M H1_M 10 px cap, XL = FACE_XL H1_XL 46 px cap) and their band
-//! blitter. The tables are generated from the files of mcu/ui/faces alone (fontgen.py `--device`: H1_S.txt / H1_M.txt / H1_XL.txt -> BDF -> `face_tables.rs`). Format:
+//! blitter. The tables are generated from the files of mcu/ui/faces alone (by a font generator script that is not in this tree: H1_S.txt / H1_M.txt / H1_XL.txt -> BDF -> `face_tables.rs`). Format:
 //! per glyph a record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the code point
 //! is the index in the face's dense range or the key of an extras entry) and the packed 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`), never
 //! 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S in the fresh look and FONT_6X12 in the stock look.
 
 use crate::{Code, Frame, BAND_ROWS};
 
-/// One glyph record (fontgen.py `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact device types): `dx` / `dy` =
+/// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact device types): `dx` / `dy` =
 /// the bitmap's top-left from the pen at the baseline (dy < 0 above it). The code point is the record's index in the
 /// face's dense range, or the key of its extras entry.
 pub struct Glyph {
@@ -173,7 +173,7 @@ mod tests {
         }
     }
     /// One glyph of a BDF text: (code, advance, ink pixels from the pen at the baseline). The device record's `dx` / `dy` =
-    /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (fontgen.py `--device` reads the same files).
+    /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (the generator reads the same files).
     fn bdf_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
         let mut out = Vec::new();
         let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) = (0u32, 0i32, [0i32; 4], Vec::<&str>::new(), false);
@@ -206,7 +206,7 @@ mod tests {
         out
     }
 
-    /// The generated tables are exactly the BDF files of mcu/ui/faces (fontgen.py `--device` is their only source).
+    /// The generated tables are exactly the BDF files of mcu/ui/faces (the generator reads only these files).
     #[test]
     fn tables_equal_the_bdf_sources() {
         let faces = [

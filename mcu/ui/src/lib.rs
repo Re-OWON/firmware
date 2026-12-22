@@ -11,7 +11,7 @@
 //! little-endian pair of bytes 2w, 2w + 1, which puts pixel 4w + k into nibble k (natural order; the stock design
 //! packs k ^ 1, the interface v3 overlay register does not).
 //!
-//! Pixel codes (../docs/22 sc_f_pal13, docs/39-compose 'palette'): 0 = colour key (the FPGA layers show through), 1 = white,
+//! Pixel codes (docs/39-compose.md 'palette'): 0 = colour key (the FPGA layers show through), 1 = white,
 //! 2 = black (both hardwired), 3..15 = palette registers 0xC0..0xCC (RGB565, written at boot, see `UI_PALETTE`:
 //! `STOCK_PALETTE` with feature ui-stock, else `CARBON_PALETTE`).
 
@@ -57,7 +57,7 @@ impl PixelColor for Code {
     type Raw = RawU4;
 }
 
-/// Named palette codes of the stock set (meaning from use: CH1 = yellow, CH2 = light blue, ../docs/10).
+/// Named palette codes of the stock set (meaning from use: CH1 = yellow, CH2 = light blue).
 pub mod stock {
     use super::Code;
     pub const BACKGROUND: Code = Code::palette(0); // 0x3A0C dark blue-grey
@@ -75,7 +75,7 @@ pub mod stock {
     pub const MAGENTA: Code = Code::palette(12); // 0xB9F7
 }
 
-/// Named palette codes of the fresh look's Carbon set (review §3, `CARBON_PALETTE`; retired mock (last at ab6b6b861) host fresh/screens.rs). The
+/// Named palette codes of the fresh look's Carbon set (`CARBON_PALETTE`). The
 /// same codes as `stock` (codes 5 / 6 / 13..15 keep their colour); modules not ported yet still use the `stock` names.
 pub mod carbon {
     use super::Code;

@@ -1124,7 +1124,7 @@ mod tests {
         assert!(!sweep.page_sweep(), "a push error ends it");
     }
 
-    /// Pass model of the unit ni5 GEN -> SCOPE edge (log work/main/logs/g2o_live_tmux_1216_2228.txt):
+    /// Pass model of the GEN -> SCOPE edge, measured on a unit:
     /// non-shadow pass work 700 us (DMM -> GEN on the unit: (41.7 - 31.9) ms over 14 passes), the scope page's
     /// shadow steps 3000 us a pass (app::shadow_loop::PASS_BUDGET_US; LOOP? maxsh 3492 on the GEN -> SCOPE edge, 10 on
     /// DMM -> GEN), none in the first pass after the edge (the shadow loop held on the GEN screen until pass_timed sees

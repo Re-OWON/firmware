@@ -274,7 +274,7 @@ pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats,
 
 /// Columns (x0, x1 inclusive) the measure panel's cells reach for `Show` 1 On / 2 Stats / 3 All (cells `slot_cell` x..x + slot width - 1 from the panel's left edge
 /// KEY_AREA.x0 + 3; On = one column, Stats = three cells at `STAT_COLS`, All = two columns `ALL_COL2` apart). The host scope check masks the panel values
-/// (the SETUP? read-back does not carry them) over exactly these columns (run F 1218_1134 meas_all, the All second column 158..195 was outside the old fixed 10..157).
+/// (the SETUP? read-back does not carry them) over exactly these columns (the All second column 158..195 was outside the old fixed 10..157).
 pub const fn panel_cols(show: u8) -> (i32, i32) {
     let x0 = KEY_AREA.x0;
     let right = match show {

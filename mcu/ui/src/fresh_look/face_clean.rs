@@ -1,4 +1,4 @@
-//! `FACE-CLEAN` on the device faces (the retired host form (last at ab6b6b861) was mcu/host/src/fresh/face_clean.rs, same definitions, here over
+//! `FACE-CLEAN` on the device faces (the same definitions as the retired host form, here over
 //! `PFont::glyph_ink` + the pub `Glyph` fields). A face is clean when its glyph-set metrics agree (stem, x-height, digit advance),
 //! no counter is lost, and no two neighbouring glyphs of a drawn string touch: an ink pixel of the left glyph 8-adjacent to or
 //! on an ink pixel of the right one at the pen positions of `face::text`. `assert_text` is called from the `put` of the chrome,
@@ -210,7 +210,7 @@ fn face_clean() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
-/// XL (review 2026-12-18-l-digits-match-fable): over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
+/// XL: over all ordered pairs of the 14 inked XL glyphs, at the pen positions of
 /// `face::text` no two ink pixels touch and every row both glyphs ink has at least 4 empty columns between them.
 #[test]
 fn xl_shared_row_gap() {

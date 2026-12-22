@@ -128,7 +128,7 @@ impl SegState {
 #[cfg(target_pointer_width = "32")]
 const _: () = assert!(core::mem::size_of::<Menu>() <= 72);
 
-/// The recorder's core clock period in ns (review 2026-12-13-s4-6-segments section 2: 8 ns timestamp resolution).
+/// The recorder's core clock period in ns (8 ns timestamp resolution).
 pub const SEG_CLOCK_NS: u64 = 8;
 
 /// What the "Seg k/N" readout and the Segment item show (`Menu::segments`).
@@ -482,7 +482,7 @@ impl Menu {
         // Step 3 (fresh look, `F_KEY_FOCUS`): with no menu open, Fk acts on the status cell k (CH1, CH2, HOR,
         // TRIG): the first press moves the arrow focus to that cell (as its TOP key would, without the menu); a press
         // on the cell that already has the focus is its TOP key (opens that menu).
-        // HYPOTHESIS: stock does nothing on F1..F4 without a menu (review 2026-12-17-ui-fresh-fable §5), not checked on stock.
+        // HYPOTHESIS: stock does nothing on F1..F4 without a menu (not checked on stock).
         let key = match CELL_KEYS.iter().find(|(f, _)| *f == key) {
             Some(&(_, top)) if F_KEY_FOCUS && self.path[0].is_none() => {
                 let cell = match top {

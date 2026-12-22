@@ -607,7 +607,7 @@ pub static TRIGGER: MenuDef = MenuDef {
             Item::Next,
         ],
         // Page 4 = Band, Holdoff; page 5 (Mode Serial only, `visible`; Next skips it for every other mode) = the
-        // "Serial" sub menu (review f4-mcu-b D5: the v2 value needs up to 5 pages of its own).
+        // "Serial" sub menu (the value needs up to 5 pages of its own).
         [
             Item::Choice { title: "Band", setting: Setting::TriggerBand, options: &TRIG_BAND_TEXT },
             Item::Choice { title: "Holdoff", setting: Setting::TriggerHoldoff, options: &TRIG_HOLDOFF_TEXT },
@@ -1055,7 +1055,7 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
     out
 }
 
-/// A TRIG > Serial page as shown (review f4-mcu-b D7): ID Std/Ext = CAN; R/W (in ID's slot) =
+/// A TRIG > Serial page as shown: ID Std/Ext = CAN; R/W (in ID's slot) =
 /// I2C; Data = CAN / UART / I2C; Digit 7..3 = CAN Ext; Digit 2 = CAN; Data hi / lo =
 /// Data On and shown. Re-packed from F1, F4 = Next.
 fn serial_page(page: u8, u: &UserSettings) -> [Item; 4] {

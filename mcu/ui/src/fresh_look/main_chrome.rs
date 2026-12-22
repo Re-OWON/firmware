@@ -1,5 +1,4 @@
-//! The fresh-look chrome of the scope main screen (review 2026-12-17-ui-fresh-fable §2, user-approved r1_1 /
-//! r1_2 at type T2; pixel reference `uirender --fresh-check` vs the saved product pictures mcu/host/ref/fresh_check): top strip (state
+//! The fresh-look chrome of the scope main screen (type T2; pixel reference `uirender --fresh-check`): top strip (state
 //! pill, sample rate, record length, memory bar, trigger delay, USB + battery), the left zero markers, the right level
 //! marker, the trigger-time marker and the four bottom status cells (CH1, CH2, HOR, TRIG; identity bar + body, the
 //! focused cell filled with its identity colour). One focus colour per cell role: every focus mark of a role (status
@@ -313,7 +312,7 @@ pub(crate) const SCALE_X: i32 = 12;
 pub(crate) const SCALE_ROOM: i32 = 52;
 
 /// A status-cell value text as drawn into a slot of `room` columns (slot fit): (M part, S part), drawn
-/// side by side on one baseline (user 12-17 "The V next to the number looks too Big": the unit is smaller than the
+/// side by side on one baseline (the unit is smaller than the
 /// number). Two tiers: the number (sign, digits, point) in the M face and the SI prefix + unit in the S face when that
 /// split fits; else the whole text in the S face (M part empty; a HYPOTHESIS tier, the widest split "-20.0" M + "mV" S
 /// is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and never uses it).
@@ -467,7 +466,7 @@ pub fn menu_cells(f: &mut Frame, v: &MainView) {
 mod strip_tests {
     use super::*;
 
-    /// STRIP-RATE-GAP (V5181): a 9-char rate ("5.00MSa/s") and the record length keep >= 2 blank columns between them,
+    /// Strip rate gap: a 9-char rate ("5.00MSa/s") and the record length keep >= 2 blank columns between them,
     /// and the record length still ends left of the memory line.
     #[test]
     fn rate_and_record_length_keep_a_gap() {

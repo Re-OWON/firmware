@@ -1,4 +1,4 @@
-//! The fresh look of the GEN page (user-approved mock r1_6, retired (last at ab6b6b861) mcu/host/src/fresh/screens.rs; pixel reference
+//! The fresh look of the GEN page (pixel reference
 //! `uirender --fresh-check`): page label pill, output pill and power symbol on top, the shape name (M face), the preview
 //! (SURFACE box, LINE midline, GREEN curve), the rows (label S face, value number M face and its prefix + unit S face; the selected one SURFACE_HI with a
 //! GREEN bar and the edited digit underlined), the tray (`crate::tray`, no selected cell).

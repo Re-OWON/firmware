@@ -1,7 +1,7 @@
-//! The soft-key menu: the menu tree of the HDS300 user manual (../docs/28 'Menu tree'), driven by
+//! The soft-key menu: the menu tree of the HDS300 user manual (docs/28-stock-screen-layout.md 'Menu tree'), driven by
 //! the front-panel keys, drawn as the bottom soft-key bar over F1..F4 (the keys sit in one row under the LCD).
 //!
-//! Look (../docs/28 'Menu bar'): four boxes, pitch 80 px, rows MENU_Y0..=239, fill = the band background, rounded top
+//! Look (docs/28-stock-screen-layout.md 'Menu bar'): four boxes, pitch 80 px, rows MENU_Y0..=239, fill = the band background, rounded top
 //! corners, title line white, value line below; the current option of a choice sits on a light-grey highlight.
 //! HYPOTHESIS: the scope menu uses the bar of the manual's multimeter figure (p27); no stock shot shows a scope menu yet.
 //!

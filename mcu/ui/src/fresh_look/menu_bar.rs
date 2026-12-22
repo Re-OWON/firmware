@@ -1,5 +1,4 @@
-//! The fresh-look menu bar (tray B, user's choice; retired mock (last at ab6b6b861) mcu/host/src/fresh/screens.rs `r1_3(T2, false)`,
-//! `tab` and `tray`): the menu tab over rows 184..=195 (the menu name in upper case, a dot per reachable page) and the
+//! The fresh-look menu bar (tray B): the menu tab over rows 184..=195 (the menu name in upper case, a dot per reachable page) and the
 //! four tray cells (`crate::tray`) over rows 215..=239. The status cells between them (rows 196..=214) belong to the
 //! scope chrome (`main_chrome::menu_cells`, drawn by `screen::draw` before the menu).
 

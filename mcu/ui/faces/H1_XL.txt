@@ -1,4 +1,4 @@
-# H1_XL: hand-drawn (LDM-XL-DRAW, review 2026-12-18-l-digits-match-fable D1-D2). Own drawing, no font source.
+# H1_XL: hand-drawn. Own drawing, no font source.
 # 15 glyphs for the DMM value: 0-9 . - O L space. Cap 46 rows, no descender; rows from y=46 down to y=1;
 # '<' = row on the baseline. Vertical stem 7, horizontal stem 6, outer corners radius ~6 in 1 px steps.
 FACE H1_XL cap=46 xh=46 desc=0

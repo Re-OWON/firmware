@@ -1,4 +1,4 @@
-//! The fresh-look tray (tray B, user's choice; retired mock (last at ab6b6b861) mcu/host/src/fresh/screens.rs `tray`): four cells over rows
+//! The fresh-look tray (tray B): four cells over rows
 //! `TOP ..= BOTTOM` on a GROUND strip, cell k at x 80k+1 ..= 80k+78 (`softkeys::box_cols`), each a SURFACE (or, selected,
 //! WHITE) box with its title (S face, GREY2 / BLACK) and value (S face, WHITE / BLACK) centred, an optional chevron. A cell with
 //! a title and no value is one line: the title alone, vertically centred (`TITLE_ONLY_BASE`) in the value ink.

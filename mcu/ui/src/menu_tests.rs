@@ -158,7 +158,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
 
 /// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs, scpi_tree);
 /// Refresh had none and are retired (RETIRED: slot kept, item gone). The list below is the reviewed set of
-/// shown settings (2026-12-12 grep of hds307s/mcu/fw/src and ui/src); a new menu item must be added here deliberately.
+/// shown settings (from a grep of fw/src and ui/src); a new menu item must be added here deliberately.
 /// Language had no reader either: it is retired too (design 3.3.4 System row), slot kept.
 #[test]
 fn no_menu_item_whose_setting_has_no_fw_reader() {
@@ -237,7 +237,7 @@ fn keys_open_switch_close() {
     assert_eq!(m.current().unwrap().1, 1, "page 2");
     assert_eq!(m.key(Key::F1, 0), Event::Do(Act::HorCenter));
     m.key(Key::F4, 0);
-    assert_eq!(m.current().unwrap().1, 2, "page 3 (S4-6 D9)");
+    assert_eq!(m.current().unwrap().1, 2, "page 3");
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 0, "page wraps");
     assert_eq!(m.key(Key::Return, 0), Event::Redraw);
@@ -922,7 +922,7 @@ fn effects_call_counts() {
     assert_eq!(press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS), " ARMED");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (1, 0));
     assert_eq!(m.note(Act::Upgrade), None);
-    assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state (box-lag D1)");
+    assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state");
     // below the floor and unreadable: no write, a note in the box (a menu of its own: `m` is armed now)
     for (battery, note) in [(Some(3499), "Low bat"), (None, "Bat ?")] {
         let mut idle = Menu::new();
@@ -1425,7 +1425,7 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
     assert_ne!(item_box(0, 2), item_box(0, 3), "WAVE3 and WAVE4 differ");
 }
 
-// ---- the stored arrow focus (UI design 3.1.1:118-131; next-block review 2026-12-12) ----
+// ---- the stored arrow focus (UI design 3.1.1) ----
 
 #[test]
 fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
@@ -2346,7 +2346,7 @@ fn keys_open_switch_close_fresh() {
     assert_eq!(m.current().unwrap().1, 1, "page 2");
     assert_eq!(m.key(Key::F1, 0), Event::Do(Act::HorCenter));
     m.key(Key::F4, 0);
-    assert_eq!(m.current().unwrap().1, 2, "page 3 (S4-6 D9)");
+    assert_eq!(m.current().unwrap().1, 2, "page 3");
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 0, "page wraps");
     assert_eq!(m.key(Key::Return, 0), Event::Redraw);

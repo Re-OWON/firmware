@@ -1,4 +1,4 @@
-//! Cursor measurement (HDS300 manual 'Cursor Measurement', ../docs/28 row 'Cursor'): type CH1 Voltage /
+//! Cursor measurement (HDS300 manual 'Cursor Measurement', docs/28-stock-screen-layout.md row 'Cursor'): type CH1 Voltage /
 //! CH2 Voltage / Time / None (menu Setting::CursorType 0 None, 1 CH1 V, 2 CH2 V, 3 Time), arrow keys move line A, B or
 //! both (Setting::CursorActive 0 A, 1 B, 2 AB); readouts of both lines, their difference and, for Time, 1/difference.
 //!
@@ -280,7 +280,7 @@ fn is_active(active: u8, i: usize) -> bool {
     active >= 2 || active as usize == i
 }
 
-/// Design.md 3.4 :484-486 (U27): the readout box moves to the top right while an active time line is inside the columns
+/// UI design 3.4: the readout box moves to the top right while an active time line is inside the columns
 /// of its top-left place, so the box never hides the line being moved. Voltage lines are full width: the box moves down
 /// instead (`readout_top`), never sideways.
 pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
@@ -288,7 +288,7 @@ pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
     kind == Kind::Time && (0..2).filter(|&i| is_active(active, i)).any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
 }
 
-/// Design.md 3.4 :424-427 (U27): the active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
+/// UI design 3.4: the active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
 /// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
 /// an active line is inside its rows / columns, top right. `active` = Setting::CursorActive (0 A, 1 B, 2 AB = both).
 ///

@@ -113,7 +113,7 @@ impl MainView<'_> {
     }
 }
 
-/// The state of the stock reference shot (an LCD read-back of the stock firmware, ../docs/28): Auto, M:1.0ms, CH1 + CH2
+/// The state of the stock reference shot (an LCD read-back of the stock firmware, docs/28-stock-screen-layout.md): Auto, M:1.0ms, CH1 + CH2
 /// 1.00 V DC at +2 / -2 div, 250 kSa/s, CH1 DC rising edge at 0 V.
 pub const STOCK_REFERENCE: MainView<'static> = MainView {
     mode: "Auto",
@@ -918,7 +918,7 @@ mod record_len_tests {
 
     #[test]
     fn binary_depths_match_the_length_menu() {
-        // DEPTH-LABEL (user 12-21: the screen showed "65k" next to 250MSa/s at 64K)
+        // Depth label: the screen once showed "65k" next to 250MSa/s at 64K
         assert_eq!(t(4096), "4K");
         assert_eq!(t(8192), "8K");
         assert_eq!(t(32768), "32K");

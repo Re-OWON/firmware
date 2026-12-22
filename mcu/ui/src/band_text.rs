@@ -6,7 +6,7 @@
 //! the slowest bands are text bands. [`BandGlyphs`] is a `TextRenderer` that keeps the line layout of
 //! `MonoTextStyle` (Text::draw lines, alignment, baseline, glyph advance) and draws of each glyph only the rows inside
 //! one row range: the glyph's `sub_image` of those rows, through the same colour mapping as embedded-graphics'
-//! private `MonoFontDrawTarget` (mono_font/draw_target.rs). The pixels written are the same as the full draw's
+//! private `MonoFontDrawTarget` (embedded-graphics `mono_font` module). The pixels written are the same as the full draw's
 //! (differential host test `text_band_tests`).
 
 use embedded_graphics::draw_target::DrawTarget;
@@ -45,7 +45,7 @@ impl<'f> BandGlyphs<'f> {
         }
     }
 
-    /// Top-left of glyph `c` in the font image (embedded-graphics 0.8.2 mono_font/mod.rs `MonoFont::glyph`,
+    /// Top-left of glyph `c` in the font image (embedded-graphics 0.8.2 `MonoFont::glyph`,
     /// crate-private there); `None` where that returns the empty rectangle (zero-width font, image narrower than a
     /// glyph) or a cell not fully inside the image (ImageRaw::draw_sub_image, image_raw.rs, draws nothing then).
     fn glyph_origin(&self, c: char) -> Option<Point> {
@@ -127,7 +127,7 @@ impl TextRenderer for BandGlyphs<'_> {
     }
 }
 
-/// Glyph bits to pixel codes, as embedded-graphics 0.8.2 `MonoFontDrawTarget` (mono_font/draw_target.rs): ink and
+/// Glyph bits to pixel codes, as embedded-graphics 0.8.2 `MonoFontDrawTarget`: ink and
 /// paper set (opaque text) = one `fill_contiguous` of mapped colours; one of them set = `draw_iter` of the matching
 /// pixels only; `fill_solid` maps On to ink, Off to paper.
 struct Colours<'t, D> {

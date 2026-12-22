@@ -217,7 +217,7 @@ fn trigger_centre_chord_no_signal() {
     assert_eq!((n.text(), n.tag()), (None, ""));
 }
 
-/// A change deferred on a held record (SCPI-MENU-CHOICES D2): a white hint, no tag.
+/// A change deferred on a held record: a white hint, no tag.
 #[test]
 fn stopped_applies_at_run_hint() {
     let mut n = Note::new();
