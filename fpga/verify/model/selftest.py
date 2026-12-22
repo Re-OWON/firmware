@@ -12,10 +12,10 @@ import sys
 from dataclasses import fields
 
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
-                          TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
+                          TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 31              # rows with the contract's rules
-EXPECTED_FAULTS = 30            # the same rows with one rule switched off
+EXPECTED_ROWS = 34              # rows with the contract's rules
+EXPECTED_FAULTS = 33            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -313,6 +313,8 @@ def row_start_clears_valid(rules):
     b = Bench(rules, n=0, pre=10, post=10, run=True, xy_on=True)
     b.finished(1)
     b.fire = False
+    b.take()                                                    # a deep record waits until the last one was given
+    b.step(release=True)
     b.until(lambda: b.out.arm, 300, "second record armed")
     b.step(toggle=True)
     b.run(300)
@@ -401,6 +403,53 @@ def row_stop_wait(rules):
     b.no_grant(200, "waits for the record that will still finish")
     b.until(b.granted, 600, "granted with the FINISH")
     check(b.host.info == b.rec.log[1].info, "the second record")
+    check(b.out.stopped, "stopped")
+
+
+def row_unshown_request(rules):
+    b = Bench(rules, n=0, pre=10, post=10, run=True)
+    rec = b.finished(1)
+    b.run(500)                                                  # the host is busy, the trigger keeps firing
+    check(len(b.rec.log) == 1, "the next deep record waits")
+    check(b.take() == rec.info, "the host gets the record that finished while it was busy")
+    b.run(200)
+    check(len(b.rec.log) == 1, "the host owns the only ring")
+    b.step(release=True)
+    b.finished(2, 300)
+    # nobody can be given a record any more: a restart and roll both end the waiting
+    b.step(arm=True)
+    b.finished(3, 300)
+    b.set.roll = True
+    b.until(lambda: b.rec.state == "PRE" and b.rec.length > 20, 300, "roll starts")
+
+
+def row_unshown_stop(rules):
+    for stop, run in ((True, True), (False, False)):
+        b = Bench(rules, n=0, pre=100, post=1000, run=True)
+        rec = b.finished(1)
+        b.run(20)
+        b.set.stop, b.set.run = stop, run
+        b.run(20)
+        check(len(b.rec.log) == 1, "no short record takes the place of the finished one")
+        check(b.rec.valid[0] and b.take() == rec.info, "the finished record is still there after the stop")
+
+
+def row_stop_auto(rules):
+    b = Bench(rules, pre=10, post=100, sweep=AUTO, run=True)
+    rec = b.finished(1)
+    b.take()
+    b.step(release=True)
+    b.fire = False
+    b.until(lambda: b.out.arm, 300, "second record armed")
+    b.set.stop = True
+    b.run(5)
+    check(b.out.stopped, "a record without a trigger is dropped, also in the AUTO sweep")
+    check(b.take() == rec.info, "the last finished record")
+    b = Bench(rules, pre=10, post=100, sweep=AUTO, run=True)
+    b.until(lambda: b.rec.state == "POST", 300, "trigger")
+    b.set.stop = True
+    b.finished(1, 100 + TRIG_AHEAD)                             # one element per clock: the bound of the wait
+    b.run(1)
     check(b.out.stopped, "stopped")
 
 
@@ -553,6 +602,9 @@ ROWS = {
     row_live_check_choose: ["live_check_choose"],
     row_live_check_apply: ["live_check_apply"],
     row_stop_wait: ["stop_waits_for_finish"],
+    row_unshown_request: ["unshown_waits"],
+    row_unshown_stop: ["unshown_waits"],
+    row_stop_auto: ["stop_drops_auto"],
     row_odd_zip: ["odd_zip"],
     row_lossless: ["lossless"],
     row_drop_after_restart: ["drop_after_restart"],

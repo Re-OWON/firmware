@@ -61,6 +61,8 @@ class Rules:
     hold_seen_by_manager: bool = True   # hold is looked at in every clock, not only when `want` rises
     hold_ignores_fresh: bool = True     # while held, NEXT gives the newest record again
     hold_sequence_sel: bool = True      # held sequence: ring `sel`
+    unshown_waits: bool = True          # a deep record waits until a reader was given the last one
+    stop_drops_auto: bool = True        # stop request, normal mode: no trigger yet = dropped, also in the AUTO sweep
     stop_waits_for_finish: bool = True  # not "held" while a record that will finish is running
     live_check_choose: bool = True      # look at `want` of this clock when an operation is chosen
     live_check_apply: bool = True       # ... and again when it is applied
@@ -180,6 +182,7 @@ class Recorder:
         self.sequence_running = False
         self.owned = [None, None]               # per reader: None or (ring, record_no)
         self.fresh = [False, False]
+        self.unshown = False                    # a finished deep record that no reader has been given
         self.request = [(False, NEXT, 0)] * 2   # the readers' lines one clock ago
         self.held_at_rise = [False, False]
         # segment time
@@ -260,7 +263,7 @@ class Recorder:
         if restart:
             self._drop_record()
             self.hold = self.sequence_running = False
-            self.fresh = [False, False]
+            self.fresh, self.unshown = [False, False], False
             self._unsettled()
         elif self.run_q and not s.run and not s.stop:
             self._drop_record()
@@ -275,8 +278,8 @@ class Recorder:
                     self.state = "ENDED"
                 else:
                     self._drop_record()
-            elif not self.trig_got and self.rec.sweep != AUTO:
-                self._drop_record()
+            elif not self.trig_got and (self.rec.sweep != AUTO or self.rules.stop_drops_auto):
+                self._drop_record()                             # with its trigger it finishes, `post` elements after it
         return restart
 
     # ---- writer (section 3) ----------------------------------------------------------------------------------------
@@ -395,6 +398,8 @@ class Recorder:
         if self.sequence_running:
             return self.count
         assert 1 <= s.n <= 4 if s.sequence else s.n in (0, 1), "n does not fit the mode"
+        if s.n == 0 and not s.roll and self.unshown:            # the only ring still holds a record that nobody was given
+            return None
         owned = {own[0] for own in self.owned if own}
         if s.sequence or s.n == 0 or self.layout != (s.n, s.sequence):
             return None if owned else 0
@@ -418,8 +423,10 @@ class Recorder:
         self.log.append(Record(self.info[ring], self.trig_idx if self.info[ring].triggered else None, self.last_idx,
                                self.clock))
         self.fresh = [True, True]
+        self.unshown = self.rec.n == 0 and self.rules.unshown_waits
         for r in waiting:
             if self._alive(r):
+                self.unshown = False
                 self._give(r, ring, self.info[ring], self.record_no)
                 self.fresh[r] = not self.rules.fresh_cleared_by_grant
         self.state = "IDLE"
@@ -443,12 +450,14 @@ class Recorder:
                 self._give(r, self.ring, self.snapshot(), self.record_no)
             return
         self._give(r, ring, self.info[ring], None)
+        self.unshown = False                                    # deep: there is no other ring
         if ring == self.newest and self.rules.fresh_cleared_by_grant:
             self.fresh[r] = False
 
     def _start(self, s, ring):
         if not self._may_start(s):                              # a command came between CHOOSE and APPLY
             return
+        self.unshown = False                                    # another layout or roll: the record is gone
         if not self.sequence_running:
             layout = (s.n, s.sequence)
             if s.sequence or self.layout != layout:

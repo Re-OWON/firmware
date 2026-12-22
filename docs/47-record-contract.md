@@ -130,10 +130,19 @@ The same rule covers the cases between a complete record and no trigger at all:
 
 One operation at a time, in this order of priority: FINISH, GRANT, START. An operation takes two clocks: CHOOSE (pick
 the operation and register its operands) and APPLY (write the result). Registers: `valid` per ring, `newest` (ring
-number), `count` (finished rings of a sequence), `hold`, and for each reader `owned`, `ring` and `fresh`.
+number), `count` (finished rings of a sequence), `hold`, `unshown`, and for each reader `owned`, `ring` and `fresh`.
 
 `fresh` means: a record has finished that this reader has not been given. `valid` means: the ring holds a finished
 record. "The newest record" is always the ring `newest`, and only while its `valid` is 1.
+
+`unshown` (one bit) means: the last deep record has finished and no reader has been given it. The deep layout has one
+ring, so the next deep record would destroy it. The bit is set at the FINISH of a deep record that is not handed to a
+waiting reader in the same operation. It is cleared by any grant of that ring as a finished record, by a restart and by
+every START. While it is set, a deep START waits. So a host that is busy at the end of a deep record gets that record at
+its next request, and a stop in the meantime leaves the full record in place. There is no lock: while the bit is set,
+NEXT and NEWEST are answered at once. If no reader ever asks, the recorder stands still with a finished record until the
+next restart. One reader is enough: if XY has been given the record and has released it, the next record begins, also if
+the host has not seen this one.
 
 **FINISH.** Store the record information, set `valid`, set `newest`, set `fresh` of every reader. In the same operation
 hand the record to every reader that waits for it (section 5); their `fresh` ends as 0. Set `hold` if the sweep is
@@ -146,6 +155,7 @@ SINGLE or if this was the last ring of a sequence.
 - Same layout: the ring that is not `newest`; if a reader owns it, the `newest` ring; if both are owned, wait.
 - New layout, a new sequence, or a deep record after a deep record: only while no ring is owned that the new record
   would overwrite. For a new layout or a sequence that means: no ring is owned at all.
+- A deep record also waits while `unshown` is set. A roll record or another layout does not wait.
 - A new layout or a new sequence clears every `valid` and `count`.
 - Every START clears `valid` of the ring it is going to write, so a ring in flight is never granted as a finished one.
   If that ring was `newest`, `newest` moves to the other ring and `fresh` of every reader is cleared: the record that was
@@ -156,7 +166,7 @@ SINGLE or if this was the last ring of a sequence.
 |---|---|
 | arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold` and every `fresh` are cleared, the settings are applied, the next record begins with DROP |
 | run 1 -> 0 without a stop request | the record in flight is dropped; a sequence ends |
-| stop request, normal | an untriggered NORMAL or SINGLE record is dropped; a triggered one and an AUTO one finish |
+| stop request, normal | a triggered record finishes, any other is dropped, AUTO included (stop rule below) |
 | stop request, deep | the record ends at once with what was written. With no element written there is no record |
 | stop request, sequence | the ring in flight is dropped, `hold` is set, `count` and the finished rings stay |
 | stop request, roll | no more elements are written; the live record stays readable |
@@ -167,9 +177,13 @@ reader.
 
 A restart does not clear `valid`. A finished record with the same layout stays readable until a START needs its ring.
 
-`stopped` = `hold`, or a stop request with the writer idle or a frozen roll record. A stop request waits for a normal
-record with an AUTO sweep, or with its trigger already seen. If the trigger is still missing, the event comes from the
-trigger block's timeout. So STOP can take the timeout plus one record time in this case.
+**Stop rule, normal mode.** At a stop request a record that has its trigger finishes; any other record is dropped,
+whatever the sweep is, AUTO included. So the recorder waits for no trigger and for no timeout. The wait is over with the
+element `trig.idx + post`: at most `post` elements after the stop, one more if the trigger element was still being
+formed. Until then the recorder is not held and not `stopped`: a NEXT request with `fresh` = 0 waits for this FINISH. If
+the record is dropped, both are true at once, and NEXT gets the newest finished record.
+
+`stopped` = `hold`, or a stop request with the writer idle or a frozen roll record.
 
 ## 5. Slot port (one per reader)
 
@@ -191,16 +205,14 @@ The reader drives `want`, `kind` and `sel`; the manager drives `grant` and `info
 | LIVE | at once with the record in flight, if it has an element. `info` is a snapshot; the ring keeps filling |
 
 **Held** means that no FINISH can come: `hold`, or `run` = 0, or a stop request, in each case with no record in flight
-that will still finish. The manager looks at this in every clock, not only when `want` rises. So a NEXT request that is
+that will still finish (stop rule, section 4). The manager looks at this in every clock, not only when `want` rises. So a NEXT request that is
 already waiting is answered when the acquisition stops.
 
 There is no answer "nothing available" and no retry: an unanswered request waits. This also holds for `sel >= count` in a
 held sequence. The manager looks at `sel` in every clock, so the grant comes when the MCU writes a valid `sel`.
 
 With `fresh` no record is read twice and none is held back. A record that finishes while the host is busy is given to it
-at its next request, so at slow trigger rates the picture does not stay one event behind.
-
-If a stop request comes while a record is still running that will finish, and `fresh` is 0, NEXT waits for that FINISH.
+at its next request (in the deep layout because of `unshown`, section 4), so at slow trigger rates the picture does not stay one event behind.
 
 **Who asks for what**
 | Reader | Mode | Kind |
@@ -288,11 +300,12 @@ rate (at least one store word per 8 clocks), and the clock in which `ready` rise
 
 ## 9. Differences from the design built today
 
-Each one has a short name. The comparison runner prints these names. A difference that fits none of them, and none of
-the open questions in section 9.1, is an error. The runner still prints four older names: `open_sweep_hold`,
-`open_old_settings` and `open_ring_size` belong to `settings_at_arm`, `open_sel_take` belongs to `next_in_hold`. For
-`open_ring_size` it copies today's restart into the model (as an arm), so the comparison does not show what the model
-does without it.
+Each one has a short name. The comparison runner prints these names. A difference that fits none of them is an error. No difference is left without a decision. In two cases the
+runner copies today's behaviour into the model and counts it, because the recorded stimulus fits today's run only:
+- `settings_at_arm`, change of the ring size or away from SINGLE: today's restart, as an arm;
+- `deep_unshown`: when today's design overwrites a deep record that nobody was given, the model may start, too.
+
+What the model does without this is checked by the self-test.
 
 | Name | Today | This contract |
 |---|---|---|
@@ -305,20 +318,13 @@ does without it.
 | `next_kind` | a run-mode take inside a sequence gets the last finished ring at once, also if it was read before. A run-mode take outside a sequence waits for the next FINISH, also if an unread record is there | `fresh`: an unread record at once, else the next FINISH |
 | `next_in_hold` | the reader picks the kind when the command comes | the manager decides in every clock. The same holds for `sel`: today a take in a held sequence uses the `sel` of the clock before the take, the contract the one of the clock in which the manager looks. Nobody sees this: the MCU writes `sel` and the take one after the other |
 | `settings_at_arm` | rows written while the recorder runs or is held can act without an arm: a change of the sweep away from SINGLE ends the hold, a change between the deep and the normal layout restarts the recorder, and rows written within 8 clocks after a record count for the next one | rows are copied at the start of a record, and a restart comes from a command only (section 4). `hold` stays until an arm; a record in flight finishes with the rows and the layout it started with. Nobody sees this: each MCU path that writes these rows ends in an arm (`mcu/fpgamap/src/start.rs:82` after a change of the settings, `:127` when the scope starts to run again). A single register written from the debug console was not looked at |
-| `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for that FINISH, up to one record time (plus the AUTO timeout) |
+| `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for the FINISH of a triggered record (stop rule, section 4), else for the next record |
+| `stop_auto` | in the AUTO sweep a stop request lets a record without a trigger go on: it waits for the trigger or the timeout, then finishes | the record is dropped at once (stop rule, section 4). The last finished record is shown |
+| `deep_unshown` | a finished deep record can be requested for 10 clocks and 35 elements, then the next record overwrites it, read or not. A reader that comes in this time gets it, also if it got it before | the next deep record waits until a reader was given the last one (`unshown`, section 4). After the reader's release it begins at once. So a stop right after that leaves a short record; today the same happens to a stop that comes a little later |
 | `segment_time` | the segment time belongs to a take | read at any time while held, by `sel` alone |
 | `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
 | `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
 | `short_full_window` | a full-ring SINGLE window has the full length; the trigger moves by one sample | one sample shorter, trigger fixed |
-
-### 9.1 Open questions
-These differences are real: the comparison found them in the recorded bench runs, and the contract has no decision for
-them yet. The runner prints their names and counts them; they do not make it fail.
-
-| Name | Today | This contract | What a user would see |
-|---|---|---|---|
-| `open_deep_request` | a finished deep record can still be requested for 8 clocks and 35 elements; a reader that takes it stops the recorder | the only ring is overwritten at once. A request that was not waiting at the end of the record waits for the next one | a host that is busy at the end of a deep record does not show that record. The time today is about 0.1 % of a record of 32768 elements: 10 ms at 1 s/div (10 divisions), 0.1 ms at 10 ms/div. So it can be seen at about 1 s/div and slower, where a whole record of 10 s or more is not shown; at faster time bases today's design loses such a record, too |
-| `open_deep_stop` | STOP, or run 1 -> 0, in the same time after a deep record leaves the finished record readable | the ring is being overwritten: run 1 -> 0 leaves no record, STOP leaves a record of a few elements (30 in the bench) in its place | after STOP an almost empty picture in place of the full one. The chance is about 0.1 % for each STOP in deep memory with the trigger running, at every time base |
 
 ## 10. For the model
 
@@ -347,6 +353,9 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
 | live check, APPLY | the same with `want` falling in the clock of APPLY |
 | stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |
+| deep record nobody was given, request | deep, the host is busy at the FINISH: the next record waits, the request gets the finished one; roll and an arm end the waiting |
+| deep record nobody was given, stop | stop request, and run 1 -> 0, after a deep FINISH: the finished record stays |
+| stop in AUTO | stop request: a record without a trigger is dropped at once, a triggered one finishes within `post` elements |
 | odd zip | SINGLE, ratio 3 and 5, odd first sample |
 | lossless | the distance between two records is only the manager's clocks |
 | drop after a restart | elements with the old settings during `SETTLE_CLOCKS`, at one element per clock and decimated: none is in the record |
@@ -417,8 +426,8 @@ The first element may only be earlier in the model.
    `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
    `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare).
 4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
-   An event that the model does not accept is an error, except under `settings_at_arm`
-   (`open_old_settings`). This needs `Model(settle_clocks=0)`: with the full settling time
+   An event that the model does not accept is an error, except under `settings_at_arm`,
+   `stop_auto` and `deep_unshown`. This needs `Model(settle_clocks=0)`: with the full settling time
    the model would arm about 10 elements **later** than today after a restart (at one element per clock). The bench
    streams never carry old settings, so there is nothing to wait for.
 5. The model gives what the comparison needs: `Recorder.log` (information, trigger `idx`, last `idx` and clock of each
