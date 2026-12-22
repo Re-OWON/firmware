@@ -7,7 +7,7 @@
 //!    show), then column + 1 (9 bit), column 299 -> column 0 of the next lane (0 -> 1 -> 2 -> 0, 4 -> 5 -> 6 -> 7 -> 4);
 //!  - cmd_span_swap (0x6A) requests the swap (`filled` toggles) only while none is pending; pending = filled != front
 //!    (status [6]) until `frame()` (an LCD frame start) takes it;
-//!  - both buffers of all live lanes start EMPTY (0x807F), the REF slots all-0.
+//!  - both buffers of all live lanes start EMPTY (0x807F), the REF slots hold the empty word 0x00FF (top 0, bottom 255, never hits).
 //!
 //! Any live lane write or swap request while a swap is pending is counted in `pending_writes` (the words would land in the buffer about
 //! to be shown, or the swap would be ignored): the upload contract is "no write while pending".
@@ -17,7 +17,11 @@
 //! optional dependency; the fw enables neither).
 use crate::regs;
 use crate::spans::{Span, EMPTY_WORD, SPAN_COLS};
+
 use fpga_model::{Behaviour, RegFile, Written};
+
+/// Power-up word of a REF slot (compose.py `REF_EMPTY`): top 0, bottom 255, never hits.
+const REF_EMPTY_WORD: u16 = 0x00FF;
 
 /// Span RAM depth per buffer (compose.py block_ram 2 x 512: {buffer, column 9 bit}).
 const RAM_COLS: usize = 512;
@@ -52,7 +56,7 @@ impl Default for SpanPort {
 
 impl SpanPort {
     pub const fn new() -> Self {
-        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[0; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
+        SpanPort { lane: 0, col: 0, ram: [[[EMPTY_WORD; RAM_COLS]; 2]; LANES], refs: [[REF_EMPTY_WORD; RAM_COLS]; REFS], front: 0, filled: 0, pending_writes: 0,
                    overruns: 0 }
     }
 

@@ -16,8 +16,8 @@ compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstr
 compose.py	ovl_addr.eq(Cat(C(0, 2), ws.data[:15]))	ovl_addr.eq(ovl_addr)	main	lcd col
 # overlay pointer does not wrap 19199 -> 0
 compose.py	Mux(ovl_addr == PIXELS - 1, 0, ovl_addr + 1)	ovl_addr + 1	main	lcd col
-# reference lanes wrap to the live lanes (lane 7 -> lane 0)
-compose.py	, 0, span_lane[:2] + 1)[:2], is_ref)	, 0, span_lane[:2] + 1)[:2], C(0, 1))	main	lcd col
+# reference lane 4 does not advance to lane 5 (live lanes unchanged)
+compose.py	, 0, span_lane[:2] + 1)[:2], is_ref)	, 0, span_lane[:2] + ~is_ref)[:2], is_ref)	main	lcd col
 # reference lane 4 does not advance to lane 5
 compose.py	Mux(~is_ref & span_lane[1]	Mux(is_ref	main	lcd col
 # reference lanes: column above 299 not reported

@@ -2,9 +2,10 @@
 //! layer word of a trace span, the saved slot record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref)
 //! and the upload into the FPGA REF RAM.
 //!
-//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots x 300 columns of one 16-bit word each; a pixel
-//! of plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's ref_show bit is set,
-//! ref_first_n <= c <= ref_last_n and `word[7:0] <= y + 128 <= word[15:8]` (unsigned, `word_hit`). Below the CH
+//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots (span_ptr lanes 4..7) x 300 columns of one
+//! 16-bit word each; a pixel of plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's
+//! ref_show bit is set and `word[7:0] <= y + 128 <= word[15:8]` (unsigned, `word_hit`). A column without a trace holds
+//! the empty word (top 0, bottom 255), which never hits; the upload always writes all 300 columns. Below the CH
 //! spans, above the graticule; one colour for all slots. Write-only: the MCU keeps no copy (the file is the copy).
 //!
 //! Slot record (one cluster, `CLUSTER` bytes; all multi-byte fields LE):
@@ -21,7 +22,7 @@ use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 /// REF slots R1..R4.
 pub const SLOTS: usize = 4;
 
-/// Columns per slot (the plot width; ref_ptr = slot x COLS + column).
+/// Columns per slot (the plot width; span_ptr = {lane 4 + slot, column}).
 pub const COLS: usize = 300;
 
 /// The record's cluster (= fat::SECTOR; settings tests check it).

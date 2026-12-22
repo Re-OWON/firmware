@@ -19,6 +19,7 @@ from .cdc import handover_words
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
 LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
+REF_EMPTY = 0x00FF                               # REF word {top 0, bottom 255} (unsigned compare): never hits
 REF_LANE0, REF_SLOTS = 4, 4                     # span_ptr lanes 4..7: REF slots 0..3 (one buffer each); lane 3 is absent
 
 # LCD scan (HYPOTHESIS H-s7-cp-lcd, ../docs/14 'LCD': 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
@@ -125,7 +126,7 @@ class Compose(wiring.Component):
             self.spans.append(mem)
         self.refs = []                                           # one per slot, word column = {top, bottom}, no swap
         for n in range(REF_SLOTS):
-            mem = block_ram(16, 512)
+            mem = block_ram(16, 512, [REF_EMPTY] * 512)       # power-up: empty words, a slot never written shows nothing
             m.submodules["ref%d" % n] = mem
             self.refs.append(mem)
         m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
@@ -328,6 +329,8 @@ class Compose(wiring.Component):
 
     def _progress_bar(self, m, progress):
         """colour index of the progress bar at the present position (KEY = nothing here)"""
+        # the bar stays: it is not in the screenshot (the screenshot reads the picture before it) and the MCU holds
+        # overlay uploads during a save, so the bar is the only sign of life then
         col, row = self.col, self.row
         fill_end = Signal(9)                                     # last filled column
         m.d.comb += fill_end.eq(BAR_FILL_COL0 - 1 + Mux(progress.percent > 100, 100, progress.percent))
