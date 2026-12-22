@@ -90,8 +90,8 @@ top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebas
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "dac" else 0)	product	reset: dac domain (gen) changes before the release
 # reset of domain lcd tied 0
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (compose scan) changes before the release
-# reset of domain ps tied 0
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "ps" else 0)	product	reset: ps domain (phase stepper) changes before the release
+# reset of domain ps tied 0 (in the emitted text: the bench also reads the net ps_released)
+chip.v	assign ps_rst = ~ ps_released;	assign ps_rst = 1'h0;	product	reset: ps domain (phase stepper) changes before the release
 # LCD-on delay without its reset
 pads.py	name="lcd_on_left", init=LCD_ON_DELAY)	name="lcd_on_left", init=LCD_ON_DELAY, reset_less=True)	product	reset: lcd domain (LCD-on delay) changes before the release
 
