@@ -161,6 +161,10 @@ StoreRead = wiring.Signature({
 })
 
 # ---- §6 settings, commands, write streams (source = facade) -------------------------------------------------------
+# Smallest distance of two bus writes at the write event, in core clocks: what a block starts on a write must be finished
+# (or able to take the next one) this many clocks later. The firmware's writes take 16 HCLK = 133 ns = 16 clocks, the
+# fastest write the console can select 12 HCLK = 100 ns = 12 clocks (docs/41 section 2; asserted by fpga/verify/facade).
+WRITE_GAP_MIN = 10
 # 1-clock events: one per interface v3 S row, named like the row (regmap_v3.COMMANDS, in address order): cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,

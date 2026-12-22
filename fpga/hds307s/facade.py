@@ -16,8 +16,9 @@ from .eg4 import keep_reg
 
 FIFO_OF = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
 FIFO_SOURCES = tuple(FIFO_OF.values())
-WR_SAMPLE = 2                       # clocks after the synchronised NWE fall: address/data taken 32-40 ns after NWE low;
-                                    # `wr` follows one clock after the sample (EXMC-FACADE D8 / review B1)
+# Bus timing in numbers: docs/41 section 2
+WR_SAMPLE = 1                       # clocks after the filtered NWE fall: address/data taken 32-40 ns after NWE low, on the
+                                    # edge that raises `wr`
 
 
 class Facade(wiring.Component):
@@ -62,16 +63,24 @@ class Facade(wiring.Component):
         """EXMC strobe synchronisers and the write capture: returns (rd_start, rd_end, waddr, wdata, wr, w_low, w_high)"""
         x = self.exmc
 
-        # ---- strobe synchronisers: [0], [1] = 2-FF synchroniser, [2] = previous synchronised value -------------------
-        we_s = Signal(3)
-        rd_s = Signal(3)
-        m.d.sync += [we_s.eq(Cat(~x.ncs & ~x.nwe, we_s[:2])), rd_s.eq(Cat(~x.ncs & ~x.noe, rd_s[:2]))]
-        we_start = we_s[1] & ~we_s[2]
-        rd_start, rd_end = rd_s[1] & ~rd_s[2], ~rd_s[1] & rd_s[2]
+        # ---- strobe filter: s[0], s[1] = 2-FF synchroniser, s[2] = previous synchronised value; `active` follows only two
+        # equal samples in a row, so one stray sample inside or between two strobes starts and ends nothing (next to an
+        # edge it moves that edge by at most 2 clocks). A strobe and the gap after it must each last 2 clocks. NE0 and the
+        # strobe are ANDed before the synchroniser: they never move in opposite directions within one access, and the
+        # filter drops a runt
+        def strobe(name, low):
+            s = Signal(3, name=name + "_s")
+            active = Signal(name=name + "_active")
+            start, end = s[1] & s[2] & ~active, ~s[1] & ~s[2] & active
+            m.d.sync += [s.eq(Cat(low, s[:2])), active.eq((active | start) & ~end)]
+            return start, end
 
-        # ---- write capture: sample WR_SAMPLE clocks after the start, one `wr` event one clock after the sample -----
-        # (review B1: no strobe-end event, so a write no longer depends on the NWE width; waddr / wdata stay stable from
-        # the `wr` clock until the next write's sample, >= 10 clocks at the adopted DSET 6 shape)
+        we_start, _ = strobe("we", ~x.ncs & ~x.nwe)
+        rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)
+
+        # ---- write capture: sample WR_SAMPLE clocks after the start; one `wr` event, raised on the sample edge -------
+        # (no strobe-end event, so a write does not depend on the NWE width; waddr / wdata stay stable from the `wr` clock
+        # until the next write's sample, >= WRITE_GAP_MIN clocks)
         sample_at = Signal(WR_SAMPLE)
         waddr = Signal(8)
         wdata = Signal(16)
@@ -210,8 +219,9 @@ class Facade(wiring.Component):
         rwords.update(own_reads)
         assert not set(rwords) & set(rm.STROBE_PATH), "facade term on a strobe-path row (pads.py answers it)"
 
-        # read address, registered every clock (the pad address is valid since NOE fell, >= 2 clocks before the
-        # synchronised rd_start): a readable row = itself, any other address -> 0x00 (reads 0; never a FIFO pop)
+        # read address, registered every clock through the row decode: a readable row = itself, any other address -> 0x00
+        # (reads 0; never a FIFO pop). rd_start loads the value sampled 16-24 ns after NOE fell; the firmware sets the
+        # address up 25 ns before NOE falls (EXMC mode A, docs/41 section 2)
         rd_addr = Signal(8, name="rd_addr_clean")
         with m.Switch(x.addr):
             for a in sorted(rwords):
@@ -219,10 +229,10 @@ class Facade(wiring.Component):
                     m.d.sync += rd_addr.eq(a)
             with m.Default():
                 m.d.sync += rd_addr.eq(0x00)
-        raddr = Signal(8)                    # taken at the synchronised NOE start (address valid since NOE fell)
+        raddr = Signal(8)                    # taken at the filtered NOE start
         read_at = Signal()                   # clock after the start: per group mux registered
         pick_at = Signal()                   # one clock later: group select registered, then frozen (the 61:1 mux
-        rd_word = Signal(16)                 # in one clock took 10.57 ns; 2 of ~15 clocks of the 125 ns read budget)
+        rd_word = Signal(16)                 # in one clock took 10.57 ns; 2 of the 12 clocks between NOE fall and data taken)
         # level 1: per address group raddr[7:4] the 16:1 mux by raddr[3:0], registered at read_at
         group_word = {}
         for a in sorted(rwords):
@@ -270,6 +280,11 @@ class Facade(wiring.Component):
         for a, f in self.fifo_addrs.items():           # address match registered with raddr (no compare before the pop)
             port = getattr(self, f)
             at_fifo = Signal(name=f"raddr_is_{f}")
+            # a pop needs a settled address: the last two samples (8-16 and 16-24 ns after NOE fell) both name this FIFO.
+            # One wrong sample while the address moves pops nothing
+            named = rd_addr == a                       # cleaned address (an unreadable address never pops)
+            named_before = Signal(name=f"rd_addr_was_{f}")
+            m.d.sync += named_before.eq(named)
             # valid of the element this read returns (review F1 / EXMC-FACADE D6): data_q loads port.data on the
             # rd_start edge and the read_at edge moves that data_q value into rd_group; valid_q loads port.valid on the
             # same rd_start edge, so it is the valid of that element (= the valid registered with data_q, held from
@@ -277,8 +292,7 @@ class Facade(wiring.Component):
             # was taken stays in the FIFO and the read counts as an underrun (before: popped unread, no event)
             valid_q = Signal(name=f"{f}_valid_q")
             with m.If(rd_start):
-                m.d.sync += [at_fifo.eq(rd_addr == a),   # cleaned address (an unreadable address never pops)
-                             valid_q.eq(port.valid)]
+                m.d.sync += [at_fifo.eq(named & named_before), valid_q.eq(port.valid)]
             # The facade owns the pop decision (no source-side read budget): a read pops when its element was valid
             # at rd_start. The source acts on pop & valid only (readout.py `popped`), so a pop while the live valid
             # has dropped (between rd_start and rd_end, e.g. a FIFO reset) removes nothing: that read returned an
@@ -315,7 +329,7 @@ class Facade(wiring.Component):
         # error compares (waddr against every COMMIT word), the readout's FIFO valid / READY decode (underrun, take
         # ready edge), compose's span_swap XOR and the clear compare fed v3_events in one clock, and a cap125 path into
         # it failed pnr280 by 0.2 ns nominal / 0.5 ns conservative). Load point: every clock; the bits set / clear one
-        # clock later (8 ns), invisible to the MCU (a bus read takes >= 15 clocks). Set and clear keep their order: an
+        # clock later (8 ns), invisible to the MCU (accesses are >= WRITE_GAP_MIN clocks apart). Set and clear keep their order: an
         # event in the clearing clock stays set
         assert set(event_src) == set(rm.EVENT_SOURCES), "event sources = regmap_v3.EVENT_SOURCES"
         event_set = Signal(len(events), name="v3_event_set")

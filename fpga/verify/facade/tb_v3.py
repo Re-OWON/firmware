@@ -16,7 +16,9 @@
 # against their clear): tb_rows.py, run from here, counted in RESULT v3.
 # Timed section (tb_timed, EXMC-FACADE D3/D4): the bus on a ns time base in the chip tb's write / mode-A read shapes and
 # the stock mode-1 shapes, strobe phase swept 0..7 ns per write path / read kind ("SWEEP" lines); a FIFO model with a
-# live source (readout.py pop & valid); the F1 case and the D6 window sweep count apart ("RESULT f1").
+# live source (readout.py pop & valid); the F1 case and the D6 window sweep count apart ("RESULT f1"); the bus limits of
+# docs/41 section 2 (tb_limits): distance of back-to-back writes, smallest gap between two reads, late address, one stray
+# sample on NOE, on NWE and on the address.
 # Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
 # damaged copy). Last line: RESULT v3 ok=N bad=M
 import os
@@ -28,6 +30,7 @@ from amaranth.sim import Simulator
 
 from hds307s.facade import Facade
 from hds307s import regmap_v3 as V
+from hds307s.iface import WRITE_GAP_MIN
 from hds307s.regmap_v3 import image_caps
 import tb_rows                      # every row of the register table (rows.tsv); models the flip-flop cell of keep_reg
 
@@ -442,25 +445,27 @@ NS = 1e-9
 CLK_NS = 8                         # core clock (top.py core = 125 MHz)
 PHASES = range(8)                  # strobe fall, ns after a core clock edge
 PARK_ADDR = A["map_rev"]           # an R row: no write path
-# write shapes (ns): (address + data + NE0 low -> NWE fall, NWE low, NWE rise -> NE0 rise, idle after NE0 rise)
+# write shapes (ns): (address + NE0 low -> NWE fall, NWE low, NWE rise -> NE0 rise, idle after NE0 rise). Data phase of
+# n HCLK = NWE low n - 1 HCLK, then 1 HCLK with NE0 low (GD32F30x user manual Rev 2.9, figures 21-7 and 21-9)
 WRITE_SHAPES = {
-    # console DSET 6 write (console_cmd/dset.rs WRITE_DSET_MIN, snwtcfg0(): extended mode A WASET 5 / WDSET 6 HCLK; the fw
-    # runs stock timing otherwise, fpga_bus.rs module doc): the chip tb's wr task
-    # (tb_chip.v:66-68: 41.667 / 41.667 / 8.333 / 8.333). HYPOTHESIS there: NWE low WDSET - 1 HCLK
+    # fastest write of the console (console_cmd/dset.rs WRITE_DSET_MIN): address setup 5, data phase 6, idle 1 HCLK
     "dset6": (41.667, 41.667, 8.333, 8.333),
-    # stock write = fw normal operation, mode 1 ASET 5 / DSET 10 / BUSLAT 2 HCLK (fpga_bus.rs SNTCFG0_STOCK,
-    # dset.rs WRITE_DSET_STOCK), same strobe hypothesis as dset6 (NWE low DSET - 1 HCLK = 75 ns, high the last HCLK)
-    "stock": (41.667, 75.0, 8.333, 16.667),
+    # write of the firmware (fpga_bus.rs SNWTCFG0_WRITE): address setup 5, data phase 10, idle 1 HCLK
+    "stock": (41.667, 75.0, 8.333, 8.333),
 }
-# read shapes (ns): (address + NE0 low -> NOE fall, NOE low (d_out sampled at its end, NOE and NE0 rise), idle)
+DATA_LATE_NS = 8                   # write data valid this long after the NWE fall: figure 21-9 starts the data with the data
+                                   # phase and gives no delay (HYPOTHESIS: at most 1 HCLK)
+# read shapes (ns): (address + NE0 low -> NOE fall, NOE low (d_out sampled at its end, NOE and NE0 rise), idle). The MCU
+# holds NOE low 2 HCLK longer than the data phase (figures 21-6 and 21-8); the bench ends the strobe with the data phase
 READ_SHAPES = {
-    # mode A read shape (SNCTL0 EXMODEN, dset.rs SNCTL0_SRAM16_EXT; reads keep the SNTCFG0 word): the chip tb's rd task
-    # (tb_chip.v:72-74)
-    "modeA": (41.667, 83.333, 16.667),
-    # stock reads = fw reads, mode 1 (fpga_bus.rs SNTCFG0_STOCK, docs/41 §1 "bus timing"): NOE falls with NE0 and the
-    # address, low for ASET 5 + DSET 10 HCLK = 125 ns, BUSLAT 2 HCLK
+    # read of the firmware, extended mode A (fpga_bus.rs SNTCFG0_READ): address setup 3, data phase 12, bus latency 2 HCLK
+    "modeA": (25.0, 100.0, 16.667),
+    # mode 1, address setup 5, data phase 10 HCLK (the vendor firmware): NOE falls with NE0 and the address
     "mode1": (0.0, 125.0, 16.667),
 }
+# the limits of the facade (docs/41 section 2), swept over every phase in tb_limits
+READ_SHAPE_MIN_GAP = (0.0, 100.0, 16.0)        # NOE high 16 ns between two reads
+ADDR_LATE_NS = 7                               # read address valid this long after the NOE fall
 BURST_SPACING_NS = 192             # D4: FIFO burst, one read every 192 ns (start to start)
 LIVE_LEAD_NS = 48                  # live source: element k pushed 48 ns before read k starts
 F1_PUSH_NS = 40                    # F1 case: element pushed 40 ns after NOE fell (valid rises after read_at, before rd_end)
@@ -496,10 +501,12 @@ async def align(ctx, phase, lead):
 async def twr(ctx, shape, a, d):
     """one bus write in `shape` (starts now)"""
     setup, low, high, idle = WRITE_SHAPES[shape]
-    ctx.set(xt.addr, a); ctx.set(xt.d_in, d); ctx.set(xt.ncs, 0)
+    ctx.set(xt.addr, a); ctx.set(xt.d_in, d ^ 0xFFFF); ctx.set(xt.ncs, 0)
     await wait_ns(ctx, setup)
     ctx.set(xt.nwe, 0)
-    await wait_ns(ctx, low)
+    await wait_ns(ctx, DATA_LATE_NS)
+    ctx.set(xt.d_in, d)
+    await wait_ns(ctx, low - DATA_LATE_NS)
     ctx.set(xt.nwe, 1)
     await wait_ns(ctx, high)
     ctx.set(xt.ncs, 1); ctx.set(xt.addr, PARK_ADDR); ctx.set(xt.d_in, d ^ 0xFFFF)
@@ -512,9 +519,9 @@ async def twr_at(ctx, shape, phase, a, d):
 
 
 async def trd(ctx, shape, a, mid=None):
-    """one bus read in `shape` (starts now); returns d_out at the NOE rise (None if d_oe is off there); mid = (ns after
-    the NOE fall, callable) runs inside the strobe"""
-    setup, low, idle = READ_SHAPES[shape]
+    """one bus read in `shape` (a name or its times; starts now); returns d_out at the NOE rise (None if d_oe is off
+    there); mid = (ns after the NOE fall, callable) runs inside the strobe"""
+    setup, low, idle = READ_SHAPES.get(shape, shape)
     ctx.set(xt.addr, a); ctx.set(xt.ncs, 0)
     await wait_ns(ctx, setup)
     ctx.set(xt.noe, 0)
@@ -564,18 +571,21 @@ class FifoModel:
 
 
 fifo_ch1_model = FifoModel(dutt.fifo_ch1)
-mon = {"cmd": {}, "words": []}                   # per clock: command strobes seen, write-stream words seen
+mon = {"cmd": {}, "words": [], "clocks": []}     # per clock: command strobes seen, write-stream words seen, their clocks
 
 
 async def monitor(ctx):
     fields = list(V.COMMANDS.values())
     sigs = [getattr(dutt.cmd, f) for f in fields] + [dutt.wstream.valid, dutt.wstream.addr, dutt.wstream.data]
+    clock = 0
     async for _clk, _rst, *v in ctx.tick().sample(*sigs):
+        clock += 1
         for f, val in zip(fields, v):
             if val:
                 mon["cmd"][f] = mon["cmd"].get(f, 0) + 1
         if v[-3]:
             mon["words"].append((v[-2], v[-1]))
+            mon["clocks"].append(clock)
 
 
 def single_row_field(row):
@@ -739,6 +749,87 @@ async def tb_timed(ctx):
         chk(int(seen["returned"] > 0 and seen["underrun"] > 0), 1,
             f"F1 window {shape}: both outcomes seen {seen}", res_f1)
     await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)
+    await tb_limits(ctx)
+
+
+async def strobe_samples(ctx, strobe, levels, at=()):
+    """drives `strobe` with one level per core clock, changed in the middle between two clock edges; at = {index: callable}
+    runs with that level"""
+    await align(ctx, CLK_NS // 2, 0)
+    for i, level in enumerate(levels):
+        ctx.set(strobe, level)
+        if i in at:
+            at[i]()
+        await wait_ns(ctx, CLK_NS)
+
+
+async def tb_limits(ctx):
+    """the limits stated in docs/41 section 2"""
+    fm, fifo_a, stream_row = fifo_ch1_model, A["fifo_a"], A["span_data"]
+    # distance of the write events of back-to-back writes
+    for shape in WRITE_SHAPES:
+        for ph in PHASES:
+            await settle(ctx)
+            mon["clocks"].clear()
+            await align(ctx, ph, WRITE_SHAPES[shape][0])
+            for k in range(8):
+                await twr(ctx, shape, stream_row, k)
+            await settle(ctx)
+            at = mon["clocks"]
+            gap = min(b - a for a, b in zip(at, at[1:])) if len(at) == 8 else 0
+            least = 15 if shape == "stock" else WRITE_GAP_MIN
+            chk_at("write gap", shape, ph, gap >= least and gap >= WRITE_GAP_MIN, True, f"{gap} clocks between two writes, at least {least}")
+    # smallest NOE-high gap: FIFO reads and reads of two other rows back to back
+    for ph in PHASES:
+        elems = [0xA000 + 0x10 * ph + k for k in range(4)]
+        fm.reset()
+        for e in elems:
+            fm.push(e)
+        await ctx.tick().repeat(4)
+        await align(ctx, ph, 0)
+        got = [await trd(ctx, READ_SHAPE_MIN_GAP, fifo_a) for _ in elems]
+        got += [await trd(ctx, READ_SHAPE_MIN_GAP, A[row]) for row in ("build", "caps")]
+        await settle(ctx)
+        chk_at("read gap", "16 ns", ph, (got, fm.pops), (elems + [BUILD, CAPS], 4), "each read its own word, 4 pops")
+    # late address: NOE falls first, the address follows (before it: the other row of the pair)
+    for ph in PHASES:
+        for row, before, exp, pops in (("fifo_a", "build", 0xB000 + ph, 1), ("build", "fifo_a", BUILD, 0)):
+            fm.reset(); fm.push(0xB000 + ph)
+            await ctx.tick().repeat(4)
+            ctx.set(xt.addr, A[before])
+            await align(ctx, ph, 0)
+            q = await trd(ctx, "mode1", A[before], mid=(ADDR_LATE_NS, lambda row=row: ctx.set(xt.addr, A[row])))
+            await settle(ctx)
+            chk_at("late address", "mode1", ph, (q, fm.pops), (exp, pops), f"{row} read, {before} until {ADDR_LATE_NS} ns after NOE fell")
+    # one wrong sample of the address around the NOE fall: never a pop
+    for p in range(10):
+        fm.reset(); fm.push(0xC000 + p)
+        ctx.set(xt.ncs, 0); ctx.set(xt.addr, A["build"])
+        await ctx.tick().repeat(4)
+        await strobe_samples(ctx, xt.noe, [1] * 4 + [0] * 13 + [1] * 6, {
+            p: lambda: ctx.set(xt.addr, fifo_a), p + 1: lambda: ctx.set(xt.addr, A["build"])})
+        chk(fm.pops, 0, f"stray address sample {p - 4} clocks from the NOE fall: no pop")
+    # one stray sample on a strobe at every place before, in and after it: one read / one write
+    got = []
+    for p in range(25):
+        fm.reset(); fm.push(0xD000 + p); fm.push(0xD100 + p)
+        ctx.set(xt.ncs, 0); ctx.set(xt.addr, fifo_a)
+        await ctx.tick().repeat(4)
+        levels = [1] * 6 + [0] * 13 + [1] * 6
+        levels[p] ^= 1
+        got.clear()
+        await strobe_samples(ctx, xt.noe, levels, {18: lambda: got.append(ctx.get(xt.d_out))})     # the data phase ends
+        chk((got[0], fm.pops), (0xD000 + p, 1), f"stray sample on NOE {p - 6} clocks from its fall: one read")
+    for p in range(23):
+        mon["words"].clear()
+        ctx.set(xt.ncs, 0); ctx.set(xt.addr, stream_row); ctx.set(xt.d_in, 0xE000 + p)
+        await ctx.tick().repeat(4)
+        levels = [1] * 6 + [0] * 9 + [1] * 8
+        levels[p] ^= 1
+        await strobe_samples(ctx, xt.nwe, levels, {16: lambda: (ctx.set(xt.addr, PARK_ADDR), ctx.set(xt.d_in, 0))})
+        await settle(ctx)
+        chk(mon["words"], [(stream_row, 0xE000 + p)], f"stray sample on NWE {p - 6} clocks from its fall: one write")
+    ctx.set(xt.ncs, 1)
 
 
 # ---- commit-check rows (review 2026-12-13 S4-4 timing path D2): the COMMIT membership flags w_low / w_high (loaded

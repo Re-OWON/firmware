@@ -140,9 +140,10 @@ class Compose(wiring.Component):
 
     # ---- core clock -------------------------------------------------------------------------------------------------------
     def _layer_writers(self, m):
-        """write stream words and XY plane bits into the layer memories. Bus writes are >= 10 clocks apart (docs/39 §2):
-        whatever a word starts here is finished before the next word."""
+        """write stream words and XY plane bits into the layer memories. Bus writes are >= WRITE_GAP_MIN clocks apart
+        (iface.py): whatever a word starts here is finished before the next word."""
         ws = self.wstream
+        assert WRITE_GAP_MIN > 5, "the longest job, one overlay word: loaded, 4 nibble writes"
 
         # palette (0xC0..0xCD): registered, then one colour table word
         colour_we = Signal()

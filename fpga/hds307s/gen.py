@@ -42,7 +42,8 @@ class Gen(wiring.Component):
         m.d.sync += self.pins.gen_off.eq(~st.gen_output[0])     # gen_output 1 = connected (pin 1 = off)
 
         # ---- core -> dac: upload events (gen_ptr restart, gen_data point, gen_jump one-shot; the point and
-        # its jump word latched in core, stable until the next write >= 16 clocks later)
+        # its jump word latched in core, stable until the next write, >= WRITE_GAP_MIN clocks later)
+        assert WRITE_GAP_MIN >= 4, "event_to: events >= 4 clocks apart"
         sample_word, point_jump, jump_latch = Signal(14, name="sample_word"), Signal(4, name="point_jump"), Signal(4, name="jump_latch")
         restart_ev = stream_word(self.wstream, "gen_ptr")
         sample_ev = stream_word(self.wstream, "gen_data")

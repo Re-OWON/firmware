@@ -439,7 +439,7 @@ class Bench:
         returns the event word afterwards"""
         x, ctx = self.dut.exmc, self.ctx
         by_read = name == "fifo_underrun"                      # its event is the end of a read of an empty FIFO:
-        lead = 24                                              # release the read strobe 2 clocks (synchroniser) before
+        lead = 24                                              # release the read strobe 3 clocks (synchroniser, strobe filter) before
         if by_read:
             ctx.set(x.addr, V.ADDR["fifo_a"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
         for clock in range(-lead, 24):
@@ -450,7 +450,7 @@ class Bench:
             if clock == 10:
                 ctx.set(x.nwe, 1)
             if by_read:
-                if clock == offset - 2:
+                if clock == offset - 3:
                     ctx.set(x.noe, 1)
             else:
                 ctx.set(self.event_port(name), int(clock == offset))
@@ -502,7 +502,7 @@ class Bench:
         own = 1 << V.EVENTS[by_write]
         (low, *_, high), (other_low, *_, other_high) = V.COMMIT[0], V.COMMIT[1]
         for first, second, exp in ((other_low, V.ADDR["events"], 0), (V.ADDR["events"], other_low, own)):
-            for idle in range(1, 6):
+            for idle in range(2, 6):                       # NWE high >= 2 clocks: the strobe filter
                 await self.bus_write(V.ADDR["events"], 0xFFFF)
                 await self.bus_write(low, 1)
                 for addr in (first, second):

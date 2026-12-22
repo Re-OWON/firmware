@@ -31,7 +31,7 @@ facade.py	getattr(self.cmd, field).eq(wr & (waddr == a))	getattr(self.cmd, field
 facade.py	self.present = {a for a in rm.V3 if rm.has_row(a, caps)}	self.present = set(rm.V3)	rows	caps=0 write gen_burst_count
 
 # [X] write taken 5 clocks after the start of NWE
-facade.py	WR_SAMPLE = 2 	WR_SAMPLE = 5 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
+facade.py	WR_SAMPLE = 1 	WR_SAMPLE = 4 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
 
 # [P] FIFO pop at the start of the read
 facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_start & at_fifo & valid_q)	v3	timed FIFO burst prefilled modeA phase 0 ns: read k = element k
@@ -39,8 +39,17 @@ facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_start & at_fifo
 # [F] FIFO valid judged at the end of the read
 facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_end & at_fifo & port.valid)	f1	timed F1 (after D6) modeA phase 0 ns: the element is kept for the next read
 
+# [G] one low sample of NOE starts a read
+facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	_s = Signal(3); m.d.sync += _s.eq(Cat(~x.ncs & ~x.noe, _s[:2])); rd_start, rd_end = _s[1] & ~_s[2], ~_s[1] & _s[2]	v3	stray sample on NOE -4 clocks from its fall
+
+# [H] one low sample of NWE starts a write
+facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	_s = Signal(3); m.d.sync += _s.eq(Cat(~x.ncs & ~x.nwe, _s[:2])); we_start = _s[1] & ~_s[2]	v3	stray sample on NWE -4 clocks from its fall
+
+# [I] one sample of the address decides a FIFO pop
+facade.py	at_fifo.eq(named & named_before)	at_fifo.eq(named)	v3	stray address sample 2 clocks from the NOE fall
+
 # [B] write strobe in the sample clock, with the address and data of the write before
-facade.py	wr.eq(sample_at[-1])]	wr.eq(sample_at[-2])]	v3	stream row 0x01: stream data
+facade.py	wr.eq(sample_at[-1])]	wr.eq(we_start)]	v3	stream row 0x01: stream data
 
 # Deliberate faults the register table checks of the facade bench must catch: each fails with a line "BAD <expected row>:".
 # file (from hds307s/), old (exact text, once in the file), new, variant (rows = tb_rows.py alone is enough), expected row.
@@ -62,7 +71,7 @@ fpga/hds307s/facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.
 fpga/hds307s/facade.py	if a in self.present}   # absent rows: not readable (read 0)	}	rows	caps=0 read shot_ready
 fpga/hds307s/facade.py	if a in self.present:                    # an absent S row: its command stays 0	if True:	rows	caps=0 write shot_strobe
 fpga/hds307s/facade.py	for a, f in q_rows.items() if a in self.present}	for a, f in q_rows.items()}	rows	caps=0 read shot_fifo
-fpga/hds307s/facade.py	at_fifo.eq(rd_addr == a),	at_fifo.eq(rd_addr[1:] == a >> 1),	rows	test caps read fifo_a
+fpga/hds307s/facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	test caps read fifo_a
 fpga/hds307s/facade.py	.eq(wr & (waddr == a))	.eq(wr & (waddr[:7] == a & 0x7F))	rows	test caps write unmapped_0x95
 fpga/hds307s/facade.py	m.d.sync += rd_addr.eq(0x00)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	test caps read unmapped_0x9c
 fpga/hds307s/facade.py	for la in commit_low.get(a, ()):       # all words of the group in one clock	for la in ():	rows	test caps write gen_phase_lo

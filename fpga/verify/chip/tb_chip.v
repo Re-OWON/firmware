@@ -77,22 +77,22 @@ module tb;
   `define MBOOT dut.u_pads.u_mboot.mboot
   `define UT_BANK dut.u_testbank
 `endif
-  // Writes at the timing the MCU firmware uses (mcu/fw/src/fpga_bus.rs WRITE_DSET_ADOPTED 6): extended mode A,
-  // WASET 5 HCLK (41.7 ns), WDSET 6 HCLK, WBUSLAT 0. HYPOTHESIS (unmeasured): NWE is low WDSET - 1
-  // = 5 HCLK (41.7 ns) and high for the last data-phase HCLK; the tb takes this shorter (conservative) strobe, data driven
-  // until NCS rises. Stock DSET 10 = 83.3 ns.
+  // Writes at the fastest timing the firmware can select (mcu/fw/src/console_cmd/dset.rs WRITE_DSET_MIN): extended mode A,
+  // address setup 5 HCLK (41.7 ns), data phase 6 HCLK, idle 1 HCLK. NWE is low for the data phase - 1 = 5 HCLK (41.7 ns),
+  // NE0 one HCLK longer (GD32F30x user manual Rev 2.9, figure 21-9). The firmware's normal data phase is 10 HCLK.
   task wr(input [7:0] a, input [15:0] d); begin
     addr = a; ncs = 0; wdata = d; drv = 1; #41.667 nwe = 0; #41.667 nwe = 1; #8.333 ncs = 1; drv = 0; #8.333;
   end endtask
 `include "chip_map.vh"           // R_<NAME> = interface v3 addresses + IMAGE_ID (chip/mk_map_vh.py from regmap_v3)
-  // Reads in extended mode A (SNTCFG0 = the stock setting): ASET 5 HCLK with NOE high, NOE low DSET 10 HCLK (83.3 ns), data
-  // sampled at the NOE rise; BUSLAT 2 HCLK (16.7 ns) before the next access.
+  // Reads of the firmware (mcu/fw/src/fpga_bus.rs SNTCFG0_READ), extended mode A: address setup 3 HCLK (25 ns) with NOE high,
+  // data phase 12 HCLK (100 ns) with NOE low, data taken at its end; bus latency 2 HCLK (16.7 ns) before the next access.
+  // The MCU holds NOE low 2 HCLK longer (figure 21-8); the bench ends the strobe with the data phase.
   task rd(input [7:0] a, output [15:0] q); begin
-    addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; noe = 1; ncs = 1; #16.667;
+    addr = a; ncs = 0; #25.0 noe = 0; #100.0 q = bus; noe = 1; ncs = 1; #16.667;
   end endtask
 `ifdef UT
   task rd_ut(input [7:0] a, output [15:0] q, output h); begin   // rd; h = the unit-test bank drives this read
-    addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; h = `UT_BANK.rd; noe = 1; ncs = 1; #16.667;
+    addr = a; ncs = 0; #25.0 noe = 0; #100.0 q = bus; h = `UT_BANK.rd; noe = 1; ncs = 1; #16.667;
   end endtask
 `endif
 `ifndef NETLIST
