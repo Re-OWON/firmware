@@ -36,7 +36,7 @@ module tb;
   `define TB_END 20000000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
 `endif
   integer ok = 0, bad = 0;
-  wire lcd_pclk, adc_clk0, dac_clk, out38, out39, out46, lcd_18;
+  wire lcd_pclk, adc_clk0, dac_clk, out30, out38, out39, out46, lcd_18;
   // The two analog-to-digital converters: one 8-bit code per channel, wired to the pads as on the board (table 'ADC input
   // stage' of the board notes): bits 0..7 of CH1 = adc_d8 .. adc_d15, bits 0..7 of CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1.
   reg [7:0] adc_ch1 = 0, adc_ch2 = 0;
@@ -61,7 +61,7 @@ module tb;
     .exmc_d0(bus[0]), .exmc_d1(bus[1]), .exmc_d2(bus[2]), .exmc_d3(bus[3]), .exmc_d4(bus[4]), .exmc_d5(bus[5]), .exmc_d6(bus[6]),
     .exmc_d7(bus[7]), .exmc_d8(bus[8]), .exmc_d9(bus[9]), .exmc_d10(bus[10]), .exmc_d11(bus[11]), .exmc_d12(bus[12]),
     .exmc_d13(`B13), .exmc_d14(`B14), .exmc_d15(bus[15]),
-    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .dac_clk(dac_clk), .out38(out38), .out39(out39), .out46(out46), .lcd_18(lcd_18));
+    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .dac_clk(dac_clk), .out30(out30), .out38(out38), .out39(out39), .out46(out46), .lcd_18(lcd_18));
   // Internal signals of the chip. Every other expectation is at a pin or on the bus; these have no pin:
   //   PLL_*    the phase step interface of the capture / DAC PLL. The capture clock leaves the chip nowhere, so its
   //            position is the count of the steps the PLL takes; the PLL also needs a stable output select for 4 clocks
@@ -315,7 +315,8 @@ module tb;
 `endif
 `endif
   initial begin
-    #3000;                                           // PLL lock (model: 2 reference edges) + synchronisers
+    #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
+    #2999;                                           // PLL lock (model: 2 reference edges) + synchronisers
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
