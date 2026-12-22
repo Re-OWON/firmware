@@ -14,3 +14,7 @@ stats.py	(counted | ticks_full))	(counted | ticks_full | ~started))	main	(f) squ
 stats.py	 | silent_span):	):	main	(g) gone 2.0 Hz
 # edge levels without the block mid-point (thresholds stay around 0: a signal that an offset moves away from 0 gets no edges)
 stats.py	sum_q.eq(block_max + block_min)	sum_q.eq(0)	main	(h) step 100.0 Hz ch1
+# the window ends on another timebase bit than the bench counts (windows of 1 and 3 ticks)
+stats.py	window_end = tick & tick_in_span[0]	window_end = tick & tick_in_span[1]	main	ch1 P=1000
+# the hold span ends one tick early: never at a window end, so a vanished signal keeps its last reading
+stats.py	span_wrapped = tick_in_span == SPAN_TICKS - 1	span_wrapped = tick_in_span == SPAN_TICKS - 2	main	(g) gone 2.0 Hz

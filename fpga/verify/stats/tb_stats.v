@@ -36,8 +36,10 @@ module tb_stats;
   integer ok = 0, bad = 0, cyc = 0;
   // (e) alternating periods: from the first window end after `alt_req`, each window end swaps the CH1 / CH2 periods;
   // the waveform restarts low at the window end (first rise P/2 later: no edge near the window end)
-  // a window ends at every tick whose number (timebase bit 22 upward) is odd
-  reg alt_req = 0, alt_on = 0, alt_b = 0; integer wstart = 0, p0, p1;
+  // a window ends at every tick whose number is odd (the bench counts them itself: tb_odd)
+  // tb_odd = the bench's own count of ticks, not the timebase bit the block reads (so a wrong tick bit in the block shows):
+  // 1 at the first tick that the bench sees (timebase 0 at the first clock is not seen as a wrap here), then it toggles
+  reg alt_req = 0, alt_on = 0, alt_b = 0, tb_odd = 1; integer wstart = 0, p0, p1;
   // (f) slow signals: period slow_p clocks, CH1 +-50, CH2 +-30 a third of a period later
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
   reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;   // (g) both channels at their low level; (h) the steps
@@ -58,7 +60,8 @@ module tb_stats;
   always @(posedge clk) begin
     cyc <= cyc + 1; #1;
     if (tb_time[21:0] == 0) begin                            // a tick (the block's tick follows one clock later)
-      if (tb_time[22] && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end   // a window end
+      if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end   // a window end
+      tb_odd = ~tb_odd;
     end
     if (slow) begin
       ph0 = cyc % slow_p; ph1 = (cyc + slow_p / 3) % slow_p;
