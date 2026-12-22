@@ -19,6 +19,7 @@
 #   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and no strobe, not with a
 #                     strobe and NCS high); a strobe with NCS high on every address: no pop, command, stream word,
 #                     settings change or event
+#   <image> fifo read, valid drops during the read   the facade pops and the read is an underrun
 #   <image> read <name> while its source changes   a status field changes while NOE is low: the word is the one taken at
 #                     the start of the read
 #   event <name>     a one-clock event at each clock offset around the write that clears its bit
@@ -281,12 +282,16 @@ class Bench:
         sim.run()
 
     async def clocks(self, n, seen=None):
-        """n clocks; seen = the record of one access: commands, pops, stream words, settings values"""
+        """n clocks; seen = the record of one access: commands, pops, stream words, settings values, and the clocks of
+        record_start and of every settings change"""
         for _ in range(n):
             await self.ctx.tick()
             if seen is None:
                 continue
+            seen["t"] += 1
             now = self.ctx.get(self.outputs)
+            if now >> self.commands.index("record_start") & 1:
+                seen["start_at"].append(seen["t"])
             if now & self.pulse_mask:
                 seen["commands"] += [f for i, f in enumerate(self.commands) if now >> i & 1]
                 seen["pops"] += [f for i, f in enumerate(FIFOS) if now >> self.pop_at + i & 1]
@@ -297,13 +302,15 @@ class Bench:
             settings = self.ctx.get(self.settings)
             if settings != seen["settings"][-1]:
                 seen["settings"].append(settings)
+                seen["settings_at"].append(seen["t"])
 
     @property
     def pulse_mask(self):
         return (1 << self.stream_valid_at + 1) - 1
 
     def record(self):
-        return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)]}
+        return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)], "t": 0,
+                "start_at": [], "settings_at": []}
 
     async def bus_write(self, addr, data):
         x, ctx, seen = self.dut.exmc, self.ctx, self.record()
@@ -351,6 +358,9 @@ class Bench:
         chk(sorted(seen["commands"]), sorted(commands), what, "command clocks")
         chk(seen["stream"], stream, what, "write stream")
         chk(seen["pops"], [], what, "FIFO pops")
+        # the pending values, the run / stop value and record_start reach the blocks in one clock
+        if "record_start" in commands:
+            chk(sorted(set(seen["settings_at"]) - set(seen["start_at"])), [], what, "settings change outside the record_start clock")
         self.settings_diff(seen["settings"][-1], what)
         # no field passes through a third value: a group, and the pending values of a record start, change in one clock
         for lsb, width in self.fields.values():
@@ -474,6 +484,28 @@ class Bench:
         chk((seen["commands"], seen["pops"], seen["stream"], len(seen["settings"])), ([], [], [], 1), what,
             "a strobe with NCS high changed something")
         await self.read(V.ADDR["events"], what + " event word")
+
+    async def valid_drop(self):
+        """the valid of a FIFO drops inside a read (valid at the start of the read, gone before its end, e.g. a FIFO
+        reset): the facade pops (its decision is taken at the start; the source removes nothing without valid) and the
+        read counts as an underrun"""
+        x, ctx, port, what = self.dut.exmc, self.ctx, self.dut.fifo_ch1, "%s fifo read, valid drops during the read" % self.tag
+        await self.drive_inputs(False, 1)
+        await self.bus_write(V.ADDR["events"], 0xFFFF)
+        self.model.events = 0
+        ctx.set(x.addr, V.ADDR["fifo_a"]); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
+        await self.clocks(14)
+        ctx.set(port.valid, 0)
+        seen = self.record()
+        await self.clocks(1, seen)
+        ctx.set(x.noe, 1); ctx.set(x.ncs, 1)
+        await self.clocks(4, seen)
+        chk(seen["pops"], ["fifo_a"], what, "the facade still pops")
+        self.model.set_event("fifo_underrun")
+        await self.read(V.ADDR["events"], what + " event word")
+        await self.bus_write(V.ADDR["events"], 0xFFFF)
+        self.model.events = 0
+        ctx.set(port.valid, 1)
 
     async def write_sweep(self):
         order = list(range(256))
@@ -606,7 +638,7 @@ def run():
         b = Bench(kind, rows)
         if kind == "product":
             field_checks(rows, b)
-        b.run(b.power_up, b.read_sweep, b.read_source_change, b.bus_idle, b.write_sweep, b.row_patterns, b.random_walk)
+        b.run(b.power_up, b.read_sweep, b.read_source_change, b.bus_idle, b.valid_drop, b.write_sweep, b.row_patterns, b.random_walk)
     b = Bench("product", rows)
     b.run(b.event_sweep)
     print("ROWS ok=%d bad=%d" % (res["ok"], res["bad"]))
