@@ -35,8 +35,8 @@ Needs Python 3 (used with 3.15) and iverilog; no other tool.
     vvp -n $O/tb.vvp            # last line: RESULT ok=<checks> bad=0
 
 The amaranth version matters: `emit.py` uses internal modules of it. `bash fpga/verify/stats/verify.sh` runs the same
-testbench, repeats it with injected faults and adds a quick synthesis. That last step needs `toolchain/nextpnr_eg4/probe.sh`
-and the yosys fork; without them the script ends with `FAIL-synth` even when every check passed.
+testbench, repeats it with injected faults and adds a quick synthesis. That last step needs the quick-synthesis script of the
+build tools and the yosys fork; without them the script ends with `FAIL-synth` even when every check passed.
 
 ## Modules
 
@@ -98,10 +98,8 @@ stepper, `testbank.py` the clocks it counts.
        bash fpga/verify/<block>/verify.sh
        bash fpga/verify/all.sh
 
-The simulations with all faults take long. The maintainers run them on a second machine through `toolchain/gf.sh`, which
-copies the tree there, sets `AMARANTH_PY` and runs the same scripts; its header describes the use, for example
-
-    toolchain/gf.sh run -j -n <job> -- bash fpga/verify/<block>/verify.sh
+The simulations with all faults take long. The maintainers run them on a second machine with a job script of the build tools, which
+copies the tree there, sets `AMARANTH_PY` and runs the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
 
 ## Bitstream
 
@@ -110,7 +108,7 @@ are **not published yet**.
 
 - the yosys fork (synthesis for the EG4) and the nextpnr fork (place and route),
 - `prjeagle`, the bitstream writer and reader, and the chip database that it and nextpnr need,
-- the scripts that connect them (`gf.sh` and the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
+- the scripts that connect them (the job script and the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
   `toolchain/`), including the program that packs a bitstream into an update file.
 
 Until then the published tree ends at the Verilog, which the testbenches check.
