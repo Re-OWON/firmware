@@ -18,6 +18,7 @@ LEVEL_TICKS = 8
 # ticks per hold span, a power of two, at least 2 and at least LEVEL_TICKS (537 ms, the period of the 1.86 Hz limit): the
 # read-back pair holds between two events; a whole span without any event sets it to 0 / 0 (signal gone)
 SPAN_TICKS = 16
+SPAN_BITS = SPAN_TICKS.bit_length() - 1           # the span's tick count is the timebase bits above the tick bits
 assert LEVEL_TICKS & (LEVEL_TICKS - 1) == 0 and SPAN_TICKS & (SPAN_TICKS - 1) == 0, "tick counts are powers of two"
 assert SPAN_TICKS >= LEVEL_TICKS and SPAN_TICKS >= 2, "the hold span covers a level block and a window (2 ticks)"
 MIN_P2P = 16                                  # below: no events (HYPOTHESIS)
@@ -32,19 +33,37 @@ class StatsStatus(data.Struct):
     ticks_ch2: TICKS_BITS
 
 
-class ChannelStats:
-    """extremes + Schmitt edges + reciprocal counter of one channel; `samples` = [(valid, signed 8-bit value)] in order"""
-    def __init__(self, m, c, samples, block_end, window_end, span_wrapped):
-        n = lambda s: f"ch{c + 1}_{s}"
+class Sample(data.Struct):
+    valid: 1
+    value: signed(8)
+
+
+class ChannelStats(wiring.Component):
+    """extremes + Schmitt edges + reciprocal counter of one channel; `samples` = the clock's samples in order (1 or 2)"""
+    def __init__(self, n_samples):
+        assert n_samples in (1, 2)
+        self.n_samples = n_samples
+        super().__init__({
+            "samples": In(data.ArrayLayout(Sample, n_samples)),
+            "block_end": In(1),                    # last clock of a level block (tick of the last window of the block)
+            "window_end": In(1),                   # last clock of a counter window
+            "span_wrapped": In(1),                 # the window end is also the end of a hold span
+            "events_rb": Out(EVENT_BITS),          # read-back pair of the last finished window
+            "ticks_rb": Out(TICKS_BITS),
+        })
+
+    def elaborate(self, platform):
+        m = Module()
+        block_end, window_end, span_wrapped = self.block_end, self.window_end, self.span_wrapped
+        samples = [(s.valid, s.value) for s in self.samples]
         # ---- extremes per level block ---------------------------------------------------------------------------------
-        run_max, run_min = Signal(signed(8), name=n("run_max"), init=-128), Signal(signed(8), name=n("run_min"), init=127)
-        run_seen = Signal(name=n("run_seen"))
+        run_max, run_min = Signal(signed(8), name="run_max", init=-128), Signal(signed(8), name="run_min", init=127)
+        run_seen = Signal()
         # the clock's samples reduced first and registered (no compare chain over samples + run value in one
         # clock); the block runs one clock later as a whole (its end delayed with it), so its extremes are unchanged
-        beat_max, beat_min = Signal(signed(8), name=n("beat_max"), init=-128), Signal(signed(8), name=n("beat_min"), init=127)
-        beat_seen, block_end_q = Signal(name=n("beat_seen")), Signal(name=n("block_end_q"))
+        beat_max, beat_min = Signal(signed(8), name="beat_max", init=-128), Signal(signed(8), name="beat_min", init=127)
+        beat_seen, block_end_q = Signal(name="beat_seen"), Signal(name="block_end_q")
         # one or two samples; the pair compare runs beside the validity muxes (no compare -> mux -> compare chain)
-        assert len(samples) in (1, 2)
         (o0, x0), (o1, x1) = samples[0], samples[-1]
         if len(samples) == 1:
             bmx, bmn, bseen = Mux(o0, x0, -128), Mux(o0, x0, 127), o0
@@ -66,7 +85,7 @@ class ChannelStats:
         mn = Mux(beat_below, beat_min, run_min)
         seen = run_seen | beat_seen
         # block pair = the finished block's extremes, held until the next block ends (no read row)
-        block_max, block_min = Signal(signed(8), name=n("block_max")), Signal(signed(8), name=n("block_min"))
+        block_max, block_min = Signal(signed(8), name="block_max"), Signal(signed(8), name="block_min")
         with m.If(block_end_q):
             m.d.sync += [run_max.eq(-128), run_min.eq(127), run_seen.eq(0),
                          block_max.eq(Mux(seen, mx, 0)), block_min.eq(Mux(seen, mn, 0))]
@@ -75,45 +94,45 @@ class ChannelStats:
 
         # ---- edge level from the finished block: p2p and max + min registered one clock after the block pair, the levels
         # one clock later (p2p -> mid -> level as LUT ripple in one clock took 8.8 ns); the pair holds, so they hold too
-        p2p = Signal(9, name=n("p2p"))                  # max - min (>= 0 once max >= min)
-        sum_q = Signal(signed(9), name=n("max_plus_min"))
-        ordered = Signal(name=n("max_above_min"))
+        # the block pair always has max >= min (an unseen block holds 0 / 0, a seen one folds every sample into both), so
+        # max - min is 0..255 and p2p >= MIN_P2P alone says that the block has a real swing
+        p2p = Signal(8)
+        sum_q = Signal(signed(9), name="max_plus_min")
         m.d.sync += [p2p.eq(block_max - block_min),
-                     sum_q.eq(block_max + block_min),
-                     ordered.eq(block_min < block_max)]
-        thr_hi, thr_lo = Signal(signed(9), name=n("thr_hi")), Signal(signed(9), name=n("thr_lo"))
-        edges_ok = Signal(name=n("edges_ok"))
+                     sum_q.eq(block_max + block_min)]
+        thr_hi, thr_lo = Signal(signed(9), name="thr_hi"), Signal(signed(9), name="thr_lo")
+        edges_ok = Signal()
         mid = sum_q >> 1
-        hyst = p2p[3:9]
+        hyst = p2p[3:8]
         m.d.sync += [thr_hi.eq(mid + hyst),
                      thr_lo.eq(mid - hyst),
-                     edges_ok.eq((p2p >= MIN_P2P) & ordered)]
+                     edges_ok.eq(p2p >= MIN_P2P)]
 
         # ---- Schmitt edges through the clock's samples ------------------------------------------------------------------
         # per-sample threshold flags registered first (9-bit x > thr compares inside the Schmitt chain took 10.0 ns): the
         # chain runs on 1-bit flags one clock later (thresholds hold for a level block)
         flags = []
         for k, (ok, x) in enumerate(samples):
-            v, above, below = Signal(name=n(f"edge_v{k}")), Signal(name=n(f"above{k}")), Signal(name=n(f"below{k}"))
+            v, above, below = Signal(name=f"edge_v{k}"), Signal(name=f"above{k}"), Signal(name=f"below{k}")
             m.d.sync += [v.eq(edges_ok & ok), above.eq(x > thr_hi), below.eq(x < thr_lo)]
             flags.append((v, above, below))
-        sch = Signal(name=n("sch"))
+        sch = Signal()
         s = sch
         rises = []
         for k, (v, above, below) in enumerate(flags):
-            r = Signal(name=n(f"rise{k}"))
+            r = Signal(name=f"rise{k}")
             m.d.comb += r.eq(v & ~s & above)
             rises.append(r)
             s = Mux(v, Mux(s, ~below, above), s)
         # without valid levels the state waits high: the first event after they load needs a fall first, so it is a real
         # rising edge (from a low state a signal that is high at the load gave an event in the middle of its period)
         m.d.sync += sch.eq(s | ~edges_ok)
-        # edge count registered (no compare/Schmitt chain in front of the event carry); the counter below runs two
-        # clocks later as a whole (flags + count; window_end delayed with it), so its counts are unchanged
-        n_ev = Signal(2, name=n("n_events"))
-        window_end_d, window_end_q = Signal(name=n("window_end_d")), Signal(name=n("window_end_q"))
-        m.d.sync += [n_ev.eq(sum(rises)), window_end_d.eq(window_end), window_end_q.eq(window_end_d)]
-        event = n_ev != 0
+        # edge flag registered (no compare/Schmitt chain in front of the event carry); the counter below runs two
+        # clocks later as a whole (flags + event; window_end delayed with it), so its counts are unchanged. At most one
+        # rise per clock: a rise in the first sample leaves the Schmitt state high for the second one, which then cannot rise
+        event = Signal()
+        window_end_d, window_end_q = Signal(name="window_end_d"), Signal(name="window_end_q")
+        m.d.sync += [event.eq(Cat(rises).any()), window_end_d.eq(window_end), window_end_q.eq(window_end_d)]
 
         # ---- reciprocal counter: clocks from the window's first event to its last one, events after the first ---------
         # (own design choice). Window = 2 ticks (2^23 clocks); no events after the first one -> the window extends until
@@ -121,20 +140,18 @@ class ChannelStats:
         # keeps the read-back; only a whole hold span without one clears it and restarts the counter.
         # The span ends on a window end; span_wrapped is stable around window_end_q (2 clocks after the tick).
         span_end_q = window_end_q & span_wrapped
-        event_in_span = Signal(name=n("event_in_span"))
+        event_in_span = Signal()
         with m.If(span_end_q | event):
             m.d.sync += event_in_span.eq(event)
-        started = Signal(name=n("started"))
-        events = Signal(EVENT_BITS, name=n("events"))
+        started = Signal()
+        events = Signal(EVENT_BITS)
         # events != 0 as a flag (the 26-bit OR into the window-end SR/CE of ticks / last_ticks / read-back took
-        # 4-5 LUT levels): set with the first counted event, cleared with events; no wrap (<= 3 events per clock over
+        # 4-5 LUT levels): set with the first counted event, cleared with events; no wrap (<= 1 event per clock over
         # <= 2 windows of 2^23 clocks < 2^26), so counted == (events != 0)
-        counted = Signal(name=n("counted"))
-        ticks = Signal(TICKS_BITS, name=n("ticks"))
-        last_ticks = Signal(TICKS_BITS, name=n("last_ticks"))
-        self.events_rb = Signal(EVENT_BITS, name=n("events_rb"))
-        self.ticks_rb = Signal(TICKS_BITS, name=n("ticks_rb"))
-        ticks_next = Signal(TICKS_BITS, name=n("ticks_next"))
+        counted = Signal()
+        ticks = Signal(TICKS_BITS)
+        last_ticks = Signal(TICKS_BITS)
+        ticks_next = Signal(TICKS_BITS)
         m.d.comb += ticks_next.eq(ticks + 1)
         ticks_full = ticks[TICKS_BITS - 1]
         silent_span = span_end_q & ~event_in_span      # nothing is counted then: the latch below copies 0 / 0
@@ -147,16 +164,17 @@ class ChannelStats:
             # an event after the stop (ticks_full) is not counted: the pair keeps what was counted before it, and a
             # signal below the stop frequency reads 0 / 0 (no event after the first one) instead of a wrong value
             with m.If(event & ~ticks_full):
-                m.d.sync += [events.eq(events + n_ev), counted.eq(1), last_ticks.eq(ticks_next)]
+                m.d.sync += [events.eq(events + 1), counted.eq(1), last_ticks.eq(ticks_next)]
         with m.Elif(event):
             m.d.sync += started.eq(1)
+        return m
 
 
 class Stats(wiring.Component):
     def __init__(self):
         super().__init__({
             "raw": In(RawStream),
-            "timebase": In(TICK_BITS),             # shared timebase: free-running count since power-up (Top.timebase, counted in top.py)
+            "timebase": In(TICK_BITS + SPAN_BITS),  # shared timebase: free-running count since power-up (Top.timebase, counted in top.py)
             "cmd": In(Commands),                   # cmd_stats_snap: latch the read rows (docs/46 0xF0)
             "status": Out(StatsStatus),
         })
@@ -164,20 +182,23 @@ class Stats(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         b = self.raw.beat
-        count = self.timebase                      # free-running (shared timebase, was an own counter)
-        tick = Signal(name="tick")
-        m.d.sync += tick.eq(count == 0)
-        # one tick counter for both channels: window, level block and hold span are its low bits, so their ends coincide
-        span_tick = Signal(range(SPAN_TICKS), name="span_tick")
-        with m.If(tick):
-            m.d.sync += span_tick.eq(span_tick + 1)
-        window_end = tick & span_tick[0]                    # frequency window = 2 ticks
-        block_end = tick & ((span_tick & (LEVEL_TICKS - 1)) == LEVEL_TICKS - 1)
-        span_wrapped = span_tick == 0                       # true from the clock after the last tick of a span
+        tick_in_span = self.timebase[TICK_BITS:]   # the tick count of the hold span: the timebase bits above the tick bits
+        tick = Signal()
+        m.d.sync += tick.eq(self.timebase[:TICK_BITS] == 0)
+        # tick_in_span is the number of the tick that ends, valid in the clock of `tick` (and to the end of its period).
+        # One counter for both channels: window, level block and hold span are its low bits, so their ends coincide
+        window_end = tick & tick_in_span[0]                    # frequency window = 2 ticks
+        block_end = tick & ((tick_in_span & (LEVEL_TICKS - 1)) == LEVEL_TICKS - 1)
+        span_wrapped = tick_in_span == SPAN_TICKS - 1          # sampled at window_end_q, 2 clocks after the tick
 
         l0, l1 = b.lane[0].as_signed(), b.lane[1].as_signed()
-        ch1 = ChannelStats(m, 0, [(Const(1), l0), (b.single, l1)], block_end, window_end, span_wrapped)
-        ch2 = ChannelStats(m, 1, [(~b.single, l1)], block_end, window_end, span_wrapped)
+        m.submodules.ch1 = ch1 = ChannelStats(2)
+        m.submodules.ch2 = ch2 = ChannelStats(1)
+        m.d.comb += [ch1.samples[0].valid.eq(1), ch1.samples[0].value.eq(l0),
+                     ch1.samples[1].valid.eq(b.single), ch1.samples[1].value.eq(l1),
+                     ch2.samples[0].valid.eq(~b.single), ch2.samples[0].value.eq(l1)]
+        for ch in (ch1, ch2):
+            m.d.comb += [ch.block_end.eq(block_end), ch.window_end.eq(window_end), ch.span_wrapped.eq(span_wrapped)]
 
         # ---- snapshot (docs/46 0xF0 cmd_stats_snap): the strobe registered once (snap_q, no bus decode in front of the
         # row enables), then every row of both channels copied in that one clock. The sources are registers that load in

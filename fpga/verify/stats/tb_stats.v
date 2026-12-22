@@ -28,16 +28,16 @@ module tb_stats;
   reg clk = 0, single = 0; reg [7:0] l0 = 0, l1 = 0;
   reg [`CMD_W-1:0] cmd = 0;
   wire [`STATUS_W-1:0] status;
-  reg [21:0] tb_time = 0;  // shared timebase (fpga/hds307s/top.py "timebase"): free-running since power-up
-  reg [21:0] tb_step = 1;  // (f): 1024 = the scaled tick
+  reg [25:0] tb_time = 0;  // shared timebase (fpga/hds307s/top.py "timebase"): free-running since power-up
+  reg [25:0] tb_step = 1;  // (f): 1024 = the scaled tick
   always @(posedge clk) tb_time <= tb_time + tb_step;
   stats dut(.clk(clk), .rst(1'b0), .raw__beat({single, l1, l0, 17'd0}), .cmd(cmd), .timebase(tb_time), .status(status));
   always #4 clk = ~clk;
   integer ok = 0, bad = 0, cyc = 0;
   // (e) alternating periods: from the first window end after `alt_req`, each window end swaps the CH1 / CH2 periods;
   // the waveform restarts low at the window end (first rise P/2 later: no edge near the window end)
-  // tb_odd = the block's odd_tick after its power-up tick (timebase 0 at the first clock, not seen as a wrap here)
-  reg alt_req = 0, alt_on = 0, alt_b = 0, tb_odd = 1; integer wstart = 0, p0, p1;
+  // a window ends at every tick whose number (timebase bit 22 upward) is odd
+  reg alt_req = 0, alt_on = 0, alt_b = 0; integer wstart = 0, p0, p1;
   // (f) slow signals: period slow_p clocks, CH1 +-50, CH2 +-30 a third of a period later
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
   reg flat = 0; integer amp0 = 50, amp1 = 30, off0 = 0, off1 = 0;   // (g) both channels at their low level; (h) the steps
@@ -57,9 +57,8 @@ module tb_stats;
   endtask
   always @(posedge clk) begin
     cyc <= cyc + 1; #1;
-    if (tb_time == 0) begin                                  // a tick (the block's tick follows one clock later)
-      if (tb_odd && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end   // a window end
-      tb_odd = ~tb_odd;
+    if (tb_time[21:0] == 0) begin                            // a tick (the block's tick follows one clock later)
+      if (tb_time[22] && (alt_req || alt_on)) begin alt_on = 1; alt_b = ~alt_b; wstart = cyc; end   // a window end
     end
     if (slow) begin
       ph0 = cyc % slow_p; ph1 = (cyc + slow_p / 3) % slow_p;
@@ -204,7 +203,7 @@ module tb_stats;
     else begin bad = bad + 1; $display("BAD (e) sets seen A %0d B %0d (both expected)", n_a, n_b); end
     $display("INFO (e) set A %0d, set B %0d", n_a, n_b);
     // (f) from a tick on (the stepped timebase keeps hitting 0)
-    while (tb_time !== 0) @(posedge clk) #2;
+    while (tb_time[21:0] !== 0) @(posedge clk) #2;
     alt_req = 0; alt_on = 0; tb_step = 1024;
     slow_row(20, 0); gone_row(20); slow_row(30, 0); slow_row(50, 0); gone_row(50); slow_row(100, 0);
     slow_row(120, 0); gone_row(120); slow_row(200, 0); slow_row(50, 1);
