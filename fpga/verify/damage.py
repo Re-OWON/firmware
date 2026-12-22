@@ -8,7 +8,8 @@ file      a name ending in .py: a source file in fpga/hds307s/ (the design is em
           any other name: a generated file of the variant (Verilog or an include file), changed after the emit
 old, new  exact text; \\n, \\t and \\\\ stand for newline, TAB and backslash. In a .py file `old` must occur exactly once.
           In a generated file every occurrence is replaced (at least one); there `old` may also be a regular expression,
-          written re:<pattern> (Python syntax, ^ and $ match at line ends, `new` may use \\g<1>)
+          written re:<pattern> (Python syntax, ^ and $ match at line ends, `new` may use \\g<1>); @NAME@ in the pattern
+          is the value of `define NAME in the variant's fields.vh
 variant   the build and testbench configuration to run (named in the block's verify.sh)
 expected  the text after "BAD " in the testbench line that must appear: the start of the line, ending at a word end
 
@@ -18,6 +19,7 @@ Lines starting with # are comments; the comment line directly above a damage is 
     python3 -I damage.py apply TSV N FILE         apply damage N to FILE in place; exit 1 = not applicable
     python3 -I damage.py caught LOG EXPECTED      exit 0 = LOG holds the line "BAD <expected>" and no TIMEOUT line
 """
+import os
 import re
 import sys
 
@@ -83,6 +85,9 @@ def main(argv):
             print(number, file, variant, expected, label, sep="\t")
     elif argv[:1] == ["apply"] and len(argv) == 4:
         file, old, new = rows(argv[1])[int(argv[2]) - 1][:3]
+        if old.startswith("re:") and re.search(r"@\w+@", old):
+            fields = open(os.path.join(os.path.dirname(argv[3]), "fields.vh"), encoding="utf-8").read()
+            old = re.sub(r"@(\w+)@", lambda m: re.search(rf"^`define {m[1]} (\d+)$", fields, re.M)[1], old)
         changed, why = damaged(open(argv[3], encoding="utf-8").read(), file, old, new)
         if why:
             sys.exit(why)

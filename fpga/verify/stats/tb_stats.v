@@ -156,5 +156,5 @@ module tb_stats;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
-  initial begin #2000000000; $display("BAD timeout"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #2000000000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 endmodule
