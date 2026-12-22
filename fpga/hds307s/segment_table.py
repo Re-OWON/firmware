@@ -22,7 +22,7 @@ class SegmentTable(wiring.Component):
         extent_wr = write_port(extents, "extent_wr")
         extent_rd = read_port(extents, "extent_rd", domain="comb")
         m.d.comb += [
-            extent_wr.en.eq(self.access.we), extent_wr.addr.eq(self.ring), extent_wr.data.eq(self.progress.extent),
+            extent_wr.en.eq(self.finish), extent_wr.addr.eq(self.ring), extent_wr.data.eq(self.progress.extent),
             extent_rd.addr.eq(self.access.rd_ring), self.access.rd_extent.eq(extent_rd.data),
         ]
 
