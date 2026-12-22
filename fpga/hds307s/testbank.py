@@ -24,8 +24,8 @@
 #               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
 #   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
 # Pull probe rows (caps pull_probe):
-#   0xD0..0xD4  levels: bit i of word w = ball PROBE_BALLS[16 w + i] (probe.py), 2-FF synchronised in `ps`
-#   0xD5..0xD9  sticky 'changed' bits (word layout as 0xD0..0xD4), set from `armed` on
+#   0xE0..0xE4  levels: bit i of word w = ball PROBE_BALLS[16 w + i] (probe.py), 2-FF synchronised in `ps`
+#   0xE5..0xE9  sticky 'changed' bits (word layout as 0xE0..0xE4), set from `armed` on
 # TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock phase; arms A0..A6 =
 # the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never stepped), captures in `ut_core` =
 # clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xE0 / cmd_cap_phase 0xE1); diff_k = cap_k ^ cap_ref
@@ -57,7 +57,7 @@ TDC_DSP_LUT_N = 4                       # A5 kept LUT stages before the MULT18 (
 TDC_DUTS = ("half", "lut", "carry", "fan", "bram", "dsp")
 TDC_OCV_N = 64                          # A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct (H-s7-clk-ocv)
 TDC_OCV_DWELL = 11                      # A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query:
-                                        # the host 0xB1, 3x hold, 0xB1 (~185 ms) needs an equal index); one shared counter
+                                        # the host 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal index); one shared counter
 
 
 def init_word(a):
@@ -219,7 +219,7 @@ class UnitTestBank(Elaboratable):
                     m.d.ut_core += ones_k.eq(ones_k + diff)
                 with m.If(take):
                     m.d.ut_core += hold.eq(ones_k)
-                entries[hold.name] = hold                                   # 0xB2..0xB7 ut_tdc_hold_<name>
+                entries[hold.name] = hold                                   # 0xD9..0xDE ut_tdc_hold_<name>
             seq = Signal(4, name="ut_tdc_seq")
             with m.If(take):
                 m.d.ut_core += seq.eq(seq + 1)
@@ -254,7 +254,7 @@ class UnitTestBank(Elaboratable):
                     m.d.ut_core += idx.eq(idx + 1)
             with m.Else():
                 m.d.ut_core += ocv_ones.eq(ocv_ones + sel)
-            entries[ocv_hold.name] = ocv_hold                               # 0xB8
+            entries[ocv_hold.name] = ocv_hold                               # 0xDF
             m.d.comb += entry("ut_tdc_status").eq(Cat(seq, armed, idx_hold))
 
         if page1:                       # page 1 rows 0x9A..0x9F
