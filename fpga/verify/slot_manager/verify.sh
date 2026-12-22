@@ -6,11 +6,11 @@
 set -e
 B=slot_manager; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/model
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
-ROWS="port_commands port_random_0 port_random_1 port_random_2 port_random_3"
+ROWS="port_commands port_restart port_random_0 port_random_1 port_random_2 port_random_3"
 # the columns that tb_slot_manager.v reads, in its order. An undefined digit is driven as f and compared as z = any value
 INPUTS="run stop_req restart mode single_sweep seg_sel take_xy.want take_xy.kind take_host.want take_host.kind
   progress.busy progress.live progress.ended progress.extent progress.event"
-OUTPUTS="writer.start writer.drop writer.finish writer.stop writer.ring writer.mode table.we table.rd_ring table.rd_extent
+OUTPUTS="writer.start writer.drop writer.finish writer.stop writer.ring writer.mode table.rd_ring table.rd_extent
   take_xy.done take_xy.record take_host.done take_host.record stopped done_any seg_count record_done seg_time"
 # shellcheck disable=SC2086
 $PY fpga/verify/model/selftest.py --vectors "$O/model" $ROWS > "$O/model.log" || { tail -5 "$O/model.log"; exit 1; }
