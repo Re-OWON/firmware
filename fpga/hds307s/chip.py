@@ -1,7 +1,7 @@
 # Chip top hds307s_fpga (docs/43): what place and route builds into the bitstream. One top-level port per chip pin
 # (pins.py), named as the pin. Four parts side by side:
 #   u_clocks    PLLs, global clock buffers, capture phase stepper (clocks.py, clock_table.py)
-#   u_pads      pad registers, pin order, external bus pads, sleep and reload latches (pads.py, multiboot.py)
+#   u_pads      pad registers, pin order, external bus pads, sleep bits and reload trigger (pads.py, multiboot.py)
 #   u_core      the oscilloscope itself (top.py), the same in every image
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
 # Chip(spec): the image (top.ImageSpec, built by emit.py). The unit image also gets the pull-probe input pins (probe.py).
@@ -42,6 +42,7 @@ class Chip(Elaboratable):
         self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
         self.tied = ()
         m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
+        m.d.comb += [pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.lock_lost)]
         m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
 
         if regmap_v3.has_row(REG_UT_FIRST, self.spec.caps):

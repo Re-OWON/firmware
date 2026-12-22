@@ -26,3 +26,6 @@ gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & coun
 
 # trigger toggle counts as a settings change: no manual burst
 gen.py	change_mask={index_of["word2"]: 0xFFFF & ~(1 << toggle_bit)}	change_mask={index_of["word2"]: 0xFFFF}	quick	manual: toggle 0->1 = one burst of 3 cycles
+
+# the output is connected until the core clock runs
+iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1)	quick	gen_off pin before the first clock

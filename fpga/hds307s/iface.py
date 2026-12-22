@@ -13,8 +13,8 @@ from . import regmap_v3
 
 # Block settings / status records and the commands come from the one register table (regmap_v3, interface v3, docs/46).
 
-# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz, fe 10 MHz
-DOMAINS = ("core", "dac", "lcd", "fe")
+# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz
+DOMAINS = ("core", "dac", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 
 # XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1])
@@ -279,7 +279,9 @@ XyPlane = wiring.Signature({        # XY block (xy.py, core) -> compose's XY pla
     "xy_addr": Out(16),
     "xy_bit": Out(1),
 })
-GenPins = wiring.Signature({"band_pwm": Out(2), "gen_off": Out(1)})   # generator (docs/42): out28/29, out30
+# generator (docs/42): out28/29, out30. gen_off = 1 disconnects the output; it powers up 1 because the core clock, and with
+# it the first settings, comes only after the PLL lock
+GenPins = wiring.Signature({"band_pwm": Out(2), "gen_off": Out(1, init=1)})
 AdcIn = wiring.Signature({"a": Out(8), "b": Out(8)})                  # pins -> front end
 Exmc = wiring.Signature({                                             # pins -> facade
     "ncs": Out(1), "nwe": Out(1), "noe": Out(1), "addr": Out(8), "d_in": Out(16),

@@ -13,7 +13,7 @@
 #               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
 #   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide; read twice)
 #   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; H-s7-top-ps: one psdone per psstep)
-#   0x9C..0x9F  BRAM probe in `fe` after power-up: 512 x 16 block RAM with an INIT pattern read back at every address,
+#   0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern read back at every address,
 #               then a write and a read of the same address in the same clock (read-during-write) and a read after it:
 #               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E = read-during-write data
 #               (old word INIT_WORD(RDW_ADDR) or RDW_DATA); 0x9F = the read after the write (RDW_DATA if the write took)
@@ -65,9 +65,9 @@ def init_word(a):
     return (a & 0x1FF) | ((~a & 0x7F) << 9)
 
 
-# rows 0x91..0x98: the domain that counts each global clock, in clock_table.GCLKS order
-UT_CLOCKS = ("fe", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
-LOCAL_DOMAINS = {"ps": "clk_125_pll0ref", "ut_adc125": "clk_adc125", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
+# rows 0x91..0x98: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
+UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
+LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ps": "clk_125_pll0ref", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
 
 class UnitTestBank(Elaboratable):
@@ -267,38 +267,38 @@ class UnitTestBank(Elaboratable):
                     m.d.ps += cnt.eq(cnt + 1)
                 m.d.ps += entry("ut_" + name).eq(cnt ^ (cnt >> 1))
 
-            # ---- BRAM probe (`fe`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
+            # ---- BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back
             m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
                                                attrs={"ram_style": "block"})
-            rp = read_port(mem, "ut_mem_read", domain="fe")
-            wp = write_port(mem, "ut_mem_write", domain="fe")
+            rp = read_port(mem, "ut_mem_read", domain="ut_10m")
+            wp = write_port(mem, "ut_mem_write", domain="ut_10m")
             a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
             a_q = Signal(9, name="ut_probe_addr_q")                         # address of the word in rp.data
             check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
             mism = Signal(16, name="ut_probe_mism")
             done = Signal(name="ut_probe_done")
             m.d.comb += rp.addr.eq(a), rp.en.eq(1)
-            m.d.fe += [a_q.eq(a), check.eq(0)]
+            m.d.ut_10m += [a_q.eq(a), check.eq(0)]
             with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
-                m.d.fe += mism.eq(mism + 1)
-            with m.FSM(domain="fe", name="ut_probe"):
+                m.d.ut_10m += mism.eq(mism + 1)
+            with m.FSM(domain="ut_10m", name="ut_probe"):
                 with m.State("INIT"):
-                    m.d.fe += check.eq(1)
+                    m.d.ut_10m += check.eq(1)
                     with m.If(a == PROBE_DEPTH - 1):
-                        m.d.fe += a.eq(RDW_ADDR)
+                        m.d.ut_10m += a.eq(RDW_ADDR)
                         m.next = "DRAIN"
                     with m.Else():
-                        m.d.fe += a.eq(a + 1)
+                        m.d.ut_10m += a.eq(a + 1)
                 with m.State("DRAIN"):                                      # last INIT word is compared in this clock
                     m.next = "RDW"
                 with m.State("RDW"):                                        # write + read RDW_ADDR in the same clock
                     m.d.comb += [wp.addr.eq(RDW_ADDR), wp.data.eq(RDW_DATA), wp.en.eq(1)]
                     m.next = "RDW_Q"
                 with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
-                    m.d.fe += entry("ut_bram_rdw").eq(rp.data)
+                    m.d.ut_10m += entry("ut_bram_rdw").eq(rp.data)
                     m.next = "AFTER"
                 with m.State("AFTER"):                                      # rp.data = the read issued in RDW_Q
-                    m.d.fe += [entry("ut_bram_after").eq(rp.data), done.eq(1)]
+                    m.d.ut_10m += [entry("ut_bram_after").eq(rp.data), done.eq(1)]
                     m.next = "IDLE"
                 with m.State("IDLE"):
                     pass

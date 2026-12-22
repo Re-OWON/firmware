@@ -141,7 +141,7 @@ def selftest(db=DB):
     for probe in (False, True):
         dec = synth_decoded(probe, db)
         cases = [("clean", None, True), ("DRIVE altered", "out0:DRIVE=8", False), ("MODE altered", "out2:MODE=BI", False),
-                 ("PULLMODE altered", "exmc_ne0:PULLMODE=NONE", False), ("SRMODE altered", "lcd_0:SRMODE=-", False)]
+                 ("PULLMODE altered", "exmc_ne0:PULLMODE=NONE", False), ("SRMODE altered", "adc_d0:SRMODE=-", False)]
         for name, dmg, want in cases:
             r = check(dec, probe, dmg, db)
             print("selftest probe=%d %s: %s (want %s)" % (probe, name, r, want))

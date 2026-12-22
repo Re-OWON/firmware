@@ -154,6 +154,7 @@ module tb_gen;
   initial begin #40_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
+    #1; check("gen_off pin before the first clock", gen_off, 1);
     repeat (20) @(posedge clk);
     // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
     `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;

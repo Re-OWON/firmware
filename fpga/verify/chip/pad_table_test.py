@@ -82,8 +82,8 @@ def check_pins_elec(table):
                 bad.append("pads.json %s %s != table" % (ball, row["net"]))
         ns = sum(1 for r in pads.values() if r["SRMODE"] == "ASYNC")
         print("D4 pads.json: %d balls, SRMODE ASYNC %d" % (len(pads), ns))
-        if ns != 69:
-            bad.append("pads.json SRMODE ASYNC %d != 69" % ns)
+        if ns != 33:   # the converter pads and the ADC inputs
+            bad.append("pads.json SRMODE ASYNC %d != 33" % ns)
 
 
 def main():

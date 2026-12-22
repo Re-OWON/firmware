@@ -39,12 +39,12 @@ import sys
 from typing import NamedTuple
 
 IMAGE_ID_V3 = 0x53C3            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-RELOAD_KEY = 0xD007             # 0xBE write that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
+RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
                                 # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
-RELOAD_KEY_B = 0xD00B           # 0xBE write that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads;
+RELOAD_KEY_B = 0xD00B           # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads;
                                 # row RELOAD-B-FPGA); the MCU reads it as regs::RELOAD_KEY_B
-# reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). The key starts the rebootn low pulse, the next 0xBE write
-# (0) ends it; DYNAMIC address source: the FPGA loads from SPI1 offset {address, 16'h0000} (docs/18 Summary): slot A =
+# reload slots: name -> (0xBE key, EG_LOGIC_MBOOT address). A key selects its slot; the key of the selected slot
+# starts the rebootn low pulse, the next 0xBE write (0) ends it, so key, key, 0 reloads from either slot; DYNAMIC address source: the FPGA loads from SPI1 offset {address, 16'h0000} (docs/18 Summary): slot A =
 # offset 0 (the power-on image), slot B = 0x100000. multiboot.py MultibootTrigger builds the trigger from this table,
 # gen_regs.py the MCU's slot B constants (regs::RELOAD_KEY_B, regs::RELOAD_SLOT_B).
 RELOAD_SLOTS = {"A": (RELOAD_KEY, 0x00), "B": (RELOAD_KEY_B, 0x10)}
@@ -80,7 +80,7 @@ MAP_REV = 12                    # 2: 0x5A take_len (roll review D3); 3: 0x1A = 0
 # PLL0 phase-step counts, BRAM probe); the core timebase behind its `core` row is counted in top.py (every image).
 CAPS = {"span3": 0, "sleep": 1, "xy": 4, "trig_types": 5, "gen_mod": 6, "segments": 7,
         "unit_bank": 8, "pull_probe": 9, "shotbuf": 11, "page1": 12, "hires": 13, "trig_serial": 14,
-        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the 0xB9 pad-latched sleep row (multiboot.py SleepLatch), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
+        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the 0xB9 pad-latched sleep row (multiboot.py SleepBits), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
 # caps names per image (docs/46 §3; regmap_v3.image_caps): product = the default build, unit = product + the unit test
 # bank (HDS_REDUCED=1); the test flag (HDS_TEST_FLAG=1) adds TEST_FLAG_CAPS to either (the debug rows + [15] test)
 IMAGE_CAPS = {"product": ("span3", "sleep", "xy", "trig_types", "gen_mod", "segments", "hires", "shotbuf", "trig_serial", "acq_lp", "trig_serial2")}
@@ -94,7 +94,7 @@ WINDOWS = {"facade": (0x00, 0x0F), "recorder": (0x10, 0x1F), "frontend": (0x20, 
            "fectl": (0x40, 0x4F), "readout": (0x50, 0x5F), "xy": (0x60, 0x67), "compose": (0x68, 0x7F),
            "gen": (0x80, 0x8F), "debug": (0x90, 0xAC), "unit_tdc": (0xB0, 0xBD), "unit_probe": (0xD0, 0xDF),
            "board": (0xE0, 0xEE), "stats": (0xEF, 0xFF)}
-FIXED = {0x49: "facade", 0xAD: "fectl", 0xAE: "trigger", 0xAF: "trigger", 0xBE: "facade", 0xCE: "trigger", 0x90: "trigger"} | {a: "trigger" for a in range(0xDA, 0xE0)} | {a: "compose" for a in range(0xC0, 0xCE)}   # base rows outside windows
+FIXED = {0x49: "facade", 0x4A: "facade", 0xAD: "fectl", 0xAE: "trigger", 0xAF: "trigger", 0xBE: "facade", 0xCE: "trigger", 0x90: "trigger"} | {a: "trigger" for a in range(0xDA, 0xE0)} | {a: "compose" for a in range(0xC0, 0xCE)}   # base rows outside windows
 
 
 class Sink(NamedTuple):
@@ -222,15 +222,21 @@ ROWS = [
         doc=See("§3 events")),
     Row(0x49, "fpga_ready", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(1, None),
-        doc=("= 1; answered on the strobe path, no core clock needed (boot wait of bootloader and firmware)")),
+        doc=("bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit)")),
+    Row(0x4A, "pll_lock_lost", "R", 16,
+        base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(0, None),
+        doc=("bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; "
+             "also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks "
+             "does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0")),
     Row(0xAD, "backlight", "W", 16,
         base=True, tag="P1", sinks=(Sink("fectl", "backlight", 7),),
         doc=("backlight PWM duty")),
     Row(0xBE, "image_id", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(IMAGE_ID_V3, RELOAD_KEY),
-        doc=("reads 0x%04X; writing key 0x%04X and releasing reboots the FPGA into slot A, key 0x%04X -> slot B "
-             "(frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
-    # pad-latched W row (PAD_WRITES): held by clock-free eg4_latch cells in the pad layer, so a write of 0 wakes a
+        doc=("reads 0x%04X; writing key 0x%04X twice, then 0, reboots the FPGA into slot A, key 0x%04X -> slot B "
+             "(console `RELOAD B`): a key selects its slot, the key of the selected slot fires, any other value releases; "
+             "while the trigger runs, a key of the other slot only releases it (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
+    # W row of the pad layer (PAD_WRITES): flip-flops clocked by the write strobe (multiboot.py), so a write of 0 wakes a
     # sleeping image whatever clock is stopped; no facade term (an absent-row read: 0)
     Row(0xB9, "sleep", "W", 2,
         caps="sleep", tag="NI10-F1", sinks=(Sink("pads", ""),),
@@ -826,7 +832,7 @@ APPLY_EVENTS = {r.addr: (None if r.apply == "any" else r.apply)       # address:
                 for r in ROWS if r.apply in ("any", "rise", "fall")}
 FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W rows: [(field, lsb, width)]
 WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field and s.block != "pads"}   # row -> consumer block
-# W rows the pad layer (multiboot.py SleepLatch) latches itself (clock-free eg4_latch cells on the bus write, no facade term): {addr: name}
+# W rows the pad layer (multiboot.py SleepBits) holds itself (flip-flops clocked by the write strobe, no facade term): {addr: name}
 PAD_WRITES = {r.addr: r.name for r in ROWS if r.kind == "W" and Sink("pads", "") in r.sinks}
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
 APPLY_COMMAND = "record_start"                                      # the one command with no S row: the apply event of APPLY_EVENTS
@@ -848,7 +854,7 @@ EVENT_SOURCES = {"record_done": ("recorder", "record_done", "pulse"), "take_read
 # by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
 # (W11 scan 12-12: the stats extremes rows and status gen_complete, removed in map_rev 7); a marked item that gains a
 # reader fails the check (stale mark)
-HOST_ONLY = {}
+HOST_ONLY = {"pll_lock_lost": "read with the register read of the console"}
 NO_READER = {}
 
 

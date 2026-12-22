@@ -1,7 +1,7 @@
 # 46 - FPGA register map (interface v3)
 
 The register interface between the MCU firmware and the FPGA: every address the MCU writes or reads over the EXMC bus,
-its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C3, `map_rev` 11). Earlier
+its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C3, `map_rev` 12). Earlier
 map generations existed during development; they are described in
 [history/46-register-map-v1-v2.md](history/46-register-map-v1-v2.md) only.
 
@@ -13,7 +13,7 @@ map generations existed during development; they are described in
   caps words = `IMAGE_CAPS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
-  `fpga/hds307s/pads.py` (0x49 ready, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
+  `fpga/hds307s/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
   images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
 - **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `v3_damage.py` injected faults),
@@ -42,7 +42,8 @@ map generations existed during development; they are described in
   row value itself, so no record starts with half-old settings. A COMMIT group inside APPLY enters the pending copy only with its high word.
 - **Image check:** the firmware enables scope features only when 0xBE reads 0x53C3 (`mcu/fpgamap/src/image.rs`
   `scope_image`); later compatible revisions change `map_rev` (0x04) only. The firmware supports exactly one `map_rev`;
-  on any other value it uses the base ABI (§1) only.
+  on any other value it uses the base ABI (§1) only. A row that no firmware code reads does not change `map_rev`: row
+  0x4A `pll_lock_lost` was added to `map_rev` 12 that way, and an image without it reads 0 there.
 
 Kinds used in the tables: **W** settings word, **S** strobe (command), **R** read without side effect, **T** write-stream
 data (stored at its pointer, then pointer + 1), **P** stream pointer, **Q** read stream (FIFO pop), **E** events (read;
@@ -63,13 +64,14 @@ are therefore in the test and unit images only, never in the product image.
 | 0x04 | map_rev | R | 12 = this table (2: row 0x5A take_len added; 3: 0x1A = 0 in the sample domain = 65536 samples, packed SINGLE at a divider; 4: row 0x5B cmd_rewindow added; 5: row 0x5C take_short added, a stop request ends a deep record as far as written; 6: a record is deep only when it does not fit one slot, row 0x1A; 7: stats extremes rows 0xF0-0xF3 / 0xF8-0xFB and status [5] gen_complete removed, no reader; 8: segmented memory rows 0x1B / 0x1C / 0x53-0x56, caps [7] segments; 9: hi-res, row 0x23 [4:1] hires_log2, caps [13] hires; 10: serial pattern trigger, 0x3F type 6, rows 0xAE / 0xAF / 0xCE, caps [14] trig_serial; 11: third trace span lane, row 0x68 lane [10:9], caps [0] span3; the same image: the SINGLE read-out window start carries the trigger lane, no register, docs/35) |
 | 0x05 | caps | R | one bit per optional block / row group (§3) + [15] test flag; the image values are in the §3 table (computed from IMAGE_CAPS + TEST_FLAG_CAPS) |
 | 0x06 | build | R | first 4 hex digits of the git commit the image was built from |
-| 0x49 | fpga_ready | R | = 1; answered on the strobe path, no core clock needed (boot wait of bootloader and firmware) |
+| 0x49 | fpga_ready | R | bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit) |
+| 0x4A | pll_lock_lost | R | bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0 |
 | 0xAD | backlight | W | backlight PWM duty |
-| 0xBE | image_id | R | reads 0x53C3; writing key 0xD007 and releasing reboots the FPGA into slot A, key 0xD00B -> slot B (frozen golden, console `RELOAD B`) (multiboot, docs/43, docs/18) |
+| 0xBE | image_id | R | reads 0x53C3; writing key 0xD007 twice, then 0, reboots the FPGA into slot A, key 0xD00B -> slot B (console `RELOAD B`): a key selects its slot, the key of the selected slot fires, any other value releases; while the trigger runs, a key of the other slot only releases it (multiboot, docs/43, docs/18) |
 | 0xC0, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCB, 0xCC, 0xCD | palette_0, palette_1, palette_2, palette_3, palette_4, palette_5, palette_6, palette_7, palette_8, palette_9, palette_11, palette_12, palette_13 | W | overlay palette |
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 (caps [0] span3, map_rev 11) |
 <!-- regmap_v3 table base end -->
-0xB9 has no function in v3; the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49 and
+0xB9 is the sleep row (caps bit 1, pad-latched, written by the pad layer, not the facade); the screenshot read-back 0xA0-0xA5 is a debug row (§2, caps bit 11), not base ABI. 0x49, 0x4A and
 0xBE answer in every image, also without the unit test bank (Q-D6; chip tb product rows).
 
 ## 2. Windows
@@ -97,7 +99,7 @@ Free: 0xBF, 0xCF (0xAE / 0xAF / 0xCE taken by S4-8; 0x90, 0xA9-0xAC, 0xB9-0xBD, 
 
 ## 3. caps (0x05), status (0x0E), events (0x0F)
 
-**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, multiboot.py SleepLatch), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
+**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, multiboot.py SleepBits), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
 (S4-5: generator burst gate and keep phase, rows 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi;
 docs/42 §3), [7] segments (S4-6: rows 0x1B / 0x1C / 0x53-0x56), [8] unit test TDC rows 0xB0-0xB8, [9] pull probe rows
 0xD0-0xD9, [10] free, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
