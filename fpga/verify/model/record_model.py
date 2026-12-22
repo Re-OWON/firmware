@@ -77,6 +77,9 @@ class Rules:
     release_at_run_hold: bool = True    # ... and on run/hold
     release_before_grant: bool = True   # ... and a release also ends a request that is still waiting
     xy_asks_again: bool = True          # XY renews a waiting request at each frame toggle
+    xy_on_at_toggle: bool = True        # `xy_on` is copied at a frame toggle only, like the other XY rows
+    xy_draws_at_grant: bool = True      # XY clears and draws at the grant, also in the middle of a frame
+    xy_empty_plane: bool = True         # SINGLE, PEAK or a channel off: clear the plane, no dot, release
     seg_time_without_request: bool = True  # segment time by `sel` alone
     odd_zip: bool = True                # SINGLE zip groups may have an odd number of samples
     short_full_window: bool = True      # full-ring SINGLE window one sample shorter
@@ -98,6 +101,7 @@ class Settings:
     win_words: int = 1          # FIFO words
     zip_m1: int = 0             # ratio - 1
     xy_on: bool = False
+    ch_enable: int = 0b11       # channel enables, bit 0 = CH1; XY draws only with both on
 
 
 def capacity(n, fmt):
@@ -580,28 +584,52 @@ class HostReader:
 
 
 class XyReader:
-    """XY's side of the slot port (section 5): one record per frame, read from its oldest element"""
+    """XY's side of the slot port (section 5): one record per frame, read from its oldest element.
+    All XY rows (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only (section 11)."""
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
-        self.state = "REST"                     # REST, ASK, WAIT, READ
+        self.state = "REST"                     # REST, ASK, WAIT, HELD (only without xy_draws_at_grant), READ
+        self.on, self.roll, self.ch_enable = False, False, 0b11     # the copied rows
         self.info, self.at = None, 0
         self.dots = []                          # tags and values of the record being read
-        self.frames = []                        # finished records: (info, dots)
+        self.frames = []                        # finished records: (info, dots); an empty plane has no dots
+        self.clears = 0                         # plane clears: one per record taken
+
+    def _copy(self, s):
+        self.on, self.roll, self.ch_enable = s.xy_on, s.roll, s.ch_enable
+
+    def _clear(self):
+        self.clears += 1
+        self.state = "READ"
 
     def step(self, s, toggle):
-        if not s.xy_on:
+        if not self.rules.xy_on_at_toggle and not s.xy_on:      # damaged: a look at `xy_on` in every clock
             self.port.want, self.state = False, "REST"
         elif self.state == "REST" and toggle:
-            self.state = "ASK"
+            self._copy(s)
+            self.state = "ASK" if self.on else "REST"
         elif self.state == "ASK":
-            self.port.want, self.port.kind = True, LIVE if s.roll else NEWEST
+            self.port.want, self.port.kind = True, LIVE if self.roll else NEWEST
             self.state = "WAIT"
         elif self.state == "WAIT" and self.port.grant:
-            self.info, self.at, self.dots, self.state = self.port.info, 0, [], "READ"
+            self.info, self.at, self.dots = self.port.info, 0, []
+            if self.rules.xy_draws_at_grant:
+                self._clear()
+            else:
+                self.state = "HELD"             # damaged: the ring is kept until the next frame toggle
         elif self.state == "WAIT" and toggle and self.rules.xy_asks_again:
-            self.port.want, self.state = False, "ASK"
+            self.port.want = False
+            self._copy(s)
+            self.state = "ASK" if self.on else "REST"
+        elif self.state == "HELD" and toggle:
+            self._clear()
         elif self.state == "READ":
+            draws = self.info.fmt == DUAL and self.ch_enable == 0b11
+            if not draws and self.rules.xy_empty_plane:
+                self.frames.append((self.info, []))
+                self.port.want, self.state = False, "REST"
+                return
             step = 1 if self.info.fmt == DUAL else 2            # one element
             sample = (self.info.start + self.at) * step
             self.dots.append(tuple(self.store.read(self.rules, self.info, sample, c) for c in (0, 1)))

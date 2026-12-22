@@ -49,7 +49,7 @@ MCU side: GD32F30x user manual Rev 2.9, figures 21-6 to 21-9, tables 21-6 and 21
 | Access | Registers | Address before the strobe | Strobe low | After the strobe |
 |---|---|---|---|---|
 | read | SNTCFG0 0x00010B12 | 3 HCLK = 25 ns | NOE 14 HCLK = 117 ns; data taken after 12 HCLK = 100 ns | NE0 high 2 HCLK, so NOE high >= 5 HCLK = 41.7 ns |
-| write | SNWTCFG0 0x00000914 | 5 HCLK = 41.7 ns | NWE 9 HCLK = 75 ns, data from about its fall (the manual gives no delay) | NE0 low 1 HCLK more, then high 1 HCLK |
+| write | SNWTCFG0 0x00000914 | 5 HCLK = 41.7 ns | NWE 9 HCLK = 75 ns, data from about its fall (manual and data sheet give no largest delay) | NE0 low 1 HCLK more, then high 1 HCLK |
 
 A read takes 17 HCLK = 142 ns + 2 HCLK bus latency, the same as mode 1 with the stock word 0x00010914 (5 + 12 + 2 HCLK). Mode 1
 (stock firmware) lowers NOE together with NE0 and the address, and leaves only the bus latency (16.7 ns) between two reads.
