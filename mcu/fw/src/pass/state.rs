@@ -156,6 +156,9 @@ pub(crate) struct UiState {
     pub(crate) console_hold: app::keyrep::ConsoleHold,
     /// what the last FPGA image load read (image kind, id / map_rev, ready word)
     pub(crate) image: fpgamap::image::Loaded,
+    /// The rule for a lost PLL lock and the time of its last poll (pass/image.rs `lock_poll`).
+    pub(in crate::pass) lock_watch: fpgamap::lock::LockWatch,
+    pub(crate) lock_polled_ms: u32,
     /// The note line (UX B3, ui::note): shown by the result of a save, Self-cal, a refused GEN step and the Upgrade arm;
     /// every screen draws it last (draw_screen).
     pub(crate) note: ui::note::Note,

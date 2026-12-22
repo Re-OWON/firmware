@@ -320,6 +320,24 @@ impl Note {
         self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("{text}"));
     }
 
+    // ---- FPGA clock (fw pass/image.rs `lock_poll`) ----
+
+    /// The image was loaded again after a lost PLL lock: red, until the next key (the user may not have been looking).
+    /// The settings are back, only the generator output stays off after a load, so the text says so when it was on.
+    #[inline(never)]
+    pub fn fpga_restarted(&mut self, now_ms: u32, generator_was_on: bool) {
+        let text = crate::menu::slow_str!("FPGA clock fault: restarted, generator off");
+        let len = if generator_was_on { text.len() } else { text.len() - ", generator off".len() };
+        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("{}", &text[..len]));
+    }
+
+    /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
+    #[inline(never)]
+    pub fn fpga_clock_fault(&mut self, now_ms: u32) {
+        let text = crate::menu::slow_str!("FPGA clock fault: switch off and on");
+        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("{text}"));
+    }
+
     // ---- Upgrade ----
 
     #[inline(never)]

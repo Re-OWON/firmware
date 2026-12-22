@@ -25,15 +25,44 @@ pub(crate) const PASSES_PER_LINE: u32 = 20;
 /// Passes a console line may wait for its bytes to be read (a suspended CDC SCPI line holds the feed).
 const FEED_PASSES_MAX: u32 = 1000;
 
-/// The FPGA double of the harness (main.rs `Fpga` in the host test): fpga-model's register file (map rows checked).
-pub(crate) struct HostFpga(pub(crate) RegFile<Answers>);
+/// The FPGA double of the harness (main.rs `Fpga` in the host test): fpga-model's register file (map rows checked) and
+/// the reload trigger (the 0 after a key, fpgamap image.rs `reload`): 0x49 reads 0 for `LOAD_READS` reads, then the fresh
+/// image answers, with 0x4A = 0. The register file keeps the values written before; `loads` counts the reloads.
+pub(crate) struct HostFpga(pub(crate) RegFile<Answers>, pub(crate) Load);
+
+#[derive(Default)]
+pub(crate) struct Load {
+    key: bool,
+    reads_left: u32,
+    pub(crate) loads: u32,
+}
+
+const LOAD_READS: u32 = 5;
 
 impl fpgamap::Bus for HostFpga {
     fn write_raw(&mut self, reg: u8, value: u16) {
+        use fpgamap::regs::{FPGA_READY, IMAGE_ID, RELOAD_KEY};
+        if reg == IMAGE_ID.addr() {
+            if value == 0 && self.1.key {
+                self.1.reads_left = LOAD_READS;
+                self.1.loads += 1;
+                self.0.rows.answer(FPGA_READY.addr(), 0);
+            }
+            self.1.key = value == RELOAD_KEY;
+        }
         self.0.write_raw(reg, value)
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
-        self.0.read_raw(reg)
+        use fpgamap::regs::{FPGA_READY, PLL_LOCK_LOST};
+        let value = self.0.read_raw(reg);
+        if reg == FPGA_READY.addr() && self.1.reads_left > 0 {
+            self.1.reads_left -= 1;
+            if self.1.reads_left == 0 {
+                self.0.rows.answer(FPGA_READY.addr(), 1);
+                self.0.rows.answer(PLL_LOCK_LOST.addr(), 0);
+            }
+        }
+        value
     }
 }
 
@@ -57,7 +86,7 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
 /// every other read answers 0 (fpga-model `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
     use fpgamap::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3};
-    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT)]))))
+    crate::Fpga::new(HostFpga(RegFile::with(Answers::new(&[(FPGA_READY.addr(), 1), (IMAGE_ID.addr(), IMAGE_ID_V3), (MAP_REV.addr(), MAP_REV_V3), (BUILD.addr(), 0x1221), (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT)])), Load::default()))
 }
 
 /// main.rs `Hw` on the host doubles (main's driver bring-up has no host form: it is the register set-up).
@@ -457,6 +486,86 @@ mod tests {
         assert_eq!((plan, link), (dmm::Plan::new(), dmm::Link::Off), "DMM closed: no plan");
         let (plan, _) = run(true, Some(0x53C3));
         assert_eq!(plan, dmm::Plan::new(), "image of another map: no plan");
+    }
+
+    /// 0x4A of the harness FPGA reads `value` from now on.
+    fn set_lock_lost(h: &mut Harness, value: u16) {
+        h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::PLL_LOCK_LOST.addr(), value);
+    }
+
+    /// Runs one second (two polls of 0x4A): the note, the reloads so far, the rows written in that second.
+    fn second(h: &mut Harness) -> (Option<String>, u32, Vec<u8>) {
+        h.s.hw.fpga.ungated().0.clear_log();
+        h.passes(1000 / PASS_MS);
+        let fpga = h.s.hw.fpga.ungated();
+        let mut rows: Vec<u8> = fpga.0.writes().iter().map(|w| w.0).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        (h.s.ui.note.text().map(String::from), fpga.1.loads, rows)
+    }
+
+    /// A lost PLL lock: one reload in the main loop, the same rows written again as by the boot (so every setting), the
+    /// note until a key; lost again: the note only, once.
+    #[test]
+    fn fwhost_lost_lock_reloads_once_then_reports() {
+        const RESTARTED: &str = "FPGA clock fault: restarted";
+        const FAULT: &str = "FPGA clock fault: switch off and on";
+        let mut h = Harness::boot(drive_with(&[]));
+        let mut booted: Vec<u8> = h.s.hw.fpga.ungated().0.writes().iter().map(|w| w.0).collect();
+        booted.sort_unstable();
+        booted.dedup();
+        let started = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
+        assert!(booted.contains(&started), "{booted:02X?}");
+
+        set_lock_lost(&mut h, 1);
+        let (note, loads, rows) = second(&mut h);
+        assert_eq!((note.as_deref(), loads), (Some(RESTARTED), 1));
+        let missing: Vec<&u8> = booted.iter().filter(|r| !rows.contains(r)).collect();
+        assert!(missing.is_empty(), "written at boot, not after the reload: {missing:02X?}");
+        h.line("KEY F1");
+        assert_eq!(second(&mut h).0, None, "a key clears the note, the healthy image shows none");
+
+        set_lock_lost(&mut h, 1);
+        let (note, loads, rows) = second(&mut h);
+        assert_eq!((note.as_deref(), loads), (Some(FAULT), 1));
+        assert!(!rows.contains(&started), "a report writes no setting: {rows:02X?}");
+        h.line("KEY F1");
+        assert_eq!(second(&mut h).0, None, "one report per loss");
+    }
+
+    /// The generator output is off after every image load; the note says so when it was on.
+    #[test]
+    fn fwhost_lost_lock_names_the_generator() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("GEN SIN 100 2000 0");
+        set_lock_lost(&mut h, 1);
+        assert_eq!(second(&mut h).0.as_deref(), Some("FPGA clock fault: restarted, generator off"));
+        assert!(!h.s.acq.app.gen_settings().on);
+    }
+
+    /// No reload while slot A is half written; it comes when the window closes.
+    #[test]
+    fn fwhost_lost_lock_waits_for_the_slot_a_write() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.s.power.slot_a_window.erase(0, h.ms);
+        set_lock_lost(&mut h, 1);
+        assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
+        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END);
+        assert_eq!(second(&mut h).1, 1);
+    }
+
+    /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
+    /// another map: 0x4A is not even read.
+    #[test]
+    fn fwhost_no_lost_lock_changes_nothing() {
+        let lock_lost = fpgamap::regs::PLL_LOCK_LOST.addr();
+        let mut h = Harness::boot(drive_with(&[]));
+        let (note, loads, _) = second(&mut h);
+        assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 2));
+        h.s.ui.image.id = 0x53C3;
+        set_lock_lost(&mut h, 1);
+        let (note, loads, _) = second(&mut h);
+        assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 0));
     }
 
     /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host` (its transport; the

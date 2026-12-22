@@ -8,7 +8,7 @@ use crate::pass::state::{AcqState, DiagState, FileState, Pass, Pending, PowerSta
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
 mod device;
 mod probe;
-mod flash;
+pub(crate) mod flash;
 pub(crate) mod dset;
 #[cfg(feature = "debug-cmds")]
 mod loop_stat;

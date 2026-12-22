@@ -1,7 +1,6 @@
 //! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: memory.x slow block by module pattern).
 use crate::{Hw, acquire, fpga_reload, gpio, msc, spi1_flash, spi_flash};
 use console::{Action, FlashCmd};
-use crate::console_cmd::dset;
 use crate::pass::acq::image_loaded_start;
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
@@ -39,6 +38,28 @@ pub(crate) fn after_reload(
     // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA).
     ui.redraw.request();
     image_loaded_start(acq, &mut files.ref_io, fpga, fresh)
+}
+
+/// The one reload of the running app: ends what runs on the loaded image, loads the image of `target` through its trigger
+/// (offset 0, or slot B), then `after_reload`. The caller asked `scan_gate_now` first and marks the pass exempt. At most
+/// fpgamap::image::RETURN_MS, with a watchdog kick every millisecond.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn reload_image(
+    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, target: fpgamap::image::Target,
+) -> (fpgamap::image::Reloaded, acquire::Outcome) {
+    // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
+    scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
+    // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
+    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
+    // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
+    if ui.sleeptest.active() {
+        crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
+    }
+    // the last measure results and a running autoset go with the image (after_reload)
+    let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, &mut hw.dma, target, &mut time!(hw).kick());
+    let outcome = after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
+    (reloaded, outcome)
 }
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
@@ -106,20 +127,8 @@ pub(super) fn console_flash(
                 break 'reload console::reply(why);
             }
             let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
-            // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
-            scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
-            // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
-            selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
-            // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
-            if ui.sleeptest.active() {
-                crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
-            }
-            // the last measure results and a running autoset go with the image (after_reload)
-            // BUNDLE one reload through the loaded image's own trigger (the bundle image reloads
-            // offset 0; RELOAD B = the slot B key), bounded by RETURN_MS (fpgamap::image::reload).
-            dset::restore_normal(&mut hw.fpga, &mut hw.dma); // the loaded image is unknown
-            let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, target, &mut kick);
-            let outcome = after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
+            drop(kick); // reload_image kicks for itself
+            let (reloaded, outcome) = reload_image(hw, acq, ui, files, target);
             console::reply::screen::reload(match reloaded {
                 fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
                 fpgamap::image::Reloaded::Dead => Err("no image answers"),

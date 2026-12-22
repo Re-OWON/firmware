@@ -1,6 +1,12 @@
-//! FPGA image state, boot wait, About page.
-use crate::{clock, instrument};
-use crate::pass::state::About;
+//! FPGA image state, boot wait, lost PLL lock, About page.
+use crate::{Hw, clock, instrument};
+use crate::console_cmd::flash::reload_image;
+use crate::pass::notes::note_show;
+use crate::pass::shadow::scan_gate_now;
+use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, UiState};
+use app::scangate::{ScanEntry, ScanGate};
+use fpgamap::image::{Reloaded, Target};
+use fpgamap::lock::{LockAction, read_lock_lost};
 
 /// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader, `fpgamap::image::Loaded::read`
 /// (0x49, id, map_rev, build, and the image kind only on this fw's image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
@@ -44,6 +50,35 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
         cortex_m::asm::delay(clock::CYCLES_PER_MS);
         kick();
         waited_ms += 1;
+    }
+}
+
+/// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and every setting written
+/// again, as by the console RELOAD; a further loss only shows the note. main_pass calls it every lock::POLL_MS. The reload
+/// waits for a file save, and while slot A is being written: its image is not complete then.
+// Cold (2 polls per second): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(crate) fn lock_poll(
+    hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, power: &mut PowerState, pending: &mut Pending, ms: u32,
+) {
+    ui.lock_polled_ms = ms;
+    let lost = ui.image.is_match() && read_lock_lost(&mut hw.fpga);
+    let may_reload = lost
+        && !power.slot_a_window.power_off_blocked(ms)
+        && !matches!(scan_gate_now(ScanEntry::Reload, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga), ScanGate::Refuse(_));
+    match ui.lock_watch.step(lost, may_reload) {
+        LockAction::Nothing => {}
+        LockAction::Reload => {
+            pending.loop_exempt = true;
+            let generator_on = acq.app.gen_settings().on;
+            let (reloaded, _) = reload_image(hw, acq, ui, files, Target::A);
+            // no reload: the next poll reports; no image: the image panel
+            if reloaded == Reloaded::Loaded {
+                note_show(&mut ui.note, |n| n.fpga_restarted(ms, generator_on));
+            }
+        }
+        LockAction::Report => note_show(&mut ui.note, |n| n.fpga_clock_fault(ms)),
     }
 }
 
