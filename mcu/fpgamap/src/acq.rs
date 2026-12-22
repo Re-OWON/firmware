@@ -203,13 +203,13 @@ mod tests {
     fn acq_write_order() {
         let mut bus = RegFile::default();
         Acq { tb: 34, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs().write(&mut bus);
-        // 4000 elements x 2 B: the smallest ring that holds them is 8 KiB = 64 KiB >> 3; the trigger element is one of the
-        // 4000: 2000 before it, 1999 after it.
+        // docs/47 section 2: a normal record has two rings in turn (ring_log2 1), whatever its length; the trigger element
+        // is one of the 4000: 2000 before it, 1999 after it.
         // reload = 500_000_000 - 1 = 0x1DCD_64FF (low word first, the high word commits), PEAK 0.
         assert_eq!(
             bus.writes(),
             [(addr::CH_ENABLE, 3), (addr::SAMPLE_RELOAD_LO, 0x64FF), (addr::SAMPLE_RELOAD_HI, 0x1DCD), (addr::INTERLEAVE, 0),
-             (addr::PEAK, 0), (addr::SEQUENCE, 0), (addr::RING_LOG2, 3), (addr::PRE, 2000), (addr::POST, 1999)]
+             (addr::PEAK, 0), (addr::SEQUENCE, 0), (addr::RING_LOG2, 1), (addr::PRE, 2000), (addr::POST, 1999)]
         );
     }
 
