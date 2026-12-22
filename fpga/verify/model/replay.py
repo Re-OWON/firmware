@@ -1,9 +1,9 @@
 """Stimulus and expected outputs of tb_replay.v for one block of the recorder, made by the record model (docs/47, sections 10
 and 10.6).
 
-    python3 replay.py BLOCK DIR         BLOCK = record_writer or record_capture
+    python3 replay.py BLOCK DIR [BLOCK DIR ...]     BLOCK = record_writer, record_capture, slot_manager or segment_table
 
-DIR/<row>.<n>.vec    the vectors of the model
+DIR/<row>.<n>.vec    the vectors of the model (in the first DIR only: the model runs once for all blocks of a call)
 DIR/bench.txt        one line per clock:  row clock INPUTS EXPECTED
 DIR/ports.vh         how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in iface.py
 
@@ -11,7 +11,8 @@ The rows are all vector rows of selftest.py and the rows below. These drive the 
 block; the comment of each names the rule it is for. A row starts at clock 0 with the power-up state. INPUTS and EXPECTED
 are one hexadecimal number each, every signal in whole digits. An undefined digit of an input gets a random value, one of
 an output is written as z = not compared.
-The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv.
+The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv. With more than one
+block the lines `<block> checks=<n>` come first, the last line is `RESULT blocks=<count>`.
 """
 import os
 import random
@@ -22,11 +23,15 @@ import selftest
 from amaranth.hdl import Shape
 from amaranth.lib import data
 from amaranth.lib.wiring import In
-from hds307s.iface import READERS, RecordCapturePorts, RecordWriterPorts
+from hds307s.iface import READERS, RecordCapturePorts, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts
 from record_model import DUAL, HOST, IDX_MASK, LIVE, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, Rules, capacity
 
-# block: (its signature, the instance of the record writer in the bench)
-BLOCKS = {"record_writer": (RecordWriterPorts, "dut"), "record_capture": (RecordCapturePorts, "dut.writer")}
+BLOCKS = {"record_writer": RecordWriterPorts, "record_capture": RecordCapturePorts, "slot_manager": SlotManagerPorts,
+          "segment_table": SegmentTablePorts}
+# where the checkers of port_rules.v find WriterControl and RecordProgress in the bench: the start of the signal names. The
+# segment table has neither (no checkers)
+WRITER_AT = {"record_writer": ("dut.control__", "dut.progress__"), "record_capture": ("dut.writer.control__", "dut.writer.progress__"),
+             "slot_manager": ("dut.writer__", "dut.progress__")}
 # the blocks with a store write at their ports: the rule "no `we` into a ring that a reader owns" (owned_ring_rule) watches them
 OWNED_RING = ("record_capture",)
 # the names of the vector files for the signals that have another name at the port of a block
@@ -34,7 +39,12 @@ WRITER_CONTROL = {f"control.{name}": f"writer.{name}" for name in ("start", "dro
 TRACE = {"trace.finish": "writer.finish", "trace.index": "trace", "trace.record.extent": "progress.extent",
          "trace.record.n": "writer.mode",                       # the lowest field of RecordMode
          "trace.record.ring": "writer.ring"}
-COLUMNS = WRITER_CONTROL | TRACE
+# the names of the vector files for the signals of the segment table that another block drives or reads
+TABLE = {"access.rd_ring": "table.rd_ring", "access.rd_extent": "table.rd_extent", "finish": "writer.finish", "ring": "writer.ring"}
+COLUMNS = {"record_writer": WRITER_CONTROL | TRACE, "record_capture": WRITER_CONTROL | TRACE, "slot_manager": {},
+           "segment_table": TABLE}
+# outputs that follow an input of the same clock (docs/47 section 4.2: the one exception, a read of the table)
+FOLLOWS_INPUT = {"segment_table": ("access.rd_extent",)}
 # these stand still from one start to the next, also while they are undefined: one random value per row, not per clock
 STEADY = ("writer.ring", "writer.mode")
 
@@ -188,8 +198,8 @@ class Side:
     """the inputs or the outputs of the block: which columns of a vector file they are and where their bits lie in the one
     number of a line. The first signal has the lowest digits"""
 
-    def __init__(self, bus):
-        self.bus, self.digits = bus, 0
+    def __init__(self, bus, columns):
+        self.bus, self.digits, self.names = bus, 0, columns
         self.columns = []               # (column, digits taken from it)
         self.hookup = []                # port connections of the block
         self.fields = []                # (name, first bit in the number, width)
@@ -205,15 +215,15 @@ class Side:
             slices.append(f"{self.bus}[{first} +: {width(part_shape)}]")
             self.fields += [(leaf, first + bit, bits) for leaf, bit, bits in leaves(part, part_shape)]
             count = (width(part_shape) + 3) // 4
-            self.columns.append((COLUMNS.get(part, part), count))
+            self.columns.append((self.names.get(part, part), count))
             self.digits += count
         self.hookup.append(f".{'__'.join(path)}({{{', '.join(reversed(slices))}}})")
 
 
 def ports(block):
     """(inputs, outputs) of the block"""
-    signature, _ = BLOCKS[block]
-    inputs, outputs = Side("in"), Side("out")
+    signature = BLOCKS[block]
+    inputs, outputs = Side("in", COLUMNS[block]), Side("out", COLUMNS[block])
     for path, member, _ in signature.flatten(signature.create()):
         (inputs if member.flow == In else outputs).add(path, member.shape)
     return inputs, outputs
@@ -225,21 +235,33 @@ def ports_header(block, inputs, outputs):
               for number, (name, first, bits) in enumerate(outputs.fields)]
     lines = [f"// made by fpga/verify/model/replay.py {block}", f"`define IN_BITS {4 * inputs.digits}",
              f"`define OUT_BITS {4 * outputs.digits}", f"`define FIELDS {len(checks)}",
-             rules_header(block),
+             f"`define FOLLOW_MASK {4 * outputs.digits}'h{follow_mask(block, outputs):x}",
+             f"`define RULED {int(block in WRITER_AT)}", rules_header(block),
              f"`define DUT {block} dut(.clk(clk), .rst(rst), \\\n  " + ", \\\n  ".join(inputs.hookup + outputs.hookup) + ");",
              "`define CHECKS \\\n  " + " \\\n  ".join(checks)]
     return "\n".join(lines) + "\n"
 
 
+def follow_mask(block, outputs):
+    """the bits of the outputs that the check "no output follows an input" looks at: all but FOLLOWS_INPUT"""
+    mask = (1 << 4 * outputs.digits) - 1
+    for name, first, bits in outputs.fields:
+        if name.startswith(FOLLOWS_INPUT.get(block, ())):
+            mask &= ~(((1 << bits) - 1) << first)
+    return mask
+
+
 def rules_header(block):
     """the checkers of recorder/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
     `RULE_ERRORS = the sum of the counts"""
-    writer = BLOCKS[block][1]
+    if block not in WRITER_AT:
+        return "`define RULES\n`define RULE_ERRORS 32'd0"
+    control, progress = WRITER_AT[block]
     counts = ["rule_errors_writer"]
     wires = ["wire [31:0] rule_errors_writer;"]
-    instances = [f"port_rules rules(.clk(clk), .rst(rst), .start({writer}.control__start), .drop({writer}.control__drop), "
-                 f".finish({writer}.control__finish), .ring({writer}.control__ring), .mode({writer}.control__mode), "
-                 f".busy({writer}.progress__busy), .ended({writer}.progress__ended), .extent({writer}.progress__extent), "
+    instances = [f"port_rules rules(.clk(clk), .rst(rst), .start({control}start), .drop({control}drop), "
+                 f".finish({control}finish), .ring({control}ring), .mode({control}mode), "
+                 f".busy({progress}busy), .ended({progress}ended), .extent({progress}extent), "
                  f".errors(rule_errors_writer));"]
     if block in OWNED_RING:
         for reader in READERS:
@@ -247,16 +269,16 @@ def rules_header(block):
             counts.append(f"rule_errors_{reader}")
             instances.append(f"owned_ring_rule own_{reader}(.clk(clk), .rst(rst), .want(dut.take_{reader}__want), "
                              f".kind(dut.take_{reader}__kind), .done(dut.take_{reader}__done), "
-                             f".record(dut.take_{reader}__record), .start({writer}.control__start), .we(dut.store_wr__we), "
+                             f".record(dut.take_{reader}__record), .start({control}start), .we(dut.store_wr__we), "
                              f".addr(dut.store_wr__addr), .errors(rule_errors_{reader}));")
     return ("`define RULES \\\n  " + " \\\n  ".join(wires + instances) + "\n`define RULE_ERRORS (" + " + ".join(counts) + ")")
 
 
-def bench_lines(path, inputs, outputs, rnd):
+def bench_lines(path, inputs, outputs, rnd, ruled):
     """(lines of bench.txt, number of checks) of one vector file"""
     row = os.path.basename(path)[:-len(".vec")]
     first_digits = [first // 4 for _, first, _ in outputs.fields]
-    lines, checks = [], 1                                       # 1: the port rules at the end of the row
+    lines, checks = [], int(ruled)                              # the port rules at the end of the row
     with open(path) as f:
         names = f.readline().split()
         sources, targets = ([(names.index(column), digits) for column, digits in side.columns] for side in (inputs, outputs))
@@ -273,27 +295,34 @@ def bench_lines(path, inputs, outputs, rnd):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in BLOCKS:
+    args = sys.argv[1:]
+    if not args or len(args) % 2 or any(block not in BLOCKS for block in args[::2]):
         print(__doc__)
         return 2
-    block, folder = sys.argv[1:]
-    if os.path.isdir(folder) and os.listdir(folder):
-        print(f"{folder} is not empty")                         # the files of an older run would be read, too
-        return 2
+    blocks = list(zip(args[::2], args[1::2]))
+    for _, folder in blocks:
+        if os.path.isdir(folder) and os.listdir(folder):
+            print(f"{folder} is not empty")                     # the files of an older run would be read, too
+            return 2
     selftest.PORT_RUNS.update({f"writer_{row.__name__}": row for row in ROWS})
-    if selftest.write_vectors(folder, []):
+    first = blocks[0][1]
+    if selftest.write_vectors(first, []):
         return 2
-    inputs, outputs = ports(block)
-    with open(os.path.join(folder, "ports.vh"), "w") as out:
-        out.write(ports_header(block, inputs, outputs))
-    rnd, total = random.Random(1), 0
-    files = sorted(name for name in os.listdir(folder) if name.endswith(".vec"))
-    with open(os.path.join(folder, "bench.txt"), "w") as out:
-        for name in files:
-            lines, checks = bench_lines(os.path.join(folder, name), inputs, outputs, rnd)
-            out.writelines(lines)
-            total += checks
-    print(f"RESULT checks={total}")
+    files = sorted(name for name in os.listdir(first) if name.endswith(".vec"))
+    for block, folder in blocks:
+        os.makedirs(folder, exist_ok=True)
+        inputs, outputs = ports(block)
+        with open(os.path.join(folder, "ports.vh"), "w") as out:
+            out.write(ports_header(block, inputs, outputs))
+        rnd, total = random.Random(1), 0
+        with open(os.path.join(folder, "bench.txt"), "w") as out:
+            for name in files:
+                lines, checks = bench_lines(os.path.join(first, name), inputs, outputs, rnd, block in WRITER_AT)
+                out.writelines(lines)
+                total += checks
+        print(f"RESULT checks={total}" if len(blocks) == 1 else f"{block} checks={total}")
+    if len(blocks) > 1:
+        print(f"RESULT blocks={len(blocks)}")
     return 0
 
 

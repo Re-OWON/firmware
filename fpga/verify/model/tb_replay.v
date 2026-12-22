@@ -6,7 +6,8 @@
 // against the rings that the readers own, in the same run.
 // Per row and field only the first difference is printed; all are counted.
 // ports.vh (replay.py): `IN_BITS, `OUT_BITS, `FIELDS, the block as `DUT, one check per output field as `CHECKS, and
-// `RULES = the checkers and their wires, `RULE_ERRORS = the sum of their error counts.
+// `RULES = the checkers and their wires, `RULE_ERRORS = the sum of their error counts, `RULED = 1 if there are any,
+// `FOLLOW_MASK = the output bits that must not follow an input (all but access.rd_extent of the segment table).
 `timescale 1ns/1ps
 `include "ports.vh"
 module tb_replay;
@@ -37,8 +38,10 @@ module tb_replay;
 
   task end_row;
     begin
-      if (rule_errors === rule_errors_before) ok = ok + 1;
-      else begin bad = bad + 1; $display("BAD port rules row %0s", row); end
+      if (`RULED) begin
+        if (rule_errors === rule_errors_before) ok = ok + 1;
+        else begin bad = bad + 1; $display("BAD port rules row %0s", row); end
+      end
       rule_errors_before = rule_errors;
     end
   endtask
@@ -59,8 +62,8 @@ module tb_replay;
       if (got == 2) got = 2 + $fscanf(file, "%h %h", in, want);
       if (got == 4) begin
         #1;
-        // section 4.2: an output is a register or logic behind registers
-        if (out === before) ok = ok + 1;
+        // section 4.2: an output is a register or logic behind registers (`FOLLOW_MASK leaves out the table read)
+        if ((out & `FOLLOW_MASK) === (before & `FOLLOW_MASK)) ok = ok + 1;
         else begin
           bad = bad + 1;
           if (!reported[`FIELDS]) $display("BAD output follows an input, row %0s clock %0d", row, clock);

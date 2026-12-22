@@ -1,81 +1,11 @@
-// Slot manager and segment table (docs/47). Two parts:
-//   replay  one instance per vector file of the record model: drives the inputs of each clock and compares every output of
-//           both blocks in this clock (columns: verify.sh). A file starts with the power-up state, so each has its own blocks.
-//           BAD vectors <output>: printed for the first clock of a file that differs; all differences are counted
-//   rows    the two blocks with a small writer in front, for what the vectors hardly reach. The expected values come from
-//           the rules of docs/47, not from the model
+// Slot manager and segment table (docs/47 sections 4 to 6), the race rows: the two blocks with a small writer in front, for
+// what the vectors of the record model hardly reach. The expected values come from the rules of docs/47, not from the model.
+// The port values of each clock against the model are the benches of fpga/verify/model/tb_replay.v (slot_manager.v and
+// segment_table.v alone: verify.sh, variants main and table).
+//   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
+//   row "overwritten newest"      4 checks
+//   port rules                    1 check
 `timescale 1ns/1ps
-`include "vectors.vh"
-
-module replay #(parameter FILE = 0) (input clk, output reg finished, output integer ok, output integer bad);
-  reg run, stop_req, restart, single_sweep, xy_want, host_want, busy, live, ended, event_;
-  reg [4:0] mode; reg [3:0] seg_sel; reg [1:0] xy_kind, host_kind; reg [49:0] extent;
-  // expected outputs, z = not defined in this clock
-  reg start_x, drop_x, finish_x, stop_x, xy_done_x, host_done_x, stopped_x, done_any_x, record_done_x;
-  reg [3:0] ring_x, rd_ring_x; reg [4:0] mode_x, seg_count_x; reg [49:0] rd_extent_x; reg [56:0] xy_record_x, host_record_x;
-  reg [39:0] seg_time_x;
-  wire start, drop, finish, stop, xy_done, host_done, stopped, done_any, record_done;
-  wire [3:0] ring, rd_ring; wire [4:0] mode_w, seg_count; wire [49:0] rd_extent; wire [56:0] xy_record, host_record;
-  wire [39:0] seg_time;
-  wire [49:0] rd_extent_in = known(rd_extent_x); wire [3:0] rd_ring_in = known(rd_ring_x), ring_in = known(ring_x);
-  // the inputs that another part drives come from the file, too, so a fault in one block does not reach the other
-  slot_manager manager(.clk(clk), .rst(1'b0), .run(run), .stop_req(stop_req), .restart(restart), .mode(mode),
-    .single_sweep(single_sweep), .seg_sel(seg_sel), .take_xy__want(xy_want), .take_xy__kind(xy_kind),
-    .take_host__want(host_want), .take_host__kind(host_kind), .progress__busy(busy), .progress__live(live),
-    .progress__ended(ended), .progress__extent(extent), .progress__event(event_), .table__rd_extent(rd_extent_in),
-    .take_xy__done(xy_done), .take_xy__record(xy_record), .take_host__done(host_done), .take_host__record(host_record),
-    .writer__start(start), .writer__drop(drop), .writer__finish(finish), .writer__stop(stop), .writer__ring(ring),
-    .writer__mode(mode_w), .table__rd_ring(rd_ring), .stopped(stopped), .done_any(done_any),
-    .seg_count(seg_count), .record_done(record_done));
-  segment_table segments(.clk(clk), .rst(1'b0), .access__rd_ring(rd_ring_in),
-    .access__rd_extent(rd_extent), .progress__busy(busy), .progress__live(live), .progress__ended(ended),
-    .progress__extent(extent), .progress__event(event_), .finish(finish_x), .ring(ring_in), .seg_sel(seg_sel),
-    .seg_count(seg_count_x), .seg_time(seg_time));
-
-  // undefined digits as 1
-  function [49:0] known(input [49:0] value);
-    integer i;
-    for (i = 0; i < 50; i = i + 1) known[i] = value[i] !== 1'b0;
-  endfunction
-
-  reg shown;                                    // a clock with a difference has been printed
-  reg differs;
-  integer file, clock;
-  task compare(input [8*11-1:0] name, input [56:0] expected, input [56:0] got);
-    casez (expected)                            // z in `expected` fits any value, x in `got` only that
-      got: ok = ok + 1;
-      default: begin
-        bad = bad + 1; differs = 1;
-        if (!shown) $display("BAD vectors %0s: file %0d clock %0d expected %h got %h", name, FILE, clock, expected, got);
-      end
-    endcase
-  endtask
-
-  reg [8*256-1:0] path;
-  initial begin
-    ok = 0; bad = 0; shown = 0; finished = 0;
-    $sformat(path, "%0s/%0d.vec", `VECTORS, FILE);
-    file = $fopen(path, "r");
-    if (file == 0) begin $display("BAD vectors open: %0s", path); bad = 1; end
-    else while ($fscanf(file, "%d %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h",
-        clock, run, stop_req, restart, mode, single_sweep, seg_sel, xy_want, xy_kind, host_want, host_kind, busy, live, ended,
-        extent, event_, start_x, drop_x, finish_x, stop_x, ring_x, mode_x, rd_ring_x, rd_extent_x, xy_done_x, xy_record_x,
-        host_done_x, host_record_x, stopped_x, done_any_x, seg_count_x, record_done_x, seg_time_x) == 33) begin
-      #2 differs = 0;
-      compare("start", start_x, start); compare("drop", drop_x, drop); compare("finish", finish_x, finish);
-      compare("stop", stop_x, stop); compare("ring", ring_x, ring); compare("mode", mode_x, mode_w);
-      compare("rd_ring", rd_ring_x, rd_ring); compare("rd_extent", rd_extent_x, rd_extent);
-      compare("xy_done", xy_done_x, xy_done); compare("xy_record", xy_record_x, xy_record);
-      compare("host_done", host_done_x, host_done); compare("host_record", host_record_x, host_record);
-      compare("stopped", stopped_x, stopped); compare("done_any", done_any_x, done_any);
-      compare("seg_count", seg_count_x, seg_count); compare("record_done", record_done_x, record_done);
-      compare("seg_time", seg_time_x, seg_time);
-      shown = shown | differs;
-      @(posedge clk); #1;
-    end
-    finished = 1;
-  end
-endmodule
 
 module rows(input clk, output reg finished, output integer ok, output integer bad);
   reg restart = 0, end_record = 0; reg [2:0] n = 1; reg [1:0] want = 0;       // want[0] = XY, want[1] = host; both NEXT
@@ -205,20 +135,13 @@ endmodule
 module tb_slot_manager;
   reg clk = 0;
   always #4 clk = ~clk;
-  wire [`FILES:0] finished;                     // the last one = the rows
-  wire [32*(`FILES + 1)-1:0] ok, bad;
-  genvar g;
-  generate for (g = 0; g < `FILES; g = g + 1) begin : files
-    replay #(.FILE(g)) player(.clk(clk), .finished(finished[g]), .ok(ok[32*g +: 32]), .bad(bad[32*g +: 32]));
-  end endgenerate
-  rows written(.clk(clk), .finished(finished[`FILES]), .ok(ok[32*`FILES +: 32]), .bad(bad[32*`FILES +: 32]));
+  wire finished;
+  wire [31:0] ok, bad;
+  rows written(.clk(clk), .finished(finished), .ok(ok), .bad(bad));
 
-  integer i, ok_sum, bad_sum;
   initial begin
-    #1 wait (&finished);
-    ok_sum = 0; bad_sum = 0;
-    for (i = 0; i <= `FILES; i = i + 1) begin ok_sum = ok_sum + ok[32*i +: 32]; bad_sum = bad_sum + bad[32*i +: 32]; end
-    $display("RESULT ok=%0d bad=%0d", ok_sum, bad_sum);
+    #1 wait (finished);
+    $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
   initial begin #8000000 $display("TIMEOUT"); $finish; end

@@ -869,8 +869,11 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   design's clock.
 - The outputs of a part never change the inputs in the file. So the first line that differs shows the fault, and the
   lines after it say little.
-- `verify/model/replay.py BLOCK DIR` makes the bench files for one block from these vectors, for the record writer or for the
-  three blocks connected; `tb_replay.v` plays them.
+- `verify/model/replay.py BLOCK DIR [BLOCK DIR ...]` makes the bench files of a block from these vectors, for the record writer,
+  the slot manager, the segment table or the three blocks connected (`record_capture`); `tb_replay.v` plays them. The check
+  that no output follows an input of the same clock leaves out `access.rd_extent` of the segment table (section 4.2, the one
+  exception). `slot_manager/tb_slot_manager.v` keeps only the race rows: the orders of take, finish and restart around a
+  FINISH, which the vectors hardly reach.
 - Next to the blocks `tb_replay.v` runs the port rules of `recorder/port_rules.v` on the signals between the slot manager and
   the writer: strobes, `start` only while idle, `finish` only after the end, a stable `extent`, `ring` and `mode` change only
   after `start`. For the three blocks connected, one `owned_ring_rule` per reader adds: no `we` into a ring that a reader owns,

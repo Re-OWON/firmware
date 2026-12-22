@@ -1,32 +1,34 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
+# variants: main = slot_manager.v alone and table = segment_table.v alone, each against the vectors of the record model
+# (BAD <port name> row <row> ...); race = tb_slot_manager.v, the two blocks with a small writer (BAD race ...)
 
 # a claimed slot is never written: a START takes the older ring also while a reader has it
-slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	vectors start
+slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	writer.start
 # a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE
-slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	vectors start
+slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	writer.start
 # release and take in one clock: a reader is answered while its last ring still counts as owned
-slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	vectors host_done
+slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	take_host.done
 # live check: `want` is not looked at again in APPLY
-slot_manager.py	given.eq(op_readers & want &	given.eq(op_readers &	main	vectors xy_done
+slot_manager.py	given.eq(op_readers & want &	given.eq(op_readers &	main	take_xy.done
 # newest record wins: the number of the ring that finished last is not kept
-slot_manager.py	newest.eq(writer.ring),		main	vectors ring
+slot_manager.py	newest.eq(writer.ring),		main	writer.ring
 # drop wins over a FINISH chosen in the clock of the command
-slot_manager.py	writer.finish.eq(~(self.restart | run_ends))	writer.finish.eq(1)	main	vectors finish
+slot_manager.py	writer.finish.eq(~(self.restart | run_ends))	writer.finish.eq(1)	main	writer.finish
 # stop wins over a START chosen in the clock of the command
-slot_manager.py	(self.restart | ~self.run | self.stop_req)	(self.restart | ~self.run)	main	vectors start
+slot_manager.py	(self.restart | ~self.run | self.stop_req)	(self.restart | ~self.run)	main	writer.start
 # a restart wins over the FINISH of the same clock: `fresh` stays set
-slot_manager.py	[hold.eq(0), unshown.eq(0), fresh.eq(0)]	[hold.eq(0), unshown.eq(0)]	main	race take
+slot_manager.py	[hold.eq(0), unshown.eq(0), fresh.eq(0)]	[hold.eq(0), unshown.eq(0)]	race	race take
 # single sweep holds after one record
-slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	vectors stopped
+slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	stopped
 # an unread deep record is not overwritten
-slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	vectors start
+slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	writer.start
 # the newest record is overwritten: `fresh` stays set and the host gets the older ring
-slot_manager.py	m.If(op_new_layout | (op_start_ring[0] == newest[0]))	m.If(op_new_layout)	main	newest gone
+slot_manager.py	m.If(op_new_layout | (op_start_ring[0] == newest[0]))	m.If(op_new_layout)	race	newest gone
 # sequence count at the table: the ring in flight counts as finished
-segment_table.py	self.seg_sel >= self.seg_count	self.seg_sel > self.seg_count	main	vectors seg_time
+segment_table.py	self.seg_sel >= self.seg_count	self.seg_sel > self.seg_count	table	seg_time
 # segment time of a segment not yet recorded is not 0
-segment_table.py	(self.seg_sel == 0) | (self.seg_sel >= self.seg_count)	self.seg_sel == 0	main	vectors seg_time
+segment_table.py	(self.seg_sel == 0) | (self.seg_sel >= self.seg_count)	self.seg_sel == 0	table	seg_time
 # the event of ring 0 is not the zero of the segment time
-segment_table.py	elapsed.eq(1) 	elapsed.eq(0) 	main	vectors seg_time
+segment_table.py	elapsed.eq(1) 	elapsed.eq(0) 	table	seg_time
 # the record information goes to the wrong entry
-segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	main	vectors rd_extent
+segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	table	access.rd_extent
