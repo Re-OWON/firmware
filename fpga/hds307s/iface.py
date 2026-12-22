@@ -22,7 +22,6 @@ XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
 # ---- §1 sample streams -------------------------------------------------------------------------------------------
 IDX_BITS = 17                       # element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17:
                                     # `a` is at or past `b` if (a - b) mod 2^17 < 2^16; never by a plain < or >
-ELEM_BITS = 16                      # element position inside one slot (<= 32K elements)
 FMT_DUAL, FMT_SINGLE, FMT_PEAK = 0, 1, 2
 
 RecElement = data.StructLayout({
@@ -53,63 +52,12 @@ TriggerDebug = wiring.Signature({
     "forced": Out(1),               # with event: no edge, the auto timeout or the force command
 })
 
-# ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
-# only recorder.py uses this section; the design has the section "recorder parts and take port" below instead. READERS and
-# SEG_LOG2_MAX stay, the rest goes with recorder.py.
-# package parameters: SLOTS_MAX = most slots a Recorder may be built with (power of two; 1 = deep mode, docs/34),
+# ---- §3 readers of the store and the take port ----------------------------------------------------------------------
 # READERS = slot/store reader ports in order (a new reader, e.g. a decoder, = one more name here + its top wiring)
-SLOTS_MAX = 2
-SLOT_BITS = max(1, (SLOTS_MAX - 1).bit_length())
-# TAKE_DONE_ELSE_FILLING: the newest DONE record, else the FILLING one with live info (host read in hold before the first
-# record is done: stock simulation shows the stock design reading the live record; HYPOTHESIS H-s7-ro-live)
-TAKE_NEWEST_DONE, TAKE_NEWER_THAN, TAKE_FILLING, TAKE_DONE_ELSE_FILLING = 0, 1, 2, 3
 READERS = ("xy", "host")            # xy: the XY block (xy.py); host: the read-out (readout.py)
-READER_HOST = READERS.index("host")
 N_READERS = len(READERS)
 
-RecordInfo = data.StructLayout({
-    "record_no": 16,
-    "trig_elem": ELEM_BITS,         # slot-relative element positions
-    "start_elem": ELEM_BITS,
-    "length": ELEM_BITS + 1,        # elements
-    "fmt": 2,
-    "write_pos": ELEM_BITS,         # FILLING only (roll)
-    "deep": 1,                      # one record over the whole store (slot 0, docs/34 §2)
-    "short": 16,                    # elements between the last written one and the nominal end (trigger + post) of a
-                                    # deep record cut by a stop request with its trigger got, else 0; saturated at 0xFFFF
-                                    # (v3 0x5C take_short); appended last: the fields above keep their bits
-    "trig_lane": 1,                 # SINGLE: the pair sample of the trigger element that crossed (TriggerPort lane, latched
-                                    # with the event; 0 for a forced event or no trigger); the readout's SINGLE window
-                                    # start carries it in (readout.py first_raw); appended after short
-})
-SlotPort = wiring.Signature({
-    "take": Out(1),                 # pulse; releases the reader's previous claim in the same step
-    "kind": Out(2),                 # TAKE_*
-    "release": Out(1),              # pulse
-    "mark": Out(1),                 # pulse (host): a later TAKE_NEWER_THAN wants a record DONE after this mark
-    "ack": In(1),                  # answer to take, 1+ clocks later
-    "none": In(1),                  # with ack: nothing takeable
-    "slot": In(SLOT_BITS),          # with ack
-    "info": In(RecordInfo),         # one clock after ack (recorder answer stage), written by every answer (a none answer too; readers load it only at info_due)
-    "done": In(1),                  # broadcast: a record became DONE
-    "done_slot": In(SLOT_BITS),     # with done: the slot / record_no of the record that became DONE. No reader block
-    "done_record_no": In(16),       # reads them (a reader learns both from its take answer): recorder observables
-                                    # checked by tb_recorder (record numbering, no DONE in a held slot); synthesis
-                                    # drops them in the chip
-    "single_hold": In(1),           # SINGLE sweep held after its record: no newer record comes until the re-arm (registered;
-                                    # readout hold = ~run or single_hold, docs/46 §4 row `run`); also a finished or
-                                    # stopped segment sequence
-    # segmented memory (docs/34): seg_sel = the segment a hold take (TAKE_DONE_ELSE_FILLING) wants in segment
-    # mode (host: v3 0x53; xy: 0); one clock after ack (as info): seg_log2 = the taken record's segment layout n (0 = a slot / deep record),
-    # seg_idx = its segment (store byte base seg_idx x (65536 >> n), size 65536 >> n; info positions segment relative);
-    # seg_time = core clocks from segment 0's trigger to segment seg_sel's trigger (0 while seg_sel >= seg_count),
-    # registered, no take needed (v3 0x54-0x56)
-    "seg_sel": Out(4),
-    "seg_log2": In(3),
-    "seg_idx": In(4),
-    "seg_time": In(40),
-})
-SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (recorder LUT RAM table depth)
+SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (segment table depth)
 
 # ---- §4 sample store (source = recorder / reader) -----------------------------------------------------------------
 STORE_ADDR_BITS = 16                # byte address over the 64K store
@@ -119,30 +67,12 @@ def segment_ring(seg_log2, seg_idx, bits, mask, base):
     """Segment geometry, the one definition: segment layout n >= 1 (seg_log2) splits a ring of `bits` address bits
     into 2^n rings of bits - n bits each; segment seg_idx = the top n bits. Returns (mask, base) as constant muxes over
     n = 1 .. SEG_LOG2_MAX, `mask` / `base` (the non-segment geometry) for n = 0: mask = (1 << (bits - n)) - 1,
-    base = seg_idx[:n] << (bits - n). Users: record_words (store words, reader side), the recorder's byte bits 15:12
-    (bits = 4: wm_hi at a start, seg_base of the segment in flight)"""
+    base = seg_idx[:n] << (bits - n). User: record_writer.py (the ring select bits of the store byte address)"""
     for n in range(1, SEG_LOG2_MAX + 1):
         sel = seg_log2 == n
         mask = Mux(sel, (1 << (bits - n)) - 1, mask)
         base = Mux(sel, Cat(Const(0, bits - n), seg_idx[:n]), base)
     return mask, base
-
-
-def record_words(slot, deep, seg_log2, seg_idx, slots):
-    """(mask, base) of a taken record's store words (STORE_ADDR_BITS - 2 bits each): word address = (record word
-    pointer & mask) | base; mask + 1 = the record's ring in words (DUAL elements = 2 x (mask + 1), PEAK = mask + 1).
-    A slot record = its slot's words (the pointer wraps inside the slot), a deep record (RecordInfo.deep) the whole
-    store, segment n >= 1 (seg_log2) the ring of 65536 >> n bytes at segment seg_idx (replaces store_word_addr).
-    Comb (a constant mux on the take's answer): the reader registers both at the take's ack (no shifter /
-    adder on the read path)"""
-    WB = STORE_ADDR_BITS - 2
-    full = (1 << WB) - 1
-    if slots == 1:
-        return Const(full, WB), Const(0, WB)
-    ws = WB - (slots - 1).bit_length()                         # word bits inside one slot
-    mask = Mux(deep, full, (1 << ws) - 1)
-    base = Mux(deep, 0, Cat(Const(0, ws), slot))
-    return segment_ring(seg_log2, seg_idx, WB, mask, base)
 
 
 STORE_READ_LAT = 4                  # clocks from an accepted request to rvalid (docs/34: RAM output + row mux registered)
@@ -343,16 +273,6 @@ WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 def stream_word(ws, addr):
     """1 in the clock `ws` (a WStream) carries a word of the write-stream row at v3 address `addr`"""
     return ws.valid & (ws.addr == addr)
-
-
-def struct_cat(layout, **fields):
-    """the bits of a `layout` (StructLayout) value from one expression per field, by name: one Cat in the layout's bit
-    order, each field exactly its width (no signal: View field assignments would emit one slice assign per field
-    instead of one concatenation). User: recorder.py segment table entry"""
-    assert fields.keys() == {n for n, _ in layout}, f"fields {sorted(fields)} != layout {[n for n, _ in layout]}"
-    members = sorted(layout, key=lambda nf: nf[1].offset)
-    assert all(len(Value.cast(fields[n])) == f.width for n, f in members), "a field value is not its field's width"
-    return Cat(*(fields[n] for n, _ in members))
 
 
 # packed W rows two blocks read (the other packed rows are in their block's module): the row is a settings field of the

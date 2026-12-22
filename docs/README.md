@@ -35,7 +35,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [31](31-interfaces.md) | Shared interfaces | streams, trigger, slots, store, settings, read path, budget, ownership | `fpga/hds307s/iface.py` |
 | [32](32-frontend.md) | Sample front end | offset / clamp / gain, element former | `fpga/hds307s/frontend.py` |
 | [33](33-trigger.md) | Trigger | edge / level, auto, force, running mean | `fpga/hds307s/trigger.py` |
-| [34](34-recorder.md) | Recorder + sample store | record slots, window, roll, deep memory, stop | `fpga/hds307s/recorder.py`, `store.py` |
+| [34](34-recorder.md) | Recorder + sample store | record slots, window, roll, deep memory, stop | `fpga/hds307s/record_capture.py`, `slot_manager.py`, `record_writer.py`, `segment_table.py`, `store.py` |
 | [35](35-readout.md) | Host read-out + resampler | take window, zip, FIFOs | `fpga/hds307s/readout.py`, `resample.py` |
 | [36](36-measure.md) | Measurement engine (not in v3 images) | FPGA measurements (module removed) | - |
 | [37](37-stats.md) | Streaming stats | extremes, frequency counter | `fpga/hds307s/stats.py` |

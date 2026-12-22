@@ -64,7 +64,7 @@ averaging, windows, linear scale) are also the reference the MCU FFT reproduces 
 
 ## 9. Store mode (FFT work RAM in store rows 2-3)
 - Recorder input `fft_req` (register bit, static) joins the deep-mode machinery: the mode = (deep_req, fft_req); mode_switch_q / all_unclaimed_q gate the start exactly as for deep (every slot unclaimed,
-  the start frees all others, `recorder.py`); slot_ok[1] and deep_next take the ~fft_req term at the same load
+  the start frees all others, first-design `recorder.py`, deleted FR2-D7W); slot_ok[1] and deep_next take the ~fft_req term at the same load
   point; `rows23_fft` (registered, the store's static mux select) loads at the record start together with mode_q. So
   FFT mode never coexists with a deep record or a DONE slot 1. In hold (no new start) FFT comes on with the next start.
   OFF: the recorder drops rows23_fft only at a start with ~fft_req AND ~fft_busy (fft_busy = reader take request ..

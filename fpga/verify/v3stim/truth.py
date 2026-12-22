@@ -545,7 +545,7 @@ def seg_rows(name, d):
     """segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
     CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the newest finished segment);
     SEGCOUNT the SEG_COUNT read after the sequence wait = 2^n (headers '# seg segments N'); SEGPOS every hold take of
-    a segment (sels header; SEG_SEL k, hold take = recorder.py seg_hold_take answers table entry k, the readout reads
+    a segment (sels header; SEG_SEL k, hold take = recorder.py@8603e0673 seg_hold_take answers table entry k, the readout reads
     segment k's ring at byte k x (65536 >> n), iface.record_words) has its ramp wrap at trig_sample within 1 sample (DUAL)
     / 2 (SINGLE), i.e. a written, triggered record at the segment's ring position (an unwritten segment = flat, no wrap);
     WEAK: the ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong but
@@ -785,9 +785,9 @@ ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04
 EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
 STATS_WINDOW = 1 << 23        # docs/37 counter: window = 2 ticks = 2^23 core clocks
 MEAN_RAMP = -1                # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
-# none_rows TAKESHORT (RTL source, not a run): recorder.py:24-25 PRE_ADD / POST_ADD, iface.py:40 ARM_MARGIN,
-# recorder.py:449 need_reached lags the ring by <= 2 elements, docs/46-register-map.md:169 0x5A (DUAL deep store: at
-# most 32768 elements = recorder.py:106 capacity of the 64 KB ring at 2 bytes per element)
+# none_rows TAKESHORT (RTL source, not a run): recorder.py@8603e0673:24-25 PRE_ADD / POST_ADD, iface.py:40 ARM_MARGIN,
+# recorder.py@8603e0673:449 need_reached lags the ring by <= 2 elements, docs/46-register-map.md:169 0x5A (DUAL deep store: at
+# most 32768 elements = recorder.py@8603e0673:106 capacity of the 64 KB ring at 2 bytes per element)
 PRE_ADD, POST_ADD, ARM_MARGIN, ARM_LAG, DEEP_CAP = 16, 7, 8, 2, 32768
 
 
@@ -944,14 +944,14 @@ def none_rows(name, d):
     start::screen_cut_read = R 0x5A, R 0x5C inside the claim, 'P' pops; then start::resume and the same for the next record):
       TAKESHORT cut record (docs/46-register-map.md:141 0x14: a deep record in flight ends at the request as DONE as far as
                 written; :171 0x5C): 0 < take_short < post, and take_len + take_short = the nominal span start -> trigger
-                + post (recorder.py:456 end_next = trig idx + post, :463-464 short = end_idx - last_idx with the trigger
+                + post (recorder.py@8603e0673:456 end_next = trig idx + post, :463-464 short = end_idx - last_idx with the trigger
                 got; readout.py:320-322 take_short = info short, valid as take_len) with start -> trigger in [need,
                 need + ARM_LAG + one ramp period in elements + 8]: the arm needs need = pre + PRE_ADD + ARM_MARGIN
-                elements in the ring (recorder.py:93 need, :446 need_next) and the ramp crosses the level once per
-                period 256 << sh clocks (replay.py RAMP); post = post_len + POST_ADD (recorder.py:447 post_next), pre /
+                elements in the ring (recorder.py@8603e0673:93 need, :446 need_next) and the ramp crosses the level once per
+                period 256 << sh clocks (replay.py RAMP); post = post_len + POST_ADD (recorder.py@8603e0673:447 post_next), pre /
                 post / reload from the list's writes (0x16-0x19, 0x20/0x21); take_len < DEEP_CAP (not wrapped).
-                Complete record after resume: take_short 0 (recorder.py:302 live.short = 0 unless cut) and take_len =
-                min(DEEP_CAP, span) (recorder.py:107 count saturates at capacity). Both: R 0x5A = the 'P' take's own
+                Complete record after resume: take_short 0 (recorder.py@8603e0673:302 live.short = 0 unless cut) and take_len =
+                min(DEEP_CAP, span) (recorder.py@8603e0673:107 count saturates at capacity). Both: R 0x5A = the 'P' take's own
                 take_len read (same claim). The cut point itself is cosim timing, so only the invariant is judged."""
     st, ev = reads_of(d, 0x0E), reads_of(d, 0x0F)
     if name == "row_status_events":
@@ -991,7 +991,7 @@ def none_rows(name, d):
                 (len(tl), len(ts), len(d["takes"])))
             return
         w = list_rows(d["list"])
-        pre = (w.get(0x16, 0) | w.get(0x17, 0) << 16) & 0x1FFFF          # recorder.py pre_elems (DUAL: pre_len[0:17])
+        pre = (w.get(0x16, 0) | w.get(0x17, 0) << 16) & 0x1FFFF          # recorder.py@8603e0673 pre_elems (DUAL: pre_len[0:17])
         post = ((w.get(0x18, 0) | w.get(0x19, 0) << 16) & 0xFFFF) + POST_ADD   # post_elems (post_len[0:16]) + POST_ADD
         div = (w.get(0x20, 0) | w.get(0x21, 0) << 16) + 1                 # core clocks per element (sample reload + 1)
         need = pre + PRE_ADD + ARM_MARGIN
