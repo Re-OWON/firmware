@@ -1,0 +1,61 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+# trigger types of the rows "ref type N": 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial
+
+# the low threshold compare is inclusive
+trigger.v	> $signed(thr_lo)	>= $signed(thr_lo)	ref	ref type 0
+# the CH2 mean reads the CH1 mean
+trigger.v	assign status = { \\status$21 [33:2]	assign status = { \\status$21 [17:2], \\status$21 [17:2]	block_short	mean
+# the trigger index is one too high
+trigger.v	  = idx3;	  = idx3 + 17'h00001;	block_short	model
+# relative thresholds wrap instead of saturating
+trigger.py	band_sat.eq(~t_edge)	band_sat.eq(0)	block_short	D4 thresholds k 2
+# pulse width: 'shorter than' includes the limit
+trigger.py	t_sub.eq(1 + timed_lt)	t_sub.eq(1 + (tt.cond & (ty == 4)))	ref	ref type 1
+# timeout: fires again in the same idle stay
+trigger.py	to_pend & ~(to_consumed | (t_fire & ~t_timeout))	to_pend	ref	ref type 2
+# timeout: an expiry while unarmed or in holdoff is lost
+trigger.py	to_pend & ~(to_consumed | (t_fire & ~t_timeout))	to_pend & ~t_fire	ref	ref type 2
+# runt: minimum time between the thresholds is 3 clocks
+trigger.py	lim_next = Mux(t_runt, 0, lim_raw)	lim_next = Mux(t_runt, 1, lim_raw)	ref	ref type 3
+# runt: no minimum depth (noise at the idle threshold fires)
+trigger.py	rd0, rd1 = deep, deep_s0	rd0, rd1 = 1, 1	ref	ref type 3
+# slope: a jump from idle to active is timed by the counter
+trigger.py	z0 = t_slope & idl_p0 	z0 = t_slope & idl_p0 & 0 	ref	ref type 4
+# window: rising fires only when the signal leaves through the top
+trigger.py	win0 = Mux(falling, ins0 & ~inside, inside & ~ins0)	win0 = Mux(falling, ins0 & ~inside, inside & ~ins0 & hi0)	ref	ref type 5
+# window: no hysteresis (noise at a threshold fires)
+trigger.py	win_set0, win_set1 = inner0, inner1	win_set0, win_set1 = mid0, mid1	ref	ref type 5
+# holdoff: a forced event restarts the holdoff
+trigger.py	h_cnt, fire & real, h_lim))	h_cnt, fire, h_lim))	ref	ref type 0
+# 'longer than' and timeout limits one clock too low
+trigger.py	t_sub.eq(1 + timed_lt)	t_sub.eq(2)	ref	ref type 1
+# 'shorter than 0' accepts an elapsed time of 0
+trigger.py	zero_ok.eq(q_lt & (t_nz_lo | t_nz_hi))	zero_ok.eq(q_lt)	ref	ref type 4
+# SINGLE: a start in slot 0 of the ending clock is timed by the counter
+trigger.py	z1 = Mux(q_ldz, zc0, ec0) | 	z1 = 	ref	ref type 1
+# the inner thresholds wrap instead of saturating
+trigger.py	thr_in_lo.eq(sat(thr_lo + self.RUNT_DEPTH)), thr_in_hi.eq(sat(thr_hi - self.RUNT_DEPTH))	thr_in_lo.eq((thr_lo + self.RUNT_DEPTH)[0:8]), thr_in_hi.eq((thr_hi - self.RUNT_DEPTH)[0:8])	ref	ref type 3
+# a timer started before a settings change still counts
+trigger.py	fresh_ok = fresh & ~cfg_chg	fresh_ok = Const(1)	ref	ref type 1
+# a change of the time limit does not restart the timer
+trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = ty_chg	ref	ref type 1
+# a change of the trigger type does not restart the timer
+trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = lim_chg.any()	ref	ref type 1
+# serial: first sample at the edge instead of half a bit later
+trigser.py	h_ext - 2, w)	t_ext - t_ext - 1, w)	ref	ref type 6
+# serial: the mask is ignored for pattern bits 63 to 1
+trigser.py	return (v ^ pattern_q[1:nf]) & mask_q[1:nf]	return (v ^ pattern_q[1:nf])	ref	ref type 6
+# serial: the idle count is ignored
+trigser.py	Mux(line_chg, k_next == 0, Mux(idle_inc, (idle + 1) >= k_next, idle >= k_next))	1	ref	ref type 6
+# serial: one sample too many per frame
+trigser.py	n_m1.eq(n_last_next), n_m2.eq(n_last_next - 1)]	n_m1.eq(n_last_next + 1), n_m2.eq(n_last_next)]	ref	ref type 6
+# serial: stuff bits are taken as data
+trigser.py	stuff_next = Cat(	stuff_next = Const(0, 2) & Cat(	ref	ref type 6
+# serial: a stuff error does not drop the frame
+trigser.py	stuff_bad = d_lvl_r == run_bit	stuff_bad = Const(0)	ref	ref type 6
+# serial: the pause between two bytes is ignored
+trigser.py	seg_end = seg_on & seg_zero	seg_end = Const(0)	ref	ref type 6
+# serial: a mismatch in pattern bits 15 to 62 is ignored
+trigser.py	n_ok = at_last & ~hi_bad.any() & 	n_ok = at_last & 	ref	ref type 6
+# serial: a frame that started before a settings change still fires
+trigser.py	self.cfg_chg | rows_chg.any() | 		ref	ref type 6

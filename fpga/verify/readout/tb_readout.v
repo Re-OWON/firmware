@@ -312,7 +312,9 @@ module tb_readout;
       $display("INFO F deep start %0d len %0d ok %0d bad %0d", tinfo[47:32], tinfo[64:48], ok, bad);
       // FS: the deep record cut mid-post by a stop request (0x2D 1, then RUN 0): short != 0, take_short = short, the
       // window placed from the nominal end start + length + short; release 0x2D 0 with RUN 1
-      arm_cmd; k = nev; while (nev == k) @(posedge clk); repeat (3000) @(posedge clk);
+      arm_cmd; k = nev; i = 0; while (nev == k && i < 600000) begin @(posedge clk); i = i + 1; end
+      if (nev == k) begin bad = bad + 1; $display("BAD FS no trigger event after the arm"); end
+      repeat (3000) @(posedge clk);
       #1 `RF_STOP_REQ = 1; @(posedge clk) #1 `F_RUN = 0; k = 0;
       while (stopped !== 1'b1 && k < 4000) begin @(posedge clk) #1; k = k + 1; end
       repeat (100) @(posedge clk);
@@ -379,7 +381,8 @@ module tb_readout;
       for (v = 0; v < 4; v = v + 1) begin
         defaults; req; wait_ready; win("RRa", 0, 1, 20); rel; repeat (3) @(posedge clk);
         r = nrel; req;
-        while (!(rack && !rnone)) @(posedge clk) #1;               // T2
+        i = 0; while (!(rack && !rnone) && i < 600000) begin @(posedge clk) #1; i = i + 1; end   // T2
+        if (!(rack && !rnone)) begin bad = bad + 1; $display("BAD RR v %0d no take answered with a record", v); end
         if (v == 0 || v == 2) @(posedge clk) #1;                   // T3
         `F_WIN_START = 500; `F_ZIP = 3; `F_WIN_LEN = 400;
         if (v < 2) cmd[`C_CMD_REWINDOW] = 1; else cmd[`C_CMD_RELEASE] = 1;
