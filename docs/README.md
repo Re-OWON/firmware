@@ -46,6 +46,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [44](44-unittest.md) | Unit test bank and test image | test registers, unit image, TDC, pull probe | `fpga/hds307s/testbank.py`, `probe.py` |
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT; numerics the MCU FFT reproduces | `fpga/hds307s/fft.py`, `fftview.py` |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
+| [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over and read-out as they are to be rebuilt (not the design built today) | `fpga/verify/model/` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
