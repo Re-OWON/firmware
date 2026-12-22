@@ -1,12 +1,13 @@
 #!/bin/bash
 # Emit check (build host, cwd = hds307s/): emit <block> and the top, iverilog compile both with the EG4 simulation
-# primitives, the port ledger negative test (product top with trigger.timebase unwired must fail), then the register
+# primitives, the port ledger negative test (product top with trigger.timebase unwired must fail), the two unnamed net
+# negative tests (emit.py must refuse a Signal and a memory port without a name), then the register
 # table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/emit_check.sh <block>
 set -e
 . fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile (TB-PORTW)
 B=$1; O=fpga/build/$B; mkdir -p $O
-ABS=$PWD; T=fpga/verify/emit_damages.tsv   # the source changes of the two negative tests
+ABS=$PWD; T=fpga/verify/emit_damages.tsv   # the source changes of the negative tests
 for t in $B top; do
   (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit $t $ABS/$O)
   M=$t; [ $t = chip ] && M=hds307s_fpga
@@ -26,6 +27,21 @@ fi
 grep -q 'top: port ledger: unwired block ports.*trigger\.timebase' "$D/emit.log" || {
   tail -5 "$D/emit.log"; echo "LEDGER damage failed without the ledger error"; exit 1; }
 echo "LEDGER damage caught: trigger.timebase ($D/emit.log)"
+# unnamed net negative tests (emit.py): the emit of a copied tree with one unnamed Signal / memory port must FAIL with
+# the text of its line in $T
+python3 -I fpga/verify/damage.py list $T > "$D/damages.list"
+for n in 3 4; do
+  IFS=$'\t' read -r _ file blk want _ < <(sed -n "${n}p" "$D/damages.list")
+  N=$(mktemp -d "$ABS/fpga/build/unnamed_dmg.XXXXXX"); mkdir "$N/fpga" "$N/toolchain"
+  cp -r fpga/hds307s "$N/fpga/"; cp toolchain/amaranth_pin.txt "$N/toolchain/"
+  python3 -I -B fpga/verify/damage.py apply $T $n "$N/fpga/hds307s/$file"
+  if (cd "$N/fpga" && ${AMARANTH_PY:-python3} -m hds307s.emit $blk "$N" > "$N/emit.log" 2>&1); then
+    echo "UNNAMED damage ($file) emitted: NOT caught"; exit 1
+  fi
+  grep -qF -- "$want" "$N/emit.log" || {
+    tail -5 "$N/emit.log"; echo "UNNAMED damage ($file) failed without the unnamed-net error"; exit 1; }
+  echo "UNNAMED damage caught: $file ($N/emit.log)"
+done
 # unread-settings negative test (regmap_v3.unread_settings, review 12-17 D2): a copied tree where the zip row sinks into
 # the recorder again (it never reads zip: F1-04) must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"

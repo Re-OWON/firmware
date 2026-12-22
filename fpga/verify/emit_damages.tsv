@@ -5,3 +5,9 @@ top.py	for name in ("trigger", "stats"):	for name in ("stats",):	top	top: port l
 
 # zip setting sent to the recorder, which does not read it
 regmap_v3.py	tag="-", sinks=(Sink("readout", "zip", 1),),	tag="-", sinks=(Sink("recorder", "zip", 10), Sink("readout", "zip", 1)),	regmap	settings field no block source reads: recorder.zip
+
+# register rec_deep without a name
+recorder.py	rec_deep = Signal(name="rec_deep") if S > 1	rec_deep = Signal() if S > 1	recorder	emit recorder FAILED: 1 unnamed signals ($signal)
+
+# write ports of the two FIFO memories without a name
+readout.py	wp_, rp_ = write_port(mem, f"fifo{c}_write"),	wp_, rp_ = mem.write_port(),	readout	emit readout FAILED: 6 unnamed signals ($signature__addr
