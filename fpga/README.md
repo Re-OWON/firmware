@@ -2,19 +2,42 @@
 
 The FPGA of the OWON HDS307S (an Anlogic EG4X20, "EG4") written from scratch in Amaranth: sample capture, trigger,
 record memory, host read-out, waveform generator, LCD composition and the register interface the MCU firmware
-(`mcu/`) talks to over the EXMC bus (the MCU's external memory bus: 8-bit register address, 16-bit data). Every command below runs from `hds307s/`; paths are relative to it.
+(`mcu/`) talks to over the EXMC bus (the MCU's external memory bus: 8-bit register address, 16-bit data). Every command
+below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths are relative to it.
 
 | path | what |
 |---|---|
 | `fpga/hds307s/` | the Amaranth package: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
 | `fpga/hds307s/eg4_async.v` | the one hand-written Verilog cell (`eg4_latch`, the multiboot write latch); appended to the emitted chip |
 | `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
-| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, produced on the build host |
+| `fpga/requirements.txt` | the Python packages with their versions |
+| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); ignored by git |
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (emit refuses unnamed signals) |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
-`docs/30`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`). The reverse-engineered stock design outside this tree (`../docs/10`, `../docs/14`, `../fpga/rtl`)
-is reference only: comments cite it where a constant or a behaviour follows the stock design.
+`docs/30`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`).
+
+## Quick start
+
+Needs Python 3 (used with 3.15) and iverilog; no other tool.
+
+    python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
+    pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
+    venv/bin/pip install "amaranth @ git+$(pin url)@$(pin commit)"
+    export AMARANTH_PY=$PWD/venv/bin/python
+
+    # Verilog of the whole chip: fpga/build/emit/chip.v (top module hds307s_fpga)
+    (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
+
+    # one testbench: emit the statistics block, compile it with its testbench, simulate
+    O=fpga/build/stats; mkdir -p $O
+    (cd fpga && "$AMARANTH_PY" -m hds307s.emit stats build/stats && "$AMARANTH_PY" verify/native/mk_fields_vh.py stats > build/stats/fields.vh)
+    iverilog -g2005 -I $O -o $O/tb.vvp fpga/verify/stats/tb_stats.v $O/stats.v toolchain/sim/eg4_prims.v
+    vvp -n $O/tb.vvp            # last line: RESULT ok=<checks> bad=0
+
+The amaranth version matters: `emit.py` uses internal modules of it. `bash fpga/verify/stats/verify.sh` runs the same
+testbench, repeats it with injected faults and adds a quick synthesis. That last step needs `toolchain/nextpnr_eg4/probe.sh`
+and the yosys fork; without them the script ends with `FAIL-synth` even when every check passed.
 
 ## Modules
 
@@ -26,6 +49,7 @@ pad domains.
 |---|---|---|---|
 | `iface.py` | shared signatures (streams, ports, records), register helpers `settings_layout` / `status_layout` / `pack_words` | docs/31 | (all blocks) |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
+| `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
 | `recorder.py` | record slots in the sample store (ring, pre/post trigger, deep mode, roll), take/release for the readers | docs/34 | `fpga/verify/recorder/` |
 | `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/34 | (recorder, readout) |
@@ -57,32 +81,43 @@ pad domains.
 
 ## Build
 
-Emit, simulation and synthesis are heavy: they run only on the build host through `toolchain/gf.sh` (read its header
-and `toolchain/README.md` first). Never edit sources on the build host; `gf.sh` mirrors this tree there.
+0. Python environment: `emit.py` needs the Amaranth fork pinned in `toolchain/amaranth_pin.txt` (upstream 0.5.10 plus two
+   small fixes: missing clock domains are created in sorted order, and the name tracer reads `STORE_FAST_STORE_FAST`). On any
+   other Amaranth it exits with the install line; the pin file explains it. The other packages: `fpga/requirements.txt`.
 
-1. Emit one block (a key of `CLASSES` in `emit.py`) or the core top, with optional constructor parameters:
+1. Emit one block (a key of `CLASSES` in `emit.py`) or the core top (`top`), with optional constructor parameters, or the
+   chip (`HDS_REDUCED=1` in front of the command gives the on-device test image):
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit recorder build/emit slots=1'
+       (cd fpga && "$AMARANTH_PY" -m hds307s.emit recorder build/emit slots=1)
+       (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
 
-2. Emit the chip top (module `hds307s_fpga`; `HDS_REDUCED=1` in front of the python command gives the on-device test
-   image):
+2. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last line
+   `VERDICT <block> PASS|FAIL ...`), or all blocks (last line `ALL PASS <n>/<n>`):
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash -c 'cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit chip build/emit'
+       bash fpga/verify/<block>/verify.sh
+       bash fpga/verify/all.sh
 
-3. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last log line
-   `VERDICT <blk> PASS|FAIL ...`), or run place and route of the chip:
+The simulations with all faults take long. The maintainers run them on a second machine through `toolchain/gf.sh`, which
+copies the tree there, sets `AMARANTH_PY` and runs the same scripts; its header describes the use, for example
 
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash fpga/verify/<blk>/verify.sh
-       toolchain/gf.sh wait <job>
-       toolchain/gf.sh run -j -n <job> -i fpga -- bash fpga/verify/chip/pnr.sh
+    toolchain/gf.sh run -j -n <job> -- bash fpga/verify/<block>/verify.sh
 
-Emitted Verilog lands in the job tree on the build host (`fpga/build/emit/<block>.v` above, `fpga/build/verify_<blk>/` for a verification); fetch it with
-`GF_R=git/hds307s_jobs/<job> toolchain/gf.sh pull fpga/build/<dir>`. A job name is never reused.
+## Bitstream
+
+`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream. It cannot run in the published tree: these parts
+are **not published yet**.
+
+- the yosys fork (synthesis for the EG4) and the nextpnr fork (place and route),
+- `prjeagle`, the bitstream writer and reader, and the chip database that it and nextpnr need,
+- the scripts that connect them (`gf.sh` and the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
+  `toolchain/`), including the program that packs a bitstream into an update file.
+
+Until then the published tree ends at the Verilog, which the testbenches check.
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but Python Signal,
 port and module names do - testbenches probe them and the fault injection of `fpga/verify/` edits them, so renaming one
-is an interface change. Some fault injections match exact source lines (`srcdmg` lines in `fpga/verify/*/verify.sh`;
-check with `python3 -I fpga/verify/dmg_check.py fpga/verify/<blk>/verify.sh`).
+is an interface change. The fault injections match exact source lines
+(`fpga/verify/*/damages.tsv`; check with `python3 -I fpga/verify/dmg_check.py`).
 
 ## Image variants
 

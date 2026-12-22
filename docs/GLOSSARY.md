@@ -48,8 +48,8 @@ fill the 64 EMB (embedded memory block) sites.
 **CHANGE row** - a docs/46 row that records an intended behaviour difference against the previous map or stock, with
 its reason.
 
-**cmp2lut** - a synthesis step that maps a compare against a constant to LUT logic instead of a carry chain; a default
-of our yosys flow (`toolchain/nextpnr_eg4/`).
+**cmp2lut** - a synthesis step that maps a compare against a constant to LUT logic instead of a carry chain; our
+yosys flow switches it off (`-nocmp2lut`, `toolchain/README.md` "Synthesis").
 
 **colour key** - overlay code 0: where the MCU overlay pixel is 0, the FPGA layers (traces, REF, XY, graticule) show
 (docs/39).
@@ -117,7 +117,7 @@ scenarios, equal wherever stock is defined; at interface v3 it is the replay of 
 
 **GCLK** - a global clock net of the EG4; PLL0..PLL3 are its four PLLs (docs/09).
 
-**gf** - the build host (the remote build host) that runs every heavy job (emit, simulation, synthesis, place and route), and
+**gf** - the build host that runs every heavy job (emit, simulation, synthesis, place and route), and
 its runner script `toolchain/gf.sh` (toolchain/README.md).
 
 **held store** - the stopped (held) record in the FPGA sample store, read by the MCU in takes; read-only for the

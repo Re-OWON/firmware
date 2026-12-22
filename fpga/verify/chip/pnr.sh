@@ -23,7 +23,7 @@ case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
-# PNR_RECORDED_NL_DIR=DIR (work-tf-d17-gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
+# PNR_RECORDED_NL_DIR=DIR (toolchain/nextpnr_eg4/fork_repro_gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
 # DIR/chip.v + DIR/chip_nl.v (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
 if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
   [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
