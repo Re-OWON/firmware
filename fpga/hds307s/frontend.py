@@ -19,7 +19,7 @@ REG = {                             # per group, native fields: offset, clamp th
     "a": ("adc_ofs_a", "over_thr_a", "under_thr_a", "clamp_vals_a", "gain_a", "gnd_pos_a", "fe_ch1"),
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),
 }
-COUPLING_GND = 2                    # fe_chN coupling code (regmap_v3.FE_FIELDS): GND
+COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
 REC_D = 1                           # rec.valid comes this many clocks after the clock behind the element's last raw beat
 # Settings write -> every element that leaves after this has no old setting in it: the low-pass is settled (settings
