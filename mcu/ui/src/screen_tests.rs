@@ -1370,6 +1370,48 @@ fn update_memoizes_the_fft_label_key() {
     }
 }
 
+/// FFTRATE-DRAW3: the `FftMemo` keeps only what the label reads of the shown `Setup` (sample rate, channels on, ranges): a changed
+/// field the label reads (a time base = the sample rate, a channel's range with the dBV Unit) rebuilds the key, a changed field it
+/// does not read (a channel's position, the trigger source) keeps it.
+#[test]
+fn memo_compares_the_setup_fields_the_label_reads() {
+    use fpgamap::fft::Fft;
+    let o = own();
+    let cfg = Fft { on: true, dbv: true, ..Default::default() };
+    let base = Setup::default();
+    let calls = || screen::fft_label_calls::take();
+    let key = |memo: &mut screen::FftMemo, shown: &Setup| {
+        let v = Screen { fft_cfg: Some(cfg), fft_peak: Some(((100, 3000), true)), shown, ..view(&o, Page::Scope, Overlay::None) };
+        let k = screen::Drawn::first(memo, &v, false).fft_key();
+        (k, screen::Drawn::of(&v, false).fft_key())
+    };
+    let mut memo = screen::FftMemo::new();
+    calls();
+    let (k0, fresh0) = key(&mut memo, &base);
+    assert_eq!((calls(), k0), (2, fresh0), "first pass builds (and the fresh `of` builds once more)");
+    // not read by the label: no rebuild through the memo (only the fresh `of` of the closure builds)
+    let mut other = base;
+    other.ch[0].pos += 7;
+    other.trig_source ^= 1;
+    assert_eq!((key(&mut memo, &other).0, calls()), (k0, 1), "unread fields keep the key without a label build");
+    // read: the dBV level offset of CH1's range
+    let mut range = base;
+    range.ch[0].range = if base.ch[0].range == 3 { 4 } else { 3 };
+    let (k1, fresh1) = key(&mut memo, &range);
+    assert_eq!((calls(), k1), (2, fresh1), "a changed range rebuilds");
+    assert_ne!(k1, k0);
+    // read: the sample rate of the time base
+    let mut tb = range;
+    tb.tb = if range.tb == 12 { 13 } else { 12 };
+    let (k2, fresh2) = key(&mut memo, &tb);
+    assert_eq!((calls(), k2), (2, fresh2), "a changed time base (sample rate) rebuilds");
+    // read: the channels on
+    let mut on = tb;
+    on.ch[1].on = !tb.ch[1].on;
+    let (k3, fresh3) = key(&mut memo, &on);
+    assert_eq!((calls(), k3), (2, fresh3), "a changed channel on rebuilds");
+}
+
 /// F5-ETS D6: the live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
 /// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
 #[test]

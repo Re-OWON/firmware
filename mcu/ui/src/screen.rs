@@ -402,47 +402,53 @@ fn fnv(h: u32, s: &str) -> u32 {
     s.bytes().fold(h, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) ^ 0xFF
 }
 
-/// The FFT label's change key of a pass (None = no label): the whole label is built for it.
-fn fft_key_of(v: &Screen<'_>) -> Option<u64> {
-    fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(v.user), v.fft_table).map(|l| l.key())
-}
-
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn` (`Drawn::update`): building the label
 /// (`fft_label`: soft u64 divisions, ui is opt-level z) took ~40 % of an update's instructions in an FFT view at
 /// 100 us/div (unit diag V5509), while the inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB
-/// included) give the same key, so the key is taken from here; a changed input rebuilds it. The peak table is compared by
-/// its `PeakTable::key`, which the label key mixes in.
+/// included) give the same key, so the key is taken from here; a changed input rebuilds it. Of the shown `Setup` only what
+/// `fft_label` reads is kept: the sample rate (`shown.acq().rate_milli_sps()`), which channels are on and their ranges; the peak
+/// table is kept whole (`PeakTable` is exact `PartialEq`, a copy of 40 B) and compared like the rest. No FFT config = no
+/// label = key None, nothing kept.
 pub struct FftMemo {
     valid: bool,
-    shown: Setup,
+    rate_milli_sps: u64,
+    on: [bool; 2],
+    range: [u8; 2],
     cfg: Option<fpgamap::fft::Fft>,
     peak: Option<((u16, i16), bool)>,
     lanes: [Option<(u16, i16)>; 2],
     probe: [u16; 2],
-    table: Option<(usize, u64)>,
+    table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
     key: Option<u64>,
 }
 
 impl FftMemo {
-    pub fn new() -> Self {
-        FftMemo { valid: false, shown: Setup::default(), cfg: None, peak: None, lanes: [None; 2], probe: [0; 2], table: None, key: None }
+    /// Nothing valid yet: the first `key` builds the label (const: no runtime init code in the sweep).
+    pub const fn new() -> Self {
+        FftMemo { valid: false, rate_milli_sps: 0, on: [false; 2], range: [0; 2], cfg: None, peak: None, lanes: [None; 2], probe: [0; 2], table: None, key: None }
     }
 
-    /// `fft_key_of(v)`, from the memo when this pass's label inputs equal the last pass's.
+    /// The FFT label's change key of this pass (None = no label; the whole label is built for it), from the memo when this pass's
+    /// label inputs equal the last pass's. The one place the key is built.
     #[inline(never)] // its own stack frame (fw stack_frames.sh): beside `Drawn::build`, not under `Drawn::update`'s new Drawn
     fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
-        let probe = probes(v.user);
-        let table = v.fft_table.map(|(lane, t)| (lane, t.key()));
+        v.fft_cfg?;
+        let (shown, probe) = (v.shown, probes(v.user));
+        let rate_milli_sps = shown.acq().rate_milli_sps();
+        let (on, range) = ([shown.ch[0].on, shown.ch[1].on], [shown.ch[0].range, shown.ch[1].range]);
         let same = self.valid
-            && self.shown == *v.shown
+            && self.rate_milli_sps == rate_milli_sps
+            && self.on == on
+            && self.range == range
             && self.cfg == v.fft_cfg
             && self.peak == v.fft_peak
             && self.lanes == v.fft_lanes
             && self.probe == probe
-            && self.table == table;
+            && self.table == v.fft_table;
         if !same {
-            (self.shown, self.cfg, self.peak, self.lanes, self.probe, self.table) = (*v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, table);
-            self.key = fft_key_of(v);
+            (self.rate_milli_sps, self.on, self.range) = (rate_milli_sps, on, range);
+            (self.cfg, self.peak, self.lanes, self.probe, self.table) = (v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table);
+            self.key = fft_label_of(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
             self.valid = true;
         }
         self.key
@@ -458,10 +464,16 @@ impl Default for FftMemo {
 impl Drawn {
     /// The owned copy of what `draw(frame, v, held)` shows.
     pub fn of(v: &Screen<'_>, held: bool) -> Drawn {
-        Drawn::build(v, held, fft_key_of(v))
+        Drawn::first(&mut FftMemo::new(), v, held)
     }
 
-    /// `of` with the FFT label's change key given (`fft_key_of`, or the `FftMemo`'s copy of it).
+    /// `of` with the FFT label's key taken through `memo` (the first pass of a `Sweep`: its memo then holds that pass's inputs).
+    pub fn first(memo: &mut FftMemo, v: &Screen<'_>, held: bool) -> Drawn {
+        let fft = memo.key(v);
+        Drawn::build(v, held, fft)
+    }
+
+    /// `of` with the FFT label's change key given (`FftMemo::key`).
     #[inline(never)] // its own stack frame (fw stack_frames.sh)
     fn build(v: &Screen<'_>, held: bool, fft: Option<u64>) -> Drawn {
         let (menu, user) = (v.menu, v.user);

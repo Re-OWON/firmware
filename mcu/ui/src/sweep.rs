@@ -150,8 +150,8 @@ pub struct Sweep<'b, E> {
 /// The first tracked pass: every band.
 #[cold]
 #[inline(never)]
-fn first_drawn(slot: &mut Option<Drawn>, s: &Screen<'_>, held: bool) -> BandMask {
-    *slot = Some(Drawn::of(s, held));
+fn first_drawn(slot: &mut Option<Drawn>, memo: &mut crate::screen::FftMemo, s: &Screen<'_>, held: bool) -> BandMask {
+    *slot = Some(Drawn::first(memo, s, held));
     ALL_BANDS
 }
 
@@ -237,7 +237,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         let drawn = &mut self.drawn;
         self.pending |= match drawn {
             Some(old) => old.update(&mut self.fft_memo, s, held),
-            None => first_drawn(drawn, s, held),
+            None => first_drawn(drawn, &mut self.fft_memo, s, held),
         };
     }
 
