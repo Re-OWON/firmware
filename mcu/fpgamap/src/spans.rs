@@ -1148,7 +1148,7 @@ mod lane2_tests {
 
     /// The record FIFO of a window whose point k is `point(channel, k)`, no record behind it. docs/47 section 7.3: a word
     /// holds one point of CH1 (low byte) and of CH2, in SINGLE two points of the one channel.
-    fn fifo(single: bool, point: impl Fn(usize, usize) -> i32) -> RegFile<Words<impl FnMut(usize) -> u16>> {
+    pub(super) fn fifo(single: bool, point: impl Fn(usize, usize) -> i32) -> RegFile<Words<impl FnMut(usize) -> u16>> {
         RegFile::with(Words::new(move |k| {
             let [lo, hi] = if single { [point(0, 2 * k), point(0, 2 * k + 1)] } else { [point(0, k), point(1, k)] };
             u16::from_le_bytes([lo as i8 as u8, hi as i8 as u8])
