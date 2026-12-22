@@ -6,10 +6,10 @@
 // signal path from the ADC pins to the bus).
 //
 // Images, one per define (register rows of each image: regmap_v3.image_caps):
-//   none      product image: the debug rows 0x91-0x9F (page 1) and 0xA6-0xA8 are absent (read 0, writes ignored); the
+//   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
 //             screenshot rows 0xA0-0xA5 answer
-//   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1, DAC phase stepper, out38 toggler
-//   -DUT      unit-test image (HDS_REDUCED=1): pull probe and timing test bank, no signal path
+//   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
+//   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
 //   -DNETLIST netlist after place and route: pin and bus rows only; with -DTEST for a test image
 // The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
 `timescale 1ns/1ps
@@ -21,13 +21,13 @@ module tb;
   reg [7:0] addr = 0;
   reg [15:0] wdata = 0;
   wire [15:0] bus = drv ? wdata : 16'hzzzz;          // MCU side, MCU bit order
-`ifdef NETLIST   // decoded post-route netlist (hds_s7pnr_s<S>.v from chip/pnr.sh, flat, no u_clk_io)
+`ifdef NETLIST   // decoded post-route netlist (hds_s7pnr_s<S>.v from chip/pnr.sh, flat, no hierarchy)
   `ifdef UT       // -> pin/bus rows only; ok/bad compared with the RTL run under the same define
     initial begin $display("BAD NETLIST + UT unsupported"); $finish; end
   `endif
 `endif
 `ifdef UT
-  `define DEBUG_ROWS       // page 1, BW-2 and screenshot rows present (caps page1 / bw2 / shotbuf)
+  `define DEBUG_ROWS       // page 1 and screenshot rows present (caps page1 / shotbuf)
   `define TB_END 4100000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
@@ -70,12 +70,12 @@ module tb;
   //   UT_BANK  unit-test image only. Read here: whether the bank or the core drives a read (both can hold 0). Written
   //            here: counters (to save 2^24 clocks and whole windows) and faults on nets that no pin reaches.
 `ifndef NETLIST
-  `define PLL_STEP dut.u_clk_io.pll0_psstep
-  `define PLL_DOWN dut.u_clk_io.pll0_psdown
-  `define PLL_OUTPUT dut.u_clk_io.pll0_psclksel
-  `define PLL_STEP_CLK dut.u_clk_io.clk_125_pll0ref
-  `define MBOOT dut.u_clk_io.u_mboot.mboot
-  `define UT_BANK dut.u_clk_io.u_unittest
+  `define PLL_STEP dut.u_clocks.pll0_psstep
+  `define PLL_DOWN dut.u_clocks.pll0_psdown
+  `define PLL_OUTPUT dut.u_clocks.pll0_psclksel
+  `define PLL_STEP_CLK dut.u_clocks.clk_125_pll0ref
+  `define MBOOT dut.u_pads.u_mboot.mboot
+  `define UT_BANK dut.u_testbank
 `endif
   // Writes at the timing the MCU firmware uses (mcu/fw/src/fpga_bus.rs WRITE_DSET_ADOPTED 6): extended mode A,
   // WASET 5 HCLK (41.7 ns), WDSET 6 HCLK, WBUSLAT 0. HYPOTHESIS (unmeasured): NWE is low WDSET - 1
@@ -291,7 +291,7 @@ module tb;
     // boot reads the fw checks before it trusts an image
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "0x04 map_rev = regmap_v3.MAP_REV");
 `ifdef UT
-    rd(`R_CAPS, q); chk(q === `CAPS_UNIT, "0x05 caps = regmap_v3.image_caps(reduced)");
+    rd(`R_CAPS, q); chk(q === `CAPS_UNIT, "0x05 caps = regmap_v3.image_caps(unit)");
 `elsif TEST
     rd(`R_CAPS, q); chk(q === `CAPS_TEST, "0x05 caps = regmap_v3.image_caps(test flag) = CAPS_TEST");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
@@ -416,77 +416,11 @@ module tb;
         "mid-run retarget 0x1FB -> 0x005: net +5 after a partial down walk");
 `endif
     $display("INFO retarget: down to %0d, net %0d, pulses %0d", ps_min, ps_net, n_step - ca);
-`ifdef DEBUG_ROWS   // BW-2 rows 0xA6-0xA8 (caps bw2)
-    // ---- R1 (clk_io 'R1'): 0xAF = absolute DAC (C2) target, own position counter; capture (C1) untouched.
-    // Pin rows: dac_clk edge vs adc_clk0 (PLL3, fixed) moves by 125 ps per DAC step and returns exactly at 0xAF = 0.
-    dac_offset(off0);
+    // the phase steps of the capture clock leave the DAC clock where it was (dac_clk against adc_clk0 of the other PLL)
+    dac_offset(off1); dt_r = wrap8(off1 - slp_off1);
+    chk(dt_r > -0.001 && dt_r < 0.001, "capture phase steps do not move dac_clk");
 `ifndef NETLIST
-    // C1 is compared relative to its position here (FW position +5 after the retarget row; pos1 counts every step since sim start)
-    c1z = pos1 - 5;
-    $display("INFO R1 start: C1 position %0d", pos1);
-`endif
-    dt_r = wrap8(off0 - slp_off1);
-    chk(dt_r > -0.001 && dt_r < 0.001, "R1 default: the 0xD0/0xD1 steps so far moved dac_clk");
-    wr(`R_ETS_DAC_PHASE, 16'h0005); #2000;
-    dac_offset(off1); dt_r = wrap8(off1 - off0 - 0.625);
-    $display("INFO R1 0xAF=5: dac_clk vs adc_clk0 %0.4f -> %0.4f ns", off0, off1);
-    chk(dt_r > -0.01 && dt_r < 0.01, "R1 0xAF = 5: dac_clk 625 ps later vs adc_clk0");
-`ifndef NETLIST
-    chk(pos1 - c1z == 5, "R1 0xAF = 5: C1 unchanged");
-`endif
-    wr(`R_CAP_PHASE, 16'h0103); wr(`R_CMD_CAP_PHASE, 16'h0001); #2000;           // FW capture walk while the DAC sits at +5
-    dac_offset(off2); dt_r = wrap8(off2 - off1);
-    chk(dt_r > -0.01 && dt_r < 0.01, "R1 capture walk does not move dac_clk");
-`ifndef NETLIST
-    chk(pos1 - c1z == -3, "R1 0xD0 = 0x103 with DAC +5: C1 -3");
-`endif
-    wr(`R_ETS_DAC_PHASE, 16'h0108); wr(`R_CAP_PHASE, 16'h0002); wr(`R_CMD_CAP_PHASE, 16'h0001); #4000;   // both walks at once (interleaved steps)
-    dac_offset(off2); dt_r = wrap8(off2 - off0 + 1.0);
-    chk(dt_r > -0.01 && dt_r < 0.01, "R1 both at once: dac_clk 1 ns earlier (8 steps) vs adc_clk0");
-`ifndef NETLIST
-    chk(pos1 - c1z == 2, "R1 both at once: C1 +2");
-`endif
-    wr(`R_ETS_DAC_PHASE, 16'h0000); wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #4000;   // restore
-    dac_offset(off3); dt_r = wrap8(off3 - off0);
-    $display("INFO R1 restore: dac_clk vs adc_clk0 %0.4f ns (start %0.4f)", off3, off0);
-    chk(dt_r > -0.001 && dt_r < 0.001, "R1 0xAF = 0: dac_clk phase restored exactly");
-`ifndef NETLIST
-    chk(pos1 - c1z == 5, "R1 restore: C1 +5");
-    chk(ps_sel_moved == 0, "R1: psclksel never changed within 4 ps clocks after a psstep");
-    $display("INFO R1 steps: total %0d, psclksel glitches %0d", n_step, ps_sel_moved);
-`endif
-    // ---- R2 (clk_io 'R2'): out38 toggler, dac domain; off = fectl value; bursts end on their own; run 0 stops
-    b38 = out38; n38 = 0; n39 = 0; t38_dac = 0; #2000;
-    chk(n38 == 0 && n39 == 0, "R2 default: out38 / out39 static (toggler off)");
-    wr(`R_TOGGLE_HALF, 16'h0004); #500;                                  // half period 4 DAC clocks; run still 0
-    chk(n38 == 0, "R2 half-period write alone does not start");
-    t38_0 = 0; wr(`R_TOGGLE_CTL, 16'h0031); #2000;                     // 3 periods, run
-    $display("INFO R2 burst 3 x 64 ns: %0d edges, first half %0.3f ns", n38, t38_1 - t38_0);
-    chk(n38 == 6 && n39 == 0 && out38 === b38, "R2 burst 3 periods: 6 out38 edges, out39 none, ends at the fectl value");
-    chk(t38_1 - t38_0 > 31.99 && t38_1 - t38_0 < 32.01, "R2 inverted half = 4 DAC clocks (32 ns)");
-    $display("INFO R2 out38 edge offset after dac_clk posedge %0.3f ns", t38_off);
-    chk(t38_dac == 0, "R2 out38 edges at one fixed offset after dac_clk (DAC clock grid)");
-    n38 = 0; #2000; chk(n38 == 0, "R2 burst end: no more edges");
-    wr(`R_TOGGLE_CTL, 16'h0000); wr(`R_TOGGLE_HALF, 16'h0000); #500; n38 = 0; wr(`R_TOGGLE_CTL, 16'h0001); #40000;   // default half 1024 (8.192 us), continuous
-    $display("INFO R2 default half, continuous: %0d edges in 40 us, first half %0.3f ns", n38, t38_1 - t38_0);
-    chk(n38 == 5 && t38_1 - t38_0 > 8191.99 && t38_1 - t38_0 < 8192.01, "R2 default half period 1024 DAC clocks, continuous");
-    wr(`R_TOGGLE_CTL, 16'h0000); #100; n38 = 0; #20000;
-    chk(n38 == 0 && out38 === b38, "R2 run 0 stops at once, out38 = fectl value");
-    dac_offset(off2); dt_r = wrap8(off2 - off0);
-    chk(dt_r > -0.001 && dt_r < 0.001, "R2 does not move the DAC phase");
-`else   // product: BW-2 rows absent (caps bw2 clear): writes ignored, no DAC phase step, out38 never toggles
-`ifndef NETLIST
-    ca = n_step;
-`endif
-    b38 = out38; n38 = 0; n39 = 0; dac_offset(off0);
-    wr(`R_ETS_DAC_PHASE, 16'h0005); wr(`R_TOGGLE_HALF, 16'h0004); wr(`R_TOGGLE_CTL, 16'h0031); #4000;
-`ifndef NETLIST
-    chk(n_step == ca, "product: 0xA6 write ignored (no PLL0 step)");
-`endif
-    dac_offset(off1); dt_r = wrap8(off1 - off0);
-    chk(dt_r > -0.001 && dt_r < 0.001, "product: 0xA6 write ignored (dac_clk vs adc_clk0 unchanged)");
-    chk(n38 == 0 && n39 == 0 && out38 === b38, "product: 0xA7 / 0xA8 writes ignored (out38 static = fectl value)");
-    wr(`R_ETS_DAC_PHASE, 16'h0000); wr(`R_TOGGLE_CTL, 16'h0000); wr(`R_TOGGLE_HALF, 16'h0000);
+    chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
 `ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0xB0 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
@@ -551,10 +485,9 @@ module tb;
     rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else
     adc_rows;
-    // product image: page 1 (0x91-0x9F) and 0xA6-0xA8 are absent and read 0; 0x49 / 0xBE answer without them
+    // product image: page 1 (0x91-0x9F) is absent and reads 0; 0x49 / 0xBE answer without them
     rd(`R_UT_CLK_PLL0REF, q); chk(q === 16'h0000, "product: 0x92 page 1 absent, reads 0");
     rd(`R_UT_BRAM_STATUS, q); chk(q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");
-    rd(`R_ETS_DAC_PHASE, q); chk(q === 16'h0000, "product: 0xA6 ets_dac_phase absent: reads 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "product: 0x49 = 1 without the bank");
     rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "product: 0xBE image ID without the bank");
 `endif

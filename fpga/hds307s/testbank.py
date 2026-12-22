@@ -1,8 +1,7 @@
 # Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
-# Instantiated by clk_io.py (u_unittest). Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
+# Instantiated by chip.py (u_testbank) in the test and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
 # page 1 0x91..0x9F (caps page1: test-flag and unit images), the TDC rows 0xB0..0xB8 (caps unit_bank) and the pull probe
-# rows 0xD0..0xD9 (caps pull_probe) only in on-device test images (HDS_REDUCED=1). Without page1 (the product image) the
-# bank answers no read (rd = 0) and builds nothing: no clock counter, PLL lock / phase-step row or BRAM probe. OWN feature: no MCU firmware
+# rows 0xD0..0xD9 (caps pull_probe) only in on-device test images (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
 # function reads or writes it
 # (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
 # the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,
@@ -32,7 +31,7 @@
 # clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xE0 / cmd_cap_phase 0xE1); diff_k = cap_k ^ cap_ref
 # after a second FF: 1 while the capture phase is in [t_ref, t_k) mod 8 ns -> delay_k = 125 ps x sum over the 64 phases
 # of hold_k / 32768. Every DUT keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
-from amaranth.hdl import Cat, Const, Elaboratable, Instance, Module, Signal
+from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Signal
 from amaranth.lib.memory import Memory
 
 from . import regmap_v3
@@ -66,9 +65,14 @@ def init_word(a):
     return (a & 0x1FF) | ((~a & 0x7F) << 9)
 
 
+# rows 0x91..0x98: the domain that counts each global clock, in clock_table.GCLKS order
+UT_CLOCKS = ("fe", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", "dac")
+LOCAL_DOMAINS = {"ps": "clk_125_pll0ref", "ut_adc125": "clk_adc125", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
+
+
 class UnitTestBank(Elaboratable):
-    def __init__(self, clocks, caps):
-        self.clocks = clocks            # 0x91..0x98: domain names (one local domain per global clock, made by clk_io)
+    def __init__(self, clk, caps):
+        self.clk = clk                  # global clocks by net name (clocks.Clocks.clk)
         # in: the core's shared timebase (Top.timebase, free-running `core` clock count since power-up): the `core` row
         self.core_count = Signal(CNT_BITS)
         # caps word of the image (regmap_v3.image_caps, docs/46 §3): its page1 / unit_bank / pull_probe bits select the TEST_ROWS built
@@ -86,6 +90,13 @@ class UnitTestBank(Elaboratable):
     def elaborate(self, platform):
         m = Module()
         tdc, pull, page1 = "unit_bank" in self.caps, "pull_probe" in self.caps, "page1" in self.caps
+        for name, net in LOCAL_DOMAINS.items():
+            m.domains += ClockDomain(name, local=True, reset_less=True)
+            m.d.comb += ClockSignal(name).eq(self.clk[net])
+        if tdc:                         # delay measurement captures: both edges of the capture clock
+            for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
+                m.domains += ClockDomain(name, clk_edge=edge, local=True, reset_less=True)
+                m.d.comb += ClockSignal(name).eq(self.clk["clk_cap125_ps"])
         entries = {}                    # TEST_ROWS name -> 16-bit value read at its address
 
         def entry(name):
@@ -97,7 +108,7 @@ class UnitTestBank(Elaboratable):
 
         # ---- clock edge counters (28-bit adder on carry()), page 1 only: one per clock and its row 0x91..0x98 (Gray
         # value registered, read asynchronously); the `core` row reads the core's timebase (core_count), no own counter
-        for k, dom in enumerate(self.clocks if page1 else ()):
+        for k, dom in enumerate(UT_CLOCKS if page1 else ()):
             if dom == "core":
                 cnt = self.core_count
             else:
@@ -118,7 +129,7 @@ class UnitTestBank(Elaboratable):
             changed = Signal(len(PROBE_BALLS), name="ut_probe_changed")
             with m.If(armed):
                 m.d.ps += changed.eq(changed | (pr_s[1] ^ pr_s[2]))
-            if pull:
+            if pull:                    # read without a clock: each bit is one ball of its own, no word can be torn
                 for w in range(PROBE_WORDS):
                     m.d.comb += [entry("ut_probe_level_%d" % w).eq(pr_s[1][16 * w:16 * w + 16]),
                                  entry("ut_probe_changed_%d" % w).eq(changed[16 * w:16 * w + 16])]
@@ -185,6 +196,15 @@ class UnitTestBank(Elaboratable):
             ref_s = capture("ref", launch, "ut_core")
             win = Signal(TDC_WIN_BITS, name="ut_tdc_win")
             win_end = Signal(name="ut_tdc_win_end")                         # = 1 in the first clock of a window
+            # The rows 0xB1..0xB8 are binary words read without a clock, so they must not change during a read: the results of
+            # a window are taken over only while no read of these rows is on the bus. `reading` follows the bus by 2 clocks
+            # (16 ns), far less than one bus read; after the read it falls 2 clocks late. A window that ends during a read
+            # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
+            tdc_rows = [a for a, (_, cap) in regmap_v3.TEST_ROWS.items() if cap == "unit_bank"]
+            read_s = Signal(2, name="ut_tdc_read_s")
+            m.d.ut_core += read_s.eq(Cat(Cat(self.addr == a for a in tdc_rows).any() & ~self.ncs & ~self.noe, read_s[0]))
+            take = Signal(name="ut_tdc_take")                               # this window's results go to the rows
+            m.d.comb += take.eq(win_end & ~read_s[1])
             nxt = carry(m, "ut_tdc_win_inc", win + 1, TDC_WIN_BITS + 1)
             m.d.ut_core += [win.eq(nxt[:TDC_WIN_BITS]), win_end.eq(nxt[-1])]
             for name in TDC_DUTS:
@@ -193,12 +213,14 @@ class UnitTestBank(Elaboratable):
                 hold = Signal(16, name="ut_tdc_hold_%s" % name)
                 m.d.comb += diff.eq(capture(name, dut[name], "ut_core_n" if name == "half" else "ut_core") ^ ref_s)
                 with m.If(win_end):                                         # every capture counted in exactly one window
-                    m.d.ut_core += [hold.eq(ones_k), ones_k.eq(diff)]
+                    m.d.ut_core += ones_k.eq(diff)
                 with m.Else():
                     m.d.ut_core += ones_k.eq(carry(m, "ut_tdc_ones_%s_inc" % name, ones_k + diff, 16))
+                with m.If(take):
+                    m.d.ut_core += hold.eq(ones_k)
                 entries[hold.name] = hold                                   # 0xB2..0xB7 ut_tdc_hold_<name>
             seq = Signal(4, name="ut_tdc_seq")
-            with m.If(win_end):
+            with m.If(take):
                 m.d.ut_core += seq.eq(seq + 1)
             # A6 on-chip variation (rev 9): the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
             # (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux. Own CE per
@@ -222,8 +244,10 @@ class UnitTestBank(Elaboratable):
             ocv_ones = Signal(16, name="ut_ocv_ones")                       # window after an index step is the old pair's
             ocv_hold = Signal(16, name="ut_tdc_hold_ocv")                   # (1 of 32768)
             m.d.ut_core += sel.eq(ocv_diff.bit_select(idx, 1))
-            with m.If(win_end):                                             # index latched with its hold
-                m.d.ut_core += [ocv_hold.eq(ocv_ones), ocv_ones.eq(sel), idx_hold.eq(idx),
+            with m.If(take):                                                # index latched with its hold
+                m.d.ut_core += [ocv_hold.eq(ocv_ones), idx_hold.eq(idx)]
+            with m.If(win_end):
+                m.d.ut_core += [ocv_ones.eq(sel),
                                 dwell.eq(carry(m, "ut_ocv_dwell_inc", dwell + 1, TDC_OCV_DWELL))]
                 with m.If(dwell == 2 ** TDC_OCV_DWELL - 1):
                     m.d.ut_core += idx.eq(idx + 1)
@@ -277,16 +301,14 @@ class UnitTestBank(Elaboratable):
                     m.next = "IDLE"
                 with m.State("IDLE"):
                     pass
+            # read without a clock: these four rows are constant once `done` is set (about 60 us after power-up)
             m.d.comb += [entry("ut_bram_status").eq(Cat(done, mism != 0)), entry("ut_bram_mismatch").eq(mism)]
 
         # ---- EXMC: asynchronous read mux on the address pads, one case per built TEST_ROWS address
         rows = {a: n for a, (n, c) in regmap_v3.TEST_ROWS.items() if c is None or c in self.caps}
         assert set(entries) == set(rows.values()), "unit test entries != TEST_ROWS of caps %s: %s" % (
             sorted(self.caps), sorted(set(entries) ^ set(rows.values())))
-        if rows:
-            m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)
-        else:                           # no row in this image (product): the bank never drives the bus
-            m.d.comb += self.rd.eq(0)
+        m.d.comb += self.rd.eq(Cat(*[self.addr == a for a in rows]).any() & ~self.ncs & ~self.noe)
         with m.Switch(self.addr):
             for a, name in sorted(rows.items()):
                 with m.Case(a):

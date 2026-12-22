@@ -381,27 +381,24 @@ mod tests {
         assert!(!Loaded::NONE.has(0xFFFF));
     }
 
-    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page1 / BW-2 rows
-    /// (ETS_DAC_PHASE, TOGGLE_HALF), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
+    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page 1 rows
+    /// (0x92 below), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
     /// (GEN_MODE, GEN_BURST_*), absent on `OLD_PRODUCT`.
     #[test]
     fn caps_gated_rows() {
         use crate::regs::{caps, ROW_CAPS};
         use crate::regs::addr::{
-            CAPS, ETS_DAC_PHASE, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
-            SHOT_READY, SHOT_STROBE, STATUS, TOGGLE_HALF,
+            CAPS, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
+            SHOT_READY, SHOT_STROBE, STATUS,
         };
         const OLD_PRODUCT: u16 = 0x0030;
         //  (span3): product = regmap_v3 IMAGE_CAPS["product"] (incl. shotbuf), test = product + TEST_FLAG_CAPS
         use crate::regs::{IMAGE_CAPS_PRODUCT as PRODUCT, IMAGE_CAPS_TEST as TEST};
         assert_eq!(PRODUCT, caps::SPAN3 | caps::SLEEP | caps::ACQ_LP | caps::XY | caps::TRIG_TYPES | caps::GEN_MOD | caps::SEGMENTS | caps::SHOTBUF | caps::HIRES | caps::TRIG_SERIAL | caps::TRIG_SERIAL2);
-        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1 | caps::BW2);
+        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1);
         assert!(shot_readback(TEST) && shot_readback(PRODUCT));
         for r in [SHOT_STROBE, SHOT_READY] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r), "0x{r:02X} shot rows on product");
-        }
-        for r in [ETS_DAC_PHASE, TOGGLE_HALF] {
-            assert!(has_row(TEST, r) && !has_row(PRODUCT, r), "0x{r:02X}");
         }
         for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r) && !has_row(OLD_PRODUCT, r), "0x{r:02X}");
@@ -415,7 +412,7 @@ mod tests {
         assert!(crate::regs::test_rows::ROWS.iter().all(|&(a, m)| has_row(m, a) && !has_row(PRODUCT & !m, a)));
         assert!(ROW_CAPS.windows(2).all(|w| w[0].0 < w[1].0), "by address");
         assert!(ROW_CAPS.iter().all(|&(a, m)| {
-            ((0xA0..=0xA8).contains(&a) && (m == caps::SHOTBUF || m == caps::BW2))
+            ((0xA0..=0xA5).contains(&a) && m == caps::SHOTBUF)
                 || (matches!(a, GEN_MODE | GEN_BURST_COUNT | GEN_BURST_PERIOD_LO | GEN_BURST_PERIOD_HI)
                     && m == caps::GEN_MOD)
                 //  (map_rev 10): serial trigger rows ser_pattern / ser_mask / ser_cfg

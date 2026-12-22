@@ -29,15 +29,12 @@ sys.path.insert(0, prjeagle_env.check())      # TF-D17: the pinned prjeagle (REF
 import eg4_decode  # noqa: E402
 from prjeagle import netlist as NL  # noqa: E402
 from prjeagle.chipfacts import SITE_K  # noqa: E402
-from hds307s import regmap_v3  # noqa: E402  (stdlib only; the image caps tables)
-# clk_io.py o_clkc order: u_clk_io.pll0 c1 cap125 / c2 dac125; u_clk_io.pll3 c0 10m / c3 pll0ref / c4 lcd_pix
-OUTS = {"u_clk_io.pll0": ((0, "125", "pll0_fb"), (1, "125", "cap125"), (2, "125", "dac125")),   # c0 / c1 / c2
-        "u_clk_io.pll3": ((0, "10", "10m"), (1, "125", "adc125"), (2, "6.49", "lcd_out"), (3, "125", "pll0ref"),
-                          (4, "6.49", "lcd_pix")),
-        # unit-test image test PLLs (docs/44): counter clocks of tpll_d (C1 DIV 25) and tpll_b
-        "u_clk_io.tpll_d": ((1, "20", "tpd_c1"), (2, "25", "tpd_c2")),
-        "u_clk_io.tpll_b": ((1, "10", "tpb_c1"), (2, "25", "tpb_c2"))}
-TEST_PLLS = ("u_clk_io.tpll_d", "u_clk_io.tpll_b")
+from hds307s import clock_table  # noqa: E402  (stdlib only)
+# PLL cell -> (output number, MHz, short clock name) of every output with a load, from the clock table of the source
+OUTS = {}
+for pll_, k_, net_, mhz_ in clock_table.PLL_CLOCKS:
+    OUTS.setdefault("%s.%s" % (clock_table.HIER, pll_), []).append(
+        (k_, "%.6g" % mhz_, clock_table.short_name(net_)))
 # the pad-T7 arm: pll3's REFCLK_10 (gclkio pad T7 + explicit GCLK -> a0) is ok only at X40Y71/PLL from pad gclkiot_4
 # x20y71.1 (the one configuration read on silicon); then judged by the TD oracle g1g_T7 (REF10_ARM set in the PLL loop
 # below); any other site / pad = FAIL 'TD-only'
@@ -185,26 +182,22 @@ def intent(n, p):
 # record (dump/bram t1_id<K>.bin, 288 site-free bits): the XOR bit set must equal the declared raw bits. Raw bits of the frame
 # tiles (pib): terms explain every bit when the decoder reports 0 mismatches; any mismatch = unexplained = FAIL.
 STOCK_BIN, STOCK_SHA = "toolchain/ext/stock307/fpga.bin", "e62e776b2fd539d228096aa97e0b4a1f9ff804344947cf9879cb2eaa5af8ed2b"
-STOCK = {"u_clk_io.pll3": ("x40y0", "pll3"), "u_clk_io.pll0": ("x0y0", "pll0")}
+STOCK = {"u_clocks.pll3": ("x40y0", "pll3"), "u_clocks.pll0": ("x0y0", "pll0")}
 # declared ours-vs-stock differences: "-term" stock only, "+term" ours only (value = reason); "pin:<p>" pin form = (ours form,
 # stock form, reason): other forms = FAIL (drift), equal forms = FAIL (stale declaration)
 # (pll3 pin:refclk_11 / pin:refclk_10 dropped as stale by that check: both sides 'pad' on refclk_11, refclk_10 open; the reference
 # select difference is the declared REFCLK term pair)
 STOCK_DECLARED = {
-    "u_clk_io.pll3": {
+    "u_clocks.pll3": {
         "-ARCVAL(REFCLK,REFCLK_11)": "stock REFCLK_11 from GCLK1; ours pad T7 PIO2PLL (locks on silicon)",
     },
-    "u_clk_io.pll0": {
+    "u_clocks.pll0": {
         "pin:reset": ("const gnd", "fabric", "stock = EXMC 0xD1 write strobe (x21y28_s0), ours const 0: "
                       "OWN absolute stepper, contract row 0xD0/0xD1"),
-        # DAC phase stepping (clk_io 'R1'): psclksel = 1 at rest, 2 during a DAC (C2) step -> bits 0/1 from a fabric
-        # register; bit 2 stays const gnd as stock. Not TD-seen as a fabric pin: that it works is a HYPOTHESIS
-        "pin:psclksel_0": ("fabric", "open", "R1 psclksel bit 0 = ~ps_sel_dac (stock const 1 = open)"),
-        "pin:psclksel_1": ("fabric", "const gnd", "R1 psclksel bit 1 = ps_sel_dac (stock const 0)"),
     },
 }
 # raw PLL record bits (0..287) that differ from stock, measured once; any other differing bit = FAIL
-STOCK_RAW = {"u_clk_io.pll3": None, "u_clk_io.pll0": []}   # pll3: reference select (REFCLK_11 vs PIO2PLL), per site below
+STOCK_RAW = {"u_clocks.pll3": None, "u_clocks.pll0": []}   # pll3: reference select (REFCLK_11 vs PIO2PLL), per site below
 # the pll3 reference-select bits depend on the placed site (PIO2PLL index of pad T7); derived at run time = raw
 # g4p_T7_<site> ^ raw g4p_T7_x40y0 (same TD build at the stock site, where TD takes REFCLK_11 like stock: only the
 # reference select differs; the 27 oracle-param bits where TD != stock cancel). Recorded: x0y71 {235,236,244,245},
@@ -303,8 +296,8 @@ T = "toolchain/nextpnr_eg4"
 
 def main():
     # the script body: it runs when the file is executed; the module-level defs above read these names as globals
-    global DEC_NAMES, IMAGE_BW2, IOB, META, NAME, NOREG_LOADS, ORACLES, OURS_MM, PLL3_R11_PAD, R, REF10_ARM
-    global STAMP_TEST_FLAG, SW, SYN, W, a, arc, args, b, bad, bel, bels, bits, c, clocks, cls, dec, dom, drv, dv, f
+    global DEC_NAMES, IOB, META, NAME, NOREG_LOADS, ORACLES, OURS_MM, PLL3_R11_PAD, R, REF10_ARM
+    global SW, SYN, W, a, arc, args, b, bad, bel, bels, bits, c, clocks, cls, dec, dom, drv, dv, f
     global g7, go, got, gr, hashlib, hds, inst, k, kinds, lay, line, line_, listed, load_kinds, loaded, loads, m
     global mhz, mod, n, n_load, n_ref, names, nb_, nets, nl, noreg_doms, ns, o, oc, od, os_, ours, ours_p, outs, p
     global pad_gclk_hds, pad_gclk_syn, pf, pg, pin_, pins, pio, pll, port, ptype, r11_pad, ra, rb, rc, ref_pad
@@ -320,22 +313,6 @@ def main():
     PLL3_R11_PAD = False   # pll3 on refclk_11 from its pad over a global (y0 sites, like stock)
 
     rc = 0
-    # The image's caps decide which declared differences exist: the BW-2 DAC phase side (clk_io.py, caps bw2) drives pll0
-    # psclksel from a fabric register, an image without caps bw2 (product) keeps psclksel constant 1 = stock. Caps come from
-    # the image recipe (regmap_v3 image_caps: test_flag = the stamp.txt DEVIATIONS token written by pnr.sh; reduced = env
-    # HDS_REDUCED of the pnr.sh call, not recorded in the stamp), never from the observed pin form (that would be circular).
-    # Unreadable test_flag = VOID and the caps-bw2 declarations kept (fails closed: a const psclksel then reads as stale).
-    STAMP_TEST_FLAG = None
-    if os.path.exists(R + "/stamp.txt"):
-        for line_ in open(R + "/stamp.txt"):
-            if line_.startswith("DEVIATIONS:"):
-                STAMP_TEST_FLAG = dict(t.split("=", 1) for t in line_.split()[1:] if "=" in t).get("test_flag")
-    if STAMP_TEST_FLAG not in ("0", "1"):
-        print("PNR VOID: %s/stamp.txt has no DEVIATIONS test_flag=0|1 token (image caps unknown, bw2 declarations kept)" % R)
-        rc = 1
-    IMAGE_BW2 = bool(regmap_v3.image_caps(os.environ.get("HDS_REDUCED") == "1", STAMP_TEST_FLAG != "0")
-                     & (1 << regmap_v3.CAPS["bw2"]))
-    print("PLL INFO image caps bw2 = %s (stamp test_flag=%s, HDS_REDUCED=%s)" % (IMAGE_BW2, STAMP_TEST_FLAG, os.environ.get("HDS_REDUCED", "0")))
     dec = json.load(open("%s/tiles/decoded.json" % R))
     mod = [m for m in json.load(open("%s/routed.json" % R))["modules"].values() if m.get("attributes", {}).get("top")][0]
     drv = {}                                   # bit -> (driving cell type, cell) (pad-sourced reference check)
@@ -384,7 +361,7 @@ def main():
             continue
         # the exemption needs the a0 term too (pad GCLK + pll3 at X40Y71 on PIO2PLL = not the pad-T7 arm)
         if ref_pad and gclk_pad_ref(n, c["connections"]["refclk"]) and not (
-                n == "u_clk_io.pll3" and bel == G1_T7_BEL and "ARCVAL(REFCLK,REFCLK_10)" in terms):
+                n == "u_clocks.pll3" and bel == G1_T7_BEL and "ARCVAL(REFCLK,REFCLK_10)" in terms):
             print("PLL FAIL %s on %s: gclkio pad reference with explicit GCLK = TD REFCLK_10 class: TD-only site (validated only "
                   "pll3 at %s from pad T7, read on silicon)" % (n, bel, G1_T7_BEL))
             rc = 1
@@ -415,8 +392,8 @@ def main():
                 rc = 1
             else:
                 print("PLL ok %s on %s: refclk_11 (%s; TD t_pll / t_casc)" % (n, bel, "pad, global" if ref_pad else cls))
-                PLL3_R11_PAD = PLL3_R11_PAD or (n == "u_clk_io.pll3" and bool(ref_pad))
-        elif "ARCVAL(REFCLK,REFCLK_10)" in terms and n == "u_clk_io.pll3" and bel == G1_T7_BEL:
+                PLL3_R11_PAD = PLL3_R11_PAD or (n == "u_clocks.pll3" and bool(ref_pad))
+        elif "ARCVAL(REFCLK,REFCLK_10)" in terms and n == "u_clocks.pll3" and bel == G1_T7_BEL:
             # pad identity as in the PIO2PLL branch: the design reference pad is the one decoded pad with its gclkio function
             # (oracle pad compare in the TILE loop below). The arm (term + site) selects the g1g_T7 oracle, not this verdict: a
             # pad FAIL here keeps the TILE loop's independent oracle-pad check
@@ -483,11 +460,6 @@ def main():
                 and bels.get(n) not in DYNCFG_SITES:
             print("PLL FAIL %s on %s: DYNCFG on a site without a TD DYNCFG oracle (%s)" % (n, bels.get(n), DYNCFG_SITES))
             rc = 1
-    if any(t in bels for t in TEST_PLLS):
-        lay = " ".join("%s=%s" % (n.split(".")[-1], bels.get(n)) for n in ("u_clk_io.pll3", "u_clk_io.pll0") + TEST_PLLS)
-        # y71 arm coverage is a seed-selection note, not a FAIL (a FAIL would push towards placement pins)
-        g7 = "y71 arm exercised" if str(bels.get("u_clk_io.pll3", "")).endswith("Y71/PLL") else "y71 arm NOT exercised"
-        print("LAYOUT note unit test (free placement) %s: %s" % (g7, lay))
     for t, v in sorted(dec.items()):          # a configured PLL tile without a placed cell (stale blocks)
         if t.startswith("pll_m_") and "COMP(PLL)" in v["terms"] and t not in tiles:
             print("PLL FAIL %s configured without a placed PLL" % t)
@@ -496,8 +468,7 @@ def main():
     # (oracle params = clk_io.py), pll3 pad-direct = its REFCLK terms vs g4p_T7 (pad T7 single load; TD PIO2PLL at the y71
     # sites, REFCLK_11 over a global at y0 like stock); ps* pin form (gnd / open / own clkc / fabric) from both decoded
     # netlists (TD img2tpb: psclksel_1/2 + psdown gnd, psclksel_0 open = 1, psclk own clkc_2; no PSCLK tile term)
-    ORACLES = {"u_clk_io.tpll_b": "g5_img4tpb2", "u_clk_io.tpll_d": "g5_img4tpd2",   # 2-PLL oracles: ref = PLL C0 over GCLK
-                "u_clk_io.pll3": "g1g_T7" if REF10_ARM else "g4p_T7"}
+    ORACLES = {"u_clocks.pll3": "g1g_T7" if REF10_ARM else "g4p_T7"}
     nets = json.load(open("%s/nl/nets.json" % R))
 
 
@@ -510,11 +481,6 @@ def main():
             if re.match(CTL_PINS, p) and pf.get(p, "open") == "open" and intent(n, p) != "1":
                 print("PLL FAIL %s on %s: %s OPEN with synth intent %s (control pin must be driven or const gnd)" % (n, bels[n], p, intent(n, p)))
                 rc = 1
-    if not IMAGE_BW2:   # no DAC phase side built (clk_io.py): psclksel is const 1 = stock, nothing declared; fabric = FAIL (pin form compare)
-        for pin_ in ("pin:psclksel_0", "pin:psclksel_1"):
-            STOCK_DECLARED["u_clk_io.pll0"].pop(pin_)
-
-
     OURS_MM = tile_mm(R + "/tiles/tiles.txt") if os.path.exists(R + "/tiles/tiles.txt") else {}
     if not OURS_MM:
         print("PNR VOID: %s/tiles/tiles.txt missing (decode mismatch counts)" % R)
@@ -536,10 +502,10 @@ def main():
         tp = "pll_pll_" + s    # DYNCFG / PIO2PLL fb terms live in the pll_pll tile
         theirs, ours_p, theirs_p = set(od[0].get(t, {}).get("terms", [])), set(dec.get(tp, {}).get("terms", [])), \
             set(od[0].get(tp, {}).get("terms", []))
-        if n == "u_clk_io.pll3":   # g4p oracle: other PLL parameters; reference arcs + pins + clock entry
+        if n == "u_clocks.pll3":   # g4p oracle: other PLL parameters; reference arcs + pins + clock entry
             ours, theirs = {a for a in ours if a.startswith("ARCVAL(REFCLK")}, {a for a in theirs if a.startswith("ARCVAL(REFCLK")}
         bad = sorted("-" + a for a in theirs - ours) + sorted("+" + a for a in ours - theirs)
-        if n == "u_clk_io.pll3" and REF10_ARM:   # our reference pad = the oracle's pad of that clock function
+        if n == "u_clocks.pll3" and REF10_ARM:   # our reference pad = the oracle's pad of that clock function
             rb = mod["cells"][n]["connections"].get("refclk", [])
             f = pad_func(rb)
             tp_ = [(d["x"], d["y"], d["site"]) for d in od[1].values() if f and d.get("clock_pad") == f]
@@ -582,7 +548,7 @@ def main():
             rc = 1
         else:
             print("TILE ok %s on %s: %s %d + %s %d terms, CLK0<- %s, %d input pins (%s) = TD oracle %s_%s" % (
-                n, bels[n], "REFCLK arcs" if n == "u_clk_io.pll3" else t, len(ours), tp, len(ours_p), ",".join(oc) or "none",
+                n, bels[n], "REFCLK arcs" if n == "u_clocks.pll3" else t, len(ours), tp, len(ours_p), ",".join(oc) or "none",
                 len(pins), " ".join("%s=%s" % (p, pf.get(p)) for p in pins if pf.get(p) != "open"), o, s))
 
     sdec = None
@@ -598,52 +564,52 @@ def main():
         SW = R + "/oracles/stock_factory"
         sd, sc, sn = sdec
         smm = tile_mm(SW + "/tiles/tiles.txt")
-        m = re.match(r"X(\d+)Y(\d+)/PLL$", bels.get("u_clk_io.pll3") or "")
+        m = re.match(r"X(\d+)Y(\d+)/PLL$", bels.get("u_clocks.pll3") or "")
         s3 = "x%sy%s" % m.groups() if m else None
         if s3 is not None:   # per-site declared bits, each one TD-backed by g4p_T7 at the placed site
             go = ora_decode("g4p_T7_" + s3)
             gr = ora_decode("g4p_T7_" + STOCK_RAW_PLL3_REF)
-            ro, rt, rs = (raw_rec(d, p_) for d, p_ in ((R + "/dump", "pll%d" % SITE_K[bels["u_clk_io.pll3"]]),
-                          ("%s/oracles/g4p_T7_%s/dump" % (R, s3), "pll%d" % SITE_K[bels["u_clk_io.pll3"]]),
-                          (SW + "/dump", STOCK["u_clk_io.pll3"][1])))
+            ro, rt, rs = (raw_rec(d, p_) for d, p_ in ((R + "/dump", "pll%d" % SITE_K[bels["u_clocks.pll3"]]),
+                          ("%s/oracles/g4p_T7_%s/dump" % (R, s3), "pll%d" % SITE_K[bels["u_clocks.pll3"]]),
+                          (SW + "/dump", STOCK["u_clocks.pll3"][1])))
             rr = raw_rec("%s/oracles/g4p_T7_%s/dump" % (R, STOCK_RAW_PLL3_REF), "pll%d" % SITE_K[STOCK_RAW_PLL3_REF.upper() + "/PLL"]) \
                 if gr is not None else None
-            STOCK_RAW["u_clk_io.pll3"] = [i for i, (a, b) in enumerate(zip(rt, rr)) if a != b] if None not in (rt, rr) else []
-            if not set(STOCK_RAW["u_clk_io.pll3"]) <= STOCK_RAW_PLL3_FIELD:   # oracles of one build only
+            STOCK_RAW["u_clocks.pll3"] = [i for i, (a, b) in enumerate(zip(rt, rr)) if a != b] if None not in (rt, rr) else []
+            if not set(STOCK_RAW["u_clocks.pll3"]) <= STOCK_RAW_PLL3_FIELD:   # oracles of one build only
                 print("PNR VOID: pll3 derived raw bits %s outside the reference-select field %s (g4p_T7_%s vs g4p_T7_%s not one build)" % (
-                    STOCK_RAW["u_clk_io.pll3"], sorted(STOCK_RAW_PLL3_FIELD), s3, STOCK_RAW_PLL3_REF))
+                    STOCK_RAW["u_clocks.pll3"], sorted(STOCK_RAW_PLL3_FIELD), s3, STOCK_RAW_PLL3_REF))
                 rc = 1
             if go is not None:
                 # the '-REFCLK_11' side per site as the '+' side: where TD takes REFCLK_11 too (y0: pad T7 off
                 # the PIO2PLL sides, over a global like stock) ours == stock there, nothing declared
                 if "ARCVAL(REFCLK,REFCLK_11)" in go[0].get("pll_m_" + s3, {}).get("terms", []):
-                    STOCK_DECLARED["u_clk_io.pll3"].pop("-ARCVAL(REFCLK,REFCLK_11)", None)
+                    STOCK_DECLARED["u_clocks.pll3"].pop("-ARCVAL(REFCLK,REFCLK_11)", None)
                 for t_, why in STOCK_DECLARED_PLL3.get(s3, {}).items():
                     if t_[1:] in go[0].get("pll_m_" + s3, {}).get("terms", []):
-                        STOCK_DECLARED["u_clk_io.pll3"][t_] = why
+                        STOCK_DECLARED["u_clocks.pll3"][t_] = why
                     else:
-                        print("PLL FAIL u_clk_io.pll3 on %s: declared %s not in TD g4p_T7_%s" % (bels["u_clk_io.pll3"], t_, s3))
+                        print("PLL FAIL u_clocks.pll3 on %s: declared %s not in TD g4p_T7_%s" % (bels["u_clocks.pll3"], t_, s3))
                         rc = 1
             if go is None or None in (ro, rt, rs, rr):
                 print("PNR VOID: pll3 raw records missing (ours %s, g4p_T7_%s %s, stock %s, g4p_T7_%s %s; push both oracles with -i)" % (
                     ro is not None, s3, rt is not None, rs is not None, STOCK_RAW_PLL3_REF, rr is not None))
                 rc = 1
             else:
-                nb_ = [i for i in STOCK_RAW["u_clk_io.pll3"] if rt[i] == rs[i]]   # ours == TD there follows from the exact XOR
+                nb_ = [i for i in STOCK_RAW["u_clocks.pll3"] if rt[i] == rs[i]]   # ours == TD there follows from the exact XOR
                 if nb_:
-                    print("PLL FAIL u_clk_io.pll3 on %s: declared raw bits %s not TD-backed (g4p_T7_%s == stock there)" % (
-                        bels["u_clk_io.pll3"], nb_, s3))
+                    print("PLL FAIL u_clocks.pll3 on %s: declared raw bits %s not TD-backed (g4p_T7_%s == stock there)" % (
+                        bels["u_clocks.pll3"], nb_, s3))
                     rc = 1
         if REF10_ARM and m:   # pad-T7 arm (read on silicon): stock vs ours = the g4p_T7 declared set with REFCLK_10 for the pad arm; raw bits =
             # stock-vs-g4p bits XOR (g1g_T7 vs g4p_T7 at the placed site, both TD with tied control pins)
-            ra = [raw_rec("%s/oracles/%s_%s/dump" % (R, o, s3), "pll%d" % SITE_K[bels["u_clk_io.pll3"]]) if ora_decode("%s_%s" % (o, s3)) else None
+            ra = [raw_rec("%s/oracles/%s_%s/dump" % (R, o, s3), "pll%d" % SITE_K[bels["u_clocks.pll3"]]) if ora_decode("%s_%s" % (o, s3)) else None
                   for o in ("g1g_T7", "g4p_T7")]
             if None in ra:
                 print("PNR VOID: pad-T7 arm raw records g1g_T7_%s / g4p_T7_%s missing (push both with -i)" % (s3, s3))
                 rc = 1
             else:
-                STOCK_RAW["u_clk_io.pll3"] = sorted(set(STOCK_RAW["u_clk_io.pll3"]) ^ {i for i, (a, b) in enumerate(zip(*ra)) if a != b})
-            STOCK_DECLARED["u_clk_io.pll3"] = {
+                STOCK_RAW["u_clocks.pll3"] = sorted(set(STOCK_RAW["u_clocks.pll3"]) ^ {i for i, (a, b) in enumerate(zip(*ra)) if a != b})
+            STOCK_DECLARED["u_clocks.pll3"] = {
                 "-ARCVAL(REFCLK,REFCLK_11)": "stock REFCLK_11 from GCLK1; ours REFCLK_10 (pad-T7 arm, read on silicon, TD g1g_T7)",
                 "+ARCVAL(REFCLK,REFCLK_10)": "pad-T7 arm (read on silicon): gclkio pad T7 behind an explicit GCLK (TD g1g_T7)"}
         for n, (ss, sp) in STOCK.items():
@@ -747,7 +713,7 @@ def main():
             continue
         n_load = len(re.findall(r"\(%s\)" % pg, hds)) - 1     # cell inputs (minus the GCLK clko)
         n_ref = len(re.findall(r"\.refclk\(%s\)" % pg, hds))
-        clocks.append("%s=10" % pg)   # always timed, the skip below only lifts the endpoint rule
+        clocks.append("%s=%.6g" % (pg, clock_table.CLK_IN_MHZ))   # always timed, the skip below only lifts the endpoint rule
         if n_load == n_ref >= 1:   # full image: the global's only load = pll3 refclk -> no endpoints
             print("PLL INFO pad GCLK %s: only PLL refclk loads (%d), no clk_in STA domain (0 endpoints checked)" % (pg, n_ref))
             refclk_only.append(pg)

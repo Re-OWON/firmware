@@ -3,7 +3,7 @@
 # PLLs and the multiboot latch is chip.py + clk_io.py (docs/43). Host registers: the facade over regmap_v3
 # (docs/46). Image variants: one ImageSpec (name, caps, build) per image, built only by the CLI entry emit.py
 # (environment HDS_REDUCED / HDS_TEST_FLAG / HDS_BUILD) and passed down chip.py -> clk_io.py -> Top: product (default),
-# test (test flag) and unit (the reduced on-device test image: the data path is left out). This module reads no
+# test (test flag) and unit (product + unit test bank + pull probe). The core is the same in all. This module reads no
 # environment, so a testbench result does not depend on the shell.
 # Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the core).
 from dataclasses import dataclass
@@ -35,11 +35,7 @@ BLOCKS = {
     "compose": Compose, "gen": Gen, "fectl": FeCtl, "facade": Facade, "xy": Xy,
 }
 
-# reduced image (on-device test builds): host facade, board pins, generator and LCD compose only; the data path
-# (DATA_PATH) is left out, its facade inputs read 0
-DATA_PATH = ("frontend", "trigger", "recorder", "store", "readout", "stats", "xy")
 # trace render, measure and the FFT view are MCU work (D-ONE-VERSION; docs/46 caps bits 1-2 reserved)
-# XY block (xy.py): present with caps bit 'xy'; recorder / store reader 'xy'
 
 
 class PortLedger:
@@ -71,11 +67,6 @@ class PortLedger:
         """m.d.comb += dst.eq(src); a (block, port) end is recorded"""
         m.d.comb += self._end(dst).eq(self._end(src))
 
-    def absent(self, blk, path, reason):
-        """port `path` of block `blk` left unwired because its peer block is not in this image (reason)"""
-        self.port(blk, path)
-        self.done[(blk, (path,))] = reason
-
     def check(self):
         """raise on every unrecorded port member"""
         missing = []
@@ -92,8 +83,8 @@ class PortLedger:
 
 @dataclass(frozen=True)
 class ImageSpec:
-    """one image: name = "product" | "test" | "unit" (unit = the reduced on-device test image: data path left out,
-    unit test bank + pull probe in clk_io.py / chip.py), caps = caps word 0x05 (regmap_v3.image_caps), build = build word 0x06
+    """one image: name = "product" | "test" | "unit" (unit = the product logic plus the unit
+    test bank and the pull probe, chip.py), caps = caps word 0x05 (regmap_v3.image_caps), build = build word 0x06
     (first 4 hex digits of the image commit, 0 = unset). Built only by the CLI entry (emit.py)."""
     name: str
     caps: int
@@ -104,15 +95,15 @@ class ImageSpec:
             raise ValueError("ImageSpec name %r: not product / test / unit" % (self.name,))
 
     @property
-    def reduced(self):
-        """the unit image: core without the data path (DATA_PATH), clk_io.py unit test bank + pull probe"""
+    def unit(self):
+        """the unit image: the chip has the unit test bank with its delay measurement and the pull probe"""
         return self.name == "unit"
 
 
 class Top(wiring.Component):
     def __init__(self, spec):
         """The Facade decodes regmap_v3 (interface v3, docs/46). spec = the image (ImageSpec): its caps word (0x05),
-        build word (0x06) and whether the data path is built (spec.reduced)."""
+        build word (0x06)."""
         if not isinstance(spec, ImageSpec):
             raise TypeError("Top(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
         self.spec = spec
@@ -141,37 +132,26 @@ class Top(wiring.Component):
         make["compose"] = lambda: Compose(shotbuf=self.has_row("shot_ready"), span3=bool(self.caps >> regmap_v3.CAPS["span3"] & 1))
         make["facade"] = lambda: Facade(caps=self.caps, build=self.build, block_order=design_order)
         design_order = tuple(make) + ("top",)        # the blocks, then the pad layer clk_io.py ("top" in regmap_v3 sinks)
-        has_xy = bool(self.caps >> regmap_v3.CAPS["xy"] & 1)
-        absent = lambda k: (self.spec.reduced and k in DATA_PATH) or (k == "xy" and not has_xy)
-        b = {k: cls() for k, cls in make.items() if not absent(k)}       # the blocks of this image, by name
+        b = {k: cls() for k, cls in make.items()}    # the blocks, by name
         for name, blk in b.items():
             m.submodules[name] = core(blk)
         # port ledger: every block port below is wired through led (wire / assign / absent); led.check() at the end
         # raises on any block port member left unwired (COUNTER-ZERO)
         led = PortLedger(b)
-        no_xy = "XY block left out of this image (caps xy clear, or the unit image): its In members read 0"
 
         # data path (docs/31 mechanisms A, B)
-        if not self.spec.reduced:
-            led.wire(m, wiring.flipped(self.adc), ("frontend", "adc"))
-            led.wire(m, ("frontend", "rec"), ("recorder", "rec"))
-            led.wire(m, ("frontend", "raw"), ("trigger", "raw"))
-            led.wire(m, ("frontend", "raw"), ("stats", "raw"))
-            led.wire(m, ("trigger", "trig"), ("recorder", "trig"))
-            led.wire(m, ("recorder", "store_wr"), ("store", "wr"))
-            for reader, slot_port, rd_port in (("xy", "slot_xy", "rd_xy"), ("readout", "slot_host", "rd_host")):
-                if reader in b:
-                    led.wire(m, (reader, "slot"), ("recorder", slot_port))
-                    led.wire(m, (reader, "rd"), ("store", rd_port))
-                else:                    # only xy can be absent here (readout is in every full image)
-                    led.absent("recorder", slot_port, no_xy)
-                    led.absent("store", rd_port, no_xy)
-            # live spans: the MCU's span_ptr / span_data reach compose on the write stream, cmd_span_swap as a command
-            # (connected below)
-            if "xy" in b:                # XY block -> compose's XY plane port (frame toggle back)
-                led.wire(m, ("xy", "plane"), ("compose", "xy_plane"))
-        if "xy" not in b:
-            led.absent("compose", "xy_plane", no_xy)
+        led.wire(m, wiring.flipped(self.adc), ("frontend", "adc"))
+        led.wire(m, ("frontend", "rec"), ("recorder", "rec"))
+        led.wire(m, ("frontend", "raw"), ("trigger", "raw"))
+        led.wire(m, ("frontend", "raw"), ("stats", "raw"))
+        led.wire(m, ("trigger", "trig"), ("recorder", "trig"))
+        led.wire(m, ("recorder", "store_wr"), ("store", "wr"))
+        for reader, slot_port, rd_port in (("xy", "slot_xy", "rd_xy"), ("readout", "slot_host", "rd_host")):
+            led.wire(m, (reader, "slot"), ("recorder", slot_port))
+            led.wire(m, (reader, "rd"), ("store", rd_port))
+        # live spans: the MCU's span_ptr / span_data reach compose on the write stream, cmd_span_swap as a command
+        # (connected below)
+        led.wire(m, ("xy", "plane"), ("compose", "xy_plane"))   # XY block -> compose's XY plane port (frame toggle back)
 
         # host facade (docs/31 mechanisms C, D): settings / cmd / status of each block = the register table's sinks
         # (regmap_v3 SETTINGS_SINKS, COMMAND_SINKS, STATUS_SOURCES; PROCESS-CUT D3: no hand list), each port by its own
@@ -187,11 +167,6 @@ class Top(wiring.Component):
         for name in wired_blocks:
             if name == "top":            # settings and commands taken by the pad layer clk_io.py (latches, ADC clock
                 continue                 # phase): Top.top_settings / Top.cmd below
-            if absent(name):             # left out of this image: its facade inputs read 0
-                for port in (name + "_settings", name + "_status"):
-                    if port in b["facade"].signature.members:
-                        led.absent("facade", port, "block %s left out of this image: its facade inputs read 0" % name)
-                continue
             if name in rm.SETTINGS_SINKS:
                 led.assign(m, (name, "settings"), ("facade", name + "_settings"))
             if name in rm.COMMAND_SINKS:
@@ -202,10 +177,7 @@ class Top(wiring.Component):
             led.wire(m, ("facade", "wstream"), (blk, "wstream"))
         # interface v3 status values and event sources (docs/46 §3) travel in the block status records above
         for fifo in ("fifo_ch1", "fifo_ch2"):
-            if "readout" in b:
-                led.wire(m, ("readout", fifo), ("facade", fifo))
-            else:
-                led.absent("facade", fifo, "readout left out of this image (unit image): the FIFO rows read 0")
+            led.wire(m, ("readout", fifo), ("facade", fifo))
         led.wire(m, ("compose", "shot"), ("facade", "shot"))
 
         led.assign(m, self.cmd, ("facade", "cmd"))
@@ -215,8 +187,7 @@ class Top(wiring.Component):
         # shared core timebase: one free-running counter (adder on carry()), read by trigger and stats (gen, fectl: none)
         m.d.core += self.timebase.eq(carry(m, "timebase_inc", self.timebase + 1, TIME_BITS))
         for name in ("trigger", "stats"):
-            if name in b:
-                led.assign(m, (name, "timebase"), self.timebase[:len(b[name].timebase)])
+            led.assign(m, (name, "timebase"), self.timebase[:len(b[name].timebase)])
 
         # pads
         led.assign(m, self.dac, ("gen", "dac"))
