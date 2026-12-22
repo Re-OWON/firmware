@@ -1036,10 +1036,10 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
                   format!("W {:02x} {:04x}", addr::SPAN_PTR, 3u16 << 9), "D 5".into(), format!("R {:02x}", addr::EVENTS)]);
         v
     };
-    // row_stats: stats_regs snap + read of both channels (fw measure path) after 3 counter windows (2^23 clocks each,
-    // docs/37 counter) on the DUAL ramp
+    // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, after the first edge
+    // levels (7 ticks = 235 ms from power-up) and one whole counter window behind them (302 ms, docs/37 §1)
     let mut st = ops(&base, &[], &[]);
-    st.push("D 220000".into());
+    st.push("D 330000".into());
     st.extend(calls(&mut |b| {
         crate::stats_regs::snap_stats(b);
         crate::stats_regs::read_stats(b, 0);
