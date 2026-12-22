@@ -290,7 +290,7 @@ mod tests {
             rows.answer(MAP_REV.addr(), rev);
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
-            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded);
+            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, h.ms);
             h.passes(300); // past the delay of the sleep test
             for l in ["KEY MODE", "KEY MODE", "KEY F1", "KEY F2", "KEY F4", "GEN SIN 200 1000 0", "GEN OFF"] {
                 h.line(l);
@@ -307,6 +307,37 @@ mod tests {
         for r in [fpgamap::regs::addr::SLEEP, fpgamap::regs::addr::DMM_AUX, fpgamap::regs::addr::REF_SHOW, fpgamap::regs::addr::GEN_ON] {
             assert!(own.contains(&r), "matching image: row {r:02X} written, {own:02X?}");
         }
+    }
+
+    /// RELOAD with the DMM open (`after_reload`): the chip lost its power, so the start plan runs again and the first
+    /// measuring frame restores the function the user had set. DMM closed: no plan. Foreign image: no plan.
+    #[test]
+    fn fwhost_reload_restarts_an_open_dmm() {
+        use fpgamap::regs::{IMAGE_ID, MAP_REV};
+        let mv = [0x10 | 1, 0x00, 0x05, 0x03, 0x02, 0, 0]; // mV input, manual (dmm session tests)
+        let run = |open: bool, id: Option<u16>| {
+            let mut h = Harness::boot(drive_with(&[]));
+            if open {
+                h.s.hw.dmm.host_open();
+                let _ = h.s.ui.dmm_ui.enter();
+                let _ = h.s.ui.dmm_ui.frame(&mv);
+            }
+            if let Some(id) = id {
+                let rows = &mut h.s.hw.fpga.ungated().0.rows;
+                rows.answer(IMAGE_ID.addr(), id);
+                rows.answer(MAP_REV.addr(), 12);
+            }
+            let ms = h.ms;
+            let s = &mut h.s;
+            crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+            (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link)
+        };
+        let (plan, link) = run(true, None);
+        assert_eq!((plan, link), (dmm::mode_plan(), dmm::Link::Starting), "open DMM: the start plan again");
+        let (plan, link) = run(false, None);
+        assert_eq!((plan, link), (dmm::Plan::new(), dmm::Link::Off), "DMM closed: no plan");
+        let (plan, _) = run(true, Some(0x53C3));
+        assert_eq!(plan, dmm::Plan::new(), "image of another map: no plan");
     }
 
     /// FWHOST-D4: the harness as a console on stdin / stdout for work/main/etsgen_unit.py `--host` (its transport; the
