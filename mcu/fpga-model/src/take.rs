@@ -319,7 +319,10 @@ impl Behaviour for Take {
         }
     }
     fn read(&mut self, reg: u8, written: &Written) -> Option<u16> {
-        self.settle(written);
+        // a pop is no wait: it sees the FIFO as the last status read left it
+        if reg != addr::RECORD_FIFO {
+            self.settle(written);
+        }
         let granted = self.granted.as_ref();
         Some(match reg {
             addr::STATUS => self.status | if self.ready { regs::status::TAKE_READY } else { 0 },
@@ -388,5 +391,189 @@ mod tests {
     #[should_panic(expected = "pop before take_ready")]
     fn pop_before_ready_fails() {
         RegFile::with(Take::running()).pop(regs::RECORD_FIFO);
+    }
+}
+
+/// Tests with values worked out by hand from docs/47 (section numbers in each doc line).
+#[cfg(test)]
+mod contract {
+    use super::*;
+    use crate::RegFile;
+    use regs::{events, status, Bus};
+
+    /// FIFO word of two bytes, first item low.
+    fn w(low: i8, high: i8) -> u16 {
+        low as u8 as u16 | (high as u8 as u16) << 8
+    }
+    const FILL: i8 = Record::FILL;
+    /// A held file with `records`, window rows set, the take given and status read.
+    fn taken(records: Vec<Record>, offset: i16, words: u16, zip_m1: u16) -> RegFile<Take> {
+        let mut b = RegFile::with(Take::held(records, 0));
+        (b.set(regs::WIN_OFFSET, offset as u16), b.set(regs::WIN_WORDS, words), b.set(regs::ZIP_M1, zip_m1));
+        b.strobe(regs::CMD_TAKE);
+        assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
+        b
+    }
+    fn pops(b: &mut RegFile<Take>, n: usize) -> Vec<u16> {
+        (0..n).map(|_| b.pop(regs::RECORD_FIFO)).collect()
+    }
+
+    /// 7.3: DUAL, trigger element 1 of a 4-element record from ring position 0, win_offset -3: the first window sample is
+    /// 1 - 3 = -2 = 16382 of the 16384-sample ring (n = 1), two samples before the record start: ring bytes no element
+    /// wrote (FILL). The fetch does not stop at win_words (2): words 3 and 4 go on round the ring (here the record's
+    /// samples 2, 3: the window is 4 long in effect).
+    #[test]
+    fn window_begins_before_the_record() {
+        let r = Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3, 4], &[-1, -2, -3, -4]], Some((1, 0)));
+        let mut b = taken(vec![r], -3, 2, 0);
+        assert_eq!(pops(&mut b, 4), [w(FILL, FILL), w(FILL, FILL), w(1, -1), w(2, -2)]);
+        assert_eq!(pops(&mut b, 2), [w(3, -3), w(4, -4)], "the fetch goes on after the window");
+    }
+
+    /// 7.3 zip: zip_m1 = 2 is groups of 3 from the first window sample, DUAL words (max CH1, max CH2) then
+    /// (min CH1, min CH2). Groups (3,-1,4) / (0,2,-2): max (4, 2), min (-1, -2); (1,-5,9) / (7,7,-7): max (9, 7), min (-5, -7).
+    #[test]
+    fn zip_groups_give_maximum_then_minimum() {
+        let r = Record::new(Fmt::Dual, 1, 0, [&[3, -1, 4, 1, -5, 9], &[0, 2, -2, 7, 7, -7]], Some((0, 0)));
+        let mut b = taken(vec![r], 0, 4, 2);
+        assert_eq!(pops(&mut b, 4), [w(4, 2), w(-1, -2), w(9, 7), w(-5, -7)]);
+    }
+
+    /// 6 (table of cases) and 7.3: no trigger: take_triggered 0 and take_ref the position after the newest element
+    /// (start 10 + 3 elements = 13); the same formula counts from there: win_offset = -3 shows the newest 3 samples.
+    #[test]
+    fn no_trigger_counts_from_the_position_after_the_last_element() {
+        let r = Record::new(Fmt::Dual, 1, 10, [&[7, 8, 9], &[17, 18, 19]], None);
+        let mut b = taken(vec![r], -3, 3, 0);
+        assert_eq!((b.read_raw(regs::addr::TAKE_REF), b.read_row(regs::TAKE_START), b.read_row(regs::TAKE_LEN)), (13, 10, 3));
+        assert_eq!(pops(&mut b, 3), [w(7, 17), w(8, 18), w(9, 19)]);
+    }
+
+    /// 7.3 SINGLE: trigger sample = 2 * ref + lane = 3 (trigger element 1, lane 1); win_offset -3 starts at sample 0
+    /// and win_offset -2 at sample 1, an odd start in the middle of an element; words (sample n, sample n + 1).
+    /// With w = 5 samples (odd) the high byte of the last word (sample 5 = 15) is outside the window.
+    #[test]
+    fn single_with_an_odd_point_count_and_an_odd_start() {
+        let mk = || Record::new(Fmt::Single, 1, 0, [&[10, 11, 12, 13, 14, 15], &[]], Some((1, 1)));
+        let mut b = taken(vec![mk()], -3, 3, 0);
+        assert_eq!(pops(&mut b, 3), [w(10, 11), w(12, 13), w(14, 15)], "w = 5 would drop the 15 of the last word");
+        let mut b = taken(vec![mk()], -2, 3, 0);
+        assert_eq!(pops(&mut b, 3), [w(11, 12), w(13, 14), w(15, FILL)]);
+    }
+
+    /// 7.3 zip, SINGLE, odd group: zip_m1 = 2 gives groups of 3 samples from sample 0, word (max, min), a group
+    /// across two elements: (-3, 5, -8) -> (5, -8); (2, 7, -1) -> (7, -1).
+    #[test]
+    fn single_zip_with_an_odd_group() {
+        let r = Record::new(Fmt::Single, 1, 0, [&[-3, 5, -8, 2, 7, -1], &[]], Some((0, 0)));
+        let mut b = taken(vec![r], 0, 2, 2);
+        assert_eq!(pops(&mut b, 2), [w(5, -8), w(7, -1)]);
+    }
+
+    /// 7.3 full ring in SINGLE (n = 4: 4096 samples, 2048 elements), post = 10: trigger element 2037, last element 2047.
+    /// Short window: win_offset = 2 * post + 2 - 4096 = -4074, w = 4095: the first sample is 2 * 2037 + lane - 4074 = lane
+    /// (record sample `lane`), so the trigger is sample 4074 of the window for both lanes. Switch off: the lane is
+    /// ignored, w = 4096, win_offset = 2 * 10 + 1 - 4096 = -4075: first sample 4075 - 4075 = 0 for both lanes.
+    #[test]
+    fn full_ring_single_window_is_one_sample_short() {
+        let data: Vec<i8> = (0..4096).map(|j| (j % 100) as i8).collect();
+        let rec = |lane| Record::new(Fmt::Single, 4, 0, [&data, &[]], Some((2037, lane)));
+        for lane in [0u8, 1] {
+            let mut b = taken(vec![rec(lane)], -4074, 2048, 0);
+            let first = pops(&mut b, 1)[0];
+            assert_eq!(first, w(lane as i8, lane as i8 + 1), "lane {lane}: window sample 0 is record sample {lane}");
+        }
+        for lane in [0u8, 1] {
+            let mut t = Take::held(vec![rec(lane)], 0);
+            t.short_full_window = false;
+            let mut b = RegFile::with(t);
+            (b.set(regs::WIN_OFFSET, -4075i16 as u16), b.set(regs::WIN_WORDS, 2048));
+            b.strobe(regs::CMD_TAKE);
+            b.read_row(regs::STATUS);
+            assert_eq!(pops(&mut b, 1)[0], w(0, 1), "lane {lane}: switch off, first sample 0 whatever the lane");
+        }
+    }
+
+    /// 5 (NEXT in a held sequence) and 6: ring seg_sel is granted when seg_sel < count, else the take waits and the
+    /// grant comes when a valid value is written; a seg_sel written after the grant does not touch the granted record
+    /// (7.2). Ring k holds CH1 = 10 k + 1, CH2 = -(10 k + 1) at the trigger sample.
+    #[test]
+    fn sequence_record_follows_seg_sel() {
+        let ring = |k: i8| Record::new(Fmt::Dual, 2, 0, [&[10 * k + 1, 5], &[-10 * k - 1, 5]], Some((0, 0)));
+        let mut b = RegFile::with(Take::held((0..3).map(ring).collect(), status::STOPPED));
+        (b.set(regs::SEQUENCE, 1), b.set(regs::WIN_WORDS, 1), b.set(regs::SEG_SEL, 3));
+        b.strobe(regs::CMD_TAKE);
+        assert_eq!(b.read_row(regs::STATUS), status::STOPPED, "seg_sel 3 >= count 3: waits");
+        b.set(regs::SEG_SEL, 2);
+        assert_eq!(b.read_row(regs::STATUS), status::STOPPED | status::TAKE_READY);
+        b.set(regs::SEG_SEL, 0);
+        assert_eq!((b.pop(regs::RECORD_FIFO), b.read_row(regs::TAKE_LEN)), (w(21, -21), 2));
+        b.strobe(regs::CMD_TAKE);
+        assert_eq!(b.read_row(regs::STATUS) & status::TAKE_READY, status::TAKE_READY);
+        assert_eq!(b.pop(regs::RECORD_FIFO), w(1, -1), "the new take reads ring 0");
+    }
+
+    /// 7.2: rows written after the take, before the grant, change nothing; 7.1: a re-window while OWNED copies the rows
+    /// again, ready falls and rises again with event bit 1; an event cleared before the take is set again by the grant;
+    /// a re-window in WAIT does nothing (the rows of the waiting take stay).
+    #[test]
+    fn rows_are_copied_at_take_and_rewindow() {
+        let r = Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3, 4], &[11, 12, 13, 14]], Some((0, 0)));
+        let mut t = Take::running();
+        t.finish(r);
+        let mut b = RegFile::with(t);
+        (b.set(regs::WIN_OFFSET, 1), b.set(regs::WIN_WORDS, 2));
+        b.clear_events(regs::EVENTS, 0xFFFF);
+        b.strobe(regs::CMD_TAKE);
+                // the grant is only seen at a read: the take is still in WAIT, so this re-window does nothing
+        (b.set(regs::WIN_OFFSET, 2), b.strobe(regs::CMD_REWINDOW));
+        assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
+        assert_eq!(b.read_events(regs::EVENTS), events::RECORD_READY, "set after the clear");
+        assert_eq!(pops(&mut b, 2), [w(2, 12), w(3, 13)], "rows of the take: offset 1");
+        b.set(regs::WIN_OFFSET, 3);
+        b.strobe(regs::CMD_REWINDOW);
+        b.clear_events(regs::EVENTS, events::RECORD_READY);
+        assert_eq!(b.read_events(regs::EVENTS), events::RECORD_READY, "the re-window's ready sets bit 1 again");
+        assert_eq!(pops(&mut b, 1), [w(4, 14)], "rows of the re-window: offset 3, from the start of the window again");
+    }
+
+    /// 7.1: release, arm and run/hold end the take: ready 0, a pop fails; a take then waits for the next record.
+    #[test]
+    fn commands_end_the_take() {
+        for end in [regs::CMD_RELEASE, regs::CMD_ARM, regs::CMD_RUN_HOLD] {
+            let r = Record::new(Fmt::Dual, 1, 0, [&[1], &[2]], Some((0, 0)));
+            let mut b = taken(vec![r], 0, 1, 0);
+            b.strobe(end);
+            assert_eq!(b.read_row(regs::STATUS), 0);
+            assert_eq!(b.read_row(regs::TAKE_LEN), 1, "the record's values stay after the end");
+        }
+    }
+
+    /// 5: a LIVE take (roll) is answered with the record in flight, a snapshot: triggered 0, ref = the next position.
+    #[test]
+    fn roll_take_waits_for_the_live_record() {
+        let mut b = RegFile::with(Take::running());
+        (b.set(regs::ROLL, 1), b.set(regs::WIN_OFFSET, -2i16 as u16), b.set(regs::WIN_WORDS, 2));
+        b.strobe(regs::CMD_TAKE);
+        assert_eq!(b.read_row(regs::STATUS), 0);
+        b.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
+        assert_eq!(b.read_row(regs::STATUS), status::TAKE_READY);
+        assert_eq!((b.read_raw(regs::addr::TAKE_REF), pops(&mut b, 2)), (3, vec![w(2, 5), w(3, 6)]));
+    }
+
+    #[test]
+    #[should_panic(expected = "pop before take_ready")]
+    fn pop_after_a_rewindow_before_ready_fails() {
+        let r = Record::new(Fmt::Dual, 1, 0, [&[1], &[2]], Some((0, 0)));
+        let mut b = taken(vec![r], 0, 1, 0);
+        b.strobe(regs::CMD_REWINDOW);
+        b.pop(regs::RECORD_FIFO);
+    }
+
+    #[test]
+    #[should_panic(expected = "win_words 0 outside")]
+    fn zero_win_words_fails() {
+        let mut b = RegFile::with(Take::running());
+        (b.set(regs::WIN_WORDS, 0), b.strobe(regs::CMD_TAKE));
     }
 }
