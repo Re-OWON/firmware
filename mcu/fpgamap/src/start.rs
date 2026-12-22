@@ -54,8 +54,8 @@ pub fn screen_part<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, at: &mu
 pub fn screen_readout<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, begin: impl FnOnce(usize), emit: impl FnMut(i8)) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
-    let single = setup.place().single;
-    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), crate::window::SCREEN_POINTS, skip, tail, emit);
+    let (single, record) = (setup.place().single, part.samples(&setup.acq()));
+    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), record, crate::window::SCREEN_POINTS, skip, tail, emit);
 }
 
 /// Write `setup` (calibrated by `cal`) and start the acquisition.
@@ -659,6 +659,16 @@ mod tests {
             let part = crate::take::Partial::of(&triggered.acq(), triggered.roll(), || complete);
             assert!(!matches!(part, crate::take::Partial::Roll { .. }), "{part:?}");
             assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part), (0, 0));
+            // the window at the end of the record: the trace ends at the last sample, the read-out goes on to 600 points
+            // (a complete SINGLE deep record counts without its last sample, `TakenRecord::samples`)
+            let acq = triggered.acq();
+            let end = Setup { h_pos_ps: crate::window::Window::pan_range_ps(&acq).0, ..triggered };
+            let win = display_window(&end, &RecordView::RUNNING);
+            assert!(win.interp_source().is_some() && end.acq() == acq, "{win:?}");
+            assert!(part.mask(&acq, &win).1 > 0, "{win:?}");
+            if part.samples(&acq).1 == acq.depth.samples() {
+                assert_eq!(screen_cut(&end, &RecordView::RUNNING, part), (0, 0), "{win:?}");
+            }
         }
     }
 

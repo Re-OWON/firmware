@@ -191,7 +191,7 @@ fn screen_points_resample_the_record() {
         window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Console));
         assert!(window::ready(&mut b));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
-        window::screen_points_cut(&mut b, 1, false, &win, points, 0, 0, |c| got.push(c));
+        window::screen_points_cut(&mut b, 1, false, &win, (0, n as u32), points, 0, 0, |c| got.push(c));
         assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
         for (k, c) in got.iter().enumerate() {
@@ -204,7 +204,7 @@ fn screen_points_resample_the_record() {
     // CH1 = the low byte
     let mut b = ramp(0);
     let mut got = Vec::new();
-    window::screen_points_cut(&mut b, 0, false, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, 600, 0, 0, |c| got.push(c));
+    window::screen_points_cut(&mut b, 0, false, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, (0, 4), 600, 0, 0, |c| got.push(c));
     assert_eq!(pops(&b), 4);
     assert_eq!(got[..150], [0i8; 150]);
     assert_eq!((got[150], got[599]), (1, 3));
@@ -1771,7 +1771,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                 assert!(window::screen_take(&mut f, &window::take_window(&display), at, false, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
                 assert!(window::ready(&mut f));
                 let mut codes = Vec::new();
-                window::screen_points_cut(&mut f, 0, at.single, &display, window::SCREEN_POINTS, 0, 0, |c| codes.push(c));
+                window::screen_points_cut(&mut f, 0, at.single, &display, (0, depth.samples()), window::SCREEN_POINTS, 0, 0, |c| codes.push(c));
                 let tol = (600.0 / display.span_samples()).max(2.0);
                 let x = rising(&codes) as f64;
                 assert!((x - 300.0).abs() <= tol, "{a:?} {display:?}: crossing at {x}, tolerance {tol}");

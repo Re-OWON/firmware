@@ -321,15 +321,15 @@ impl FrameUpload {
 pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], out: &mut [[Span; SPAN_COLS]; 2], y: [ChanY; 2], vectors: bool,
                                     win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
                                     align: &mut Align, mut ets: Option<(&mut crate::hold::Hold, crate::hold::EtsRun)>) {
-    let (miss, tail) = part.mask(acq, win);
     let n = win.win_len;
     let x1 = crate::window::COLS as u16 - 1;
     let style = Style::of(vectors, win.mode);
     let Some(ratio) = aligned_ratio(win, count) else {
+        let (miss, tail) = part.mask(acq, win);
         let [o0, o1] = out;
         let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, n as u32, miss).tail(tail));
         let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, n as u32, miss).tail(tail));
-        crate::window::window_points(bus, single, win, count, |[a, b]| {
+        crate::window::window_points(bus, single, win, part.samples(acq), count, |[a, b]| {
             if let Some(c) = ca.as_mut() {
                 c.push(a);
             }
@@ -343,8 +343,7 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
         return;
     };
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
-    read_source(bus, single, count, &mut buf);
-    hold_ends(&mut buf, win, acq, part, count);
+    read_source(bus, single, win, part.samples(acq), count, &mut buf);
     let src = align.lane & 1;
     // the trigger lane first: the other lane takes its skip
     for l in [src, src ^ 1] {
@@ -354,8 +353,10 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
         }
         let edge = align.edge.filter(|_| l == src);
         let x = &buf[lane][..count as usize];
-        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
         let phase = lane_phase(x, win, acq, ratio, vectors, edge, &mut align.skip);
+        // the columns outside the record move with the trace
+        let (miss, tail) = part.mask_at(acq, win, phase.skip);
+        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
             Some((hold, run)) if n as u32 == crate::window::COLS => {
@@ -373,42 +374,16 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
     }
 }
 
-/// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) into `buf`.
+/// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) of `win` into `buf`, with the samples `record`
+/// of the record only (`window::pop_source`).
 #[inline(always)]
-fn read_source<B: crate::Bus>(bus: &mut B, single: bool, count: u16, buf: &mut [[i8; trig_align::SRC_MAX]; 2]) {
+fn read_source<B: crate::Bus>(bus: &mut B, single: bool, win: &crate::window::Window, record: (u32, u32), count: u16,
+                              buf: &mut [[i8; trig_align::SRC_MAX]; 2]) {
     let mut k = 0;
-    crate::window::pop_points(bus, single, count, |[a, b]| {
+    crate::window::pop_source(bus, single, win, record, count, |[a, b]| {
         (buf[0][k], buf[1][k]) = (a, b);
         k += 1;
     });
-}
-
-/// The samples that the record does not have (`Partial::samples`) out of the source points `buf` of `win`: those before its
-/// first sample take the value of that one, those after its last sample the value of the last. The ring holds an old
-/// record there, and the 8 taps of a drawn point, the search for the crossing and the ETS bins reach up to 7
-/// samples past the window, so also a whole record with its window at the end of the pan range has such points. A held
-/// value and not an empty column: the points next to the border are between samples of the record and are to be drawn;
-/// `Partial::mask` leaves the columns outside the record empty. Without any sample of the record in `buf` nothing is
-/// drawn.
-#[inline(always)]
-fn hold_ends(buf: &mut [[i8; trig_align::SRC_MAX]; 2], win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16) {
-    let (lo, hi) = part.samples(acq);
-    let (first, count) = (crate::window::take_window(win).win_start, count as i32);
-    let (from, to) = ((lo as i32 - first).clamp(0, count), (hi as i32 - first).clamp(0, count));
-    if (from, to) != (0, count) && from < to {
-        hold_outside(buf, from as usize, to as usize);
-    }
-}
-
-/// `hold_ends`: the points before `from` and from `to` on (from < to). A window at a border of its record only.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
-fn hold_outside(buf: &mut [[i8; trig_align::SRC_MAX]; 2], from: usize, to: usize) {
-    for x in buf {
-        let (first, last) = (x[from], x[to - 1]);
-        x[..from].fill(first);
-        x[to..].fill(last);
-    }
 }
 
 /// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the trigger lane's
@@ -531,12 +506,16 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
     });
     let count = count - lead;
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
-    read_source(bus, false, count, &mut buf);
-    hold_ends(&mut buf, win, acq, part, count);
+    read_source(bus, false, win, part.samples(acq), count, &mut buf);
     let skip = match aligned_ratio(win, count).filter(|_| align.edge.is_some()) {
         Some(r) => lane_phase(&buf[(align.lane & 1) as usize][..count as usize], win, acq, r, vectors, align.edge, &mut align.skip).skip,
         None => trig_align::nominal_skip(win, ratio),
     };
+    // the columns outside the record move with the trace
+    let mask = part.mask_at(acq, win, skip);
+    ca.set_mask(mask);
+    cb.set_mask(mask);
+    cm.set_mask(mask);
     let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
     // Math LPF: the filter runs per source sample, its codes (pos added back) interpolated like a lane
     let mut shf = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);
@@ -1734,7 +1713,7 @@ mod lane2_tests {
                 let mut rb = taken(&acq, &r, &src);
                 let mut want = [EMPTY; SPAN_COLS];
                 let mut cs = ColumnSpans::new(&mut want, y, Style::of(true, win.mode), 0, 299, rw.win_len as u32, 0);
-                window::window_points(&mut rb, false, &rw, src.win_len, |[c, _]| cs.push(c));
+                window::window_points(&mut rb, false, &rw, (0, acq.depth.samples()), src.win_len, |[c, _]| cs.push(c));
                 cs.finish();
                 for c in 0..30 {
                     let (g, e) = (out[1][c], want[c]);
