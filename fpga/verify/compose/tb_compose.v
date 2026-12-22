@@ -7,10 +7,11 @@
 // pass lands in the other buffer (the shown picture stays until its swap); (e) a pointer write in the middle (lane 1
 // column 150) places the next word there (and lane 1 column 299 -> lane 2 column 0, lane 2 column 299 -> lane 0 column 0); (f) stream_overrun pulses one clock
 // for overlay_ptr 19200, span_ptr column 300 (live and REF lanes) and lane 7 and for pointer bits above the registers (overlay bit 15, span bits 12 / 15), not for 19199 / 299 nor a full overlay upload;
-// shot_valid is 0 before the first capture and after the last word of a read-back.
+// shot_valid is 0 before the first capture, after the last word of a read-back, after a strobe with a start beyond the last pixel and
+// in every clock in which shot_ready is 0.
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
-// open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works;
+// open changes nothing; a screenshot start beyond the last pixel (76799) is ignored (ready stays 1, shot_valid 0 from then on) and the next strobe works;
 // a start of the settings hand-over (cdc.py handover_words; the settings cross as one word) in the clock of the word, and another one while the pass that follows waits for its ack, each gives one more pass.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
@@ -144,6 +145,10 @@ module tb_compose;
   always @(frame) t_frame = $realtime;
   always @(posedge clk) begin if (span_swap) begin n_swap = n_swap + 1; t_swap = $realtime; end
     if (stream_overrun) n_over = n_over + 1; end
+  // shot_valid must be 0 in every clock in which shot_ready is 0 (a capture is open: the word at the read pointer is of an
+  // older capture or not written yet); counted over the whole run, judged after the read-backs
+  integer n_busy_valid = 0;
+  always @(posedge clk) if (shot_ready === 1'b0 && shot_valid === 1'b1) n_busy_valid = n_busy_valid + 1;
   localparam WAIT_MAX = 5000000;   // clocks (40 ms): a design that never answers is a BAD row, not a hang
   task span_swap_row(input extra, input ref_up);
     integer n0, n, c;
@@ -201,9 +206,10 @@ module tb_compose;
     end
   endtask
 
-  // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 (called before a screenshot, which must
-  // then work, and in the middle of a read-back, whose remaining words must stay); the start row is restored
-  // exp_valid: shot_valid in the idle state: 0 before the first capture (nothing to read), 1 inside a read-back
+  // screenshot strobe with a start beyond the last pixel: ignored, ready stays 1 and shot_valid is 0 afterwards (called before
+  // a screenshot, which must then work, and in the middle of a read-back, which ends there: no word of the older capture
+  // reads as valid); the start row is restored
+  // exp_valid: shot_valid in the idle state afterwards (0 in both uses)
   task shot_beyond(input integer start, input exp_valid);
     begin
       `F_SHOT_START = start;
@@ -241,7 +247,7 @@ module tb_compose;
   endtask
 
   integer i, k, c, r, n, idx, check, frames = 0, hcount = 0, hlast = 0, vlast = 0;
-  reg [15:0] word, exp;
+  reg [15:0] word, exp; reg again;
   reg vs_d = 1, hs_d = 1, de_d = 0, capture = 0, mid_change = 0;
   // LCD pixel checker: frame = vsync falling edge to the next, pixel index over DE clocks
   always @(negedge lcd_clk) begin
@@ -342,6 +348,7 @@ module tb_compose;
       begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD shot_ready never set after shot_strobe"); disable shot_wait; end
     join
     // read row shot_ready (the shot data is read at shot_fifo)
+    again = 0;
     for (k = 0; k < 1920; k = k + 1) begin
       repeat (16) @(posedge clk);
       exp = model((SHOT_START + k) % 320, (SHOT_START + k) / 320, 0);
@@ -352,9 +359,21 @@ module tb_compose;
         repeat (16) @(posedge clk);
         if (shot_ready && !shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid after the last word: ready %b valid %b", shot_ready, shot_valid); end
       end
-      if (k == 960) shot_beyond(131071, 1);   // the largest 17-bit start: beyond the last pixel, ignored
+      if (k == 960 && !again) begin
+        // the largest 17-bit start: beyond the last pixel, ignored; the read pointer is cleared (shot_valid 0), so the
+        // read-back ends here. A legal strobe then captures again and all 1920 words are read and checked from word 0
+        shot_beyond(131071, 0);
+        @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
+        repeat (10) @(posedge clk);
+        fork : again_wait
+          begin wait (shot_ready); disable again_wait; end
+          begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD shot_ready never set after the second capture"); disable again_wait; end
+        join
+        again = 1; k = -1;
+      end
     end
     shot_last;
+    if (n_busy_valid == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid while shot_ready 0: %0d clocks", n_busy_valid); end
     // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
     @(posedge clk) xyw <= 0;

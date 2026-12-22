@@ -76,16 +76,11 @@ span_ptr column 300 (lane 0 and 1) and lane 7, not for 19199 / 299 and lane 2 co
 wraps. Position and settings rows: hsync edge to picture column 0 = 51 clocks, vsync edge to pixel 0 = 16 lines + 52 clocks; a
 progress bar switched off in the middle of a frame stays in that frame (setting change inside the frame); a second 0xA0
 with another start address while the first capture is open changes nothing (ready stays 0, the 1920 words are those of
-the first start); a 0xA0 with start 76800 (before a screenshot) and 131072 + a valid start (in the middle of a read-back)
-changes nothing: ready stays 1, the next strobe works, the remaining words stay. Damages that must FAIL (`damages.tsv`): REF / XY colour, screenshot start, 0xA0 strobe dead, 0xA4 ready stuck, overlay nibble
+the first start); a 0xA0 with start 76800 (before a screenshot) and 131071 (in the middle of a read-back) is ignored:
+ready stays 1, shot_valid is 0 from then on (the read pointer is cleared; a read-back cut in the middle is not resumable),
+the next strobe works and its 1920 words are read in full; shot_valid is 0 whenever ready is 0 (checked at every clock). Damages that must FAIL (`damages.tsv`): REF / XY colour, screenshot start, 0xA0 strobe dead, 0xA4 ready stuck, overlay nibble
 pairs, overlay_ptr ignored, overlay wrap, REF lane 6 does not wrap to lane 3, REF lane 3 does not advance, live lane 2 runs on into the REF lanes, lane 7 not reported, a REF top compared unsigned, REF column above 299 not reported, span column 299 does not advance the lane, lane 1 wraps to lane 0 (lane 2 skipped), lane 2 not drawn in
 the palette_10 colour, span swap strobe ignored, span swap strobe while pending not ignored, 0xCD not stored, progress
-bar in the screenshot, second 0xA0 while busy accepted, start 76800 accepted, settings sent all the time, hsync one clock late, vsync one line
+bar in the screenshot, second 0xA0 while busy accepted, start 76800 accepted, shot_valid without shot_ready, an ignored start that leaves the read pointer, settings sent all the time, hsync one clock late, vsync one line
 late. The quick synthesis at the end prints the LUT, FF and BRAM9K counts. An overlay upload during the scan tears (stock the same, single buffer).
 
-Old against new, run by hand (not in `all.sh`): `fpga/verify/compose/old_new/verify.sh` asks for the same
-picture, bus writes 10 clocks apart, from the compositor with its own reference pointer and column windows (commit
-0f38ffe1a, references driven through those) and from the present one. Four whole frames must be
-equal in rgb, de, hsync and vsync at every lcd clock counted from the vsync edge: nothing written; dots graticule, four
-REF and three live lanes; overlay, all 14 palette rows changed, progress bar; XY plane and the other span
-buffer. Then the 1920 words of one screenshot. Only settled frames are compared.
