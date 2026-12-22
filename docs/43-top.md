@@ -50,6 +50,12 @@ reload trigger.
   reads 1 and the firmware writes nothing. The release happens once. Two flip-flops per domain carry it into the clock
   of the domain; `core` adds one kept register per block, because one register for all its flip-flops would have too
   slow a net and the router offers no global buffer for a set / reset pin.
+- Which core registers keep the reset (rule for a register of a block): a register may be declared `reset_less` only if it
+  loads under an enable that is 0 while all reset registers are at reset, or if it is read only under a valid bit that is
+  reset. Its input is then its own output while the reset holds, so an irregular clock edge during the release cannot change
+  it, and the power-up value of the configuration is its start value. Counters, state registers, valid and strobe bits,
+  crossing toggles, memory write enables and every register without an enable keep the reset. In doubt: reset. The reset is
+  the default, `reset_less` the exception by class, because a forgotten counter without a reset fails silently.
 - Ready and lock lost: 0x49 = 1 needs the released core and both locks. After the release, `ref` sets the sticky flag
   behind 0x4A when a lock is low; locks are sampled every 100 ns, so a shorter low pulse can be missed. A loss resets
   nothing: the firmware would not know that its settings are gone. The firmware waits for 0x49 = 1 before it writes any
