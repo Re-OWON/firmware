@@ -183,8 +183,8 @@ class Noise(wiring.Component):
     The characteristic polynomial x^65 + x^18 + 1 is primitive (fpga/verify/gen/arith_check.py proves it): the sequence
     repeats after 2^65 - 1 words (9000 years), and over a period every 32-bit word comes equally often (the word 0 once less).
     The 4 bytes of a word are summed (0..1020, an Irwin-Hall bell with sigma 148 codes), centred (- 510) and scaled by
-    2^(level - 7) (arithmetic shift right by 7 - level; level 7 = +-510 codes, level 1 = +-8). level 0 = 0 and the
-    consumer (gen.py) bypasses the noise path. Stages (registered, no adder chain behind another): word, pair
+    2^(level - 7) (arithmetic shift right by 7 - level; level 7 = +-510 codes, level 1 = +-8). Level 0 = 0,
+    from the first clock after the level on. Stages (registered, no adder chain behind another): word, pair
     sums, 4-byte sum, centred value, scaled value; no multiplier."""
     level: In(3)
     noise: Out(signed(11))                   # registered, -510 .. 510 >> (7 - level)

@@ -30,6 +30,9 @@ gen_core.py	next_index.eq(next_index + 1), next_jump.eq(0)]	next_index.eq(next_i
 # noise: another bit sequence (x^65 + x^17 + 1)
 gen_core.py	ORDER, TAP, WORD = 65, 18, 32	ORDER, TAP, WORD = 65, 17, 32	quick	noise level 7: every code = the model
 
+# the offset one clock ahead of the gain
+gen.py	delayed(m, bias, 2, "sync"	delayed(m, bias, 1, "sync"	quick	apply: gain and offset change the code in the same clock
+
 # the DAC clock stops together with the applied gen_on, before the mid code
 gen.py	self.dac_clk_on.eq(clk_hold != 0)	self.dac_clk_on.eq(live["gen_on"])	quick	gen_on 0: the DAC clock never stops on another code
 

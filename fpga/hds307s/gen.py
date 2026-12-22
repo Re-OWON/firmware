@@ -14,6 +14,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .regmap_v3 import ADDR
+from .cdc import delayed
 from .eg4 import mult18, pwm
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
 
@@ -116,15 +117,13 @@ class Gen(wiring.Component):
         m.d.sync += scaled.eq(product[16:31])
         offset = live["gen_offset"]
         bias = Cat(offset[:13], ~offset[13])                            # 8192 + offset, 0..16383
-        # additive noise (gen_mode noise_lvl, gen_core Noise): the noise joins the bias in its own registered stage
-        # (a second adder in front of `total` would chain two carries); level 0 uses the bias itself, so the stream
-        # is clock-for-clock the one without the noise path
+        # The bias takes the same 3 clocks to `total` as the gain (DSP input register, DSP output register, `scaled`), so the
+        # gain and the offset of one apply change the code in the same clock. The noise (gen_mode noise_lvl, gen_core Noise,
+        # 0 at level 0) joins the bias in the last of them: a second adder in front of `total` would chain two carries
         bias_noisy = Signal(signed(16), name="bias_noisy")                  # -510 .. 16893
-        m.d.sync += bias_noisy.eq(bias + noise.noise)
-        bias_used = Signal(signed(16), name="bias_used")
-        m.d.comb += bias_used.eq(Mux(mode.noise_lvl != 0, bias_noisy, bias))
+        m.d.sync += bias_noisy.eq(delayed(m, bias, 2, "sync", name="bias") + noise.noise)
         total = Signal(16, name="scaled_sum")                               # two's complement, -9000..25100
-        m.d.comb += total.eq(scaled.as_signed() + bias_used)
+        m.d.comb += total.eq(scaled.as_signed() + bias_noisy)
         clamped = Mux(total[15], 0, Mux(total[14], 16383, total[:14]))
         dac_code = Signal(14, init=MID_SCALE)
         m.d.sync += dac_code.eq(Mux(live["gen_on"] & up.complete, clamped, MID_SCALE))   # no test sawtooth

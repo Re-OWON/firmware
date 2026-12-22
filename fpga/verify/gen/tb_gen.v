@@ -98,6 +98,19 @@ module tb_gen;
   always @(fire_ev)  begin @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 1; @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 0; end
   task settle; begin -> apply_ev; repeat (120) @(posedge clk); end endtask   // apply the settings, let the pipeline follow
 
+  // an apply that moves a constant output from code `from` to code `to`: step_err = codes that are neither, or `from` again
+  // after `to`, + 1 if `to` does not come
+  integer step_err, step_i; reg step_new;
+  task code_step(input integer from, input integer to);
+    begin step_err = 0; step_new = 0; -> apply_ev;
+      for (step_i = 0; step_i < 120; step_i = step_i + 1) begin
+        @(posedge clk);
+        if (code == to) step_new = 1; else if (code != from || step_new) step_err = step_err + 1;
+      end
+      step_err = step_err + !step_new;
+    end
+  endtask
+
   // ---- model of the noise word: b[n] = b[n - 47] ^ b[n - 65], 32 bits per clock, the sum of the 4 newest bytes; it reaches
   // the DAC code 7 clocks after the word
   reg [64:0] nm_h = 65'h1_243F_6A88_85A3_08D3;
@@ -297,6 +310,14 @@ module tb_gen;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge clk); n = n + (code != 14'h2234); end
     check("apply: a row written the shortest write distance after the command is not taken", n, 0);
     settle; settle;
+    // gain and offset of one apply: every code is the old or the new one, there and back. Table 0x2468 = 8192 + 1128:
+    // gain 0x8000, offset 0 -> 8192 + 564; gain 0xFFFF, offset -200 -> 8192 + 1127 - 200. One before the other would
+    // give 8556 or 9319
+    `F_GEN_GAIN = 16'h8000; settle; settle;
+    `F_GEN_GAIN = 16'hFFFF; `F_GEN_OFFSET = -14'sd200; code_step(8756, 9119); n = step_err;
+    `F_GEN_GAIN = 16'h8000; `F_GEN_OFFSET = 14'd0;     code_step(9119, 8756); n = n + step_err;
+    check("apply: gain and offset change the code in the same clock", n, 0);
+    `F_GEN_GAIN = 16'hFFFF; settle; settle;
 
     // ---- arbitrary pattern: a 1024-point table at phase_inc = 2^30 (40-bit phase, 8 interpolation addresses per point)
     // plays one point per DAC clock; the pattern has full-scale toggles, a one-point impulse and a step (clean jumps) plus pseudo-random points.
