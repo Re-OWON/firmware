@@ -32,17 +32,17 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   a sweep moves the 40-bit phase step across a 16-bit word boundary. A row written after the command belongs to the next
   apply.
 - **Phase.** An apply restarts the phase if bit 0 of the command word is 1. The hardware does not compare old and new
-  values. The facade holds the command word until the next bus write, so the bit crosses like the rows.
+  values. The facade holds the command word until the next bus write, and the register `load` takes the bit from it together with the rows.
 - **An apply returns the burst gate to idle** (`stop`, §3), with and without a restart.
-- **Without the command:** gen_output and the two band PWM rows act at once (they stay in the core clock).
+- **Without the command:** gen_output and the two band PWM rows act at once.
 - **What the MCU does** (`mcu/fpgamap/src/gen.rs`, `Applied`): it remembers the applied gain, phase step, mode and burst
   rows and sends no apply when a setting changes none of them. So a new output offset (it moves the band reference PWM
   only) disturbs neither the waveform nor a running burst. A new amplitude, frequency or waveform restarts the phase. A new
   noise level in plain playback is one write of gen_mode and one apply without a restart. While sweep, AM or FM runs, no
   apply restarts the phase.
-- **Burst command** 0xA9 crosses by the same kind of pulse (§3).
-- Upload events: cmd_gen_restart and gen_data cross by the same kind of pulse; the data word is latched in core and stable until
-  the next write.
+- **Burst command** 0xA9 is a pulse of one core clock, like the apply (§3).
+- Upload events: cmd_gen_restart, gen_data and gen_jump are pulses of one core clock; the data word stands until the next
+  write. All of this block runs on one clock, `core`.
 - Interfaces: `GenPins` (iface.py: band_pwm 2, gen_off), top port `gen_pins`.
 
 ## 3. Burst gate (gen_mode)
