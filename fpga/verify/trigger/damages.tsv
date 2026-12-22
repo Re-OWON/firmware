@@ -85,7 +85,7 @@ trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 0, self.setting
 # holdoff: only 12 bits are used
 trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff[:12])	ref	group 5
 # type 7 is not an edge trigger
-trigger.py	(kind.type == 0) | (kind.type == 7)	(kind.type == 0)	ref	group 6
+trigger.py	(kind.type == TrigType.EDGE) | (kind.type == TrigType.EDGE_ALIAS)	(kind.type == TrigType.EDGE)	ref	group 6
 # time limit: only 20 bits are used
 trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 1, self.settings.trig_time[:20])	ref	group 7
 # pulse width: counted from the start of the closing edge

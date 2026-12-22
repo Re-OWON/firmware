@@ -15,7 +15,7 @@
 # Also here: the running means, the auto trigger, the holdoff.
 # Clock domain: core. Verification: fpga/verify/trigger/.
 from amaranth.hdl import *
-from amaranth.lib import data, wiring
+from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
@@ -67,6 +67,18 @@ class TriggerStatus(data.Struct):
     trig_mean_ch2: signed(16)
 
 
+class TrigType(enum.Enum, shape=3):
+    """the trigger types of the `type` field (docs/33); the code 7, not offered, acts as an edge trigger"""
+    EDGE = 0
+    PULSE = 1
+    TIMEOUT = 2
+    RUNT = 3
+    SLOPE = 4
+    WINDOW = 5
+    SERIAL = 6
+    EDGE_ALIAS = 7
+
+
 # packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(TrigTypeRow, value) at the use
 class TrigTypeRow(data.Struct):
     type: 3
@@ -103,18 +115,20 @@ class Trigger(wiring.Component):
         m = Module()
         beat = self.raw.beat
         mean = self._means(m, {"a": beat.lane[0].as_signed(), "b": beat.lane[1].as_signed()})
-        restarts = Signal(4)                       # the restart 1 .. 4 clocks ago; [3] = with the first beat at stage 3
-        m.d.sync += restarts.eq(Cat(self.restart, restarts[:3]))
+        restarts = Signal(self.SETTLE + 2)         # the restart 1 .. SETTLE + 2 clocks ago; the last = with the first beat at stage 3
+        m.d.sync += restarts.eq(Cat(self.restart, restarts[:-1]))
         settling = restarts.any()                  # stage 3 holds a beat that enters up to SETTLE clocks after the write
-        assert self.SETTLE + 2 == len(restarts)
         samples, clock_sample = self._samples(m, self.settings.trig_source)
         zones, clock_zone = self._zones(m, samples, clock_sample, mean)
+        # a fired timeout ends its idle stay one clock after the event's decision (a register), and the up to 4 later beats
+        # on the way are removed with it; an idle stay that is due within them is lost too, which needs a time of 0 or 1
+        # clocks (the shortest time the firmware writes, 2 clocks, loses nothing)
         consumed = Signal(name="timeout_consumed")
-        event, lane, serial_in = self._qualifier(m, zones, settling, consumed)
+        event, lane, serial_in, is_timeout = self._qualifier(m, zones, settling, consumed)
         serial_hit = self._serial(m, serial_in, clock_zone, settling)
         merged, merged_lane = self._merge(m, event, lane, serial_hit, consumed)
-        force = self._auto(m, merged)
-        self._event(m, merged, merged_lane, force, consumed, restarts[3])
+        force = self._auto(m, merged, is_timeout)
+        self._event(m, merged, merged_lane, force, consumed, restarts[-1], is_timeout)
         m.d.comb += [self.status.trig_mean_ch1.eq(mean["a"]), self.status.trig_mean_ch2.eq(mean["b"])]
         return m
 
@@ -205,17 +219,20 @@ class Trigger(wiring.Component):
     def _qualifier(self, m, zones, settling, consumed):
         """stage 3: walks over the samples of the beat and finds the event of the selected type (docs/33 section 2.1).
         For a rising slope the high zone is `active` and the low zone `idle`, for a falling slope the reverse; `on` =
-        the hysteresis state is active. Returns the event, its sample, and the data line for the serial engine"""
+        the hysteresis state is active. Returns the event, its sample, the data line for the serial engine and whether the type
+        is the timeout"""
         st = self.settings
         kind = data.View(TrigTypeRow, st.trig_type)
-        shorter = kind.cond & ((kind.type == 1) | (kind.type == 4))
-        limit = self._time_limit(m, shorter, kind.type == 3)
-        decoded = Cat((kind.type == 0) | (kind.type == 7), *(kind.type == t for t in range(1, 6)), shorter, st.trig_slope,
+        shorter = kind.cond & ((kind.type == TrigType.PULSE) | (kind.type == TrigType.SLOPE))
+        limit = self._time_limit(m, shorter, kind.type == TrigType.RUNT)
+        decoded = Cat((kind.type == TrigType.EDGE) | (kind.type == TrigType.EDGE_ALIAS),
+                      *(kind.type == t for t in (TrigType.PULSE, TrigType.TIMEOUT, TrigType.RUNT, TrigType.SLOPE,
+                                                 TrigType.WINDOW)),
+                      shorter, st.trig_slope,
                       shorter & (st.trig_time != 0))
         is_edge, is_pulse, is_timeout, is_runt, is_slope, is_window, is_shorter, falling, zero_ok = \
             delay(m, decoded, 1, "type_decoded")
         by_zone = is_runt | is_slope                 # their time starts at a zone change, else at a hysteresis change
-        self.is_timeout = is_timeout
 
         # state after the last sample of the previous beat
         above = Signal()                             # hysteresis state
@@ -269,7 +286,7 @@ class Trigger(wiring.Component):
         # signal, the other channel): it is no event, and no time is measured from it
         with m.If(settling):
             m.d.sync += [event.eq(0), timed.eq(0), idle_stay.eq(0)]
-        return event, lane, {"d_lvl": state, "d_start": edges, "d_chg": changed}
+        return event, lane, {"d_lvl": state, "d_start": edges, "d_chg": changed}, is_timeout
 
     def _serial(self, m, serial_in, clock_zone, settling):
         """the serial pattern engine beside stages 3 and 4: its hit is a register, valid with stage 4 of the same beat.
@@ -277,7 +294,7 @@ class Trigger(wiring.Component):
         st = self.settings
         clock_level = Signal()                       # hysteresis state of the clock line
         clock_now = clock_zone.hi | (clock_level & ~clock_zone.lo)
-        serial_type = delay(m, data.View(TrigTypeRow, st.trig_type).type == 6, 1, "is_serial")
+        serial_type = delay(m, data.View(TrigTypeRow, st.trig_type).type == TrigType.SERIAL, 1, "is_serial")
         m.submodules.serial = ser = SerialTrigger()
         longest = (1 << ser.PERIOD_BITS) - 1
         bit_time = Signal(ser.PERIOD_BITS)           # a longer time counts as the longest one
@@ -299,7 +316,7 @@ class Trigger(wiring.Component):
                      merged.eq((waited & ~consumed) | serial_hit), merged_lane.eq(waited_lane & ~serial_hit)]
         return merged, merged_lane
 
-    def _auto(self, m, merged):
+    def _auto(self, m, merged, is_timeout):
         """forced events: the force command, or in auto sweep a tick while no event came within the auto timeout"""
         st = self.settings
         merged_before = Signal()
@@ -309,7 +326,7 @@ class Trigger(wiring.Component):
         ticks = Signal(self.timeout_bits - self.tick_bits + 1, name="ticks_since_event")
         waiting = ~ticks[-1]
         # a due timeout stays high: only its first beat counts
-        first = merged & ~(self.is_timeout & merged_before)
+        first = merged & ~(is_timeout & merged_before)
         m.d.sync += [merged_before.eq(merged),
                      ticks.eq(Mux(first, 0, ticks + (waiting & tick)))]
         auto = Signal()
@@ -320,7 +337,7 @@ class Trigger(wiring.Component):
         m.d.comb += self.status.trig_wait.eq(waiting & source_on)
         return force
 
-    def _event(self, m, merged, lane, force, consumed, restart):
+    def _event(self, m, merged, lane, force, consumed, restart, is_timeout):
         """stage 6: the first real or forced event after a rise of `arm`. The holdoff counter starts at a real event and
         blocks the next one until it is negative; forced events neither wait for it nor start it. A settings write ends
         it: the last event of the old settings is over at `restart`, the first of the new ones comes later"""
@@ -337,7 +354,7 @@ class Trigger(wiring.Component):
         m.d.sync += [armed_before.eq(self.trig.arm), self.trig.event.eq(fire),
                      fired.eq(fire | (fired & ~arm_rise)),
                      holdoff_count.eq(down_counter(holdoff_count, fire & real, holdoff_start)),
-                     consumed.eq(self.is_timeout & fire & real)]
+                     consumed.eq(is_timeout & fire & real)]
         with m.If(restart):
             m.d.sync += holdoff_count.eq(1 << 32)
         with m.If(fire):
