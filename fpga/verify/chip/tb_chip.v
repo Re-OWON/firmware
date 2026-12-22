@@ -355,7 +355,8 @@ module tb;
 `endif
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
-    #539999;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
+    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
+    #440000;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
@@ -432,7 +433,6 @@ module tb;
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (contract row 0xD0/0xD1): 0xD0 = absolute value,
     // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
-    chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
     phase_move(16'h0005);
 `ifndef NETLIST
     chk(n_step == 5 && ps_net == 5, "psstep pulses != 0xD0 = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
