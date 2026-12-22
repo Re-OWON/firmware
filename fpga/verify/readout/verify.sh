@@ -36,6 +36,10 @@ srcdmg S "claim kept at a second 0x58 (row RC: 0x5B while it retries re-windows 
 srcdmg S "claim kept one clock after cmd_arm (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_run_hold | host_drop_q):'
 srcdmg S "claim kept one clock after cmd_run_hold (row RC: 0x5B in the next clock acts)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | host_drop_q):'
 srcdmg S "host_drop_q term dropped (row RC: an arm in the take clock, the ack's claim survives)" 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold | host_drop_q):' 'cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):'
+# READOUT-LOAD-RACE: the LOAD -> READY step as a later assignment outside the state switch (the design before the fix)
+srcdmg S "LOAD -> READY overrides a command of the same clock (row LR: release / re-window / take lost)" 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])' 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])
+        with m.If((state == LOAD) & prefilled):
+            m.d.sync += state.eq(READY)'
 # S4-6 D5 (segmented memory, row Z): segment base off by one slot; segment ring mask stuck to slot; seg_sel / seg_time dead
 SRC=iface.py srcdmg inv "segment base off by one slot (row Z: segment k read at k + 1)" 'Cat(Const(0, bits - n), seg_idx[:n])' 'Cat(Const(0, bits - n), (seg_idx + 1)[:n])'
 SRC=iface.py srcdmg inv "segment ring mask stuck to slot size (row Z: cap_mask ignores seg_log2)" 'mask = Mux(sel, (1 << (bits - n)) - 1, mask)' 'mask = Mux(sel, mask, mask)'

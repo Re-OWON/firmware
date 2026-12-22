@@ -74,6 +74,7 @@ class Readout(wiring.Component):
         # 7 LUT levels):
         # load points = every state.eq into / out of LOAD and READY below (PLACE, release, cmd_take); 0 clocks to the use
         active = Signal()
+        prefilled = Signal()                             # both FIFOs hold the prefill (registered, section ready below)
         retry = Signal(range(RETRY))
         restart = Signal()                               # pulse: channel pipelines start at the window's first word (first_byte, not a register
                                                          # written in the same clock); a register = the PLACE clock, set
@@ -176,6 +177,10 @@ class Readout(wiring.Component):
                         m.d.comb += restart_set.eq(1)
                 with m.Case(PLACE):
                     m.d.sync += [state.eq(LOAD), active.eq(1), first_drop.eq(Mux(r_single, first_byte[0:2], first_byte[1]))]
+                with m.Case(LOAD):
+                    # here, below the commands: a release / re-window / take in the clock that leaves LOAD wins
+                    with m.If(prefilled):
+                        m.d.sync += state.eq(READY)
         # record of the take: info / seg_log2 / seg_idx valid in the clock after the ack (info_due); r_* load there,
         # CALC's chain (end_elem .. first_byte, CALC_CLOCKS) starts from them
         rec.load(m, lambda i: [r_fmt.eq(i.fmt), r_short.eq(i.short), r_lane.eq(i.trig_lane),
@@ -300,10 +305,7 @@ class Readout(wiring.Component):
         # clock later; only sampled in LOAD (counts reset at PLACE, so no count of the previous window leaks in)
         # count >= thr as carry() borrows (as LUT compares: 7 levels thr -> prefilled)
         below = [less_than(m, f"prefill_below{c}", counts[c], thr, 11) for c in range(2)]     # count < thr
-        prefilled = Signal()
         m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])
-        with m.If((state == LOAD) & prefilled):
-            m.d.sync += state.eq(READY)
         # take_len (v3 0x5A): element count of the taken record = r_len (latched at info_due), saturated at 0xFFFF;
         # holds until the next take's WAITACK (a FILLING roll take: the count so far, docs/46 §4)
         len_saturated = r_len[ELEM_BITS:] != 0
