@@ -98,7 +98,9 @@ def read_port(memory, name, domain="sync"):
 
 def mult18(m, name, a, b, signed=False, domain="sync"):
     """EG_PHY_MULT18 with input and output registers inside the DSP block: p = a * b two clocks of `domain` after a / b (36 bit).
-    An Instance, not `a * b`: inference leaves the operand and product registers in the fabric (60-72 FF)"""
+    An Instance, not `a * b`: inference leaves the operand and product registers in the fabric (60-72 FF).
+    The control pins (cea, rstan, signeda, ..) are left open: a constant *MUX parameter replaces each of them, and unused
+    inputs of a hard block must not be tied to 0"""
     p = Signal(36, name=name + "_p")
     sg = "1" if signed else "0"
     assert len(a) <= 18 and len(b) <= 18 and (not signed or len(a) == len(b) == 18), "signed operands: sign-extend to 18"
@@ -108,8 +110,7 @@ def mult18(m, name, a, b, signed=False, domain="sync"):
         p_CEAMUX="1", p_CEBMUX="1", p_CEPDMUX="1", p_INPUTREGA="ENABLE", p_INPUTREGB="ENABLE", p_MODE="MULT18X18C",
         p_OUTPUTREG="ENABLE", p_RSTANMUX="1", p_RSTBNMUX="1", p_RSTPDNMUX="1", p_SIGNEDAMUX=sg, p_SIGNEDBMUX=sg,
         p_SRMODE="SYNC",
-        i_a=Cat(a, Const(0, 18 - len(a))), i_b=Cat(b, Const(0, 18 - len(b))), i_clk=ClockSignal(domain), o_p=p,
-        i_cea=0, i_ceb=0, i_cepd=0, i_rstan=0, i_rstbn=0, i_rstpdn=0, i_signeda=0, i_signedb=0)
+        i_a=Cat(a, Const(0, 18 - len(a))), i_b=Cat(b, Const(0, 18 - len(b))), i_clk=ClockSignal(domain), o_p=p)
     return p
 
 
