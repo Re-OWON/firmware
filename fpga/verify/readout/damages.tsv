@@ -1,78 +1,49 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
 
-# the window ends one element late
-readout.py	end_elem.eq(r_start + r_span)	end_elem.eq(r_start + r_span + 1)	main	N ch 0
-# a cut record is placed from its last written element instead of its nominal end
-readout.py	r_span.eq(i.length + i.short)	r_span.eq(i.length + 0)	main	FS ch 0
-# zip factor one too high
-readout.v	= settings[31:16];	= settings[31:16] + 16'h0001;	main	N ch 0
-# CH2 FIFO read does not advance
-readout.v	= fifo_ch2__pop & fifo_ch2__valid;	= 1'h0;	main	N ch 1
-# take_ready stuck at 1
-readout.py	self.status.take_ready.eq(state == READY)	self.status.take_ready.eq(1)	main	A 0x3B after the release
-# a held SINGLE sweep is not treated as hold
-readout.v	= ~ slot__single_hold;	= 1'h1;	main	SH kind (run + single_hold)
-# a re-window acts without a claimed record
-readout.py	cmd.cmd_rewindow & claimed	cmd.cmd_rewindow	main	RW 0x5B without a claim acted
-# a re-window keeps the old window
-readout.py	w_start.eq(st.win_start),\n                         w_depth.eq(st.depth), w_len.eq(st.win_len), zip_r.eq(st.zip)]	w_depth.eq(st.depth)]	main	F8K ch 0
-# the resample mode never reaches the resampler (every window passes as is)
-resample.py	m.d.sync += is_zip.eq(self.zip)	m.d.sync += is_zip.eq(0)	main	F8K ch 0
-# CH1 FIFO data are the CH2 data
-readout.v	re:^(  assign fifo_ch1__data = ).*;$	\g<1>fifo_ch2__data;	main	N ch 0
-# a release keeps the claim
-readout.py	cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):	cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):	main	RW 0x5B without a claim acted
-# a second take keeps the claim
-readout.py	cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):	cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold):	main	RC 0x5B during a second 0x58 acted
-# an arm keeps the claim
-readout.py	cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):	cmd.cmd_release | cmd.cmd_take | cmd.cmd_run_hold):	main	RC 0x5B right after cmd 0 acted
-# a run/hold command keeps the claim
-readout.py	cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm | cmd.cmd_run_hold):	cmd.cmd_release | cmd.cmd_take | cmd.cmd_arm):	main	RC 0x5B right after cmd 1 acted
-# the step LOAD to READY overrides a command of the same clock
-readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])\n        with m.If((state == LOAD) & prefilled):\n            m.d.sync += state.eq(READY)	main	LR release in LOAD clock
-# the step LOAD to READY overrides a release of the same clock
-readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])\n        with m.If((state == LOAD) & prefilled):\n            m.d.sync += state.eq(READY)	cmd_sweep	CL release
-# the step LOAD to READY overrides a re-window of the same clock
-readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])\n        with m.If((state == LOAD) & prefilled):\n            m.d.sync += state.eq(READY)	cmd_sweep	CL re-window
-# the step LOAD to READY overrides a take of the same clock
-readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])\n        with m.If((state == LOAD) & prefilled):\n            m.d.sync += state.eq(READY)	cmd_sweep	CL take
-# a re-window in the clock that places the window is lost
-readout.py	cmd.cmd_rewindow & claimed	cmd.cmd_rewindow & claimed & (state != PLACE)	cmd_sweep	CL ch 0
-# an arm or run/hold command leaves the read-out running
-readout.py	with m.Elif(cmd.cmd_arm | cmd.cmd_run_hold):	with m.Elif(Const(0)):	arm_stop	AR arm in state
-# segment base one segment too high
-iface.py	Cat(Const(0, bits - n), seg_idx[:n])	Cat(Const(0, bits - n), (seg_idx + 1)[:n])	main	Zr ch 0
-# the ring of a segment is as large as a slot
-iface.py	mask = Mux(sel, (1 << (bits - n)) - 1, mask)	mask = Mux(sel, mask, mask)	main	Zx ch 0
-# the ring of a quarter-store segment is twice as large
-iface.py	mask = Mux(sel, (1 << (bits - n)) - 1, mask)	mask = Mux(sel, (1 << (bits - n + (1 if n == 2 else 0))) - 1, mask)	main	Zx ch 0
-# a hold take always reads segment 0
-readout.py	self.slot.seg_sel.eq(st.seg_sel)	self.slot.seg_sel.eq(0)	main	Zh fmt 0 n 1 seg 1 hold take
-# segment timestamp stuck at 0
-readout.py	self.status.seg_time.eq(self.slot.seg_time)	self.status.seg_time.eq(0)	main	Zt fmt 0 n 1 seg 1 seg_time
-# the record info is loaded one clock early (the answer of the previous take)
-reader.py	with m.If(self.info_due):	with m.If(self.slot.ack):	main	N take_len
-# a re-window in the clock that loads the record info drops that load
-readout.py	rec.load(m, lambda i:	with m.If(~cmd.cmd_rewindow): rec.load(m, lambda i:	main	RR0 ch 0
-# SINGLE window start ignores the trigger lane
-readout.py	~r_single | ring_full | r_lane	1	main	A ch 0
-# SINGLE window start ignores that the depth fills the ring
-readout.py	~r_single | ring_full | r_lane	~r_single | r_lane	main	G ch 0
-# depth 0 (65536 samples) does not count as a full ring
-readout.py	!= 0) | (w_depth == 0))	!= 0))	main	G ch 0
-# every window starts one sample or element late
-readout.py	Cat(~w_depth, Const(0b111, 3))	Const(0, 19) - w_depth	main	N ch 0
-# recorder: the trigger lane of a record is not kept
-recorder.py	trig_lane.eq(self.trig.lane)]	trig_lane.eq(0)]	recorder	L v 1 record lane
-# recorder: the segment table loses the trigger lane
-recorder.py	sel_info.trig_lane.eq(rd_entry.trig_lane)]	sel_info.trig_lane.eq(0)]	recorder	L v 4 record lane
-# a release or a take leaves take_ready 1 for one more clock
-readout.py	m.d.comb += self.status.take_ready.eq(state == READY)	ready_late = Signal()\n        m.d.sync += ready_late.eq((state == READY) & (cmd.cmd_release | cmd.cmd_take))\n        m.d.comb += self.status.take_ready.eq((state == READY) | ready_late)	main	RULE ready
-# take_ready does not wait for the prefill
-readout.py	m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])	m.d.sync += prefilled.eq(state == LOAD)	main	RULE prefill
-# a FIFO drops its head word without a read
-readout.py	popped = f.pop & f.valid	popped = f.valid & (f.pop | (state == READY))	main	RULE head ch 1
-# the CH2 FIFO drops its head word without a read
-readout.py	popped = f.pop & f.valid	popped = f.valid & (f.pop | ((state == READY) if c == 1 else 0))	main	RULE head ch 2
-# CH1 FIFO valid is unknown
-readout.v	re:^(  assign fifo_ch1__valid = ).*;$	\g<1>1'hx;	main	RULE known
+# PLACE_CLOCKS: the fetch starts one clock before the first sample is known
+readout.py	PLACE_CLOCKS = 3	PLACE_CLOCKS = 2	main	word row dual_even
+
+# SINGLE: the trigger is always the first sample of its element
+readout.py	extent.lane & (extent.fmt == FMT_SINGLE)	Const(0, 1)	main	word row single_lane1
+
+# PEAK: `lane` moves the window
+readout.py	extent.lane & (extent.fmt == FMT_SINGLE)	extent.lane	main	word row peak_lane
+
+# PEAK: the position counts elements, not samples
+readout.py	Mux(extent.fmt == FMT_DUAL, extent.ref,	Mux(extent.fmt != FMT_SINGLE, extent.ref,	main	word row peak
+
+# `ready` one word too early
+readout.py	prefetch.level >= wanted	prefetch.level >= wanted - 1	main	burst row ready_1
+
+# `ready`: no upper limit, a window of 32768 words counts as 0
+readout.py	Mux(settings.win_words > READY_WORDS, READY_WORDS, settings.win_words)	settings.win_words	main	burst row ready_32768
+
+# `ready` comes back after a command that empties the FIFO
+readout.py	with m.If(run & ~(end | cmd.cmd_take | place_again)):	with m.If(run):	main	empty row dual_even
+
+# `record_ready` stays 1 with `ready`
+readout.py	record_ready.eq(filled & ~ready)	record_ready.eq(filled)	main	record_ready row dual_even
+
+# roll: the take asks for the next record
+readout.py	Mux(self.settings.roll, TakeKind.LIVE, TakeKind.NEXT)	TakeKind.NEXT	main	kind row roll
+
+# an arm does not end the request
+readout.py	cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold	cmd.cmd_release | cmd.cmd_run_hold	main	want row grant_arm
+
+# run / hold does not end the request
+readout.py	cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold	cmd.cmd_release | cmd.cmd_arm	main	want row grant_run_hold
+
+# a take of the next record keeps `want` high, the ring is not given back
+readout.py	[state.eq(ASK), want.eq(0)]	[state.eq(ASK)]	main	want row full_ring_lane1
+
+# a re-window before the grant changes the window of the waiting take
+readout.py	cmd.cmd_rewindow & (state == OWNED)	cmd.cmd_rewindow	main	word row grant_rewindow
+
+# a re-window copies the rows, but the fetch goes on
+readout.py	with m.If(end | cmd.cmd_take | place_again):	with m.If(end | cmd.cmd_take):	main	empty row rewindow_dual
+
+# the read row of the trigger position shows the start of the record
+readout.py	take_ref.eq(extent.ref)	take_ref.eq(extent.start)	main	held row dual_even
+
+# a store word that was asked for before a re-window gets into the new window
+reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word row late_rewindow

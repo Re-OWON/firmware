@@ -19,7 +19,8 @@ sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), *path) 
 from amaranth.hdl import Shape
 from amaranth.lib import data
 from hds307s.iface import Commands, RecordDesc
-from hds307s.readout import ReadoutSettings, ReadoutStatus
+from hds307s.readout import ReadoutSettings
+from hds307s.regrecords import read_groups, status_fields
 from hds307s.xy import XySettings
 from record_model import (DUAL, LIVE, NEWEST, NEXT, PEAK, READY_WORDS, SINGLE, HostReader, Info, Rules, Settings, SlotPort,
                           Store, XyReader, capacity, full_single_window, ring_samples, window_words)
@@ -39,6 +40,20 @@ def pack(layout, **fields):
         field = data.Layout.cast(layout)[name]
         width = Shape.cast(field.shape).width
         number |= (int(value) & (1 << width) - 1) << field.offset
+    return number
+
+
+STATUS_ROWS = sorted(address for rows, _ in read_groups("readout") for address in rows)
+
+
+def read_words(**fields):
+    """status fields as emit.py shows them at the port `status` of a block: the read rows of the register table in address
+    order, 16 bits each"""
+    number, places = 0, {name: (rows, lsb, bits) for name, rows, lsb, bits, _ in status_fields("readout")}
+    for name, value in fields.items():
+        rows, lsb, bits = places[name]
+        assert len(rows) == 1 and lsb + bits <= 16, "a field over two rows"
+        number |= (int(value) & (1 << bits) - 1) << 16 * STATUS_ROWS.index(rows[0]) + lsb
     return number
 
 
@@ -184,8 +199,7 @@ class ReadoutBench(Bench):
     def outputs(self):
         """what the block shows in the clock after the last step"""
         held = self.host.info
-        status = held and pack(ReadoutStatus, take_start=held.start, take_len=held.length, take_ref=held.ref,
-                               take_triggered=held.triggered)
+        status = held and read_words(take_start=held.start, take_len=held.length, take_ref=held.ref, take_triggered=held.triggered)
         return self.port.want, KIND[self.port.kind], not self.host.fifo, status or 0
 
     def step(self, command=None, grant=None, **rows):
@@ -455,11 +469,13 @@ BLOCKS = {"prefetch": (PrefetchBench, prefetch_rows), "readout": (ReadoutBench, 
 
 def ports_header(block):
     """ports.vh"""
-    status = data.Layout.cast(ReadoutStatus)
-    held = pack(ReadoutStatus, take_start=-1, take_len=-1, take_ref=-1, take_triggered=-1)
+    ready = read_words(take_ready=1)
+    status_w = 16 * len(STATUS_ROWS)
     sizes = {"RECORD_W": width(RecordDesc), "SETTINGS_W": width(XySettings if block == "xy" else ReadoutSettings),
-             "COMMANDS_W": width(Commands), "STATUS_W": width(ReadoutStatus), "READY_BIT": status["take_ready"].offset,
-             "PULSE_BIT": status["record_ready"].offset, "HELD_MASK": f"{width(ReadoutStatus)}'h{held:x}"}
+             "COMMANDS_W": width(Commands), "STATUS_W": status_w, "READY_BIT": ready.bit_length() - 1,
+             "HELD_MASK": f"{status_w}'h{(1 << status_w) - 1 & ~ready:x}"}
+    commands = data.Layout.cast(Commands)
+    sizes |= {f"BIT_{name.upper()}": commands[f"cmd_{name}"].offset for name in ReadoutBench.COMMANDS}
     return f"// made by fpga/verify/model/readers.py {block}\n" + "".join(f"`define {k} {v}\n" for k, v in sizes.items())
 
 

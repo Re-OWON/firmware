@@ -60,7 +60,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `trigger/` | trigger (levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | build host |
 | `recorder/` | recorder + sample store (records, slots, deep mode, hold / stop rules) | `verify.sh` | build host |
 | `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | build host |
-| `readout/` | host read-out + resampler (window, zip, FIFO) | `verify.sh` | build host |
+| `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | build host |
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | build host |
 | `xy/` | XY plane writer | `verify.sh` | build host |
