@@ -88,10 +88,8 @@ export TDF=$ABS/$O/td_timing.txt NPNR=$ABS/$SNAP/$BIN DB=$SNAP/$DBN/chipdb-eg4x2
 echo "PNR td_timing: $(tail -1 $O/td_timing.log); $(grep '^PAD keys' $O/td_timing.log | head -1)"
 grep -q $TAR toolchain/ext/nextpnr-eg4/snap/$BIN.src || { echo "PNR $BIN.src does not name $TAR"; exit 1; }
 python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > /dev/null || { echo "PNR $DBN stale vs its generator (eg4_chipdb.py stamp, or the fork chipdb.src hashes)"; exit 1; }
-# CARRY=1: the official yosys Anlogic mapping, every $alu on a carry chain (as the quick synth of probe.sh); the only
-# mode (without carry chains every adder is a LUT4 ripple: 31 LUT levels, ~45 MHz); flow_build.sh has CARRY=1 only
-export CARRY=${PNR_CARRY:-1}
-case "$CARRY" in 1) ;; *) echo "PNR PNR_CARRY=$CARRY: only 1 (other = no carry chains)"; exit 1;; esac
+# Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them (eg4_synthopt.sh); without them
+# every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
 echo "PNR image: HDS_REDUCED=${HDS_REDUCED:-0} ($([ "${HDS_REDUCED:-0}" = 1 ] && echo reduced || echo full)) HDS_TEST_FLAG=${HDS_TEST_FLAG:-0} ($([ "${HDS_TEST_FLAG:-0}" = 1 ] && echo test-flag || echo product)) HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=${PNR_FORK:-fd34o}"
 # carry chains as LSLICE ripples (l, default) or MSLICE (m, kept as an A/B reference). Stock LSLICE ripples use one INIT
@@ -133,21 +131,22 @@ for S in $SEEDS; do
 done
 # the netlist dir is per job tree ($O/hdssim), so a unit-test and a full pnr.sh may run at the same time
 mkdir -p $O/hdssim
-# PNR_LUT = abc LUT sizes (default 4:6 + EG4_ABC9=1 = upstream synth_anlogic map_luts; LUT6 -> FUNC6 by
-# eg4_legalize.py; 4 = LUT4 only); engine via EG4_ABC9 (eg4_synthopt.sh), FF pre-mapping always
-export EG4_ABC9=${EG4_ABC9-1}
-case "${PNR_LUT:=4:6}" in 4|4:5|4:6) export PNR_LUT;; *) echo "PNR PNR_LUT=$PNR_LUT: only 4, 4:5, 4:6"; exit 1;; esac
+# PNR_LUT = abc LUT sizes, EG4_ABC9 = LUT mapper: both optional, their defaults are defined in eg4_synthopt.sh only
+# (eg4_synth_settings); FF pre-mapping always
+. toolchain/nextpnr_eg4/eg4_synthopt.sh
+eg4_synth_settings "${PNR_LUT-}" || { echo "PNR PNR_LUT=${PNR_LUT-}: only 4, 4:5, 4:6"; exit 1; }
+export PNR_LUT=$EG4_LUT
 # plain yosys-abc (upstream) instead of gf.sh's abcwrap.sh (same fpga.bin); no --ignore-loops / --ignore-rel-clk
 # (upstream default)
 export ABC=$(command -v yosys-abc); [ -x "$ABC" ] || { echo "PNR: no yosys-abc"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize.py keeps chains whole
 # + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
-echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=upstream r2=upstream"
+echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=$EG4_ABC9 abc=$ABC tdt=upstream r2=upstream"
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below; the image packaging
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
-DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
+DEV="DEVIATIONS: fork=$PNR_FORK carry=1 ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
 # cmp2lut=0: fixed (every compare on a carry chain); the token stays because the stamps of older images say cmp2lut=1
-DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
+DEV="$DEV abc9=$EG4_ABC9 cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
@@ -190,7 +189,7 @@ for S in $SEEDS; do
   [ "$BIN" != w17fd34o ] || grep -q "PLL outputs on their dedicated premux path" $L || { echo "PNR FAILED (w17fd34o without its R11 clk_dedicated line)"; rc=1; continue; }
   # LUT5/LUTG packing and the router estimate are not checked against TD -> a log with them is no evidence
   grep -q "\[pack\] modes\|\[upstream\] router estimate" $L && { echo "PNR FAILED (unreviewed fork option: [pack] / router estimate in $L)"; rc=1; continue; }
-  grep -qE "CARRY=$CARRY( |\$)" $R.out || { echo "PNR FAILED (flow not in CARRY=$CARRY mode: $R.out)"; rc=1; continue; }
+  grep -q "^flow: synth_anlogic -eg4 " $R.out || { echo "PNR FAILED (flow did not run synth_anlogic -eg4: $R.out)"; rc=1; continue; }
   [ -f $L ] || { echo "PNR FAILED (no pnr.log; $R.out)"; tail -5 $R.out; rc=1; continue; }
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }
   # a PAD configuration without TD IOPATH data has no arc (fork w17p14b) -> refused here
