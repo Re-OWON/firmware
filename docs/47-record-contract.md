@@ -7,7 +7,8 @@ section 9 lists how the two differ.
 - **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
   `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
 - The rules come from reading the design built today. The self-test shows that the rules fit together and that each one
-  is needed. It does not show that the front end keeps its side (section 1). Points marked OPEN are not checked.
+  is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`.
+  Points marked OPEN are not checked.
 
 Terms: an **element** is one entry of the record stream (DUAL: one sample of each channel; SINGLE: two consecutive
 samples of one channel; PEAK: minimum and maximum of each channel). A **ring** is a part of the store that is written
@@ -18,7 +19,7 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | Signal | Rule |
 |---|---|
 | `rec.valid`, `rec.elem` | at most one element per clock |
-| `rec.elem.idx` (17 bits) | **rises by exactly 1 (modulo 2^17) at each valid element**, also across a change of the settings. Everything below rests on this rule. The front-end bench must check it. |
+| `rec.elem.idx` (17 bits) | **rises by exactly 1 (modulo 2^17) at each valid element**, also across a change of the settings. Everything below rests on this rule. The front-end bench checks it at every valid element (`fpga/verify/frontend/tb_frontend.v:109`) |
 | `rec.elem.fmt` | DUAL, SINGLE or PEAK. A change inside a record ends that record without a result and starts a new one |
 | `trig.arm` | level, high while the recorder accepts a trigger |
 | `trig.event` | one clock, at most one per rise of `arm` |
@@ -288,7 +289,10 @@ rate (at least one store word per 8 clocks), and the clock in which `ready` rise
 ## 9. Differences from the design built today
 
 Each one has a short name. The comparison runner prints these names. A difference that fits none of them, and none of
-the open questions in section 9.1, is an error.
+the open questions in section 9.1, is an error. The runner still prints four older names: `open_sweep_hold`,
+`open_old_settings` and `open_ring_size` belong to `settings_at_arm`, `open_sel_take` belongs to `next_in_hold`. For
+`open_ring_size` it copies today's restart into the model (as an arm), so the comparison does not show what the model
+does without it.
 
 | Name | Today | This contract |
 |---|---|---|
@@ -299,7 +303,8 @@ the open questions in section 9.1, is an error.
 | `info_ref` | `trig_elem`, `length`, `short`; a cut deep record is placed by its missing elements | `start`, `length`, `ref`, `triggered`; the window is placed from the trigger |
 | `want_grant` | "nothing available" and a new try every 64 clocks | the request waits |
 | `next_kind` | a run-mode take inside a sequence gets the last finished ring at once, also if it was read before. A run-mode take outside a sequence waits for the next FINISH, also if an unread record is there | `fresh`: an unread record at once, else the next FINISH |
-| `next_in_hold` | the reader picks the kind when the command comes | the manager decides in every clock |
+| `next_in_hold` | the reader picks the kind when the command comes | the manager decides in every clock. The same holds for `sel`: today a take in a held sequence uses the `sel` of the clock before the take, the contract the one of the clock in which the manager looks. Nobody sees this: the MCU writes `sel` and the take one after the other |
+| `settings_at_arm` | rows written while the recorder runs or is held can act without an arm: a change of the sweep away from SINGLE ends the hold, a change between the deep and the normal layout restarts the recorder, and rows written within 8 clocks after a record count for the next one | rows are copied at the start of a record, and a restart comes from a command only (section 4). `hold` stays until an arm; a record in flight finishes with the rows and the layout it started with. Nobody sees this: each MCU path that writes these rows ends in an arm (`mcu/fpgamap/src/start.rs:82` after a change of the settings, `:127` when the scope starts to run again). A single register written from the debug console was not looked at |
 | `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for that FINISH, up to one record time (plus the AUTO timeout) |
 | `segment_time` | the segment time belongs to a take | read at any time while held, by `sel` alone |
 | `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
@@ -312,12 +317,8 @@ them yet. The runner prints their names and counts them; they do not make it fai
 
 | Name | Today | This contract | What a user would see |
 |---|---|---|---|
-| `open_sweep_hold` | a change of the sweep away from SINGLE ends the hold at once, without an arm | `hold` stays until an arm | nothing as long as the MCU sends an arm after each change of the sweep. Without the arm the scope would stay stopped, at every time base |
-| `open_old_settings` | the next record starts 8 clocks after the last one, so rows written just after a record count for it | the next record has started already and copied the old rows; the new ones count one record later, unless an arm comes | nothing as long as the MCU sends an arm after each change. Without the arm one more picture with the old trigger position. It matters at slow time bases, where one record lasts long |
-| `open_ring_size` | a change between the deep and the normal layout restarts the recorder by itself | the record in flight finishes in the old layout; the new layout begins with the next record or with an arm | as above: nothing with an arm, else one more picture with the old depth. **The runner copies today's restart into the model** (as an arm) and counts it, so the comparison does not show what the model does without it |
 | `open_deep_request` | a finished deep record can still be requested for 8 clocks and 35 elements; a reader that takes it stops the recorder | the only ring is overwritten at once. A request that was not waiting at the end of the record waits for the next one | a host that is busy at the end of a deep record does not show that record. The time today is about 0.1 % of a record of 32768 elements: 10 ms at 1 s/div (10 divisions), 0.1 ms at 10 ms/div. So it can be seen at about 1 s/div and slower, where a whole record of 10 s or more is not shown; at faster time bases today's design loses such a record, too |
 | `open_deep_stop` | STOP, or run 1 -> 0, in the same time after a deep record leaves the finished record readable | the ring is being overwritten: run 1 -> 0 leaves no record, STOP leaves a record of a few elements (30 in the bench) in its place | after STOP an almost empty picture in place of the full one. The chance is about 0.1 % for each STOP in deep memory with the trigger running, at every time base |
-| `open_sel_take` | a take in a held sequence uses the `sel` of the clock before the take | the manager looks at `sel` in every clock, so a change in the clock of the take counts | nothing: the MCU writes `sel` and the take one after the other |
 
 ## 10. For the model
 
@@ -416,7 +417,8 @@ The first element may only be earlier in the model.
    `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
    `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare).
 4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
-   An event that the model does not accept is an error, except `open_old_settings`. This needs `Model(settle_clocks=0)`: with the full settling time
+   An event that the model does not accept is an error, except under `settings_at_arm`
+   (`open_old_settings`). This needs `Model(settle_clocks=0)`: with the full settling time
    the model would arm about 10 elements **later** than today after a restart (at one element per clock). The bench
    streams never carry old settings, so there is nothing to wait for.
 5. The model gives what the comparison needs: `Recorder.log` (information, trigger `idx`, last `idx` and clock of each
@@ -430,7 +432,6 @@ as the answer when none has finished. The contract has no such kind; list these 
 ### 10.5 Open points
 - `SETTLE_CLOCKS`: add up the registers of the front end before and after the low-pass; the front end exports the sum.
 - `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: a check of `trig.idx` against the element stream at the front end's output.
-- `idx` rises by 1 at each element: no bench checks it yet at the front end's output.
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.
