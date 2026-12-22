@@ -4,8 +4,10 @@
 # (class Model) is built from rows.tsv and takes only the address of a name from regmap_v3, so an error in the table and
 # an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = test caps | product caps | caps=0):
-#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...)
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv
+#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
+#                    a refusal by one of TABLE_RULES prints "table check <rule>"
+#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `caps` also holds
+#                    the event bits and sources, the caps bits and the caps names of the product image
 #   field <name>     width and sign of the settings record fields the row feeds
 #   <image> power-up <name>   the settings bits of the row before the first write = the row's `reset`; no command or event
 #   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
@@ -40,6 +42,7 @@ COLUMNS = ("name", "kind", "width", "signed", "caps", "group", "apply", "sinks",
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
 _printed = {}
@@ -58,13 +61,26 @@ def chk(got, exp, what, detail=""):
 
 
 # ---- the table by row name -------------------------------------------------------------------------------------------
+def row_fields(r):
+    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the events row lists every event bit as
+    name:bit:block.signal.edge, the caps row every caps bit as name:bit and the caps names of the product image as
+    product=name,name (these bit numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
+    this cell notices a change of them)"""
+    if r.name == "events":
+        return " ".join("%s:%d:%s" % (n, V.EVENTS[n], ".".join(V.EVENT_SOURCES[n])) for n in sorted(V.EVENTS, key=V.EVENTS.get))
+    if r.name == "caps":
+        return " ".join(["%s:%d" % (n, V.CAPS[n]) for n in sorted(V.CAPS, key=V.CAPS.get)]
+                        + ["product=" + ",".join(sorted(V.IMAGE_CAPS["product"]))])
+    return " ".join("%s:%d:%d" % f for f in r.fields) or "-"
+
+
 def table_rows():
     """regmap_v3.ROWS as text cells: {name: {column: text}}; sinks = block.field:word:lsb:width"""
     out = {}
     for r in V.ROWS:
         cells = (r.name, r.kind, r.width, int(r.signed), r.caps or "-", r.group or "-", r.apply or "-",
                  " ".join("%s.%s:%d:%d:%d" % (s.block, s.field, s.word, s.lsb, s.width) for s in r.sinks) or "-",
-                 " ".join("%s:%d:%d" % f for f in r.fields) or "-", r.reset)
+                 row_fields(r), r.reset)
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
     return out
 
@@ -211,6 +227,12 @@ class Bench:
         ports = ([getattr(dut.cmd, f) for f in self.commands] + [getattr(dut, p).pop for p in FIFOS.values()]
                  + [dut.wstream.valid, dut.wstream.addr, dut.wstream.data])
         assert len(Cat(*ports)) <= 64
+        # bit offsets in self.outputs: commands, one pop per FIFO, the write stream (valid, addr, data)
+        self.pop_at = len(self.commands)
+        self.stream_valid_at = self.pop_at + len(FIFOS)
+        self.stream_addr_at = self.stream_valid_at + 1
+        self.stream_data_at = self.stream_addr_at + len(dut.wstream.addr)
+        self.stream_width = (len(dut.wstream.addr), len(dut.wstream.data))
         m.d.comb += [self.settings.eq(Cat(*settings)), self.outputs.eq(Cat(*ports))]
         # row -> [(lsb in self.settings, width, block.field)], word positions from the widths in rows.tsv
         self.places = {}
@@ -244,18 +266,19 @@ class Bench:
                 continue
             now = self.ctx.get(self.outputs)
             if now & self.pulse_mask:
-                k = len(self.commands)
                 seen["commands"] += [f for i, f in enumerate(self.commands) if now >> i & 1]
-                seen["pops"] += [f for i, f in enumerate(FIFOS) if now >> k + i & 1]
-                if now >> k + 3 & 1:
-                    seen["stream"].append((now >> k + 4 & 0xFF, now >> k + 12 & 0xFFFF))
+                seen["pops"] += [f for i, f in enumerate(FIFOS) if now >> self.pop_at + i & 1]
+                if now >> self.stream_valid_at & 1:
+                    addr_bits, data_bits = self.stream_width
+                    seen["stream"].append((now >> self.stream_addr_at & (1 << addr_bits) - 1,
+                                           now >> self.stream_data_at & (1 << data_bits) - 1))
             settings = self.ctx.get(self.settings)
             if settings != seen["settings"][-1]:
                 seen["settings"].append(settings)
 
     @property
     def pulse_mask(self):
-        return (1 << len(self.commands) + 4) - 1
+        return (1 << self.stream_valid_at + 1) - 1
 
     def record(self):
         return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)]}
@@ -513,7 +536,8 @@ def table_check():
     try:
         V.check()
     except AssertionError as e:
-        chk(str(e) or "assertion", "accepted", "table check")
+        rule = next((t for t in TABLE_RULES if t in str(e)), "")           # the label names the rule that refused
+        chk(str(e) or "assertion", "accepted", ("table check " + rule).strip())
         return False
     chk("accepted", "accepted", "table check")
     return True
@@ -532,10 +556,7 @@ def run():
         b = Bench(tag, rows, caps)
         if caps == images[0][1]:
             field_checks(rows, b)
-        steps = [b.power_up, b.read_sweep, b.write_sweep]
-        if tag != "product caps":
-            steps += [b.row_patterns, b.random_walk]
-        b.run(*steps)
+        b.run(b.power_up, b.read_sweep, b.write_sweep, b.row_patterns, b.random_walk)
     b = Bench("test caps", rows, images[0][1])
     b.run(b.event_sweep)
     print("ROWS ok=%d bad=%d" % (res["ok"], res["bad"]))
@@ -551,3 +572,4 @@ if __name__ == "__main__":
     run()
     print("RESULT f1 ok=0 bad=0 (timed FIFO rows: tb_v3.py only)")
     print("RESULT v3 ok=%d bad=%d" % (res["ok"], res["bad"]))
+    sys.exit(1 if res["bad"] else 0)
