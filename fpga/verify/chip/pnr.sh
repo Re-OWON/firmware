@@ -206,10 +206,10 @@ for S in $SEEDS; do
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }
   # a PAD configuration without TD IOPATH data has no arc (fork w17p14b) -> refused here
   N=$(grep -c "td_pad_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_pad_nodata PAD arcs without TD data: oracle them)"; grep -m3 "td_pad_nodata:" $L | cut -c1-200; rc=1; }
-  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(); unit-test
-  # image HDS_IMAGE=unit + the probe balls of fpga/hds307s/probe.py); damage case: pad_table_check.py --selftest
+  # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(), every image);
+  # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
-  PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json $([ "$HDS_IMAGE" = unit ] && echo --probe) 2>&1); echo "$PT" | tail -4
+  PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
   echo "$PT" | grep -q '^PAD_TABLE_CHECK PASS' || { echo "PNR FAILED (pad electrical terms != own pad table: pad_table_check.py)"; rc=1; }
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run

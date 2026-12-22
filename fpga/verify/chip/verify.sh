@@ -3,7 +3,7 @@
 # damages, the ADC pin order of the emitted chip against the board (adc_pins_check.py), quick synthesis with the block RAM
 # and multiplier budget of the EG4X20.
 # Variants: product = the default emit; test = HDS_IMAGE=debug (debug rows, DAC phase stepper); unit = HDS_IMAGE=unit
-# (pull probe and timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
+# (product + timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; other results: FAIL,
 # FAIL-budget, FAIL-synth, FAIL-rule4 = a general multiply in the fabric). Run from the directory that holds fpga/ and
 # toolchain/:

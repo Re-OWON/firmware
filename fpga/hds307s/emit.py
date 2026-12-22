@@ -120,7 +120,7 @@ if __name__ == "__main__":
         loose = undriven(text, "hds307s_fpga" if blk == "chip" else blk, cls)
         if loose:
             sys.exit("emit %s FAILED: undriven inputs (connect them in top.py or chip.py): %s" % (blk, " ".join(loose)))
-    if blk == "chip":                    # every port is a pin of the pin table (pins.py) or a pull-probe input
+    if blk == "chip":                    # every port is a pin of the pin table (pins.py)
         from .pads import HIGH_PINS
         from .pins import PINS
         foreign = foreign_ports(text, "hds307s_fpga", cls.pins)

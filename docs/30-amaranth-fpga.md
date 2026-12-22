@@ -50,7 +50,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | host facade: EXMC decode, settings, commands, write streams, read mux | `facade.py`, `regmap_v3.py` | bus / 125 | docs/41, docs/46 | `facade/`, `v3stim/` |
 | generator: outer contract + core | `gen.py`, `gen_core.py` | 125 (DAC) | docs/42, docs/29-generator-design | `gen/` |
 | top and chip: pads, PLLs, global clocks, multiboot, DDR IO | `top.py`, `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | all | docs/43, docs/09 | `chip/` |
-| unit test bank (test and unit images), pin pull probe (unit image) | `testbank.py`, `probe.py` | - | docs/44 | `probes/` |
+| unit test bank (test and unit images) | `testbank.py` | - | docs/44 | `probes/` |
 | EG4 primitive helpers | `eg4.py` | - | - | - |
 
 Trace render (docs/38), measurement engine (docs/36) and FFT (docs/45) are MCU work in interface v3 (docs/46 §3): their

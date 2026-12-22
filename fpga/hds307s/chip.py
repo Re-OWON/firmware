@@ -4,10 +4,10 @@
 #   u_pads      pad registers, pin order, external bus pads, sleep gates and reload trigger (pads.py, multiboot.py)
 #   u_core      the oscilloscope itself (top.py), the same in every image
 #   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
-# Chip(spec): the image (top.ImageSpec, built by emit.py). The unit image also gets the pull-probe input pins (probe.py).
+# Chip(spec): the image (top.ImageSpec, built by emit.py).
 # Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints clocks.sdc).
 # Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis), fpga/verify/chip/pnr.sh (place and route).
-from amaranth.hdl import Cat, ClockDomain, ClockSignal, Elaboratable, IOPort, Module, ResetSignal, Signal
+from amaranth.hdl import ClockDomain, ClockSignal, Elaboratable, IOPort, Module, ResetSignal, Signal
 from amaranth.lib.wiring import connect
 
 from . import regmap_v3
@@ -15,7 +15,6 @@ from .clock_table import DOMAIN_CLOCK
 from .clocks import Clocks
 from .pads import Pads
 from .pins import PINS
-from .probe import probe_pins
 from .testbank import LOCAL_DOMAINS, REG_UT_FIRST, UnitTestBank
 from .top import ImageSpec, Top
 
@@ -28,12 +27,9 @@ class Chip(Elaboratable):
         self.pins = {}
         for name, direction in PINS:
             self.pins[name] = IOPort(1, name=name) if direction == "io" else Signal(name=name)
-        self.probe = [port for port, *_ in probe_pins()] if spec.unit else []   # pull-probe inputs (probe.py)
-        for name in self.probe:
-            self.pins[name] = Signal(name=name)
 
     def ports(self):
-        return [self.pins[name] for name, direction in PINS if direction != "io"] + [self.pins[n] for n in self.probe]
+        return [self.pins[name] for name, direction in PINS if direction != "io"]
 
     def elaborate(self, platform):
         m = Module()
@@ -70,8 +66,6 @@ class Chip(Elaboratable):
                          bank.psdone.eq(clocks.pll0_psdone), bank.psstep.eq(clocks.pll0_psstep),
                          bank.addr.eq(pads.exmc.addr), bank.ncs.eq(pads.exmc.ncs), bank.noe.eq(pads.exmc.noe),
                          pads.bank_rd.eq(bank.rd), pads.bank_d.eq(bank.d_out)]
-            if self.probe:
-                m.d.comb += bank.probe.eq(Cat(self.pins[name] for name in self.probe))
             self.blocks["u_testbank"] = bank
         else:                            # no bank on the bus: these inputs keep their reset value 0
             self.tied = ("u_pads.bank_rd", "u_pads.bank_d")

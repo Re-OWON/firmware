@@ -2,17 +2,16 @@
 
 Specifies the on-device test registers: a read-only bank that tells which clocks run, whether the PLLs lock and whether
 block RAM behaves, readable even with a dead core clock; and, in the unit image only, a page of silicon
-measurements (pull probe of unused balls, a time-to-digital converter for path delays). Purpose: measure silicon facts
+measurements (a time-to-digital converter for path delays). Purpose: measure silicon facts
 the simulation cannot show, with as few flashes as possible. No product firmware function reads or writes these
 registers (OWN).
 
-- **Code:** `fpga/hds307s/testbank.py` (`UnitTestBank`; its header lists every entry), `fpga/hds307s/probe.py` (pull
-  probe balls and pulls), instantiated in `fpga/hds307s/chip.py`.
-- **Verification:** `fpga/verify/chip/verify.sh` (chip testbench reads, incl. `tb_probe.vh`), cell checks
+- **Code:** `fpga/hds307s/testbank.py` (`UnitTestBank`; its header lists every entry), instantiated in `fpga/hds307s/chip.py`.
+- **Verification:** `fpga/verify/chip/verify.sh` (chip testbench reads), cell checks
   `fpga/verify/chip/tdc_cells.py`; the results themselves are unit measurements.
 - MCU access: the firmware console command `REG? <addr>` reads any FPGA register (`mcu/console`); the bank is in the
   debug window of docs/46 §2; register 0x05 `image_kind` tells the image (§1). Page 1 is in the debug and unit images, the
-  unit test bank and the pull probe in the unit image only. A row the image does not have reads 0 (docs/46 §1).
+  unit test bank (TDC rows) in the unit image only. A row the image does not have reads 0 (docs/46 §1).
 
 ## 1. Images and how to identify them
 
@@ -20,9 +19,8 @@ registers (OWN).
 |---|---|---|
 | product image (kind 1) | default | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
 | debug image (kind 2) | `HDS_IMAGE=debug` | page 1 bank 0x91-0x9F (+ 0x49 and 0xBE on the same strobe path) |
-| unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF + pull probe rows 0xE0-0xE9; the oscilloscope blocks are those of the product image |
-The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 windows `unit_tdc` /
-`unit_probe` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 11); a host decoder refuses another revision.
+| unit image (kind 3) | `HDS_IMAGE=unit` (needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF; the oscilloscope blocks are those of the product image |
+The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, images) in the interface-v3 window `unit_tdc` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 12); a host decoder refuses another revision.
 
 ## 2. Page 1 bank 0x91-0x9F (debug and unit images; read-only, strobe path, no clock needed)
 
@@ -42,41 +40,28 @@ There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would ad
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an
 ADC phase sweep with a signal on the inputs.
 
-## 3. TDC and pull probe rows (unit image, `UNIT_REV` 11)
+## 3. TDC rows (unit image, `UNIT_REV` 12)
 
 | addr | entry |
 |---|---|
 | 0x90 ut_rev | `UNIT_REV` (a full image reads 0) |
-| 0xD8 ut_tdc_status | bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 index of the A6 capture pair shown at 0xDF |
+| 0xD8 ut_tdc_status | bits 3..0 TDC window sequence (+1 per window), bit 4 armed (2^24 `ps` clocks after power-up), bits 10..5 index of the A6 capture pair shown at 0xDF |
 | 0xD9..0xDD ut_tdc_hold_half / lut / carry / fan / bram | TDC holds A0 half-period / A1 LUT / A2 carry / A3 fan-out / A4 BRAM: ones of diff_k in the last 2^15 captures |
 | 0xDE ut_tdc_hold_dsp | A5 DSP hold (4 LUT4 + MULT18 input-register setup on the capture clock), as 0xD9..0xDD |
 | 0xDF ut_tdc_hold_ocv | A6 hold of the capture pair selected by 0xD8[10:5] (64 capture pairs on the launch net: on-chip variation) |
-| 0xE0..0xE4 ut_probe_level_0..4 | pull probe levels: bit i of word w = ball `PROBE_BALLS[16 w + i]` (`probe.py`), 2-FF synchronised |
-| 0xE5..0xE9 ut_probe_changed_0..4 | pull probe sticky 'changed' bits (word layout as 0xE0..0xE4) |
 
 | revision | adds |
 |---|---|
-| 7 | pull probe (0x04-0x08, row 5) + TDC A0-A4 (0x0A-0x0F) |
+| 7 | the pin experiment of docs/09 (0x04-0x08, row 5; removed in 12) + TDC A0-A4 (0x0A-0x0F) |
 | 8 | A5 DSP hold (0x5D) |
 | 9 | A6 on-chip-variation capture pairs (0x5E, 0x0F[10:5]) |
 | 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows; earlier map) |
-| 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pull probe rows 0xE0-0xE9 (docs/46 §2) |
+| 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pin experiment rows 0xE0-0xE9 (docs/46 §2) |
+| 12 | rows 0xE0-0xE9 removed (the experiment is described in docs/09) |
 Addresses of revisions 7-9 are the rev-9 layout (page 2 0x04-0x0F, row 5). Revisions 1-6 (test PLLs, DRP self-test, reference-clock tests) are no longer built; their layouts and measured results
 are history and not part of this tree.
 
-### 3.1 Pull probe
-The probe balls are stock-unconfigured user-IO balls (`probe.py`), inputs only, never driven. Pull per ball: `PULL_SET`
-0 = even index PULLUP / odd PULLDOWN, `PULL_SET` 1 swaps them (the current build) - a ball that follows both pulls
-floats, the same level in both = tied or driven. Ball P14 stays PULLDOWN in both sets (`PULL_FIXED`: a pull-up could
-suspend the FPGA, and the firmware waits on 0x49 forever). Reading: per ball >= 8 reads per pull setting; any read change
-or 'changed' bit = ACTIVE (logged); else the level is recorded, floating / tied only from the two pull sets. Classes:
-tied / active / follows-pull. 'Follows-pull' = no source stronger than the weak pull while observed (a tri-stated MCU
-GPIO reads the same), never 'safe to drive'. Dual-purpose balls (P14 suspend, T12, T11, N11, configuration data pins,
-vref, ch0..7) expect 'tied' on straps; two shorted balls with opposite pulls read noise. The 'changed' bits are not
-re-armed and pulses < 8 ns can be missed; the host reads 0xE5-0xE9 before each phase step and ORs. Weak pulls on T12 / vref /
-ch0..7 touch analog nodes: no analog result is judged on this image.
-
-### 3.2 Time-to-digital converter (TDC)
+### 3.1 Time-to-digital converter (TDC)
 Launch = toggle FF in `ps` (clk_125_pll0ref, never stepped); captures in `ut_core` = clk_cap125_ps (PLL0 C1, stepped by
 the host over the capture-phase registers). diff_k = cap_k ^ cap_ref after a second FF = 1 while the capture phase is in
 [t_ref, t_k) mod 8 ns; Delta_k = 125 ps x sum over the 64 phases of hold_k / 32768. Every device under test keeps the
@@ -84,7 +69,7 @@ launch polarity (even inversions, BRAM INIT inverted), else the hold reads 1 - d
 (INIT 0x5555, black box so the inverters are not folded), A2 = 48-bit carry chain (ones = `armed`), A3 = 4 LUT4 stages x
 16 kept load FFs, A4 = block RAM clk -> do[0], A5 = 4 LUT4 + MULT18 a[0] input register, A6 = capture pairs on the launch
 net.
-Host procedure: refuse 0x90 != 11 (a full image reads 0); require 0xD8 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
+Host procedure: refuse 0x90 != 12 (a full image reads 0); require 0xD8 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
 0..63 set the capture phase to k and check the 0x9A/0x9B delta equals the commanded move (else the firmware interfered:
 VOID), wait until the 0xD8 sequence advanced >= 2; per hold the median of 3 reads; sweep up and down; count psdone /
 psstep from a checked start at phase 0 as one running total and return to phase 0. Run at warm steady state.
@@ -100,14 +85,14 @@ polarity only (~ +- 6 %). One image proves 'the max-corner timing bounds this pl
 temperature'; a claim about the design's timing closure needs a second placement (another seed), r consistent within
 the band.
 
-### 3.3 Flow gates of the reduced image
+### 3.2 Flow gates of the unit image
 - Before place and route (synthesized netlist): 12 LUT4 `ut_tdc_(lut|fan)N`, 64 `*_load*` DFF, distinct `ut_tdc_cap_*`
   DFF, the `ut_tdc_carry` chain, 1 BRAM `ut_tdc_mem`, the MULT18 `ut_tdc_dsp` (`fpga/verify/chip/tdc_cells.py`); a
   missing or merged cell = no place and route.
 - After routing: every device's predicted max < 7 ns (else fewer stages, re-run); the timing gate excludes the
   intentional ps -> ut_core TDC paths (only those nets).
-- Package checks as for every image; `drive_check.py` (probe balls inputs only, drive <= stock).
+- Package checks as for every image.
 
 ## 4. Not in this tree yet
-The host-side helpers that ran these measurements (phase sweep, TDC decode, probe classification) and the procedure to
+The host-side helpers that ran these measurements (phase sweep, TDC decode) and the procedure to
 load a test image onto the unit are not part of `hds307s/` yet.

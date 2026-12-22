@@ -307,3 +307,27 @@ logic-controlled phase. This fits the firmware's "clock phase" calibration item 
 | - | N9 | PT12C | 8 | - | TO_DFFMODE=LATCH TO_REGSET=SET |
 | - | P9 | PT12D | 8 | - | TO_DFFMODE=LATCH TO_REGSET=SET |
 | - | P11 | PT9B | 8 | - | TO_DFFMODE=LATCH TO_REGSET=SET |
+
+## Pull probe of the unused balls (experiment, removed)
+
+An on-device experiment asked which of the user-IO balls that the stock configuration leaves without a setting the board
+leaves floating. It ran as part of the unit image; its code is no longer in the tree.
+
+- **Balls.** The 73 user-IO balls without a setting in the decoded stock configuration (no MODE). The dedicated JTAG and
+  configuration balls (done, tms, tdo, tdi, tck, init_b, program_b) were left out.
+- **Circuit.** Each ball was a chip input port, never driven (the image drives no pad that the stock design leaves
+  undriven). Each level went through two synchroniser flip-flops into the unit test bank; a sticky bit per ball recorded
+  every edge after power-up settled (2^24 clocks of the 125 MHz `ps` clock, 134 ms).
+- **Two pull sets.** Even-indexed balls PULLUP and odd-indexed balls PULLDOWN in the first image, the two swapped in the
+  second. A ball whose level follows both pulls floats; the same level in both sets means tied or driven. The pad IO
+  standard was the one the stock decode gives its bank most often (bank 4 LVCMOS33, the others LVCMOS18). Ball P14
+  (FPGA suspend) stayed PULLDOWN in both sets: a pull-up could suspend the FPGA, and the firmware then waits on
+  register 0x49 for ever.
+- **Reading.** At least 8 reads per ball and pull set. Any change of a read or any 'changed' bit classes the ball as
+  active; otherwise the two sets decide between floating and tied. 'Follows the pull' only means that no source stronger
+  than the weak pull was seen: a tri-stated MCU output reads the same, so it never means that a ball is safe to drive.
+  Balls with a second purpose (P14, T12, T11, N11, the configuration data pins, the reference voltage and the analog
+  channel balls) were expected tied on their straps; weak pulls on analog nodes were not judged.
+- **Result.** No measured result of this experiment is recorded in the repository (not in docs/44 and not in the removed
+  code). The experiment gives no statement about any ball, and none must be taken
+  from this section.

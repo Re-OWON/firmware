@@ -160,9 +160,6 @@ and shown through the palette (docs/39, `mcu/ui`).
 
 **persist bit** - cfg1 bit 12 of an FPGA image: keeps the configuration-SPI pins as configuration pins in user mode; set in every image that reloads by multiboot (docs/18).
 
-**pull probe** - a reduced-image test circuit that reads the pull state of free balls through the test bank
-(docs/44 §3.1).
-
 **quick synthesis** - synthesis of one emitted block with the flow's yosys script for cell counts and logic depth, the
 last step of each block verification.
 
@@ -173,7 +170,7 @@ frees it with a release (`iface.READERS`: xy, host; docs/31 §3).
 the same as slot A / slot B.
 
 **reduced image** - the unit-test FPGA image built with `HDS_IMAGE=unit`: the data path blocks are left out, the test
-TDC rows 0x90, 0xD8-0xDF and the pull probe are added (docs/44).
+TDC rows 0x90 and 0xD8-0xDF are added (docs/44).
 
 **REF** - a stored reference trace shown by the compositor (up to 4; docs/39).
 

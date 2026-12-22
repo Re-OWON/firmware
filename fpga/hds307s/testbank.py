@@ -1,7 +1,7 @@
 # Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
 # Instantiated by chip.py (u_testbank) in the test and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
-# page 1 0x91..0x9F (debug and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 and the pull probe
-# rows 0xE0..0xE9 only in the unit image (HDS_IMAGE=unit). The product image has no bank. OWN feature: no MCU firmware
+# page 1 0x91..0x9F (debug and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 only in the unit image
+# (HDS_IMAGE=unit). The product image has no bank. OWN feature: no MCU firmware
 # function reads or writes it
 # (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
 # the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,
@@ -19,13 +19,10 @@
 #               (old word INIT_WORD(RDW_ADDR) or RDW_DATA); 0x9F = the read after the write (RDW_DATA if the write took)
 # TDC rows (unit image):
 #   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; the debug image reads 0)
-#   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 arm A6 index of 0xDF
+#   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 armed (2^24 ps clocks after power-up), bits 10..5 arm A6 index of 0xDF
 #   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
 #               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
 #   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
-# Pull probe rows (unit image):
-#   0xE0..0xE4  levels: bit i of word w = ball PROBE_BALLS[16 w + i] (probe.py), 2-FF synchronised in `ps`
-#   0xE5..0xE9  sticky 'changed' bits (word layout as 0xE0..0xE4), set from `armed` on
 # TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock phase; arms A0..A6 =
 # the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never stepped), captures in `ut_core` =
 # clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xB0 / cmd_cap_phase 0xB1); diff_k = cap_k ^ cap_ref
@@ -39,7 +36,6 @@ from amaranth.lib.wiring import In, Out
 from . import regmap_v3
 from .iface import TIME_BITS
 from .eg4 import mult18, read_port, write_port
-from .probe import PROBE_BALLS
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
 REG_UT_REV = next(a for a, (name, _) in regmap_v3.TEST_ROWS.items() if name == "ut_rev")
@@ -48,8 +44,7 @@ CNT_SHIFT = 12                          # entry = counter bits 27..12
 PROBE_DEPTH = 512
 RDW_ADDR = 5
 RDW_DATA = 0xA5C3
-PROBE_WORDS = (len(PROBE_BALLS) + 15) // 16
-ARM_SHIFT = 24                          # probe 'changed' bits armed 2^24 ps clocks (134 ms) after power-up (pads settled)
+ARM_SHIFT = 24                          # `armed` rises 2^24 ps clocks (134 ms) after power-up: the A2 carry ones and the A6 capture enables
 TDC_WIN_BITS = 15                       # 2^15 captures per window (262 us)
 TDC_LUT_N = 8                           # A1 kept LUT stages (even: launch polarity); sized by the timing prediction
 TDC_CARRY_N = 48                        # A2 carry bits (all ones + launch at bit 0 -> carry out); sized as A1
@@ -80,7 +75,6 @@ class UnitTestBank(wiring.Component):
         super().__init__({
             **{net: In(1) for net in LOCAL_DOMAINS.values()},      # global clocks (clocks.py)
             "core_count": In(CNT_BITS), # the core's shared timebase (Top.timebase, `core` clocks since power-up): the `core` row
-            "probe": In(len(PROBE_BALLS)),      # probe ball pads (unit image), bit i = PROBE_BALLS[i]
             "addr": In(8),              # EXMC address pads a16..a23
             "ncs": In(1, init=1), "noe": In(1, init=1),
             "pll_lock": In(2),          # bit 0 PLL3, bit 1 PLL0
@@ -92,7 +86,7 @@ class UnitTestBank(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        unit = self.kind == "unit"      # the TDC rows and the pull probe
+        unit = self.kind == "unit"      # the TDC rows
         for name, net in LOCAL_DOMAINS.items():
             m.domains += ClockDomain(name, reset_less=True)
             m.d.comb += ClockSignal(name).eq(getattr(self, net))
@@ -120,20 +114,12 @@ class UnitTestBank(wiring.Component):
             m.d[dom] += entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0]).eq(top ^ (top >> 1))
 
         if unit:
-            # ---- pull probe: levels 2-FF synchronised in `ps`; 'changed' = any edge after `armed` (sticky), so
-            # activity faster than the host reads is seen too
+            # `armed` rises once, 2^24 ps clocks after power-up. Its register output is not a constant, so the A2 carry
+            # ones and the A6 capture enables built from it are not folded by synthesis.
             armed_cnt = Signal(ARM_SHIFT + 1, name="ut_arm_cnt")             # MSB = armed
             armed = armed_cnt[-1]
             with m.If(~armed):
                 m.d.ps += armed_cnt.eq(armed_cnt + 1)
-            pr_s = [Signal(len(PROBE_BALLS), name="ut_probe_s%d" % i) for i in range(3)]   # 2 FF + previous value
-            m.d.ps += [pr_s[0].eq(self.probe), pr_s[1].eq(pr_s[0]), pr_s[2].eq(pr_s[1])]
-            changed = Signal(len(PROBE_BALLS), name="ut_probe_changed")
-            with m.If(armed):
-                m.d.ps += changed.eq(changed | (pr_s[1] ^ pr_s[2]))
-            for w in range(PROBE_WORDS):   # read without a clock: each bit is one ball of its own, no word can be torn
-                m.d.comb += [entry("ut_probe_level_%d" % w).eq(pr_s[1][16 * w:16 * w + 16]),
-                             entry("ut_probe_changed_%d" % w).eq(changed[16 * w:16 * w + 16])]
 
         if unit:
             m.d.comb += entry("ut_rev").eq(regmap_v3.UNIT_REV)
@@ -224,17 +210,21 @@ class UnitTestBank(wiring.Component):
             seq = Signal(4, name="ut_tdc_seq")
             with m.If(take):
                 m.d.ut_core += seq.eq(seq + 1)
-            # A6 on-chip variation (rev 9): the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
+            # A6 on-chip variation: the same launch net into TDC_OCV_N capture pairs placed freely; per pair delay_k - core_k
             # (clock arrival) from the same sweep as A0..A5, read one pair at a time behind a 64:1 mux. Own CE per
-            # capture = armed | probe synchroniser of ball k * 73 / 64 (1 once armed, not a constant the synthesis folds):
-            # 64 identical FFs would be merged into one; spread by connectivity only (no placement pins), HYPOTHESIS
-            # that the pad-side CE pulls the pairs apart; the post-route class count gate decides
+            # capture = armed | ring[k] of a one-hot ring: 64 identical FFs (same D, same clock) would be merged into one by
+            # synthesis; the 64 ring outputs are 64 different enables that are not constants, so the captures stay apart
+            # (once armed every CE is 1; before, a capture runs 1 clock in 64 and its result is not read). The pairs are
+            # spread by connectivity only, no placement pins; that the ring enables pull the pairs apart is a HYPOTHESIS,
+            # the post-route class count gate decides
+            ring = Signal(TDC_OCV_N, name="ut_ocv_ring", init=1)
+            m.d.ut_core += ring.eq(ring.rotate_left(1))
             ocv_diff = Signal(TDC_OCV_N, name="ut_ocv_diff")
             for k in range(TDC_OCV_N):
                 c = Signal(name="ut_ocv_cap_%d" % k, attrs={"keep": 1})
                 c_s = Signal(name="ut_ocv_cap_%d_s" % k)
                 ce = Signal(name="ut_ocv_ce_%d" % k)
-                m.d.comb += ce.eq(armed | pr_s[1][k * len(PROBE_BALLS) // TDC_OCV_N])
+                m.d.comb += ce.eq(armed | ring[k])
                 with m.If(ce):
                     m.d.ut_core += c.eq(launch)
                 m.d.ut_core += c_s.eq(c)

@@ -40,7 +40,7 @@ IMAGE_KINDS = {"product": 1, "debug": 2, "unit": 3}
 WINDOWS = {"facade": ((0x00, 0x0F),), "recorder": ((0x10, 0x1F),), "frontend": ((0x20, 0x2F),), "trigger": ((0x30, 0x4F),),
            "readout": ((0x50, 0x5F),), "compose": ((0x60, 0x7F), (0xC0, 0xCF)), "gen": ((0x80, 0x8F), (0xA8, 0xAF)),
            "unit_page1": ((0x90, 0x9F),), "fectl": ((0xA0, 0xA7),), "pads": ((0xB0, 0xBF),), "xy": ((0xD0, 0xD7),),
-           "unit_tdc": ((0xD8, 0xDF),), "unit_probe": ((0xE0, 0xEF),), "stats": ((0xF0, 0xFF),)}
+           "unit_tdc": ((0xD8, 0xDF),), "stats": ((0xF0, 0xFF),)}
 # the addresses of the base rows. Every image answers them there, also one of another map revision: the firmware judges
 # the loaded image by them and draws its message with them. They hold for all time, so no window applies to them.
 BASE_ADDRESSES = (0x01, 0x03, 0x04, 0x05, 0x06, 0x49, 0x4A, 0xAD, 0xBE) + tuple(range(0xC0, 0xCE))
@@ -108,8 +108,7 @@ ROWS = _assembled(("facade", rows_base.ROWS), ("pads", rows_pads.SLEEP), ("recor
                   ("fectl", rows_fectl.ROWS), ("readout", rows_readout.ROWS), ("xy", rows_xy.ROWS),
                   ("compose", rows_compose.LAYERS), ("gen", rows_gen.ROWS), ("compose", rows_compose.SCREENSHOT),
                   ("pads", rows_pads.CAPTURE), ("stats", rows_stats.ROWS))
-TEST = _assembled(("unit_page1", rows_unit_test.PAGE1), ("unit_tdc", rows_unit_test.TDC),
-                  ("unit_probe", rows_unit_test.PROBE))
+TEST = _assembled(("unit_page1", rows_unit_test.PAGE1), ("unit_tdc", rows_unit_test.TDC))
 
 # ---- the indexes, derived from ROWS (same shapes the consumers always read) --------------------------------------------
 # ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line

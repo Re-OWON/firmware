@@ -78,7 +78,7 @@ reload trigger.
 - Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: dac and ps, `cdc.handover_words`: lcd) must
   arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
 - Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
-- The unit image (`HDS_IMAGE=unit`) is the product image plus the test bank and the pull probe (docs/44).
+- The unit image (`HDS_IMAGE=unit`) is the product image plus the test bank (docs/44).
 
 ## 3. Not kept
 - Stock CSB clock gate of the DAC clock and the capture-clock gate: the DAC pad clock is gated by ODDR data (and
