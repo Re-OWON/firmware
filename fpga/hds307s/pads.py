@@ -80,7 +80,7 @@ class Pads(Elaboratable):
             return net[name]
 
         for name, clk in (("lcdpad", "clk_lcd_pix"), ("dacpad", "clk_dac125_ps"), ("adcpad", "clk_125_pll0ref")):
-            m.domains += ClockDomain(name, local=True, reset_less=True)
+            m.domains += ClockDomain(name, reset_less=True)
             m.d.comb += ClockSignal(name).eq(n(clk))
 
         # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more rising-edge stage, H-p16s2-iddr; q1 unused)
@@ -167,7 +167,7 @@ class Pads(Elaboratable):
                 p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=x.d_oe)
 
         # ---- reload trigger 0xBE, clocked by the write strobe (multiboot.py)
-        m.domains += ClockDomain("nwe", local=True, reset_less=True)
+        m.domains += ClockDomain("nwe", reset_less=True)
         m.d.comb += ClockSignal("nwe").eq(p["exmc_nwe"])
         m.submodules.u_mboot = mb = MultibootTrigger()
         m.d.comb += [mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"]), mb.d_in.eq(d_in)]

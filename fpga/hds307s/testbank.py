@@ -91,11 +91,11 @@ class UnitTestBank(Elaboratable):
         m = Module()
         unit = self.kind == "unit"      # the TDC rows and the pull probe
         for name, net in LOCAL_DOMAINS.items():
-            m.domains += ClockDomain(name, local=True, reset_less=True)
+            m.domains += ClockDomain(name, reset_less=True)
             m.d.comb += ClockSignal(name).eq(self.clk[net])
         if unit:                        # delay measurement captures: both edges of the capture clock
             for name, edge in (("ut_core", "pos"), ("ut_core_n", "neg")):
-                m.domains += ClockDomain(name, clk_edge=edge, local=True, reset_less=True)
+                m.domains += ClockDomain(name, clk_edge=edge, reset_less=True)
                 m.d.comb += ClockSignal(name).eq(self.clk["clk_cap125_ps"])
         entries = {}                    # TEST_ROWS name -> 16-bit value read at its address
 
