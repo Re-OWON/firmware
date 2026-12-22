@@ -110,6 +110,9 @@ top.py	self.dac_clk_on.eq(b.gen.dac_clk_on)	self.dac_clk_on.eq(b.facade.gen_sett
 # the DAC clock pad stops with the applied setting, before the mid code
 gen.py	DAC_CLK_HOLD = 7	DAC_CLK_HOLD = 1	product	mid code is clocked into the DAC at switch-off
 
+# the DAC clock pad runs while the core is held in reset, also from a PLL without lock
+pads.py	self.dac_clk_on & self.core_released & 	self.dac_clk_on & 	product	power-up: dac_clk does not clock the mid code in a few times and stop
+
 # DAC: two code bits swapped on their pads
 gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order
 

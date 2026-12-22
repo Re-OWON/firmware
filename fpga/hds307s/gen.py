@@ -14,6 +14,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .regmap_v3 import ADDR
+from .cdc import delayed
 from .eg4 import mult18, pwm
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
 
@@ -24,7 +25,8 @@ BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < 
 APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period")
 # clocks for which dac_clk_on stays 1 after the applied gen_on has gone to 0. The mid code is on the DAC pads 3 clocks after
 # it and the DAC takes it half a clock later; the switch acts at the pad 2 clocks after dac_clk_on. So the DAC gets
-# DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it
+# DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it.
+# The count starts full: after power-up the DAC gets the mid code too, before the first gen_on
 DAC_CLK_HOLD = 7
 PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carrying code bit k (gen_core, pad order)
 MID_SCALE_PINS = sum((MID_SCALE >> bit & 1) << pin for bit, pin in enumerate(PIN_OF_BIT))   # the DAC register starts at mid code
@@ -116,15 +118,13 @@ class Gen(wiring.Component):
         m.d.sync += scaled.eq(product[16:31])
         offset = live["gen_offset"]
         bias = Cat(offset[:13], ~offset[13])                            # 8192 + offset, 0..16383
-        # additive noise (gen_mode noise_lvl, gen_core Noise): the noise joins the bias in its own registered stage
-        # (a second adder in front of `total` would chain two carries); level 0 uses the bias itself, so the stream
-        # is clock-for-clock the one without the noise path
+        # The bias takes the same 3 clocks to `total` as the gain (DSP input register, DSP output register, `scaled`), so the
+        # gain and the offset of one apply change the code in the same clock. The noise (gen_mode noise_lvl, gen_core Noise,
+        # 0 at level 0) joins the bias in the last of them: a second adder in front of `total` would chain two carries
         bias_noisy = Signal(signed(16), name="bias_noisy")                  # -510 .. 16893
-        m.d.sync += bias_noisy.eq(bias + noise.noise)
-        bias_used = Signal(signed(16), name="bias_used")
-        m.d.comb += bias_used.eq(Mux(mode.noise_lvl != 0, bias_noisy, bias))
+        m.d.sync += bias_noisy.eq(delayed(m, bias, 2, "sync", name="bias") + noise.noise)
         total = Signal(16, name="scaled_sum")                               # two's complement, -9000..25100
-        m.d.comb += total.eq(scaled.as_signed() + bias_used)
+        m.d.comb += total.eq(scaled.as_signed() + bias_noisy)
         clamped = Mux(total[15], 0, Mux(total[14], 16383, total[:14]))
         dac_code = Signal(14, init=MID_SCALE)
         m.d.sync += dac_code.eq(Mux(live["gen_on"] & up.complete, clamped, MID_SCALE))   # no test sawtooth
@@ -133,7 +133,7 @@ class Gen(wiring.Component):
         m.d.sync += self.dac.eq(dac_pins)
 
         # ---- DAC clock switch: on with the applied gen_on, off once the DAC has taken the mid code
-        clk_hold = Signal(range(DAC_CLK_HOLD + 1), name="dac_clk_hold")      # clocks left
+        clk_hold = Signal(range(DAC_CLK_HOLD + 1), init=DAC_CLK_HOLD, name="dac_clk_hold")      # clocks left
         with m.If(live["gen_on"]):
             m.d.sync += clk_hold.eq(DAC_CLK_HOLD)
         with m.Elif(clk_hold != 0):

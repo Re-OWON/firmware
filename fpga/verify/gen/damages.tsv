@@ -15,6 +15,9 @@ gen_core.py	last.eq(remaining == 2)	last.eq(remaining == 1)	quick	auto burst N=3
 # interpolation without its x2 part
 gen_core.py	Cat(eighths_s4, C(0, 14))	Cat(eighths_s4[0], C(0, 1), eighths_s4[2:], C(0, 14))	main	last segment point 1023 -> point 0
 
+# the product register one bit short: only steps near full scale overflow
+gen_core.py	Signal(signed(16), name="product_s7")	Signal(signed(15), name="product_s7")	quick	full-scale steps: points 0 and 16383 in turn
+
 # interpolation rounds down
 gen_core.py	Cat(C(1, 1), lower_s7)	Cat(C(0, 1), lower_s7)	quick	interpolation: every address of a random table
 
@@ -29,6 +32,12 @@ gen_core.py	next_index.eq(next_index + 1), next_jump.eq(0)]	next_index.eq(next_i
 
 # noise: another bit sequence (x^65 + x^17 + 1)
 gen_core.py	ORDER, TAP, WORD = 65, 18, 32	ORDER, TAP, WORD = 65, 17, 32	quick	noise level 7: every code = the model
+
+# the offset one clock ahead of the gain
+gen.py	delayed(m, bias, 2, "sync"	delayed(m, bias, 1, "sync"	quick	apply: gain and offset change the code in the same clock
+
+# no DAC clock before the first gen_on: the DAC keeps its own power-up level
+gen.py	init=DAC_CLK_HOLD, name=	name=	quick	power-up: clocks with the mid code before the DAC clock stops
 
 # the DAC clock stops together with the applied gen_on, before the mid code
 gen.py	self.dac_clk_on.eq(clk_hold != 0)	self.dac_clk_on.eq(live["gen_on"])	quick	gen_on 0: the DAC clock never stops on another code

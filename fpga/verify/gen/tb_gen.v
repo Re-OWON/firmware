@@ -17,7 +17,7 @@
 // which the period count runs out leaves no burst of the old period.
 // Interpolation: random points with a random jump word each, every one of the 8192 table addresses against the exact rule.
 // Noise: every code against a model of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py).
-// DAC clock switch: off before the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
+// DAC clock switch: after power-up a few clocks with the mid code, then off until the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
 // Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
 // inc = 2^(40-L)), then point 0.
 `timescale 1ns/1ps
@@ -97,6 +97,19 @@ module tb_gen;
   end
   always @(fire_ev)  begin @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 1; @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 0; end
   task settle; begin -> apply_ev; repeat (120) @(posedge clk); end endtask   // apply the settings, let the pipeline follow
+
+  // an apply that moves a constant output from code `from` to code `to`: step_err = codes that are neither, or `from` again
+  // after `to`, + 1 if `to` does not come
+  integer step_err, step_i; reg step_new;
+  task code_step(input integer from, input integer to);
+    begin step_err = 0; step_new = 0; -> apply_ev;
+      for (step_i = 0; step_i < 120; step_i = step_i + 1) begin
+        @(posedge clk);
+        if (code == to) step_new = 1; else if (code != from || step_new) step_err = step_err + 1;
+      end
+      step_err = step_err + !step_new;
+    end
+  endtask
 
   // ---- model of the noise word: b[n] = b[n - 47] ^ b[n - 65], 32 bits per clock, the sum of the 4 newest bytes; it reaches
   // the DAC code 7 clocks after the word
@@ -233,7 +246,13 @@ module tb_gen;
   initial begin
     #1; check("gen_off pin before the first clock", gen_off, 1);
     check("DAC code before the first DAC clock", dac, 14'h0800);   // mid code 0x2000: bit 13 = pin 11
-    repeat (20) @(posedge clk);
+    // the DAC has its own power-up level: it gets clocks with the mid code, then the DAC clock stops (gen.py DAC_CLK_HOLD = 7;
+    // here the port shows the mid code from the start, at a switch-off only from the 3rd of the 7 clocks on)
+    n = 0; n2 = 0;
+    for (i = 0; i < 20; i = i + 1) begin
+      @(posedge clk); n = n + (dac_clk_on && code == 14'h2000); n2 = n2 + (dac_clk_on && code != 14'h2000); end
+    check("power-up: clocks with the mid code before the DAC clock stops", n, 7);
+    check("power-up: the DAC clock never runs on another code", n2, 0);
     check("DAC clock off before the first gen_on", dac_clk_on, 0);
     // ---- power-up: gen_on, no upload -> mid code (no test sawtooth); output relay on
     `F_GEN_OUTPUT = 1; `F_GEN_ON = 1; `F_GEN_GAIN = 16'hFFFF; settle;
@@ -297,6 +316,14 @@ module tb_gen;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge clk); n = n + (code != 14'h2234); end
     check("apply: a row written the shortest write distance after the command is not taken", n, 0);
     settle; settle;
+    // gain and offset of one apply: every code is the old or the new one, there and back. Table 0x2468 = 8192 + 1128:
+    // gain 0x8000, offset 0 -> 8192 + 564; gain 0xFFFF, offset -200 -> 8192 + 1127 - 200. One before the other would
+    // give 8556 or 9319
+    `F_GEN_GAIN = 16'h8000; settle; settle;
+    `F_GEN_GAIN = 16'hFFFF; `F_GEN_OFFSET = -14'sd200; code_step(8756, 9119); n = step_err;
+    `F_GEN_GAIN = 16'h8000; `F_GEN_OFFSET = 14'd0;     code_step(9119, 8756); n = n + step_err;
+    check("apply: gain and offset change the code in the same clock", n, 0);
+    `F_GEN_GAIN = 16'hFFFF; settle; settle;
 
     // ---- arbitrary pattern: a 1024-point table at phase_inc = 2^30 (40-bit phase, 8 interpolation addresses per point)
     // plays one point per DAC clock; the pattern has full-scale toggles, a one-point impulse and a step (clean jumps) plus pseudo-random points.
@@ -358,6 +385,24 @@ module tb_gen;
       if (n == 0) align = off;
     end
     check("interpolation: every address of a random table with random jump words is exact", align >= 0, 1);
+    // the largest steps: points 0 and 16383 in turn. Of 32 segments (16 up, 16 down) 16 are smooth and 16 are clean jumps, two at
+    // each step position; one address per clock, so each segment is played at all 8 fractions
+    restart;
+    for (u = 0; u < 1024; u = u + 1) begin
+      jword[u] = u >> 1; send(`WS_GEN_JUMP, {12'd0, jword[u]}); pat[u] = {14{u[0]}}; send(`WS_GEN_DATA, {2'b00, pat[u]});
+    end
+    settle; settle;
+    for (i = 0; i < 9000; i = i + 1) begin @(posedge clk); cap[i] = code; end
+    align = -1;
+    for (off = 0; off < 256 && align < 0; off = off + 1) begin     // the table repeats every 32 points
+      n = 0;
+      for (i = 0; i < 9000 && n == 0; i = i + 1) begin
+        p = (off + i) % 8192; kk = (p >> 3) + 1;
+        n = n + (cap[i] != n13(wave_of(pat[p >> 3], pat[kk % 1024], jword[kk % 1024], p[2:0])));
+      end
+      if (n == 0) align = off;
+    end
+    check("full-scale steps: points 0 and 16383 in turn, smooth and with a jump, exact at every fraction", align >= 0, 1);
     `F_GEN_PHASE = 40'h00_0040_0000; fill(14'h1234); upload; settle;
 
     // ---- gen_on off -> mid-scale; the DAC clock runs on for 5 clocks with the mid code at the port, then it stops

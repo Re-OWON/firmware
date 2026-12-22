@@ -18,13 +18,13 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | waveform | the core of docs/29-generator-design: 40-bit phase step, table of 1024 points + jump info | v3 0x84-0x86, 0x89, 0x8D, 0x8E | OWN |
 | upload | command cmd_gen_restart sets the point address to 0; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN |
 | output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383): gain 65536 = 1.0, offset in signed DAC codes, saturating (stock: wave x gain >> 16 + (~gain >> 3) with 14-bit wrap); gen_on 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit since map_rev 7, no MCU reader) | v3 0x80, 0x88, 0x8F | OWN |
-| apply | `cmd_gen_apply` (0xA8): every row of the waveform (gen_on, phase step, mode, gain, offset, burst count and period) takes effect in one DAC clock; without the command a written row has no effect, §2 | v3 0xA8 | OWN |
+| apply | `cmd_gen_apply` (0xA8): every row of the waveform (gen_on, phase step, mode, gain, offset, burst count and period) is loaded in one clock; without the command a written row has no effect, §2. The DAC code follows with fixed delays: gain and offset in the same clock, 4 clocks after the load (no code with the one new and the other old), the noise level 3, gen_on 1; the phase step and a restart come later, through the table pipeline | v3 0xA8 | OWN |
 | phase restart | an apply with bit 0 of the command word = 1 restarts the phase, whether a value changed or not, §2 | v3 0xA8 [0] | stock: any generator access restarts it |
 | phase runs on | an apply with bit 0 of the command word = 0 does not restart the phase (the frequency / gain can move under a running wave), §2 | v3 0xA8 [0] | OWN |
 | burst gate | gen_mode [0] = 1: exactly gen_burst_count table cycles from phase 0, then idle (§3) | v3 0x87, 0x8A-0x8C, 0xA9 | OWN |
 | band PWMs | period 12500 core clocks (10 kHz), high while counter < 0x54 / 0x56 | v3 0x82 / 0x83 | RTL-IF docs/09 out28/29 |
 | output relay | pin = 1 - gen_output (v3 0x81: 1 = connected, power-up 0 = off) | v3 0x81 | RTL-IF docs/09 out30 |
-| DAC | code in pin order (`PIN_OF_BIT`), registered in `core`; the pad clock rises in the middle of a code (pads.py). `dac_clk_on` switches the pad clock: on with the applied gen_on, off after the DAC has taken the mid code 6 times (`DAC_CLK_HOLD`), so the DAC never holds an old code while the generator is off, also not during an upload | (pads) | OWN |
+| DAC | code in pin order (`PIN_OF_BIT`), registered in `core`; the pad clock rises in the middle of a code (pads.py). `dac_clk_on` switches the pad clock: on with the applied gen_on, off after the DAC has taken the mid code 6 times (`DAC_CLK_HOLD`), so the DAC holds no old code while the generator is off, also not during an upload. After power-up it takes the mid code in the same way as soon as the core is released (both PLLs locked). Exception: `sleep_dac` (0xB9 bit 1) stops the pad clock at once, so the DAC keeps the code it took last | (pads) | OWN |
 
 ## 2. Settings: rows and one apply command
 - **Apply.** The MCU writes the rows, then the command 0xA8. One clock after the command the register `load` takes all
@@ -32,17 +32,17 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   a sweep moves the 40-bit phase step across a 16-bit word boundary. A row written after the command belongs to the next
   apply.
 - **Phase.** An apply restarts the phase if bit 0 of the command word is 1. The hardware does not compare old and new
-  values. The facade holds the command word until the next bus write, so the bit crosses like the rows.
+  values. The facade holds the command word until the next bus write, and the register `load` takes the bit from it together with the rows.
 - **An apply returns the burst gate to idle** (`stop`, §3), with and without a restart.
-- **Without the command:** gen_output and the two band PWM rows act at once (they stay in the core clock).
+- **Without the command:** gen_output and the two band PWM rows act at once.
 - **What the MCU does** (`mcu/fpgamap/src/gen.rs`, `Applied`): it remembers the applied gain, phase step, mode and burst
   rows and sends no apply when a setting changes none of them. So a new output offset (it moves the band reference PWM
   only) disturbs neither the waveform nor a running burst. A new amplitude, frequency or waveform restarts the phase. A new
   noise level in plain playback is one write of gen_mode and one apply without a restart. While sweep, AM or FM runs, no
   apply restarts the phase.
-- **Burst command** 0xA9 crosses by the same kind of pulse (§3).
-- Upload events: cmd_gen_restart and gen_data cross by the same kind of pulse; the data word is latched in core and stable until
-  the next write.
+- **Burst command** 0xA9 is a pulse of one core clock, like the apply (§3).
+- Upload events: cmd_gen_restart, gen_data and gen_jump are pulses of one core clock; the data word stands until the next
+  write. All of this block runs on one clock, `core`.
 - Interfaces: `GenPins` (iface.py: band_pwm 2, gen_off), top port `gen_pins`.
 
 ## 3. Burst gate (gen_mode)
