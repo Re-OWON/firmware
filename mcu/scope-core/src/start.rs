@@ -9,7 +9,7 @@ use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
 
 use crate::fe::{Channel, Coupling};
 
-use crate::window::{Render, Window};
+use crate::window::{Render, TakenRecord, Window};
 
 use crate::acquire::RecordView;
 
@@ -231,40 +231,39 @@ pub fn shot_stops(setup: &Setup) -> bool {
     !setup.roll() && !acq.deep()
 }
 
-/// A part register of a READY take (docs/46, valid from take ready): TAKE_LEN 0x5A / TAKE_SHORT 0x5C.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TakeReg {
-    Len,
-    Short,
-}
-
 /// The written part of a taken record (one classifier for the display, the SCPI screen read-out, the
-/// CSV exports and the measure / FFT plan), from TAKE_LEN / TAKE_SHORT of its READY take (read once per take).
+/// CSV exports and the measure / FFT plan), read once per take after its READY.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Partial {
     /// A roll record (running or held, roll review): written in its last `Acq::roll_filled(take_len)`
     /// samples (`take_len` = TAKE_LEN), the samples before are stale data of an earlier fill.
     Roll { take_len: u16 },
-    /// A non-roll deep record (`Acq::deep`): written in `window::cut_samples(take_len, take_short)` (a
-    /// record cut by a stop request; a complete one = all of it).
-    Cut { take_len: u16, take_short: u16 },
+    /// A record that can be cut (`Acq::may_be_cut`): written in these samples [lo, hi) (`TakenRecord::samples`).
+    /// `triggered` = false: its window counts from the end of the record (`Acq::zero`).
+    Cut { lo: i32, hi: i32, triggered: bool },
     /// Every other record: all of it (no register read).
     Whole,
 }
 
 impl Partial {
-    /// The part of a READY take of `acq` (`roll` = `Acq::roll` of its setup): a roll record reads TAKE_LEN, a non-roll
-    /// deep record TAKE_LEN then TAKE_SHORT, every other record nothing. `read` reads one register (the bus side:
-    /// fpgamap `take::read_part`).
-    pub fn of(acq: &Acq, roll: bool, mut read: impl FnMut(TakeReg) -> u16) -> Partial {
+    /// The part of a READY take of `acq` (`roll` = `Acq::roll` of its setup). `read` reads the record's rows (the bus
+    /// side: fpgamap `take::read_part`); a record that is always whole reads nothing.
+    pub fn of(acq: &Acq, roll: bool, read: impl FnOnce() -> TakenRecord) -> Partial {
         if roll {
-            Partial::Roll { take_len: read(TakeReg::Len) }
-        } else if acq.deep() {
-            let take_len = read(TakeReg::Len);
-            Partial::Cut { take_len, take_short: read(TakeReg::Short) }
+            Partial::Roll { take_len: read().len }
+        } else if acq.may_be_cut() {
+            let r = read();
+            let (lo, hi) = r.samples(acq);
+            Partial::Cut { lo, hi, triggered: r.triggered }
         } else {
             Partial::Whole
         }
+    }
+
+    /// The window of the take counted from the trigger, but the record has none: the take is to be placed again
+    /// (`Acq::zero(true)`, CMD_REWINDOW) before it is read.
+    pub fn untriggered(self) -> bool {
+        matches!(self, Partial::Cut { triggered: false, .. })
     }
 
     /// The points of `win` that hold no written sample, as (leading, trailing): a roll record = (`Window::roll_miss`,
@@ -274,7 +273,7 @@ impl Partial {
     pub fn mask(self, acq: &Acq, win: &Window) -> (u32, u32) {
         match self {
             Partial::Roll { take_len } => (win.roll_miss(acq, take_len), 0),
-            Partial::Cut { take_len, take_short } => win.cut_mask(acq, take_len, take_short),
+            Partial::Cut { lo, hi, .. } => win.cut_mask((lo, hi)),
             Partial::Whole => (0, 0),
         }
     }
@@ -286,13 +285,10 @@ impl Partial {
         let depth = acq.depth.samples();
         match self {
             Partial::Roll { take_len } => (depth - acq.roll_filled(take_len).min(depth), depth),
-            Partial::Cut { take_len, take_short } => match crate::window::cut_samples(acq, take_len, take_short) {
-                Some((lo, hi)) => {
-                    let hi = hi.clamp(0, depth as i64);
-                    (lo.clamp(0, hi) as u32, hi as u32)
-                }
-                None => (0, depth),
-            },
+            Partial::Cut { lo, hi, .. } => {
+                let hi = hi.clamp(0, depth as i32);
+                (lo.clamp(0, hi) as u32, hi as u32)
+            }
             Partial::Whole => (0, depth),
         }
     }
@@ -302,7 +298,7 @@ impl Partial {
     pub fn set_plan(self, plan: &mut crate::take::Plan, acq: &Acq) {
         match self {
             Partial::Roll { take_len } => plan.set_roll_take_len(acq, take_len),
-            Partial::Cut { take_len, take_short } => plan.set_cut(acq, take_len, take_short),
+            Partial::Cut { .. } => plan.set_cut(acq, self),
             Partial::Whole => {}
         }
     }
@@ -319,7 +315,7 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
         Partial::Roll { take_len } if !rec.stopped => {
             (display_window(setup, rec).screen_skip(&setup.acq(), take_len, points), 0)
         }
-        Partial::Cut { take_len, take_short } => display_window(setup, rec).screen_cut(&setup.acq(), take_len, take_short, points),
+        Partial::Cut { lo, hi, .. } => display_window(setup, rec).screen_cut((lo, hi), points),
         _ => (0, 0),
     }
 }
@@ -484,7 +480,7 @@ mod tests {
                             let (lo, hi) = a.split_bounds();
                             for split in [lo, 0, hi] {
                                 let e = acq::Acq { split, ..a }.regs();
-                                assert!(e.pre_len / dom + acq::PRE_ADD + acq::ARM_MARGIN < e.ring_elems(), "{depth:?} split {split}");
+                                assert!(e.pre as u32 + e.post as u32 + 1 <= e.ring_elems() && dom * e.pre as u32 <= e.samples, "{depth:?} split {split}");
                             }
                         }
                     }
@@ -560,22 +556,22 @@ mod tests {
         }
     }
 
-    /// At K4 DUAL (any timebase): split in [-1975, 2017] = post_len in [0, 3992], pre_len + post_len
-    /// = 4032; inside today's pan range the words stay the centred ones.
+    /// At K4 DUAL (any timebase): split in [-2000, 1993] = post in [TRIG_LATENCY, 3999], pre + post + 1 =
+    /// 4000; inside today's pan range the words stay the centred ones.
     #[test]
     fn k4_dual_split_bounds() {
         let a = Setup { tb: 14, ..Setup::default() }.acq();
-        assert_eq!(a.split_bounds(), (-1975, 2017));
-        for (split, post) in [(-1975, 3992), (0, 2017), (2017, 0)] {
+        assert_eq!(a.split_bounds(), (-2000, 1993));
+        for (split, post) in [(-2000, 3999), (0, 1999), (1993, 6)] {
             let r = acq::Acq { split, ..a }.regs();
-            assert_eq!((r.post_len, r.pre_len + r.post_len), (post, 4032), "split {split}");
+            assert_eq!((r.post, r.pre + r.post + 1), (post, 4000), "split {split}");
         }
         let div = acq::tb_ns(14) as i64 * 1000;
         for h in [-2 * div, 0, div] {
             assert_eq!(Setup { tb: 14, h_pos_ps: h, ..Setup::default() }.acq(), a, "inside the pan range: split 0");
         }
         let (lo, hi) = Window::h_range_ps(&a);
-        assert_eq!((lo, hi), (-10 * div, 1_993_600_000), "-10.00 / +9.968 div");
+        assert_eq!((lo, hi), (-10 * div, 1_994_400_000), "-10.00 / +9.972 div");
     }
 
     /// Segments and the low-pass share `Setup::seg_lp` without touching each other; the Setup stays at its size budget.

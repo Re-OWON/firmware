@@ -466,11 +466,6 @@ impl Plan {
         self.set_valid(lo, hi);
     }
 
-    /// A held non-roll deep record (`Acq::deep`) cut by a stop request is written only in
-    /// `window::cut_samples` [depth - dom x (take_len + take_short), depth - dom x take_short) (the same rule as the
-    /// display / screen / CSV mask, `Window::cut_mask`), so measure and FFT read only those samples. Called once with
-    /// the display take's READY like `set_roll_take_len` (`take_len` / `take_short` = TAKE_LEN 0x5A / TAKE_SHORT 0x5C);
-    /// a complete record (take_short 0, take_len x dom >= depth) and a record that is not deep stay whole.
     /// Pops the display lane `lane` (0 / 1) first: the trigger lane, whose read finds the sub-sample crossing the other
     /// lane is drawn with (trig_align). Same pops otherwise (each lane its own FIFO).
     pub fn set_display_first(&mut self, lane: u8) {
@@ -499,8 +494,10 @@ impl Plan {
         }
     }
 
-    pub fn set_cut(&mut self, acq: &Acq, take_len: u16, take_short: u16) {
-        let (lo, hi) = crate::start::Partial::Cut { take_len, take_short }.samples(acq);
+    /// The part of a cut record (`Partial::Cut`), called once with the display take's READY: measure and FFT read only
+    /// its written samples. A complete record stays whole.
+    pub fn set_cut(&mut self, acq: &Acq, part: crate::start::Partial) {
+        let (lo, hi) = part.samples(acq);
         if (lo, hi) != (0, acq.depth.samples()) {
             self.set_valid(lo, hi);
         }
@@ -984,6 +981,12 @@ impl FftPacer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
+    fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
+        let (lo, hi) = crate::window::written_until(acq, take_len, after);
+        crate::start::Partial::Cut { lo, hi, triggered: true }
+    }
     use crate::acq::AcqMode;
 
     /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the code bytes in one
@@ -1443,9 +1446,9 @@ mod tests {
             let post = (depth as i64 - a.trig_sample() as i64) as u32 / dom;
             for short in [0u16, (post / 2) as u16, 0xFFFF] {
                 for len in [cap, cap / 2, 9000, 1000, 0] {
-                    let (lo, hi) = crate::window::cut_samples(&a, len, short).unwrap();
-                    let hi = hi.clamp(0, depth as i64) as u32;
-                    let lo = lo.clamp(0, hi as i64) as u32;
+                    let (lo, hi) = crate::window::written_until(&a, len, short);
+                    let hi = hi.clamp(0, depth as i32) as u32;
+                    let lo = lo.clamp(0, hi as i32) as u32;
                     let record: Vec<u8> =
                         (0..depth).map(|i| if i < lo || i >= hi { 100 } else { [255u8, 0, 1][i as usize % 3] }).collect();
                     for fft in [None, Some(FftSize::K8), Some(FftSize::K16)] {
@@ -1464,7 +1467,7 @@ mod tests {
                                         f_wins.push(w);
                                     }
                                 }
-                                Step::WaitReady => plan.set_cut(&a, len, short),
+                                Step::WaitReady => plan.set_cut(&a, cut_part(&a, len, short)),
                                 Step::Pop { purpose: Purpose::Display, .. } => {}
                                 Step::Pop { purpose, lane, first, count, read } => {
                                     let at = win.unwrap().win_start as u32 + first;
@@ -1528,6 +1531,9 @@ mod tests {
                         single(Depth::K32)];
         let mut slot_cases = 0;
         for a in slot_fit {
+                    if a.may_be_cut() {
+                        continue; // K32 SINGLE fills its ring: its last sample can be missing
+                    }
             assert!(!a.deep(), "{a:?}");
             let depth = a.depth.samples();
             let dom = a.sample_dom();
@@ -1535,7 +1541,7 @@ mod tests {
             let post = (depth as i64 - a.trig_sample() as i64) as u32 / dom;
             for short in [0u16, (post / 2) as u16, 0xFFFF] {
                 for len in [cap, cap / 2, 9000, 1000, 0] {
-                    assert_eq!(crate::window::cut_samples(&a, len, short), None, "{a:?} len {len} short {short}");
+                    assert!(!a.deep(), "{a:?} len {len} short {short}");
                     for fft in [None, Some(FftSize::K8), Some(FftSize::K16)] {
                         let fft = fft.map(|size| FftTake { size, source: FftSource::Ch1 });
                         let c = Config { display: display(600), depth, ch_on: a.ch_on, measure: true, measure_math: false, fft, defer_compute: false,
@@ -1545,7 +1551,8 @@ mod tests {
                             let mut steps = Vec::new();
                             while plan.current() != Step::Done {
                                 if cut && plan.current() == Step::WaitReady {
-                                    plan.set_cut(&a, len, short);
+                                    let taken = crate::window::TakenRecord { len, start: 0, reference: short & 0x7FFF, triggered: true };
+                                    crate::start::Partial::of(&a, false, || taken).set_plan(&mut plan, &a);
                                 }
                                 steps.push(plan.current());
                                 plan.done();
@@ -1561,12 +1568,12 @@ mod tests {
                 }
             }
         }
-        assert_eq!(slot_cases, 4 * 3 * 5 * 3);
-        // a record that is not deep: set_cut changes nothing
+        assert_eq!(slot_cases, 3 * 3 * 5 * 3); // S16K DUAL, SINGLE, PEAK
+        // a record that is not deep: its part changes nothing
         let k4 = Acq { tb: 10, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         let mut plan = Plan::new(cfg(4096, [true, true], true, None)).unwrap();
         plan.done();
-        plan.set_cut(&k4, 10, 100);
+        crate::start::Partial::of(&k4, false, || unreachable!()).set_plan(&mut plan, &k4);
         assert_eq!((plan.valid, plan.measure_pops()), (None, 4096));
     }
 
@@ -1738,7 +1745,8 @@ mod tests {
             p.set_roll_take_len(&Acq { tb: crate::acq::ROLL_FROM_TB, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }, 1000)
         }
         fn cut(p: &mut Plan) {
-            p.set_cut(&Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }, 1000, 0)
+            let acq = Acq { tb: 10, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
+            p.set_cut(&acq, cut_part(&acq, 1000, 0))
         }
         [("whole", whole), ("roll", roll), ("cut", cut)]
     }
@@ -2160,8 +2168,8 @@ mod tests {
                                         match set {
                                             0 => p.set_roll_take_len(&a, 0),
                                             1 => p.set_roll_take_len(&a, 3000),
-                                            2 => p.set_cut(&a, 100, 7),
-                                            3 => p.set_cut(&a, 0xFFFF, 0),
+                                            2 => p.set_cut(&a, cut_part(&a, 100, 7)),
+                                            3 => p.set_cut(&a, cut_part(&a, 0xFFFF, 0)),
                                             _ => p.set_roll_take_len(&a, 0xFFFF),
                                         }
                                         changed += (p.take_list() != &before[..]) as u32;

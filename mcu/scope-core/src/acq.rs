@@ -103,31 +103,11 @@ impl Depth {
         }
     }
 
-    /// The 16-bit depth register word (0x1A, docs/46): the samples; 65536 = 0 (sample domain, map_rev 3).
-    pub const fn reg_word(self) -> u16 {
-        match self {
-            Depth::K64 => 0,
-            d => d.samples() as u16,
-        }
-    }
-
     /// The record is SINGLE at every timebase (K64: one channel over the whole store).
     pub const fn always_single(self) -> bool {
         matches!(self, Depth::K64)
     }
 }
-
-// The depth register word holds every depth: the samples, or 0 for exactly 65536
-// (a K64 record is SINGLE = sample domain, where the FPGA reads 0 as 65536).
-const _: () = {
-    let mut i = 0;
-    while i < Depth::ALL.len() {
-        let d = Depth::ALL[i];
-        assert!(d.samples() <= 65536);
-        assert!(d.reg_word() as u32 == d.samples() || (d.samples() == 65536 && d.reg_word() == 0 && d.always_single()));
-        i += 1;
-    }
-};
 
 /// Fastest usable rate index whose 12 screen divisions fit in `depth` samples (deep-depth review): RATE_DIV != 0,
 /// index 2 (interleave, 250 MSa/s) only with one channel on; the slowest index when nothing fits. Applied to 4000 it
@@ -148,10 +128,6 @@ pub const fn fit_rate_index(depth: u32, tb: usize, one_ch: bool) -> u8 {
     (RATE_DIV.len() - 1) as u8
 }
 
-/// Elements the recorder writes after the trigger element beyond post_len (fpga/hds307s/recorder.py:18 POST_ADD; the
-/// record's last element = trigger element + post_elems + POST_ADD, recorder.py:328 end_next = trig.idx + post).
-pub const POST_ADD: u32 = 7;
-
 /// Acquisition settings as the user sets them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Acq {
@@ -164,8 +140,7 @@ pub struct Acq {
     /// row is written only where `peak_active` holds (elsewhere a Peak record is a Sample one); HiRes writes the 0x23
     /// row's `hires_log2` = `AcqRegs::hires_log2` (k, derived from the interval at write time, never stored).
     pub mode: AcqMode,
-    /// Pre/post split of the record in samples: pre_len = N/2 + 15 + split, post_len = N/2 + 17 -
-    /// split (`regs`; pre_len + post_len = N + 32 always), so the trigger sample (`trig_sample`) moves by `split`.
+    /// Place of the trigger in the record: samples right of the record's middle (`trig_sample` = N/2 + split).
     /// 0 = the centred record; set from the horizontal position beyond the window's pan range (pan first, split the
     /// rest: `Window::split_for`, `start::Setup::acq`); even in SINGLE / PEAK (one element = 2 samples); held within
     /// `split_bounds` by `regs`.
@@ -183,13 +158,16 @@ pub struct AcqRegs {
     pub ch_enable: u16,
     pub sample_div: u32,
     pub interleave: bool,
-    pub depth: u16,
-    pub pre_len: u32,
-    pub post_len: u32,
+    /// Samples per channel in the record (no register: `ring_log2`, `pre` and `post` follow from it).
+    pub samples: u32,
+    /// Row 0x16: elements before the trigger element.
+    pub pre: u16,
+    /// Row 0x18: elements after the trigger element, `regs::TRIG_LATENCY` .. ring - 1.
+    pub post: u16,
     /// Row 0x23: Peak = the PEAK bit (one (min, max) pair per channel and element, sample domain: `Acq::peak_active`;
     /// a Peak setting where it is inactive gives Sample); HiRes = bits 4:1 `hires_log2` (0 otherwise).
     pub mode: AcqMode,
-    /// SEG_LOG2 row (0x1B): the effective segments, log2 (`seg_log2_of`; 0 = one record, no segments).
+    /// The effective segments, log2 (`seg_log2_of`; 0 = one record, no segments): rows `ring_log2` and `sequence`.
     pub seg_log2: u8,
     /// Row 0x23 bits 7:5 `acq_lp` = `Acq::lp` (0 = off); independent of the mode.
     pub lp: u8,
@@ -241,20 +219,8 @@ pub const fn seg_log2_of(regs: &AcqRegs, choice: u8) -> u8 {
     n
 }
 
-/// Recorder arming margin in elements (fpga/hds307s/iface.py ARM_MARGIN) and the pre-trigger add (recorder.py
-/// PRE_ADD): the recorder arms with >= pre elements + PRE_ADD + ARM_MARGIN in the ring (docs/34 pre-trigger row).
-pub const ARM_MARGIN: u32 = 8;
-
-pub const PRE_ADD: u32 = 16;
-
-/// Bytes of one recorder slot (recorder.py slot_bytes: the 64 KB store / iface.SLOTS_MAX 2); a deep record has the
-/// whole store (two slots).
+/// Bytes of one ring of a record without segments (`ring_log2` 1: two rings); a deep record has the whole store.
 pub const SLOT_BYTES: u32 = 32768;
-
-/// PEAK elements per ring (recorder.py capacity, 4-byte elements): one slot = 8192, deep (the whole store) = 16384.
-pub const PEAK_RING_SLOT: u32 = SLOT_BYTES / 4;
-
-pub const PEAK_RING_DEEP: u32 = 2 * SLOT_BYTES / 4;
 
 /// First roll (scan) timebase: 50 ms/div (tb 21; 12 divisions = 0.6 s per screen). OWN criterion (roll review
 /// CHANGED): roll where one screen takes >= 0.5 s to fill (20 ms/div = 0.24 s stays triggered), AUTO only because
@@ -363,42 +329,34 @@ impl Acq {
         Acq { split: 0, ..*self }
     }
 
-    /// Allowed `split` (min, max) in samples, both even in SINGLE / PEAK. min: the trigger sample stays
-    /// >= 0 (`trig_sample` of the centred record, negated). max: post_len >= 0 (the trigger sample <= depth - dom x
-    /// (POST_ADD + 1)) and the arming need (pre_len / dom + PRE_ADD + ARM_MARGIN elements) below the ring capacity
-    /// (`split_max`, the rule for every format).
+    /// Allowed `split` (min, max) in samples, both even: the trigger sample stays in the record, with at least
+    /// `regs::TRIG_LATENCY` elements after its own (row 0x18).
     pub fn split_bounds(&self) -> (i32, i32) {
-        split_bounds_of(self.depth.samples(), &self.centred_regs())
+        split_bounds_of(self.depth.samples(), self.sample_dom())
     }
 
-    /// Record-relative sample (0x50 counts from the record start) of the trigger element's first sample on the v3
-    /// FPGA: the readout's sample 0 = dom x end - depth (readout.py first, dom = `sample_dom`: 2
-    /// samples per element in SINGLE and PEAK, else 1), end = the last element + 1 = trigger + post_len / dom + POST_ADD
-    /// + 1 (recorder.py: post_elems = post_len halved in SINGLE / PEAK), so trigger = depth - dom x (post_len / dom +
-    /// POST_ADD + 1): N/2 - 25 DUAL, N/2 - 32 SINGLE and PEAK (N/2 even; K64 32736). Resolution one element (SINGLE /
-    /// PEAK: 2 samples).
-    /// With `split` the trigger sample moves by the split (post_len = N/2 + 17 - split; i64: a
-    /// post_len above the depth would wrap a u32 term, `split_bounds` keeps it >= 0).
-    ///
-    /// A SINGLE record (interleave, not PEAK) whose ring holds more samples than the depth (4K: slot ring
-    /// 32768 samples; K64 fills its ring) places the window from the trigger sample itself, whichever pair sample
-    /// carried it (the readout start carry-in is the trigger lane there), so the trigger sits one sample later than
-    /// the lane-blind pair-aligned window: + 1 (4K 2016 -> 2017). Ring full (K64, or a segment ring no larger than the
-    /// depth): the lane-blind window, no + 1. DUAL and PEAK are unchanged.
-    #[inline(never)] // one body for the callers (decode list, SCPI, window): the derive chain is not copied into each
+    /// The trigger sample in the record: samples of the record before it. The record's samples count from 0 to
+    /// `Depth::samples`, and `win_start` of a window counts in them; the FPGA counts from the trigger (`Window::offset`).
     pub fn trig_sample(&self) -> i32 {
         self.derive().trig_sample
     }
 
-    /// The term of `trig_sample` (1 for a SINGLE record whose ring holds more samples than the depth, else 0).
-    pub fn lane_shift(&self) -> i32 {
-        lane_shift_of(self.depth.samples(), &self.centred_regs())
+    /// The sample of the record at which the FPGA counts 0 (row 0x50): the trigger sample, in a record without a trigger
+    /// (`untriggered`: roll, a deep record stopped before its trigger) the end of the record.
+    pub fn zero(&self, untriggered: bool) -> i32 {
+        if untriggered { self.depth.samples() as i32 } else { self.trig_sample() }
     }
 
-    /// Register values; pre_len / post_len split by `split` (within `split_bounds`).
-    pub fn regs(&self) -> AcqRegs {
+    /// The taken record can hold less than the samples of the record: a deep one that a stop request cut, or a SINGLE
+    /// one as large as its ring (its last sample, `TakenRecord::samples`).
+    pub fn may_be_cut(&self) -> bool {
         let r = self.centred_regs();
-        split_regs(&r, self.split, split_bounds_of(self.depth.samples(), &r))
+        r.deep() || r.single() && r.samples / 2 == r.ring_elems()
+    }
+
+    /// Register values, the trigger moved by `split` (within `split_bounds`).
+    pub fn regs(&self) -> AcqRegs {
+        self.derive().regs
     }
 
     /// Every derived value of this setting from one rate index and one centred register set
@@ -408,14 +366,12 @@ impl Acq {
         let rate_index = self.rate_index();
         let centred = self.centred_regs_at(rate_index);
         let n = self.depth.samples();
-        let split_bounds = split_bounds_of(n, &centred);
-        let regs = split_regs(&centred, self.split, split_bounds);
-        let lane_shift = lane_shift_of(n, &centred);
-        let trig_sample = trig_of(n, regs.sample_dom(), regs.post_len) + lane_shift;
-        AcqDerived { rate_index, centred, split_bounds, regs, lane_shift, trig_sample }
+        let split_bounds = split_bounds_of(n, centred.sample_dom());
+        let trig_sample = (n / 2) as i32 + self.split.clamp(split_bounds.0, split_bounds.1);
+        AcqDerived { rate_index, centred, split_bounds, regs: centred.with_trigger(trig_sample as u32), trig_sample }
     }
 
-    /// Register values of the centred record (split 0): pre_len = N/2 + 15, post_len = N/2 + 17.
+    /// Register values of the centred record (split 0).
     fn centred_regs(&self) -> AcqRegs {
         self.centred_regs_at(self.rate_index())
     }
@@ -427,14 +383,14 @@ impl Acq {
             ch_enable: self.ch_on[0] as u16 | (self.ch_on[1] as u16) << 1,
             sample_div: RATE_DIV[i as usize],
             interleave: i == RATE_INTERLEAVE || self.depth.always_single(),
-            depth: self.depth.reg_word(),
-            pre_len: n / 2 + 15,
-            post_len: n / 2 + 17,
+            samples: n,
+            pre: 0,
+            post: 0,
             mode: if self.mode.is_peak() && !self.peak_fits_at(i) { AcqMode::Sample } else { self.mode },
             seg_log2: 0,
             lp: self.lp,
         };
-        AcqRegs { seg_log2: seg_log2_of(&base, self.seg_choice), ..base }
+        AcqRegs { seg_log2: seg_log2_of(&base, self.seg_choice), ..base }.with_trigger(n / 2)
     }
 }
 
@@ -449,8 +405,6 @@ pub struct AcqDerived {
     pub split_bounds: (i32, i32),
     /// `Acq::regs`.
     pub regs: AcqRegs,
-    /// `Acq::lane_shift`.
-    pub lane_shift: i32,
     /// `Acq::trig_sample`.
     pub trig_sample: i32,
 }
@@ -488,69 +442,24 @@ fn rate_milli_of(i: u8) -> u64 {
     125_000_000_000 * per_clk / RATE_DIV[i as usize] as u64
 }
 
-/// `Acq::split_bounds` of an N-sample record with the centred registers `r`.
-fn split_bounds_of(n: u32, r: &AcqRegs) -> (i32, i32) {
-    let dom = r.sample_dom();
-    let min = -trig_of(n, dom, r.post_len);
-    (min + (min & (dom as i32 - 1)), split_max(n, dom, r.ring_elems()) as i32)
+/// `Acq::split_bounds` of an N-sample record with `dom` samples per element.
+const fn split_bounds_of(n: u32, dom: u32) -> (i32, i32) {
+    let half = (n / 2) as i32;
+    (-half, half - (dom * (regs::TRIG_LATENCY + 1)) as i32)
 }
 
-/// `Acq::regs`: the centred registers `r` with pre_len / post_len split by `split` clamped to `bounds`.
-fn split_regs(r: &AcqRegs, split: i32, (min, max): (i32, i32)) -> AcqRegs {
-    let e = split.clamp(min, max) as i64;
-    AcqRegs { pre_len: (r.pre_len as i64 + e) as u32, post_len: (r.post_len as i64 - e) as u32, ..*r }
-}
-
-/// `Acq::lane_shift` of an N-sample record with the centred registers `r`.
-fn lane_shift_of(n: u32, r: &AcqRegs) -> i32 {
-    (r.interleave && !r.mode.is_peak() && 2 * r.ring_elems() > n) as i32
-}
-
-/// Trigger sample of an N-sample record (`Acq::trig_sample`): N - dom x (post_len / dom + POST_ADD + 1), in i64.
-fn trig_of(n: u32, dom: u32, post_len: u32) -> i32 {
-    let dom = dom as i64;
-    (n as i64 - dom * (post_len as i64 / dom + POST_ADD as i64 + 1)) as i32
-}
-
-/// Largest `Acq::split` of an N-sample record with `dom` samples per element and a ring of
-/// `ring_elems` elements (`AcqRegs::ring_elems`): post_len = N/2 + 17 - split >= 0, and the arming need pre_len / dom +
-/// PRE_ADD + ARM_MARGIN (pre_len = N/2 + 15 + split) below the ring capacity (recorder.py need_next; the recorder would
-/// arm on the wrapped ring otherwise). Even for dom 2.
-pub const fn split_max(n: u32, dom: u32, ring_elems: u32) -> u32 {
-    let post = n / 2 + 17;
-    let pre_most = dom * (ring_elems - PRE_ADD - ARM_MARGIN - 1) + dom - 1; // largest pre_len with need < capacity
-    let arm = pre_most - (n / 2 + 15);
-    let m = if post < arm { post } else { arm };
-    m - m % dom
-}
-
-// Every depth PEAK can reach (all but K64, always SINGLE) fits the PEAK ring: samples / 2 pairs <=
-// 16384, and the arming need (pre_len / 2 + PRE_ADD + ARM_MARGIN elements) stays below the ring capacity for the
-// largest pre_len (N/2 + 15 + split_max, the trigger moved right to the end of the range); the capacity follows
-// from `AcqRegs::deep` of the PEAK record's words (the whole store when deep, else one slot). The split keeps pre_len +
-// post_len = N + 32, post_len >= 0.
+// The middle of every record is even, so an even split keeps the trigger element whole in SINGLE and PEAK.
 const _: () = {
     let mut i = 0;
     while i < Depth::ALL.len() {
-        let d = Depth::ALL[i];
-        if !d.always_single() {
-            let n = d.samples();
-            let peak = AcqRegs { ch_enable: 3, sample_div: 2, interleave: false, depth: d.reg_word(), pre_len: n / 2 + 15,
-                                 post_len: n / 2 + 17, mode: AcqMode::Peak, seg_log2: 0, lp: 0 };
-            let cap = if peak.deep() { PEAK_RING_DEEP } else { PEAK_RING_SLOT };
-            assert!(peak.ring_elems() == cap);
-            assert!(n / 2 <= PEAK_RING_DEEP && n / 2 <= cap);
-            let e = split_max(n, 2, cap);
-            assert!(e % 2 == 0 && e <= n / 2 + 17);
-            assert!((n / 2 + 15 + e) / 2 + PRE_ADD + ARM_MARGIN < cap);
-        }
+        assert!(Depth::ALL[i].samples() <= 65536 && Depth::ALL[i].samples() % 4 == 0);
         i += 1;
     }
 };
 
 impl AcqRegs {
     /// Samples per record element (`Acq::sample_dom`).
-    pub fn sample_dom(&self) -> u32 {
+    pub const fn sample_dom(&self) -> u32 {
         if self.interleave || self.mode.is_peak() { 2 } else { 1 }
     }
 
@@ -562,28 +471,44 @@ impl AcqRegs {
     /// recorder's Mux). The slots build (iface.SLOTS_MAX = 2) switches to deep mode on this term; start::stop keeps the
     /// finish-the-record order for it (RULES).
     pub const fn deep(&self) -> bool {
-        // depth word 0 = 65536 only in the sample domain (a DUAL record never has word 0: K64 is always SINGLE)
         self.record_bytes() > SLOT_BYTES
     }
 
-    /// Ring capacity of this record in elements (recorder.py: one slot, the whole store when `deep`, or one segment of
-    /// `STORE_BYTES >> seg_log2` bytes with segments on; an element = 2 bytes in DUAL / SINGLE, 4 in PEAK).
-    pub const fn ring_elems(&self) -> u32 {
-        let bytes = if self.deep() {
-            STORE_BYTES
+    /// The record holds one channel, two samples per element.
+    pub const fn single(&self) -> bool {
+        self.interleave && !self.mode.is_peak()
+    }
+
+    /// `pre` and `post` for the trigger sample `trig` of the record. A SINGLE trigger is one of the two samples of its
+    /// element, so the record gets one element more after it, if the ring has the place: then both samples have
+    /// `samples - trig` samples from the trigger on. In a full ring the last sample can be missing (`TakenRecord`).
+    const fn with_trigger(self, trig: u32) -> AcqRegs {
+        let dom = self.sample_dom();
+        let elems = self.samples / dom;
+        let spare = (self.single() && elems < self.ring_elems()) as u32;
+        AcqRegs { pre: (trig / dom) as u16, post: (elems - trig / dom - 1 + spare) as u16, ..self }
+    }
+
+    /// Row 0x1B: the store is 2^n rings. 0 = one deep record, 1 = two rings, with segments one ring for each.
+    pub const fn ring_log2(&self) -> u8 {
+        if self.deep() {
+            0
         } else if self.seg_log2 > 1 {
-            STORE_BYTES >> self.seg_log2
+            self.seg_log2
         } else {
-            SLOT_BYTES
-        };
-        bytes / if self.mode.is_peak() { 4 } else { 2 }
+            1
+        }
+    }
+
+    /// Elements of one ring (an element = 2 bytes in DUAL / SINGLE, 4 in PEAK).
+    pub const fn ring_elems(&self) -> u32 {
+        (STORE_BYTES >> self.ring_log2()) / if self.mode.is_peak() { 4 } else { 2 }
     }
 
     /// Store bytes of the whole record: DUAL elements of 2 bytes, SINGLE samples of 1 byte, PEAK samples of 2
     /// bytes (a 4-byte element holds 2); the depth word 0 = 65536 samples in the sample domain (`deep`).
     pub const fn record_bytes(&self) -> u32 {
-        let words = if self.depth == 0 { 65536 } else { self.depth as u32 };
-        words * if self.interleave && !self.mode.is_peak() { 1 } else { 2 }
+        self.samples * if self.interleave && !self.mode.is_peak() { 1 } else { 2 }
     }
 
     /// Segments of one record start (2^seg_log2; 1 = off).
@@ -918,7 +843,7 @@ mod tests {
                 if depth == 0 && !(peak || interleave) {
                     continue;
                 }
-                let r = AcqRegs { ch_enable: 3, sample_div: 1, interleave, depth, pre_len: 0, post_len: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
+                let r = AcqRegs { ch_enable: 3, sample_div: 1, interleave, samples: if depth == 0 { 65536 } else { depth as u32 }, pre: 0, post: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
                 let words = if depth == 0 { 65536 } else { depth as u32 };
                 let holds = if peak { SLOT_BYTES / 2 } else if interleave { SLOT_BYTES } else { SLOT_BYTES / 2 };
                 assert_eq!(r.deep(), words > holds, "peak {peak} interleave {interleave} depth {depth}");
@@ -953,109 +878,6 @@ mod tests {
         assert_eq!([0u16, 100, 32768u32 as u16, 0xFFFF].map(|t| a.roll_filled(t)), [0, 100, 32768, 32768]);
         let single = Acq { tb: ROLL_FROM_TB, depth: Depth::K64, ch_on: [false, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         assert_eq!([0u16, 100, 0x8000, 0xFFFF].map(|t| single.roll_filled(t)), [0, 200, 65536, 65536]);
-    }
-
-/// The getters as they were before `Acq::derive` (each rebuilding the centred registers), the
-    /// reference `derive_equals_the_per_call_getters` compares against.
-    mod pre_c14 {
-        use super::super::*;
-
-        pub fn rate_milli_sps(a: &Acq) -> u64 {
-            let i = a.rate_index();
-            let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
-            125_000_000_000 * per_clk / RATE_DIV[i as usize] as u64
-        }
-
-        pub fn peak_active(a: &Acq) -> bool {
-            let i = a.rate_index();
-            let s = crate::window::DIVS as u128 * rate_milli_sps(a) as u128 * tb_ns(a.tb_index()) as u128;
-            let zip = s >= 2 * crate::window::COLS as u128 * 1_000_000_000_000;
-            a.mode.is_peak() && i != RATE_INTERLEAVE && !a.depth.always_single() && RATE_DIV[i as usize] >= 2 && zip
-        }
-
-        pub fn centred_regs(a: &Acq) -> AcqRegs {
-            let i = a.rate_index();
-            let n = a.depth.samples();
-            let base = AcqRegs {
-                ch_enable: a.ch_on[0] as u16 | (a.ch_on[1] as u16) << 1,
-                sample_div: RATE_DIV[i as usize],
-                interleave: i == RATE_INTERLEAVE || a.depth.always_single(),
-                depth: a.depth.reg_word(),
-                pre_len: n / 2 + 15,
-                post_len: n / 2 + 17,
-                mode: if a.mode.is_peak() && !peak_active(a) { AcqMode::Sample } else { a.mode },
-                seg_log2: 0,
-                lp: a.lp,
-            };
-            AcqRegs { seg_log2: seg_log2_of(&base, a.seg_choice), ..base }
-        }
-
-        pub fn split_bounds(a: &Acq) -> (i32, i32) {
-            let r = centred_regs(a);
-            let dom = r.sample_dom();
-            let min = -trig_of(a.depth.samples(), dom, r.post_len);
-            (min + (min & (dom as i32 - 1)), split_max(a.depth.samples(), dom, r.ring_elems()) as i32)
-        }
-
-        pub fn lane_shift(a: &Acq) -> i32 {
-            let r = centred_regs(a);
-            (r.interleave && !r.mode.is_peak() && 2 * r.ring_elems() > a.depth.samples()) as i32
-        }
-
-        pub fn regs(a: &Acq) -> AcqRegs {
-            let r = centred_regs(a);
-            let (min, max) = split_bounds(a);
-            let e = a.split.clamp(min, max) as i64;
-            AcqRegs { pre_len: (r.pre_len as i64 + e) as u32, post_len: (r.post_len as i64 - e) as u32, ..r }
-        }
-
-        pub fn trig_sample(a: &Acq) -> i32 {
-            let r = regs(a);
-            trig_of(a.depth.samples(), r.sample_dom(), r.post_len) + lane_shift(a)
-        }
-    }
-
-    /// `Acq::derive` and every getter equal the per-call results of before over the whole setting
-    /// matrix (timebase x depth x channels x Peak x HiRes x segments x split, splits beyond the bounds included). The
-    /// derived struct is a value of the setting (no stored cache): a changed field gives a changed struct (checked by
-    /// deriving each field change afresh against the reference).
-    #[test]
-    fn derive_equals_the_per_call_getters() {
-        let mut n = 0u32;
-        let mut peaks = 0u32;
-        for base in all_acq() {
-            for mode in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
-                for seg_choice in [0u8, 2, 5] {
-                    let half = base.depth.samples() as i32 / 2;
-                    for split in [0, 1, -1, 2, -7, 100, -100, half, -half, i32::MAX / 2, i32::MIN / 2] {
-                        let a = Acq { mode, seg_choice, split, ..base };
-                        let d = a.derive();
-                        let c = pre_c14::centred_regs(&a);
-                        let want = AcqDerived {
-                            rate_index: a.rate_index(),
-                            centred: c,
-                            split_bounds: pre_c14::split_bounds(&a),
-                            regs: pre_c14::regs(&a),
-                            lane_shift: pre_c14::lane_shift(&a),
-                            trig_sample: pre_c14::trig_sample(&a),
-                        };
-                        assert_eq!(d, want, "{a:?}");
-                        assert_eq!(
-                            (a.regs(), a.trig_sample(), a.lane_shift(), a.split_bounds(), a.peak_active()),
-                            (want.regs, want.trig_sample, want.lane_shift, want.split_bounds, pre_c14::peak_active(&a)),
-                            "{a:?}"
-                        );
-                        assert_eq!((a.sample_dom(), a.deep(), a.segments()), (c.sample_dom(), c.deep(), c.segments()));
-                        assert_eq!((d.sample_dom(), d.deep(), d.segments()), (c.sample_dom(), c.deep(), c.segments()));
-                        assert_eq!((d.peak_active(), d.rate_milli_sps()), (pre_c14::peak_active(&a), pre_c14::rate_milli_sps(&a)));
-                        assert_eq!(a.rate_milli_sps(), pre_c14::rate_milli_sps(&a));
-                        peaks += d.peak_active() as u32;
-                        n += 1;
-                    }
-                }
-            }
-        }
-        assert!(n > 10_000 && peaks > 0, "n {n} peaks {peaks}");
     }
 
     fn all_acq() -> impl Iterator<Item = Acq> {
@@ -1159,8 +981,7 @@ mod tests {
     #[test]
     fn k32_regs_centred() {
         let r = Acq { tb: 16, depth: Depth::K32, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
-        assert_eq!((r.depth, r.pre_len, r.post_len), (0x8000, 16384 + 15, 16384 + 17));
-        assert!(r.pre_len + r.post_len + 7 <= 32768 + 39);
+        assert_eq!((r.samples, r.pre, r.post), (32768, 16384, 16383));
     }
 
     /// Rates never rise with the timebase. A record spans 12.8 to 16 divisions below the maximum rate (250 samples/div
@@ -1224,9 +1045,9 @@ mod tests {
     #[test]
     fn regs_examples() {
         let fast = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
-        assert_eq!(fast, AcqRegs { ch_enable: 1, sample_div: 1, interleave: true, depth: 4000, pre_len: 2015, post_len: 2017, mode: AcqMode::Sample, seg_log2: 0, lp: 0 });
+        assert_eq!(fast, AcqRegs { ch_enable: 1, sample_div: 1, interleave: true, samples: 4000, pre: 1000, post: 1000, mode: AcqMode::Sample, seg_log2: 0, lp: 0 });
         let both = Acq { tb: 0, depth: Depth::K8, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
-        assert_eq!((both.ch_enable, both.sample_div, both.interleave, both.pre_len, both.post_len), (3, 1, false, 4015, 4017));
+        assert_eq!((both.ch_enable, both.sample_div, both.interleave, both.pre, both.post), (3, 1, false, 4000, 3999));
         let slow = Acq { tb: 34, depth: Depth::K8, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         assert_eq!((slow.rate_index(), slow.regs().sample_div, slow.rate_milli_sps()), (38, 250_000_000, 500));
         let ch2 = Acq { tb: 3, depth: Depth::K4, ch_on: [false, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs();
@@ -1334,7 +1155,7 @@ mod k3_tests {
         divs.extend(RATE_DIV.iter().copied());
         for &div in &divs {
             for (peak, single) in [(false, false), (false, true), (true, false), (true, true)] {
-                let r = AcqRegs { ch_enable: 3, sample_div: div, interleave: single, depth: 0, pre_len: 0, post_len: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
+                let r = AcqRegs { ch_enable: 3, sample_div: div, interleave: single, samples: 0, pre: 0, post: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
                 assert_eq!(r.v3_sample_reload() as u64, earlier_reload(div, peak, single), "div {div} peak {peak} single {single}");
             }
         }
