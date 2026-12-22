@@ -402,10 +402,68 @@ fn fnv(h: u32, s: &str) -> u32 {
     s.bytes().fold(h, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) ^ 0xFF
 }
 
+/// The FFT label's change key of a pass (None = no label): the whole label is built for it.
+fn fft_key_of(v: &Screen<'_>) -> Option<u64> {
+    fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(v.user), v.fft_table).map(|l| l.key())
+}
+
+/// The last pass's label inputs and the key they gave, kept beside the kept `Drawn` (`Drawn::update`): building the label
+/// (`fft_label`: soft u64 divisions, ui is opt-level z) took ~40 % of an update's instructions in an FFT view at
+/// 100 us/div (unit diag V5509), while the inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB
+/// included) give the same key, so the key is taken from here; a changed input rebuilds it. The peak table is compared by
+/// its `PeakTable::key`, which the label key mixes in.
+pub struct FftMemo {
+    valid: bool,
+    shown: Setup,
+    cfg: Option<fpgamap::fft::Fft>,
+    peak: Option<((u16, i16), bool)>,
+    lanes: [Option<(u16, i16)>; 2],
+    probe: [u16; 2],
+    table: Option<(usize, u64)>,
+    key: Option<u64>,
+}
+
+impl FftMemo {
+    pub fn new() -> Self {
+        FftMemo { valid: false, shown: Setup::default(), cfg: None, peak: None, lanes: [None; 2], probe: [0; 2], table: None, key: None }
+    }
+
+    /// `fft_key_of(v)`, from the memo when this pass's label inputs equal the last pass's.
+    #[inline(never)] // its own stack frame (fw stack_frames.sh): beside `Drawn::build`, not under `Drawn::update`'s new Drawn
+    fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
+        let probe = probes(v.user);
+        let table = v.fft_table.map(|(lane, t)| (lane, t.key()));
+        let same = self.valid
+            && self.shown == *v.shown
+            && self.cfg == v.fft_cfg
+            && self.peak == v.fft_peak
+            && self.lanes == v.fft_lanes
+            && self.probe == probe
+            && self.table == table;
+        if !same {
+            (self.shown, self.cfg, self.peak, self.lanes, self.probe, self.table) = (*v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, table);
+            self.key = fft_key_of(v);
+            self.valid = true;
+        }
+        self.key
+    }
+}
+
+impl Default for FftMemo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Drawn {
     /// The owned copy of what `draw(frame, v, held)` shows.
-    #[inline(never)] // its own stack frame (fw stack_frames.sh)
     pub fn of(v: &Screen<'_>, held: bool) -> Drawn {
+        Drawn::build(v, held, fft_key_of(v))
+    }
+
+    /// `of` with the FFT label's change key given (`fft_key_of`, or the `FftMemo`'s copy of it).
+    #[inline(never)] // its own stack frame (fw stack_frames.sh)
+    fn build(v: &Screen<'_>, held: bool, fft: Option<u64>) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
         let trig_src = v.shown.trig_source as usize & 1;
@@ -431,7 +489,7 @@ impl Drawn {
             triggered: v.triggered,
             ets: v.ets,
             trig_mean: (user.get(menu::Setting::TriggerCoupling) == 1).then_some(v.trig_means[v.shown.trig_channel()]),
-            fft: fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(user), v.fft_table).map(|l| l.key()),
+            fft,
             decode: (v.decode.stamp, decode_len_key(v, v.running && held), decode_view::idle_text(v.decode.idle)),
             refs: v.refs,
             overlay: match v.overlay {
@@ -456,8 +514,9 @@ impl Drawn {
 
     /// Become what `draw(frame, v, held)` shows; the bands that differ from before (`dirty`).
     #[inline(never)] // one new Drawn on its own frame (fw stack_frames.sh)
-    pub fn update(&mut self, v: &Screen<'_>, held: bool) -> crate::BandMask {
-        let new = Drawn::of(v, held);
+    pub fn update(&mut self, memo: &mut FftMemo, v: &Screen<'_>, held: bool) -> crate::BandMask {
+        let fft = memo.key(v);
+        let new = Drawn::build(v, held, fft);
         let m = dirty(self, &new);
         *self = new;
         m
@@ -578,6 +637,8 @@ pub fn math_label(user: &menu::UserSettings, shown: &Setup, fft_on: bool) -> Opt
 }
 
 pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u16, i16), bool)>, lanes: [Option<(u16, i16)>; 2], probe: [u16; 2]) -> Option<fft_label::FftLabel> {
+    #[cfg(test)]
+    fft_label_calls::bump();
     let cfg = cfg?;
     // (fw-block review 2026-12-12): the dBFS peak, and only from a run of the shown view
     let (peak_bin, peak_code) = fft_label::shown_peak(peak);
@@ -597,6 +658,20 @@ pub fn fft_label(shown: &Setup, cfg: Option<fpgamap::fft::Fft>, peak: Option<((u
 fn dbv_label(l: &mut fft_label::FftLabel, shown: &Setup, probe: [u16; 2]) {
     let off = |c: usize| fft_label::level_offset_tenths(shown.ch[c].range, probe[c]);
     l.set_dbv([off(0), off(1)]);
+}
+
+/// The `fft_label` calls on this thread (host tests: the `FftMemo` keeps repeated passes from building the label).
+#[cfg(test)]
+pub(crate) mod fft_label_calls {
+    extern crate std;
+    std::thread_local!(static N: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
+    pub(crate) fn bump() {
+        N.with(|n| n.set(n.get() + 1));
+    }
+    /// The count since the last `take`.
+    pub(crate) fn take() -> u32 {
+        N.with(|n| n.replace(0))
+    }
 }
 
 /// The probe factors of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.

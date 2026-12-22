@@ -138,6 +138,8 @@ pub struct Sweep<'b, E> {
     per_us: u32,
     /// What the last `track` saw (None = nothing drawn yet: every band).
     drawn: Option<Drawn>,
+    /// The FFT label key of the last pass's inputs (`screen::FftMemo`), beside `drawn`.
+    fft_memo: crate::screen::FftMemo,
     /// Bands changed since the running sweep began (screen::dirty) or of a failed push: the next sweep's, with the request's.
     pending: BandMask,
     /// The page change's sweep (`page_sweep`): set by `track` on a page change, ended by the first sweep that
@@ -158,6 +160,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
     pub fn new(back: &'b mut Frame, cycles_per_us: u32) -> Self {
         Sweep {
             next: None,
+            fft_memo: crate::screen::FftMemo::new(),
             mask: 0,
             done: 0,
             cycles: 0,
@@ -233,7 +236,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         // in place (Drawn::update): one new Drawn on a frame besides the kept one (stack_frames.sh: every frame <= 1024 B)
         let drawn = &mut self.drawn;
         self.pending |= match drawn {
-            Some(old) => old.update(s, held),
+            Some(old) => old.update(&mut self.fft_memo, s, held),
             None => first_drawn(drawn, s, held),
         };
     }

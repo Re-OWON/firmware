@@ -1336,6 +1336,40 @@ fn dirty_fft_peak_table_change_marks_every_band() {
     assert_eq!(screen::dirty(&a, &at(None)), crate::ALL_BANDS);
 }
 
+/// FFTRATE-DRAW: `Drawn::update` takes the FFT label key from the `FftMemo` while the label inputs repeat (no `fft_label`
+/// call), gives the `Drawn::of` result, and rebuilds it when an input changes (the peak's shown value, the view config).
+#[test]
+fn update_memoizes_the_fft_label_key() {
+    use fpgamap::fft::Fft;
+    let o = own();
+    let cfg = Fft { on: true, ..Default::default() };
+    let at = |cfg, peak| Screen { fft_cfg: Some(cfg), fft_peak: peak, ..view(&o, Page::Scope, Overlay::None) };
+    let (v0, mut memo) = (at(cfg, Some(((100, 3000), true))), screen::FftMemo::new());
+    let mut d = screen::Drawn::of(&v0, false);
+    let calls = || screen::fft_label_calls::take();
+    calls();
+    assert_eq!(d.update(&mut memo, &v0, false), 0);
+    assert_eq!(calls(), 1, "the first update builds the label");
+    for _ in 0..3 {
+        assert_eq!(d.update(&mut memo, &v0, false), 0);
+    }
+    assert_eq!(calls(), 0, "repeated identical inputs: no fft_label call");
+    assert!(d.fft_key().is_some());
+    let same = |a: &screen::Drawn, b: &screen::Drawn| screen::dirty(a, b) == 0 && a.fft_key() == b.fft_key();
+    assert!(same(&d, &screen::Drawn::of(&v0, false)));
+    calls();
+    // a changed peak (bin -> another frequency text) and a changed config rebuild, and match a fresh Drawn::of
+    for v in [at(cfg, Some(((400, 3000), true))), at(cfg, Some(((400, 1000), true))), at(Fft { dbv: true, ..cfg }, Some(((400, 1000), true)))] {
+        let m = d.update(&mut memo, &v, false);
+        assert_eq!(calls(), 1);
+        assert_ne!(m, 0, "the changed label redraws");
+        assert!(same(&d, &screen::Drawn::of(&v, false)));
+        calls();
+        assert_eq!(d.update(&mut memo, &v, false), 0);
+        assert_eq!(calls(), 0);
+    }
+}
+
 /// F5-ETS D6: the live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
 /// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
 #[test]
