@@ -84,7 +84,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 ### Registers, read mux, FIFO reads
 - One register per W row a settings field reads, at the row's own address, its stored width (`r_<name>`, the bits
   above dropped); a COMMIT low word is staged until its high word, an APPLY row waits in its pending copy. Each block's
-  `settings` = its native record (`regmap_v3.NATIVE`; the block's `<Block>Settings` struct, checked against it by `regrecords.check_records`): each field = the registers of its rows,
+  `settings` = its native record (`regmap_v3.NATIVE`; the block's `<Block>Settings` struct, which gives width, sign and order): each field = the registers of its rows,
   low word first.
 - Read: address taken at the filtered NOE start (a readable row = itself, any other address -> 0x00). Two registered mux
   levels: level 1 = per address group (`raddr[7:4]`) the AND-OR of its 16 words by the one-hot low address, registered at

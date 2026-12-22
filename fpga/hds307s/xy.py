@@ -25,9 +25,8 @@ Y_LAT = 7                           # emitted sample -> y / clip registered (s +
 DRAIN = 15                          # clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
 
 
-# settings record of the xy block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the xy block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class XySettings(data.Struct):
     xy_on: 1
     xy_off_ch1: 16

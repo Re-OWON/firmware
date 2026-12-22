@@ -42,14 +42,14 @@ for n in 3 4; do
     tail -5 "$N/emit.log"; echo "UNNAMED damage ($file) failed without the unnamed-net error"; exit 1; }
   echo "UNNAMED damage caught: $file ($N/emit.log)"
 done
-# unread-settings negative test (regmap_v3.unread_settings): a copied tree where the zip row sinks into
-# the recorder again (it never reads zip) must FAIL the block-source check with its error text.
+# unread-settings negative test (regmap_v3.unread_settings): a copied tree where gen.py no longer
+# reads its setting gen_output must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
-python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/rows_readout.py"
+python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/gen.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then
-  echo "UNREAD damage (recorder zip sink re-added) passed the check: NOT caught"; exit 1
+  echo "UNREAD damage (gen_output not read) passed the check: NOT caught"; exit 1
 fi
-grep -q 'settings field no block source reads: recorder\.zip' "$Z/check.log" || {
+grep -q 'settings field no block source reads: gen\.gen_output' "$Z/check.log" || {
   tail -5 "$Z/check.log"; echo "UNREAD damage failed without the unread-settings error"; exit 1; }
-echo "UNREAD damage caught: recorder.zip ($Z/check.log)"
+echo "UNREAD damage caught: gen.gen_output ($Z/check.log)"
 python3 -I -B fpga/hds307s/regmap_v3.py --no-docs --block-sources && echo "EMIT_CHECK $B PASS"   # docs/46 stale compare: MCU host test docs46_current.rs, not an RTL gate

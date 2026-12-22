@@ -36,9 +36,8 @@ def delay(m, value, clocks, name):
     return value
 
 
-# settings record of the trigger block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the trigger block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class TriggerSettings(data.Struct):
     trig_source: 1
     trig_slope: 1
@@ -64,15 +63,15 @@ class TriggerSettings(data.Struct):
     ser_cfg2: 4
 
 
-# status record of the trigger block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the trigger block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class TriggerStatus(data.Struct):
     trig_wait: 2
     trig_mean_ch1: signed(16)
     trig_mean_ch2: signed(16)
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(TrigTypeRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(TrigTypeRow, value) at the use
 class TrigTypeRow(data.Struct):
     type: 3
     cond: 1

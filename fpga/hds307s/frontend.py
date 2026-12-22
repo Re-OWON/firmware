@@ -35,9 +35,8 @@ SUM_BITS = MEAN_LSB + 8
 HALF_CODE = 1 << 14
 
 
-# settings record of the frontend block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the frontend block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class FrontendSettings(data.Struct):
     sample_div: 32
     interleave: 1

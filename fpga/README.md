@@ -48,7 +48,7 @@ stepper, `testbank.py` the clocks it counts.
 | module | function | spec | verification |
 |---|---|---|---|
 | `iface.py` | shared signatures (streams, ports, commands, two packed rows); no register table | docs/31 | (all blocks) |
-| `regrecords.py` | settings / status struct registry, status packing (`pack_words`), `check_records` (every block struct = the register table) | docs/31 §6 | facade, emit |
+| `regrecords.py` | settings / status struct registry, status packing (`pack_words`) | docs/31 §6 | facade, emit |
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |

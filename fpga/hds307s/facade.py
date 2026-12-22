@@ -15,7 +15,7 @@ from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3 as rm
 from .iface import *
-from .regrecords import SETTINGS, STATUS, check_records, pack_words
+from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
 
 FIFO_OF = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
@@ -32,7 +32,6 @@ class Facade(wiring.Component):
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of the per-block ports
         (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
-        check_records()
         self.kind, self.build = rm.IMAGE_KINDS[kind], build
         # the blocks with a settings port / a status port here = the register table's sinks (regmap_v3 SETTINGS_SINKS,
         # STATUS_SOURCES; "top" = the settings of the clocks: capture phase, clocks.py)

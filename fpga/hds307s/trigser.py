@@ -33,7 +33,7 @@ ASYNC, I2C, SPI = range(3)              # ser_cfg.mode
 PLAIN, CAN, UART_PAIR = range(3)        # ser_cfg2.framing
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SerCfgRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(SerCfgRow, value) at the use
 class SerCfgRow(data.Struct):
     n_minus_1: 4
     mode: 2
@@ -41,7 +41,7 @@ class SerCfgRow(data.Struct):
     idle: 4
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SerCfg2Row, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(SerCfg2Row, value) at the use
 class SerCfg2Row(data.Struct):
     n_minus_1_hi: 2
     framing: 2

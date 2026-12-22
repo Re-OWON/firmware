@@ -5,9 +5,7 @@
 # an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
-#                    a refusal by one of TABLE_RULES prints "table check <rule>";
-#                    regrecords.check_records() accepts the typed structs of the blocks (name, width, sign, order of
-#                    every field), a refusal prints "record <block> settings"
+#                    a refusal by one of TABLE_RULES prints "table check <rule>"
 #   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `image_kind` also holds
 #                    the event bits and sources, the value of every image kind
 #   field <name>     width and sign of the settings record fields the row feeds
@@ -36,7 +34,6 @@ from amaranth.sim import Simulator
 import sim_dff
 from hds307s import eg4, regmap_v3 as V
 from hds307s import facade as facade_mod
-from hds307s.regrecords import check_records
 
 assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_reg: check the cell model"
 sim_dff.install(eg4)
@@ -46,7 +43,7 @@ COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
-TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1", "not adjacent",
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent",
                "unknown image kind")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
@@ -505,17 +502,12 @@ def field_checks(rows, bench):
 
 
 def table_check():
-    """regmap_v3.check() and regrecords.check_records() as one counted row; when one refuses, no facade can be built"""
+    """regmap_v3.check() as one counted row; when it refuses, no facade can be built"""
     try:
         V.check()
     except AssertionError as e:
         rule = next((t for t in TABLE_RULES if t in str(e)), "")           # the label names the rule that refused
         chk(str(e) or "assertion", "accepted", ("table check " + rule).strip())
-        return False
-    try:
-        check_records()
-    except AssertionError as e:                                            # "<block> settings, field <n>: ..."
-        chk(str(e), "accepted", "record " + str(e).split(":")[0].split(",")[0])
         return False
     chk("accepted", "accepted", "table check")
     return True

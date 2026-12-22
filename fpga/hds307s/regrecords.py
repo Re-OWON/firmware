@@ -1,24 +1,19 @@
-# Register helpers between the register table (regmap_v3) and the block records: which struct is the settings / status
-# record of a block, how the facade packs a status record into 16-bit read words, and the check that every struct in a
-# block's module equals the table. The structs themselves are in the block modules (<Block>Settings, <Block>Status, the
-# packed rows <Name>Row; two rows shared by recorder / frontend / fectl in iface.py); a block imports nothing from here.
-# Users: facade.py (ports, read words), emit.py (Packed, the check), fpga/verify/native/mk_fields_vh.py.
-from amaranth.hdl import C, Cat, Value, Shape
-from amaranth.lib import data
+# The record structs of the blocks by block name, and how the facade packs a status record into 16-bit read words. The
+# structs are in the block modules (<Block>Settings, <Block>Status); the register table (regmap_v3) takes widths and order
+# from them, and a block imports nothing from here.
+# Users: facade.py (ports, read words), emit.py (Packed), fpga/verify/native/mk_fields_vh.py.
+from amaranth.hdl import C, Cat, Value
 
 from . import regmap_v3 as rm
 from .clocks import TopSettings
 from .compose import ComposeSettings, ComposeStatus
-from .fectl import FectlSettings, DmmAuxRow
+from .fectl import FectlSettings
 from .frontend import FrontendSettings
-from .gen import GenSettings, GenModeRow
-from .iface import Commands, PeakRow, FeRow
-from .pads import SleepRow
+from .gen import GenSettings
 from .readout import ReadoutSettings, ReadoutStatus
 from .recorder import RecorderSettings, RecorderStatus
 from .stats import StatsStatus
-from .trigger import TriggerSettings, TriggerStatus, TrigTypeRow
-from .trigser import SerCfgRow, SerCfg2Row
+from .trigger import TriggerSettings, TriggerStatus
 from .xy import XySettings
 
 # block name (regmap_v3 Sink.block) -> its settings / status struct
@@ -27,10 +22,6 @@ SETTINGS = {"compose": ComposeSettings, "fectl": FectlSettings, "frontend": Fron
             "xy": XySettings}
 STATUS = {"compose": ComposeStatus, "readout": ReadoutStatus, "recorder": RecorderStatus, "stats": StatsStatus,
           "trigger": TriggerStatus}
-# packed W row name (regmap_v3 Row.fields) -> its struct
-ROW_STRUCTS = {"sleep": SleepRow, "peak": PeakRow, "trig_type": TrigTypeRow, "ser_cfg": SerCfgRow,
-               "ser_cfg2": SerCfg2Row, "fe_ch1": FeRow, "fe_ch2": FeRow, "dmm_aux": DmmAuxRow, "gen_mode": GenModeRow}
-
 
 def status_fields(block):
     """(field, rows, lsb, width, signed) of a block's table status fields in read order (first row, lsb)"""
@@ -75,45 +66,3 @@ def pack_words(block, status):
         for k, a in enumerate(rows):
             words[a] = group[16 * k:16 * k + 16]
     return words
-
-
-def _members(struct):
-    """[(field, width, signed)] of a struct in layout order"""
-    out = []
-    for name, field in struct.as_shape():
-        shape = Shape.cast(field.shape)
-        out.append((name, shape.width, shape.signed))
-    return out
-
-
-def _compare(what, struct, table):
-    """fail with the field name when the struct differs from the table's [(field, width, signed)] in a name, a width,
-    a sign or the order"""
-    have = _members(struct)
-    for k, (h, t) in enumerate(zip(have, table)):
-        if h != t:
-            raise AssertionError("%s, field %d: struct %s has %s (%d bit, %s), the register table has %s (%d bit, %s)" % (
-                what, k, struct.__name__, h[0], h[1], "signed" if h[2] else "unsigned", t[0], t[1],
-                "signed" if t[2] else "unsigned"))
-    if len(have) != len(table):
-        longer, which = (have, struct.__name__) if len(have) > len(table) else (table, "the register table")
-        raise AssertionError("%s: %s has the extra field %s" % (what, which, longer[min(len(have), len(table))][0]))
-
-
-def check_records():
-    """every block record struct equals the register table: name, width, sign, order (= the record layout). Raises
-    AssertionError naming the block and the field"""
-    assert set(SETTINGS) == set(rm.SETTINGS_SINKS), "settings structs %s != table blocks %s" % (
-        sorted(SETTINGS), sorted(rm.SETTINGS_SINKS))
-    assert set(STATUS) == set(rm.STATUS_SOURCES), "status structs %s != table blocks %s" % (
-        sorted(STATUS), sorted(rm.STATUS_SOURCES))
-    for b, struct in SETTINGS.items():
-        sg = rm.native_signed(b)
-        _compare("%s settings" % b, struct, [(f, sum(w for _, w in sl), f in sg) for f, sl in rm.native_sources(b).items()])
-    for b, struct in STATUS.items():
-        _compare("%s status" % b, struct, [(f, w, sg) for f, rows, lsb, w, sg in status_fields(b)]
-                 + [(f, 1, False) for f in event_fields(b)])
-    assert set(ROW_STRUCTS) == {rm.ROW[a].name for a in rm.FIELDS}, "packed row structs != table rows with fields"
-    for name, struct in ROW_STRUCTS.items():
-        _compare("%s row" % name, struct, [(f, w, False) for f, lsb, w in rm.FIELDS[rm.ADDR[name]]])
-    _compare("commands", Commands, [(f, 1, False) for f in rm.COMMAND_FIELDS])

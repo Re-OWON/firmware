@@ -26,9 +26,8 @@ PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carr
 MID_SCALE_PINS = sum((MID_SCALE >> bit & 1) << pin for bit, pin in enumerate(PIN_OF_BIT))   # the DAC register starts at mid code
 
 
-# settings record of the gen block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the gen block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class GenSettings(data.Struct):
     gen_on: 1
     gen_output: 1
@@ -42,7 +41,7 @@ class GenSettings(data.Struct):
     gen_burst_period: 32
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(GenModeRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(GenModeRow, value) at the use
 class GenModeRow(data.Struct):
     burst: 1
     manual: 1
