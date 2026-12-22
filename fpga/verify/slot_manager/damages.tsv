@@ -19,7 +19,7 @@ slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	vectors stopped
 # an unread deep record is not overwritten
 slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	vectors start
 # the newest record is overwritten: `fresh` stays set and the host gets the older ring
-slot_manager.py	m.If(op_new_layout | (op_ring[0] == newest[0]))	m.If(op_new_layout)	main	newest gone
+slot_manager.py	m.If(op_new_layout | (op_start_ring[0] == newest[0]))	m.If(op_new_layout)	main	newest gone
 # sequence count at the table: the ring in flight counts as finished
 segment_table.py	self.seg_sel >= self.seg_count	self.seg_sel > self.seg_count	main	vectors seg_time
 # segment time of a segment not yet recorded is not 0

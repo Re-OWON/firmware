@@ -99,14 +99,16 @@ class SlotManager(wiring.Component):
         # the operands count only in the clock of their strobe, so they need no enable
         op_readers = Signal(len(takes))             # FINISH: all readers that wait for a record; GRANT: the one
         op_live = Signal()                          # GRANT of the record in flight
-        op_ring = Signal(RING_BITS)                 # GRANT of a finished ring; START
-        op_mode = Signal(RecordMode)                # START, with the three below
+        op_by_number = Signal()                     # GRANT of the finished ring op_sel, not of the newest one
+        op_sel = Signal(RING_BITS)
+        op_start_ring = Signal(RING_BITS)           # START, with the three below
+        op_mode = Signal(RecordMode)
         op_single = Signal()
         op_new_layout = Signal()
         m.d.sync += [
             op_readers.eq(Mux(can_finish, asks & Cat(waits), Cat(reader == 0, reader == 1))),
             op_live.eq(~can_finish & Array(is_live)[reader]),
-            op_ring.eq(Mux(can_grant.any(), Mux(Array(picks_number)[reader], self.seg_sel, newest), next_ring)),
+            op_by_number.eq(Array(picks_number)[reader]), op_sel.eq(self.seg_sel), op_start_ring.eq(next_ring),
             op_mode.eq(self.mode), op_single.eq(self.single_sweep), op_new_layout.eq(new_layout),
         ]
 
@@ -116,16 +118,20 @@ class SlotManager(wiring.Component):
         m.d.comb += given.eq(op_readers & want & (writer.finish | (grant & (~op_live | progress.live))).replicate(len(takes)))
         m.d.sync += [done.eq(given), owned.eq(want & (owned | given))]
         in_flight = writer.finish | op_live         # the record comes from the writer, not from the table
+        # the finished ring of a GRANT. Only FINISH and START write `newest`, so it is still the ring of the CHOOSE
+        grant_ring = Signal(RING_BITS)
+        m.d.comb += grant_ring.eq(Mux(op_by_number, op_sel, newest))
+
         record = Signal.like(takes[0].record)       # one register for all readers
         m.d.sync += [
             record.extent.eq(Mux(in_flight, progress.extent, self.table.rd_extent)),
-            record.ring.eq(Mux(in_flight, writer.ring, op_ring)),
+            record.ring.eq(Mux(in_flight, writer.ring, grant_ring)),
             record.n.eq(writer.mode.n),             # all rings have the layout of the last START
         ]
         m.d.comb += [take.record.eq(record) for take in takes]
         for r in range(len(takes)):
             with m.If(given[r]):
-                m.d.sync += owned_slot[r].eq(Mux(in_flight, writer.ring[0], op_ring[0]))
+                m.d.sync += owned_slot[r].eq(Mux(in_flight, writer.ring[0], grant_ring[0]))
 
         single_sweep = Signal()                     # of the record in flight
         m.d.sync += self.record_done.eq(writer.finish)
@@ -146,15 +152,15 @@ class SlotManager(wiring.Component):
             m.d.sync += [fresh.eq(fresh & ~given), unshown.eq(0)]      # there before a restart clears it
 
         with m.If(writer.start):
-            m.d.sync += [writer.ring.eq(op_ring), unshown.eq(0)]
+            m.d.sync += [writer.ring.eq(op_start_ring), unshown.eq(0)]
             with m.If(~sequence_running):
                 m.d.sync += [
                     writer.mode.eq(op_mode), single_sweep.eq(op_single), sequence_running.eq(op_mode.sequence),
-                    self.seg_count.eq(0), valid.bit_select(op_ring[0], 1).eq(0), newest.eq(~op_ring[0]),
+                    self.seg_count.eq(0), valid.bit_select(op_start_ring[0], 1).eq(0), newest.eq(~op_start_ring[0]),
                 ]
                 with m.If(op_new_layout):
                     m.d.sync += valid.eq(0)
-                with m.If(op_new_layout | (op_ring[0] == newest[0])):
+                with m.If(op_new_layout | (op_start_ring[0] == newest[0])):
                     m.d.sync += fresh.eq(0)         # the record that was not read yet is gone
 
         # ---- commands: one clock later at the state, and stronger than an operation in the same clock ---------------
@@ -167,7 +173,8 @@ class SlotManager(wiring.Component):
             m.d.sync += [sequence_running.eq(0), hold.eq(1)]
 
         # ---- status and table ---------------------------------------------------------------------------------------
-        m.d.comb += [self.table.rd_ring.eq(op_ring), self.done_any.eq(valid.any())]
+        m.d.comb += [self.table.rd_ring.eq(grant_ring)
+, self.done_any.eq(valid.any())]
         # status bit for the reader: one clock after the stop or hold it reports, as every command takes effect one clock later
         m.d.sync += self.stopped.eq((hold | writer.stop) & ~will_finish)
         return m
