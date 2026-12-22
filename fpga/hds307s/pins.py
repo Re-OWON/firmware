@@ -28,7 +28,7 @@ PINS = (
 # whole row incl. SRMODE into pads.json (eg4_bitgen.py --pads); no stock decode is read. Values = group rules below, one
 # reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (pnr.sh, s7pkg.sh).
 # Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the rows reproduce the electrical
-# bits of every image built so far; toolchain/data/pins.csv mode / iotype / drive = this table (pad_table_test.py).
+# bits of the images built so far except SRMODE (below); toolchain/data/pins.csv mode / iotype / drive = this table (pad_table_test.py).
 UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
 PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
 PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")   # pin-file order; SRMODE never via the pin file (pads.json)
@@ -44,18 +44,16 @@ CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE":
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
 # IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe) are active low and
 # float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 + noe turns the FPGA data-bus drivers on
-# (facade.py d_oe, pads.py id_rd / ready_rd), low ne0 + nwe is a register write (facade.py we_s, multiboot.py);
+# (facade.py d_oe), low ne0 + nwe is a register write (facade.py we_s, multiboot.py);
 # pull-up = the idle level = no access. One rule for every IN / BI pad (one group, no per-net exception).
 # HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by the running image" (PULLUP is in no db expression;
 # NONE sets MC12_USR_PD, so NONE would change bits on these pads).
 IN18 = {"IOTYPE": "LVCMOS18", "DRIVE": UNSET, "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
 BI18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "PULLUP"}
-# SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide reset mode of the
-# converter pads (ODDR outputs), the ADC data inputs (IDDR), the LCD bus and 16 control outputs. 69 nets.
-# HYPOTHESIS H-srmode-noreg: no function on a pad without an IO register (LCD / control outputs); kept = the bits of
-# every image so far.
-SRMODE_ASYNC = frozenset(CONVERTER_NETS + tuple("adc_d%d" % i for i in range(16)) + tuple("lcd_%d" % i for i in range(20))
-                         + tuple("out%d" % i for i in (19, 20, 26, 28, 29, 30, 33, 34, 36, 37, 41, 42, 43, 44, 46, 47)))
+# SRMODE ASYNC (db bit MC1_RST_ASYN_<n>; ASYNC is the only SRMODE value in the db): the IOL-wide reset mode, set on the
+# pads with an IO register: the converter pads (ODDR outputs) and the ADC data inputs (IDDR). 33 nets.
+# HYPOTHESIS H-srmode-noreg: the mode has no function on a pad without an IO register (LCD, control outputs, bus).
+SRMODE_ASYNC = frozenset(CONVERTER_NETS + tuple("adc_d%d" % i for i in range(16)))
 
 
 def pad_table():
@@ -65,7 +63,7 @@ def pad_table():
         mode = PAD_MODE[d]
         keys = CONVERTER if net in CONVERTER_NETS else {"OUT": OUT18, "IN": IN18, "BI": BI18}[mode]
         out[net] = dict(keys, MODE=mode, SRMODE="ASYNC" if net in SRMODE_ASYNC else UNSET)
-    assert SRMODE_ASYNC <= set(out) and len(SRMODE_ASYNC) == 69 and len(out) == 113
+    assert SRMODE_ASYNC <= set(out) and len(SRMODE_ASYNC) == 33 and len(out) == 113
     return out
 
 

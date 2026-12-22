@@ -148,11 +148,12 @@ class Pads(Elaboratable):
         ready = locked & self.lock.all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
+        # x.d_oe = every read cycle (ne0 and noe low), whichever part answers
         d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd, ready, Mux(self.bank_rd, self.bank_d, x.d_out)))
         for bit in range(16):
             pad = PAD_OF_BIT[bit]
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(
-                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=id_rd | ready_rd | self.bank_rd | x.d_oe)
+                p["exmc_d%d" % pad], i=d_in_bit[bit], o=d_out[bit], oe=x.d_oe)
 
         # ---- registers clocked by the write strobe (multiboot.py): reload trigger 0xBE, sleep bits 0xB9
         m.domains += ClockDomain("nwe", local=True, reset_less=True)
