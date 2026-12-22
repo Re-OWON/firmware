@@ -1202,7 +1202,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();
     gb.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto), crate::gen::GEN_MODE_BURST);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, &mut crate::gen::Applied::default()), crate::gen::GEN_MODE_BURST);
     }));
     gb.push("D 2".into()); // us: the burst words handed over (docs/42 §2), the gate idle before the first sample
     gb.push("S 2600 8".into());
@@ -1212,7 +1212,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     let m_man = m_auto;
     let mut gm = upload();
     gm.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man), 3);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man, &mut crate::gen::Applied::default()), 3);
     }));
     gm.push("D 2".into());
     gm.push("S 800 8".into());

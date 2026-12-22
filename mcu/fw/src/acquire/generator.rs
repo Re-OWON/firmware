@@ -120,7 +120,8 @@ impl Acquire {
             Some(live) => gen::Gen { shape: live.shape, ..*g },
             None => *g,
         });
-        Ok(gen::retune(&mut bus, &self.gen_cal().ok_or(0u16)?, g))
+        let cal = self.gen_cal().ok_or(0u16)?;
+        Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.modrun.applied))
     }
 
     /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of `g` and the
@@ -133,6 +134,7 @@ impl Acquire {
         scope_check(&mut bus)?;
         let cal = self.gen_cal().ok_or(0u16)?;
         let r = job.finish(&mut bus, &cal, g, on).ok_or(0u16)?;
+        self.fw.modrun.applied.settings(&r);
         self.fw.gen_live = Some(*g);
         Ok(r)
     }
