@@ -379,6 +379,7 @@ module tb;
 `endif
 `ifndef NETLIST
 `include "tb_reset.vh"
+`include "tb_phase.vh"
 `endif
   initial begin
     #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
@@ -463,7 +464,7 @@ module tb;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (rows cap_phase / cmd_cap_phase): cap_phase = absolute value,
-    // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
+    // pulses = |new - old| position; the pace of the steps: tb_phase.vh
     phase_move(16'h0005);
 `ifndef NETLIST
     chk(n_step == 5 && ps_net == 5, "psstep pulses != cap_phase = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
