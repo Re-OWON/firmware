@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# XY plane writer with the sample store: each plane is compared with a full-plane model; damages, quick synthesis.
+# XY plane writer with the sample store: take port and settings copy against the XY reader of the record model, each plane
+# against the dot formula (docs/47 section 11; bench data: ../model/readers.py). Damages, quick synthesis.
 # Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT xy PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/xy/verify.sh
 set -e
 B=xy; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
-for m in xy store; do (cd fpga && $PY -m hds307s.emit $m "$ABS/$O/full"); done
-dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }   # the store stays undamaged
-sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v $2/store.v"; }
+VEC=$(mktemp -d "$O/vectors.XXXXXX")   # one set for all runs: it does not depend on the design
+$PY fpga/verify/model/readers.py $B "$VEC" > $O/vectors.log; tail -1 $O/vectors.log
+VVP_ARGS="+dir=$ABS/$VEC"
+(cd fpga && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$O/full"; done)
+dut() { (cd "$2" && for m in $B store; do $PY -m hds307s.emit $m "$ABS/$3" || exit 1; done); }
+sim() { run_tb $V/tb_$B.v "$3" "$2/$B.v $2/store.v" "-I $VEC -I fpga/verify/model"; }
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

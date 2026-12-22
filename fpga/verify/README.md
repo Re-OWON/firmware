@@ -63,7 +63,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | build host |
 | `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
 | `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | build host |
-| `xy/` | XY plane writer | `verify.sh` | build host |
+| `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | build host |
 | `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | build host |
 | `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`recorder/port_rules.v`) between manager and writer | `verify.sh` | build host |
 | `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |

@@ -47,3 +47,6 @@ readout.py	take_ref.eq(extent.ref)	take_ref.eq(extent.start)	main	held row dual_
 
 # a store word that was asked for before a re-window gets into the new window
 reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word row late_rewindow
+
+# store: the rows of the RAM are written in the wrong order
+store.py	addr1[14:16] == r	addr1[14:16] == 3 - r	main	word row dual_even
