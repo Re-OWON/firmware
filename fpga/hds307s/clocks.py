@@ -1,16 +1,17 @@
 # Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the domain resets and the PLL0 phase stepper
 # (cap_phase / cmd_cap_phase: moves the capture clock). Parameters, output nets and buffers: clock_table.py. The core
-# gets its clocks core / dac / lcd / fe from here (chip.py). PLL and buffer instance names are the stock design's.
+# gets its clocks core / dac / lcd from here (chip.py). PLL and buffer instance names are the stock design's.
 #
 # The chip reads an open primitive input as 1, so every used primitive input is driven. PLL di / daddr stay 0;
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Mux, ResetSignal, Signal
 from amaranth.hdl import signed
+from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 
 from .clock_table import GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 from .iface import DOMAINS
 
-PS_GAP = 8                              # psclk clocks per phase step (H-s7-top-ps; the PLL simulation model takes >= 3)
+PS_GAP = 8                              # psclk clocks per phase step (the PLL simulation model takes >= 3)
 
 
 class Clocks(Elaboratable):
@@ -52,11 +53,14 @@ class Clocks(Elaboratable):
             o_clkc=Cat(n(net or "pll0_c%d_unused" % k) for k, net in enumerate(PLL_NETS["pll0"])),
             o_extlock=n("pll0_lock"), o_psdone=n("pll0_psdone"),
             **ctl0(i_fbclk=n("pll0_fb"), i_psclk=n("clk_125_pll0ref"), i_psclksel=n("pll0_psclksel", 3),
-                   i_psdown=n("pll0_psdown"), i_psstep=n("pll0_psstep"), i_refclk=n("clk_125_pll0ref"), i_reset=0))
+                   i_psdown=n("pll0_psdown"), i_psstep=n("pll0_psstep"), i_refclk=n("clk_125_pll0ref"),
+                   i_reset=~n("pll3_lock")))                 # its reference is a PLL3 output: start after PLL3 has locked
         for inst, clki, clko in GCLKS:
             m.submodules[inst] = Instance("EG_PHY_GCLK", i_clki=n(clki), o_clko=n(clko))
         m.d.comb += self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))
-        for d in DOMAINS:                                # power-up values only: the domain resets are tied to 0
+        # No domain has a reset: every register starts from its configuration value, and the firmware writes the settings
+        # after 0x49 reads 1. The one state that must follow a PLL reset is the position of the phase stepper (below).
+        for d in DOMAINS:
             m.d.comb += ResetSignal(d).eq(0)
         m.domains += ClockDomain("ps", local=True, reset_less=True)     # the PLL phase-shift clock
         m.d.comb += ClockSignal("ps").eq(n("clk_125_pll0ref"))
@@ -65,20 +69,17 @@ class Clocks(Elaboratable):
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
         # it with bare cmd_cap_phase writes; stock resets PLL0 on its apply write and steps from the power-up phase. OWN: no PLL0
         # reset (it would stop the core clock that takes the write), the stepper walks from its position to the target
-        ps_req = Signal(name="ps_req")                   # core: toggles per cmd_cap_phase write
-        ps_sync = Signal(3, name="ps_sync")              # ps: 2-FF synchroniser + previous value
         ps_target = Signal(signed(9), name="ps_target")  # absolute target, steps from the power-up phase (-255..+255)
         ps_pos = Signal(signed(9), name="ps_pos")        # net steps issued since configuration (power-up phase = 0)
         ps_away = Signal(name="ps_away")                 # registered ps_pos != ps_target (9-bit compares)
         ps_up = Signal(name="ps_up")                     # registered ps_pos < ps_target
         ps_gap = Signal(range(PS_GAP), name="ps_gap")
         m.d.comb += n("pll0_psclksel", 3).eq(1)
-        with m.If(self.cmd_cap_phase):
-            m.d.core += ps_req.eq(~ps_req)
-        m.d.ps += ps_sync.eq(Cat(ps_req, ps_sync[:2]))
         m.d.ps += [n("pll0_psstep").eq(0), ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
         sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xE0)
-        cap_load = ps_sync[1] != ps_sync[2]              # a new cmd_cap_phase replaces the target, also mid-run
+        m.submodules.ps_load = load = PulseSynchronizer(i_domain="core", o_domain="ps")
+        m.d.comb += load.i.eq(self.cmd_cap_phase)
+        cap_load = load.o                                # a new cmd_cap_phase replaces the target, also mid-run
         with m.If(cap_load):
             m.d.ps += ps_target.eq(Mux(sv[8], -sv[0:8], sv[0:8]))
         with m.If(cap_load):
@@ -89,4 +90,9 @@ class Clocks(Elaboratable):
             with m.If((ps_gap == 0) & ps_away):     # >= PS_GAP clocks after the last step
                 m.d.ps += [n("pll0_psstep").eq(1), n("pll0_psdown").eq(~ps_up),
                            ps_pos.eq(Mux(ps_up, ps_pos + 1, ps_pos - 1))]
+        # a loss of the PLL3 lock resets PLL0, which puts the capture clock back to its power-up phase: position 0
+        ref_locked = Signal(name="ps_ref_locked")
+        m.submodules.ps_lock_sync = FFSynchronizer(n("pll3_lock"), ref_locked, o_domain="ps")
+        with m.If(~ref_locked):
+            m.d.ps += [n("pll0_psstep").eq(0), ps_target.eq(0), ps_pos.eq(0), ps_gap.eq(0)]
         return m

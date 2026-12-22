@@ -1,5 +1,5 @@
 # Core top: instantiates the blocks and wires them by the docs/31 interfaces (block list and data flow: docs/30-amaranth-fpga §2).
-# Clock domains core / dac / lcd / fe are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
+# Clock domains core / dac / lcd are inputs (clocks.py drives them; DOMAINS in iface.py). The chip top with
 # clocks, pads and the multiboot latch is chip.py (docs/43). Host registers: the facade over regmap_v3
 # (docs/46). Image variants: one ImageSpec (name, caps, build) per image, built only by the CLI entry emit.py
 # (environment HDS_REDUCED / HDS_TEST_FLAG / HDS_BUILD) and passed down chip.py -> Top: product (default),

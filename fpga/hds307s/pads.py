@@ -4,6 +4,7 @@
 # Pad instance names are the stock pad sites. The chip reads an open primitive input as 1, so every one is driven.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, IOBufferInstance, Instance, Module, Mux
 from amaranth.hdl import Signal
+from amaranth.lib.cdc import FFSynchronizer
 
 from .multiboot import REG_SLEEP, MultibootTrigger, SleepBits
 from . import regmap_v3
@@ -44,7 +45,7 @@ _STROBE = {name: (a, value, key) for a, (name, value, key) in regmap_v3.STROBE_P
 REG_ID, IMAGE_ID, MBOOT_KEY = _STROBE["image_id"]    # interface v3 (docs/46 §1; the stock image reports 0x5307);
                                                       # bits 13/14 differ, so a missing pad swap shows in the read;
                                                       # key = 0xB007 at the pads (the stock-image key, bit 13/14 swap)
-REG_READY, READY_VALUE, _ = _STROBE["fpga_ready"]     # const 1, no core clock needed
+REG_READY, _, _ = _STROBE["fpga_ready"]               # bit 0 = both PLLs locked
 assert set(_STROBE) == {"image_id", "fpga_ready"} and MBOOT_KEY == regmap_v3.RELOAD_SLOTS["A"][0]
 PAD_OF_BIT = list(range(16))
 PAD_OF_BIT[13], PAD_OF_BIT[14] = 14, 13  # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/09)
@@ -55,6 +56,7 @@ class Pads(Elaboratable):
         self.pins = pins                                 # chip pin name -> Signal (in / out) or IOPort (bus data)
         self.core = core                                 # the core (top.Top) whose ports go to the pins
         self.clk = clk                                   # global clocks by net name (clocks.Clocks.clk)
+        self.lock = Signal(2)                            # in: PLL locks, asynchronous (clocks.Clocks.lock)
         self.bank_rd = Signal()                          # in: a read of the test bank is on the bus ...
         self.bank_d = Signal(16)                         # ... and its data; both 0 in an image without the bank
 
@@ -68,7 +70,7 @@ class Pads(Elaboratable):
                 net[name] = Signal(width, name=name)
             return net[name]
 
-        for name, clk in (("lcdpad", "clk_lcd_pix"), ("dacpad", "clk_dac125_ps"), ("adcpad", "clk_adc125")):
+        for name, clk in (("lcdpad", "clk_lcd_pix"), ("dacpad", "clk_dac125_ps"), ("adcpad", "clk_125_pll0ref")):
             m.domains += ClockDomain(name, local=True, reset_less=True)
             m.d.comb += ClockSignal(name).eq(n(clk))
 
@@ -100,8 +102,8 @@ class Pads(Elaboratable):
         adc_on = ~adc_awake[1]
         adc_clk0_inv = Signal(2, name="adc_clk0_inv")    # board.adc_clk0_inv synchronised into the ADC pad clock
         m.d.adcpad += adc_clk0_inv.eq(Cat(core.board.adc_clk0_inv, adc_clk0_inv[0]))
-        oddr("pad_iol4_r_x40y35_3", "adc_clk0", n("clk_adc125"), ~adc_clk0_inv[1] & adc_on, adc_clk0_inv[1] & adc_on)
-        oddr("pad_iol4_r_x40y35_1", "adc_clk1", n("clk_adc125"), adc_on, 0)
+        oddr("pad_iol4_r_x40y35_3", "adc_clk0", n("clk_125_pll0ref"), ~adc_clk0_inv[1] & adc_on, adc_clk0_inv[1] & adc_on)
+        oddr("pad_iol4_r_x40y35_1", "adc_clk1", n("clk_125_pll0ref"), adc_on, 0)
         dac_clk_on = Signal(2, name="dac_clk_on")        # gen_on bit 0 synchronised into the DAC pad clock
         m.d.dacpad += dac_clk_on.eq(Cat(core.gen_on, dac_clk_on[0]))
         oddr("pad_iol4_b_x17y0_2", "dac_clk", n("clk_dac125_ps"), dac_clk_on[1] & ~dac_awake[1], 0)
@@ -138,11 +140,16 @@ class Pads(Elaboratable):
         id_rd = Signal(name="id_rd")
         m.d.comb += [x.ncs.eq(p["exmc_ne0"]), x.nwe.eq(p["exmc_nwe"]), x.noe.eq(p["exmc_noe"]), x.addr.eq(addr),
                      x.d_in.eq(d_in), id_rd.eq((addr == REG_ID) & ~p["exmc_ne0"] & ~p["exmc_noe"])]
-        # fpga_ready 0x49 (const 1; the facade has no term for it) is answered here too, so a dead core clock does not
-        # fail the MCU's 0x49 check; the test bank (testbank.py, unit and test images) answers its own rows
+        # fpga_ready 0x49, bit 0 = both PLLs are locked: 1 only after two core clocks with both locks high (the core
+        # really runs), and 0 at once when a lock is lost, also when that stops the core clock. Answered here and not in
+        # the facade, so a chip whose PLLs never lock reads 0 while 0xBE still answers and still reloads
+        # (the test bank, testbank.py, answers its own rows)
+        locked = Signal(name="pll_locked")
+        m.submodules.lock_sync = FFSynchronizer(self.lock.all(), locked, o_domain="core")
+        ready = locked & self.lock.all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
-        d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd, READY_VALUE, Mux(self.bank_rd, self.bank_d, x.d_out)))
+        d_out = Mux(id_rd, IMAGE_ID, Mux(ready_rd, ready, Mux(self.bank_rd, self.bank_d, x.d_out)))
         for bit in range(16):
             pad = PAD_OF_BIT[bit]
             m.submodules["exmc_d%d_buf" % pad] = IOBufferInstance(

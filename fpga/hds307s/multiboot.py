@@ -7,7 +7,6 @@ from amaranth.hdl import Const, Elaboratable, Instance, Module, Signal
 
 from . import regmap_v3
 
-REG_RELOAD = next(a for a, (name, _, _) in regmap_v3.STROBE_PATH.items() if name == "image_id")
 REG_SLEEP = regmap_v3.ADDR["sleep"]                  # written here, not in the facade (regmap_v3.PAD_WRITES; caps sleep)
 SLEEP_FIELDS = {f: lsb for f, lsb, _ in regmap_v3.FIELDS[REG_SLEEP]}
 assert set(regmap_v3.PAD_WRITES) == {REG_SLEEP} and set(SLEEP_FIELDS) == {"sleep_adc", "sleep_dac"}

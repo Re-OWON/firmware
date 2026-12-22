@@ -222,7 +222,7 @@ ROWS = [
         doc=See("§3 events")),
     Row(0x49, "fpga_ready", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(1, None),
-        doc=("= 1; answered on the strobe path, no core clock needed (boot wait of bootloader and firmware)")),
+        doc=("bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit)")),
     Row(0xAD, "backlight", "W", 16,
         base=True, tag="P1", sinks=(Sink("fectl", "backlight", 7),),
         doc=("backlight PWM duty")),

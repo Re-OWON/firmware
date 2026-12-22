@@ -566,7 +566,7 @@ module tb;
         "reload: key B while key A is active");
     wr(`R_IMAGE_ID, 16'h0000);
     // every PLL output stands still: both slots can still be requested
-    force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0; force dut.u_clocks.clk_adc125 = 1'b0;
+    force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0;
     force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;
     force dut.u_clocks.clk_cap125_ps = 1'b0; force dut.u_clocks.clk_dac125_ps = 1'b0; #100;
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;

@@ -70,7 +70,7 @@ module cosim_top (
   assign probe1 = {18'd0, dac_w};     // DAC register in pin order
 `endif
   top d (
-    .clk({clk_fe, clk_lcd, clk_dac, clk_core}),   // DOMAINS order core, dac, lcd, fe = bits 0..3
+    .clk({clk_lcd, clk_dac, clk_core}),   // DOMAINS order core, dac, lcd = bits 0..2
     .adc__a(adc_a), .adc__b(adc_b),
     .exmc__ncs(mcu_ne0), .exmc__nwe(mcu_nwe), .exmc__noe(mcu_noe), .exmc__addr(mcu_a), .exmc__d_in(mcu_d),
     .exmc__d_out(d_out), .exmc__d_oe(d_oe),

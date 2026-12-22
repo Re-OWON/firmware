@@ -14,7 +14,7 @@ from . import regmap_v3
 # Block settings / status records and the commands come from the one register table (regmap_v3, interface v3, docs/46).
 
 # domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz, fe 10 MHz
-DOMAINS = ("core", "dac", "lcd", "fe")
+DOMAINS = ("core", "dac", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 
 # XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1])
