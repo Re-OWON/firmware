@@ -11,7 +11,9 @@
 # release 1 -> 0) on that apply edge, none for other writes, FIFO underrun also for a read whose valid drops before its
 # pop (the facade owns the pop decision), the 40-bit generator phase step; caps-gated rows (regmap_v3 ROW_CAPS,
 # X9-TESTFLAG): on the test-image caps (regmap_v3.image_caps test=True) the screenshot / BW-2 rows work, on a second facade
-# with the product caps the same rows read 0 and ignore writes (no register, no command, no FIFO pop).
+# with the product caps the rows of the test image alone ignore writes (tb_rows.py checks every absent row with caps = 0).
+# Every row of the table (settings routing, read and write sweep of all addresses, absent rows, power-up values, events
+# against their clear): tb_rows.py, run from here, counted in RESULT v3.
 # Timed section (tb_timed, EXMC-FACADE D3/D4): the bus on a ns time base in the chip tb's write / mode-A read shapes and
 # the stock mode-1 shapes, strobe phase swept 0..7 ns per write path / read kind ("SWEEP" lines); a FIFO model with a
 # live source (readout.py pop & valid); the F1 case and the D6 window sweep count apart ("RESULT f1").
@@ -24,22 +26,17 @@ sys.path.insert(0, sys.argv[1])
 from amaranth.hdl import Signal
 from amaranth.sim import Simulator
 
-import hds307s.facade as facade_mod
 from hds307s.facade import Facade
 from hds307s import regmap_v3 as V
 from hds307s.regmap_v3 import image_caps
+import tb_rows                      # every row of the register table (rows.tsv); models the flip-flop cell of keep_reg
 
+rows_ok = tb_rows.run()             # first: these checks also name the row when a broken table stops the sections below
 
-def sim_keep_reg(m, name, d, domain="sync"):
-    """amaranth.sim does not simulate Instances: keep_reg's eg4 DFF instances (power-up 0, no reset; sim model
-    toolchain/sim/eg4_prims.v DFF) as a plain register of the same behaviour (without it every read returns 0)"""
-    q = Signal(len(d), name=name)
-    m.d[domain] += q.eq(d)
-    return q
-
-
-assert facade_mod.keep_reg.__module__.endswith("eg4"), "facade no longer uses eg4.keep_reg: recheck the sim model"
-facade_mod.keep_reg = sim_keep_reg
+if not rows_ok:                     # the table is refused: Facade() cannot be built
+    print("RESULT f1 ok=0 bad=0 (not run)")
+    print(f"RESULT v3 ok={tb_rows.res['ok']} bad={tb_rows.res['bad']}")
+    sys.exit(0)
 
 CAPS, BUILD = image_caps(False, test=True), 0xBEEF          # test image: every debug row present
 PRODUCT_CAPS = image_caps(False, test=False)                 # product image: no debug row (gen_mod rows only)
@@ -47,7 +44,7 @@ A = V.ADDR
 EV = {n: 1 << b for n, b in V.EVENTS.items()}
 dut = Facade(caps=CAPS, build=BUILD)
 x = dut.exmc
-res = {"ok": 0, "bad": 0}
+res = dict(tb_rows.res)           # RESULT v3 counts the table checks and the sections below
 res_f1 = {"ok": 0, "bad": 0}      # F1 case (D4) + D6 window sweep: its own RESULT line (valid_q, EXMC-FACADE D6)
 
 
