@@ -6,7 +6,7 @@
 # pll0 psclksel = 1: a phase step moves output C1 = clk_cap125_ps.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Instance, Module, Mux, Signal
 from amaranth.hdl import signed
-from amaranth.lib import data, wiring
+from amaranth.lib import wiring
 from amaranth.lib.cdc import FFSynchronizer
 from amaranth.lib.wiring import In, Out
 
@@ -27,14 +27,6 @@ PS_TIMEOUT = 64                         # `ps` clocks after which the stepper st
 # a reset would drop the settings of the firmware without its knowledge: it sets lock_lost, and the firmware reloads.
 LOCK_STABLE = 2048
 assert LOCK_STABLE & (LOCK_STABLE - 1) == 0      # the count of step 1 wraps to 0 for step 2 by overflowing its register
-
-
-# settings record of the top (clocks and pad layer) block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
-class TopSettings(data.Struct):
-    cap_phase: 9
-    sleep: 2
 
 
 class Clocks(wiring.Component):

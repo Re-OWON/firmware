@@ -61,7 +61,8 @@ reload trigger.
   nothing: the firmware would not know that its settings are gone. The firmware waits for 0x49 = 1 before it writes any
   setting.
 - `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. In the chip it has the input
-  `released`; the core emitted alone (testbenches) starts from its power-up values.
+  `released` and no clock input (the parent defines the domains). The core emitted alone (`emit.py top`: the co-simulation model,
+  testbenches, block synthesis) has the clock inputs `clk` instead and starts from its power-up values.
 - The four parts of the chip (`Clocks`, `Pads`, `Top`, `UnitTestBank`) have a signature each and know nothing of each other;
   `chip.py` alone connects them. The emit fails on an input without a connection (`port_check.py`) and on a clock net that is not in
   `clock_table.py`.

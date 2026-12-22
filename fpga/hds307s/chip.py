@@ -12,7 +12,6 @@ from amaranth.lib.wiring import connect
 
 from . import regmap_v3
 from .clock_table import DOMAIN_CLOCK
-from .iface import DOMAINS
 from .clocks import Clocks
 from .pads import Pads
 from .pins import PINS
@@ -43,7 +42,6 @@ class Chip(Elaboratable):
         m.submodules.u_pads = pads = Pads(self.pins)
         self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
         self.tied = ()
-        m.d.comb += [core.clk[domain].eq(clocks.clk[DOMAIN_CLOCK[domain]]) for domain in DOMAINS]
         # The shared clock domains belong here: a domain that one part defines does not exist in the parts beside it, and
         # its clock and reset would become two more ports of the chip there (port_check.py foreign_ports refuses that)
         for domain, net in DOMAIN_CLOCK.items():

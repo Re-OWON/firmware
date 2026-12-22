@@ -7,12 +7,11 @@ from amaranth.hdl import C, Cat, Value, Shape
 from amaranth.lib import data
 
 from . import regmap_v3 as rm
-from .clocks import TopSettings
 from .compose import ComposeSettings, ComposeStatus
 from .fectl import FectlSettings, DmmAuxRow
 from .frontend import FrontendSettings
 from .gen import GenSettings, GenModeRow
-from .iface import Commands, PeakRow, FeRow
+from .iface import Commands, PeakRow, FeRow, TopSettings
 from .pads import SleepRow
 from .readout import ReadoutSettings, ReadoutStatus
 from .recorder import RecorderSettings, RecorderStatus
