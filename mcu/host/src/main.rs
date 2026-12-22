@@ -673,8 +673,8 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
     let r = reply.trim_end().strip_prefix("GENUI ").ok_or_else(|| bad("no GENUI word"))?;
     let (head, note) = r.split_once(" nt ").ok_or_else(|| bad("no nt"))?;
     let w: Vec<&str> = head.split(' ').collect();
-    let [ks, sel, ka, alt, kc, sc, km, gmod, kd, dg, kmd, md] = w[..] else { return Err(bad("word count")) };
-    if [ks, ka, kc, km, kd, kmd] != ["sel", "alt", "sc", "mod", "dg", "md"] {
+    let [ks, sel, ka, alt, kc, sc, kd, dg, kmd, md] = w[..] else { return Err(bad("word count")) };
+    if [ks, ka, kc, kd, kmd] != ["sel", "alt", "sc", "dg", "md"] {
         return Err(bad("field names"));
     }
     let num = |t: &str, what: &str| t.parse::<u8>().map_err(|_| bad(what));
@@ -694,14 +694,9 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
     for (m, t) in mdig.iter_mut().zip(ms) {
         *m = u8::from_str_radix(t, 16).map_err(|_| bad("md"))?;
     }
-    let gen_mod = match gmod {
-        "0" => false,
-        "1" => true,
-        _ => return Err(bad("mod")),
-    };
     // `Box::leak`: the GenUi holds a `&'static str` note (a host tool run, a few bytes)
     let note: &'static str = if note == "-" { "" } else { Box::leak(note.to_string().into_boxed_str()) };
-    Ok(ui::gen_screen::GenUiState { sel: num(sel, "sel")?, alt: num(alt, "alt")?, scroll: num(sc, "sc")?, gen_mod, digit, mdig, note })
+    Ok(ui::gen_screen::GenUiState { sel: num(sel, "sel")?, alt: num(alt, "alt")?, scroll: num(sc, "sc")?, digit, mdig, note })
 }
 
 /// The console `GEN MOD?` reply (console reply/device.rs gen_mod) as the `GEN MOD <mode>..` set command it reads back
@@ -1595,8 +1590,7 @@ mod tests {
             };
             assert_eq!(shown(&a), shown(&b), "{text}");
             // the page: with the read-back = the page of the modulation itself; without = the power-up Off page
-            let mut gu = ui::gen_screen::GenUi::new();
-            gu.set_state(&ui::gen_screen::GenUiState { gen_mod: true, ..gu.state() });
+            let gu = ui::gen_screen::GenUi::new();
             s0.modulation = m;
             let own = render(|f| ui::gen_screen::draw(f, &ui::gen_screen::view(&s0, &gu)));
             let read = render(|f| ui::gen_screen::draw(f, &ui::gen_screen::view(&s, &gu)));
@@ -1674,7 +1668,6 @@ mod tests {
         st.sel = 3;
         st.alt = 5;
         st.scroll = 1;
-        st.gen_mod = false;
         st.digit[0] = -7;
         st.mdig = [0xab, 0, 0x10, 0xff];
         st.note = "No gen cal";

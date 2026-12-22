@@ -343,8 +343,8 @@ pub enum ScreenCmd {
     NoteQuery,
     /// `FOCUS?`: what the arrows act on (design.md 3.1.1): `FOCUS CH1|CH2|HOR|TRIG|CURSOR|FFT`, read-only.
     FocusQuery,
-    /// `GENUI?`: the GEN page's own state (selected row, alternate fields, window, caps bit, digit cursors, output note), read-only:
-    /// `GENUI sel <n> alt <n> sc <n> mod <0|1> dg <d,..> md <hh,hh,hh,hh> nt <note|->` (reply::keys::gen_ui). a host render
+    /// `GENUI?`: the GEN page's own state (selected row, alternate fields, window, digit cursors, output note), read-only:
+    /// `GENUI sel <n> alt <n> sc <n> dg <d,..> md <hh,hh,hh,hh> nt <note|->` (reply::keys::gen_ui). a host render
     /// (uirender --gen `GENUI=`) draws the page the unit shows.
     GenUiQuery,
     /// `REF?`: the reference waveform state (shown mask + the stored slots of NREF.BIN), 8.x-REF.

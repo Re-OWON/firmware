@@ -994,32 +994,6 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     let _ = crate::tests::image(|b| g.draw(b));
 }
 
-#[test]
-fn no_caps_bit_shows_needs_image_and_refuses_the_mode() {
-    let mut g = on_mod();
-    assert!(g.ui.gen_mod());
-    g.ui.set_gen_mod(false);
-    assert!(!g.ui.gen_mod());
-    is(&g, 4, "Mod", "Needs image");
-    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
-    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
-    assert_eq!(g.modulation.mode, ModMode::Off);
-    is(&g, 4, "Mod", "Needs image");
-    assert_eq!((vw(&g).n_rows(), vw(&g).sel()), (5, 4));
-    // A mode set by another path (the old image's setting) shows no per-mode rows.
-    g.s.modulation.mode = ModMode::Sweep;
-    assert_eq!(vw(&g).n_rows(), 5);
-    g.key(Key::F4);
-    assert_eq!(g.ui.row(&g.s), Row::Freq);
-    g.key(Key::F3);
-    assert_eq!(g.ui.row(&g.s), Row::Mod);
-    // The caps bit back: the rows return.
-    g.ui.set_gen_mod(true);
-    is(&g, 4, "Mod", "Sweep");
-    assert_eq!(vw(&g).n_rows(), 6);
-}
-
-
 // ---- the file preview from the loaded table (stock look: stock_look/gen_draw_tests.rs) ----
 
 
@@ -1118,18 +1092,14 @@ fn noise_row_follows_load_and_amplitude_band() {
     g.s.set_high_z(false);
     g.s.set(Field::Ampl, 100);
     is(&g, 5, "Noise", "30.6 mVpp");
-    // the screen is runtime only: no caps bit, no row
-    g.ui.set_gen_mod(false);
-    assert_eq!(vw(&g).n_rows(), 5);
 }
 
 // ---- the DC kind (GEN-DC) ----
 
-/// DC shows Offset and Load only (no Frequency, Amplitude, Mod or Noise row, even with the modulation block on).
+/// DC shows Offset and Load only (no Frequency, Amplitude, Mod or Noise row).
 #[test]
 fn dc_shows_offset_and_load_only() {
     let mut g = Rig::new();
-    g.ui.set_gen_mod(true);
     g.ui.set_kind(&mut g.s, Kind::Dc);
     assert_eq!(vw(&g).n_rows(), 2);
     is(&g, 0, "Offset", "0.000V");

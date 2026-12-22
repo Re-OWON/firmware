@@ -74,11 +74,11 @@ pub fn focus(name: &str) -> Action {
 }
 
 /// `GENUI?`: the GEN page's own state (`ui::gen_screen::GenUiState`):
-/// `GENUI sel <row> alt <bits> sc <first row> mod <0|1> dg <digit per Field, comma-separated> md <hex byte x4> nt <note|->`
+/// `GENUI sel <row> alt <bits> sc <first row> dg <digit per Field, comma-separated> md <hex byte x4> nt <note|->`
 /// (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has spaces, it runs to the line end).
 pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> Action {
     line(|out| {
-        let _ = write!(out, "GENUI sel {} alt {} sc {} mod {} dg ", u32::from(st.sel), u32::from(st.alt), u32::from(st.scroll), u32::from(st.gen_mod));
+        let _ = write!(out, "GENUI sel {} alt {} sc {} dg ", u32::from(st.sel), u32::from(st.alt), u32::from(st.scroll));
         for (i, d) in st.digit.iter().enumerate() {
             let _ = write!(out, "{}{}", if i == 0 { "" } else { "," }, i32::from(*d));
         }
@@ -459,13 +459,13 @@ mod tests {
     #[test]
     fn gen_ui_text_and_worst_case() {
         let g = ui::gen_screen::GenUi::new();
-        assert_eq!(text(gen_ui(&g.state())), "GENUI sel 0 alt 0 sc 0 mod 1 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt -\r\n");
+        assert_eq!(text(gen_ui(&g.state())), "GENUI sel 0 alt 0 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt -\r\n");
         let mut st = g.state();
         st.sel = 3;
         st.alt = 0x05;
         st.note = "No gen cal";
-        assert_eq!(text(gen_ui(&st)), "GENUI sel 3 alt 5 sc 0 mod 1 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n");
-        let worst = ui::gen_screen::GenUiState { sel: 255, alt: 255, scroll: 255, gen_mod: true, digit: [i8::MIN; fpgamap::gen_settings::FIELDS], mdig: [255; 4], note: "Not clean image xxxx" };
+        assert_eq!(text(gen_ui(&st)), "GENUI sel 3 alt 5 sc 0 dg 3,-3,0,-1,-1,-1,1,-4,1,-9,-9,0,1,0 md 23,12,13,30 nt No gen cal\r\n");
+        let worst = ui::gen_screen::GenUiState { sel: 255, alt: 255, scroll: 255, digit: [i8::MIN; fpgamap::gen_settings::FIELDS], mdig: [255; 4], note: "Not clean image xxxx" };
         let t = text(gen_ui(&worst));
         assert!(t.len() < LINE_CAP && !t.contains('~'), "{t}");
     }

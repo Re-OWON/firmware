@@ -60,7 +60,6 @@ fn invented_output_note() {
 #[test]
 fn mod_row_shows_the_mode_when_modulation_is_on() {
     let mut off = Rig::new();
-    off.ui.set_gen_mod(true);
     let mut on = off;
     on.s.set_mod_mode(ModMode::Sweep);
     let (y0, y1) = row_rows(4);
@@ -396,7 +395,6 @@ fn slot_fit_list() {
     let gap = T2.s.width(" ");
     let base = |k: Kind, mode: ModMode, oc: u32| {
         let mut g = Rig::new();
-        g.ui.set_gen_mod(true);
         g.ui.set_kind(&mut g.s, k);
         g.s.set_max_oc_mv(oc);
         g.s.set_mod_mode(mode);
@@ -596,13 +594,6 @@ fn slot_fit_list() {
             }
         }
     }
-    // The Mod row without the image's caps bit.
-    {
-        let mut g = base(Kind::Sine, ModMode::Off, 5000);
-        g.ui.set_gen_mod(false);
-        fit_at(&mut g, 4, 0);
-        sl.put_value(1, &fit_cell(&g).1, &|| "Mod row without the caps bit".into());
-    }
     assert_eq!(sl.report("gen", t0), 0, "every GEN slot text fits its room (title + real notes in x 108..284)");
 }
 
@@ -623,7 +614,6 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                 let mut g = Rig::new();
                 g.s.set_kind(kind);
                 g.s.modulation.mode = mode;
-                g.ui.set_gen_mod(true);
                 if last {
                     press(&mut g, Key::F3, 1); // previous row from the first wraps to the last
                 }

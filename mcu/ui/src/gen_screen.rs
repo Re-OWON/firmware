@@ -69,7 +69,7 @@ pub enum Row {
     Edge,
     Type,
     Load,
-    /// Modulation mode (after Load; "Needs image" without the caps bit).
+    /// Modulation mode (after Load).
     Mod,
     /// Sweep stop frequency (F2: sweep time).
     Stop,
@@ -292,8 +292,6 @@ pub struct GenUi {
     digit: [i8; FIELDS],
     /// First visible row of the 6-row window (`window`).
     scroll: u8,
-    /// The image has the modulation caps bit (fw: the caps); without it the Mod row says "Needs image".
-    gen_mod: bool,
     /// Digit cursor per modulation field: byte = mode - 1, low nibble = the row's first field, high = its F2 partner;
     /// a nibble is the exponent minus the field's lowest digit (`MField::spec`).
     mdig: [u8; 4],
@@ -309,7 +307,6 @@ pub struct GenUiState {
     pub sel: u8,
     pub alt: u8,
     pub scroll: u8,
-    pub gen_mod: bool,
     pub digit: [i8; FIELDS],
     pub mdig: [u8; 4],
     /// Why the output went off ("" = none): drawn in the output line.
@@ -345,7 +342,6 @@ impl GenUi {
             alt: 0,
             digit,
             scroll: 0,
-            gen_mod: true,
             // Sweep Stop 1 kHz / Time 100 ms digit; AM Depth 10 % / Rate 1 Hz; FM Dev 1 kHz / Rate 1 Hz; Burst
             // Cycles 1 / Period 1 ms.
             mdig: [0x23, 0x12, 0x13, 0x30],
@@ -376,15 +372,15 @@ impl GenUi {
     }
 
     /// What the GEN page draws from this state (console `GENUI?` reply, uirender --gen `GENUI=`): the
-    /// selection, the alternate-field bits, the window, the caps bit, the digit cursors and the output note. The limit notes of
+    /// selection, the alternate-field bits, the window, the digit cursors and the output note. The limit notes of
     /// the last key (`limit_refused`, `refused`) are not in it: the fw shows them on the note line (`NOTE?`), not on this page.
     pub fn state(&self) -> GenUiState {
-        GenUiState { sel: self.sel, alt: self.alt, scroll: self.scroll, gen_mod: self.gen_mod, digit: self.digit, mdig: self.mdig, note: self.note }
+        GenUiState { sel: self.sel, alt: self.alt, scroll: self.scroll, digit: self.digit, mdig: self.mdig, note: self.note }
     }
 
     /// The state `st` (a host render of a read-back `GENUI?` reply); the limit notes of the last key are cleared.
     pub fn set_state(&mut self, st: &GenUiState) {
-        *self = GenUi { note: st.note, sel: st.sel, alt: st.alt, digit: st.digit, scroll: st.scroll, gen_mod: st.gen_mod, mdig: st.mdig, ..GenUi::new() };
+        *self = GenUi { note: st.note, sel: st.sel, alt: st.alt, digit: st.digit, scroll: st.scroll, mdig: st.mdig, ..GenUi::new() };
     }
 
     /// The row cursor stays in the menu of the settings' shape (after `GenSettings::set_kind` / a remote shape change).
@@ -394,18 +390,10 @@ impl GenUi {
         self.scroll = window(self.scroll, self.sel, n, MAX_ROWS);
     }
 
-    /// The image has the modulation caps bit (the fw sets it from the caps, like `UserSettings::trig_types`).
-    pub fn gen_mod(&self) -> bool {
-        self.gen_mod
-    }
-    pub fn set_gen_mod(&mut self, on: bool) {
-        self.gen_mod = on;
-    }
-
-    /// The screen's rows: the shape's menu + the load, then Mod and (with the caps bit) the mode's rows.
+    /// The screen's rows: the shape's menu + the load, then Mod and the mode's rows.
     fn list(&self, s: &GenSettings) -> RowList {
         let mut l = RowList { r: [Row::Freq; MAX_LIST], n: 0 };
-        let extra: &[Row] = if self.gen_mod { mod_rows(s.modulation.mode) } else { &[] };
+        let extra = mod_rows(s.modulation.mode);
         let dc = s.kind == Kind::Dc;
         for &r in rows(s.kind).iter().chain(if dc { &[][..] } else { &[Row::Mod][..] }).chain(if dc { &[][..] } else { extra }) {
             l.r[usize::from(l.n)] = r;
@@ -574,8 +562,8 @@ impl GenUi {
         let up = key == Key::Up;
         let Some(m) = MField::of(r, alt) else {
             return match (r, key) {
-                // Mod: the mode (the caps bit gates it); Spacing: Lin / Log.
-                (Row::Mod, Key::Up | Key::Down) if self.gen_mod => {
+                // Mod: the mode; Spacing: Lin / Log.
+                (Row::Mod, Key::Up | Key::Down) => {
                     let i = ModMode::ALL.iter().position(|&m| m == s.modulation.mode).unwrap_or(0);
                     let n = ModMode::ALL.len();
                     s.set_mod_mode(ModMode::ALL[if up { (i + 1) % n } else { (i + n - 1) % n }]);
@@ -677,7 +665,7 @@ impl GenUi {
         let md = &s.modulation;
         match (r, MField::of(r, self.alt & MOD_ALT != 0)) {
             (Row::Mod, _) => {
-                let _ = t.write_str(if self.gen_mod { md.mode.name() } else { "Needs image" });
+                let _ = t.write_str(md.mode.name());
             }
             (Row::Noise, _) => noise_text(&mut t, s),
             (Row::Spacing, _) => {
