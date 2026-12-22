@@ -279,10 +279,11 @@ pub(crate) struct DiagState {
 // steps, three 14 B ColumnPos + the LPF state + next index; take::Plan::display_paired fits Plan's padding; AcqState
 // 4448 -> 4504 B): bound + 56.
 // +16 B (ModRun 8 -> 24 B: the generator rows as of the last apply command, gen::Applied): bound + 16.
-// +8 B (FR2-D8S: AcqState measured by bisecting the constant = bound + 384, 4 B over the former 380; the change is the
-// new read path of the shadow (Place of the written window kept, Step::Take with its window); no single field traced): bound + 8.
+// +8 B (FR2-D8S: shadow Run::at, the window placement of the run as a Place of 8 B: zero i32 + single bool; a take may
+// place the window again from the end of the record (take::placed_part), so it cannot be recomputed from Run::setup;
+// Shadow 2816 -> 2824 B; the AcqState total grew by 4 B, other fields shrank by 4 B; measured = bound + 384): bound + 4.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 388);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 385);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
