@@ -9,7 +9,7 @@ overlay_ptr	P	15	0	-	-	compose.:0:0:0	-
 map_rev	R	16	0	-	-	facade.:0:0:0	-
 image_kind	R	16	0	-	-	facade.:0:0:0	product:1 debug:2 unit:3
 build	R	16	0	-	-	facade.:0:0:0	-
-status	R	16	0	-	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:2 readout.take_ready:0:4:1 compose.span_pending:0:6:1 facade.:0:0:0	-
+status	R	16	0	-	-	recorder.stopped:0:0:1 recorder.done_any:0:1:1 trigger.trig_wait:0:2:2 readout.take_ready:0:4:1 compose.span_pending:0:6:1	-
 events	E	16	0	-	-	recorder.record_done:0:0:1 compose.span_swap:0:2:1 facade.fifo_underrun:0:3:1 compose.stream_overrun:0:4:1	-
 fpga_ready	R	16	0	-	-	pads.:0:0:0	-
 pll_lock_lost	R	16	0	-	-	pads.:0:0:0	-

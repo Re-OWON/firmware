@@ -65,7 +65,7 @@ class FrontEnd(wiring.Component):
             "raw": Out(RawStream),
             "settings": In(FrontendSettings),
             # no status port: the register table has no frontend read row nor event (regmap_v3 STATUS_FIELDS,
-            # EVENT_SOURCES)
+            # EVENT_BLOCKS)
         })
 
     def sample_path(self, m, g):

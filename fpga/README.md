@@ -73,8 +73,8 @@ stepper, `testbank.py` the clocks it counts.
 
 - `regmap_v3.py` - the host interface ("interface v3", image ID 0x53C4, `docs/46`), the one register table: every
   register the MCU sees, owner windows, image kinds, status / event bits, the write path of each written row (block settings
-  field `NATIVE`, command `COMMANDS`, write stream `WSTREAM`) and the source of each read row (`STATUS_FIELDS`,
-  `OWN_READS`). `top.py` builds the facade with it (one register per settings row at its own address); the block
+  field `NATIVE`, command `COMMANDS`, write stream `WSTREAM`) and the source of each read row (`STATUS_FIELDS`
+  or `own_read`). `top.py` builds the facade with it (one register per settings row at its own address); the block
   settings / status records and `iface.Commands` are built from it; the MCU constants (`regs`) are generated from it at
   every build (`mcu/regs/build.rs` runs `gen_regs.py`); the docs/46 register tables (§1-§4) are generated from it
   (`DOC_*` notes, `IMAGE_KINDS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, the plain run fails

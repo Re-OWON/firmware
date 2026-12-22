@@ -30,9 +30,9 @@ def status_fields(block):
 
 
 def event_fields(block):
-    """1-bit event fields of a block's status record: its regmap_v3.EVENT_SOURCES signals (one-clock pulses, e.g.
+    """1-bit event fields of a block's status record: its events of regmap_v3.EVENT_BLOCKS (one-clock pulses, e.g.
     recorder record_done); on no read row, pack_words skips them"""
-    return tuple(sig for b, sig in rm.EVENT_SOURCES.values() if b == block)
+    return tuple(event for event, b in rm.EVENT_BLOCKS.items() if b == block)
 
 
 def read_groups(block):

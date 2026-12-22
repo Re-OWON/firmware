@@ -28,7 +28,6 @@ ROWS = [
             status("trigger", "trig_wait", lsb=2),
             status("readout", "take_ready", lsb=4),
             status("compose", "span_pending", lsb=6),
-            own_read("facade"),
         ),
         doc=See("§3 status")),
     Row(0x0F, "events", "E",

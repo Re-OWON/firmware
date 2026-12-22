@@ -134,10 +134,10 @@ async def tb(ctx):
     await ctx.tick().repeat(2)
     # events (no status level sets one)
     chk(await rd(ctx, A["events"]), 0, "events after the status rows")
-    for name, (blk, field) in V.EVENT_SOURCES.items():
+    for name, blk in V.EVENT_BLOCKS.items():
         if blk == "facade":                          # the facade's own source: own rows below
             continue
-        sig = getattr(getattr(dut, blk + "_status"), field)
+        sig = getattr(getattr(dut, blk + "_status"), name)
         await pulse(ctx, sig)
         chk(await rd(ctx, A["events"]), EV[name], f"event {name} set")
         chk(await rd(ctx, A["events"]), EV[name], f"event {name} sticky (read no side effect)")
@@ -565,8 +565,8 @@ def single_row_field(row):
     """the settings field that is exactly register `row` (a direct W row: no COMMIT group, no APPLY)"""
     assert row not in V.APPLY and not any(row in g for g in V.COMMIT)
     for b in dutt.settings_blocks:
-        for f, sl in V.native_sources(b).items():
-            if [s[0] for s in sl] == [row]:
+        for f, rows in V.NATIVE[b]:
+            if rows == (row,):
                 return getattr(getattr(dutt, b + "_settings"), f)
     raise AssertionError(f"no single-row field on 0x{row:02x}")
 

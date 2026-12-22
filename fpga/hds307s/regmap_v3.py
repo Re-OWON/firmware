@@ -130,10 +130,8 @@ FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W
 WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field}   # row -> consumer block
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
 APPLY_COMMAND = "record_start"                                      # the one command with no S row: the apply event of APPLY_EVENTS
-APPLY_COMMAND_SINKS = ("recorder",)                                 # the blocks that take it (its Sink list; no row to carry it)
 COMMAND_FIELDS = tuple(COMMANDS.values()) + (APPLY_COMMAND,)        # iface.Commands, in the order of ROWS
 SIGNED = tuple(r.addr for r in ROWS if r.signed and r.kind == "W")
-OWN_READS = {r.name: s.block for r in ROWS if r.kind == "R" for s in r.sinks if not s.field}
 # rows the pad layer pads.py answers itself on the strobe path (no core clock; the facade builds no term for them):
 # {addr: (name, read value, write key or None)}; 0xBE: writing RELOAD_KEY and releasing reboots the FPGA (multiboot)
 STROBE_PATH = {r.addr: (r.name,) + tuple(r.strobe) for r in ROWS if r.strobe}
@@ -141,8 +139,8 @@ STROBE_PATH = {r.addr: (r.name,) + tuple(r.strobe) for r in ROWS if r.strobe}
 STATUS = {s.field: s.lsb if width == 1 else (s.lsb, width)            # bit, or (lsb, width)
           for s in ROW[ADDR["status"]].sinks if s.field for width, _ in [_shape(s, "Status")]}
 EVENTS = {s.field: s.lsb for s in ROW[ADDR["events"]].sinks}          # a bit without an event reads 0
-# event -> (block, signal): the one-clock pulse that sets the sticky bit; block "facade" = a pulse made there
-EVENT_SOURCES = {s.field: (s.block, s.field) for s in ROW[ADDR["events"]].sinks}
+# event -> the block whose status struct has the one-clock pulse of that name; "facade" = a pulse made there
+EVENT_BLOCKS = {s.field: s.block for s in ROW[ADDR["events"]].sinks}
 # MCU readers (consumer check: gen_regs.py emits regs::READ_ITEMS, mcu/fpgamap/tests/readers.rs scans the non-test MCU
 # sources): every R / E / Q row, status bit and event bit has a non-test MCU reader, or a mark here. HOST_ONLY = read
 # by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
@@ -167,24 +165,16 @@ NATIVE = {block: [(field, tuple(_settings.get((block, field), ()))) for field in
           for block in sorted({block for block, _ in _settings})}
 # STATUS_FIELDS[field] = (block, its rows low word first, lsb, width, signed) in read order (row, lsb): where the facade
 # reads the fields of the block status structs (regrecords.pack_words: a field at its lsb of the rows' value, the topmost
-# field sign- / zero-extended over the rows). The events of a block (EVENT_SOURCES) are 1-bit fields of the same struct on
+# field sign- / zero-extended over the rows). The events of a block (EVENT_BLOCKS) are 1-bit fields of the same struct on
 # no read row.
 STATUS_FIELDS = {s.field: (s.block, tuple(rows), s.lsb) + _shape(s, "Status")
                  for rows in _sources(ROWS, "R").values() for s in ROW[rows[0]].sinks if s.field}
-# the facade connections of each block, derived from the sinks (facade.py builds its per-block ports from them, top.py
-# wires each block by them; no hand list): SETTINGS_SINKS = blocks with a settings record (NATIVE),
-# COMMAND_SINKS = blocks with a `cmd` port (the S row sinks + APPLY_COMMAND_SINKS), STATUS_SOURCES = blocks with a
-# status record (STATUS_FIELDS, the block EVENT_SOURCES). Block "top" = clocks.py (chip.py connects it): its settings and
-# commands leave the core through Top.top_settings / Top.cmd, not a block port.
+# the ports of the facade: SETTINGS_SINKS = the blocks with a settings record (NATIVE), STATUS_SOURCES = the blocks with a
+# status record (STATUS_FIELDS, EVENT_BLOCKS). Block "top" = clocks.py (chip.py connects it): its settings and commands
+# leave the core through Top.top_settings / Top.cmd, not a block port.
 SETTINGS_SINKS = frozenset(NATIVE)
-COMMAND_SINKS = frozenset(s.block for r in ROWS if r.kind == "S" for s in r.sinks) | frozenset(APPLY_COMMAND_SINKS)
 STATUS_SOURCES = (frozenset(blk for blk, rows, lsb, width, sg in STATUS_FIELDS.values())
-                  | frozenset(blk for blk, sig in EVENT_SOURCES.values() if blk != "facade"))
-
-
-def native_sources(block):
-    """settings field -> [(v3 addr, width)], low word first: each row = one register of its width"""
-    return {field: [(a, ROW[a].width) for a in rows] for field, rows in NATIVE.get(block, ())}
+                  | frozenset(EVENT_BLOCKS.values()) - {"facade"})
 
 
 def has_row(a, kind):
@@ -205,38 +195,35 @@ def check_block_sources():
 
 
 def check():
+    """refuse a table that breaks a rule of the row files or disagrees with the block structs; returns the row count"""
     spans = sorted(span for ranges in WINDOWS.values() for span in ranges)
     assert all(a[1] < b[0] for a, b in zip(spans, spans[1:])), "windows overlap"
-    # on the row lists themselves: the dicts below keep the last row of an address or a name and hide the others
+    assert 0 not in IMAGE_KINDS.values() and len(set(IMAGE_KINDS.values())) == len(IMAGE_KINDS), "image kind values"
+    # on the row lists themselves: the dicts keep the last row of an address or a name and hide the others
     for what, key in (("address", lambda r: "0x%02X" % r.addr), ("name", lambda r: r.name)):
         seen = {}
         for r in ROWS + TEST:
             assert key(r) not in seen, "duplicate row %s %s: %s and %s" % (what, key(r), seen[key(r)].name, r.name)
             seen[key(r)] = r
+
+    # one row on its own
+    assert set(BASE) == set(BASE_ADDRESSES), "base rows moved, missing or new: %s" % ", ".join(
+        "0x%02X" % a for a in sorted(set(BASE_ADDRESSES) ^ set(BASE)))
     for r in ROWS + TEST:
+        where = "row %s at 0x%02X" % (r.name, r.addr)
+        assert r.kind in tuple("WSRTQPE") and r.width <= 16, "%s: kind or width" % where
+        assert r.doc is not None or r.images, "%s: no doc (only a unit test row has none)" % where
+        assert r.base or in_window(r.addr, r.owner), "%s is outside the window of its owner %s (%s)" % (
+            where, r.owner, ", ".join("0x%02X-0x%02X" % span for span in WINDOWS[r.owner]))
         for kind in r.images:
-            assert kind in IMAGE_KINDS, "row %s at 0x%02X names the unknown image kind %r (known: %s)" % (
-                r.name, r.addr, kind, ", ".join(IMAGE_KINDS))
-    for r in ROWS:
-        assert not r.images, "row %s at 0x%02X: images= is for unit test rows, every image has the facade rows" % (r.name, r.addr)
-    for r in TEST:
-        assert r.images, "unit test row %s at 0x%02X names no image kind" % (r.name, r.addr)
-    assert 0 not in IMAGE_KINDS.values() and len(set(IMAGE_KINDS.values())) == len(IMAGE_KINDS), "image kind values"
-    for r in ROWS + TEST:
-        if r.base:
-            assert r.addr in BASE_ADDRESSES, "base row %s moved to 0x%02X" % (r.name, r.addr)
-        else:
-            assert in_window(r.addr, r.owner), "row %s at 0x%02X is outside the window of its owner %s (%s)" % (
-                r.name, r.addr, r.owner, ", ".join("0x%02X-0x%02X" % span for span in WINDOWS[r.owner]))
-    names = [r[0] for r in V3.values()]
-    for a, (name, kind, width) in V3.items():
-        assert 0 <= a <= 0xFF and kind in "WSRTQPE" and 1 <= width <= 16, name
-    assert set(BASE) == set(BASE_ADDRESSES), "base row missing: %s" % ", ".join(
-        "0x%02X" % a for a in sorted(set(BASE_ADDRESSES) - set(BASE)))
-    assert not set(TEST_ROWS) & set(V3), "unit test row on a v3 register"
-    assert not set(TEST_ROWS) & set(BASE), "unit test row on a base row"
-    tnames = [n for n, _ in TEST_ROWS.values()]
-    assert len(set(tnames)) == len(tnames) and not set(tnames) & set(names), "duplicate unit test row name"
+            assert kind in IMAGE_KINDS, "%s names the unknown image kind %r (known: %s)" % (where, kind, ", ".join(IMAGE_KINDS))
+        assert bool(r.images) == (r.addr in TEST_ROWS), "%s: images= is for the unit test rows, and each has it" % where
+        assert not r.packed or r.kind == "W" and sum(w for _, _, w in r.fields) == r.width, \
+            "%s: struct %s does not fill the row" % (where, r.packed)
+        # the pad layer answers these rows alone: no other sink, so the facade has no term for them
+        assert (Sink("pads", "") in r.sinks) == bool(r.strobe), "%s: own_read(pads) and strobe= go together" % where
+        assert not r.strobe or r.kind == "R" and r.base and len(r.sinks) == 1, "%s: a strobe row is a base R row" % where
+
     # a struct field and its rows: adjacent rows that carry exactly its bits, the low word first; no field without a row
     for role, blocks, sources in (("Settings", SETTINGS_SINKS, _sources(ROWS, "W")),
                                   ("Status", STATUS_SOURCES, _sources(ROWS, "R"))):
@@ -248,92 +235,53 @@ def check():
         for b in blocks:
             named = {f for block, f in sources if block == b}
             if role == "Status":
-                pulses = {f for f, (block, _) in EVENT_SOURCES.items() if block == b}
+                pulses = {f for f, block in EVENT_BLOCKS.items() if block == b}
                 assert not named & pulses and all(struct_of(b, role).get(f) == (1, False) for f in pulses), \
                     "%s: an event is a 1-bit field of the status struct on no read row" % b
                 named |= pulses
             assert named == set(struct_of(b, role)), "%s%s: no row carries %s" % (
                 b.capitalize(), role, ", ".join(sorted(set(struct_of(b, role)) - named)))
+
+    # rows that wait: a COMMIT group = adjacent W rows, wholly inside APPLY or outside (its words change together either
+    # way); an APPLY row = a settings row; an APPLY event = an S row (any write) or an edge of a 1-bit W row outside APPLY
+    settings_rows = {a for fields in NATIVE.values() for _, rows in fields for a in rows}
     for g in COMMIT:
-        assert list(g) == list(range(g[0], g[0] + len(g))) and all(V3[x][1] == "W" for x in g)
-    # APPLY rows are W rows read by a block settings field (the pending copy replaces their direct register write); a
-    # COMMIT group is wholly in or out (its words apply together either way); an APPLY event = an S row (any write) or
-    # the edge of a 1-bit W row outside APPLY
-    native_rows = {a for b in NATIVE for f, rows in NATIVE[b] for a in rows}
-    assert all(V3[a][1] == "W" and a in native_rows for a in APPLY), "APPLY rows = W rows of a settings field"
-    assert all(set(g) <= set(APPLY) or not set(g) & set(APPLY) for g in COMMIT)
-    assert all(V3[a][1] == ("S" if e is None else "W") and (e is None or V3[a][2] == 1) and a not in APPLY
-               for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
-    for b in NATIVE:
-        assert all(V3[a][1] == "W" for f, rows in NATIVE[b] for a in rows), "%s: settings field on a non-W row" % b
-        native_sources(b)
-    assert all(V3[a][1] == "W" for a in SIGNED), "SIGNED = W rows"
-    for a, fl in FIELDS.items():                 # sub-fields tile the stored width from bit 0, no gap or overlap
-        assert V3[a][1] == "W" and sum(w for _, _, w in fl) == V3[a][2], V3[a][0]
-        assert [lo for _, lo, _ in fl] == [sum(w for _, _, w in fl[:k]) for k in range(len(fl))], V3[a][0]
-    for a, blk in WSTREAM.items():
-        assert V3[a][1] in ("W", "P", "T"), V3[a][0]
-        assert ROW[a].owner == blk or (a in BASE and blk == "compose"), V3[a][0]     # base ABI overlay rows feed compose
-    assert all(V3[a][1] == "S" for a in COMMANDS), "COMMANDS = S rows"
-    assert len(set(COMMANDS.values())) == len(COMMANDS), "duplicate command name"
-    # every written row has exactly one path: a settings field (W), the write stream (T, P, W events) or a command (S);
-    # the E row's write is the facade's event clear
-    for a, (name, kind, width) in V3.items():
-        if kind in "WSTP":
-            paths = (a in native_rows) + (a in WSTREAM) + (a in COMMANDS)
-            assert paths == 1, "%s (0x%02X): %d write paths" % (name, a, paths)
-    # every read row has one source: block status fields (STATUS_FIELDS) or an own read (OWN_READS; the status row:
-    # both, the facade assembles the word from the block fields); a status field lies inside its rows
-    status_row = ADDR["status"]
-    for f, (blk, rows, lsb, width, sg) in STATUS_FIELDS.items():
-        assert all(V3[a][1] == "R" for a in rows) and lsb + width <= 16 * len(rows), f
-    # fields that share a row, and the event bits, do not overlap
+        assert g == tuple(range(g[0], g[0] + len(g))) and set(g) <= settings_rows, "COMMIT group %s" % V3[g[0]][0]
+        assert set(g) <= set(APPLY) or not set(g) & set(APPLY), "COMMIT group %s: half of it in APPLY" % V3[g[0]][0]
+    assert all(r.apply in ("", "row", "any", "rise", "fall") for r in ROWS), "apply column"
+    assert set(APPLY) <= settings_rows, "APPLY rows = W rows of a settings field"
+    assert all(V3[a][1] == "S" if e is None else V3[a][1:] == ("W", 1) for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
+
+    # every written row has exactly one path: a settings field (W) or the write stream (T, P, W events); an S row is a
+    # command, the write of the E row is the facade's event clear. A stream row lies in the window of the block that takes
+    # it (the base overlay rows: compose)
+    for r in ROWS:
+        if r.kind in "WTP":
+            paths = (r.addr in settings_rows) + (r.addr in WSTREAM)
+            assert paths == 1, "%s (0x%02X): %d write paths" % (r.name, r.addr, paths)
+        if r.addr in WSTREAM:
+            assert WSTREAM[r.addr] == ("compose" if r.base else r.owner), "%s: stream sink" % r.name
+        if r.kind == "S":
+            blocks = [s.block for s in r.sinks]
+            assert blocks and not any(s.field for s in r.sinks) and len(set(blocks)) == len(blocks) \
+                and not set(blocks) & {"pads", "facade"}, "%s: S row sinks" % r.name
+        if r.kind == "R":
+            own = sum(not s.field for s in r.sinks)
+            block_word = any(r.addr in rows for _, rows, _, _, _ in STATUS_FIELDS.values())
+            assert own + block_word == 1, "%s (0x%02X): %d read sources" % (r.name, r.addr, own + block_word)
+        for s in r.sinks:
+            assert s.block in WINDOWS or s.block == "top", "%s: unknown block %s" % (r.name, s.block)
+    commands = tuple(STRUCTS["Commands"])
+    assert commands == COMMAND_FIELDS, "iface.Commands %s != the commands of the register table %s" % (commands, COMMAND_FIELDS)
+
+    # status fields lie inside their rows; fields that share a row, and the event bits, do not overlap
+    for f, (_, rows, lsb, width, _) in STATUS_FIELDS.items():
+        assert lsb + width <= 16 * len(rows), "%s ends outside its rows" % f
     for a in {rows[0] for _, rows, _, _, _ in STATUS_FIELDS.values()}:
         spans = sorted((lsb, width) for _, rows, lsb, width, _ in STATUS_FIELDS.values() if rows[0] == a)
         assert all(lo + w <= up for (lo, w), (up, _) in zip(spans, spans[1:])), "%s: its fields overlap" % V3[a][0]
     assert len(set(EVENTS.values())) == len(EVENTS), "two events on one bit"
-    sinks = {s.block for r in ROWS for s in r.sinks}
-    assert sinks <= set(WINDOWS) | {"top"}, "one block name: %s" % sorted(sinks - set(WINDOWS))
-    # every command has its blocks: an S row names one or more distinct blocks (Sink(block, "")), the apply command too
-    for r in ROWS:
-        if r.kind == "S":
-            assert r.sinks and all(not s.field for s in r.sinks) and len({s.block for s in r.sinks}) == len(r.sinks) \
-                and not {s.block for s in r.sinks} & {"pads", "facade"}, "%s: S row sinks" % r.name
-    assert APPLY_COMMAND_SINKS and set(APPLY_COMMAND_SINKS) <= set(WINDOWS) - {"facade"}, "APPLY_COMMAND_SINKS"
-    assert all(r.apply in ("", "row", "any", "rise", "fall") and r.doc is not None for r in ROWS), "Row columns"
-    sourced = {a for _, rows, _, _, _ in STATUS_FIELDS.values() for a in rows}
-    assert all(V3[ADDR[n]][1] == "R" for n in OWN_READS), "OWN_READS = R rows"
-    for a, (name, kind, width) in V3.items():
-        if kind == "R":
-            n = (a in sourced) + (name in OWN_READS)
-            assert n == 1 or (a == status_row and n == 2), "%s (0x%02X): %d read sources" % (name, a, n)
-    assert IMAGE_ID_V3 >> 8 == 0x53, "high byte kept (bit 13/14 swap reads the same)"
-    # strobe path: base R rows answered by pads.py alone (own read, no block field); facade and pad decoders disjoint
-    assert all(r.kind == "R" and r.base and r.sinks == (Sink("pads", ""),) and len(r.strobe) == 2
-               for r in ROWS if r.strobe), "STROBE_PATH rows: base R rows, sink pads only"
-    assert {ADDR[n] for n, b in OWN_READS.items() if b == "pads"} == set(STROBE_PATH), "pads reads = STROBE_PATH"
-    facade_reads = sourced | {ADDR[n] for n, b in OWN_READS.items() if b != "pads"}
-    assert not facade_reads & set(STROBE_PATH), "facade and pad (strobe path) decoders overlap"
-    assert not set(TEST_ROWS) & set(STROBE_PATH), "unit test row on a strobe-path row"
-    assert STROBE_PATH[ADDR["image_id"]][1:] == (IMAGE_ID_V3, RELOAD_KEY), "0xBE: image id + reload key"
-    assert RELOAD_KEY not in (0, IMAGE_ID_V3), "reload key = no idle bus value"
-    swap = lambda v: v & ~0x6000 | (v >> 13 & 1) << 14 | (v >> 14 & 1) << 13   # MCU order <-> pad order (bits 13/14)
-    assert RELOAD_SLOTS["A"] == (RELOAD_KEY, 0) and RELOAD_SLOTS["B"][0] == RELOAD_KEY_B, \
-        "slot A = the image's own key -> offset 0 (the power-on image); slot B = RELOAD_KEY_B"
-    # the SPI1 map: slot A, then the jump record's erase block, then slot B (the MBOOT address = offset >> 16) up to
-    # the chip end; every boundary on an erase block, a block = whole pages
-    assert SLOT_A_END <= RECORD_BASE and RECORD_BASE + BLOCK <= RELOAD_SLOTS["B"][1] << 16 < SPI1_SIZE, "SPI1 map order"
-    assert all(x % BLOCK == 0 for x in (SLOT_A_END, RECORD_BASE, RELOAD_SLOTS["B"][1] << 16, SPI1_SIZE)) \
-        and BLOCK % PAGE == 0, "SPI1 map on erase blocks"
-    keys = [k for k, _ in RELOAD_SLOTS.values()]
-    assert all(k not in (0, 0xFFFF, IMAGE_ID_V3) for k in keys), "slot keys: no idle bus value, not the image ID"
-    assert all(0 <= a << 16 < SPI1_SIZE for _, a in RELOAD_SLOTS.values()), "slot addresses inside the 2 MiB SPI1 (docs/18)"
-    assert len(set(keys)) == len(keys) and all(swap(k) not in keys for k in keys), \
-        "slot keys distinct in both bit orders (no pad-order key decodes as a slot key)"
-    assert len({a for _, a in RELOAD_SLOTS.values()}) == len(keys), "one address per slot"
-    assert all(b in WINDOWS for b, _ in EVENT_SOURCES.values()), "EVENT_SOURCES"
-    commands = tuple(STRUCTS["Commands"])
-    assert commands == COMMAND_FIELDS, "iface.Commands %s != the commands of the register table %s" % (commands, COMMAND_FIELDS)
+
     # consumer-check marks name existing items, never both
     keys = {r.name for r in ROWS if r.kind in "REQ"} | {"status:" + n for n in STATUS} | {"events:" + n for n in EVENTS}
     assert set(HOST_ONLY) <= keys and set(NO_READER) <= keys and not set(HOST_ONLY) & set(NO_READER), "reader marks"

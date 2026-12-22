@@ -97,7 +97,7 @@ class Facade(wiring.Component):
         """settings registers and records, the record start, commands and the write stream"""
         # one register per W row a block settings field reads, its stored width, named r_<v3 name> (power-up 0,
         # HYPOTHESIS: the stock power-up values are not observable before the boot writes)
-        native = sorted({a for b in self.settings_blocks for sl in rm.native_sources(b).values() for a, w in sl})
+        native = sorted({a for b in self.settings_blocks for _, rows in rm.NATIVE[b] for a in rows})
         reg = {a: Signal(rm.ROW[a].width, name="r_%s" % rm.ROW[a].name) for a in native}
         # record start (rm.APPLY_EVENTS: any ARM write, run 0 -> 1, stop release 1 -> 0): the write itself. New settings,
         # the new run / stop value, cmd_arm and record_start reach the blocks in one clock (docs/41 "Record start")
@@ -129,13 +129,12 @@ class Facade(wiring.Component):
         # settings records (native, regmap_v3.NATIVE): each field = the registers of its rows, low word first
         for b in self.settings_blocks:
             view = getattr(self, b + "_settings")
-            for f, sl in rm.native_sources(b).items():
-                if all(a in reg for a, w in sl):     # a field on absent rows stays 0 (regmap_v3 check: wholly in or out)
-                    m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a, w in sl)))
+            for f, rows in rm.NATIVE[b]:
+                m.d.comb += getattr(view, f).eq(Cat(*(reg[a] for a in rows)))
 
-        # a write to any trigger row restarts the trigger's qualifier (docs/33 section 2); ch_enable is no trigger row
-        trigger_rows = {a for f, sl in rm.native_sources("trigger").items() if f != "ch_enable" for a, w in sl}
-        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in sorted(trigger_rows))).any())
+        # a write to any settings row of the trigger window restarts the trigger's qualifier (docs/33 section 2)
+        restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")
+        m.d.sync += self.trigger_restart.eq(Cat(*(write[a] for a in restarts)).any())
 
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():
@@ -220,13 +219,13 @@ class Facade(wiring.Component):
             # element the FIFO no longer holds = underrun, like a read of an empty FIFO
             m.d.comb += port.pop.eq(rd_end & at_fifo & valid_q)
             underrun.append((rd_end & at_fifo & ~valid_q) | (port.pop & ~port.valid))
-        # events (regmap_v3.EVENT_SOURCES): a one-clock pulse of a block's status record or of the facade sets its bit,
+        # events (regmap_v3.EVENT_BLOCKS): a one-clock pulse of a block's status record or of the facade sets its bit,
         # writing 1 clears it. The pulses are registered first (FIFO valid and the span swap compare in front of the
         # sticky bits missed timing). An event that meets its clear stays set
         internal = {"fifo_underrun": Cat(*underrun).any()}
         event_set = Signal(len(events), name="v3_event_set")
-        for name, (blk, sig) in rm.EVENT_SOURCES.items():
-            pulse = internal[sig] if blk == "facade" else getattr(getattr(self, blk + "_status"), sig)
+        for name, blk in rm.EVENT_BLOCKS.items():
+            pulse = internal[name] if blk == "facade" else getattr(getattr(self, blk + "_status"), name)
             m.d.sync += event_set[rm.EVENTS[name]].eq(pulse)
         clear = Mux(write[rm.ADDR["events"]], wdata[:len(events)], 0)
         m.d.sync += events.eq((events & ~clear) | event_set)

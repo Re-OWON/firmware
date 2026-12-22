@@ -397,8 +397,7 @@ class Bench:
         await self.clocks(3)
 
     def event_port(self, name):
-        block, field = V.EVENT_SOURCES[name]
-        return getattr(getattr(self.dut, block + "_status"), field)
+        return getattr(getattr(self.dut, V.EVENT_BLOCKS[name] + "_status"), name)
 
     async def read_sweep(self):
         for invert, valid in ((False, 1), (True, 0)):

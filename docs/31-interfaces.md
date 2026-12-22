@@ -192,7 +192,7 @@ One owner block per address window (`regmap_v3.WINDOWS`, docs/46 §2). Every wri
 read row one source, checked by `regmap_v3.check()` at every facade elaboration: a W row = one facade register at its
 own address, read by block settings fields (`NATIVE`); an S row = a one-clock command (`COMMANDS`, `iface.Commands`); a
 T / P row and the W event gen_jump = a write-stream word at the row's own address (`WSTREAM`); an R row = a block status
-field (`STATUS_FIELDS`) or the facade's / pad layer's own word (`OWN_READS`); a Q row = a FIFO port (`FifoRead`).
+field (`STATUS_FIELDS`) or the facade's / pad layer's own word (`own_read`); a Q row = a FIFO port (`FifoRead`).
 
 Stock ownership (history; the stock word addresses the block documents still quote as behaviour references):
 | Block | Registers |
