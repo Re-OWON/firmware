@@ -70,4 +70,4 @@ fpga/hds307s/eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	test caps write run
 fpga/hds307s/regmap_v3.py	EVENTS = {"record_done": 0, "take_ready": 1,	EVENTS = {"record_done": 1, "take_ready": 0,	rows	map events
 fpga/hds307s/regmap_v3.py	"unit_bank": 8, "pull_probe": 9,	"unit_bank": 9, "pull_probe": 8,	rows	map caps
 fpga/hds307s/regmap_v3.py	IMAGE_CAPS = {"product": ("span3", "sleep", "xy", 	IMAGE_CAPS = {"product": ("span3", "sleep", 	rows	map caps
-fpga/hds307s/facade.py	internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": commit_error}	_late = [commit_error]; exec("for _i in range(8):\n    _n = Signal(); m.d.sync += _n.eq(_late[-1]); _late.append(_n)"); internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": _late[-1]}	rows	event commit_error
+fpga/hds307s/facade.py	internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": commit_error}	_late = [commit_error]; exec("for _i in range(8):\\n    _n = Signal(); m.d.sync += _n.eq(_late[-1]); _late.append(_n)"); internal = {"fifo_underrun": Cat(*underrun).any(), "commit_error": _late[-1]}	rows	event commit_error
