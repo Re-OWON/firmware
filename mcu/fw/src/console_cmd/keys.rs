@@ -111,7 +111,7 @@ pub(super) fn console_keys(
                 path: ui.menu.path_code(acq.app.settings()), on_ms: ui.menu.on_ms(), upgrade: ui.menu.upgrade() as u8,
                 seg: (seg.count, seg.max, seg.held, seg.finished, seg.k, seg.ts_clocks),
                 about: about.as_ref().map(|a| (a.serial, a.firmware, a.image_id, a.v3, a.on_ms)),
-                image: image_note(&ui.image).filter(|_| overlay == 2).map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect.0, n.expect.1)),
+                image: image_note(&ui.image).filter(|_| overlay == 2).map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect.0, n.expect.1, n.kind)),
                 note: crate::pass::notes::shown_note(ui, acq).map(|n| (n.error, n.text)),
                 // The confirm prompt and the item-box note the menu draws
                 armed: ui.menu.armed(), item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),

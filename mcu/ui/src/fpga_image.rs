@@ -22,6 +22,8 @@ pub struct ImageNote {
     pub map_rev: u16,
     /// The (id, map_rev) this app was built for.
     pub expect: (u16, u16),
+    /// 0x05 image_kind read (fpgamap::image::Loaded::kind); None = not read (a foreign id or map_rev, or no image).
+    pub kind: Option<u16>,
 }
 
 /// Panel area (inside the trace area, clear of the top and bottom bars and the menu bar).
@@ -44,6 +46,10 @@ pub fn lines(n: &ImageNote) -> [Text24; 4] {
     } else {
         write!(out[1], "Read  {:04X} {}", n.id, rev_text(n.map_rev).as_str())
     };
+    // The id and the map revision are the expected ones: the kind is what is wrong, so the line shows it.
+    if let Some(kind) = n.kind.filter(|_| !n.missing && (n.id, n.map_rev) == n.expect) {
+        let _ = write!(out[1], " kind {kind:04X}");
+    }
     let _ = write!(out[2], "Needs {:04X} {}", n.expect.0, rev_text(n.expect.1).as_str());
     let _ = out[3].write_str("Scope off, console on");
     out
@@ -70,7 +76,7 @@ mod tests {
     extern crate std;
     use super::*;
 
-    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0100) };
+    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0100), kind: None };
 
     #[test]
     fn lines_name_the_state_the_read_and_the_expected_image() {
@@ -80,11 +86,18 @@ mod tests {
         assert_eq!(shown(&rev)[1], "Read  53C4 0.3");
         let dead = ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, ..MISMATCH };
         assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 1.0"]);
+        // only the image kind is wrong: both pairs are equal, the read line adds the kind
+        let kind = ImageNote { id: 0x53C4, map_rev: 0x0100, kind: Some(4), ..MISMATCH };
+        assert_eq!(shown(&kind), ["FPGA image mismatch", "Read  53C4 1.0 kind 0004", "Needs 53C4 1.0", "Scope off, console on"]);
+        assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 1.0 kind 0000");
+        // another id or revision: the kind (when read) is not shown
+        assert_eq!(shown(&ImageNote { map_rev: 0x0003, ..kind })[1], "Read  53C4 0.3");
     }
 
     #[test]
     fn panel_stays_inside_its_area_and_the_text_fits() {
-        for n in [MISMATCH, ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, map_rev: 0xFFFF, expect: (0xFFFF, 0xFFFF) }] {
+        let kind = ImageNote { id: 0x53C4, map_rev: 0x0100, kind: Some(0xFFFF), ..MISMATCH };
+        for n in [MISMATCH, kind, ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, map_rev: 0xFFFF, expect: (0xFFFF, 0xFFFF), kind: None }] {
             let f = crate::tests::image(|b| draw(b, &n));
             let mut ink = 0;
             for y in 0..crate::HEIGHT {

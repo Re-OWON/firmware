@@ -906,8 +906,14 @@ fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
             }
             "im" if w.get(i + 1) == Some(&"-") => i += 2,
             "im" => {
-                image = Some(ui::fpga_image::ImageNote { missing: n(i + 1)? == 1, ready: n(i + 2)? as u16, id: n(i + 3)? as u16, map_rev: n(i + 4)? as u16, expect: (n(i + 5)? as u16, n(i + 6)? as u16) });
-                i += 7;
+                // the image kind read ends the field: `-` = not read; a reply of an older fw ends after the expected map_rev
+                let (kind, used) = match w.get(i + 7) {
+                    None => (None, 7),
+                    Some(&"-") => (None, 8),
+                    Some(_) => (Some(n(i + 7)? as u16), 8),
+                };
+                image = Some(ui::fpga_image::ImageNote { missing: n(i + 1)? == 1, ready: n(i + 2)? as u16, id: n(i + 3)? as u16, map_rev: n(i + 4)? as u16, expect: (n(i + 5)? as u16, n(i + 6)? as u16), kind });
+                i += used;
             }
             _ => return Err(bad(key)),
         }
@@ -1544,7 +1550,7 @@ mod tests {
     #[test]
     fn genmod_reply_round_trips_and_draws() {
         use fpgamap::gen_settings::{GenMod, ModMode};
-        let reply = |m: &GenMod| match console::reply::device::gen_mod(m, true) {
+        let reply = |m: &GenMod| match console::reply::device::gen_mod(m) {
             console::Action::Reply(l) => String::from_utf8(l.as_bytes().to_vec()).unwrap(),
             _ => panic!("gen_mod is a reply"),
         };
@@ -1793,7 +1799,11 @@ mod tests {
         assert_eq!((d.path, d.on_ms, d.upgrade), ([4, 1, 2, 0, 255, 0], 65_000, ui::menu::UpgradeState::Armed));
         assert_eq!((d.seg.count, d.seg.max, d.seg.held, d.seg.finished, d.seg.k, d.seg.ts_clocks), (8, 16, true, 5, 2, 123_456));
         assert_eq!(d.about, Some(("12345".into(), "product".into(), 0x1234, Some((1, 2)), 65_000)));
-        assert_eq!(d.image.map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect)), Some((false, 1, 0x55, 3, (0x1234, 4))));
+        assert_eq!(d.image.map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect, n.kind)), Some((false, 1, 0x55, 3, (0x1234, 4), None)));
+        let k = setup3_of_reply("SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im 0 1 21444 256 21444 256 4 nt - ar - bx -").unwrap();
+        assert_eq!(k.image.map(|n| (n.id, n.map_rev, n.expect, n.kind)), Some((21444, 256, (21444, 256), Some(4))));
+        let unread = setup3_of_reply("SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im 1 0 0 0 21444 256 - nt - ar - bx -").unwrap();
+        assert_eq!(unread.image.map(|n| (n.missing, n.kind)), Some((true, None)));
         assert_eq!(d.note, Some((true, "Saved \"x\"".to_string())));
         let r = setup_of_reply(t).unwrap();
         assert_eq!(r.held, ["menu", "seg", "about", "selfcal", "note"]);

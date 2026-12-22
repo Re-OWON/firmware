@@ -20,7 +20,7 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
-    Some(ui::fpga_image::ImageNote { missing, ready: image.ready, id: image.id, map_rev: image.map_rev, expect: fpgamap::image::EXPECTED })
+    Some(ui::fpga_image::ImageNote { missing, ready: image.ready, id: image.id, map_rev: image.map_rev, expect: fpgamap::image::EXPECTED, kind: image.kind })
 }
 
 /// The panel `screen::with_screen` draws over the scope page (the About page beats the image panel), as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.

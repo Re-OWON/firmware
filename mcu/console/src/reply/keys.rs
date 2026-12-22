@@ -279,8 +279,8 @@ pub struct Setup3<'a> {
     pub seg: (u8, u8, bool, u8, u8, u64),
     /// The About panel (serial, firmware, FPGA image id, (map_rev, build) of a v3 image, turned-on ms), None = not up.
     pub about: Option<(&'a str, &'a str, u16, Option<(u16, u16)>, u64)>,
-    /// The FPGA image panel (missing, 0x49, id, map_rev, expected id, expected map_rev), None = not up.
-    pub image: Option<(bool, u16, u16, u16, u16, u16)>,
+    /// The FPGA image panel (missing, 0x49, id, map_rev, expected id, expected map_rev, image kind read), None = not up.
+    pub image: Option<(bool, u16, u16, u16, u16, u16, Option<u16>)>,
     /// The note line: (error tone, text), None = no note.
     pub note: Option<(bool, &'a str)>,
     /// The slot (0..3) of the item whose confirm prompt "Again?" is up, None = none.
@@ -292,10 +292,10 @@ pub struct Setup3<'a> {
 /// `SETUP3?` as the raw record (console reply::raw) `%SETUP3 <serial> <fw> <note> <box note>` (four text fields, the ab /
 /// nt / bx texts, empty when absent; first, so a text ending in blanks is not at the line end) `<has> <mp 6 path numbers>
 /// <on ms lo hi> <up> <sg count max held fin k> <sg ts lo hi> <ab id rev build> <ab ms lo hi> <im missing ready id rev
-/// exp_id exp_rev> <nt tone> <ar slot> <bx act>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx; an
+/// exp_id exp_rev> <nt tone> <ar slot> <bx act> <im kind>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx, 6 im kind read; an
 /// absent value's words are 0). The host (hds307s/toolchain/unit/rawrec.py) rebuilds the former text `SETUP3 mp <6 path
 /// numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k> <ts> ab <-|<serial> <fw> <id> <-|<rev> <build>> <ms>> im
-/// <-|<missing> <ready> <id> <rev> <exp id> <exp rev>> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the
+/// <-|<missing> <ready> <id> <rev> <exp id> <exp rev> <kind|->> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the
 /// texts quoted there (`"` and `\` escaped by a backslash, at most 44 / 32 written characters: ui::note::MAX_CHARS, the
 /// longest fw item-box note "Write error - not saved" has 23; an escape pair is never split; read back by `uirender
 /// --scope` `take_quoted`). A control byte of a text is sent as `?` (Rec::text), so the record stays one line.
@@ -322,9 +322,13 @@ pub fn setup3(s: &Setup3) -> Action {
         w[20] = ms as u32;
         w[21] = (ms >> 32) as u32;
     }
-    if let Some((missing, ready, id, rev, exp_id, exp_rev)) = s.image {
+    if let Some((missing, ready, id, rev, exp_id, exp_rev, kind)) = s.image {
         has |= 4;
         w[22..28].copy_from_slice(&[u32::from(missing), u32::from(ready), u32::from(id), u32::from(rev), u32::from(exp_id), u32::from(exp_rev)]);
+        if let Some(kind) = kind {
+            has |= 64;
+            w[31] = u32::from(kind);
+        }
     }
     if let Some((error, text)) = s.note {
         has |= 8;
@@ -346,7 +350,7 @@ pub fn setup3(s: &Setup3) -> Action {
         r.text(fw);
         r.text(note);
         r.text(box_note);
-        r.ws(&w[..31]);
+        r.ws(&w[..32]);
     })
 }
 
@@ -527,24 +531,24 @@ mod tests {
     #[test]
     fn setup3_records_and_worst_case() {
         let s = Setup3 { path: [4, 1, 2, 0, 255, 0], on_ms: 65_000, upgrade: 1, seg: (8, 16, true, 5, 2, 123_456), about: Some(("12345", "product", 0x1234, Some((1, 2)), 65_000)),
-                         image: Some((false, 1, 0x55, 3, 0x1234, 4)), note: Some((true, "Saved \"x\"")), armed: Some(2), item_note: Some((11, "Run\\ning")) };
-        assert_eq!(text(setup3(&s)), "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 3f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b\r\n");
-        assert_eq!(text(setup3(&n_setup())), "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
+                         image: Some((false, 1, 0x55, 3, 0x1234, 4, Some(4))), note: Some((true, "Saved \"x\"")), armed: Some(2), item_note: Some((11, "Run\\ning")) };
+        assert_eq!(text(setup3(&s)), "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 0 fde8 0 1 8 10 1 5 2 1e240 0 1234 1 2 fde8 0 0 1 55 3 1234 4 1 2 b 4\r\n");
+        assert_eq!(text(setup3(&n_setup())), "%SETUP3 0  0  0  0  0 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n");
         // the worst case: every field at its maximum, the note at ui::note::MAX_CHARS (44), the box note longer than the host's 32-character cut
         let w = Setup3 { path: [u8::MAX; 6], on_ms: u64::MAX, upgrade: u8::MAX, seg: (u8::MAX, u8::MAX, true, u8::MAX, u8::MAX, u64::MAX),
-                         about: Some(("123456789012", "0.0.0-product", u16::MAX, Some((u16::MAX, u16::MAX)), u64::MAX)), image: Some((true, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
+                         about: Some(("123456789012", "0.0.0-product", u16::MAX, Some((u16::MAX, u16::MAX)), u64::MAX)), image: Some((true, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX, Some(u16::MAX))),
                          note: Some((true, &"\"".repeat(44))), armed: Some(u8::MAX), item_note: Some((u8::MAX, &"\"".repeat(40))) };
         let l = text(setup3(&w));
         assert!(l.len() < LINE_CAP && !l.contains('~'), "{}", l.len());
-        assert_eq!(l, format!("%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 3f ff ff ff ff ff ff -1 -1 ff ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff\r\n",
+        assert_eq!(l, format!("%SETUP3 c 123456789012 d 0.0.0-product 2c {} 28 {} 7f ff ff ff ff ff ff -1 -1 ff ff ff 1 ff ff -1 -1 ffff ffff ffff -1 -1 1 ffff ffff ffff ffff ffff 1 ff ff ffff\r\n",
                               "\"".repeat(44), "\"".repeat(40)));
         // texts with spaces (also doubled), quotes and backslashes go raw; the host quotes and cuts them
         let c = Setup3 { item_note: Some((1, "ab\"\"c")), note: Some((false, "a  b \\ c")), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\r\n");
+        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  8 a  b \\ c 5 ab\"\"c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
         let c = Setup3 { item_note: Some((1, &format!("{}\"{}", "a".repeat(31), "b"))), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\r\n");
+        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  0  21 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"b 20 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
         // a control character never breaks the record line (sent as `?`, Rec::text)
         let c = Setup3 { item_note: Some((1, "a\r\nb\tc")), note: Some((false, "x\ny")), ..n_setup() };
-        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\r\n");
+        assert_eq!(text(setup3(&c)), "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n");
     }
 }

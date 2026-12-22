@@ -112,7 +112,7 @@ fn scope_screen_with_menu_cursors_counter_and_note_equals_the_legacy_composition
 fn overlays_equal_the_legacy_composition_and_about_beats_nothing() {
     let o = own();
     let a = about::About { model: "HDS307S", serial: "0", firmware: "t", image_id: 0x1234, v3: Some((1, 2)), on_ms: 5000 };
-    let n = fpga_image::ImageNote { missing: false, ready: 1, id: 7, map_rev: 3, expect: fpgamap::image::EXPECTED };
+    let n = fpga_image::ImageNote { missing: false, ready: 1, id: 7, map_rev: 3, expect: fpgamap::image::EXPECTED, kind: None };
     same_as_legacy(&view(&o, Page::Scope, Overlay::About(a)), false);
     same_as_legacy(&view(&o, Page::Scope, Overlay::Image(n)), false);
     let plain = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), false));
@@ -1284,7 +1284,7 @@ fn page_test_screen_beats_mode() {
 fn overlay_about_beats_image() {
     use crate::fpga_image::ImageNote;
     use screen::OverlayKind;
-    let note = ImageNote { missing: true, ready: 0, id: 0, map_rev: 0, expect: fpgamap::image::EXPECTED };
+    let note = ImageNote { missing: true, ready: 0, id: 0, map_rev: 0, expect: fpgamap::image::EXPECTED, kind: None };
     let about = || about::About { model: "m", serial: "s", firmware: "f", image_id: 1, v3: None, on_ms: 7 };
     let k = screen::overlay_kind(true, || panic!("image asked while About is open"));
     assert_eq!((k, k.code()), (OverlayKind::About, 1));
