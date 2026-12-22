@@ -133,6 +133,22 @@ bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
 is harmless while `single` is static for a timebase (it only changes with the timebase, which restarts the acquisition).
+#### What the firmware writes
+Every combination of engine options that `mcu/scope-core/src/serial_rows.rs` (`trigger_rows`) can write; the engine has to
+support these and no others. F = bits of one UART frame (start, 7 or 8 data bits, parity if set, stop) = 9, 10 or 11.
+T = `trig_time` in 8 ns clocks.
+
+| protocol | mode | destuff | resync | seg | slide | N | K | T |
+|---|---|---|---|---|---|---|---|---|
+| UART one byte, Modbus, 1-Wire, NEC | async | 0 | 0 | 0 | 0 | F | 1 | 63 .. 104167 (2 Mbit/s .. 1200 bit/s) |
+| DMX512 | async | 0 | 0 | 0 | 0 | 10 | 1 | 500 (250 kbit/s) |
+| LIN | async | 0 | 0 | 0 | 0 | 10 | 1 | 1085 .. 104167 (115200 .. 1200 bit/s) |
+| UART two bytes | async | 0 | 0 | F | 1 | 2 F | 1 | as UART one byte |
+| CAN 11-bit ID, + data byte | async | 1 | 1 | 0 | 0 | 19, 27 | 6 | 125 .. 12500 (1 Mbit/s .. 10 kbit/s) |
+| CAN 29-bit ID, + data byte | async | 1 | 1 | 0 | 0 | 33, 47 | 6 | as CAN 11-bit |
+| I2C address, + data byte | I2C | 0 | 0 | 0 | 0 | 8, 17 | 0 | 0 (not a bit period, not used) |
+| SPI | SPI | 0 | 0 | 0 | 0 | 8 | 8 | 125 (1 us, unit of the clock rest, not a bit period) |
+
 Engine v2 (NI10 D3): N = 1..64 logical bits, N-1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0]) (row
 0x4B ser_cfg2: [1:0] n_minus_1_hi, [2] destuff, [8:3] seg, [9] resync, [10] slide; map_rev 12); 64-bit pattern / mask = 0x40-0x43 / 0x44-0x47 (ser_pattern, ser_pattern_1..3 / ser_mask, ser_mask_1..3, low word first);
 hit when (shift ^ pattern) & mask == 0. Destuff (any mode): after 5 equal raw samples the next one is a stuff sample and
