@@ -28,6 +28,7 @@ if __name__ == "__main__":
     sys.path.insert(0, sys.argv[1])
 
 from amaranth.hdl import Cat, Module, Signal, Value
+from amaranth.lib import data
 from amaranth.sim import Simulator
 
 import sim_dff
@@ -212,12 +213,12 @@ class Bench:
         pos = 0
         for b in dut.settings_blocks:
             view = getattr(dut, b + "_settings")
-            for f, field in view.shape():
+            for f, field in data.Layout.cast(view.shape()):
                 self.fields[b, f] = (pos + field.offset, field.width)
             settings.append(Value.cast(view))
             pos += len(settings[-1])
         self.settings, self.outputs = Signal(pos), Signal(64)
-        self.commands = [f for f, _ in dut.cmd.shape()]
+        self.commands = [f for f, _ in data.Layout.cast(dut.cmd.shape())]
         ports = ([getattr(dut.cmd, f) for f in self.commands] + [getattr(dut, p).pop for p in FIFOS.values()]
                  + [dut.wstream.valid, dut.wstream.addr, dut.wstream.data])
         assert len(Cat(*ports)) <= 64
