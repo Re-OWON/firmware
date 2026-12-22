@@ -239,7 +239,9 @@ fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
 
 /// An FPGA reload ends a running arbitrary-wave file load like an abort: the generator table restarts with the new
 /// configuration, so what the load wrote is not a whole table. The load failure's way out: the selection goes back (the
-/// previous shape with its output state again) and the note "Bad file". No file load running: nothing.
+/// previous shape with its output state again) and the note "Bad file". No file load running: nothing. A built-in table render needs no
+/// handling here: the fresh configuration has the generator off (`Start::ImageLoaded` = `Command::GenOff` = `set_gen(None)`),
+/// which ends the render at the next pass before it writes another table word; the next `GEN` line renders the table anew.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold: console RELOAD only
 pub(crate) fn arb_reload_end(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32) {
