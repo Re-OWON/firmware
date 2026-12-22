@@ -481,6 +481,27 @@ mod tests {
         assert!((e[0].end() as i64 - (417 + 1041)).abs() <= 1, "{:?}", e[0]);
     }
 
+    /// UART-BAUD-HI: ARB UART 55 A7 at 230400 and 921600 baud (menu Baud indexes 8 and 12, bit 14 of the options word):
+    /// the decoder config of the menu word decodes both bytes, and the bus label names the baud.
+    #[test]
+    fn menu_high_bauds_decode_55_a7() {
+        use crate::decode_menu::{self as dm, DecodeItem, Protocol};
+        const V: &str = "1111 0 10101010 1 11 0 11100101 1 1111"; // 0x55 then 0xA7, LSB first, 8N1
+        let on = |p| dm::with_protocol(DecodeItem::OnOff.put(dm::DEFAULT, 1), p);
+        for (index, baud) in [(8u8, 230_400u32), (12, 921_600), (15, 2_000_000)] {
+            for p in [Protocol::Uart, Protocol::Modbus] {
+                let o = DecodeItem::Baud.put(on(p), index);
+                assert_eq!(dm::config(o, 16 * baud).baud, baud);
+                let e = decode(dm::config(o, 16 * baud), &line(V, 16 * baud, baud));
+                assert_eq!(summary(&e), vec![(0x55, Fault::None), (0xA7, Fault::None)], "{p:?} {baud}");
+                assert_eq!(dm::bus_rate(o), baud);
+            }
+            let mut label = String::new();
+            dm::label(&mut label, DecodeItem::Baud.put(on(Protocol::Uart), index)).unwrap();
+            assert_eq!(label, std::format!("UART {baud} 8N1"));
+        }
+    }
+
     #[test]
     fn vector_8e1() {
         let e = decode(cfg(BAUD, Bits::Eight, Parity::Even, RATE), &line(V2, RATE, BAUD));

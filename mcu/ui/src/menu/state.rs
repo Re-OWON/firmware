@@ -755,7 +755,7 @@ impl Menu {
             }
             Field::Decode(item) => {
                 // the fw reads `decode()` when it draws / decodes: a redraw is all the event says
-                u.set_decode(item.put(u.decode(), step(item.get(u.decode()), item.options())));
+                u.set_decode(item.put(u.decode(), step(item.get(u.decode()), item.options_in(u.decode()))));
                 if item == DecodeItem::OnOff {
                     // another protocol = another Input item and Setup
                     let l = self.level();

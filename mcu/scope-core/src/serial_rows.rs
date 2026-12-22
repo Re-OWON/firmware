@@ -366,8 +366,12 @@ mod tests {
             worst = worst.max(err_bits);
         };
         for (i, &baud) in BAUDS.iter().enumerate() {
-            for p in [menu::Protocol::Uart, menu::Protocol::Lin] {
+            // UART and Modbus read the whole 16 entry list, LIN the first 8 (bit 14 = high Baud bit only for the first two)
+            for p in [menu::Protocol::Uart, menu::Protocol::Modbus] {
                 check(p, DecodeItem::Baud.put(opts(p), i as u8), baud);
+            }
+            if i < 8 {
+                check(menu::Protocol::Lin, DecodeItem::Baud.put(opts(menu::Protocol::Lin), i as u8), baud);
             }
         }
         for (i, &rate) in CAN_RATES.iter().enumerate() {

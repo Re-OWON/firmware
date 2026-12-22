@@ -110,13 +110,18 @@ fn menu_path_has_the_clause_items() {
     press(&mut m, &[Key::F3]);
     let (setup, _) = m.current().unwrap();
     assert_eq!(setup.name, "UART setup");
-    // Baud list: 9600 -> 19200 -> ... wraps to 1200 after 8 presses in all
+    // Baud list: 9600 -> 19200 -> ... -> 2000000 (UART-BAUD-HI: 16 entries) wraps to 1200 after 16 presses in all
     let mut bauds = std::vec![decode_menu::baud(m.decode())];
-    for _ in 0..8 {
+    for _ in 0..16 {
         press(&mut m, &[Key::F1]);
         bauds.push(decode_menu::baud(m.decode()));
     }
-    assert_eq!(bauds, std::vec![9600, 19200, 38400, 57600, 115200, 1200, 2400, 4800, 9600]);
+    assert_eq!(
+        bauds,
+        std::vec![
+            9600, 19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000, 2000000, 1200, 2400, 4800, 9600
+        ]
+    );
     press(&mut m, &[Key::F2]);
     assert_eq!(DecodeItem::Bits.get(m.decode()), 1, "7 bits");
     press(&mut m, &[Key::F3]);
