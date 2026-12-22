@@ -109,7 +109,7 @@ async def tb(ctx):
         ctx.set(s, 1)
     await ctx.tick().repeat(8)
     # base rows
-    chk(await rd(ctx, A["map_rev"]), V.MAP_REV, "map_rev")
+    chk(await rd(ctx, A["map_rev"]), tb_rows.recorded_map_rev(), "map_rev")
     chk(await rd(ctx, A["image_kind"]), KIND, "image_kind")
     chk(await rd(ctx, A["build"]), BUILD, "build")
     # status: each source alone at its bit(s), then all; two reads = no side effect
@@ -402,7 +402,7 @@ async def tb_unit(ctx):
     x_saved, x = x, dutu.exmc
     try:
         chk(await rd(ctx, A["image_kind"]), V.IMAGE_KINDS["unit"], "unit image: image_kind")
-        chk(await rd(ctx, A["map_rev"]), V.MAP_REV, "unit image: map_rev")
+        chk(await rd(ctx, A["map_rev"]), tb_rows.recorded_map_rev(), "unit image: map_rev")
     finally:
         x = x_saved
 

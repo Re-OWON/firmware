@@ -1,8 +1,8 @@
 # Facade bench over every row of the register table (fpga/hds307s/regmap_v3.py), Amaranth simulation.
-# rows.tsv beside this file is the expected table by row name: kind, width, sign, group, apply, sinks, sub-fields,
-# power-up value. Addresses are not in it: rows may be renumbered, a row must not change what it does. The register model
-# (class Model) is built from rows.tsv and takes only the address of a name from regmap_v3, so an error in the table and
-# an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
+# rows.tsv beside this file is the expected table by row name: kind, width, sign, apply, sinks, sub-fields, address; the
+# map_rev row also holds the revision. It is a recorded copy: a renumbered row or a new revision shows as a difference
+# until the file is recorded again with --print-map. The register model (class Model) is built from rows.tsv and takes
+# the address of a name from regmap_v3, so an error in the table and an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
 #                    a refusal by one of TABLE_RULES prints "table check <rule>"
@@ -16,6 +16,11 @@
 #                             complement, then random writes: after each write every settings field of every block, all
 #                             commands, the write stream and the event word equal the model's
 #                 (an address without a row is called unmapped_0xNN)
+#   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and no strobe, not with a
+#                     strobe and NCS high); a strobe with NCS high on every address: no pop, command, stream word,
+#                     settings change or event
+#   <image> read <name> while its source changes   a status field changes while NOE is low: the word is the one taken at
+#                     the start of the read
 #   event <name>     a one-clock event at each clock offset around the write that clears its bit
 # An address without a row reads 0 and ignores writes. Every image has every row of the facade.
 # Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s package: fpga/ or a damaged
@@ -39,7 +44,7 @@ assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_
 sim_dff.install(eg4)
 
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
-COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields")
+COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields", "addr")
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
@@ -66,7 +71,9 @@ def chk(got, exp, what, detail=""):
 def row_fields(r):
     """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
     name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
-    a change of them)"""
+    a change of them); the map_rev row holds rev:<MAP_REV>, which the model reads back from the recorded table"""
+    if r.name == "map_rev":
+        return "rev:%d" % V.MAP_REV
     if r.name == "image_kind":
         return " ".join("%s:%d" % kv for kv in V.IMAGE_KINDS.items())
     return " ".join("%s:%d:%d" % f for f in r.fields) or "-"
@@ -97,7 +104,7 @@ def table_rows():
         signed = r.signed or any(field_shape(r, s)[1] for s in r.sinks if s.field)
         cells = (r.name, r.kind, r.width, int(signed), r.apply or "-",
                  " ".join(sink_text(r, s) for s in r.sinks) or "-",
-                 row_fields(r))
+                 row_fields(r), "0x%02x" % r.addr)
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
     return out
 
@@ -107,6 +114,11 @@ def expected_rows():
         lines = [ln.rstrip("\n").split("\t") for ln in f if ln.strip() and not ln.startswith("#")]
     assert tuple(lines[0]) == COLUMNS, "rows.tsv: column names"
     return {ln[0]: dict(zip(COLUMNS, ln, strict=True)) for ln in lines[1:]}
+
+
+def recorded_map_rev():
+    """the map revision of the recorded table (the fields cell of the map_rev row)"""
+    return int(expected_rows()["map_rev"]["fields"].split(":")[1])
 
 
 def map_checks(expected):
@@ -133,6 +145,7 @@ class Row:
         self.name, self.kind, self.width = cells["name"], cells["kind"], int(cells["width"])
         self.signed = cells["signed"] == "1"
         self.apply = cells["apply"].strip("-")
+        self.fields = cells["fields"]
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
         self.word = self.settings[0].word if self.settings else 0
@@ -203,7 +216,7 @@ class Model:
             if not self.fifo_valid:
                 self.set_event("fifo_underrun")
             return self.fifo_data[row.name], row.name if self.fifo_valid else None
-        own = {"map_rev": V.MAP_REV, "image_kind": self.kind, "build": BUILD}
+        own = {"map_rev": int(self.rows["map_rev"].fields.split(":")[1]), "image_kind": self.kind, "build": BUILD}
         if row.name in own:
             return own[row.name], None
         word = 0                                               # W, S, T, P rows and pad-layer rows read 0 here
@@ -370,19 +383,7 @@ class Bench:
         """a value into every status field and FIFO: random, or the complement of the last one"""
         ctx, model = self.ctx, self.model
         pick = lambda old, width: (old ^ (1 << width) - 1) if invert else self.rng.getrandbits(width)
-        for r in self.rows.values():
-            for s in r.sinks:
-                if r.kind != "R" or not s.field or s.word:
-                    continue
-                port = getattr(getattr(self.dut, s.block + "_status", None), s.field, None)
-                if port is None:
-                    chk("no port", "%s.%s" % (s.block, s.field), "map " + r.name)
-                    model.status[s.block, s.field] = 0
-                    continue
-                v = pick(model.status.get((s.block, s.field), 0), s.width)
-                model.status[s.block, s.field] = v
-                port = Value.cast(port)
-                ctx.set(port, v - (1 << s.width) if port.shape().signed and v >> s.width - 1 else v)
+        self.set_status(invert)
         model.fifo_valid = valid
         for n, p in FIFOS.items():
             model.fifo_data[n] = pick(model.fifo_data[n], 16)
@@ -397,6 +398,24 @@ class Bench:
             ctx.set(self.event_port(name), 0)
         await self.clocks(3)
 
+    def set_status(self, invert):
+        """a value into every status field: random, or the complement of the last one (no clock passes)"""
+        ctx, model = self.ctx, self.model
+        pick = lambda old, width: (old ^ (1 << width) - 1) if invert else self.rng.getrandbits(width)
+        for r in self.rows.values():
+            for s in r.sinks:
+                if r.kind != "R" or not s.field or s.word:
+                    continue
+                port = getattr(getattr(self.dut, s.block + "_status", None), s.field, None)
+                if port is None:
+                    chk("no port", "%s.%s" % (s.block, s.field), "map " + r.name)
+                    model.status[s.block, s.field] = 0
+                    continue
+                v = pick(model.status.get((s.block, s.field), 0), s.width)
+                model.status[s.block, s.field] = v
+                port = Value.cast(port)
+                ctx.set(port, v - (1 << s.width) if port.shape().signed and v >> s.width - 1 else v)
+
     def event_port(self, name):
         return getattr(getattr(self.dut, V.EVENT_BLOCKS[name] + "_status"), name)
 
@@ -406,6 +425,55 @@ class Bench:
             for addr in range(256):
                 await self.read(addr)
             await self.read(V.ADDR["events"], "%s read sweep: event word after all reads" % self.tag)
+
+    async def read_source_change(self):
+        """every row but a FIFO row, read with all status fields changing in the middle of the strobe: the word is the one
+        taken at the start of the read (a source that moves under NOE low must not reach the data lines)"""
+        x, ctx = self.dut.exmc, self.ctx
+        await self.drive_inputs(False, 1)
+        for addr in range(256):
+            row = self.model.at.get(addr)
+            if row is not None and row.kind == "Q":
+                continue
+            what = "%s read %s while its source changes" % (self.tag, self.model.name_at(addr))
+            exp, _ = self.model.read(addr)
+            seen = self.record()
+            ctx.set(x.addr, addr); ctx.set(x.ncs, 0); ctx.set(x.noe, 0)
+            await self.clocks(8, seen)
+            self.set_status(True)
+            await self.clocks(7, seen)
+            word = ctx.get(x.d_out)
+            ctx.set(x.noe, 1); ctx.set(x.ncs, 1)
+            await self.clocks(5, seen)
+            chk(word, exp, what, "word")
+            chk((seen["commands"], seen["pops"], seen["stream"], len(seen["settings"])), ([], [], [], 1), what, "side effect")
+
+    async def bus_idle(self):
+        """the data lines are driven only inside a read, and a strobe without NCS does nothing, on every address"""
+        x, ctx, what = self.dut.exmc, self.ctx, "%s bus idle" % self.tag
+        await self.drive_inputs(False, 1)                      # every FIFO has an element: a stray pop shows
+        await self.read(V.ADDR["build"])
+        chk(ctx.get(x.d_oe), 0, what, "d_oe after a read")
+        ctx.set(x.addr, V.ADDR["build"]); ctx.set(x.ncs, 0)
+        await self.clocks(6)
+        chk(ctx.get(x.d_oe), 0, what, "d_oe with NCS low and no strobe")
+        ctx.set(x.ncs, 1)
+        seen = self.record()
+        for addr in [V.ADDR[n] for n in FIFOS] + [V.ADDR["build"]]:       # NOE low, NCS high
+            ctx.set(x.addr, addr); ctx.set(x.noe, 0)
+            for _ in range(20):
+                await self.clocks(1, seen)
+                chk(ctx.get(x.d_oe), 0, what, "d_oe with NOE low and NCS high")
+            ctx.set(x.noe, 1)
+            await self.clocks(5, seen)
+        for addr in range(256):                                # NWE low, NCS high
+            ctx.set(x.addr, addr); ctx.set(x.d_in, 0xFFFF); ctx.set(x.nwe, 0)
+            await self.clocks(10, seen)
+            ctx.set(x.nwe, 1)
+            await self.clocks(5, seen)
+        chk((seen["commands"], seen["pops"], seen["stream"], len(seen["settings"])), ([], [], [], 1), what,
+            "a strobe with NCS high changed something")
+        await self.read(V.ADDR["events"], what + " event word")
 
     async def write_sweep(self):
         order = list(range(256))
@@ -538,7 +606,7 @@ def run():
         b = Bench(kind, rows)
         if kind == "product":
             field_checks(rows, b)
-        b.run(b.power_up, b.read_sweep, b.write_sweep, b.row_patterns, b.random_walk)
+        b.run(b.power_up, b.read_sweep, b.read_source_change, b.bus_idle, b.write_sweep, b.row_patterns, b.random_walk)
     b = Bench("product", rows)
     b.run(b.event_sweep)
     print("ROWS ok=%d bad=%d" % (res["ok"], res["bad"]))

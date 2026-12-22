@@ -30,8 +30,6 @@ facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v
 # [L] a sleep bit is never cleared: no wake
 facade.py	m.d.sync += value.eq(wdata)	m.d.sync += value.eq(wdata | (value if rm.ROW[a].name == "sleep" else 0))	v3	sleep: ADC off
 
-# [C] rows of the test image present in the product image
-
 # [X] write taken 5 clocks after the start of NWE
 facade.py	WR_SAMPLE = 1 	WR_SAMPLE = 4 	v3	timed direct dset6 phase 0 ns: gen_gain = written word
 
@@ -78,3 +76,12 @@ rows_base.py	status("trigger", "trig_wait", lsb=2)	status("trigger", "trig_wait"
 regmap_v3.py	"product": 1, "debug": 2	"product": 2, "debug": 1	rows	map image_kind
 facade.py	rm.IMAGE_KINDS[kind], build	rm.IMAGE_KINDS["product"], build	rows	debug read image_kind
 rows_unit_test.py	"ut_rev", "R", images=("unit",)	"ut_rev", "R", images=("units",)	rows	table check unknown image kind
+
+# The data lines, the strobe filters and the read word on the bus (variant rows: bus idle, read while its source changes)
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(1)	rows	product bus idle: d_oe after a read
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.ncs)	rows	product bus idle: d_oe with NCS low and no strobe
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	rows	product bus idle: d_oe with NOE low and NCS high
+facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	rd_start, rd_end = strobe("rd", ~x.noe)	rows	product bus idle: a strobe with NCS high changed something
+facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	we_start, _ = strobe("we", ~x.nwe)	rows	product bus idle: a strobe with NCS high changed something
+facade.py	m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]	m.d.sync += [read_at.eq(1), pick_at.eq(1)]	rows	product read status while its source changes
+regtypes.py	MAP_REV = 3 << 8 | 0	MAP_REV = 3 << 8 | 1	rows	map map_rev
