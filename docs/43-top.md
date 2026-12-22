@@ -58,8 +58,8 @@ reload trigger.
   sim model in the toolchain).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers
   (image ID, ready, lock lost, the facade, the test bank).
-- Clock crossings that hold a bus while the receiver samples it (`cdc.handover_words`: dac and lcd) must arrive within
-  2 periods of the receiving clock after the request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
+- Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: dac, `cdc.handover_words`: lcd) must
+  arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
 - Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_REDUCED=1`) is the product image plus the test bank and the pull probe (docs/44).
 

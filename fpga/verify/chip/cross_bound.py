@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Bound of the held-bus clock crossings (fpga/hds307s/cdc.py handover_words) on a routed design: every path from the core
-clock to a register of the dac or lcd clock must arrive within 2 periods of the capture clock.
+"""Bound of the held-bus clock crossings (fpga/hds307s/cdc.py handover_words, pulse_to) on a routed design: every path from
+the core clock to a register of the dac or lcd clock must arrive within 2 periods of the capture clock.
+There is no list of path names: the check takes every path of a clock pair. For CORE=DAC these are the table words, the
+generator rows to the `live_*` settings registers (gen.py) and the pulse toggles. The rows stand still since the bus write
+before the apply command (>= 10 clocks), so 2 periods are a stricter limit than their data needs. A toggle that uses the
+whole limit loads the settings 2 clocks later than the 6 clocks of gen.py: 8 clocks, before the next bus write (>= 10).
 Input = the text that prjeagle.sta.analyze prints with --cross, on the files preflash_sta.sh leaves in its output directory
 (NET names of the clocks: clock_map.tsv there):
     python3 -m prjeagle.sta.analyze --db DB hds.v dec.sdf --clock ... --cross CORE=DAC --cross CORE=LCD > cross.txt

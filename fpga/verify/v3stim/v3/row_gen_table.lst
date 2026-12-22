@@ -1,5 +1,6 @@
 # v3stim row_gen_table (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
 W 80 0000
+W a8 0001
 W 8d 0000
 W 89 0000
 W 8e 0000
@@ -2059,5 +2060,6 @@ W 85 0000
 W 86 0002
 W 81 0001
 W 80 0001
+W a8 0001
 D 2
 S 300 8

@@ -2,7 +2,7 @@
 #
 #   gen_ptr / gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
 #   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
-#   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), one MULT18
+#   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), interpolation by shift and add
 # The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap gen::point). The generator
 # plays the uploaded table only (the MCU uploads every shape, docs/46 §4 / §5): no wave types (square / pulse edge
 # segments, DC), no square dwell holds, no power-up test sawtooth; before the first full upload the output is the mid
@@ -10,7 +10,7 @@
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
-from .eg4 import block_ram, mult18, read_port, write_port
+from .eg4 import block_ram, read_port, write_port
 from .cdc import delayed
 
 ADDR_BITS = 13                           # table address = phase index: 1024 points x 8 interpolation steps
@@ -51,11 +51,11 @@ class Points(wiring.Component):
 
 class Timebase(wiring.Component):
     """One DDS (direct digital synthesis) phase accumulator: steps by phase_inc each clock; index = the top ADDR_BITS of
-    the phase. `clear` (a changed generator setting without keep phase, gen.py) restarts it at 0.
+    the phase. `clear` (an apply command with the restart bit, gen.py) restarts it at 0.
     Burst gate (gen_mode [0] burst, docs/42; caps gen_mod): idle holds the phase at 0 (table point 0, no output mux);
-    a start (period counter borrow with `manual` 0, a `trigger` toggle event with `manual` 1; ignored while running,
+    a start (period counter borrow with `manual` 0, a `trigger` (burst command) with `manual` 1; ignored while running,
     and with count 0) plays exactly `count` carry-outs of the 40-bit add (= full table cycles from phase 0), then the
-    phase is 0 again and the gate idle; `stop` (any changed setting) returns it to idle and restarts the period count.
+    phase is 0 again and the gate idle; `stop` (the apply command) returns it to idle and restarts the period count.
     Timing (DAC clock, 8 ns): the carry-out of the 40-bit add (the chain end) feeds one LUT into `zero` (D), the
     `remaining` / `last` clock enable and nothing else; `zero` is a register: in a clock with zero = 1 the index is
     forced to 0 (13-bit mux, registered select, into Source's address register) and the phase loads 0 at the edge.
@@ -82,18 +82,18 @@ class Timebase(wiring.Component):
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
 
         # period counter: free-running down-counter, reload = period - 1 on its borrow (a start every `period` clocks);
-        # a changed setting (stop, one clock later: the reload register holds the new period then) reloads it
+        # an apply (stop, one clock later: the reload register holds the new period then) reloads it
         reload = Signal(32, name="burst_reload")
         m.d.sync += reload.eq(self.period - 1)
         per = Signal(32, name="burst_period_count")
         per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
         m.d.comb += per_next.eq(per - 1)
         stop_d, tick = Signal(name="burst_stop_d"), Signal(name="burst_tick")
-        m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~stop_d),
+        m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~self.stop & ~stop_d),
                      per.eq(Mux(per_next[32] | stop_d, reload, per_next[:32]))]
 
-        # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a changed count
-        # is a stop)
+        # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a new count
+        # comes with a stop)
         count_nz, count_one = Signal(name="burst_count_nz"), Signal(name="burst_count_one")
         m.d.sync += [count_nz.eq(self.count != 0), count_one.eq(self.count == 1)]
         running, last, remaining = Signal(name="burst_running"), Signal(name="burst_last"), Signal(16, name="burst_remaining")
@@ -118,7 +118,9 @@ class Source(wiring.Component):
     """Wave sample for a table address, SOURCE_LATENCY clocks after the index.
       1024 points with clean-jump info in two BRAM9K (even / odd points: both neighbours in one clock);
       out = p[i] + round_half_up((p[i+1] - p[i]) * weight), weight = fraction / 8, point 1023's upper neighbour = point 0;
-      a clean jump (the MCU's rule, mcu/fpgamap gen::point) plays as a step at its position. One unsigned MULT18: |p[i+1] - p[i]| x weight, the sign applied after."""
+      a clean jump (the MCU's rule, mcu/fpgamap gen::point) plays as a step at its position.
+      The weight has 9 values (0..8 eighths): |p[i+1] - p[i]| x eighths is the sum of up to three shifted copies, the sign
+      is applied after."""
     index: In(ADDR_BITS)
     point: In(1)                             # Points outputs
     point_index: In(POINT_BITS)
@@ -156,7 +158,7 @@ class Source(wiring.Component):
         lower_word = Mux(odd_index, words["odd"], words["even"])
         upper_word = Mux(odd_index, words["even"], words["odd"])
 
-        # stage 3 points, stage 4 |difference|, sign and weight, stage 6 product, stage 7 product registered, stage 8 step,
+        # stage 3 points, stage 4 |difference|, sign and weight, stage 5 partial products, stages 6 and 7 their sum, stage 8 step,
         # stage 9 sums, stage 10 sample (SOURCE_LATENCY = 10 clocks from the index)
         lower_s3, upper_s3 = Signal(14, name="lower_s3"), Signal(14, name="upper_s3")
         fraction_s3, jump_s3, jump_pos_s3 = Signal(S, name="fraction_s3"), Signal(name="jump_s3"), Signal(S, name="jump_pos_s3")
@@ -165,30 +167,34 @@ class Source(wiring.Component):
         rise_s3, fall_s3 = Signal(15, name="point_rise"), Signal(14, name="point_fall")
         m.d.comb += [rise_s3.eq(upper_s3 - lower_s3),    # bit 14 = borrow: falling segment
                      fall_s3.eq(lower_s3 - upper_s3)]
-        weight = Mux(jump_s3, Mux(fraction_s3 <= jump_pos_s3, 0, 2 ** 16),
-                     fraction_s3 << (16 - S))
-        falling_s4, magnitude_s4, weight_s4 = Signal(name="falling_s4"), Signal(14, name="magnitude_s4"), Signal(17, name="weight_s4")
+        # weight in eighths: the fraction (0..7), or at a clean jump 0 up to its position and 8 (the full step) after it
+        after_jump = fraction_s3 > jump_pos_s3
+        falling_s4, magnitude_s4 = Signal(name="falling_s4"), Signal(14, name="magnitude_s4")
+        eighths_s4 = Signal(4, name="eighths_s4")
         m.d.sync += [falling_s4.eq(rise_s3[14]), magnitude_s4.eq(Mux(rise_s3[14], fall_s3, rise_s3[:14])),
-                     weight_s4.eq(weight)]
+                     eighths_s4.eq(Mux(jump_s3, Cat(C(0, 3), after_jump), fraction_s3))]
         # the lower point and the segment sign ride along each stage up to their use (lower_s8, falling_s7 / _s9)
         lower_s6 = delayed(m, lower_s3, 3, "sync", name="lower", first=4)
         falling_s6 = delayed(m, falling_s4, 2, "sync", name="falling", first=5)
 
-
-        # the multiplier: inputs at stage 4, product at stage 6
-        product = mult18(m, "mul_source", magnitude_s4, weight_s4)
-        # stage 7: the raw product into fabric registers (a DSP output feeds a register, no adder behind it in the same
-        # 8 ns cycle: the unregistered version missed the DAC clock clk_dac125 by up to 3.6 ns)
-        product_s7 = Signal(31, name="product_s7")
-        m.d.sync += product_s7.eq(product[:31])
+        # |difference| x eighths, one carry chain per clock: stage 5 the partial products x1, x2 and x4 (x8 = the x4 one
+        # doubled; eighths is 8 or at most 7, never both), stage 6 x1 + x2, stage 7 the product, 0 .. 8 x 16383
+        part1_s5, part2_s5 = Signal(14, name="part1_s5"), Signal(14, name="part2_s5")
+        part4_s5, part4_s6 = Signal(15, name="part4_s5"), Signal(15, name="part4_s6")
+        sum12_s6, product_s7 = Signal(16, name="sum12_s6"), Signal(17, name="product_s7")
+        m.d.sync += [
+            part1_s5.eq(Mux(eighths_s4[0], magnitude_s4, 0)), part2_s5.eq(Mux(eighths_s4[1], magnitude_s4, 0)),
+            part4_s5.eq(Mux(eighths_s4[3], magnitude_s4 << 1, Mux(eighths_s4[2], magnitude_s4, 0))),
+            sum12_s6.eq(part1_s5 + (part2_s5 << 1)), part4_s6.eq(part4_s5),
+            product_s7.eq(sum12_s6 + (part4_s6 << 2)),
+        ]
         lower_s7, falling_s7 = delayed(m, lower_s6, 1, "sync", "lower", 7), delayed(m, falling_s6, 1, "sync", "falling", 7)
-        # table: lower +- round_half_up(|diff| x weight / 2^16) (rising: (Q + 2^15) >> 16, falling: (Q + 2^15 - 1) >> 16)
-        # = Q >> 16 plus a round bit: rising Q[15], falling Q[15] and Q[0:15] != 0 (a 31-bit add of a near-constant
-        # maps as a 13-level LUT ripple, 9.6-10.4 ns on the DAC clock; a 14-bit increment on the carry chain instead)
-        round_up = Mux(falling_s7, product_s7[15] & (product_s7[:15] != 0), product_s7[15])
+        # table: lower +- the step rounded half up (rising: (product + 4) >> 3, falling: (product + 3) >> 3)
+        # = product >> 3 plus a round bit: rising bit 2, falling bit 2 and bits 1:0 != 0
+        round_up = product_s7[2] & (~falling_s7 | product_s7[:2].any())
         # stage 8: step size registered
         step_size_s8 = Signal(14, name="step_size_s8")
-        m.d.sync += step_size_s8.eq(product_s7[16:30] + round_up)
+        m.d.sync += step_size_s8.eq(product_s7[3:] + round_up)
         lower_s8, falling_s8 = delayed(m, lower_s7, 1, "sync", "lower", 8), delayed(m, falling_s7, 1, "sync", "falling", 8)
         # stage 9: add and subtract as two parallel carry chains, then the mux (-step as its own increment chain in
         # front of the adder = two chains in one cycle missed timing on the DAC clock)

@@ -165,7 +165,7 @@ WRITE_GAP_MIN = 10
 # 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0x60, cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
+# shot_strobe 0x60, cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
 # (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
 # the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
 # regrecords.check_records compares the fields with the register table
@@ -177,13 +177,17 @@ class Commands(data.Struct):
     cmd_release: 1
     cmd_rewindow: 1
     cmd_span_swap: 1
+    cmd_gen_apply: 1
+    cmd_gen_burst: 1
     shot_strobe: 1
     cmd_cap_phase: 1
     cmd_stats_snap: 1
     record_start: 1
 
 
-# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address
+# write stream: the write-stream rows (data words, pointers, gen_jump) at their own v3 address. `data` is the word of the
+# last bus write to any row and stands still until the next write (>= WRITE_GAP_MIN clocks): in the clock of a command it
+# is the command's word (gen.py: the restart bit of cmd_gen_apply)
 WStream = wiring.Signature({"valid": Out(1), "addr": Out(8), "data": Out(16)})
 
 
@@ -195,7 +199,7 @@ def stream_word(ws, addr):
 def struct_cat(layout, **fields):
     """the bits of a `layout` (StructLayout) value from one expression per field, by name: one Cat in the layout's bit
     order, each field exactly its width (no signal: View field assignments would emit one slice assign per field
-    instead of one concatenation). Users: gen.py settings word 2, recorder.py segment table entry"""
+    instead of one concatenation). User: recorder.py segment table entry"""
     assert fields.keys() == {n for n, _ in layout}, f"fields {sorted(fields)} != layout {[n for n, _ in layout]}"
     members = sorted(layout, key=lambda nf: nf[1].offset)
     assert all(len(Value.cast(fields[n])) == f.width for n, f in members), "a field value is not its field's width"

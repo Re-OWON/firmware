@@ -1185,9 +1185,9 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             for i in 0..crate::gen::TABLE_LEN {
                 u.sample(b, i, level(i));
             }
-            u.finish(b, &gcal, &g, true);
+            u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
-        v.push("D 2".into()); // us: settings hand-over (~70 DAC clocks, docs/42 §2) and phase clear done
+        v.push("D 2".into()); // us: the settings applied (docs/42 §2) and the phase restarted
         v
     };
     // row_gen_table: plain playback (gen_mode power-up 0), 2.4 cycles at every DAC clock
@@ -1202,23 +1202,23 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();
     gb.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, false), crate::gen::GEN_MODE_BURST);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, &mut crate::gen::Applied::default()), crate::gen::GEN_MODE_BURST);
     }));
-    gb.push("D 2".into()); // us: the burst words handed over (docs/42 §2), the gate idle before the first sample
+    gb.push("D 2".into()); // us: the burst rows applied (docs/42 §2), the gate idle before the first sample
     gb.push("S 2600 8".into());
     // row_gen_manual: the same with the manual start (gen_mode [1]): no burst in 6.4 us (> one period: no automatic
-    // start), then gen::mod_trigger toggles [3] (one burst, nothing more within 8 us), then toggles it back (one more)
+    // start), then two gen::mod_trigger burst commands (one burst each, nothing more within 8 us)
     m_auto.set_manual(true);
     let m_man = m_auto;
     let mut gm = upload();
     gm.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man, false), 3);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man, &mut crate::gen::Applied::default()), 3);
     }));
     gm.push("D 2".into());
     gm.push("S 800 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, true))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, false))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
     // NI10-F4-V3STIM (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
     // arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART frames (8N1, 115200 baud =
@@ -1273,7 +1273,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
             for i in 0..crate::gen::TABLE_LEN {
                 u.sample(b, i, if cells[i * n / crate::gen::TABLE_LEN] { hi } else { lo });
             }
-            u.finish(b, &gcal, &g, true);
+            u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
         // the looped ADC codes of the two levels (two's complement (DAC code >> 6) - 128, cosim_top.v adc_loop: the
         // offset-binary DAC code with its MSB inverted) straddle 0 by far
@@ -1282,7 +1282,7 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         let (gain, off) = (row(crate::regs::addr::GEN_GAIN).unwrap() as i64, ((row(0x8F).unwrap_or(0) as i64) << 50) >> 50);
         let adc = |w: u16| (((((w as i64 - 8192) * gain) >> 16) + 8192 + off).clamp(0, 16383) >> 6) as i32 - 128;
         assert!(adc(lo) < -40 && adc(hi) > 40, "looped ADC levels {} / {} (gain {gain}, offset {off})", adc(lo), adc(hi));
-        v.push("D 2".into()); // us: settings hand-over (docs/42 §2), as row_gen_*
+        v.push("D 2".into()); // us: the settings applied (docs/42 §2), as row_gen_*
         v.push("A loop".into());
         v
     };

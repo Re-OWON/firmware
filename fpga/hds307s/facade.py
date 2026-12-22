@@ -141,7 +141,8 @@ class Facade(wiring.Component):
         # commands (regmap_v3.COMMANDS): one clock per write of their S row
         for a, field in rm.COMMANDS.items():
             m.d.sync += getattr(self.cmd, field).eq(write[a])
-        # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address
+        # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
+        # `data` also carries the word of a command, from the command's clock until the next write (gen.py)
         m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
                      self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
 

@@ -98,7 +98,7 @@ fn load(d: &mut Ram, b: &mut Bus, slot: u8, step_ms: u32, mut each: impl FnMut(&
         match job.poll(d, b, ms) {
             ArbPass::Pending => {}
             ArbPass::Ready => {
-                assert!(job.finish(b, &cal(), &gen(), true).is_some());
+                assert!(job.finish(b, &cal(), &gen(), true, &mut gen::Applied::default()).is_some());
                 assert!(!job.active());
                 return (Ok(()), ms);
             }
@@ -119,8 +119,8 @@ fn loads_to(text: &[u8], expect: &[u16]) {
     let (r, _) = load(&mut d, &mut b, 3, 10, |_, _| {});
     assert_eq!(r, Ok(()));
     let w = b.writes();
-    assert_eq!(w[..2], [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "output off while loading");
-    assert_eq!(w[w.len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)], "the new table plays");
+    assert_eq!(w[..3], [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)], "output off while loading");
+    assert_eq!(w[w.len() - 3..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1), (addr::CMD_GEN_APPLY, 1)], "the new table plays");
     assert_eq!(w.iter().filter(|&&(x, _)| x == addr::GEN_DATA).count(), POINTS + 1, "placeholder + 1024 points");
     assert_eq!(table_of(&w), points(expect), "all 1024 stored points and jump flags");
     assert_eq!(mem_samples(text).unwrap(), expect, "the in-memory reader agrees");
@@ -205,7 +205,7 @@ fn arb_bad_counts_and_ranges() {
         put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
         let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
         assert_eq!(r, Err(BAD_FILE));
-        assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "pass 1 fails: no table word");
+        assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)], "pass 1 fails: no table word");
     }
 }
 
@@ -320,7 +320,7 @@ fn arb_job_missing_busy_gone() {
     assert_eq!(r, Err(BAD_FILE));
     assert!(b.writes().iter().any(|&(x, _)| x == addr::GEN_DATA), "pass 2 had begun");
     let before = gen();
-    gen::apply(&mut b, &cal, &before);
+    gen::apply(&mut b, &cal, &before, &mut gen::Applied::default());
     let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(before.shape, before.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the previous shape's table again");
     // the file changed between the passes (other length): Bad file
@@ -461,7 +461,7 @@ fn arb_abort_then_a_whole_table_plays() {
     let mut job = partial(&mut d, &mut b);
     let mut link = Link::new();
     let want = gen();
-    gen::apply(&mut b, &cal, &want);
+    gen::apply(&mut b, &cal, &want, &mut gen::Applied::default());
     link.rendered();
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: true, slot: None, ..Take::default() });
@@ -472,7 +472,7 @@ fn arb_abort_then_a_whole_table_plays() {
     assert_eq!(b.writes().len(), n, "no write after the abort");
     let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(want.shape, want.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the requested built-in table plays whole");
-    assert_eq!(b.writes()[b.writes().len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)]);
+    assert_eq!(b.writes()[b.writes().len() - 3..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1), (addr::CMD_GEN_APPLY, 1)]);
     // (b) another file slot: abort, start the new load, it ends with its own whole table
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));
@@ -493,7 +493,7 @@ fn arb_abort_then_a_whole_table_plays() {
             ArbPass::Failed(n) => panic!("{n}"),
         }
     }
-    assert!(job.finish(&mut b, &cal, &gen(), true).is_some());
+    assert!(job.finish(&mut b, &cal, &gen(), true, &mut gen::Applied::default()).is_some());
     assert_eq!(table_of(&b.writes()), points(&mem_samples(STAIR).unwrap()), "the second file's table, whole");
     // (c) the file is missing at the request: the start refuses, nothing is written, the previous shape was never touched
     let (mut d, mut b) = (ram(), Bus::default());
@@ -557,7 +557,7 @@ fn load_leaves_the_preview_table() {
 fn arb_render_over_passes_equals_apply() {
     let (cal, g) = (cal(), Gen { shape: gen::Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, ..gen() });
     let mut want = Bus::default();
-    let regs = gen::apply(&mut want, &cal, &g);
+    let regs = gen::apply(&mut want, &cal, &g, &mut gen::Applied::default());
     let mut b = Bus::default();
     let mut job = ArbLoad::new();
     assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending, "idle: nothing");
@@ -583,7 +583,7 @@ fn arb_render_over_passes_equals_apply() {
     }
     assert_eq!(passes, POINTS / gen::RENDER_POINTS);
     assert!(worst <= 2 * gen::RENDER_POINTS, "a pass wrote {worst} words");
-    assert_eq!(job.finish(&mut b, &cal, &g, true), Some(regs));
+    assert_eq!(job.finish(&mut b, &cal, &g, true, &mut gen::Applied::default()), Some(regs));
     assert!(!job.active());
     assert_eq!(table_of(&b.writes()), table_of(&want.writes()));
     let w = b.writes();

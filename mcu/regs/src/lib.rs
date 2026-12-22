@@ -293,7 +293,7 @@ pub trait Bus {
     fn strobe(&mut self, row: Strobe) {
         self.write_raw(row.0, 0)
     }
-    /// Fire a strobe with data `word` (ignored by the FPGA; the sites that always wrote 1 keep their bus traffic).
+    /// Fire a strobe with data `word` (the FPGA reads bit 0 of CMD_GEN_APPLY = restart the phase; every other strobe ignores the word).
     fn strobe_word(&mut self, row: Strobe, word: u16) {
         self.write_raw(row.0, word)
     }

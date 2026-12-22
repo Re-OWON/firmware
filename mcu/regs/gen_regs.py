@@ -168,6 +168,7 @@ def field_packers():
     arg = lambda f: "r#" + f if f in RUST_KEYWORDS else f   # S4-4 trig_type field "type"
     M = []
     for t, names in layouts.items():
+        t = [f for f in t if f[0] != "reserved"]          # reserved bits: no Field, 0 in the packed word
         mod = names[0]
         while not all(n.startswith(mod) for n in names):   # longest common prefix, then without the row number
             mod = mod[:-1]
