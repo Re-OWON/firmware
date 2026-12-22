@@ -477,7 +477,7 @@ static DECODE_SETUP_CAN: MenuDef = MenuDef {
 
 static DECODE_SETUP_LIN: MenuDef = MenuDef {
     name: "LIN setup",
-    pages: &[[Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &BAUD_NAMES }, Item::Empty, Item::Empty, Item::Empty]],
+    pages: &[[Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: BAUD_NAMES_LIN }, Item::Empty, Item::Empty, Item::Empty]],
 };
 
 /// DMX512 has nothing to set up (250 kbit/s, 8N2 fixed).
@@ -501,7 +501,13 @@ static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
 ]];
 static DECODE_SETUP_MODBUS: MenuDef = MenuDef { name: "Modbus setup", pages: &S7_DEC_MODBUS_SETUP_PAGES };
 
-const BAUD_NAMES: [&str; 8] = ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200"];
+/// LIN: the first 8 of the list (bit 14 is the SPI order there).
+const BAUD_NAMES_LIN: &[&str] = BAUD_NAMES.split_at(8).0;
+/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`).
+const BAUD_NAMES: [&str; 16] = [
+    "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "250000", "460800", "500000", "921600", "1000000", "1500000",
+    "2000000",
+];
 
 pub static MEASURE_AUTO: MenuDef = MenuDef {
     name: "Auto measure",

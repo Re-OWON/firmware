@@ -2307,6 +2307,48 @@ fn decode_off_format_change_is_kept_after_on() {
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
 }
 
+/// UART-BAUD-HI: the Baud item of the UART / Modbus Setup steps through 16 bauds up to 2000000 and wraps to 1200; the LIN
+/// Setup stays at 8 (115200, then 1200).
+#[test]
+fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
+    use fpgamap::decode_menu::{baud, with_protocol, DecodeItem, Protocol};
+    let mut m = Menu::new();
+    press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F3]);
+    assert_eq!((protocol_of(&m), baud(m.user.decode())), (Protocol::Uart, 9600));
+    let mut seen = std::vec::Vec::new();
+    for _ in 0..16 {
+        press(&mut m, &[Key::F1]);
+        seen.push(baud(m.user.decode()));
+    }
+    assert_eq!(
+        seen,
+        [19200, 38400, 57600, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000, 2000000, 1200, 2400, 4800, 9600]
+    );
+    assert_eq!(protocol_of(&m), Protocol::Uart, "the baud steps never change the protocol");
+    // Modbus (the UART field plus the view bit) has the same list
+    let mut m = Menu::new();
+    m.user.set_decode(with_protocol(DecodeItem::OnOff.put(m.user.decode(), 1), Protocol::Modbus));
+    press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
+    assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
+    press(&mut m, &[Key::F3]);
+    for _ in 0..10 {
+        press(&mut m, &[Key::F1]);
+    }
+    assert_eq!((protocol_of(&m), baud(m.user.decode())), (Protocol::Modbus, 1_000_000));
+    // LIN: 8 bauds
+    let mut m = Menu::new();
+    m.user.set_decode(with_protocol(DecodeItem::OnOff.put(m.user.decode(), 1), Protocol::Lin));
+    press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
+    assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
+    press(&mut m, &[Key::F3]);
+    let mut seen = std::vec::Vec::new();
+    for _ in 0..5 {
+        press(&mut m, &[Key::F1]);
+        seen.push(baud(m.user.decode()));
+    }
+    assert_eq!(seen, [19200, 38400, 57600, 115200, 1200]);
+}
+
 fn protocol_of(m: &Menu) -> fpgamap::decode_menu::Protocol {
     fpgamap::decode_menu::protocol(m.user.decode())
 }

@@ -6,6 +6,8 @@
 //!
 //! Bits: 0 on, 1 Input (one lane protocols), 2..4 Baud (UART / LIN baud, CAN rate), 5 Bits, 6..7 Parity,
 //! 8..9 Format, 10..12 protocol, 13 SPI edge, 14 SPI order, 15 lane swap (I2C / SPI: SCL / CLK = CH2).
+//! UART and Modbus (the protocols with no SPI order) read bit 14 as the high bit of a 4-bit Baud index (`BAUDS`, 16
+//! entries); every other protocol keeps the 3-bit field (LIN `BAUDS[0..8]`, CAN `CAN_RATES`).
 //! `DecodeItem::OnOff` is the menu's Decode item: Off, UART, I2C, SPI, CAN, LIN = the on bit + the protocol field;
 //! `DecodeItem::Input` reads bit 15 instead of bit 1 for a two-lane protocol.
 use crate::decode_list::{Entry, Fault, Kind};
@@ -16,8 +18,21 @@ use core::fmt::Write;
 /// protocol (10..12), SPI edge / order (13, 14) and the lane swap (15).
 pub type DecodeOptions = u16;
 
-/// The Baud list (design.md 3.13 "Baud (list)"); the default is index 3 = 9600.
-pub const BAUDS: [u32; 8] = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+/// The Baud list in units of 50 baud (design.md 3.13 "Baud (list)"; a u16 table is half the flash of `BAUDS`); the
+/// default is index 3 = 9600. Indexes 0..7 are the 3-bit list of LIN (and of every options word of before), 8..15 are
+/// UART / Modbus only (the high bit of the index is bit 14).
+const BAUD_UNITS: [u16; 16] = [24, 48, 96, 192, 384, 768, 1152, 2304, 4608, 5000, 9216, 10_000, 18_432, 20_000, 30_000, 40_000];
+const BAUD_UNIT: u32 = 50;
+/// The Baud list in baud (host tests; the fw reads `BAUD_UNITS` through `baud`).
+pub const BAUDS: [u32; 16] = {
+    let mut b = [0; 16];
+    let mut i = 0;
+    while i < 16 {
+        b[i] = BAUD_UNITS[i] as u32 * BAUD_UNIT;
+        i += 1;
+    }
+    b
+};
 /// Default packed options: Off, CH1, 9600, 8 bits, no parity, Hex.
 pub const DEFAULT: DecodeOptions = 3 << 2;
 
@@ -99,9 +114,18 @@ impl DecodeItem {
         }
     }
 
+    /// Number of options of the item in `o`: `options`, but the Baud list of UART / Modbus has 16.
+    pub const fn options_in(self, o: DecodeOptions) -> u8 {
+        match self {
+            DecodeItem::Baud if hi_baud(o) => 16,
+            _ => self.options(),
+        }
+    }
+
     /// Option index of this item in packed `o`.
     pub const fn get(self, o: DecodeOptions) -> u8 {
         match self {
+            DecodeItem::Baud => baud_index(o) as u8,
             DecodeItem::OnOff => {
                 if o & 1 == 0 {
                     0
@@ -117,8 +141,11 @@ impl DecodeItem {
 
     /// `o` with this item's option set to `v` (clamped to the last option).
     pub const fn put(self, o: DecodeOptions, v: u8) -> DecodeOptions {
-        let v = if v < self.options() { v } else { self.options() - 1 };
+        let v = if v < self.options_in(o) { v } else { self.options_in(o) - 1 };
         match self {
+            DecodeItem::Baud if hi_baud(o) => {
+                (o & !(7 << 2 | 1 << SPI_ORDER_BIT)) | ((v as u16 & 7) << 2) | ((v as u16 >> 3) << SPI_ORDER_BIT)
+            }
             DecodeItem::OnOff => {
                 if v == 0 {
                     o & !1
@@ -205,12 +232,27 @@ pub const fn protocol(o: DecodeOptions) -> Protocol {
     }
 }
 
+/// The Baud field of `o` is the 4-bit UART / Modbus index (bit 14 = its high bit), not the 3-bit field with the SPI order.
+const fn hi_baud(o: DecodeOptions) -> bool {
+    // protocol field 0 = UART, and Modbus (UART plus the view bit): no other protocol field value
+    (o >> PROTOCOL_SHIFT) & PROTOCOL_MASK == 0
+}
+
+/// The Baud list index of `o`: 4 bits for UART / Modbus, else the 3-bit field.
+const fn baud_index(o: DecodeOptions) -> usize {
+    let low = (o >> 2) as usize & 7;
+    if hi_baud(o) { low | (o >> SPI_ORDER_BIT & 1) as usize * 8 } else { low }
+}
+
 /// `o` with protocol `p`.
-/// A change of protocol clears bit 13 (the SPI edge returns to Rising, Modbus is off); the same protocol leaves `o` as is.
+/// A change of protocol clears bit 13 (the SPI edge returns to Rising, Modbus is off) and bit 14 (the SPI order returns
+/// to MSB, the high Baud bit is 0: a word of SPI use reads as its old baud), except between UART and Modbus, which share
+/// the Baud list; the same protocol leaves `o` as is.
 pub const fn with_protocol(o: DecodeOptions, p: Protocol) -> DecodeOptions {
     if protocol(o) as u8 == p as u8 {
         return o;
     }
+    let o = if hi_baud(o) && matches!(p, Protocol::Uart | Protocol::Modbus) { o } else { o & !(1 << SPI_ORDER_BIT) };
     let field = if matches!(p, Protocol::Modbus) { 0 } else { p as u16 };
     let view = (matches!(p, Protocol::Modbus) as u16) << MODBUS_BIT;
     (o & !((PROTOCOL_MASK << PROTOCOL_SHIFT) | 1 << MODBUS_BIT)) | (field << PROTOCOL_SHIFT) | view
@@ -284,8 +326,10 @@ pub const fn input_ch2(o: DecodeOptions) -> bool {
     (o >> 1) & 1 == 1
 }
 
+// One copy (size: inlined, the index logic costs more than a call in each of its two callers).
+#[inline(never)]
 pub const fn baud(o: DecodeOptions) -> u32 {
-    BAUDS[DecodeItem::Baud.get(o) as usize]
+    BAUD_UNITS[baud_index(o)] as u32 * BAUD_UNIT
 }
 
 /// The CAN bit rates the 3-bit Baud field selects for protocol CAN (the UART list `BAUDS` is not used there).
@@ -293,7 +337,7 @@ pub const CAN_RATES: [u32; 8] = [10_000, 20_000, 50_000, 100_000, 125_000, 250_0
 
 /// The CAN bit rate of `o` (bit/s): the Baud field's code indexes `CAN_RATES`.
 pub const fn can_bit_rate(o: DecodeOptions) -> u32 {
-    CAN_RATES[DecodeItem::Baud.get(o) as usize]
+    CAN_RATES[(o >> 2) as usize & 7]
 }
 
 pub const fn format(o: DecodeOptions) -> Format {
@@ -542,18 +586,20 @@ mod tests {
     #[test]
     fn every_item_writes_its_own_bits_only() {
         for item in DecodeItem::ALL {
-            for v in 0..item.options() {
+            for v in 0..item.options_in(DEFAULT) {
                 let o = item.put(DEFAULT, v);
                 assert_eq!(item.get(o), v, "{item:?} {v}");
                 // OnOff and Protocol share the protocol bits by design (`protocol_item_leaves_the_on_bit`)
                 let shared = |a: DecodeItem, b: DecodeItem| matches!((a, b), (DecodeItem::OnOff, DecodeItem::Protocol) | (DecodeItem::Protocol, DecodeItem::OnOff))
                     // Modbus = the UART field + the SPI edge bit (`protocol`): a protocol change resets that bit
-                    || matches!((a, b), (DecodeItem::OnOff | DecodeItem::Protocol, DecodeItem::SpiEdge));
+                    || matches!((a, b), (DecodeItem::OnOff | DecodeItem::Protocol, DecodeItem::SpiEdge))
+                    // the UART / Modbus Baud index 8..15 sets bit 14, which SPI reads as its bit order (`hi_baud`)
+                    || matches!((a, b), (DecodeItem::Baud, DecodeItem::SpiOrder) | (DecodeItem::SpiOrder, DecodeItem::Baud));
                 for other in DecodeItem::ALL.into_iter().filter(|&i| i != item && !shared(item, i)) {
                     assert_eq!(other.get(o), other.get(DEFAULT), "{item:?} {v} touched {other:?}");
                 }
             }
-            assert_eq!(item.get(item.put(DEFAULT, 99)), item.options() - 1, "{item:?} clamps");
+            assert_eq!(item.get(item.put(DEFAULT, 99)), item.options_in(DEFAULT) - 1, "{item:?} clamps");
         }
         assert!(DecodeItem::ALL.iter().all(|i| i.mask() << i.shift() < 1 << 15), "below the lane swap bit");
     }
@@ -672,6 +718,45 @@ mod tests {
         let spi = DecodeItem::OnOff.put(DEFAULT, 3);
         let o = DecodeItem::SpiOrder.put(DecodeItem::SpiEdge.put(spi, 1), 1);
         assert_eq!((spi_edge(o), spi_order(o)), (SpiEdge::Falling, SpiOrder::LsbFirst));
+    }
+
+    /// UART / Modbus read the 16 entry Baud list (bit 14 = high index bit); LIN and CAN keep 8; a word of SPI use
+    /// (bit 14 = LSB first) reads as its old baud after a protocol change, and a UART word keeps its baud into Modbus.
+    #[test]
+    fn baud_list_reaches_2m_for_uart_and_modbus_only() {
+        let on = |p: Protocol| with_protocol(DecodeItem::OnOff.put(DEFAULT, 1), p);
+        assert_eq!(BAUDS[8..], [230_400, 250_000, 460_800, 500_000, 921_600, 1_000_000, 1_500_000, 2_000_000]);
+        for p in [Protocol::Uart, Protocol::Modbus] {
+            assert_eq!(DecodeItem::Baud.options_in(on(p)), 16);
+            for (i, &b) in BAUDS.iter().enumerate() {
+                let o = DecodeItem::Baud.put(on(p), i as u8);
+                assert_eq!((DecodeItem::Baud.get(o), baud(o), protocol(o)), (i as u8, b, p));
+                assert_eq!(DecodeItem::Parity.get(o), 0, "other fields untouched");
+            }
+            assert_eq!(baud(DecodeItem::Baud.put(on(p), 99)), 2_000_000, "clamps to the last entry");
+        }
+        for p in [Protocol::Lin, Protocol::Can, Protocol::Spi, Protocol::I2c] {
+            assert_eq!(DecodeItem::Baud.options_in(on(p)), 8, "{p:?}");
+        }
+        // LIN: 3 bit field, a put past 7 clamps and never sets bit 14
+        let lin = DecodeItem::Baud.put(on(Protocol::Lin), 12);
+        assert_eq!((baud(lin), lin >> 14 & 1), (115_200, 0));
+        // a saved word of SPI use (LSB first = bit 14, baud field 3 = 9600) read after a protocol change: its old baud
+        let spi = with_spi_order(on(Protocol::Spi), SpiOrder::LsbFirst);
+        assert_eq!(spi >> 14 & 1, 1);
+        for p in [Protocol::Uart, Protocol::Modbus, Protocol::Lin] {
+            let o = with_protocol(spi, p);
+            assert_eq!((baud(o), DecodeItem::Baud.get(o)), (9600, 3), "{p:?}");
+        }
+        // UART at 921600 -> Modbus keeps it; -> LIN / SPI the low 3 bits only (index 12 = 4 + 8: 19200 / SPI order MSB)
+        let u = DecodeItem::Baud.put(on(Protocol::Uart), 12);
+        assert_eq!(baud(with_protocol(u, Protocol::Modbus)), 921_600);
+        assert_eq!(baud(with_protocol(u, Protocol::Lin)), 19_200);
+        assert_eq!(spi_order(with_protocol(u, Protocol::Spi)), SpiOrder::MsbFirst);
+        // the menu label and DECODE? baud
+        let l = |o| text_of(|s| label(s, o));
+        assert_eq!(l(u), "UART 921600 8N1");
+        assert_eq!(bus_rate(with_protocol(u, Protocol::Modbus)), 921_600);
     }
 
     #[test]
