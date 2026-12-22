@@ -450,6 +450,27 @@ impl TakenRecord {
     }
 }
 
+/// Where the FPGA is to place a window: the sample of the record at which row 0x50 counts 0, and the record format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The trigger sample; the end of the record for a roll and for a record without a trigger (`Acq::zero`).
+    pub zero: i32,
+    /// SINGLE record: a FIFO word holds two points of the one channel, else one point of each channel.
+    pub single: bool,
+}
+
+impl Place {
+    /// `from_end`: a roll record, or a record without a trigger.
+    pub fn of(acq: &Acq, from_end: bool) -> Place {
+        Place { zero: acq.zero(from_end), single: acq.regs().single() }
+    }
+
+    /// Rows 0x51 (ratio - 1), 0x50 (first sample) and 0x52 (FIFO words) of the window `win`.
+    pub fn rows(&self, win: &Window) -> [u16; 3] {
+        [win.ratios().0 - 1, win.offset(self.zero), win.words(self.single)]
+    }
+}
+
 /// Host tests: the samples [lo, hi) of a cut record that holds `take_len` elements and ends `after` elements before the
 /// end of the record (the ranges that a stop at any place leaves).
 #[cfg(any(test, feature = "test-support"))]

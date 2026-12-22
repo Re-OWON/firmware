@@ -5,7 +5,7 @@ use crate::fe::WriteFe;
 use crate::WriteRegs;
 use crate::fe::{self, Cal};
 
-use crate::window::Window;
+use crate::window::{take_window, Place, Window};
 
 use crate::acquire::RecordView;
 
@@ -24,36 +24,41 @@ pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
     (rec.stopped || stops_by_itself(setup)) && status & regs::status::STOPPED != 0
 }
 
-/// Take the shown record for a read-out (SCPI CHn?, CSV save; d2 re-review): the scan flag comes from `setup`
-/// as `start` writes it (SCAN = roll). A held roll record stays a filling scan record (recorder.py: frozen, stop_ack
-/// with no DONE record) and is taken; a triggered hold with no DONE record answers false at once.
+/// Take the shown record for a read-out (SCPI CHn?, CSV save; the caller wrote the window): the roll flag comes from
+/// `setup` as `start` writes it. A held roll record is taken; a triggered hold with no finished record answers false at
+/// once.
 pub fn take_record<B: Bus>(bus: &mut B, setup: &Setup, claim: &mut crate::readout::Claim<'_>) -> bool {
     crate::window::take_record(bus, setup.roll(), claim)
 }
 
 /// Screen read-out take (SCPI `:DATa:WAVe:SCReen:CHn?`, fw instrument.rs) of the shown record of `setup` (`stopped` =
 /// RUN/STOP held): the take window of its display window (`display_window`: h-pos and roll included; INTERP = the
-/// PASS source, `Window::write`), then `take_record`. False = no take, the display window is back.
+/// PASS source), placed at `Setup::place`, then `take_record`. False = no take.
 pub fn screen_take<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, claim: &mut crate::readout::Claim<'_>) -> bool {
-    crate::window::screen_take(bus, &display_window(setup, rec), setup.roll(), claim)
+    crate::window::screen_take(bus, &take_window(&display_window(setup, rec)), setup.place(), setup.roll(), claim)
 }
 
-/// `screen_cut` of the current take: its written part (`take::read_part`; a held roll record reads nothing, all 600
-/// points).
-pub fn screen_cut_read<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView) -> (usize, usize) {
+/// The written part of the READY screen take (a held roll record: all 600 points, nothing read). None = the record has
+/// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at` = `Setup::place`
+/// at the take.
+pub fn screen_part<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, at: &mut Place) -> Option<Partial> {
     let roll = setup.roll();
-    let part = if roll && rec.stopped { crate::take::Partial::Whole } else { crate::take::read_part(bus, &setup.acq(), roll) };
-    screen_cut(setup, rec, part)
+    if roll && rec.stopped {
+        return Some(Partial::Whole);
+    }
+    crate::take::placed_part(bus, &setup.acq(), roll, &take_window(&display_window(setup, rec)), at)
 }
 
-/// Screen read-out of the taken, READY record of lane `ch` (`screen_take`; fw instrument.rs): the written screen points
-/// only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut_read` points) once before the first code, so the
+/// Screen read-out of the taken, READY record of lane `ch` (`screen_take`, `part` = `screen_part`): the written screen
+/// points only. `begin` gets their count (`SCREEN_POINTS` - the `screen_cut` points) once before the first code, so the
 /// SCPI length header is known before the data; `emit` gets the codes (`window::screen_points_cut`), then the record is
 /// released.
-pub fn screen_readout<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, ch: usize, begin: impl FnOnce(usize), emit: impl FnMut(i8)) {
-    let (skip, tail) = screen_cut_read(bus, setup, rec);
+#[allow(clippy::too_many_arguments)]
+pub fn screen_readout<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, begin: impl FnOnce(usize), emit: impl FnMut(i8)) {
+    let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
-    crate::window::screen_points_cut(bus, ch, &display_window(setup, rec), crate::window::SCREEN_POINTS, skip, tail, emit);
+    let single = setup.place().single;
+    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), crate::window::SCREEN_POINTS, skip, tail, emit);
 }
 
 /// Write `setup` (calibrated by `cal`) and start the acquisition.
@@ -70,12 +75,10 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
     setup.trig().regs().write(bus);
-    // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never arms (docs/34 'scan / roll'); the window
-    // shows the newest record end, h_pos ignored while running.
-    let roll = setup.roll();
-    crate::window::write_own(bus, &display_window(setup, &RecordView::RUNNING));
+    // No window: every take writes its own (window::write).
     render(setup).write(bus);
-    bus.set(regs::SCAN, roll as u16);
+    // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
+    bus.set(regs::ROLL, setup.roll() as u16);
     bus.set(regs::STOP_REQ, 0);
     bus.set(regs::RUN, 1);
     bus.strobe(regs::CMD_RUN_HOLD); // RUN is a level, the strobe is the run/hold event
@@ -135,7 +138,6 @@ pub fn resume<B: Bus>(bus: &mut B) {
 pub fn resume_setup<B: Bus>(bus: &mut B, shown: &mut Setup) {
     if shown.rec_split.take().is_some() {
         shown.acq().regs().write(bus);
-        display_window(shown, &RecordView::RUNNING).write(bus);
     }
     let segments = shown.acq().segments();
     if segments > 1 {
@@ -178,10 +180,10 @@ pub fn select_segment<B: Bus>(bus: &mut B, k: u8, claim: &mut crate::readout::Cl
 /// Horizontal-position-only change from the shown setup `shown` to `user` (fw restart_with; `held` = `held`, `stopped`
 /// = the RUN/STOP state). A running roll ignores h_pos: Some(user), nothing written. A running record: None (the caller
 /// restarts it). A held record keeps the split it was recorded with: user h_pos clamps to that
-/// record's own range (`Window::pan_range_ps`; a held roll pans its end view, `display_window`), the display window of
-/// the result is written (no 0x16-0x19 write: the record shape stays until `resume_setup`), and the result = `user`
-/// with `rec_split` = the record's split where the split of h_pos differs.
-pub fn pan<B: Bus>(bus: &mut B, shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Option<Setup> {
+/// record's own range (`Window::pan_range_ps`; a held roll pans its end view, `display_window`), and the result = `user`
+/// with `rec_split` = the record's split where the split of h_pos differs. Nothing is written: the record shape stays
+/// until `resume_setup`, and the next take writes the window of the result.
+pub fn pan(shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Option<Setup> {
     let acq = shown.acq();
     let roll = acq.roll(user.sweep, user.xy); // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
     if roll && !rec.stopped {
@@ -195,7 +197,6 @@ pub fn pan<B: Bus>(bus: &mut B, shown: &Setup, user: &mut Setup, held: bool, rec
         user.h_pos_ps = user.h_pos_ps.clamp(lo, hi);
     }
     let next = Setup { rec_split: (user.acq().split != acq.split).then_some(acq.split).into(), ..*user };
-    display_window(&next, rec).write(bus);
     Some(next)
 }
 
@@ -205,6 +206,8 @@ pub struct ScreenWait<'r> {
     /// The acquisition and record generation (`RecordView::gen`) the record was taken from, CMD_TAKE written at ms,
     /// and the channel (0/1) the query asked for.
     taken: Option<(Setup, u32, u32, usize)>,
+    /// Where the window of the take is placed (`take::placed_part`).
+    at: Place,
     /// The Screen claim of the read-out arbiter (the window-code buffer), from the take to the abort or, after a Ready
     /// poll, to `reply_done` (the reply read its codes from the buffer).
     claim: Option<crate::readout::Claim<'r>>,
@@ -212,7 +215,7 @@ pub struct ScreenWait<'r> {
 
 impl<'r> ScreenWait<'r> {
     pub const fn new() -> Self {
-        ScreenWait { taken: None, claim: None }
+        ScreenWait { taken: None, at: Place { zero: 0, single: false }, claim: None }
     }
 
     /// Takes the record of the shown acquisition through its display window's take window (unit INTERP =
@@ -220,10 +223,10 @@ impl<'r> ScreenWait<'r> {
     /// a hold with no record (FPGA stopped and no DONE record): nothing taken (the display window back),
     /// the next `poll` ends with NoRecord at once, no READY deadline.
     pub fn start<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>, rec: RecordView, ms: u32, ch: usize, readout: &'r crate::readout::ReadOut) {
-        self.abort(bus, setup, rec);
+        self.abort(bus);
         if let (Some(s), Some(mut claim)) = (setup, readout.claim(crate::readout::Holder::Screen)) {
-            // scan = the roll of the setup, as `start` writes SCAN (a held roll record is taken)
             if screen_take(bus, s, &rec, &mut claim) {
+                self.at = s.place();
                 self.taken = Some((*s, rec.gen, ms, ch));
                 self.claim = Some(claim);
             }
@@ -239,23 +242,24 @@ impl<'r> ScreenWait<'r> {
         let Some((s, gen, since, ch)) = self.taken else { return Some(None) };
         let same = same_record(&s, gen, setup, rec.gen);
         if same && crate::window::ready(bus) {
+            let part = screen_part(bus, &s, &rec, &mut self.at)?;
             self.taken = None;
             let claim = self.claim.as_mut()?;
-            let count = pop_codes(bus, &s, &rec, ch, claim);
+            let count = pop_codes(bus, &s, &rec, part, ch, claim);
             return Some(Some(claim.view(count)));
         }
         if !same || ms.wrapping_sub(since) >= s.acq().ready_deadline_ms() {
-            self.abort(bus, setup, rec);
+            self.abort(bus);
             return Some(None);
         }
         None
     }
 
     /// Releases a taken record (the message was dropped by a device clear, the deadline passed, the acquisition
-    /// changed) and writes the display window of the shown acquisition `setup` back.
-    pub fn abort<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>, rec: RecordView) {
+    /// changed).
+    pub fn abort<B: Bus>(&mut self, bus: &mut B) {
         if self.taken.take().is_some() {
-            release_shown(bus, setup, &rec);
+            crate::window::release(bus);
         }
         self.claim = None;
     }
@@ -266,21 +270,12 @@ impl<'r> ScreenWait<'r> {
     }
 }
 
-/// CMD_RELEASE of a screen take, then the display window of the shown acquisition back where the take read another
-/// (INTERP source; window::screen_release). No acquisition: the release only (the next start writes its own).
-fn release_shown<B: Bus>(bus: &mut B, setup: Option<&Setup>, rec: &RecordView) {
-    match setup {
-        Some(s) => crate::window::screen_release(bus, &display_window(s, rec)),
-        None => crate::window::release(bus),
-    }
-}
-
 /// The READY record of channel `ch` of the shown acquisition `setup` as its screen codes into the claim's window-code
 /// buffer, released (`screen_readout`); returns their count.
-fn pop_codes<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, ch: usize, claim: &mut crate::readout::Claim<'_>) -> usize {
+fn pop_codes<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, claim: &mut crate::readout::Claim<'_>) -> usize {
     let codes = claim.codes();
     let mut count = 0;
-    screen_readout(bus, setup, rec, ch, |_| {}, |code| {
+    screen_readout(bus, setup, rec, part, ch, |_| {}, |code| {
         codes[count] = code;
         count += 1;
     });

@@ -1,30 +1,46 @@
 //! The bus sequences of `scope_core::take` (the model and the pure parts are there; re-exported here).
 pub use scope_core::take::*;
 
-use crate::WriteRegs;
-pub use scope_core::start::{Partial, TakeReg};
+use crate::window::{Place, TakenRecord, Window};
+use crate::{regs, Bus};
+pub use scope_core::start::Partial;
 
-/// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): a roll record
-/// reads TAKE_LEN (0x5A), a non-roll deep record TAKE_LEN then TAKE_SHORT (0x5C), every other record nothing. Read
-/// once per take, before the release (the shadow run at its display take's READY, the screen read-out, the CSV saves).
-pub fn read_part<B: crate::Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Partial {
-    Partial::of(acq, roll, |reg| {
-        bus.read_row(match reg {
-            TakeReg::Len => crate::regs::TAKE_LEN,
-            TakeReg::Short => crate::regs::TAKE_SHORT,
-        })
+/// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): rows 0x5A, 0x5C and
+/// 0x5D, which hold their value from READY to the next take. A record that is always whole reads nothing.
+pub fn read_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Partial {
+    Partial::of(acq, roll, || {
+        let reference = bus.read_raw(regs::addr::TAKE_REF);
+        TakenRecord {
+            len: bus.read_row(regs::TAKE_LEN),
+            start: bus.read_row(regs::TAKE_START),
+            reference: reference & 0x7FFF,
+            triggered: reference & 0x8000 != 0,
+        }
     })
 }
+
+/// `read_part` of a take whose window `win` was placed `at`. A window counts from the trigger, but a deep record that
+/// was stopped before its trigger has none: then the window is placed again, from the end of the record, and None is
+/// returned: wait for READY once more. `at` keeps the place for the later windows on the same record.
+pub fn placed_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool, win: &Window, at: &mut Place) -> Option<Partial> {
+    let part = read_part(bus, acq, roll);
+    let place = Place::of(acq, roll || part.untriggered());
+    if place == *at {
+        return Some(part);
+    }
+    *at = place;
+    crate::window::write(bus, win, place);
+    crate::window::rewindow(bus);
+    None
+}
+
 /// The bus writes of a plan step; the fw shadow runs exactly these (pops, waits and compute only read): Take = its
-/// window (if any) + CMD_TAKE (first read) / CMD_REWINDOW (later reads), Release = CMD_RELEASE, Restore = the display
-/// window when `restore` (same setup).
+/// window placed `at` + CMD_TAKE (first read) / CMD_REWINDOW (later reads), Release = CMD_RELEASE.
 /// Never CMD_ARM: the recorder re-arms itself, ARM only in start::start / resume (roll review).
-pub fn write_step<B: crate::Bus>(step: Step, bus: &mut B, restore: bool, claim: &mut crate::readout::Claim<'_>) {
+pub fn write_step<B: Bus>(step: Step, bus: &mut B, at: Place, claim: &mut crate::readout::Claim<'_>) {
     match step {
         Step::Take { window, rewindow, .. } => {
-            if let Some(w) = window {
-                w.write(bus);
-            }
+            crate::window::write(bus, &window, at);
             if rewindow {
                 crate::window::rewindow(bus);
             } else {
@@ -32,7 +48,6 @@ pub fn write_step<B: crate::Bus>(step: Step, bus: &mut B, restore: bool, claim: 
             }
         }
         Step::Release => crate::window::release(bus),
-        Step::Restore(w) if restore => crate::window::write_own(bus, &w),
         _ => {}
     }
 }

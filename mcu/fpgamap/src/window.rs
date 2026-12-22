@@ -12,20 +12,15 @@ pub fn take<B: Bus>(bus: &mut B, _claim: &mut crate::readout::Claim<'_>) {
 }
 
 /// `take` unless no record can come (docs/46 §3): status stopped [0] with no DONE record (done_any [1] = 0)
-/// and scan (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no record' at once,
-/// without the READY deadline). Every other case takes as before and returns true. `scan` = the SCAN row the fw wrote.
-pub fn take_record<B: Bus>(bus: &mut B, scan: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+/// and roll (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no record' at once,
+/// without the READY deadline). Every other case takes and returns true. `roll` = the ROLL row the fw wrote.
+pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
     let status = bus.read_row(regs::STATUS);
-    if !scan && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0 {
+    if !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0 {
         return false;
     }
     take(bus, claim);
     true
-}
-
-/// The FIFO row of read-out lane `lane` (0 = CH1 = FIFO_A, else CH2 = FIFO_B).
-pub fn lane_fifo(lane: usize) -> regs::Fifo {
-    regs::FIFO[usize::from(lane != 0)]
 }
 
 /// STATUS TAKE_READY: the claimed record is readable.
@@ -45,57 +40,66 @@ pub fn rewindow<B: Bus>(bus: &mut B) {
     bus.strobe_word(regs::CMD_REWINDOW, 1);
 }
 
-/// The points of window `win` from `count` pops of a READY take of `take_window(win)` on `fifo`, in order: PASS / ZIP
-/// = one point per pop (ZIP: the (max, min) pairs as read), INTERP = the 8-tap MCU interpolation of the PASS source
-/// (`interp::Shift`, bit-exact to resample.py; the first win_len outputs = the FPGA's INTERP window). With
-/// count = take_pops(win) exactly win_len points. One implementation for the display (spans::display_lane) and the
-/// screen read-out (`screen_points`); inlined into each caller (its own section: the display's hot, the screen's cold).
+/// Pops `count` points per lane of a READY take with single FIFO reads: `f` gets (CH1, CH2) of each point, in a SINGLE
+/// record (`single`) the point of the one channel in both places. A FIFO word is {CH2, CH1}, in SINGLE two points of
+/// the one channel, the low byte first; the high byte of the last word is dropped if `count` is odd.
 #[inline(always)]
-pub fn window_points<B: Bus>(bus: &mut B, fifo: regs::Fifo, win: &Window, count: u16, mut f: impl FnMut(i8)) {
-    use crate::meas_stream::code;
-    match win.interp_source() {
-        None => {
-            for _ in 0..count {
-                f(code(bus.pop(fifo)));
-            }
+pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnMut([i8; 2])) {
+    if !single {
+        for _ in 0..count {
+            let [ch1, ch2] = bus.pop(regs::RECORD_FIFO).to_le_bytes();
+            f([ch1 as i8, ch2 as i8]);
         }
-        Some((_, ratio)) => {
-            let mut sh = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, crate::trig_align::nominal_skip(win, ratio));
-            for _ in 0..count {
-                sh.push([code(bus.pop(fifo))], |[v]| f(v));
-            }
+        return;
+    }
+    for k in 0..count.div_ceil(2) {
+        let [a, b] = bus.pop(regs::RECORD_FIFO).to_le_bytes();
+        f([a as i8; 2]);
+        if 2 * k + 1 < count {
+            f([b as i8; 2]);
         }
     }
 }
 
-/// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`) as `points` screen
-/// points (rule: PASS / ZIP points = the window's pops; INTERP: points = MCU interpolation of the PASS source take), then released and the display window written back (`screen_release`). The window's win_len points
-/// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws it) map to the
-/// `points` nearest-left: point k = window point k * win_len / points (a ZIP window's (max, min) pairs stay in order).
-/// The first `skip` points (`Window::screen_skip`: a running roll record's stale part) are popped but not emitted.
-/// A code is a screen pixel (25 per division, 0 = the centre, the trace position included; as csv.rs), i.e. the stock
-/// byte. `emit` gets exactly `points - skip` codes.
-// Cold (SCPI read-out only): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[inline(never)]
-pub fn screen_points<B: Bus>(bus: &mut B, ch: usize, display: &Window, points: usize, skip: usize, emit: impl FnMut(i8)) {
-    screen_points_cut(bus, ch, display, points, skip, 0, emit)
+/// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY take of
+/// `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP = the 8-tap MCU
+/// interpolation of the PASS source (`interp::Shift`; the first win_len outputs after the nominal skip). With count =
+/// take_pops(win) exactly win_len points. One implementation for the display (spans) and the screen read-out
+/// (`screen_points_cut`); inlined into each caller (its own section: the display's hot, the screen's cold).
+#[inline(always)]
+pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, count: u16, mut f: impl FnMut([i8; 2])) {
+    match win.interp_source() {
+        None => pop_points(bus, single, count, f),
+        Some((_, ratio)) => {
+            let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, crate::trig_align::nominal_skip(win, ratio));
+            pop_points(bus, single, count, |v| sh.push(v, &mut f));
+        }
+    }
 }
 
-/// `screen_points` that also leaves out the last `tail` screen points (a cut deep record's points after its written
-/// part, `Window::screen_cut`): `emit` gets exactly `points - skip - tail` codes (skip + tail <= points).
+/// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`; `single` = the record
+/// format, `Place`) as `points` screen points, then released. The window's win_len points (`window_points`: INTERP = the
+/// MCU interpolation of the PASS source take, as the display draws it) map to the `points` nearest-left: point k =
+/// window point k * win_len / points (a ZIP window's (max, min) pairs stay in order).
+/// The first `skip` points (`Window::screen_skip`: a running roll record's stale part) and the last `tail` points (a cut
+/// deep record's points after its written part, `Window::screen_cut`) are popped but not emitted: `emit` gets exactly
+/// `points - skip - tail` codes (skip + tail <= points).
+/// A code is a screen pixel (25 per division, 0 = the centre, the trace position included; as csv.rs), i.e. the stock
+/// byte.
+// Cold (SCPI read-out only): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[inline(never)]
+#[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, display: &Window, points: usize, skip: usize, tail: usize,
+pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, single: bool, display: &Window, points: usize, skip: usize, tail: usize,
                                  mut emit: impl FnMut(i8)) {
-    let lane = lane_fifo(ch);
     let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
     let end = points.saturating_sub(tail);
     let (mut j, mut k) = (0usize, 0usize);
-    window_points(bus, lane, display, take_pops(display), |code| {
+    window_points(bus, single, display, take_pops(display), |lanes| {
         // window point j emits the screen points that map to it
         while k < points && k * n / points == j {
             if k >= skip && k < end {
-                emit(code);
+                emit(lanes[ch & 1]);
             }
             k += 1;
         }
@@ -108,51 +112,26 @@ pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, display: &Window, point
         }
         k += 1;
     }
-    screen_release(bus, display);
-}
-
-/// Screen read-out take of the display window `display` (`scan` as `take_record`): `display` written (`Window::write`
-/// = the take window), then `take_record`. False = no take (no record held): the display window is written back at once.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_take<B: Bus>(bus: &mut B, display: &Window, scan: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
-    display.write(bus);
-    let took = take_record(bus, scan, claim);
-    if !took {
-        restore_display(bus, display);
-    }
-    took
-}
-
-/// End of a screen read-out take (popped or not): CMD_RELEASE, then the display window back where the take used
-/// another (INTERP), so the next display take reads the display window again.
-#[inline(never)]
-pub fn screen_release<B: Bus>(bus: &mut B, display: &Window) {
     release(bus);
-    restore_display(bus, display);
 }
 
+/// Screen read-out take of the window `win` (`take_window` of the display window), placed `at`; `roll` as `take_record`.
+/// False = no take (no record held).
+#[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn restore_display<B: Bus>(bus: &mut B, display: &Window) {
-    if take_window(display) != *display {
-        write_own(bus, display);
-    }
+pub fn screen_take<B: Bus>(bus: &mut B, win: &Window, at: Place, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+    write(bus, win, at);
+    take_record(bus, roll, claim)
 }
 
-/// The window itself into the window registers, INTERP included (ZIP 1, its own start and length): the display window
-/// the FPGA holds between takes (acquisition start, restore after a take, the console dump). `Window::write` writes the
-/// window a read-out takes (`take_window`) instead.
-pub fn write_own<B: Bus>(bus: &mut B, win: &Window) {
-    // interface v3 has no INTERP / H_FINE rows; interpolation = MCU side (interp.rs).
-    let (zip, _interp) = win.ratios();
-    write_regs(bus, zip, win.first() as u16, win.win_len);
-}
-
-/// Write order: ratios first (the readers restart on a ratio change, fpga/hds307s/resample.py), then start + length.
-fn write_regs<B: Bus>(bus: &mut B, zip: u16, start: u16, len: u16) {
-    bus.set(regs::ZIP, zip);
-    bus.set(regs::WIN_START, start);
-    bus.set(regs::WIN_LEN, len);
+/// The window rows for `win` placed `at`. The FPGA copies them at CMD_TAKE and CMD_REWINDOW and at no other time, so
+/// every take and re-window writes its own window first and nothing has to be written back after it. The window is
+/// written as it is: INTERP has no row, a read-out takes `take_window` of it.
+pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
+    let [zip_m1, offset, words] = at.rows(win);
+    bus.set(regs::ZIP_M1, zip_m1);
+    bus.set(regs::WIN_OFFSET, offset);
+    bus.set(regs::WIN_WORDS, words);
 }
 
 #[cfg(test)]
@@ -223,14 +202,6 @@ mod tests {
             assert_eq!(b.writes(), want, "{what}");
             assert!(b.log().iter().all(|a| a.0 == 'w' || a.1 == regs::addr::STATUS), "only STATUS is read before a take");
         }
-    }
-}
-
-impl crate::WriteRegs for Window {
-    /// The window the FPGA reads out for `self` (`take_window`: INTERP = its PASS source, the v3 FPGA has no INTERP
-    /// read-out), so a caller writes the display window directly; `write_own` writes the window itself.
-    fn write<B: Bus>(&self, bus: &mut B) {
-        write_own(bus, &take_window(self));
     }
 }
 

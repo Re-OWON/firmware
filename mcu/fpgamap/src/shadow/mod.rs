@@ -238,6 +238,9 @@ struct Run<'a> {
     deferred: bool,
     /// The read-out claim of the run (Shadow or ShadowLoop), released when the run is dropped.
     claim: crate::readout::Claim<'a>,
+    /// Where the windows of the run are placed: from the trigger, or from the end of the record if it has none
+    /// (`take::placed_part`).
+    at: crate::window::Place,
     /// The written part of the run's record (`take::read_part`), read once at the display take's READY; None before.
     part: Option<take::Partial>,
     /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None before it is read.
@@ -248,12 +251,6 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Restore writes the display window whenever the setup is unchanged (cfg.display = Window::at of it,
-    /// also right after a RUN/STOP or a same-setup start); only after a setup change the new start's window stays.
-    fn restore_ok(&self, setup: Option<&Setup>) -> bool {
-        setup == Some(&self.setup)
-    }
-
     /// The run's record is still the one shown (same setup, no restart / since start); else the outcome fails.
     fn same(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
         crate::start::same_record(&self.setup, self.gen, setup, rec.gen)
@@ -673,7 +670,7 @@ impl<'a> Shadow<'a> {
     pub fn start<B: Bus>(&mut self, mut bus: B, setup: Option<&Setup>, held: bool, ms: u32, fft: Option<(FftTake, fft::Window, bool)>,
                  may_keep: bool, defer: bool, rec: RecordView, who: crate::readout::Holder, decode: Option<take::DecodeTake>)
                  -> Result<bool, &'static str> {
-        self.abort(&mut bus, setup);
+        self.abort(&mut bus);
         // the claim of the run (the table: console start / loop run); a refusing holder = busy
         let Some(claim) = self.readout.claim(who) else { return Err("read-out busy") };
         // B3: nothing of an earlier run survives a start, failed or not (exception: the kept FFT result above)
@@ -748,7 +745,6 @@ impl<'a> Shadow<'a> {
             take::Error::FftSourceOff => "FFT source channel off",
         })?;
         // the trigger lane's display read first: it finds the sub-sample crossing the other lane is drawn with (trig_align)
-        plan.set_display_first(s.trig_source & 1);
         // Math LPF: the display take reads the filter's window (chan_math::display_read; spans::display_math draws it)
         if let Some(m) = crate::chan_math::of_setup(self.res.math.op, s, self.res.math.probe).filter(|_| s.ch[0].on && s.ch[1].on) {
             plan.set_display_read(crate::chan_math::display_read(&m, &win, &acq).0);
@@ -769,14 +765,14 @@ impl<'a> Shadow<'a> {
                 }
             }
         }
-        self.run = Some(Run { plan, setup: *s, win, gen: rec.gen, deferred, claim, part: None, align_skip: None, disp: None });
+        self.run = Some(Run { plan, setup: *s, win, gen: rec.gen, deferred, claim, at: s.place(), part: None, align_skip: None, disp: None });
         self.since_ms = ms;
         self.outcome = Outcome::Running;
         Ok(carries_fft)
     }
 
     /// Releases / restores (same setup only, B2/B5) at once: a new start, a host read-out (preempts: B4 Failed).
-    pub fn abort<B: Bus>(&mut self, mut bus: B, setup: Option<&Setup>) {
+    pub fn abort<B: Bus>(&mut self, mut bus: B) {
         if self.outcome == Outcome::Running {
             self.outcome = Outcome::Failed("preempted");
         }
@@ -787,10 +783,9 @@ impl<'a> Shadow<'a> {
         }
         while let Some(run) = self.run.as_mut() {
             run.plan.abort();
-            let restore = run.restore_ok(setup);
             let bus = &mut bus;
             match run.plan.current() {
-                step @ (Step::Release | Step::Restore(_)) => take::write_step(step, bus, restore, &mut run.claim),
+                step @ Step::Release => take::write_step(step, bus, run.at, &mut run.claim),
                 _ => {
                     self.run = None;
                     continue;

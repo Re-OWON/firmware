@@ -25,7 +25,7 @@
 //!     16K = two reads of the held record: read 0 folds the windowed halves into the arena (`fft_mcu::fold2_add`)
 //!     and runs the 8K real path (the even bins), read 1 accumulates the radix-4 decimation-in-frequency first stage
 //!     of the bins 4k + 1 (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
-//!  5. release (once, after the last FIFO read), restore: the display window registers back.
+//!  5. release (once, after the last FIFO read).
 //! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace render sharing them).
 
 use crate::acq::Acq;
@@ -64,7 +64,7 @@ const fn chunk_pops(purpose: Purpose, read: u8) -> u32 {
     if timing { TIMING_CHUNK_POPS as u32 } else { CHUNK_POPS as u32 }
 }
 
-const _: () = assert!(TIMING_CHUNK_POPS > 0 && CHUNK_POPS % TIMING_CHUNK_POPS == 0);
+const _: () = assert!(TIMING_CHUNK_POPS > 0 && TIMING_CHUNK_POPS % 4 == 0 && CHUNK_POPS % TIMING_CHUNK_POPS == 0);
 
 /// One-read measure limit: a record of at most 8192 samples per lane (one 8 KB arena half) keeps its read-0 codes in
 /// RAM (Step::Replay); a longer record reads twice (deep-depth review the replay limit only, measure itself reads
@@ -302,21 +302,22 @@ pub enum Purpose {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
-    /// `window` = Some: write it (Window::write) first; then CMD_TAKE, or CMD_REWINDOW when `rewindow` (every read after
-    /// the run's first: the record is claimed already).
-    Take { purpose: Purpose, window: Option<Window>, read: u8, rewindow: bool },
+    /// Write `window` first; then CMD_TAKE, or CMD_REWINDOW when `rewindow` (every read after the run's first: the
+    /// record is claimed already). The FPGA copies the window rows at these two commands only, so each read brings its
+    /// own window and nothing is written back after the run.
+    Take { purpose: Purpose, window: Window, read: u8, rewindow: bool },
     /// Poll READY; the firmware calls `done` when it reads 1 (deadline + `abort` are the firmware's).
     WaitReady,
-    /// Pop `count` elements of `lane` (0 = FIFO_A, 1 = FIFO_B); `first` = index of the first in this lane's stream.
-    Pop { purpose: Purpose, lane: u8, first: u32, count: u16, read: u8 },
+    /// Pop the points `first..first + count` of the window, for every lane of `lanes` (a channel, `MATH_LANE` or
+    /// `DECODE_PAIRS`; at least one) in one pass: a FIFO word holds one point of each channel, in a SINGLE record two
+    /// points of the one channel. `first` is even, so a step begins with a whole word.
+    Pop { purpose: Purpose, lanes: [Option<u8>; 2], first: u32, count: u16, read: u8 },
     /// One-read measure: feed Timing of `lane` with its read-0 codes `first..first + count` from the arena (no FIFO):
     /// the kept codes of a RAM lane (`Plan::ram_lanes`) or the FFT input codes (`Plan::replays_fft_codes`).
     Replay { lane: u8, first: u16, count: u16 },
     /// One FFT compute step (0..FFT_COMPUTE_STEPS) of read `read`.
     Compute { read: u8, step: u8 },
     Release,
-    /// Write the display window back.
-    Restore(Window),
     Done,
 }
 
@@ -350,7 +351,6 @@ pub struct Plan {
     /// Index into the flattened sequence (see `step_at`).
     pos: u32,
     claimed: bool,
-    window_changed: bool,
     aborted: bool,
     /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
     /// `Acq::roll_filled` (`set_roll_take_len`) or a cut deep record's written part (`set_cut`); None = a
@@ -361,13 +361,10 @@ pub struct Plan {
     /// reads it; the first `list_len` entries are used.
     list: [(Purpose, u8); 8],
     list_len: u8,
-    /// The display lane popped first (`set_display_first`: the trigger lane, trig_align).
-    display_first: u8,
     /// The PASS window the display take reads when it is not the display window's own (`set_display_read`), as
     /// (samples it starts before `take_window(display)`, its length; 0 = none): 4 B (fw AcqState size guard).
     display_read: (u16, u16),
-    /// `set_display_read` ran: the display read is paired (the Math trace on): one display lane (0, popping both
-    /// FIFOs), in DISPLAY_CHUNK_POPS steps unless INTERP.
+    /// `set_display_read` ran (the Math trace on): the display read goes in DISPLAY_CHUNK_POPS steps unless INTERP.
     display_paired: bool,
 }
 
@@ -385,12 +382,10 @@ impl Plan {
             cfg,
             pos: 0,
             claimed: false,
-            window_changed: false,
             aborted: false,
             valid: None,
             list: [(Purpose::Display, 0); 8],
             list_len: 0,
-            display_first: 0,
             display_read: (0, 0),
             display_paired: false,
         };
@@ -410,15 +405,14 @@ impl Plan {
         &self.list[..self.list_len as usize]
     }
 
+    /// The first step of the run: its CMD_TAKE with the display window (`Step::Done` without a channel).
+    pub fn first_take(&self) -> Step {
+        self.step_at(0)
+    }
+
     pub fn current(&self) -> Step {
         if self.aborted {
-            return if self.claimed {
-                Step::Release
-            } else if self.window_changed {
-                Step::Restore(self.cfg.display)
-            } else {
-                Step::Done
-            };
+            return if self.claimed { Step::Release } else { Step::Done };
         }
         self.step_at(self.pos)
     }
@@ -426,12 +420,8 @@ impl Plan {
     pub fn done(&mut self) {
         match self.current() {
             Step::Done => return,
-            Step::Take { window, .. } => {
-                self.claimed = true;
-                self.window_changed |= window.is_some();
-            }
+            Step::Take { .. } => self.claimed = true,
             Step::Release => self.claimed = false,
-            Step::Restore(_) => self.window_changed = false,
             _ => {}
         }
         if !self.aborted {
@@ -440,7 +430,7 @@ impl Plan {
     }
 
     /// Preemption (another readout user, a setting change, a READY deadline): the remaining steps become Release (if
-    /// claimed), Restore (if the window changed), Done.
+    /// claimed), Done.
     pub fn abort(&mut self) {
         self.aborted = true;
     }
@@ -466,14 +456,7 @@ impl Plan {
         self.set_valid(lo, hi);
     }
 
-    /// Pops the display lane `lane` (0 / 1) first: the trigger lane, whose read finds the sub-sample crossing the other
-    /// lane is drawn with (trig_align). Same pops otherwise (each lane its own FIFO).
-    pub fn set_display_first(&mut self, lane: u8) {
-        self.display_first = lane & 1;
-    }
-
-    /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display window); the
-    /// display window as written is restored after the run.
+    /// The display take reads `read` (`chan_math::display_read`: the Math LPF's read of the display window).
     pub fn set_display_read(&mut self, read: Window) {
         let lead = crate::window::take_window(&self.cfg.display).win_start - read.win_start;
         debug_assert!(read == self.cfg.display || read.mode == Mode::Pass && (0..=u16::MAX as i32).contains(&lead), "{read:?}");
@@ -482,15 +465,12 @@ impl Plan {
         self.cache_takes();
     }
 
-    /// The window the display take writes: `set_display_read`, else an INTERP display's PASS source; None = the
-    /// display window as written.
-    fn display_take(&self) -> Option<Window> {
+    /// The window the display take writes: `set_display_read`, else `take_window` of the display window.
+    fn display_take(&self) -> Window {
+        let w = crate::window::take_window(&self.cfg.display);
         match self.display_read {
-            (_, 0) => self.cfg.display.interp_source().map(|(w, _)| w),
-            (lead, len) => {
-                let w = crate::window::take_window(&self.cfg.display);
-                Some(Window { mode: Mode::Pass, win_start: w.win_start - lead as i32, win_len: len })
-            }
+            (_, 0) => w,
+            (lead, len) => Window { mode: Mode::Pass, win_start: w.win_start - lead as i32, win_len: len },
         }
     }
 
@@ -685,12 +665,7 @@ impl Plan {
                 let skip = |l: u8| if read == 0 { self.levels_lane() == Some(l) } else { replayed(l) };
                 measured.map(|l| (self.measured(l) && !skip(l)).then_some(l))
             }
-            // a paired read: lane 0 pops both FIFOs (fpgamap shadow display step), no CH2 step
-            Purpose::Display if self.display_paired => [Some(0), None],
-            Purpose::Display => {
-                let f = self.display_first & 1;
-                [f, f ^ 1].map(|l| self.cfg.ch_on[l as usize].then_some(l))
-            }
+            Purpose::Display => [0u8, 1].map(|l| self.cfg.ch_on[l as usize].then_some(l)),
             Purpose::Decode => [self.decode_part().and(self.cfg.decode).map(|d| d.lane), None],
         }
     }
@@ -702,7 +677,7 @@ impl Plan {
     fn pops_per_lane(&self, purpose: Purpose) -> u32 {
         match purpose {
             // MCU interpolation: an INTERP display = its PASS source samples (the MCU interpolates them)
-            Purpose::Display => self.display_take().unwrap_or(self.cfg.display).win_len as u32,
+            Purpose::Display => self.display_take().win_len as u32,
             Purpose::Measure => self.measure_pops(),
             Purpose::Fft => self.fft().map_or(0, |f| f.size.n() as u32),
             Purpose::Decode => self.decode_part().map_or(0, |(_, len)| len),
@@ -776,24 +751,25 @@ impl Plan {
     /// The pop geometry of one take-list entry, computed once per entry for `take_len` and `step_at`.
     fn read_shape(&self, purpose: Purpose, read: u8) -> ReadShape {
         let per_lane = self.pops_per_lane(purpose);
-        // A display read is one Pop per lane (the display step draws a lane's whole read in one call: fpgamap shadow
-        // Step::Pop Display, spans::display_lane_at), except a paired PASS / ZIP read: DISPLAY_CHUNK_POPS steps, the
-        // display step resumes it (the Math LPF read of a ZIP window: its span + lead, up to u16::MAX)
+        let lanes = self.lanes(purpose, read);
+        // A display read is one Pop (the display step draws the whole read in one call), except a Math PASS / ZIP read:
+        // DISPLAY_CHUNK_POPS steps, the display step resumes it (the Math LPF read of a ZIP window: its span + lead, up to
+        // u16::MAX). Two lanes share a step of the other reads: half the points each, so a step costs the same time.
         let chunk = match purpose {
             Purpose::Display if self.display_paired && self.cfg.display.interp_source().is_none() => DISPLAY_CHUNK_POPS as u32,
             Purpose::Display => per_lane.max(1),
+            _ if read != REPLAY && lanes.iter().all(Option::is_some) => chunk_pops(purpose, read) / 2,
             _ => chunk_pops(purpose, read),
         };
-        ReadShape { per_lane, chunk, chunks: per_lane.div_ceil(chunk), lanes: self.lanes(purpose, read) }
+        ReadShape { per_lane, chunk, chunks: per_lane.div_ceil(chunk), lanes }
     }
 
-    /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (lanes in order, `chunk_pops` each), [FFT
+    /// Steps of one read: Take (CMD_TAKE / CMD_REWINDOW), WaitReady, Pops (all lanes together), [FFT
     /// compute steps unless the deferred read (`deferred_read`)], [Release: the last FIFO read only].
     fn take_len(&self, purpose: Purpose, read: u8, last: bool) -> u32 {
         let shape = self.read_shape(purpose, read);
-        let (chunks, lanes) = (shape.chunks, shape.lane_count());
         if read == REPLAY {
-            return chunks * lanes; // RAM only: no Take, WaitReady, Release
+            return shape.chunks * shape.lane_count(); // RAM only, lane by lane: no Take, WaitReady, Release
         }
         if read == LATE_COMPUTE {
             return FFT_COMPUTE_STEPS as u32; // arena only
@@ -805,7 +781,7 @@ impl Plan {
         } else {
             0
         };
-        2 + chunks * lanes + compute + last as u32
+        2 + shape.chunks + compute + last as u32
     }
 
     fn step_at(&self, pos: u32) -> Step {
@@ -830,39 +806,35 @@ impl Plan {
             }
             let window = match purpose {
                 Purpose::Display => self.display_take(),
-                Purpose::Measure => Some(part_window(self.valid_start(), self.pops_per_lane(purpose))),
-                Purpose::Fft => self.fft().map(|f| part_window(self.fft_start(f), self.pops_per_lane(purpose))),
-                Purpose::Decode => self.decode_part().map(|(start, len)| part_window(start, len)),
+                Purpose::Measure => part_window(self.valid_start(), self.pops_per_lane(purpose)),
+                Purpose::Fft => part_window(self.fft().map_or(0, |f| self.fft_start(f)), self.pops_per_lane(purpose)),
+                Purpose::Decode => {
+                    let (start, len) = self.decode_part().unwrap_or((0, 1));
+                    part_window(start, len)
+                }
             };
             let shape = self.read_shape(purpose, read);
             if read == REPLAY {
                 // replay = a RAM lane or the fft_codes_lane (depth = N = 8192): per_lane <= MEASURE_MAX_POPS
-                let (lane, first, count) = shape.nth_chunk(p);
+                let (lane, first, count) = shape.replay_chunk(p);
                 return Step::Replay { lane, first: first as u16, count };
             }
             return match p {
                 0 => Step::Take { purpose, window, read, rewindow: i != 0 },
                 1 => Step::WaitReady,
-                _ if p - 2 < shape.chunks * shape.lane_count() => {
-                    let (lane, first, count) = shape.nth_chunk(p - 2);
-                    Step::Pop { purpose, lane, first, count, read }
+                _ if p - 2 < shape.chunks => {
+                    let (first, count) = shape.chunk_at(p - 2);
+                    Step::Pop { purpose, lanes: shape.lanes, first, count, read }
                 }
                 _ if i == last && p == len - 1 => Step::Release,
-                _ => Step::Compute { read, step: (p - 2 - shape.chunks * shape.lane_count()) as u8 },
+                _ => Step::Compute { read, step: (p - 2 - shape.chunks) as u8 },
             };
-        }
-        // a take wrote a window (measure / FFT record window, an INTERP display's PASS source)
-        let wrote = takes.iter().any(|&(purpose, read)| {
-            Self::reads_fifo(read) && (purpose != Purpose::Display || self.display_take().is_some())
-        });
-        if p == 0 && wrote {
-            return Step::Restore(self.cfg.display);
         }
         Step::Done
     }
 }
 
-/// The pop geometry of one take-list entry: `per_lane` pops per lane in `chunks` chunks of `chunk` pops, over `lanes`.
+/// The pop geometry of one take-list entry: `per_lane` points of each of `lanes` in `chunks` chunks of `chunk` points.
 struct ReadShape {
     per_lane: u32,
     chunk: u32,
@@ -875,11 +847,17 @@ impl ReadShape {
         self.lanes.iter().flatten().count() as u32
     }
 
-    /// The `i`-th chunk of the lanes in order: (lane, first pop, pop count).
-    fn nth_chunk(&self, i: u32) -> (u8, u32, u16) {
+    /// The `i`-th chunk of a FIFO read, the same for all lanes: (first point, point count).
+    fn chunk_at(&self, i: u32) -> (u32, u16) {
+        let first = i * self.chunk;
+        (first, self.chunk.min(self.per_lane - first) as u16)
+    }
+
+    /// The `i`-th chunk of a replay, which goes lane by lane: (lane, first point, point count).
+    fn replay_chunk(&self, i: u32) -> (u8, u32, u16) {
         let lane = self.lanes.iter().flatten().nth((i / self.chunks) as usize).copied().unwrap_or(0);
-        let first = (i % self.chunks) * self.chunk;
-        (lane, first, self.chunk.min(self.per_lane - first) as u16)
+        let (first, count) = self.chunk_at(i % self.chunks);
+        (lane, first, count)
     }
 }
 

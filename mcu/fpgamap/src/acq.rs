@@ -6,17 +6,16 @@ use crate::regs;
 use crate::Bus;
 
 impl crate::WriteRegs for AcqRegs {
-    /// Write order: channels, rate, then the record shape (each wide value low word first;
-    /// Reg32). The reload interval is written instead of SAMPLE_DIV (v3_sample_reload).
+    /// Write order: channels, rate, then the record shape (docs/47 section 3; the FPGA takes it over at the next arm). The reload interval is written instead of SAMPLE_DIV (v3_sample_reload).
     fn write<B: Bus>(&self, bus: &mut B) {
         bus.set(regs::CH_ENABLE, self.ch_enable);
         regs::SAMPLE_RELOAD.write(bus, self.v3_sample_reload());
         bus.set(regs::INTERLEAVE, self.interleave as u16);
         bus.set(regs::PEAK, regs::peak::pack(self.mode.is_peak() as u16, self.hires_log2() as u16, self.lp as u16)); // [0] peak, [4:1] hires_log2, [7:5] acq_lp
-        bus.set(regs::DEPTH, self.depth);
-        bus.set(regs::SEG_LOG2, self.seg_log2 as u16);
-        regs::PRE_LEN.write(bus, self.pre_len);
-        regs::POST_LEN.write(bus, self.post_len);
+        bus.set(regs::SEQUENCE, u16::from(self.seg_log2 > 0));
+        bus.set(regs::RING_LOG2, u16::from(self.ring_log2()));
+        bus.set(regs::PRE, self.pre);
+        bus.set(regs::POST, self.post);
     }
 }
 

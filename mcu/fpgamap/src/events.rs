@@ -8,8 +8,8 @@
 use crate::readout::{ReadOut, HOLDERS};
 use crate::{regs, Bus};
 
-/// Every defined event bit (record done .. stream overrun; bit 1 is free): the mask of the clear write.
-pub const DEFINED: u16 = regs::events::RECORD_DONE | regs::events::SPAN_SWAP
+/// Every defined event bit (record done .. stream overrun): the mask of the clear write.
+pub const DEFINED: u16 = regs::events::RECORD_DONE | regs::events::RECORD_READY | regs::events::SPAN_SWAP
     | regs::events::FIFO_UNDERRUN | regs::events::STREAM_OVERRUN;
 
 /// Largest count `LOOP?` prints per counter (5 digits: the reply line is nearly full, console::LINE_CAP); a counter at

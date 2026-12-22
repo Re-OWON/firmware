@@ -305,67 +305,81 @@ impl FrameUpload {
     }
 }
 
-/// One display lane (fw shadow display pops): `count` FIFO pops of `win` from `fifo` into `out`, the window's points
-/// from window::window_points (PASS / ZIP as read, INTERP through the 8-tap MCU interpolation; the same emitter as the
-/// screen read-out). `part` = the written part of the record (`take::read_part` at the take's READY, `Partial::mask`):
-/// a running or held roll record (roll review): the window points before the written part stay empty
-/// (Window::roll_miss); a non-roll deep record (`Acq::deep`): the window points before and after the
-/// written part of a record cut by a stop request stay empty (Window::cut_mask; a complete record: none).
-#[allow(clippy::too_many_arguments)]
-#[inline(always)]
-pub fn display_lane<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out: &mut [Span; SPAN_COLS], y: ChanY, vectors: bool,
-                                  win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16) {
-    display_lane_at(bus, fifo, out, y, vectors, win, acq, part, count, &mut Align::default());
-}
-
-/// `display_lane` with the sub-sample trigger alignment (trig_align): an INTERP window of ratio >=
-/// trig_align::MIN_RATIO is drawn from the interpolated source started `align.skip` outputs late; the trigger lane's read
-/// (`align.edge` Some) buffers its source pops, finds the crossing and stores the skip for the other lane. Any other
-/// window (or no stored skip) = the nominal start, as `display_lane`.
-// The body is display_lane_ets (the fw's one call, shadow::pops, is that one).
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub fn display_lane_at<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out: &mut [Span; SPAN_COLS], y: ChanY, vectors: bool,
-                                     win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
-                                     align: &mut Align) {
-    display_lane_ets(bus, fifo, out, y, vectors, win, acq, part, count, align, None);
-}
-
-/// `display_lane_at` with Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state, this lane's index and,
-/// on the trigger lane's read only, the record's facts. An aligned read pops and aligns as `display_lane_at` (the bus sequence is Sample's), hands its
-/// source samples and skip to `Hold::ets_read` (the trigger lane: with the phase quality, `trig_align::phase_of`)
-/// and, while ETS is locked, draws the lane from the bin means (`Hold::ets_points`) instead of the interpolation.
-// No inline attribute, as display_lane before it: the fw's one call (shadow::pops) inlines it into Shadow::poll (hot).
+/// The shown lanes `on` of one display read (fw shadow display pops) into `out`, from one pass over `count` points per
+/// lane of `win` (`single` = the record format, window::Place; the points as window::window_points gives them: PASS /
+/// ZIP as read, INTERP through the 8-tap MCU interpolation, as the screen read-out). `part` = the written part of the
+/// record (`Partial::mask`): the window points before the written part of a roll record, and before and after the
+/// written part of a deep record cut by a stop request, stay empty.
+/// Sub-sample trigger alignment (trig_align): an INTERP window of ratio >= trig_align::MIN_RATIO is read into a buffer
+/// for both lanes first; the trigger lane (`align.lane`, its edge = `align.edge`) finds the crossing and is drawn
+/// `align.skip` outputs late, the other lane with the same skip. Any other window starts at the nominal place.
+/// Acquisition ETS (scope_core hold_ets.rs): `ets` = the Hold state and the record's facts. An aligned read hands its
+/// source samples and skip to `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
+/// (`Hold::ets_points`) instead of the interpolation.
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
-pub fn display_lane_ets<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, out: &mut [Span; SPAN_COLS], y: ChanY, vectors: bool,
-                                      win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
-                                      align: &mut Align, ets: Option<(&mut crate::hold::Hold, usize, Option<crate::hold::EtsRun>)>) {
+pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], out: &mut [[Span; SPAN_COLS]; 2], y: [ChanY; 2], vectors: bool,
+                                    win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16,
+                                    align: &mut Align, mut ets: Option<(&mut crate::hold::Hold, crate::hold::EtsRun)>) {
     let (miss, tail) = part.mask(acq, win);
     let n = win.win_len;
     let x1 = crate::window::COLS as u16 - 1;
-    let mut cs = ColumnSpans::new(out, y, Style::of(vectors, win.mode), 0, x1, n as u32, miss).tail(tail);
-    match aligned_ratio(win, count) {
-        Some(ratio) => {
-            let mut buf = [0i8; trig_align::SRC_MAX];
-            let x = &mut buf[..count as usize];
-            let phase = lane_skip(bus, fifo, x, win, acq, ratio, vectors, align);
-            let skip = phase.skip;
-            // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
-            let from_bins = match ets {
-                Some(ets) if n as u32 == crate::window::COLS => ets_lane(&mut cs, x, phase, align.edge, win, acq, ratio, vectors, ets),
-                _ => false,
-            };
-            if !from_bins {
-                let mut sh = crate::interp::Shift::<1>::with_skip(ratio, n, skip);
-                for &v in x.iter() {
-                    sh.push([v], |[v]| cs.push(v));
-                }
+    let style = Style::of(vectors, win.mode);
+    let Some(ratio) = aligned_ratio(win, count) else {
+        let [o0, o1] = out;
+        let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, n as u32, miss).tail(tail));
+        let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, n as u32, miss).tail(tail));
+        crate::window::window_points(bus, single, win, count, |[a, b]| {
+            if let Some(c) = ca.as_mut() {
+                c.push(a);
+            }
+            if let Some(c) = cb.as_mut() {
+                c.push(b);
+            }
+        });
+        for c in [ca, cb].into_iter().flatten() {
+            c.finish();
+        }
+        return;
+    };
+    let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
+    read_source(bus, single, count, &mut buf);
+    let src = align.lane & 1;
+    // the trigger lane first: the other lane takes its skip
+    for l in [src, src ^ 1] {
+        let lane = l as usize;
+        if !on[lane] {
+            continue;
+        }
+        let edge = align.edge.filter(|_| l == src);
+        let x = &buf[lane][..count as usize];
+        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, n as u32, miss).tail(tail);
+        let phase = lane_phase(x, win, acq, ratio, vectors, edge, &mut align.skip);
+        // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
+        let from_bins = match ets.as_mut() {
+            Some((hold, run)) if n as u32 == crate::window::COLS => {
+                ets_lane(&mut cs, x, phase, edge, win, acq, ratio, vectors, (hold, lane, (l == src).then_some(*run)))
+            }
+            _ => false,
+        };
+        if !from_bins {
+            let mut sh = crate::interp::Shift::<1>::with_skip(ratio, n, phase.skip);
+            for &v in x {
+                sh.push([v], |[v]| cs.push(v));
             }
         }
-        None => crate::window::window_points(bus, fifo, win, count, |v| cs.push(v)),
+        cs.finish();
     }
-    cs.finish();
+}
+
+/// The `count` source points per lane of an aligned read (<= trig_align::SRC_MAX) into `buf`.
+#[inline(always)]
+fn read_source<B: crate::Bus>(bus: &mut B, single: bool, count: u16, buf: &mut [[i8; trig_align::SRC_MAX]; 2]) {
+    let mut k = 0;
+    crate::window::pop_points(bus, single, count, |[a, b]| {
+        (buf[0][k], buf[1][k]) = (a, b);
+        k += 1;
+    });
 }
 
 /// The Acquisition ETS part of one aligned lane read (`display_lane_ets`, scope_core hold_ets.rs): the trigger lane's
@@ -401,39 +415,33 @@ fn aligned_ratio(win: &crate::window::Window, count: u16) -> Option<u16> {
     }
 }
 
-/// The skip of one aligned lane read: `x` = its `count` source pops (popped here when this is the trigger lane, else
-/// popped too and the stored skip used), drawn in the trace style `vectors`. The trigger lane stores its skip in `align`.
+/// The phase of one lane of an aligned read from its source points `x`, drawn in the trace style `vectors`. The trigger
+/// lane (`edge` Some) finds the crossing and stores its skip; the other lane takes the stored one.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
-fn lane_skip<B: crate::Bus>(bus: &mut B, fifo: crate::regs::Fifo, x: &mut [i8], win: &crate::window::Window, acq: &crate::acq::Acq,
-                            ratio: u16, vectors: bool, align: &mut Align) -> crate::hold::EtsPhase {
-    for v in x.iter_mut() {
-        *v = code(bus.pop(fifo));
-    }
-    match align.edge {
+fn lane_phase(x: &[i8], win: &crate::window::Window, acq: &crate::acq::Acq, ratio: u16, vectors: bool, edge: Option<trig_align::Edge>,
+              skip: &mut Option<u16>) -> crate::hold::EtsPhase {
+    match edge {
         Some(e) => {
             let p = trig_align::phase_of(x, win, acq, ratio, e, vectors);
-            align.skip = Some(p.skip);
+            *skip = Some(p.skip);
             p
         }
         None => {
-            let skip = align.skip.unwrap_or(trig_align::nominal_skip(win, ratio));
+            let skip = skip.unwrap_or(trig_align::nominal_skip(win, ratio));
             crate::hold::EtsPhase { skip, place: skip, ok: false }
         }
     }
 }
 
 /// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the display window: chunks of
-/// <= MATH_CHUNK pops of FIFO A, then the same indices of FIFO B (independent word pointers per channel,
-/// docs/35-readout '2. New inside'), combined by chan_math::PairStream. The math lane's mapping: 1 div = the math unit,
+/// <= MATH_CHUNK words, combined by chan_math::PairStream. Math needs both channels, so the record is never SINGLE and
+/// a FIFO word is {CH2, CH1}. The math lane's mapping: 1 div = the math unit,
 /// zero at the screen centre (ChanY identity); ZIP windows = (max, min) pairs (docs/35-readout.md:21) -> interval
 /// bounds (chan_math PEAK). INTERP: both lanes interpolated alike (interp::Shift over both lanes), the points combined.
-/// Same roll / cut masks for both lanes (same record indices). Pops `count` of each FIFO.
-/// `lane2` = (CH2's ChanY, lane 2); CH2 is drawn from the same FIFO B pops.
-/// PASS / ZIP windows pop by FIFO bursts (`Burst::read_while`, the fw's DMA) of MATH_CHUNK pops per lane
-/// into two chunk slots: while chunk i of A, then of B is transferred, the first, then the second half of chunk i - 1
-/// is combined and drawn (the pop order of FIFO A / B and every drawn point stay as before). Err = a burst failed (the
-/// lanes are then partly drawn; the caller aborts the run). INTERP windows keep their per-pop read.
+/// Same roll / cut masks for both lanes (same record indices). `lane2` = (CH2's ChanY, lane 2).
+/// PASS / ZIP windows pop by FIFO bursts (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is
+/// transferred, chunk i - 1 is combined and drawn. Err = a burst failed (the lanes are then partly drawn; the caller
+/// aborts the run). INTERP windows are popped word by word.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub fn display_math<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
@@ -442,9 +450,8 @@ pub fn display_math<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span;
     display_math_at(bus, out, lane2, y, math, vectors, win, acq, part, count, &mut Align::default())
 }
 
-/// `display_math` with the sub-sample trigger alignment (`display_lane_at`): an aligned INTERP window pops the trigger
-/// lane's FIFO (`align.lane`) first into a buffer (the FIFOs keep independent pointers), finds the crossing, then
-/// pops the other FIFO per point; both lanes and the Math trace start `skip` outputs late.
+/// `display_math` with the sub-sample trigger alignment (`display_lanes`): both lanes and the Math trace start `skip`
+/// outputs late.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn display_math_at<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [[Span; SPAN_COLS]; 2], lane2: (ChanY, &mut [Span; SPAN_COLS]),
@@ -482,33 +489,27 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
                        math: scope_core::chan_math::Math, win: &crate::window::Window, acq: &crate::acq::Acq,
                        count: u16, lead: u16, ratio: u16, vectors: bool, align: &mut Align) -> Result<(), B::Error> {
     use scope_core::chan_math::span_code;
-    let fifo = crate::regs::FIFO;
     // Math LPF: the read's `lead` samples first, filtered only; then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
-    for _ in 0..lead {
-        let v = [code(bus.pop(fifo[0])), code(bus.pop(fifo[1]))];
+    crate::window::pop_points(bus, false, lead, |[a, b]| {
         if let Some(f) = lpf.as_mut() {
-            f.step(v[0], v[1]);
+            f.step(a, b);
         }
-    }
+    });
     let count = count - lead;
     let aligned = aligned_ratio(win, count).filter(|_| align.edge.is_some());
-    let tl = (align.lane & 1) as usize;
-    let mut buf = [0i8; trig_align::SRC_MAX];
+    let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     let skip = match aligned {
-        Some(r) => lane_skip(bus, fifo[tl], &mut buf[..count as usize], win, acq, r, vectors, align).skip,
+        Some(r) => {
+            read_source(bus, false, count, &mut buf);
+            lane_phase(&buf[(align.lane & 1) as usize][..count as usize], win, acq, r, vectors, align.edge, &mut align.skip).skip
+        }
         None => trig_align::nominal_skip(win, ratio),
     };
     let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
     // Math LPF: the filter runs per source sample, its codes (pos added back) interpolated like a lane
     let mut shf = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);
-    for i in 0..count as usize {
-        let v = if aligned.is_some() {
-            let o = code(bus.pop(fifo[tl ^ 1]));
-            if tl == 0 { [buf[i], o] } else { [o, buf[i]] }
-        } else {
-            [code(bus.pop(fifo[0])), code(bus.pop(fifo[1]))]
-        };
+    let mut draw = |v: [i8; 2]| {
         let plain = lpf.is_none();
         sh.push(v, |[a, b]| {
             ca.push(a);
@@ -522,6 +523,13 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
             let c = (f.step(v[0], v[1]) + pos).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
             shf.push([c], |[y]| cm.push(span_code((y as i32 - pos) as i16)));
         }
+    };
+    if aligned.is_some() {
+        for i in 0..count as usize {
+            draw([buf[0][i], buf[1][i]]);
+        }
+    } else {
+        crate::window::pop_points(bus, false, count, draw);
     }
     Ok(())
 }
@@ -541,7 +549,6 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
                                    mut resume: Option<&mut Option<MathResume>>, align: &mut Align) -> Result<(), B::Error> {
     use scope_core::chan_math::{display_read, span_code, PairStream};
     use crate::window::{Mode, Window};
-    let fifo = crate::regs::FIFO;
     // Math LPF (chan_math::display_read): a ZIP window read as a PASS window of its span, `lead` samples
     // filtered but not drawn; `drawn` = the window of the drawn points
     let (read, lead) = display_read(&math, win, acq);
@@ -581,39 +588,37 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
             // one piece = pops of the same record indices of A and B: combined (PairStream), then drawn in order (the
             // first `lead` pops only combined); every piece but the window's last starts at an even index (ZIP pairs
             // stay whole)
-            let mut draw = |pa: &[u16], pb: &[u16]| {
-                let k = pa.len();
-                ps.lane_a(pa);
-                let got = ps.lane_b(pb, &mut m[..k]);
+            let mut draw = |words: &[u16]| {
+                let k = words.len();
+                let (mut pa, mut pb) = ([0u16; MATH_CHUNK], [0u16; MATH_CHUNK]);
+                for ((a, b), w) in pa.iter_mut().zip(pb.iter_mut()).zip(words) {
+                    let [lo, hi] = w.to_le_bytes();
+                    (*a, *b) = (u16::from(lo), u16::from(hi));
+                }
+                ps.lane_a(&pa[..k]);
+                let got = ps.lane_b(&pb[..k], &mut m[..k]);
                 let from = (lead as usize).saturating_sub(at_pop).min(k);
                 at_pop += k;
                 for i in from..k {
-                    ca.push_inline(code(pa[i]));
-                    cb.push(code(pb[i]));
+                    let (a, b) = (code(pa[i]), code(pb[i]));
+                    ca.push_inline(a);
+                    cb.push(b);
                     // an odd PEAK tail (ZIP windows pop whole pairs) = the plain code of the pair
-                    let c = if i < got { m[i] } else { math.code(code(pa[i]), code(pb[i])) };
-                    cm.push(span_code(c));
+                    cm.push(span_code(if i < got { m[i] } else { math.code(a, b) }));
                 }
             };
-            // [slot][lane]: the chunk being transferred and the chunk being drawn
-            let mut slots = [[[0u16; MATH_CHUNK]; 2]; 2];
+            // the chunk being transferred and the chunk being drawn
+            let mut slots = [[0u16; MATH_CHUNK]; 2];
             let (mut at, mut prev, mut slot) = (0usize, 0usize, 0usize);
             loop {
                 let k = (count as usize - at).min(MATH_CHUNK);
                 let [s0, s1] = &mut slots;
                 let (cur, old) = if slot == 0 { (s0, &*s1) } else { (s1, &*s0) };
-                let [oa, ob] = old;
                 if k == 0 {
-                    draw(&oa[..prev], &ob[..prev]);
+                    draw(&old[..prev]);
                     break;
                 }
-                // even split: the second half's PEAK pairs stay whole
-                let mid = (prev / 2) & !1;
-                // one `read_while` instance for both lanes (flash size): lane A's burst overlaps the first half
-                for (l, nl) in cur.iter_mut().enumerate() {
-                    let (lo, hi) = if l == 0 { (0, mid) } else { (mid, prev) };
-                    bus.read_while(fifo[l], &mut nl[..k], || draw(&oa[lo..hi], &ob[lo..hi]))?;
-                }
+                bus.read_while(crate::regs::RECORD_FIFO, &mut cur[..k], || draw(&old[..prev]))?;
                 (at, prev, slot) = (at + k, k, slot ^ 1);
             }
             if let (false, Some(resume)) = (last, resume) {
@@ -634,7 +639,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
     Ok(())
 }
 
-/// Pops per lane of one `display_math` burst (two chunk slots of both lanes = 224 B of frame). 28, not 32: the
+/// Words of one `display_math` burst (two chunk slots and the unpacked lanes = 224 B of frame). 28, not 32: the
 /// resume state put display_math_piece's frame at 1052 B > the 1024 B stack_frames limit.
 const MATH_CHUNK: usize = 28;
 const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
@@ -1951,8 +1956,7 @@ mod lane2_tests {
                                            y: ChanY, math: scope_core::chan_math::Math, vectors: bool, win: &crate::window::Window,
                                            count: u16) {
         use scope_core::chan_math::{span_code, PairStream, STAGE_POPS};
-        let fifo = crate::regs::FIFO;
-        let n = win.win_len as u32;
+            let n = win.win_len as u32;
         let x1 = crate::window::COLS as u16 - 1;
         let style = Style::of(vectors, win.mode);
         let [o0, o1] = out;

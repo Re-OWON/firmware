@@ -163,6 +163,11 @@ impl Setup {
         Acq { split, ..a }
     }
 
+    /// Where the window of a take is placed (`Place`): from the trigger, in roll from the end of the record.
+    pub fn place(&self) -> crate::window::Place {
+        crate::window::Place::of(&self.acq(), self.roll())
+    }
+
     /// The channel the trigger threshold and the level marker belong to: the Source item for every trigger type but
     /// Serial; there the channel the serial engine reads (`serial_rows::source_ch2`: the decode input, for I2C / SPI the
     /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
