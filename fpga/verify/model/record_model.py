@@ -155,8 +155,9 @@ class Store:
 class Recorder:
     """Writer (section 3), slot manager (section 4) and segment time (section 6)"""
 
-    def __init__(self, rules, store, ports):
+    def __init__(self, rules, store, ports, settle_clocks):
         self.rules, self.store, self.ports = rules, store, ports
+        self.settle_clocks = settle_clocks
         self.clock = 0
         self.log = []                           # finished records, for tests only
         self.violations = []                    # broken promises to the readers; must stay empty
@@ -251,7 +252,7 @@ class Recorder:
             self.op = None
 
     def _unsettled(self):
-        self.settle, self.drop_elems = (SETTLE_CLOCKS, 1) if self.rules.drop_after_restart else (0, 0)
+        self.settle, self.drop_elems = (self.settle_clocks, 1) if self.rules.drop_after_restart else (0, 0)
 
     def _commands(self, s, arm_cmd):
         restart = arm_cmd or (s.run and not self.run_q) or (self.stop_q and not s.stop)
@@ -594,12 +595,13 @@ class XyReader:
 class Model:
     """Recorder, store, host read-out and XY together"""
 
-    def __init__(self, rules=None):
+    def __init__(self, rules=None, settle_clocks=SETTLE_CLOCKS):
+        """settle_clocks: 0 for a recorded stream that never carries old settings"""
         self.rules = rules or Rules()
         self.set = Settings()
         self.store = Store()
         self.ports = [SlotPort(), SlotPort()]
-        self.rec = Recorder(self.rules, self.store, self.ports)
+        self.rec = Recorder(self.rules, self.store, self.ports, settle_clocks)
         self.xy = XyReader(self.rules, self.store, self.ports[XY])
         self.host = HostReader(self.rules, self.store, self.ports[HOST])
 

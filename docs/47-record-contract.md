@@ -387,19 +387,23 @@ The first element may only be earlier in the model.
   one of about 4 clocks earlier (`hist[3]`), so it can lie before the arm rise.
 - The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
 
-### 10.4 Proposed way to compare (OPEN: not tried)
+### 10.4 Proposed way to compare (not built yet)
 1. A second top module, `verify/model/tap.v`, reads the bench's signals by their hierarchical names and writes a trace
-   file. The benches stay unchanged. OPEN: that the simulator accepts two top modules with the options of `run_tb`.
+   file. The benches stay unchanged. Icarus Verilog 13 compiles two top modules with the options of `run_tb`, for the
+   three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files. Not run yet.
 2. Trace: element runs (clock, first `idx`, `fmt`, count), events, changes of settings and commands, store write runs,
    finished records with their information, take answers, FIFO reads (channel, value). In the write clock the `idx` of
    the element being written is `dut.dut.last_idx` in `tb_recorder.v` and `rec.dut.last_idx` in `tb_readout.v`. The tap
-   should also check the data against `h(last_idx, lane)`. OPEN: that this register keeps its name in all builds;
-   `dut.dut.phase` is already used by the bench.
+   should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
 3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
    sample index: last element, first element, content, take answers, FIFO values. Each difference gets a name of
    section 9 only if a rule for that name predicts its size; else the runner fails.
 4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
-   An event that the model does not accept is an error.
+   An event that the model does not accept is an error. This needs `Model(settle_clocks=0)`: with the full settling time
+   the model would arm about 10 elements **later** than today after a restart (at one element per clock). The bench
+   streams never carry old settings, so there is nothing to wait for.
+5. The model gives what the comparison needs: `Recorder.log` (information, trigger `idx`, last `idx` and clock of each
+   record) and a tag (`idx`, lane) for each sample that a reader gets.
 
 Kinds for the replay: NEWEST_DONE and, on the XY port, NEWER_THAN -> NEWEST; NEWER_THAN and DONE_ELSE_FILLING of the
 host -> NEXT; FILLING -> LIVE. A `none` in the trace corresponds to "no grant until then"; the replay then lowers `want`
