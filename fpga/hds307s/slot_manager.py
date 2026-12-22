@@ -167,9 +167,6 @@ class SlotManager(wiring.Component):
             m.d.sync += [sequence_running.eq(0), hold.eq(1)]
 
         # ---- status and table ---------------------------------------------------------------------------------------
-        # `stopped` follows progress.busy in the same clock: only the writer knows whether a stop drops its record
-        m.d.comb += [
-            self.table.we.eq(writer.finish), self.table.rd_ring.eq(op_ring),
-            self.stopped.eq((hold | writer.stop) & ~will_finish), self.done_any.eq(valid.any()),
-        ]
+        m.d.comb += [self.table.rd_ring.eq(op_ring), self.done_any.eq(valid.any())]
+        m.d.sync += self.stopped.eq((hold | writer.stop) & ~will_finish)
         return m
