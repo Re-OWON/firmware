@@ -234,7 +234,7 @@ class Readout(wiring.Component):
             ratio = Signal(16, name=f"ratio{c}")       # registered: zip_r set at the request, PLACE clocks later
             m.d.sync += ratio.eq(zip_r)
             m.d.comb += [rs.mode.eq(mode), rs.ratio.eq(ratio), rs.restart.eq(keep_reg(m, f"restart_rs{c}", restart_set))]
-            sb = [Signal(8, name=f"sb{c}_{k}") for k in range(4)]
+            sb = [Signal(8, name=f"sb{c}_{k}", reset_less=True) for k in range(4)]     # read only while not drained
             sn, si = Signal(3, name=f"sn{c}"), Signal(3, name=f"si{c}")
             si_next = Signal(4, name=f"si_next{c}")         # one incrementer for the load and the drained compare
             m.d.comb += si_next.eq(si + 1)

@@ -160,7 +160,7 @@ class Compose(wiring.Component):
         # palette (0xC0..0xCD): registered, then one colour table word
         colour_we = Signal()
         colour_index = Signal(5)
-        colour_rgb = Signal(16)
+        colour_rgb = Signal(16, reset_less=True)                 # stream data: read only under colour_we
         m.d.sync += [
             colour_we.eq(ws.valid & within(ws.addr, (PALETTE_ROW, PALETTE_ROW + 13))),
             colour_index.eq(ws.addr[:4] + PALETTE),
@@ -173,7 +173,7 @@ class Compose(wiring.Component):
         # address 0..19199 of the next word, then + 1 (19199 -> 0)
         ovl_w = write_port(self.overlay, "overlay_write")
         ovl_addr = Signal(range(PIXELS))
-        ovl_word = Signal(16)
+        ovl_word = Signal(16, reset_less=True)                   # stream data: read only while ovl_busy
         ovl_nibble = Signal(2)
         ovl_busy = Signal()
         ovl_ptr_new = Signal()                                   # the clock after an overlay_ptr word
@@ -213,7 +213,7 @@ class Compose(wiring.Component):
         span_we_q = Signal()
         span_col_q = Signal(9)
         span_lane_q = Signal(3)
-        span_data_q = Signal(16)
+        span_data_q = Signal(16, reset_less=True)                # stream data: read only under span_we_q
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
             wp = write_port(mem, f"span{lane + 1}_write")
