@@ -31,6 +31,7 @@
 //!   docs/38-render), so the time scale is exact at every timebase.
 
 use crate::acq::{tb_ns, Acq, AcqDerived};
+use crate::num::{div_i128, div_round_i128, div_u128};
 
 
 /// Trace columns on screen.
@@ -124,14 +125,14 @@ impl Window {
     fn of_derived(acq: &Acq, d: &AcqDerived) -> Window {
         let s = screen_samples_x_ps(acq, d.rate_milli_sps());
         let cols = COLS as u128;
-        let round = |num: u128, den: u128| ((num + den / 2) / den) as u16;
+        let round = |num: u128, den: u128| div_u128(num + den / 2, den) as u16;
         let (mode, win_len) = if s >= 2 * cols * PS {
-            let zip = s / (cols * PS); // floor(F) >= 2
+            let zip = div_u128(s, cols * PS); // floor(F) >= 2
             (Mode::Zip(zip as u16), 2 * round(s, zip * PS))
         } else if s >= cols * PS {
             (Mode::Pass, round(s, PS))
         } else {
-            let interp = (cols * PS).div_ceil(s); // ceil(G) >= 2
+            let interp = div_u128(cols * PS + s - 1, s); // ceil(G) >= 2
             (Mode::Interp(interp as u16), round(s * interp, PS))
         };
         let mut w = Window { mode, win_start: 0, win_len };
@@ -404,14 +405,13 @@ fn shift_samples(acq: &Acq, h_pos_ps: i64) -> i128 {
 
 /// `shift_samples` at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
 fn shift_samples_at(rate_milli_sps: u64, h_pos_ps: i64) -> i128 {
-    let d = h_pos_ps as i128 * rate_milli_sps as i128;
-    if d >= 0 { (d + FS / 2) / FS } else { -((-d + FS / 2) / FS) }
+    div_round_i128(h_pos_ps as i128 * rate_milli_sps as i128, FS)
 }
 
 /// Sample shifts (lo, hi) of `acq` in ps, truncated toward 0 (stays inside the samples).
 fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
     let rate = acq.rate_milli_sps().max(1) as i128;
-    let ps = |n: i32| (n as i128 * FS / rate) as i64;
+    let ps = |n: i32| div_i128(n as i128 * FS, rate) as i64;
     (ps(lo), ps(hi))
 }
 
