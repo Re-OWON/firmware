@@ -73,3 +73,27 @@ clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follo
 clocks.py	Mux(ps_answered, 0, ps_wait - 1)	Mux(ps_answered, 0, ps_wait)	product	phase step: 64 clocks after the last one without an answer
 # phase stepper: steps without waiting for the answer
 clocks.py	Mux(ps_answered, 0, ps_wait - 1)	0	product	phase step: none before a late answer
+
+# trigger: the trigger event never fires (a dead edge trigger; no force helps the row)
+trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	trigger: a CH1 step did not stop the record without a force
+
+# trigger: the force command does nothing
+trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the record on a quiet input
+
+# LCD: two entries of the RGB pad order swapped (B0 and B1)
+pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
+
+# DAC: two code bits swapped on their pads
+gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a code word is not on dac_d0 .. dac_d13 in the board pad order
+
+# board: two gain pads of CH1 swapped
+pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# trigger position: one element more after the trigger (the step moves one element)
+recorder.py	POST_ADD = 7 	POST_ADD = 8 	product	trigger: the CH1 step is not at the element of the post-trigger length
+
+# board: CH1 coupling and CH1 attenuator pads swapped (both carried the same pattern in the old pad row)
+pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
+
+# bus: the data pads are driven by a read strobe while NE0 is high
+facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high

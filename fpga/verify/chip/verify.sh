@@ -66,20 +66,34 @@ damages
 PINS=PASS
 for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
-# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18; no LUT at all = no usable synthesis
+# budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops (docs/31 §8); no LUT at all = no usable synthesis (unless the tree
+# has no synthesis tools: synth=not-run, all counts 0)
 budget() {
   mkdir -p $O/synth_$1; cat $O/good_$1/$B.v > $O/synth_$1/hds307s_fpga.v
   synth $O/synth_$1 hds307s_fpga; cp $O/synth.txt $O/synth_$1.txt
-  echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT"
-  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -gt 0 ] || R=FAIL-budget
+  echo "BUDGET $1: BRAM9K=$BRAM/64 BRAM32K=$B32K/16 MULT18=$MULT/32 LUT=$LUT/19600 FF=$FF/19600"
+  [ "$BRAM" -le 64 ] && [ "$B32K" -le 16 ] && [ "$MULT" -le 32 ] && [ "$LUT" -le 19600 ] && [ "$FF" -le 19600 ] &&
+    { [ "$LUT" -gt 0 ] || [ "$SYNF" = " synth=not-run" ]; } || R=FAIL-budget
 }
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
 budget product; SYNF=${SYNF:-$TSYNF}
 # design rule: no general multiply in the fabric (yosys maps e.g. `g2 * 6` to an unregistered MULT9X9C that breaks
 # timing): a '*' in the emitted top whose right operand is not a power-of-2 constant (= a shift) fails the run
 (cd fpga && $PY -m hds307s.emit top "$ABS/$O/synth")
-MULQ=$(awk '/^ *assign .* \* /{x=$0; sub(/.* \* /,"",x); sub(/;.*/,"",x); v=-1
-  if (x ~ /^[0-9]+.h[0-9a-f]+$/) { h=x; sub(/.*h/,"",h); v=strtonum("0x" h) }
-  if (v <= 0 || and(v, v - 1) != 0) print FILENAME":"FNR": "$0}' $O/synth/top.v | head -3)
+MULQ=$(python3 -I - $O/synth/top.v << 'PYEOF'
+import re, sys
+bad = 0
+for n, line in enumerate(open(sys.argv[1]), 1):
+    if re.match(r" *assign .* \* ", line):
+        x = re.sub(r";.*", "", re.sub(r".* \* ", "", line.rstrip("\n")))
+        m = re.fullmatch(r"[0-9]+'h([0-9a-f]+)", x)
+        v = int(m.group(1), 16) if m else -1
+        if v <= 0 or v & (v - 1):
+            print("%s:%d: %s" % (sys.argv[1], n, line.rstrip("\n")))
+            bad += 1
+            if bad == 3:
+                break
+PYEOF
+)
 [ -z "$MULQ" ] || { echo "RULE4 multiply: $MULQ" >&2; R=FAIL-rule4; }
 verdict $R "sim=$SOK/$SBAD test=$TOK/$TBAD ut=$UOK/$UBAD dmg=$DMG $TS"
