@@ -367,6 +367,69 @@ mod tests {
         assert_eq!(h.s.ui.menu.note(ui::menu::Act::SaveFile), None, "no load was running: no note");
     }
 
+    /// RELOAD (`after_reload`, matching image) with a built-in shape: `before` brings the generator into the state to test,
+    /// then the reload and 400 passes, then the same `GEN` line again. Returns (`GEN?` before, `GEN?` after the reload,
+    /// table words written after the reload, the last GEN_ON value written after it, a table job still running,
+    /// table words written by the later `GEN` line).
+    fn reload_with_shape(before: impl Fn(&mut Harness)) -> (String, String, usize, Option<u16>, bool, usize) {
+        use fpgamap::regs::addr::{GEN_DATA, GEN_ON};
+        let mut h = Harness::boot(drive_with(&[]));
+        before(&mut h);
+        let was = h.line("GEN?");
+        h.s.hw.fpga.ungated().0.clear_log();
+        let ms = h.ms;
+        let s = &mut h.s;
+        crate::console_cmd::flash::after_reload(&mut s.hw.fpga, &mut s.hw.dmm, s.acq, s.ui, s.files, fpgamap::image::Reloaded::Loaded, ms);
+        h.passes(400);
+        let log = &h.s.hw.fpga.ungated().0;
+        let on = log.writes().iter().rev().find(|w| w.0 == GEN_ON).map(|w| w.1);
+        let data = log.writes_to(GEN_DATA);
+        let active = h.s.files.arb.active();
+        let now = h.line("GEN?");
+        h.s.hw.fpga.ungated().0.clear_log();
+        h.line("GEN SIN 100 2000 0");
+        h.passes(400);
+        (was, now, data, on, active, h.s.hw.fpga.ungated().0.writes_to(GEN_DATA))
+    }
+
+    /// RELOAD during the render of a built-in table: a fresh configuration has the generator off (`Start::ImageLoaded`), so
+    /// the render ends with no table word written after the reload; Type, frequency and amplitude stay, only the output
+    /// state reads off; the next `GEN` line renders the table again from its first word.
+    #[test]
+    fn fwhost_reload_during_a_table_render_ends_it_output_off() {
+        let (was, now, data, on, active, again) = reload_with_shape(|h| {
+            assert!(line_until(h, "GEN SIN 100 2000 0", 30, |h| h.s.files.arb.rendering()), "the render did not start");
+        });
+        std::println!("during render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}");
+        assert!(data == 0 && on == Some(0) && !active && again >= 1024, "{data} {on:?} {active} {again}");
+        assert!(was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now, "only the output state differs: {was:?} / {now:?}");
+    }
+
+    /// RELOAD after the table was written and the output is on: the output is off, no table word is written (the
+    /// table of the FPGA is gone with the image and is not needed while off); the next `GEN` line writes it whole.
+    #[test]
+    fn fwhost_reload_after_a_finished_render_leaves_the_output_off() {
+        let (was, now, data, on, active, again) = reload_with_shape(|h| {
+            h.line("GEN SIN 100 2000 0");
+            h.passes(400);
+            assert!(!h.s.files.arb.active(), "the render did not finish");
+        });
+        std::println!("after render: was {was:?} now {now:?} data {data} on {on:?} active {active} again {again}");
+        assert!(data == 0 && on == Some(0) && !active && again >= 1024, "{data} {on:?} {active} {again}");
+        assert!(was != now && was.replacen(" 0 1 ", " 0 0 ", 1) == now, "only the output state differs: {was:?} / {now:?}");
+    }
+
+    /// RELOAD with the generator off: nothing is written to the table, the output stays off.
+    #[test]
+    fn fwhost_reload_with_the_generator_off_writes_no_table() {
+        let (was, now, data, on, active, _) = reload_with_shape(|h| {
+            h.line("GEN SIN 100 2000 0");
+            h.line("GEN OFF");
+        });
+        std::println!("generator off: was {was:?} now {now:?} data {data} on {on:?} active {active}");
+        assert!(data == 0 && on != Some(1) && !active && was == now, "{data} {on:?} {active}");
+    }
+
     /// RELOAD with the DMM open (`after_reload`): the chip lost its power, so the start plan runs again and the first
     /// measuring frame restores the function the user had set. DMM closed: no plan. Foreign image: no plan.
     #[test]

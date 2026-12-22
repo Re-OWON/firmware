@@ -46,7 +46,7 @@ COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
-TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1",
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1", "not adjacent",
                "unknown image kind")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
