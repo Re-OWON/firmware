@@ -11,10 +11,10 @@ module replay #(parameter FILE = 0) (input clk, output reg finished, output inte
   reg run, stop_req, restart, single_sweep, xy_want, host_want, busy, live, ended, event_;
   reg [4:0] mode; reg [3:0] seg_sel; reg [1:0] xy_kind, host_kind; reg [49:0] extent;
   // expected outputs, z = not defined in this clock
-  reg start_x, drop_x, finish_x, stop_x, we_x, xy_done_x, host_done_x, stopped_x, done_any_x, record_done_x;
+  reg start_x, drop_x, finish_x, stop_x, xy_done_x, host_done_x, stopped_x, done_any_x, record_done_x;
   reg [3:0] ring_x, rd_ring_x; reg [4:0] mode_x, seg_count_x; reg [49:0] rd_extent_x; reg [56:0] xy_record_x, host_record_x;
   reg [39:0] seg_time_x;
-  wire start, drop, finish, stop, we, xy_done, host_done, stopped, done_any, record_done;
+  wire start, drop, finish, stop, xy_done, host_done, stopped, done_any, record_done;
   wire [3:0] ring, rd_ring; wire [4:0] mode_w, seg_count; wire [49:0] rd_extent; wire [56:0] xy_record, host_record;
   wire [39:0] seg_time;
   wire [49:0] rd_extent_in = known(rd_extent_x); wire [3:0] rd_ring_in = known(rd_ring_x), ring_in = known(ring_x);
@@ -25,11 +25,11 @@ module replay #(parameter FILE = 0) (input clk, output reg finished, output inte
     .progress__ended(ended), .progress__extent(extent), .progress__event(event_), .table__rd_extent(rd_extent_in),
     .take_xy__done(xy_done), .take_xy__record(xy_record), .take_host__done(host_done), .take_host__record(host_record),
     .writer__start(start), .writer__drop(drop), .writer__finish(finish), .writer__stop(stop), .writer__ring(ring),
-    .writer__mode(mode_w), .table__we(we), .table__rd_ring(rd_ring), .stopped(stopped), .done_any(done_any),
+    .writer__mode(mode_w), .table__rd_ring(rd_ring), .stopped(stopped), .done_any(done_any),
     .seg_count(seg_count), .record_done(record_done));
-  segment_table segments(.clk(clk), .rst(1'b0), .access__we(we_x), .access__rd_ring(rd_ring_in),
+  segment_table segments(.clk(clk), .rst(1'b0), .access__rd_ring(rd_ring_in),
     .access__rd_extent(rd_extent), .progress__busy(busy), .progress__live(live), .progress__ended(ended),
-    .progress__extent(extent), .progress__event(event_), .ring(ring_in), .seg_sel(seg_sel),
+    .progress__extent(extent), .progress__event(event_), .finish(finish_x), .ring(ring_in), .seg_sel(seg_sel),
     .seg_count(seg_count_x), .seg_time(seg_time));
 
   // undefined digits as 1
@@ -57,14 +57,14 @@ module replay #(parameter FILE = 0) (input clk, output reg finished, output inte
     $sformat(path, "%0s/%0d.vec", `VECTORS, FILE);
     file = $fopen(path, "r");
     if (file == 0) begin $display("BAD vectors open: %0s", path); bad = 1; end
-    else while ($fscanf(file, "%d %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h",
+    else while ($fscanf(file, "%d %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h %h",
         clock, run, stop_req, restart, mode, single_sweep, seg_sel, xy_want, xy_kind, host_want, host_kind, busy, live, ended,
-        extent, event_, start_x, drop_x, finish_x, stop_x, ring_x, mode_x, we_x, rd_ring_x, rd_extent_x, xy_done_x, xy_record_x,
-        host_done_x, host_record_x, stopped_x, done_any_x, seg_count_x, record_done_x, seg_time_x) == 34) begin
+        extent, event_, start_x, drop_x, finish_x, stop_x, ring_x, mode_x, rd_ring_x, rd_extent_x, xy_done_x, xy_record_x,
+        host_done_x, host_record_x, stopped_x, done_any_x, seg_count_x, record_done_x, seg_time_x) == 33) begin
       #2 differs = 0;
       compare("start", start_x, start); compare("drop", drop_x, drop); compare("finish", finish_x, finish);
       compare("stop", stop_x, stop); compare("ring", ring_x, ring); compare("mode", mode_x, mode_w);
-      compare("we", we_x, we); compare("rd_ring", rd_ring_x, rd_ring); compare("rd_extent", rd_extent_x, rd_extent);
+      compare("rd_ring", rd_ring_x, rd_ring); compare("rd_extent", rd_extent_x, rd_extent);
       compare("xy_done", xy_done_x, xy_done); compare("xy_record", xy_record_x, xy_record);
       compare("host_done", host_done_x, host_done); compare("host_record", host_record_x, host_record);
       compare("stopped", stopped_x, stopped); compare("done_any", done_any_x, done_any);
@@ -79,7 +79,7 @@ endmodule
 
 module rows(input clk, output reg finished, output integer ok, output integer bad);
   reg restart = 0, end_record = 0; reg [2:0] n = 1; reg [1:0] want = 0;       // want[0] = XY, want[1] = host; both NEXT
-  wire start, drop, finish, stop, we, stopped, done_any, record_done; wire [1:0] done;
+  wire start, drop, finish, stop, stopped, done_any, record_done; wire [1:0] done;
   wire [3:0] ring, rd_ring; wire [4:0] mode, seg_count; wire [49:0] rd_extent; wire [56:0] record, record_h; wire [39:0] seg_time;
   // the writer: a record has an element at once and ends when the row says so. Its information is its number
   reg busy = 0, ended = 0; reg [49:0] number = 0;
@@ -93,11 +93,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
     .progress__extent(number), .progress__event(1'b0), .table__rd_extent(rd_extent), .take_xy__done(done[0]),
     .take_xy__record(record), .take_host__done(done[1]), .take_host__record(record_h), .writer__start(start),
     .writer__drop(drop), .writer__finish(finish), .writer__stop(stop), .writer__ring(ring), .writer__mode(mode),
-    .table__we(we), .table__rd_ring(rd_ring), .stopped(stopped), .done_any(done_any), .seg_count(seg_count),
+    .table__rd_ring(rd_ring), .stopped(stopped), .done_any(done_any), .seg_count(seg_count),
     .record_done(record_done));
-  segment_table segments(.clk(clk), .rst(1'b0), .access__we(we), .access__rd_ring(rd_ring), .access__rd_extent(rd_extent),
+  segment_table segments(.clk(clk), .rst(1'b0), .access__rd_ring(rd_ring), .access__rd_extent(rd_extent),
     .progress__busy(busy), .progress__live(busy & ~ended), .progress__ended(ended), .progress__extent(number),
-    .progress__event(1'b0), .ring(ring), .seg_sel(4'd0), .seg_count(seg_count), .seg_time(seg_time));
+    .progress__event(1'b0), .finish(finish), .ring(ring), .seg_sel(4'd0), .seg_count(seg_count), .seg_time(seg_time));
   // PORT_RULES: instance of fpga/verify/recorder/port_rules.v on the ports of this module goes here
 
   integer i, r, take_at, restart_at;            // r = the reader of the row, clocks from `finish` to its events
