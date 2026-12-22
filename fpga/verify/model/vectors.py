@@ -71,7 +71,7 @@ class PortVectors:
     def clock(self, rec, s, elem, event, restart, drop):
         commands = dict(run=s.run, stop_req=s.stop, restart=restart)
         if self.line is None:                                   # the clock before the model's first one: power-up
-            self.line = self.values(rec, s, None, None, False, False) | {"writer.stop": False, "stopped": False}
+            self.line = self.values(rec, s, None, None, False, False) | {"writer.stop": False}
         self.write(self.line | commands)
         self.line = self.values(rec, s, elem, event, drop, s.stop)
 
@@ -103,7 +103,7 @@ class PortVectors:
             "progress.extent": extent(now), "progress.event": rec.event,
             "table.we": op == "FINISH", "table.rd_ring": rd_ring,
             "table.rd_extent": None if rd_ring is None else extent(rec.info[rd_ring]),
-            "stopped": rec.stopped(s), "done_any": rec.valid[rec.newest], "seg_count": rec.count,
+            "stopped": rec.stopped, "done_any": rec.valid[rec.newest], "seg_count": rec.count,
             "record_done": rec.record_done, "seg_time": rec.seg_time_q,
             "trace": {"last": rec.last_idx if now else None, "trig": rec.trig_idx if now and rec.trig_got else None},
         }

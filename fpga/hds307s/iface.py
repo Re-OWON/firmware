@@ -264,7 +264,8 @@ SlotManagerPorts = wiring.Signature({
     "progress": In(RecordProgress),
     "table": Out(TableAccess),
     "stopped": Out(1),              # hold or stop request, and no record that can still finish (a roll record never does):
-                                    # final until the next restart; never 1 before done_any and seg_count show the record
+                                    # final until the next restart. A register: 1 one clock after done_any and seg_count
+                                    # show the record of the stop, or later
     "done_any": Out(1),             # a finished record exists
     "seg_count": Out(range(2 ** SEG_LOG2_MAX + 1)),     # finished rings of the sequence
     "record_done": Out(1),          # the clock after writer.finish: done_any and seg_count show the record

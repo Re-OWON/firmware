@@ -246,11 +246,12 @@ A restart does not clear `valid`. A finished record with the same layout stays r
 whatever the sweep is, AUTO included. So the recorder waits for no trigger and for no timeout. The wait is over with the
 element `trig.idx + post`: at most `post` elements after the stop, one more if the trigger element was still being
 formed. Until then the recorder is not held and not `stopped`: a NEXT request with `fresh` = 0 waits for this FINISH. If
-the record is dropped, both are true at once, and NEXT gets the newest finished record.
+the record is dropped, the recorder is held at once, and NEXT gets the newest finished record.
 
 **`stopped`** = (`hold` or a stop request) and no record in flight that can still finish. A roll record never finishes, so
 it does not hold `stopped` back. An ended ring that waits for its FINISH does, also when `hold` is already set.
-`run` = 0 alone does not set `stopped`.
+`run` = 0 alone does not set `stopped`. The output is a register and shows this condition one clock later. Its only reader is
+the status bit that the MCU polls (section 4.1); no block needs the earlier value.
 
 ### 4.1 What the host reads of the recorder
 
@@ -278,7 +279,7 @@ it does not hold `stopped` back. An ended ring that waits for its FINISH does, a
   case it may ask. In a held sequence the bit is not enough: ring `sel` exists only if `sel < count`.
 - **Order:** `stopped` = 1 is final. When it shows 1, the record of that stop (if there is one) already shows in the
   second bit and in `seg_count`, and none of the three changes before the next restart. The manager therefore never
-  raises `stopped` before the other two, and the facade passes all three through the same number of registers.
+  raises `stopped` before the other two (it comes one clock after them), and the facade passes all three through the same number of registers.
 - A roll that is stopped before its first element has nothing to show: `stopped` is 1 and a LIVE request waits. A
   release or an arm ends the request.
 - **`seg_count` after a stop** is final within 8 clocks of the write of `run` = 0 or of the stop request. Two bus accesses
@@ -366,7 +367,7 @@ if `seg_sel < seg_count`, else 0. The event of ring 0 (`progress.event` while `r
 - The manager sets `hold` at a stop request in a running sequence, and finds run 1 -> 0 from the level `run`.
 - **In flight**, for the manager, is every clock with `busy` = 1. In the clock of `start` `busy` is still 0, but no
   decision needs it there: this is an APPLY clock, and `hold` and the registered stop request are 0, or START would not
-  have been chosen. So `stopped` is 0 as well.
+  have been chosen. So the condition of `stopped` is 0 as well.
 - The manager may give up a GRANT until its last clock (live check, section 5).
 
 **Commands act one clock later.** `run`, `stop_req` and `restart` pass one register of the manager. In the clock after a
@@ -431,7 +432,8 @@ of `done`.
 
 **Held** means that no FINISH can come: `hold`, or `run` = 0, or a stop request, in each case with no record in flight
 that will still finish (stop rule, section 4). The manager looks at this in every clock, not only when `want` rises. So a NEXT request that is
-already waiting is answered when the acquisition stops. `stopped` (section 4) is the same without the case `run` = 0.
+already waiting is answered when the acquisition stops. `stopped` (section 4) is the same without the case `run` = 0,
+one clock later.
 
 There is no answer "nothing available" and no retry: an unanswered request waits. This also holds for
 `seg_sel >= count` in a held sequence. The manager looks at `seg_sel` in every clock, so the grant comes when the MCU
@@ -501,7 +503,7 @@ A LIVE grant looks the same: `record` is loaded from `progress.extent` in clock 
   is at `store_wr` in clock 5.
 - If only XY waits, the host's `fresh` stays 1 and its next request is granted as in the first diagram.
 - START follows in clock 2 only if no command stops it and a ring is free. If `hold` or a stop request is set, `stopped`
-  rises in clock 2.
+  rises in clock 3.
 - `valid` of the ring that is written next, and `newest` with it, change in the clock after `start`.
 
 **Release and START.** In the first diagram the ring is free in clock `n + 1`. A START that waited for it is chosen there

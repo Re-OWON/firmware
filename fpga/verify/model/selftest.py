@@ -502,8 +502,7 @@ def row_stopped_after_finish(rules):
     b.run(200)
     check(b.rec.length and not b.out.stopped, "roll is running")
     b.set.stop = True
-    b.step()
-    check(b.out.stopped, "a frozen roll record counts as stopped")
+    b.until(lambda: b.out.stopped, 2, "a frozen roll record counts as stopped")
     last = b.rec.last_idx
     info = b.take()
     b.run(20)

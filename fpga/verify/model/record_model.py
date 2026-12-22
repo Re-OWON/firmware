@@ -208,6 +208,7 @@ class Recorder:
         self.done = [False, False]
         self.written = None                     # element at the store's write port
         self.seg_time_q = 0
+        self.stopped = False
         self.vectors = None                     # vectors.PortVectors, if the port values are to be written to a file
 
     # ---- derived ---------------------------------------------------------------------------------------------------
@@ -265,6 +266,7 @@ class Recorder:
         if self.vectors:
             self.vectors.clock(self, s, elem, event, restart, drop)
         self.seg_time_q = self.seg_time(self.ports[HOST].sel)
+        self.stopped = self._stopped(s)
         start = self._manage(s, drop)
         self._write(s, elem, event, drop)
         if start:
@@ -279,8 +281,8 @@ class Recorder:
             return self.time[sel] if host and host[0] == sel and sel < self.count else 0
         return self.time[sel] if sel < self.count else 0
 
-    def stopped(self, s):
-        """final until the next restart. A roll record never finishes, so it does not hold the bit back"""
+    def _stopped(self, s):
+        """next value of `stopped`. A roll record never finishes, so it does not hold the bit back"""
         if not self.rules.stopped_after_finish:                 # faulty: `hold` counts before the FINISH of an ended ring
             return self.hold or (s.stop and not self._will_finish())
         return (self.hold or s.stop) and not self._will_finish()
@@ -699,5 +701,5 @@ class Model:
         self.rec.step(s, elem, event, arm)
         for p, line in zip(self.ports, after):
             p.want, p.kind, p.sel = line
-        return Out(self.rec.arm, self.rec.stopped(s), self.rec.count, self.rec.seg_time(s.sel), self.host.ready,
+        return Out(self.rec.arm, self.rec.stopped, self.rec.count, self.rec.seg_time(s.sel), self.host.ready,
                    word[0] if word else None, word[1] if word else None)
