@@ -8,3 +8,7 @@ stats.py	with m.If(snap_q):	with m.If(1):	main	rows changed without a cmd_stats_
 stats.py	LEVEL_TICKS = 8	LEVEL_TICKS = 1	main	(f) square 2.0 Hz
 # first event at the level load instead of at a rising edge
 stats.py	sch.eq(s | ~edges_ok)	sch.eq(s)	main	ch2 P=1250
+# a window without an event copies 0 / 0 again (blank readings between the events of a slow signal)
+stats.py	(counted | ticks_full))	(counted | ticks_full | ~started))	main	(f) square 2.0 Hz
+# no blank after a hold span without any event (a vanished signal keeps its last reading)
+stats.py	 | silent_span):	):	main	(g) gone 2.0 Hz
