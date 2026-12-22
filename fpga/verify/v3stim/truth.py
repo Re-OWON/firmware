@@ -1,25 +1,29 @@
 """Stimulus-truth rows (local or build host, light): judges the v3 replay pickles (fpga/build/v3stim/v3/<name>.pkl, run.sh) against the cosim ADC ramp itself
 (cosim_top.v: value = (rca >> sh)[7:0], rca +1 per core clock), not against a stock or v2 stream. Rows:
   MONO   every lane follows the rising ramp: pair maxima and pair minima never fall except at a ramp wrap
-         (a drop > half the lane's code span); a take word = 16-bit signed code after the front-end gain.
+         (a drop > half the lane's code span); a sample = signed 8-bit code after the front-end gain.
+         A lane = the samples of one channel in time order (replay.py split_words): DUAL and PEAK two lanes with one
+         sample per FIFO word each, SINGLE one lane with two samples per word (docs/47 section 7.3).
+  WORDS  every list with takes: per take 2 lanes of n samples (DUAL, PEAK) or 1 lane of 2 n (SINGLE), n = the words the
+         list asks for, and no read of an empty FIFO (replay.py underrun; None = the event bit was set before: no judgement).
   ORDER  PEAK lists: every pair of a ZIP take is (max, min) (first >= second), pairs that straddle a wrap excluded;
-         the raw PASS take 1 of centre_peak_zip is the record's PEAK element order (min, max) (fpga frontend.py rec
-         lanes low, high; readout.py FMT_PEAK words in that order): first <= second.
+         the raw PASS take 1 of centre_peak_zip is the record's PEAK element order (min, max) (docs/47 section 2:
+         minimum first): first <= second.
   SCALE  the horizontal scale is the time base only: mean code step per word (wrap steps excluded, so the lane gain
          cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
   RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
          (an output code held k ramp codes by the gain < 1 counts as k = round(run / median run); first/last run excluded).
-  DEEP32 deep32 (tests.rs): K32 dual (W 1a 8000); MONO on both takes, no TRIG (take 0 = display window,
-         take 1 = raw record window 15360 + 2048 across element 16384 = the record centre, not the trigger); RATE on
-         take 1 as the record row.
-  DEEP64 deep64 (tests.rs): K64 CH1 at 1 ms/div (W 1a 0000, packed SINGLE reload 24); as DEEP32 (take 1 =
-         samples 31744 + 2048 across sample 32768 = the record centre, not the trigger (that is 32736);
-         every word one group-a interval sample, so RATE on all words).
-  MERGE  record_single (ramp bofs 64): SINGLE takes carry CH1 merged on both FIFOs (a, b, a, b per element), FIFO_A =
-         FIFO_B. Pair phase per take: word 0 = pair sample a (phase 0) or b (phase 1: a lane-0 trigger
-         record with a ring above the depth starts its window one sample before the pair-aligned one, readout.py
-         Readout first_cin); the phase = the sign of the median non-wrapping word-pair difference (b - a = +bofs x gain);
-         a phase-1 take is judged from word 1. Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap
+  DEEP32 deep32 (tests.rs): the deep ring (ring_log2 0, docs/47 section 2) in DUAL, 32768 samples per channel; MONO on both
+         takes, no TRIG (take 0 = display window over the record, take 1 = 2048 raw samples in its middle); RATE on take 1
+         as the record row. The ring positions of a window are not the list's choice (an element is at idx modulo the
+         ring), so no row names a position.
+  DEEP64 deep64 (tests.rs): the deep ring in SINGLE, 65536 samples of CH1 at 1 ms/div (reload 24: every sample one
+         interval sample); as DEEP32.
+  MERGE  record_single (ramp bofs 64): a SINGLE take is one lane, CH1 merged (a, b, a, b per element). Pair phase per
+         take: sample 0 = pair sample a (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
+         (docs/47 section 7.3), so either is legal and lane is in no register; the phase = the sign of the median
+         non-wrapping pair difference (b - a = +bofs x gain);
+         a phase-1 take is judged from sample 1. Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap
          inside every element reads as phase 1 here (sh 3: one ramp code spans several elements), so MERGE no longer
          tells the pair order; the pair-order check is the LANESEQ row (sh 0, every word against the a, b model), the
          trigger-lane placement the LANE row's.
@@ -106,7 +110,7 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
-from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
+from signs import s8                                            # noqa: E402  (fpga/verify/signs.py)
 
 ROWS = []
 
@@ -117,7 +121,17 @@ def row(name, lst, ok, detail):
 
 
 def lanes(take):
-    return [[s16(x) for x in ln] for ln in take["lanes"]]
+    """samples per channel in time order (replay.py split_words: signed already); SINGLE = one lane"""
+    return take["lanes"]
+
+
+def words_judge(take):
+    """WORDS (module doc) of one take: None = good, else what is wrong"""
+    want = [2 * take["n"]] if take["fmt"] == "SINGLE" else [take["n"]] * 2
+    got = [len(v) for v in take["lanes"]]
+    if got != want:
+        return "%s take of %d words: samples per lane %s, want %s" % (take["fmt"], take["n"], got, want)
+    return "a FIFO read got no valid word" if take["underrun"] else None
 
 
 def span(v):
@@ -146,11 +160,13 @@ def reload_of(text):
     return w.get(0x20, 0) | w.get(0x21, 0) << 16
 
 
-def rates(take, group_a):
-    """samples per ramp code per lane (median run length unit; a code held k ramp codes = k)"""
+def rates(take, reload):
+    """samples per ramp code per lane (median run length unit; a code held k ramp codes = k), one sample per interval:
+    SINGLE at reload 0 has two samples per clock, so only the same pair sample of each element counts there; at another
+    reload every sample is an interval of its own (docs/46 row 0x22)"""
     got = []
     for v in lanes(take):
-        v = v[0::2] if group_a else v   # SINGLE: group a only = one sample per element
+        v = v[0::2] if take["fmt"] == "SINGLE" and reload == 0 else v
         runs = []
         s = 0
         for i in range(1, len(v) + 1):
@@ -165,9 +181,8 @@ def rates(take, group_a):
 
 
 def merge_phase(v):
-    """MERGE pair phase of one SINGLE take (module doc): 0 = word 0 is pair sample a, 1 = word 0 is pair
-    sample b of the element before (readout.py Readout first_cin = 0: a lane-0 trigger record, ring above the depth).
-    The non-wrapping word pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
+    """MERGE pair phase of one SINGLE lane (module doc): 0 = sample 0 is pair sample a, 1 = it is pair sample b.
+    The non-wrapping sample pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
     half = span(v) / 2
     d = [y - x for x, y in zip(v[0::2], v[1::2]) if abs(y - x) <= half]
     return 0 if not d or statistics.median(d) > 0 else 1
@@ -187,10 +202,10 @@ def merge_judge(d):
         groups = [g for g in ([x for x in ab if abs(x) <= half], [x for x in ab if abs(x) > half]) if g]
         med = statistics.median(groups[0]) if groups else 0
         nb = sum(1 for g, m in [(g, statistics.median(g)) for g in groups] for x in g if abs(x - m) > 2)
-        if tl[0] != tl[1] or nb or not bofs:
-            bad.append("t%d lanes equal %s, phase %d, b-a median %s, off %d" % (k, tl[0] == tl[1], ph, med, nb))
+        if len(tl) != 1 or nb or not bofs:
+            bad.append("t%d lanes %d (want 1), phase %d, b-a median %s, off %d" % (k, len(tl), ph, med, nb))
         good.append("t%d phase %d b-a median %s" % (k, ph, med))
-    return not bad, "; ".join(bad) if bad else "FIFO_A = FIFO_B = a,b merged: " + ", ".join(good)
+    return not bad, "; ".join(bad) if bad else "one lane = a,b merged: " + ", ".join(good)
 
 
 def ramp_sh(d):
@@ -210,6 +225,11 @@ def judge(dd):
         if any(t is None for t in d["takes"]):
             row("TAKES", name, False, "BAD take in pickle")
             continue
+        if d["takes"]:
+            bad = ["t%d: %s" % (k, w) for k, w in enumerate(words_judge(t) for t in d["takes"]) if w]
+            row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
+            if bad:
+                continue                          # the rows below index the lanes by the format
         if skip_reason("generic", name, d["stim"]):
             continue
         peak = any(ln.split()[:3] == ["W", "23", "0001"] for ln in d["list"].splitlines())
@@ -239,9 +259,9 @@ def judge(dd):
                 print("INFO TRIG %s n/a: %s" % (name, why[5:]))
             continue
         cen = len(lv[0][0]) // 2 & ~1
-        # a word next to a wrap (same-lane step > 128 into or out of it, in either take) is not comparable at sub-element
+        # a sample next to a wrap (same-lane step > 128 into or out of it, in either take) is not comparable at sub-element
         # phase (e.g. take 1 four codes after take 0, inside tol, but the wrap between them: -77 wrapped vs 119 clipped);
-        # >= 8 compared words per lane
+        # >= 8 compared samples per lane
         def wrap_at(v, i):
             return any(abs(v[j] - v[j - 2]) > 128 for j in (i, i + 2) if 2 <= j < len(v))
         cmp_w = [[(a, b) for i, (a, b) in enumerate(zip(x, y)) if cen - 8 <= i < cen + 10 and not wrap_at(x, i)
@@ -251,16 +271,16 @@ def judge(dd):
         need_move = name == "single_fast"
         tol = 1 + int(max(mean_step(v[0::2]) for v in lv[0]))   # + one element of trigger-to-sample phase
         ok = max(diffs) <= tol and (not need_move or moving[0] > 0)
-        row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around word %d%s"
+        row("TRIG", name, ok, "take0-take1 max |diff| per lane %s (tol %d) around sample %d%s"
             % (diffs, tol, cen, " centre pair span %d" % moving[0] if need_move else ""))
     if "boot" in load:
         ref = [mean_step(v) for v in lanes(load["boot"]["takes"][0])]
         for name in ("peak", "deep", "hpos"):
             if name in load:
                 r = [mean_step(v) / b for v, b in zip(lanes(load[name]["takes"][0]), ref)]
-                row("SCALE", name, all(abs(x - 1) <= 0.03 for x in r),
-                    "step/word vs boot = %s" % ", ".join("%.3f" % x for x in r))
-    for sname in ("record_single", "record_single_full"):   # SINGLE: both FIFOs = CH1 merged a, b, a, b (b = ramp + bofs)
+                row("SCALE", name, len(r) == 2 and all(abs(x - 1) <= 0.03 for x in r),
+                    "step/sample vs boot, per lane (want 2) = %s" % ", ".join("%.3f" % x for x in r))
+    for sname in ("record_single", "record_single_full"):   # SINGLE: one lane = CH1 merged a, b, a, b (b = ramp + bofs)
         if sname in load:
             ok, det = merge_judge(load[sname])
             row("MERGE", sname, ok, det)
@@ -269,16 +289,16 @@ def judge(dd):
             continue
         d = load[name]
         want = (1 << ramp_sh(d)) / (reload_of(d["list"]) + 1)
-        got = rates(d["takes"][0], name.startswith("record_single"))
+        got = rates(d["takes"][0], reload_of(d["list"]))
         row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
             "samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
-    for dname in ("deep32", "deep64"):            # take 1 = 2048 raw words across element 16384 (deep64: packed
-        if dname in load and len(load[dname]["takes"]) == 2:   # SINGLE, every word one interval sample)
+    for dname in ("deep32", "deep64"):            # take 1 = raw samples of the deep ring (docs/47 section 2)
+        if dname in load and len(load[dname]["takes"]) == 2:
             d = load[dname]
             want = (1 << ramp_sh(d)) / (reload_of(d["list"]) + 1)
-            got = rates(d["takes"][1], False)
+            got = rates(d["takes"][1], reload_of(d["list"]))
             row("RATE", dname, all(abs(g / want - 1) <= 0.01 for g in got),
-                "record take across element 16384: samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
+                "raw take of the deep ring: samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
     # APPLY row (docs/46 §4 row 0x10): APPLY writes without ARM keep the running records old (take 2), the
     # next ARM applies (take 3)
     if "k2_noarm" in load:
@@ -293,8 +313,9 @@ def judge(dd):
                 ok = False
                 det.append("no ARM before take %d" % (i + 1))
                 break
-            want = (1 << ramp_sh(d)) / (reload_of(pre[:pre.rfind("\nW 10 ")]) + 1)
-            got = rates(d["takes"][i], False)
+            reload = reload_of(pre[:pre.rfind("\nW 10 ")])
+            want = (1 << ramp_sh(d)) / (reload + 1)
+            got = rates(d["takes"][i], reload)
             ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
             det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
         row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
