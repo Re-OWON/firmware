@@ -42,9 +42,6 @@ fill the 64 EMB (embedded memory block) sites.
 
 **BW-2** - bandwidth test registers of the debug window (DAC clock phase, out38 toggler; docs/46 §4 0xA6-0xA8, docs/43).
 
-**caps word** - register 0x05: one bit per optional block plus the test flag; tells the firmware what an image contains
-(docs/46 §3, `fpga/hds307s/regmap_v3.py` `image_caps`).
-
 **CHANGE row** - a docs/46 row that records an intended behaviour difference against the previous map or stock, with
 its reason.
 
@@ -67,7 +64,7 @@ in a timing check.
 detect; every block verification runs at least one and fails if a damage is not caught (`fpga/verify/damage.sh`,
 `fpga/verify/facade/v3_damage.py`).
 
-**debug window** - rows 0x90-0x9F, 0xD8-0xE9 (unit test bank) and 0x60-0x65 (screenshot read-back, BW-2); present only as the caps bits say
+**debug window** - rows 0x90-0x9F and 0xD8-0xE9 (unit test bank); present only in the images of the kinds the rows name
 (docs/46 §2).
 
 **deep memory** - one record over the whole 64K x 8 sample store (32K per channel dual, 64K single channel) instead of
@@ -129,10 +126,13 @@ margin on silicon (docs/planning/RULES.md F-HOLD).
 **HYPOTHESIS** - marker for a meaning or behaviour that is not proven (by the stock firmware, a stock simulation or a
 unit measurement); it stays marked until a test proves or refutes it.
 
-**image ID** - the value register 0xBE reads (interface v3: 0x53C3); the firmware enables scope features only on the ID
+**image ID** - the value register 0xBE reads (interface v3: 0x53C4); the firmware enables scope features only on the ID
 it was built for (docs/46 §1).
 
-**interface v3** - the current MCU <-> FPGA register interface (image ID 0x53C3, map_rev 3), defined by
+**image kind** - register 0x05: product, debug or unit image (one value each, `fpga/hds307s/regmap_v3.py` `IMAGE_KINDS`);
+it tells which unit test rows an image has and nothing else (docs/46 §3).
+
+**interface v3** - the current MCU <-> FPGA register interface (image ID 0x53C4), defined by
 `fpga/hds307s/regmap_v3.py` and explained in docs/46. Two earlier map generations existed during development; they are
 described in docs/history/46-register-map-v1-v2.md; no code uses them any more.
 
@@ -176,7 +176,7 @@ frees it with a release (`iface.READERS`: xy, host; docs/31 §3).
 the same as slot A / slot B.
 
 **reduced image** - the unit-test FPGA image built with `HDS_REDUCED=1`: the data path blocks are left out, the test
-TDC rows 0x90, 0xD8-0xDF (caps unit_bank) and the pull probe are added (docs/44).
+TDC rows 0x90, 0xD8-0xDF and the pull probe are added (docs/44).
 
 **REF** - a stored reference trace shown by the compositor (up to 4; docs/39).
 
@@ -253,13 +253,13 @@ only what an oracle shows.
 
 **tb** - testbench.
 
-**test flag / product image** - the build flag that adds the debug window to an FPGA image (test-flag image); the
-product image is the same commit without it (caps bit; docs/46).
+**test flag / product image** - the build flag that adds page 1 of the unit test bank to an FPGA image (debug image); the
+product image is the same commit without it (image kind; docs/46).
 
 **unit** - the physical HDS307S scope; "on the unit" = measured on the device.
 
-**unit test bank / test image** - read-only test registers: page 1 0x91-0x9F (test-flag and reduced images, caps page1)
-and the TDC rows 0x90, 0xD8-0xDF (reduced image, caps unit_bank) (docs/44, docs/46 §3).
+**unit test bank / test image** - read-only test registers: page 1 0x91-0x9F (debug and unit images)
+and the TDC rows 0x90, 0xD8-0xDF (unit image) (docs/44, docs/46 §3).
 
 **USBTMC** - USB Test & Measurement Class, the USB transport for SCPI (`mcu/usbtmc`).
 

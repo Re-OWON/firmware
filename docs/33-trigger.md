@@ -28,7 +28,6 @@ the trigger hand-over to the recorder (docs/31 §2).
 | condition | S4-4: 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
 | time | S4-4: 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
 | holdoff | S4-4: 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
-| caps | S4-4: caps bit 5 `trig_types` (docs/46 §3): without it the five rows do not act | 0x05 [5] | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
 (docs/34).
 
@@ -134,7 +133,7 @@ bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
 is harmless while `single` is static for a timebase (it only changes with the timebase, which restarts the acquisition).
-Engine v2 (NI10 D3, caps [3] trig_serial2): N = 1..64 logical bits, N-1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0]) (row
+Engine v2 (NI10 D3): N = 1..64 logical bits, N-1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0]) (row
 0x4B ser_cfg2: [1:0] n_minus_1_hi, [2] destuff, [8:3] seg, [9] resync, [10] slide; map_rev 12); 64-bit pattern / mask = 0x40-0x43 / 0x44-0x47 (ser_pattern, ser_pattern_1..3 / ser_mask, ser_mask_1..3, low word first);
 hit when (shift ^ pattern) & mask == 0. Destuff (any mode): after 5 equal raw samples the next one is a stuff sample and
 is skipped; a 6th equal sample drops the frame. Seg (async only): after seg logical bits the frame pauses (still busy, no
@@ -152,7 +151,7 @@ sample inside the frame: equal to the run bit and `run_cnt == 4`; else no start,
 segment end is the register `ser_seg_zero` = `ser_seg_left == 0` (D: `ser_seg_left == 1` at a sample, the registered
 `ser_seg_m1_is0` at a start / resume, else hold). Both are the same functions as before in every clock (random old/new
 compare over async / I2C / SPI with destuff and seg, `work/trigser_eq2/run.sh`). Hit clock unchanged.
-ni11 (review 2026-12-21-ni11-serial D4-D7, map_rev 12, no caps bit): [9] resync (mode 0): while a frame runs and is not
+ni11 (review 2026-12-21-ni11-serial D4-D7, map_rev 12): [9] resync (mode 0): while a frame runs and is not
 paused, each data edge in the trig_slope direction restarts the bit grid only: next sample (T >> 1) clocks after the edge
 clock, then every T; a sample due in the edge's clock is taken first; no sample added or dropped, destuff run and idle
 count untouched, hit at the last sample. Needs T >= 4 (two samples >= 2 clocks apart; the MCU never writes
@@ -173,9 +172,8 @@ Limits (v2): CAN with destuff = 1: N <= 64 logical bits (29-bit ID through RTR =
 data for any protocol (UART one byte, LIN the ID byte, I2C address + RW, SPI the first word after clock idle); a LIN ID
 byte also matches an equal data byte of the frame (the engine sees bytes, not the LIN frame); the LIN break is the
 pulse-width type (§2.1). The I2C / SPI clock channel uses its own level rows 0x35-0x38.
-MCU side (f4-mcu-b, F4-MCU-CAN): the trigger write (`serial_rows::trigger_rows`) uses the v2 layout on every caps [3] image
-(CAN always destuff = 1; the v1 stuffed 11-bit CAN rows are gone: without caps [3] the Serial mode on CAN is refused,
-stored Edge / SCPI -241); UART without byte 2 and I2C without a data byte
+MCU side (f4-mcu-b, F4-MCU-CAN): the trigger write (`serial_rows::trigger_rows`) uses the v2 layout
+(CAN always destuff = 1; the v1 stuffed 11-bit CAN rows are gone); UART without byte 2 and I2C without a data byte
 keep the one-frame rows (0x4B = 0); the UART byte pair has K = F: it matches only after one frame time of idle, so a
 pair inside a back-to-back burst (e.g. CR LF) does not trigger.
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.

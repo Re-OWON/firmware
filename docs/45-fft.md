@@ -1,7 +1,7 @@
 # 45 - FFT (FPGA block, not in interface-v3 images)
 
 **Status:** the FPGA FFT (`fft.py` core + `fftview.py` reader / display) is in no interface-v3 image: the MCU computes
-the FFT view from the records it reads (docs/30-take-plan §6, caps bit [2] in docs/46 §3). The modules and their
+the FFT view from the records it reads (docs/30-take-plan §6). The modules and their
 frozen testbenches stay until they are retired (TODO(ADAPTER-RETIRE)); the store coupling of §9 goes with
 TODO(S3-IMPL-c). The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
 averaging, windows, linear scale) are also the reference the MCU FFT reproduces (`mcu/scope-core/src/fft_mcu.rs`,
