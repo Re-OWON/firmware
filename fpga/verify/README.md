@@ -41,7 +41,7 @@ Exit status 0 only for PASS. Last line of every block verify.sh:
     AMARANTH_PY=<python with Amaranth> bash fpga/verify/stats/verify.sh      # one block
     AMARANTH_PY=<python with Amaranth> bash fpga/verify/all.sh [BLOCK...]    # all, or the named ones; last line ALL PASS <n>/<n>
 
-`TB_TIMEOUT=<seconds>` limits each simulation (default 3600). Logs and generated files: `fpga/build/verify_<blk>/`
+`TB_TIMEOUT=<seconds>` limits each simulation (default 3600). `DMG_JOBS=<n>` runs n damages at the same time (default 1). Logs and generated files: `fpga/build/verify_<blk>/`
 (`good_<variant>.log`, `dmg<n>.log`, `synth.txt`). The maintainers start `all.sh` through a wrapper that refuses to run
 on a desktop machine. On the build host the maintainers run one block as a job with its own copy of the tree; job names are never reused. A job
 script of the build tools starts it, waits for it (the log tail holds the VERDICT line and the return code), pulls
