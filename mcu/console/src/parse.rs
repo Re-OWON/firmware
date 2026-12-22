@@ -159,6 +159,8 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-cmds")]
         LOOP_SUMS => Action::Loop(LoopCmd::LoopSums),
         #[cfg(feature = "debug-cmds")]
+        LOOP_STAGES => Action::Loop(LoopCmd::LoopStages),
+        #[cfg(feature = "debug-cmds")]
         LOOP_SWEEP => Action::Loop(LoopCmd::LoopSweep),
         #[cfg(feature = "debug-cmds")]
         LOOP_EV => Action::Loop(LoopCmd::LoopEv),

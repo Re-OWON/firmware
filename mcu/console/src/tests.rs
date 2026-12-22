@@ -91,6 +91,7 @@ fn every_command_maps_to_its_action() {
             assert!(matches!(line(&mut c, bad, end), Action::Reply(_)), "{:?}", core::str::from_utf8(bad));
         }
         assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::LoopSums)));
+        assert!(matches!(line(&mut c, b"LOOP STAGES?", end), Action::Loop(LoopCmd::LoopStages)));
         assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::LoopSweep)));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::LoopBands)));

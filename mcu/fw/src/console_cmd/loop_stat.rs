@@ -5,7 +5,7 @@ use console::{Action, LoopCmd};
 use crate::pass::state::{AcqState, DiagState, UiState};
 use console::reply::loop_stat as reply;
 
-/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
+/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / STAGES? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_loop(cmd: LoopCmd, acq: &mut AcqState, ui: &mut UiState, diag: &mut DiagState) -> Action {
@@ -57,6 +57,7 @@ pub(super) fn console_loop(cmd: LoopCmd, acq: &mut AcqState, ui: &mut UiState, d
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms)
         }
+        LoopCmd::LoopStages => reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000)),
         LoopCmd::LoopBins => reply::numbers("BINS", &diag.loop_stat.bins),
         LoopCmd::LoopSweep => {
             let t = ui.sweep.max_band_text;
@@ -75,6 +76,7 @@ pub(super) fn console_loop(cmd: LoopCmd, acq: &mut AcqState, ui: &mut UiState, d
         LoopCmd::LoopClear => {
             diag.loop_stat = app::diag::LoopStat::new();
             (diag.steps, diag.max_pass_sh_us) = (app::diag::StepStats::new(), 0);
+            diag.stages = app::diag::StageStats::new();
             // The sweep diagnostics restart with the pass statistics (max_band_us was since boot)
             ui.sweep.clear_slowest();
             // The deferred-pass counter, the full-sweep counter and the wall time restart too

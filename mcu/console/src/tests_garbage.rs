@@ -11,7 +11,7 @@ mod garbage;
 const HEADS: &[&str] = &[
     "ACQ", "ARM", "BAT?", "BAT FORCE", "BL", "DECODE?", "DISARM", "DMA?", "DMM?", "DMMPAT", "DMMPWR", "DMMTX", "DMMUI", "ETS?",
     "FE?", "FFT?", "FFT", "FLAG?", "FOCUS", "FPGA?", "FRAME?", "GEN?", "GEN", "GENUI", "GENZ", "HANG", "ID?", "KEY?", "KEY",
-    "KEY RIGHT HOLD", "LOOP?", "LOOP BANDS?", "LOOP BINS?", "LOOP CLEAR", "LOOP EV?", "LOOP NS?", "LOOP READY?", "LOOP STEPS?",
+    "KEY RIGHT HOLD", "LOOP?", "LOOP BANDS?", "LOOP BINS?", "LOOP CLEAR", "LOOP EV?", "LOOP NS?", "LOOP READY?", "LOOP STAGES?", "LOOP STEPS?",
     "LOOP SUMS?", "LOOP SWEEP?", "MASK?", "MEAS?", "NOTE", "NOTE?", "PHASE", "PHASE DEFER", "PHASE LOG?", "PHASE SCAN", "PIX?",
     "RDUMP?", "REBOOT", "REF", "REF?", "REG?", "REG", "RELOAD", "RTAKE?", "S1BUS?", "S1CRC?", "S1E", "S1ID?", "S1W", "SCAL?",
     "SCAL SET", "SCAL CLEAR", "SCPI", "SCREEN", "SCREENSHOT", "SCREENSHOT FLASH", "SETUP?", "SETUP2?", "SETUP3?", "SHADOW",

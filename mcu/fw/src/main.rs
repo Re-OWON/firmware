@@ -262,30 +262,64 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
 /// `UsbState::buffer` and reads the CDC queue in place of the USB passes).
 #[inline(always)] // main's loop body, as before the split (main frame gate of stack_frames.sh)
 pub(crate) fn main_pass(s: &mut State) {
+    // FFTRATE-STAGES (LOOP STAGES?): one cycle-counter read per stage boundary, each stage's span summed per stage
+    // (app::diag::StageStats); a stage built out of the host harness keeps 0
+    let mut lap = s.hw.clock.now_cycles();
+    macro_rules! lap {
+        ($stage:ident) => {
+            s.diag.stages.lap(app::diag::Stage::$stage, &mut lap, s.hw.clock.now_cycles())
+        };
+    }
     let t = pass_power(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &mut s.hw.power_key, &s.hw.battery, &s.hw.gpiob, s.acq, s.ui, &mut s.usb.disk, s.files, s.power, s.diag, s.pending);
+    lap!(Power);
     #[cfg(not(test))] // host: no double (keypad scan, DMM USART)
-    pass_keys(&mut s.hw.fpga, time!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.hw.flash.as_ref().ok(), &mut s.hw.port_a, &mut s.hw.dmm, &mut s.hw.keys, &s.hw.gpiob, &s.hw.gpioc, &s.hw.gpiod, &s.hw.gpioe, &s.hw.rcu,
-              s.acq, s.ui, &mut s.usb.disk, s.files, s.pending, t);
+    {
+        pass_keys(&mut s.hw.fpga, time!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.hw.flash.as_ref().ok(), &mut s.hw.port_a, &mut s.hw.dmm, &mut s.hw.keys, &s.hw.gpiob, &s.hw.gpioc, &s.hw.gpiod, &s.hw.gpioe, &s.hw.rcu,
+                  s.acq, s.ui, &mut s.usb.disk, s.files, s.pending, t);
+        lap!(Keys);
+    }
     pass_timed(&mut s.hw.fpga, s.acq, s.ui, &mut s.files.ref_io, t.ms);
+    lap!(Timed);
     pass_measure(&mut s.hw.fpga, s.acq, s.ui, t.ms);
+    lap!(Measure);
     pass_events(&mut s.hw.fpga, s.ui, s.diag);
+    lap!(Events);
     pass_tasks(&mut s.hw.fpga, time!(s.hw), store!(s.hw), &s.hw.gpiob, s.acq, s.ui, &mut s.usb.disk, s.files, s.pending, t);
+    lap!(Tasks);
     #[cfg(not(test))] // host: no double (USB device)
-    pass_usb_poll(s.usb);
+    {
+        pass_usb_poll(s.usb);
+        lap!(UsbPoll);
+    }
     console_dispatch(s.hw, s.acq, s.ui, s.usb, s.files, s.power, s.diag, s.pending, t);
+    lap!(Console);
     #[cfg(not(test))] // host: no double (USB device)
-    pass_usb_service(&mut s.hw.fpga, s.acq, s.ui, s.usb, s.files, t.ms);
+    {
+        pass_usb_service(&mut s.hw.fpga, s.acq, s.ui, s.usb, s.files, t.ms);
+        lap!(UsbService);
+    }
     // a page change's redraw has the pass (no shadow steps) unless a screenshot holds the sweep (pass_draw)
     #[cfg(not(test))] // host: no double (DMA)
     {
         let page_sweep = s.ui.sweep.page_sweep() && !s.files.shot.active();
         pass_shadow(s.hw.clock, &mut s.hw.fpga, &mut s.hw.dma, s.acq, s.diag, t.ms, page_sweep);
+        lap!(Shadow);
     }
     #[cfg(not(test))] // host: no double (USB device)
-    pass_usb_resume(&mut s.hw.fpga, time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, t.ms);
+    {
+        pass_usb_resume(&mut s.hw.fpga, time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, t.ms);
+        lap!(UsbResume);
+    }
     #[cfg(not(test))] // host: no double (DMA)
-    pass_menu_act(&mut s.hw.fpga, &mut s.hw.dma, time!(s.hw), store!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.acq, s.ui, s.usb, s.files, s.power, s.pending, t.ms);
+    {
+        pass_menu_act(&mut s.hw.fpga, &mut s.hw.dma, time!(s.hw), store!(s.hw), BatterySource { adc: &s.hw.battery, gpiob: &s.hw.gpiob, force: s.power.battery_force }, s.acq, s.ui, s.usb, s.files, s.power, s.pending, t.ms);
+        lap!(MenuAct);
+    }
     pass_files(&mut s.hw.fpga, time!(s.hw), store!(s.hw), s.acq, s.ui, s.usb, s.files, s.pending, t.ms);
+    lap!(Files);
     #[cfg(not(test))] // host: no double (LCD band upload over DMA)
-    pass_draw(&mut s.hw.fpga, &mut s.hw.dma, s.hw.clock, s.acq, s.ui, &s.usb.disk, s.files, s.power, s.diag);
+    {
+        pass_draw(&mut s.hw.fpga, &mut s.hw.dma, s.hw.clock, s.acq, s.ui, &s.usb.disk, s.files, s.power, s.diag);
+        lap!(Draw);
+    }
 }
