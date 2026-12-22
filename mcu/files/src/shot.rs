@@ -163,8 +163,6 @@ fn open<D: fat::Disk>(d: &mut D, sector: &mut Sector, name: &str) -> Result<(Vol
     volume.open_len(d, sector, name, FILE_BYTES).map(|found| (volume, found.0, found.1)).map_err(crate::note)
 }
 
-/// The read-back has no ready-0 handshake any more (the ready row is never stale after the strobe): the tail keeps the
-/// console format `ready0 <seen>/<missed>` with 0 / 0.
 fn outcome(note: &'static str, name: &'static str, started_ms: u32, ms: u32) -> Outcome {
-    Outcome::new(note, name, started_ms, ms, SaveTail::Ready0 { seen: 0, missed: 0 })
+    Outcome::new(note, name, started_ms, ms, SaveTail::None)
 }

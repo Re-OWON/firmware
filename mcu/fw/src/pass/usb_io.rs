@@ -34,7 +34,7 @@ pub(crate) fn pass_usb_service(
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
     if let Some(ch) = usb.instrument.screen_request.take() {
-        acq.shadow.abort(&mut *fpga, acq.app.acq_setup().as_ref()); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
+        acq.shadow.abort(&mut *fpga); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
         usb.screen_wait.start(fpga, acq.app.acq_setup().as_ref(), acq.acquire.engine.record(), ms, ch, crate::readout::get());
     }
     usb.decode_wait = usb.instrument.decode_wait.take().map(|p| (p, ms));
@@ -60,7 +60,7 @@ pub(crate) fn pass_usb_resume(fpga: &mut impl fpgamap::Bus, time: Time<'_>, stor
     if usb.scpi.busy() {
         usb_resume_read(fpga, acq, ui, usb, files, ms);
     } else {
-        usb.screen_wait.abort(fpga, acq.app.acq_setup().as_ref(), acq.acquire.engine.record()); // the message was dropped (device clear)
+        usb.screen_wait.abort(fpga); // the message was dropped (device clear)
         usb.decode_wait = None;
         usb.decode_drain = None;
     }

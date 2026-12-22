@@ -386,7 +386,7 @@ fn file_act(
             ui.redraw.request();
         } else if let Some(o) = {
             // the key preempts a shadow run (the loop is on by default; as a host read-out, B4 Failed)
-            acq.shadow.abort(&mut *fpga, acq.app.acq_setup().as_ref());
+            acq.shadow.abort(&mut *fpga);
             files.csv.request(fpga, crate::readout::get(), number, ch, probe, acq.app.acq_setup().as_ref(), acq.app.meas_last()[ch], ms, acq.acquire.engine.record())
         } {
             crate::console_cmd::push_save_line(usb.cdc_tx, &o);

@@ -1,6 +1,6 @@
 //! Host tests of the CSV save on the FileSave skeleton: a RAM drive (testdata/drive.rs, fat::Disk) whose lends a
 //! test refuses (Busy) / denies (no drive), and the fpga-model take (fpga_model::Take: CMD_TAKE claims the held record
-//! at once, STATUS TAKE_READY, FIFO_A / FIFO_B pop the lane codes).
+//! at once, STATUS TAKE_READY, RECORD_FIFO words of the window rows the save wrote).
 extern crate std;
 use crate::csv::CsvIo;
 use crate::{Lend, NotLent, Outcome, LEND_DEADLINE_MS, SECTOR};
@@ -97,13 +97,41 @@ fn without(d: &mut Ram, name: &str) {
 
 type Bus = fpga_model::RegFile<fpga_model::Take>;
 
-/// Both lanes hold `codes` (one held record: CMD_TAKE claims it at once, READY).
-fn bus(codes: &[i8]) -> Bus {
-    fpga_model::RegFile::with(fpga_model::Take::held(fpga_model::Take::codes([codes, codes]), 0))
+/// The held record of the default setup (K4, DUAL, trigger at its trigger sample): both channels hold `codes()` over
+/// the whole ring, one held record: CMD_TAKE claims it at once, READY.
+fn bus() -> Bus {
+    let acq = Setup::default().acq();
+    let codes = codes();
+    let record = fpga_model::Record::new(fpga_model::Fmt::Dual, acq.regs().ring_log2(), 0, [&codes, &codes], Some((acq.trig_sample() as usize, 0)));
+    fpga_model::RegFile::with(fpga_model::Take::held(vec![record], 0))
 }
 
+/// The samples of the ring of the default setup.
 fn codes() -> Vec<i8> {
-    (0..4096).map(|i: i32| ((i * 37) % 201 - 100) as i8).collect()
+    let acq = Setup::default().acq();
+    (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, acq.regs().ring_log2()) as i32).map(|i| ((i * 37) % 201 - 100) as i8).collect()
+}
+
+/// The rows the window save of `setup` holds of channel 0 when the record is `codes()` (docs/47 7.3: the first window sample is
+/// the trigger sample + win_offset = the window's first sample; ZIP: each group of `ratio` samples gives its maximum, then
+/// its minimum, and a row is the pair's mean, rounded half up).
+fn window_rows(setup: &Setup) -> Vec<i8> {
+    let acq = setup.acq();
+    let win = fpgamap::window::take_window(&fpgamap::start::display_window(setup, &REC));
+    let codes = codes();
+    let first = win.first().rem_euclid(codes.len() as i32) as usize;
+    let at = |k: usize| codes[(first + k) % codes.len()] as i16;
+    let (zip, _) = win.ratios();
+    let n = fpgamap::csv::window_rows(&acq).n;
+    if zip == 1 {
+        return (0..n).map(|k| at(k) as i8).collect();
+    }
+    (0..n / 2)
+        .map(|g| {
+            let group: Vec<i16> = (0..zip as usize).map(|k| at(g * zip as usize + k)).collect();
+            ((group.iter().max().unwrap() + group.iter().min().unwrap() + 1).div_euclid(2)) as i8
+        })
+        .collect()
 }
 
 const REC: RecordView = RecordView { stopped: false, gen: 0 };
@@ -158,6 +186,6 @@ fn fsck_clean(what: &str, d: &Ram) {
 fn save_fields(o: &Outcome) -> std::string::String {
     match o.tail {
         crate::SaveTail::Bytes(len) => std::format!("{} {} ms {} bytes {}", o.name, o.note, o.ms, len),
-        crate::SaveTail::Ready0 { seen, missed } => std::format!("{} {} ms {} ready0 {}/{}", o.name, o.note, o.ms, seen, missed),
+        crate::SaveTail::None => std::format!("{} {} ms {}", o.name, o.note, o.ms),
     }
 }

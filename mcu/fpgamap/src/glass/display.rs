@@ -130,10 +130,6 @@ pub struct ShotCompare {
     pub shift_next: u32,
     /// x, y, read colour, expected colour of the first mismatch.
     pub first: Option<(u16, u16, u16, u16)>,
-    /// The SHOT? `ready0 <seen>/<missed>` fields: always 0 now, the read-back has no ready-0 handshake (the ready row is
-    /// never stale after the strobe); kept for the console line.
-    pub ready0_seen: u16,
-    pub ready0_missed: u16,
 }
 
 
@@ -182,7 +178,7 @@ pub fn capture_compare<F: BandFrame>(
         mut trace: Option<&mut crate::glass::trace_compare::TraceCompare>,
     ) -> ShotCompare {
         let pace_us = pace_us.min(MAX_PACE_US);
-        let mut r = ShotCompare { matched: 0, mismatched: 0, key: 0, ready_timeouts: 0, shift_prev: 0, shift_next: 0, first: None, ready0_seen: 0, ready0_missed: 0 };
+        let mut r = ShotCompare { matched: 0, mismatched: 0, key: 0, ready_timeouts: 0, shift_prev: 0, shift_next: 0, first: None };
         wait_us(crate::glass::readback::SETTLE_MS * 1000);
         let mut rb = ReadBack::new();
         // Band held in `frame` (None = not drawn yet: the caller's frame may hold any band or stale content). The shift

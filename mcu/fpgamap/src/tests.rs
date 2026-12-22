@@ -5,17 +5,17 @@ use super::*;
 use crate::acq::Sweep;
 use crate::fe::FrontEnd;
 use regs::addr::*;
-use regs::{POST_LEN, PRE_LEN, SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
+use regs::{SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
-use fpga_model::{Answers, Behaviour, Lanes, Otherwise, RegFile, Status, Take, Written};
+use fpga_model::{Answers, Behaviour, Fmt, Otherwise, Record, RegFile, Status, Take, Words, Written};
 
 /// The plain recording register file: writes logged, every read 0.
 type Rec = RegFile;
 
-/// Pops per FIFO lane (FIFO_A, FIFO_B) in the model's log.
-fn pops<B: Behaviour>(b: &RegFile<B>) -> [usize; 2] {
-    [b.reads_of(FIFO_A), b.reads_of(FIFO_B)]
+/// Pops of the record FIFO in the model's log (a word holds one sample of each channel).
+fn pops<B: Behaviour>(b: &RegFile<B>) -> usize {
+    b.reads_of(RECORD_FIFO)
 }
 
 fn slice_mask(reg: u8) -> u16 {
@@ -25,8 +25,8 @@ fn slice_mask(reg: u8) -> u16 {
 #[test]
 fn reg32_low_word_first() {
     let mut b = Rec::default();
-    PRE_LEN.write(&mut b, 0x1234_5678u32);
-    assert_eq!(b.writes(), vec![(0x16, 0x5678), (0x17, 0x1234)]);
+    SAMPLE_RELOAD.write(&mut b, 0x1234_5678u32);
+    assert_eq!(b.writes(), vec![(SAMPLE_RELOAD.lo(), 0x5678), (SAMPLE_RELOAD.hi(), 0x1234)]);
     assert_eq!(SAMPLE_RELOAD.hi(), 0x21);
 }
 
@@ -61,7 +61,7 @@ fn slices_disjoint_and_in_word() {
 /// word of a wide value is a settings row with a write slice.
 #[test]
 fn start_rows_unique_and_wide_values_are_settings() {
-    let rows = [CMD_ARM, RUN, SCAN, STOP_REQ, CMD_RUN_HOLD, PRE_LEN.lo(), PRE_LEN.hi(), POST_LEN.lo(), POST_LEN.hi(), DEPTH,
+    let rows = [CMD_ARM, RUN, ROLL, STOP_REQ, CMD_RUN_HOLD, PRE, POST, RING_LOG2, SEQUENCE,
                 STATUS, SAMPLE_RELOAD.lo(), SAMPLE_RELOAD.hi(), INTERLEAVE, PEAK, CH_ENABLE, FE_CH1, FE_CH2, OFFSET_CH1,
                 OFFSET_CH2, CMD_FORCE, TRIG_SOURCE, TRIG_SLOPE, TRIG_SWEEP, TRIG_LEVEL_MODE, TRIG_HI_CH1, TRIG_LO_CH1,
                 TRIG_HI_CH2, TRIG_LO_CH2, TRIG_MEAN_CH1, TRIG_MEAN_CH2];
@@ -88,7 +88,7 @@ fn unit_test_rows_generated() {
     assert!(ROWS.iter().all(|&(a, m)| m == if (0x91..=0x9F).contains(&a) { debug | unit } else { unit }));
     assert!(ROWS.contains(&(UT_REV, unit)));
     assert!(UNIT_REV > 0, "0 = a full image without the bank");
-    for a in [CMD_ARM, RUN, STATUS, FE_CH1, CMD_TAKE, FIFO_A, IMAGE_ID, MAP_REV, CMD_STATS_SNAP] {
+    for a in [CMD_ARM, RUN, STATUS, FE_CH1, CMD_TAKE, RECORD_FIFO, IMAGE_ID, MAP_REV, CMD_STATS_SNAP] {
         assert!(!ROWS.iter().any(|r| r.0 == a), "0x{a:02X}");
     }
 }
@@ -132,43 +132,57 @@ fn phase_glitch_limit() {
     assert_eq!(phase::glitches([0xff88, 0x0076, 0x2c00, 0xffff]), 3);
 }
 
-/// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start), lane A pops `a`, lane B `b`.
-fn fifo(ready_after: u32, a: u16, b: u16) -> RegFile<(Status, Lanes<impl FnMut(usize, usize) -> u16>, Otherwise)> {
-    RegFile::with((Status::after(ready_after, regs::status::TAKE_READY), Lanes::new(move |lane, _| [a, b][lane]), Otherwise(0xDEAD)))
+/// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start); every FIFO word holds the sample
+/// `a` of CH1 (low byte) and `b` of CH2 (high byte).
+fn fifo(ready_after: u32, a: i8, b: i8) -> RegFile<(Status, Words<impl FnMut(usize) -> u16>, Otherwise)> {
+    RegFile::with((Status::after(ready_after, regs::status::TAKE_READY), Words::new(move |_| a as u8 as u16 | (b as u8 as u16) << 8), Otherwise(0xDEAD)))
+}
+
+/// The scan window of the records (`phase::measure`): the display window of the scan setup, placed by its setup.
+fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
+    let scan = phase::scan_setup(&Default::default());
+    let mut rows = Rec::default();
+    window::write(&mut rows, &start::display_window(&scan, &acquire::RecordView::RUNNING), scan.place());
+    (phase::ScanWindow::of(&scan), rows.writes().try_into().expect("a window is three rows"))
 }
 
 #[test]
 fn phase_measure_record() {
-    let mut f = fifo(2, 0xff88, 0x0000);
+    let (win, rows) = scan_window();
+    // docs/47 section 7.3: the FIFO word is {CH2, CH1}; one word per point
+    let mut f = fifo(2, -120, 0);
     let mut waits = 0;
-    // lane a all negative (0xff88: -120, -1): not mixed
+    // lane a all negative (-120: also a glitch), lane b zero: one glitch and one negative sample per word and lane a
     assert_eq!(
-        phase::measure(&mut f, &mut test_claim(Scan), 10, || waits += 1),
-        Some(phase::Record { glitches: phase::WORDS as u32, negative: [1024, 0] })
+        phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || waits += 1),
+        Some(phase::Record { glitches: phase::WORDS as u32, negative: [phase::WORDS as u16, 0] })
     );
     assert_eq!(waits, 2);
-    assert_eq!(f.ops().first(), Some(&('w', CMD_TAKE)));
-    assert_eq!(f.ops().last(), Some(&('w', CMD_RELEASE)));
-    assert_eq!(f.ops().iter().filter(|e| **e == ('r', crate::regs::addr::FIFO_A)).count(), phase::WORDS);
-    assert_eq!(f.ops().iter().filter(|e| **e == ('r', crate::regs::addr::FIFO_B)).count(), phase::WORDS);
+    // the take's own window rows first (the FPGA copies them at CMD_TAKE), then the take, the pops, the release
+    let ops = f.ops();
+    assert_eq!(ops[..3], rows.map(|r| ('w', r.0)));
+    assert_eq!(f.writes()[..3], rows);
+    assert_eq!(ops[3], ('w', CMD_TAKE));
+    assert_eq!(ops.last(), Some(&('w', CMD_RELEASE)));
+    assert_eq!(pops(&f), phase::WORDS);
     // never ready: no pops, still released
     let mut f = fifo(99, 0, 0);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 5, || {}), None);
-    assert!(!f.ops().iter().any(|e| e.1 == crate::regs::addr::FIFO_A || e.1 == crate::regs::addr::FIFO_B));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 5, || {}), None);
+    assert_eq!(pops(&f), 0);
     assert_eq!(f.ops().last(), Some(&('w', CMD_RELEASE)));
 }
 
-/// Lane words count up from `next` (one per pop), sign-extended as the FIFO registers are (register 0x5E).
-fn ramp(mut next: i16) -> RegFile<(Status, Lanes<impl FnMut(usize, usize) -> u16>, Otherwise)> {
-    let word = move |_, _| {
-        next = next.wrapping_add(1);
-        (next - 1) as i8 as i16 as u16
+/// FIFO words count up from `next` (one per pop): CH1 the code k, CH2 the code k + 7 (a byte each, wrapping).
+fn ramp(next: i8) -> RegFile<(Status, Words<impl FnMut(usize) -> u16>, Otherwise)> {
+    let word = move |k: usize| {
+        let a = next.wrapping_add(k as i8);
+        a as u8 as u16 | (a.wrapping_add(7) as u8 as u16) << 8
     };
-    RegFile::with((Status::ready(regs::status::TAKE_READY), Lanes::new(word), Otherwise(0xDEAD)))
+    RegFile::with((Status::ready(regs::status::TAKE_READY), Words::new(word), Otherwise(0xDEAD)))
 }
 
-/// SCPI screen record: take, READY, n pops of the asked lane, exactly `points` codes, point k = sample k*n/points,
-/// released.
+/// SCPI screen record: take, READY, n pops (one point each in a DUAL window), exactly `points` codes, point k = sample
+/// k*n/points of the asked channel, released.
 #[test]
 fn screen_points_resample_the_record() {
     for (n, points) in [(1000, 600), (600, 600), (300, 600), (8, 600), (1, 3)] {
@@ -177,19 +191,23 @@ fn screen_points_resample_the_record() {
         window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Console));
         assert!(window::ready(&mut b));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
-        window::screen_points(&mut b, 1, &win, points, 0, |c| got.push(c));
-        assert_eq!(pops(&b), [0, n], "{n}");
+        window::screen_points_cut(&mut b, 1, false, &win, points, 0, 0, |c| got.push(c));
+        assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
         for (k, c) in got.iter().enumerate() {
-            assert_eq!(*c as i64, ((-100 + (k * n / points) as i64 + 128).rem_euclid(256)) - 128, "{n} {k}");
+            // CH2 = the high byte = the code of CH1 + 7
+            assert_eq!(*c as i64, ((-100 + 7 + (k * n / points) as i64 + 128).rem_euclid(256)) - 128, "{n} {k}");
         }
         assert_eq!(b.ops().first(), Some(&('w', CMD_TAKE)));
         assert_eq!(b.ops().last(), Some(&('w', CMD_RELEASE)));
     }
-    // CH1 = lane A
+    // CH1 = the low byte
     let mut b = ramp(0);
-    window::screen_points(&mut b, 0, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, 600, 0, |_| {});
-    assert_eq!(pops(&b), [4, 0]);
+    let mut got = Vec::new();
+    window::screen_points_cut(&mut b, 0, false, &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 }, 600, 0, 0, |c| got.push(c));
+    assert_eq!(pops(&b), 4);
+    assert_eq!(got[..150], [0i8; 150]);
+    assert_eq!((got[150], got[599]), (1, 3));
     // READY comes on the 10th poll; release without pops
     let mut f = fifo(9, 1, 1);
     window::take(&mut f, &mut crate::readout::test_claim(crate::readout::Holder::Console));
@@ -200,14 +218,15 @@ fn screen_points_resample_the_record() {
 
 #[test]
 fn phase_measure_mixed_needs_both_signs_on_both_lanes() {
-    // device words at GND: 0000 / fffe alternate = 512 negative, 512 other per lane
+    // device samples at GND: 0 / -2 alternate = 256 negative, 256 other of the 512 per lane
+    let win = scan_window().0;
     let mut f = eye(0, 0);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 10, || {}), Some(phase::Record { glitches: 0, negative: [512, 512] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 256] }));
     // lane b all 0000 (not flipping): not mixed, even without glitches
     let mut f = eye(0, u32::MAX);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), 10, || {}), Some(phase::Record { glitches: 0, negative: [512, 0] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 0] }));
 }
 
 /// Device eye model: CH1 (lane a) glitches at 60..63 and 0..1, CH2 (lane b) at 30..34 (its glitch words
@@ -251,28 +270,36 @@ impl Behaviour for EyeScene {
             _ => {}
         }
     }
+    /// RECORD_FIFO word k of a record: {CH2, CH1} bytes (docs/47 section 7.3). Lane a: 0 / -2 alternate (the flip at GND),
+    /// -120 for -2 inside its eye zone; lane b: 0 / -2 alternate, or `b_flips` / `b_by_dac` flipping words first, +44
+    /// for -2 inside its zone; lane b is 0 while `unsettled` covers the record.
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
         let p = self.phase;
-        let mut flip = if self.pops % 2 == 0 { 0x0000 } else { 0xfffe };
-        let b_words = match (self.b_by_dac, self.ofs_b) {
-            (Some(f), Some(d)) => Some(f(d)),
-            _ => self.b_flips.map(|f| f(self.records)),
-        };
-        if let (crate::regs::addr::FIFO_B, Some(w)) = (reg, b_words) {
-            flip = if self.pops - self.ready_polls - phase::WORDS as u32 >= w { 0x0000 } else { 0xfffe };
-        }
-        self.pops += 1;
-        let settled = !self.unsettled.contains(&self.records);
         Some(match reg {
             regs::addr::STATUS => {
                 self.ready_polls += 1;
                 if self.ready && self.ready_polls > self.ready_after { regs::status::TAKE_READY } else { 0 }
             }
-            crate::regs::addr::FIFO_A if self.zone_a && (p >= 60 || p <= 1) && flip != 0 => 0xff88,
-            crate::regs::addr::FIFO_A => flip,
-            crate::regs::addr::FIFO_B if !settled => 0x0000,
-            crate::regs::addr::FIFO_B if (30..=34).contains(&p) && flip != 0 => 0x2c00,
-            crate::regs::addr::FIFO_B => flip,
+            regs::addr::RECORD_FIFO => {
+                let k = self.pops;
+                self.pops += 1;
+                let flip = |on: bool| if on { 0xFEu8 } else { 0x00 };
+                let b_words = match (self.b_by_dac, self.ofs_b) {
+                    (Some(f), Some(d)) => Some(f(d)),
+                    _ => self.b_flips.map(|f| f(self.records)),
+                };
+                let a = flip(k % 2 == 1);
+                let a = if self.zone_a && (p >= 60 || p <= 1) && a != 0 { 0x88 } else { a };
+                let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
+                let b = if self.unsettled.contains(&self.records) {
+                    0x00
+                } else if (30..=34).contains(&p) && b != 0 {
+                    0x2c
+                } else {
+                    b
+                };
+                a as u16 | (b as u16) << 8
+            }
             _ => 0xDEAD,
         })
     }
@@ -305,7 +332,7 @@ fn phase_check_judges_a_stored_phase() {
     // phase or a neighbour in CH1's zone (60..63, 0..1) or CH2's (30..34) = Glitch; settle + 3 x
     // (discard + 1 judged record) when clean (the unit eye flips both ways per record)
     let mut t = phase::Trace::default();
-    let check = |e: &mut Eye, p: u8, t: &mut phase::Trace| phase::check_logged(e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {}, phase::ScanCtx { polls: 10, trace: t, log: &mut |_, _| {}, ofs: None }, p);
+    let check = |e: &mut Eye, p: u8, t: &mut phase::Trace| phase::check_logged(e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: t, log: &mut |_, _| {}, ofs: None }, p);
     let mut e = eye(0, 0);
     assert_eq!(check(&mut e, 12, &mut t), phase::Check::Clean);
     assert_eq!((e.records, t.attempts, t.void_phase), (phase::SETTLED_RUN + 6, 1, None));
@@ -383,17 +410,18 @@ fn phase_calibrate_trace_names_the_failing_stage() {
 
 #[test]
 fn phase_calibrate_low_duty_lane_is_judged_over_records() {
-    // device: CH2 at GND shows 14..160 negative samples of 1024 per record. Records alternating 40 / 80 negative
-    // (20 / 40 flipping words) dip under MIN_SIGN one by one but flip on: the summed records find the unit-eye centre.
+    // device: CH2 at GND shows 7..80 negative samples of 512 per record (14..160 of 1024 by the old double count).
+    // Records alternating 20 / 40 negative (a flipping word = one negative sample) dip under MIN_SIGN (32) one by one
+    // but flip on: the summed records find the unit-eye centre.
     let mut e = eye(0, 0);
     e.b_flips = Some(|r| if r % 2 == 0 { 20 } else { 40 });
     let mut t = phase::Trace::default();
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.settle_records, t.void_phase), (1, phase::SETTLED_RUN, None));
-    assert!(log.iter().any(|&(_, n)| n[1] == 40) && log.iter().any(|&(_, n)| n[1] == 80));
-    // a lane with 2 negative samples per record does not flip enough to settle: no scan on it
+    assert!(log.iter().any(|&(_, n)| n[1] == 20) && log.iter().any(|&(_, n)| n[1] == 40));
+    // a lane with 1 negative sample per record (SETTLE_SIGN is 2) does not flip enough to settle: no scan on it
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
     assert_eq!(phase::calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t), phase::Scan::Unsettled);
@@ -402,30 +430,30 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
 
 #[test]
 fn phase_centre_moves_a_lane_onto_the_flip() {
-    // lane b at 4 negative samples per record (2 flipping words) at the scan setup's DAC 1000; every DAC code
+    // lane b at 2 negative samples per record (2 flipping words) at the scan setup's DAC 1000; every DAC code
     // lower adds 20 flipping words (span 3000: 20 DAC codes per code of trace). Centring trims it down until >= 20 %
-    // of the samples are negative; lane a (512) is left alone; the scan then finds the unit-eye centre in one attempt.
+    // of the 512 samples are negative (CENTRED 103); lane a (256) is left alone; the scan then finds the unit-eye centre in one attempt.
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
     assert_eq!((ofs.trimmed(1, -1000), ofs.trimmed(1, 500), ofs.trimmed(0, 0)), (980, 1010, 2000));
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 2);
     e.b_by_dac = Some(|d| (2 + 20 * (1000 - d.min(1000)) as u32).min(256));
     let mut t = phase::Trace::default();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0));
     assert!(t.trim_milli[1] <= -500 && t.centre_steps >= 1, "{:?}", t);
     let d = ofs.trimmed(1, t.trim_milli[1]);
-    assert!(2 * (2 + 20 * (1000 - d) as u32) >= phase::CENTRED, "dac {}", d);
-    // without centring the same lane never settles (2 x 2 negative samples per record < SETTLE_SIGN)
+    assert!((2 + 20 * (1000 - d) as u32) >= phase::CENTRED, "dac {}", d);
+    // without centring the same lane never settles (1 negative sample per record < SETTLE_SIGN)
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 1);
-    assert_eq!(phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }), phase::Scan::Unsettled);
+    assert_eq!(phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }), phase::Scan::Unsettled);
     // a lane whose trace sits below the flip (all negative) is moved up
     let mut e = eye(0, 0);
     e.b_by_dac = Some(|d| if d >= 1010 { 256 } else { 512 });
     e.ofs_b = Some(1000);
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
     assert!(t.trim_milli[1] >= 500, "{:?} {:?}", t, scan);
 }
 
@@ -436,11 +464,11 @@ fn phase_calibrate_logs_every_record_with_its_phase() {
     let mut t = phase::Trace::default();
     let mut e = eye(0, 50);
     let mut log: Vec<(u8, [u16; 2])> = Vec::new();
-    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |p, r| log.push((p, r.negative)), ofs: None });
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!(log.len() as u32, e.records);
-    assert_eq!(log[0], (phase::FALLBACK, [512, 0]));
-    assert_eq!(log[50], (phase::FALLBACK, [512, 512]));
+    assert_eq!(log[0], (phase::FALLBACK, [256, 0]));
+    assert_eq!(log[50], (phase::FALLBACK, [256, 256]));
     let settle = (50 + phase::SETTLED_RUN) as usize;
     assert!(log[..settle].iter().all(|&(p, _)| p == phase::FALLBACK));
     assert_eq!((log[settle].0, log[settle + 1].0, log[settle + 2].0), (0, 0, 1));
@@ -471,7 +499,7 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
     let mut t = phase::Trace::default();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: COLD_VERDICT_POLLS };
     let mut waits = 0u32;
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Clean, "{:?}", t);
     assert_eq!((t.centre_steps, t.trim_milli, t.settle_records), (4, [0, -2000], phase::SETTLED_RUN));
     assert!(!t.budget_out && !t.centre_budget_out && t.void_phase.is_none(), "{:?}", t);
@@ -485,13 +513,13 @@ fn phase_check_out_of_budget_stays_unproven() {
     let (mut e, ofs) = cold_eye();
     let mut t = phase::Trace::default();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: COLD_VERDICT_POLLS - 10 };
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.budget_out && !t.centre_budget_out && t.void_phase == Some(20), "{:?}", t);
     // the settle wait cannot finish: Unproven, budget, no phase judged
     let (mut e, ofs) = cold_eye();
     let budget = phase::CheckBudget { centre: phase::CENTRE_RECORDS_MAX * 10, verdict: (phase::SETTLED_RUN - 1) * 10 };
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || {}, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.budget_out && t.void_phase.is_none(), "{:?}", t);
     // the centring's budget runs out after 2 of its 4 steps: reported apart (centrebudget); lane b, still off the
@@ -499,7 +527,7 @@ fn phase_check_out_of_budget_stays_unproven() {
     let (mut e, ofs) = cold_eye();
     let budget = phase::CheckBudget { centre: 3 * phase::CENTRE_SETTLE * 10, verdict: COLD_VERDICT_POLLS };
     let mut waits = 0u32;
-    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
+    let c = phase::check_logged(&mut e, &mut test_claim(Scan), budget, || waits += 1, phase::ScanCtx { window: scan_window().0, polls: 20, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) }, 12);
     assert_eq!(c, phase::Check::Unproven, "{:?}", t);
     assert!(t.centre_budget_out && t.budget_out && t.centre_steps == 2, "{:?}", t);
     assert_eq!(waits, budget.centre + budget.verdict);
@@ -666,26 +694,41 @@ fn a_running_job_writes_nothing_to_another_map() {
 }
 
 /// Register-write stimulus for the FPGA simulation: the fw's own host write lists per scenario, replayed by the chip
-/// testbench / cosim. One line per op: `W rr vvvv` (hex register write), `T n` (take: CMD_TAKE, poll READY, read
-/// TAKE_LEN, pop n per lane, release), `R rr` (one register read), `D us` (simulated wait); fpga/verify/v3stim/replay.py. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3, the
+/// testbench / cosim. One line per op: `W rr vvvv` (hex register write), `T n` (CMD_TAKE, poll READY, read TAKE_LEN,
+/// TAKE_START and TAKE_REF, pop n words of RECORD_FIFO, release), `P n` (`T n` of a take that is already written),
+/// `R rr` (one register read), `D us` (simulated wait); fpga/verify/v3stim/replay.py. The window rows of a take stand
+/// before it (docs/47 section 7.2), n = its WIN_WORDS. Checked in under fpga/verify/v3stim/v3/<name>.lst (interface v3, the
 /// `start` write path); a stale list fails, `V3STIM_WRITE=1` rewrites them. The lists directly in fpga/verify/v3stim/
 /// are of the older register layout and frozen (no generator left: start() writes interface v3 only).
 /// The lists follow the calibration record `table`; the checked-in ones follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::acq::Depth;
+    use std::slice::from_ref;
     use crate::start::{start, Setup};
     use crate::window::Window;
     let cal = crate::fe::Cal::parse(table).unwrap();
-    let ops = |setup: &Setup, extra: &[(u8, u16)], takes: &[u16]| -> Vec<String> {
+    // the writes of `b` as lines
+    let lines = |b: &Rec| -> Vec<String> { b.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")).collect() };
+    // the FIFO words of the window `win` of a record of `s`; its rows; its rows and the take
+    let words = |s: &Setup, win: &Window| win.words(s.place().single);
+    let rows = |s: &Setup, win: &Window| -> Vec<String> {
         let mut b = Rec::default();
-        start(&mut b, &cal, setup);
-        let mut w = b.writes();
-        w.extend_from_slice(extra);
-        let mut v: Vec<String> = w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")).collect();
-        v.extend(takes.iter().map(|n| format!("T {n}")));
+        window::write(&mut b, win, s.place());
+        lines(&b)
+    };
+    let take = |s: &Setup, win: &Window| -> Vec<String> {
+        let mut v = rows(s, win);
+        v.push(format!("T {}", words(s, win)));
         v
     };
-    let disp = |s: &Setup| Window::at(&s.acq(), s.h_pos_ps).win_len;
+    let ops = |setup: &Setup, takes: &[Window]| -> Vec<String> {
+        let mut b = Rec::default();
+        start(&mut b, &cal, setup);
+        let mut v = lines(&b);
+        v.extend(takes.iter().flat_map(|win| take(setup, win)));
+        v
+    };
+    let disp = |s: &Setup| window::take_window(&Window::at(&s.acq(), s.h_pos_ps));
     let base = Setup::default();
     let single = Setup { tb: 3, ch: [base.ch[0], crate::fe::Channel { on: false, ..base.ch[1] }], ..base };
     let zip = Setup { tb: 20, ..base };
@@ -694,31 +737,27 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // peak: the fw's own PEAK start (Setup peak, Acq::peak_active at 500 us/div 4K), no re-written acq group
     let peak = Setup { mode: crate::start::AcqMode::Peak, ..base };
     assert!(peak.acq().peak_active());
-    let mut rec_w = Rec::default();
-    crate::take::record_window(1000).write(&mut rec_w);
-    let mut rec_full = Rec::default();
-    crate::take::record_window(4000).write(&mut rec_full);
+    let rec_w = crate::take::record_window(1000);
+    let rec_full = crate::take::record_window(4000);
     // system row (docs/46 0x10 row): APPLY writes (acq group, sample reload x 2) without an ARM: the running
     // records keep the old settings (take 2 = old rate); the next CMD_ARM applies them (take 3 = new rate).
     let b_regs = base.acq().regs();
     let mut k2_w = Rec::default();
     crate::acq::AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
-    let mut k2 = ops(&base, &rec_w.writes(), &[1000]);
+    let mut k2 = ops(&base, &[rec_w]);
     k2.extend(k2_w.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
-    k2.push("T 1000".into());
+    k2.extend(take(&base, &rec_w));
     k2.push(format!("W {:02x} 0000", crate::regs::addr::CMD_ARM));
-    k2.push("T 1000".into());
-    // system row roll (roll review; truth.py ROLL): AUTO at 50 ms/div = SCAN 1 from start(). Two takes while the roll
+    k2.extend(take(&base, &rec_w));
+    // system row roll (roll review; truth.py ROLL): AUTO at 50 ms/div = ROLL 1 from start(). Two takes while the roll
     // record fills (take_len grows); stop() with a STATUS read right after its RUN 0 write (STOPPED at once); two held
-    // takes (equal take_len and data); resume() (stop release: a new roll record, take_len small again); SCAN 0
-    // written without a record-start event (APPLY row: the running roll record goes on).
+    // takes (equal take_len and data); resume() (stop release: a new roll record, take_len small again); ROLL 0
+    // written without an arm or run edge (docs/47 section 7.1: the facade holds it back, the running roll record goes on).
     let roll = Setup { tb: crate::acq::ROLL_FROM_TB, ..base };
     assert!(roll.roll());
-    let roll_n = Window::roll(&roll.acq()).win_len;
+    let roll_take = take(&roll, &Window::roll(&roll.acq()));
     let gap = "D 3000".to_string();     // us: >= 15 elements at 50 ms/div (200 us per element)
-    // after a record start (start(), resume()) the roll record writes its first element only 36 elements later
-    // (fpga/hds307s/recorder.py SKIP = 35 delayed elements dropped after the start = the 32-element delay line's
-    // pre-start elements + 3): 7.2 ms at 50 ms/div, so the take after a start waits 10 ms (>= 14 elements written)
+    // the take after a record start (start(), resume()) waits 10 ms = 50 elements
     let start_gap = "D 10000".to_string();
     let w = |v: &mut Vec<String>, rec: &Rec, read_after_run: bool| {
         for &(r, x) in rec.writes().iter() {
@@ -728,39 +767,35 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             }
         }
     };
-    let mut rl = ops(&roll, &[], &[roll_n]);
-    rl.extend([start_gap.clone(), format!("T {roll_n}")]);
+    let mut rl = ops(&roll, &[]);
+    rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
     let mut stop_w = Rec::default();
     crate::start::stop(&mut stop_w, &roll);
     w(&mut rl, &stop_w, true);
-    rl.extend([format!("T {roll_n}"), gap.clone(), format!("T {roll_n}")]);
+    rl.extend([&roll_take[..], from_ref(&gap), &roll_take].concat());
     let mut resume_w = Rec::default();
     crate::start::resume(&mut resume_w);
     w(&mut rl, &resume_w, false);
-    rl.extend([format!("T {roll_n}"), start_gap.clone(), format!("T {roll_n}")]);
-    rl.extend([format!("W {:02x} 0000", crate::regs::addr::SCAN), gap.clone(), format!("T {roll_n}")]);
-    // deep-depth (truth.py DEEP32 RATE + MONO): K32 dual (depth word 0x8000), one display take, then one raw record
-    // take of 2048 pops centred on element 16384 (the old 16K end: a continuous ramp across it, rate per the reload;
-    // the record centre, not the trigger: Acq::trig_sample)
+    rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
+    rl.extend([format!("W {:02x} 0000", crate::regs::addr::ROLL), gap.clone()]);
+    rl.extend_from_slice(&roll_take);
+    // deep-depth (truth.py DEEP32 RATE + MONO): K32 dual (one ring, the whole store), one display take, then one raw record
+    // take of 2048 pops centred on element 16384 (a continuous ramp across it, rate per the reload; the record centre = the
+    // trigger element)
     let k32 = Setup { depth: Depth::K32, ..base };
-    let mut d32 = ops(&k32, &[], &[disp(&k32)]);
-    assert!(d32.iter().any(|l| l == "W 1a 8000"), "K32 depth word");
-    let mut d32_w = Rec::default();
-    Window { mode: crate::window::Mode::Pass, win_start: 16384 - 1024, win_len: 2048 }.write(&mut d32_w);
-    d32.extend(d32_w.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
-    d32.push("T 2048".into());
+    let d32 = ops(&k32, &[disp(&k32), Window { mode: crate::window::Mode::Pass, win_start: 16384 - 1024, win_len: 2048 }]);
+    // PRE 16384 + the trigger element + POST 16383 = 32768 elements, RING_LOG2 0; the raw window from trigger - 1024
+    for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
+        assert!(d32.iter().any(|l| l == want), "K32 list: {want}");
+    }
     // deep-depth (truth.py DEEP64 RATE + MONO): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE (reload 24)
-    // over the whole store (depth word 0); one display take, then one raw record take of 2048 samples centred on
-    // sample 32768 (element 16384) = the record centre (not the trigger: Acq::trig_sample = 32736)
+    // over the whole store; one display take, then one raw record take of 2048 samples centred on
+    // sample 32768 (element 16384) = the record centre = the trigger element; two samples in a FIFO word
     let k64 = Setup { depth: Depth::K64, tb: 16, ..single };
-    let mut d64 = ops(&k64, &[], &[disp(&k64)]);
-    for want in ["W 1a 0000", "W 22 0001", "W 20 0018"] {
+    let d64 = ops(&k64, &[disp(&k64), Window { mode: crate::window::Mode::Pass, win_start: 32768 - 1024, win_len: 2048 }]);
+    for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 22 0001", "W 20 0018", "W 50 fc00", "T 1024"] {
         assert!(d64.iter().any(|l| l == want), "K64 list: {want}");
     }
-    let mut d64_w = Rec::default();
-    Window { mode: crate::window::Mode::Pass, win_start: 32768 - 1024, win_len: 2048 }.write(&mut d64_w);
-    d64.extend(d64_w.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
-    d64.push("T 2048".into());
     //  (truth.py TRIGPOS + CENTRE): falling trigger on the default ramp (sh 11, no '# ramp' header: the
     // sawtooth wrap = a one-sample drop every 2^19 core clocks), Normal sweep; take 0 = the display take (INTERP: its
     // interp_source PASS take), take 1 = a PASS window of 1000 samples from trig_sample - 500. Header lines (replay.py
@@ -768,7 +803,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // window; INTERP: the interpolated window, ratio = outputs per sample). The tb per list = the slowest one whose window
     // has the list's (Fmt, Mode) and whose ramp period exceeds twice the longest take (one wrap per take = the trigger);
     // centre_hpos also needs h_pos = +2 div unclamped. centre_hpos_min / centre_hpos_max: K4 DUAL at tb 13
-    // (zip 10) with h_pos at the end of `Window::h_range_ps` where post_len is the minimum / maximum (the recorder's
+    // (zip 10) with h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
     // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the trigger lies at the
     // record's edge), extra headers '# hpos ...', '# take1 start S', '# take_len_min N', '# centre target C|none'.
     use crate::acq::{Acq, Slope, TIMEBASES};
@@ -794,9 +829,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                 Hp::Centre => {}
                 Hp::Div2 => s.h_pos_ps = 2 * crate::acq::tb_ns(s.acq().tb_index()) as i64 * 1000,   // +2 div: trigger right of centre
                 Hp::PostMin | Hp::PostMax => {
-                    // the h_range end whose record has the smallest / largest post_len (the other end = the opposite)
+                    // the h_range end whose record has the smallest / largest POST (the other end = the opposite)
                     let (lo, hi) = Window::h_range_ps(&s.acq());
-                    let post = |h: i64| Setup { h_pos_ps: h, ..s }.acq().regs().post_len;
+                    let post = |h: i64| Setup { h_pos_ps: h, ..s }.acq().regs().post;
                     let (at_min, at_max) = if post(lo) < post(hi) { (lo, hi) } else { (hi, lo) };
                     s.h_pos_ps = if hp == Hp::PostMin { at_min } else { at_max };
                 }
@@ -825,14 +860,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let w = Window::at(&a, s.h_pos_ps);
         assert!(!s.roll() && w == crate::start::display_window(&s, &crate::acquire::RecordView::RUNNING), "{name}: the fw display window");
         let t = a.trig_sample();
-        let mut src_w = Rec::default();
-        let (take0, ratio) = match w.interp_source() {
-            Some((src, i)) => {
-                src.write(&mut src_w);
-                (src.win_len, i)
-            }
-            None => (w.win_len, w.ratios().0),
-        };
+        let ratio = w.interp_source().map_or(w.ratios().0, |(_, i)| i);
         let depth = a.depth.samples() as i32;
         let start1 = (t - 500).clamp(0, depth - 1000);   // the PASS take inside the record (the trigger at its edge)
         let mut v = vec![format!("# trig_sample {t}"),
@@ -840,9 +868,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         if matches!(hp, Hp::PostMin | Hp::PostMax) {
             let r = a.regs();
             assert!(Fmt::of(&a) == Fmt::Dual && ratio == 10 && kind(w.mode) == "zip" && start1 + 1000 <= depth, "{name}");
-            assert!(r.pre_len + r.post_len == a.depth.samples() + 32, "{name}: pre_len + post_len = n + 32");
+            assert!(r.pre as u32 + 1 + r.post as u32 == a.depth.samples(), "{name}: PRE, the trigger element and POST are the record");
             assert!(start1 <= t && t < start1 + 1000, "{name}: trigger in the PASS take");
-            v.push(format!("# hpos h_pos_ps {} post_len {} pre_len {} split {}", s.h_pos_ps, r.post_len, r.pre_len, a.split));
+            v.push(format!("# hpos h_pos_ps {} post {} pre {} split {}", s.h_pos_ps, r.post, r.pre, a.split));
             v.push(format!("# take1 start {start1} len 1000"));
             // Take_len (elements; DUAL = samples) must reach the depth, the whole record is there
             v.push(format!("# take_len_min {}", depth));
@@ -852,11 +880,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             let target = if rel >= 1 && rel < w.span() as i32 { format!("{:.2}", rel as f64 * 300.0 / w.span() as f64) } else { "none".into() };
             v.push(format!("# centre target {target}"));
         }
-        v.extend(ops(&s, &src_w.writes(), &[take0]));
-        let mut pass_w = Rec::default();
-        Window { mode: Mode::Pass, win_start: start1, win_len: 1000 }.write(&mut pass_w);
-        v.extend(pass_w.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
-        v.push("T 1000".into());
+        v.extend(ops(&s, &[window::take_window(&w), Window { mode: Mode::Pass, win_start: start1, win_len: 1000 }]));
         (name, v)
     };
     let k4 = |s: Setup| Setup { depth: Depth::K4, ..s };
@@ -865,7 +889,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // lane_single_s0 bofs 0: a = b = code k, merged stream x[n] = n / 2 (wrap 255 -> 0 on slot 0 = group a);
     // lane_single_s1 bofs 1: b = k + 1, x[n] = (n + 1) / 2 = the s0 stream one sample earlier (wrap on slot 1 = group
     // b; trigger.py stage 1: SINGLE slot0 = group a, slot1 = group b, hysteresis over slot 0 then slot 1). Same writes
-    // in both lists: 2 PASS takes of 1000 samples from the even start at or below trig_sample - 500 (Acq::trig_sample 2017 on K4).
+    // in both lists: 2 PASS takes of 1000 samples (500 words) from trig_sample - 500. The window counts from the trigger
+    // sample, whichever of the two it is: the trigger is sample 500 of the take in both lists.
     let lane_single = |name: &'static str| -> (&'static str, Vec<String>) {
         let s = (0..TIMEBASES as u8).map(|tb| Setup { tb, ..k4(falling_ch1) })
             .find(|s| {
@@ -875,27 +900,24 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .expect("a SINGLE 250 MSa/s K4 time base");
         let a = s.acq();
         let t = a.trig_sample();
-        let start1 = (t - 500) & !1; // even (element start); t is odd (2017), so the trigger sits at index 501
-        assert!(start1 >= 0 && start1 % 2 == 0 && start1 + 1000 <= a.depth.samples() as i32, "{name}: PASS take in the record");
-        let mut pass_w = Rec::default();
-        Window { mode: Mode::Pass, win_start: start1, win_len: 1000 }.write(&mut pass_w);
+        let start1 = t - 500;
+        assert!(start1 >= 0 && start1 + 1000 <= a.depth.samples() as i32, "{name}: PASS take in the record");
+        let pass = Window { mode: Mode::Pass, win_start: start1, win_len: 1000 };
         let mut v = vec![format!("# trig_sample {t}"), format!("# take1 start {start1} len 1000"), format!("# tb {}", s.tb)];
-        v.extend(ops(&s, &pass_w.writes(), &[1000, 1000]));
+        v.extend(ops(&s, &[pass, pass]));
         (name, v)
     };
     //  (truth.py SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
-    // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice` (start() writes SEG_LOG2 =
-    // choice and SEG_SEL = the newest segment, start::start): take 0 / 1 = run-mode takes during the fill (the newest
+    // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice` (start() writes SEQUENCE 1,
+    // RING_LOG2 = choice and SEG_SEL = the newest segment, start::start): take 0 / 1 = run-mode takes during the fill (the newest
     // finished segment; CENTRE / TRIGPOS), then a wait for the whole sequence (every segment = one triggered record
     // of the default ramp, ceil((depth + 64) / ramp period) + 1 periods each at most), the SEG_COUNT read, and per
     // segment of `sels` its SEG_TIME rows (0x54-0x56) and a hold take of the same PASS window (the SEG_SEL write of
     // start::select_segment; the take's CMD_TAKE drops the previous claim as its release). `rewin`: then a raw claim
     // of the last segment (CMD_TAKE, READY in STATUS), one re-window (window::rewindow, 0x5B) inside it to the 32
-    // samples from trig_sample - 100, popped by FIFO row reads, STATUS read after it, released (window::release).
+    // samples from trig_sample - 100, popped by RECORD_FIFO row reads, STATUS read after it, released (window::release).
     // Headers: '# seg segments N sels k..', '# seg rewindow off O len L' (O = offset in the last hold take).
     const RAMP_PERIOD_US: f64 = (1u64 << 19) as f64 / 125.0; // default ramp (sh 11): 2^19 core clocks of 8 ns
-    const CMD_TAKE: u8 = 0x58; // docs/46 row 0x58 cmd_take (replay.py ADDR take, written 1)
-    const FIFO_ROWS: [u8; 2] = [0x5E, 0x5F]; // docs/46 rows 0x5E / 0x5F: one read pops one word of FIFO A / B
     let seg = |name: &'static str, s: Setup, fmt: Fmt, choice: u8, sels: &[u8], rewin: bool| -> (&'static str, Vec<String>) {
         let s = Setup { seg_lp: choice, ..s };
         let (_, mut v) = centre(name, s, fmt, "pass", Hp::Centre, None);
@@ -906,7 +928,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         assert_eq!(segments, 1 << choice, "{name}: segments of choice {choice}");
         assert!(sels.iter().all(|&k| (k as u32) < segments) && sels[0] as u32 == segments - 1, "{name}: sels {sels:?}");
         let has = |v: &[String], l: String| v.iter().any(|x| *x == l);
-        assert!(has(&v[..], format!("W {:02x} {choice:04x}", crate::regs::addr::SEG_LOG2)), "{name}: SEG_LOG2");
+        assert!(has(&v[..], format!("W {:02x} {choice:04x}", RING_LOG2)) && has(&v[..], format!("W {SEQUENCE:02x} 0001")), "{name}: a sequence of 2^choice rings");
         assert!(has(&v[..], format!("W {:02x} {:04x}", crate::regs::addr::SEG_SEL, segments - 1)), "{name}: SEG_SEL newest");
         let t = a.trig_sample();
         let per_seg = ((a.depth.samples() + 64) as f64 / ramp_period(&a)).ceil() + 1.0;
@@ -920,24 +942,21 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             for r in 0..3u8 {
                 v.push(format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + r));
             }
-            v.push("T 1000".into());
+            v.extend(take(&s, &Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 }));
         }
         if rewin {
             v.insert(3, "# seg rewindow off 400 len 32".into());
             v.push(format!("W {CMD_TAKE:02x} 0001"));
             v.push("D 200".into());
             v.push(format!("R {:02x}", crate::regs::addr::STATUS));
+            let part = Window { mode: Mode::Pass, win_start: t - 100, win_len: 32 };
+            v.extend(rows(&s, &part));
             let mut rw = Rec::default();
-            Window { mode: Mode::Pass, win_start: t - 100, win_len: 32 }.write(&mut rw);
             crate::window::rewindow(&mut rw);
-            v.extend(rw.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
+            v.extend(lines(&rw));
             v.push("D 200".into());
             v.push(format!("R {:02x}", crate::regs::addr::STATUS));
-            for f in FIFO_ROWS {
-                for _ in 0..32 {
-                    v.push(format!("R {f:02x}"));
-                }
-            }
+            v.extend((0..words(&s, &part)).map(|_| format!("R {RECORD_FIFO:02x}")));
             let mut rl = Rec::default();
             crate::window::release(&mut rl);
             v.extend(rl.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
@@ -1027,10 +1046,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             assert!(d > r.holdoff && d <= r.holdoff + period, "{name}: holdoff model spacing {d} {hev:?}");
         }
         let sels = [3u8, 0, 1, 2];
-        let mut win_w = Rec::default();
-        Window { mode: Mode::Pass, win_start: 0, win_len: depth as u16 }.write(&mut win_w);
+        let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth as u16 };
         let mut v = vec![format!("# trig_sample {t}"), "# tq segments 4 sels 3 0 1 2".to_string()];
-        v.extend(ops(&s, &win_w.writes(), &[depth as u16]));
+        v.extend(ops(&s, &[whole]));
         for (row, val) in [(0x35u8, r.hi), (0x36, r.lo), (0x32, r.slope), (0x3F, r.kind)] {
             assert!(v.iter().any(|l| *l == format!("W {row:02x} {val:04x}")), "{name}: truth.py reads row {row:#x}");
         }
@@ -1042,7 +1060,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             for i in 0..3u8 {
                 v.push(format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + i));
             }
-            v.push(format!("T {depth}"));
+            v.extend(take(&s, &whole));
         }
         (name, v)
     };
@@ -1060,8 +1078,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let calls = |f: &mut dyn FnMut(&mut RegFile<(Answers, Otherwise)>)| -> Vec<String> {
         // events polls (events::EventCounts::poll) read the answer events::DEFINED (every defined bit may be set,
         // docs/46 §3), so the generated clear write covers each bit the FPGA could have set: the next poll sees only
-        // events of the steps in between
-        let mut b = RegFile::with((Answers::new(&[(crate::regs::addr::EVENTS, crate::events::DEFINED)]), Otherwise(0)));
+        // events of the steps in between. A taken record is the one of row_take_short: from ring element 0, its trigger
+        // element 16384, stopped 53 ms = 26500 elements of 2 us after its start
+        let answers = [(EVENTS, crate::events::DEFINED), (TAKE_LEN, 26500), (TAKE_START, 0), (TAKE_REF, regs::take_ref::TAKE_TRIGGERED | 16384)];
+        let mut b = RegFile::with((Answers::new(&answers), Otherwise(0)));
         f(&mut b);
         b.log().iter().map(|&(op, r, x)| if op == 'w' { format!("W {r:02x} {x:04x}") } else { format!("R {r:02x}") }).collect()
     };
@@ -1069,17 +1089,17 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_status_events: STATUS 0x0E [1] done_any / [2] trig_wait (window::ready reads the whole word), events 0x0F
     // [0] record done (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one pop past the
     // release)
-    let mut se = ops(&base, &[], &[disp(&base)]);
+    let mut se = ops(&base, &[disp(&base)]);
     se.extend(calls(&mut |b| {
         crate::window::ready(b);
         poll(b);
         poll(b);
-        b.pop(crate::regs::FIFO_A);
+        b.pop(crate::regs::RECORD_FIFO);
         poll(b);
     }));
     // row_trig_mean: trig_mean 0x3D/0x3E (Acquire::read_trig_means) after two mean periods (2^22 clocks = 33.6 ms each,
     // trigger.py mean_bits) and trig_wait (Acquire::read_trig_state)
-    let mut tm = ops(&base, &[], &[]);
+    let mut tm = ops(&base, &[]);
     tm.push("D 80000".into());
     tm.extend(calls(&mut |b| {
         let mut a = crate::acquire::Acquire::new();
@@ -1089,13 +1109,14 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force (no record; trig_wait
     // = 1 inside the power-up timeout, trigger.py trig_wait), the shadow run's one take (window::take, scope-core
     // take.rs: taken before the record it reads), acquire::force_trigger (0x30), STATUS after (done_any), then the pops
-    // of that pending take ('P'). A run-mode take answers only a record DONE after it (docs/35 'request' NEWER_THAN:
+    // of that pending take ('P'). A run-mode take answers only a record DONE after it (docs/47 section 5, NEXT:
     // a take after the forced record waits for a second trigger, none on a flat input)
     let normal = Setup { sweep: Sweep::Normal, ..single };
-    let mut cf = ops(&normal, &[], &[]);
+    let mut cf = ops(&normal, &[]);
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
         crate::window::ready(b);
+        window::write(b, &disp(&normal), normal.place());
         crate::window::take(b, &mut test_claim(Scan));
         crate::acquire::force_trigger(b);
     }));
@@ -1103,7 +1124,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     cf.extend(calls(&mut |b| {
         crate::window::ready(b);
     }));
-    cf.push(format!("P {}", disp(&normal)));
+    cf.push(format!("P {}", words(&normal, &disp(&normal))));
     // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3, no overrun), events
     // poll; then a span_ptr beyond the lane (lane 6 column 300, docs/46 §3 event [4] stream overrun) and a poll
     let rp = calls(&mut |b| {
@@ -1130,45 +1151,50 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_stats: stats_regs snap + read of both channels (fw measure path) on the DUAL ramp, from the second
     // counter window (302-369 ms) after the first edge levels (7 ticks = 235 ms from power-up): the levels load in the
     // middle of a rise of this ramp (code 0), which is not counted, so the first window holds one event less (docs/37 §1)
-    let mut st = ops(&base, &[], &[]);
+    let mut st = ops(&base, &[]);
     st.push("D 400000".into());
     st.extend(calls(&mut |b| {
         crate::stats_regs::snap_stats(b);
         crate::stats_regs::read_stats(b, 0);
         crate::stats_regs::read_stats(b, 1);
     }));
-    // row_take_short (process-cut, truth.py TAKESHORT; docs/46 0x14 stop_req, 0x5C take_short): K32 DUAL deep record
-    // at tb 18 (500 kSa/s: pre / post 16399 / 16401 elements = 32.8 ms each, the ramp sh 11 crosses the level once per
+    // row_take_short (process-cut, truth.py TAKESHORT; docs/46 0x14 stop_req, 0x5C take_start, 0x5D take_ref): K32 DUAL deep record
+    // at tb 18 (500 kSa/s: pre / post 16384 / 16383 elements = 32.8 ms each, the ramp sh 11 crosses the level once per
     // 4.2 ms) stopped by start::stop 53 ms after the start's arm, i.e. after its trigger (<= 32.8 + 4.2 ms) and about
     // half-way through its post part: the recorder ends it as DONE as far as written. The fw's held screen read-out:
-    // window::take, start::screen_cut_read (TAKE_LEN 0x5A, TAKE_SHORT 0x5C) inside the claim, then the pops ('P').
-    // Then start::resume and the next (complete) record the same way: take_short 0.
+    // window::take, start::screen_part (TAKE_REF 0x5D, TAKE_LEN 0x5A, TAKE_START 0x5C) inside the claim, then the pops ('P').
+    // Then start::resume and the next (complete) record the same way: PRE + 1 + POST
+    // elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
     assert!(cut.acq().deep() && !cut.roll(), "a non-roll deep record");
     let held = crate::acquire::RecordView { stopped: true, gen: 0 };
-    let mut ts = ops(&cut, &[], &[]);
+    let mut ts = ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(&mut |b| crate::start::stop(b, &cut));
     assert_eq!(stop_ops[0], format!("W {:02x} 0001", crate::regs::addr::STOP_REQ), "deep: STOP_REQ 1 first (start::stop)");
     ts.extend(stop_ops);
     ts.push("D 100".into());
-    ts.extend(calls(&mut |b| crate::window::take(b, &mut test_claim(Scan))));
+    let cut_take = |b: &mut RegFile<(Answers, Otherwise)>| {
+        window::write(b, &disp(&cut), cut.place());
+        crate::window::take(b, &mut test_claim(Scan));
+    };
+    ts.extend(calls(&mut |b| cut_take(b)));
     ts.push("D 2000".into());
     ts.extend(calls(&mut |b| {
-        crate::start::screen_cut_read(b, &cut, &held);
+        assert!(crate::start::screen_part(b, &cut, &held, &mut cut.place()).is_some(), "stopped after its trigger");
     }));
-    ts.push(format!("P {}", disp(&cut)));
+    ts.push(format!("P {}", words(&cut, &disp(&cut))));
     ts.extend(calls(&mut |b| {
         crate::start::resume(b);
-        crate::window::take(b, &mut test_claim(Scan));
+        cut_take(b);
     }));
     ts.push("D 100000".into());
     ts.extend(calls(&mut |b| {
-        crate::start::screen_cut_read(b, &cut, &crate::acquire::RecordView::RUNNING);
+        assert!(crate::start::screen_part(b, &cut, &crate::acquire::RecordView::RUNNING, &mut cut.place()).is_some());
     }));
-    ts.push(format!("P {}", disp(&cut)));
+    ts.push(format!("P {}", words(&cut, &disp(&cut))));
     let cut_reads: Vec<&String> = ts.iter().filter(|l| l.starts_with("R ")).collect();
-    assert_eq!(cut_reads, ["R 5a", "R 5c", "R 5a", "R 5c"], "TAKE_LEN, TAKE_SHORT per record");
+    assert_eq!(cut_reads, ["R 5d", "R 5a", "R 5c", "R 5d", "R 5a", "R 5c"], "TAKE_REF, TAKE_LEN, TAKE_START per record");
     // process-cut gen rows (truth.py gen_rows GENTABLE / GENBURST / GENMANUAL; docs/42 §1-§3): the arbitrary-wave
     // file upload (gen::Upload start / sample / finish, the files::arb path) of an 8-level staircase (level j =
     // 1000 + 2000 j on table samples 1024 j .. 1024 j + 1023: each level step is a clean jump, so the DAC plays exact
@@ -1323,18 +1349,17 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             crate::acq::write_serial(&mut rv, &r);
             w.splice(at..at + 9, rv.writes());
         }
-        let mut win_w = Rec::default();
-        Window { mode: Mode::Pass, win_start: 0, win_len: depth }.write(&mut win_w);
-        w.extend(win_w.writes());
+        let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth };
         let want = match two { Some(b2) => format!("a7 {b2:02x}"), None => "a7".into() };
         let stim: Vec<String> = msgs.iter().map(|m| m.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join("+")).collect();
         let mut v = vec![format!("# trig_sample {}", a.trig_sample()), format!("# ser uart period {t_bit} frame 10 want {want}"),
                          format!("# ser stim {}", stim.join(" "))];
         v.extend(ser_upload(&cells));
         v.extend(w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
+        v.extend(rows(&s, &whole));
         let us = |samples: f64| (samples * 1e9 / a.rate_milli_sps() as f64).ceil() as u64 + 1;
         if hit {
-            v.push(format!("T {depth}"));
+            v.push(format!("T {}", words(&s, &whole)));
         } else {
             // pre-trigger fill + 3 table cycles; then the force and the post-trigger fill
             v.push(format!("D {}", us(a.trig_sample() as f64) + (3 * bits as u64 * t_bit as u64 * 8).div_ceil(1000)));
@@ -1343,15 +1368,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                 crate::window::take(b, &mut test_claim(Scan));
                 crate::acquire::force_trigger(b);
             }));
-            // the record runs past depth - trig_sample by a fixed number of samples (recorder post_len + POST_ADD
-            // elements + pipeline, docs/34 §2; a 'Q 0e 0002' poll in place of this D measured 32 samples at both SER
-            // rates, 0.4 and 0.8 us per sample): margin 64 samples, so it scales with the time base (a fixed 20 us
-            // left 25 samples at 0.8 us, STATUS read before the record ended)
+            // the record ends depth - trig_sample samples after its trigger; margin 64 samples (scales with the time
+            // base) for the elements still on their way to the store
             v.push(format!("D {}", us((a.depth.samples() as i32 - a.trig_sample() + 64) as f64)));
             v.extend(calls(&mut |b| {
                 crate::window::ready(b);
             }));
-            v.push(format!("P {depth}"));
+            v.push(format!("P {}", words(&s, &whole)));
         }
         (name, v)
     };
@@ -1363,20 +1386,20 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let ser_uart2 = ser("ser_uart2", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5A]], true);
     let ser_uart2_miss = ser("ser_uart2_miss", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5B]], false);
     vec![
-        ("boot", ops(&base, &[], &[disp(&base), disp(&base)])),
-        ("single", ops(&single, &[], &[disp(&single), disp(&single)])),
-        ("zip", ops(&zip, &[], &[disp(&zip), disp(&zip)])),
-        ("peak", ops(&peak, &[], &[disp(&peak), disp(&peak)])),
-        ("deep", ops(&deep, &[], &[disp(&deep), disp(&deep)])),
-        ("hpos", ops(&hpos, &[], &[disp(&hpos), disp(&hpos)])),
-        ("record", ops(&base, &rec_w.writes(), &[1000, 1000])),
+        ("boot", ops(&base, &[disp(&base), disp(&base)])),
+        ("single", ops(&single, &[disp(&single), disp(&single)])),
+        ("zip", ops(&zip, &[disp(&zip), disp(&zip)])),
+        ("peak", ops(&peak, &[disp(&peak), disp(&peak)])),
+        ("deep", ops(&deep, &[disp(&deep), disp(&deep)])),
+        ("hpos", ops(&hpos, &[disp(&hpos), disp(&hpos)])),
+        ("record", ops(&base, &[rec_w, rec_w])),
         // stimulus-truth TRIG row for tb 3: same writes as single, replayed on a fast ramp (header below)
-        ("single_fast", ops(&single, &[], &[disp(&single), disp(&single)])),
+        ("single_fast", ops(&single, &[disp(&single), disp(&single)])),
         // SINGLE lane time base (measure-live check): raw record window, fast ramp, ADC b = ramp + 0x40 (header below)
-        ("record_single", ops(&single, &rec_w.writes(), &[1000, 1000])),
+        ("record_single", ops(&single, &[rec_w, rec_w])),
         // whole SINGLE record (depth 4000): record start and trigger region in one take (record_single TRIG 41-element
         // take offset)
-        ("record_single_full", ops(&single, &rec_full.writes(), &[4000, 4000])),
+        ("record_single_full", ops(&single, &[rec_full, rec_full])),
         ("k2_noarm", k2),
         ("roll", rl),
         ("deep32", d32),
@@ -1390,7 +1413,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         centre("centre_k32_zip", Setup { depth: Depth::K32, ..falling }, Fmt::Dual, "zip", Hp::Centre, None),
         centre("centre_k64_zip", Setup { depth: Depth::K64, ..falling_ch1 }, Fmt::Single, "zip", Hp::Centre, None),
         centre("centre_hpos", k4(falling), Fmt::Dual, "zip", Hp::Div2, None),
-        // The recorder at the post_len minimum / maximum (truth.py TRIGPOS, TAKELEN, CENTRE target header)
+        // The recorder at the POST minimum / maximum (truth.py TRIGPOS, TAKELEN, CENTRE target header)
         centre("centre_hpos_min", k4(falling), Fmt::Dual, "zip", Hp::PostMin, Some(13)),
         centre("centre_hpos_max", k4(falling), Fmt::Dual, "zip", Hp::PostMax, Some(13)),
         //  (truth.py CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
@@ -1428,7 +1451,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
 }
 
 /// The PEAK lists come from the fw's own start (Setup peak): PEAK row, reload 2 x 250 - 1, and
-/// centre_peak_zip's display window starts half its 3000-sample span before the PEAK trigger sample 1968.
+/// centre_peak_zip's display window starts half its 3000-sample span before the trigger (win_offset -1500), the
+/// PASS take 500 samples before it.
 #[test]
 fn v3stim_peak_lists() {
     let all = v3stim_scenarios(crate::test_record::TABLE);
@@ -1440,13 +1464,37 @@ fn v3stim_peak_lists() {
         assert_eq!(v.iter().filter(|l| l.starts_with("W 23 ")).count(), 1, "{name}: one acq group");
     }
     let c = list("centre_peak_zip");
-    assert_eq!(c[0], "# trig_sample 1968");
+    assert_eq!(c[0], "# trig_sample 2000");
     assert!(c[1].starts_with("# centre mode zip ratio 10 win_len 600 tb 15"), "{}", c[1]);
-    assert!(has(&c, &format!("W 50 {:04x}", 1968 - 1500)), "{c:?}");
-    assert!(has(&c, &format!("W 50 {:04x}", 1968 - 500)), "PASS take from trig_sample - 500");
+    assert!(has(&c, "W 50 fa24"), "{c:?}");
+    assert!(has(&c, "W 50 fe0c"), "PASS take from trig_sample - 500");
+}
+
+/// Every take of the lists brings the three rows of its own window, and pops the words the window has (docs/47 section
+/// 7.2: the FPGA copies the rows at the take, 7.3: win_words).
+#[test]
+fn v3stim_takes_bring_their_window() {
+    let mut takes = 0;
+    for (name, ops) in v3stim_scenarios(crate::test_record::TABLE) {
+        let mut rows = [None; 3];
+        for l in ops.iter() {
+            if let Some((r, x)) = l.strip_prefix("W ").and_then(|w| w.split_once(' ')) {
+                if let Some(k) = ["51", "50", "52"].iter().position(|a| *a == r) {
+                    rows[k] = u16::from_str_radix(x, 16).ok();
+                }
+            } else if let Some(n) = l.strip_prefix("T ").or(l.strip_prefix("P ")) {
+                assert!(rows.iter().all(Option::is_some), "{name}: {l} without its window");
+                assert_eq!(rows[2], n.parse().ok(), "{name}: {l}");
+                rows = [None; 3];
+                takes += 1;
+            }
+        }
+    }
+    assert!(takes > 50, "{takes}");
 }
 
 #[recorded::recorded("testdata/TABLE.BIN")]
+#[ignore = "lists are of map 2, ported with v3stim"]
 #[test]
 fn v3stim_lists() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim");
@@ -1496,7 +1544,7 @@ fn roll_display_passes_never_arm() {
                 break;
             }
             takes += matches!(s, Step::Take { .. }) as u32;
-            take::write_step(s, &mut bus, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+            take::write_step(s, &mut bus, roll.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
             p.done();
         }
         assert_eq!(p.current(), Step::Done);
@@ -1513,9 +1561,16 @@ fn roll_display_passes_never_arm() {
 /// take's READY for a second record.
 #[test]
 fn one_record_feeds_the_whole_run() {
+    // Points: the display window and the measurement's 4000. DUAL: the ZIP window of 600 points, a FIFO word per point.
+    // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source, `screen_read_interp_takes_the_source`.
+    whole_run(start::Setup::default().tb, false, 600 + 4000);
+    whole_run(0, true, (30 + 4000) / 2);
+}
+
+fn whole_run(tb: u8, single: bool, words: u32) {
     use crate::start::{display_window, Setup};
     use crate::take::{self, Config, Plan, Step};
-    let mut s = Setup { depth: acq::Depth::K4, ..Setup::default() };
+    let mut s = Setup { tb, depth: acq::Depth::K4, ..Setup::default() };
     s.ch[0].on = false;
     s.ch[1].on = true;
     let a = s.acq();
@@ -1523,8 +1578,7 @@ fn one_record_feeds_the_whole_run() {
     let cfg = Config { display: display_window(&s, &crate::acquire::RecordView::RUNNING), depth: a.depth.samples(), ch_on: a.ch_on, measure: true,
                        fft: None, measure_math: false, defer_compute: false, arena_busy: false, decode: None, meas_age: None };
     let mut p = Plan::new(cfg).unwrap();
-    // the FPGA host take in run mode (fpga-model Take::running: readout.py mark + TAKE_NEWER_THAN, recorder.py
-    // host_rel): CMD_TAKE gets READY only once a record finishes after it
+    // the FPGA host take in run mode (docs/47 section 5, NEXT): CMD_TAKE gets READY only once a record finishes after it
     let mut f = RegFile::with(Take::running());
     let (mut steps, mut polls, mut reads) = (0, 0, 0);
     while p.current() != Step::Done && steps < 10_000 {
@@ -1537,19 +1591,15 @@ fn one_record_feeds_the_whole_run() {
                     continue;
                 }
             }
-            Step::Pop { lane, count, .. } => {
-                for _ in 0..count {
-                    f.read_raw(if lane == 0 { FIFO_A } else { FIFO_B });
-                }
-            }
+            Step::Pop { count, .. } => window::pop_points(&mut f, s.place().single, count, |_| ()),
             st @ Step::Take { .. } => {
-                take::write_step(st, &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+                take::write_step(st, &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
                 reads += 1;
             }
-            st => take::write_step(st, &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console)),
+            st => take::write_step(st, &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console)),
         }
         if steps == 0 {
-            f.finished += 1; // the one Force: its record finishes while the first take waits
+            f.finish(step_record(&a)); // the one Force: its record finishes while the first take waits
         }
         steps += 1;
         p.done();
@@ -1557,6 +1607,7 @@ fn one_record_feeds_the_whole_run() {
     assert_eq!(p.current(), Step::Done);
     let count = |r: u8| f.writes_to(r);
     assert!(reads >= 2, "display + measure reads");
+    assert_eq!((s.place().single, f.pops), (single, words));
     assert_eq!((count(crate::regs::addr::CMD_TAKE), count(crate::regs::addr::CMD_RELEASE), count(crate::regs::addr::CMD_REWINDOW), count(crate::regs::addr::CMD_ARM)), (1, 1, reads - 1, 0));
     assert!(!f.claimed);
 }
@@ -1578,7 +1629,7 @@ fn normal_wait_without_trigger_is_waiting() {
     let mut p = Plan::new(cfg).unwrap();
     let mut f = RegFile::with(Take::running());
     assert!(!p.ready_timeout_waits(Sweep::Normal), "Take step");
-    take::write_step(p.current(), &mut f, true, &mut crate::readout::test_claim(crate::readout::Holder::Console));
+    take::write_step(p.current(), &mut f, s.place(), &mut crate::readout::test_claim(crate::readout::Holder::Console));
     p.done();
     assert_eq!(p.current(), Step::WaitReady);
     for _ in 0..100 {
@@ -1618,72 +1669,38 @@ fn normal_wait_without_trigger_is_waiting() {
     assert!(plans >= 20, "{plans}");
 }
 
-/// Unit: the v3 FPGA read-out of a step record (code -50 before `trig`, +50 from it; samples indexed
-/// record-relative like WIN_START): CMD_TAKE latches ZIP / WIN_START, every lane pops the window as PASS (one sample
-/// per pop; the FPGA has no INTERP read-out) or ZIP ((max, min) per group of ZIP samples).
-struct StepRecord {
-    trig: i32,
-    zip: u16,
-    win_start: i32,
-    taken: Option<(u16, i32)>,
-    pops: [u32; 2],
-}
-/// The step record on the register file (fields through `Deref`: `f.pops`).
-type StepFpga = RegFile<StepRecord>;
-fn step_fpga(trig: i32) -> StepFpga {
-    RegFile::with(StepRecord { trig, zip: 1, win_start: 0, taken: None, pops: [0; 2] })
-}
-impl StepRecord {
-    fn code(&self, i: i32) -> i8 {
-        if i >= self.trig { 50 } else { -50 }
-    }
-}
-impl Behaviour for StepRecord {
-    fn write(&mut self, reg: u8, value: u16, _: &Written) {
-        match reg {
-            crate::regs::addr::ZIP => self.zip = value,
-            crate::regs::addr::WIN_START => self.win_start = value as i16 as i32,
-            crate::regs::addr::CMD_TAKE => {
-                self.taken = Some((self.zip, self.win_start));
-                self.pops = [0; 2];
-            }
-            _ => {}
-        }
-    }
-    fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
-        Some(match reg {
-            crate::regs::addr::STATUS => regs::status::TAKE_READY | regs::status::DONE_ANY,
-            crate::regs::addr::FIFO_A | crate::regs::addr::FIFO_B => {
-                let (zip, start) = self.taken.expect("pop after CMD_TAKE");
-                let lane = (reg == crate::regs::addr::FIFO_B) as usize;
-                let k = self.pops[lane] as i32;
-                self.pops[lane] += 1;
-                let code = if zip <= 1 {
-                    self.code(start + k)
-                } else {
-                    let g = start + k / 2 * zip as i32;
-                    let group = (g..g + zip as i32).map(|i| self.code(i));
-                    if k % 2 == 0 { group.max().unwrap() } else { group.min().unwrap() }
-                };
-                code as u8 as u16
-            }
-            _ => return None,
-        })
-    }
+/// A finished record of `acq` (docs/47 sections 2, 3 and 6): PRE elements, the trigger element (lane 0), POST elements,
+/// written across the end of its ring. Code -50 before the trigger sample, +50 from it; CH2 of a DUAL record the
+/// opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window that begins before the record
+/// shows a rising edge there.
+fn step_record(acq: &acq::Acq) -> Record {
+    let regs = acq.regs();
+    let fmt = if regs.single() { Fmt::Single } else { Fmt::Dual };
+    let trigger = regs.pre as usize * fmt.per_elem();
+    let samples = (regs.pre as usize + 1 + regs.post as usize) * fmt.per_elem();
+    let step: Vec<i8> = (0..samples).map(|s| if s >= trigger { 50 } else { -50 }).collect();
+    let opposite: Vec<i8> = step.iter().map(|c| -c).collect();
+    let ch2: &[i8] = if regs.single() { &[] } else { &opposite };
+    let n = regs.ring_log2();
+    Record::new(fmt, n, Record::capacity(fmt, n) - 5, [&step, ch2], Some((regs.pre as usize, 0)))
 }
 
-/// One screen read-out (start::ScreenWait + its pop_codes) of the step record at the trigger sample of `setup`:
-/// the 600 codes, the FPGA model after it.
-fn screen_read(setup: &start::Setup) -> (Vec<i8>, StepFpga) {
-    let acq = setup.acq();
-    let mut f = step_fpga(acq.trig_sample());
-    let display = start::display_window(setup, &crate::acquire::RecordView::RUNNING);
-    window::write_own(&mut f, &display); // the display window the acquisition start wrote
-    f.clear_log();
-    assert!(start::screen_take(&mut f, setup, &crate::acquire::RecordView::RUNNING, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+/// A stopped scope with one `step_record` of `acq`.
+fn step_fpga(acq: &acq::Acq) -> RegFile<Take> {
+    RegFile::with(Take::held(vec![step_record(acq)], regs::status::STOPPED | regs::status::DONE_ANY))
+}
+
+/// The screen read-out of channel `ch` of the step record of `setup`, as start::ScreenWait does it: the 600 codes, the
+/// FPGA model after it.
+fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
+    let run = acquire::RecordView::RUNNING;
+    let mut f = step_fpga(&setup.acq());
+    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    assert!(start::screen_take(&mut f, setup, &run, &mut claim));
     assert!(window::ready(&mut f));
+    let part = start::screen_part(&mut f, setup, &run, &mut setup.place()).expect("the record has its trigger");
     let mut got = Vec::new();
-    window::screen_points(&mut f, 0, &display, window::SCREEN_POINTS, 0, |c| got.push(c));
+    start::screen_readout(&mut f, setup, &run, part, ch, |n| assert_eq!(n, window::SCREEN_POINTS), |c| got.push(c));
     (got, f)
 }
 
@@ -1705,42 +1722,42 @@ fn setup_5ns(ch2: bool) -> start::Setup {
 #[test]
 fn screen_read_interp_step_at_the_centre() {
     for (ch2, lo, hi) in [(false, 280, 320), (true, 240, 320)] {
-        let (codes, _) = screen_read(&setup_5ns(ch2));
+        let (codes, _) = screen_read(&setup_5ns(ch2), 0);
         assert_eq!(codes.len(), 600);
         let x = rising(&codes);
         assert!(lo < x && x <= hi, "ch2 {ch2}: crossing at point {x}");
         assert!(codes[x..].iter().all(|&c| c > 0), "ch2 {ch2}: one rising edge only");
     }
+    // CH2 of the same words: the opposite step
+    let [ch1, ch2] = [0, 1].map(|ch| screen_read(&setup_5ns(true), ch).0);
+    assert!(ch2.iter().position(|&c| c < 0).is_some_and(|x| x.abs_diff(rising(&ch1)) <= 1), "{ch2:?}");
 }
 
-/// Unit the INTERP read-out takes the PASS source (WIN_START = win_start - 3, WIN_LEN =
-/// interp_source().win_len, written before CMD_TAKE), pops exactly that many (CH1 only 22, both 15), and writes the
-/// display window back after CMD_RELEASE. PASS / ZIP: the take window is the display window, nothing written back.
+/// Unit check: the INTERP read-out takes the PASS source of its window: 3 samples of the interpolation filter and
+/// trig_align::SPARE (4) before the window's first sample. The screen is 60 ns: CH1 only 15 samples of 4 ns, both 7.5 of
+/// 8 ns; with the 7 filter samples and 2 SPARE that is 30 samples = 15 words (SINGLE) and 23 words (DUAL). Three window
+/// rows, the take, the pops, the release: nothing is written back.
 #[test]
-fn screen_read_interp_takes_the_source_and_restores() {
-    // the pre-alignment source + trig_align::SPARE samples on each side
-    let sp = 2 * crate::trig_align::SPARE as u32;
-    for (ch2, pops) in [(false, 22u32 + sp), (true, 15 + sp)] {
+fn screen_read_interp_takes_the_source() {
+    for (ch2, words) in [(false, 15u16), (true, 23)] {
         let s = setup_5ns(ch2);
         let display = start::display_window(&s, &crate::acquire::RecordView::RUNNING);
-        let (source, _) = display.interp_source().expect("5 ns/div is INTERP");
-        assert_eq!(source.win_len as u32, pops);
-        let (_, f) = screen_read(&s);
-        assert_eq!(f.pops, [pops, 0], "ch2 {ch2}");
-        let writes: Vec<(u8, u16)> = f.log().iter().filter(|e| e.0 == 'w').map(|e| (e.1, e.2)).collect();
-        let take = writes.iter().position(|w| w.0 == crate::regs::addr::CMD_TAKE).unwrap();
-        assert_eq!(writes[..take], [(ZIP, 1), (WIN_START, (display.win_start - 3 - crate::trig_align::SPARE as i32) as u16), (WIN_LEN, source.win_len)]);
-        let release = writes.iter().position(|w| w.0 == crate::regs::addr::CMD_RELEASE).unwrap();
-        assert_eq!(writes[release + 1..], [(ZIP, 1), (WIN_START, display.win_start as u16), (WIN_LEN, display.win_len)]);
-        let mut z = setup_5ns(ch2);
-        z.tb = 15;
-        let (_, f) = screen_read(&z);
-        let writes: Vec<u8> = f.log().iter().filter(|e| e.0 == 'w').map(|e| e.1).collect();
-        assert_eq!(writes.last(), Some(&CMD_RELEASE));
+        assert!(display.interp_source().is_some(), "5 ns/div is INTERP");
+        let (_, f) = screen_read(&s, 0);
+        assert_eq!(f.pops, words as u32, "ch2 {ch2}");
+        // the trigger is in the middle of the screen: half of 15 (7.5) samples before it is the window's first
+        let first = (display.win_start - s.acq().trig_sample()) as i16;
+        assert!(if ch2 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) }, "ch2 {ch2}: {first}");
+        assert_eq!(f.writes(), [(ZIP_M1, 0), (WIN_OFFSET, (first - 3 - 4) as u16), (WIN_WORDS, words), (CMD_TAKE, 1), (CMD_RELEASE, 1)]);
+        // ZIP: the display window itself
+        let z = start::Setup { tb: 15, ..s };
+        let (_, f) = screen_read(&z, 0);
+        let writes: Vec<u8> = f.writes().iter().map(|w| w.0).collect();
+        assert_eq!(writes, [ZIP_M1, WIN_OFFSET, WIN_WORDS, CMD_TAKE, CMD_RELEASE]);
     }
 }
 
-/// Unit for every acquisition (timebase x depth x channels) at h-pos 0 the step at the trigger sample
+/// Unit check: for every acquisition (timebase x depth x channels) at h-pos 0 the step at the trigger sample
 /// crosses within one sample (in points, at least 2) of screen point 300.
 #[test]
 fn screen_read_step_at_the_centre_everywhere() {
@@ -1749,10 +1766,12 @@ fn screen_read_step_at_the_centre_everywhere() {
             for ch_on in [[true, true], [true, false], [false, true]] {
                 let a = acq::Acq { tb, depth, ch_on, mode: acq::AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
                 let display = window::Window::of(&a);
-                let mut f = step_fpga(a.trig_sample());
-                assert!(window::screen_take(&mut f, &display, false, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+                let at = window::Place::of(&a, false);
+                let mut f = step_fpga(&a);
+                assert!(window::screen_take(&mut f, &window::take_window(&display), at, false, &mut crate::readout::test_claim(crate::readout::Holder::Console)));
+                assert!(window::ready(&mut f));
                 let mut codes = Vec::new();
-                window::screen_points(&mut f, 0, &display, window::SCREEN_POINTS, 0, |c| codes.push(c));
+                window::screen_points_cut(&mut f, 0, at.single, &display, window::SCREEN_POINTS, 0, 0, |c| codes.push(c));
                 let tol = (600.0 / display.span_samples()).max(2.0);
                 let x = rising(&codes) as f64;
                 assert!((x - 300.0).abs() <= tol, "{a:?} {display:?}: crossing at {x}, tolerance {tol}");
@@ -2059,17 +2078,17 @@ fn v3stim_ui_lists() {
 #[test]
 fn screen_wait_ready_deadline_same_record() {
     let setup = setup_5ns(false);
-    let (want, _) = screen_read(&setup);
+    let (want, _) = screen_read(&setup, 0);
     let deadline = setup.acq().ready_deadline_ms();
     let run = crate::acquire::RecordView::RUNNING;
     let ro = crate::readout::ReadOut::new();
-    let fpga = || RegFile::with((Status::ready(0), StepRecord { trig: setup.acq().trig_sample(), zip: 1, win_start: 0, taken: None, pops: [0; 2] }));
+    let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
     let mut w = start::ScreenWait::new();
     w.start(&mut f, Some(&setup), run, 1000, 0, &ro);
     assert!(ro.is_held(crate::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1001), None);
-    f.rows.0.bits = regs::status::TAKE_READY | regs::status::DONE_ANY;
+    f.finish(step_record(&setup.acq()));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1002), Some(Some(&want[..])));
     assert!(ro.is_held(crate::readout::Holder::Screen));
     w.reply_done();

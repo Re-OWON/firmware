@@ -1086,7 +1086,7 @@ fn segments_scpi_end_to_end() {
     u.scpi(":ACQ:SEGM 4");
     assert_eq!(u.app.user.segments(), 2);
     assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
-    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEG_LOG2) > 0, "the count is written at the start");
+    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0, "the count is written at the start");
     assert_eq!(u.scpi(":ACQ:SEGM?"), "4");
     // running: INDex refused at the facts, nothing written
     u.engine.seg_count = 3;
@@ -1141,7 +1141,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
     assert_eq!((u.app.user.segments(), u.app.settings.seg_choice()), (4, 4), "8 -> 16 from the SCPI choice");
     assert_eq!(u.app.acq_setup, Some(u.app.user), "a restart with the choice");
-    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEG_LOG2) > 0, "the count is written at the start");
+    assert!(u.engine.bus.writes_to(fpgamap::regs::addr::SEQUENCE) > 0, "the count is written at the start");
     assert_eq!(u.scpi(":ACQ:SEGM?"), "16");
     assert_eq!(u.key(Key::F1), Event::Do(Act::Segments));
     assert_eq!(u.app.user.segments(), 0, "16 -> Off");

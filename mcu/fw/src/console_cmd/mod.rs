@@ -127,7 +127,7 @@ pub(crate) use filereply::FileReply;
 
 /// The fw call of the files crate's console lines (files hands plain data and has no console
 /// dependency; the field-to-argument mapping is `filereply::file_reply`, host-tested): `SAVE <name> <note> ms <ms> bytes
-/// <len>` / `... ready0 <seen>/<missed>` and `REF mask ..`. Not inlined and cold (this module): its Line is built in the
+/// <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and `REF mask ..`. Not inlined and cold (this module): its Line is built in the
 /// caller's reply slot (`REF?`) or in `push_save_line`'s frame, never in a pass frame of the main loop (stack_frames.sh
 /// main frame gate).
 #[inline(never)]

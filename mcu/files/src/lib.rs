@@ -121,8 +121,8 @@ pub(crate) fn note<E>(e: fat::Error<E>) -> &'static str {
 pub enum SaveTail {
     /// CSV: bytes written.
     Bytes(u32),
-    /// Screenshot: read-out READY0 seen / missed counts.
-    Ready0 { seen: u16, missed: u16 },
+    /// Screenshot: nothing besides the note.
+    None,
 }
 
 /// Result of a finished (or refused) save: plain data; the fw formats the menu note and the CDC SAVE line from it

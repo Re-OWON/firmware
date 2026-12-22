@@ -218,7 +218,7 @@ pub(crate) fn scan_gate_now(
 /// A scan entry that passed the gate ends the shadow run in flight (as a host read-out would): the run is not counted
 /// failed and the loop restarts without the LOOP_RETRY_MS delay.
 #[inline(never)]
-pub(crate) fn scan_preempt(fpga: &mut impl fpgamap::Bus, shadow: &mut shadow::Shadow, shadow_loop: &mut app::shadow_loop::LoopRunner, acq_setup: &Option<fpgamap::start::Setup>) {
-    shadow.abort(fpga, acq_setup.as_ref());
+pub(crate) fn scan_preempt(fpga: &mut impl fpgamap::Bus, shadow: &mut shadow::Shadow, shadow_loop: &mut app::shadow_loop::LoopRunner) {
+    shadow.abort(fpga);
     shadow_loop.preempted();
 }

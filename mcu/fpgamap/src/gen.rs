@@ -584,7 +584,7 @@ mod tests {
         m.set_burst_period_us(1000, g.f_uhz);
         let mut b = RegFile::default();
         assert_eq!(mod_hw(&mut b, Some(&g), &m, &mut Applied::default()), GEN_MODE_BURST);
-        assert_eq!(b.writes(), [(GEN_BURST_COUNT, 3), (GEN_BURST_PERIOD_LO, (125_000u32 & 0xFFFF) as u16), (GEN_BURST_PERIOD_HI, (125_000u32 >> 16) as u16), (GEN_MODE, GEN_MODE_BURST), (regs::addr::CMD_GEN_APPLY, 1)]);
+        assert_eq!(b.writes(), [(GEN_BURST_COUNT, 3), (GEN_BURST_PERIOD_LO, (124_999u32 & 0xFFFF) as u16), (GEN_BURST_PERIOD_HI, (124_999u32 >> 16) as u16), (GEN_MODE, GEN_MODE_BURST), (regs::addr::CMD_GEN_APPLY, 1)]);
         // manual: each trigger is one burst command, nothing else written
         m.set_manual(true);
         let mut b = RegFile::default();

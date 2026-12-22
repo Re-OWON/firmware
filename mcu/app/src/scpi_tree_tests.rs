@@ -218,19 +218,18 @@ fn horizontal_and_acquire() {
     b.no_error();
 }
 
-/// Unit (documents cause 2 of the h-pos row, passes on the old code too): at 200 us/div, 4K, both
-/// channels (500 kSa/s, zip 10, trigger sample 1975, window half span 1500) the read-out window can move 475 samples
-/// left of centre at most, so:HOR:OFFS 2 clamped to 1.90 div (fpgamap::window::Window::h_range_ps).
-/// (expectation changed): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
-/// clamp is the range: trigger sample 1975 + split max 2017 = 3992 (post_len 0), window at the record start = 2492
-/// samples = +9.968 div; trigger sample 0 with the window at the record end = -2500 samples = -10 div.
+/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (500 kSa/s, zip 10, trigger sample
+/// 2000, window half span 1500) the read-out window can move 500 samples left of centre in the centred record, so
+/// :HOR:OFFS 2 is kept (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
+/// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core start.rs: split in [-2000, 1993] at K4
+/// DUAL) = 3993, window at the record start = 2493 samples = +9.972 div; trigger sample 0 with the window at the record end = -2500 samples = -10 div.
 #[test]
 fn horizontal_offset_clamps_to_the_record() {
     let mut b = Bench::new();
     assert_eq!(b.run(":HOR:SCAL 200us;:ACQ:DEPM 4K;:CH2:DISP ON;:HOR:OFFS 2;:HOR:OFFS?"), "2.00");
     assert_eq!(b.app.user.h_pos_ps, 400_000_000);
     b.run(":HOR:OFFS 50");
-    assert_eq!(b.app.user.h_pos_ps, 1_993_600_000);
+    assert_eq!(b.app.user.h_pos_ps, 1_994_400_000);
     assert_eq!(b.run(":HOR:OFFS?"), "9.97");
     b.run(":HOR:OFFS -50");
     assert_eq!(b.app.user.h_pos_ps, -2_000_000_000);

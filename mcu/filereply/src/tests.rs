@@ -25,10 +25,10 @@ fn save_bytes_lines() {
 }
 
 #[test]
-fn save_ready0_lines() {
-    assert_eq!(save("IMAGE7.BMP", "Saved", 490, SaveTail::Ready0 { seen: 75, missed: 0 }), "SAVE IMAGE7.BMP Saved ms 490 ready0 75/0\r\n");
-    assert_eq!(save("IMAGE7.BMP", "Error", 490, SaveTail::Ready0 { seen: 0, missed: 75 }), "SAVE IMAGE7.BMP Error ms 490 ready0 0/75\r\n");
-    assert_eq!(save("IMAGE3.BMP", "Busy", 3300, SaveTail::Ready0 { seen: 2, missed: 0 }), "SAVE IMAGE3.BMP Busy ms 3300 ready0 2/0\r\n");
+fn save_screenshot_lines() {
+    assert_eq!(save("IMAGE7.BMP", "Saved", 490, SaveTail::None), "SAVE IMAGE7.BMP Saved ms 490\r\n");
+    assert_eq!(save("IMAGE7.BMP", "Error", 490, SaveTail::None), "SAVE IMAGE7.BMP Error ms 490\r\n");
+    assert_eq!(save("IMAGE3.BMP", "Busy", 3300, SaveTail::None), "SAVE IMAGE3.BMP Busy ms 3300\r\n");
 }
 
 fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Option<SlotInfo> {

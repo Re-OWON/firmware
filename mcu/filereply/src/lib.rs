@@ -9,14 +9,14 @@ pub enum FileReply<'a> {
     Ref(&'a files::refs::RefQuery),
 }
 
-/// The console reply of a files result: `SAVE <name> <note> ms <ms> bytes <len>` / `... ready0 <seen>/<missed>` and
+/// The console reply of a files result: `SAVE <name> <note> ms <ms> bytes <len>` / `SAVE <name> <note> ms <ms>` (screenshot) and
 /// `REF mask ..` (console::reply::save / console::reply::refs). The fw wrapper keeps the call out of line (main-loop
 /// frame gate); the function itself has no state.
 pub fn file_reply(r: FileReply<'_>) -> console::Action {
     match r {
         FileReply::Save(o) => match o.tail {
             files::SaveTail::Bytes(len) => console::reply::save::bytes(o.name, o.note, o.ms, len),
-            files::SaveTail::Ready0 { seen, missed } => console::reply::save::ready0(o.name, o.note, o.ms, seen, missed),
+            files::SaveTail::None => console::reply::save::plain(o.name, o.note, o.ms),
         },
         FileReply::Ref(q) => {
             let mut slots: [Option<console::reply::refs::SlotFields>; fpgamap::refwave::SLOTS] = [None; fpgamap::refwave::SLOTS];

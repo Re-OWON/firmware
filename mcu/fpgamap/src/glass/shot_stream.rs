@@ -8,9 +8,8 @@
 //!   `P <y:3> <pairs>`  screen row y (000..239), x ascending: pairs `cccc` + `rr` without separators = RGB565 colour
 //!                      (4 digits) + run length 01..ff (2 digits; a longer run is split); the runs add up to 320
 //!   `SHOT end rows 240 sum <u32 hex>`  sum = wrapping sum of every P payload digit value (`line_sum`)
-//!   `SHOT abort <row> host|ready|stale`  row = the P row being sent; host = the host took no bytes (fw: 500 ms, 3 s
-//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US), stale = no longer sent
-//!                      (a window's ready 0 was not seen; the ready row is never stale after the strobe)
+//!   `SHOT abort <row> host|ready`  row = the P row being sent; host = the host took no bytes (fw: 500 ms, 3 s
+//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US)
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;
@@ -39,8 +38,6 @@ pub enum Abort {
     Host,
     /// 0x64 stayed 0 for READY_TIMEOUT_US.
     Ready,
-    /// No longer sent by the fw (the ready row is never stale after the strobe); the host parser still knows the name.
-    Stale,
 }
 
 impl Abort {
@@ -48,7 +45,6 @@ impl Abort {
         match self {
             Abort::Host => b"host",
             Abort::Ready => b"ready",
-            Abort::Stale => b"stale",
         }
     }
 }

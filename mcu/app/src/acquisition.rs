@@ -110,7 +110,7 @@ mod tests {
     use fpgamap::Bus;
     use ui::menu::UserSettings;
 
-    /// Engine model: owns its bus; `starts` counts Ports::start; a start writes one marker row (WIN_START, h_pos low bits) and
+    /// Engine model: owns its bus; `starts` counts Ports::start; a start writes one marker row (WIN_OFFSET, h_pos low bits) and
     /// reports `start_ok`; `held` = pan answers (fw Acquire::pan returns Some only on a held record).
     struct EngineModel {
         start_ok: bool,
@@ -134,7 +134,7 @@ mod tests {
         type Outcome = bool;
         fn start(&mut self, setup: &Setup) -> bool {
             self.starts += 1;
-            self.bus.write_raw(fpgamap::regs::addr::WIN_START, setup.h_pos_ps as u16);
+            self.bus.write_raw(fpgamap::regs::addr::WIN_OFFSET, setup.h_pos_ps as u16);
             self.start_ok
         }
         fn started(outcome: &bool) -> bool {

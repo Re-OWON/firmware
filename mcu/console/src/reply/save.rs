@@ -11,10 +11,10 @@ pub fn bytes(name: &str, note: &str, ms: u32, len: u32) -> Action {
     })
 }
 
-/// `SAVE <name> <note> ms <ms> ready0 <seen>/<missed>` (screenshot: read-out READY0 seen / missed counts).
-pub fn ready0(name: &str, note: &str, ms: u32, seen: u16, missed: u16) -> Action {
+/// `SAVE <name> <note> ms <ms>` (screenshot: nothing besides the note).
+pub fn plain(name: &str, note: &str, ms: u32) -> Action {
     line(|out| {
-        let _ = write!(out, "SAVE {} {} ms {} ready0 {}/{}", name, note, ms, u32::from(seen), u32::from(missed));
+        let _ = write!(out, "SAVE {} {} ms {}", name, note, ms);
     })
 }
 
@@ -26,7 +26,7 @@ mod tests {
     #[test]
     fn both_forms_pinned() {
         assert_eq!(text(bytes("WAVE3.CSV", "Saved", 1234, 98765)), "SAVE WAVE3.CSV Saved ms 1234 bytes 98765\r\n");
-        assert_eq!(text(ready0("IMAGE3.BMP", "No drive", 0, 2, 1)), "SAVE IMAGE3.BMP No drive ms 0 ready0 2/1\r\n");
+        assert_eq!(text(plain("IMAGE3.BMP", "No drive", 0)), "SAVE IMAGE3.BMP No drive ms 0\r\n");
     }
 
     /// The SAVE lines recorded at 43f683f31 (files crate tests `*_save_reply_lines_recorded`, files still
@@ -38,14 +38,14 @@ mod tests {
         assert_eq!(text(bytes("WAVE1.CSV", "No data", 0, 0)), "SAVE WAVE1.CSV No data ms 0 bytes 0\r\n");
         assert_eq!(text(bytes("WAVE8.CSV", "CH off", 0, 0)), "SAVE WAVE8.CSV CH off ms 0 bytes 0\r\n");
         assert_eq!(text(bytes("WAVE1.CSV", "No drive", 20, 0)), "SAVE WAVE1.CSV No drive ms 20 bytes 0\r\n");
-        assert_eq!(text(ready0("IMAGE7.BMP", "Saved", 490, 75, 0)), "SAVE IMAGE7.BMP Saved ms 490 ready0 75/0\r\n");
-        assert_eq!(text(ready0("IMAGE7.BMP", "Error", 490, 0, 75)), "SAVE IMAGE7.BMP Error ms 490 ready0 0/75\r\n");
-        assert_eq!(text(ready0("IMAGE3.BMP", "Busy", 3300, 2, 0)), "SAVE IMAGE3.BMP Busy ms 3300 ready0 2/0\r\n");
+        assert_eq!(text(plain("IMAGE7.BMP", "Saved", 490)), "SAVE IMAGE7.BMP Saved ms 490\r\n");
+        assert_eq!(text(plain("IMAGE7.BMP", "Error", 490)), "SAVE IMAGE7.BMP Error ms 490\r\n");
+        assert_eq!(text(plain("IMAGE3.BMP", "Busy", 3300)), "SAVE IMAGE3.BMP Busy ms 3300\r\n");
     }
 
     #[test]
     fn worst_case_fits() {
-        text(ready0("IMAGE8.BMP", "Exists", u32::MAX, u16::MAX, u16::MAX));
+        text(plain("IMAGE8.BMP", "Exists", u32::MAX));
         text(bytes("WAVE8.CSV", "No data", u32::MAX, u32::MAX));
     }
 }
