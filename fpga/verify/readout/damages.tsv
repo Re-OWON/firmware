@@ -19,7 +19,7 @@ readout.py	prefetch.level >= wanted	prefetch.level >= wanted - 1	main	burst row 
 readout.py	Mux(settings.win_words > READY_WORDS, READY_WORDS, settings.win_words)	settings.win_words	main	burst row ready_32768
 
 # `ready` comes back after a command that empties the FIFO
-readout.py	with m.If(run & ~(end | cmd.cmd_take | place_again)):	with m.If(run):	main	empty row dual_even
+readout.py	with m.If(run & ~(end | cmd.cmd_take | place_again)):	with m.If(run):	main	empty row roll
 
 # `record_ready` stays 1 with `ready`
 readout.py	record_ready.eq(filled & ~ready)	record_ready.eq(filled)	main	record_ready row dual_even
@@ -46,7 +46,7 @@ readout.py	with m.If(end | cmd.cmd_take | place_again):	with m.If(end | cmd.cmd_
 readout.py	take_ref.eq(extent.ref)	take_ref.eq(extent.start)	main	held row dual_even
 
 # a store word that was asked for before a re-window gets into the new window
-reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word row late_rewindow
+reader.py	self.rd.rvalid & self.run & ~stale	self.rd.rvalid & self.run	main	word row rewindow_twice
 
 # store: the rows of the RAM are written in the wrong order
 store.py	addr1[14:16] == r	addr1[14:16] == 3 - r	main	word row dual_even
