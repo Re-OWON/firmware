@@ -1,12 +1,12 @@
 # Shared interfaces of the FPGA blocks (spec: docs/31; a "§N" heading below = docs/31 section N).
 # Contents: the clock domain names, the stream / port signatures between blocks (sample streams, trigger, record slots,
-# sample store, write streams, read window, pad groups) and the packed register rows two blocks both read. No register
+# sample store, recorder parts, write streams, read window, pad groups) and the packed register rows two blocks both read. No register
 # table here: a block's settings and status records are typed structs in the block's own module; regrecords.py packs
 # the status into read words and checks every struct against the table. Used by every block module, top.py, facade.py and emit.py.
 # Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes `In(sig)` = the flipped
 # signature. No logic of its own; verified through the block verifications (fpga/verify/<blk>/).
 from amaranth.hdl import *
-from amaranth.lib import data, wiring
+from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
 
 
@@ -53,6 +53,9 @@ TriggerPort = wiring.Signature({
 })
 
 # ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
+# recorder.py, readout.py, xy.py and reader.py use this section. The section "recorder parts and take port" below holds
+# the ports of the design that replaces them (docs/47); then TAKE_*, RecordInfo, SlotPort, SLOTS_MAX, SLOT_BITS and
+# record_words go.
 # package parameters: SLOTS_MAX = most slots a Recorder may be built with (power of two; 1 = deep mode, docs/34),
 # READERS = slot/store reader ports in order (a new reader, e.g. a decoder, = one more name here + its top wiring)
 SLOTS_MAX = 2
@@ -149,12 +152,134 @@ StoreWrite = wiring.Signature({
     "data": Out(data.ArrayLayout(8, 4)),
     "wide": Out(1),                 # 0: 2 bytes (DUAL/SINGLE), 1: 4 bytes (PEAK)
 })
+# one port per reader (docs/47 section 2.1). The turn goes round the readers whether they ask or not
 StoreRead = wiring.Signature({
-    "valid": Out(1),
-    "ready": In(1),
+    "valid": Out(1),                # level; may fall without having been accepted
+    "ready": In(1),                 # this reader's turn: valid & ready = accepted
     "addr": Out(STORE_ADDR_BITS),   # word aligned (addr[1:0] ignored)
-    "rvalid": In(1),
-    "rdata": In(data.ArrayLayout(8, 4)),
+    "rvalid": In(1),                # STORE_READ_LAT clocks after the accept; cannot be held back
+    "rdata": In(data.ArrayLayout(8, 4)),   # in the clock of rvalid only
+})
+
+# ---- recorder parts and take port (docs/47 section 4.2 = connections, section 5.1 = timing) --------------------------
+# The recorder is three blocks: the slot manager decides (which ring, who owns it), the record writer writes one record
+# into one ring, the segment table keeps what is known about each finished ring. The store is split into 2^n rings,
+# n = 0 .. SEG_LOG2_MAX. Every output is a register or logic behind registers of its own block, with one exception:
+# TableAccess.rd_extent, a table read in the clock of its address.
+RING_BITS = SEG_LOG2_MAX            # ring number 0 .. 15
+POS_BITS = STORE_ADDR_BITS - 1      # element position in a ring: the largest ring has 32768 elements
+SEG_TIME_BITS = 40                  # segment time in core clocks: 2.4 hours
+
+# where a record lies in its ring; a snapshot while the record is being written
+RecordExtent = data.StructLayout({
+    "start": POS_BITS,              # position of the oldest element
+    "length": POS_BITS + 1,         # elements, 1 .. 32768
+    "ref": POS_BITS,                # triggered: position of the trigger element, else the position after the newest one
+    "triggered": 1,                 # the event has come and the trigger element is written
+    "lane": 1,                      # SINGLE: the sample of the trigger element that crossed; 0 without a trigger
+    "fmt": 2,                       # FMT_*
+})
+# all a reader gets to know about its record. Ring base in bytes = ring * (65536 >> n)
+RecordDesc = data.StructLayout({"extent": RecordExtent, "n": range(SEG_LOG2_MAX + 1), "ring": RING_BITS})
+# store layout and mode of a record
+RecordMode = data.StructLayout({
+    "n": range(SEG_LOG2_MAX + 1),   # 2^n rings: 0 deep, 1 two slots in turn, 1 .. 4 with `sequence`
+    "sequence": 1,                  # fill the rings once, then hold
+    "roll": 1,                      # one endless record without a trigger
+})
+# exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring is cut at the old end
+RecordLengths = data.StructLayout({
+    "pre": POS_BITS,                # wanted before the trigger element
+    "post": POS_BITS,               # wanted after it, trigger.LATENCY .. ring elements - 1
+})
+
+
+class TakeKind(enum.Enum, shape=2):
+    NEXT = 0                        # a finished record this reader has not had; while none can finish: the newest / ring seg_sel
+    NEWEST = 1                      # the newest finished record, also a second time
+    LIVE = 2                        # a snapshot of the record in flight
+
+
+# one per reader (source = reader). The reader raises `want` and keeps it up for as long as it reads: `want` is request
+# and ownership in one, and its fall is the release. The recorder never takes a ring back
+TakePort = wiring.Signature({
+    "want": Out(1),                 # level; low for at least one clock between two takes
+    "kind": Out(TakeKind),          # stable while want = 1
+    "done": In(1),                  # one clock per take: the take is complete and the ring is the reader's from this
+                                    # clock on. Void if want = 0 in the same clock
+    "record": In(RecordDesc),       # valid in the clock of done only (one register for all readers): copy it there
+})
+
+# source = slot manager. start, drop and finish are one-clock strobes and never meet
+WriterControl = wiring.Signature({
+    "start": Out(1),                # begin a record; only while progress.busy = 0. The writer copies RecordLengths here
+    "drop": Out(1),                 # restart or run 1 -> 0: end the record in flight without a result, in any state, and
+                                    # wait for the front end to settle before the next one
+    "finish": Out(1),               # the ended record is in the table: go idle
+    "stop": Out(1),                 # stop request, level. The writer applies the stop rule of the record's mode
+    "ring": Out(RING_BITS),         # ring and mode of the record in flight: they change in the clock after `start` and
+    "mode": Out(RecordMode),        # stay until the clock after the next one
+})
+
+# source = record writer; all members change together
+RecordProgress = wiring.Signature({
+    "busy": Out(1),                 # a record is in flight: from the clock after `start` to the clock of finish / drop
+    "live": Out(1),                 # it has an element and has not ended: a LIVE take can be answered
+    "ended": Out(1),                # its last element is written; high until `finish` or `drop`
+    "extent": Out(RecordExtent),    # valid while live or ended; final while ended
+    "event": Out(1),                # one clock: the trigger event of this record was accepted
+})
+
+# source = slot manager
+TableAccess = wiring.Signature({
+    "we": Out(1),                   # store progress.extent and the segment time as entry `ring`; readable one clock later
+    "ring": Out(RING_BITS),         # the ring in flight; the event of ring 0 is the zero of the segment time
+    "rd_ring": Out(RING_BITS),
+    "rd_extent": In(RecordExtent),  # entry rd_ring, in the same clock
+    "sel_ok": Out(1),               # seg_sel names a finished ring of the sequence; 0 makes seg_time 0
+})
+
+# for test benches only: nothing in the design reads it, synthesis drops it
+TraceIndex = data.StructLayout({
+    "last": IDX_BITS,               # idx of the newest element written; in a clock with store_wr.we the one being written
+    "trig": IDX_BITS,               # trig.idx of the accepted event
+})
+RecordTrace = wiring.Signature({
+    "finish": Out(1),               # a record has finished: `record` and `index` describe it in this clock
+    "record": Out(RecordDesc),
+    "index": Out(TraceIndex),
+})
+
+SlotManagerPorts = wiring.Signature({
+    "run": In(1), "stop_req": In(1),            # levels
+    "restart": In(1),               # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0
+    "mode": In(RecordMode),         # copied at a start, as single_sweep
+    "single_sweep": In(1),          # hold after one record
+    "seg_sel": In(RING_BITS),       # looked at in every clock
+    **{f"take_{n}": In(TakePort) for n in READERS},
+    "writer": Out(WriterControl),
+    "progress": In(RecordProgress),
+    "table": Out(TableAccess),
+    "stopped": Out(1),              # no record can finish until the next restart; a frozen roll record counts as stopped
+    "done_any": Out(1),             # a finished record exists
+    "seg_count": Out(range(2 ** SEG_LOG2_MAX + 1)),     # finished rings of the sequence
+    "record_done": Out(1),          # one clock per finished record
+})
+RecordWriterPorts = wiring.Signature({
+    "rec": In(RecStream), "trig": In(TriggerPort), "lengths": In(RecordLengths),
+    "control": In(WriterControl), "progress": Out(RecordProgress),
+    "store_wr": Out(StoreWrite), "trace": Out(TraceIndex),
+})
+SegmentTablePorts = wiring.Signature({
+    "access": In(TableAccess), "progress": In(RecordProgress),
+    "seg_sel": In(RING_BITS),
+    "seg_time": Out(SEG_TIME_BITS),             # trigger of ring 0 -> trigger of ring seg_sel, one clock after seg_sel
+})
+# the recorder around the three blocks; it adds settings, cmd and status, whose records live in its own module
+RecorderPorts = wiring.Signature({
+    "rec": In(RecStream), "trig": In(TriggerPort), "store_wr": Out(StoreWrite),
+    **{f"take_{n}": In(TakePort) for n in READERS},
+    "trace": Out(RecordTrace),
 })
 
 # ---- §6 settings, commands, write streams (source = facade) -------------------------------------------------------
