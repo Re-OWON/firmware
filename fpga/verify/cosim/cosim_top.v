@@ -2,7 +2,7 @@
 // Co-simulation wrapper of this design's top (fpga/build/top/top.v, module `top`; Verilated by cosim/build.sh) with the
 // port list of the stock cosim wrapper, so the C harness of the build tools (bus timing, ramp, LCD capture) links unchanged.
 // Bus bits = MCU data bits: `top` has no D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge
-// uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz, dac 125 MHz,
+// uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz,
 // lcd 6.49 MHz (docs/31).
 // ADC source = the recovered wrapper's ramp: on every falling core edge rca counts (while ramp_on), adc a = rv,
 // adc b = rv + bofs (or ~rv when binv). ADC source select adc_loop (0 = the ramp, power-up default of cosim_c.cpp cs_init;
@@ -27,9 +27,8 @@ module cosim_top (
   output [31:0] probe0,
   output [31:0] probe1
 );
-  reg clk_core = 0, clk_dac = 0, clk_lcd = 0;
+  reg clk_core = 0, clk_lcd = 0;
   always #4 clk_core = ~clk_core;
-  always #4 clk_dac = ~clk_dac;
   always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz
   wire [15:0] d_out;
   wire d_oe;
@@ -69,7 +68,7 @@ module cosim_top (
   assign probe1 = {18'd0, dac_w};     // DAC register in pin order
 `endif
   top d (
-    .clk({clk_lcd, clk_dac, clk_core}),   // DOMAINS order core, dac, lcd = bits 0..2
+    .clk({clk_lcd, clk_core}),   // DOMAINS order core, lcd = bits 0..1
     .adc__a(adc_a), .adc__b(adc_b),
     .exmc__ncs(mcu_ne0), .exmc__nwe(mcu_nwe), .exmc__noe(mcu_noe), .exmc__addr(mcu_a), .exmc__d_in(mcu_d),
     .exmc__d_out(d_out), .exmc__d_oe(d_oe),
@@ -77,7 +76,7 @@ module cosim_top (
     .dac(dac_w), .lcd__rgb(rgb), .lcd__hsync(hsync), .lcd__vsync(vsync), .lcd__de(de),
     .board__coupling(), .board__atten(), .board__bw_limit(), .board__gain(),
     .board__aux_sw(), .board__ofs_pwm(), .board__backlight(), .board__buzzer(), .board__adc_mux(), .board__adc_clk0_inv(),
-    .board__toggle_1k(), .gen_pins__band_pwm(), .gen_pins__gen_off(), .cmd(), .top_settings(), .gen_on());
+    .board__toggle_1k(), .gen_pins__band_pwm(), .gen_pins__gen_off(), .cmd(), .top_settings(), .dac_clk_on());
   initial rca = 0;
   wire [31:0] rsh = rca >> rampsh;
   wire [7:0] rv = rsh[7:0];

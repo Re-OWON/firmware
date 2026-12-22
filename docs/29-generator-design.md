@@ -1,6 +1,6 @@
 # 29 - Generator (AWG) core design
 
-Specifies the generator core in the DAC clock domain: one phase accumulator, the 1024-point table with clean-jump
+Specifies the generator core (125 MHz, the `core` clock): one phase accumulator, the 1024-point table with clean-jump
 information, linear interpolation. The outer contract (registers, apply command, band PWMs, output stage) is docs/42.
 
 - **Code:** `fpga/hds307s/gen_core.py` (`Points`, `Timebase`, `Source`), used by `fpga/hds307s/gen.py` (settings, output
@@ -10,7 +10,7 @@ information, linear interpolation. The outer contract (registers, apply command,
 - **Stock behaviour it is modelled on:** the stock generator's register meanings and output waveforms;
   designed from scratch, not a port: latency and edge details may differ, waveforms and interface timing are kept.
 
-## 1. Contract (inputs of the core, `dac` domain)
+## 1. Contract (inputs of the generator core)
 
 | Input | Meaning |
 |---|---|
@@ -30,9 +30,10 @@ the uploaded table only: the MCU uploads every waveform shape (sine, square, ram
    odd banks give both neighbours per clock; linear interpolation between neighbouring points, a clean jump stays a
    sharp edge at its step position; the last segment interpolates to point 0 (the periodic signal). The jump rule that
    decides where a clean jump is (`JUMP_BIG` / `JUMP_QUIET`) runs in the MCU (`mcu/fpgamap/src/gen.rs`).
-3. **Interpolation by shift and add:** the weight has 9 values, 0 .. 8 eighths (8 = the full step after a clean jump), so
-   |difference| x weight is a sum of shifted copies over three pipeline stages, then (product + 4) >> 3 (falling segments
-   (product + 3) >> 3, so a half always rounds up). No multiplier; the gain stage of docs/42 has the only MULT18.
+3. **Interpolation in one MULT18:** the weight has 9 values, 0 .. 8 eighths (8 = the full step after a clean jump). The
+   signed difference of the two points (15 bit) times the weight (4 bit) gives the step; out = lower point +
+   ((product + 4) >> 3), so a half always rounds up, on rising and falling segments. The gain stage of docs/42 has the
+   other MULT18.
 4. **Burst gate on the accumulator** (§3): no new multiplier, no new BRAM.
 
 Not kept: stock latencies (index -> RAM 3 / 2 clocks, player 6 / 7 clocks), the stock 8192-sample upload stream of
@@ -62,7 +63,7 @@ The gate acts on the phase accumulator only; the table, interpolation, gain and 
   the new period) reloads it, so the first burst follows one period after the apply. In manual mode the start is the
   `trigger` pulse instead.
 - **Start while running is ignored** (`start` requires `~running`); `stop` or `burst` = 0 clears `running` and idles.
-- Cost expectation (estimate, not a build result): about +250 FF / +200 LUT, 0 new MULT18, 0 new BRAM. The critical path is the 40-bit carry-out to `zero` (the dac clock
+- Cost expectation (estimate, not a build result): about +250 FF / +200 LUT, 0 new MULT18, 0 new BRAM. The critical path is the 40-bit carry-out to `zero` (the core clock
   already needed seed search, see the notes in `gen_core.py`); fallback if it misses: clear one clock late (one extra sample
   at the burst end).
 

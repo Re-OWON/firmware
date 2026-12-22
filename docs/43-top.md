@@ -26,7 +26,7 @@ reload trigger.
 | ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (ADC input stage) |
 | ADC clocks | adc_clk0/1 = the 125 MHz PLL3 output C3 forwarded through ODDR (d0 0, d1 1 = inverted, stock values) | adc_clk0/1 | RTL-IF |
 | capture phase | 0xB0 = absolute phase value; each 0xB1 write (also bare, = re-apply) moves PLL0 to (0xB0 bit 8 ? -1 : +1) x 0xB0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse at a time, the next one after the PLL has answered with psdone or, without an answer, 64 `ps` clocks (512 ns) later; no PLL0 reset. A new 0xB1 write replaces the target also during a move. The position is not cleared by a lock loss | W 0xB0, 0xB1 | stock firmware |
-| DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 gen_on) only while gen_on = 1 (stock: clock gate on gen_on) | gen_on | RTL-IF |
+| DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 on) while the generator's `dac_clk_on` = 1 (docs/42 §1; stock: clock gate on gen_on) | gen_on | RTL-IF |
 | LCD | RGB565 one palette bit per pin: B0..B4 = lcd_3 4 8 7 14, G0..G5 = lcd_15 17 16 0 19 2, R0..R4 = lcd_1 6 10 5 9; hsync lcd_12, vsync lcd_11, de lcd_13; lcd_pclk = PLL3 C2 | lcd_* | stock simulation (LCD ball list) |
 | lcd_18 pin | lcd_18 = LCD on flag: low for 1000 pixel clocks after power-up, then high (registered 'counter at zero'); no register restarts it | lcd_18 | stock simulation (counter); polarity / length RTL-IF |
 | board pins | coupling out45/out31, atten out40/out32, bw out43/out33, gain bits 0..5 out42 41 44 37 36 34, aux_sw out18/19, offset PWM out46/47, backlight out20, buzzer out16, ser2 out0 clk / out2 data / out26 frame (constant 1, docs/40), band PWM out28/29, gen_off out30 | out* | docs/09 (FACT rows) |
@@ -37,12 +37,13 @@ reload trigger.
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
   = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
-  PLL0: C0 feedback, C1 125 MHz = `core` (capture clock), C2 125 MHz = `dac`, C3 / C4 off; stock parameters, one GCLK per
+  PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; stock parameters for the outputs in use, one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
   oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; 7.75 ns for place and route, one
   more step, a margin for the jitter of the two cascaded PLLs and for the differences between the delay model of the
-  router and the analysis (chosen, not measured). The three domains `core`, `dac`, `lcd` and the phase
+  router and the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
+  same 0.125 ns. The domains `core`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable.
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
@@ -68,21 +69,22 @@ reload trigger.
   `clock_table.py`.
 - `ps` (the stepper; the `cmd_cap_phase` pulse crosses from `core` through a
   pulse synchroniser, `cap_phase` is static by then) also clocks the ADC
-  clock pads, `dac` the DAC pads and `lcd` the lcd_18 counter; every control bit of the pads crosses into its domain through a 2-flip-flop synchroniser, `FFSynchronizer`.
+  clock pads, `lcd` the lcd_18 counter; every control bit of these pads crosses into its domain through a 2-flip-flop
+  synchroniser, `FFSynchronizer`. The DAC pads are clocked by `core`, so their control bits do not cross.
 - 0xB9 sleep: a settings register of the facade, power-up 0 = awake (`top_settings.sleep`; pads.py synchronises
-  each bit into `ps` / `dac`); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores
+  the ADC bit into `ps`); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores
   both. The internal clocks keep running, `core` included, so the write that wakes is taken like any other write (none is while a PLL is unlocked). Core clock stop is not built (no global-buffer CE timing /
   sim model in the toolchain).
 - Bus read: the output enable of the data pads is set in every read cycle (NE0 and NOE low), whichever part answers
   (image ID, ready, lock lost, the facade, the test bank).
-- Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: dac and ps, `cdc.handover_words`: lcd) must
+- Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: ps, `cdc.handover_words`: lcd) must
   arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
 - Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_REDUCED=1`) is the product image plus the test bank and the pull probe (docs/44).
 
 ## 3. Not kept
 - Stock CSB clock gate of the DAC clock and the capture-clock gate: the DAC pad clock is gated by ODDR data (and
-  held low by 0xB9 bit 1), the internal `dac` domain runs on (the generator's gen_on logic decides the code).
+  held low by 0xB9 bit 1), the clock inside the chip runs on (the generator's gen_on logic decides the code).
 - 3 derived global clocks of the stock core (bus strobes, display time base): this core has no LUT clocks.
 - Stock 0xBE image IDs.
 

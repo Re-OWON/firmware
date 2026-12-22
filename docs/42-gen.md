@@ -16,27 +16,21 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 | Item | Behaviour | Registers | Src |
 |---|---|---|---|
 | waveform | the core of docs/29-generator-design: 40-bit phase step, table of 1024 points + jump info | v3 0x84-0x86, 0x89, 0x8D, 0x8E | OWN |
-| upload | command cmd_gen_restart sets the point address to 0; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN; events by `cdc.pulse_to` to dac (§2) |
+| upload | command cmd_gen_restart sets the point address to 0; each gen_data write stores the point (14 bit) with the pending gen_jump info at that address, then the address + 1; gen_jump applies to the next gen_data write only | v3 0x89, 0x8D, 0x8E | OWN |
 | output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383): gain 65536 = 1.0, offset in signed DAC codes, saturating (stock: wave x gain >> 16 + (~gain >> 3) with 14-bit wrap); gen_on 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit since map_rev 7, no MCU reader) | v3 0x80, 0x88, 0x8F | OWN |
-| apply | `cmd_gen_apply` (0xA8): every generator row of the dac domain (gen_on, phase step, mode, gain, offset, burst count and period) takes effect in one DAC clock; without the command a written row has no effect, §2 | v3 0xA8 | OWN |
+| apply | `cmd_gen_apply` (0xA8): every row of the waveform (gen_on, phase step, mode, gain, offset, burst count and period) takes effect in one DAC clock; without the command a written row has no effect, §2 | v3 0xA8 | OWN |
 | phase restart | an apply with bit 0 of the command word = 1 restarts the phase, whether a value changed or not, §2 | v3 0xA8 [0] | stock: any generator access restarts it |
 | phase runs on | an apply with bit 0 of the command word = 0 does not restart the phase (the frequency / gain can move under a running wave), §2 | v3 0xA8 [0] | OWN |
 | burst gate | gen_mode [0] = 1: exactly gen_burst_count table cycles from phase 0, then idle (§3) | v3 0x87, 0x8A-0x8C, 0xA9 | OWN |
 | band PWMs | period 12500 core clocks (10 kHz), high while counter < 0x54 / 0x56 | v3 0x82 / 0x83 | RTL-IF docs/09 out28/29 |
 | output relay | pin = 1 - gen_output (v3 0x81: 1 = connected, power-up 0 = off) | v3 0x81 | RTL-IF docs/09 out30 |
-| DAC | code in pin order (`PIN_OF_BIT`), registered on the rising dac edge; the falling-edge copy (DDR pad) = top | (pads) | OWN |
+| DAC | code in pin order (`PIN_OF_BIT`), registered in `core`; the pad clock rises in the middle of a code (pads.py). `dac_clk_on` switches the pad clock: on with the applied gen_on, off after the DAC has taken the mid code 6 times (`DAC_CLK_HOLD`), so the DAC never holds an old code while the generator is off, also not during an upload | (pads) | OWN |
 
 ## 2. Settings: rows and one apply command
-- **Apply.** The MCU writes the rows, then the command 0xA8. The command crosses as one pulse (`cdc.pulse_to`: toggle, two
-  flip-flops, edge); in `dac` the registered pulse `load` takes all rows into the `live_*` registers in one clock. The
-  rows themselves cross without a synchronizer: they stand still while the pulse crosses. So the generator never works
-  with a mix of old and new words, also when a sweep moves the 40-bit phase step across a 16-bit word boundary.
-- **Apply rule: no write of a generator row from the apply command until the load is done.** By design the load is done at
-  most 6 core clocks after the command (`PULSE_LOGIC_CLOCKS` + 1) at every phase between the two clocks. On the routed
-  design it is at most 8 (`PULSE_CLOCKS` + 1), because a crossing path may use 2 `dac` periods. Two bus writes are at least 10 core clocks apart
-  (`WRITE_GAP_MIN`), so the MCU keeps the rule without a wait; a row written right after the command
-  belongs to the next apply. `gen.py` asserts the two numbers, a bench row tests the shortest distance, and
-  `fpga/verify/chip/cross_bound.py` bounds the paths on the routed design.
+- **Apply.** The MCU writes the rows, then the command 0xA8. One clock after the command the register `load` takes all
+  rows into the `live_*` registers in one clock. So the generator never works with a mix of old and new words, also when
+  a sweep moves the 40-bit phase step across a 16-bit word boundary. A row written after the command belongs to the next
+  apply.
 - **Phase.** An apply restarts the phase if bit 0 of the command word is 1. The hardware does not compare old and new
   values. The facade holds the command word until the next bus write, so the bit crosses like the rows.
 - **An apply returns the burst gate to idle** (`stop`, §3), with and without a restart.
@@ -85,7 +79,7 @@ cmd_gen_restart), a row without the command, a row written the shortest write di
 idle code = point 0, period exact to the clock, burst command = one burst, two commands = two bursts, a command
 during a running burst ignored, an apply stops a burst), an apply with and without the restart bit (a frequency change mid-cycle
 and across a hi-word boundary shows no phase jump and no intermediate step). `damages.tsv` lists the
-damages; each must FAIL. The DAC clock phase is swept over the core period.
+damages; each must FAIL. `arith_check.py` proves the interpolation arithmetic and the period of the noise.
 
 ## 5. MCU modulation on top (sweep, slow AM, FM)
 Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs;
@@ -124,6 +118,6 @@ its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/
   itself is expected to be at most one carrier sample step (not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
   over the record; the generator frequency is only as exact as the position at the last write.
-- **Timing:** the dac-domain 40-bit add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);
+- **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);
   the seed / slack result is main's chip run, not recorded here. If it ever misses, the fallback is clearing one clock
   late (one extra sample at the burst end), documented then.

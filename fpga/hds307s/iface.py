@@ -10,8 +10,8 @@ from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
 
 
-# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz
-DOMAINS = ("core", "dac", "lcd")
+# domains (docs/31 header): core 125 MHz capture and generator, lcd 6.49 MHz
+DOMAINS = ("core", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 
 # XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1])
