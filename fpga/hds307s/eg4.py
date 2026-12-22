@@ -81,7 +81,7 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
     `domain` after raddr (clock 1 = the RAM's read latch, clock 2 = the output register, power-up 0, no enable, no
     reset). Returns the 8-bit read data. An Instance, not block_ram(): inference maps only the read latch (NOREG), so the
     second register would stay in the fabric at the end of a long BRAM -> logic route (review ni10-pnr4 F1).
-    Settings and pins are the ones toolchain/nextpnr_eg4/brams_eg4_map.v ($__EG4_BRAM32K_) writes for an inferred
+    Settings and pins are the ones eg4_brams_map.v of the yosys fork ($__EG4_BRAM32K_) writes for an inferred
     4096 x 8 write + read RAM, plus REGMODE_B OUTREG and OCEBMUX 1 (oceb open: the register loads every clock), as TD's
     own OUTREG mapping (toolchain/ext/simtest/t_bram32k_oreg, tools/sim/tests/t_bram32k_oreg_ce.v): 8-bit port = word
     address addr[11:1] + byte select addr[0]; cs forced on (CSxMUX 1), port A writes on wea, port B never writes
@@ -127,7 +127,7 @@ def keep_reg(m, name, d, domain="sync"):
     """a register of len(d) bits (power-up 0, no reset) that yosys keeps as its own cells: copies of one register for fanout
     (each copy drives a share of the loads). A Signal attrs keep keeps the name only: opt_merge folds equal FFs (a test
     design with two keep-wire FFs synthesized to 17 sequential cells, with two kept FF instances to 18). DFF = the open flow's
-    generic FF exactly as toolchain/nextpnr_eg4/cells_map.v writes a plain $_DFF_P_ (CLKMUX CLK, REGSET RESET, CE / SR open);
+    generic FF exactly as eg4_cells_map.v of the yosys fork writes a plain $_DFF_P_ (CLKMUX CLK, REGSET RESET, CE / SR open);
     sim model: toolchain/sim/eg4_prims.v DFF"""
     q = Signal(len(d), name=name)
     for k in range(len(d)):

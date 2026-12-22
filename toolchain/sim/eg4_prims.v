@@ -20,9 +20,9 @@ module eg4_cfg;   // global "configuration done" state for GSR-style initial val
 endmodule
 
 // ---------------------------------------------------------------- DFF
-// the open flow's generic FF (toolchain/nextpnr_eg4/cells_sim.v blackbox, cells_map.v), instantiated directly by fpga
+// the open flow's generic FF (eg4_cells_sim.v blackbox, eg4_cells_map.v of the yosys fork), instantiated directly by fpga
 // eg4.keep_reg() (a register copy yosys does not merge). Same semantics as repo-root tools/sim/hds/eg4_map_sim.v DFF (never load
-// both files) plus the open pins: unconnected CE = enabled, unconnected SR = no reset (cells_map.v); power-up = REGSET
+// both files) plus the open pins: unconnected CE = enabled, unconnected SR = no reset (eg4_cells_map.v); power-up = REGSET
 module DFF (input D, input CLK, input CE, input SR, output reg Q);
   parameter DFFMODE = "FF";
   parameter CLKMUX = "CLK";
