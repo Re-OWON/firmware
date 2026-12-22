@@ -23,7 +23,7 @@ from amaranth.hdl import Shape
 from amaranth.lib import data
 from amaranth.lib.wiring import In
 from hds307s.iface import READERS, RecordCapturePorts, RecordWriterPorts
-from record_model import DUAL, HOST, IDX_MASK, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, Rules, capacity
+from record_model import DUAL, HOST, IDX_MASK, LIVE, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, Rules, capacity
 
 # block: (its signature, the instance of the record writer in the bench)
 BLOCKS = {"record_writer": (RecordWriterPorts, "dut"), "record_capture": (RecordCapturePorts, "dut.writer")}
@@ -146,7 +146,30 @@ def single_hold():
     b.finished(2)
 
 
-ROWS = (both_rings_owned, single_hold, full_ring, arm_limit, small_post, meet_event, roll_ring, index_wrap)
+def stopped_roll_live():
+    """section 4, LIVE: a stop request freezes a roll record, and a reader still takes it as LIVE (progress.live stays 1). The
+    frozen record is not written while the reader has it; `arm` ends it, the reader lets it go and stops asking. Each ring
+    layout, deep (n 0) and two slots (n 1), with the stop in the clock of the first element and 40 elements later; at the end
+    the stop request falls, which starts a new record. The lines of the reader are driven by hand"""
+    for n in (0, 1):
+        for elements in (0, 40):
+            b = bench(n=n, roll=True, fmt=PEAK, pre=0, post=6)
+            b.until(lambda: b.rec.live, 300, "the roll record is live")
+            b.run(elements)
+            b.set.stop = True
+            b.run(20)
+            port = b.m.ports[HOST]
+            port.want, port.kind = True, LIVE
+            b.until(lambda: port.grant, 10, "the frozen record")
+            b.run(40)                                           # the owner of the ring and a frozen record: no write
+            port.want = False
+            b.step(arm=True)
+            b.run(20)
+            b.set.stop = False
+            b.run(30)
+
+
+ROWS = (both_rings_owned, single_hold, stopped_roll_live, full_ring, arm_limit, small_post, meet_event, roll_ring, index_wrap)
 
 
 def width(shape):
