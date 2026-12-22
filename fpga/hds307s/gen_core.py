@@ -10,7 +10,7 @@
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
-from .eg4 import block_ram, mult18
+from .eg4 import block_ram, mult18, read_port, write_port
 from .cdc import delayed
 
 ADDR_BITS = 13                           # table address = phase index: 1024 points x 8 interpolation steps
@@ -147,7 +147,7 @@ class Source(wiring.Component):
         for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):   # point i+1 / i of an even i (9-bit
                                              # address: point 1023's upper neighbour wraps to point 0)
             m.submodules["points_" + parity] = ram = block_ram(len(point_word), 2 ** (IB - 1))
-            wp, rp = ram.write_port(), ram.read_port()
+            wp, rp = write_port(ram, f"points_{parity}_write"), read_port(ram, f"points_{parity}_read")
             m.d.comb += [wp.addr.eq(write_index[1:]), wp.data.eq(write_data),
                          wp.en.eq(write_word & (write_index[0] == (parity == "odd"))), rp.addr.eq(raddr)]
             words[parity] = rp.data          # stage 2

@@ -16,7 +16,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import block_ram, carry_split, keep_reg
+from .eg4 import block_ram, carry_split, keep_reg, read_port, write_port
 from .resample import Resampler, MODE_PASS, MODE_ZIP
 from .reader import TakenRecord, WordFetch
 
@@ -252,7 +252,7 @@ class Readout(wiring.Component):
             # FIFO: BRAM 1024 x 8, read port addressed at the next head (prefetch, docs/31 §7)
             mem = block_ram(8, FIFO_DEPTH)
             m.submodules[f"fifo{c}"] = mem
-            wp_, rp_ = mem.write_port(), mem.read_port(domain="sync")
+            wp_, rp_ = write_port(mem, f"fifo{c}_write"), read_port(mem, f"fifo{c}_read")
             wa, ra = Signal(10, name=f"fifo_wa{c}"), Signal(10, name=f"fifo_ra{c}")
             count = Signal(11, name=f"fifo_count{c}")
             counts.append(count)

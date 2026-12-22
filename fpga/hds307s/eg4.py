@@ -3,7 +3,8 @@
 # states the synthesis fact it relies on. Adders and compares need no helper: write a + b and a < b, synthesis puts each
 # two-operand sum, difference or compare on an EG4 carry chain.
 from amaranth.hdl import *
-from amaranth.lib.memory import Memory
+from amaranth.utils import ceil_log2
+from amaranth.lib.memory import Memory, ReadPort, WritePort
 
 # block RAMs of the EG4X20: BRAM9K = 512 x 18 (simple dual port) or 8K x 1 .. 1K x 9 (true dual port), BRAM32K = 4K x 8 /
 # 2K x 16; LUT RAM = 16 x 4 cells (asynchronous read)
@@ -83,6 +84,20 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
 def lut_ram(width, depth, init=()):
     """a Memory in LUT RAM (by cost, yosys would put e.g. 64 x 14 into a BRAM9K); init: power-up words, default all 0"""
     return Memory(shape=width, depth=depth, init=list(init), attrs={"ram_style": "distributed"}, src_loc_at=1)
+
+
+def write_port(memory, name, domain="sync"):
+    """a write port of `memory` whose nets are <name>__addr, <name>__data and <name>__en. Memory.write_port() takes the
+    name from the Python variable: two ports in a loop share it, and in a tuple assignment there is none"""
+    return WritePort(WritePort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
+                     domain=domain, path=(name,))
+
+
+def read_port(memory, name, domain="sync"):
+    """a read port of `memory` whose nets are <name>__addr, <name>__data and <name>__en (domain "comb": asynchronous,
+    always enabled). A read at an address written in the same clock returns the old word (not transparent)"""
+    return ReadPort(ReadPort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
+                    domain=domain, path=(name,))
 
 
 def mult18(m, name, a, b, signed=False, domain="sync"):
