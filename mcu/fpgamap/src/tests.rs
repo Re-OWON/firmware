@@ -1359,7 +1359,8 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
         (name, v)
     };
     // near misses: a6 = bit 0 (the first data sample) off, 27 = bit 7 (the last data sample) off, 26 = both;
-    // v2: a7 + 11 = byte 1 matches, byte 2 not; a6 + 5a = byte 2 matches, byte 1 not
+    // ser_uart2 (pair a7 5a): a7 + 11 = byte 1 matches, byte 2 not; a6 + 5a = byte 2 matches, byte 1 not; a7 + 5a = the
+    // pair (hit); the miss list ends on a7 + 5b = byte 2 one bit off
     let ser_uart = ser("ser_uart", None, &[&[0xA6], &[0x27], &[0xA7]], true);
     let ser_uart_miss = ser("ser_uart_miss", None, &[&[0xA6], &[0x27], &[0x26]], false);
     let ser_uart2 = ser("ser_uart2", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5A]], true);
