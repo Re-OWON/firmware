@@ -234,9 +234,8 @@ RecordProgress = wiring.Signature({
     "event": Out(1),                # one clock: the trigger event of this record was accepted
 })
 
-# source = slot manager. The entry that `we` writes is WriterControl.ring
+# source = slot manager: the read port of the segment table. The write needs no signal here: it is WriterControl.finish
 TableAccess = wiring.Signature({
-    "we": Out(1),                   # store progress.extent and the segment time as entry `ring`; readable one clock later
     "rd_ring": Out(RING_BITS),
     "rd_extent": In(RecordExtent),  # entry rd_ring, in the same clock
 })
@@ -277,6 +276,7 @@ RecordWriterPorts = wiring.Signature({
 })
 SegmentTablePorts = wiring.Signature({
     "access": In(TableAccess), "progress": In(RecordProgress),
+    "finish": In(1),                # WriterControl.finish: store progress.extent as entry `ring`; readable one clock later
     "ring": In(RING_BITS),          # WriterControl.ring; the event of ring 0 is the zero of the segment time
     "seg_sel": In(RING_BITS),
     "seg_count": In(range(2 ** SEG_LOG2_MAX + 1)),      # SlotManagerPorts.seg_count

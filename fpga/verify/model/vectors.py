@@ -20,9 +20,10 @@ READERS = ("xy", "host")            # in the order of the model's port numbers
 
 
 def columns():
-    """{port name: shape}. `control`, `access` and `ring` are other names of `writer`, `table` and `writer.ring`"""
+    """{port name: shape}. `control`, `access`, `finish` and `ring` are other names of `writer`, `table`, `writer.finish`
+    and `writer.ring`"""
     ports = {}
-    for signature, other_names in ((SlotManagerPorts, ()), (RecordWriterPorts, ("control",)), (SegmentTablePorts, ("access", "ring"))):
+    for signature, other_names in ((SlotManagerPorts, ()), (RecordWriterPorts, ("control",)), (SegmentTablePorts, ("access", "finish", "ring"))):
         for path, member, _ in signature.flatten(signature.create()):
             if path[0] not in other_names:
                 ports.setdefault(".".join(path), member.shape)
@@ -101,7 +102,7 @@ class PortVectors:
             "writer.ring": rec.ring if started else None, "writer.mode": mode(rec.rec) if started else None,
             "progress.busy": rec.state != "IDLE", "progress.live": rec.live, "progress.ended": rec.state == "ENDED",
             "progress.extent": extent(now), "progress.event": rec.event,
-            "table.we": op == "FINISH", "table.rd_ring": rd_ring,
+            "table.rd_ring": rd_ring,
             "table.rd_extent": None if rd_ring is None else extent(rec.info[rd_ring]),
             "stopped": rec.stopped, "done_any": rec.valid[rec.newest], "seg_count": rec.count,
             "record_done": rec.record_done, "seg_time": rec.seg_time_q,

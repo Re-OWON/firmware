@@ -337,12 +337,14 @@ its `fmt` is not compared.
 `store_wr`, `progress`, `trig.arm` and `trace`, all together. So `store_wr` counts as written what `extent` counts, and
 the last element is at `store_wr` in the first clock of `ended`.
 
-**`TableAccess`**, between the manager and the table. The table also gets `progress`, `ring`
-(`WriterControl.ring`, the ring in flight) and `seg_count` (the manager's status output):
+**`TableAccess`**, between the manager and the table, is the read port. The table also gets `progress`, `finish` and `ring`
+(`WriterControl.finish` and `.ring`) and `seg_count` (the manager's status output). In the clock of `finish` it stores
+`progress.extent` as entry `ring`. The entry can be read in the next clock, when `seg_count` includes it. The segment
+time of the entry is taken at `progress.event`; the table may store it at once, because `seg_time` shows only entries
+that `seg_count` includes.
 
 | Signal | Bits | Driven by | Rule |
 |---|---|---|---|
-| `we` | 1 | manager | in the clock of `finish`: store `progress.extent` and the segment time as entry `ring`. The entry can be read in the next clock, when `seg_count` includes it |
 | `rd_ring` | 4 | manager | entry to read; valid in APPLY of a GRANT, except for a LIVE grant |
 | `rd_extent` | 50 | table | entry `rd_ring`, in the same clock |
 
@@ -490,7 +492,7 @@ A LIVE grant looks the same: `record` is loaded from `progress.extent` in clock 
     busy             1        1        0        0        1
     manager          CHOOSE   APPLY    CHOOSE   APPLY
                      FINISH   FINISH   START    START
-    finish, we       0        1        0        0        0
+    finish           0        1        0        0        0
     done (XY, host)  0        0        1        0        0
     record           -        -        valid    -        -
     valid, count     old      old      new      new      new
@@ -843,8 +845,8 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   `clock`, is a decimal number. The others are the ports of `SlotManagerPorts`, `RecordWriterPorts` and
   `SegmentTablePorts` with their names in `iface.py`, and their values are hexadecimal with all digits of the port. The
   emitted Verilog has the same names with `__` in place of the dot.
-- Signals that connect two parts have one column. `writer.*` is `control.*` at the writer, and `writer.ring` is `ring` at
-  the table. `table.*` is `access.*` at the table.
+- Signals that connect two parts have one column. `writer.*` is `control.*` at the writer; `writer.finish` and
+  `writer.ring` are `finish` and `ring` at the table. `table.*` is `access.*` at the table.
 - A digit `x` is undefined. At an input the bench may drive any value there, at an output it does not compare the digit.
 - Before the first line the part is in its power-up state. For each line the bench drives the inputs, compares the
   outputs of the same line before the clock edge (`access.rd_extent` follows `access.rd_ring` in the same clock) and
