@@ -27,7 +27,7 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead** |
 | `trig.lane` | SINGLE only: which of the two samples crossed the level; 0 for a forced event |
 
-`TRIG_LATENCY` is the latency of the trigger block (`trigger.LATENCY`, 4 clocks today). One element per clock is the
+`TRIG_LATENCY` is the latency of the trigger block (`trigger.LATENCY`, 6 clocks today). One element per clock is the
 fastest stream, so it is also the largest distance in elements. The recorder has **no delay line**. Elements are
 written when they arrive; the late event is covered by a margin of `TRIG_LATENCY` elements (section 3). The margin must
 be taken from the trigger block's constant, never typed in a second time.

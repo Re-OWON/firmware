@@ -2,45 +2,45 @@
 # trigger types of the rows "ref type N": 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial
 
 # the low threshold compare is inclusive
-trigger.v	> $signed(thr_lo)	>= $signed(thr_lo)	ref	ref type 0
+trigger.py	(sample <= lo)	(sample < lo)	ref	ref type 0
 # the CH2 mean reads the CH1 mean
-trigger.v	assign status = { \\status$21 [33:2]	assign status = { \\status$21 [17:2], \\status$21 [17:2]	block_short	mean
+trigger.py	trig_mean_ch2.eq(mean["b"])	trig_mean_ch2.eq(mean["a"])	block_short	mean
 # the trigger index is one too high
-trigger.v	  = idx3;	  = idx3 + 17'h00001;	block_short	model
+trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	block_short	model
 # relative thresholds wrap instead of saturating
-trigger.py	band_sat.eq(~t_edge)	band_sat.eq(0)	block_short	D4 thresholds k 2
+trigger.py	sum_hi.eq(sat(level_hi + offset))	sum_hi.eq((level_hi + offset)[:8])	block_short	D4 thresholds k 0
 # pulse width: 'shorter than' includes the limit
-trigger.py	t_sub.eq(1 + timed_lt)	t_sub.eq(1 + (tt.cond & (ty == 4)))	ref	ref type 1
+trigger.py	less.eq(1 + shorter)	less.eq(1 + (shorter & (self.settings.trig_type[:3] == 4)))	ref	ref type 1
 # timeout: fires again in the same idle stay
-trigger.py	to_pend & ~(to_consumed | (t_fire & ~t_timeout))	to_pend	ref	ref type 2
+trigger.py	idle_stay & ~restart & ~(consumed & due)	idle_stay & ~restart	ref	ref type 2
 # timeout: an expiry while unarmed or in holdoff is lost
-trigger.py	to_pend & ~(to_consumed | (t_fire & ~t_timeout))	to_pend & ~t_fire	ref	ref type 2
+trigger.py	idle_stay & ~restart & ~(consumed & due)	idle_stay & ~restart & ~due	ref	ref type 2
 # runt: minimum time between the thresholds is 3 clocks
-trigger.py	lim_next = Mux(t_runt, 0, lim_raw)	lim_next = Mux(t_runt, 1, lim_raw)	ref	ref type 3
+trigger.py	Mux(is_runt, 0, limit)	Mux(is_runt, 1, limit)	ref	ref type 3
 # runt: no minimum depth (noise at the idle threshold fires)
-trigger.py	rd0, rd1 = deep, deep_s0	rd0, rd1 = 1, 1	ref	ref type 3
+trigger.py	& ~was_on & was_deep & time_ok	& ~was_on & time_ok	ref	ref type 3
 # slope: a jump from idle to active is timed by the counter
-trigger.py	z0 = t_slope & idl_p0 	z0 = t_slope & idl_p0 & 0 	ref	ref type 4
+trigger.py	Mux(started | (is_slope & was_idle), zero_ok, in_time)	Mux(started, zero_ok, in_time)	ref	ref type 4
 # window: rising fires only when the signal leaves through the top
-trigger.py	win0 = Mux(falling, ins0 & ~inside, inside & ~ins0)	win0 = Mux(falling, ins0 & ~inside, inside & ~ins0 & hi0)	ref	ref type 5
+trigger.py	Mux(falling, enter, leave)	Mux(falling, enter, leave & z.hi)	ref	ref type 5
 # window: no hysteresis (noise at a threshold fires)
-trigger.py	win_set0, win_set1 = inner0, inner1	win_set0, win_set1 = mid0, mid1	ref	ref type 5
+trigger.py	(z.from_lo & z.to_hi & between) |	between |	ref	ref type 5
 # holdoff: a forced event restarts the holdoff
-trigger.py	h_cnt, fire & real, h_lim))	h_cnt, fire, h_lim))	ref	ref type 0
+trigger.py	down_counter(holdoff_count, fire & real, holdoff_start)	down_counter(holdoff_count, fire, holdoff_start)	ref	ref type 0
 # 'longer than' and timeout limits one clock too low
-trigger.py	t_sub.eq(1 + timed_lt)	t_sub.eq(2)	ref	ref type 1
+trigger.py	less.eq(1 + shorter)	less.eq(2)	ref	ref type 1
 # 'shorter than 0' accepts an elapsed time of 0
-trigger.py	zero_ok.eq(q_lt & (t_nz_lo | t_nz_hi))	zero_ok.eq(q_lt)	ref	ref type 4
+trigger.py	shorter & (st.trig_time != 0)	shorter	ref	ref type 4
 # SINGLE: a start in slot 0 of the ending clock is timed by the counter
-trigger.py	z1 = Mux(q_ldz, zc0, ec0) | 	z1 = 	ref	ref type 1
+trigger.py	Mux(started | (is_slope & was_idle), zero_ok, in_time)	Mux(is_slope & was_idle, zero_ok, in_time)	ref	ref type 1
 # the inner thresholds wrap instead of saturating
-trigger.py	thr_in_lo.eq(sat(thr_lo + self.RUNT_DEPTH)), thr_in_hi.eq(sat(thr_hi - self.RUNT_DEPTH))	thr_in_lo.eq((thr_lo + self.RUNT_DEPTH)[0:8]), thr_in_hi.eq((thr_hi - self.RUNT_DEPTH)[0:8])	ref	ref type 3
-# a timer started before a settings change still counts
-trigger.py	fresh_ok = fresh & ~cfg_chg	fresh_ok = Const(1)	ref	ref type 1
-# a change of the time limit does not restart the timer
-trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = ty_chg	ref	ref type 1
-# a change of the trigger type does not restart the timer
-trigger.py	cfg_chg = ty_chg | lim_chg.any()	cfg_chg = lim_chg.any()	ref	ref type 1
+trigger.py	inner_lo.eq(sat(sum_lo + self.RUNT_DEPTH)), inner_hi.eq(sat(sum_hi - self.RUNT_DEPTH))	inner_lo.eq((sum_lo + self.RUNT_DEPTH)[:8]), inner_hi.eq((sum_hi - self.RUNT_DEPTH)[:8])	ref	ref type 3
+# a timer started before a write to a trigger row still counts
+trigger.py	(over ^ is_shorter) & timed & ~restart	(over ^ is_shorter)	ref	ref type 1
+# a write that repeats the old values does not restart the timer
+trigger.py	zones, restarts[3], consumed	zones, Const(0), consumed	ref	group 13
+# the timer restarts one beat too early
+trigger.py	zones, restarts[3], consumed	zones, restarts[2], consumed	ref	group 13
 # serial: first sample at the edge instead of half a bit later
 trigser.py	t_half.eq(h_ext - 2)	t_half.eq(t_ext - t_ext - 1)	ref	ref type 6
 # serial: the mask is ignored for pattern bits 63 to 1
@@ -62,24 +62,25 @@ trigser.py	self.cfg_chg | rows_chg.any() | 		ref	ref type 6
 
 # One damage per check group, "group N" = the rows with written-out expectations in ref_model.py: 1 edge, 2 lane,
 # 3 forced event, 4 runt width, 5 holdoff, 6 type 7, 7 long time limits, 8 pulse with slow edges, 9 several serial frames,
-# 10 serial resync, 11 serial pair slide, 12 holdoff 2^32 - 1
+# 10 serial resync, 11 serial pair slide, 12 holdoff 2^32 - 1,
+# 13 timer restart, 14 serial restart, 15 all settings at one beat, 16 serial bit time 2^20
 
 # edge: a sample exactly at the upper threshold is not high
-trigger.py	at_hi0.eq(slot0 >= thr_hi)	at_hi0.eq(slot0 > thr_hi)	ref	group 1
+trigger.py	sample >= hi	sample > hi	ref	group 1
 # lane: always 0
-trigger.py	self.trig.lane.eq(real & edge_lane)	self.trig.lane.eq(0)	ref	group 2
+trigger.py	self.trig.lane.eq(real & lane)	self.trig.lane.eq(0)	ref	group 2
 # force: a forced event waits for the holdoff
-trigger.py	self.trig.arm & (~fired | arm_rise) & (real | force)	self.trig.arm & (~fired | arm_rise) & (real | (force & h_ok))	ref	group 3
+trigger.py	& (real | force)	& (real | (force & holdoff_count[32]))	ref	group 3
 # runt: a stay of one clock between the thresholds is enough
-trigger.py	lim_next = Mux(t_runt, 0, lim_raw)	lim_next = Mux(t_runt, (1 << 33) - 1, lim_raw)	ref	group 4
+trigger.py	Mux(is_runt, 0, limit)	Mux(is_runt, (1 << 33) - 1, limit)	ref	group 4
 # holdoff: only 12 bits are used
-trigger.py	st.trig_holdoff	st.trig_holdoff[0:12]	ref	group 5
+trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff[:12])	ref	group 5
 # type 7 is not an edge trigger
-trigger.py	(ty == 0) | (ty == 7)	(ty == 0)	ref	group 6
+trigger.py	(kind.type == 0) | (kind.type == 7)	(kind.type == 0)	ref	group 6
 # time limit: only 20 bits are used
-trigger.py	t_ext.eq(st.trig_time)	t_ext.eq(st.trig_time[0:20])	ref	group 7
+trigger.py	time.eq(self.settings.trig_time)	time.eq(self.settings.trig_time[:20])	ref	group 7
 # pulse width: counted from the start of the closing edge
-trigger.py	"q_ldz": (q_ldz, (ty == 3) | (ty == 4))	"q_ldz": (q_ldz, (ty == 3) | (ty == 4) | (ty == 1))	ref	group 8
+trigger.py	by_zone = is_runt | is_slope	by_zone = is_runt | is_slope | is_pulse	ref	group 8
 # serial: only the first matching frame after a settings change fires
 trigser.py	        m.d.sync += self.hit.eq(~abort & 	        once = Signal()\n        m.d.sync += [once.eq(~self.cfg_chg & (once | self.hit))]\n        m.d.sync += self.hit.eq(~once & ~abort & 	ref	group 9
 # serial: resync is ignored
@@ -87,4 +88,16 @@ trigser.py	(rec_f.mode == 0) & rec2_f.resync	(rec_f.mode == 0) & Const(0)	ref	gr
 # serial: the pair slide is ignored
 trigser.py	~rec2_f.destuff & rec2_f.slide	~rec2_f.destuff & Const(0)	ref	group 11
 # holdoff: the largest values are taken as negative
-trigger.py	st.trig_holdoff	st.trig_holdoff.as_signed()	ref	group 12
+trigger.py	holdoff.eq(self.settings.trig_holdoff)	holdoff.eq(self.settings.trig_holdoff.as_signed())	ref	group 12
+# serial: a frame that starts next to a write still fires
+trigger.py	ser.cfg_chg.eq(restarts.any())	ser.cfg_chg.eq(restarts[0])	ref	group 14
+# the slope and the type act one beat early
+trigger.py	delay(m, decoded, 4,	delay(m, decoded, 3,	ref	group 15
+# the source acts one beat early
+trigger.py	self.SETTLE, "source"	self.SETTLE - 1, "source"	ref	group 15
+# the upper level acts one beat early
+trigger.py	hi.eq(sum_hi), lo	hi.eq(sat(level_hi + offset)), lo	ref	group 15
+# serial: a bit time of 2^20 loses its top bit
+trigger.py	Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest,	Mux(Const(0), longest,	ref	group 16
+# timeout: a fired timeout stays due in the stages before the event
+trigger.py	(waited & ~consumed)	waited	ref	ref type 2
