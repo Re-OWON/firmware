@@ -6,10 +6,10 @@
 //! One shadow run on one record, in run and hold alike: ONE host take (CMD_TAKE) claims the
 //! record, every later read re-windows it (CMD_REWINDOW, docs/46 0x5B: the window rows as now written, no new take), ONE
 //! release at the end. A second CMD_TAKE per run would not do: a run-mode take marks the newest finished record as read
-//! and answers only one finished after it (recorder.py host_rel / TAKE_NEWER_THAN), so with no second record (NORMAL,
+//! and answers only one finished after it (docs/47 section 5), so with no second record (NORMAL,
 //! one Force) the second take never got READY. The reads, in this order:
-//!  1. display: the display window as written (no register change: a screen take reads the render's window,
-//!     docs/35-readout 'window'), the shown lanes, `win_len` pops each -> spans;
+//!  1. display: the display window (every read writes its own window first; the FPGA copies it at CMD_TAKE and at
+//!     CMD_REWINDOW, docs/47 7.2), the shown lanes in one pass, `win_len` pops each -> spans;
 //!  2. decode (`Config::decode`; docs/30-take-plan 2b): the shown window's samples of the decode lane(s)
 //!     (`DecodeTake`; RUN: at most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one `Step::Take{rewindow:true}`
 //!     right after the display read, popped in TIMING_CHUNK_POPS steps (tag DECODE_TAG) into the decode job through
@@ -48,7 +48,7 @@ pub const TIMING_CHUNK_POPS: u16 = 512;
 
 /// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
 /// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
-/// Record indices per step of a paired display read (`set_display_read`: the Math trace on, lane 0 pops both FIFOs and
+/// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one step reads both lanes and
 /// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
 /// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
 /// so the read pops in steps of this many indices (~1.7 ms, chained by PASS_FIT_US like the Timing steps) and the
@@ -165,8 +165,8 @@ pub struct FftTake {
     pub source: FftSource,
 }
 
-/// The lane index of the Math stream in `Step::Pop` / `Step::Replay`: each chunk pops its indices of FIFO A,
-/// then the same indices of FIFO B (fpgamap::shadow `pop_math`, chan_math::PairStream::lane_b_pops), one i8 code stream.
+/// The lane index of the Math stream in `Step::Pop` / `Step::Replay`: CH1 and CH2 of each FIFO word are
+/// combined to one i8 code stream (fpgamap::shadow `pop_each`).
 /// Its per-lane slots (measure state + result, kept codes, ram_lanes) are those of lane 0 (`MATH_LANE & 1`): with a Math
 /// measure source lane 0 is not measured itself (`Plan::measured`).
 pub const MATH_LANE: u8 = 2;
@@ -183,8 +183,7 @@ impl FftTake {
     }
 }
 
-/// The lane of a two-lane decode read (I2C / SPI): each step pops its samples of FIFO A, then the same
-/// samples of FIFO B, and feeds pairs (A[k], B[k]) (fpgamap::shadow `pop_pairs`). Needs both channels on (`lane_on`).
+/// The lane of a two-lane decode read (I2C / SPI): each FIFO word is one pair (CH1[k], CH2[k]) (fpgamap::shadow `pop_pairs`). Needs both channels on (`lane_on`).
 pub const DECODE_PAIRS: u8 = 2;
 
 /// Samples of one decode read in RUN, the pre-roll before the window included (decode_job `LIVE_PREROLL`; a held
@@ -192,7 +191,7 @@ pub const DECODE_PAIRS: u8 = 2;
 pub const LIVE_DECODE_MAX: u32 = 8192;
 
 /// The decode read of a run (`Config::decode`): the shown window's samples `first.. first + len` of the
-/// record (decode_job::Key), of `lane` (0 = FIFO_A, 1 = FIFO_B, DECODE_PAIRS = both).
+/// record (decode_job::Key), of `lane` (0 = CH1, 1 = CH2, DECODE_PAIRS = both).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodeTake {
     pub first: u32,

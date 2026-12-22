@@ -29,7 +29,7 @@ pub const LABELS: [&str; 9] = [
     "Time interval\t\t  :",
 ];
 
-/// One waveform export. Samples are signed ADC codes (read-out FIFO, docs/46 0x5E/0x5F), 0 = the screen centre; GND
+/// One waveform export. Samples are signed ADC codes (read-out FIFO, docs/47 7.3), 0 = the screen centre; GND
 /// sits at the trace position, so a row prints `code * uv_per_code - pos_uv`.
 #[derive(Clone, Copy)]
 pub struct Csv<'a> {
@@ -363,7 +363,7 @@ pub const fn pops_per_row(pairs: bool) -> u32 {
 /// The written samples [lo, hi) of a taken record: `part` = its written part at READY (`take::placed_part`,
 /// `Partial::samples`: a roll record = its last `Acq::roll_filled` samples, a deep record cut by a stop request =
 /// `window::cut_samples` clamped to the record, the rules of take::Plan::set_roll_take_len / set_cut; every other
-/// record = all of it). PEAK: whole pairs (record sample 0 starts a (min, max) pair, docs/35-readout.md:20).
+/// record = all of it). PEAK: whole pairs (record sample 0 starts a (min, max) pair, docs/47 section 1).
 pub fn record_part(acq: &crate::acq::Acq, part: crate::take::Partial) -> (u32, u32) {
     let (lo, hi) = part.samples(acq);
     if acq.peak_active() {
