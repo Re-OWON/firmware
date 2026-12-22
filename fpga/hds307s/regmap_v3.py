@@ -1,4 +1,4 @@
-# The host register interface ("interface v3", image ID 0x53C3) as data, with a self-check (check()). This is the common
+# The host register interface ("interface v3", image ID 0x53C4) as data, with a self-check (check()). This is the common
 # part of the table: the constants of the whole map (caps bits, images, status and event bits, windows), the assembly of
 # the rows and the indexes derived from them. The rows themselves are in one file per owner window, rows_<owner>.py
 # (row type and notes: regtypes.py); ROWS is the concatenation of their ROWS lists, TEST the unit test rows
@@ -42,21 +42,31 @@ TEST_FLAG_CAPS = ("test", "page1", "shotbuf")
 STATUS = {"stopped": 0, "done_any": 1, "trig_wait": (2, 2), "take_ready": 4, "span_pending": 6}
 EVENTS = {"record_done": 0, "span_swap": 2, "fifo_underrun": 3, "stream_overrun": 4}   # bits 1 and 5 free: read 0
 
-# register windows: one owner block per window, contiguous (docs/46 §2)
-WINDOWS = {"facade": (0x00, 0x0F), "recorder": (0x10, 0x1F), "frontend": (0x20, 0x2F), "trigger": (0x30, 0x3F),
-           "fectl": (0x40, 0x4F), "readout": (0x50, 0x5F), "xy": (0x60, 0x67), "compose": (0x68, 0x7F),
-           "gen": (0x80, 0x8F), "debug": (0x90, 0xAC), "unit_tdc": (0xB0, 0xBD), "unit_probe": (0xD0, 0xDF),
-           "board": (0xE0, 0xEE), "stats": (0xEF, 0xFF)}
-# base rows outside their window, and rows whose owner block is not the window's
-FIXED = {0x49: "facade", 0x4A: "facade", 0xAD: "fectl", 0xAE: "trigger", 0xAF: "trigger", 0xBE: "facade", 0xCE: "trigger",
-         0x90: "trigger"} | {a: "trigger" for a in range(0xDA, 0xE0)} | {a: "compose" for a in range(0xC0, 0xCE)}
+# register windows (docs/46 §2): owner -> its address ranges. address[7:4] names the owner; only 0xD0-0xDF is shared, by
+# address[3]: the XY rows below, the TDC rows of the unit test images above. check() refuses a row outside the window of
+# its owner. The rows of a value wider than one word are adjacent, low word first.
+WINDOWS = {"facade": ((0x00, 0x0F),), "recorder": ((0x10, 0x1F),), "frontend": ((0x20, 0x2F),), "trigger": ((0x30, 0x4F),),
+           "readout": ((0x50, 0x5F),), "compose": ((0x60, 0x7F), (0xC0, 0xCF)), "gen": ((0x80, 0x8F),),
+           "unit_page1": ((0x90, 0x9F),), "fectl": ((0xA0, 0xAF),), "pads": ((0xB0, 0xBF),), "xy": ((0xD0, 0xD7),),
+           "unit_tdc": ((0xD8, 0xDF),), "unit_probe": ((0xE0, 0xEF),), "stats": ((0xF0, 0xFF),)}
+# the addresses of the base rows. Every image answers them there, also one of another map revision: the firmware judges
+# the loaded image by them and draws its message with them. They hold for all time, so no window applies to them.
+BASE_ADDRESSES = (0x01, 0x03, 0x04, 0x05, 0x06, 0x49, 0x4A, 0xAD, 0xBE) + tuple(range(0xC0, 0xCE))
+
+
+def _owned(*lists):
+    """the rows of the (owner, rows) lists in order, each row with its owner"""
+    return [r._replace(owner=name) for name, rows in lists for r in rows]
+
 
 # the interface v3 rows. The order of the list is the order of V3 and of the facade's decode terms in the netlist: the
 # base rows and the sleep row first, then one window after the other, the screenshot rows and the capture phase rows last
-ROWS = [r for rows in (rows_base.ROWS, rows_pads.SLEEP, rows_recorder.ROWS, rows_frontend.ROWS, rows_trigger.ROWS,
-                       rows_trigser.ROWS, rows_fectl.ROWS, rows_readout.ROWS, rows_xy.ROWS, rows_compose.LAYERS,
-                       rows_gen.ROWS, rows_compose.SCREENSHOT, rows_pads.CAPTURE, rows_stats.ROWS) for r in rows]
-TEST = rows_unit_test.TEST
+ROWS = _owned(("facade", rows_base.ROWS), ("pads", rows_pads.SLEEP), ("recorder", rows_recorder.ROWS),
+              ("frontend", rows_frontend.ROWS), ("trigger", rows_trigger.ROWS), ("trigger", rows_trigser.ROWS),
+              ("fectl", rows_fectl.ROWS), ("readout", rows_readout.ROWS), ("xy", rows_xy.ROWS),
+              ("compose", rows_compose.LAYERS), ("gen", rows_gen.ROWS), ("compose", rows_compose.SCREENSHOT),
+              ("pads", rows_pads.CAPTURE), ("stats", rows_stats.ROWS))
+TEST = _owned(("unit_page1", rows_unit_test.PAGE1), ("unit_tdc", rows_unit_test.TDC), ("unit_probe", rows_unit_test.PROBE))
 
 # ---- the indexes, derived from ROWS (same shapes the consumers always read) --------------------------------------------
 # ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line
@@ -79,7 +89,7 @@ WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if 
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
 APPLY_COMMAND = "record_start"                                      # the one command with no S row: the apply event of APPLY_EVENTS
 APPLY_COMMAND_SINKS = ("recorder",)                                 # the blocks that take it (its Sink list; no row to carry it)
-COMMAND_FIELDS = tuple(n for _, n in sorted(COMMANDS.items())) + (APPLY_COMMAND,)   # iface.Commands, in order
+COMMAND_FIELDS = tuple(COMMANDS.values()) + (APPLY_COMMAND,)        # iface.Commands, in the order of ROWS
 SIGNED = tuple(r.addr for r in ROWS if r.signed and r.kind == "W")
 OWN_READS = {r.name: s.block for r in ROWS if r.kind == "R" for s in r.sinks if not s.field}
 # rows the pad layer pads.py answers itself on the strobe path (no core clock; the facade builds no term for them):
@@ -177,14 +187,9 @@ def has_row(a, caps):
     return name is None or bool(caps >> CAPS[name] & 1)
 
 
-def owner(a):
-    if a in FIXED:
-        return FIXED[a]
-    hits = [w for w, (lo, hi) in WINDOWS.items() if lo <= a <= hi]
-    assert len(hits) == 1, "0x%02X in %d windows" % (a, len(hits))
-    return hits[0]
-
-
+def in_window(a, name):
+    """address a lies in the window of owner `name`"""
+    return any(lo <= a <= hi for lo, hi in WINDOWS[name])
 
 
 def check_block_sources():
@@ -194,7 +199,7 @@ def check_block_sources():
 
 
 def check():
-    spans = sorted(WINDOWS.values())
+    spans = sorted(span for ranges in WINDOWS.values() for span in ranges)
     assert all(a[1] < b[0] for a, b in zip(spans, spans[1:])), "windows overlap"
     # on the row lists themselves: the dicts below keep the last row of an address or a name and hide the others
     for what, key in (("address", lambda r: "0x%02X" % r.addr), ("name", lambda r: r.name)):
@@ -202,23 +207,26 @@ def check():
         for r in ROWS + TEST:
             assert key(r) not in seen, "duplicate row %s %s: %s and %s" % (what, key(r), seen[key(r)].name, r.name)
             seen[key(r)] = r
+    for r in ROWS + TEST:
+        if r.base:
+            assert r.addr in BASE_ADDRESSES, "base row %s moved to 0x%02X" % (r.name, r.addr)
+        else:
+            assert in_window(r.addr, r.owner), "row %s at 0x%02X is outside the window of its owner %s (%s)" % (
+                r.name, r.addr, r.owner, ", ".join("0x%02X-0x%02X" % span for span in WINDOWS[r.owner]))
     names = [r[0] for r in V3.values()]
     for a, (name, kind, width) in V3.items():
         assert 0 <= a <= 0xFF and kind in "WSRTQPE" and 1 <= width <= 16, name
-        owner(a)
-    assert set(BASE) <= set(V3), "base ABI row missing"
+    assert set(BASE) == set(BASE_ADDRESSES), "base row missing: %s" % ", ".join(
+        "0x%02X" % a for a in sorted(set(BASE_ADDRESSES) - set(BASE)))
     assert not set(TEST_ROWS) & set(V3), "unit test row on a v3 register"
     assert not set(TEST_ROWS) & set(BASE), "unit test row on a base row"
-    assert all(owner(a) in ("debug", "unit_tdc", "unit_probe") for a in TEST_ROWS), "unit test row outside its windows"
     tnames = [n for n, _ in TEST_ROWS.values()]
     assert len(set(tnames)) == len(tnames) and not set(tnames) & set(names), "duplicate unit test row name"
     assert all(c in CAPS for _, c in TEST_ROWS.values()), "unit test row caps name"
-    # caps-gated v3 rows: a caps name, no base row, every debug-window row (v3 and unit test) gated; a gated row is no
+    # caps-gated v3 rows: a caps name, no base row, every unit test row gated; a gated row is no
     # COMMIT / APPLY / write-stream row (those paths stay whole in every image) and a settings field is wholly in or out
     assert all(a in V3 and c in CAPS for a, c in ROW_CAPS.items()), "ROW_CAPS: a v3 row and a caps name"
     assert not set(ROW_CAPS) & set(BASE), "base row caps-gated"
-    assert all(row_caps(a) is not None for a in list(V3) + list(TEST_ROWS) if owner(a) == "debug"), \
-        "debug-window row without a caps name"
     assert not set(ROW_CAPS) & ({a for g in COMMIT for a in g} | set(APPLY) | set(APPLY_EVENTS) | set(WSTREAM)), \
         "caps-gated row on a COMMIT / APPLY / write-stream path"
     for b in NATIVE:
@@ -227,6 +235,9 @@ def check():
     for (b, f), (_, words, _) in list(_fields("W", None).items()) + list(_fields("R", None).items()):
         assert sorted(w for w, _ in words) == list(range(len(words))), \
             "%s.%s: words %s, not 0..n-1 once each" % (b, f, sorted(w for w, _ in words))
+        rows = [a for _, a in sorted(words)]
+        assert rows == list(range(rows[0], rows[0] + len(rows))), \
+            "%s.%s: rows %s, not adjacent with the low word first" % (b, f, ", ".join(V3[a][0] for a in rows))
     for g in COMMIT:
         assert list(g) == list(range(g[0], g[0] + len(g))) and all(V3[x][1] == "W" for x in g)
     # APPLY rows are W rows read by a block settings field (the pending copy replaces their direct register write); a
@@ -247,7 +258,7 @@ def check():
         assert [lo for _, lo, _ in fl] == [sum(w for _, _, w in fl[:k]) for k in range(len(fl))], V3[a][0]
     for a, blk in WSTREAM.items():
         assert V3[a][1] in ("W", "P", "T"), V3[a][0]
-        assert owner(a) == blk or (a in BASE and blk == "compose"), V3[a][0]     # base ABI overlay rows feed compose
+        assert ROW[a].owner == blk or (a in BASE and blk == "compose"), V3[a][0]     # base ABI overlay rows feed compose
     assert all(V3[a][1] == "S" for a in COMMANDS), "COMMANDS = S rows"
     assert len(set(COMMANDS.values())) == len(COMMANDS), "duplicate command name"
     # every written row has exactly one path: a settings field (W), the write stream (T, P, W events) or a command (S);
@@ -268,7 +279,7 @@ def check():
     assert all(spot(STATUS[f]) == (lsb, width) for f, (blk, rows, lsb, width, sg) in STATUS_FIELDS.items()
                if rows == (status_row,)), "a block field of the status row is named after its STATUS bit"
     sinks = {s.block for r in ROWS for s in r.sinks}
-    assert sinks <= set(WINDOWS) | {"top", "pads"}, "one block name: %s" % sorted(sinks - set(WINDOWS))
+    assert sinks <= set(WINDOWS) | {"top"}, "one block name: %s" % sorted(sinks - set(WINDOWS))
     # every command has its blocks: an S row names one or more distinct blocks (Sink(block, "")), the apply command too
     for r in ROWS:
         if r.kind == "S":

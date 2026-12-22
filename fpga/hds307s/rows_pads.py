@@ -1,4 +1,4 @@
-# Register rows: pad layer rows (pads.py, clocks.py): sleep 0xB9 and the capture phase rows 0xE0 / 0xE1.
+# Register rows: pad layer rows (pads.py, clocks.py): sleep 0xB9 and the capture phase rows 0xB0 / 0xB1.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, command
 
@@ -13,14 +13,14 @@ SLEEP = [
 ]
 
 CAPTURE = [
-    Row(0xE0, "cap_phase", "W", 9,
+    Row(0xB0, "cap_phase", "W", 9,
         sinks=(setting("top", "cap_phase", pos=0),),
         doc=("absolute PLL capture phase and the strobe that moves it there (docs/43); the fw stores the "
              "settled phase keyed on image id 0xBE + build 0x06 + caps 0x05, a key mismatch or an old record "
              "scans (mcu/settings)")),
-    Row(0xE1, "cmd_cap_phase", "S", 16,
+    Row(0xB1, "cmd_cap_phase", "S", 16,
         sinks=(command("top"),),
-        doc=Follows(0xE0)),
+        doc=Follows(0xB0)),
 ]
 
 ROWS = SLEEP + CAPTURE

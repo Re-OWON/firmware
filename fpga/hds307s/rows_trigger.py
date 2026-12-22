@@ -58,7 +58,7 @@ ROWS = [
         doc=("[2:0] trigger type: 0 edge, 1 pulse width (ends at the edge back to idle), 2 timeout (idle longer "
              "than the time), 3 runt (mid zone entered from idle returns to idle, depth >= 4 codes past the idle-side threshold, mid >= 2 clocks; shallower runts do not fire), 4 slope (idle -> "
              "active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows "
-             "0xAE / 0xAF / 0xCE, caps trig_serial; was edge before map_rev 10), 7 = edge; [3] "
+             "0x40 / 0x44 / 0x48, caps trig_serial; was edge before map_rev 10), 7 = edge; [3] "
              "condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the "
              "source; relative levels saturate to -128..127 for types 1-5 (type 0 wraps, stock); "
              "runt depth limits: thr_lo + 4 / thr_hi - 4; "

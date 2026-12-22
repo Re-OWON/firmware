@@ -1,8 +1,8 @@
-# Streaming stats (spec docs/37): on the full-rate raw stream, per channel a reciprocal frequency counter (stock 0x41-0x48; v3 `events_*` / `ticks_*` rows 0xF4-0xFF)
+# Streaming stats (spec docs/37): on the full-rate raw stream, per channel a reciprocal frequency counter (stock 0x41-0x48; v3 `events_*` / `ticks_*` rows 0xF2-0xF9)
 # on own Schmitt edges whose level comes from the extremes of the previous 8-tick block (the extremes are internal: their read
-# rows 0xF0-0xF3 / 0xF8-0xFB had no MCU reader and went in map_rev 7). Clock domain: core. Ports: raw (RawStream) from
-# the front end, timebase from top.py; no settings; cmd.cmd_stats_snap (v3 0xEF cmd_stats_snap); read rows
-# 0xF4-0xF7 / 0xFC-0xFF of interface v3 (docs/46 §4): rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock; reads have no side
+# rows had no MCU reader and went in map_rev 7). Clock domain: core. Ports: raw (RawStream) from
+# the front end, timebase from top.py; no settings; cmd.cmd_stats_snap (v3 0xF0 cmd_stats_snap); read rows
+# 0xF2-0xF9 of interface v3 (docs/46 §4): rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock; reads have no side
 # effect). Verification: fpga/verify/stats/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -143,7 +143,7 @@ class Stats(wiring.Component):
         super().__init__({
             "raw": In(RawStream),
             "timebase": In(TICK_BITS),             # shared timebase: free-running count since power-up (Top.timebase, counted in top.py)
-            "cmd": In(Commands),                   # cmd_stats_snap: latch the read rows (docs/46 0xEF)
+            "cmd": In(Commands),                   # cmd_stats_snap: latch the read rows (docs/46 0xF0)
             "status": Out(StatsStatus),
         })
 
@@ -167,7 +167,7 @@ class Stats(wiring.Component):
         ch1 = ChannelStats(m, 0, [(Const(1), l0), (b.single, l1)], block_end, window_end)
         ch2 = ChannelStats(m, 1, [(~b.single, l1)], block_end, window_end)
 
-        # ---- snapshot (docs/46 0xEF cmd_stats_snap): the strobe registered once (snap_q, no bus decode in front of the
+        # ---- snapshot (docs/46 0xF0 cmd_stats_snap): the strobe registered once (snap_q, no bus decode in front of the
         # row enables), then every row of both channels copied in that one clock. The sources are registers that load in
         # one clock each (events_rb / ticks_rb of both channels at the same window end), so one snapshot = one window
         # for both channels and both words of a pair (no facade pair snapshot). Power-up 0 = what the rows read before

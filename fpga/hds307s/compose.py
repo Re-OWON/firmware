@@ -5,7 +5,7 @@
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
 #   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer memories and the palette
 #   _scan, _graticule, _progress_bar, _pixel    lcd clock: position counters, layer reads, colour index, pins
-#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0xA0-0xA5)
+#   _screenshot     both clocks: 1920 colour indexes captured as the scan passes them, read back as RGB565 (0x60-0x65)
 # Settings: the compose record (regmap_v3 NATIVE), sent to the lcd clock once per frame in vertical blank.
 # Verification: fpga/verify/compose/.
 from amaranth.hdl import *
@@ -112,7 +112,7 @@ class Compose(wiring.Component):
     def __init__(self, shotbuf=True, span3=True):
         """span3: build the third trace span lane (caps span3, span_ptr lane 2: drawn under CH2, over REF, in palette_10;
         without it lane 2 / 3 in span_ptr is an overrun and lane 1 wraps to lane 0).
-        shotbuf: build the screenshot (rows 0xA0-0xA5 present, caps shotbuf; top.py). Without it the shot port and
+        shotbuf: build the screenshot (rows 0x60-0x65 present, caps shotbuf; top.py). Without it the shot port and
         shot_ready read 0."""
         self.shotbuf = shotbuf
         self.span3 = span3
@@ -470,7 +470,7 @@ class Compose(wiring.Component):
 
     # ---- screenshot: request and read-back in the core, capture in the lcd clock ------------------------------------------
     def _screenshot(self, m, picture):
-        """a strobe (0xA0, enabled by 0xA5) captures 1920 pixels from pixel index 0xA1 / 0xA2 (0..76799) on, without the
+        """a strobe (0x60, enabled by 0x65) captures 1920 pixels from pixel index 0x61 / 0x62 (0..76799) on, without the
         progress bar. The buffer holds colour indexes; the colour table gives the RGB565 at the read-back. A request is
         open from the strobe until its last pixel is written (request toggle != acknowledge toggle); a strobe while one
         is open is ignored, so its start address and its pixels stay. A strobe with a start beyond the last pixel is

@@ -37,7 +37,7 @@ def header():
             "use crate::{CommitGroup, Events, Fifo, Pointer, Read32, ReadRow, Setting, Stream, Strobe};", "",
             "/// 0xBE image ID of every interface v3 image (later revisions change MAP_REV only).",
             "pub const IMAGE_ID_V3: u16 = 0x%04X;" % V.IMAGE_ID_V3,
-            "/// map_rev (0x04) this table describes.", "pub const MAP_REV_V3: u16 = %d;" % V.MAP_REV,
+            "/// map_rev (0x04) this table describes: [15:8] major, [7:0] minor.", "pub const MAP_REV_V3: u16 = 0x%04X;" % V.MAP_REV,
             "/// 0xBE write that reboots the FPGA into slot A (MCU bit order; regmap_v3.RELOAD_KEY, STROBE_PATH).",
             "pub const RELOAD_KEY: u16 = 0x%04X;" % V.RELOAD_KEY,
             "/// 0xBE write that reboots the FPGA into slot B (MCU bit order; regmap_v3.RELOAD_KEY_B, RELOAD_SLOTS).",
@@ -252,7 +252,7 @@ def test_rows():
     M = ["/// Unit test rows (docs/44, regmap_v3.TEST_ROWS): reads only, no product function. Each row exists only in an image",
          "/// whose caps (0x05) has the bit of its caps name (page 1 0x91-0x9F: PAGE1).",
          "pub mod test_rows {",
-         "    /// Layout revision the unit bank reads at UT_REV (0xB0); a host decoder refuses any other value (a full image reads 0).",
+         "    /// Layout revision the unit bank reads at UT_REV (0x90); a host decoder refuses any other value (a full image reads 0).",
          "    pub const UNIT_REV: u16 = %d;" % V.UNIT_REV]
     for a, (name, cap) in sorted(V.TEST_ROWS.items()):
         M.append("    /// read, %s." % ("every image" if cap is None else "images with caps %s" % cap.upper()))

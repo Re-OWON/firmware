@@ -117,7 +117,7 @@ class Clocks(Elaboratable):
         ps_gap = Signal(range(PS_GAP), name="ps_gap")
         m.d.comb += n("pll0_psclksel", 3).eq(1)
         m.d.ps += [n("pll0_psstep").eq(0), ps_away.eq(ps_pos != ps_target), ps_up.eq(ps_pos < ps_target)]
-        sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xE0)
+        sv = self.cap_phase                 # 9 bit, static since its write (v3 register 0xB0)
         m.submodules.ps_load = load = PulseSynchronizer(i_domain="core", o_domain="ps")
         m.d.comb += load.i.eq(self.cmd_cap_phase)
         cap_load = load.o                                # a new cmd_cap_phase replaces the target, also mid-run

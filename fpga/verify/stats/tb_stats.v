@@ -38,12 +38,12 @@ module tb_stats;
   // (f) slow signals: period slow_p clocks, CH1 +-50, CH2 +-30 a third of a period later
   reg slow = 0, slow_sine = 0; integer slow_p = 1000, ph0, ph1;
   // tb row index i: 0-7 = events CH1 lo/hi, events CH2 lo/hi, ticks CH1 lo/hi, ticks CH2 lo/hi -> its word n of the
-  // packed status = rows 0xF4-0xF7, 0xFC-0xFF in address order (regmap_v3.STATUS_FIELDS: per channel events hi, lo,
-  // ticks hi, lo)
+  // packed status = rows 0xF2-0xF9 in address order (regmap_v3.STATUS_FIELDS: per channel events lo, hi,
+  // ticks lo, hi)
   function integer row_of(input integer i);
     case (i)
-      0: row_of = 1;  1: row_of = 0;  2: row_of = 5;  3: row_of = 4;  4: row_of = 3;  5: row_of = 2;  6: row_of = 7;
-      default: row_of = 6;
+      0: row_of = 0;  1: row_of = 1;  2: row_of = 4;  3: row_of = 5;  4: row_of = 2;  5: row_of = 3;  6: row_of = 6;
+      default: row_of = 7;
     endcase
   endfunction
   function [15:0] r(input integer i); r = status[16 * row_of(i) +: 16]; endfunction

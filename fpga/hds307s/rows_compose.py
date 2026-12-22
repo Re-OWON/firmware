@@ -1,5 +1,5 @@
 # Register rows: compose window: trace span layers, REF layers, grid, progress (0x68-0x7F), the palettes 0xC0-0xCD and
-# the screenshot read-back rows 0xA0-0xA5.
+# the screenshot read-back rows 0x60-0x65.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, status, stream, command
 
@@ -104,23 +104,23 @@ LAYERS = [
 ]
 
 SCREENSHOT = [
-    Row(0xA0, "shot_strobe", "S", 16,
+    Row(0x60, "shot_strobe", "S", 16,
         caps="shotbuf", sinks=(command("compose"),),
         doc=("screenshot read-back, debug only (caps [11]): strobe, pixel address lo/hi, FIFO, ready, enable")),
-    Row(0xA1, "shot_addr_lo", "W", 16,
+    Row(0x61, "shot_addr_lo", "W", 16,
         caps="shotbuf", sinks=(setting("compose", "shot_start", pos=11),),
-        doc=Follows(0xA0)),
-    Row(0xA2, "shot_addr_hi", "W", 16,
+        doc=Follows(0x60)),
+    Row(0x62, "shot_addr_hi", "W", 16,
         caps="shotbuf", sinks=(setting("compose", "shot_start", pos=11, word=1),),
-        doc=Follows(0xA0)),
-    Row(0xA3, "shot_fifo", "Q", 16,
-        caps="shotbuf", doc=Follows(0xA0)),
-    Row(0xA4, "shot_ready", "R", 16,
+        doc=Follows(0x60)),
+    Row(0x63, "shot_fifo", "Q", 16,
+        caps="shotbuf", doc=Follows(0x60)),
+    Row(0x64, "shot_ready", "R", 16,
         caps="shotbuf", sinks=(status("compose", "shot_ready", pos=6, width=1),),
-        doc=Follows(0xA0)),
-    Row(0xA5, "shot_enable", "W", 16,
+        doc=Follows(0x60)),
+    Row(0x65, "shot_enable", "W", 16,
         caps="shotbuf", sinks=(setting("compose", "shot_enable", pos=12),),
-        doc=Follows(0xA0)),
+        doc=Follows(0x60)),
 ]
 
 ROWS = LAYERS + SCREENSHOT

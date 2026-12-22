@@ -1,4 +1,4 @@
-# XY block: the XY display's dots, computed on the FPGA (interface v3: caps bit 'xy', register window 0x60-0x66,
+# XY block: the XY display's dots, computed on the FPGA (interface v3: caps bit 'xy', register window 0xD0-0xD6,
 # docs/46 §4; spec of the y model: docs/38). At each compose frame toggle with xy_on: take a record on the own recorder
 # reader 'xy' (scan ? FILLING : NEWEST_DONE), clear the 200 x 100 bit XY plane (20000 clocks), then one dot per
 # element of the WHOLE record (start_elem .. + length, DUAL only; no window registers, no coupling to readout):

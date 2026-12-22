@@ -1,6 +1,6 @@
 # Serial pattern trigger engine (S4-8 D2-D5, v2 NI10-F4; spec docs/33 §2.2): trigger type 6. One generic bit-pattern
 # engine: a frame starts at a start condition, takes N <= 64 logical samples of the data line's hysteresis state, and
-# at the N-th hits iff (shift ^ ser_pattern) & ser_mask == 0 (64 bits: rows 0xAE / 0xDA-0xDC pattern, 0xAF / 0xDD-0xDF
+# at the N-th hits iff (shift ^ ser_pattern) & ser_mask == 0 (64 bits: rows 0x40 / 0x41-0x43 pattern, 0x44 / 0x45-0x47
 # mask; N - 1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0])). Modes (ser_cfg.mode):
 #   0 async: start = the data hysteresis edge in the trig_slope direction while no frame runs and the idle count >= K;
 #            samples at (T >> 1) + i x T clocks after the start clock (T = trig_time, the bit period in 8 ns clocks;
@@ -74,7 +74,7 @@ class SerialTrigger(wiring.Component):
             "serial": In(1),            # type 6 selected (trigger register t_serial)
             "cfg_chg": In(1),           # trigger type / time changed (trigger registers ty_chg | lim_chg)
             "time": In(pb), "pattern": In(16), "mask": In(16), "cfg": In(CFG_BITS),
-            "pattern_hi": In(48), "mask_hi": In(48), "cfg2": In(CFG2_BITS),   # v2 rows 0xDA-0xDC, 0xDD-0xDF, 0x90
+            "pattern_hi": In(48), "mask_hi": In(48), "cfg2": In(CFG2_BITS),   # v2 rows 0x41-0x43, 0x45-0x47, 0x4B
             "hit": Out(1),
         })
 

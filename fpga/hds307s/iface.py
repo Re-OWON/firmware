@@ -165,7 +165,7 @@ WRITE_GAP_MIN = 10
 # 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xEF
+# shot_strobe 0x60, cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
 # (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
 # the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
 # regrecords.check_records compares the fields with the register table
@@ -212,7 +212,7 @@ class PeakRow(data.Struct):
     acq_lp: 3
 
 
-# fe_ch1 / fe_ch2 (0x41, 0x42): the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
+# fe_ch1 / fe_ch2 (0xA1, 0xA2): the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
 class FeRow(data.Struct):
     coupling: 2
     atten: 1

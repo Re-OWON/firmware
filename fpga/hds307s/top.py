@@ -88,7 +88,7 @@ class Top(wiring.Component):
             m.d.comb += ClockSignal(d).eq(self.clk[d])   # clock inputs, driven by chip.py (undriven = constant logic)
         core = lambda blk: DomainRenamer({"sync": "core"})(blk)
         args = {name: {} for name in BLOCKS}
-        # the screenshot buffer only where its rows exist (0xA0-0xA5, caps shotbuf)
+        # the screenshot buffer only where its rows exist (0x60-0x65, caps shotbuf)
         args["compose"] = {"shotbuf": self.has_row("shot_ready"), "span3": bool(self.caps >> regmap_v3.CAPS["span3"] & 1)}
         # block_order: the blocks, then the pad layer pads.py + clocks.py ("top" in the register table)
         args["facade"] = {"caps": self.caps, "build": self.build, "block_order": (*BLOCKS, "top")}

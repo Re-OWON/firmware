@@ -11,21 +11,23 @@ DOC_WINDOWS = {
     "facade": "base ABI rows above + 0x0E status, 0x0F events",
     "recorder": "arm, run, scan, stop, run/hold, pre/post trigger lengths, depth",
     "frontend": "sample rate, interleave, peak, front-end arithmetic per ADC lane",
-    "trigger": "force, source, slope, sweep, level mode, levels, running means",
-    "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer",
+    "trigger": "force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48, 0x4B "
+               "(the base rows 0x49 / 0x4A between them are answered by pads.py)",
+    "fectl": "channel enables, relays and gain, offset PWMs, DMM aux lines, buzzer; base row 0xAD backlight",
     "readout": "take window, take / release, FIFOs",
     "xy": "XY plot",
-    "compose": "trace span layers 0x68-0x6F; REF layers, grid, progress 0x70-0x7F",
+    "compose": "screenshot read-back 0x60-0x65 (caps [11]); trace span layers 0x68-0x6F; REF layers, grid, progress "
+               "0x70-0x7F; palette 0xC0-0xCD (base rows)",
     "gen": "",
-    "debug": "test-flag images only: unit test bank page 1 0x91-0x9F (docs/44, caps [12]); screenshot read-back "
-             "0xA0-0xA5 (caps [11], also in the product image: RULES P10)",
-    "unit_tdc": "unit test TDC rows 0xB0-0xB8 (docs/44, `regmap_v3.TEST_ROWS`, caps [8])",
-    "unit_probe": "unit test pull probe rows 0xD0-0xD9 (docs/44, caps [9])",
-    "board": "capture phase (clocks.py)",
+    "unit_page1": "unit test bank: layout revision 0x90 (caps [8]), page 1 0x91-0x9F (test-flag and unit images, docs/44, "
+                  "caps [12])",
+    "pads": "capture phase (clocks.py), sleep, base row 0xBE image ID",
+    "unit_tdc": "unit test TDC rows (docs/44, `regmap_v3.TEST_ROWS`, caps [8])",
+    "unit_probe": "unit test pull probe rows 0xE0-0xE9 (docs/44, caps [9])",
     "stats": "snapshot strobe + per-channel rows",
 }
 DOC_IMAGES = [
-    ("product", "default", False, False, "screenshot read-back 0xA0-0xA5 (no other debug row)"),
+    ("product", "default", False, False, "screenshot read-back 0x60-0x65 (no other debug row)"),
     ("test flag", "`HDS_TEST_FLAG=1`", False, True, "page 1, screenshot read-back"),
     ("unit test (docs/44)", "`HDS_REDUCED=1`", True, False,
      "product + page 1, TDC, pull probe"),
@@ -72,7 +74,7 @@ def _row_table(rm, entries, last):
 def doc_tables(rm):
     """docs/46 tables {marker name: [markdown lines]}: §1 base, §2 windows, §3 images, §4 blocks"""
     win = ["| window | owner | content |", "|---|---|---|"]
-    for name, (lo, hi) in sorted(rm.WINDOWS.items(), key=lambda w: w[1]):
+    for (lo, hi), name in sorted((span, name) for name, ranges in rm.WINDOWS.items() for span in ranges):
         win.append("| 0x%02X-0x%02X | %s | %s |" % (lo, hi, name, DOC_WINDOWS[name]))
     img = ["| image | build | caps | rows beyond the always-present ones |", "|---|---|---|---|"]
     for image, build, reduced, test, rows in DOC_IMAGES:
@@ -121,8 +123,9 @@ def main(rm, argv):
     with open(DOC_46) as f:
         old = f.read()
     section = old.split("\n## 7. Revision history", 1)[-1]
-    history = [int(ln.split("|")[1]) for ln in section.split("\n") if re.match(r"\| \d+ \| ", ln)]
-    assert history[-1:] == [rm.MAP_REV], "docs/46 Revision history: the last revision is %s, MAP_REV = %d" % (history[-1:], rm.MAP_REV)
+    history = re.findall(r"(?m)^\| ([\d.]+) \| ", section)
+    current = "%d.%d" % (rm.MAP_REV >> 8, rm.MAP_REV & 0xFF)
+    assert history[-1:] == [current], "docs/46 Revision history: the last revision is %s, MAP_REV = %s" % (history[-1:], current)
     new = docs_render(rm, old)
     n = sum(len(t) - 2 for t in doc_tables(rm).values())
     if "--write-docs" in argv:

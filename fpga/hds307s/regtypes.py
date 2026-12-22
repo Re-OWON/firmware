@@ -27,12 +27,14 @@
 #   doc = docs/46 table text: a note (a table row), Follows(addr) (a table row of the head row at addr) or See(where)
 #   fields = sub-fields of a packed W row: ((name, lsb, width), ...), tiling the stored width from bit 0
 #   base = answered by every image, never moved (docs/46 §1)
+#   owner = the window owner (WINDOWS in regmap_v3.py), set from the row file when the table is assembled
 #   strobe = (read value, write key or None): the row is answered by the pad layer pads.py on the strobe path (no
 #            core clock, no facade term); its sink is own_read("pads")
 from typing import NamedTuple
 
-IMAGE_ID_V3 = 0x53C3            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-MAP_REV = 12                    # current revision of the table; the history of all revisions is in docs/46
+IMAGE_ID_V3 = 0x53C4            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
+MAP_REV = 1 << 8 | 0            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+                                # (rows added); the history of all revisions is in docs/46
 RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
                                 # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
 RELOAD_KEY_B = 0xD00B           # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads);
@@ -91,3 +93,4 @@ class Row(NamedTuple):
     fields: tuple = ()
     base: bool = False
     strobe: tuple = ()
+    owner: str = ""

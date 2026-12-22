@@ -1,7 +1,7 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC PWMs, the ADC input
 # switch and adc_clk0 phase, buzzer tone and backlight PWM. The ser2 serial pins
 # (FeSerial) stay idle (clock = data = latch = 1): no interface v3 row sends a frame (docs/40 §1).
-# Clock domain: core. Ports: settings = the native fectl record (register window 0x40-0x4F + backlight 0xAD,
+# Clock domain: core. Ports: settings = the native fectl record (register window 0xA0-0xAF with the backlight 0xAD,
 # docs/46 §4), board (Board) and ser (FeSerial) pins.
 # Verification: fpga/verify/fectl/.
 from amaranth.hdl import *

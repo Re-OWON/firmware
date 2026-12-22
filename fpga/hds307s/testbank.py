@@ -1,7 +1,7 @@
 # Unit test bank (spec docs/44): on-device self-tests packed into the image, read over the bus by a host tool.
 # Instantiated by chip.py (u_testbank) in the test and unit images. Layout = regmap_v3.TEST_ROWS (the one source; revision regmap_v3.UNIT_REV):
-# page 1 0x91..0x9F (caps page1: test-flag and unit images), the TDC rows 0xB0..0xB8 (caps unit_bank) and the pull probe
-# rows 0xD0..0xD9 (caps pull_probe) only in on-device test images (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
+# page 1 0x91..0x9F (caps page1: test-flag and unit images), the TDC rows 0xD8..0xDF with ut_rev 0x90 (caps unit_bank) and the pull probe
+# rows 0xE0..0xE9 (caps pull_probe) only in on-device test images (HDS_REDUCED=1). The product image has no bank. OWN feature: no MCU firmware
 # function reads or writes it
 # (regmap_v3.check(): no TEST_ROWS address on a v3 register or a base row). Readable without any running clock, like
 # the 0xBE image ID: a read of a row drives its entry through a mux on the address pads (no register on the read path,
@@ -18,11 +18,11 @@
 #               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E = read-during-write data
 #               (old word INIT_WORD(RDW_ADDR) or RDW_DATA); 0x9F = the read after the write (RDW_DATA if the write took)
 # TDC rows (caps unit_bank):
-#   0xB0        layout revision UNIT_REV (the host refuses a decode against another layout; a full image reads 0)
-#   0xB1        bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 arm A6 index of 0xB8
-#   0xB2..0xB7  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
+#   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; a full image reads 0)
+#   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 arm A6 index of 0xDF
+#   0xD9..0xDE  TDC holds of arms A0 half / A1 lut / A2 carry / A3 fan / A4 bram / A5 dsp (4 LUT4 + MULT18
 #               input-register setup on the capture clock): ones of diff_k in the last 2^15 captures
-#   0xB8        arm A6 on-chip variation: hold of capture pair 0xB1[10:5]
+#   0xDF        arm A6 on-chip variation: hold of capture pair 0xD8[10:5]
 # Pull probe rows (caps pull_probe):
 #   0xD0..0xD4  levels: bit i of word w = ball PROBE_BALLS[16 w + i] (probe.py), 2-FF synchronised in `ps`
 #   0xD5..0xD9  sticky 'changed' bits (word layout as 0xD0..0xD4), set from `armed` on
@@ -40,7 +40,7 @@ from .eg4 import mult18, read_port, write_port
 from .probe import PROBE_BALLS
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
-REG_UT_FIRST = min(regmap_v3.TEST_ROWS)  # 0x91, first page-1 row (caps page1)
+REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if c == "page1")  # 0x91, first page-1 row
 CNT_SHIFT = 12                          # entry = counter bits 27..12
 PROBE_DEPTH = 512
 RDW_ADDR = 5
@@ -198,7 +198,7 @@ class UnitTestBank(Elaboratable):
             ref_s = capture("ref", launch, "ut_core")
             win = Signal(TDC_WIN_BITS, name="ut_tdc_win")
             win_end = Signal(name="ut_tdc_win_end")                         # = 1 in the first clock of a window
-            # The rows 0xB1..0xB8 are binary words read without a clock, so they must not change during a read: the results of
+            # The rows 0xD8..0xDF are binary words read without a clock, so they must not change during a read: the results of
             # a window are taken over only while no read of these rows is on the bus. `reading` follows the bus by 2 clocks
             # (16 ns), far less than one bus read; after the read it falls 2 clocks late. A window that ends during a read
             # is dropped as a whole (holds, sequence and index together), the next one follows 262 us later.
