@@ -84,7 +84,8 @@ def lut_ram(width, depth, init=()):
 
 def write_port(memory, name, domain="sync"):
     """a write port of `memory` whose nets are <name>__addr, <name>__data and <name>__en. Memory.write_port() takes the
-    name from the Python variable: two ports in a loop share it, and in a tuple assignment there is none"""
+    name from the Python variable: two ports in a loop share it, and in a tuple assignment there is none. `path` is an
+    undocumented argument of the Amaranth port classes: check it when the Amaranth version changes"""
     return WritePort(WritePort.Signature(addr_width=ceil_log2(memory.depth), shape=memory.shape), memory=memory,
                      domain=domain, path=(name,))
 
