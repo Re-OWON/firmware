@@ -13,8 +13,8 @@ pub fn read_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Part
         TakenRecord {
             len: bus.read_row(regs::TAKE_LEN),
             start: bus.read_row(regs::TAKE_START),
-            reference: reference & 0x7FFF,
-            triggered: reference & 0x8000 != 0,
+            reference: reference & !regs::take_ref::TAKE_TRIGGERED,
+            triggered: reference & regs::take_ref::TAKE_TRIGGERED != 0,
         }
     })
 }

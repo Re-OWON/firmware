@@ -220,6 +220,8 @@ pub struct ModStep {
 pub struct BurstRegs {
     pub mode: u16,
     pub count: u16,
+    /// The register value: the burst period in DAC clocks minus 1 (docs/46, gen_burst_period; the only place that
+    /// subtracts is `burst_regs`, the bus writes of `fpgamap::gen` take it as it is).
     pub period: u32,
 }
 
@@ -334,13 +336,15 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
     }
 }
 
-/// Burst registers: count (>= 1), period in DAC clocks (>= N cycles + 1, <= u32::MAX), mode word.
+/// Burst registers: count (>= 1), period register = period in DAC clocks - 1 (the period is >= N cycles + 1 clock, <= 2^32
+/// clocks), mode word.
 /// Burst mode: BURST (+ MANUAL when the manual flag is set). Every other mode: 0. Every mode carries the noise level `m.noise`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let count = m.count.max(1);
     let min = burst_min_clocks(count, g.f_clamped());
-    let period = (u64::from(m.burst_us) * (DAC_HZ / 1_000_000)).max(min).min(u64::from(u32::MAX)) as u32;
+    let clocks = (u64::from(m.burst_us) * (DAC_HZ / 1_000_000)).max(min).min(1 << 32);
+    let period = (clocks - 1) as u32; // the register holds period - 1 (a burst starts every value + 1 clocks)
     let n = u16::from(m.noise());
     let mode = match m.mode {
         ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, n),
@@ -694,25 +698,25 @@ mod tests {
             let p = b.period;
             let min = u64::from(n) * 12_500 + 1;
             assert_eq!(b.count, n);
-            // the phase step is rounded: up to 1e-8 of the clocks above the nominal count
-            assert!(u64::from(p) >= min && u64::from(p) <= min + min / 100_000_000 + 2, "n={n} p={p}");
+            // the register holds period - 1; the phase step is rounded: up to 1e-8 of the clocks above the nominal count
+            assert!(u64::from(p) + 1 >= min && u64::from(p) + 1 <= min + min / 100_000_000 + 2, "n={n} p={p}");
             assert_eq!(b.mode, GEN_MODE_BURST);
         }
         // a long period is kept, split lo / hi
         m.count = 3;
         m.burst_us = 1_000_000;
         let b = burst_regs(&g, &m);
-        assert_eq!(b.period, 125_000_000);
+        assert_eq!(b.period, 125_000_000 - 1);
         // 10 kHz 3-cycle burst, 1 ms period
         m.burst_us = 1000;
         let b = burst_regs(&g, &m);
-        assert_eq!(b.period, 125_000);
+        assert_eq!(b.period, 125_000 - 1);
         // count 0 -> 1; manual flag
         m.count = 0;
         m.set_manual(true);
         let b = burst_regs(&g, &m);
         assert_eq!((b.count, b.mode), (1, GEN_MODE_BURST | GEN_MODE_MANUAL));
-        // period never exceeds u32 (0.1 Hz, 65535 cycles)
+        // the register never exceeds u32 (0.1 Hz, 65535 cycles: 2^32 clocks at most)
         let slow = Gen { f_uhz: MIN_UHZ, ..g };
         m.count = 65535;
         m.burst_us = u32::MAX;
