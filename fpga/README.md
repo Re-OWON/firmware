@@ -66,7 +66,7 @@ pad domains, `clocks.py` the clock of the phase stepper, `testbank.py` the clock
 | `testbank.py`, `probe.py` | unit test bank (on-device self-tests read over the bus), pull probe of unused balls | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `carry` (carry-chain adder), `carry_split`, `block_ram`, `lut_ram`, `mult18`, `keep_reg` | - | - |
-| `emit.py` | Verilog emit (below) | - | - |
+| `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
 
 ## Register table
 
