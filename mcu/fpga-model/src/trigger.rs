@@ -10,7 +10,8 @@
 /// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock `b + LATENCY - 1` names
 /// beat `b`.
 pub const LATENCY: u32 = 6;
-/// A settings write acts from the beat that enters this many clocks after it (Trigger.SETTLE).
+/// The restart beat, the first one judged by the new settings alone, enters this many clocks after a settings write
+/// (Trigger.SETTLE). It and the beats after the write before it are no event and start no time.
 pub const SETTLE: u32 = 2;
 
 /// The trigger rows the model reads (a test maps `TrigRegs` onto them): 0x3F type [2:0] + condition [3], 0x39/0x3A time
@@ -89,7 +90,7 @@ struct Zone {
     to_hi: bool,
 }
 
-/// The type and slope of the rows, decoded; four registers behind the rows (the qualifier's view of the settings).
+/// The type and slope of the rows, decoded; one register behind the rows (the qualifier's view of the settings).
 #[derive(Clone, Copy, Debug, Default)]
 struct Decoded {
     edge: bool,
@@ -126,11 +127,8 @@ impl Decoded {
 pub struct TrigModel {
     /// Clocks since power-up (the beat idx = t mod 2^IDX_BITS).
     pub t: u64,
-    /// The restart input 1 .. 4 clocks ago; [3] is the one that reaches the qualifier with the first beat of the new
-    /// settings.
+    /// The restart input 1 .. 4 clocks ago; any of them blanks the qualifier, [3] is there with the restart beat.
     restarts: [bool; 4],
-    /// The source row delayed by 1 and 2 clocks (the sample selection of stage 1).
-    source_d: [bool; 2],
     // thresholds of the source channel: level (1 clock after the rows), sum (2), final and inner (3)
     level_hi: i8,
     level_lo: i8,
@@ -143,13 +141,10 @@ pub struct TrigModel {
     // stage 1 and 2
     slot: [i8; 2],
     zone: [Zone; 2],
-    /// The rows' decode delayed by 1 .. 4 clocks; [3] is in use.
-    decoded: [Decoded; 4],
-    /// The qualifier's time limit: the first adder stage, the result (carry_split: 2 clocks), then 2 clocks more.
+    /// The rows' decode, one clock behind them.
+    decoded: Decoded,
+    /// The qualifier's time limit: the first adder stage, the result (carry_split: 2 clocks).
     limit_sum: [u64; 2],
-    limit_d: [u64; 2],
-    /// The runt flag of the type row delayed by 1 and 2 clocks (selects limit 0).
-    runt_d: [bool; 2],
     // stage 3: state after the last sample of the previous beat
     above: bool,
     zone_hi: bool,
@@ -191,9 +186,9 @@ impl TrigModel {
     /// Power-up state (init values of trigger.py: every register 0, both counters expired).
     pub fn new() -> Self {
         TrigModel {
-            t: 0, restarts: [false; 4], source_d: [false; 2], level_hi: 0, level_lo: 0, sum_hi: 0, sum_lo: 0, thr_hi: 0, thr_lo: 0,
-            thr_in_lo: 0, thr_in_hi: 0, slot: [0; 2], zone: [Zone::default(); 2], decoded: [Decoded::default(); 4],
-            limit_sum: [0; 2], limit_d: [0; 2], runt_d: [false; 2], above: false, zone_hi: false, zone_lo: false, inside: false,
+            t: 0, restarts: [false; 4], level_hi: 0, level_lo: 0, sum_hi: 0, sum_lo: 0, thr_hi: 0, thr_lo: 0,
+            thr_in_lo: 0, thr_in_hi: 0, slot: [0; 2], zone: [Zone::default(); 2], decoded: Decoded::default(),
+            limit_sum: [0; 2], above: false, zone_hi: false, zone_lo: false, inside: false,
             deep: false, count: TOP, timed: false, idle_stay: false, q_event: false, q_lane: false, waited: false,
             waited_lane: false, merged: false, merged_lane: false, force: false, holdoff_sum: 0, holdoff_start: 0,
             holdoff_cnt: TOP, idx_d: [0; 5], armed_before: false, fired: false, consumed: false, event: false, idx: 0,
@@ -209,16 +204,12 @@ impl TrigModel {
     pub fn clock(&mut self, s: &TrigSettings, la: i8, lb: i8, arm: bool, force: bool, restart: bool) -> Option<TrigEvent> {
         let r = self.clone(); // register values before the posedge
         let dec = Decoded::of(s);
-        let ty = s.kind & 7;
 
         self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
 
-        // the rows: decode and time limit (4 clocks), thresholds (3 clocks), source (2 clocks), holdoff (2 clocks)
-        self.decoded = [dec, r.decoded[0], r.decoded[1], r.decoded[2]];
-        self.limit_sum = [(s.time as u64).wrapping_sub(1 + dec.shorter as u64) & MASK33, r.limit_sum[0]];
-        self.runt_d = [ty == 3, r.runt_d[0]];
-        self.limit_d = [if r.runt_d[1] { 0 } else { r.limit_sum[1] }, r.limit_d[0]];
-        self.source_d = [s.source & 1 == 1, r.source_d[0]];
+        // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks), holdoff (2 clocks)
+        self.decoded = dec;
+        self.limit_sum = [(if dec.runt { 1 } else { s.time as u64 }).wrapping_sub(1 + dec.shorter as u64) & MASK33, r.limit_sum[0]];
         let ch = (s.source & 1) as usize;
         self.level_hi = s.hi[ch];
         self.level_lo = s.lo[ch];
@@ -232,7 +223,7 @@ impl TrigModel {
         self.holdoff_start = r.holdoff_sum;
 
         // stage 1: the two samples of the source channel (DUAL: the same one twice)
-        let chosen = if r.source_d[1] { lb } else { la };
+        let chosen = if s.source & 1 == 1 { lb } else { la };
         self.slot = [if s.single { la } else { chosen }, if s.single { lb } else { chosen }];
         self.idx_d = [(self.t & ((1 << IDX_BITS) - 1)) as u32, r.idx_d[0], r.idx_d[1], r.idx_d[2], r.idx_d[3]];
 
@@ -243,11 +234,11 @@ impl TrigModel {
         }
 
         // stage 3: the qualifier walks over the two samples of the beat
-        let d = r.decoded[3];
-        let restart_q = r.restarts[3];
+        let d = r.decoded;
+        let settling = r.restarts.contains(&true);
         let by_zone = d.runt || d.slope;
         let over = r.count & TOP != 0;
-        let in_time = (over ^ d.shorter) && r.timed && !restart_q;
+        let in_time = (over ^ d.shorter) && r.timed;
         let (mut state, mut was_hi, mut was_lo, mut was_inside, mut was_deep) = (r.above, r.zone_hi, r.zone_lo, r.inside, r.deep);
         let (mut started, mut changed, mut start) = (false, false, false);
         let mut hits = [false; 2];
@@ -272,16 +263,16 @@ impl TrigModel {
             (state, was_hi, was_lo, was_inside) = (now, z.hi, z.lo, now_inside);
         }
         // timeout: due from the end of the time to the next edge, until an event of it was fired (`consumed`)
-        let due = r.idle_stay && over && !changed && !restart_q;
+        let due = r.idle_stay && over && !changed;
         self.above = state;
         self.zone_hi = was_hi;
         self.zone_lo = was_lo;
         self.inside = was_inside;
         self.deep = was_deep;
-        self.count = if start { r.limit_d[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
-        self.timed = start || (r.timed && !restart_q);
-        self.idle_stay = if changed { state == d.falling } else { r.idle_stay && !restart_q && !(r.consumed && due) };
-        self.q_event = hits[0] || hits[1] || (d.timeout && due && !r.consumed);
+        self.count = if start { r.limit_sum[1] } else if over { r.count } else { r.count.wrapping_sub(1) & MASK33 };
+        self.timed = !settling && (start || r.timed);
+        self.idle_stay = !settling && if changed { state == d.falling } else { r.idle_stay && !(r.consumed && due) };
+        self.q_event = !settling && (hits[0] || hits[1] || (d.timeout && due && !r.consumed));
         self.q_lane = hits[1] && !hits[0];
 
         // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here (no serial engine)
@@ -291,6 +282,7 @@ impl TrigModel {
         self.merged_lane = r.waited_lane;
 
         // stage 6: the first real or forced event after a rise of `arm`; the holdoff starts at a real event
+        // and a settings write ends it
         let real = r.merged && r.holdoff_cnt & TOP != 0;
         let arm_rise = arm && !r.armed_before;
         let fire = arm && (!r.fired || arm_rise) && (real || r.force);
@@ -298,7 +290,7 @@ impl TrigModel {
         self.armed_before = arm;
         self.event = fire;
         self.fired = fire || (r.fired && !arm_rise);
-        self.holdoff_cnt = if fire && real { r.holdoff_start } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
+        self.holdoff_cnt = if r.restarts[3] { TOP } else if fire && real { r.holdoff_start } else if r.holdoff_cnt & TOP != 0 { r.holdoff_cnt } else { r.holdoff_cnt.wrapping_sub(1) & MASK33 };
         self.consumed = d.timeout && fire && real;
         if fire {
             self.idx = r.idx_d[4];
@@ -351,7 +343,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(vectors, 204, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 40 restart / apply rows (20 pairs) + 7 long)");
+        assert_eq!(vectors, 214, "vectors in the file (72 random + 19 directed runt depth + 2 directed timeout + 8 directed window dither + 48 directed boundary + 8 directed cfg change (4 pairs) + 50 restart / apply rows (25 pairs) + 7 long)");
         let n = want.len().min(got.len());
         for i in 0..n {
             let (g, w) = (got[i], want[i]);

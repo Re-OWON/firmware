@@ -44,13 +44,15 @@ One event per `arm` rise; `idx` = raw `idx` of the event's beat, carried through
 trigger point; `forced` = tick / 0x30. The hysteresis state runs always (also while not armed), so the first event after arm
 needs a real crossing.
 
-**Restart rule:** a write to a trigger row restarts the qualifier. All settings of the write act from the same beat, the one
-that enters 2 clocks after the write (`SETTLE`), whether armed or not. A pulse, slope, runt or idle stay that started before
-that beat is not timed, and a running serial frame is dropped; one that starts at that beat or later counts. This holds
-also when the write repeats the old value. The hysteresis state and the window state run on, so an edge (type 0) or a window
-event is never lost. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of the new
-value; the channel enable row (0xA0 ch_enable) and the commands do not restart. The holdoff time and the sweep mode are no part of the
-qualifier: they act within 3 clocks of their write.
+**Restart rule:** a write to a trigger row restarts the qualifier, whether armed or not and also when it repeats the old
+value. The rows reach their stages at different clocks, so the beats around the write are blanked: from the one that enters in
+the clock before the write to the restart beat, which enters 2 clocks after the write (`SETTLE`) and is the first one judged by
+the new settings alone. A blanked beat fires no event and starts no time and no serial frame, because a change of the state
+there can come from the write alone (a level moved across a constant signal, the other channel). The hysteresis state and the
+window state run on, so from the beat after the restart beat on every event is reported at its exact beat. The price is an
+event inside these 4 clocks (32 ns). The write also ends a running holdoff: the first event after the restart beat fires and
+starts the holdoff with its new time. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of
+the new value; the channel enable row (0xA0 ch_enable) and the commands do not restart.
 
 **Timeout consumed:** a fired timeout ends its idle stay one clock after the event's decision (a register). The up to 4 later
 beats that are already on the way are removed with it. If a next idle stay is due within these 4 beats it is lost too. That
@@ -96,7 +98,8 @@ phase) each one is in. The 32-bit time gives at most 2^32 - 1 clocks
 every time to at least 2 clocks (`ns_to_clocks`, rounded half up). The menu offers a 28-entry 1-2-5 table 20 ns .. 20 s.
 A time shorter than the sample period of the timebase still triggers, but the record shows it only in Peak (judgement).
 Holdoff: a second 33-bit down-counter, loaded with H - 1 at each real event; a qualified event fires only once it is
-negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires.
+negative, so an event that qualifies while the holdoff runs is ignored and the next qualifying one after it fires. A write to any trigger
+row ends a running holdoff (section 2).
 H = 1 acts as 0 (re-arm takes at least 2 clocks). It is effective only above the re-arm interval (record + read-out):
 Single cycles at 500 us/div measured <= ~26 ms at 4K and <= ~9 ms at 8K (measured on the unit), so a holdoff below
 ~30 ms changes nothing visible. The auto timeout and the auto tick restart at the qualified event, not at the raw edge
@@ -129,8 +132,8 @@ opens no frame: after a write the line has to rest for K cells again. The same h
 is stopped.
 Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
 the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
-as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the first beat of the new
-settings (§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
+as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the restart beat
+(§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
 bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
@@ -219,6 +222,7 @@ first inner sample after the outside; re-armed every second clock so no qualifie
 hysteresis gives more events; refdmg 'window hysteresis removed' must FAIL. `sat()` asserts a signed(9) sum,
 `RUNT_DEPTH` asserts 0 < d < 128; tb phase E checks relative sums 127 / 128 / -128 / -129 and one threshold saturated
 with the other not on pulse width / slope, with the inner thresholds `thr_in_hi` / `thr_in_lo`. 
-Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 3 after it = two and
-one beats before the first beat of the new settings, at that beat and one after it: pulse width, timeout and serial with
-the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20.
+Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 4 after it = two and
+one beats before the restart beat, at it, and one and two after it (only the last two count): pulse width, timeout and serial with
+the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20; a write while armed on
+constant levels (edge, window, timeout, pulse width: no event until the signal moves) and in a running holdoff.
