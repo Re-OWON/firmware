@@ -8,3 +8,15 @@ chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h1)	test	R1 0xAF = 5: dac_clk 625 ps l
 
 # addresses of ut_probe_level_0 and ut_probe_level_1 swapped
 chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .*)$	\g<1>1\g<2>\n\g<1>0\g<3>	unit	level 0 = balls 0..15
+
+# two ADC bits swapped (CH2 bits 6 and 7)
+clk_io.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
+
+# CH1 and CH2 swapped behind the pads
+clk_io.py	core.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	core.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
+
+# one ADC bit stuck at 0 (CH1 bit 3)
+chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never changes
+
+# CH2 captured one clock earlier than CH1: its pad registers without the second stage
+chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency

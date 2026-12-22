@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Whole chip on its pins: tb_chip.v on the emitted chip of three images (register rows per image: regmap_v3.image_caps),
-# damages, quick synthesis with the block RAM and multiplier budget of the EG4X20.
+# damages, the ADC pin order of the emitted chip against the board (adc_pins_check.py), quick synthesis with the block RAM
+# and multiplier budget of the EG4X20.
 # Variants: product = the default emit; test = HDS_TEST_FLAG=1 (debug rows, DAC phase stepper); unit = HDS_REDUCED=1
 # (pull probe and timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; other results: FAIL,
@@ -50,7 +51,10 @@ good product; SOK=$OK; SBAD=$BAD
 good test; TOK=$OK; TBAD=$BAD
 good unit; UOK=$OK; UBAD=$BAD
 damages
-simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && R=PASS || R=FAIL
+# ADC pin order against the board wiring, on the emitted text of the two images with a signal path
+PINS=PASS
+for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
+simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18; no LUT at all = no usable synthesis
 budget() {
   mkdir -p $O/synth_$1; cat $O/good_$1/$B.v fpga/hds307s/eg4_async.v > $O/synth_$1/hds307s_fpga.v
