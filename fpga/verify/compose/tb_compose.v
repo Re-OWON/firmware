@@ -11,7 +11,7 @@
 // Further rows: the picture starts 51 clocks after the hsync edge and 16 lines + 52 clocks after the vsync edge; a
 // setting written in the middle of a frame shows from the next frame on; a second screenshot strobe while a request is
 // open changes nothing; a screenshot start beyond the last pixel (76799) changes nothing and the next strobe works;
-// a start of the settings hand-over (cdc.py handover_words) during a pass, or in the clock of its last word, gives one more pass.
+// a start of the settings hand-over (cdc.py handover_words; the settings cross as one word) in the clock of the word, and another one while the pass that follows waits for its ack, each gives one more pass.
 `timescale 1ns/1ps
 `include "fields.vh"   // settings record fields (fpga/verify/native/mk_fields_vh.py compose)
 module tb_compose;
@@ -190,23 +190,25 @@ module tb_compose;
     end
   endtask
 
-  // settings hand-over: the frame toggle starts it once per frame, so the second start is forced. LCD_SETTINGS has 3 words
+  // settings hand-over: the frame toggle starts it once per frame, so further starts are forced. The settings cross as one
+  // word, so a pass is one round trip: its first start sends the word in the next clock
   integer n_sent = 0;
   always @(dut.dut.hw_req) n_sent = n_sent + 1;
   task start_pulse;                       // one clock, from falling edge to falling edge
     begin force dut.dut.frame_event = 1'b1; @(negedge clk) release dut.dut.frame_event; end
   endtask
-  task second_start(input last);          // last: in the clock of the last word, else after the first word
+  task second_start(input third);         // a second start in the clock of the word; third: and one clock later, while that second pass waits for its ack
     begin
       @(negedge clk); n_sent = 0; start_pulse;
-      if (last) begin while (!(dut.dut.hw_ptr === 2 && dut.dut.hw_ack_near === dut.dut.hw_req)) @(negedge clk); end
-      else while (dut.dut.hw_ptr !== 1) @(negedge clk);
-      start_pulse; #10000;                // a pass takes ~2 us
-      if (n_sent == 6) ok = ok + 1;
+      while (!(dut.dut.hw_sending === 1'b1 && dut.dut.hw_ack_near === dut.dut.hw_req)) @(negedge clk);
+      start_pulse;
+      if (third) start_pulse;
+      #10000;                             // a pass takes ~2 us
+      if (n_sent == 2 + third) ok = ok + 1;
       else begin
         bad = bad + 1;
-        if (last) $display("BAD hand-over: a start in the clock of the last word is lost, %0d words sent, expected 6", n_sent);
-        else $display("BAD hand-over: a start during a pass is lost, %0d words sent, expected 6", n_sent);
+        if (third) $display("BAD hand-over: a start during a pass is lost, %0d words sent, expected 3", n_sent);
+        else $display("BAD hand-over: a start in the clock of the last word is lost, %0d words sent, expected 2", n_sent);
       end
     end
   endtask

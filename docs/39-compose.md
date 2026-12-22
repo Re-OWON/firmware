@@ -49,8 +49,8 @@ One 5-bit colour index per pixel; the colour table turns it into RGB565 at the p
   position. Each block RAM is read at the address of the next position, so its output belongs to the present one, like
   everything computed from the counters. Layer compares, priority, progress bar and colour table are one combinational
   path to the pin registers; rgb, de, hsync and vsync leave together, one clock after the counters.
-- Settings (graticule mode, shown REF slots, progress): word-serial hand-over to the lcd clock, one pass per frame. The frame
-  toggle at line 0 starts it; a pass takes about 5 us, the blank lines before the picture last about 900 us.
+- Settings (shown REF slots, progress): one 12-bit word, hand-over to the lcd clock, one pass per frame. The frame
+  toggle at line 0 starts it; a pass takes about 2 us, the blank lines before the picture last about 900 us.
 - Screenshot: request and acknowledge toggles between core and lcd clock; a request is open while they differ. The lcd
   side writes the index without the progress bar from the start pixel on, over picture pixels only.
 - Span writer (core): cmd_span_swap arrives as the command `span_swap` (regmap_v3.COMMANDS); lane / column registers, the

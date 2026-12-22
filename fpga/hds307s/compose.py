@@ -72,8 +72,8 @@ COLOURS = {
 PALETTE_ROW = regmap_v3.ADDR["palette_0"]
 assert PALETTE_ROW % 16 == 0 and regmap_v3.ADDR["palette_13"] == PALETTE_ROW + 13
 
-# settings sent to the lcd clock, one word each
-LCD_SETTINGS = ["ref_show", "progress"]
+# settings sent to the lcd clock: one 12-bit word
+LCD_SETTINGS = data.StructLayout({"ref_show": 4, "progress": 8})
 PROGRESS_FIELDS = data.StructLayout({"show": 1, "percent": 7})      # progress row: bar on, fill percent (0..100)
 
 
@@ -142,8 +142,8 @@ class Compose(wiring.Component):
         frame_event = Signal()
         m.d.sync += frame_seen.eq(self.xy_plane.frame)
         m.d.comb += frame_event.eq(self.xy_plane.frame != frame_seen)
-        copy = handover_words(m, [getattr(self.settings, n) for n in LCD_SETTINGS], "lcd", start=frame_event)
-        settings = {n: copy[i][:len(getattr(self.settings, n))] for i, n in enumerate(LCD_SETTINGS)}
+        copy = handover_words(m, [Cat(self.settings.ref_show, self.settings.progress)], "lcd", start=frame_event)
+        settings = LCD_SETTINGS(copy[0][:LCD_SETTINGS.size])
 
         self._scan(m)
         picture = self._pixel(m, settings)
@@ -369,7 +369,7 @@ class Compose(wiring.Component):
         for n, mem in enumerate(self.refs):
             rp = read_port(mem, f"ref{n}_read", domain="lcd")
             bottom, top = rp.data[0:8], rp.data[8:16]
-            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings["ref_show"][n] & (bottom <= ref_y) & (ref_y <= top))]
+            m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings.ref_show[n] & (bottom <= ref_y) & (ref_y <= top))]
 
         # XY plane: address = first bit of the row, + 1 after every second box column
         xy_on = Signal()
@@ -391,7 +391,7 @@ class Compose(wiring.Component):
 
         # the first layer that shows here gives the colour
         graticule = self._graticule(m)
-        bar = self._progress_bar(m, PROGRESS_FIELDS(settings["progress"]))
+        bar = self._progress_bar(m, PROGRESS_FIELDS(settings.progress))
         picture = Signal(5)                                      # everything but the progress bar
         with m.If(overlay_r.data != KEY):
             m.d.comb += picture.eq(overlay_r.data)
