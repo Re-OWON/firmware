@@ -20,9 +20,9 @@ impl Burst for RegFile<Take> {
     }
 }
 
-/// A burst on the two-lane model (fpgamap spans::display_math tests): `buf.len()` pops of the FIFO row
-/// through `read_raw` (counted in `Lanes::pops`), then `during`; never fails.
-impl<F: FnMut(usize, usize) -> u16> Burst for RegFile<crate::Lanes<F>> {
+/// A burst on the word model (fpgamap spans::display_math tests): `buf.len()` pops of the FIFO row
+/// through `read_raw` (counted in `Words::pops`), then `during`; never fails.
+impl<F: FnMut(usize) -> u16> Burst for RegFile<crate::Words<F>> {
     type Error = ();
     fn read_while<R>(&mut self, fifo: Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, ()> {
         let row = fifo.dma_source();
@@ -36,18 +36,23 @@ impl<F: FnMut(usize, usize) -> u16> Burst for RegFile<crate::Lanes<F>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Fmt, Record};
 
     /// A burst pops through the register file (logged FIFO reads); a failing start pops nothing and skips `during`.
     #[test]
     fn burst_pops_through_the_register_file() {
-        let mut b = RegFile::with(Take::held([(0..8).collect(), (100..108).collect()], 0));
+        let a: Vec<i8> = (0..8).collect();
+        let r = Record::new(Fmt::Dual, 1, 0, [&a, &a], Some((0, 0)));
+        let mut b = RegFile::with(Take::held(vec![r], 0));
+        b.set(regs::WIN_WORDS, 8);
         b.strobe(regs::CMD_TAKE);
+        assert_eq!(b.read_row(regs::STATUS), regs::status::TAKE_READY);
         let mut buf = [0u16; 3];
-        assert_eq!(b.read_while(regs::FIFO_B, &mut buf, || 7), Ok(7));
-        assert_eq!((buf, b.reads_of(regs::addr::FIFO_B), b.burst_pops, b.pops), ([100, 101, 102], 3, 3, 3));
+        assert_eq!(b.read_while(regs::RECORD_FIFO, &mut buf, || 7), Ok(7));
+        assert_eq!((buf, b.reads_of(regs::addr::RECORD_FIFO), b.burst_pops, b.pops), ([0, 0x0101, 0x0202], 3, 3, 3));
         b.fail_after = Some(1);
         let mut ran = false;
-        assert_eq!(b.read_while(regs::FIFO_A, &mut buf, || ran = true), Err(()));
-        assert!(!ran && b.reads_of(regs::addr::FIFO_A) == 0 && b.bursts == 2);
+        assert_eq!(b.read_while(regs::RECORD_FIFO, &mut buf, || ran = true), Err(()));
+        assert!(!ran && b.reads_of(regs::addr::RECORD_FIFO) == 3 && b.bursts == 2);
     }
 }

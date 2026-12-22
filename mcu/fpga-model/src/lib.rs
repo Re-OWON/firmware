@@ -8,7 +8,7 @@
 //!    and kind. On the FPGA such a read returns 0 and such a write is lost, so it is a program bug;
 //! 2. logs it (`log`: `('w' | 'r', row, value)`, the value written or the value the read returned) and keeps the last
 //!    value written to every row (`written`: what the FPGA holds, the "readback" a behaviour may use);
-//! 3. hands it to the test's `Behaviour`: the scenario's FPGA (STATUS bits, FIFO lane words, fixed ID rows, a
+//! 3. hands it to the test's `Behaviour`: the scenario's FPGA (STATUS bits, FIFO words, fixed ID rows, a
 //!    record / eye / take model). A read no behaviour answers returns 0.
 //!
 //! `RegFile<B>` dereferences to its behaviour, so a test reads and sets the scenario state as fields of the model
@@ -21,7 +21,7 @@ mod shared;
 mod take;
 pub mod trigger;
 pub use shared::Shared;
-pub use take::Take;
+pub use take::{Fmt, Request, Record, Take, Window};
 
 /// One logged bus access: `'w'` / `'r'`, the row address, the value written / the value the read returned.
 pub type Access = (char, u8, u16);
@@ -45,8 +45,8 @@ impl Written {
 /// A behaviour models what a test needs and nothing more: the rows it does not answer read 0. Behaviours combine as
 /// tuples `(A, B)` / `(A, B, C)`: every write goes to all of them in order, a read is answered by the first that
 /// answers (`Some`). Ready-made: `Answers` (fixed read rows: image ID, map_rev, ...), `Status` (STATUS bits after a
-/// number of polls), `Events` (the events row, write 1 clears), `Lanes` (FIFO_A / FIFO_B words per pop), `Otherwise` (every other read); a stateful scenario (a take / record / eye model)
-/// implements the trait itself and keeps only its scenario state: `Take` (take.rs, record take + lanes, `Burst` in
+/// number of polls), `Events` (the events row, write 1 clears), `Words` (RECORD_FIFO words per pop), `Otherwise` (every other read); a stateful scenario (a take / record / eye model)
+/// implements the trait itself and keeps only its scenario state: `Take` (take.rs, record take + window words, `Burst` in
 /// burst.rs), fpgamap's `SpanPort` (pointer + stream rows into a span store, feature `span-port-model`). A test that
 /// shares the bus by reference uses `Shared` (shared.rs).
 pub trait Behaviour {
@@ -164,29 +164,24 @@ impl Behaviour for Events {
     }
 }
 
-/// The two FIFO lanes (FIFO_A = lane 0, FIFO_B = lane 1): pop `k` of lane `lane` returns `word(lane, k)`; `pops`
-/// counts the pops per lane.
-pub struct Lanes<F: FnMut(usize, usize) -> u16> {
+/// The record FIFO (RECORD_FIFO 0x5E) without a record behind it: pop `k` returns `word(k)`; `pops` counts the pops.
+pub struct Words<F: FnMut(usize) -> u16> {
     pub word: F,
-    pub pops: [usize; 2],
+    pub pops: usize,
 }
 
-impl<F: FnMut(usize, usize) -> u16> Lanes<F> {
+impl<F: FnMut(usize) -> u16> Words<F> {
     pub fn new(word: F) -> Self {
-        Lanes { word, pops: [0; 2] }
+        Words { word, pops: 0 }
     }
 }
 
-impl<F: FnMut(usize, usize) -> u16> Behaviour for Lanes<F> {
+impl<F: FnMut(usize) -> u16> Behaviour for Words<F> {
     fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
-        let lane = match reg {
-            regs::addr::FIFO_A => 0,
-            regs::addr::FIFO_B => 1,
-            _ => return None,
-        };
-        let k = self.pops[lane];
-        self.pops[lane] += 1;
-        Some((self.word)(lane, k))
+        (reg == regs::addr::RECORD_FIFO).then(|| {
+            self.pops += 1;
+            (self.word)(self.pops - 1)
+        })
     }
 }
 
@@ -304,7 +299,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "a Fifo row takes no write")]
     fn write_to_a_fifo_fails() {
-        RegFile::default().write_raw(addr::FIFO_A, 0);
+        RegFile::default().write_raw(addr::RECORD_FIFO, 0);
     }
 
     #[test]
@@ -326,12 +321,12 @@ mod tests {
         assert_eq!(b.read_row(regs::IMAGE_ID), 0x53C3);
         assert_eq!(b.read_row(regs::STATUS), 0);
         assert_eq!(b.read_row(regs::STATUS), regs::status::TAKE_READY);
-        assert_eq!(b.pop(regs::FIFO_A), 0);
+        assert_eq!(b.pop(regs::RECORD_FIFO), 0);
         assert_eq!(
             b.log(),
             [('w', addr::CMD_ARM, 0), ('w', addr::FE_CH1, 7), ('w', addr::IMAGE_ID, regs::RELOAD_KEY), ('w', addr::IMAGE_ID, 0),
              ('r', addr::IMAGE_ID, 0x53C3), ('r', addr::STATUS, 0), ('r', addr::STATUS, regs::status::TAKE_READY),
-             ('r', addr::FIFO_A, 0)]
+             ('r', addr::RECORD_FIFO, 0)]
         );
         assert_eq!((b.written().get(addr::FE_CH1), b.written().get(addr::FE_CH2)), (Some(7), None));
         assert_eq!(b.1.polls, 2);
@@ -352,9 +347,9 @@ mod tests {
     }
 
     #[test]
-    fn lanes_count_pops() {
-        let mut b = RegFile::with(Lanes::new(|lane, k| (lane * 100 + k) as u16));
-        assert_eq!([b.pop(regs::FIFO_A), b.pop(regs::FIFO_B), b.pop(regs::FIFO_B)], [0, 100, 101]);
-        assert_eq!((b.pops, b.reads_of(addr::FIFO_B)), ([1, 2], 2));
+    fn words_count_pops() {
+        let mut b = RegFile::with(Words::new(|k| 100 + k as u16));
+        assert_eq!([b.pop(regs::RECORD_FIFO), b.pop(regs::RECORD_FIFO)], [100, 101]);
+        assert_eq!((b.pops, b.reads_of(addr::RECORD_FIFO)), (2, 2));
     }
 }
