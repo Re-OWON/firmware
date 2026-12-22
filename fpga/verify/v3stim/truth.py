@@ -935,7 +935,7 @@ def none_rows(name, d):
     row_ref_ptr (refwave::upload slot 3: ref_ptr 900 + 300 words, the stream wraps 1199 -> 0):
       REFPTR    poll 1 [4] stream overrun = 0 (a wrap by data words never sets it), poll 2 after ref_ptr 1200 [4] = 1
                 (docs/46 §3: a pointer row written beyond its stream).
-    row_stats (base start DUAL, 330 ms: past the first edge levels + one counter window = 302 ms, docs/37; stats_regs snap + read_stats ch 0, 1 = 8 reads: events
+    row_stats (base start DUAL, 400 ms: the second counter window after the first edge levels, 302-369 ms, docs/37; stats_regs snap + read_stats ch 0, 1 = 8 reads: events
     hi, lo, ticks hi, lo per channel):
       STATS     per channel: events in {floor(2^23 / P) - 1, floor(2^23 / P)}, ticks = events x P within 2 x (reload + 1)
                 + 4 clocks (docs/37 counter), P = the ramp period 256 << sh clocks.

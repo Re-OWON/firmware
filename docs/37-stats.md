@@ -37,7 +37,8 @@ derived, no bench row):
   the exact readings the rows read 0 / 0 for part of the time, the more the lower the frequency (calculated: 10 Hz about
   30 %, 5 Hz about 80 %, 3 Hz about 90 % of the windows). The rows cannot tell this from no signal.
 - Settling: after a reset the first levels load after 7 whole ticks (235 ms) and the first full window ends 2 ticks later
-  (302 ms) for a signal faster than the window. After a change of amplitude or offset the levels are those of the new
+  (302 ms) for a signal faster than the window (a rise under way at the load is not counted: that window can hold one
+  event less, its ticks match its events). After a change of amplitude or offset the levels are those of the new
   signal alone after 8 to 16 ticks (268-537 ms; the block of the change mixes both signals), plus up to 2 windows
   (134 ms) for the first clean reading. A slow signal needs up to 2 of its periods on top.
 
