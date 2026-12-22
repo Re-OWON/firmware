@@ -22,13 +22,21 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | `rec.elem.fmt` | DUAL, SINGLE or PEAK. A change inside a record ends that record without a result and starts a new one |
 | `trig.arm` | level, high while the recorder accepts a trigger |
 | `trig.event` | one clock, at most one per rise of `arm` |
-| `trig.idx` | the element that holds the trigger. It may name an element up to `TRIG_LATENCY` elements back |
+| `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead** |
 | `trig.lane` | SINGLE only: which of the two samples crossed the level; 0 for a forced event |
 
 `TRIG_LATENCY` is the latency of the trigger block (`trigger.LATENCY`, 4 clocks today). One element per clock is the
 fastest stream, so it is also the largest distance in elements. The recorder has **no delay line**. Elements are
 written when they arrive; the late event is covered by a margin of `TRIG_LATENCY` elements (section 3). The margin must
 be taken from the trigger block's constant, never typed in a second time.
+
+The trigger is **ahead** when an element takes longer than the trigger block (decimation, PEAK): the trigger block looks
+at raw samples and names the element that is still being formed. The bound of 1 holds because the element before that one
+has already been delivered: the front end delivers an element 2 clocks after its last sample, and the event comes 4
+clocks after its sample. It comes from reading; the front-end bench must check it.
+
+The trigger block also makes the event of the AUTO sweep, after its own timeout. The recorder has no timer and sees no
+difference between a forced and a real event.
 
 ## 2. Store layout
 
@@ -43,7 +51,14 @@ There is one layout: `2^n` rings of `65536 >> n` bytes, ring `k` at byte `k * (6
 
 - The MCU writes `n` and a `sequence` bit. The FPGA does not compare the depth with a ring size.
 - An element has 2 bytes (DUAL, SINGLE) or 4 bytes (PEAK). A ring holds `capacity = ring bytes / element bytes`
-  elements.
+  elements. Bytes of an element, lowest address first:
+
+| Format | Bytes | Samples per channel in a ring |
+|---|---|---|
+| DUAL | CH1, CH2 | ring bytes / 2 |
+| SINGLE | sample n, sample n + 1 | ring bytes |
+| PEAK | CH1 minimum, CH1 maximum, CH2 minimum, CH2 maximum | ring bytes / 2 (minimum and maximum count as two samples, minimum first) |
+
 - An element is written at position `idx mod capacity` of its ring. There is no separate write pointer. A record can
   therefore start at any position, also when the ring is not full.
 
@@ -55,7 +70,7 @@ Settings, copied at the start of each record (all lengths in elements, exact, no
 |---|---|
 | `n`, `sequence`, `roll` | layout and mode |
 | `pre` | elements wanted before the trigger element |
-| `post` | elements wanted after the trigger element; at least `TRIG_LATENCY` |
+| `post` | elements wanted after the trigger element; `TRIG_LATENCY` to `capacity - 1` |
 | `sweep` | AUTO, NORMAL or SINGLE |
 
 Writer states:
@@ -63,16 +78,23 @@ Writer states:
 | State | Leaves when |
 |---|---|
 | IDLE | a start (section 4) |
-| DROP | `DROP_ELEMS` (3) elements have passed; they may still carry the old settings. HYPOTHESIS: the number is the front end's depth in elements and must be confirmed there |
+| DROP | `SETTLE_CLOCKS` clocks have passed since the restart, and after them one more element. Used only for the first record after a restart (section 4) or after a change of `fmt`; every other record goes from IDLE straight to PRE |
 | PRE | the ring holds `pre + TRIG_LATENCY` elements, or is full |
 | ARMED | the event arrives. The end is then fixed: `end_idx = trig.idx + post` |
 | POST | an element with `(idx - end_idx) mod 2^17 < 2^16` has been written. The comparison is "at or past the end", so it also works when the event comes late |
 
-- Apart from DROP, every element between two records is stored. The next record may start in the clock after the slot
-  manager has handled the end of the last one. There is no waiting time for readers.
+- **DROP** removes elements that still carry the old settings. `SETTLE_CLOCKS` is a constant that the front end exports:
+  the longest time from a settings write to a clean sample at the element former. Today that is `ACQ_LP_LATENCY + 2 * L`
+  clocks for the acquisition low-pass (`L` = its length, at most 16 samples: 40 clocks) plus the registers before and
+  after it. The one element after that is the one that was being formed. The time is in clocks, not in elements, because
+  at slow time bases one element can last a large part of a second. OPEN: the exact sum; the model uses 48.
+- Between two records of equal settings nothing is dropped. The next record may start in the clock after the slot manager
+  has handled the end of the last one. There is no waiting time for readers.
 - The last element is the trigger element + `post`. The first is at least `pre` elements before the trigger, if
   `pre + post + 1 <= capacity`. If it does not fit, the record is the ring: the last `capacity` elements.
-- If `post < TRIG_LATENCY`, the record can end up to `TRIG_LATENCY - post` elements late.
+- **Small `post`:** the MCU never writes less than `TRIG_LATENCY`. It gets the constant through the generated register
+  map, not as a typed number. If `post` is smaller all the same, the trigger position stays exact, the record ends up to
+  `TRIG_LATENCY - post` elements late, and a full ring loses that many of its oldest elements.
 
 Record information, one table entry per ring:
 
@@ -80,44 +102,69 @@ Record information, one table entry per ring:
 |---|---|---|
 | `start` | 15 | ring position of the oldest element |
 | `length` | 16 | number of elements, 1 to 32768 |
-| `ref` | 15 | ring position of the trigger element. Without a trigger (a live record, or a record cut before its trigger): the position the next element would take |
-| `triggered` | 1 | `ref` is a trigger element |
+| `ref` | 15 | `triggered` = 1: ring position of the trigger element. `triggered` = 0: the position the next element would take |
+| `triggered` | 1 | the event has come **and** the trigger element has been written |
 | `lane` | 1 | the trigger's `lane`; 0 without a trigger |
 | `fmt` | 2 | format of the record |
 | `n`, `ring` | 3, 4 | layout and ring number |
 
 `start` is the next write position if the ring is full, else the position of the first element. There is no field for
 the end and none for missing elements. Each reader needs one of the two ends only: XY starts at `start`, the host
-window is placed from `ref`. `start` and `length` always describe elements that were really written. If a stop cuts a
-deep record, `length` is smaller and `ref` does not move.
+window is placed from `ref`. `start`, `length` and `ref` always describe elements that were really written.
+
+The same rule covers the cases between a complete record and no trigger at all:
+
+| Case | `triggered` | `ref` |
+|---|---|---|
+| finished record | 1 | trigger element |
+| deep record, stopped after its trigger element | 1 | trigger element; `length` is smaller, `ref` does not move |
+| deep record, stopped after the event but before the trigger element was written (the event was ahead) | 0 | next position |
+| deep record, stopped before the event | 0 | next position |
+| LIVE grant before the event, or before the trigger element was written | 0 | next position at the snapshot |
+| LIVE grant after the trigger element was written | 1 | trigger element |
+
+`triggered` cannot be derived from the other fields, so it is a field of its own.
 
 ## 4. Slot manager
 
 One operation at a time, in this order of priority: FINISH, GRANT, START. An operation takes two clocks: CHOOSE (pick
 the operation and register its operands) and APPLY (write the result). Registers: `valid` per ring, `newest` (ring
-number), `count` (finished rings of a sequence), `hold`, and for each reader `owned` and `ring`.
+number), `count` (finished rings of a sequence), `hold`, and for each reader `owned`, `ring` and `fresh`.
 
-**FINISH.** Store the record information, set `valid`, set `newest`. In the same operation hand the record to every
-reader that waits for it (section 5). Set `hold` if the sweep is SINGLE or if this was the last ring of a sequence.
+`fresh` means: a record has finished that this reader has not been given. `valid` means: the ring holds a finished
+record. "The newest record" is always the ring `newest`, and only while its `valid` is 1.
+
+**FINISH.** Store the record information, set `valid`, set `newest`, set `fresh` of every reader. In the same operation
+hand the record to every reader that waits for it (section 5); their `fresh` ends as 0. Set `hold` if the sweep is
+SINGLE or if this was the last ring of a sequence.
+
+**GRANT.** Give the reader its ring (section 5). If that ring is `newest`, clear the reader's `fresh`.
 
 **START.** Only if `run` = 1, no stop request, `hold` = 0 and the writer is idle.
 - Next ring of a running sequence: always allowed.
 - Same layout: the ring that is not `newest`; if a reader owns it, the `newest` ring; if both are owned, wait.
 - New layout, a new sequence, or a deep record after a deep record: only while no ring is owned that the new record
   would overwrite. For a new layout or a sequence that means: no ring is owned at all.
-- A new layout or a new sequence clears `valid` and `count`.
+- A new layout or a new sequence clears every `valid` and `count`.
+- Every START clears `valid` of the ring it is going to write, so a ring in flight is never granted as a finished one.
+  If that ring was `newest`, `newest` moves to the other ring and `fresh` of every reader is cleared: the record that was
+  not read yet is gone.
 
 **Commands**
 | Command | Effect |
 |---|---|
-| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold` is cleared, the settings are applied |
+| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold` and every `fresh` are cleared, the settings are applied, the next record begins with DROP |
 | run 1 -> 0 without a stop request | the record in flight is dropped; a sequence ends |
 | stop request, normal | an untriggered NORMAL or SINGLE record is dropped; a triggered one and an AUTO one finish |
 | stop request, deep | the record ends at once with what was written. With no element written there is no record |
 | stop request, sequence | the ring in flight is dropped, `hold` is set, `count` and the finished rings stay |
 | stop request, roll | no more elements are written; the live record stays readable |
 
-`stopped` = `hold`, or a stop request with the writer idle or a frozen roll record.
+A restart does not clear `valid`. A finished record with the same layout stays readable until a START needs its ring.
+
+`stopped` = `hold`, or a stop request with the writer idle or a frozen roll record. A stop request waits for a normal
+record with an AUTO sweep, or with its trigger already seen. If the trigger is still missing, the event comes from the
+trigger block's timeout. So STOP can take the timeout plus one record time in this case.
 
 ## 5. Slot port (one per reader)
 
@@ -134,15 +181,31 @@ The reader drives `want`, `kind` and `sel`; the manager drives `grant` and `info
 
 | Kind | Granted |
 |---|---|
-| NEXT | with the first FINISH after `want` rose. While the recorder is **held**: at once with the newest record (in a sequence: ring `sel`, if `sel < count`) |
-| NEWEST | at once with the newest finished record; if there is none, with the next FINISH |
+| NEXT | at once with the newest record if the reader's `fresh` is 1, else with the next FINISH. While the recorder is **held**: at once with the newest record, whatever `fresh` says (in a sequence: ring `sel`, if `sel < count`) |
+| NEWEST | at once with the newest record; if there is none, with the next FINISH |
 | LIVE | at once with the record in flight, if it has an element. `info` is a snapshot; the ring keeps filling |
 
 **Held** means that no FINISH can come: `hold`, or `run` = 0, or a stop request, in each case with no record in flight
 that will still finish. The manager looks at this in every clock, not only when `want` rises. So a NEXT request that is
-already waiting is answered when the acquisition stops. The reader does not know about `hold` at all.
+already waiting is answered when the acquisition stops.
 
-There is no answer "nothing available" and no retry: an unanswered request waits.
+There is no answer "nothing available" and no retry: an unanswered request waits. This also holds for `sel >= count` in a
+held sequence. The manager looks at `sel` in every clock, so the grant comes when the MCU writes a valid `sel`.
+
+With `fresh` no record is read twice and none is held back. A record that finishes while the host is busy is given to it
+at its next request, so at slow trigger rates the picture does not stay one event behind.
+
+If a stop request comes while a record is still running that will finish, and `fresh` is 0, NEXT waits for that FINISH.
+
+**Who asks for what**
+| Reader | Mode | Kind |
+|---|---|---|
+| host | normal, deep, sequence; running or held | NEXT |
+| host | roll; running or stopped | LIVE |
+| XY | normal, deep, sequence; running or held | NEWEST |
+| XY | roll; running or stopped | LIVE |
+
+A reader looks at the `roll` setting when it raises `want`. It never looks at `run`, the stop request or `hold`.
 
 **Duties of the readers**
 - Host: lowers `want` on a release command, on arm and on a run/hold command. Only the reader releases; the recorder
@@ -163,35 +226,42 @@ States: IDLE, WAIT (`want` high, no grant), OWNED. `ready` is a register, not a 
 re-window, arm, run/hold) acts in every state and wins over anything else in the same clock. A re-window acts only in
 OWNED; it places the window again on the same record.
 
-**Window.** One signed row, `win_offset`, in samples per channel:
+**Window.** Two rows place the window and give its length.
+
+| Row | Bits | Meaning |
+|---|---|---|
+| `win_offset` | 16 | **first window sample minus trigger sample**, in samples per channel, two's complement. All sums are modulo the ring, and no ring has more than 2^16 samples, so 16 bits are enough |
+| `win_words` | 16 | window length in FIFO words, 1 to 32768 |
 
     first sample = trigger sample + win_offset          (modulo the ring)
     trigger sample = ref                 DUAL
                    = 2 * ref + lane      SINGLE
                    = 2 * ref             PEAK
 
-The FPGA has one adder and no `depth` row. The MCU computes the row from its own `start`, `depth` and `post`:
+The FPGA has one adder. The nominal end of the record, `depth` and `post` play no part in the placement. For a picture
+with the trigger in the middle the MCU writes minus half the window; a horizontal shift is added to that.
 
-    win_offset = (start - depth - 1) + distance
+If `triggered` = 0, `ref` is the position after the last element, and the same formula counts from there: `win_offset` =
+minus the window length shows the newest samples. The MCU reads `triggered` after the take; only a stopped deep record
+can surprise it, and a re-window corrects that.
 
-`start - depth - 1` is the offset from the end of the record. `distance` leads from the trigger to that end:
-
-| Record | DUAL | SINGLE | PEAK |
-|---|---|---|---|
-| triggered | post + 2 | 2 * post + 2 | 2 * post + 3 |
-| not triggered, live | 1 | 0 | 1 |
-
-`post` is in elements. The MCU reads `triggered` after the take; only a stopped deep record can surprise it, and a
-re-window corrects that.
+`win_words` is used only for `ready`. With `w` samples per channel in the window: DUAL and PEAK `w` words, SINGLE
+`w / 2`, rounded up; with zip the number of groups, times 2 in DUAL and PEAK. **The fetch does not stop at the end of the
+window.** It goes on round the ring while the FIFO has space, and the MCU reads as many words as it wants. If `w` is odd in
+SINGLE, the high byte of the last word is outside the window and the MCU drops it.
 
 **Full ring in SINGLE.** The trigger sits on one of two samples of its element, but the ring starts and ends on whole
-elements. A window as long as the ring would therefore take its first sample from the other end of the record when
-`lane` = 0. The window is made **one sample shorter** and starts one sample later: `win_offset + 1`, length
-`ring samples - 1`. This is a decision of the MCU; the model has it as the switch `short_full_window`, default on. When
-it is off, the window ignores `lane`, has the full length, and the trigger moves by one sample from record to record.
+elements. A window as long as the ring would therefore take a sample from the other end of the record for one of the two
+values of `lane`. The window is made **one sample shorter**:
+
+    win_offset = 2 * post + 2 - ring samples ,    w = ring samples - 1
+
+Both values of `lane` then give record samples only, and the trigger is always the same sample of the window. This is a
+decision of the MCU; the model has it as the switch `short_full_window`, default on. When it is off, the window ignores
+`lane`, has the full length, and the trigger moves by one sample from record to record.
 
 **Zip.** The row `zip_m1` holds the ratio - 1. 0 passes samples through. Else each group of `zip_m1 + 1` samples gives
-its maximum, then its minimum. Groups start at the first sample of the window. In SINGLE **a group may have an odd
+its maximum, then its minimum. The row has 16 bits. Groups start at the first sample of the window. In SINGLE **a group may have an odd
 number of samples** and may start or end in the middle of an element.
 
 **FIFO.** 1024 words of 16 bits, one word per bus read:
@@ -202,7 +272,7 @@ number of samples** and may start or end in the middle of an element.
 | SINGLE | (sample n, sample n + 1) | (max, min) |
 
 The low byte is the first item. `ready` rises when the FIFO holds min(`win_words`, 1000) words, and falls with every
-command. After `ready` the FIFO keeps filling, so any number of words can be read.
+command.
 
 **What the MCU can read after a grant:** `start`, `length`, `ref`, `triggered`.
 
@@ -217,14 +287,18 @@ Each one has a short name. The comparison runner prints these names. A differenc
 
 | Name | Today | This contract |
 |---|---|---|
-| `lossless` | 35 elements are dropped at each start and the end is seen 34 elements late | 3 dropped, the end is seen at once. Records can start earlier and hold more elements before the trigger; a record stopped or read live holds up to 34 newer elements; a record that was dropped just before its end now finishes |
-| `margin` | the trigger is armed with 32 + 8 elements above `pre` | `TRIG_LATENCY` above `pre` |
+| `lossless` | 35 elements are dropped at each start and the end is seen 34 elements late | elements are dropped only after a restart, the end is seen at once. Records can start earlier and hold more elements before the trigger; a record stopped or read live holds up to 34 newer elements; a record that was dropped just before its end now finishes |
+| `margin` | the trigger is armed with 16 + 8 elements above the `pre` row, and the MCU keeps these and the 7 of `post` free | `TRIG_LATENCY` above `pre`. The horizontal trigger position can go about 20 elements further left and 7 further right |
 | `exact_lengths` | `pre + 16`, `post + 7`; halved by the FPGA in SINGLE and PEAK | the rows are the lengths |
 | `one_layout` | the first element of a record is at position 0 | at `idx mod capacity`. The ring number can differ, too |
-| `info_ref` | `trig_elem`, `length`, `short`; a cut deep record is placed by its missing elements | `start`, `length`, `ref` |
+| `info_ref` | `trig_elem`, `length`, `short`; a cut deep record is placed by its missing elements | `start`, `length`, `ref`, `triggered`; the window is placed from the trigger |
 | `want_grant` | "nothing available" and a new try every 64 clocks | the request waits |
-| `next_kind` | a run-mode take inside a sequence gets the last finished ring | the ring that finishes next |
+| `next_kind` | a run-mode take inside a sequence gets the last finished ring at once, also if it was read before. A run-mode take outside a sequence waits for the next FINISH, also if an unread record is there | `fresh`: an unread record at once, else the next FINISH |
 | `next_in_hold` | the reader picks the kind when the command comes | the manager decides in every clock |
+| `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for that FINISH, up to one record time (plus the AUTO timeout) |
+| `segment_time` | the segment time belongs to a take | read at any time while held, by `sel` alone |
+| `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
+| `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
 | `short_full_window` | a full-ring SINGLE window has the full length; the trigger moves by one sample | one sample shorter, trigger fixed |
 
 ## 10. For the model
@@ -237,14 +311,30 @@ Each row must fail when its rule is switched off.
 | Rule | Row |
 |---|---|
 | record information | stop a deep record after its trigger: XY reads only written elements, and the host window keeps the trigger at the same index |
+| `triggered`, stop before the event | deep stop before the trigger: `triggered` = 0, and the window counts from the next position |
+| `triggered`, stop after the event | the event is one element ahead, the deep stop comes before that element: `triggered` = 0 |
+| event ahead | decimated DUAL and PEAK, `trig.idx` one ahead: trigger element and last element exact |
 | XY waiting in roll | no finished record, XY waits for NEWEST, switch to roll: at the next frame toggle XY asks again (LIVE) and gets a grant |
 | release at arm | the host owns a ring, arm: `want` falls, the ring is free, no further FIFO word |
-| NEXT against hold | NEXT waits, then the acquisition stops, or a SINGLE sweep ends: granted at once |
-| live check | `want` falls in CHOOSE or in APPLY and rises again one clock later with another kind: the new request gets no old answer |
+| release at run/hold | the same with a run/hold command |
+| release before the grant | the host waits, release: no grant comes at the next FINISH |
+| `fresh` | a FINISH while `want` is low: NEXT is granted at once, a second NEXT waits for the next FINISH |
+| `fresh` after an overwrite | the unread newest record is overwritten: NEXT waits, it does not get the older ring |
+| START clears `valid` | NEWEST during a record that overwrites the only finished ring waits for its FINISH |
+| NEXT against hold, stop request | NEXT waits, stop request drops the untriggered record: granted at once |
+| NEXT against hold, run 1 -> 0 | the same with run 1 -> 0 |
+| NEXT against hold, `want` while held | `want` rises while held, the newest record was read before: granted at once |
+| NEXT against hold, sequence | held sequence: ring `sel`; `sel >= count` waits until `sel` is changed |
+| live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
+| live check, APPLY | the same with `want` falling in the clock of APPLY |
+| stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |
 | odd zip | SINGLE, ratio 3 and 5, odd first sample |
-| lossless | the distance between two records is only DROP and the manager's clocks |
+| lossless | the distance between two records is only the manager's clocks |
+| drop after a restart | elements with the old settings during `SETTLE_CLOCKS`, at one element per clock and decimated: none is in the record |
 | margin | event with latency 0 and 4, one element per clock: at least `pre` elements before the trigger |
-| wrap | `idx` passes 2^17 inside a record; a record that starts at the last ring position |
+| small `post` | `post` = 0 with a late event: the record ends, the trigger position is exact |
+| wrap of `idx` | `idx` passes 2^17 inside a record |
+| wrap of the ring | a record that starts at the last ring position |
 | segment time | read at each `sel` while held, with no request ever made |
 | full SINGLE ring | `lane` 0 and 1 with `short_full_window` on: only record samples, one trigger index; off: the index moves by one |
 
@@ -263,7 +353,18 @@ Each row must fail when its rule is switched off.
 | `ready` | min(`win_len` + 1, 1000) outputs in both FIFOs | `hds307s/readout.py`, `thr` |
 
 To translate the bench settings: `pre_new = pre_old + 16`, `post_new = post_old + 7` (after the halving), `zip_m1 =
-max(zip - 1, 0)`. Then the trigger element and the last element of each complete record must be equal in both designs.
+max(zip - 1, 0)`, and `win_offset = (win_start - depth - 1) + distance`. `win_start - depth - 1` is the offset from the end
+of the record; `distance` leads from the trigger to that end (`post` in elements, new value):
+
+| Record | DUAL | SINGLE | PEAK |
+|---|---|---|---|
+| triggered | post + 2 | 2 * post + 2 | 2 * post + 3 |
+| not triggered, live | 1 | 0 | 1 |
+
+With the MCU's own trigger sample (`trig_sample` = position of the trigger in the nominal record) this is simply
+`win_offset = win_start - trig_sample`. In SINGLE a full-ring window ignores `lane` today: see `short_full_window`.
+
+Then the trigger element and the last element of each complete record must be equal in both designs.
 The first element may only be earlier in the model.
 
 ### 10.3 Existing stimuli
@@ -302,10 +403,9 @@ if the bench gave up. OPEN: `tb_recorder.v` also makes DONE_ELSE_FILLING takes o
 as the answer when none has finished. The contract has no such kind; list these rows under `want_grant`.
 
 ### 10.5 Open points
-- `DROP_ELEMS` = 3: count the elements in flight in the front end after a change of the settings.
+- `SETTLE_CLOCKS`: add up the registers of the front end before and after the low-pass; the front end exports the sum.
+- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: a check of `trig.idx` against the element stream at the front end's output.
 - `idx` rises by 1 at each element: no bench checks it yet at the front end's output.
-- NEXT while held and nothing has finished, but an AUTO or triggered record is still running under a stop request: the
-  text says wait for that FINISH. Today the reader gets the live record.
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.
