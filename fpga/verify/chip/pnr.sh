@@ -211,10 +211,11 @@ for S in $SEEDS; do
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run
   { grep -q '^BUS_IO PASS' $O/s7pnr_s$S.run && ! grep -q '^BUS_IO FAIL' $O/s7pnr_s$S.run; } || { echo "PNR FAILED (MCU bus pad paths: $R/bus_io.txt)"; rc=1; }
-  # BRAM REGMODE=OUTREG / OCE*MUX terms of the decode = the synth cells' parameters, per BRAM kind (eg4_bitgen.py drops an
-  # unknown PROPERTY silently; NI10-BRAMTERM, review 2026-12-21 D8); damage case: bram_term_check.py --selftest
-  BT=$(python3 fpga/verify/chip/bram_term_check.py $R 2>&1); echo "$BT" | tail -6
-  echo "$BT" | grep -q '^BRAM_TERM_CHECK PASS' || { echo "PNR FAILED (decoded BRAM REGMODE/OCE terms != synth cells: bram_term_check.py)"; rc=1; }
+  # every parameter of a block RAM / FIFO / multiplier / PLL / pad cell has its decoded term or sits on the listed
+  # no-bit table, and no unused block RAM / multiplier / pad input is tied to constant 0 (eg4_bitgen.py drops an
+  # unknown PROPERTY silently; NET-TERMS, review 2026-12-22 D5 + D6, F-OPEN1; damage cases: net_terms_check.py --selftest)
+  NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -6
+  echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
   # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing rules)
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }
   grep -E "^\[drc\] [A-Z]+ R(5c|7|9|11):" $R/drc.txt | cut -c1-200 | grep . && { echo "PNR FAILED (drc R5c/R7/R9/R11)"; rc=1; }
