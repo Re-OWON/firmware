@@ -132,7 +132,7 @@ def full_single_window(n, post, rules):
 
 
 class SlotPort:
-    """want / kind / sel from the reader, grant / info from the slot manager; all registers"""
+    """The take port (section 5) and seg_sel. `grant` is a level here: its first clock is `done`, `info` is `record`"""
 
     def __init__(self):
         self.want, self.kind, self.sel = False, NEXT, 0
@@ -588,7 +588,7 @@ class HostReader:
 
 
 class XyReader:
-    """XY's side of the slot port (section 5): one record per frame, read from its oldest element.
+    """XY's side of the take port (section 5): one record per frame, read from its oldest element.
     All XY rows (`xy_on`, `ch_enable`, `roll`) are copied at a frame toggle only (section 11)."""
 
     def __init__(self, rules, store, port):

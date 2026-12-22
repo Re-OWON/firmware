@@ -302,7 +302,7 @@ exception is `rd_extent`, a table read in the clock of its address; it feeds onl
 | Signal | Bits | Rule |
 |---|---|---|
 | `start` | 1 | one clock: begin a record. Only while `busy` = 0 |
-| `drop` | 1 | one clock, after a restart, or after run 1 -> 0 without a stop request: end the record in flight without a result, in any state, and load the settling time of DROP again. It also comes when no record is in flight |
+| `drop` | 1 | one clock, after a restart, or after run 1 -> 0 without a stop request: end the record in flight without a result, in any state, and load the settling time of DROP again. It runs from then on, also while the writer is idle. `drop` also comes when no record is in flight |
 | `finish` | 1 | one clock, only while `ended` = 1: the record is in the table, the writer goes idle |
 | `stop` | 1 | `stop_req`, delayed by the manager's register |
 | `ring`, `mode` | 4, 5 | of the record in flight. They change in the clock after `start` and stay until the clock after the next `start` |
@@ -449,7 +449,6 @@ A LIVE grant looks the same: `record` is loaded from `progress.extent` in clock 
     done (XY, host)  0        0        1        0        0
     record           -        -        valid    -        -
     valid, count     old      old      new      new      new
-    stopped          0        0        may rise          0
     start            0        0        0        1        0
     ring, mode       old      old      old      old      new
 
@@ -645,6 +644,10 @@ these.
 
 Nothing in this section is part of the contract. File names are relative to `fpga/`.
 
+**Names in the model.** `SlotPort` stands for the take port and for `seg_sel` (`sel`). It keeps `grant` as a level until
+`want` falls; its first clock is the clock of `done`, and `info` is `record`. `Recorder.record_no` only lets the model
+check that nobody writes into an owned ring.
+
 ### 10.1 Rows to have in the self-test
 Each row must fail when its rule is switched off. `selftest.py` has these rows (some of them as two) and does both runs.
 
@@ -672,6 +675,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
 | live check, APPLY | the same with `want` falling in the clock of APPLY |
 | stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |
+| `stopped` is final | a stop meets a sequence ring that has ended and waits for its FINISH: `stopped` rises with `count`, not before. A frozen roll record counts as stopped |
 | deep record nobody was given, request | deep, the host is busy at the FINISH: the next record waits, the request gets the finished one; roll and an arm end the waiting |
 | deep record nobody was given, stop | stop request, and run 1 -> 0, after a deep FINISH: the finished record stays |
 | stop in AUTO | stop request: a record without a trigger is dropped at once, a triggered one finishes within `post` elements |
@@ -770,17 +774,16 @@ as the answer when none has finished. The contract has no such kind; list these 
   [-TRIG_LATENCY, TRIG_AHEAD], equals `+1` if `k > LATENCY - 2`, else `-floor((LATENCY - 2 - k) / D)`, that `trig.idx` is the
   `idx` of the first element that holds the new value, and that each of -2, -1, 0 and +1 occurs; `-TRIG_LATENCY` itself is a
   bound with a margin of 2 and is not reached.
-- `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
-  depths the MCU uses.
-- Clock counts of the two-clock operations are a design choice, not a measurement.
-- **Register rows.** 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
+- Roll with `n` = 0 is not covered by the recorded benches: `tb_recorder.v` and `tb_readout.v` reach roll only with depths
+  that fit one of two rings. The contract and the model take `n` = 0 and 1.
+- **Register rows.** The widths are fixed (sections 3 and 7.3). 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
   `start`, `ref` and `triggered`, the `sequence` bit and the single FIFO row. Today's rows are 0x50 `win_start`, 0x51
   `zip`, 0x52 `win_len`, 0x5A `take_len`, 0x5C `take_short`, 0x5E and 0x5F (one FIFO row per channel).
 
 ## 11. XY reader
 
 XY draws one dot per element of a DUAL record into a picture of 200 x 200 screen pixels, the **plane**. It uses its own
-slot port (section 5) and its own store read port (section 2.1). It has no window rows and nothing in common with the
+take port (section 5) and its own store read port (section 2.1). It has no window rows and nothing in common with the
 host read-out. Core clock.
 
 **Settings**, copied together at a frame toggle in REST or WAIT:
@@ -854,10 +857,12 @@ rows again. A restart (section 4) changes only what the last column says.
 | `hold`, `unshown`, `fresh` of each reader | 0 | 0 |
 | "sequence running" | 0 | 0 |
 | record information, segment times | undefined; never shown while `valid` = 0 or `sel >= count` | unchanged |
-| `owned` of each reader, `grant` | 0 | unchanged (the host lowers `want` at an arm, section 7.1) |
-| `info` at the slot port | undefined; valid with `grant` only | unchanged |
+| `owned` of each reader | 0 | unchanged (the host lowers `want` at an arm, section 7.1) |
+| `done` at the take port, `start`, `drop`, `finish` | 0 | `drop` is 1 for one clock; a grant already in APPLY is still made |
+| `busy`, `live`, `ended` | 0 | 0 |
+| `record` at the take port, `extent` | undefined; valid as in sections 4.2 and 5 | unchanged |
 | `want` of each reader | 0 | host: 0 at an arm; XY: unchanged |
-| `kind`, `sel` at the slot port | undefined while `want` = 0; `sel` follows its row | unchanged |
+| `kind` at the take port | undefined while `want` = 0 | unchanged |
 | host state, `ready` | IDLE, 0 | at an arm IDLE, 0; else unchanged |
 | copied window rows | undefined until the first take | unchanged |
 | FIFO | empty | at an arm empty; else unchanged |
