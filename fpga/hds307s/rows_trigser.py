@@ -11,7 +11,7 @@ ROWS = [
         doc=("serial trigger (type 6) pattern: sample i of a frame of N lands at bit N - 1 - i (docs/33 §2.2)")),
     Row(0x41, "ser_pattern_1", "W", 16,
         sinks=(setting("trigger", "ser_pattern_1", pos=15),),
-        doc="serial trigger v2 pattern bits [31:16] / [47:32] / [63:48] (rows 0x41 / 0x42 / 0x43; row 0x40 = bits [15:0])"),
+        doc="serial trigger pattern bits [31:16] / [47:32] / [63:48] (rows 0x41 / 0x42 / 0x43; row 0x40 = bits [15:0])"),
     Row(0x42, "ser_pattern_2", "W", 16,
         sinks=(setting("trigger", "ser_pattern_2", pos=16),),
         doc=Follows(0x41)),
@@ -23,7 +23,7 @@ ROWS = [
         doc=("serial trigger compare mask: a frame hits iff (samples ^ ser_pattern) & ser_mask == 0")),
     Row(0x45, "ser_mask_1", "W", 16,
         sinks=(setting("trigger", "ser_mask_1", pos=18),),
-        doc="serial trigger v2 mask bits [31:16] / [47:32] / [63:48] (rows 0x45 / 0x46 / 0x47; row 0x44 = bits [15:0])"),
+        doc="serial trigger mask bits [31:16] / [47:32] / [63:48] (rows 0x45 / 0x46 / 0x47; row 0x44 = bits [15:0])"),
     Row(0x46, "ser_mask_2", "W", 16,
         sinks=(setting("trigger", "ser_mask_2", pos=19),),
         doc=Follows(0x45)),
@@ -40,6 +40,6 @@ ROWS = [
         doc=("serial trigger frame: [1:0] N - 1 bits [5:4] (N = 2 .. 64 with ser_cfg [3:0]), [3:2] framing (async only): "
              "0 plain, 1 CAN (stuff bits skipped, a stuff error drops the frame, every start edge restarts the bit grid, "
              "idle count K = 6 instead of the ser_cfg field), 2 UART byte pair (N = 2 F: waits for a start edge after each "
-             "byte of F bits, compares the latest two bytes at each byte end); CAN and UART: trig_time >= 16; a write drops "
-             "a running frame (docs/33 §2.2)")),
+             "byte of F bits, compares the latest two bytes at each byte end); trig_time >= 16 for CAN and UART, >= 4 for SPI; "
+             "a write drops a running frame (docs/33 §2.2)")),
 ]
