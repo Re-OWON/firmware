@@ -468,6 +468,22 @@ mod tests {
     const V3: &str = "1111 0 11000000 0 1 111 0 10000000 0 1 111";
     // Vector 4: 7N1 'z' = 0x7A, 7 bits LSB first 0101 111; then 7E1 is not mixed: 'K' = 0x4B, 1101 001.
     const V4: &str = "1111 0 0101111 1 11 0 1101001 1 1111";
+
+    /// UART-IDLE-LOW: an idle-low (RS-232 level) line carrying 55 A7 (8N1, every level swapped) read through CH Invert
+    /// On. fe.rs `Channel::invert` negates the ADC samples (every reader of the record sees the negated trace) and
+    /// the decoder holds no polarity of its own (a record of codes, 50 % threshold), so the negated codes decode as
+    /// the normal line and the un-negated record (Invert Off) does not give 55 A7.
+    #[test]
+    fn idle_low_line_decodes_with_the_negated_record_only() {
+        let normal = "1111 1111 0 10101010 1 0 11100101 1 1111 1111"; // 0x55 then 0xA7, LSB first
+        let swapped: String = normal.chars().map(|c| match c { '0' => '1', '1' => '0', c => c }).collect();
+        let raw = line(&swapped, RATE, BAUD);
+        let negated: Vec<u8> = raw.iter().map(|&c| (c as i8).wrapping_neg() as u8).collect();
+        let c = cfg(BAUD, Bits::Eight, Parity::None, RATE);
+        assert_eq!(summary(&decode(c, &negated)), vec![(0x55, Fault::None), (0xA7, Fault::None)], "Invert On");
+        let off = summary(&decode(c, &raw));
+        assert_ne!(off.iter().map(|e| e.0).collect::<Vec<_>>(), vec![0x55, 0xA7], "Invert Off: {off:?}");
+    }
     // Vector 5: 8N1 0x55 with the stop bit low (framing), line back high, then 0xA5 = LSB first 1010 0101 clean.
     const V5: &str = "1111 0 10101010 0 0 1111 0 10100101 1 1111";
 
