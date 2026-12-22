@@ -90,7 +90,7 @@ impl PeakTable {
     /// different ones differ except for a 2^-64 hash collision.
     pub fn key(&self) -> u64 {
         let mut h = 0x243F_6A88_85A3_08D3 ^ u64::from(self.n);
-        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32); // 64x32 multiply, the rotate is a register swap
         for i in 0..ROWS {
             mix(u64::from(self.col[i]) << 16 | u64::from(self.tenth_db[i] as u16));
         }

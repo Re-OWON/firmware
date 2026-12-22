@@ -408,7 +408,10 @@ fn fnv(h: u32, s: &str) -> u32 {
 /// included) give the same key, so the key is taken from here; a changed input rebuilds it. The inputs the label reads are
 /// packed once into plain words (`memo_inputs`, the peak table's included), compared and copied as one array (flash: no
 /// derived compare chains of the Option / enum inputs, V5511). No FFT config = no label = key None, nothing kept.
-pub struct FftMemo {
+pub struct FftMemo(Option<MemoState>);
+
+/// What `FftMemo` keeps once a label key was asked for (None until then: a `Sweep` starts with one tag store, not 80 zero bytes).
+struct MemoState {
     /// `memo_inputs` of the last built key; all zero = nothing built yet (a packing has `MEMO_VALID` set).
     inputs: [u32; MEMO_WORDS],
     key: Option<u64>,
@@ -466,7 +469,7 @@ fn memo_inputs(v: &Screen<'_>, cfg: &fpgamap::fft::Fft, probe: [u16; 2], out: &m
 impl FftMemo {
     /// Nothing valid yet: the first `key` builds the label (const: no runtime init code in the sweep).
     pub const fn new() -> Self {
-        FftMemo { inputs: [0; MEMO_WORDS], key: None }
+        FftMemo(None)
     }
 
     /// The FFT label's change key of this pass (None = no label; the whole label is built for it), from the memo when this pass's
@@ -476,11 +479,12 @@ impl FftMemo {
         let probe = probes(v.user);
         let mut inputs = [0; MEMO_WORDS];
         memo_inputs(v, v.fft_cfg.as_ref()?, probe, &mut inputs);
-        if inputs != self.inputs {
-            self.inputs = inputs;
-            self.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
+        let m = self.0.get_or_insert(MemoState { inputs: [0; MEMO_WORDS], key: None });
+        if inputs != m.inputs {
+            m.inputs = inputs;
+            m.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table).map(|l| l.key());
         }
-        self.key
+        m.key
     }
 }
 

@@ -236,12 +236,15 @@ impl FftLabel {
     /// A change key of everything the label shows (the screen's `Drawn` keeps this instead of the 112 B label): equal labels
     /// give equal keys, different ones differ except for a 2^-64 hash collision.
     pub fn key(&self) -> u64 {
+        // the table's key seeds the hash: a label with a table differs from one without (the table key is never 0 but for a collision)
         let mut h = self.table.map_or(0, |t| t.key());
-        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
-        let pk = |p: Option<(u64, i32)>| p.map_or(0, |(f, d)| (f << 1 | 1) ^ (d as u32 as u64) << 40);
+        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32); // 64x32 multiply, the rotate is a register swap
+        // None = 0; Some sets bit 63 (the mHz bin frequency stays below 2^40, the level's low 24 bits sit above it)
+        let pk = |p: Option<(u64, i32)>| p.map_or(0, |(f, d)| (f ^ u64::from(d as u32) << 40) | 1 << 63);
         // both channels' offsets: a CH1+CH2 view shows CH2's level (`peak2`) at `off[1]` next to CH1's at `off[0]`
-        let off = u64::from(self.dbv) << 6 | u64::from(self.off[0] as u16) << 8 | u64::from(self.off[1] as u16) << 24;
-        mix(u64::from(self.ch2) | u64::from(self.math) << 1 | u64::from(self.both) << 2 | u64::from(self.table.is_some()) << 5 | (self.window as u64) << 3 | off);
+        let off = u32::from(self.off[0] as u16) | u32::from(self.off[1] as u16) << 16;
+        let flags = u32::from(self.ch2) | u32::from(self.math) << 1 | u32::from(self.both) << 2 | (self.window as u32) << 3 | u32::from(self.dbv) << 6;
+        mix(u64::from(flags) << 32 | u64::from(off));
         mix(self.hz_per_div_milli);
         mix(self.start_milli);
         mix(self.stop_milli);
