@@ -42,17 +42,17 @@ pub struct ReadRow {
 /// FIFO row (kind Q): every read pops. Read only by `Bus::pop` and `Burst::read_while`:
 /// ```compile_fail
 /// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
-///     bus.read_row(regs::FIFO_A) // a FIFO pop is not a read row
+///     bus.read_row(regs::RECORD_FIFO) // a FIFO pop is not a read row
 /// }
 /// ```
 /// ```compile_fail
 /// fn peek<B: regs::Bus>(bus: &mut B) -> u16 {
-///     bus.read_raw(regs::FIFO_A) // nor a raw address
+///     bus.read_raw(regs::RECORD_FIFO) // nor a raw address
 /// }
 /// ```
 /// ```
 /// fn pop<B: regs::Bus>(bus: &mut B) -> u16 {
-///     bus.pop(regs::FIFO_A)
+///     bus.pop(regs::RECORD_FIFO)
 /// }
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -392,21 +392,18 @@ mod tests {
     #[test]
     fn kind_methods_bus_traffic() {
         let mut b = Log::default();
-        PRE_LEN.write(&mut b, 0x1234_5678u32);
         GEN_PHASE.write(&mut b, 0x0003_0002_0001u64);
         b.strobe(CMD_ARM);
         assert_eq!(b.read32(EVENTS_CH1), EVENTS_CH1.mask());
-        assert_eq!(b.pop(FIFO_A), 0xFFFF);
+        assert_eq!(b.pop(RECORD_FIFO), 0xFFFF);
         let want = [
-            ('w', addr::PRE_LEN_LO, 0x5678),
-            ('w', addr::PRE_LEN_HI, 0x1234),
             ('w', addr::GEN_PHASE_LO, 1),
             ('w', addr::GEN_PHASE_MID, 2),
             ('w', addr::GEN_PHASE_HI, 3),
             ('w', addr::CMD_ARM, 0),
             ('r', addr::EVENTS_LO_CH1, 0xFFFF),
             ('r', addr::EVENTS_HI_CH1, 0xFFFF),
-            ('r', addr::FIFO_A, 0xFFFF),
+            ('r', addr::RECORD_FIFO, 0xFFFF),
         ];
         assert_eq!(b.0, want);
     }
@@ -427,7 +424,6 @@ mod tests {
         ];
         assert_eq!(b.0, want);
         assert_eq!(SEG_TIME.rows(), [addr::SEG_TIME_LO, addr::SEG_TIME_MID, addr::SEG_TIME_HI]);
-        assert_eq!(FIFO, [FIFO_A, FIFO_B]);
         assert_eq!(OFFSET_CH, [OFFSET_CH1, OFFSET_CH2]);
         assert_eq!(TRIG_MEAN_CH, [TRIG_MEAN_CH1, TRIG_MEAN_CH2]);
         assert_eq!(EVENTS_CH, [EVENTS_CH1, EVENTS_CH2]);
