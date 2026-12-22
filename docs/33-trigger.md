@@ -16,7 +16,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 |---|---|---|---|
 | source | W = {0x32[3:0], 0x31[15:0]}: the firmware writes W[16:14] = source 0 = CH1, 1 = CH2 -> W14 = CH2 = group b (DUAL lane 1, 0x4C), else CH1 = group a (lane 0, 0x4B); W15/W16 never written (HYPOTHESIS: ignored) | 0x31/0x32 | stock firmware |
 | levels | source CH1: hi 0x33, lo 0x34; source CH2: hi 0x35, lo 0x36 (stock firmware level table; the ../docs/14 'W14 -> 0x33' row is not a firmware state); 8-bit signed (0x400 acts as 0x00) | 0x33-0x36 | stock firmware |
-| relative | 0x2F[1:0] == 1: threshold = (level + running mean of the group) mod 256 | 0x2F | RTL-IF |
+| relative | 0x2F[1:0] == 1: threshold = level + running mean of the group, saturated to -128..127 (the stock design wraps at 8 bits) | 0x2F | RTL-IF |
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo, else held; rising event = state 0 -> 1, falling (W[0] = 1) = 1 -> 0 | 0x31 bit 0 | stock simulation |
 | SINGLE | two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | (0x14 bit 1) | OWN |
 | settle | 0xAE[0] = 1: edges do not count; 0x7F[0] = 1: no auto ticks (HYPOTHESIS which is which) | 0x7F, 0xAE | RTL-IF |
@@ -33,13 +33,31 @@ The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A +
 (docs/34).
 
 ## 2. New inside
-Pipeline on the raw stream (`LATENCY` = 4 clocks raw beat -> `event`): (1) source select of the two slot samples + the
-group's thresholds, (2) compares `>= hi` / `> lo`, (3) hysteresis state over slot 0 then slot 1 (DUAL: slot 1 = slot 0),
-edge in polarity + settle, (4) `event` = armed and not yet fired and (edge or force). One event per `arm` rise; `idx` =
-raw `idx` of the crossing beat (the element whose beats include the crossing), `forced` = tick / 0x30.
-The hysteresis state runs always (also while not armed), so the first event after arm needs a real crossing.
-Settings: all immediate (the trigger group boundary "while not armed, and at arm rise" holds because the firmware
-writes them before arm). 0x2D is the recorder's stop request (`stop_req`, docs/34).
+Pipeline on the raw stream, one register between the stages (`LATENCY` = 6 clocks raw beat -> `event`):
+1. samples: the two samples of the source channel (DUAL: the same one twice);
+2. zones: each sample against the thresholds;
+3. qualifier: the state after each sample and the event of the selected type (§2.1);
+4. wait: one clock for the serial engine (§2.2);
+5. merge: qualifier or serial engine;
+6. event: armed, not yet fired and holdoff over, or a forced event.
+
+One event per `arm` rise; `idx` = raw `idx` of the event's beat, carried through the stages, so `LATENCY` does not move the
+trigger point; `forced` = tick / 0x30. The hysteresis state runs always (also while not armed), so the first event after arm
+needs a real crossing.
+
+**Restart rule:** a write to a trigger row restarts the qualifier. All settings of the write act from the same beat, the one
+that enters 2 clocks after the write (`SETTLE`), whether armed or not. A pulse, slope, runt or idle stay that started before
+that beat is not timed, and a running serial frame is dropped; one that starts at that beat or later counts. This holds
+also when the write repeats the old value. The hysteresis state and the window state run on, so an edge (type 0) or a window
+event is never lost. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of the new
+value; the channel enable row (0x40) and the commands do not restart. The holdoff time and the sweep mode are no part of the
+qualifier: they act within 3 clocks of their write.
+
+**Timeout consumed:** a fired timeout ends its idle stay one clock after the event's decision (a register). The up to 4 later
+beats that are already on the way are removed with it. If a next idle stay is due within these 4 beats it is lost too. That
+needs a time of 0 or 1 clocks; from 2 clocks on (the shortest time the firmware writes, 16 ns) nothing is lost.
+
+0x2D is the recorder's stop request (`stop_req`, docs/34).
 
 ### 2.1 Types and holdoff (S4-4)
 Zones: per sample high = at hi, low = not above lo (hi wins when lo >= hi), mid = between. For a rising slope "active" =
@@ -70,7 +88,7 @@ Thresholds: types 0, 1, 2 keep the edge hysteresis (rising: hi = level, lo = lev
 level; the firmware's `TRIG_HYST`), so widths are taken at hi (rising) and at lo (falling), 12 codes apart: a slow edge makes
 a pulse measure longer or shorter by its crossing time of 12 codes. Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
-`band_codes`). Relative levels (mean + level) saturate to -128..127 for types 1-5; type 0 wraps at 8 bits as the stock does.
+`band_codes`). Relative levels (mean + level) saturate to -128..127 for every type.
 Timer: ONE 33-bit down-counter on the 125 MHz raw clock, so the resolution is 8 ns at every timebase, also in SINGLE
 (two samples per clock; a start and an end inside one clock = elapsed 0). SINGLE widths are therefore +-1 clock: the
 time is counted in clocks from the clock of the start sample to the clock of the end sample, whichever slot (4 ns
@@ -89,7 +107,7 @@ Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A 
 (firmware). Write order: time and holdoff first, type last. The menu is design.md 3.20.
 
 ### 2.2 Serial pattern trigger (type 6, S4-8)
-`fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` is one OR term into `edge`). Type 6 = 0x3F [2:0] = 6 (7 stays edge).
+`fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = 0x3F [2:0] = 6 (7 stays edge).
 One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N <= 16
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit
@@ -108,9 +126,11 @@ change (data in modes 0 / 1, clock in mode 2) and saturates at 15; a start needs
 more than (T >> 1) + (K - 1) T clocks = K bit cells seen at their centres = >= K - 0.5 bit periods (not K: UART with K = 1
 and back-to-back bytes has its next start bit edge exactly one bit after the last stop-bit change at +-2 % baud error).
 Power-up counts as idle since ever.
-Timing: the hit is a register; `trig.idx` = the raw `idx` of the beat of the last sample + 2 (c = 2), lane 0, the event is
-the normal `edge` path (arm, holdoff, auto). A changed pattern / mask / cfg / time / type drops the running frame in the
-first clock that uses the new value, a last sample in that clock included, so a frame started before a write never fires.
+Timing: the hit is a register, valid one clock after pipeline stage 3; the trigger's stage 4 waits for it, so `trig.idx` =
+the raw `idx` of the beat of the last sample, lane 0 (no correction by the MCU). From there the event takes the same path
+as every other type (arm, holdoff, auto). A write to any trigger row stops the engine until the first beat of the new
+settings (§2), a last sample in that time included, so a frame started before a write never fires. The time row has 32
+bits, the engine 20: a longer time counts as 2^20 - 1.
 Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The engine's `single`
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
 is harmless while `single` is static for a timebase (it only changes with the timebase, which restarts the acquisition).
@@ -135,7 +155,7 @@ compare over async / I2C / SPI with destuff and seg, `work/trigser_eq2/run.sh`).
 ni11 (review 2026-12-21-ni11-serial D4-D7, map_rev 12, no caps bit): [9] resync (mode 0): while a frame runs and is not
 paused, each data edge in the trig_slope direction restarts the bit grid only: next sample (T >> 1) clocks after the edge
 clock, then every T; a sample due in the edge's clock is taken first; no sample added or dropped, destuff run and idle
-count untouched, hit at the last sample + 2 clocks. Needs T >= 4 (two samples >= 2 clocks apart; the MCU never writes
+count untouched, hit at the last sample. Needs T >= 4 (two samples >= 2 clocks apart; the MCU never writes
 resync with T < 4, CAN T >= 125). Tolerance with resync: about 5 % of bit rate ideal (half a bit over the <= 10 bits
 between resync edges, CAN stuffing); +-3 % is what the vectors and the unit check. [10] slide (mode 0, seg != 0,
 destuff 0; else ignored): the frame does not end at a compare; it pauses at each seg end as with seg, and after the
@@ -198,13 +218,14 @@ The model is independent of the RTL structure (elapsed times as beat differences
 not RTL = intent; the intent is pinned only by the directed vectors with literal expectations and their damages
 (item-4 review F3). `mcu/fpga-model/src/trigger.rs` is a register-for-register port of the RTL (MCU-side model), no
 independent evidence; testbench
-phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. S4-4 runt-neg D2 (V2690): 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4 plus a depth-removed damage (sim 947 / 0, damage 10 / 10; LATENCY stays 4). REVIEW-TARGETS item 4 D3 / D4 (boundary vectors, expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions and "<" T = 65536 with elapsed 0 (7 `bnd_long_*` vectors of ~200k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468, V2664).
+phase F holds the holdoff at 0, 1, 2 and 2^20 clocks; one damage per type and one for the holdoff must FAIL. Damage: low compare made inclusive -> must FAIL. S4-4 runt-neg D2 (V2690): 19 directed dither / peak / narrow / saturation vectors for `RUNT_DEPTH` = 4 plus a depth-removed damage (sim 947 / 0, damage 10 / 10). REVIEW-TARGETS item 4 D3 / D4 (boundary vectors, expected clocks hand-derived from this document alone, `bnd_*` in `ref_model.py`): pulse and slope x ">" / "<" x DUAL / SINGLE x T 0..3 (falling for T = 1) with elapsed T-1, T, T+1 and 0 (SINGLE: same clock, slot 1 -> slot 0 of the next clock = elapsed 1, all four start / end slot phases; slope jumps), timeout T 0..2 (48 vectors); pulse T = 65535 / 65536 / 65537 with elapsed T-1, T, T+1 in both conditions and "<" T = 65536 with elapsed 0 (7 `bnd_long_*` vectors of ~200k clocks, last in the file; `tb_trigger_ref.v` parameter LONG = 0 skips them). Quick synthesis (s7_trigger_s44d): LUT 365, FF 479, 0 MULT18, 0 BRAM (+41 LUT / +11 FF vs s7_trigger_s44b: LUT 324, FF 468, V2664).
 Item-4 D1 / D2 (window inside state): 8 directed window vectors, minimum firmware band (hi 6, lo -6), +-1-code dither at
 hi and at lo, rising (leave) and falling (enter), DUAL and SINGLE, three slow crossings each way per vector: the real
 event clocks equal a literal list from the construction (first sample at / past the threshold after the inner band, or
 first inner sample after the outside; re-armed every second clock so no qualified beat hides), and the rule without
 hysteresis gives more events; refdmg 'window hysteresis removed' must FAIL. D6: `sat()` asserts a signed(9) sum,
 `RUNT_DEPTH` asserts 0 < d < 128; tb phase E checks relative sums 127 / 128 / -128 / -129 and one threshold saturated
-with the other not on pulse width / slope, with the inner thresholds `thr_in_hi` / `thr_in_lo`. LATENCY stays 4;
-expected cost ~+16 LUT / +11 FF (two 8-bit inner threshold registers replace the runt one, two inner compares, the
-state bit), 0 BRAM / 0 MULT18.
+with the other not on pulse width / slope, with the inner thresholds `thr_in_hi` / `thr_in_lo`. 
+Restart vectors (`restart_rows` in `ref_model.py`): a write next to an edge, the edge at clocks 0 .. 3 after it = two and
+one beats before the first beat of the new settings, at that beat and one after it: pulse width, timeout and serial with
+the same values written again, and one vector each for slope, level and source; a serial bit time of 2^20.

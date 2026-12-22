@@ -46,6 +46,9 @@ class Trigger(wiring.Component):
         assert tick_bits <= mean_bits and self.LATENCY <= TRIG_LATENCY_MAX
         # an element leaves the front end REC_D + 1 clocks after its last raw beat; the event must not come before it
         assert self.LATENCY >= REC_D + 1
+        # the recorder arms with ARM_MARGIN elements more than the pre-trigger needs: an event right after the arm may
+        # name a beat that is LATENCY clocks old
+        assert self.LATENCY <= ARM_MARGIN
         assert 0 < self.RUNT_DEPTH < 128    # threshold +- RUNT_DEPTH fits the 9 bits of sat()
         self.tick_bits, self.timeout_bits, self.mean_bits = tick_bits, timeout_bits, mean_bits
         super().__init__({

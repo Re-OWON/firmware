@@ -38,8 +38,8 @@ valid `rec` element, wraps mod 2^17. One element = what the recorder stores per 
 
 ## 2. Trigger (mechanism A) - trigger <-> recorder (`core`)
 - recorder -> trigger: `arm` (level). The recorder raises it only when the ring holds >= `pre` + `ARM_MARGIN` (8)
-  elements of the current record, so any reported `idx` has `pre` elements before it despite raw/rec pipeline skew
-  (skew < `ARM_MARGIN`, elaboration assert in the top).
+  elements of the current record, so any reported `idx` has `pre` elements before it: an event right after the arm names
+  a beat at most `LATENCY` clocks old (assert `LATENCY <= ARM_MARGIN` in `Trigger.__init__`).
 - trigger -> recorder: `event` (1-clock pulse), `idx` (17), `lane` (1: which SINGLE sample crossed), `forced` (1: auto
   timeout, no edge). At most one event per `arm` rise.
 - Latency: the trigger declares `LATENCY` (clocks from the raw beat to `event`); the recorder delays its store write
@@ -100,7 +100,7 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
   | Group | Boundary |
   |---|---|
   | acquisition (0x12-0x1A, 0x26, 0x2B, 0x27) | record start (the APPLY rows of docs/46 §0) |
-  | trigger (0x2F-0x36) | while not armed, and at `arm` rise; a level/hold change is re-read at every arm |
+  | trigger (every settings row of the trigger, docs/46) | the write itself: it restarts the qualifier, and all its settings act from one beat on, armed or not (docs/33 §2) |
   | read-out window (0x1C-0x25) | at the take command (0x3A) |
   | display (0x60-0x76, 0x2C, 0x37/0x38) | frame start (lcd) / render start (core) |
   | front end, board, generator levels | immediate in the facade, hand-over to the domain (slow controls) |

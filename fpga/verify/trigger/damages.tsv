@@ -10,7 +10,7 @@ trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	block_short	model
 # relative thresholds wrap instead of saturating
 trigger.py	sum_hi.eq(sat(level_hi + offset))	sum_hi.eq((level_hi + offset)[:8])	block_short	D4 thresholds k 0
 # pulse width: 'shorter than' includes the limit
-trigger.py	less.eq(1 + shorter)	less.eq(1 + (kind.cond & (kind.type == 4)))	ref	ref type 1
+trigger.py	less.eq(1 + shorter)	less.eq(1 + (shorter & (self.settings.trig_type[:3] == 4)))	ref	ref type 1
 # timeout: fires again in the same idle stay
 trigger.py	idle_stay & ~restart & ~(consumed & due)	idle_stay & ~restart	ref	ref type 2
 # timeout: an expiry while unarmed or in holdoff is lost
