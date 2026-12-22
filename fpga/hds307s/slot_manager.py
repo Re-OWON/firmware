@@ -1,0 +1,175 @@
+# Slot manager: decides which ring of the sample store is written next and which ring a reader gets (contract: docs/47
+# section 4, ports 4.2, take port 5). Clock domain: core.
+#
+# One operation at a time, two clocks each. CHOOSE picks the first possible one of FINISH, GRANT to XY, GRANT to the host
+# and START and registers its operands; APPLY writes the result. Every clock that is not an APPLY is a CHOOSE.
+# Commands reach the state one clock later, through `drop` and `stop`. Only the strobes `start` and `finish` look at the
+# inputs themselves, so that neither meets `drop`:
+#
+#   chosen    its strobe is not set, if in this clock          then
+#   FINISH    restart, or run falls without a stop request     drop in the next clock, no record
+#   GRANT     (never)                                          the reader keeps its ring over every command
+#   START     restart, or run = 0, or a stop request           the next clock is a CHOOSE again
+#
+# Verification: fpga/verify/slot_manager/.
+from amaranth.hdl import *
+from amaranth.lib import wiring
+
+from .iface import READERS, RING_BITS, RecordMode, SlotManagerPorts, TakeKind
+
+
+class SlotManager(wiring.Component):
+    def __init__(self):
+        super().__init__(SlotManagerPorts)
+
+    def elaborate(self, platform):
+        m = Module()
+        writer, progress = self.writer, self.progress
+        takes = [getattr(self, f"take_{name}") for name in READERS]     # in the order of their priority
+        want = Cat(take.want for take in takes)
+        done = Cat(take.done for take in takes)
+
+        # state (docs/47 section 4). The layout is `writer.mode`, the mode of the last START; before the first one no
+        # ring is valid or owned, so its power-up value does not matter
+        valid = Signal(2)                   # ring 0, 1 holds a finished record. In a sequence ring k is finished if
+                                            # k < seg_count, and the two bits together only say that there is one
+        newest = Signal(RING_BITS, init=1)  # the ring that finished last; no valid ring: the one that is not written
+        hold = Signal()                     # no START until the next restart
+        sequence_running = Signal()         # the next START takes the next ring of the sequence
+        unshown = Signal()                  # the finished deep record has been given to no reader
+        fresh = Signal(len(takes))          # per reader: a record has finished that it has not been given
+        owned = Signal(len(takes))          # per reader: it owns a ring
+        owned_slot = Signal(len(takes))     # per reader: ring number bit 0; a START asks for it with two rings only
+
+        # ---- CHOOSE: the operation ----------------------------------------------------------------------------------
+        will_finish = progress.busy & ~writer.mode.roll
+        run_q = Signal()
+        held = Signal()                     # no FINISH can come
+        m.d.comb += held.eq((hold | ~run_q | writer.stop) & ~will_finish)
+
+        # FINISH: the record has ended. In the clock of `drop`, `ended` and `busy` belong to the dropped record
+        can_finish = progress.ended & ~writer.drop
+
+        # GRANT: a new request that can be answered now
+        asks = Signal(len(takes))
+        m.d.comb += asks.eq(want & ~owned)
+        by_number = held & writer.mode.sequence     # a held sequence answers NEXT with the ring that the MCU selects
+        answers, waits, picks_number, is_live = [], [], [], []
+        for take, reader_fresh in zip(takes, fresh):
+            next_ok = Mux(by_number, self.seg_sel < self.seg_count, valid.any() & (held | reader_fresh))
+            is_live.append(take.kind == TakeKind.LIVE)
+            picks_number.append((take.kind == TakeKind.NEXT) & by_number)
+            waits.append(take.kind != TakeKind.LIVE)
+            answers.append(Mux(take.kind == TakeKind.LIVE, progress.live,
+                               Mux(take.kind == TakeKind.NEWEST, valid.any(), next_ok)))
+        can_grant = Signal(len(takes))
+        m.d.comb += can_grant.eq(asks & Cat(answers))
+        reader = Signal(range(len(takes)))          # the first one that can be answered
+        m.d.comb += reader.eq(~can_grant[0])
+
+        # START: the ring, and whether it is free. A new layout or sequence and the deep ring need the whole store
+        new_layout = Signal()
+        m.d.comb += new_layout.eq(self.mode.sequence | writer.mode.sequence | (self.mode.n != writer.mode.n))
+        slot_owned = Array([(owned & ~owned_slot).any(), (owned & owned_slot).any()])
+        next_ring = Signal(RING_BITS)
+        ring_free = Signal()
+        with m.If(sequence_running):
+            m.d.comb += [next_ring.eq(self.seg_count), ring_free.eq(1)]
+        with m.Elif(new_layout | (self.mode.n == 0)):
+            deep_waits = (self.mode.n == 0) & ~self.mode.roll & unshown
+            m.d.comb += [next_ring.eq(0), ring_free.eq(~owned.any() & ~deep_waits)]
+        with m.Else():                              # two rings: the older one, or the newest while a reader has the older
+            older_owned = slot_owned[~newest[0]]
+            m.d.comb += [next_ring.eq(newest[0] ^ ~older_owned), ring_free.eq(~(older_owned & slot_owned[newest[0]]))]
+        can_start = ~hold & ~progress.busy & ~writer.drop & ring_free
+
+        # ---- CHOOSE -> APPLY: strobes and operands ------------------------------------------------------------------
+        run_ends = run_q & ~self.run & ~self.stop_req
+        grant = Signal()                            # APPLY of a GRANT, as writer.finish and writer.start for the others
+        apply = writer.finish | grant | writer.start
+        m.d.sync += [writer.finish.eq(0), grant.eq(0), writer.start.eq(0)]
+        with m.If(~apply):
+            with m.If(can_finish):
+                m.d.sync += writer.finish.eq(~(self.restart | run_ends))
+            with m.Elif(can_grant.any()):
+                m.d.sync += grant.eq(1)
+            with m.Elif(can_start):
+                m.d.sync += writer.start.eq(~(self.restart | ~self.run | self.stop_req))
+
+        # the operands count only in the clock of their strobe, so they need no enable
+        op_readers = Signal(len(takes))             # FINISH: all readers that wait for a record; GRANT: the one
+        op_live = Signal()                          # GRANT of the record in flight
+        op_ring = Signal(RING_BITS)                 # GRANT of a finished ring; START
+        op_mode = Signal(RecordMode)                # START, with the three below
+        op_single = Signal()
+        op_new_layout = Signal()
+        m.d.sync += [
+            op_readers.eq(Mux(can_finish, asks & Cat(waits), Cat(reader == 0, reader == 1))),
+            op_live.eq(~can_finish & Array(is_live)[reader]),
+            op_ring.eq(Mux(can_grant.any(), Mux(Array(picks_number)[reader], self.seg_sel, newest), next_ring)),
+            op_mode.eq(self.mode), op_single.eq(self.single_sweep), op_new_layout.eq(new_layout),
+        ]
+
+        # ---- APPLY --------------------------------------------------------------------------------------------------
+        # take port: a reader that has lowered `want` meanwhile gets nothing. `want` down is the release
+        given = Signal(len(takes))
+        m.d.comb += given.eq(op_readers & want & (writer.finish | (grant & (~op_live | progress.live))).replicate(len(takes)))
+        m.d.sync += [done.eq(given), owned.eq(want & (owned | given))]
+        in_flight = writer.finish | op_live         # the record comes from the writer, not from the table
+        record = Signal.like(takes[0].record)       # one register for all readers
+        m.d.sync += [
+            record.extent.eq(Mux(in_flight, progress.extent, self.table.rd_extent)),
+            record.ring.eq(Mux(in_flight, writer.ring, op_ring)),
+            record.n.eq(writer.mode.n),             # all rings have the layout of the last START
+        ]
+        m.d.comb += [take.record.eq(record) for take in takes]
+        for r in range(len(takes)):
+            with m.If(given[r]):
+                m.d.sync += owned_slot[r].eq(Mux(in_flight, writer.ring[0], op_ring[0]))
+
+        single_sweep = Signal()                     # of the record in flight
+        m.d.sync += self.record_done.eq(writer.finish)
+        with m.If(writer.finish):
+            m.d.sync += [
+                valid.bit_select(writer.ring[0], 1).eq(1), newest.eq(writer.ring),
+                fresh.eq(~given), unshown.eq((writer.mode.n == 0) & ~given.any()),
+            ]
+            with m.If(writer.mode.sequence):
+                rings_done = self.seg_count + 1
+                m.d.sync += self.seg_count.eq(rings_done)
+                with m.If(rings_done == (1 << writer.mode.n)):
+                    m.d.sync += [sequence_running.eq(0), hold.eq(1)]
+            with m.Elif(single_sweep):
+                m.d.sync += hold.eq(1)
+
+        with m.If(grant & ~op_live & given.any()):  # in a held sequence it may be an older ring: `fresh` is not looked at
+            m.d.sync += [fresh.eq(fresh & ~given), unshown.eq(0)]      # there before a restart clears it
+
+        with m.If(writer.start):
+            m.d.sync += [writer.ring.eq(op_ring), unshown.eq(0)]
+            with m.If(~sequence_running):
+                m.d.sync += [
+                    writer.mode.eq(op_mode), single_sweep.eq(op_single), sequence_running.eq(op_mode.sequence),
+                    self.seg_count.eq(0), valid.bit_select(op_ring[0], 1).eq(0), newest.eq(~op_ring[0]),
+                ]
+                with m.If(op_new_layout):
+                    m.d.sync += valid.eq(0)
+                with m.If(op_new_layout | (op_ring[0] == newest[0])):
+                    m.d.sync += fresh.eq(0)         # the record that was not read yet is gone
+
+        # ---- commands: one clock later at the state, and stronger than an operation in the same clock ---------------
+        m.d.sync += [run_q.eq(self.run), writer.stop.eq(self.stop_req), writer.drop.eq(self.restart | run_ends)]
+        with m.If(self.restart):
+            m.d.sync += [hold.eq(0), unshown.eq(0), fresh.eq(0)]
+        with m.If(self.restart | run_ends):
+            m.d.sync += sequence_running.eq(0)
+        with m.Elif(self.stop_req & (sequence_running | (writer.start & op_mode.sequence))):
+            m.d.sync += [sequence_running.eq(0), hold.eq(1)]
+
+        # ---- status and table ---------------------------------------------------------------------------------------
+        # `stopped` follows progress.busy in the same clock: only the writer knows whether a stop drops its record
+        m.d.comb += [
+            self.table.we.eq(writer.finish), self.table.rd_ring.eq(op_ring),
+            self.stopped.eq((hold | writer.stop) & ~will_finish), self.done_any.eq(valid.any()),
+        ]
+        return m

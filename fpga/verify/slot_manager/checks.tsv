@@ -1,0 +1,3 @@
+# number of checks a full undamaged run makes (variant TAB number)
+# 154610 clocks of the vectors x 18 outputs + 324 orders of take, finish and restart x 4 + 4 of the overwritten newest
+main	2784280
