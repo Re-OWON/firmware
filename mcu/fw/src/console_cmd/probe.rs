@@ -78,12 +78,12 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             hw.fpga.write_raw(reg, value);
             reply::reg(reg, value)
         }
-        // Row dset: the write data setup now (0 = stock, the boot init value), read back
+        // Row dset: the write data setup now (0 = the boot init value), read back
         #[cfg(feature = "debug-deep")]
         ProbeCmd::WriteDset(d) => {
             // the timing stays in force after the reply (console measurement): no guard here, the next DSET 0 / flash restores
             let (ctl, wt) = if d == 0 {
-                dset::restore_stock(&mut hw.fpga, &mut hw.dma);
+                dset::restore_normal(&mut hw.fpga, &mut hw.dma);
                 hw.fpga.write_timing()
             } else {
                 dset::hold(&mut hw.fpga, &mut hw.dma, d)

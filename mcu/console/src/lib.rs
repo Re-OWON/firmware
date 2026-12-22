@@ -202,8 +202,8 @@ pub enum ProbeCmd {
     FpgaRead,
     /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> caps <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
     DmaRead,
-    /// `DSET <0|6..10>`: EXMC write data setup now (row `dset`, b7_mcu): 6..10 = that setting (10 = stock
-    /// mode 1), 0 = stock again (the boot init value 00001091/0fffffff); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
+    /// `DSET <0|6..10>`: EXMC write data setup now (row `dset`, b7_mcu): 6..10 = that setting, 0 = the
+    /// boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
     ///
     /// `DSET <0|6..10>` -> `DSET <d> bus <SNCTL0>/<SNWTCFG0>`
     WriteDset(u8),

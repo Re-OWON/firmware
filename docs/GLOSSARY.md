@@ -94,7 +94,7 @@ are element indices, not clock cycles (docs/31 §1).
 docs/41).
 
 **EXMC mode A** - the GD32 EXMC access mode of our firmware for the FPGA bus: the address leads NOE, NOE is high between two
-reads; the stock firmware uses mode 1, where NOE falls with the address (docs/41 §2)
+reads; the stock firmware uses mode 1, where NOE falls with the address (docs/41 §2).
 
 **facade** - the FPGA block that decodes the register bus into block settings, commands and write streams and serves
 register reads (docs/41, `fpga/hds307s/facade.py`).

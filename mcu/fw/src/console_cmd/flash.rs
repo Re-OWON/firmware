@@ -82,7 +82,7 @@ pub(super) fn console_flash(
             // the last measure results and a running autoset go with the image (image_loaded_start below)
             // BUNDLE one reload through the loaded image's own trigger (the bundle image reloads
             // offset 0; RELOAD B = the slot B key), bounded by RETURN_MS (fpgamap::image::reload).
-            dset::restore_stock(&mut hw.fpga, &mut hw.dma); // the loaded image is unknown
+            dset::restore_normal(&mut hw.fpga, &mut hw.dma); // the loaded image is unknown
             let reloaded = fpga_reload::reload(&mut hw.fpga, &hw.gpiob, target, &mut kick);
             let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
             if fresh {
