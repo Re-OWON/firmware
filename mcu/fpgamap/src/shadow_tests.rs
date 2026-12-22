@@ -1468,7 +1468,53 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
     (dropped, uploaded)
 }
 
-/// With caps span3 a Math run (owner of span lane 2) drops no more of the finished frames than the same
+/// A swap that never clears (STATUS [6] stuck at 1): the Math run that waits for the owed frame ends with a failure at
+/// the READY deadline counted from its READY, and releases its record; once the swap clears the next run draws again.
+#[test]
+fn math_run_ends_when_the_swap_never_clears() {
+    let s = (0..crate::acq::ROLL_FROM_TB)
+        .map(|tb| Setup { tb, ..setup() })
+        .find(|s| !s.acq().roll(s.sweep, s.xy) && crate::start::display_window(s, &REC).mode == crate::window::Mode::Pass)
+        .expect("a PASS timebase");
+    let held = || fpga_model::RegFile::with(fpga_model::Take::held([record(0), record(1)], regs::status::DONE_ANY));
+    let mut sh = Shadow::new(arena(), bufs(), crate::readout::leaked(), no_cycles);
+    sh.set_math(1, [1, 1], false);
+    let mut port = crate::span_port::SpanPort::bus();
+    // one run in passes of 1 ms from `t0`: up to 8 plan steps, then the span upload; returns (last ms, record releases)
+    let one_run = |sh: &mut Shadow<'static>, port: &mut fpga_model::RegFile<crate::span_port::SpanPort>, t0: u32| {
+        let mut m = held();
+        sh.start(&mut m, Some(&s), true, t0, None, false, false, REC, crate::readout::Holder::Shadow, None).unwrap();
+        let mut ms = t0;
+        while sh.active() {
+            for _ in 0..8 {
+                if !sh.poll(&mut m, Some(&s), ms, REC, &mut ()) {
+                    break;
+                }
+            }
+            sh.upload_spans(&mut *port, true);
+            ms += 1;
+            assert!(ms - t0 < 100_000, "the run does not end");
+        }
+        (ms - 1, m.log().iter().filter(|a| a.0 == 'w' && a.1 == regs::addr::CMD_RELEASE).count())
+    };
+    // no LCD frame start: run 1 is uploaded, its swap stays pending; run 2 stays owed
+    for _ in 0..2 {
+        one_run(&mut sh, &mut port, 0);
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+    }
+    let deadline = s.acq().ready_deadline_ms();
+    let (end, releases) = one_run(&mut sh, &mut port, 1000);
+    assert_eq!(sh.outcome, Outcome::Failed("span swap timeout"));
+    assert!((deadline..deadline + 5).contains(&(end - 1000)), "ended after {} ms, deadline {deadline} ms", end - 1000);
+    assert!(releases >= 1, "the record is released");
+    assert_eq!(port.pending_writes, 0);
+    port.frame();
+    sh.upload_spans(&mut port, true); // the owed frame of run 2
+    one_run(&mut sh, &mut port, 9000);
+    assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+}
+
+/// A Math run (owner of span lane 2) drops no more of the finished frames than the same
 /// runs with Math off: its lane-2 read waits until the owed frame is uploaded (`FrameUpload::cur_with_lane2` None)
 /// instead of dropping it. Over several pass / LCD-frame ratios.
 #[test]

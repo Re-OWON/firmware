@@ -328,6 +328,7 @@ impl<'a> Shadow<'a> {
                     return false;
                 }
                 self.res.ready.seen(cycles());
+                self.since_ms = ms; // the wait for the owed frame below has the whole deadline from here
                 // A roll record is valid only up to TAKE_LEN (valid from take ready); a non-roll
                 // deep record cut by a stop request only in its TAKE_LEN / TAKE_SHORT part. Read once per run, at the
                 // display take's READY (the run's first; the later READYs re-window the same claim): the plan's
@@ -368,8 +369,14 @@ impl<'a> Shadow<'a> {
                     // CH1, CH2 and the Math trace on lane 2 from one paired read
                     Some(m) if ch == 0 => {
                         // Lane 2 is one buffer; while the last frame is owed the read waits (the pass's
-                        // span upload sends it, the swap clears within one LCD frame), it is not dropped
-                        let Some((out, lane2)) = self.bufs.frame.cur_with_lane2() else { return false };
+                        // span upload sends it, the swap clears within one LCD frame), it is not dropped. A swap that
+                        // never clears (STATUS [6] stays 1) ends the run at the READY deadline
+                        let Some((out, lane2)) = self.bufs.frame.cur_with_lane2() else {
+                            if ms.wrapping_sub(self.since_ms) >= s.acq().ready_deadline_ms() {
+                                return fail(plan, &mut self.outcome, "span swap timeout");
+                            }
+                            return false;
+                        };
                         align.edge = edge(src);
                         crate::spans::display_math_piece(bus, out, (r.y[1], lane2), r.y[0], m, r.vectors, win, &acq, part,
                                                          (first as u16, count), Some(disp), &mut align)
