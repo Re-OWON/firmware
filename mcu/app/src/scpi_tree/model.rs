@@ -203,6 +203,9 @@ pub struct Instrument {
     pub serial: &'static str,
     /// Set by a suspending CHn? query: the channel whose record the fw takes (fw pass_usb_service takes it).
     pub screen_request: Option<usize>,
+    /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: the fw copies it into the App
+    /// (`App::set_pair_asked`), which then bins the generator tone for the pair values (`App::tone_uhz`).
+    pub pair_asked: bool,
     /// Set by a `:DECode:DATA? p` query whose list page is not the one the job holds: the fw moves the event list's
     /// table to that page (`scpi_after`) while the query is suspended (`decode_wait`).
     pub decode_page: Option<u8>,
@@ -362,6 +365,7 @@ impl Instrument {
             version,
             serial,
             screen_request: None,
+            pair_asked: false,
             decode_page: None,
             decode_wait: None,
             decode_resumed: false,
@@ -669,5 +673,6 @@ impl Common for Remote<'_> {
         self.pending.reset = true;
         self.dmm.drop_plan();
         self.screen_request = None;
+        self.pair_asked = false;
     }
 }

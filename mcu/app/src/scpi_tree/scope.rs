@@ -368,6 +368,7 @@ fn meas_query(ck: usize, i: &mut Remote, call: &mut Call, out: &mut Response) ->
     let kind = measure::Kind::ALL[k];
     // Gain / Phase / Delay: CH2 against CH1 whatever the channel node (readout_view: the same pair_value)
     let setup = i.meas_setup();
+    i.pair_asked |= kind.is_pair();
     let v = match kind.is_pair() {
         true => measure::pair_value(i.meas(), &setup, [0, 1].map(|c| i.probe(c)), kind),
         false => i.meas()[c].as_ref().and_then(|u| measure::value(u, &setup, c, kind)),

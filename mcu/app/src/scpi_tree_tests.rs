@@ -289,7 +289,14 @@ fn measurement_pair_and_duty_nodes() {
         Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
+    b.run(":MEAS:CH2:PDUT?");
+    assert!(!b.i.pair_asked, "a single-channel item does not ask for the tone bin");
     assert_eq!(b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"), "9.9e37;9.9e37;9.9e37;9.9e37");
+    assert!(b.i.pair_asked, "GAIN? asks the fw to bin the generator tone (App::tone_uhz)");
+    b.run("*RST");
+    assert!(!b.i.pair_asked, "*RST clears the ask");
+    b.run(":MEAS:CH1:PHAS?");
+    assert!(b.i.pair_asked);
     // SIN 10 kHz on both channels, the same amplitude, in phase: 0 dB, 0 deg, 0 s
     b.app.meas_last = [upd(16384, 0, None), upd(16384, 0, None)];
     assert!(num(&mut b, ":MEASurement:CH1:GAIN?").abs() <= 0.5);
