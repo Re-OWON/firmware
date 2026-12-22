@@ -49,6 +49,7 @@ class Rules:
     end_from_trig_idx: bool = True      # end = trig.idx + post, not "post elements after the event"
     end_at_or_past: bool = True         # the end is "at or past", not "equal"
     idx_modulo: bool = True             # idx comparisons are modulo 2^17
+    fmt_change_restarts: bool = True    # a change of fmt ends the record; the next START copies the settings again
     ring_wrap: bool = True              # readers wrap at the end of the ring
     margin: bool = True                 # arm at pre + TRIG_LATENCY
     lossless: bool = True               # nothing is dropped between records
@@ -293,7 +294,10 @@ class Recorder:
         clean = self._clean(elem)
         if self.state in ("PRE", "ARMED", "POST") and elem and self.length and elem.fmt != self.fmt:
             self._unsettled()                                   # change of format: the record ends without a result, and
-            self._drop_record()                                 # the next START copies the settings that belong to it
+            if self.rules.fmt_change_restarts:
+                self._drop_record()                             # the next START copies the settings that belong to it
+            else:                                               # faulty: starts again with the settings of the old format
+                self.state, self.length, self.trig_got = "DROP", 0, False
             clean = False
         if self.state == "DROP" and clean and elem:
             self.state = "PRE"

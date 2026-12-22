@@ -287,7 +287,8 @@ rate (at least one store word per 8 clocks), and the clock in which `ready` rise
 
 ## 9. Differences from the design built today
 
-Each one has a short name. The comparison runner prints these names. A difference that fits none of them is an error.
+Each one has a short name. The comparison runner prints these names. A difference that fits none of them, and none of
+the open questions in section 9.1, is an error.
 
 | Name | Today | This contract |
 |---|---|---|
@@ -304,6 +305,19 @@ Each one has a short name. The comparison runner prints these names. A differenc
 | `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
 | `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
 | `short_full_window` | a full-ring SINGLE window has the full length; the trigger moves by one sample | one sample shorter, trigger fixed |
+
+### 9.1 Open questions
+These differences are real: the comparison found them in the recorded bench runs, and the contract has no decision for
+them yet. The runner prints their names and counts them; they do not make it fail.
+
+| Name | Today | This contract | What a user would see |
+|---|---|---|---|
+| `open_sweep_hold` | a change of the sweep away from SINGLE ends the hold at once, without an arm | `hold` stays until an arm | nothing as long as the MCU sends an arm after each change of the sweep. Without the arm the scope would stay stopped, at every time base |
+| `open_old_settings` | the next record starts 8 clocks after the last one, so rows written just after a record count for it | the next record has started already and copied the old rows; the new ones count one record later, unless an arm comes | nothing as long as the MCU sends an arm after each change. Without the arm one more picture with the old trigger position. It matters at slow time bases, where one record lasts long |
+| `open_ring_size` | a change between the deep and the normal layout restarts the recorder by itself | the record in flight finishes in the old layout; the new layout begins with the next record or with an arm | as above: nothing with an arm, else one more picture with the old depth. **The runner copies today's restart into the model** (as an arm) and counts it, so the comparison does not show what the model does without it |
+| `open_deep_request` | a finished deep record can still be requested for 8 clocks and 35 elements; a reader that takes it stops the recorder | the only ring is overwritten at once. A request that was not waiting at the end of the record waits for the next one | a host that is busy at the end of a deep record does not show that record. The time today is about 0.1 % of a record of 32768 elements: 10 ms at 1 s/div (10 divisions), 0.1 ms at 10 ms/div. So it can be seen at about 1 s/div and slower, where a whole record of 10 s or more is not shown; at faster time bases today's design loses such a record, too |
+| `open_deep_stop` | STOP, or run 1 -> 0, in the same time after a deep record leaves the finished record readable | the ring is being overwritten: run 1 -> 0 leaves no record, STOP leaves a record of a few elements (30 in the bench) in its place | after STOP an almost empty picture in place of the full one. The chance is about 0.1 % for each STOP in deep memory with the trigger running, at every time base |
+| `open_sel_take` | a take in a held sequence uses the `sel` of the clock before the take | the manager looks at `sel` in every clock, so a change in the clock of the take counts | nothing: the MCU writes `sel` and the take one after the other |
 
 ## 10. For the model
 
@@ -336,6 +350,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | lossless | the distance between two records is only the manager's clocks |
 | drop after a restart | elements with the old settings during `SETTLE_CLOCKS`, at one element per clock and decimated: none is in the record |
 | margin | event with latency 0 and 4, one element per clock: at least `pre` elements before the trigger |
+| change of `fmt` | the format and the lengths change inside a record: that record is dropped, the next one has the new lengths and only new elements |
 | small `post` | `post` = 0 with a late event: the record ends, the trigger position is exact |
 | wrap of `idx` | `idx` passes 2^17 inside a record |
 | wrap of the ring | a record that starts at the last ring position |
@@ -397,9 +412,11 @@ The first element may only be earlier in the model.
    should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
 3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
    sample index: last element, first element, content, take answers, FIFO values. Each difference gets a name of
-   section 9 only if a rule for that name predicts its size; else the runner fails.
+   section 9 only if a rule for that name predicts its size; else the runner fails. Two more names are no differences:
+   `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
+   `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare).
 4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
-   An event that the model does not accept is an error. This needs `Model(settle_clocks=0)`: with the full settling time
+   An event that the model does not accept is an error, except `open_old_settings`. This needs `Model(settle_clocks=0)`: with the full settling time
    the model would arm about 10 elements **later** than today after a restart (at one element per clock). The bench
    streams never carry old settings, so there is nothing to wait for.
 5. The model gives what the comparison needs: `Recorder.log` (information, trigger `idx`, last `idx` and clock of each

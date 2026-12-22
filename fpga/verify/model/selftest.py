@@ -14,8 +14,8 @@ from dataclasses import fields
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 30              # rows with the contract's rules
-EXPECTED_FAULTS = 29            # the same rows with one rule switched off
+EXPECTED_ROWS = 31              # rows with the contract's rules
+EXPECTED_FAULTS = 30            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -446,6 +446,19 @@ def row_margin(rules):
         check_record(b.finished(1), 100, 50)
 
 
+def row_fmt_change(rules):
+    b = Bench(rules, pre=100, post=100, run=True, fire=False)
+    b.until(lambda: b.out.arm, 400, "armed")
+    b.run(20)
+    b.set.pre, b.set.post, b.fmt, b.fire = 40, 50, SINGLE, True # the MCU writes the new lengths, then the new format comes
+    change = b.idx + 1
+    b.until(lambda: b.rec.log, 600, "record after the change of the format")
+    rec = b.rec.log[0]
+    check(rec.info.fmt == SINGLE, "the record has the new format")
+    check(rec.last_idx - rec.info.length + 1 >= change, "no element from before the change")
+    check_record(rec, 40, 50)
+
+
 def row_small_post(rules):
     b = Bench(rules, behind=TRIG_LATENCY, pre=20, post=0, run=True, win_offset=-10, win_words=11)
     rec = b.finished(1, 300)
@@ -544,6 +557,7 @@ ROWS = {
     row_lossless: ["lossless"],
     row_drop_after_restart: ["drop_after_restart"],
     row_margin: ["margin"],
+    row_fmt_change: ["fmt_change_restarts"],
     row_small_post: ["end_at_or_past"],
     row_idx_wrap: ["idx_modulo"],
     row_ring_wrap: ["ring_wrap"],
