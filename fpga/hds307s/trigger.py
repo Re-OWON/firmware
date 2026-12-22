@@ -80,6 +80,8 @@ class TrigTypeRow(data.Struct):
 
 class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
+    AHEAD = 1                           # most elements by which the event's idx leads the newest rec element: the one that
+                                        # is still being formed. The one before it is delivered (assert on REC_D below)
     SETTLE = 2                          # a write acts from the beat that enters this many clocks after it
     RUNT_DEPTH = 4                      # the inner band starts this many codes inside the thresholds (runt, window)
 

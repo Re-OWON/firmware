@@ -8,7 +8,8 @@ too; they come last so that the older section numbers stay.
 - **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
   `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
 - The rules come from reading the design built today. The self-test shows that the rules fit together and that each one
-  is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`.
+  is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`,
+  and the bench of front end and trigger checks the distance of `trig.idx`.
   Points marked OPEN are not checked.
 
 Terms: an **element** is one entry of the record stream (DUAL: one sample of each channel; SINGLE: two consecutive
@@ -24,18 +25,20 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | `rec.elem.fmt` | DUAL, SINGLE or PEAK. A change inside a record ends that record without a result and starts a new one |
 | `trig.arm` | level, high while the recorder accepts a trigger |
 | `trig.event` | one clock, at most one per rise of `arm` |
-| `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead** |
+| `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead**. The writer relies on both bounds. The bench `fpga/verify/trig_align/` checks them at every event |
 | `trig.lane` | SINGLE only: which of the two samples crossed the level; 0 for a forced event |
 
-`TRIG_LATENCY` is the latency of the trigger block (`trigger.LATENCY`, 6 clocks today). One element per clock is the
-fastest stream, so it is also the largest distance in elements. The recorder has **no delay line**. Elements are
-written when they arrive; the late event is covered by a margin of `TRIG_LATENCY` elements (section 3). The margin must
-be taken from the trigger block's constant, never typed in a second time.
+Both bounds are constants of the trigger block: `TRIG_LATENCY` is `Trigger.LATENCY` (6 clocks today), `TRIG_AHEAD` is
+`Trigger.AHEAD`. The record writer and the model import them, so neither is typed in a second time. One element per clock
+is the fastest stream, so the latency in clocks is also the largest distance in elements. The recorder has **no delay
+line**. Elements are written when they arrive; the late event is covered by a margin of `TRIG_LATENCY` elements (section 3).
 
 The trigger is **ahead** when an element takes longer than the trigger block (decimation, PEAK): the trigger block looks
 at raw samples and names the element that is still being formed. The bound of 1 holds because the element before that one
-has already been delivered: the front end delivers an element 2 clocks after its last sample, and the event comes 4
-clocks after its sample. It comes from reading; the front-end bench must check it.
+has already been delivered: the front end delivers an element `REC_D + 1` (2) clocks after its last raw beat, and the
+event comes `Trigger.LATENCY` clocks after its raw beat, which is a later one. The trigger block asserts
+`LATENCY >= REC_D + 1` when it is built. The bench `fpga/verify/trig_align/` connects the front end and the trigger and
+checks at every event that the distance is inside both bounds (section 10.5).
 
 The trigger block also makes the event of the AUTO sweep, after its own timeout. The recorder has no timer and sees no
 difference between a forced and a real event.

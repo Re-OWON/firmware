@@ -35,7 +35,7 @@ IDX_BITS = 17
 IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
 TRIG_LATENCY = Trigger.LATENCY  # clocks of the trigger block = elements at one element per clock
-TRIG_AHEAD = 1                  # elements by which trig.idx may lead the stream
+TRIG_AHEAD = Trigger.AHEAD      # elements by which trig.idx may lead the stream
 # SETTLE_CLOCKS (imported above): settings write -> no old setting in the elements that follow; the front end exports it
 FIFO_WORDS = 1024
 READY_WORDS = 1000

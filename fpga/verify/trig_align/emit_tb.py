@@ -1,12 +1,11 @@
 # Front end + trigger bench build (build host and preflight, cwd = hds307s/fpga; run by fpga/verify/trig_align/verify.sh):
 # one module `trig_align` that holds the emitted front end and the emitted trigger (small counters, as the trigger bench)
 # connected by `raw`, as hds307s/top.py connects them, and trig_align_n.vh in OUTDIR with the timing numbers the bench takes
-# from the package (never typed in the bench): FE_REC_D, FE_SETTLE_CLOCKS, TR_LATENCY, TRIG_AHEAD (the contract's bound,
-# fpga/verify/model/record_model.py, docs/47 section 10.5). The package hds307s is taken from the current directory:
+# from the package (never typed in the bench): FE_REC_D, FE_SETTLE_CLOCKS, TR_LATENCY, TRIG_AHEAD (Trigger.AHEAD, the
+# contract's bound, docs/47 section 1). The package hds307s is taken from the current directory:
 #   cd fpga && "$AMARANTH_PY" verify/trig_align/emit_tb.py OUTDIR
 import os, sys
 sys.path.insert(0, os.getcwd())
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "model"))
 from amaranth.back import verilog
 from amaranth.hdl import Module
 from amaranth.lib import wiring
@@ -15,7 +14,6 @@ from amaranth.lib.wiring import In, Out, connect
 from hds307s.iface import AdcIn, RecStream, RawStream, TriggerPort, Commands
 from hds307s.frontend import FrontEnd, FrontendSettings, REC_D, SETTLE_CLOCKS
 from hds307s.trigger import Trigger, TriggerSettings
-from record_model import TRIG_AHEAD
 
 MEAN_BITS = 8
 
@@ -51,5 +49,5 @@ with open(os.path.join(out, "trig_align.v"), "w") as f:
     f.write(verilog.convert(TrigAlign(), name="trig_align", emit_src=False))
 with open(os.path.join(out, "trig_align_n.vh"), "w") as f:
     f.write("`define FE_REC_D %d\n`define FE_SETTLE_CLOCKS %d\n`define TR_LATENCY %d\n`define TRIG_AHEAD %d\n" % (
-        REC_D, SETTLE_CLOCKS, Trigger.LATENCY, TRIG_AHEAD))
+        REC_D, SETTLE_CLOCKS, Trigger.LATENCY, Trigger.AHEAD))
 print("wrote trig_align.v and trig_align_n.vh")
