@@ -92,6 +92,13 @@ pub(super) fn console_shadow(
             }
             shadow_setting_reply("SPREAD", acq.defer_spread_us)
         }
+        #[cfg(feature = "debug-deep")]
+        ShadowCmd::ShadowChain(on) => {
+            if let Some(on) = on {
+                acq.compute_chain = on;
+            }
+            shadow_setting_reply("CHAIN", acq.compute_chain as u32)
+        }
         ShadowCmd::ShadowDepth(d) => {
             // the record depth override goes through the menu choices, so every later
             // menu apply keeps it; a changed setup restarts the acquisition (as PHASE SCAN)
@@ -199,7 +206,7 @@ fn write_compare_refs(
 }
 
 #[cfg(feature = "debug-deep")]
-/// `SHADOW <name> <value>` reply of a shadow scheduling setting (DEFER, SPREAD).
+/// `SHADOW <name> <value>` reply of a shadow scheduling setting (DEFER, SPREAD, CHAIN).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn shadow_setting_reply(name: &str, value: u32) -> Action {

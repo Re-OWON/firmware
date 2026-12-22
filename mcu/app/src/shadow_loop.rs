@@ -273,6 +273,32 @@ pub const fn defer_again(compute_pending: bool, last_tag: u8, defer_n: u8, pass_
         && pass_us.saturating_add(est_us) <= PASS_FIT_US
 }
 
+/// Plan compute steps per pass (FFTRATE-CHAIN): the pass's first (a compute step only starts a pass: `step_again`) and
+/// one further (`compute_again`).
+pub const COMPUTE_CHAIN_MAX: u8 = 2;
+
+/// A plan Compute step's LOOP? tag (COMPUTE_BASE_TAG + n, below DEFER_TAG): not a deferred compute step, the span
+/// upload or a decode Pop step (DECODE_TAG is above COMPUTE_BASE_TAG too).
+#[inline]
+pub const fn is_plan_compute(tag: u8) -> bool {
+    tag >= COMPUTE_BASE_TAG && tag < fpgamap::shadow::DEFER_TAG
+}
+
+/// FFTRATE-CHAIN (review 12-22 D8): one further plan compute step in the same pass, as `defer_again` does for the
+/// deferred ones. An FFT run's compute steps (LOOP? tags 10..17) ran one per pass, ~0.8 ms of non-shadow work each
+/// (unit 12-22 work/main/logs/fftsplit_1222_0109.log, LOOP STEPS? max 106 / 2609 / 2621 / 1411 / 1324 / 1324 / 1259 /
+/// 1012 us). Chained when the switch is on (`on`, console `SHADOW CHAIN 0|1`, default 1), the last step was a plan
+/// compute step and advanced, the next is one too, fewer than COMPUTE_CHAIN_MAX ran in this pass (`compute_n`), the
+/// pass is below `budget_us` and the pass's shadow time plus the next tag's mean (`est_us`) fits PASS_FIT_US, as
+/// `step_again`: 10+11, 13+14 and 15+16 pair; 12 alone (2.6 ms + 13's 1.35 ms > PASS_FIT_US), 17 alone (cap after 16).
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub const fn compute_again(on: bool, advanced: bool, last_tag: u8, next_tag: u8, compute_n: u8, pass_us: u32, budget_us: u32,
+                           est_us: u32) -> bool {
+    on && advanced && is_plan_compute(last_tag) && is_plan_compute(next_tag) && compute_n < COMPUTE_CHAIN_MAX
+        && pass_us < budget_us && pass_us.saturating_add(est_us) <= PASS_FIT_US
+}
+
 /// FFT-RATE-REFRESH-2 (compute overlap): shadow time of a pass up to which a pending deferred FFT compute step is
 /// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most this + the
 /// slowest compute step (2.53 ms, LOOP? tag 18 max of the 12-19 log) = 3.53 ms of shadow time: the PASS_FIT_US level

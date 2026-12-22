@@ -16,7 +16,7 @@ const HEADS: &[&str] = &[
     "RDUMP?", "REBOOT", "REF", "REF?", "REG?", "REG", "RELOAD", "RTAKE?", "S1BUS?", "S1CRC?", "S1E", "S1ID?", "S1W", "SCAL?",
     "SCAL SET", "SCAL CLEAR", "SCPI", "SCREEN", "SCREENSHOT", "SCREENSHOT FLASH", "SETUP?", "SETUP2?", "SETUP3?", "SHADOW",
     "SHADOWC?", "SHADOW DEFER", "SHADOW DEPTH", "SHADOWF?", "SHADOW FFT", "SHADOW LOOP", "SHADOW LOOP?", "SHADOWM?", "SHADOWR?",
-    "SHADOW SPREAD", "SHOT?", "SLEEPTEST", "SLOT", "SLOT?", "SLOT CLR", "SREAD?", "STAT?", "UP?", "XE", "XR", "XW",
+    "SHADOW SPREAD", "SHADOW CHAIN", "SHOT?", "SLEEPTEST", "SLOT", "SLOT?", "SLOT CLR", "SREAD?", "STAT?", "UP?", "XE", "XR", "XW",
 ];
 /// Argument tokens.
 const TOKENS: &[&str] = &[

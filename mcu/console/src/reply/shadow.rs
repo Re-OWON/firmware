@@ -26,7 +26,7 @@ pub fn loop_set(on: bool) -> Action {
     })
 }
 
-/// `SHADOW <name> <value>`: a shadow scheduling setting (DEFER, SPREAD).
+/// `SHADOW <name> <value>`: a shadow scheduling setting (DEFER, SPREAD, CHAIN).
 pub fn setting(name: &str, value: u32) -> Action {
     line(|out| {
         let _ = write!(out, "SHADOW {name} {value}");

@@ -475,6 +475,77 @@ fn defer_again_chains_one_further_compute_step() {
     assert!(!defer_again(true, DEFER_TAG, 1, 0, PASS_BUDGET_US, u32::MAX));
 }
 
+/// FFTRATE-CHAIN (review 12-22 D8): an FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
+/// them (fw pass/shadow.rs pass_shadow: step_again, else compute_again; a compute step only starts a pass). Step
+/// times = means of the 12-22 unit log work/main/logs/fftsplit_1222_0109.log:23 (LOOP SUMS? ms / LOOP NS? n 209:
+/// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and shadow us.
+fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
+    use crate::shadow_loop::{compute_again, is_plan_compute, PASS_BUDGET_US};
+    let (mut out, mut tags, mut pass_us, mut compute_n) = (std::vec::Vec::new(), std::vec::Vec::new(), 0u32, 0u8);
+    for (i, &(tag, us)) in tags_us.iter().enumerate() {
+        tags.push(tag);
+        pass_us += us;
+        if is_plan_compute(tag) {
+            compute_n += 1;
+        }
+        let chained = match tags_us.get(i + 1) {
+            Some(&(next, est)) => step_again(true, next, pass_us, PASS_BUDGET_US, est)
+                || compute_again(on, true, tag, next, compute_n, pass_us, PASS_BUDGET_US, est),
+            None => false,
+        };
+        if !chained {
+            out.push((core::mem::take(&mut tags), core::mem::take(&mut pass_us)));
+            compute_n = 0;
+        }
+    }
+    out
+}
+
+const FFT_COMPUTE_1222: [(u8, u32); 8] = [(10, 43), (11, 2550), (12, 2560), (13, 1349), (14, 1263), (15, 1263), (16, 1191), (17, 947)];
+
+#[test]
+fn compute_again_pairs_fitting_compute_steps() {
+    use crate::shadow_loop::PASS_FIT_US;
+    let on = compute_passes(true, &FFT_COMPUTE_1222);
+    let tags: std::vec::Vec<_> = on.iter().map(|(t, _)| t.clone()).collect();
+    // 13+14 and 15+16 chain; 12 stays alone (2560 + 13's 1349 > PASS_FIT_US); 11 is chained only behind the ~43 us
+    // step 10 and never with 12; 17 alone (16 was the second compute step of its pass)
+    assert_eq!(tags, [std::vec![10, 11], std::vec![12], std::vec![13, 14], std::vec![15, 16], std::vec![17]], "{on:?}");
+    assert!(on.iter().all(|&(_, us)| us <= PASS_FIT_US), "{on:?}");
+    // switch off = the old behaviour: one compute step per pass (8 passes)
+    let off = compute_passes(false, &FFT_COMPUTE_1222);
+    assert_eq!(off.len(), 8, "{off:?}");
+    assert!(off.iter().all(|(t, _)| t.len() == 1));
+    // 11 and 12 never chain with each other or with 13 (each ~2.6 ms)
+    assert_eq!(compute_passes(true, &FFT_COMPUTE_1222[1..4]).iter().map(|(t, _)| t.len()).collect::<std::vec::Vec<_>>(), [1, 1, 1]);
+    // the cap: three cheap compute steps make a pass of two and one more
+    let cheap = [(13u8, 300u32), (14, 300), (15, 300)];
+    let capped = compute_passes(true, &cheap);
+    assert_eq!(capped.iter().map(|(t, _)| t.clone()).collect::<std::vec::Vec<_>>(), [std::vec![13, 14], std::vec![15]]);
+}
+
+#[test]
+fn compute_again_conditions() {
+    use crate::shadow_loop::{compute_again, is_plan_compute, COMPUTE_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US};
+    use fpgamap::shadow::{COMPUTE_BASE_TAG, DECODE_TAG, DEFER_TAG, SPAN_UPLOAD_TAG};
+    assert!(compute_again(true, true, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
+    // switch off, not advanced, last step no compute step, next no plan compute step, the cap, the budget, the fit
+    assert!(!compute_again(false, true, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(true, false, 13, 14, 1, 1349, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(true, true, 4, 10, 0, 800, PASS_BUDGET_US, 43));
+    for next in [4u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG, 0] {
+        assert!(!compute_again(true, true, 13, next, 1, 100, PASS_BUDGET_US, 0), "next {next}");
+    }
+    assert!(!compute_again(true, true, DEFER_TAG, 14, 1, 100, PASS_BUDGET_US, 0));
+    assert!(!compute_again(true, true, 13, 14, COMPUTE_CHAIN_MAX, 100, PASS_BUDGET_US, 100));
+    assert!(!compute_again(true, true, 13, 14, 1, PASS_BUDGET_US, PASS_BUDGET_US, 0));
+    assert!(compute_again(true, true, 13, 14, 1, PASS_FIT_US - 1263, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(true, true, 13, 14, 1, PASS_FIT_US - 1262, PASS_BUDGET_US, 1263));
+    assert!(!compute_again(true, true, 13, 14, 1, 0, PASS_BUDGET_US, u32::MAX));
+    assert!((COMPUTE_BASE_TAG..DEFER_TAG).all(is_plan_compute));
+    assert!(![0u8, 9, DEFER_TAG, SPAN_UPLOAD_TAG, DECODE_TAG].into_iter().any(is_plan_compute));
+}
+
 #[test]
 fn run_end_of_outcome() {
     use fpgamap::shadow::Outcome;

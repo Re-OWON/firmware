@@ -101,6 +101,9 @@ pub(crate) struct AcqState {
     /// FFT is overdue (default). In both deferred modes the next run starts over the pending compute and its FFT pops
     /// wait for it (fpgamap Shadow::fft_pop_waits).
     pub(crate) shadow_defer: u8,
+    /// SHADOW CHAIN (FFTRATE-CHAIN A/B switch): true = a plan compute step chains one further one in its pass when it
+    /// fits (app::shadow_loop::compute_again; default); false = one plan compute step per pass.
+    pub(crate) compute_chain: bool,
     /// NB fft the shadow loop had an FFT take at the last pass (FftPacer::take_switched edge).
     pub(in crate::pass) loop_fft_take_on: bool,
 }
