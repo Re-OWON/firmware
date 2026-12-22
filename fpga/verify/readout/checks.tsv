@@ -1,4 +1,5 @@
 # number of checks a full undamaged run makes (variant TAB number)
-main	314333
+main	335835
 arm_stop	2544
-recorder	314333
+cmd_sweep	21504
+recorder	335835
