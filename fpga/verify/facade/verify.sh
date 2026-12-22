@@ -24,8 +24,8 @@ sim() {
   (cd fpga && timeout "${TB_TIMEOUT:-3600}" $PY "$ABS/$tb" "$ABS/$2") > "$log" 2>&1 || rc=$?
   [ $rc != 124 ] || echo "TIMEOUT after ${TB_TIMEOUT:-3600} s" >> "$log"
   grep '^BAD\|^TIMEOUT' "$log" | head -5 >&2 || true
-  why=; if grep -q '^TIMEOUT' "$log"; then why=TIMEOUT; elif [ $rc != 0 ]; then why="exit status $rc: $(tail -1 "$log")"; fi
-  [ -n "$why" ] || grep -q "^RESULT $group ok=" "$log" || why="no RESULT $group"
+  why=; if grep -q '^TIMEOUT' "$log"; then why=TIMEOUT; elif ! grep -q "^RESULT $group ok=" "$log"; then why="no RESULT $group, exit status $rc: $(tail -1 "$log")"
+  elif [ $rc != 0 ] && ! grep -q '^RESULT .* bad=[1-9]' "$log"; then why="exit status $rc without a BAD row"; fi
   [ -z "$why" ] || { echo "void run ($log): $why" >&2; return 0; }
   sed -n "s/^RESULT $group ok=\([0-9]*\) bad=\([0-9]*\).*$/\1 \2/p" "$log" | tail -1
 }
