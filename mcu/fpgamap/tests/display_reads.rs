@@ -409,8 +409,12 @@ fn draw_math(a: &Acq, take: Take, win: &Window, math: Math, piece: u16, align: &
     let (taken, _) = display_read(&math, win, a);
     window::write(&mut b, &taken, at);
     window::take(&mut b, &mut claim);
-    assert!(window::ready(&mut b));
-    let part = fpgamap::take::placed_part(&mut b, a, false, &taken, &mut at).expect("a record with its trigger");
+    let part = (0..2)
+        .find_map(|_| {
+            assert!(window::ready(&mut b));
+            fpgamap::take::placed_part(&mut b, a, false, &taken, &mut at)
+        })
+        .expect("a placed window");
     let (mut out, mut lane2) = ([[OLD; SPAN_COLS]; 2], [OLD; SPAN_COLS]);
     let y = ChanY::default();
     let count = taken.win_len;
@@ -546,5 +550,146 @@ fn math_of_an_interpolated_window_is_aligned_with_its_lanes() {
             let (got, want) = (middle(&out[l][k]), (k as f64 - 150.0) * slope / ratio as f64);
             assert!((got - want).abs() <= 2.0, "trace {l}: column {k}: {got} instead of {want}");
         }
+    }
+}
+
+/// Fast time base: 8 samples make one drawn point (3 before it, 4 after it), and the read takes 4 more on each side. The window
+/// lies over the first or the last sample of the record: a stopped one (its missing samples hold an old record, here
+/// Record::FILL) or a whole one with the window at the end of the pan range (the ring holds its other end there, or FILL).
+/// The record is constant near the window, so every drawn column shows that constant and nothing else.
+struct Border {
+    what: &'static str,
+    acq: Acq,
+    win: Window,
+    record: Record,
+    /// The constant codes of the channels near the window, and the written samples.
+    codes: [i8; 2],
+    written: std::ops::Range<i32>,
+}
+
+fn borders(ch_on: [bool; 2]) -> Vec<Border> {
+    let single = ch_on != [true; 2];
+    let format = if single { Fmt::Single } else { Fmt::Dual };
+    let dom = 1 + single as i32;
+    let fast = |depth| {
+        (0..TIMEBASES as u8)
+            .map(|tb| Acq { tb, depth, ch_on, mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
+            .find(|a| matches!(Window::of(a).interp_source(), Some((_, 4..=20))))
+            .expect("an INTERP window")
+    };
+    let deep = fast(if single { Depth::K64 } else { Depth::K32 });
+    assert!(deep.deep());
+    let codes = [-40, 20];
+    let make = |start, len: i32, trigger: Option<i32>| {
+        let ch = codes.map(|v| vec![v; len as usize]);
+        let start = start % Record::capacity(format, deep.regs().ring_log2());
+        Record::new(format, deep.regs().ring_log2(), start, [&ch[0], if single { &[] } else { &ch[1] }], trigger.map(|t| ((t / dom) as usize, 0)))
+    };
+    let (t, n) = (deep.trig_sample(), deep.depth.samples() as i32);
+    let mid = Window::of(&deep);
+    let span = mid.span() as i32;
+    let at = |win_start| Window { win_start, ..mid };
+    let mut out = Vec::new();
+    // stopped 4 elements after the trigger element; a SINGLE record does not count its last sample
+    let end = t + 5 * dom;
+    let post = make(30000, end, Some(t));
+    for (what, first) in [("end in the window", mid.win_start), ("window ends at the end", end - span - dom), ("1 sample over the end", end - span + 1 - dom)] {
+        out.push(Border { what, acq: deep, win: at(first), record: post.clone(), codes, written: 0..end - single as i32 });
+    }
+    // stopped before its trigger, 20000 samples: they are the last ones of the record
+    let begin = n - 20000;
+    let pre = make(30000, 20000, None);
+    for (what, first) in [("start in the window", begin - 4), ("window starts at the start", begin), ("window starts 2 samples after the start", begin + 2)] {
+        out.push(Border { what, acq: deep, win: at(first), record: pre.clone(), codes, written: begin..n });
+    }
+    // a whole record, its two halves differ
+    let whole = fast(Depth::K8);
+    let n = whole.depth.samples() as i32;
+    let halves = codes.map(|v| (0..n + dom).map(|k| if k < n / 2 { v } else { v / 2 + 50 }).collect::<Vec<i8>>());
+    let record = Record::new(format, whole.regs().ring_log2(), 99, [&halves[0][..n as usize], if single { &[] } else { &halves[1][..n as usize] }],
+                             Some(((whole.trig_sample() / dom) as usize, 0)));
+    let (lo, hi) = Window::pan_range_ps(&whole);
+    for (what, h_pos, codes) in [("whole, start", hi, codes), ("whole, end", lo, codes.map(|v| v / 2 + 50))] {
+        out.push(Border { what, acq: whole, win: Window::at(&whole, h_pos), record: record.clone(), codes, written: 0..n });
+    }
+    out
+}
+
+/// The columns of written samples show `code`, those a sample or more away from them are empty. Between the two either.
+fn check_border(b: &Border, trace: &str, lane: &[Span; SPAN_COLS], code: i8) {
+    let ratio = b.win.interp_source().unwrap().1 as f64;
+    for (k, s) in lane.iter().enumerate() {
+        let sample = b.win.win_start as f64 + k as f64 / ratio;
+        let (from, to) = (b.written.start as f64, b.written.end as f64);
+        let what = || format!("{}, ratio {ratio}, {trace}: column {k}, sample {sample}, written {:?}: {s:?} instead of {code}", b.what, b.written);
+        if *s != EMPTY {
+            assert_eq!(*s, Span { top: code, bottom: code }, "{}", what());
+            assert!(sample > from - 1.0 && sample < to + 1.0, "{}", what());
+        } else {
+            assert!(sample < from + 1.0 || sample > to - 1.0, "{}", what());
+        }
+    }
+}
+
+/// All failures of the borders in one message.
+fn every_border(ch_on: [bool; 2], test: impl Fn(&Border)) {
+    let mut bad = Vec::new();
+    for b in borders(ch_on) {
+        if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| test(&b))) {
+            bad.push(e.downcast_ref::<String>().cloned().unwrap_or_default());
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+const RISING: Option<Edge> = Some(Edge { level: 0, falling: false });
+
+/// CH1 and CH2 of a DUAL record.
+#[test]
+fn interpolated_lanes_use_only_samples_of_the_record() {
+    every_border([true, true], |b| for l in 0..2 {
+        for edge in [None, RISING] {
+            let mut align = Align { edge, lane: 0, skip: None };
+            let (out, _) = draw_aligned(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, [true, true], &mut align);
+            check_border(b, ["CH1", "CH2"][l], &out[l], b.codes[l]);
+        }
+    });
+}
+
+/// The one channel of a SINGLE record.
+#[test]
+fn interpolated_single_lane_uses_only_samples_of_the_record() {
+    for (l, on) in [[true, false], [false, true]].into_iter().enumerate() {
+        every_border(on, |b| {
+            let (out, _) = draw(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win, on);
+            check_border(b, "SINGLE", &out[l], b.codes[0]);
+        });
+    }
+}
+
+/// The three traces of a border.
+fn math_border(b: &Border, math: Math) {
+    for edge in [None, RISING] {
+        let mut align = Align { edge, lane: 0, skip: None };
+        let (out, _) = draw_math(&b.acq, Take::held(vec![b.record.clone()], HELD), &b.win, math, 0, &mut align);
+        let sum = b.codes[0] + b.codes[1];
+        for (l, code) in [b.codes[0], b.codes[1], if math.op() == Op::Add { sum } else { b.codes[0] }].into_iter().enumerate() {
+            check_border(b, ["CH1", "CH2", "Math"][l], &out[l], code);
+        }
+    }
+}
+
+/// CH1 + CH2.
+#[test]
+fn interpolated_math_uses_only_samples_of_the_record() {
+    every_border([true, true], |b| math_border(b, sum()));
+}
+
+/// The low-pass filter over an INTERP window starts at the first sample of the record.
+#[test]
+fn interpolated_filter_uses_only_samples_of_the_record() {
+    let lane = Lane { pos: 0, vdiv_uv: 100_000 };
+    for cutoff in [0, 4] {
+        every_border([true, true], |b| math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff)));
     }
 }
