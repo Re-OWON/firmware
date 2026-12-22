@@ -500,7 +500,7 @@ class Recorder:
             return
         self._give(r, ring, self.info[ring], None)
         self.unshown = False                                    # deep: there is no other ring
-        if ring == self.newest and self.rules.fresh_cleared_by_grant:
+        if self.rules.fresh_cleared_by_grant:                   # an older ring only in a held sequence: `fresh` is not read there
             self.fresh[r] = False
 
     def _start(self, s, ring, chosen):

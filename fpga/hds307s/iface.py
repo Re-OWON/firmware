@@ -20,7 +20,8 @@ XY_ROW_BITS = XY_SIZE // 2          # bits per plane row
 XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
 
 # ---- §1 sample streams -------------------------------------------------------------------------------------------
-IDX_BITS = 17                       # element index, wraps mod 2^17; compared only by equality / sticky flags
+IDX_BITS = 17                       # element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17:
+                                    # `a` is at or past `b` if (a - b) mod 2^17 < 2^16; never by a plain < or >
 ELEM_BITS = 16                      # element position inside one slot (<= 32K elements)
 FMT_DUAL, FMT_SINGLE, FMT_PEAK = 0, 1, 2
 
@@ -192,7 +193,8 @@ RecordMode = data.StructLayout({
 # exact lengths in elements; a record of pre + 1 + post elements that does not fit its ring is cut at the old end
 RecordLengths = data.StructLayout({
     "pre": POS_BITS,                # wanted before the trigger element
-    "post": POS_BITS,               # wanted after it, trigger.LATENCY .. ring elements - 1
+    "post": POS_BITS,               # wanted after it, Trigger.LATENCY .. ring elements - 1. The writer takes a smaller value,
+                                    # too: the record then ends up to Trigger.LATENCY - post elements late
 })
 
 

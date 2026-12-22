@@ -111,7 +111,7 @@ Settings, copied at the start of each record (all lengths in elements, exact, no
 |---|---|
 | `n`, `sequence`, `roll` | layout and mode |
 | `pre` (15 bits) | elements wanted before the trigger element |
-| `post` (15 bits) | elements wanted after the trigger element; `TRIG_LATENCY` to `capacity - 1` |
+| `post` (15 bits) | elements wanted after the trigger element; the MCU writes `TRIG_LATENCY` to `capacity - 1`. A smaller value is legal at the port ("small `post`" below) |
 | `sweep` | AUTO, NORMAL or SINGLE |
 
 Writer states:
@@ -189,7 +189,7 @@ APPLY is a CHOOSE. Section 5.1 shows both at the ports, section 4.2 what a comma
 | State | Meaning |
 |---|---|
 | `valid` per ring | the ring holds a finished record. In a sequence ring `k` is valid exactly when `k < count`, so only the two rings of the other layouts need a bit |
-| `newest` | the ring that finished last. Deep: 0. Two rings: one bit. Sequence: `count - 1` |
+| `newest` | the ring that finished last. Deep: 0. Two rings: one bit. Sequence: `count - 1`. It means a record only while `valid` of that ring is 1. With two rings a START looks at it in any case, to pick the other ring |
 | `count` | finished rings of a sequence |
 | `hold` | no START until the next restart |
 | `unshown` | see below |
@@ -214,7 +214,9 @@ hand the record to every reader that waits for it (section 5); their `fresh` end
 last ring of a sequence, and in the other layouts if the sweep is SINGLE. In the clock of `finish` each waiting reader's
 `want` is checked again (section 5); a reader that has withdrawn is treated as if it had not waited.
 
-**GRANT.** Give the reader its ring (section 5). If that ring is `newest`, clear the reader's `fresh`.
+**GRANT.** Give the reader its ring (section 5). If it is a finished ring (NEXT, NEWEST), clear the reader's `fresh`. That
+ring is `newest`, except in a held sequence with another `seg_sel`. There no FINISH can come and `fresh` is not looked at
+before a restart clears it, so the manager does not compare the ring with `newest`. A LIVE grant leaves `fresh` as it is.
 
 **START.** Only if `run` = 1, no stop request, `hold` = 0 and the writer is idle.
 - Next ring of a running sequence: always allowed.
@@ -223,8 +225,9 @@ last ring of a sequence, and in the other layouts if the sweep is SINGLE. In the
   would overwrite. For a new layout or a sequence that means: no ring is owned at all.
 - A deep record also waits while `unshown` is set. A roll record or another layout does not wait.
 - A new layout (another `n` or `sequence` than at the last START) or a new sequence clears every `valid` and `count`.
-- A new layout sets `newest` to 1 if it has two rings, else to 0, and clears every `fresh`. So the first record of the
-  normal layout goes to ring 0.
+- The first record of a new layout goes to ring 0. The START clears every `fresh` and, with two rings, sets `newest` to 1,
+  the ring that is not written. In the other layouts the value of `newest` is free while no `valid` is 1, after a deep
+  START as well: no choice of a ring looks at it.
 - Every START clears `valid` of the ring it is going to write, so a ring in flight is never granted as a finished one.
   If that ring was `newest`, `fresh` of every reader is cleared, because the record that was not read yet is gone, and in
   the layout with two rings `newest` moves to the other ring.
@@ -730,6 +733,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
 | live check, APPLY | the same with `want` falling in the clock of APPLY |
 | stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |
+| run 1 -> 0 drops the record in flight | run falls in each clock around the end of ring 1 of a sequence, a stop request follows: `seg_count` includes the ring exactly if its FINISH came before the fall, is the same at `stopped`, and stays |
 | `stopped` is final | a stop meets a sequence ring that has ended and waits for its FINISH: `stopped` rises with `count`, not before. A frozen roll record counts as stopped |
 | deep record nobody was given, request | deep, the host is busy at the FINISH: the next record waits, the request gets the finished one; roll and an arm end the waiting |
 | deep record nobody was given, stop | stop request, and run 1 -> 0, after a deep FINISH: the finished record stays |
