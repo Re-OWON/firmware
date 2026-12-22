@@ -30,7 +30,7 @@ pub struct ImageNote {
 pub const PANEL: Area = Area { x0: 60, x1: 259, y0: 70, y1: 150 };
 const LINE_H: i32 = 16;
 
-/// A map_rev word as "major.minor" ([15:8] major, [7:0] minor), e.g. 0x0100 -> "1.0".
+/// A map_rev word as "major.minor" ([15:8] major, [7:0] minor), e.g. 0x0200 -> "2.0".
 pub(crate) fn rev_text(rev: u16) -> Text24 {
     let mut t = Text24::new();
     let _ = write!(t, "{}.{}", rev >> 8, rev & 0xFF);
@@ -76,27 +76,27 @@ mod tests {
     extern crate std;
     use super::*;
 
-    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0100), kind: None };
+    const MISMATCH: ImageNote = ImageNote { missing: false, ready: 1, id: 0x5307, map_rev: 0, expect: (0x53C4, 0x0200), kind: None };
 
     #[test]
     fn lines_name_the_state_the_read_and_the_expected_image() {
         let shown = |n: &ImageNote| lines(n).iter().map(|t| std::string::String::from(t.as_str())).collect::<std::vec::Vec<_>>();
-        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 0.0", "Needs 53C4 1.0", "Scope off, console on"]);
+        assert_eq!(shown(&MISMATCH), ["FPGA image mismatch", "Read  5307 0.0", "Needs 53C4 2.0", "Scope off, console on"]);
         let rev = ImageNote { id: 0x53C4, map_rev: 0x0003, ..MISMATCH };
         assert_eq!(shown(&rev)[1], "Read  53C4 0.3");
         let dead = ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, ..MISMATCH };
-        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 1.0"]);
+        assert_eq!(shown(&dead)[..3], ["FPGA image missing", "Read  none (49=FFFF)", "Needs 53C4 2.0"]);
         // only the image kind is wrong: both pairs are equal, the read line adds the kind
-        let kind = ImageNote { id: 0x53C4, map_rev: 0x0100, kind: Some(4), ..MISMATCH };
-        assert_eq!(shown(&kind), ["FPGA image mismatch", "Read  53C4 1.0 kind 0004", "Needs 53C4 1.0", "Scope off, console on"]);
-        assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 1.0 kind 0000");
+        let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(4), ..MISMATCH };
+        assert_eq!(shown(&kind), ["FPGA image mismatch", "Read  53C4 2.0 kind 0004", "Needs 53C4 2.0", "Scope off, console on"]);
+        assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 2.0 kind 0000");
         // another id or revision: the kind (when read) is not shown
         assert_eq!(shown(&ImageNote { map_rev: 0x0003, ..kind })[1], "Read  53C4 0.3");
     }
 
     #[test]
     fn panel_stays_inside_its_area_and_the_text_fits() {
-        let kind = ImageNote { id: 0x53C4, map_rev: 0x0100, kind: Some(0xFFFF), ..MISMATCH };
+        let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(0xFFFF), ..MISMATCH };
         for n in [MISMATCH, kind, ImageNote { missing: true, ready: 0xFFFF, id: 0xFFFF, map_rev: 0xFFFF, expect: (0xFFFF, 0xFFFF), kind: None }] {
             let f = crate::tests::image(|b| draw(b, &n));
             let mut ink = 0;

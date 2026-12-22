@@ -545,7 +545,7 @@ fn phase_scan_setup_flips_at_gnd() {
 #[test]
 fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     let (id, rev) = (regs::IMAGE_ID_V3, regs::MAP_REV_V3);
-    assert_eq!((id, rev), (0x53C4, 0x0100));
+    assert_eq!((id, rev), (0x53C4, 0x0200));
     let kind_of = |id: u16, rev: u16, kind: u16| {
         RegFile::with((Answers::new(&[(FPGA_READY, 1), (IMAGE_ID, id), (MAP_REV, rev), (IMAGE_KIND, kind)]), Otherwise(0xDEAD)))
     };

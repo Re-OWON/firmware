@@ -81,7 +81,7 @@ pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::R
 mod tests {
     use super::*;
 
-    const A: About = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C4, v3: Some((0x0100, 0xa07b)), on_ms: 3_725_000 };
+    const A: About = About { model: "HDS307S", serial: "0001", firmware: "0.1", image_id: 0x53C4, v3: Some((0x0200, 0xa07b)), on_ms: 3_725_000 };
 
     #[test]
     fn lines_name_model_serial_firmware_fpga_and_turned_on() {
