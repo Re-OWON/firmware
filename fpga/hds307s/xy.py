@@ -29,12 +29,12 @@ DRAIN = 15                          # clocks after the last sample: Y_LAT + 3 do
 # table (rows_*.py) names the field and takes its width, sign and place from this struct
 class XySettings(data.Struct):
     xy_on: 1
-    xy_off_ch1: 16
+    xy_off_ch1: signed(16)
     xy_scale_ch1: 16
-    xy_pos_ch1: 16
-    xy_off_ch2: 16
+    xy_pos_ch1: signed(16)
+    xy_off_ch2: signed(16)
     xy_scale_ch2: 16
-    xy_pos_ch2: 16
+    xy_pos_ch2: signed(16)
     scan: 1
     ch_enable: 2
 
@@ -178,9 +178,11 @@ class Xy(wiring.Component):
         s_off_q = Signal(signed(18), name="s_off_q")
         m.d.sync += s_off_q.eq(s0 + off0)
         p = mult18(m, "y_mult", s_off_q, Cat(Mux(sel[1], scale[1], scale[0]), Const(0, 2)), signed=True)
-        p_shift = Signal(signed(20), name="p_shift")
-        m.d.sync += p_shift.eq(p.as_signed()[10:30])
-        y_sum_q = Signal(signed(21), name="y_sum_q")
+        # the whole product is kept: s_off (18 bit signed) x scale (16 bit unsigned) fits 34 bits, so a dot far outside
+        # the box (large offset and scale) is clipped, never wrapped back onto the screen
+        p_shift = Signal(signed(24), name="p_shift")
+        m.d.sync += p_shift.eq(p.as_signed()[10:34])
+        y_sum_q = Signal(signed(25), name="y_sum_q")
         m.d.sync += y_sum_q.eq(p_shift + Mux(sel[4], pos[1], pos[0]))
         y, y_clip = Signal(signed(8), name="y"), Signal(name="y_clip")   # y_clip: outside -Y_LIMIT..Y_TOP -> no dot (as stock)
         m.d.sync += [y.eq(y_sum_q[0:8]), y_clip.eq((y_sum_q > Y_TOP) | (y_sum_q < -Y_LIMIT))]

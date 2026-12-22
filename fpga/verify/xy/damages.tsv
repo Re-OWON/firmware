@@ -16,3 +16,5 @@ xy.v	plane__xy_bit = 1'h0;	plane__xy_bit = 1'h1;	main	D-SINGLE xy
 xy.v	slot__release = 1'h1;	slot__release = 1'h0;	main	A takes
 # segment base off by one: segment k is read at k + 1
 iface.py	Cat(Const(0, bits - n), seg_idx[:n])	Cat(Const(0, bits - n), (seg_idx + 1)[:n])	main	Z-N1 xy
+# product kept to 20 bits after the shift: an off-range dot wraps back onto the plane
+xy.py	p_shift.eq(p.as_signed()[10:34])	p_shift.eq(p.as_signed()[10:30])	main	C3 xy

@@ -91,12 +91,12 @@ take_short	R	16	0	-	readout.take_short:0:0:16	-
 fifo_a	Q	16	0	-	-	-
 fifo_b	Q	16	0	-	-	-
 xy_on	W	1	0	-	xy.xy_on:0:0:1	-
-xy_off_ch1	W	16	0	-	xy.xy_off_ch1:0:0:16	-
+xy_off_ch1	W	16	1	-	xy.xy_off_ch1:0:0:16	-
 xy_scale_ch1	W	16	0	-	xy.xy_scale_ch1:0:0:16	-
-xy_pos_ch1	W	16	0	-	xy.xy_pos_ch1:0:0:16	-
-xy_off_ch2	W	16	0	-	xy.xy_off_ch2:0:0:16	-
+xy_pos_ch1	W	16	1	-	xy.xy_pos_ch1:0:0:16	-
+xy_off_ch2	W	16	1	-	xy.xy_off_ch2:0:0:16	-
 xy_scale_ch2	W	16	0	-	xy.xy_scale_ch2:0:0:16	-
-xy_pos_ch2	W	16	0	-	xy.xy_pos_ch2:0:0:16	-
+xy_pos_ch2	W	16	1	-	xy.xy_pos_ch2:0:0:16	-
 span_ptr	P	12	0	-	compose.:0:0:0	-
 span_data	T	16	0	-	compose.:0:0:0	-
 cmd_span_swap	S	16	0	-	compose.:0:0:0	-
