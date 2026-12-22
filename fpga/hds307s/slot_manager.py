@@ -25,6 +25,7 @@ class SlotManager(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         writer, progress = self.writer, self.progress
+        assert len(READERS) == 2, "the choice of the reader in CHOOSE is written for two"
         takes = [getattr(self, f"take_{name}") for name in READERS]     # in the order of their priority
         want = Cat(take.want for take in takes)
         done = Cat(take.done for take in takes)

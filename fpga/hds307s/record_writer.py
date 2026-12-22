@@ -9,7 +9,7 @@ from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
 from .frontend import SETTLE_CLOCKS
-from .iface import FMT_PEAK, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
+from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
 from .trigger import Trigger
 
 TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
@@ -103,13 +103,14 @@ class RecordWriter(wiring.Component):
         # `behind` = newest element - trigger element. The trigger block keeps it in a range of a few elements and `idx`
         # rises by 1, so the low bits of both are enough. A `post` that is not larger has its last element in the ring
         # already: this compare of three bits ends the record at the event, a compare with `end_idx` would come too late.
+        newest_idx = Signal(IDX_BITS)   # of the newest element written
         behind = Signal(range(-TRIG_AHEAD, TRIG_LATENCY + 1))
         ahead = behind[-1]
         size = len(behind) - 1
         post = Signal(POS_BITS)
         ends_at_event = Signal()
         m.d.comb += [
-            behind.eq(Mux(valid, elem.idx, self.trace.last)[:len(behind)] - trig.idx[:len(behind)]),
+            behind.eq(Mux(valid, elem.idx, newest_idx)[:len(behind)] - trig.idx[:len(behind)]),
             ends_at_event.eq(~ahead & (post[size:] == 0) & (post[:size] <= behind[:size])),
         ]
 
@@ -141,7 +142,7 @@ class RecordWriter(wiring.Component):
         with m.If(control.start):
             m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0)]
         with m.If(take):
-            m.d.sync += [extent.fmt.eq(elem.fmt), self.trace.last.eq(elem.idx)]
+            m.d.sync += [extent.fmt.eq(elem.fmt), newest_idx.eq(elem.idx)]
             with m.If(waiting):
                 m.d.sync += extent.start.eq(position)
             with m.If(full):                                            # the oldest element was overwritten
@@ -194,5 +195,6 @@ class RecordWriter(wiring.Component):
             progress.ended.eq(state == State.ENDED),
             progress.extent.eq(extent),
             progress.extent.lane.eq(extent.lane & extent.triggered),
+            self.trace.last.eq(newest_idx),
         ]
         return m

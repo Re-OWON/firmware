@@ -17,7 +17,7 @@ record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	mai
 # post length: a late event with a small `post` misses the end
 record_writer.py	(post[:size] <= behind[:size])	(post[:size] < behind[:size])	main	progress.ended
 # late event: the element in the clock of the event is not counted
-record_writer.py	Mux(valid, elem.idx, self.trace.last)[:len(behind)]	self.trace.last[:len(behind)]	main	progress.ended
+record_writer.py	Mux(valid, elem.idx, newest_idx)[:len(behind)]	newest_idx[:len(behind)]	main	progress.ended
 # wrap of the ring: the oldest element stays when the ring is full
 record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	progress.extent.start
 # wrap of the ring: the position runs over the end
