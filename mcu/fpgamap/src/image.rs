@@ -4,7 +4,7 @@
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
 //! (user 12-12: A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
-//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/clk_io.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
+//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
 //! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
 //! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
 //! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
@@ -302,12 +302,12 @@ mod tests {
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
     }
 
-    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (clk_io.py MultibootTrigger
+    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (multiboot.py MultibootTrigger
     /// builds the trigger from them, regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B are generated from them); the
     /// slot B key differs from the slot A key in both bit orders (no false slot A trigger), and from 0 (the release
     /// value); slot B's reload offset is the program / erase guard's slot B.
     #[test]
-    fn reload_keys_follow_clk_io() {
+    fn reload_keys_follow_fpga_table() {
         use crate::regs::{RELOAD_KEY, RELOAD_KEY_B};
         assert_eq!((RELOAD_KEY, RELOAD_KEY_B, SLOT_B), (0xD007, 0xD00B, 0x10_0000));
         let pads = |v: u16| (v & !0x6000) | (v >> 1 & 0x2000) | (v << 1 & 0x4000);

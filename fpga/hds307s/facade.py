@@ -29,7 +29,7 @@ class Facade(wiring.Component):
         rm.check()
         self.caps, self.build = caps, build
         # the blocks with a settings port / a status port here = the register table's sinks (regmap_v3 SETTINGS_SINKS,
-        # STATUS_SOURCES; "top" = the pad layer's settings: clk_io.py capture / ETS DAC phase, toggle output)
+        # STATUS_SOURCES; "top" = the settings of the clocks: capture phase, clocks.py)
         order = list(block_order)
         in_order = lambda blk: (blk not in order, order.index(blk) if blk in order else 0, blk)
         self.settings_blocks = tuple(sorted(rm.SETTINGS_SINKS, key=in_order))
@@ -208,7 +208,7 @@ class Facade(wiring.Component):
                      addr_of["events"]: events}
         assert not set(own_reads) - {addr_of["status"]} & set(rwords), "own read row on a block read row"
         rwords.update(own_reads)
-        assert not set(rwords) & set(rm.STROBE_PATH), "facade term on a strobe-path row (clk_io.py answers it)"
+        assert not set(rwords) & set(rm.STROBE_PATH), "facade term on a strobe-path row (pads.py answers it)"
 
         # read address, registered every clock (the pad address is valid since NOE fell, >= 2 clocks before the
         # synchronised rd_start): a readable row = itself, any other address -> 0x00 (reads 0; never a FIFO pop)

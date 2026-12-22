@@ -147,7 +147,7 @@ docs/43).
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, `iface.settings_layout`; docs/31 §6).
 
 **OPEN-1** - this chip reads an unconnected primitive input as 1, so every used input is driven explicitly
-(`fpga/hds307s/clk_io.py` header, docs/30-amaranth-fpga §7).
+(headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/30-amaranth-fpga §7).
 
 **overlay** - the MCU-drawn 320 x 240 x 4 bit picture (text, menus, grid, traces computed by the MCU) uploaded to the FPGA
 and shown through the palette (docs/39, `mcu/ui`).

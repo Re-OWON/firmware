@@ -1,27 +1,27 @@
 # 43 - Chip top: pads, clocks, multiboot
 
 Specifies the chip top: the pad layer (bus bit swap, ADC / DAC / LCD pins, board pins, pad electrical settings), the
-PLLs and global clocks, the capture phase stepper, the image ID and the multiboot latch, the BW-2 test outputs.
+PLLs and global clocks, the capture phase stepper, the image ID and the multiboot latch.
 
-- **Code:** `fpga/hds307s/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`),
-  `fpga/hds307s/clk_io.py` (clock / IO layer around the core `Top`), `fpga/hds307s/eg4_async.v` (clock-free latches).
+- **Code:** `fpga/hds307s/chip.py` (module `hds307s_fpga`, one port per chip pin; pin list `pins.py`) with its parts side
+  by side: `clocks.py` (`u_clocks`: PLLs, clock buffers, phase stepper; parameters and frequencies in `clock_table.py`),
+  `pads.py` (`u_pads`; reload trigger and sleep latches in `multiboot.py`), `top.py` (`u_core`), `testbank.py`
+  (`u_testbank`, test and unit images, docs/44); `eg4_async.v` (clock-free latches).
 - **Verification:** `fpga/verify/chip/verify.sh` (`tb_chip.v` on the emitted chip + budget synthesis), place and
   route + bitstream + timing `fpga/verify/chip/pnr.sh` (see `toolchain/README.md`).
 - **Stock behaviour it is modelled on:** docs/09 pinout (pin roles), ../docs/14 'ADC input stage' + 'LCD' (pin
   orders), docs/18 + `../tools/patch/imageswitch.S` (multiboot key). Pad / PLL / GCLK instance names follow the stock
   flow's names (the place-and-route flow places by name).
-- MCU registers: docs/46 §1 (0x49, 0xBE), §4 (0xA6-0xA8 BW-2, 0xE0/0xE1 capture phase). Register numbers in the table
+- MCU registers: docs/46 §1 (0x49, 0xBE), §4 (0xE0/0xE1 capture phase). Register numbers in the table
   are stock word addresses (docs/31).
 
 ## 1. Contract
 | Item | Rule | Regs / pins | Src |
 |---|---|---|---|
 | EXMC bus | MCU bit 13 on pad exmc_d14, bit 14 on pad exmc_d13, both directions; everything inside is MCU order | exmc_d* | unit fact visible to the firmware, docs/09 + imageswitch.S |
-| image ID | a read of 0xBE drives `clk_io.IMAGE_ID` = 0x53C3 (interface v3, docs/46 §1; in MCU order; stock IDs 0xBE01 / 0x27C1 differ) | R 0xBE | OWN (docs/18) |
+| image ID | a read of 0xBE drives `regmap_v3.IMAGE_ID_V3` = 0x53C3 (interface v3, docs/46 §1; in MCU order; stock IDs 0xBE01 / 0x27C1 differ) | R 0xBE | OWN (docs/18) |
 | multiboot | a write of 0xD007 (MCU order = 0xB007 at the pads) or 0xD00B to 0xBE sets a clock-free key latch and the matching address latch (DYNAMIC address: key 0xD007 -> offset 0, 0xD00B -> 0x100000), the next 0xBE write of another value releases the key latch: rebootn rises -> reload slot A / slot B; the address is held through the release | W 0xBE | OWN (docs/18, imageswitch.S) |
 | ADC data | pad register on the capture clock (rising edge); CH1 (0x4B) bits 0..7 = adc_d8..d15, CH2 (0x4C) = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* | stock simulation (../docs/14 ADC input stage) |
-| BW-2 DAC clock phase | W 0xAF ets_dac_phase (format of 0xD0: bit 8 direction, [7:0] count; the write applies it) = absolute C2 (clk_dac125_ps) target in 125 ps steps from the power-up phase; own position counter per output, the capture (C1) count is never touched; psclksel 1 at rest, 2 only around a DAC step; capture steps first | W 0xAF, PLL0 psclksel | OWN; C2 step = HYPOTHESIS |
-| BW-2 out38 toggler | dac domain; W 0x28 fe_toggle_ctl bit 0 run, [15:4] periods (0 = continuous while run); W 0x8F fe_toggle_half [11:0] half period in DAC clocks (0 = 1024); a write of either restarts from an inverted half; off (power-up) = out38 is the fectl 0x27 value | W 0x28, 0x8F, out38 | OWN; solid-state switch = HYPOTHESIS |
 | ADC clocks | adc_clk0/1 = 125 MHz forwarded through ODDR (d0 0, d1 1 = inverted, stock values) | adc_clk0/1 | RTL-IF |
 | capture phase | 0xD0 = absolute phase value; each 0xD1 write (also bare, = re-apply) moves PLL0 to (0xD0 bit 8 ? -1 : +1) x 0xD0[7:0] steps from the power-up phase: steps = target - position, one psstep pulse per 8 psclk clocks, no PLL0 reset | W 0xD0, 0xD1 | stock firmware |
 | DAC | dac_d k = generator code bit k (generator pin order), ODDR with the same word on both edges (stock: falling copy); dac_clk forwarded (d0 0, d1 gen_on) only while gen_on = 1 (stock: clock gate on gen_on) | gen_on | RTL-IF |
@@ -39,11 +39,11 @@ PLLs and global clocks, the capture phase stepper, the image ID and the multiboo
   (power-up values only).
 - Pad-side domains are local: `ps` (stepper: toggle-synchronised start, count + direction sampled then), `lcdpad`
   (0xF8 pulse), `dacpad` (gen_on 2-FF synchroniser for the forwarded clock).
-- 0xB9 sleep (NI10-F1, caps bit 1): clock-free `eg4_latch` cells on the bus write (clk_io.py SleepLatch, like the
+- 0xB9 sleep (NI10-F1, caps bit 1): clock-free `eg4_latch` cells on the bus write (multiboot.py SleepLatch, like the
   0xBE multiboot enable); bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, a write of 0 restores both.
   Core clock stop is not built (no global-buffer CE timing / sim model in the toolchain).
-- Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, `clk_io.py` header).
-- The reduced unit-test image (`HDS_REDUCED=1`) keeps this layer and adds the test bank and pull probe (docs/44).
+- Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
+- The unit image (`HDS_REDUCED=1`) is the product image plus the test bank and the pull probe (docs/44).
 
 ## 3. Not kept
 - Stock CSB clock gate of the DAC clock and the capture-clock gate: the DAC pad clock is gated by ODDR data (and

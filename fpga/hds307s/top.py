@@ -71,7 +71,7 @@ class Top(wiring.Component):
         super().__init__({"clk": In(data.StructLayout({d: 1 for d in DOMAINS})), "adc": In(AdcIn), "exmc": In(Exmc), "dac": Out(14), "lcd": Out(Lcd), "ser": Out(FeSerial),
                           "board": Out(Board), "gen_pins": Out(GenPins),
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
-                          # (cap_phase, ets_dac_phase, toggle_ctl, toggle_half), gen_on (bit 0)
+                          # (cap_phase), gen_on (bit 0)
                           "cmd": Out(Commands), "top_settings": Out(settings_layout("top")), "gen_on": Out(1),
                           # shared core timebase: free-running core clock count since power-up, counted here (trigger,
                           # stats); out to the unit test bank, which reads it as its `core` clock row (testbank.py)

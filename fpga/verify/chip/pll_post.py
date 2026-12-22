@@ -465,7 +465,7 @@ def main():
             print("PLL FAIL %s configured without a placed PLL" % t)
             rc = 1
     # TD tile compare against the TD oracle of the same config at the placed site: test PLLs = whole pll_m tile term set
-    # (oracle params = clk_io.py), pll3 pad-direct = its REFCLK terms vs g4p_T7 (pad T7 single load; TD PIO2PLL at the y71
+    # (oracle params = clock_table.py), pll3 pad-direct = its REFCLK terms vs g4p_T7 (pad T7 single load; TD PIO2PLL at the y71
     # sites, REFCLK_11 over a global at y0 like stock); ps* pin form (gnd / open / own clkc / fabric) from both decoded
     # netlists (TD img2tpb: psclksel_1/2 + psdown gnd, psclksel_0 open = 1, psclk own clkc_2; no PSCLK tile term)
     ORACLES = {"u_clocks.pll3": "g1g_T7" if REF10_ARM else "g4p_T7"}

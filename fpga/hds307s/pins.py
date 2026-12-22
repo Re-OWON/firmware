@@ -1,6 +1,6 @@
 # Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43 §1) in the stock port order.
-# Names follow docs/09; ball assignment = toolchain/data/pins.csv. Used by chip.py (one port per entry) and clk_io.py.
-# (name, direction): 'i' input, 'o' output, 'io' bidirectional (EXMC data bus). Stock pad sites: ../fpga/rtl/top/clk_io_top.v.
+# Names follow docs/09; ball assignment = toolchain/data/pins.csv. Used by chip.py (one port per entry) and pads.py.
+# (name, direction): 'i' input, 'o' output, 'io' bidirectional (EXMC data bus).
 PINS = (
     ("adc_clk0", "o"), ("adc_clk1", "o"), ("adc_d0", "i"), ("adc_d1", "i"), ("adc_d10", "i"), ("adc_d11", "i"),
     ("adc_d12", "i"), ("adc_d13", "i"), ("adc_d14", "i"), ("adc_d15", "i"), ("adc_d2", "i"), ("adc_d3", "i"),
@@ -44,7 +44,7 @@ CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE":
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
 # IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe) are active low and
 # float before the MCU's EXMC init (MCU reset, bootloader, SWD halt): low ne0 + noe turns the FPGA data-bus drivers on
-# (facade.py d_oe, clk_io.py id_rd / ready_rd), low ne0 + nwe is a register write (facade.py we_s, clk_io.py mb_dec);
+# (facade.py d_oe, pads.py id_rd / ready_rd), low ne0 + nwe is a register write (facade.py we_s, multiboot.py mb_dec);
 # pull-up = the idle level = no access. One rule for every IN / BI pad (one group, no per-net exception).
 # HYPOTHESIS H-pad-pullup "db: no pull bit set; validated by the running image" (PULLUP is in no db expression;
 # NONE sets MC12_USR_PD, so NONE would change bits on these pads).

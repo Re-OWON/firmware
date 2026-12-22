@@ -13,8 +13,8 @@ map generations existed during development; they are described in
   caps words = `IMAGE_CAPS`): `python3 -I fpga/hds307s/regmap_v3.py --write-docs` rewrites them, and the plain run
   (`check()` + docs compare) fails when they are stale; edit the notes there, not here. The prose is hand-written.
 - **Implemented by:** `fpga/hds307s/facade.py` (bus decode, commands, write streams, read mux),
-  `fpga/hds307s/clk_io.py` (0x49 ready, 0xBE image ID, the unit test bank page 1 0x91-0x9F in test-flag images), the
-  owner blocks per window.
+  `fpga/hds307s/pads.py` (0x49 ready, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
+  images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
 - **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `v3_damage.py` injected faults),
   `fpga/verify/v3stim/` (register-stimulus replay on the whole design), `fpga/verify/chip/` (chip testbench writes by v3
@@ -53,8 +53,8 @@ writing 1 clears that bit).
 Answered by every v3 image (product, test and reduced images alike) and frozen: a later map revision keeps these rows.
 Every other row follows one rule (`regmap_v3` CAPS, X9-TESTFLAG, RULES Q-D6 / P10): a row with a caps name
 (`regmap_v3.ROW_CAPS` / `TEST_ROWS`) exists only in an image whose caps word (0x05) has that bit; an absent row reads 0
-and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F, screenshot 0xA0-0xA5, BW-2 0xA6-0xA8)
-are therefore in test-flag images only, never in the product image.
+and ignores writes, and its logic is not built. The debug rows (page 1 0x91-0x9F)
+are therefore in the test and unit images only, never in the product image.
 <!-- regmap_v3 table base (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | addr | name | kind | note |
 |---|---|---|---|
@@ -97,13 +97,13 @@ Free: 0xBF, 0xCF (0xAE / 0xAF / 0xCE taken by S4-8; 0x90, 0xA9-0xAC, 0xB9-0xBD, 
 
 ## 3. caps (0x05), status (0x0E), events (0x0F)
 
-**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, clk_io.py SleepLatch), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
+**caps:** [0] span3 (NEXT-IMAGE D2, map_rev 11: third trace span lane, row 0x68 lane [10:9], palette_10 colour), [1] sleep (NI10-F1: row 0xB9 pad-latched sleep, multiboot.py SleepLatch), [2] acq_lp (NI10 D5: row 0x23 [7:5] acquire low-pass k), [3] trig_serial2 (NI10-F4: serial engine v2 rows 0x90 / 0xDA-0xDF, docs/33 §2.2), [4] xy, [5] trigger types (rows 0x39-0x3C, 0x3F act; S4-4), [6] gen_mod
 (S4-5: generator burst gate and keep phase, rows 0x87 gen_mode, 0x8A gen_burst_count, 0x8B / 0x8C gen_burst_period lo / hi;
 docs/42 §3), [7] segments (S4-6: rows 0x1B / 0x1C / 0x53-0x56), [8] unit test TDC rows 0xB0-0xB8, [9] pull probe rows
-0xD0-0xD9, [10] BW-2 registers 0xA6-0xA8, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
+0xD0-0xD9, [10] free, [11] screenshot buffer 0xA0-0xA5, [12] unit test bank page 1 0x91-0x9F
 (clock counters, PLL locks, phase-step counts, BRAM probe; the core timebase counters behind it stay in every image,
 docs/44), [13] hires (S4-7: row 0x23 [4:1] hires_log2, docs/32 §2), [14] trig_serial (S4-8: serial pattern trigger rows
-0xAE / 0xAF / 0xCE), [15] test flag (`regmap_v3.CAPS`). A row with a caps name exists only with its bit (§1). caps: no free bit left (ni10).
+0xAE / 0xAF / 0xCE), [15] test flag (`regmap_v3.CAPS`). A row with a caps name exists only with its bit (§1).
 <!-- regmap_v3 table images (generated from fpga/hds307s/regmap_v3.py: python3 -I fpga/hds307s/regmap_v3.py --write-docs; do not edit) -->
 | image | build | caps | rows beyond the always-present ones |
 |---|---|---|---|

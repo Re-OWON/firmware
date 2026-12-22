@@ -164,7 +164,7 @@ StoreRead = wiring.Signature({
 # 1-clock events: one per interface v3 S row, named like the row (regmap_v3.COMMANDS, in address order): cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clk_io.py, docs/43), cmd_stats_snap 0xEF
+# shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xEF
 # (stats latches its rows, docs/37); last field record_start (regmap_v3.APPLY_COMMAND, no S row of its own): one clock per
 # record-start bus write = the facade's apply event registered (regmap_v3.APPLY_EVENTS: any 0x10 write, run 0 -> 1, stop
 # release 1 -> 0); the recorder restarts on it

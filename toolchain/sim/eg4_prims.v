@@ -1118,7 +1118,7 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
   // DRP (HYPOTHESIS H-s7-ut-drp, vendor TD sim_release/eg/eg_phy_pll.v:200-306): 32 x 8 registers, a write on posedge
   // dclk with dcs & dwe (DYNCFG ENABLE), the read address registered on posedge dclk with dcs, do = that register.
   // Registers only (no effect on the clocks). Start values + writable set = silicon map (DRP self-test of docs/44,
-  // tpll_a config of fpga clk_io.py): writable (all 8 bits) 1..12, 16, 17;
+  // tpll_a config of the FPGA's PLL): writable (all 8 bits) 1..12, 16, 17;
   // writes to the other addresses are dropped. Start values of other PLL configs: not measured (only tpll_a uses DRP).
   function [7:0] drp_init(input [4:0] a);
     case (a)

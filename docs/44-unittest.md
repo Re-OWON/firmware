@@ -1,26 +1,26 @@
 # 44 - Unit test bank and test image (OWN)
 
 Specifies the on-device test registers: a read-only bank that tells which clocks run, whether the PLLs lock and whether
-block RAM behaves, readable even with a dead core clock; and, in the reduced unit-test image only, a page of silicon
+block RAM behaves, readable even with a dead core clock; and, in the unit image only, a page of silicon
 measurements (pull probe of unused balls, a time-to-digital converter for path delays). Purpose: measure silicon facts
 the simulation cannot show, with as few flashes as possible. No product firmware function reads or writes these
 registers (OWN).
 
-- **Code:** `fpga/hds307s/unittest.py` (`UnitTestBank`; its header lists every entry), `fpga/hds307s/probe.py` (pull
-  probe balls and pulls), instantiated in `fpga/hds307s/clk_io.py`.
+- **Code:** `fpga/hds307s/testbank.py` (`UnitTestBank`; its header lists every entry), `fpga/hds307s/probe.py` (pull
+  probe balls and pulls), instantiated in `fpga/hds307s/chip.py`.
 - **Verification:** `fpga/verify/chip/verify.sh` (chip testbench reads, incl. `tb_probe.vh`), cell checks
   `fpga/verify/chip/tdc_cells.py`; the results themselves are unit measurements.
 - MCU access: the firmware console command `REG? <addr>` reads any FPGA register (`mcu/console`); the bank is in the
   debug window of docs/46 §2, caps bit [12] (page 1) marks the test-flag and unit images, [8] (unit test bank) and [9]
-  (pull probe) the reduced image. A row whose caps bit is clear is absent (reads 0, docs/46 §1).
+  (pull probe) the unit image. A row whose caps bit is clear is absent (reads 0, docs/46 §1).
 
 ## 1. Images and how to identify them
 
 | image | built with | test registers |
 |---|---|---|
-| product image | default (caps 0x0010) | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
-| test-flag image | `HDS_TEST_FLAG=1` (caps 0x9C10) | page 1 bank 0x91-0x9F (caps bit 12 `page1`; + 0x49 and 0xBE on the same strobe path) |
-| reduced unit-test image | `HDS_REDUCED=1` (caps 0x1F00; place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0xB0-0xB8 (caps bit 8 `unit_bank`) + pull probe rows 0xD0-0xD9 (caps bit 9 `pull_probe`); the data path blocks are left out |
+| product image | default (caps 0x68FF) | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
+| test-flag image | `HDS_TEST_FLAG=1` (caps 0xF8FF) | page 1 bank 0x91-0x9F (caps bit 12 `page1`; + 0x49 and 0xBE on the same strobe path) |
+| unit image | `HDS_REDUCED=1` (caps 0x7BFF; place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0xB0-0xB8 (caps bit 8 `unit_bank`) + pull probe rows 0xD0-0xD9 (caps bit 9 `pull_probe`); the oscilloscope blocks are those of the product image |
 The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, caps) in the interface-v3 windows `unit_tdc` /
 `unit_probe` (docs/46 §2); 0xB0 = `UNIT_REV` (the layout revision, now 10); a host decoder refuses another revision.
 
@@ -42,7 +42,7 @@ There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would ad
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an
 ADC phase sweep with a signal on the inputs.
 
-## 3. TDC and pull probe rows (reduced image, `UNIT_REV` 10)
+## 3. TDC and pull probe rows (unit image, `UNIT_REV` 10)
 
 | addr | entry |
 |---|---|

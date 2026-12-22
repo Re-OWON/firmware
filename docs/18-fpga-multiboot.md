@@ -7,7 +7,7 @@ record of its own. Slot B (0x100000..0x200000) = the frozen golden image (docs/p
 reached at runtime by console `RELOAD B` (key 0xD00B); `bundle_flash.py --slot B` needs `--unfreeze-b`; the firmware never
 falls back to it by itself. The firmware side is `mcu/fpgamap/src/image.rs`
 (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is
-`fpga/hds307s/clk_io.py` (`MBOOT_KEY`, image ID docs/46 §1, docs/43 'multiboot'). The stock-era design (golden image =
+`fpga/hds307s/multiboot.py` (the keys: `regmap_v3.RELOAD_SLOTS`; image ID in `pads.py`, docs/46 §1, docs/43 'multiboot'). The stock-era design (golden image =
 stock bitstream + trigger at 0, this firmware's image at 0x100000, jump record, stock-app switch, the own-firmware boot
 load, packages and unit journal) is history:
 [history/18-stock-multiboot-images.md](history/18-stock-multiboot-images.md).
@@ -70,10 +70,10 @@ inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the batter
 
 ## Reload
 
-Trigger logic inside our image (`fpga/hds307s/clk_io.py`; a transparent latch like the register file's): decode =
+Trigger logic inside our image (`fpga/hds307s/multiboot.py`; a transparent latch like the register file's): decode =
 (address 0xBE) & !NE0 & !NWE; the latch takes `D == MBOOT_KEY` while the decode holds; `rebootn = !latch`
 (`EG_LOGIC_MBOOT`, DYNAMIC address, see below). Any other value written to 0xBE releases the latch (rebootn is a low
-**pulse**: the release gives the edge). Row RELOAD-B-FPGA (clk_io.py `MultibootTrigger`, keys + addresses from
+**pulse**: the release gives the edge). Two slots (`MultibootTrigger`, keys + addresses from
 `regmap_v3.RELOAD_SLOTS`, shared with the fw as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B): DYNAMIC address
 source; key 0xD007 -> address 0x00 (slot A), key 0xD00B -> 0x10 (slot B, 0x100000); the address latches hold from the
 key write until the next key (across the release), rebootn falls only once the address shows the key's slot. When the

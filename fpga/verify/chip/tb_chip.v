@@ -123,7 +123,7 @@ module tb;
     ungray[15] = g[15]; for (i = 14; i >= 0; i = i - 1) ungray[i] = ungray[i + 1] ^ g[i];
   end endfunction
   integer k, dt, ca, cc;
-  // R1 / R2 rows (clk_io 'R1' DAC phase, 'R2' out38 toggler): phase of dac_clk vs adc_clk0, steps per PLL output, psclksel hold, out38 / out39 edges
+  // phase of dac_clk vs adc_clk0 around capture phase steps and sleep, steps per PLL output, psclksel hold, out38 / out39 edges
   real off0, off1, off2, off3, dt_r;
   function real wrap8(input real x); begin
     wrap8 = x; while (wrap8 > 4.0) wrap8 = wrap8 - 8.0; while (wrap8 < -4.0) wrap8 = wrap8 + 8.0;
@@ -299,7 +299,7 @@ module tb;
     rd(`R_CAPS, q); chk(q === `CAPS_PRODUCT, "0x05 caps = regmap_v3.image_caps(product)");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
 `endif
-    // multiboot (clk_io MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
+    // multiboot (multiboot.py MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
     // reboot; key A -> rebootn low pulse + address 0x00; key B -> pulse + address 0x10, held across the release (0)
     // until the next key
     wr(`R_IMAGE_ID, 16'hB007); wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, 16'hB00B); wr(`R_IMAGE_ID, 16'h0000); #200;
@@ -338,7 +338,7 @@ module tb;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
     wr(`R_GEN_ON, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
-    // sleep 0xB9 (clk_io SleepLatch): 0b011 holds adc_clk0 and dac_clk
+    // sleep 0xB9 (multiboot.py SleepLatch): 0b011 holds adc_clk0 and dac_clk
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
     // trigger latches hold through the 0xB9 writes (shared enable mb_dec); a write of 0 restores both pad clocks at the
     // dac_clk vs adc_clk0 phase of before the sleep (gated by ODDR data only, the PLL outputs never stop)
@@ -392,7 +392,7 @@ module tb;
     $display("INFO psstep pulses total = %0d", n_step);
     chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
 `ifdef DEBUG_ROWS
-    // unit test bank (fpga/hds307s/unittest.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
+    // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
     #(103000 - $time);                               // 100 us after the first counter reads
     for (k = 1; k <= 8; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
