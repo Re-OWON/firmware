@@ -84,10 +84,11 @@ good() {
 }
 
 # synth DIR MODULE...: quick synthesis (toolchain/nextpnr_eg4/probe.sh) of the emitted DIR; sets LUT FF BRAM B32K MULT
+# (LUT = LUT4 + 2 x LUT5 + 4 x LUT6)
 # (cell sums), DEPTH (logic levels per module) and SYNF (not empty: no usable numbers)
 synth() {
   quick_synth "$O/synth.txt" "$@"; SYNF=$(synf "$O/synth.txt"); S=$(cat "$O/synth.txt")
-  LUT=$(cnt LUT); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
+  LUT=$(( $(cnt LUT4) + 2 * $(cnt '[$]lut_5') + 4 * $(cnt '[$]lut_6') )); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
   DEPTH=$(echo "$S" | grep -o "levels=[0-9-]*" | cut -d= -f2 | paste -sd,) || true
 }
 # quick_synth FILE DIR MODULE...: the cell counts to FILE. Uses the pinned yosys build when it is there, else yosys from PATH.
