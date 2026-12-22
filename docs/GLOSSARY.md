@@ -10,8 +10,7 @@ in the toolchain (docs/17, mcu/README.md).
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
 the first interface-v3 flash; frozen as the v2 reference.
 
-**8.5** - the roadmap stage of MCU-only functions (DMM, SCPI, generator) and the user UX pass (8.5-UX); its open-work
-rows start with `8.5-`.
+**8.5** - the roadmap stage of the MCU-only functions (DMM, SCPI, generator) and the user interface pass.
 
 **APPLY rows / apply event** - acquisition settings (docs/46 0x13, 0x16-0x1A, 0x20-0x23) that wait in a facade pending
 copy and reach the blocks only at a record-start bus write (arm, run 0 -> 1, stop release) (docs/46 §0).

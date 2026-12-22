@@ -24,10 +24,10 @@ the trigger hand-over to the recorder (docs/31 §2).
 | force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware |
 | running mean | per group: sum over 2^22 clocks (chosen), mean = sum[29:22], latched at each period end; read at 0xB2 (a) / 0xB3 (b) sign-extended | R 0xB2/0xB3 | RTL-IF (stock firmware reads it signed) |
 | 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while a real edge came within the auto timeout 2^26 clocks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
-| type | S4-4: 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (S4-8, §2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
-| condition | S4-4: 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
-| time | S4-4: 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
-| holdoff | S4-4: 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
+| type | 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
+| condition | 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
+| time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
+| holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires only more than this many clocks after the last real event; forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
 (docs/34).
 
@@ -58,7 +58,7 @@ needs a time of 0 or 1 clocks; from 2 clocks on (the shortest time the firmware 
 
 0x2D is the recorder's stop request (`stop_req`, docs/34).
 
-### 2.1 Types and holdoff (S4-4)
+### 2.1 Types and holdoff
 Zones: per sample high = at hi, low = not above lo (hi wins when lo >= hi), mid = between. For a rising slope "active" =
 high and "idle" = low, for a falling slope the reverse. The types, from the same two comparator bits per slot:
 - **Pulse width (1):** the event is the edge back to idle; the time since the edge to active is compared with the time ("Longer"
@@ -173,7 +173,7 @@ is the pulse-width type (section 2.1). SPI compares the first word after the clo
 first data byte. The I2C / SPI clock channel has its own level rows 0x35-0x38.
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 
-## ETS (equivalent-time sampling, F5-ETS, MCU only)
+## ETS (equivalent-time sampling, MCU only)
 
 HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus reads of a run equal Sample's.
 - Bins: at INTERP timebases (ratio >= 5 columns per sample) each running, non-Single, edge-triggered record whose trigger
@@ -195,7 +195,7 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 ## 3. Not kept
 - Two-sided configurations (W[19:17] != 0), the per-side
   banks and per-side triggered flags, the sub-sample phase register chain: the stock firmware writes none of them (its 0x31
-  packer writes bits 7:0, 13:12, 16:14). The stock advanced trigger block is replaced by the S4-4 types (§2.1), which have
+  packer writes bits 7:0, 13:12, 16:14). The stock advanced trigger block is replaced by the trigger types of §2.1, which have
   their own native rows. HYPOTHESIS: W[19:17] != 0 decodes as the single-source table.
 - Stock trigger latency (5 clocks): the recorder places the window from `idx`, not from clock time.
 - Frequency-counter comparator band: streaming stats (docs/37).
@@ -204,7 +204,7 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 Directed + random testbench on the emitted Verilog (constructor args `tick_bits`, `timeout_bits`, `mean_bits` shrink
 the auto / mean counters for the testbench build): ramps and random signals in DUAL and SINGLE, rising / falling,
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
-force, 0x3C, means. S4-4: `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
+force, 0x3C, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 The model is independent of the RTL structure (elapsed times as beat differences) but SHARES the RTL's semantics
 (per-sample zones, timer restart rules, runt depth and window inside states): its random vectors prove RTL = model,

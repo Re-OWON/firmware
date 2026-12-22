@@ -39,7 +39,7 @@ HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 o
   n, a of interval n + 1), `valid` and `idx` +1 once per 2 intervals (`packed`, `pair_second`). PEAK: running min/max per group over the interval, lanes
   (a min, a max, b min, b max). PEAK ignores interleave (the MCU
   never sets both: `Acq::peak_active` needs a two-channel record).
-- Hi-res (S4-7 D2-D4, row 0x23 [4:1] hires_log2 = k, map_rev 9): outside PEAK each stored lane =
+- Hi-res (row 0x23 [4:1] hires_log2 = k, map_rev 9): outside PEAK each stored lane =
   (sum of the last min(2^k, interval) corrected samples of its group in the element's interval + 2^(k-1)) >> k. The
   window = the 2^k consecutive corrected samples of the group that end at the element's sample instant: offset 0 clocks
   (its last sample = the elem_end beat = the k = 0 sample; `frontend.py`), so it lies inside the element's interval for
@@ -56,7 +56,7 @@ HYPOTHESIS: 0x14 = 4/8 (500 MSa/s, 1 GSa/s) = no interleave (stock tests bit 1 o
   SINGLE: over the 250 MSa/s sequence a0 b0 a1 b1 .. (no fs/2 image); DUAL: per channel. Latency 8 clocks + group delay
   2^k - 1 samples, the same for trigger and record (k 1..4 DUAL 72/88/120/184 ns, SINGLE 68/76/92/124 ns); -3 dB at
   45.5/20.5/10.0/5.0 MHz SINGLE (half in DUAL) for k 1..4. k = 0 = off, the ni9 path clock for clock.
-  MCU (F6-MCU): HOR page 3/3 F3 Low-pass (Setting AcqLowPass, options Off + the corners by channel count) and
+  MCU: HOR page 3/3 F3 Low-pass (Setting AcqLowPass, options Off + the corners by channel count) and
   `:ACQuire:LPASs OFF|1..4` write k; Setup keeps it in the seg_lp byte; the HOR cell shows it as the raised mode tag over a roll-off icon.
 - `raw` beat every clock: lanes (a, b), `single`, `idx` = index of the element being formed (rounding rule docs/31 §1).
 - Settings: arithmetic fields immediate (slow controls, docs/31 §6). Acquisition fields (rate, interleave, PEAK) are

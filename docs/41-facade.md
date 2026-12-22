@@ -113,7 +113,7 @@ injected faults (`damages.tsv`), each of which must fail; quick synthesis of the
 extremes sign-extended); events_hi, then a record change, then events_lo reads the new low word (no facade pair
 snapshot). Damage "stats_snap strobe dead" must fail. Settings registers stay flip-flops (whole-design FF sum ~9.5k of 19.6k); the read mux is two registered levels
 (§2; the 61:1 mux in one clock took 10.57 ns, each extra level costs one clock of the 100 ns between the NOE fall and the data).
-Timing (EXMC-FACADE D3-D5, D6-D8): `tb_v3.py` also drives the bus on a ns time base (write shapes dset6 and stock,
+Timing: `tb_v3.py` also drives the bus on a ns time base (write shapes dset6 and stock,
 read shapes mode A and mode 1, strobe phase 0..7 ns), a FIFO model that pops on `pop & valid` with a live source
 (8-word bursts at 192 ns spacing read elements 0..7; the F1 window sweep pushes an element 0..40 ns after the read
 starts: it is either returned and popped or kept and counted as an underrun, never lost), and the damages `WR_SAMPLE

@@ -2,15 +2,14 @@
 
 **Status:** the FPGA FFT (FFT core + reader / display) is in no interface-v3 image: the MCU computes
 the FFT view from the records it reads (docs/30-take-plan §6). The modules and their
-frozen testbenches stay until they are retired (TODO(ADAPTER-RETIRE)); the store coupling of §9 goes with
-TODO(S3-IMPL-c). The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
+frozen testbenches stay until they are retired; the store coupling of §9 is to be removed. The numerics of §8 and §10-§13 (block floating point, pseudo-log code, columns, zoom, peak search,
 averaging, windows, linear scale) are also the reference the MCU FFT reproduces (`mcu/scope-core/src/fft_mcu.rs`,
 `fft.rs`).
 
 - **Code:** none in this tree (the FPGA FFT core and the store reader with span mux, marker and readback are removed).
 - **Verification:** none in this tree (the testbenches for the older register layout are removed).
 - **On the scope:** switch FFT on with Measure > F3 (FFT): page 1 FFT Off/On, Source CH1/CH2/Math/CH1+CH2, Window Hann/Rect/Flat top; page 2 Mode
-  Normal/Average/Max hold, Zoom x1/x2/x4/x8, Unit dB/Linear (no size item). With Source CH1+CH2 (S4-9) both spectra are drawn, CH1 on lane 0 and CH2 on lane 1 in the channel colours; the runs alternate between the channels, so each spectrum updates at half the rate; each keeps its own trace state (12.4 bits per column) and Average uses k = 3; the one marker is on the first shown spectrum; the label and `FFT?` give one peak (frequency, level) per shown spectrum, CH1 first (`peak2_hz` / `peak2_db`); Hold is refused while both are shown. Each item writes the `Fft` field the console `FFT` command writes
+  Normal/Average/Max hold, Zoom x1/x2/x4/x8, Unit dB/Linear (no size item). With Source CH1+CH2 both spectra are drawn, CH1 on lane 0 and CH2 on lane 1 in the channel colours; the runs alternate between the channels, so each spectrum updates at half the rate; each keeps its own trace state (12.4 bits per column) and Average uses k = 3; the one marker is on the first shown spectrum; the label and `FFT?` give one peak (frequency, level) per shown spectrum, CH1 first (`peak2_hz` / `peak2_db`); Hold is refused while both are shown. Each item writes the `Fft` field the console `FFT` command writes
   (`mcu/scope-core/src/fft.rs` `MenuItem`); no take command is needed. Unit judgement of this menu is open.
 - Register numbers are stock word addresses (docs/31); the FFT rows 0xA7-0xA9, 0xAC, 0xD2, 0xD3 are OWN (addresses the
   stock firmware never writes or reads).

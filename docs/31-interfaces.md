@@ -90,7 +90,7 @@ interpolates (the unused interpolation mode is removed).
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
 - **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a
-  COMMIT group, never seen half-written (D-ONE-VERSION c4b).
+  COMMIT group, never seen half-written.
 - **Shared timebase:** `timebase: In(n)` = free-running count of the block's clock since power-up, the low n bits of
   Top's core counter (`Top.timebase`, Out, 28 bit, core clock; the unit test bank reads it as its `core` row): trigger
   (mean period), stats (tick).
@@ -202,8 +202,7 @@ Allowed difference class per row: `fpga/verify/cosim/EXPECT.md`.
 
 ## 12. Stock-compatibility behaviour still in the code
 Two `STOCK-COMPAT` sections remain in `fpga/hds307s/facade.py` (wired in `top.py`). They are active only in an image
-that contains the measurement block, which no interface-v3 image does (docs/46 §3); they go with that block
-(TODO(ADAPTER-RETIRE)).
+that contains the measurement block, which no interface-v3 image does (docs/46 §3); they go with that block.
 | quirk | location | removal |
 |---|---|---|
 | measure: one channel per record, alternating, CH2 first after power-up (stock simulation of a boot record: CH2 only) | facade STOCK-COMPAT (turn flop -> Measure.commit_en; strobe Measure.committed) | tie commit_en = 3, delete the section |

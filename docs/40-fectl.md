@@ -22,7 +22,7 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 | buzzer | buzzer bit 0 = tone: period 5208 ticks, high the first 2604 (2000.1 Hz) | buzzer | RTL-IF docs/09 out16 |
 | out35 | free 1 kHz square: toggles at tone counter 0 of 0..5207 (shared with the tone counter), power-up 0 | - | RTL-IF docs/09 out35; role HYPOTHESIS |
 | aux gate | out18 = dmm_aux bit 0 only while a free core counter 0..2314 is < 1204 (54 kHz, 52 %); out19 = bit 1 static | dmm_aux | RTL-IF docs/09 out18 |
-| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26). No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the step-8 firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map |
+| ser2 pins | idle: clock = data = latch = 1 (out0 / out2 / out26). No interface v3 row sends a frame (the stock firmware sent 0xFC/0xFD frames (reg << 8) \| val at boot only, HYPOTHESIS panel init; the Rust firmware sends none); stock frame format for a later row: latch low while shifting, 16 bits MSB first in slot order b15 b13 b14 b12..b0, data changes on the falling clock edge, 312.5 kHz | - | stock idle levels RTL-IF docs/09 out0/2/26; frame logic removed with the stock map |
 | no pin | 0x7F/0xAE (settle, read by the trigger), 0xA6 (progress, read by compose), 0xF9/0xFA (stock display only), 0xFE (the stock FPGA has no decode) | | owner rows only |
 
 ## 2. New inside
