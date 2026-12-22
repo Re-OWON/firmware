@@ -472,8 +472,8 @@ these.
 
 | Name | Today | This contract |
 |---|---|---|
-| `xy_waits` | XY asks once per frame. If no finished record is there, it goes back to rest until the next frame toggle, and the old picture stays. In the deep layout a finished record is there only for a moment, so the XY picture hardly moves while the scope runs | the request waits for the FINISH, and is renewed at each frame toggle. XY gets each deep record that finishes while it waits. The grant can come in the middle of a frame (section 10.5) |
-| `xy_settings_waiting` | XY copies its settings at a frame toggle only when it is at rest | also at a frame toggle while it waits |
+| `xy_waits` | XY asks once per frame. If no finished record is there, it goes back to rest until the next frame toggle, and the old picture stays. In the deep layout a finished record is there only for a moment, so the XY picture hardly moves while the scope runs | the request waits for the FINISH, and is renewed at each frame toggle. XY gets each deep record that finishes while it waits. The grant can come in the middle of a frame (section 11) |
+| `xy_settings_waiting` | XY copies its settings at a frame toggle only when it is at rest | also at a frame toggle while it waits. `xy_on` is one of these rows: it is looked at at a frame toggle only (section 11) |
 | `one_fetch` | each channel reads the store for itself, so each DUAL and PEAK word is read twice | one stream of store words fills the one FIFO |
 
 ## 10. For the model
@@ -490,6 +490,10 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | `triggered`, stop after the event | the event is one element ahead, the deep stop comes before that element: `triggered` = 0 |
 | event ahead | decimated DUAL and PEAK, `trig.idx` one ahead: trigger element and last element exact |
 | XY waiting in roll | no finished record, XY waits for NEWEST, switch to roll: at the next frame toggle XY asks again (LIVE) and gets a grant |
+| `xy_on` in READ | `xy_on` = 0 written in the middle of a record: the record is read to its end, XY rests at the next frame toggle and asks no more |
+| `xy_on` while waiting | `xy_on` = 0 written while XY waits: `want` stays high until the next frame toggle, then falls |
+| XY draws at the grant | a record that finishes in the middle of a frame is drawn without a further frame toggle |
+| XY empty plane | SINGLE, PEAK, DUAL with a channel off: the plane is cleared, no dot, ring released; DUAL with both channels on: dots |
 | release at arm | the host owns a ring, arm: `want` falls, the ring is free, no further FIFO word |
 | release at run/hold | the same with a run/hold command |
 | release before the grant | the host waits, release: no grant comes at the next FINISH |
@@ -615,14 +619,6 @@ as the answer when none has finished. The contract has no such kind; list these 
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.
-- **XY grant in the middle of a frame.** The plane has one buffer. If XY clears and draws at the grant (as the model
-  does), one LCD frame shows a partly drawn picture. If it keeps the ring and draws at the next frame toggle, the
-  picture is whole, but a deep recorder waits up to one frame longer, because the ring is owned. Not decided.
-- **XY switched off between two frame toggles.** The model looks at `xy_on` in every clock and lowers `want` at once,
-  also in the middle of a record. Today it is copied at the frame toggle only. Nobody sees the difference on the screen.
-  Not decided.
-- **XY and formats.** The model reads records of every format; the picture rule (no dot for SINGLE and PEAK) is in
-  section 11 only, and no model row checks it.
 - **Register rows.** 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
   `start`, `ref` and `triggered`, the `sequence` bit and the single FIFO row. Today's rows are 0x50 `win_start`, 0x51
   `zip`, 0x52 `win_len`, 0x5A `take_len`, 0x5C `take_short`, 0x5E and 0x5F (one FIFO row per channel).
@@ -654,13 +650,18 @@ plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `
 |---|---|---|
 | REST | low | at a frame toggle: copy the settings; if `xy_on` = 1, ask |
 | WAIT | high; `kind` = LIVE if `roll` is 1, else NEWEST | at the grant: copy the information, go to READ. At a frame toggle without a grant: lower `want` for one clock, copy the settings, ask again (if `xy_on` = 1). A grant wins over a frame toggle in the same clock |
-| READ | high | clear the plane, draw the record, then lower `want`: REST. A frame toggle in READ is ignored. Open: whether the clearing starts at the grant or at the next frame toggle (section 10.5) |
+| READ | high | clear the plane, draw the record, then lower `want`: REST. A frame toggle in READ is ignored. The clearing starts at the grant, also in the middle of a frame (below) |
 
 - So XY takes at most one record per frame. NEWEST gives the same record again in each frame while no newer one has
   finished; it is drawn again, with the settings of that frame.
-- Only the end of READ, the renewal in WAIT and `xy_on` = 0 lower `want` (`xy_on`: at the next frame toggle or at once,
-  open, section 10.5). An arm or a run/hold command does not. A START that needs the ring waits until XY has drawn it
+- Only the end of READ and the renewal in WAIT lower `want`. `xy_on` is copied at a frame toggle like every XY row and is
+  not looked at in between: a write of `xy_on` = 0 while a record is read changes nothing. The record is read to its end;
+  XY rests at the next frame toggle and asks no more. While XY waits, the write takes effect at the renewal: `want` falls
+  and XY rests. An arm or a run/hold command does not. A START that needs the ring waits until XY has drawn it
   (section 4).
+- **Clear and draw at the grant.** XY clears the plane and draws when the grant comes, also in the middle of a frame; it
+  does not wait for the next frame toggle. A deep recorder never waits for a frame toggle. The plane has one buffer, so
+  the LCD frame in which this happens can show a partly drawn picture.
 - Clearing takes 20000 clocks, one bit each. Drawing takes about 5 clocks per element today, 1.3 ms for 32768 elements.
   Together they are much shorter than one LCD frame.
 
@@ -676,7 +677,8 @@ the record only.
 - `sample + xy_off` needs 18 bits, the shifted product 20 bits (it is cut to them, as today), the sum with `xy_pos` 21
   bits, all signed.
 - One plane bit covers two columns.
-- SINGLE or PEAK record, or a channel off: the plane is cleared and stays empty, and the ring is released.
+- SINGLE or PEAK record, or a DUAL record with a channel off: XY takes the record, clears the plane, draws no dot and
+  releases the ring. The plane stays empty.
 - In a LIVE record the ring keeps filling while XY reads. In a full ring the oldest elements can be overwritten by the
   newest ones before they are drawn. Roll is used at slow time bases only, so this touches a few dots at most.
 

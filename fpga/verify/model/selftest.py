@@ -17,8 +17,8 @@ import compare
 from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
                           TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 41              # rows with the contract's rules
-EXPECTED_FAULTS = 40            # the same rows with one rule switched off
+EXPECTED_ROWS = 45              # rows with the contract's rules
+EXPECTED_FAULTS = 44            # the same rows with one rule switched off
 
 
 class CheckFailed(Exception):
@@ -219,6 +219,69 @@ def row_xy_waits_in_roll(rules):
     info, dots = b.xy.frames[0]
     check(not info.triggered, "a roll record has no trigger")
     check_sequence([d[0] for d in dots], dots[0][0][1][0], "XY in roll")
+
+
+def row_xy_on_in_read(rules):
+    """`xy_on` = 0 written in the middle of a record: read to its end, then XY rests at the next frame toggle for good"""
+    b, rec = cut_record(rules)
+    b.step(toggle=True)
+    b.until(lambda: b.xy.state == "READ", 20, "XY reads")
+    b.run(5)
+    b.set.xy_on = False
+    b.run(1)
+    check(b.xy.state == "READ" and b.m.ports[XY].want, "the write changes nothing while the record is read")
+    b.until(lambda: b.xy.frames, 1000, "XY frame")
+    info, dots = b.xy.frames[-1]
+    check(len(dots) == rec.info.length, "the whole record is read")
+    b.run(3)
+    check(b.xy.state == "REST" and not b.m.ports[XY].want, "at the end of READ: rest, `want` low")
+    b.step(toggle=True)
+    b.run(30)
+    check(b.xy.state == "REST" and not b.m.ports[XY].want, "after the toggle XY asks no more")
+    check(b.rec.owned[XY] is None, "the ring is free")
+
+
+def row_xy_on_waiting(rules):
+    """`xy_on` = 0 written while XY waits: `want` falls at the next frame toggle, not before"""
+    b = Bench(rules, pre=10, post=10, run=True, xy_on=True, fire=False)
+    b.step(toggle=True)
+    b.run(200)
+    check(b.xy.state == "WAIT", "XY waits, nothing has finished")
+    b.set.xy_on = False
+    b.run(50)
+    check(b.xy.state == "WAIT" and b.m.ports[XY].want, "the write changes nothing before the frame toggle")
+    b.step(toggle=True)
+    b.run(5)
+    check(b.xy.state == "REST" and not b.m.ports[XY].want, "the renewal lowers `want` and XY asks no more")
+
+
+def row_xy_draws_at_grant(rules):
+    """a record that finishes in the middle of a frame is cleared and drawn at once, without a frame toggle"""
+    b = Bench(rules, pre=10, post=10, run=True, xy_on=True, fire=False)
+    b.step(toggle=True)
+    b.run(200)
+    check(b.xy.state == "WAIT", "XY waits, nothing has finished")
+    b.fire = True
+    b.until(lambda: b.xy.frames, 2000, "XY frame without a toggle")
+    check(b.xy.clears == 1 and len(b.xy.frames[0][1]) == b.xy.frames[0][0].length, "cleared and drawn once")
+
+
+def row_xy_empty_plane(rules):
+    """SINGLE, PEAK, DUAL with a channel off: the plane is cleared, no dot, the ring is released; DUAL, both on: dots"""
+    for fmt, enable in ((SINGLE, 3), (PEAK, 3), (DUAL, 1), (DUAL, 2), (DUAL, 0), (DUAL, 3)):
+        b = Bench(rules, fmt=fmt, period=8, pre=20, post=30, run=True, xy_on=True, ch_enable=enable)
+        rec = b.finished(1)
+        b.step(toggle=True)
+        b.until(lambda: b.xy.frames, 1000, f"XY frame, fmt {fmt}, enable {enable}")
+        info, dots = b.xy.frames[0]
+        check(info == rec.info and b.xy.clears == 1, "XY took the record and cleared the plane")
+        if fmt == DUAL and enable == 3:
+            check(len(dots) == info.length > 0, "both channels on: one dot per element")
+        else:
+            check(not dots, f"no dot (fmt {fmt}, enable {enable})")
+        b.run(3)
+        check(b.xy.state == "REST" and not b.m.ports[XY].want, "XY lowered `want`")
+        check(b.rec.owned[XY] is None, "the ring is released")
 
 
 def owned_record(rules):
@@ -630,6 +693,10 @@ ROWS = {
     row_stop_before_trigger_element: ["triggered_needs_element"],
     row_event_ahead: ["end_from_trig_idx"],
     row_xy_waits_in_roll: ["xy_asks_again"],
+    row_xy_on_in_read: ["xy_on_at_toggle"],
+    row_xy_on_waiting: ["xy_on_at_toggle"],
+    row_xy_draws_at_grant: ["xy_draws_at_grant"],
+    row_xy_empty_plane: ["xy_empty_plane"],
     row_release_at_arm: ["release_at_arm"],
     row_release_at_run_hold: ["release_at_run_hold"],
     row_release_before_grant: ["release_before_grant"],
