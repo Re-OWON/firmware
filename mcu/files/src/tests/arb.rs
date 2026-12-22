@@ -119,8 +119,8 @@ fn loads_to(text: &[u8], expect: &[u16]) {
     let (r, _) = load(&mut d, &mut b, 3, 10, |_, _| {});
     assert_eq!(r, Ok(()));
     let w = b.writes();
-    assert_eq!(w[..2], [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "output off while loading");
-    assert_eq!(w[w.len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)], "the new table plays");
+    assert_eq!(w[..3], [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)], "output off while loading");
+    assert_eq!(w[w.len() - 3..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1), (addr::CMD_GEN_APPLY, 1)], "the new table plays");
     assert_eq!(w.iter().filter(|&&(x, _)| x == addr::GEN_DATA).count(), POINTS + 1, "placeholder + 1024 points");
     assert_eq!(table_of(&w), points(expect), "all 1024 stored points and jump flags");
     assert_eq!(mem_samples(text).unwrap(), expect, "the in-memory reader agrees");
@@ -205,7 +205,7 @@ fn arb_bad_counts_and_ranges() {
         put(&mut d, ARB_FILE_NAMES[usize::from(slot - 1)], name_text);
         let (r, _) = load(&mut d, &mut b, slot, 10, |_, _| {});
         assert_eq!(r, Err(BAD_FILE));
-        assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0)], "pass 1 fails: no table word");
+        assert_eq!(b.writes(), [(addr::GEN_ON, 0), (addr::GEN_OUTPUT, 0), (addr::CMD_GEN_APPLY, 1)], "pass 1 fails: no table word");
     }
 }
 
@@ -472,7 +472,7 @@ fn arb_abort_then_a_whole_table_plays() {
     assert_eq!(b.writes().len(), n, "no write after the abort");
     let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(want.shape, want.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the requested built-in table plays whole");
-    assert_eq!(b.writes()[b.writes().len() - 2..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1)]);
+    assert_eq!(b.writes()[b.writes().len() - 3..], [(addr::GEN_OUTPUT, 1), (addr::GEN_ON, 1), (addr::CMD_GEN_APPLY, 1)]);
     // (b) another file slot: abort, start the new load, it ends with its own whole table
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));

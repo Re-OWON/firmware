@@ -1202,23 +1202,23 @@ fn v3stim_scenarios() -> Vec<(&'static str, Vec<String>)> {
     assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();
     gb.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto, false), crate::gen::GEN_MODE_BURST);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_auto), crate::gen::GEN_MODE_BURST);
     }));
     gb.push("D 2".into()); // us: the burst words handed over (docs/42 §2), the gate idle before the first sample
     gb.push("S 2600 8".into());
     // row_gen_manual: the same with the manual start (gen_mode [1]): no burst in 6.4 us (> one period: no automatic
-    // start), then gen::mod_trigger toggles [3] (one burst, nothing more within 8 us), then toggles it back (one more)
+    // start), then two gen::mod_trigger burst commands (one burst each, nothing more within 8 us)
     m_auto.set_manual(true);
     let m_man = m_auto;
     let mut gm = upload();
     gm.extend(calls(&mut |b| {
-        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man, false), 3);
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_man), 3);
     }));
     gm.push("D 2".into());
     gm.push("S 800 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, true))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
-    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man, false))));
+    gm.extend(calls(&mut |b| assert!(crate::gen::mod_trigger(b, &m_man))));
     gm.push("S 1000 8".into());
     // NI10-F4-V3STIM (truth.py ser_rows SERHIT / SERMISS): the serial trigger through the chip. The generator plays an
     // arbitrary-wave table (the files::arb upload path, gen::Upload as row_gen_*) holding UART frames (8N1, 115200 baud =

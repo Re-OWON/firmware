@@ -3,6 +3,7 @@
 # ser uart period 1085 frame 10 want a7 5a
 # ser stim a7+11 a6+5a a7+5b
 W 80 0000
+W a8 0001
 W 8d 0000
 W 89 0000
 W 8e 0000
@@ -2062,6 +2063,7 @@ W 85 0078
 W 86 0000
 W 81 0001
 W 80 0001
+W a8 0001
 D 2
 A loop
 W a1 0005

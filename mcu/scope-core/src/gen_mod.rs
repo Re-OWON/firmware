@@ -68,7 +68,7 @@ pub struct GenMod {
     pub f2_hz: u32,
 }
 
-/// Highest noise level (gen_mode [6:4]).
+/// Highest noise level (gen_mode [5:3]).
 pub const NOISE_MAX: u8 = 7;
 const NOISE_SHIFT: u32 = 2;
 
@@ -199,11 +199,10 @@ pub fn burst_min_clocks(count: u16, f_uhz: u64) -> u64 {
     ((n << PHASE_BITS).div_ceil(step)).max((u128::from(n) * u128::from(DAC_HZ) * 1_000_000).div_ceil(u128::from(f)) as u64) + 1
 }
 
-/// gen_mode bits: burst on, manual trigger, keep phase on a frequency change, manual trigger toggle.
-pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0, 0, 0);
-pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0, 0, 0);
-pub const GEN_MODE_KEEP: u16 = regs::gen_mode::pack(0, 0, 1, 0, 0);
-pub const GEN_MODE_TRIG: u16 = regs::gen_mode::pack(0, 0, 0, 1, 0);
+/// gen_mode bits: burst on, manual trigger, keep phase on a frequency change.
+pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0, 0);
+pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0, 0);
+pub const GEN_MODE_KEEP: u16 = regs::gen_mode::pack(0, 0, 1, 0);
 
 /// One modulation step: the phase step (GEN_PHASE value) and the gain word to write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -333,18 +332,18 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
 }
 
 /// Burst registers: count (>= 1), period in DAC clocks (>= N cycles + 1, <= u32::MAX), mode word.
-/// Burst mode: BURST (+ MANUAL when the manual flag is set) + `trig_toggle` as the TRIG bit, KEEP clear (a burst starts
+/// Burst mode: BURST (+ MANUAL when the manual flag is set), KEEP clear (a burst starts
 /// at phase 0). Sweep / AM / FM: KEEP only (no phase jump while the frequency moves). Off: 0. Every mode carries the noise level `m.noise`.
 #[cfg_attr(target_os = "none", optimize(size))] // FB2-D3: slow zone = cold, size
-pub fn burst_regs(g: &Gen, m: &GenMod, trig_toggle: bool) -> BurstRegs {
+pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let count = m.count.max(1);
     let min = burst_min_clocks(count, g.f_clamped());
     let period = (u64::from(m.burst_us) * (DAC_HZ / 1_000_000)).max(min).min(u64::from(u32::MAX)) as u32;
     let n = u16::from(m.noise());
     let mode = match m.mode {
-        ModMode::Off => regs::gen_mode::pack(0, 0, 0, 0, n),
-        ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, 1, 0, n),
-        ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), 0, u16::from(trig_toggle), n),
+        ModMode::Off => regs::gen_mode::pack(0, 0, 0, n),
+        ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, 1, n),
+        ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), 0, n),
     };
     BurstRegs { mode, count, period_lo: period as u16, period_hi: (period >> 16) as u16 }
 }
@@ -372,9 +371,9 @@ mod tests {
         let g = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::HighZ };
         for mode in ModMode::ALL {
             m.mode = mode;
-            assert_eq!(burst_regs(&g, &m, false).mode >> 4 & 7, 6, "{mode:?}");
+            assert_eq!(burst_regs(&g, &m).mode >> 3 & 7, 6, "{mode:?}");
         }
-        assert_eq!(burst_regs(&g, &GenMod::new(), false).mode, 0);
+        assert_eq!(burst_regs(&g, &GenMod::new()).mode, 0);
     }
 
     #[test]
@@ -678,7 +677,7 @@ mod tests {
         for n in [1u16, 3, 65535] {
             m.count = n;
             m.burst_us = 0;
-            let b = burst_regs(&g, &m, false);
+            let b = burst_regs(&g, &m);
             let p = u32::from(b.period_hi) << 16 | u32::from(b.period_lo);
             let min = u64::from(n) * 12_500 + 1;
             assert_eq!(b.count, n);
@@ -689,28 +688,28 @@ mod tests {
         // a long period is kept, split lo / hi
         m.count = 3;
         m.burst_us = 1_000_000;
-        let b = burst_regs(&g, &m, false);
+        let b = burst_regs(&g, &m);
         assert_eq!((u32::from(b.period_hi) << 16) | u32::from(b.period_lo), 125_000_000);
         // 10 kHz 3-cycle burst, 1 ms period
         m.burst_us = 1000;
-        let b = burst_regs(&g, &m, false);
+        let b = burst_regs(&g, &m);
         assert_eq!((u32::from(b.period_hi) << 16) | u32::from(b.period_lo), 125_000);
-        // count 0 -> 1; manual flag and trigger toggle bits
+        // count 0 -> 1; manual flag
         m.count = 0;
         m.set_manual(true);
-        let b = burst_regs(&g, &m, true);
-        assert_eq!((b.count, b.mode), (1, GEN_MODE_BURST | GEN_MODE_MANUAL | GEN_MODE_TRIG));
+        let b = burst_regs(&g, &m);
+        assert_eq!((b.count, b.mode), (1, GEN_MODE_BURST | GEN_MODE_MANUAL));
         assert_eq!(b.mode & GEN_MODE_KEEP, 0);
         // period never exceeds u32 (0.1 Hz, 65535 cycles)
         let slow = Gen { f_uhz: MIN_UHZ, ..g };
         m.count = 65535;
         m.burst_us = u32::MAX;
-        let b = burst_regs(&slow, &m, false);
+        let b = burst_regs(&slow, &m);
         assert_eq!((b.period_lo, b.period_hi), (0xFFFF, 0xFFFF));
         // other modes: keep only / off
         m.mode = ModMode::Sweep;
-        assert_eq!(burst_regs(&g, &m, true).mode, GEN_MODE_KEEP);
+        assert_eq!(burst_regs(&g, &m).mode, GEN_MODE_KEEP);
         m.mode = ModMode::Off;
-        assert_eq!(burst_regs(&g, &m, true).mode, 0);
+        assert_eq!(burst_regs(&g, &m).mode, 0);
     }
 }
