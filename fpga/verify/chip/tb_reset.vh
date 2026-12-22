@@ -56,7 +56,7 @@
     #(270000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
     #(400000 - $realtime);
     chk(dut.u_clocks.running === 1'b0, "reset: held until 2048 clocks of both locks");
-    wr(`R_MAP_REV, 16'hFFFF); #100;                  // a read-only row; `wr` of the facade follows within 8 core clocks
+    wr(`R_GAIN_A, 16'hFFFF); #100;                   // must be lost; `wr` of the facade would follow within 8 core clocks
     chk(held_core > 1000 && held_dac > 1000 && held_lcd > 1000 && held_ps > 1000,
         "reset: core, dac, lcd and ps are clocked while they are held");
     chk(!moved_timebase, "reset: timebase counts before the release");
@@ -79,6 +79,8 @@
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0000, "0x49 reads 0 before the release");
     #(500000 - $realtime);
     chk(dut.u_clocks.running === 1'b1 && dut.u_clocks.ps_released === 1'b1, "reset: released after 2048 clocks of both locks");
+    // Most settings registers have no reset (facade.py): only the reset of the write strobe keeps the bus write above out
+    chk(`FACADE_SETTINGS === 0, "reset: settings read 0 after the release");
     chk(dut.u_core.timebase !== 0 && dut.u_pads.lcd_on_left !== 1000, "reset: core and lcd run after the release");
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0001, "0x49 reads 1 after the release");
     rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h0000, "0x4A reads 0 after a start with both locks");

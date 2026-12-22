@@ -525,7 +525,7 @@ module tb;
   integer d_j, d_k, dac_bad;
   reg [13:0] d_code;
   task dac_rows; begin
-    wr(`R_GEN_PTR, 16'h0000);
+    wr(`R_CMD_GEN_RESTART, 16'h0001);
     for (d_k = 0; d_k < 1024; d_k = d_k + 1) wr(`R_GEN_DATA, 16'h0000);   // the table must be complete before the DAC leaves mid code
     wr(`R_GEN_GAIN, 16'h0000); wr(`R_GEN_ON, 16'h0001); dac_bad = 0;
     for (d_j = 0; d_j < 4; d_j = d_j + 1) begin
