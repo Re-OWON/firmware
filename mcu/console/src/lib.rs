@@ -194,13 +194,13 @@ pub enum DeviceCmd {
 
 /// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
 pub enum ProbeCmd {
-    /// `FPGA?` -> `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n> <match|mismatch|missing> kind
+    /// `FPGA?` -> `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n> <match|mismatch|missing> image_kind
     ///     <hex|->` (BUNDLE 0x49 'design up', the loaded image's 0xBE id, map_rev 0x04 and build 0x06 (v3 id
     ///     only, else map_rev 0 / build -), the (id, map_rev) this app expects and the image state: match = scope
     ///     functions run; mismatch / missing (0x49 != 1) = refused, console + mass storage + S1* + ARM alive; the
     ///     image kind read at the image load)
     FpgaRead,
-    /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
+    /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> image_kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
     DmaRead,
     /// `DSET <0|6..10>`: EXMC write data setup now (row `dset`, b7_mcu): 6..10 = that setting, 0 = the
     /// boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).

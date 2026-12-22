@@ -112,7 +112,7 @@ pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
     r.tok(l.state);
 }
 
-/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
+/// `FPGA <reg> <ready hex4> <image> bus <ctl>/<wt> image_kind <hex|->`; kind None = not this fw's image. The record `%FPGA <reg> <ready> <image tokens>
 /// <ctl> <wt> <has kind> <kind>`.
 pub fn fpga(ready_reg: u8, ready: u16, l: &ImageLoaded, bus: (u32, u32), kind: Option<u32>) -> Action {
     raw::rec("FPGA", |r| {
