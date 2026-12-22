@@ -10,7 +10,7 @@
 //! `zero_missed`).
 
 use crate::Bus;
-use crate::regs::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use crate::regs::{SHOT_ADDR, SHOT_ENABLE, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
 use crate::glass::{HEIGHT, WIDTH};
 
 /// Pixels of one read-back window (6 screen rows).
@@ -76,8 +76,7 @@ impl ReadBack {
         ready_timeout_us: u32,
         mut reader: impl FnMut(usize, u16) -> bool,
     ) -> Window {
-        bus.set(SHOT_ADDR_LO, start as u16);
-        bus.set(SHOT_ADDR_HI, (start >> 16) as u16);
+        SHOT_ADDR.write(bus, start as u32);
         bus.strobe_word(SHOT_STROBE, 1);
         let mut waited = 0;
         let mut zero = false;

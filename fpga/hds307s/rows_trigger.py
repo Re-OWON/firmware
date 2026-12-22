@@ -32,18 +32,18 @@ ROWS = [
         sinks=(setting("trigger", "trig_lo_ch2"),),
         doc=Follows(0x31)),
     Row(0x39, "trig_time_lo", "W",
-        group="trig_time", sinks=(setting("trigger", "trig_time"),),
-        doc=("32-bit time of types 1 / 2 / 4 (row 0x3F) in clocks of 8 ns (COMMIT group, commits on 0x3A); type 6: "
+        apply="high", sinks=(setting("trigger", "trig_time"),),
+        doc=("32-bit time of types 1 / 2 / 4 (row 0x3F) in clocks of 8 ns (COMMIT: the write of 0x3A changes both words); type 6: "
              "the bit period (async) / idle unit (SPI) in clocks, 2 .. 2^20 - 1")),
     Row(0x3A, "trig_time_hi", "W",
-        group="trig_time", sinks=(setting("trigger", "trig_time"),),
+        apply="high", sinks=(setting("trigger", "trig_time"),),
         doc=Follows(0x39)),
     Row(0x3B, "trig_holdoff_lo", "W",
-        group="trig_holdoff", sinks=(setting("trigger", "trig_holdoff"),),
-        doc=("32-bit holdoff in clocks of 8 ns (COMMIT group, commits on 0x3C): a real (not forced) event fires "
+        apply="high", sinks=(setting("trigger", "trig_holdoff"),),
+        doc=("32-bit holdoff in clocks of 8 ns (COMMIT: the write of 0x3C changes both words): a real (not forced) event fires "
              "only more than this many clocks after the last real event; 0 = off")),
     Row(0x3C, "trig_holdoff_hi", "W",
-        group="trig_holdoff", sinks=(setting("trigger", "trig_holdoff"),),
+        apply="high", sinks=(setting("trigger", "trig_holdoff"),),
         doc=Follows(0x3B)),
     Row(0x3D, "trig_mean_ch1", "R",
         sinks=(status("trigger", "trig_mean_ch1"),),

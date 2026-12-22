@@ -249,10 +249,9 @@ pub fn mod_hw<B: Bus>(bus: &mut B, g: Option<&Gen>, m: &GenMod, applied: &mut Ap
         Some(g) if m.mode == ModMode::Burst => {
             let r = burst_regs(g, m);
             bus.set(regs::GEN_BURST_COUNT, r.count);
-            bus.set(regs::GEN_BURST_PERIOD_LO, r.period_lo);
-            bus.set(regs::GEN_BURST_PERIOD_HI, r.period_hi);
+            regs::GEN_BURST_PERIOD.write(bus, r.period);
             applied.count = r.count;
-            applied.period = u32::from(r.period_hi) << 16 | u32::from(r.period_lo);
+            applied.period = r.period;
             r.mode
         }
         Some(g) => burst_regs(g, m).mode,
@@ -791,7 +790,7 @@ mod tests {
         let (bm, apply, fire) = (GEN_MODE_BURST | GEN_MODE_MANUAL, (CMD_GEN_APPLY, 1), (CMD_GEN_BURST, 1));
         let br = burst_regs(&g, &m);
         assert!(r.trigger(&mut b, Some(&g), false, &m, 0));
-        assert_eq!(b.writes(), [(GEN_BURST_COUNT, br.count), (GEN_BURST_PERIOD_LO, br.period_lo), (GEN_BURST_PERIOD_HI, br.period_hi), (GEN_MODE, bm), apply, fire]);
+        assert_eq!(b.writes(), [(GEN_BURST_COUNT, br.count), (GEN_BURST_PERIOD_LO, br.period as u16), (GEN_BURST_PERIOD_HI, (br.period >> 16) as u16), (GEN_MODE, bm), apply, fire]);
         b.clear_log();
         assert!(r.trigger(&mut b, Some(&g), false, &m, 1));
         assert!(r.trigger(&mut b, Some(&g), false, &m, 2));

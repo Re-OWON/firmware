@@ -9,9 +9,9 @@
 #           row must not state it: its width comes from the block's settings struct
 #   images = the image kinds that have the row (names of IMAGE_KINDS in regmap_v3.py); () = every image. Unit test rows
 #            only: every image has every row of the facade
-#   group = COMMIT group name: a low word waits in the facade, the write of the highest word changes the whole group in one
-#           clock (a group of APPLY rows waits for the record start instead)
-#   apply = "block": a word of a group whose block takes all words with a command of its own; the facade passes it at once
+#   apply = when a written settings value reaches the block; not stated = with its own write
+#           "high": the rows of a value wider than one word that its block uses all the time: the low words wait in the
+#           facade, the write of the highest word changes the whole value in one clock
 #           "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
 #           cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise" / "fall": the write (any / its rising
 #           / falling edge) is a record-start event
@@ -91,7 +91,6 @@ class Row(NamedTuple):
     kind: str
     width: int | None = None
     images: tuple = ()
-    group: str = ""
     apply: str = ""
     sinks: tuple = ()
     doc: object = None

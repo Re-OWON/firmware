@@ -15,7 +15,7 @@ status and events.
 | Item | Rule | Regs | Src |
 |---|---|---|---|
 | write | `strh` to 0x60000000 + reg << 17: address 8 bit, data 16 bit; one write = one event | all W | stock firmware |
-| multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; a group of APPLY rows waits for the record start instead: the MCU writes both words before it starts a record | `regmap_v3.COMMIT` | OWN |
+| multi-word write | low word first. A block takes all words together at its apply command or at the record start (APPLY rows), so the MCU writes the whole value before that. Only the trigger times (0x39/0x3A, 0x3B/0x3C) are used all the time: their low word waits, the write of the high word changes both in one clock | `regmap_v3.STAGED` | OWN |
 | 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xF0, 0xF2-0xF9 | OWN (A6) |
 | boot | the firmware waits for 0x49 to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | R 0x49 | stock firmware (wait), OWN (row) |
 | bus timing | §2 "Bus timing": every number of the MCU side and the limits of the facade | - | DS (GD32F30x user manual), OWN |
@@ -79,11 +79,11 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
   8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
 - Fastest write of the console (`DSET 6`, not adopted: full sweep 26736 us against 26755 us at DSET 10): NWE low 41.7 ns, NE0
   low 50 ns. `facade/verify.sh` passes it and the firmware's write at every strobe phase 0..7 ns for each write path
-  (direct, COMMIT, APPLY, S, T / P). It has no room for a stray sample next to the NWE fall.
+  (direct, high word of a trigger time, APPLY, S, T / P). It has no room for a stray sample next to the NWE fall.
 
 ### Registers, read mux, FIFO reads
 - One register per W row a settings field reads, at the row's own address, its stored width (`r_<name>`, the bits
-  above dropped); a COMMIT low word is staged until its high word, an APPLY row waits in its pending copy. Each block's
+  above dropped); the low word of a trigger time waits for its high word, an APPLY row waits in its pending copy. Each block's
   `settings` = its native record (`regmap_v3.NATIVE`; the block's `<Block>Settings` struct, which gives width, sign and order): each field = the registers of its rows,
   low word first.
 - Read: address taken at the filtered NOE start (a readable row = itself, any other address -> 0x00). Two registered mux
@@ -106,7 +106,7 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
 
 ## 4. Verification: `fpga/verify/facade/verify.sh`
 `tb_v3.py` drives `Facade()` under `amaranth.sim`: every row of the table (settings fields, commands, streams,
-COMMIT and APPLY behaviour, status / events, unmapped = 0), then the same testbench against copies of the source with
+the behaviour of the rows that wait, status / events, unmapped = 0), then the same testbench against copies of the source with
 injected faults (`damages.tsv`), each of which must fail; quick synthesis of the emitted facade. Every S row
 (`regmap_v3.COMMANDS`) gives exactly one clock of its command, no other command and no stream word; every
 `regmap_v3.WSTREAM` row one stream word at its own address; each of 0xF2-0xF9 reads its stats record field in the docs/46 packing (hi row = bits 31:16, low word at the lower address, the

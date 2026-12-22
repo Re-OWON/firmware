@@ -39,8 +39,8 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG; `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
 
-Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, COMMIT
-groups) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
+Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
+values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
 -> `ui` overlay -> FPGA compositor -> LCD (docs/30-take-plan).
 
 ## Layers and rules
@@ -138,7 +138,7 @@ The register interface is docs/46 (interface v3), the one FPGA map. The crate `r
 build that changes an input: `mcu/regs/build.rs` runs `python3 -I -B mcu/regs/gen_regs.py <OUT_DIR>/regs.rs`,
 which reads `fpga/hds307s/regmap_v3.py` (no committed copy, so the MCU map is always the FPGA map of the same tree;
 the build needs python3). The firmware enables scope features only on an FPGA image whose 0xBE reads 0x53C3 and
-whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` scope_image). Write order rules (COMMIT groups, APPLY rows): docs/46 §0.
+whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` scope_image). Write order rules (wide values, APPLY rows): docs/46 §0.
 
 ## Build, test, check, package, flash
 

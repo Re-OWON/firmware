@@ -118,16 +118,9 @@ ROW = {r.addr: r for r in ROWS}                                      # ROW[addr]
 ADDR = {r.name: r.addr for r in ROWS}                                # ADDR[name] = address of the v3 row (the one index)
 TEST_ROWS = {r.addr: (r.name, r.images) for r in TEST}                # {addr: (name, image kinds that have it)}
 BASE = tuple(sorted(r.addr for r in ROWS if r.base))
-_groups = {}
-for _r in ROWS:
-    if _r.group:
-        _groups.setdefault(_r.group, []).append(_r.addr)
-COMMIT = [tuple(sorted(g)) for g in _groups.values()]                 # multi-word groups, low word first
 APPLY = tuple(r.addr for r in ROWS if r.apply == "row")
 APPLY_EVENTS = {r.addr: (None if r.apply == "any" else r.apply)       # address: None = any write, else the edge of its 1-bit W row
                 for r in ROWS if r.apply in ("any", "rise", "fall")}
-# a low word that waits in the facade -> the high word it waits for
-STAGED = {low: g[-1] for g in COMMIT for low in g[:-1] if ROW[low].apply == ""}
 FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W rows: [(field, lsb, width)]
 WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field}   # row -> consumer block
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
@@ -165,6 +158,11 @@ def read_items():
 _settings = _sources(ROWS, "W")
 NATIVE = {block: [(field, tuple(_settings.get((block, field), ()))) for field in struct_of(block, "Settings")]
           for block in sorted({block for block, _ in _settings})}
+# the settings values wider than one word: their rows, low word first, in the order of the addresses. A block takes such a
+# value with its apply command or at the record start, so it may stand half-written until then (docs/46 "Wide values").
+# STAGED = the exception, apply="high": a low word that waits in the facade -> the high word it waits for
+WIDE = sorted({rows for fields in NATIVE.values() for _, rows in fields if len(rows) > 1})
+STAGED = {low: rows[-1] for rows in WIDE for low in rows[:-1] if ROW[low].apply == "high"}
 # STATUS_FIELDS[field] = (block, its rows low word first, lsb, width, signed) in read order (row, lsb): where the facade
 # reads the fields of the block status structs (regrecords.pack_words: a field at its lsb of the rows' value, the topmost
 # field sign- / zero-extended over the rows). The events of a block (EVENT_BLOCKS) are 1-bit fields of the same struct on
@@ -244,14 +242,14 @@ def check():
             assert named == set(struct_of(b, role)), "%s%s: no row carries %s" % (
                 b.capitalize(), role, ", ".join(sorted(set(struct_of(b, role)) - named)))
 
-    # rows that wait: a COMMIT group = adjacent W rows, wholly inside APPLY or outside (its words change together either
-    # way); an APPLY row = a settings row; an APPLY event = an S row (any write) or an edge of a 1-bit W row outside APPLY
+    # rows that wait: the rows of a wide value change by one rule; an APPLY row = a settings row; apply="high" = a row of a
+    # wide value; an APPLY event = an S row (any write) or an edge of a 1-bit W row outside APPLY
     settings_rows = {a for fields in NATIVE.values() for _, rows in fields for a in rows}
-    for g in COMMIT:
-        assert g == tuple(range(g[0], g[0] + len(g))) and set(g) <= settings_rows, "COMMIT group %s" % V3[g[0]][0]
-        assert set(g) <= set(APPLY) or not set(g) & set(APPLY), "COMMIT group %s: half of it in APPLY" % V3[g[0]][0]
-    assert all(r.apply in ("", "row", "block", "any", "rise", "fall") for r in ROWS), "apply column"
-    assert all(r.group for r in ROWS if r.apply == "block"), "apply=block is for the words of a group"
+    for rows in WIDE:
+        assert len({ROW[a].apply for a in rows}) == 1, "%s: the words of one value differ in apply=" % V3[rows[0]][0]
+    assert all(r.apply in ("", "row", "high", "any", "rise", "fall") for r in ROWS), "apply column"
+    assert {r.addr for r in ROWS if r.apply == "high"} <= {a for rows in WIDE for a in rows}, \
+        "apply=high is for the words of a wide value"
     assert set(APPLY) <= settings_rows, "APPLY rows = W rows of a settings field"
     assert all(V3[a][1] == "S" if e is None else V3[a][1:] == ("W", 1) for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
 

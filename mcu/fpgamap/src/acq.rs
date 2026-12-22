@@ -6,7 +6,7 @@ use crate::regs;
 use crate::Bus;
 
 impl crate::WriteRegs for AcqRegs {
-    /// Write order: channels, rate, then the record shape (each COMMIT group low word first, the high word commits;
+    /// Write order: channels, rate, then the record shape (each wide value low word first;
     /// Reg32). The reload interval is written instead of SAMPLE_DIV (v3_sample_reload).
     fn write<B: Bus>(&self, bus: &mut B) {
         bus.set(regs::CH_ENABLE, self.ch_enable);

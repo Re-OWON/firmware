@@ -5,7 +5,7 @@ use super::*;
 use crate::acq::Sweep;
 use crate::fe::FrontEnd;
 use regs::addr::*;
-use regs::{COMMIT, POST_LEN, PRE_LEN, SAMPLE_RELOAD, W_SLICES};
+use regs::{POST_LEN, PRE_LEN, SAMPLE_RELOAD, WIDE_ROWS, W_SLICES};
 use crate::readout::{test_claim, Holder::Scan};
 
 use fpga_model::{Answers, Behaviour, Lanes, Otherwise, RegFile, Status, Take, Written};
@@ -25,7 +25,7 @@ fn slice_mask(reg: u8) -> u16 {
 #[test]
 fn reg32_low_word_first() {
     let mut b = Rec::default();
-    PRE_LEN.write(&mut b, 0x1234_5678);
+    PRE_LEN.write(&mut b, 0x1234_5678u32);
     assert_eq!(b.writes(), vec![(0x16, 0x5678), (0x17, 0x1234)]);
     assert_eq!(SAMPLE_RELOAD.hi(), 0x21);
 }
@@ -58,9 +58,9 @@ fn slices_disjoint_and_in_word() {
 }
 
 /// The rows the acquisition start writes / polls (recorder, trigger, fectl windows) are distinct addresses, and every
-/// COMMIT group word is a settings row with a write slice.
+/// word of a wide value is a settings row with a write slice.
 #[test]
-fn start_rows_unique_and_commit_groups_are_settings() {
+fn start_rows_unique_and_wide_values_are_settings() {
     let rows = [CMD_ARM, RUN, SCAN, STOP_REQ, CMD_RUN_HOLD, PRE_LEN.lo(), PRE_LEN.hi(), POST_LEN.lo(), POST_LEN.hi(), DEPTH,
                 STATUS, SAMPLE_RELOAD.lo(), SAMPLE_RELOAD.hi(), INTERLEAVE, PEAK, CH_ENABLE, FE_CH1, FE_CH2, OFFSET_CH1,
                 OFFSET_CH2, CMD_FORCE, TRIG_SOURCE, TRIG_SLOPE, TRIG_SWEEP, TRIG_LEVEL_MODE, TRIG_HI_CH1, TRIG_LO_CH1,
@@ -68,9 +68,9 @@ fn start_rows_unique_and_commit_groups_are_settings() {
     for (i, a) in rows.iter().enumerate() {
         assert!(!rows[..i].contains(a), "0x{a:02X} twice");
     }
-    for g in COMMIT {
+    for g in WIDE_ROWS {
         for a in g.iter() {
-            assert!(W_SLICES.iter().any(|s| s.0 == *a), "COMMIT word 0x{a:02X} has no write slice");
+            assert!(W_SLICES.iter().any(|s| s.0 == *a), "word 0x{a:02X} has no write slice");
         }
     }
     assert_eq!(Sweep::Single as u16, 2);

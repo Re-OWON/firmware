@@ -39,7 +39,7 @@ assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_
 sim_dff.install(eg4)
 
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
-COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields")
+COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields")
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
@@ -95,7 +95,7 @@ def table_rows():
     out = {}
     for r in V.ROWS:
         signed = r.signed or any(field_shape(r, s)[1] for s in r.sinks if s.field)
-        cells = (r.name, r.kind, r.width, int(signed), r.group or "-", r.apply or "-",
+        cells = (r.name, r.kind, r.width, int(signed), r.apply or "-",
                  " ".join(sink_text(r, s) for s in r.sinks) or "-",
                  row_fields(r))
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
@@ -124,6 +124,7 @@ class Sink:
     def __init__(self, text):
         target, word, lsb, width = text.split(":")
         self.block, self.field = target.split(".")
+        self.key = self.block, self.field
         self.word, self.lsb, self.width = int(word), int(lsb), int(width)
 
 
@@ -131,7 +132,7 @@ class Row:
     def __init__(self, cells):
         self.name, self.kind, self.width = cells["name"], cells["kind"], int(cells["width"])
         self.signed = cells["signed"] == "1"
-        self.group, self.apply = (cells[c].strip("-") for c in ("group", "apply"))
+        self.apply = cells["apply"].strip("-")
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
         self.word = self.settings[0].word if self.settings else 0
@@ -148,11 +149,11 @@ class Model:
         self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row
         self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
         self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
-        self.staged = {}                                       # low words of a group waiting for its highest word
-        self.groups = {}
+        self.staged = {}                                       # low words of a value waiting for its highest word
+        self.words = {}                                        # settings field -> its rows, low word first
         for r in sorted(rows.values(), key=lambda r: r.word):
-            if r.group:
-                self.groups.setdefault(r.group, []).append(r)
+            if r.settings:
+                self.words.setdefault(r.settings[0].key, []).append(r)
         self.events = 0
         self.status = {}                                       # (block, field) -> value driven into the facade
         self.fifo_data, self.fifo_valid = {n: 0 for n in FIFOS}, 1
@@ -179,8 +180,8 @@ class Model:
             self.value.update(self.pending)
         if row.kind == "E":
             self.events &= ~data
-        if row.group and row.apply == "":                      # row: waits for the record start; block: no wait
-            words = self.groups[row.group]
+        if row.apply == "high":
+            words = self.words[row.settings[0].key]
             if row is words[-1]:
                 for low in words[:-1]:
                     self.store(low, self.staged.get(low.name, 0))
@@ -408,7 +409,7 @@ class Bench:
 
     async def write_sweep(self):
         order = list(range(256))
-        self.rng.shuffle(order)                                # group words in any order, a high word alone too
+        self.rng.shuffle(order)                                # wide value words in any order, a high word alone too
         for addr in order:
             await self.write(addr, self.rng.getrandbits(16))
             await self.read(V.ADDR["events"], "%s write %s" % (self.tag, self.model.name_at(addr)))
@@ -418,7 +419,7 @@ class Bench:
         for r in self.model.rows.values():
             if not r.settings or r.name not in V.ADDR:
                 continue
-            words = self.model.groups[r.group] if r.group else [r]
+            words = self.model.words[r.settings[0].key]
             pattern = self.rng.getrandbits(16)
             for invert in (0, 0xFFFF, 0):
                 for w in words:
@@ -428,8 +429,8 @@ class Bench:
                     await self.write(V.ADDR["cmd_arm"], 1, "%s write %s" % (self.tag, r.name))
 
     async def random_walk(self):
-        """random writes with random reads between; group words and record starts more often than their share"""
-        often = [V.ADDR[r.name] for r in self.rows.values() if (r.group or r.apply) and r.name in V.ADDR]
+        """random writes with random reads between; wide value words and record starts more often than their share"""
+        often = [V.ADDR[r.name] for r in self.rows.values() if r.apply and r.name in V.ADDR]
         for k in range(RANDOM_WRITES):
             addr = self.rng.choice(often) if self.rng.random() < 0.5 else self.rng.randrange(256)
             await self.write(addr, self.rng.getrandbits(16))

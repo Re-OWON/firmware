@@ -1,11 +1,11 @@
 //! FPGA register table + bus access of the HDS307S app; `no_std`, no dependencies.
 //! The table (the constants at this crate's root: one typed constant per row, the `addr` module of row addresses,
-//! write slices, COMMIT groups, field packers, CH1/CH2 and A/B row pairs, status/events bits, image kinds,
+//! write slices, wide values, field packers, CH1/CH2 and A/B row pairs, status/events bits, image kinds,
 //! the SPI1 map) = interface v3, the one FPGA interface (docs/46), generated at build time (build.rs runs
 //! `gen_regs.py`) from fpga/hds307s/regmap_v3.py of the same tree; there is no committed copy. Beside it: the `Bus`
 //! trait (one 16-bit register access + one typed method per row kind; fw/src/fpga_bus.rs implements it on the EXMC
 //! bus), `Burst` (a FIFO burst) and the row kinds (`Setting`, `Strobe`, `ReadRow`, `Fifo`, `Events`, `Pointer`,
-//! `Stream`, `CommitGroup`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in fpgamap; the model and the
+//! `Stream`, `Wide`, `Read32`, `ReadWide`, `Field`). The sequences over `Bus` are in fpgamap; the model and the
 //! pure analysis (no bus access, no row address; register values and the generated field packers only) in scope-core.
 #![cfg_attr(not(test), no_std)]
 
@@ -15,7 +15,7 @@ mod table {
 }
 pub use table::*;
 
-// ---- row kinds (regmap_v3 kinds W S R Q E P T + COMMIT groups and multi-row reads); the generated table has one
+// ---- row kinds (regmap_v3 kinds W S R Q E P T + values of several rows); the generated table has one
 // constant per row of its kind. The fields are crate-private: only the table makes rows, and a `Fifo` has no address
 // accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of it does not compile).
 
@@ -70,9 +70,11 @@ pub struct Pointer(pub(crate) u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream(pub(crate) u8);
 
-/// COMMIT group (docs/46): `N` settings words, low word first; the last (high) word applies all of them.
+/// A settings value of `N` words (docs/46 "Wide values"), low word first. The block takes all words together at its apply
+/// command or at the record start, so write the whole value before that. The trigger times (TRIG_TIME, TRIG_HOLDOFF) are
+/// used all the time: the write of their high word changes both words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommitGroup<const N: usize>(pub(crate) [u8; N]);
+pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
 /// A value in two read rows (regmap_v3.STATUS_FIELDS with two rows): low row read first, then high; `width` bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,32 +217,28 @@ impl Stream {
     }
 }
 
-impl<const N: usize> CommitGroup<N> {
+impl<const N: usize> Wide<N> {
     /// Word addresses, low word first.
     pub const fn words(self) -> [u8; N] {
         self.0
     }
+    /// Write the value, 16 bits per word, low word first (the FPGA drops the bits above its width).
+    pub fn write<B: Bus>(self, bus: &mut B, value: impl Into<u64>) {
+        let value = value.into();
+        for (k, reg) in self.0.into_iter().enumerate() {
+            bus.write_raw(reg, (value >> (16 * k)) as u16);
+        }
+    }
 }
 
-impl CommitGroup<2> {
+impl Wide<2> {
     /// Low word address.
     pub const fn lo(self) -> u8 {
         self.0[0]
     }
-    /// High word address (the one that commits).
+    /// High word address.
     pub const fn hi(self) -> u8 {
         self.0[1]
-    }
-    /// A 32-bit value: the low 16 bits to the low word, then the high 16 bits to the high word (which commits).
-    pub fn write<B: Bus>(self, bus: &mut B, value: u32) {
-        bus.commit(self, [value as u16, (value >> 16) as u16]);
-    }
-}
-
-impl CommitGroup<3> {
-    /// A 48-bit value: bits 0-15 to the low word, 16-31 to the middle word, 32-47 to the high word (which commits).
-    pub fn write<B: Bus>(self, bus: &mut B, value: u64) {
-        bus.commit(self, [value as u16, (value >> 16) as u16, (value >> 32) as u16]);
     }
 }
 
@@ -331,12 +329,6 @@ pub trait Bus {
     fn push(&mut self, row: Stream, value: u16) {
         self.write_raw(row.0, value)
     }
-    /// Write a COMMIT group, low word first; the last word commits.
-    fn commit<const N: usize>(&mut self, group: CommitGroup<N>, words: [u16; N]) {
-        for (reg, w) in group.0.into_iter().zip(words) {
-            self.write_raw(reg, w);
-        }
-    }
     /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY (or a slot's key)
     /// starts the reload, 0 ends the pulse.
     fn write_reload(&mut self, key: u16) {
@@ -395,12 +387,12 @@ mod tests {
         }
     }
 
-    /// Each kind's method makes the raw accesses of its rows: COMMIT low word first, Read32 low row first + mask.
+    /// Each kind's method makes the raw accesses of its rows: a wide value low word first, Read32 low row first + mask.
     #[test]
     fn kind_methods_bus_traffic() {
         let mut b = Log::default();
-        PRE_LEN.write(&mut b, 0x1234_5678);
-        b.commit(GEN_PHASE, [1, 2, 3]);
+        PRE_LEN.write(&mut b, 0x1234_5678u32);
+        GEN_PHASE.write(&mut b, 0x0003_0002_0001u64);
         b.strobe(CMD_ARM);
         assert_eq!(b.read32(EVENTS_CH1), EVENTS_CH1.mask());
         assert_eq!(b.pop(FIFO_A), 0xFFFF);
@@ -418,11 +410,11 @@ mod tests {
         assert_eq!(b.0, want);
     }
 
-    /// The generated N-row read, 3-word commit, pairs, image kinds and SPI1 map.
+    /// The generated N-row read, 3-word write, pairs, image kinds and SPI1 map.
     #[test]
     fn wide_rows_pairs_and_constants() {
         let mut b = Log::default();
-        GEN_PHASE.write(&mut b, 0x0001_2345_6789_ABCD);
+        GEN_PHASE.write(&mut b, 0x0001_2345_6789_ABCDu64);
         assert_eq!(b.read_wide(SEG_TIME), 0xFF_FFFF_FFFF);
         let want = [
             ('w', addr::GEN_PHASE_LO, 0xABCD),

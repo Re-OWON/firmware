@@ -33,18 +33,18 @@ ROWS = [
              "or a finished SINGLE record is held. Ends the read-out: take_ready 0, a waiting take cancelled; "
              "read on after a new take")),
     Row(0x16, "pre_len_lo", "W",
-        group="pre_len", apply="row", sinks=(setting("recorder", "pre_len"),),
-        doc=("32-bit pre-trigger length (COMMIT group). MCU: N/2 + 15 + split (`Acq::split`: "
+        apply="row", sinks=(setting("recorder", "pre_len"),),
+        doc=("32-bit pre-trigger length. MCU: N/2 + 15 + split (`Acq::split`: "
              "0 inside the window's pan range, the h-pos excess beyond it)")),
     Row(0x17, "pre_len_hi", "W",
-        group="pre_len", apply="row", sinks=(setting("recorder", "pre_len"),),
+        apply="row", sinks=(setting("recorder", "pre_len"),),
         doc=Follows(0x16)),
     Row(0x18, "post_len_lo", "W",
-        group="post_len", apply="row", sinks=(setting("recorder", "post_len"),),
-        doc=("32-bit post-trigger length (COMMIT group). MCU: N/2 + 17 - split; pre_len + post_len = N + 32 "
+        apply="row", sinks=(setting("recorder", "post_len"),),
+        doc=("32-bit post-trigger length. MCU: N/2 + 17 - split; pre_len + post_len = N + 32 "
              "always, post_len >= 0 (split within `Acq::split_bounds`)")),
     Row(0x19, "post_len_hi", "W",
-        group="post_len", apply="row", sinks=(setting("recorder", "post_len"),),
+        apply="row", sinks=(setting("recorder", "post_len"),),
         doc=Follows(0x18)),
     Row(0x1A, "depth", "W",
         apply="row", sinks=(setting("recorder", "depth"), setting("readout", "depth")),

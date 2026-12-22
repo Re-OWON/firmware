@@ -12,7 +12,7 @@ use gd32f3::gd32f303 as pac;
 /// WRITE_DSET_MIN is refused.
 pub(crate) const WRITE_DSET_NORMAL: u8 = 10;
 /// Lowest accepted setting. 4 and 5 passed only on the stream path (the 10^6-word write test); the other write paths
-/// (direct, COMMIT, APPLY, S, T / P rows) were not tested there, so 6 is the floor. Do not lower it
+/// (direct, high word, APPLY, S, T / P rows) were not tested there, so 6 is the floor. Do not lower it
 /// without a row per write path (the facade timing tb).
 pub(crate) const WRITE_DSET_MIN: u8 = 6;
 /// SNWTCFG0 for a write data phase of `dset` HCLK: the other fields as in SNWTCFG0_WRITE. NWE is low dset - 1 HCLK, NE0

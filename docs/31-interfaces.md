@@ -88,10 +88,14 @@ interpolates (the unused interpolation mode is removed).
   sampled 32-40 ns after NWE falls, on the edge that raises the write event `wr` (addr 8, data 16). Two events are at least
   `iface.WRITE_GAP_MIN` = 10 clocks apart (docs/41 §2). 0xBE (reload trigger) is made of flip-flops in the pad layer
   clocked by the rising edge of NWE (`multiboot.py`), so it works while every PLL is down.
-- **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
-  multi-word value is written low word first and committed with its high word (docs/46 §0).
-- **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a
-  COMMIT group, never seen half-written.
+- **Registers:** the facade keeps one register per settings row (docs/46 W row, its stored width). A value wider than
+  one word has one row per word, written low word first (docs/46 §0 "Wide values").
+- **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port. A block takes a
+  wide value with its apply command (generator, screenshot start) or at the record start (recorder, frontend), so it may
+  stand half-written until then. The trigger uses its two 32-bit times all the time: the facade holds their low word and
+  changes both words with the write of the high word. It also compares with the serial pattern and mask all the time;
+  their words change one by one, and between the writes a mix of the old and the new pattern is compared. Each of these
+  writes drops the running frame (docs/33 §2.2), and the MCU writes them before it starts a record.
 - **Shared timebase:** `timebase: In(n)` = free-running count of the block's clock since power-up, the low n bits of
   Top's core counter (`Top.timebase`, Out, 28 bit, core clock; the unit test bank reads it as its `core` row): trigger
   (mean period), stats (tick).
