@@ -60,6 +60,16 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
     }
 }
 
+/// The pops [from, to) of the `count` source pops of `win` that are samples of the record [lo, hi) (`take::Partial::samples`);
+/// the others are held copies (`pop_source`). Without a sample of the record in the source all pops (as read, none shown).
+/// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
+#[inline(always)]
+pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32) {
+    let (first, count_i) = (take_window(win).win_start, count as i32);
+    let (from, to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
+    if from >= to { (0, count_i) } else { (from, to) }
+}
+
 /// `pop_points` of the PASS source of the INTERP window `win`, with the samples [lo, hi) of its record
 /// (`take::Partial::samples`): the points before the first sample of the record take the value of that one, those after
 /// its last sample the value of the last. The ring holds an old record there, and the 8 taps of an interpolated point,
@@ -69,12 +79,8 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
 /// the points outside the record. Without any sample of the record in the source the points come as read (none is shown).
 /// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
 #[inline(always)]
-pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, (lo, hi): (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
-    let (first, count_i) = (take_window(win).win_start, count as i32);
-    let (mut from, mut to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
-    if from >= to {
-        (from, to) = (0, count_i);
-    }
+pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
+    let (from, to) = record_pops(win, record, count);
     let (mut k, mut held) = (0, [0; 2]);
     pop_points(bus, single, count, |v| {
         if k < to {
