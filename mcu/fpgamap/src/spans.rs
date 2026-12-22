@@ -344,6 +344,7 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
     };
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     read_source(bus, single, count, &mut buf);
+    hold_ends(&mut buf, win, acq, part, count);
     let src = align.lane & 1;
     // the trigger lane first: the other lane takes its skip
     for l in [src, src ^ 1] {
@@ -380,6 +381,34 @@ fn read_source<B: crate::Bus>(bus: &mut B, single: bool, count: u16, buf: &mut [
         (buf[0][k], buf[1][k]) = (a, b);
         k += 1;
     });
+}
+
+/// The samples that the record does not have (`Partial::samples`) out of the source points `buf` of `win`: those before its
+/// first sample take the value of that one, those after its last sample the value of the last. The ring holds an old
+/// record there, and the 8 taps of a drawn point, the search for the crossing and the ETS bins reach up to 7
+/// samples past the window, so also a whole record with its window at the end of the pan range has such points. A held
+/// value and not an empty column: the points next to the border are between samples of the record and are to be drawn;
+/// `Partial::mask` leaves the columns outside the record empty. Without any sample of the record in `buf` nothing is
+/// drawn.
+#[inline(always)]
+fn hold_ends(buf: &mut [[i8; trig_align::SRC_MAX]; 2], win: &crate::window::Window, acq: &crate::acq::Acq, part: crate::take::Partial, count: u16) {
+    let (lo, hi) = part.samples(acq);
+    let (first, count) = (crate::window::take_window(win).win_start, count as i32);
+    let (from, to) = ((lo as i32 - first).clamp(0, count), (hi as i32 - first).clamp(0, count));
+    if (from, to) != (0, count) && from < to {
+        hold_outside(buf, from as usize, to as usize);
+    }
+}
+
+/// `hold_ends`: the points before `from` and from `to` on (from < to). A window at a border of its record only.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn hold_outside(buf: &mut [[i8; trig_align::SRC_MAX]; 2], from: usize, to: usize) {
+    for x in buf {
+        let (first, last) = (x[from], x[to - 1]);
+        x[..from].fill(first);
+        x[to..].fill(last);
+    }
 }
 
 /// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the trigger lane's
@@ -487,23 +516,25 @@ impl MathResume {
 fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
                        (ca, cb, cm): (&mut ColumnSpans<'_>, &mut ColumnSpans<'_>, &mut ColumnSpans<'_>),
                        math: scope_core::chan_math::Math, win: &crate::window::Window, acq: &crate::acq::Acq,
-                       count: u16, lead: u16, ratio: u16, vectors: bool, align: &mut Align) -> Result<(), B::Error> {
+                       part: crate::take::Partial, count: u16, lead: u16, ratio: u16, vectors: bool, align: &mut Align) -> Result<(), B::Error> {
     use scope_core::chan_math::span_code;
-    // Math LPF: the read's `lead` samples first, filtered only; then the INTERP source window as without it
+    // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the record on); then the INTERP
+    // source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
-    crate::window::pop_points(bus, false, lead, |[a, b]| {
+    let start = crate::window::take_window(win).win_start - lead as i32;
+    let unwritten = (part.samples(acq).0 as i32 - start).clamp(0, lead as i32) as u16;
+    crate::window::pop_points(bus, false, unwritten, |_| {});
+    crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
         if let Some(f) = lpf.as_mut() {
             f.step(a, b);
         }
     });
     let count = count - lead;
-    let aligned = aligned_ratio(win, count).filter(|_| align.edge.is_some());
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
-    let skip = match aligned {
-        Some(r) => {
-            read_source(bus, false, count, &mut buf);
-            lane_phase(&buf[(align.lane & 1) as usize][..count as usize], win, acq, r, vectors, align.edge, &mut align.skip).skip
-        }
+    read_source(bus, false, count, &mut buf);
+    hold_ends(&mut buf, win, acq, part, count);
+    let skip = match aligned_ratio(win, count).filter(|_| align.edge.is_some()) {
+        Some(r) => lane_phase(&buf[(align.lane & 1) as usize][..count as usize], win, acq, r, vectors, align.edge, &mut align.skip).skip,
         None => trig_align::nominal_skip(win, ratio),
     };
     let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
@@ -524,12 +555,8 @@ fn display_math_interp<B: crate::Bus + crate::Burst>(bus: &mut B,
             shf.push([c], |[y]| cm.push(span_code((y as i32 - pos) as i16)));
         }
     };
-    if aligned.is_some() {
-        for i in 0..count as usize {
-            draw([buf[0][i], buf[1][i]]);
-        }
-    } else {
-        crate::window::pop_points(bus, false, count, draw);
+    for i in 0..count as usize {
+        draw([buf[0][i], buf[1][i]]);
     }
     Ok(())
 }
@@ -633,7 +660,7 @@ pub fn display_math_piece<B: crate::Bus + crate::Burst>(bus: &mut B, out: &mut [
         Some((_, ratio)) => {
             // own frame (stack_frames <= 1024 B): the INTERP buffers are not live in the chunked PASS/ZIP path
             debug_assert!(first == 0 && last, "INTERP read in pieces {piece:?}");
-            display_math_interp(bus, (&mut ca, &mut cb, &mut cm), math, win, acq, count, lead, ratio, vectors, align)?;
+            display_math_interp(bus, (&mut ca, &mut cb, &mut cm), math, win, acq, part, count, lead, ratio, vectors, align)?;
         }
     }
     ca.finish();
