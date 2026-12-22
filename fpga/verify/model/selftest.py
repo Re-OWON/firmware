@@ -18,11 +18,12 @@ from dataclasses import fields
 
 import compare
 import vectors
-from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, PEAK, SETTLE_CLOCKS, SINGLE,
-                          TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window, window_words)
+from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, NORMAL, PEAK, SETTLE_CLOCKS, SINGLE,
+                          SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window,
+                          window_words)
 
-EXPECTED_ROWS = 47              # rows with the contract's rules
-EXPECTED_FAULTS = 46            # the same rows with one rule switched off
+EXPECTED_ROWS = 48              # rows with the contract's rules
+EXPECTED_FAULTS = 47            # the same rows with one rule switched off
 
 
 vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
@@ -380,6 +381,25 @@ def row_fresh_after_overwrite(rules):
     b.fire = True
     b.until(b.granted, 300, "granted with the next FINISH")
     check(b.host.info == b.rec.log[2].info, "the third record")
+
+
+def row_fresh_other_ring_owned(rules):
+    """XY reads the first record for a long time, the host has asked for nothing yet. The third record has to overwrite the
+    second, the newest one. Then no record is new: the host must not get the older ring that XY owns"""
+    b = Bench(rules, pre=3000, post=10, run=True, xy_on=True)
+    b.step(toggle=True)
+    b.until(lambda: b.out.arm, 4000, "first record armed")
+    b.set.pre = 10
+    b.finished(2, 300)
+    b.fire = False
+    b.until(lambda: b.out.arm, 300, "third record armed")
+    check(b.xy.state == "READ" and b.xy.info == b.rec.log[0].info, "XY owns the first record")
+    check(b.rec.ring == b.rec.log[1].info.ring, "the third record overwrites the second")
+    b.step(take=True)
+    b.no_grant(300, "no record is new")
+    b.fire = True
+    b.until(b.granted, 300, "granted with the next FINISH")
+    check(b.host.info == b.rec.log[2].info and b.xy.state == "READ", "the third record, while XY still reads the first")
 
 
 def row_start_clears_valid(rules):
@@ -775,6 +795,7 @@ ROWS = {
     row_fresh: ["fresh"],
     row_fresh_once: ["fresh_cleared_by_grant"],
     row_fresh_after_overwrite: ["overwrite_clears_fresh"],
+    row_fresh_other_ring_owned: ["overwrite_clears_fresh"],
     row_start_clears_valid: ["start_clears_valid"],
     row_next_stop_request: ["hold_seen_by_manager"],
     row_next_run_off: ["hold_seen_by_manager"],
@@ -838,6 +859,30 @@ def port_commands():
                 b.run(60)
 
 
+def port_restart():
+    """a restart in the clock before, in, and after the clock of each `start` and `finish`, with and without readers that wait
+    for the record, in a running and in a SINGLE sweep. The sequence has two rings, so `hold` is set in this clock, too"""
+    for layout in (dict(n=1), dict(n=1, sequence=True), dict(n=0), dict(n=0, roll=True)):
+        for strobe in ("START",) if "roll" in layout else ("START", "FINISH"):
+            for sweep in (NORMAL, SINGLE_SWEEP):
+                for waiting in (False, True):
+                    b = Bench(Rules(), pre=8, post=12, run=True, xy_on=True, sweep=sweep, **layout)
+                    for late in (0, 1, 2) * 4:
+                        b.step(release=True)
+                        b.step(arm=True)
+                        for _ in range(1 if "sequence" in layout else 0):    # go on to its second, last ring
+                            b.until(lambda: b.rec.op and b.rec.op[0] == strobe, 400, strobe)
+                            b.step()
+                        if waiting:
+                            b.step(take=True, toggle=True)
+                        b.until(lambda: b.rec.op and b.rec.op[0] == strobe, 400, strobe)
+                        b.run(late)                             # the design gets the restart one clock before the model
+                        b.step(arm=True)
+                        b.run(3)
+                        b.step(take=True, toggle=True)          # what is new after the restart?
+                        b.run(60)
+
+
 def port_random(seed, clocks=20000):
     """commands, settings, requests and changes of the format at random clocks"""
     rnd = random.Random(seed)
@@ -874,7 +919,8 @@ def port_random(seed, clocks=20000):
         b.step(**command)
 
 
-PORT_RUNS = {"port_commands": port_commands, **{f"port_random_{k}": lambda k=k: port_random(k) for k in range(4)}}
+PORT_RUNS = {"port_commands": port_commands, "port_restart": port_restart,
+             **{f"port_random_{k}": lambda k=k: port_random(k) for k in range(4)}}
 
 
 def write_vectors(folder, names):

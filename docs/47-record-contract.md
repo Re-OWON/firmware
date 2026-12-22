@@ -724,7 +724,7 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | release at run/hold | the same with a run/hold command |
 | release before the grant | the host waits, release: no grant comes at the next FINISH |
 | `fresh` | a FINISH while `want` is low: NEXT is granted at once, a second NEXT waits for the next FINISH |
-| `fresh` after an overwrite | the unread newest record is overwritten: NEXT waits, it does not get the older ring |
+| `fresh` after an overwrite | the unread newest record is overwritten: NEXT waits, it does not get the older ring. Once with the host as the owner of the older ring, once with XY |
 | START clears `valid` | NEWEST during a record that overwrites the only finished ring waits for its FINISH |
 | NEXT against hold, stop request | NEXT waits, stop request drops the untriggered record: granted at once |
 | NEXT against hold, run 1 -> 0 | the same with run 1 -> 0 |
@@ -847,7 +847,8 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
 
 - One file per model run, `DIR/<row>.<number>.vec`. Without a row name it writes all rows of the self-test, except those
   with a recorded trace, and the `PORT_RUNS`. `port_commands` puts every command in each clock around a FINISH,
-  `port_random_<seed>` mixes commands, settings, requests and formats. These two are the main test of a part.
+  `port_restart` puts a restart in the clocks before, in and after each `start` and `finish`,
+  `port_random_<seed>` mixes commands, settings, requests and formats. These are the main test of a part.
 - The first line has the column names, then there is one line per clock, values separated by one space. The first column,
   `clock`, is a decimal number. The others are the ports of `SlotManagerPorts`, `RecordWriterPorts` and
   `SegmentTablePorts` with their names in `iface.py`, and their values are hexadecimal with all digits of the port. The
@@ -861,7 +862,7 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   design's clock.
 - The outputs of a part never change the inputs in the file. So the first line that differs shows the fault, and the
   lines after it say little.
-- The files are made when they are needed and are not kept in the repository (all rows: about 320000 lines, 62 MB).
+- The files are made when they are needed and are not kept in the repository (all rows: about 360000 lines, 70 MB).
 
 ## 11. XY reader
 
