@@ -18,7 +18,7 @@
 
 use crate::window::{ChanY, Mode};
 
-/// The one owner of span lane 1 (the compositor's second live lane, review Design 2). Choosing one
+/// The one owner of span lane 1 (the compositor's second live lane). Choosing one
 /// switches the previous one off with a note line (ui::menu `Act::Lane1` note); CH2 stays acquired, triggered and
 /// measured while another owner shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

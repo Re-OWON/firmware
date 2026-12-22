@@ -1011,7 +1011,7 @@ fn shot_key_routes_to_the_image_save_on_every_screen() {
     assert_eq!(m.note(Act::SaveFile), None, "Menu::key(Shot) would clear the note, so the fw never calls it for Shot");
 }
 
-/// Rule R-LANG (Language removed, English only): System > System page 1 starts with
+/// Language removed, English only: System > System page 1 starts with
 /// Shutdown, not the one-option Language item; the Language setting keeps its record slot (RETIRED, clamped to 0).
 #[test]
 fn visible_if_language_item_is_gone() {
@@ -1023,7 +1023,7 @@ fn visible_if_language_item_is_gone() {
     assert_eq!(m.get(Setting::LogInterval), 2, "the old Language slot is the log interval now (3 options, clamped)");
 }
 
-/// Rule R-CURSOR (Cursor A/B/AB hidden while Type is None):
+/// Cursor A/B/AB hidden while Type is None:
 /// with Type None the Cursor menu shows only Type; F2..F4 do nothing. Type CH1 Voltage shows A / B / AB again.
 #[test]
 fn visible_if_cursor_ab_hidden_while_type_none() {
@@ -1043,7 +1043,7 @@ fn visible_if_cursor_ab_hidden_while_type_none() {
     assert_eq!(m.key(Key::F3, 2005), Event::Ignored, "back to None: hidden again");
 }
 
-/// Rule R-FILESRC (File Source applies to Wave only):
+/// File Source applies to Wave only:
 /// with File Type Image, Source is hidden and the page re-packs: F3 = Save, no empty F-key before it.
 #[test]
 fn visible_if_file_source_hidden_for_image_and_page_repacks() {

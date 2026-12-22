@@ -26,7 +26,7 @@
 //! i16 range: |pos| <= fe::POS_SPAN = 75 (clamped in `Math::new`), so |a|, |b| <= 128 + 75 = 203; Add/Sub scale
 //! each lane by <= 1: |m| <= 406; Mul: |m| <= round(203^2 / 25) = 1648. Both fit i16 with margin (clips to the
 //! screen span).
-//! PEAK (Design 6): each lane's pops come as (min, max) pairs; a pair of A and the same pair of B combine as outer
+//! PEAK: each lane's pops come as (min, max) pairs; a pair of A and the same pair of B combine as outer
 //! bounds: Add lo = minA+minB, hi = maxA+maxB; Sub lo = minA-maxB, hi = maxA-minB; Mul lo/hi = min/max of the four
 //! corner products. The scaling + rounding is monotone in a and b, so the bounds are the codes of the corners.
 //! HYPOTHESIS: a PEAK lane = consecutive pop pairs (2i, 2i+1) of one interval, extreme order not
@@ -647,7 +647,7 @@ mod tests {
         }
     }
 
-    /// One row per PEAK op (Design 6) + a sweep: lo/hi bound every pair inside the intervals and are attained.
+    /// One row per PEAK op + a sweep: lo/hi bound every pair inside the intervals and are attained.
     #[test]
     fn peak_outer_bounds() {
         let v = 1_000_000;

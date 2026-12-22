@@ -284,7 +284,7 @@ macro_rules! channel {
                     Item::Choice { title: "Probe", setting: Setting::$pr, options: PROBE },
                     Item::Next,
                 ],
-                //  (review Design 7): page 2 = Bandwidth + Math + Invert
+                // page 2 = Bandwidth + Math + Invert
                 [
                     Item::Choice { title: "Bandwidth", setting: Setting::$bw, options: BANDWIDTH },
                     Item::Field { title: "Math", item: Field::Math, options: fpgamap::chan_math::MATH_OPTIONS },
