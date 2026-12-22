@@ -1,40 +1,25 @@
-# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a value (handover) or of
-# 16-bit words (handover_words), one-clock event to another domain (event_to), a register chain in a domain (delayed).
+# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of 16-bit words
+# (handover_words), one-clock event to another domain (event_to), a register chain in a domain (delayed).
 from amaranth.hdl import *
 from amaranth.lib import data
-from amaranth.lib.cdc import FFSynchronizer
+from amaranth.lib.cdc import FFSynchronizer, PulseSynchronizer
 
 
-def handover(m, value, domain):
-    """toggle hand-over (docs/31 §6) of the core value to `domain`: returns the copy there. The sender rewrites `hold`
-    only when the last request is acknowledged (ack == req) and the value changed. The change detect is two registered
-    stages (8-bit chunk compares, then their OR; a full-width compare was the critical path of the 125 MHz capture
-    clock); its 2-clock
-    lag is shorter than the req -> ack round trip (two 2-flop synchronizers), so a change is never missed"""
-    w = len(value)
-    hold = Signal(w, name="ho_hold")
-    req, req_far, ack, ack_near = Signal(name="ho_req"), Signal(name="req_far"), Signal(name="ho_ack"), Signal(name="ack_near")
-    copy = Signal(w, name="ho_" + domain)
-    m.submodules += [FFSynchronizer(req, req_far, o_domain=domain), FFSynchronizer(ack, ack_near, o_domain="sync")]
-    chunk_differs = Signal((w + 7) // 8, name="ho_chunk_differs")
-    changed = Signal(name="ho_changed")
-    m.d.sync += [chunk_differs[i // 8].eq(hold[i:i + 8] != value[i:i + 8]) for i in range(0, w, 8)]
-    m.d.sync += changed.eq(chunk_differs.any())
-    with m.If((ack_near == req) & changed):
-        m.d.sync += [hold.eq(value), req.eq(~req)]
-    with m.If(req_far != ack):
-        m.d[domain] += [copy.eq(hold), ack.eq(~ack)]
-    return copy
-
-
-def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None):
+def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=None, start=None):
     """word-serial toggle hand-over (docs/31 §6) of 16-bit core words to `domain` (saves flip-flops: one 16-bit
-    hold + index instead of a full-width hold and change detect; the 25 LCD settings = 400 hold FF + 50 compare FF).
+    hold + index instead of a full-width hold and change detect).
     The sender sends every word in turn, without a change detect (an unchanged word is rewritten with its own value):
     at ack == req it loads word[ptr] (ptr is a register: the 16-bit mux select) and its index, then toggles req; the
     receiver writes that copy word and toggles ack. One full refresh = len(words) round trips (two 2-flop synchronizers
-    each, ~0.35 us at the 6.49 MHz lcd clock: 25 words ~9 us); a change is visible within one refresh. Words of one
-    setting (ref window start/end) may change up to one refresh apart: <= a few pixels of one lcd line (impact none).
+    each, ~0.5 us at the 6.49 MHz lcd clock); a change is visible within one refresh, the words of one setting up to one
+    refresh apart.
+    Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
+    sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
+    periods later than req arrives at its first flip-flop: 16 ns for dac (125 MHz), 308 ns for lcd (6.49 MHz). The same
+    bound holds for the data latched beside an event_to. verify/chip/cross_bound.py checks it on the routed design,
+    without the credit for the delay of req.
+    start: a core pulse; the sender then makes one pass over the words per pulse and rests until the next one, so the
+    copy changes only during a pass (compose.py: once per frame in vertical blank). The next pulse comes after the pass.
     change_pulse: also return a `domain` pulse, high the clock after a write that changed its word (the copy holds the
     new word then); the mux and the compare are split over two dac clocks (timing)
     change_mask (change_pulse only): {word index: bit mask} of the bits that count for the change pulse (default all)
@@ -50,8 +35,17 @@ def handover_words(m, words, domain, change_pulse=False, change_mask=None, taps=
     req, req_far, ack, ack_near = Signal(name="hw_req"), Signal(name="hw_req_far"), Signal(name="hw_ack"), Signal(name="hw_ack_near")
     copy = [Signal(16, name=f"hw_{domain}_{i}") for i in range(n)]
     m.submodules += [FFSynchronizer(req, req_far, o_domain=domain), FFSynchronizer(ack, ack_near, o_domain="sync")]
-    with m.If(ack_near == req):
+    send = ack_near == req
+    if start is not None:
+        sending = Signal(name="hw_sending")
+        send = send & sending
+        with m.If(start):
+            m.d.sync += sending.eq(1)
+    with m.If(send):
         m.d.sync += [hold_w.eq(Array(words)[ptr]), hold_i.eq(ptr), req.eq(~req), ptr.eq(Mux(ptr == n - 1, 0, ptr + 1))]
+        if start is not None:
+            with m.If(ptr == n - 1):
+                m.d.sync += sending.eq(0)
     if taps is not None:
         assert change_pulse
         taps["first"] = Signal(name="hw_first")
@@ -116,11 +110,8 @@ def delayed(m, value, n, domain, name=None, first=1):
 
 
 def event_to(m, name, event, domain):
-    """1-clock core event -> 1-clock pulse in `domain` (toggle + 2 FF + edge); events >= 4 clocks apart"""
-    tgl, far, far_d, pulse = Signal(name=name + "_tgl"), Signal(name="far"), Signal(name="far_d"), Signal(name=name + "_" + domain)
-    with m.If(event):
-        m.d.sync += tgl.eq(~tgl)
-    m.submodules[name + "_sync"] = FFSynchronizer(tgl, far, o_domain=domain)
-    m.d[domain] += far_d.eq(far)
-    m.d.comb += pulse.eq(far != far_d)
+    """1-clock core event -> 1-clock pulse in `domain` (PulseSynchronizer: toggle + 2 FF + edge); events >= 4 clocks apart"""
+    m.submodules[name + "_sync"] = sync = PulseSynchronizer(i_domain="sync", o_domain=domain)
+    pulse = Signal(name=name + "_" + domain)
+    m.d.comb += [sync.i.eq(event), pulse.eq(sync.o)]
     return pulse

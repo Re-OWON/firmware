@@ -4,6 +4,6 @@
 #   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/probes/run_probes.sh
 set -e
 O=fpga/build/probes; mkdir -p $O; ABS=$PWD
-(cd fpga && ~/amaranth-venv/bin/python -m verify.probes.mem_probes $ABS/$O)
+(cd fpga && ${AMARANTH_PY:-python3} -m verify.probes.mem_probes $ABS/$O)
 bash toolchain/nextpnr_eg4/probe.sh $O | tee $O/probes.txt
 echo "VERDICT probes $(tr '\n' ';' < $O/probes.txt)"

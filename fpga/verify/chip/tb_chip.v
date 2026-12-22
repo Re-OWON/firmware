@@ -1,12 +1,17 @@
-// Chip tb (docs/43 §4; run by fpga/verify/chip/verify.sh): the emitted chip hds307s_fpga on its pins with the PLL model
-// clocks. The board wiring swaps MCU data bits 13/14 onto pads exmc_d14/d13; -DDMG wires them straight (damage: the
-// image ID and the 0xD007 reboot must FAIL). GD32 EXMC bus timing: extended mode A at 120 MHz HCLK for reads and
-// writes (reads ASET 5 + DSET 10 = the stock setting, NOE only in the data phase, task rd; writes at the timing the MCU
-// firmware uses, task wr). Images (chip/verify.sh emits each; caps = regmap_v3.image_caps): no define = product image (caps
-// 0x68F3: the debug rows 0x91-0x9F page 1 and 0xA6-0xA8 BW-2 are absent: read 0, writes ignored; the screenshot rows
-// 0xA0-0xA5 answer, RULES P10; 0x49 / 0xBE answer, Q-D6), -DTEST = test-flag image (HDS_TEST_FLAG=1 emit, caps CAPS_TEST: page 1, BW-2 R1 / R2 rows,
-// screenshot path), -DUT = unit-test image rows (HDS_REDUCED=1 emit). -DNETLIST = decoded post-route netlist (pin/bus
-// rows only; add -DTEST for a test-flag pnr), -DDMG = the damage above. Last line RESULT ok= bad=.
+// Testbench of the whole chip: the emitted top hds307s_fpga on its pins, with models of the PLLs and the other hard blocks
+// (toolchain/sim). Run by fpga/verify/chip/verify.sh; damages.tsv lists the faults it must catch.
+//
+// Board side: a 10 MHz oscillator, the MCU bus (GD32 EXMC, extended mode A at 120 MHz: tasks wr and rd; the board swaps data
+// bits 13 and 14 on the way to the pads) and, in the product image, the two analog-to-digital converters (task adc_rows: the
+// signal path from the ADC pins to the bus).
+//
+// Images, one per define (register rows of each image: regmap_v3.image_caps):
+//   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
+//             screenshot rows 0xA0-0xA5 answer
+//   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
+//   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
+//   -DNETLIST netlist after place and route: pin and bus rows only; with -DTEST for a test image
+// The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
 `timescale 1ns/1ps
 // LUT4 sim model: toolchain/sim/eg4_logic_sim.v (shared with emit_check.sh)
 module tb;
@@ -16,46 +21,62 @@ module tb;
   reg [7:0] addr = 0;
   reg [15:0] wdata = 0;
   wire [15:0] bus = drv ? wdata : 16'hzzzz;          // MCU side, MCU bit order
-`ifdef NETLIST   // decoded post-route netlist (hds_s7pnr_s<S>.v from chip/pnr.sh, flat, no u_clk_io)
+`ifdef NETLIST   // decoded post-route netlist (hds_s7pnr_s<S>.v from chip/pnr.sh, flat, no hierarchy)
   `ifdef UT       // -> pin/bus rows only; ok/bad compared with the RTL run under the same define
     initial begin $display("BAD NETLIST + UT unsupported"); $finish; end
   `endif
 `endif
 `ifdef UT
-  `define DEBUG_ROWS       // page 1, BW-2 and screenshot rows present (caps page1 / bw2 / shotbuf)
-  `define TB_END 4100000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
+  `define DEBUG_ROWS       // page 1 and screenshot rows present (caps page1 / shotbuf)
+  `define TB_END 5200000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS
-  `define TB_END 24000000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
+  `define TB_END 25600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
-  `define TB_END 19000000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define TB_END 20600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
 `endif
   integer ok = 0, bad = 0;
-  wire [113:0] o;                                    // unused outputs
-  wire lcd_pclk, adc_clk0, dac_clk, out46, lcd_18;
+  wire lcd_pclk, adc_clk0, dac_clk, out30, out38, out39, out46, lcd_18;
+  // The two analog-to-digital converters: one 8-bit code per channel, wired to the pads as on the board (table 'ADC input
+  // stage' of the board notes): bits 0..7 of CH1 = adc_d8 .. adc_d15, bits 0..7 of CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1.
+  reg [7:0] adc_ch1 = 0, adc_ch2 = 0;
+  wire [15:0] adc_d;
+  assign adc_d[15:8] = adc_ch1;
+  assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0;
   always @(posedge lcd_18) t_on = $realtime;
-`ifdef DMG
-  `define B13 bus[13]
-  `define B14 bus[14]
-`else
   `define B13 bus[14]
   `define B14 bus[13]
-`endif
   reg [72:0] probe = 73'h0;
   hds307s_fpga dut (
 `ifdef UT
 `include "tb_probe.vh"
 `endif
     .clk_in(clk_in), .cfg_cclk(1'b0), .cfg_csi_b(1'b1), .cfg_cso_b(1'b1), .cfg_din(1'b0),
-    .adc_d0(1'b0), .adc_d1(1'b0), .adc_d2(1'b0), .adc_d3(1'b0), .adc_d4(1'b0), .adc_d5(1'b0), .adc_d6(1'b0), .adc_d7(1'b0),
-    .adc_d8(1'b0), .adc_d9(1'b0), .adc_d10(1'b0), .adc_d11(1'b0), .adc_d12(1'b0), .adc_d13(1'b0), .adc_d14(1'b0), .adc_d15(1'b0),
+    .adc_d0(adc_d[0]), .adc_d1(adc_d[1]), .adc_d2(adc_d[2]), .adc_d3(adc_d[3]), .adc_d4(adc_d[4]), .adc_d5(adc_d[5]),
+    .adc_d6(adc_d[6]), .adc_d7(adc_d[7]), .adc_d8(adc_d[8]), .adc_d9(adc_d[9]), .adc_d10(adc_d[10]),
+    .adc_d11(adc_d[11]), .adc_d12(adc_d[12]), .adc_d13(adc_d[13]), .adc_d14(adc_d[14]), .adc_d15(adc_d[15]),
     .exmc_a16(addr[0]), .exmc_a17(addr[1]), .exmc_a18(addr[2]), .exmc_a19(addr[3]), .exmc_a20(addr[4]), .exmc_a21(addr[5]),
     .exmc_a22(addr[6]), .exmc_a23(addr[7]), .exmc_ne0(ncs), .exmc_nwe(nwe), .exmc_noe(noe),
     .exmc_d0(bus[0]), .exmc_d1(bus[1]), .exmc_d2(bus[2]), .exmc_d3(bus[3]), .exmc_d4(bus[4]), .exmc_d5(bus[5]), .exmc_d6(bus[6]),
     .exmc_d7(bus[7]), .exmc_d8(bus[8]), .exmc_d9(bus[9]), .exmc_d10(bus[10]), .exmc_d11(bus[11]), .exmc_d12(bus[12]),
     .exmc_d13(`B13), .exmc_d14(`B14), .exmc_d15(bus[15]),
-    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .dac_clk(dac_clk), .out46(out46), .lcd_18(lcd_18));
+    .lcd_pclk(lcd_pclk), .adc_clk0(adc_clk0), .dac_clk(dac_clk), .out30(out30), .out38(out38), .out39(out39), .out46(out46), .lcd_18(lcd_18));
+  // Internal signals of the chip. Every other expectation is at a pin or on the bus; these have no pin:
+  //   PLL_*    the phase step interface of the capture / DAC PLL. The capture clock leaves the chip nowhere, so its
+  //            position is the count of the steps the PLL takes; the PLL also needs a stable output select for 4 clocks
+  //            after a step, a rule at its inputs.
+  //   MBOOT    the multiboot block: its inputs start a configuration, which the simulation does not model.
+  //   UT_BANK  unit-test image only. Read here: whether the bank or the core drives a read (both can hold 0). Written
+  //            here: counters (to save 2^24 clocks and whole windows) and faults on nets that no pin reaches.
+`ifndef NETLIST
+  `define PLL_STEP dut.u_clocks.pll0_psstep
+  `define PLL_DOWN dut.u_clocks.pll0_psdown
+  `define PLL_OUTPUT dut.u_clocks.pll0_psclksel
+  `define PLL_STEP_CLK dut.u_clocks.clk_125_pll0ref
+  `define MBOOT dut.u_pads.u_mboot.mboot
+  `define UT_BANK dut.u_testbank
+`endif
   // Writes at the timing the MCU firmware uses (mcu/fw/src/fpga_bus.rs WRITE_DSET_ADOPTED 6): extended mode A,
   // WASET 5 HCLK (41.7 ns), WDSET 6 HCLK, WBUSLAT 0. HYPOTHESIS (unmeasured): NWE is low WDSET - 1
   // = 5 HCLK (41.7 ns) and high for the last data-phase HCLK; the tb takes this shorter (conservative) strobe, data driven
@@ -69,13 +90,36 @@ module tb;
   task rd(input [7:0] a, output [15:0] q); begin
     addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; noe = 1; ncs = 1; #16.667;
   end endtask
-`ifndef NETLIST
-  task rd_ut(input [7:0] a, output [15:0] q, output h); begin   // rd + h = the unit bank drives this read (u_unittest.rd)
-`ifdef DEBUG_ROWS
-    addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; h = dut.u_clk_io.u_unittest.rd; noe = 1; ncs = 1; #16.667;
-`else   // product image: the bank builds nothing (unittest.py, process-cut D4) and has no instance -> never drives a read
-    addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; h = 1'b0; noe = 1; ncs = 1; #16.667;
+`ifdef UT
+  task rd_ut(input [7:0] a, output [15:0] q, output h); begin   // rd; h = the unit-test bank drives this read
+    addr = a; ncs = 0; #41.667 noe = 0; #83.333 q = bus; h = `UT_BANK.rd; noe = 1; ncs = 1; #16.667;
+  end endtask
 `endif
+`ifndef NETLIST
+  // Reload trigger 0xBE: number of falls of rebootn and the address at the multiboot cell at the last one
+  integer reload_n = 0, reload_k = 0; reg [7:0] reload_at = 8'hxx;
+  always @(negedge `MBOOT.rebootn) begin #0.1; reload_n = reload_n + 1; reload_at = `MBOOT.addr; end
+  // a write of d with 4 ns of `other` on the data bus, starting t ns after NWE falls (NWE is low for 41.667 ns)
+  task wr_spike(input [7:0] a, input [15:0] d, input [15:0] other, input real t); begin
+    addr = a; ncs = 0; wdata = d; drv = 1; #41.667 nwe = 0; #t wdata = other; #4 wdata = d; #(37.667 - t) nwe = 1;
+    #8.333 ncs = 1; drv = 0; #8.333;
+  end endtask
+  // a write of d to address a with NE0 at level `ne0` (0 = selected); `twice`: NWE rises a second time 4 ns after the
+  // first rise (a runt low pulse of 4 ns between them), the address, NE0 and data stay as in a normal write
+  task wr_edge(input [7:0] a, input [15:0] d, input ne0, input twice); begin
+    addr = a; ncs = ne0; wdata = d; drv = 1; #41.667 nwe = 0; #41.667 nwe = 1;
+    if (twice) begin #4 nwe = 0; #4 nwe = 1; end
+    #8.333 ncs = 1; drv = 0; #8.333;
+  end endtask
+  // one reload by `key` (address `at`) with the other slot's key on the bus for 4 ns, once in the key write and once
+  // in the release write
+  task reload_spike(input [15:0] key, input [7:0] at, input [15:0] other, input real t); begin
+    wr(`R_IMAGE_ID, key);                            // selects the slot (the caller comes from the other one)
+    reload_k = reload_n;
+    wr_spike(`R_IMAGE_ID, key, other, t); #100;
+    chk(reload_n == reload_k + 1 && reload_at === at && `MBOOT.rebootn === 1'b0, "reload: other key for 4 ns in the key write");
+    wr_spike(`R_IMAGE_ID, 16'h0000, other, t); #100;
+    chk(reload_n == reload_k + 1 && `MBOOT.addr === at && `MBOOT.rebootn === 1'b1, "reload: other key for 4 ns in the release write");
   end endtask
 `endif
   task chk(input c, input [8*80-1:0] what); begin
@@ -88,115 +132,279 @@ module tb;
   always @(posedge adc_clk0) n_adc = n_adc + 1;
   always @(posedge dac_clk) n_dac = n_dac + 1;
 `ifndef NETLIST
-  always @(posedge dut.u_clk_io.pll0_psstep) n_step = n_step + 1;
+  always @(posedge `PLL_STEP) n_step = n_step + 1;
 `endif
   // signed net position (psdown sampled at psstep, as the PLL takes it) = the 0xD0 target, not only a count
   integer ps_net = 0, ps_min = 0;
 `ifndef NETLIST
-  always @(posedge dut.u_clk_io.pll0_psstep) begin
-    ps_net = ps_net + (dut.u_clk_io.pll0_psdown ? -1 : 1); if (ps_net < ps_min) ps_min = ps_net;
+  always @(posedge `PLL_STEP) begin
+    ps_net = ps_net + (`PLL_DOWN ? -1 : 1); if (ps_net < ps_min) ps_min = ps_net;
   end
 `endif
   reg [15:0] q;
+`ifdef UT
   reg h;                         // rd_ut: the unit bank drove the read
+`endif
   reg [15:0] c0 [1:8];
   function [15:0] ungray(input [15:0] g); integer i; begin
     ungray[15] = g[15]; for (i = 14; i >= 0; i = i - 1) ungray[i] = ungray[i + 1] ^ g[i];
   end endfunction
-  integer k, dt, ca, cb, cc, cd, ce;
-  // R1 / R2 rows (clk_io 'R1' DAC phase, 'R2' out38 toggler): phase of dac_clk vs adc_clk0, steps per PLL output, psclksel hold, out38 / out39 edges
+  integer k, dt, ca, cc;
+  // move the capture phase and wait until the stepper rests: no step for 1.6 us = three times the step distance. More than
+  // 200 us (a move has at most 510 steps, the longest one here 259 = 133 us) is a BAD row. A netlist has no step count: a
+  // fixed wait for the longest move
+  integer n_last, n_wait;
+  task phase_move(input [15:0] value); begin
+    wr(`R_CAP_PHASE, value); wr(`R_CMD_CAP_PHASE, 16'h0001); phase_rest;
+  end endtask
+  task phase_rest; begin
+`ifdef NETLIST
+    #135000;
+`else
+    n_last = n_step - 1;
+    for (n_wait = 0; n_wait < 125 && n_last != n_step; n_wait = n_wait + 1) begin n_last = n_step; #1600; end
+    if (n_last != n_step) chk(1'b0, "capture phase stepper still moving after 200 us");
+`endif
+  end endtask
+  // phase of dac_clk vs adc_clk0 around capture phase steps and sleep, steps per PLL output, psclksel hold, out38 / out39 edges
   real off0, off1, off2, off3, dt_r;
   function real wrap8(input real x); begin
     wrap8 = x; while (wrap8 > 4.0) wrap8 = wrap8 - 8.0; while (wrap8 < -4.0) wrap8 = wrap8 + 8.0;
   end endfunction
+  // the next clock edge; a clock that stands still is a BAD row, not an endless wait
+  task adc_edge; fork : adc_wait
+    begin @(posedge adc_clk0); disable adc_wait; end
+    begin #1000; chk(1'b0, "adc_clk0: no edge within 1 us"); disable adc_wait; end
+  join endtask
+  task dac_edge; fork : dac_wait
+    begin @(posedge dac_clk); disable dac_wait; end
+    begin #1000; chk(1'b0, "dac_clk: no edge within 1 us"); disable dac_wait; end
+  join endtask
   task dac_offset(output real off); realtime ta; begin
-    @(posedge adc_clk0); ta = $realtime; @(posedge dac_clk); off = $realtime - ta;
+    adc_edge; ta = $realtime; dac_edge; off = $realtime - ta;
   end endtask
   integer n38 = 0, n39 = 0, t38_dac = 0;
   reg b38 = 0;
   realtime t38_0 = 0, t38_1 = 0, t_dac = 0, t38_off = 0;
   always @(posedge dac_clk) t_dac = $realtime;
-  always @(dut.out38) begin
+  always @(out38) begin
     if (n38 == 0) t38_0 = $realtime; if (n38 == 1) t38_1 = $realtime; n38 = n38 + 1;
     if (n38 == 1) t38_off = $realtime - t_dac;                              // first edge's offset after dac_clk
     if (n38 > 1 && ($realtime - t_dac - t38_off > 0.01 || $realtime - t_dac - t38_off < -0.01)) t38_dac = t38_dac + 1;
   end
-  always @(dut.out39) n39 = n39 + 1;
+  always @(out39) n39 = n39 + 1;
 `ifndef NETLIST
-  integer ps_c1 = 0, ps_c2 = 0, ps_sel_moved = 0;
+  integer ps_sel_moved = 0;
   integer c1z = 0;
   reg [2:0] sel_at_step;
-  integer pos1 = 0, pos2 = 0;      // signed step positions per output (the model's dsh[k] is only the pending delta)
-  always @(posedge dut.u_clk_io.pll0_psstep) begin
-    #0.1; sel_at_step = dut.u_clk_io.pll0_psclksel;
-    if (sel_at_step == 3'd1) begin ps_c1 = ps_c1 + 1; pos1 = pos1 + (dut.u_clk_io.pll0_psdown ? -1 : 1); end
-    else if (sel_at_step == 3'd2) begin ps_c2 = ps_c2 + 1; pos2 = pos2 + (dut.u_clk_io.pll0_psdown ? -1 : 1); end
-    repeat (4) begin @(posedge dut.u_clk_io.clk_125_pll0ref); #0.1; if (dut.u_clk_io.pll0_psclksel !== sel_at_step) ps_sel_moved = ps_sel_moved + 1; end
+  integer pos1 = 0;                // signed step position of output 1, the capture clock; output 2 = the dac_clk pin
+  always @(posedge `PLL_STEP) begin
+    #0.1; sel_at_step = `PLL_OUTPUT;
+    if (sel_at_step == 3'd1) pos1 = pos1 + (`PLL_DOWN ? -1 : 1);
+    repeat (4) begin @(posedge `PLL_STEP_CLK); #0.1; if (`PLL_OUTPUT !== sel_at_step) ps_sel_moved = ps_sel_moved + 1; end
   end
 `endif
 `ifdef UT
   reg inv_a1 = 0;                                    // negative row: A1 chain output = not launch while set
-  always @(dut.u_clk_io.u_unittest.ut_tdc_launch)
-    if (inv_a1) force dut.u_clk_io.u_unittest.ut_tdc_lut7 = ~dut.u_clk_io.u_unittest.ut_tdc_launch;
+  always @(`UT_BANK.ut_tdc_launch)
+    if (inv_a1) force `UT_BANK.ut_tdc_lut7 = ~`UT_BANK.ut_tdc_launch;
   reg inv_ocv37 = 0, inv_ocv38 = 0;                  // A6 negatives: capture 37 / 38 takes not launch while set
-  always @(posedge dut.u_clk_io.u_unittest.ut_core_clk) begin   // after the edge (a force at the edge races the _s FF
-    #1;                                                         // and reads half the samples): not the
-    if (inv_ocv37) force dut.u_clk_io.u_unittest.ut_ocv_cap_37 = ~dut.u_clk_io.u_unittest.ut_tdc_cap_ref;   // ref sample
-    if (inv_ocv38) force dut.u_clk_io.u_unittest.ut_ocv_cap_38 = ~dut.u_clk_io.u_unittest.ut_tdc_cap_ref;
+  always @(posedge `UT_BANK.ut_core_clk) begin       // after the edge: a force at the edge races the flip-flop that
+    #1;                                              // samples it and reads half the samples
+    if (inv_ocv37) force `UT_BANK.ut_ocv_cap_37 = ~`UT_BANK.ut_tdc_cap_ref;
+    if (inv_ocv38) force `UT_BANK.ut_ocv_cap_38 = ~`UT_BANK.ut_tdc_cap_ref;
+  end
+`endif
+`ifndef TEST
+`ifndef UT
+`ifndef NETLIST
+  // ---- Signal path: ADC pins -> capture -> front end -> recorder -> read-out -> bus (product image, task adc_rows).
+  // Both converters give a new pseudo-random code at every rising edge of adc_clk0. With both channels on, the chip
+  // captures the pads half a period (4 ns, plus the capture phase setting) later, so the data never changes at the capture
+  // edge. adc_log holds what was at the pins: {CH2 code, CH1 code} of clock n. A record of consecutive samples read over the
+  // bus must be the same codes in the same order.
+  localparam ADC_LOG = 8192, ADC_WORDS = 64;         // clocks of pin history (the record ends long before), words per channel
+  reg adc_run = 0;
+  reg [15:0] adc_next;
+  reg [15:0] adc_log [0:ADC_LOG - 1];
+  reg [15:0] adc_read [0:2 * ADC_WORDS - 1];         // words from the bus: CH1, then CH2
+  integer adc_n = 0, adc_seed = 1;
+  always @(posedge adc_clk0) if (adc_run) begin
+    adc_next = $random(adc_seed);
+    if (adc_next[7:0] == adc_ch1) adc_next[7:0] = ~adc_ch1;         // a new code in every clock
+    if (adc_next[15:8] == adc_ch2) adc_next[15:8] = ~adc_ch2;
+    {adc_ch2, adc_ch1} = adc_next;
+    if (adc_n < ADC_LOG) adc_log[adc_n] = adc_next;
+    adc_n = adc_n + 1;
+  end
+
+  // the word a sample must read as: two's complement, sign-extended to 16 bits (ch 0 = CH1, 1 = CH2)
+  function [15:0] adc_word(input ch, input integer n); reg [7:0] code; begin
+    code = ch ? adc_log[n][15:8] : adc_log[n][7:0];
+    adc_word = {{8{code[7]}}, code};
+  end endfunction
+  // number of code bits that differ between the words read of channel ch and the pin history from clock n on
+  function integer adc_differ(input ch, input integer n); integer w, b; reg [15:0] x; begin
+    adc_differ = 0;
+    for (w = 0; w < ADC_WORDS; w = w + 1) begin
+      x = adc_read[ch * ADC_WORDS + w] ^ adc_word(ch, n + w);
+      for (b = 0; b < 8; b = b + 1) if (x[b] !== 1'b0) adc_differ = adc_differ + 1;
+    end
+  end endfunction
+  // Clock of the pin history where the words read of channel ch begin = the first with less than a quarter of the bits
+  // different; -1 = none. Unrelated codes differ in half of the bits; a wrong or dead bit keeps 7 of 8 bits right, so the
+  // rows after this one can tell a wrong bit from a wrong channel.
+  function integer adc_first(input ch); integer n; begin
+    adc_first = -1; n = 0;
+    while (adc_first < 0 && n + ADC_WORDS <= ADC_LOG && n + ADC_WORDS <= adc_n) begin
+      if (adc_differ(ch, n) < ADC_WORDS * 8 / 4) adc_first = n;
+      n = n + 1;
+    end
+  end endfunction
+
+  // the rows of one channel; first = where its words begin in the pin history
+  task adc_judge(input ch, output integer first); integer w, wrong; reg [7:0] was1, was0, differ; reg [15:0] r; begin
+    first = adc_first(ch); wrong = 0; was1 = 0; was0 = 0; differ = 0;
+    for (w = 0; w < ADC_WORDS; w = w + 1) begin
+      r = adc_read[ch * ADC_WORDS + w]; was1 = was1 | r[7:0]; was0 = was0 | ~r[7:0];
+      if (first < 0 || r !== adc_word(ch, first + w)) wrong = wrong + 1;
+      if (first >= 0) differ = differ | (r ^ adc_word(ch, first + w));
+    end
+    $display("INFO CH%0d signal path: first word = clock %0d of the pin history, %0d of %0d samples wrong, wrong bits %b",
+             ch + 1, first, wrong, ADC_WORDS, differ);
+    chk(first >= 0, ch ? "CH2 signal path: the words read do not follow the CH2 pins"
+                       : "CH1 signal path: the words read do not follow the CH1 pins");
+    chk(wrong == 0, ch ? "CH2 signal path: a sample on the bus is not the code at the pins"
+                       : "CH1 signal path: a sample on the bus is not the code at the pins");
+    chk(&was1 && &was0, ch ? "CH2 signal path: a sample bit never changes"
+                           : "CH1 signal path: a sample bit never changes");
+  end endtask
+
+  integer adc_first1, adc_first2;
+  task adc_rows; begin
+    // front end neutral: offset 0, limits -128 .. 127, gain 1024 / 1024, DC coupling (code 1)
+    wr(`R_ADC_OFS_A, 16'h0000); wr(`R_OVER_THR_A, 16'h007F); wr(`R_UNDER_THR_A, 16'hFF80); wr(`R_CLAMP_VALS_A, 16'h7F80);
+    wr(`R_ADC_OFS_B, 16'h0000); wr(`R_OVER_THR_B, 16'h007F); wr(`R_UNDER_THR_B, 16'hFF80); wr(`R_CLAMP_VALS_B, 16'h7F80);
+    wr(`R_GAIN_A, 16'd1024); wr(`R_GND_POS_A, 16'h0000); wr(`R_FE_CH1, 16'h0001);
+    wr(`R_GAIN_B, 16'd1024); wr(`R_GND_POS_B, 16'h0000); wr(`R_FE_CH2, 16'h0001);
+    // both channels, every sample (interval 1 clock, no averaging), record of 1024 elements around the trigger
+    // (lengths as the MCU firmware sets them: half the depth + 15 before, + 17 after)
+    wr(`R_CH_ENABLE, 16'h0003);
+    wr(`R_SAMPLE_RELOAD_LO, 16'h0000); wr(`R_SAMPLE_RELOAD_HI, 16'h0000);
+    wr(`R_INTERLEAVE, 16'h0000); wr(`R_PEAK, 16'h0000);
+    wr(`R_DEPTH, 16'd1024); wr(`R_SEG_LOG2, 16'h0000);
+    wr(`R_PRE_LEN_LO, 16'd527); wr(`R_PRE_LEN_HI, 16'h0000); wr(`R_POST_LEN_LO, 16'd529); wr(`R_POST_LEN_HI, 16'h0000);
+    // edge trigger on CH1 at +-16 codes, single sweep: one record, then stop
+    wr(`R_TRIG_HI_CH1, 16'h0010); wr(`R_TRIG_LO_CH1, 16'hFFF0);
+    wr(`R_TRIG_LEVEL_MODE, 16'h0000); wr(`R_TRIG_SOURCE, 16'h0000); wr(`R_TRIG_SLOPE, 16'h0000); wr(`R_TRIG_SWEEP, 16'h0002);
+    wr(`R_TRIG_TYPE, 16'h0000);
+    // window: ADC_WORDS elements from the middle of the record, no reduction
+    wr(`R_ZIP, 16'h0001); wr(`R_WIN_START, 16'd400); wr(`R_WIN_LEN, ADC_WORDS);
+    adc_run = 1;
+    wr(`R_SCAN, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001);
+    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    // the record ends by itself: status [0] stopped; the forced trigger only helps when no edge comes
+    q = 0; k = 0;
+    while (q[0] !== 1'b1 && k < 40) begin #1000; wr(`R_CMD_FORCE, 16'h0001); rd(`R_STATUS, q); k = k + 1; end
+    chk(q[1:0] === 2'b11, "signal path: no finished record (status [0] stopped, [1] record there)");
+    wr(`R_CMD_TAKE, 16'h0001);
+    q = 0; k = 0;
+    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    chk(q[4] === 1'b1, "signal path: the taken record is not ready (status [4])");
+    for (k = 0; k < ADC_WORDS; k = k + 1) begin rd(`R_FIFO_A, q); adc_read[k] = q; end
+    for (k = 0; k < ADC_WORDS; k = k + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + k] = q; end
+    wr(`R_CMD_RELEASE, 16'h0001);
+    adc_run = 0;
+    adc_judge(1'b0, adc_first1);
+    adc_judge(1'b1, adc_first2);
+    chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
+  end endtask
+`endif
+`endif
+`endif
+`ifndef NETLIST
+  // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
+  // (0.52 ms), or 2^20 clocks (8.4 ms) without. The UT run takes the timeout: the synchronized lock is held low until the
+  // start (a force on pll3_lock itself reaches extlock in the PLL model and stops its clocks) and the counter is set close
+  // to its end. The bus is free until 540 us.
+  reg [15:0] q_pll;
+  initial begin
+`ifdef UT
+    #1; force dut.u_clocks.pll3_locked = 1'b0;
+    #4;
+`else
+    #5;
+`endif
+    rd(`R_FPGA_READY, q_pll); chk(q_pll === 16'h0000, "0x49 reads 0 before the PLLs lock");
+    #1000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the start flag");
+`ifdef UT
+    force dut.u_clocks.pll0_start_count = 20'hFFC00; #1; release dut.u_clocks.pll0_start_count;   // 1023 clocks to go
+    #4000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until the timeout without PLL3 lock");
+    #6000; chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 starts by the timeout without PLL3 lock");
+    #1000; release dut.u_clocks.pll3_locked;
+`else
+    #(500000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2^16 clocks of PLL3 lock");
+`endif
+    #(535000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
+    rd(`R_PLL_LOCK_LOST, q_pll);
+`ifdef UT
+    chk(q_pll === 16'h0001, "0x4A reads 1 after a PLL0 start by the timeout without PLL3 lock");
+`else
+    chk(q_pll === 16'h0000, "0x4A reads 0 after a start with the PLL3 lock");
+`endif
   end
 `endif
   initial begin
-    #3000;                                           // PLL lock (model: 2 reference edges) + synchronisers
-`ifdef DEBUG_ROWS
-    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
-`endif
+    #1; chk(out30 === 1'b1, "generator output connected before the PLL lock");   // out30 = gen_off
+    #99999; chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
+    #440000;                                         // PLL3 lock, 2^16 clocks until PLL0 starts (clocks.py), PLL0 lock
     chk(n_pclk > 10 && n_adc > 200, "clocks: lcd_pclk / adc_clk0 not running");
     chk(n_dac == 0, "dac_clk runs with gen_on = 0");
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 fpga_ready != 1"); $display("INFO 0x49 = %h", q);
     rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "0xBE image ID"); $display("INFO 0xBE = %h", q);
-    // boot reads the fw checks before it trusts an image (fpgamap slot::scope_image; G6 at v3 item (c))
+    // boot reads the fw checks before it trusts an image
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "0x04 map_rev = regmap_v3.MAP_REV");
 `ifdef UT
-    rd(`R_CAPS, q); chk(q === `CAPS_UNIT, "0x05 caps = regmap_v3.image_caps(reduced)");
+    rd(`R_CAPS, q); chk(q === `CAPS_UNIT, "0x05 caps = regmap_v3.image_caps(unit)");
 `elsif TEST
     rd(`R_CAPS, q); chk(q === `CAPS_TEST, "0x05 caps = regmap_v3.image_caps(test flag) = CAPS_TEST");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
 `else
-    rd(`R_CAPS, q); chk(q === `CAPS_PRODUCT, "0x05 caps = regmap_v3.image_caps(product) = 0x68F3");
+    rd(`R_CAPS, q); chk(q === `CAPS_PRODUCT, "0x05 caps = regmap_v3.image_caps(product)");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
 `endif
-    // multiboot (clk_io MultibootTrigger, regmap_v3.RELOAD_SLOTS, row RELOAD-B-FPGA): the pad-order keys do not
+    // multiboot (multiboot.py MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
     // reboot; key A -> rebootn low pulse + address 0x00; key B -> pulse + address 0x10, held across the release (0)
     // until the next key
     wr(`R_IMAGE_ID, 16'hB007); wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, 16'hB00B); wr(`R_IMAGE_ID, 16'h0000); #200;
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.reboots == 0, "0xB007 / 0xB00B (pad-order keys) rebooted");
+    chk(`MBOOT.reboots == 0, "0xB007 / 0xB00B (pad-order keys) rebooted");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY); #200;
+    wr(`R_IMAGE_ID, `RELOAD_KEY); #200;                 // slot A is selected at power-up: one write fires
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.reboots == 1, "slot A key did not reboot");
-    chk(dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_A, "slot A key: MBOOT address != slot A");
+    chk(`MBOOT.reboots == 1, "slot A key did not reboot");
+    chk(`MBOOT.addr === `RELOAD_ADDR_A, "slot A key: MBOOT address != slot A");
 `endif
     wr(`R_IMAGE_ID, 16'h0000); #200;
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.rebootn === 1'b1 && dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_A,
+    chk(`MBOOT.rebootn === 1'b1 && `MBOOT.addr === `RELOAD_ADDR_A,
         "slot A release: rebootn not high / address moved");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY_B); #200;
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #200;   // the first selects slot B, the second fires
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.reboots == 2 && dut.u_clk_io.u_mboot.mboot.rebootn === 1'b0,
+    chk(`MBOOT.reboots == 2 && `MBOOT.rebootn === 1'b0,
         "slot B key did not start a rebootn pulse");
-    chk(dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_B, "slot B key: MBOOT address != slot B");
+    chk(`MBOOT.addr === `RELOAD_ADDR_B, "slot B key: MBOOT address != slot B");
 `endif
     wr(`R_IMAGE_ID, 16'h0000); #200;
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.rebootn === 1'b1 && dut.u_clk_io.u_mboot.mboot.reboots == 2,
+    chk(`MBOOT.rebootn === 1'b1 && `MBOOT.reboots == 2,
         "slot B release: rebootn not high");
-    chk(dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_B, "slot B release: MBOOT address left slot B");
+    chk(`MBOOT.addr === `RELOAD_ADDR_B, "slot B release: MBOOT address left slot B");
 `endif
-    wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, 16'h0000); #200;   // leave the trigger at slot A
+    wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, 16'h0000); #200;   // leave the trigger at slot A
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_A && dut.u_clk_io.u_mboot.mboot.reboots == 3,
+    chk(`MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.reboots == 3,
         "slot A key after B: address != slot A");
 `endif
     chk(out46 === 1'b0, "out46 offset PWM high at offset_ch1 = 0");
@@ -204,11 +412,11 @@ module tb;
     chk(out46 === 1'b1, "out46 offset PWM low at offset_ch1 = FFFF");
     wr(`R_GEN_ON, 16'h0001); #1000;
     chk(n_dac > 50, "dac_clk stopped with gen_on = 1");
-    // sleep 0xB9 (clk_io SleepLatch, row NI10-F1, review 2026-12-20-ni10-fable D2): 0b011 holds adc_clk0 and dac_clk
+    // sleep 0xB9 (multiboot.py SleepBits): 0b011 holds adc_clk0 and dac_clk
     // low (no edge in 1 us, pads 0), 0b111 the same (bit 2 core clock stop DEFERRED: the core still answers); the 0xBE
-    // trigger latches hold through the 0xB9 writes (shared enable mb_dec); a write of 0 restores both pad clocks at the
+    // trigger holds through the 0xB9 writes; a write of 0 restores both pad clocks at the
     // dac_clk vs adc_clk0 phase of before the sleep (gated by ODDR data only, the PLL outputs never stop)
-    @(posedge adc_clk0); t_slp = $realtime; @(posedge dac_clk); slp_off0 = $realtime - t_slp;
+    adc_edge; t_slp = $realtime; dac_edge; slp_off0 = $realtime - t_slp;
     wr(`R_SLEEP, 16'h0003); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
     chk(n_adc == n_adc_s && n_dac == n_dac_s && adc_clk0 === 1'b0 && dac_clk === 1'b0, "sleep 0b011: adc_clk0 / dac_clk not held low");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "sleep 0b011: core read (0x04) failed");
@@ -216,56 +424,50 @@ module tb;
     chk(n_adc == n_adc_s && n_dac == n_dac_s && adc_clk0 === 1'b0 && dac_clk === 1'b0, "sleep 0b111: adc_clk0 / dac_clk not held low");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "sleep 0b111: core read (0x04) failed (bit 2 deferred: core runs)");
 `ifndef NETLIST
-    chk(dut.u_clk_io.u_mboot.mboot.addr === `RELOAD_ADDR_A && dut.u_clk_io.u_mboot.mboot.reboots == 3 &&
-        dut.u_clk_io.u_mboot.mboot.rebootn === 1'b1, "sleep writes moved the 0xBE trigger latches");
+    chk(`MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.reboots == 3 &&
+        `MBOOT.rebootn === 1'b1, "sleep writes moved the 0xBE trigger");
 `endif
     wr(`R_SLEEP, 16'h0000); #200; n_adc_s = n_adc; n_dac_s = n_dac; #1000;
     chk(n_adc - n_adc_s > 100 && n_dac - n_dac_s > 100, "sleep 0: adc_clk0 / dac_clk not restored");
-    @(posedge adc_clk0); t_slp = $realtime; @(posedge dac_clk); slp_off1 = $realtime - t_slp;
+    adc_edge; t_slp = $realtime; dac_edge; slp_off1 = $realtime - t_slp;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
     // PLL0 absolute phase stepper (contract row 0xD0/0xD1): 0xD0 = absolute value,
-    // pulses = |new - old| position; one step per PS_GAP 8 ps clocks = 64 ns
-    wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
+    phase_move(16'h0005);
 `ifndef NETLIST
     chk(n_step == 5 && ps_net == 5, "psstep pulses != 0xD0 = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
-    chk(dut.u_clk_io.pll0_psdown === 1'b0, "psdown != 0xD0 bit 8");
 `endif
-    wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    wr(`R_CMD_CAP_PHASE, 16'h0001); phase_rest;
 `ifndef NETLIST
     chk(n_step == 5, "bare 0xD1 re-apply: 0 pulses");
 `endif
-    wr(`R_CAP_PHASE, 16'h0103); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    phase_move(16'h0103);
 `ifndef NETLIST
-    chk(n_step == 13 && ps_net == -3 && dut.u_clk_io.pll0_psdown === 1'b1, "0x103: +5 -> -3 = 8 down");
+    chk(n_step == 13 && ps_net == -3, "0x103: +5 -> -3 = 8 down");
 `endif
-    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #17000;
+    phase_move(16'h01FB);
 `ifndef NETLIST
-    chk(n_step == 261 && ps_net == -251 && dut.u_clk_io.pll0_psdown === 1'b1, "0x1FB: -3 -> -251 = 248 down");
+    chk(n_step == 261 && ps_net == -251, "0x1FB: -3 -> -251 = 248 down");
 `endif
-    wr(`R_CAP_PHASE, 16'h0008); wr(`R_CMD_CAP_PHASE, 16'h0001); #17500;
+    phase_move(16'h0008);
 `ifndef NETLIST
-    chk(n_step == 520 && ps_net == 8 && dut.u_clk_io.pll0_psdown === 1'b0, "0x008: -251 -> +8 = 259 up");
+    chk(n_step == 520 && ps_net == 8, "0x008: -251 -> +8 = 259 up");
 `endif
-    wr(`R_CAP_PHASE, 16'h0010); wr(`R_CMD_CAP_PHASE, 16'h0001); #1000;
+    phase_move(16'h0010);
 `ifndef NETLIST
     chk(n_step == 528 && ps_net == 16, "0x010: +8 -> +16 = 8 up");
 `endif
-    wr(`R_CAP_PHASE, 16'h0000); wr(`R_CMD_CAP_PHASE, 16'h0001); wr(`R_XY_ON, 16'h0001); #1500;
+    wr(`R_CAP_PHASE, 16'h0000); wr(`R_CMD_CAP_PHASE, 16'h0001); wr(`R_OFFSET_CH1, 16'h0000); phase_rest;
 `ifndef NETLIST
-    chk(n_step == 544 && ps_net == 0 && dut.u_clk_io.pll0_psdown === 1'b1, "0x000: +16 -> 0 = 16 down");
+    chk(n_step == 544 && ps_net == 0, "0x000: +16 -> 0 = 16 down");
 `endif
-`ifndef UT   // the reduced core (unit image) has no XY block
-`ifndef NETLIST
-    chk(dut.u_clk_io.u_core.\xy_settings.xy_on  === 1'b1, "xy_on right after cmd_cap_phase lost (v3 0x60 bit 0)");
-`endif
-`endif
-    wr(`R_XY_ON, 16'h0000);                           // XY off again (bit 0 was only the write-not-lost marker)
+    chk(out46 === 1'b0, "write right after cmd_cap_phase lost (offset_ch1 = 0: out46 low)");
     $display("INFO psstep pulses total = %0d", n_step);
-    chk(lcd_18 === 1'b0, "lcd_18 high before 1000 px after power-up");   // low ~1000 pixel clocks (154 us), then high
 `ifdef DEBUG_ROWS
-    // unit test bank (fpga/hds307s/unittest.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
-    #(103000 - $time);                               // 100 us after the first counter reads
+    // unit test bank (fpga/hds307s/testbank.py, docs/44): read-only 0x91..0x9F on the strobe path (caps page1)
+    for (k = 1; k <= 8; k = k + 1) begin rd(8'h90 + k, q); c0[k] = ungray(q); end
+    #100000;
     for (k = 1; k <= 8; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
       if (k == 2 || k == 3 || k == 7 || k == 8) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
@@ -279,87 +481,20 @@ module tb;
     rd(8'h9F, q); chk(q === 16'hA5C3, "bank BRAM write readback"); $display("INFO bank 0x9F = %h", q);
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 on the strobe path");
 `endif
-    // mid-run retarget: 0x1FB (-251) then 0x005 within 1 us -> walk turns back, ends at +5 net
+    // mid-run retarget: 0x1FB (-251) then 0x005 after a few steps -> walk turns back, ends at +5 net
     ps_min = 0; ca = n_step;
-    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #600;
-    wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #3000;
+    wr(`R_CAP_PHASE, 16'h01FB); wr(`R_CMD_CAP_PHASE, 16'h0001); #2600;
+    phase_move(16'h0005);
 `ifndef NETLIST
-    chk(ps_net == 5 && ps_min < 0 && ps_min > -251 && n_step - ca == 5 - 2 * ps_min && dut.u_clk_io.pll0_psdown === 1'b0,
+    chk(ps_net == 5 && ps_min < 0 && ps_min > -251 && n_step - ca == 5 - 2 * ps_min,
         "mid-run retarget 0x1FB -> 0x005: net +5 after a partial down walk");
 `endif
     $display("INFO retarget: down to %0d, net %0d, pulses %0d", ps_min, ps_net, n_step - ca);
-`ifdef DEBUG_ROWS   // BW-2 rows 0xA6-0xA8 (caps bw2)
-    // ---- R1 (clk_io 'R1'): 0xAF = absolute DAC (C2) target, own position counter; capture (C1) untouched.
-    // Pin rows: dac_clk edge vs adc_clk0 (PLL3, fixed) moves by 125 ps per DAC step and returns exactly at 0xAF = 0.
-    dac_offset(off0);
+    // the phase steps of the capture clock leave the DAC clock where it was (dac_clk against adc_clk0 of the other PLL)
+    dac_offset(off1); dt_r = wrap8(off1 - slp_off1);
+    chk(dt_r > -0.001 && dt_r < 0.001, "capture phase steps do not move dac_clk");
 `ifndef NETLIST
-    // C1 is compared relative to its position here (FW position +5 after the retarget row; pos1 counts every step since sim start)
-    c1z = pos1 - 5;
-    $display("INFO R1 start: C1 position %0d C2 position %0d", pos1, pos2);
-    chk(pos2 == 0 && ps_c2 == 0,
-        "R1 default: every FW 0xD0/0xD1 step moved C1 only (psclksel 1)");
-    chk(dut.u_clk_io.pll0_psclksel === 3'd1, "R1 default: psclksel 1 at rest");
-`endif
-    wr(`R_ETS_DAC_PHASE, 16'h0005); #2000;
-    dac_offset(off1); dt_r = wrap8(off1 - off0 - 0.625);
-    $display("INFO R1 0xAF=5: dac_clk vs adc_clk0 %0.4f -> %0.4f ns", off0, off1);
-    chk(dt_r > -0.01 && dt_r < 0.01, "R1 0xAF = 5: dac_clk 625 ps later vs adc_clk0");
-`ifndef NETLIST
-    chk(pos2 == 5 && pos1 - c1z == 5 && dut.u_clk_io.pll0_psclksel === 3'd1,
-        "R1 0xAF = 5: C2 +5, C1 unchanged, psclksel back to 1");
-`endif
-    wr(`R_CAP_PHASE, 16'h0103); wr(`R_CMD_CAP_PHASE, 16'h0001); #2000;           // FW capture walk while the DAC sits at +5
-    dac_offset(off2); dt_r = wrap8(off2 - off1);
-    chk(dt_r > -0.01 && dt_r < 0.01, "R1 capture walk does not move dac_clk");
-`ifndef NETLIST
-    chk(pos1 - c1z == -3 && pos2 == 5, "R1 0xD0 = 0x103 with DAC +5: C1 -3, C2 still +5");
-`endif
-    wr(`R_ETS_DAC_PHASE, 16'h0108); wr(`R_CAP_PHASE, 16'h0002); wr(`R_CMD_CAP_PHASE, 16'h0001); #4000;   // both walks at once (interleaved steps)
-`ifndef NETLIST
-    chk(pos1 - c1z == 2 && pos2 == -8, "R1 both at once: C1 +2, C2 -8");
-`endif
-    wr(`R_ETS_DAC_PHASE, 16'h0000); wr(`R_CAP_PHASE, 16'h0005); wr(`R_CMD_CAP_PHASE, 16'h0001); #4000;   // restore
-    dac_offset(off3); dt_r = wrap8(off3 - off0);
-    $display("INFO R1 restore: dac_clk vs adc_clk0 %0.4f ns (start %0.4f)", off3, off0);
-    chk(dt_r > -0.001 && dt_r < 0.001, "R1 0xAF = 0: dac_clk phase restored exactly");
-`ifndef NETLIST
-    chk(pos1 - c1z == 5 && pos2 == 0 && dut.u_clk_io.pll0_psclksel === 3'd1,
-        "R1 restore: C1 +5, C2 0, psclksel 1");
-    chk(ps_sel_moved == 0, "R1: psclksel never changed within 4 ps clocks after a psstep");
-    $display("INFO R1 steps: C1 %0d C2 %0d, psclksel glitches %0d", ps_c1, ps_c2, ps_sel_moved);
-`endif
-    // ---- R2 (clk_io 'R2'): out38 toggler, dac domain; off = fectl value; bursts end on their own; run 0 stops
-    b38 = dut.out38; n38 = 0; n39 = 0; t38_dac = 0; #2000;
-    chk(n38 == 0 && n39 == 0, "R2 default: out38 / out39 static (toggler off)");
-    wr(`R_TOGGLE_HALF, 16'h0004); #500;                                  // half period 4 DAC clocks; run still 0
-    chk(n38 == 0, "R2 half-period write alone does not start");
-    t38_0 = 0; wr(`R_TOGGLE_CTL, 16'h0031); #2000;                     // 3 periods, run
-    $display("INFO R2 burst 3 x 64 ns: %0d edges, first half %0.3f ns", n38, t38_1 - t38_0);
-    chk(n38 == 6 && n39 == 0 && dut.out38 === b38, "R2 burst 3 periods: 6 out38 edges, out39 none, ends at the fectl value");
-    chk(t38_1 - t38_0 > 31.99 && t38_1 - t38_0 < 32.01, "R2 inverted half = 4 DAC clocks (32 ns)");
-    $display("INFO R2 out38 edge offset after dac_clk posedge %0.3f ns", t38_off);
-    chk(t38_dac == 0, "R2 out38 edges at one fixed offset after dac_clk (DAC clock grid)");
-    n38 = 0; #2000; chk(n38 == 0, "R2 burst end: no more edges");
-    wr(`R_TOGGLE_CTL, 16'h0000); wr(`R_TOGGLE_HALF, 16'h0000); #500; n38 = 0; wr(`R_TOGGLE_CTL, 16'h0001); #40000;   // default half 1024 (8.192 us), continuous
-    $display("INFO R2 default half, continuous: %0d edges in 40 us, first half %0.3f ns", n38, t38_1 - t38_0);
-    chk(n38 == 5 && t38_1 - t38_0 > 8191.99 && t38_1 - t38_0 < 8192.01, "R2 default half period 1024 DAC clocks, continuous");
-    wr(`R_TOGGLE_CTL, 16'h0000); #100; n38 = 0; #20000;
-    chk(n38 == 0 && dut.out38 === b38, "R2 run 0 stops at once, out38 = fectl value");
-`ifndef NETLIST
-    chk(pos2 == 0, "R2 does not move the DAC phase");
-`endif
-`else   // product: BW-2 rows absent (caps bw2 clear): writes ignored, no DAC phase step, out38 never toggles
-`ifndef NETLIST
-    ca = n_step;
-`endif
-    b38 = dut.out38; n38 = 0; n39 = 0;
-    wr(`R_ETS_DAC_PHASE, 16'h0005); wr(`R_TOGGLE_HALF, 16'h0004); wr(`R_TOGGLE_CTL, 16'h0031); #4000;
-`ifndef NETLIST
-    chk(n_step == ca && ps_c2 == 0 && pos2 == 0 && dut.u_clk_io.pll0_psclksel === 3'd1,
-        "product: 0xA6 write ignored (no PLL0 step, C2 position 0, psclksel 1)");
-`endif
-    chk(n38 == 0 && n39 == 0 && dut.out38 === b38, "product: 0xA7 / 0xA8 writes ignored (out38 static = fectl value)");
-    wr(`R_ETS_DAC_PHASE, 16'h0000); wr(`R_TOGGLE_CTL, 16'h0000); wr(`R_TOGGLE_HALF, 16'h0000);
+    chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
 `ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
     rd(`R_UT_REV, q); chk(q === `UT_REV, "0xB0 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
@@ -371,7 +506,7 @@ module tb;
     rd(`R_UT_PROBE_LEVEL_2, q); chk(q === 16'hBEEF, "level 2 = balls 32..47"); rd(`R_UT_PROBE_LEVEL_3, q); chk(q === 16'hDEAD, "level 3 = balls 48..63");
     rd(`R_UT_PROBE_LEVEL_4, q); chk(q === 16'h01A5, "level 4 = balls 64..72");
     rd(`R_UT_PROBE_CHANGED_0, q); chk(q === 16'h0000, "changed 0: none before arm (pads moved before arm)");
-    dut.u_clk_io.u_unittest.ut_arm_cnt = 25'h0FFFFF0; #300;          // arm now (2^24 ps clocks in silicon)
+    `UT_BANK.ut_arm_cnt = 25'h0FFFFF0; #300;          // arm now (2^24 ps clocks in silicon)
     rd(`R_UT_TDC_STATUS, q); chk(q[4] === 1'b1, "tdc_status bit 4 armed");
     probe[5] = ~probe[5]; probe[70] = ~probe[70]; #200; probe[5] = ~probe[5]; #200;   // a pulse on ball 5, a step on 70
     rd(`R_UT_PROBE_CHANGED_0, q); chk(q === 16'h0020, "changed 0 = ball 5 only"); rd(`R_UT_PROBE_CHANGED_1, q); chk(q === 16'h0000, "changed 1 none");
@@ -395,21 +530,21 @@ module tb;
     rd(`R_UT_TDC_HOLD_DSP, q); chk(q === 16'h0000, "A5 dsp hold 0 (p[0] = launch two clocks later)");
     rd(`R_UT_TDC_HOLD_OCV, q); chk(q === 16'h0000, "A6 ocv hold 0 (every capture pair = launch)");
     // A6 index + mux: pair 37 selected for >= 2 whole windows; inverting pair 38 must not show, pair 37 must
-    dut.u_clk_io.u_unittest.ut_ocv_idx = 6'd37; dut.u_clk_io.u_unittest.ut_ocv_dwell = 0; inv_ocv38 = 1; #600000;
+    `UT_BANK.ut_ocv_idx = 6'd37; `UT_BANK.ut_ocv_dwell = 0; inv_ocv38 = 1; #600000;
     rd(`R_UT_TDC_STATUS, q); chk(q[10:5] === 6'd37, "tdc_status[10:5] = A6 index 37 latched with the hold");
     rd(`R_UT_TDC_HOLD_OCV, q); chk(q === 16'h0000, "A6 pair 37 hold 0 while pair 38 is inverted (mux index exact)");
-    inv_ocv38 = 0; release dut.u_clk_io.u_unittest.ut_ocv_cap_38;
-    dut.u_clk_io.u_unittest.ut_ocv_dwell = 0; inv_ocv37 = 1; #600000;
+    inv_ocv38 = 0; release `UT_BANK.ut_ocv_cap_38;
+    `UT_BANK.ut_ocv_dwell = 0; inv_ocv37 = 1; #600000;
     rd(`R_UT_TDC_STATUS, q); chk(q[10:5] === 6'd37, "tdc_status[10:5] still 37");
     rd(`R_UT_TDC_HOLD_OCV, q); chk(q === 16'h8000, "A6 pair 37 counts 32768 when inverted"); $display("INFO A6 pair 37 inverted = %0d", q);
-    inv_ocv37 = 0; release dut.u_clk_io.u_unittest.ut_ocv_cap_37;
+    inv_ocv37 = 0; release `UT_BANK.ut_ocv_cap_37;
     // negative: an inverted A1 chain reads 32768 = catches a dead counter or a collapsed chain; A3 unaffected.
     // Re-forced on every launch edge (iverilog freezes a force whose right side is in another module: it read 16384)
-    inv_a1 = 1; force dut.u_clk_io.u_unittest.ut_tdc_lut7 = ~dut.u_clk_io.u_unittest.ut_tdc_launch; #600000;
+    inv_a1 = 1; force `UT_BANK.ut_tdc_lut7 = ~`UT_BANK.ut_tdc_launch; #600000;
     rd(`R_UT_TDC_HOLD_LUT, q); chk(q === 16'h8000, "A1 counts 32768 when inverted"); $display("INFO A1 inverted = %0d", q);
     rd(`R_UT_TDC_HOLD_FAN, q); chk(q === 16'h0000, "A3 unaffected");
     rd(`R_UT_TDC_HOLD_DSP, q); chk(q === 16'h0000, "A5 unaffected (a dsp hold wired to A1 reads 32768)");
-    inv_a1 = 0; release dut.u_clk_io.u_unittest.ut_tdc_lut7;
+    inv_a1 = 0; release `UT_BANK.ut_tdc_lut7;
     // the bank answers its rows only: the rev-9 addresses (v3 rows now) and the free window ends are not bank reads
     rd_ut(8'h52, q, h); chk(h === 1'b0, "0x52 (v3 win_len) not a bank read");
     rd_ut(8'h5E, q, h); chk(h === 1'b0, "0x5E (v3 fifo_a) not a bank read");
@@ -418,20 +553,19 @@ module tb;
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xB8 is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xD9 is a bank read");
 `else
 `ifndef NETLIST
-    rd_ut(`R_UT_REV, q, h); chk(h === 1'b0 && q === 16'h0000, "full: 0xB0 no bank read, reads 0");
-    rd_ut(`R_UT_PROBE_LEVEL_0, q, h); chk(h === 1'b0 && q === 16'h0000, "full: 0xD0 no bank read, reads 0");
+    rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0xB0 absent, reads 0");
+    rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xD0 absent, reads 0");
 `ifdef TEST
-    rd_ut(`R_UT_CLK_10M, q, h); chk(h === 1'b1, "test: 0x91 page 1 is a bank read");
+    rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else
-    // product (caps 0x68F3 = CAPS_PRODUCT): page 1 and BW-2 rows absent -> no bank read, data 0; 0x49 / 0xBE answer (Q-D6);
-    // the screenshot rows 0xA0-0xA5 answer (caps shotbuf, RULES P10: see "product: shot path answers" below)
-    rd_ut(`R_UT_CLK_10M, q, h); chk(h === 1'b0 && q === 16'h0000, "product: 0x91 page 1 absent: no bank read, reads 0");
-    rd_ut(`R_UT_BRAM_STATUS, q, h); chk(h === 1'b0 && q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");
-    rd_ut(`R_ETS_DAC_PHASE, q, h); chk(h === 1'b0 && q === 16'h0000, "product: 0xA6 ets_dac_phase absent: reads 0");
-    rd_ut(`R_FPGA_READY, q, h); chk(h === 1'b0 && q === 16'h0001, "product: 0x49 = 1 without the bank (Q-D6)");
-    rd_ut(`R_IMAGE_ID, q, h); chk(h === 1'b0 && q === `IMAGE_ID, "product: 0xBE image ID without the bank (Q-D6)");
+    adc_rows;
+    // product image: page 1 (0x91-0x9F) is absent and reads 0; 0x49 / 0xBE answer without them
+    rd(`R_UT_CLK_PLL0REF, q); chk(q === 16'h0000, "product: 0x92 page 1 absent, reads 0");
+    rd(`R_UT_BRAM_STATUS, q); chk(q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "product: 0x49 = 1 without the bank");
+    rd(`R_IMAGE_ID, q); chk(q === `IMAGE_ID, "product: 0xBE image ID without the bank");
 `endif
-    rd_ut(8'h90, q, h); chk(h === 1'b0, "full: 0x90 not a bank read");
+    rd(8'h90, q); chk(q === 16'h0000, "full: 0x90 reads 0");
     // interface v3 status / events from the blocks (docs/46 §3; top.py wiring): span_ptr 0 + one span_data word + the
     // swap strobe -> status [6] span_pending until the next LCD frame start (polled, <= one frame), then events [2]
     // span_swap (W1C); overlay_ptr 19200 (past its stream) -> events [4] stream_overrun
@@ -474,7 +608,84 @@ module tb;
     while (lcd_18 !== 1'b1 && $realtime < 400000) #1000;
     $display("INFO lcd_18 on at %0t (power-up preset)", t_on);
     chk(lcd_18 === 1'b1 && t_on > 150000 && t_on < 400000, "lcd_18 on >= 1000 px after power-up");
+`ifndef NETLIST
+    // Reload trigger under data bus transients: each slot after the other one, early and late in the write
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, 16'h0000); #100;     // select slot B
+    reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 2.0);
+    reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 2.0);
+    reload_spike(`RELOAD_KEY, `RELOAD_ADDR_A, `RELOAD_KEY_B, 35.0);
+    reload_spike(`RELOAD_KEY_B, `RELOAD_ADDR_B, `RELOAD_KEY, 35.0);
+    // the other key without a release in between ends the pulse and starts none, it only selects its slot
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_A && `MBOOT.addr === `RELOAD_ADDR_A && `MBOOT.rebootn === 1'b1,
+        "reload: key B while key A is active");                 // it ends the pulse, the address does not move with it
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;                       // a second key B selects slot B
+    chk(reload_n == reload_k + 1 && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1,
+        "reload: the second key B selects slot B without a pulse");
+    wr(`R_IMAGE_ID, 16'h0000);
+    // slot B is selected, rebootn high. Writes that are no key write to 0xBE start nothing and select nothing
+    reload_k = reload_n;
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b1, 1'b0); wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b1, 1'b0);
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b1, 1'b0); wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b1, 1'b0); #100;
+    chk(reload_n == reload_k && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1, "reload: keys with NE0 high");
+    wr(8'hBF, `RELOAD_KEY_B); wr(8'hBF, `RELOAD_KEY_B); wr(8'hBF, `RELOAD_KEY); wr(8'hBF, `RELOAD_KEY); #100;
+    chk(reload_n == reload_k && `MBOOT.addr === `RELOAD_ADDR_B && `MBOOT.rebootn === 1'b1, "reload: keys at address 0xBF");
+    // the same key three times: one fall of rebootn, it stays low
+    wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: the same key three times falls once");
+    wr(`R_IMAGE_ID, 16'h0000); #100;
+    // a double rising edge of NWE inside one write = two writes of the same data: the key of the selected slot fires, the
+    // release releases, the key of the other slot selects and fires
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY_B, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 2 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: key B with a double NWE edge");
+    wr_edge(`R_IMAGE_ID, 16'h0000, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 2 && `MBOOT.rebootn === 1'b1 && `MBOOT.addr === `RELOAD_ADDR_B,
+        "reload: release with a double NWE edge");
+    wr_edge(`R_IMAGE_ID, `RELOAD_KEY, 1'b0, 1'b1); #100;
+    chk(reload_n == reload_k + 3 && `MBOOT.rebootn === 1'b0 && `MBOOT.addr === `RELOAD_ADDR_A,
+        "reload: key A with a double NWE edge selects and fires");
+    wr(`R_IMAGE_ID, 16'h0000);
+    // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
+    rd(`R_PLL_LOCK_LOST, q);
+`ifdef UT
+    chk(q === 16'h0001, "0x4A reads 1 before the forced lock loss after a start by the timeout");
+`else
+    chk(q === 16'h0000, "0x4A reads 0 before the forced lock loss");
+`endif
+    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A reads 1 after PLL3 lost its lock");
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
+    wr(`R_IMAGE_ID, 16'h0000);
+    release dut.u_clocks.pll3_lock; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A stays 1 after the PLL3 lock is back");
+    // PLL3 loses its lock while the core clock stands still: 0x49 does not wait for a clock edge of the core
+    force dut.u_clocks.clk_cap125_ps = 1'b0; #100;
+    force dut.u_clocks.pll3_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 on a PLL3 lock loss with the core clock stopped");
+    release dut.u_clocks.pll3_lock; release dut.u_clocks.clk_cap125_ps; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the core clock and the PLL3 lock are back");
+    // only PLL0 without a lock
+    force dut.u_clocks.pll0_lock = 1'b0; #100;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL0 has no lock");
+    release dut.u_clocks.pll0_lock; #200;
+    rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL0 lock is back");
+    // every PLL output stands still: both slots can still be requested
+    force dut.u_clocks.clk_10m = 1'b0; force dut.u_clocks.clk_125_pll0ref = 1'b0;
+    force dut.u_clocks.clk_lcd_out = 1'b0; force dut.u_clocks.clk_lcd_pix = 1'b0; force dut.u_clocks.pll0_fb = 1'b0;
+    force dut.u_clocks.clk_cap125_ps = 1'b0; force dut.u_clocks.clk_dac125_ps = 1'b0; #100;
+    reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
+    chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload to slot B with all PLL clocks stopped");
+    wr(`R_IMAGE_ID, 16'h0000); wr(`R_IMAGE_ID, `RELOAD_KEY); wr(`R_IMAGE_ID, `RELOAD_KEY); #100;
+    chk(reload_n == reload_k + 2 && reload_at === `RELOAD_ADDR_A, "reload to slot A with all PLL clocks stopped");
+    wr(`R_IMAGE_ID, 16'h0000); #100;
+    chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");
+`endif
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end
-  initial begin #`TB_END; $display("BAD timeout"); $display("RESULT ok=%0d bad=%0d", ok, bad + 1); $finish; end
+  initial begin #`TB_END; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 endmodule

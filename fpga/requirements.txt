@@ -1,0 +1,3 @@
+# Python packages of the FPGA design besides Amaranth itself (amaranth-yosys writes the Verilog). Amaranth is the fork
+# pinned in toolchain/amaranth_pin.txt; the install line is there.
+amaranth-yosys==0.50.0.0.post130

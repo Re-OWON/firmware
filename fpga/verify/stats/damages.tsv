@@ -1,0 +1,10 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# CH1 ticks + 2 per clock
+stats.v	re:^( *assign .* = ch1_ticks) \+ 1'h1;$	\g<1> + 2'h2;	main	ch1 P=1000
+# snapshot follows the live counters (snapshot enable stuck 1)
+stats.py	with m.If(snap_q):	with m.If(1):	main	rows changed without a cmd_stats_snap
+# edge levels from the previous tick only (slow square waves get a wrong frequency)
+stats.py	LEVEL_TICKS = 8	LEVEL_TICKS = 1	main	(f) square 2.0 Hz
+# first event at the level load instead of at a rising edge
+stats.py	sch.eq(s | ~edges_ok)	sch.eq(s)	main	ch2 P=1250

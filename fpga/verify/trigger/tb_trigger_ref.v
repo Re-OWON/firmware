@@ -1,11 +1,12 @@
 // trigger reference tb (S4-4 D6): replays the seeded random vectors of fpga/verify/trigger/ref_model.py (every type 0-5
 // x condition x DUAL / SINGLE, holdoff, arm / force) on the tb build and compares event / idx / lane / forced every
 // clock with the model's expectation. Clock entry t is driven before posedge t; the event register after posedge t is
-// checked at the following negedge (beat t - 3, idx = (t - 3) mod 2^17). Files from ref_model.py: ref_clk.hex
+// checked at the following negedge (beat t - (REF_LATENCY - 1) and its idx; REF_LATENCY comes from ref_model.py). Files from ref_model.py: ref_clk.hex
 // ([7:0] lane a, [15:8] lane b, [16] single, [17] arm, [18] cmd_force, [19] vector start, [20] event, [21] lane,
 // [22] forced, [39:24] vector; F4-MCU-A: 16 bit, was [31:24]), ref_set.hex (per vector: [3:0] trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2
 // from bit 68 (8 bits each), [100] source, [101] slope, S4-8: [143:128] ser_pattern, [159:144] ser_mask, [170:160]
-// ser_cfg; NI10-F4: [180:172] ser_cfg2, ni11 [182:172] (resync, slide), [239:192] ser_pattern [63:16], [287:240] ser_mask [63:16]), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. S4-8 D7: the type 6 vectors (from
+// ser_cfg; NI10-F4: [180:172] ser_cfg2, ni11 [182:172] (resync, slide), [239:192] ser_pattern [63:16], [287:240] ser_mask [63:16], [295:288] check group: 0 or the number of a group of
+// rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. S4-8 D7: the type 6 vectors (from
 // REF_SER_START on, after the LONG vectors) start from one rst clock (the model restarts from power-up there); LONG = 0
 // skips from REF_SHORT_CLOCKS to them.
 `timescale 1ns/1ps
@@ -24,9 +25,11 @@ module tb_trigger_ref;
               .status(status));
   always #4 clk = ~clk;
 
-  reg [39:0] C [0:`REF_CLOCKS-1]; reg [287:0] S [0:`REF_VECS-1];
+  reg [39:0] C [0:`REF_CLOCKS-1]; reg [295:0] S [0:`REF_VECS-1];
   integer ok = 0, bad = 0, t, nev = 0;
-  reg [39:0] w; reg [287:0] sv;
+  reg [7:0] shown = 0;   // [type]: a mismatch of this trigger type was printed
+  reg [255:0] shown_group = 0;   // [group]: a mismatch of this check group was printed
+  reg [39:0] w; reg [295:0] sv;
   task drive(input integer k);
     begin
       w = C[k];
@@ -45,11 +48,17 @@ module tb_trigger_ref;
   task check(input integer k);
     reg [16:0] ei;
     begin
-      w = C[k]; ei = k - 3;
+      w = C[k]; ei = k - (`REF_LATENCY - 1);
       if (ev !== w[20] || (w[20] && (tidx !== ei || lane !== w[21] || forced !== w[22]))) begin
         bad = bad + 1;
-        if (bad < 30) $display("BAD ref t %0d vec %0d type %h ev %b exp %b idx %0d exp %0d lane %b exp %b forced %b exp %b",
-                               k, w[39:24], `F_TRIG_TYPE, ev, w[20], tidx, ei, lane, w[21], forced, w[22]);
+        // the first mismatch of each trigger type is always printed: damages.tsv names its rows by type
+        if (bad < 30 || !shown[`F_TRIG_TYPE & 7])
+          $display("BAD ref type %0d cond %0d t %0d vec %0d ev %b exp %b idx %0d exp %0d lane %b exp %b forced %b exp %b",
+                               `F_TRIG_TYPE & 4'd7, (`F_TRIG_TYPE >> 3) & 1'b1, k, w[39:24], ev, w[20], tidx, ei, lane, w[21], forced, w[22]);
+        shown[`F_TRIG_TYPE & 7] = 1;
+        if (sv[295:288] != 0 && !shown_group[sv[295:288]])
+          $display("BAD group %0d : t %0d vec %0d ev %b exp %b", sv[295:288], k, w[39:24], ev, w[20]);
+        shown_group[sv[295:288]] = 1;
       end else if (w[20]) ok = ok + 1;
       nev = nev + w[20];
     end

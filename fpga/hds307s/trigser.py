@@ -38,7 +38,7 @@ from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
-from .eg4 import carry, down_counter, keep_reg
+from .eg4 import down_counter, keep_reg
 from .iface import row_fields, unpack
 
 CFG_BITS = row_fields("ser_cfg").size     # the ser_cfg row (regmap_v3.SER_CFG_FIELDS)
@@ -85,8 +85,8 @@ class SerialTrigger(wiring.Component):
         t_ext, h_ext = Signal(w, name="ser_t"), Signal(w, name="ser_h")
         m.d.comb += [t_ext.eq(self.time), h_ext.eq(self.time[1:])]
         t_step, t_half = Signal(w, name="ser_t_step"), Signal(w, name="ser_t_half")
-        m.d.sync += [t_step.eq(carry(m, "ser_t_step_sub", t_ext - 2, w)),
-                     t_half.eq(carry(m, "ser_t_half_sub", h_ext - 2, w))]
+        m.d.sync += [t_step.eq(t_ext - 2),
+                     t_half.eq(h_ext - 2)]
         cfg2_f = unpack(cfg2, "ser_cfg2")                    # regmap_v3.SER_CFG2_FIELDS (ser_cfg: decodes below)
         rec_f, rec2_f = unpack(self.cfg, "ser_cfg"), unpack(self.cfg2, "ser_cfg2")   # the record (= the copies' D)
         # ---- decodes of the record and the inputs as registers (NI10-SERLAST, review ni10-pnr3 F2 (b)) -------------
@@ -127,7 +127,7 @@ class SerialTrigger(wiring.Component):
         idle_div = Signal(w, name="ser_idle_div", init=(1 << w) - 1)
         idle = Signal(4, name="ser_idle", init=15)      # power-up: idle since ever
         idle_inc = idle_div[w - 1] & (idle != 15)
-        m.d.sync += [idle_div.eq(down_counter(m, "ser_idle_dec", idle_div, line_chg, t_half, reload=t_step)),
+        m.d.sync += [idle_div.eq(down_counter(idle_div, line_chg, t_half, reload=t_step)),
                      idle.eq(Mux(line_chg, 0, Mux(idle_inc, idle + 1, idle)))]
         # idle_ok = idle >= K as a register (pnr289 cap125: the compare sat in front of start / take / hit): its D =
         # the compare of this clock's idle D against the K the cfg copy shows next clock (the record = the copy's D),
@@ -316,8 +316,8 @@ class SerialTrigger(wiring.Component):
         stuff_go = ~i2c_start & ((take_ok_k & smp_k & ~at_end & ~seg_end & run_full) | (stuff_ok_k & ~smp_k)
                                  | (held & start_async & stuff_pend))
         busy_go = Mux(busy, ~(smp_k & ((take_ok_k & at_end) | (stuff_ok_k & stuff_bad))), i2c_start | (idle_ok & go_edge))
-        # frame_div = down_counter(m, "ser_frame_dec", frame_div, start | resume | resync, t_half, reload=t_step), written
-        # out so ser_smp's D can read the decrement's sign bit (one carry chain, as before).
+        # frame_div = down_counter(frame_div, start | resume | resync, t_half, reload=t_step), written
+        # out so ser_smp's D can read the decrement's sign bit (one adder).
         # ser_smp D = smp next clock = (mode_async & frame_div [w - 1] | sample_edge) of next clock: the record decodes
         # (= mode_async / the old sample_edge register next clock: sample_edge_next) and frame_div's D sign bit =
         # Mux(fd_load, t_half [w - 1], Mux(frame_div [w - 1], t_step [w - 1], frame_dec [w - 1])) with fd_load in place of
@@ -330,7 +330,8 @@ class SerialTrigger(wiring.Component):
         #   ~paused & start_async). fd_load drops idle_ok and ~paused: it differs only with ~busy & ~idle_ok and no i2c
         #   start / resume, i.e. no start, and then busy is 0 next clock (busy's D for ~busy = a start), so no read.
         # Power-up: frame_div 0, sample_edge 0 -> smp 0 (init 0).
-        frame_dec = carry(m, "ser_frame_dec", frame_div - 1, w)
+        frame_dec = Signal(w, name="ser_frame_dec")
+        m.d.comb += frame_dec.eq(frame_div - 1)
         rec_async = rec_f.mode == 0
         fd_load = i2c_start | (~busy & (c_edge | start_async)) | (start_async & (paused | resync_on))
         smp_dec = rec_async & ~fd_load & ~frame_div[w - 1]          # next clock's sign = the decrement's sign bit

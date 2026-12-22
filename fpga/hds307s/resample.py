@@ -6,7 +6,6 @@ from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
-from .eg4 import carry, less_than
 
 MODE_PASS, MODE_ZIP = 0, 1
 
@@ -48,7 +47,7 @@ class Resampler(wiring.Component):
         ratio_q = Signal(16, name="ratio_q")
         m.d.sync += ratio_q.eq(ratio)
         ratio_m1 = Signal(16, name="ratio_m1")
-        m.d.sync += ratio_m1.eq(carry(m, "ratio_m1_next", ratio_q - 1, 17)[0:16])
+        m.d.sync += ratio_m1.eq(ratio_q - 1)
 
         with m.If(self.restart):
             m.d.sync += [zcnt.eq(0), zpend.eq(0), z_v.eq(0)]
@@ -63,12 +62,11 @@ class Resampler(wiring.Component):
                 with m.If(zcnt == ratio_m1):
                     m.d.sync += zcnt.eq(0)
                 with m.Else():
-                    m.d.sync += zcnt.eq(carry(m, "zcnt_next", zcnt + 1, 16))   # 16-bit on the carry chain
+                    m.d.sync += zcnt.eq(zcnt + 1)
             with m.If(z_v):
-                # compares on the carry chain (z_in > zmax as a LUT ripple into the zmax CE took 10.1 ns):
-                # borrow of zmax - z_in = z_in > zmax, borrow of z_in - zmin = z_in < zmin (9-bit signed differences)
-                in_above = less_than(m, "zmax_minus_in", zmax, z_in, 8)
-                in_below = less_than(m, "in_minus_zmin", z_in, zmin, 8)
+                # signed compares on carry chains (z_in > zmax as a LUT ripple into the zmax CE took 10.1 ns)
+                in_above = zmax < z_in
+                in_below = z_in < zmin
                 nmax = Mux(z_first | in_above, z_in, zmax)
                 nmin = Mux(z_first | in_below, z_in, zmin)
                 m.d.sync += [zmax.eq(nmax), zmin.eq(nmin)]

@@ -2,6 +2,7 @@
 // (../docs/14 ADC input stage) and the rec/raw stream rules (docs/31 §1). One line per failure ("BAD ..."), counts at the end.
 `timescale 1ns/1ps
 `include "fields.vh"
+`include "frontend_n.vh"                      // FE_REC_D, FE_SETTLE_CLOCKS, LP_LATENCY (emit_n.py: from the package, no typed copy)
 module tb_frontend;
   localparam LAT = 7;                         // pad sample -> raw lane (docs/32 §2)
   reg clk = 0, rst = 0;
@@ -15,6 +16,7 @@ module tb_frontend;
   // native record fields: fields.vh (verify/native/mk_fields_vh.py frontend)
 
   integer bad = 0, ok = 0, cyc = 0, skip = 0;
+  reg clamp_rows = 0;                         // a failure of the raw samples is a "clamp" row
   reg [15:0] sem_hi_a = 0, sem_lo_a = 0, sem_hi_b = 0, sem_lo_b = 0;   // semantic limits the model clamps to (interface v3: not in the record)
   function integer sx(input integer v, input integer bits);   // sign-extend the low `bits` of v
     integer m; begin m = v & ((1 << bits) - 1); sx = (m >= (1 << (bits - 1))) ? m - (1 << bits) : m; end
@@ -27,7 +29,7 @@ module tb_frontend;
       c = (s > sx(hi, 9)) ? sx(hi, 9) : (s < sx(lo, 9)) ? sx(lo, 9) : s;
       c = c > 127 ? 127 : c < -128 ? -128 : c;   // plain clamp to the 8-bit range
       p = c * sx(gain, 12);
-      sc = sx(p >>> 10, 9);                   // product bits 18:10
+      sc = (p + 512) >>> 10;                  // rounded to the nearest code, a half rounds up
       sat = sc > 127 ? 127 : sc < -128 ? -128 : sc;
       model = gnd ? pos[7:0] : sat[7:0];
     end
@@ -42,7 +44,7 @@ module tb_frontend;
   // packed SINGLE (docs/32, deep-depth D19): interleave, no PEAK, reload != 0 -> element = group a at two consecutive
   // interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals; n_packed counts checked packed elements
   integer span, n_packed = 0; reg packed;
-  localparam REC_D = 1;   // the rec element leaves REC_D clocks after the clock behind its last raw beat
+  localparam REC_D = `FE_REC_D;   // the rec element leaves REC_D clocks after the clock behind its last raw beat
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
   // hi-res (S4-7 D3, docs/32 §2): 0x23 = {k, peak}; outside PEAK a stored sample = (sum of the last min(2^k, interval)
@@ -64,9 +66,10 @@ module tb_frontend;
   // acquisition low-pass (NI10 D5, docs/32): 0x23 [7:5] acq_lp = k; k != 0: raw (and so rec) = two cascaded 2^k-sample
   // boxcars over the corrected samples, rounded, LP_LAT clocks after the unfiltered raw beat. SINGLE: the sequence
   // a0 b0 a1 b1 .. (lane 0 = even samples); DUAL: per lane. ua/ub = the unfiltered raw (model) per clock.
-  localparam LP_LAT = 8;
+  localparam LP_LAT = `LP_LATENCY;
   reg [7:0] ua [0:255], ub [0:255];
   integer lpk = 0, lps = 0, n_lp = 0;
+  reg settle_row = 0;                         // a failure of the raw samples is a "settle" row (set_lp_settle)
   function integer lp_x(input integer n, input integer lane);   // sample n of the filtered sequence
     begin
       if (lps) lp_x = (n & 1) ? $signed(ub[(n >>> 1) & 255]) : $signed(ua[(n >>> 1) & 255]);
@@ -100,7 +103,7 @@ module tb_frontend;
       else begin ea = ua[cyc & 255]; eb = ub[cyc & 255]; end
       if (raw_beat[24:17] !== ea || raw_beat[32:25] !== eb) begin
         bad = bad + 1; if (bad < 30) $display("BAD %0s cyc %0d pad %h/%h raw %h/%h exp %h/%h (acq_lp %0d single %0d)",
-          lpk ? "L" : "arith", cyc, ha[(cyc-LAT)&255], hb[(cyc-LAT)&255], raw_beat[24:17], raw_beat[32:25], ea, eb, lpk, lps);
+          lpk ? (settle_row ? "settle" : "L") : clamp_rows ? "clamp" : "arith", cyc, ha[(cyc-LAT)&255], hb[(cyc-LAT)&255], raw_beat[24:17], raw_beat[32:25], ea, eb, lpk, lps);
       end else ok = ok + 1;
       if (raw_beat[33] !== `F_INTERLEAVE && last_valid >= wr_cyc + 8) begin bad = bad + 1; $display("BAD raw.single cyc %0d", cyc); end
     end
@@ -125,10 +128,6 @@ module tb_frontend;
             if ($signed(ra[(cyc - REC_D - k)& HM]) > $signed(mx_a)) mx_a = ra[(cyc - REC_D - k)& HM];
             if ($signed(rb[(cyc - REC_D - k)& HM]) < $signed(mn_b)) mn_b = rb[(cyc - REC_D - k)& HM];
             if ($signed(rb[(cyc - REC_D - k)& HM]) > $signed(mx_b)) mx_b = rb[(cyc - REC_D - k)& HM];
-          end
-          if (`F_INTERLEAVE) begin                  // PEAK + SINGLE: min/max over both groups, lanes 2/3 = copies
-            if ($signed(mn_b) < $signed(mn_a)) mn_a = mn_b; if ($signed(mx_b) > $signed(mx_a)) mx_a = mx_b;
-            mn_b = mn_a; mx_b = mx_a;
           end
           if (fmt !== 2 || l0 !== mn_a || l1 !== mx_a || l2 !== mn_b || l3 !== mx_b) begin
             bad = bad + 1; $display("BAD peak cyc %0d fmt %0d got %h %h %h %h exp %h %h %h %h", cyc, fmt, l0, l1, l2, l3,
@@ -220,18 +219,57 @@ module tb_frontend;
   endtask
 
   // L rows: acq_lp k at reload div, interleave spc (as set_acq), PEAK pk; the old filter drains and the new one fills
-  // (2 setting registers + LP_LAT + 2 L <= 44 clocks) inside skip
+  // (2 setting registers + LP_LAT + 2 L <= FE_SETTLE_CLOCKS clocks) inside skip
   task set_lp(input integer kw, input integer div, input integer spc, input integer pk);
     begin
       @(negedge clk); `F_SAMPLE_DIV = div; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 5) | (pk & 1);
-      lpk = kw > 4 ? 4 : kw; lps = (spc >> 1) & 1; interval = div + 1; skip = 3 * 16 + LAT + 4 + LP_LAT + 32; last_valid = -1;
+      lpk = kw > 4 ? 4 : kw; lps = (spc >> 1) & 1; interval = div + 1; skip = 3 * 16 + LAT + 4 + LP_LAT + 32; last_valid = -1; settle_row = 0;
+    end
+  endtask
+  // S rows: as set_lp, but the checks start where the front end says that no old setting is left: SETTLE_CLOCKS after the
+  // write, the element that leaves then is the last one that may still carry an old setting (the one being formed; the
+  // record model drops it); every raw beat from there on and every later element must match the new settings. Interval 1,
+  // so there is one element per clock. Written #1 after the negedge: the skip count of the bench starts at the next one
+  // (no race with the checker), the first checked raw beat is clock number FE_SETTLE_CLOCKS after the write
+  task set_lp_settle(input integer kw, input integer spc, input integer pk);
+    begin
+      @(negedge clk); #1;
+      `F_SAMPLE_DIV = 0; `F_INTERLEAVE = (spc >> 1) & 1; `F_PEAK = (kw << 5) | (pk & 1);
+      lpk = kw > 4 ? 4 : kw; lps = (spc >> 1) & 1; interval = 1; settle_row = 1;
+      skip = `FE_SETTLE_CLOCKS - 1; last_valid = -1;
+    end
+  endtask
+  // clamp rows: all 256 codes at the smallest (-2.0, the largest inverting one), 1.0 and largest gain and at 1 / 1024,
+  // offsets -128, 0, 127 (lane b: 127, -1, -128), with no limits, the full-range limits and narrow ones: no sum and no product may wrap
+  task clamp_codes(input integer gain_no, input integer offset_no, input integer limit_no);
+    reg [15:0] gain;
+    reg [15:0] offset;
+    reg [15:0] high;
+    reg [15:0] low;
+    begin
+      case (gain_no) 0: gain = -2048; 1: gain = -2047; 2: gain = 1; 3: gain = 1024; default: gain = 2047; endcase
+      case (offset_no) 0: offset = -128; 1: offset = 0; default: offset = 127; endcase
+      case (limit_no) 0: high = 255; 1: high = 127; default: high = 100; endcase
+      case (limit_no) 0: low = -256; 1: low = -128; default: low = -100; endcase
+      set_arith(offset, ~offset, high, high, low, low, gain, gain, 0, 0, 0);
+      sweep(280, 0);
     end
   endtask
   integer t, seed, d;
+  integer gain_no;
+  integer offset_no;
+  integer limit_no;
   initial begin
     // default arithmetic: gain 1.0, wide limits, no offset
     set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0);
     set_acq(0, 1, 0); sweep(600, 0);
+    clamp_rows = 1;
+    for (gain_no = 0; gain_no < 5; gain_no = gain_no + 1)
+      for (offset_no = 0; offset_no < 3; offset_no = offset_no + 1)
+        for (limit_no = 0; limit_no < 3; limit_no = limit_no + 1) clamp_codes(gain_no, offset_no, limit_no);
+    // back to the default arithmetic, settled before the rows count as "arith" again
+    set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0); sweep(20, 0);
+    clamp_rows = 0;
     // stock-like corner settings over all 256 codes: offset, limits (incl. lo > hi), gains (> 1 overflow, negative)
     set_arith(16'h0005, 16'h00fb, 16'h0050, 16'h007f, 16'h1b0, 16'h180, 1024, 1024, 0, 0, 0); sweep(600, 0);
     set_arith(16'h007f, 16'h0080, 16'h00c8, 16'h0f0, 16'h1f0, 16'h120, 2047, 1500, 0, 0, 0); sweep(600, 0);
@@ -302,6 +340,15 @@ module tb_frontend;
     t = n_lp; set_acq(0, 1, 0); sweep(300, 1); set_acq(0, 2, 0); sweep(300, 1);
     if (n_lp - t != 0) begin bad = bad + 1; $display("BAD L k = 0 rows ran the filter model"); end
     $display("INFO acq_lp checked raw beats %0d", n_lp);
+    // S (settle): k and mode changes at 250 MSa/s, checked from SETTLE_CLOCKS after the write on (set_lp_settle); the
+    // longest filter (k 4) is entered from the bypass and left again; a row = FE_SETTLE_CLOCKS + 24 clocks
+    set_lp_settle(4, 2, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // k 0 -> 4, single
+    set_lp_settle(4, 1, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // mode: single -> dual
+    set_lp_settle(4, 1, 1); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // mode: dual -> PEAK
+    set_lp_settle(1, 1, 1); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // k 4 -> 1 (PEAK)
+    set_lp_settle(1, 2, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // mode: PEAK -> single
+    set_lp_settle(0, 2, 0); sweep(`FE_SETTLE_CLOCKS + 24, 1);   // k 1 -> 0 (bypass)
+    @(negedge clk); #1;                          // the checks of the last clock
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

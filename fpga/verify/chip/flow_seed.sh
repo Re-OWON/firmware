@@ -17,7 +17,7 @@ grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 . toolchain/prjeagle_env.sh || exit 1      # TF-D17 pin helper: PRJEAGLE, PYTHONPATH, PRJEAGLE_DB (refuses unless the clone = prjeagle_pin.txt)
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
-python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf --clock clk_cap125_ps=125 --clock clk_dac125_ps=125 \
-  --clock clk_125_pll0ref=125 --clock clk_lcd_pix=6.49 --clock clk_10m=10 --tsv $O/sta.tsv > $O/sta.txt 2>&1
-grep -E "^clk_" $O/sta.txt | head -6
+STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every clock of fpga/hds307s/clock_table.py
+python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1
+grep -E "^clk_" $O/sta.txt | head -10
 python3 toolchain/nextpnr_eg4/chk_dpram_tiles.py $O/routed.json 2>&1 | tail -1

@@ -1,23 +1,33 @@
-# Chip top hds307s_fpga (spec docs/43): what place and route builds into the bitstream. One top-level port per chip pin
-# (pins.py), named as the pin (the flow, the SDC and the cosim test benches address these names); the clock / IO layer
-# is ONE submodule u_clk_io (clk_io.py) and the core `Top` (top.py) sits inside it as u_core. The submodule name is part
-# of the flow (HIER_STRIP removes "u_clk_io."). Chip(spec): the image (top.ImageSpec, built by emit.py);
-# the unit image (spec.reduced) = the on-device test image (reduced core, unit test bank, pull-probe input ports). Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga).
+# Chip top hds307s_fpga (docs/43): what place and route builds into the bitstream. One top-level port per chip pin
+# (pins.py), named as the pin. Four parts side by side:
+#   u_clocks    PLLs, global clock buffers, capture phase stepper (clocks.py, clock_table.py)
+#   u_pads      pad registers, pin order, external bus pads, sleep bits and reload trigger (pads.py, multiboot.py)
+#   u_core      the oscilloscope itself (top.py), the same in every image
+#   u_testbank  on-device self-tests (testbank.py), only in the test and unit images
+# Chip(spec): the image (top.ImageSpec, built by emit.py). The unit image also gets the pull-probe input pins (probe.py).
+# Emit: `python -m hds307s.emit chip OUTDIR` (module name hds307s_fpga, plus the clock constraints clocks.sdc).
 # Verification: fpga/verify/chip/verify.sh (chip testbench + budget synthesis), fpga/verify/chip/pnr.sh (place and route).
-from amaranth.hdl import Elaboratable, IOPort, Module, Signal
+from amaranth.hdl import Cat, Elaboratable, IOPort, Module, Signal
 
-from .clk_io import ClkIO
+from . import regmap_v3
+from .clock_table import DOMAIN_CLOCK
+from .clocks import Clocks
+from .pads import Pads
 from .pins import PINS
 from .probe import probe_pins
+from .testbank import REG_UT_FIRST, UnitTestBank
+from .top import ImageSpec, Top
 
 
 class Chip(Elaboratable):
     def __init__(self, spec):
-        self.spec = spec            # the image (top.ImageSpec)
+        if not isinstance(spec, ImageSpec):
+            raise TypeError("Chip(spec): an ImageSpec (built by emit.py), not %r" % (spec,))
+        self.spec = spec
         self.pins = {}
         for name, direction in PINS:
             self.pins[name] = IOPort(1, name=name) if direction == "io" else Signal(name=name)
-        self.probe = [port for port, *_ in probe_pins()] if spec.reduced else []   # pull-probe inputs (probe.py)
+        self.probe = [port for port, *_ in probe_pins()] if spec.unit else []   # pull-probe inputs (probe.py)
         for name in self.probe:
             self.pins[name] = Signal(name=name)
 
@@ -26,5 +36,24 @@ class Chip(Elaboratable):
 
     def elaborate(self, platform):
         m = Module()
-        m.submodules.u_clk_io = ClkIO(self.pins, self.spec)
+        m.submodules.u_clocks = clocks = Clocks(self.pins["clk_in"])
+        m.submodules.u_core = core = Top(self.spec)
+        m.submodules.u_pads = pads = Pads(self.pins, core, clocks.clk)
+        self.blocks = {"u_clocks": clocks, "u_core": core, "u_pads": pads}      # read by port_check.py, as is `tied`
+        self.tied = ()
+        m.d.comb += [core.clk[domain].eq(clocks.clk[net]) for domain, net in DOMAIN_CLOCK.items()]
+        m.d.comb += [pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.lock_lost)]
+        m.d.comb += [clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase)]
+
+        if regmap_v3.has_row(REG_UT_FIRST, self.spec.caps):
+            m.submodules.u_testbank = bank = UnitTestBank(clocks.clk, self.spec.caps)
+            m.d.comb += [bank.core_count.eq(core.timebase), bank.pll_lock.eq(clocks.lock),
+                         bank.psdone.eq(clocks.psdone), bank.psstep.eq(clocks.psstep),
+                         bank.addr.eq(core.exmc.addr), bank.ncs.eq(core.exmc.ncs), bank.noe.eq(core.exmc.noe),
+                         pads.bank_rd.eq(bank.rd), pads.bank_d.eq(bank.d_out)]
+            if self.probe:
+                m.d.comb += bank.probe.eq(Cat(self.pins[name] for name in self.probe))
+            self.blocks["u_testbank"] = bank
+        else:                            # no bank on the bus: these inputs keep their reset value 0
+            self.tied = ("u_pads.bank_rd", "u_pads.bank_d")
         return m

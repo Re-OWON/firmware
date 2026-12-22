@@ -48,8 +48,8 @@ fill the 64 EMB (embedded memory block) sites.
 **CHANGE row** - a docs/46 row that records an intended behaviour difference against the previous map or stock, with
 its reason.
 
-**cmp2lut** - a synthesis step that maps a compare against a constant to LUT logic instead of a carry chain; a default
-of our yosys flow (`toolchain/nextpnr_eg4/`).
+**cmp2lut** - a synthesis step that maps a compare against a constant to LUT logic instead of a carry chain; our
+yosys flow switches it off (`-nocmp2lut`, `toolchain/README.md` "Synthesis").
 
 **colour key** - overlay code 0: where the MCU overlay pixel is 0, the FPGA layers (traces, REF, XY, graticule) show
 (docs/39).
@@ -117,7 +117,7 @@ scenarios, equal wherever stock is defined; at interface v3 it is the replay of 
 
 **GCLK** - a global clock net of the EG4; PLL0..PLL3 are its four PLLs (docs/09).
 
-**gf** - the build host (the remote build host) that runs every heavy job (emit, simulation, synthesis, place and route), and
+**gf** - the build host that runs every heavy job (emit, simulation, synthesis, place and route), and
 its runner script `toolchain/gf.sh` (toolchain/README.md).
 
 **held store** - the stopped (held) record in the FPGA sample store, read by the MCU in takes; read-only for the
@@ -147,7 +147,7 @@ docs/43).
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, `iface.settings_layout`; docs/31 §6).
 
 **OPEN-1** - this chip reads an unconnected primitive input as 1, so every used input is driven explicitly
-(`fpga/hds307s/clk_io.py` header, docs/30-amaranth-fpga §7).
+(headers of `fpga/hds307s/clocks.py` and `pads.py`, docs/30-amaranth-fpga §7).
 
 **overlay** - the MCU-drawn 320 x 240 x 4 bit picture (text, menus, grid, traces computed by the MCU) uploaded to the FPGA
 and shown through the palette (docs/39, `mcu/ui`).
@@ -198,7 +198,7 @@ HYPOTHESIS (docs/30-amaranth-fpga §4).
 
 **SCPI** - the text command language of the instrument over USB (docs/16, `mcu/scpi`, `mcu/ui/src/scpi_tree.rs`).
 
-**SDC** - timing-constraint file of the FPGA flow (`toolchain/nextpnr_eg4/hds_clocks.sdc`).
+**SDC** - timing-constraint file of the FPGA flow (`clocks.sdc`, written beside the chip netlist from the clock table `fpga/hds307s/clock_table.py`).
 
 **seed / seed spread** - the placement seed of one place-and-route run; spread = max - min of a metric over the seeds
 of one A/B arm (docs/planning/RULES.md T-AB).

@@ -4,7 +4,7 @@
 //! together. SPI1 layout: slot A = the one image at offset 0, configured by power-on (docs/18: power-on always loads
 //! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an on-request target only
 //! (user 12-12: A/B tests later, default stays A): console `RELOAD B`. No jump record (0x0D0000 stays erased).
-//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/clk_io.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
+//! Reload (docs/18 'Switch sequence'; own source fpga/hds307s/multiboot.py MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key,
 //! 1 ms, 0xBE = 0 (rebootn is a low pulse: the release gives the edge); reg 0x49 leaves 1 within LEAVE_MS and is 1 again
 //! for STABLE reads; the whole wait ends within RETURN_MS. The key picks the slot (regmap_v3.RELOAD_SLOTS: RELOAD_KEY =
 //! offset 0, RELOAD_KEY_B = SLOT_B); an image without the slot B key ignores it (NoTrigger).
@@ -58,9 +58,12 @@ pub enum Reloaded {
     Loaded,
 }
 
-/// The reload sequence on `bus`; `wait_ms` waits 1 ms (and kicks the watchdog). Bounded: at most RETURN_MS calls of
+/// The reload sequence on `bus` (key, key, 0); `wait_ms` waits 1 ms (and kicks the watchdog). Bounded: at most RETURN_MS calls of
 /// `wait_ms` in all, so it never hangs. The caller floats PB12-15 first (docs/18 'MCU prerequisites').
 pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) -> Reloaded {
+    // The first key selects the slot (the trigger fires only for the key of the slot already selected), the second
+    // fires; an image with the old one-write trigger fires on the first and ignores the second.
+    bus.write_reload(target.key());
     bus.write_reload(target.key());
     wait_ms();
     bus.write_reload(0);
@@ -252,17 +255,35 @@ mod tests {
     }
 
     /// A simulated image for `reload` (a register-model behaviour): FPGA_READY (0x49) = `ready(ms since the trigger
-    /// release)`, the release = the 0 written to the reload row 0xBE; the clock = the waits so far.
+    /// release)`, the release = the 0 written to the reload row 0xBE; the clock = the waits so far. `slot_b` and
+    /// `fired` model the reload trigger of the image (multiboot.py MultibootTrigger: a key of the other slot selects
+    /// that slot, the key of the selected slot fires, any other value releases); `fired` lists the slot of every
+    /// reload the trigger started.
     struct Sim<'a, F: Fn(u32) -> u16> {
         ready: F,
         clock: &'a core::cell::Cell<u32>,
         released: Option<u32>,
+        slot_b: bool,
+        low: bool,
+        fired: Vec<bool>,
     }
 
     impl<F: Fn(u32) -> u16> Behaviour for Sim<'_, F> {
         fn write(&mut self, reg: u8, value: u16, _: &Written) {
-            if reg == crate::regs::addr::IMAGE_ID && value == 0 {
-                self.released = Some(self.clock.get());
+            if reg == crate::regs::addr::IMAGE_ID {
+                let key_b = value == crate::regs::RELOAD_KEY_B;
+                let key = key_b || value == crate::regs::RELOAD_KEY;
+                let fire = key && key_b == self.slot_b;
+                if key {
+                    self.slot_b = key_b;
+                }
+                if fire && !self.low {
+                    self.fired.push(self.slot_b);
+                }
+                self.low = fire;
+                if value == 0 {
+                    self.released = Some(self.clock.get());
+                }
             }
         }
         fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
@@ -273,23 +294,45 @@ mod tests {
 
     /// (outcome, ms waited in all, 0xBE writes).
     fn run(target: Target, ready: impl Fn(u32) -> u16) -> (Reloaded, u32, Vec<(u8, u16)>) {
-        let clock = core::cell::Cell::new(0u32);
-        let mut s = RegFile::with(Sim { ready, clock: &clock, released: None });
-        let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
-        (r, clock.get(), s.writes())
+        let (r, ms, w, _) = run_from(target, false, ready);
+        (r, ms, w)
     }
 
-    /// BUNDLE the reload writes key then 0 to 0xBE; Loaded after STABLE ready reads; an image that ignores the key
+    /// `run` with the trigger of the image selecting slot B (`slot_b`) or A before the sequence; also returns the
+    /// slots of the reloads the trigger started.
+    fn run_from(target: Target, slot_b: bool, ready: impl Fn(u32) -> u16) -> (Reloaded, u32, Vec<(u8, u16)>, Vec<bool>) {
+        let clock = core::cell::Cell::new(0u32);
+        let mut s = RegFile::with(Sim { ready, clock: &clock, released: None, slot_b, low: false, fired: Vec::new() });
+        let r = reload(&mut s, target, &mut || clock.set(clock.get() + 1));
+        let fired = s.rows.fired.clone();
+        (r, clock.get(), s.writes(), fired)
+    }
+
+    /// The trigger of the image starts exactly one reload, of the asked slot, whichever slot it had selected before
+    /// (slot A selected: power-up or after a reload of A; slot B selected: after a reload of B).
+    #[test]
+    fn reload_fires_the_asked_slot_from_either_selected_slot() {
+        for (target, want_b) in [(Target::A, false), (Target::B, true)] {
+            for selected_b in [false, true] {
+                let (r, _, w, fired) = run_from(target, selected_b, |t| if (5..300).contains(&t) { 0 } else { 1 });
+                assert_eq!(r, Reloaded::Loaded);
+                assert_eq!(w, [(0xBE, target.key()), (0xBE, target.key()), (0xBE, 0)]);
+                assert_eq!(fired, [want_b], "target {} with slot_b {} selected", target.name(), selected_b);
+            }
+        }
+    }
+
+    /// BUNDLE the reload writes the key twice then 0 to 0xBE; Loaded after STABLE ready reads; an image that ignores the key
     /// = NoTrigger after LEAVE_MS; an image that never returns = Dead; every outcome within RETURN_MS (never hangs).
     #[test]
     fn reload_outcomes_bounded_by_return_ms() {
         let (r, ms, w) = run(Target::A, |t| if (5..300).contains(&t) { 0 } else { 1 });
         assert_eq!(r, Reloaded::Loaded);
-        assert_eq!(w, [(0xBE, 0xD007), (0xBE, 0)]);
+        assert_eq!(w, [(0xBE, 0xD007), (0xBE, 0xD007), (0xBE, 0)]);
         assert_eq!(ms, 1 + 299 + STABLE, "1 ms pulse, ready again 300 ms after the release, STABLE reads");
         let (r, ms, w) = run(Target::B, |_| 1);
         assert_eq!((r, ms), (Reloaded::NoTrigger, LEAVE_MS));
-        assert_eq!(w, [(0xBE, 0xD00B), (0xBE, 0)]);
+        assert_eq!(w, [(0xBE, 0xD00B), (0xBE, 0xD00B), (0xBE, 0)]);
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0 });
         assert_eq!((r, ms), (Reloaded::Dead, RETURN_MS));
         let (r, ms, _) = run(Target::A, |t| if t < 3 { 1 } else { 0xFFFF });
@@ -302,12 +345,12 @@ mod tests {
         assert_eq!((r, ms), (Reloaded::Loaded, RETURN_MS));
     }
 
-    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (clk_io.py MultibootTrigger
+    /// The keys follow the FPGA table: regmap_v3.RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOTS (multiboot.py MultibootTrigger
     /// builds the trigger from them, regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B are generated from them); the
     /// slot B key differs from the slot A key in both bit orders (no false slot A trigger), and from 0 (the release
     /// value); slot B's reload offset is the program / erase guard's slot B.
     #[test]
-    fn reload_keys_follow_clk_io() {
+    fn reload_keys_follow_fpga_table() {
         use crate::regs::{RELOAD_KEY, RELOAD_KEY_B};
         assert_eq!((RELOAD_KEY, RELOAD_KEY_B, SLOT_B), (0xD007, 0xD00B, 0x10_0000));
         let pads = |v: u16| (v & !0x6000) | (v >> 1 & 0x2000) | (v << 1 & 0x4000);
@@ -381,27 +424,24 @@ mod tests {
         assert!(!Loaded::NONE.has(0xFFFF));
     }
 
-    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page1 / BW-2 rows
-    /// (ETS_DAC_PHASE, TOGGLE_HALF), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
+    /// The caps word decides the caps-gated rows: the test-flag image (`TEST` below) has the page 1 rows
+    /// (0x92 below), the product image (`PRODUCT`) not; both carry the shot rows and gen_mod
     /// (GEN_MODE, GEN_BURST_*), absent on `OLD_PRODUCT`.
     #[test]
     fn caps_gated_rows() {
         use crate::regs::{caps, ROW_CAPS};
         use crate::regs::addr::{
-            CAPS, ETS_DAC_PHASE, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
-            SHOT_READY, SHOT_STROBE, STATUS, TOGGLE_HALF,
+            CAPS, GEN_BURST_COUNT, GEN_BURST_PERIOD_HI, GEN_BURST_PERIOD_LO, GEN_MODE, IMAGE_ID,
+            SHOT_READY, SHOT_STROBE, STATUS,
         };
         const OLD_PRODUCT: u16 = 0x0030;
         //  (span3): product = regmap_v3 IMAGE_CAPS["product"] (incl. shotbuf), test = product + TEST_FLAG_CAPS
         use crate::regs::{IMAGE_CAPS_PRODUCT as PRODUCT, IMAGE_CAPS_TEST as TEST};
         assert_eq!(PRODUCT, caps::SPAN3 | caps::SLEEP | caps::ACQ_LP | caps::XY | caps::TRIG_TYPES | caps::GEN_MOD | caps::SEGMENTS | caps::SHOTBUF | caps::HIRES | caps::TRIG_SERIAL | caps::TRIG_SERIAL2);
-        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1 | caps::BW2);
+        assert_eq!(TEST, PRODUCT | caps::TEST | caps::PAGE1);
         assert!(shot_readback(TEST) && shot_readback(PRODUCT));
         for r in [SHOT_STROBE, SHOT_READY] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r), "0x{r:02X} shot rows on product");
-        }
-        for r in [ETS_DAC_PHASE, TOGGLE_HALF] {
-            assert!(has_row(TEST, r) && !has_row(PRODUCT, r), "0x{r:02X}");
         }
         for r in [GEN_MODE, GEN_BURST_COUNT, GEN_BURST_PERIOD_LO, GEN_BURST_PERIOD_HI] {
             assert!(has_row(TEST, r) && has_row(PRODUCT, r) && !has_row(OLD_PRODUCT, r), "0x{r:02X}");
@@ -415,7 +455,7 @@ mod tests {
         assert!(crate::regs::test_rows::ROWS.iter().all(|&(a, m)| has_row(m, a) && !has_row(PRODUCT & !m, a)));
         assert!(ROW_CAPS.windows(2).all(|w| w[0].0 < w[1].0), "by address");
         assert!(ROW_CAPS.iter().all(|&(a, m)| {
-            ((0xA0..=0xA8).contains(&a) && (m == caps::SHOTBUF || m == caps::BW2))
+            ((0xA0..=0xA5).contains(&a) && m == caps::SHOTBUF)
                 || (matches!(a, GEN_MODE | GEN_BURST_COUNT | GEN_BURST_PERIOD_LO | GEN_BURST_PERIOD_HI)
                     && m == caps::GEN_MOD)
                 //  (map_rev 10): serial trigger rows ser_pattern / ser_mask / ser_cfg

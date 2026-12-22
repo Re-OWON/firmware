@@ -20,9 +20,9 @@ module eg4_cfg;   // global "configuration done" state for GSR-style initial val
 endmodule
 
 // ---------------------------------------------------------------- DFF
-// the open flow's generic FF (toolchain/nextpnr_eg4/cells_sim.v blackbox, cells_map.v), instantiated directly by fpga
+// the open flow's generic FF (eg4_cells_sim.v blackbox, eg4_cells_map.v of the yosys fork), instantiated directly by fpga
 // eg4.keep_reg() (a register copy yosys does not merge). Same semantics as repo-root tools/sim/hds/eg4_map_sim.v DFF (never load
-// both files) plus the open pins: unconnected CE = enabled, unconnected SR = no reset (cells_map.v); power-up = REGSET
+// both files) plus the open pins: unconnected CE = enabled, unconnected SR = no reset (eg4_cells_map.v); power-up = REGSET
 module DFF (input D, input CLK, input CE, input SR, output reg Q);
   parameter DFFMODE = "FF";
   parameter CLKMUX = "CLK";
@@ -246,9 +246,11 @@ module eg4_slice_regs (d, clk, ce, sr, q);
 `endif
       always @* if (rs) q = RV; else if (open && open_f) q = d;
     end else if (SRMODE == "ASYNC") begin : fa
-      always @(posedge ck or posedge rs) if (rs) q <= RV; else if (en) q <= d;
+      // $time > 0: a clock that starts at 1 gives an x->1 edge at time 0, while d and en are still z; it loaded z over the
+      // power-up value (netlist bench of ni12: the flip-flops on exmc_nwe). Silicon powers up at REGSET (docs/26 si1).
+      always @(posedge ck or posedge rs) if (rs) q <= RV; else if (en && $time > 0) q <= d;
     end else begin : fs
-      always @(posedge ck) if (rs) q <= RV; else if (en) q <= d;
+      always @(posedge ck) if (rs) q <= RV; else if (en && $time > 0) q <= d;
     end
   endgenerate
 endmodule
@@ -1118,7 +1120,7 @@ module EG_PHY_PLL (clkc, extlock, stdby, refclk, fbclk, reset, load_reg, psdone,
   // DRP (HYPOTHESIS H-s7-ut-drp, vendor TD sim_release/eg/eg_phy_pll.v:200-306): 32 x 8 registers, a write on posedge
   // dclk with dcs & dwe (DYNCFG ENABLE), the read address registered on posedge dclk with dcs, do = that register.
   // Registers only (no effect on the clocks). Start values + writable set = silicon map (DRP self-test of docs/44,
-  // tpll_a config of fpga clk_io.py): writable (all 8 bits) 1..12, 16, 17;
+  // tpll_a config of the FPGA's PLL): writable (all 8 bits) 1..12, 16, 17;
   // writes to the other addresses are dropped. Start values of other PLL configs: not measured (only tpll_a uses DRP).
   function [7:0] drp_init(input [4:0] a);
     case (a)

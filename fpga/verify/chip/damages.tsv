@@ -1,0 +1,61 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# board wiring without the swap of data bits 13 and 14
+tb_chip.v	`define B13 bus[14]\n  `define B14 bus[13]	`define B13 bus[13]\n  `define B14 bus[14]	product	0xBE image ID
+
+# PLL phase select on output 2: the capture phase steps move the DAC clock
+chip.v	re:\.psclksel\([^)]*\)	.psclksel(3'h2)	product	capture phase steps do not move dac_clk
+
+# addresses of ut_probe_level_0 and ut_probe_level_1 swapped
+chip_map.vh	re:^(`define R_UT_PROBE_LEVEL_)0( .*)\n`define R_UT_PROBE_LEVEL_1( .*)$	\g<1>1\g<2>\n\g<1>0\g<3>	unit	level 0 = balls 0..15
+
+# two ADC bits swapped (CH2 bits 6 and 7)
+pads.py	ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)	ADC_B = (7, 6, 5, 4, 3, 2, 1, 0)	product	CH2 signal path: a sample on the bus is not the code at the pins
+
+# CH1 and CH2 swapped behind the pads
+pads.py	core.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_B))	core.adc.a.eq(Cat(adc_q[b] for b in ADC_B)), core.adc.b.eq(Cat(adc_q[b] for b in ADC_A))	product	CH1 signal path: the words read do not follow the CH1 pins
+
+# one ADC bit stuck at 0 (CH1 bit 3)
+chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never changes
+
+# CH2 captured one clock earlier than CH1: its pad registers without the second stage
+chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
+
+# reload trigger: a write of any other key value does not end the pulse of the active key
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & self.rebootn)	product	slot A release
+
+# reload trigger: the slot follows every write to 0xBE, so the release moves the address
+multiboot.py	with m.If(key & self.rebootn):	with m.If(Const(1, 1)):	product	slot B release: MBOOT address left slot B
+
+# reload trigger: any key fires, the slot match is gone
+multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~key)	product	reload: key B while key A is active
+
+# reload trigger: the slot loads while a reload pulse is low, the address moves with the release
+multiboot.py	with m.If(key & self.rebootn):	with m.If(key):	product	reload: key B while key A is active
+
+# reload trigger: NE0 is not part of the write
+pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_ID)	product	reload: keys with NE0 high
+
+# reload trigger: address bit 0 is not compared
+pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
+
+# 0x4A: the lock-lost bit follows the locks, it is not sticky
+clocks.py	with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	m.d.ps += self.lock_lost.eq(0)\n            with m.If(~pll3_locked | (pll0_was_locked & ~pll0_locked)):	product	0x4A stays 1 after the PLL3 lock is back
+
+# 0x49 does not depend on the locks, only on the core flip-flop
+pads.py	ready = locked & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
+
+# 0x49 waits for the synchronised lock only: a lock loss with a stopped core clock is not seen
+pads.py	ready = locked & self.lock.all()	ready = locked	product	0x49 reads 0 on a PLL3 lock loss with the core clock stopped
+
+# PLL0 is not in reset from the configuration on
+clocks.py	pll0_reset = Signal(init=1, name="pll0_reset")	pll0_reset = Signal(init=0, name="pll0_reset")	product	PLL0 reset high until the start flag
+
+# PLL0 starts after 2^8 instead of 2^16 clocks of PLL3 lock
+clocks.py	PLL0_LOCKED = 1 << 16	PLL0_LOCKED = 1 << 8	product	PLL0 reset high until 2^16 clocks of PLL3 lock
+
+# PLL0 has no start by the timeout
+clocks.py	| (start_count == PLL0_START_MAX - 1)	| Const(0, 1)	unit	PLL0 starts by the timeout without PLL3 lock
+
+# 0x49 watches the PLL0 lock only
+clocks.py	self.lock.eq(Cat(n("pll3_lock"), n("pll0_lock")))	self.lock.eq(Cat(n("pll0_lock"), n("pll0_lock")))	product	0x49 reads 0 while PLL3 has no lock

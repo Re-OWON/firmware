@@ -6,9 +6,11 @@
 set -u
 
 # Paths: vendor / stock / device images and dumps, TD files, crash dumps. Lines: TD version stamps, decompiler names of
-# the stock firmware (routine / variable / label names, decompile line refs), internal host and personal mail.
+# the stock firmware (routine / variable / label names, decompile line refs).
 PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.upp$|\.hex$|decrypted|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
-LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]|gf\.polack|mailbox\.org|/home/spolack'
+LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]'
+# Personal paths.
+HOME_RE='/home/[a-z]'
 
 check() {
     local paths diff hits=0
@@ -30,7 +32,7 @@ check() {
         hits=1
     fi
     local l
-    l=$(printf '%s\n' "$diff" | grep -aE '^\+' | grep -avE '^\+\+\+ ' | grep -aE "$LINE_RE" | cut -c1-160)
+    l=$(printf '%s\n' "$diff" | grep -aE '^\+' | grep -avE '^\+\+\+ ' | grep -aE "$LINE_RE|$HOME_RE" | cut -c1-160)
     if [ -n "$l" ]; then
         echo "check-no-vendor: forbidden content in added lines:"
         printf '%s\n' "$l" | sed 's/^/  /'

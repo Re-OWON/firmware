@@ -1,7 +1,7 @@
 #!/bin/bash
 # Whole-chip place and route + bitstream + timing (build host, cwd = hds307s/, a fresh gf job tree): emit chip.v, per
 # seed chip/flow_seed.sh + chip/flow_build.sh (yosys, eg4_legalize.py, nextpnr EG4 fork with free placement and the
-# stock clock SDC hds_clocks.sdc on the chip's PLL nets; chip.v keeps the pad nets of toolchain/data/pins.csv, bitgen,
+# clock constraints clocks.sdc of the emit; chip.v keeps the pad nets of toolchain/data/pins.csv, bitgen,
 # decode), then per seed the gates below, the per-clock Fmax lines of nextpnr, pll_post.py (decoded PLL checks + STA)
 # and the decoded STA with RTL endpoint names (sta_names.py). One emit, the seeds in parallel (run names
 # s7pnr_s<SEED> under fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
@@ -10,7 +10,7 @@
 # Own sources (STOCK-CFG-OWN, no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), bitstream header toolchain/bitstream/hds307s_header.py, per-seed gate
 # chip/pad_table_check.py. toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
-# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
+# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork (TF-D13-QOR): forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
 # eg4_legalize.py (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
@@ -23,30 +23,27 @@ case "${HDS_BUILD:-}" in [0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
   *) echo "PNR refused: HDS_BUILD='${HDS_BUILD:-}' not 4 hex digits (the first 4 hex digits of the image commit, register 0x06)"; exit 1;; esac
 export HDS_BUILD
 O=fpga/build/pnr; mkdir -p $O; ABS=$PWD
-# PNR_RECORDED_NL_DIR=DIR (work-tf-d17-gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
+# PNR_RECORDED_NL_DIR=DIR (toolchain/nextpnr_eg4/fork_repro_gf.sh, fork_repro.sh): replay a RECORDED netlist instead of emitting this tree's:
 # DIR/chip.v + DIR/chip_nl.v (a finished job's fpga/build/pnr) are copied unchanged; everything after the emit runs as usual
 if [ -n "${PNR_RECORDED_NL_DIR:-}" ]; then
   [ -f "$PNR_RECORDED_NL_DIR/chip.v" ] && [ -f "$PNR_RECORDED_NL_DIR/chip_nl.v" ] || { echo "PNR_RECORDED_NL_DIR $PNR_RECORDED_NL_DIR has no chip.v + chip_nl.v"; exit 1; }
   cp -p "$PNR_RECORDED_NL_DIR/chip.v" "$PNR_RECORDED_NL_DIR/chip_nl.v" $O/ || exit 1
+  cp -p "$PNR_RECORDED_NL_DIR/clocks.sdc" $O/ || exit 1
   echo "PNR recorded netlist from $PNR_RECORDED_NL_DIR: chip.v $(sha256sum < $O/chip.v | cut -c1-12) chip_nl.v $(sha256sum < $O/chip_nl.v | cut -c1-12) (no emit)"
 else
-(cd fpga && ~/amaranth-venv/bin/python -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
+(cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit chip $ABS/$O) || { echo "PNR emit FAILED"; exit 1; }
 fi
 # the yosys fork (yosys_fork.sh) tracks ABC bits by (name, index), so the netlist needs no \x[k] rename
 . toolchain/nextpnr_eg4/yosys_fork.sh
-[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cat $O/chip.v fpga/hds307s/eg4_async.v > $O/chip_nl.v   # eg4_latch (clk_io) lives beside the emit
+[ -n "${PNR_RECORDED_NL_DIR:-}" ] || cp $O/chip.v $O/chip_nl.v
 # our pad_clk (fpga/verify/chip/pad_clk.txt; the stock file names the stock lcd_18 net; nextpnr takes -o pad_clk only once)
-# and the stock SDC on the hierarchical PLL nets of the chip (u_clk_io.clk_*_pre; with the flat names nothing is constrained)
-sed 's#get_nets clk_#get_nets u_clk_io.clk_#' toolchain/nextpnr_eg4/hds_clocks.sdc > $O/clocks.sdc
-# the other PLL outputs with fabric loads (clk_io.py o_clkc; unit test counters) get their own frequency
-cat >> $O/clocks.sdc <<'SDC'
-create_clock -period 8.000 [get_nets u_clk_io.clk_adc125_pre]
-create_clock -period 154.083 [get_nets u_clk_io.clk_lcd_out_pre]
-create_clock -period 8.000 [get_nets u_clk_io.pll0_fb_pre]
-create_clock -period 100.000 [get_nets clk_in]
-SDC
-# unit-test images (HDS_REDUCED=1, docs/44): no test PLLs; ut_core / ut_core_n run on clk_cap125_ps (constrained
-# above), no extra clock
+# clock constraints: emit.py writes $O/clocks.sdc from the clock table (fpga/hds307s/clock_table.py); every PLL output with
+# a load, the oscillator pin and the bus write strobe. A recorded netlist brings its own clocks.sdc (its net names belong to it)
+[ -s $O/clocks.sdc ] || { echo "PNR FAILED (no $O/clocks.sdc: emit.py chip writes it; a recorded netlist needs the one of its job)"; exit 1; }
+for N in $(sed -n 's/^create_clock .*get_nets \(.*\)\]$/\1/p' $O/clocks.sdc | sed 's/.*\.//'); do
+  grep -qE "wire $N;|input $N;" $O/chip_nl.v || { echo "PNR FAILED (constrained net $N is not in chip_nl.v)"; exit 1; }
+done
+HOLD_MIN=$(cd fpga && python3 -m hds307s.clock_table hold_min) || exit 1   # smallest accepted hold slack in ns
 # Not used (flow_build.sh has none of them): stock pad GND ties, open_unused.py, stock clock-route constraints, a BEL
 # placement file. PLL placement is free; per seed pll_post.py checks the decoded PLL refclk source against TD-built
 # references and runs the decoded STA with the decoded names of each PLL output at its placed site (net_names.json +
@@ -88,10 +85,8 @@ export TDF=$ABS/$O/td_timing.txt NPNR=$ABS/$SNAP/$BIN DB=$SNAP/$DBN/chipdb-eg4x2
 echo "PNR td_timing: $(tail -1 $O/td_timing.log); $(grep '^PAD keys' $O/td_timing.log | head -1)"
 grep -q $TAR toolchain/ext/nextpnr-eg4/snap/$BIN.src || { echo "PNR $BIN.src does not name $TAR"; exit 1; }
 python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > /dev/null || { echo "PNR $DBN stale vs its generator (eg4_chipdb.py stamp, or the fork chipdb.src hashes)"; exit 1; }
-# CARRY=1: the official yosys Anlogic mapping, every $alu on a carry chain (as the quick synth of probe.sh); the only
-# mode (without carry chains every adder is a LUT4 ripple: 31 LUT levels, ~45 MHz); flow_build.sh has CARRY=1 only
-export CARRY=${PNR_CARRY:-1}
-case "$CARRY" in 1) ;; *) echo "PNR PNR_CARRY=$CARRY: only 1 (other = no carry chains)"; exit 1;; esac
+# Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them (eg4_synthopt.sh); without them
+# every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
 echo "PNR image: HDS_REDUCED=${HDS_REDUCED:-0} ($([ "${HDS_REDUCED:-0}" = 1 ] && echo reduced || echo full)) HDS_TEST_FLAG=${HDS_TEST_FLAG:-0} ($([ "${HDS_TEST_FLAG:-0}" = 1 ] && echo test-flag || echo product)) HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=${PNR_FORK:-fd34o}"
 # carry chains as LSLICE ripples (l, default) or MSLICE (m, kept as an A/B reference). Stock LSLICE ripples use one INIT
@@ -133,26 +128,27 @@ for S in $SEEDS; do
 done
 # the netlist dir is per job tree ($O/hdssim), so a unit-test and a full pnr.sh may run at the same time
 mkdir -p $O/hdssim
-# PNR_LUT = abc LUT sizes (default 4:6 + EG4_ABC9=1 = upstream synth_anlogic map_luts; LUT6 -> FUNC6 by
-# eg4_legalize.py; 4 = LUT4 only); engine via EG4_ABC9 (eg4_synthopt.sh), FF pre-mapping always (flow_build.sh)
-export EG4_ABC9=${EG4_ABC9-1}
-# EG4_CMP2LUT=1 (default; eg4_synthopt.sh): compares against a constant are mapped to LUTs / $lcu instead of carry
-# chains (shorter paths; an image built with it passed on the scope); recorded in the stamp. A fork-only option.
-export EG4_CMP2LUT=${EG4_CMP2LUT-1}
-case "${PNR_LUT:=4:6}" in 4|4:5|4:6) export PNR_LUT;; *) echo "PNR PNR_LUT=$PNR_LUT: only 4, 4:5, 4:6"; exit 1;; esac
+# PNR_LUT = abc LUT sizes, EG4_ABC9 = LUT mapper: both optional, their defaults are defined in eg4_synthopt.sh only
+# (eg4_synth_settings); FF pre-mapping always
+. toolchain/nextpnr_eg4/eg4_synthopt.sh
+eg4_synth_settings "${PNR_LUT-}" || { echo "PNR PNR_LUT=${PNR_LUT-}: only 4, 4:5, 4:6"; exit 1; }
+export PNR_LUT=$EG4_LUT
 # plain yosys-abc (upstream) instead of gf.sh's abcwrap.sh (same fpga.bin); no --ignore-loops / --ignore-rel-clk
 # (upstream default)
 export ABC=$(command -v yosys-abc); [ -x "$ABC" ] || { echo "PNR: no yosys-abc"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize.py keeps chains whole
 # + carry taps (EG4 arch support). No own -o router2_set: router2 defaults + flow_build.sh's -o router2_set=stopIter=300 (PNR_STOPITER; the fork's own default is 0)
-echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=upstream r2=upstream"
+echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=$EG4_ABC9 abc=$ABC tdt=upstream r2=upstream"
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below; the image packaging
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
-DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
-DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
+DEV="DEVIATIONS: fork=$PNR_FORK carry=1 ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
+# cmp2lut=0: fixed (every compare on a carry chain); the token stays because the stamps of older images say cmp2lut=1
+DEV="$DEV abc9=$EG4_ABC9 cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
+# YOSYS_FORK_BIN (yosys_fork.sh) skips the pin check: the stamp says so, so the packaging step sees a differing DEVIATIONS line
+[ -z "${YOSYS_FORK_BIN:-}" ] || DEV="$DEV yosys_unpinned=1"
 # the image this run builds (two images of one commit differ here only: test flag; build = register 0x06)
 DEV="$DEV test_flag=${HDS_TEST_FLAG:-0} build=$HDS_BUILD"
 echo "PNR $DEV"
@@ -177,10 +173,10 @@ for S in $SEEDS; do
     || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
   # heapcfg log line: "[upstream] HeAP config 'X'"
   [ -z "${PNR_HEAPCFG:-}" ] || grep -q "HeAP config '$PNR_HEAPCFG'" $L || { echo "PNR FAILED (heapcfg not applied by $BIN)"; rc=1; continue; }
-  # a hold arc the post-route repair left failing fails the seed; only a final slack < 0 counts ('slack A -> B ns',
-  # B < 0): 'NOT repaired' with 0 <= B < the repair margin 0.050 still meets hold
-  HN=$(grep '\[hold\] NOT repaired' $L | awk '{for (i = 1; i < NF; i++) if ($i == "->" && $(i-2) == "slack") if ($(i+1) + 0 < 0) n++} END {print n + 0}')
-  [ "$HN" = 0 ] || { grep -m2 '\[hold\] NOT repaired' $L | cut -c1-200; echo "PNR FAILED (hold arc NOT repaired, $HN negative)"; rc=1; continue; }
+  # a hold arc the post-route repair left failing fails the seed; only a final slack < HOLD_MIN counts ('slack A -> B
+  # ns', B < HOLD_MIN; clock_table.py HOLD_SLACK_MIN_NS with the reason)
+  HN=$(grep '\[hold\] NOT repaired' $L | awk -v min="$HOLD_MIN" '{for (i = 1; i < NF; i++) if ($i == "->" && $(i-2) == "slack") if ($(i+1) + 0 < min + 0) n++} END {print n + 0}')
+  [ "$HN" = 0 ] || { grep -m2 '\[hold\] NOT repaired' $L | cut -c1-200; echo "PNR FAILED (hold arc NOT repaired, $HN below $HOLD_MIN ns)"; rc=1; continue; }
   # the requested value must be in the log line (fd34e and later print the estimate line on every run, base or fit)
   case ${PNR_PREDICT:-} in '') PW= ;; base) PW="estimate base" ;; fit) PW="estimate 371 + 77*|dx| + 71*|dy|" ;; *,*,*,*,*,*) PW="estimate $(echo $PNR_PREDICT | awk -F, '{printf "%s + %s|%s*|dx| + %s|%s*|dy| ps (slope after %s tiles", $1, $2, $5, $3, $6, $4}')" ;;
     *) PW="estimate $(echo $PNR_PREDICT | sed 's/,/ + /; s/,/*|dx| + /')*|dy|" ;; esac
@@ -192,7 +188,7 @@ for S in $SEEDS; do
   [ "$BIN" != w17fd34o ] || grep -q "PLL outputs on their dedicated premux path" $L || { echo "PNR FAILED (w17fd34o without its R11 clk_dedicated line)"; rc=1; continue; }
   # LUT5/LUTG packing and the router estimate are not checked against TD -> a log with them is no evidence
   grep -q "\[pack\] modes\|\[upstream\] router estimate" $L && { echo "PNR FAILED (unreviewed fork option: [pack] / router estimate in $L)"; rc=1; continue; }
-  grep -qE "CARRY=$CARRY( |\$)" $R.out || { echo "PNR FAILED (flow not in CARRY=$CARRY mode: $R.out)"; rc=1; continue; }
+  grep -q "^flow: synth_anlogic -eg4 " $R.out || { echo "PNR FAILED (flow did not run synth_anlogic -eg4: $R.out)"; rc=1; continue; }
   [ -f $L ] || { echo "PNR FAILED (no pnr.log; $R.out)"; tail -5 $R.out; rc=1; continue; }
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }
   # a PAD configuration without TD IOPATH data has no arc (fork w17p14b) -> refused here
@@ -214,13 +210,20 @@ for S in $SEEDS; do
   grep -E "Max frequency for clock|ERROR" $L | tail -8
   for c in cap125 dac125; do   # both 125 MHz domains
     echo "nextpnr critical path $c:"
-    awk "/Critical path report for clock .u_clk_io.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
+    awk "/Critical path report for clock .u_clocks.clk_${c}_ps_pre/,/^Info: *\$/" $L | grep -E 'Net |ns logic' | grep -v 'abc\$\|\$frontend\$' | tail -4 | cut -c1-160
   done
   grep -q "fixed placement:" $L && { echo "PNR FAILED (BEL constraints read: placement pins are not allowed)"; rc=1; }   # legality comes from the checks, not from pins
   [ $O/hdssim/hds_s7pnr_s$S.v -nt $O/pnr_start ] || { echo "PNR FAILED ($O/hdssim/hds_s7pnr_s$S.v older than this run: stale)"; rc=1; continue; }
   cp $O/hdssim/hds_s7pnr_s$S.v $R/hds.v   # pll_post reads the run's own netlist copy
   python3 fpga/verify/chip/pll_post.py $R s7pnr_s$S toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json || { rc=1; continue; }   # meta = the run's chipdb
   python3 -I fpga/verify/chip/sta_names.py $R/routed.json $R/sta.tsv 8 || rc=1
+  # hold at the registers clocked by the write strobe, and the bound of the held-bus crossings (cdc.py handover_words)
+  python3 fpga/verify/chip/nwe_hold.py $R/hds.v $R/dec.sdf > $R/nwe_hold.txt || { echo "PNR FAILED (nwe_hold.py: $R/nwe_hold.txt)"; rc=1; }
+  tail -2 $R/nwe_hold.txt
+  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d[k] if "(%s)" % n in v), "none") for k in ("cap125", "dac125", "lcd_pix")])' $R/sta_domains.json $R/hds.v)
+  read -r CORE DAC LCD <<< "$X"
+  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds.v $R/dec.sdf --clock $CORE=125 --cross $CORE=$DAC --cross $CORE=$LCD ) > $R/cross.txt 2>&1
+  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $CORE=$DAC:8 $CORE=$LCD:154 || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   [ $rc = 0 ] && echo PASS > $R/pnr_verdict.txt
   rc=$((rc | rcs))
 done

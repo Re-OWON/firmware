@@ -13,8 +13,8 @@ from . import regmap_v3
 
 # Block settings / status records and the commands come from the one register table (regmap_v3, interface v3, docs/46).
 
-# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz, fe 10 MHz
-DOMAINS = ("core", "dac", "lcd", "fe")
+# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz
+DOMAINS = ("core", "dac", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 
 # XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1])
@@ -164,7 +164,7 @@ StoreRead = wiring.Signature({
 # 1-clock events: one per interface v3 S row, named like the row (regmap_v3.COMMANDS, in address order): cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clk_io.py, docs/43), cmd_stats_snap 0xEF
+# shot_strobe 0xA0, cmd_cap_phase 0xE1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xEF
 # (stats latches its rows, docs/37); last field record_start (regmap_v3.APPLY_COMMAND, no S row of its own): one clock per
 # record-start bus write = the facade's apply event registered (regmap_v3.APPLY_EVENTS: any 0x10 write, run 0 -> 1, stop
 # release 1 -> 0); the recorder restarts on it
@@ -181,7 +181,7 @@ def stream_word(ws, row):
 def struct_cat(layout, **fields):
     """the bits of a `layout` (StructLayout) value from one expression per field, by name: one Cat in the layout's bit
     order, each field exactly its width (no signal: View field assignments would emit one slice assign per field
-    instead of one concatenation). Users: compose.py attrs pipeline, recorder.py segment table entry"""
+    instead of one concatenation). Users: gen.py settings word 2, recorder.py segment table entry"""
     assert fields.keys() == {n for n, _ in layout}, f"fields {sorted(fields)} != layout {[n for n, _ in layout]}"
     members = sorted(layout, key=lambda nf: nf[1].offset)
     assert all(len(Value.cast(fields[n])) == f.width for n, f in members), "a field value is not its field's width"
@@ -279,7 +279,9 @@ XyPlane = wiring.Signature({        # XY block (xy.py, core) -> compose's XY pla
     "xy_addr": Out(16),
     "xy_bit": Out(1),
 })
-GenPins = wiring.Signature({"band_pwm": Out(2), "gen_off": Out(1)})   # generator (docs/42): out28/29, out30
+# generator (docs/42): out28/29, out30. gen_off = 1 disconnects the output; it powers up 1 because the core clock, and with
+# it the first settings, comes only after the PLL lock
+GenPins = wiring.Signature({"band_pwm": Out(2), "gen_off": Out(1, init=1)})
 AdcIn = wiring.Signature({"a": Out(8), "b": Out(8)})                  # pins -> front end
 Exmc = wiring.Signature({                                             # pins -> facade
     "ncs": Out(1), "nwe": Out(1), "noe": Out(1), "addr": Out(8), "d_in": Out(16),

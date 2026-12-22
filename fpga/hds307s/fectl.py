@@ -1,7 +1,7 @@
 # Front-end control + board outputs (spec docs/40): relay / gain pins as register bits, offset-DAC PWMs, the ADC input
-# switch and adc_clk0 phase (core), and in the fe domain (10 MHz) buzzer tone and backlight PWM. The ser2 serial pins
+# switch and adc_clk0 phase, buzzer tone and backlight PWM. The ser2 serial pins
 # (FeSerial) stay idle (clock = data = latch = 1): no interface v3 row sends a frame (docs/40 §1).
-# Clock domains: core and fe. Ports: settings = the native fectl record (register window 0x40-0x4F + backlight 0xAD,
+# Clock domain: core. Ports: settings = the native fectl record (register window 0x40-0x4F + backlight 0xAD,
 # docs/46 §4), board (Board) and ser (FeSerial) pins.
 # Verification: fpga/verify/fectl/.
 from amaranth.hdl import *
@@ -9,12 +9,12 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .cdc import handover
-from .eg4 import carry, pwm
+from .eg4 import pwm
 
 OFS_PWM_PERIOD = 30000              # core clocks: 4.17 kHz, high while counter < offset_ch1 / offset_ch2 (stock RTL interface, docs/09 out46/47)
-BACKLIGHT_PERIOD = 1001             # fe clocks: counter 0..1000, high while backlight > counter (stock RTL interface, docs/09 out20)
-TONE_PERIOD, TONE_HIGH = 5000, 2500 # fe clocks: 2 kHz square while buzzer bit 0 (stock RTL interface, docs/09 out16)
+TICK_CLOCKS = 12                    # core clocks per tick of the slow outputs: 125 MHz / 12 = 10.417 MHz
+BACKLIGHT_PERIOD = 1001             # ticks (10.4 kHz): counter 0..1000, high while backlight > counter (stock RTL interface, docs/09 out20)
+TONE_PERIOD, TONE_HIGH = 5208, 2604 # ticks: 2000.1 Hz square while buzzer bit 0 (stock RTL interface, docs/09 out16)
 AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204   # core clocks: out18 = dmm_aux.power only while counter < 1204 (54 kHz, stock RTL interface, docs/09 out18)
 
 
@@ -43,7 +43,7 @@ class FeCtl(wiring.Component):
         aux_cnt = Signal(range(AUX_GATE_PERIOD), init=0)
         aux_end = Signal(init=0)        # loaded at counter 2313, used one clock later at 2314
         m.d.sync += aux_end.eq(aux_cnt == AUX_GATE_PERIOD - 2)
-        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, "aux_next", [("aux_diff", AUX_GATE_HIGH)], end=aux_end, width=12)
+        aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, [AUX_GATE_HIGH], end=aux_end)
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
         # ---- ADC input switch (stock simulation, ../docs/14 'What 0x27 does on the ADC side', 0x27 = 3/1/2/7; on the
@@ -61,24 +61,25 @@ class FeCtl(wiring.Component):
         ofs_cnt = Signal(range(OFS_PWM_PERIOD), init=0)
         ofs_end = Signal()
         m.d.comb += ofs_end.eq(ofs_cnt == OFS_PWM_PERIOD - 1)
-        ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, "ofs_next",
-                       [("ofs_diff_%d" % ch, reg) for ch, reg in enumerate((st.offset_ch1, st.offset_ch2))], end=ofs_end)
+        ofs_high = pwm(m, ofs_cnt, OFS_PWM_PERIOD, (st.offset_ch1, st.offset_ch2), end=ofs_end)
         m.d.sync += [self.board.ofs_pwm[ch].eq(ofs_high[ch]) for ch in range(2)]
-
-        # ---- slow controls to fe (toggle hand-over, docs/31 §6)
-        fe_set = handover(m, Cat(st.buzzer[0], st.backlight), "fe")
-        buzzer_on, backlight = fe_set[0], fe_set[1:17]
 
         # ---- ser2 pins: idle (no frame source in interface v3)
         m.d.comb += [self.ser.clk.eq(1), self.ser.data.eq(1), self.ser.latch.eq(1)]
 
-        # ---- fe: buzzer tone, out35 toggle (one counter 0..4999: stock tone and toggle counters both free from 0) and backlight PWM
+        # ---- slow outputs, counted in ticks of 12 core clocks: buzzer tone, out35 toggle (one counter for both, as the
+        # stock counters both run free from 0) and backlight PWM
+        tick_cnt = Signal(range(TICK_CLOCKS), init=0)
+        tick = Signal(name="slow_tick")
+        m.d.sync += tick.eq(tick_cnt == TICK_CLOCKS - 1)
+        pwm(m, tick_cnt, TICK_CLOCKS)
         tone_cnt = Signal(range(TONE_PERIOD), init=0)
-        pwm(m, tone_cnt, TONE_PERIOD, "tone_next", domain="fe")
-        m.d.fe += self.board.buzzer.eq(buzzer_on & (tone_cnt < TONE_HIGH))
-        with m.If(tone_cnt == 0):
-            m.d.fe += self.board.toggle_1k.eq(~self.board.toggle_1k)
         bl_cnt = Signal(range(BACKLIGHT_PERIOD), init=0)
-        bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, None, [("bl_diff", backlight)], domain="fe")   # duty > counter
-        m.d.fe += self.board.backlight.eq(bl_high)
+        with m.If(tick):
+            pwm(m, tone_cnt, TONE_PERIOD)
+            m.d.sync += self.board.buzzer.eq(st.buzzer[0] & (tone_cnt < TONE_HIGH))
+            with m.If(tone_cnt == 0):
+                m.d.sync += self.board.toggle_1k.eq(~self.board.toggle_1k)
+            bl_high, = pwm(m, bl_cnt, BACKLIGHT_PERIOD, [st.backlight])      # high while counter < duty
+            m.d.sync += self.board.backlight.eq(bl_high)
         return m

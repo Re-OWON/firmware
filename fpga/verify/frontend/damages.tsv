@@ -1,0 +1,64 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# saturation after the gain removed
+frontend.py	fits = (scaled[7] == scaled[9]) & (scaled[8] == scaled[9])	fits = Const(1, 1)	short	clamp
+
+# CH2 gain LSB dropped
+frontend.v	settings[166:155]	{settings[166:156], 1'h0}	short	arith
+
+# dual-channel PEAK doubles the interval
+frontend.py	reload_next.eq(reload_s1),	reload_next.eq(Mux(peak_s1 & ~single_s1, Cat(Const(1, 1), reload_s1), reload_s1)),	short	spacing
+
+# over-threshold compare off by one
+frontend.py	over.eq(pad > over_thr),	over.eq(pad >= over_thr),	short	arith
+
+# zero flag of the reload powers up 0: the first element takes 2^30 clocks and no new setting is applied
+frontend.py	reload_next_zero = Signal(init=1)	reload_next_zero = Signal(init=0)	short	raw.single
+
+# packed SINGLE: lane 0 holds interval n + 1
+frontend.py	self.rec.elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),	self.rec.elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),	short	packed
+
+# hi-res rounding dropped
+frontend.py	HALF_CODE = 1 << 14	HALF_CODE = 0	short	elem
+
+# hi-res window of 2^(k-1) samples
+frontend.py	window_mask_next.eq((Const(1, 16) << hires_s1) - 1)	window_mask_next.eq(((Const(1, 16) << hires_s1) - 1) >> 1)	short	elem
+
+# hi-res wins over PEAK
+frontend.py	emit_peak.eq(peak),	emit_peak.eq(peak & (window_mask == 0)),	short	peak
+
+# gain cut instead of rounded
+frontend.py	scaled.eq(product[10:20].as_signed() + product[9]),	scaled.eq(product[10:20].as_signed()),	short	clamp
+
+# rounded product of 256 (code -128 at gain -2.0) wraps to -128
+frontend.py	Mux(scaled[9], -128, 127)	Mux(scaled[8], -128, 127)	short	clamp
+
+# GND coupling ignored
+frontend.py	Mux(gnd_sel, gnd_value,	Mux(gnd_sel & 0, gnd_value,	short	arith
+
+# low-pass in the front end always runs per lane
+frontend.py	lowpass.single.eq(st.interleave),	lowpass.single.eq(0),	short	L
+
+# low-pass, single channel: history of the own lane only
+lowpass.py	Mux(single, back1[1], back1[0])	back1[0]	lowpass	filter
+
+# low-pass, single channel: the LUT RAM lines are twice as long
+lowpass.py	RAM_DEPTH + 1 - distance // 2	RAM_DEPTH + 1 - distance	lowpass	filter
+
+# low-pass rounding dropped
+lowpass.py	Cat(Const(1, 1), self.sample[lane])	Cat(Const(0, 1), self.sample[lane])	lowpass	filter
+
+# low-pass widest stage never adds
+lowpass.py	log2_samples > i for i in range(len(DISTANCES))	log2_samples > i for i in range(3)	lowpass	filter
+
+# low-pass not bypassed at k = 0
+lowpass.py	enable.eq(log2_samples != 0),	enable.eq(1),	lowpass	bypass
+
+# settle time of the low-pass one boxcar too short (the bench takes SETTLE_CLOCKS from the damaged package): the settle row must fail
+lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	short	settle
+
+# same in the low-pass bench
+lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	lowpass	filter
+
+# REC_D one too large (the bench takes it from the damaged package): the element no longer matches its raw beats
+frontend.py	REC_D = 1  	REC_D = 2  	short	raw.idx

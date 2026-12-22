@@ -1,0 +1,4 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# offset DAC PWM period one clock short
+fectl.v	15'h752f	15'h752e	main	ofs2 duty

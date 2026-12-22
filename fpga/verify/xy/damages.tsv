@@ -1,0 +1,18 @@
+# file	old	new	variant	expected row (format: fpga/verify/damage.py)
+
+# CH2 y position + 1
+xy.v	re:= settings\[96:81\];$	= settings[96:81] + 16'h0001;	main	A xy
+# scan ignored (takes the newest finished record)
+xy.v	re:= settings\[97\];$	= 1'h0;	main	F kind
+# first plane column 101 instead of 100
+xy.v	$signed(8'h64) + $signed(y)	$signed(8'h65) + $signed(y)	main	A xy
+# upper clip limit one too high
+xy.v	$signed(y_sum_q) > $signed(8'h63)	$signed(y_sum_q) > $signed(8'h64)	main	C1 xy
+# odd start: the first element of the word is kept
+xy.v	first_q & r_start[0];	1'h0;	main	B1 xy
+# the clear pass writes 1
+xy.v	plane__xy_bit = 1'h0;	plane__xy_bit = 1'h1;	main	D-SINGLE xy
+# the slot is never released
+xy.v	slot__release = 1'h1;	slot__release = 1'h0;	main	A takes
+# segment base off by one: segment k is read at k + 1
+iface.py	Cat(Const(0, bits - n), seg_idx[:n])	Cat(Const(0, bits - n), (seg_idx + 1)[:n])	main	Z-N1 xy
