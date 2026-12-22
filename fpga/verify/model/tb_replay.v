@@ -2,10 +2,11 @@
 // compares every output in every clock. A line = one clock: the inputs are driven, the outputs of the same line are
 // compared, then comes the clock edge. A row starts in the power-up state: the first one with the initial values, the
 // others after a reset, which loads the same values. Expected bits that are z are undefined and not compared.
-// The checker recorder/port_rules.v watches the ports between the slot manager and the record writer in the same run.
+// The checkers of recorder/port_rules.v watch the ports between the slot manager and the record writer, and the store write
+// against the rings that the readers own, in the same run.
 // Per row and field only the first difference is printed; all are counted.
 // ports.vh (replay.py): `IN_BITS, `OUT_BITS, `FIELDS, the block as `DUT, one check per output field as `CHECKS, and
-// `WRITER = the path of the record writer.
+// `RULES = the checkers and their wires, `RULE_ERRORS = the sum of their error counts.
 `timescale 1ns/1ps
 `include "ports.vh"
 module tb_replay;
@@ -15,10 +16,8 @@ module tb_replay;
   reg [`OUT_BITS-1:0] want, before;
   `DUT
 
-  wire [31:0] rule_errors; reg [31:0] rule_errors_before = 0;
-  port_rules rules(.clk(clk), .rst(rst), .start(`WRITER.control__start), .drop(`WRITER.control__drop),
-    .finish(`WRITER.control__finish), .ring(`WRITER.control__ring), .mode(`WRITER.control__mode),
-    .busy(`WRITER.progress__busy), .ended(`WRITER.progress__ended), .extent(`WRITER.progress__extent), .errors(rule_errors));
+  `RULES
+  wire [31:0] rule_errors = `RULE_ERRORS; reg [31:0] rule_errors_before = 0;
 
   integer ok = 0, bad = 0, file, got, clock;
   reg [8*48-1:0] row, next_row; reg [8*256-1:0] path;

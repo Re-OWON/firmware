@@ -22,11 +22,13 @@ import selftest
 from amaranth.hdl import Shape
 from amaranth.lib import data
 from amaranth.lib.wiring import In
-from hds307s.iface import RecordCapturePorts, RecordWriterPorts
+from hds307s.iface import READERS, RecordCapturePorts, RecordWriterPorts
 from record_model import DUAL, HOST, IDX_MASK, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, Rules, capacity
 
 # block: (its signature, the instance of the record writer in the bench)
 BLOCKS = {"record_writer": (RecordWriterPorts, "dut"), "record_capture": (RecordCapturePorts, "dut.writer")}
+# the blocks with a store write at their ports: the rule "no `we` into a ring that a reader owns" (owned_ring_rule) watches them
+OWNED_RING = ("record_capture",)
 # the names of the vector files for the signals that have another name at the port of a block
 WRITER_CONTROL = {f"control.{name}": f"writer.{name}" for name in ("start", "drop", "finish", "stop", "ring", "mode")}
 TRACE = {"trace.finish": "writer.finish", "trace.index": "trace", "trace.record.extent": "progress.extent",
@@ -200,10 +202,31 @@ def ports_header(block, inputs, outputs):
               for number, (name, first, bits) in enumerate(outputs.fields)]
     lines = [f"// made by fpga/verify/model/replay.py {block}", f"`define IN_BITS {4 * inputs.digits}",
              f"`define OUT_BITS {4 * outputs.digits}", f"`define FIELDS {len(checks)}",
-             f"`define WRITER {BLOCKS[block][1]}",
+             rules_header(block),
              f"`define DUT {block} dut(.clk(clk), .rst(rst), \\\n  " + ", \\\n  ".join(inputs.hookup + outputs.hookup) + ");",
              "`define CHECKS \\\n  " + " \\\n  ".join(checks)]
     return "\n".join(lines) + "\n"
+
+
+def rules_header(block):
+    """the checkers of recorder/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
+    `RULE_ERRORS = the sum of the counts"""
+    writer = BLOCKS[block][1]
+    counts = ["rule_errors_writer"]
+    wires = ["wire [31:0] rule_errors_writer;"]
+    instances = [f"port_rules rules(.clk(clk), .rst(rst), .start({writer}.control__start), .drop({writer}.control__drop), "
+                 f".finish({writer}.control__finish), .ring({writer}.control__ring), .mode({writer}.control__mode), "
+                 f".busy({writer}.progress__busy), .ended({writer}.progress__ended), .extent({writer}.progress__extent), "
+                 f".errors(rule_errors_writer));"]
+    if block in OWNED_RING:
+        for reader in READERS:
+            wires.append(f"wire [31:0] rule_errors_{reader};")
+            counts.append(f"rule_errors_{reader}")
+            instances.append(f"owned_ring_rule own_{reader}(.clk(clk), .rst(rst), .want(dut.take_{reader}__want), "
+                             f".kind(dut.take_{reader}__kind), .done(dut.take_{reader}__done), "
+                             f".record(dut.take_{reader}__record), .start({writer}.control__start), .we(dut.store_wr__we), "
+                             f".addr(dut.store_wr__addr), .errors(rule_errors_{reader}));")
+    return ("`define RULES \\\n  " + " \\\n  ".join(wires + instances) + "\n`define RULE_ERRORS (" + " + ".join(counts) + ")")
 
 
 def bench_lines(path, inputs, outputs, rnd):

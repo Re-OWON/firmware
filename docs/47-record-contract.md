@@ -871,6 +871,10 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   lines after it say little.
 - `verify/model/replay.py BLOCK DIR` makes the bench files for one block from these vectors, for the record writer or for the
   three blocks connected; `tb_replay.v` plays them.
+- Next to the blocks `tb_replay.v` runs the port rules of `recorder/port_rules.v` on the signals between the slot manager and
+  the writer: strobes, `start` only while idle, `finish` only after the end, a stable `extent`, `ring` and `mode` change only
+  after `start`. For the three blocks connected, one `owned_ring_rule` per reader adds: no `we` into a ring that a reader owns,
+  unless it has it as LIVE of the record in flight (section 4, START).
 - The files are made when they are needed and are not kept in the repository (all rows: about 360000 lines, 70 MB).
 
 ## 11. XY reader
