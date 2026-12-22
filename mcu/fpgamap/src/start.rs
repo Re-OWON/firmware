@@ -54,8 +54,8 @@ pub fn screen_part<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, at: &mu
 pub fn screen_readout<B: Bus>(bus: &mut B, setup: &Setup, rec: &RecordView, part: Partial, ch: usize, begin: impl FnOnce(usize), emit: impl FnMut(i8)) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
-    let single = setup.place().single;
-    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), crate::window::SCREEN_POINTS, skip, tail, emit);
+    let (single, record) = (setup.place().single, part.samples(&setup.acq()));
+    crate::window::screen_points_cut(bus, ch, single, &display_window(setup, rec), record, crate::window::SCREEN_POINTS, skip, tail, emit);
 }
 
 /// Write `setup` (calibrated by `cal`) and start the acquisition.

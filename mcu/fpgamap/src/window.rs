@@ -60,24 +60,54 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
     }
 }
 
+/// `pop_points` of the PASS source of the INTERP window `win`, with the samples [lo, hi) of its record
+/// (`take::Partial::samples`): the points before the first sample of the record take the value of that one, those after
+/// its last sample the value of the last. The ring holds an old record there, and the 8 taps of an interpolated point,
+/// the search for the crossing and the ETS bins reach up to 7 samples past the window, so also a whole record with its
+/// window at the end of the pan range has such points. A held value and not no point: the points next to the border are
+/// between samples of the record and are to be drawn; the masks (`take::Partial::mask`, `Window::screen_cut`) leave out
+/// the points outside the record. Without any sample of the record in the source the points come as read (none is shown).
+/// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
+#[inline(always)]
+pub fn pop_source<B: Bus>(bus: &mut B, single: bool, win: &Window, (lo, hi): (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
+    let (first, count_i) = (take_window(win).win_start, count as i32);
+    let (mut from, mut to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
+    if from >= to {
+        (from, to) = (0, count_i);
+    }
+    let (mut k, mut held) = (0, [0; 2]);
+    pop_points(bus, single, count, |v| {
+        if k < to {
+            held = v;
+        }
+        // the first sample of the record also gives the points before it
+        let times = if k < from { 0 } else if k == from { from + 1 } else { 1 };
+        for _ in 0..times {
+            f(held);
+        }
+        k += 1;
+    });
+}
+
 /// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY take of
 /// `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP = the 8-tap MCU
-/// interpolation of the PASS source (`interp::Shift`; the first win_len outputs after the nominal skip). With count =
+/// interpolation of the PASS source (`pop_source` with the samples `record` of the record, `take::Partial::samples`;
+/// `interp::Shift`; the first win_len outputs after the nominal skip). With count =
 /// take_pops(win) exactly win_len points. One implementation for the display (spans) and the screen read-out
 /// (`screen_points_cut`); inlined into each caller (its own section: the display's hot, the screen's cold).
 #[inline(always)]
-pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, count: u16, mut f: impl FnMut([i8; 2])) {
+pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, record: (u32, u32), count: u16, mut f: impl FnMut([i8; 2])) {
     match win.interp_source() {
         None => pop_points(bus, single, count, f),
         Some((_, ratio)) => {
             let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, crate::trig_align::nominal_skip(win, ratio));
-            pop_points(bus, single, count, |v| sh.push(v, &mut f));
+            pop_source(bus, single, win, record, count, |v| sh.push(v, &mut f));
         }
     }
 }
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`; `single` = the record
-/// format, `Place`) as `points` screen points, then released. The window's win_len points (`window_points`: INTERP = the
+/// format, `Place`; `record` = the samples of the record, `take::Partial::samples`) as `points` screen points, then released. The window's win_len points (`window_points`: INTERP = the
 /// MCU interpolation of the PASS source take, as the display draws it) map to the `points` nearest-left: point k =
 /// window point k * win_len / points (a ZIP window's (max, min) pairs stay in order).
 /// The first `skip` points (`Window::screen_skip`: a running roll record's stale part) and the last `tail` points (a cut
@@ -89,12 +119,12 @@ pub fn window_points<B: Bus>(bus: &mut B, single: bool, win: &Window, count: u16
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, single: bool, display: &Window, points: usize, skip: usize, tail: usize,
+pub fn screen_points_cut<B: Bus>(bus: &mut B, ch: usize, single: bool, display: &Window, record: (u32, u32), points: usize, skip: usize, tail: usize,
                                  mut emit: impl FnMut(i8)) {
     let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
     let end = points.saturating_sub(tail);
     let (mut j, mut k) = (0usize, 0usize);
-    window_points(bus, single, display, take_pops(display), |lanes| {
+    window_points(bus, single, display, record, take_pops(display), |lanes| {
         // window point j emits the screen points that map to it
         while k < points && k * n / points == j {
             if k >= skip && k < end {

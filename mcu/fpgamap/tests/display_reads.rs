@@ -7,6 +7,7 @@ use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, addr, Bus};
 use fpgamap::chan_math::{display_read, Lane, Math, Op};
 use fpgamap::spans::{display_lanes, display_math_at, display_math_piece, Span, EMPTY, SPAN_COLS};
+use fpgamap::take::Partial;
 use fpgamap::trig_align::{Align, Edge};
 use fpgamap::window::{self, ChanY, Mode, Place, Window};
 
@@ -40,23 +41,29 @@ fn draw_aligned(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], 
     draw_style(acq, roll, take, win, on, true, align)
 }
 
-/// Take, READY, the written part (placed again from the end without a trigger), one read of the lanes `on` in the style
-/// Vectors or Join (vectors off).
-fn draw_style(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], vectors: bool, align: &mut Align) -> (Lanes, RegFile<Take>) {
+/// Take of the window of `win`, READY, the written part (placed again from the end without a trigger).
+fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Place, Partial) {
     let mut b = RegFile::with(take);
     b.set(regs::ROLL, roll as u16);
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Shadow).unwrap();
     let mut at = Place::of(acq, roll);
-    let taken = window::take_window(win);
-    window::write(&mut b, &taken, at);
+    let source = window::take_window(win);
+    window::write(&mut b, &source, at);
     window::take(&mut b, &mut claim);
     let part = (0..3)
         .find_map(|_| {
             assert!(window::ready(&mut b));
-            fpgamap::take::placed_part(&mut b, acq, roll, &taken, &mut at)
+            fpgamap::take::placed_part(&mut b, acq, roll, &source, &mut at)
         })
         .expect("a placed window");
+    (b, at, part)
+}
+
+/// `taken`, then one read of the lanes `on` in the style
+/// Vectors or Join (vectors off).
+fn draw_style(acq: &Acq, roll: bool, take: Take, win: &Window, on: [bool; 2], vectors: bool, align: &mut Align) -> (Lanes, RegFile<Take>) {
+    let (mut b, at, part) = taken(acq, roll, take, win);
     let mut out = [[OLD; SPAN_COLS]; 2];
     display_lanes(&mut b, at.single, on, &mut out, [ChanY::default(); 2], vectors, win, acq, part, window::take_pops(win), align, None);
     (out, b)
@@ -691,5 +698,25 @@ fn interpolated_filter_uses_only_samples_of_the_record() {
     let lane = Lane { pos: 0, vdiv_uv: 100_000 };
     for cutoff in [0, 4] {
         every_border([true, true], |b| math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff)));
+    }
+}
+
+/// The screen read-out (SCPI) of a border: 600 points, two per column, those without a sample of the record left out.
+#[test]
+fn screen_readout_uses_only_samples_of_the_record() {
+    for on in [[true, true], [true, false], [false, true]] {
+        every_border(on, |b| for ch in 0..2 {
+            let (mut bus, at, part) = taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
+            let (skip, tail) = match part {
+                Partial::Cut { lo, hi, .. } => b.win.screen_cut((lo, hi), window::SCREEN_POINTS),
+                _ => (0, 0),
+            };
+            let mut got = Vec::new();
+            window::screen_points_cut(&mut bus, ch, at.single, &b.win, part.samples(&b.acq), window::SCREEN_POINTS, skip, tail, |c| got.push(c));
+            let code = if at.single { b.codes[0] } else { b.codes[ch] };
+            assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
+            let bad: Vec<_> = got.iter().enumerate().filter(|&(_, c)| *c != code).map(|(k, c)| (skip + k, *c)).collect();
+            assert!(bad.is_empty(), "{on:?}, CH{}, {}: {} points not {code}: {:?} ..", ch + 1, b.what, bad.len(), &bad[..bad.len().min(4)]);
+        });
     }
 }
