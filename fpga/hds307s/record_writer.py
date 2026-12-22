@@ -143,6 +143,7 @@ class RecordWriter(wiring.Component):
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
         # that element is still to come, both are the same position, so `ref` never moves after the event.
         newest_idx = Signal(IDX_BITS)   # of the newest element written
+        event_idx = Signal(IDX_BITS)    # of the trigger event
         full = Signal()
         fills_ring = (extent.length[:POS_BITS] | ~elem_mask).all()      # the element takes the last free position
         with m.If(control.start):
@@ -164,7 +165,7 @@ class RecordWriter(wiring.Component):
                 extent.ref.eq(trig.idx & position_mask(extent.fmt)),
                 extent.triggered.eq(trig_before(extent.ref)),
                 extent.lane.eq(trig.lane),
-                self.trace.trig.eq(trig.idx),
+                event_idx.eq(trig.idx),
             ]
 
         # ---- state; the later assignment wins --------------------------------------------------------------------------
@@ -201,5 +202,6 @@ class RecordWriter(wiring.Component):
             progress.extent.eq(extent),
             progress.extent.lane.eq(extent.lane & extent.triggered),
             self.trace.last.eq(newest_idx),
+            self.trace.trig.eq(event_idx),
         ]
         return m
