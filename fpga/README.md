@@ -41,8 +41,9 @@ and the yosys fork; without them the script ends with `FAIL-synth` even when eve
 ## Modules
 
 Clock domains (`iface.DOMAINS`): `core` 125 MHz capture clock (almost every block), `dac` 125 MHz (generator output),
-`lcd` 6.49 MHz pixel clock (compositor scan), `fe` 10 MHz (front-end serial, buzzer, backlight); `pads.py` adds local
-pad domains, `clocks.py` the clock of the phase stepper, `testbank.py` the clocks it counts.
+`lcd` 6.49 MHz pixel clock (compositor scan); the front-end slow outputs (buzzer, backlight) count ticks of `core`. No
+domain has a reset. `pads.py` adds local pad domains, `clocks.py` the 125 MHz clock of the PLL0 start and the phase
+stepper, `testbank.py` the clocks it counts.
 
 | module | function | spec | verification |
 |---|---|---|---|
@@ -61,7 +62,7 @@ pad domains, `clocks.py` the clock of the phase stepper, `testbank.py` the clock
 | `fectl.py` | front-end control: relay / gain pins, offset PWMs, ADC input switch, idle ser2 pins, buzzer, backlight | docs/40 | `fpga/verify/fectl/` |
 | `facade.py` | host register decode on the EXMC bus: one register per settings row, COMMIT / APPLY staging, commands, write streams, read mux | docs/41 | `fpga/verify/facade/` |
 | `top.py` | core top: instantiates and wires the blocks; image variants and caps word | docs/43 | `fpga/verify/chip/`, `fpga/verify/cosim/` |
-| `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, multiboot latch, PLL0 phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
+| `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
 | `testbank.py`, `probe.py` | unit test bank (on-device self-tests read over the bus), pull probe of unused balls | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |

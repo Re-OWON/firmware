@@ -1,4 +1,4 @@
-# Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the domain resets and the PLL0 phase stepper
+# Clocks of the chip (docs/43): the two PLLs, the global clock buffers, the PLL0 start and the PLL0 phase stepper (the domains have no reset)
 # (cap_phase / cmd_cap_phase: moves the capture clock). Parameters, output nets and buffers: clock_table.py. The core
 # gets its clocks core / dac / lcd from here (chip.py). PLL and buffer instance names are the stock design's.
 #

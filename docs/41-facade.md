@@ -8,8 +8,8 @@ status and events.
 - **Verification:** `fpga/verify/facade/verify.sh` (`tb_v3.py` under the Amaranth simulator + `v3_damage.py` faults
   that must fail + quick synthesis); system level `fpga/verify/v3stim/`.
 - **Stock behaviour it is modelled on:** the 7 stock firmware bus accessors (../docs/10 "Bus"), the boot wait, the EXMC
-  timing (../docs/10: GD32 mode A, ASET 5, DSET 10 at 120 MHz). Pad order D13/D14 and the 0xB9/0xBE latches are the
-  top's (docs/43).
+  timing (../docs/10: GD32 mode A, ASET 5, DSET 10 at 120 MHz). Pad order D13/D14, the sleep bits (0xB9), the reload
+  trigger and the rows 0x49 / 0x4A / 0xBE are the top's (docs/43).
 
 ## 1. Contract
 | Item | Rule | Regs | Src |
@@ -17,7 +17,7 @@ status and events.
 | write | `strh` to 0x60000000 + reg << 17: address 8 bit, data 16 bit; one write = one event | all W | stock firmware |
 | multi-word write | COMMIT groups: low word first, the high word commits the group in one clock; another group's word in between = commit error event (docs/46 §0) | `regmap_v3.COMMIT` | OWN |
 | 32-bit read | no facade snapshot: cmd_stats_snap latches in stats (docs/37); the stats rows (the only 2-word read groups) read the block's snapshot, so the two words read in any order belong together | v3 0xEF, 0xF0-0xFF | OWN (A6) |
-| boot | the firmware loops until 0x49 reads 1, no timeout | R 0x49 = 1 (constant) | stock firmware |
+| boot | the firmware waits for 0x49 to read 1 (both PLLs locked) before it writes a setting; the row is answered in the pad layer, not by the facade (docs/43) | R 0x49 | stock firmware (wait), OWN (row) |
 | bus timing | stock write (mode 1, DSET 10): NWE low 83 ns, data valid from NE low (41.7 ns before NWE); read: address + NOE together, data sampled 125 ns later (the timing the fw uses everywhere: boot init, SNCTL0 0x1091 / SNTCFG0 0x00010914, mode 1; the faster write shape of §2 is not adopted, console `DSET` only measures it) | - | DS (GD32 EXMC, ../docs/10) |
 | commands | one 1-clock event per write of an S row (`regmap_v3.COMMANDS` = the fields of `iface.Commands`, e.g. 0xEF -> `cmd.stats_snap`, 0x6A -> `cmd.span_swap`); no stream word | `cmd` | OWN |
 | write streams | the T / P rows (overlay, span, REF, generator data and their pointers) and the W event gen_jump: one `wstream` word per write at the row's own v3 address, no facade register (`regmap_v3.WSTREAM`) | - | OWN |

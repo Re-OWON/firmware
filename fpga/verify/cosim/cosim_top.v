@@ -3,7 +3,7 @@
 // port list of the stock cosim wrapper, so toolchain/cosim/cosim_c.cpp (bus timing, ramp, LCD capture) links unchanged.
 // Bus bits = MCU data bits: `top` has no D13/D14 swap (the board swap sits in the chip wrapper, docs/43), so the bridge
 // uses raw values. Clocks are inputs of `top` (the chip wrapper makes them from the PLLs): core 125 MHz, dac 125 MHz,
-// lcd 6.49 MHz, fe 10 MHz (docs/31).
+// lcd 6.49 MHz (docs/31).
 // ADC source = the recovered wrapper's ramp: on every falling core edge rca counts (while ramp_on), adc a = rv,
 // adc b = rv + bofs (or ~rv when binv). ADC source select adc_loop (0 = the ramp, power-up default of cosim_c.cpp cs_init;
 // 1 = DAC loopback, cs_adc_src / replay.py op 'A loop'): adc a = adc b = the DAC code's top 8 bits as a two's
@@ -27,11 +27,10 @@ module cosim_top (
   output [31:0] probe0,
   output [31:0] probe1
 );
-  reg clk_core = 0, clk_dac = 0, clk_lcd = 0, clk_fe = 0;
+  reg clk_core = 0, clk_dac = 0, clk_lcd = 0;
   always #4 clk_core = ~clk_core;
   always #4 clk_dac = ~clk_dac;
   always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz
-  always #50 clk_fe = ~clk_fe;
   wire [15:0] d_out;
   wire d_oe;
   assign bus_q = mcu_drive ? mcu_d : d_out;   // MCU sees the FPGA output while it does not drive

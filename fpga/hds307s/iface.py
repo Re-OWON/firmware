@@ -13,7 +13,7 @@ from . import regmap_v3
 
 # Block settings / status records and the commands come from the one register table (regmap_v3, interface v3, docs/46).
 
-# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz, fe 10 MHz
+# domains (docs/31 header): core 125 MHz capture, dac 125 MHz, lcd 6.49 MHz
 DOMAINS = ("core", "dac", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 

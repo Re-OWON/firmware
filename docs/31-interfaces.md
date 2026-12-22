@@ -13,7 +13,7 @@ ownership. Mechanisms A-D are introduced in docs/30-amaranth-fpga §1.
   addresses (../docs/10), kept as behaviour references. The registers the MCU writes and reads are those of docs/46
   (`fpga/hds307s/regmap_v3.py`, the one register table): one facade register per settings row at its own address.
 
-Clock domains: `core` (125 MHz capture clock), `dac` (125 MHz DAC clock), `lcd` (6.49 MHz), `fe` (10 MHz). A one-clock
+Clock domains: `core` (125 MHz capture clock), `dac` (125 MHz DAC clock), `lcd` (6.49 MHz); the clock tree is in docs/43 §2. A one-clock
 block uses `m.d.sync` (the top renames it); a two-clock block names its second domain by these names.
 
 ## 1. Sample streams (mechanism A) - front end -> trigger, recorder, streaming stats (`core`)
@@ -86,8 +86,8 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
 - **Write capture:** EXMC strobes are 2-FF synchronised into `core`; address/data are sampled a fixed time (`WR_SAMPLE`
   = 2 clocks, 32-40 ns) after the synchronised strobe start; the write event `wr` (addr 8, data 16) is the sample
   registered once more (one clock after the sample, no strobe-end event, so it does not depend on the NWE width; the
-  adopted fw shape has NWE low 41.667 ns, docs/41 §2). 0xBE (and the stock sleep address 0xB9) are flip-flops in the pad layer
-  clocked by the rising edge of NWE (`multiboot.py`): a sleep stops clocks, so it cannot depend on one.
+  adopted fw shape has NWE low 41.667 ns, docs/41 §2). 0xBE (reload trigger) and 0xB9 (sleep) are flip-flops in the pad layer
+  clocked by the rising edge of NWE (`multiboot.py`), so they work while every PLL is down or a clock pad is held low.
 - **Registers + COMMIT:** the facade keeps one register per settings row (docs/46 W row, its stored width). A
   multi-word value is written low word first and committed with its high word (docs/46 §0).
 - **Block port:** `settings: In(<Blk>Settings)` (the block's settings record); no `stable` port: every multi-word value is a
@@ -113,13 +113,17 @@ interpolates (S4-7 D1 removed the unused interpolation mode).
   address (`regmap_v3.WSTREAM`: overlay, span and REF data, generator table, their pointers; kinds T and P, and the W
   event gen_jump). Sinks write a dual-clock RAM whose write port is in `core`;
   no stream crosses a domain as data. Phase clear etc. are events, never level hand-overs.
-- **Other domains (`dac`, `lcd`, `fe`):** toggle hand-over (`cdc.handover`): `hold` (stable while sampled), `req`
+- **Other domains (`dac`, `lcd`):** toggle hand-over (`cdc.handover`): `hold` (stable while sampled), `req`
   toggle, `ack` toggle; the facade hands every block its settings in `core`, a two-clock block (compose, gen, fectl)
   runs the hand-over to its own domain inside. The sender copies the settings into `hold` and flips `req` on a change;
   it does not rewrite `hold` until `ack == req`, then re-sends if the settings changed meanwhile (change detect = 2
   registered stages, shorter than the round trip). No blocking on a missing ack (stopped clock).
-- **Stopped clocks:** a sleep stops the dac clock; a pending hand-over completes after wake (req/ack resume).
-- **Power-up:** every facade settings register is 0 (HYPOTHESIS: the stock power-up values are not observable before the boot writes); 0x49 reads 1.
+  The word-serial form (`cdc.handover_words`) holds the bus without a synchroniser; it must arrive within 2 periods of
+  the receiving clock after the request (16 ns for `dac`, 308 ns for `lcd`), checked on the routed design by
+  `fpga/verify/chip/cross_bound.py`.
+- **Sleep:** 0xB9 holds the converter clock pads low; the internal clocks, `dac` included, keep running, so no hand-over
+  waits on a sleep.
+- **Power-up:** every facade settings register is 0 (HYPOTHESIS: the stock power-up values are not observable before the boot writes); the generator output starts disconnected (`gen_off` = 1); 0x49 reads 1 once both PLLs are locked (PLL0 starts 0.52 ms after the PLL3 lock, or 8.4 ms after configuration at the latest, docs/43).
 
 ## 7. Read path (mechanism D) - blocks -> facade read mux (`core`)
 - Register reads: each block exposes `status: Out(<Blk>Status)` (views, not copies); the facade muxes by address and
@@ -163,7 +167,7 @@ Stock ownership (history; the stock word addresses the block documents still quo
 |---|---|
 | front end | W 0x12/0x13, 0x14, 0x27, 0x2B, 0x59/0x5A (gain, docs/32), 0xB2-0xB7 (adc_trim; R 0xB2/0xB3 -> trigger), S 0xB4; reads 0x29, 0x37/0x38 |
 | trigger | W 0x2F, 0x30, 0x31/0x32, 0x33-0x36; R 0x3C (trig_state) |
-| recorder | W 0x03, 0x10, 0x11, 0x15-0x18, 0x1A, 0x26, 0x2D (stop_req); R 0x3E (stop_ack), 0x3F, 0x4A |
+| recorder | W 0x03, 0x10, 0x11, 0x15-0x18, 0x1A, 0x26, 0x2D (stop_req); R 0x3E (stop_ack), 0x3F, 0x4A (stock; in v3 0x4A is `pll_lock_lost`, docs/46) |
 | host read-out | W 0x1C, 0x1E, 0x20, 0x22, 0x24, 0x25, 0x39, 0x3A, 0x4D; R 0x3B, 0x4B, 0x4C (FIFO), 0x4E |
 | measurement | W 0xD6-0xD9, 0xF2/0xF3; R 0x68-0x6B (sums), 0xB0/0xB1, 0xD4-0xF7 (minus freq) |
 | streaming stats | R 0x41-0x48 (frequency counter), 0x62/0x63/0x65/0x66 (lvl_a/b), 0xDA-0xDD |
@@ -171,8 +175,8 @@ Stock ownership (history; the stock word addresses the block documents still quo
 | compositor | W 0x01, 0x02, 0x72-0x7E, 0xC0-0xCF, 0xA1/0xA2, 0xA5; R 0xA3/0xA4; S 0xA0 |
 | generator | W 0x54, 0x56, 0x5B, 0x80-0x82, 0x84, 0x85-0x8B, 0x8C-0x8E (amp_coef), 0x90, 0xB8; S 0x83 |
 | front-end control + board | W 0x29, 0x2A, 0x2E, 0x50/0x51, 0x58, 0x7F, 0xAE, 0xA6, 0xAA, 0xAB, 0xAD, 0xF9/0xFA, 0xFC/0xFD, 0xFE |
-| facade | W 0x00; R 0x49 (fpga_ready = 1), own 0xBD; S 0xF8 (run) |
-| top | W 0xB9, 0xBE (latches), 0xD0/0xD1 (ADC clock phase via PLL0 phase step), own 0xAF (BW-2 DAC clock phase), 0x28 / 0x8F (BW-2 out38 toggler); S 0xF8 -> lcd_18 |
+| facade | W 0x00; R 0x49 (fpga_ready), own 0xBD; S 0xF8 (run) |
+| top | W 0xB9, 0xBE (latches), 0xD0/0xD1 (ADC clock phase via PLL0 phase step; v3: 0xE0/0xE1), own 0xAF (BW-2 DAC clock phase), 0x28 / 0x8F (BW-2 out38 toggler); S 0xF8 -> lcd_18 (v3: lcd_18 is a power-up delay, no register) |
 Shared rows: 0xB0/0xB1 = measurement, 0xB2/0xB3 = front end (W; the trigger reads the mean), 0x7F/0xAE = front-end
 control (no pin, read by the trigger), 0x62-0x66 = stats, 0x68-0x6B = measurement, 0xA0-0xA5 = compositor, 0x83 =
 generator, 0xD0/0xD1 = top (PLL phase step), 0xF8 = facade strobe + top lcd_18.

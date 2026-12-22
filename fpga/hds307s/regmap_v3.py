@@ -80,7 +80,7 @@ MAP_REV = 12                    # 2: 0x5A take_len (roll review D3); 3: 0x1A = 0
 # PLL0 phase-step counts, BRAM probe); the core timebase behind its `core` row is counted in top.py (every image).
 CAPS = {"span3": 0, "sleep": 1, "xy": 4, "trig_types": 5, "gen_mod": 6, "segments": 7,
         "unit_bank": 8, "pull_probe": 9, "shotbuf": 11, "page1": 12, "hires": 13, "trig_serial": 14,
-        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the 0xB9 pad-latched sleep row (multiboot.py SleepLatch), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
+        "test": 15, "acq_lp": 2, "trig_serial2": 3}   # caps: bit 10 free; [1] sleep = the 0xB9 pad-latched sleep row (multiboot.py SleepBits), [2] acq_lp, [3] trig_serial2 = serial engine v2 rows 0x90 / 0xDA-0xDF (NI10-F4)
 # caps names per image (docs/46 §3; regmap_v3.image_caps): product = the default build, unit = product + the unit test
 # bank (HDS_REDUCED=1); the test flag (HDS_TEST_FLAG=1) adds TEST_FLAG_CAPS to either (the debug rows + [15] test)
 IMAGE_CAPS = {"product": ("span3", "sleep", "xy", "trig_types", "gen_mod", "segments", "hires", "shotbuf", "trig_serial", "acq_lp", "trig_serial2")}
@@ -234,7 +234,8 @@ ROWS = [
     Row(0xBE, "image_id", "R", 16,
         base=True, tag="P1", sinks=(Sink("pads", ""),), strobe=(IMAGE_ID_V3, RELOAD_KEY),
         doc=("reads 0x%04X; writing key 0x%04X twice, then 0, reboots the FPGA into slot A, key 0x%04X -> slot B "
-             "(console `RELOAD B`): a key selects its slot, the key of the selected slot fires (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
+             "(console `RELOAD B`): a key selects its slot, the key of the selected slot fires, any other value releases; "
+             "while the trigger runs, a key of the other slot only releases it (multiboot, docs/43, docs/18)") % (IMAGE_ID_V3, RELOAD_KEY, RELOAD_KEY_B)),
     # W row of the pad layer (PAD_WRITES): flip-flops clocked by the write strobe (multiboot.py), so a write of 0 wakes a
     # sleeping image whatever clock is stopped; no facade term (an absent-row read: 0)
     Row(0xB9, "sleep", "W", 2,

@@ -30,7 +30,7 @@ Unit results are marked where they exist.
 | Partial reconfiguration? | No: a full reload; all fabric state and registers are lost | L |
 | Blackout (reload time) | ~1 s measured with the stock-era images (976-1021 ms), ~0.2 s (30 MHz) ... ~1.3 s (4.5 MHz) computed | C (unit) / G |
 | How the image gets into SPI1 | our app's console S1E/S1W (64 KiB erase, 256 B page program, CRC verify) driven by `toolchain/flash/bundle_flash.py`; an update package with an FPGA section would chip-erase SPI1, so packages are app-only | C |
-| Trigger | the image's register 0xBE: MCU writes **0xD007** (= 0xB007 at the FPGA pads) -> latch -> `rebootn` low | C (unit) |
+| Trigger | the image's register 0xBE: MCU writes the key of the slot (**0xD007** = 0xB007 at the FPGA pads, slot A) twice, then 0 -> `rebootn` low for the wait between the second key and the 0 | C (unit) |
 | MCU prerequisites | float PB12-15 before triggering; wait for reg 0x49 to leave 1 and return; re-handshake after the reload | C |
 
 ## How EG4 multiboot is encoded (all confirmed by TD 5.0.3 builds diffed with our decoder)
@@ -74,13 +74,18 @@ Trigger logic inside our image (`fpga/hds307s/multiboot.py` `MultibootTrigger`):
 edge of the write strobe NWE, enabled by (address 0xBE) & !NE0. `slot` drives the DYNAMIC address of `EG_LOGIC_MBOOT`,
 `rebootn` its pulse input (power-up: slot A, rebootn high). Keys and addresses: `regmap_v3.RELOAD_SLOTS`, shared with the
 firmware as regs::RELOAD_KEY / RELOAD_KEY_B / RELOAD_SLOT_B: 0xD007 -> address 0x00 (slot A), 0xD00B -> 0x10 (slot B,
-0x100000). A write to 0xBE of the key of the other slot selects that slot; of the key of the selected slot takes rebootn
-low; of any other value takes rebootn high (a low **pulse**: the release gives the edge) and keeps the slot. The sequence
-key, key, 0 therefore reloads its slot from either state, and the address is stable for a whole bus write before rebootn
-falls. One key write and a release reload slot A after power-up, but only select slot B. When the configuration
+0x100000). A write to 0xBE of
+- the key of the other slot, while rebootn is high, selects that slot (rebootn stays high);
+- the key of the selected slot takes rebootn low = the reload starts;
+- the key of the other slot, while rebootn is low, only takes rebootn high: the slot and so the address stay;
+- any other value (the firmware writes 0) takes rebootn high and keeps the slot (a low **pulse**: the release gives the edge).
+
+The firmware writes the key twice, then 0: the first key selects the slot (or fires, when it is already selected), the
+second fires, the 0 releases, so the sequence reloads its slot from either state and the address is stable for a whole bus
+write before rebootn falls. One key write and a release reload slot A after power-up, but only select slot B. When the configuration
 controller samples dynamic_addr is a HYPOTHESIS (unit observable: `RELOAD B` with distinct A/B images reads B's build
-word 0x06). Images built before key B existed ignore it: `RELOAD B` returns `RELOAD failed no trigger`; the image that
-loads slot B on a single key write accepts the second write as well.
+word 0x06). Images built before key B existed ignore it: `RELOAD B` returns `RELOAD failed no trigger`; an image with a one-write
+trigger fires on the first key and ignores the second.
 
 ### MCU prerequisites
 
@@ -91,7 +96,7 @@ loads slot B on a single key write accepts the second write as well.
 
 ### Switch sequence (`mcu/fw/src/fpga_reload.rs`, `fpgamap::image::reload`)
 
-1. float PB12-15; 2. write the key to 0xBE (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
+1. float PB12-15; 2. write the key to 0xBE twice (`RELOAD_KEY` 0xD007 for A, `RELOAD_KEY_B` for B), wait 1 ms, write 0;
 3. reg 0x49 leaves 1 within `LEAVE_MS` (200 ms; else `no trigger`) and is 1 again for `STABLE` (20) consecutive
 reads, the whole wait ends within `RETURN_MS` (4 s; else `RELOAD failed`, never a hang); 4. the app reads the image id /
 map_rev / build word (`FPGA?`) and shows the mismatch/missing state when they are not its own (D4).
