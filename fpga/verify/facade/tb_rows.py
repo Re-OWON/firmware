@@ -5,11 +5,9 @@
 # an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
 #   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
-#                    a refusal by one of TABLE_RULES prints "table check <rule>";
-#                    regrecords.check_records() accepts the typed structs of the blocks (name, width, sign, order of
-#                    every field), a refusal prints "record <block> settings"
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `events` and `image_kind` also holds
-#                    the event bits and sources, the value of every image kind
+#                    a refusal by one of TABLE_RULES prints "table check <rule>"
+#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `image_kind` also holds the value
+#                    of every image kind
 #   field <name>     width and sign of the settings record fields the row feeds
 #   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or event
 #   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
@@ -36,17 +34,16 @@ from amaranth.sim import Simulator
 import sim_dff
 from hds307s import eg4, regmap_v3 as V
 from hds307s import facade as facade_mod
-from hds307s.regrecords import check_records
 
 assert facade_mod.keep_reg is eg4.keep_reg, "the facade no longer uses eg4.keep_reg: check the cell model"
 sim_dff.install(eg4)
 
 MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rows.tsv")
-COLUMNS = ("name", "kind", "width", "signed", "group", "apply", "sinks", "fields")
+COLUMNS = ("name", "kind", "width", "signed", "apply", "sinks", "fields")
 BUILD = 0xBEEF
 SEED = 307
 RANDOM_WRITES = 600
-TABLE_RULES = ("duplicate row address", "duplicate row name", "not 0..n-1", "not adjacent",
+TABLE_RULES = ("duplicate row address", "duplicate row name", "not adjacent", "no row carries",
                "unknown image kind")    # assertion texts of regmap_v3.check()
 FIFOS = {"fifo_a": "fifo_ch1", "fifo_b": "fifo_ch2", "shot_fifo": "shot"}    # Q row -> FIFO port of the facade
 res = {"ok": 0, "bad": 0}
@@ -67,22 +64,39 @@ def chk(got, exp, what, detail=""):
 
 # ---- the table by row name -------------------------------------------------------------------------------------------
 def row_fields(r):
-    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the events row lists every event bit as
-    name:bit:block.signal, the image_kind row every image kind as name:value (these numbers are read by the MCU; the model below takes them from regmap_v3 as well, so only
-    this cell notices a change of them)"""
-    if r.name == "events":
-        return " ".join("%s:%d:%s" % (n, V.EVENTS[n], ".".join(V.EVENT_SOURCES[n])) for n in sorted(V.EVENTS, key=V.EVENTS.get))
+    """the `fields` cell: sub-fields name:lsb:width of a packed W row; the image_kind row lists every image kind as
+    name:value (the MCU reads these numbers; the model below takes them from regmap_v3 as well, so only this cell notices
+    a change of them)"""
     if r.name == "image_kind":
         return " ".join("%s:%d" % kv for kv in V.IMAGE_KINDS.items())
     return " ".join("%s:%d:%d" % f for f in r.fields) or "-"
 
 
+def field_shape(row, sink):
+    """(width, signed) of the struct field a sink names; block "facade" has no struct: a one-clock event made there"""
+    role = "Settings" if row.kind == "W" else "Status"
+    return (1, False) if sink.block == "facade" else V.struct_of(sink.block, role)[sink.field]
+
+
+def sink_text(row, sink):
+    """a sink as block.field:word:lsb:width. word = which 16-bit word of the field the row carries, counted in addresses from
+    the field's lowest row; width = all bits of the field in the struct of its block; 0:0:0 = no field, the block takes
+    the row itself"""
+    word = width = 0
+    if sink.field:
+        word = row.addr - min(q.addr for q in V.ROWS if q.kind == row.kind
+                              for s in q.sinks if (s.block, s.field) == (sink.block, sink.field))
+        width, _ = field_shape(row, sink)
+    return "%s.%s:%d:%d:%d" % (sink.block, sink.field, word, sink.lsb, width)
+
+
 def table_rows():
-    """regmap_v3.ROWS as text cells: {name: {column: text}}; sinks = block.field:word:lsb:width"""
+    """regmap_v3.ROWS as text cells: {name: {column: text}}"""
     out = {}
     for r in V.ROWS:
-        cells = (r.name, r.kind, r.width, int(r.signed), r.group or "-", r.apply or "-",
-                 " ".join("%s.%s:%d:%d:%d" % (s.block, s.field, s.word, s.lsb, s.width) for s in r.sinks) or "-",
+        signed = r.signed or any(field_shape(r, s)[1] for s in r.sinks if s.field)
+        cells = (r.name, r.kind, r.width, int(signed), r.apply or "-",
+                 " ".join(sink_text(r, s) for s in r.sinks) or "-",
                  row_fields(r))
         out[r.name] = dict(zip(COLUMNS, map(str, cells)))
     return out
@@ -110,6 +124,7 @@ class Sink:
     def __init__(self, text):
         target, word, lsb, width = text.split(":")
         self.block, self.field = target.split(".")
+        self.key = self.block, self.field
         self.word, self.lsb, self.width = int(word), int(lsb), int(width)
 
 
@@ -117,7 +132,7 @@ class Row:
     def __init__(self, cells):
         self.name, self.kind, self.width = cells["name"], cells["kind"], int(cells["width"])
         self.signed = cells["signed"] == "1"
-        self.group, self.apply = (cells[c].strip("-") for c in ("group", "apply"))
+        self.apply = cells["apply"].strip("-")
         self.sinks = [Sink(t) for t in cells["sinks"].split()] if cells["sinks"] != "-" else []
         self.settings = [s for s in self.sinks if s.field] if self.kind == "W" else []
         self.word = self.settings[0].word if self.settings else 0
@@ -134,11 +149,11 @@ class Model:
         self.at = {V.ADDR[n]: r for n, r in rows.items() if n in V.ADDR}          # address -> row
         self.value = {n: 0 for n, r in self.rows.items() if r.settings}     # what the blocks see
         self.pending = {n: 0 for n, r in self.rows.items() if r.apply == "row"}   # written, waits for a record start
-        self.staged = {}                                       # low words of a group waiting for its highest word
-        self.groups = {}
+        self.staged = {}                                       # low words of a value waiting for its highest word
+        self.words = {}                                        # settings field -> its rows, low word first
         for r in sorted(rows.values(), key=lambda r: r.word):
-            if r.group:
-                self.groups.setdefault(r.group, []).append(r)
+            if r.settings:
+                self.words.setdefault(r.settings[0].key, []).append(r)
         self.events = 0
         self.status = {}                                       # (block, field) -> value driven into the facade
         self.fifo_data, self.fifo_valid = {n: 0 for n in FIFOS}, 1
@@ -165,8 +180,8 @@ class Model:
             self.value.update(self.pending)
         if row.kind == "E":
             self.events &= ~data
-        if row.group and row.apply != "row":                   # an APPLY row waits for the record start only
-            words = self.groups[row.group]
+        if row.apply == "high":
+            words = self.words[row.settings[0].key]
             if row is words[-1]:
                 for low in words[:-1]:
                     self.store(low, self.staged.get(low.name, 0))
@@ -230,14 +245,12 @@ class Bench:
         self.stream_data_at = self.stream_addr_at + len(dut.wstream.addr)
         self.stream_width = (len(dut.wstream.addr), len(dut.wstream.data))
         m.d.comb += [self.settings.eq(Cat(*settings)), self.outputs.eq(Cat(*ports))]
-        # row -> [(lsb in self.settings, width, block.field)], word positions from the widths in rows.tsv
+        # row -> [(lsb in self.settings, width, block.field)]: every row below the highest word carries 16 bits
         self.places = {}
         for r in rows.values():
             for s in r.settings:
-                below = sum(q.width for q in rows.values() for t in q.settings
-                            if (t.block, t.field) == (s.block, s.field) and t.word < s.word)
                 if (s.block, s.field) in self.fields:
-                    self.places.setdefault(r.name, []).append((self.fields[s.block, s.field][0] + below, r.width,
+                    self.places.setdefault(r.name, []).append((self.fields[s.block, s.field][0] + 16 * s.word, r.width,
                                                                "%s.%s" % (s.block, s.field)))
 
     def run(self, *steps):
@@ -385,8 +398,7 @@ class Bench:
         await self.clocks(3)
 
     def event_port(self, name):
-        block, field = V.EVENT_SOURCES[name]
-        return getattr(getattr(self.dut, block + "_status"), field)
+        return getattr(getattr(self.dut, V.EVENT_BLOCKS[name] + "_status"), name)
 
     async def read_sweep(self):
         for invert, valid in ((False, 1), (True, 0)):
@@ -397,7 +409,7 @@ class Bench:
 
     async def write_sweep(self):
         order = list(range(256))
-        self.rng.shuffle(order)                                # group words in any order, a high word alone too
+        self.rng.shuffle(order)                                # wide value words in any order, a high word alone too
         for addr in order:
             await self.write(addr, self.rng.getrandbits(16))
             await self.read(V.ADDR["events"], "%s write %s" % (self.tag, self.model.name_at(addr)))
@@ -407,7 +419,7 @@ class Bench:
         for r in self.model.rows.values():
             if not r.settings or r.name not in V.ADDR:
                 continue
-            words = self.model.groups[r.group] if r.group else [r]
+            words = self.model.words[r.settings[0].key]
             pattern = self.rng.getrandbits(16)
             for invert in (0, 0xFFFF, 0):
                 for w in words:
@@ -417,8 +429,8 @@ class Bench:
                     await self.write(V.ADDR["cmd_arm"], 1, "%s write %s" % (self.tag, r.name))
 
     async def random_walk(self):
-        """random writes with random reads between; group words and record starts more often than their share"""
-        often = [V.ADDR[r.name] for r in self.rows.values() if (r.group or r.apply) and r.name in V.ADDR]
+        """random writes with random reads between; wide value words and record starts more often than their share"""
+        often = [V.ADDR[r.name] for r in self.rows.values() if r.apply and r.name in V.ADDR]
         for k in range(RANDOM_WRITES):
             addr = self.rng.choice(often) if self.rng.random() < 0.5 else self.rng.randrange(256)
             await self.write(addr, self.rng.getrandbits(16))
@@ -497,25 +509,19 @@ def field_checks(rows, bench):
         for s in r.settings:
             what, name = "field " + r.name, "%s.%s" % (s.block, s.field)
             place = bench.fields.get((s.block, s.field))
-            width = sum(q.width for q in rows.values() for t in q.settings if (t.block, t.field) == (s.block, s.field))
-            chk(place and place[1], width, what, name + " width")
+            chk(place and place[1], s.width, what, name + " width")
             if place:
                 shape = Value.cast(getattr(getattr(bench.dut, s.block + "_settings"), s.field)).shape()
                 chk(shape.signed, r.signed, what, name + " signed")
 
 
 def table_check():
-    """regmap_v3.check() and regrecords.check_records() as one counted row; when one refuses, no facade can be built"""
+    """regmap_v3.check() as one counted row; when it refuses, no facade can be built"""
     try:
         V.check()
     except AssertionError as e:
         rule = next((t for t in TABLE_RULES if t in str(e)), "")           # the label names the rule that refused
         chk(str(e) or "assertion", "accepted", ("table check " + rule).strip())
-        return False
-    try:
-        check_records()
-    except AssertionError as e:                                            # "<block> settings, field <n>: ..."
-        chk(str(e), "accepted", "record " + str(e).split(":")[0].split(",")[0])
         return False
     chk("accepted", "accepted", "table check")
     return True

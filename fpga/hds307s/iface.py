@@ -45,11 +45,11 @@ TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
     "idx": Out(IDX_BITS),
-    "lane": Out(1),                 # SINGLE: which sample of the pair crossed
-    "forced": Out(1),               # auto timeout, no edge. No RTL reader (the recorder needs only event / idx / lane;
-                                    # lane is 0 for a forced event; Trig/Auto on screen = status 0x0E [3:2]): a block
-                                    # observable of the real / forced decision, checked per event by tb_trigger and
-                                    # tb_trigger_ref (ref_model.py); synthesis drops it in the chip
+    "lane": Out(1),                 # SINGLE: which sample of the pair crossed; 0 for a forced event
+})
+# for the testbenches only, connected nowhere in the design (synthesis removes it)
+TriggerDebug = wiring.Signature({
+    "forced": Out(1),               # with event: no edge, the auto timeout or the force command
 })
 
 # ---- §3 record slots (source = reader) ----------------------------------------------------------------------------
@@ -164,9 +164,8 @@ StoreRead = wiring.Signature({
 WRITE_GAP_MIN = 10
 
 
-# settings record of the top (clocks and pad layer) block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the "top" block (clocks and pad layer), handed over by the facade. Each setting is declared here and nowhere
+# else: the register table (rows_*.py) names the field and takes its width, sign and place from this struct
 class TopSettings(data.Struct):
     cap_phase: 9
     sleep: 2
@@ -175,10 +174,10 @@ class TopSettings(data.Struct):
 # 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
 # cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
 # 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0x60, cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
+# shot_strobe 0x60, cmd_gen_restart 0x8D (point 0 of the table next), cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
 # (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
 # the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
-# regrecords.check_records compares the fields with the register table
+# The register table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
 class Commands(data.Struct):
     cmd_arm: 1
     cmd_run_hold: 1
@@ -187,6 +186,7 @@ class Commands(data.Struct):
     cmd_release: 1
     cmd_rewindow: 1
     cmd_span_swap: 1
+    cmd_gen_restart: 1
     cmd_gen_apply: 1
     cmd_gen_burst: 1
     shot_strobe: 1
@@ -217,8 +217,8 @@ def struct_cat(layout, **fields):
 
 
 # packed W rows two blocks read (the other packed rows are in their block's module): the row is a settings field of the
-# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up, tiling the stored width;
-# regrecords.check_records compares them with the register table
+# record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up; the register table takes their
+# names and places from these structs (Row.packed)
 # peak row 0x23: the recorder reads the peak flag, the frontend all three
 class PeakRow(data.Struct):
     peak: 1

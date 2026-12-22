@@ -15,7 +15,7 @@ information, linear interpolation. The outer contract (registers, apply command,
 | Input | Meaning |
 |---|---|
 | `phase_inc` (40 bit) | phase step per DAC clock; the MCU writes f x 2^40 / 125 MHz (step 114 uHz); table index = top 13 bits of the phase (`PHASE_BITS`, `ADDR_BITS`) |
-| points | 1024 points of 14 bit at the point address (`gen_ptr`, 0..1023), each written with its 4-bit jump info (`gen_jump`: [3] clean jump, [2:0] step position 0..7 in the segment) - docs/46 §4 rows 0x89, 0x8D, 0x8E |
+| points | 1024 points of 14 bit at the point address (0..1023, `cmd_gen_restart` sets it to 0), each written with its 4-bit jump info (`gen_jump`: [3] clean jump, [2:0] step position 0..7 in the segment) - docs/46 §4 rows 0x89, 0x8D, 0x8E |
 | `clear` (`phase_clear`) | phase to 0 at an apply command whose word has bit 0 set (docs/42 §2) |
 | `stop`, `trigger`, `burst`, `manual`, `count` (16 bit), `period` (32 bit) | the burst gate (§3, docs/42 §3): stop = an apply command (returns to idle), trigger = a burst command |
 | outputs | the interpolated sample to the output stage of docs/42 |

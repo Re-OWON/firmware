@@ -1,6 +1,6 @@
 # Generator core (dac domain; design docs/29-generator-design, block spec docs/42), used by gen.py (the bus side):
 #
-#   gen_ptr / gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
+#   cmd_gen_restart, gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
 #   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
 #   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), interpolation by shift and add
 # The MCU uploads 1024 points + clean-jump info (the jump rule is the MCU's: mcu/fpgamap gen::point). The generator
@@ -14,14 +14,14 @@ from .eg4 import block_ram, read_port, write_port
 from .cdc import delayed
 
 ADDR_BITS = 13                           # table address = phase index: 1024 points x 8 interpolation steps
-POINT_BITS = ADDR_BITS - 3               # point address 0..1023 (gen_ptr restarts it at 0)
+POINT_BITS = ADDR_BITS - 3               # point address 0..1023 (cmd_gen_restart sets it to 0)
 PHASE_BITS = 40                          # phase accumulator: f x 2^40 / 125 MHz, step 114 uHz (docs/46, registers 0x84-0x86)
 MID_SCALE = 0x2000                       # 14-bit DAC mid code
 
 
 class Points(wiring.Component):
     """The table upload (docs/46): the MCU writes 1024 points + their clean-jump info (mcu/fpgamap gen::point).
-    restart (any gen_ptr 0x8D write; the value is not used, docs/46) sets the point address to 0;
+    restart (cmd_gen_restart) sets the point address to 0;
     each written point (gen_data) is stored with its jump word at the address, then address + 1 (wraps).
     No busy state: a point written after the table is complete overwrites at the address.
     complete = point 1023 written since power-up (the output gate: until then the mid code, gen.py)."""

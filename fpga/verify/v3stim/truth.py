@@ -781,7 +781,7 @@ def tq_rows(name, d):
 
 # the NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
 # function the fw uses; R reads in list order). Bits: docs/46 §3 (status 0x0E, events 0x0F).
-ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x0C
+ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x04
 EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
 STATS_WINDOW = 1 << 23        # docs/37 counter: window = 2 ticks = 2^23 core clocks
 MEAN_RAMP = -1                # trig_mean integer part (8.8 high byte) of whole sawtooth periods (none_rows TRIGMEAN)
@@ -928,9 +928,9 @@ def none_rows(name, d):
                 (list gains 0x3C3 / 0x3BB: S = -119 / -118 = 0xFF89 / 0xFF8A). Integer part (high byte) = -1 each.
       TRIGWAIT  STATUS [3:2] != 0 (Acquire::read_trig_state = true).
     row_cmd_force (Normal tb 3, '# ramp on 0' = flat input; the take is written before the force, 'P' pops it):
-      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [3:2] = 3 (trigger.py trig_wait: the
+      CMDFORCE  STATUS before acquire::force_trigger: done_any 0 and trig_wait [2] = 1 (trigger.py trig_wait: the
                 source CH1's enable on both bits while `waiting`, i.e. inside the 2^26-clock power-up timeout = 537 ms;
-                the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 3 (a forced event is no
+                the read is ~2 ms after power-up); after it: done_any 1 and trig_wait still 1 (a forced event is no
                 `edge`: since_edge keeps counting, docs/46 0x3F 'the qualified event restarts the auto timeout'); the
                 one pending take completes with samples (no BAD take; judge()).
     row_ref_ptr (refwave::upload slot 3: span_ptr lane 7 + 300 words, the port wraps to lane 4):
@@ -1028,7 +1028,7 @@ def none_rows(name, d):
 
 
 # gen_rows (RTL interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit
-# k), regmap_v3.py gen_data (point address wraps at 1024) / gen_ptr (address 0), gen_core.py PHASE_BITS 40, DAC clock
+# k), regmap_v3.py gen_data (point address wraps at 1024) / cmd_gen_restart (address 0), gen_core.py PHASE_BITS 40, DAC clock
 # 125 MHz (docs/42 §1 DAC row)
 GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
 GEN_POINTS, GEN_PHASE_BITS, DAC_NS = 1024, 40, 8
@@ -1358,7 +1358,7 @@ REG_ROWS = {
     0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
     0x5A: "take_len", 0x5C: "take_short", 0x5E: "fifo_a", 0x5F: "fifo_b", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
-    0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8D: "gen_ptr", 0x8E: "gen_data", 0x8F: "gen_offset",
+    0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8E: "gen_data", 0x8F: "gen_offset",
     0xA1: "fe_ch1", 0xA2: "fe_ch2",
 }
 

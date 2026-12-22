@@ -17,9 +17,8 @@ TONE_PERIOD, TONE_HIGH = 5208, 2604 # ticks: 2000.1 Hz square while buzzer bit 0
 AUX_GATE_PERIOD, AUX_GATE_HIGH = 2315, 1204   # core clocks: out18 = dmm_aux.power only while counter < 1204 (54 kHz, stock RTL interface, docs/09 out18)
 
 
-# settings record of the fectl block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the fectl block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class FectlSettings(data.Struct):
     ch_enable: 2
     fe_ch1: 7
@@ -31,7 +30,7 @@ class FectlSettings(data.Struct):
     backlight: 16
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(DmmAuxRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(DmmAuxRow, value) at the use
 class DmmAuxRow(data.Struct):
     power: 1
     pattern: 1
@@ -49,7 +48,7 @@ class FeCtl(wiring.Component):
         st = self.settings
 
         # ---- static pins: register bits, registered once in core (docs/40 §1 'relays')
-        # native fe_chN (docs/46 §4, regmap_v3.FE_FIELDS): coupling (pin = its bit 0), atten relay, bw_limit, gain
+        # native fe_chN (docs/46 §4, iface.FeRow): coupling (pin = its bit 0), atten relay, bw_limit, gain
         fe1, fe2, aux = data.View(FeRow, st.fe_ch1), data.View(FeRow, st.fe_ch2), data.View(DmmAuxRow, st.dmm_aux)
         m.d.sync += [self.board.coupling.eq(Cat(fe1.coupling[0], fe2.coupling[0])),
                      self.board.atten.eq(Cat(fe1.atten, fe2.atten)),

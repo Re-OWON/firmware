@@ -19,7 +19,7 @@ REG = {                             # per group, native fields: offset, clamp th
     "a": ("adc_ofs_a", "over_thr_a", "under_thr_a", "clamp_vals_a", "gain_a", "gnd_pos_a", "fe_ch1"),
     "b": ("adc_ofs_b", "over_thr_b", "under_thr_b", "clamp_vals_b", "gain_b", "gnd_pos_b", "fe_ch2"),
 }
-COUPLING_GND = 2                    # fe_chN coupling code (regmap_v3.FE_FIELDS): GND
+COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
 REC_D = 1                           # rec.valid comes this many clocks after the clock behind the element's last raw beat
 # Settings write -> every element that leaves after this has no old setting in it: the low-pass is settled (settings
@@ -35,9 +35,8 @@ SUM_BITS = MEAN_LSB + 8
 HALF_CODE = 1 << 14
 
 
-# settings record of the frontend block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the frontend block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class FrontendSettings(data.Struct):
     sample_div: 32
     interleave: 1
@@ -66,7 +65,7 @@ class FrontEnd(wiring.Component):
             "raw": Out(RawStream),
             "settings": In(FrontendSettings),
             # no status port: the register table has no frontend read row nor event (regmap_v3 STATUS_FIELDS,
-            # EVENT_SOURCES)
+            # EVENT_BLOCKS)
         })
 
     def sample_path(self, m, g):

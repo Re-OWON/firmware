@@ -1,9 +1,9 @@
 // gen (signal generator) block tb (docs/42 §3): emitted `gen` = the outer contract (gen.py: settings loaded into the
 // DAC domain by the apply command, table upload, gain, band PWMs) around the gen_core waveform core (gen_core.py; it has no tb of its own, the
 // pattern / ramp / jump rows below exercise it). Rows: power-up mid code (table only, no test sawtooth), a 1024-point
-// upload through gen_ptr (restart) + gen_data words (constant table -> constant code), gen_jump words (the jump
+// upload through cmd_gen_restart + gen_data words (constant table -> constant code), gen_jump words (the jump
 // rule of mcu/fpgamap/src/gen.rs point() on the held table), gain / gen_on through the apply command, band PWM duty,
-// gen_off pin, the output gate (mid code after 1023 points, the table after point 1023, still the table after a gen_ptr
+// gen_off pin, the output gate (mid code after 1023 points, the table after point 1023, still the table after a cmd_gen_restart
 // restart; the gate was also status [5] gen_complete until map_rev 7, now observed on the DAC code only). The tb drives the block's settings record and write stream (fields.vh from fpga/verify/native/mk_fields_vh.py
 // gen: settings fields, WS_* stream addresses).
 // Burst rows (gen_mode) on a ramp table pat[k] = 16 k + 8 (clean jump into point 0, so the last segment plays flat):
@@ -65,10 +65,10 @@ module tb_gen;
   task send(input [7:0] a, input [15:0] d);
     begin @(posedge clk); wv <= 1; wa <= a; wd <= d; @(posedge clk); wv <= 0; repeat (14) @(posedge clk); end
   endtask
-  task restart; begin @(posedge clk); wv <= 1; wa <= `WS_GEN_PTR; wd <= 0; @(posedge clk); wv <= 0; repeat (16) @(posedge clk); end endtask
+  task restart; begin @(posedge clk) cmd[`C_CMD_GEN_RESTART] <= 1; @(posedge clk) cmd[`C_CMD_GEN_RESTART] <= 0; repeat (16) @(posedge clk); end endtask
   task fill(input [13:0] v); for (u = 0; u < 1024; u = u + 1) pat[u] = v; endtask
   // gen_jump before a point whose held step from the previous point is >= 64 codes (a fall one less) = clean jump at
-  // position 7 (gen.rs point() on the held table); smooth = no jumps; restart = a gen_ptr stream word
+  // position 7 (gen.rs point() on the held table); smooth = no jumps; restart = the command
   task upload_nat(input smooth, input with_restart);
     begin if (with_restart) restart;
       for (u = 0; u < 1024; u = u + 1) begin
@@ -93,10 +93,10 @@ module tb_gen;
   always @(fire_ev)  begin @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 1; @(posedge clk) cmd[`C_CMD_GEN_BURST] <= 0; end
   task settle; begin -> apply_ev; repeat (120) @(posedge dac_clk); end endtask   // apply the settings, let the pipeline follow
 
-  // ---- noise (gen_mode [5:3] noise_lvl): capture stats of `nclk` DAC codes at level `lvl`
+  // ---- noise (gen_mode [4:2] noise_lvl): capture stats of `nclk` DAC codes at level `lvl`
   integer nz_c, nz_sum, nz_min, nz_max, nz_chg, nz_top, nz_bot, nz_prev, nz_i, nz_lim;
   task noise_cap(input integer lvl, input integer nclk);
-    begin `F_GEN_MODE = lvl << 3; settle; settle;
+    begin `F_GEN_MODE = lvl << 2; settle; settle;
       nz_sum = 0; nz_min = 1 << 20; nz_max = -(1 << 20); nz_chg = 0; nz_top = 0; nz_bot = 0; nz_prev = code;
       for (nz_i = 0; nz_i < nclk; nz_i = nz_i + 1) begin
         @(posedge dac_clk); nz_c = code;      // integer: signed compares against the start values
@@ -234,21 +234,21 @@ module tb_gen;
     `F_GEN_PHASE = 40'h00_0040_0000; settle; settle;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h1234); end
     check("table const 0x1234 x 0xFFFF (centred gain; stock gives 0x1233)", n, 0);
-    // a restart (gen_ptr) + 0x2468 replaces the table; the output gate stays open over the restart (sticky)
+    // a restart (cmd_gen_restart) + 0x2468 replaces the table; the output gate stays open over the restart (sticky)
     restart; settle; repeat (8) @(posedge clk);
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h1234); end
-    check("output gate still open (table) after a gen_ptr restart", n, 0);
+    check("output gate still open (table) after a cmd_gen_restart", n, 0);
     fill(14'h2468); upload; settle; settle;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != 14'h2467); end
-    check("gen_ptr restarts the upload: table 0x2468", n, 0);
-    // no busy state: gen_data words without gen_ptr after a complete table write go to the wrapped point address 0
+    check("cmd_gen_restart restarts the upload: table 0x2468", n, 0);
+    // no busy state: gen_data words without cmd_gen_restart after a complete table write go to the wrapped point address 0
     fill(14'h1111); upload_nat(1, 0); settle; settle;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge dac_clk); n = n + (code != n13(14'h1111)); end
     check("gen_data after a complete table writes from point 0 (wrap)", n, 0);
     // last segment: point 1023 interpolates to point 0. Ramp pat[k] = 16 k, smooth (no jumps), phase_inc 2^27 (40-bit
     // phase; 8 interpolation addresses per point) = one table address per dac clock: after point 1023 the codes
     // are 16368 - 2046 f (f = 0..7), then point 0
-    // (gen_ptr restart mid-table: point 0 first uploaded as 5000, three points rewritten without restart, then a
+    // (cmd_gen_restart mid-table: point 0 first uploaded as 5000, three points rewritten without restart, then a
     // restart + point 0 = 0; a dead restart puts the 0 at point 3 and point 0 stays 5000)
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16;
     pat[0] = 14'd5000; upload_nat(1, 1);

@@ -220,8 +220,7 @@ pub struct ModStep {
 pub struct BurstRegs {
     pub mode: u16,
     pub count: u16,
-    pub period_lo: u16,
-    pub period_hi: u16,
+    pub period: u32,
 }
 
 /// Position in a repeating period (ms): (now - t0) mod period; the wrapping difference survives a wrap of now_ms.
@@ -347,7 +346,7 @@ pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
         ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, n),
         ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), n),
     };
-    BurstRegs { mode, count, period_lo: period as u16, period_hi: (period >> 16) as u16 }
+    BurstRegs { mode, count, period }
 }
 
 #[cfg(test)]
@@ -374,7 +373,7 @@ mod tests {
         let g = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ampl_mv: 1000, offset_mv: 0, load: Load::HighZ };
         for mode in ModMode::ALL {
             m.mode = mode;
-            assert_eq!(burst_regs(&g, &m).mode >> 3 & 7, 6, "{mode:?}");
+            assert_eq!(burst_regs(&g, &m).mode >> 2 & 7, 6, "{mode:?}");
         }
         assert_eq!(burst_regs(&g, &GenMod::new()).mode, 0);
     }
@@ -692,7 +691,7 @@ mod tests {
             m.count = n;
             m.burst_us = 0;
             let b = burst_regs(&g, &m);
-            let p = u32::from(b.period_hi) << 16 | u32::from(b.period_lo);
+            let p = b.period;
             let min = u64::from(n) * 12_500 + 1;
             assert_eq!(b.count, n);
             // the phase step is rounded: up to 1e-8 of the clocks above the nominal count
@@ -703,11 +702,11 @@ mod tests {
         m.count = 3;
         m.burst_us = 1_000_000;
         let b = burst_regs(&g, &m);
-        assert_eq!((u32::from(b.period_hi) << 16) | u32::from(b.period_lo), 125_000_000);
+        assert_eq!(b.period, 125_000_000);
         // 10 kHz 3-cycle burst, 1 ms period
         m.burst_us = 1000;
         let b = burst_regs(&g, &m);
-        assert_eq!((u32::from(b.period_hi) << 16) | u32::from(b.period_lo), 125_000);
+        assert_eq!(b.period, 125_000);
         // count 0 -> 1; manual flag
         m.count = 0;
         m.set_manual(true);
@@ -718,7 +717,7 @@ mod tests {
         m.count = 65535;
         m.burst_us = u32::MAX;
         let b = burst_regs(&slow, &m);
-        assert_eq!((b.period_lo, b.period_hi), (0xFFFF, 0xFFFF));
+        assert_eq!(b.period, u32::MAX);
         // other modes: 0
         m.mode = ModMode::Sweep;
         assert_eq!(burst_regs(&g, &m).mode, 0);

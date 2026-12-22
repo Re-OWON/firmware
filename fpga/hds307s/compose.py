@@ -56,7 +56,7 @@ KEY = 0
 PALETTE = 3
 CH1, CH2, LANE2 = PALETTE + 2, PALETTE + 3, PALETTE + 10     # trace colours: palette_2, palette_3, palette_10
 GRID_DOT = PALETTE + 13                                      # palette_13
-XY_DOT, REF, FRAME, GRID_LINE, BAR_FILL, BAR_AREA, BAR_EDGE = range(17, 24)
+XY_DOT, REF, FRAME, BAR_FILL, BAR_AREA, BAR_EDGE = range(17, 23)
 # initial RGB565 of the colour table; the palette rows are 0 until the MCU writes them
 COLOURS = {
     KEY: 0x0000,
@@ -65,7 +65,6 @@ COLOURS = {
     XY_DOT: 0xA3DF,                              # as stock (disp_pix_comp)
     REF: 0xB9F7,                                 # stock simulation (hardwired)
     FRAME: 0x4A69,                               # stock simulation (not a palette value)
-    GRID_LINE: 0x2124,                           # stock simulation (not a palette value)
     BAR_FILL: 0x42F0,
     BAR_AREA: 0x0001,
     BAR_EDGE: 0x1904,
@@ -74,7 +73,7 @@ PALETTE_ROW = regmap_v3.ADDR["palette_0"]
 assert PALETTE_ROW % 16 == 0 and regmap_v3.ADDR["palette_13"] == PALETTE_ROW + 13
 
 # settings sent to the lcd clock, one word each
-LCD_SETTINGS = ["grid_solid", "ref_show", "progress"]
+LCD_SETTINGS = ["ref_show", "progress"]
 PROGRESS_FIELDS = data.StructLayout({"show": 1, "percent": 7})      # progress row: bar on, fill percent (0..100)
 
 
@@ -82,19 +81,17 @@ def within(x, bounds):
     return (x >= bounds[0]) & (x <= bounds[1])
 
 
-# settings record of the compose block (what the facade hands it; table rows docs/46): one field per quantity,
-# its width = the sum of the rows that carry it (low word first), signed where its row is. regrecords.check_records fails
-# the emit when a name, width, sign or the order differs from the register table
+# settings of the compose block, handed over by the facade. Each setting is declared here and nowhere else: the register
+# table (rows_*.py) names the field and takes its width, sign and place from this struct
 class ComposeSettings(data.Struct):
     ref_show: 4
-    grid_solid: 1
     progress: 8
     shot_start: 32
     shot_enable: 16
 
 
-# status record of the compose block (what it reports to the facade): the read fields in read order, then its
-# one-clock event pulses. regrecords.check_records compares it with the register table
+# status of the compose block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
+# table (rows_*.py) names the fields and takes width and sign from this struct
 class ComposeStatus(data.Struct):
     span_pending: 1
     shot_ready: 1
@@ -290,7 +287,7 @@ class Compose(wiring.Component):
         with m.If(frame_start_d):
             m.d.lcd += frame_toggle.eq(~frame_toggle)
 
-    def _graticule(self, m, grid_solid):
+    def _graticule(self, m):
         """colour index of the graticule at the present position (KEY = nothing here)"""
         col, row = self.col, self.row
         # phase counters of the 25-pixel grid and the 5-pixel ticks (0 = on a line / tick)
@@ -321,10 +318,8 @@ class Compose(wiring.Component):
         index = Signal(5, name="graticule_index")
         with m.If(frame | frame_tick):
             m.d.comb += index.eq(FRAME)
-        with m.Elif(axis_dot | ~grid_solid & grid_dot):
+        with m.Elif(axis_dot | grid_dot):
             m.d.comb += index.eq(GRID_DOT)
-        with m.Elif(grid_solid & (v_line | h_line)):
-            m.d.comb += index.eq(GRID_LINE)
         return index
 
     def _progress_bar(self, m, progress):
@@ -397,7 +392,7 @@ class Compose(wiring.Component):
         xy_hit = xy_on & in_box & xy_r.data
 
         # the first layer that shows here gives the colour
-        graticule = self._graticule(m, settings["grid_solid"])
+        graticule = self._graticule(m)
         bar = self._progress_bar(m, PROGRESS_FIELDS(settings["progress"]))
         picture = Signal(5)                                      # everything but the progress bar
         with m.If(overlay_r.data != KEY):

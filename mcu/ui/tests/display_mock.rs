@@ -208,8 +208,8 @@ fn composed_picture_with_ref() {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
         r1[c] = refwave::word(Span { top: (c % 120) as i8 - 40, bottom: (c % 120) as i8 - 60 });
     }
-    let with = Layers { spans: &spans, refs: [Some(&r1), None, None, None], grid_solid: false, lane2: None };
-    let without = Layers { spans: &spans, refs: NO_REFS, grid_solid: false, lane2: None };
+    let with = Layers { spans: &spans, refs: [Some(&r1), None, None, None], lane2: None };
+    let without = Layers { spans: &spans, refs: NO_REFS, lane2: None };
     let image = main_frame();
     let mut ref_pixels = 0;
     for y in 0..HEIGHT {

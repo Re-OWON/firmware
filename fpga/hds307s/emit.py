@@ -15,7 +15,8 @@ from amaranth.hdl import Cat, Module
 from amaranth.lib import wiring
 from amaranth.lib.wiring import Out
 
-from .regrecords import pack_words, event_fields, check_records
+from . import regmap_v3
+from .regrecords import pack_words, event_fields
 
 
 class Packed(wiring.Component):
@@ -98,7 +99,7 @@ if __name__ == "__main__":
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)
         params["spec"] = image_spec(os.environ)
-    check_records()                      # every block record struct = the register table (a row edit without its struct edit cannot emit)
+    regmap_v3.check()                    # the register table and the record structs of the blocks agree
     cls = classes()[blk](**params)
     if blk not in ("top", "chip") and "status" in cls.signature.members:
         cls = Packed(blk, cls)   # register owner name = block name

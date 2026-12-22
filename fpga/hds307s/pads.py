@@ -54,7 +54,7 @@ PAD_OF_BIT = list(range(16))
 PAD_OF_BIT[13], PAD_OF_BIT[14] = 14, 13  # MCU data bit 13 is on pad exmc_d14 and bit 14 on exmc_d13 (docs/09)
 
 
-# packed W row (see regrecords.ROW_STRUCTS): sub-fields from bit 0 up, tiling the stored width; viewed with data.View(SleepRow, value) at the use
+# packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(SleepRow, value) at the use
 class SleepRow(data.Struct):
     sleep_adc: 1
     sleep_dac: 1

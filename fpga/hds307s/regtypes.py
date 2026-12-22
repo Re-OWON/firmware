@@ -2,39 +2,43 @@
 # assembled by regmap_v3.py from one row file per owner window (rows_<owner>.py); this leaf module imports nothing, so the
 # row files and regmap_v3.py can both import it. Standard library only: the MCU build reads the table.
 #
-# Row(addr, name, kind, width, ...): the first four values are positional, every other column is a keyword.
+# Row(addr, name, kind, width, ...): the first three values are positional, every other column is a keyword.
 #   kind "W" settings word, "S" strobe, "R" read (no side effect), "T" write stream data (at its pointer, then +1),
 #        "Q" read stream (FIFO pop), "P" stream pointer, "E" events (read; writing 1 clears the bit)
-#   width = the bits the FPGA stores (W) or uses (T, P); the MCU writes 16-bit words, the bits above are dropped
-#   signed = two's complement (a native / status field is signed when its row is)
+#   width = the bits the FPGA uses, 16 when not stated; the MCU writes 16-bit words, the bits above are dropped. A settings
+#           row must not state it: its width comes from the block's settings struct
 #   images = the image kinds that have the row (names of IMAGE_KINDS in regmap_v3.py); () = every image. Unit test rows
 #            only: every image has every row of the facade
-#   group = COMMIT group name: a low word waits in the facade, the write of the highest word changes the whole group in one
-#           clock (a group of APPLY rows waits for the record start instead)
-#   apply = "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
+#   apply = when a written settings value reaches the block; not stated = with its own write
+#           "high": the rows of a value wider than one word that its block uses all the time: the low words wait in the
+#           facade, the write of the highest word changes the whole value in one clock
+#           "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
 #           cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise" / "fall": the write (any / its rising
 #           / falling edge) is a record-start event
-#   sinks = where the row goes, one constructor per role:
-#           setting(block, field, pos=, word=)     W row: a word of a block settings field (`word` = which row of a
-#                                                  multi-row field, low word first; `pos` = place of the field in the
-#                                                  block's settings record)
+#   sinks = where the row goes, one constructor per role. `field` is a field of the block's struct (<Block>Settings,
+#           <Block>Status in the block's module), which is the one place that states its width, sign and position. A field
+#           wider than 16 bit has one row per word, at adjacent addresses, low word first
+#           setting(block, field)                  W row: a block settings field
+#           status(block, field, lsb=)             R row: a block status field; lsb = its place in a row of several fields
+#           event(block, field, lsb=)              E row: a one-clock pulse of the block's status struct sets this event
+#                                                  bit; block "facade" = a pulse made there
 #           stream(block)                          T / P row, or a W row without a register (gen_jump, the palette): the
 #                                                  block takes the write stream
 #           command(block)                         S row: the block takes the strobe as the command of the row's name on
 #                                                  its `cmd` port (block "top" = clocks.py, through Top.cmd)
-#           status(block, field, pos=, word=, lsb=, width=)  R row: a block status field read through the row (`pos` =
-#                                                  place in the block's status record, `word` as for setting)
 #           own_read(block)                        R row the block answers itself
 #   doc = docs/46 table text: a note (a table row), Follows(addr) (a table row of the head row at addr) or See(where)
-#   fields = sub-fields of a packed W row: ((name, lsb, width), ...), tiling the stored width from bit 0
+#   packed = the struct (<Name>Row) that names the sub-fields of a packed W row, from bit 0 up
 #   base = answered by every image, never moved (docs/46 §1)
-#   owner = the window owner (WINDOWS in regmap_v3.py), set from the row file when the table is assembled
 #   strobe = (read value, write key or None): the row is answered by the pad layer pads.py on the strobe path (no
 #            core clock, no facade term); its sink is own_read("pads")
+# Set by regmap_v3.py when the table is assembled, never in a row file:
+#   owner = the window owner (WINDOWS in regmap_v3.py)
+#   width, signed (two's complement), fields ((name, lsb, width), ...) = of a settings row, from the structs
 from typing import NamedTuple
 
 IMAGE_ID_V3 = 0x53C4            # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
-MAP_REV = 2 << 8 | 0            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+MAP_REV = 3 << 8 | 0            # current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
                                 # (rows added); the history of all revisions is in docs/46
 RELOAD_KEY = 0xD007             # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
                                 # bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
@@ -43,21 +47,22 @@ RELOAD_KEY_B = 0xD00B           # 0xBE key, written twice, that reboots the FPGA
 
 
 class Sink(NamedTuple):
-    """one place a row goes to / comes from; built by setting / stream / command / status / own_read below"""
+    """one place a row goes to / comes from; built by setting / status / event / stream / command / own_read below"""
     block: str
     field: str
-    pos: int = 0
-    word: int = 0
     lsb: int = 0
-    width: int = 0
 
 
-def setting(block, field, *, pos, word=0):
-    return Sink(block, field, pos=pos, word=word)
+def setting(block, field):
+    return Sink(block, field)
 
 
-def status(block, field, *, pos, word=0, lsb=0, width=0):
-    return Sink(block, field, pos=pos, word=word, lsb=lsb, width=width)
+def status(block, field, *, lsb=0):
+    return Sink(block, field, lsb)
+
+
+def event(block, field, *, lsb):
+    return Sink(block, field, lsb)
 
 
 def stream(block):
@@ -84,14 +89,14 @@ class Row(NamedTuple):
     addr: int
     name: str
     kind: str
-    width: int
-    signed: bool = False
+    width: int | None = None
     images: tuple = ()
-    group: str = ""
     apply: str = ""
     sinks: tuple = ()
     doc: object = None
-    fields: tuple = ()
+    packed: str = ""
     base: bool = False
     strobe: tuple = ()
     owner: str = ""
+    signed: bool = False
+    fields: tuple = ()

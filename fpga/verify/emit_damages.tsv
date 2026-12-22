@@ -3,8 +3,8 @@
 # trigger.timebase left unwired
 top.py	m.d.comb += b.trigger.timebase.eq(self.timebase[:len(b.trigger.timebase)])	pass	top	undriven inputs
 
-# zip setting sent to the recorder, which does not read it
-rows_readout.py	sinks=(setting("readout", "zip", pos=1),),	sinks=(setting("recorder", "zip", pos=10), setting("readout", "zip", pos=1)),	regmap	settings field no block source reads: recorder.zip
+# setting gen_output not read by its block
+gen.py	self.pins.gen_off.eq(~st.gen_output[0])	self.pins.gen_off.eq(~st.gen_on[0])	regmap	settings field no block source reads: gen.gen_output
 
 # register rec_deep without a name
 recorder.py	rec_deep = Signal(name="rec_deep") if S > 1	rec_deep = Signal() if S > 1	recorder	emit recorder FAILED: 1 unnamed signals ($signal)
