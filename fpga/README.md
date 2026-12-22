@@ -108,6 +108,8 @@ are **not published yet**.
 
 - the yosys fork (synthesis for the EG4) and the nextpnr fork (place and route),
 - `prjeagle`, the bitstream writer and reader, and the chip database that it and nextpnr need,
+- the co-simulation harness (`toolchain/cosim`: a Verilator model of the core top with its C++ driver) that `fpga/verify/cosim/`
+  builds and `fpga/verify/v3stim/` replays,
 - the scripts that connect them (the job script and the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
   `toolchain/`), including the program that packs a bitstream into an update file.
 

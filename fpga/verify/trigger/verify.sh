@@ -16,7 +16,9 @@ B=trigger; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/ref
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
 python3 -I $V/ref_model.py $O/ref $O/trig_s4_4_vectors.txt
 R=PASS; TXT=mcu/testdata/trig_s4_4_vectors.txt
-cmp $TXT $O/trig_s4_4_vectors.txt || { echo "BAD $TXT differs from the output of ref_model.py"; R=FAIL; }
+# the stored copy (12 MB) is not in the published tree: there the output of ref_model.py is only made, not compared
+if [ -f $TXT ]; then cmp $TXT $O/trig_s4_4_vectors.txt || { echo "BAD $TXT differs from the output of ref_model.py"; R=FAIL; }
+else echo "no stored $TXT in this tree: not compared"; fi
 dut() { (cd "$2" && $PY "$ABS/$V/emit_tb.py" "$ABS/$3"); }
 sim() {
   case $1 in
