@@ -402,7 +402,7 @@ mod tests {
         PRE_LEN.write(&mut b, 0x1234_5678);
         b.commit(GEN_PHASE, [1, 2, 3]);
         b.strobe(CMD_ARM);
-        assert_eq!(b.read32(EVENTS_CH1), 0x3FF_FFFF);
+        assert_eq!(b.read32(EVENTS_CH1), EVENTS_CH1.mask());
         assert_eq!(b.pop(FIFO_A), 0xFFFF);
         let want = [
             ('w', addr::PRE_LEN_LO, 0x5678),

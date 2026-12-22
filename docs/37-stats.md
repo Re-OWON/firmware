@@ -46,6 +46,9 @@ derived, no bench row):
   (30 Hz or more): no wrong reading later than 20 ticks (671 ms) after the change. For a longer period the limit
   is 20 ticks + 3 P (derived; 20 Hz 0.82 s, 5 Hz 1.27 s, 2 Hz 2.17 s), because the read-back holds the wrong pair until
   the next one is complete. Bench rows (h): 100 Hz and 5 Hz.
+- The firmware covers this after its own changes (V/div, offset, coupling, invert, on / off, probe): the channel has no counter
+  value for 700 ms, plus 3 periods when the last reading had a period above one tick (`CounterHold`). A change of the
+  signal itself is not known to the firmware and can show a wrong value for the times above.
 
 The `load` input is driven only by the measurement engine (facade STOCK-COMPAT, docs/31 §12), which no interface-v3
 image contains: in a v3 image the read-back pair changes only through the scan-mode tick copy. Every row the MCU reads

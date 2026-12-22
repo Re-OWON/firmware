@@ -205,19 +205,58 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     let f1 = measure::counter_milli_hz(&ml[1].unwrap().stats);
     assert!(f1.is_some());
     let mut shown = (0, 0, None);
-    counter(&mut shown, &on, &s, &ml, 499);
+    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 499);
     assert_eq!(shown, (0, 0, None), "not yet");
-    counter(&mut shown, &on, &s, &ml, 500);
+    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 500);
     assert_eq!(shown, (500, 1, f1));
-    counter(&mut shown, &UserSettings::new(), &s, &[None, None], 5000);
+    counter(&mut shown, &CounterHold::NEW, &UserSettings::new(), &s, &[None, None], 5000);
     assert_eq!(shown, (500, 1, f1), "Counter off");
     s.ch[1].on = false;
-    counter(&mut shown, &on, &s, &ml, 1000);
+    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1000);
     assert_eq!(shown, (1000, 1, None), "trigger source channel off");
     s.trig_source = 0;
     s.ch[0].on = true;
-    counter(&mut shown, &on, &s, &ml, 1500);
+    counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1500);
     assert_eq!(shown, (1500, 0, measure::counter_milli_hz(&ml[0].unwrap().stats)));
-    counter(&mut shown, &on, &s, &[None, None], 2000);
+    counter(&mut shown, &CounterHold::NEW, &on, &s, &[None, None], 2000);
     assert_eq!(shown, (2000, 0, None), "no measurement yet");
+}
+
+/// After a V/div, offset, coupling or probe change the source channel has no counter value for 700 ms (longer for a slow
+/// signal), on the screen and in the update the USB replies read; the other channel keeps its value.
+#[test]
+fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
+    let raw = measure::StatsRaw { events: 67, ticks: 67 * 125_000 }; // 1 kHz
+    let slow = measure::StatsRaw { events: 1, ticks: 25_000_000 }; // 5 Hz
+    let (mut s, mut user) = (setup(true, true), UserSettings::new());
+    user.set(Setting::Counter, 1);
+    let (mut hold, mut shown, mut t) = (CounterHold::NEW, (0, 0, None), 10_000);
+    // one measure tick: the updates as the fw stores them, then the screen value
+    let mut tick = |s: &Setup, user: &UserSettings, raw: measure::StatsRaw, ms: u32| {
+        hold.track(s, user, ms);
+        let ml = [0, 1].map(|c| update(10, 3).map(|u| Update { stats: hold.filter(c, raw), ..u }));
+        counter(&mut shown, &hold, user, s, &ml, ms);
+        (shown.2, ml.map(|m| measure::counter_milli_hz(&m.unwrap().stats)))
+    };
+    for step in 0..5 {
+        match step {
+            0 => {} // the first look: levels not known yet
+            1 => s.ch[0].range += 1,
+            2 => s.ch[0].pos += 20,
+            3 => s.ch[0].coupling = if s.ch[0].coupling == fpgamap::fe::Coupling::Ac { fpgamap::fe::Coupling::Dc } else { fpgamap::fe::Coupling::Ac },
+            _ => user.set(Setting::Ch1Probe, 1 - user.get(Setting::Ch1Probe)),
+        }
+        let ch2 = (step > 0).then_some(1_000_000);
+        for dt in (0..700).step_by(100) {
+            assert_eq!(tick(&s, &user, raw, t + dt), (None, [None, ch2]), "step {step} +{dt} ms");
+        }
+        assert_eq!(tick(&s, &user, raw, t + 700), (Some(1_000_000), [Some(1_000_000); 2]), "step {step}: value back");
+        t += 10_000;
+    }
+    // 5 Hz: a wrong pair can stay up to 3 periods longer
+    assert_eq!(tick(&s, &user, slow, t).1, [Some(5000); 2]);
+    s.ch[0].range += 1;
+    assert_eq!(tick(&s, &user, slow, t + 100).0, None);
+    assert_eq!(tick(&s, &user, slow, t + 1399), (None, [None, Some(5000)]));
+    assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
 }

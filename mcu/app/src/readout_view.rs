@@ -1,13 +1,64 @@
 //! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
-use fpgamap::{hold::{trend_scaled, Hold}, measure::{self, Kind, Stats, Update, Value}, shadow::MeasShadow, start::Setup};
+use fpgamap::{hold::{trend_scaled, Hold}, fe::Channel, measure::{self, Kind, Stats, StatsRaw, Update, Value}, shadow::MeasShadow, start::Setup};
 use ui::menu::{Setting, UserSettings};
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 /// The readout's stored values: (Source, one value per kind; None = no value).
 pub type Values = (usize, [Option<Value>; Kind::COUNT]);
+
+/// No counter value for this long after a change of the channel's front end: the FPGA edge levels follow the new
+/// signal after at most 16 ticks and the last pair with a false event is replaced 4 ticks later (671 ms, docs/37).
+pub const COUNTER_HOLD_MS: u32 = 700;
+/// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong pair later, after up to 3 periods more.
+const COUNTER_TICK_MS: u32 = 33;
+
+/// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off or probe change. The
+/// readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.
+pub struct CounterHold {
+    /// Front end and probe factor of the last look; None = none yet (a hold starts with the first one).
+    seen: [Option<(Channel, u64)>; 2],
+    since: [u32; 2],
+    /// Length of the running hold; 0 = none.
+    hold_ms: [u32; 2],
+    /// Period of the last shown reading (0 = none): the signal at the input is the same after the change.
+    period_ms: [u32; 2],
+}
+
+impl CounterHold {
+    pub const NEW: CounterHold = CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
+
+    /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
+    #[inline(never)]
+    pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
+        for ch in 0..2 {
+            let now = Some((setup.ch[ch], u64::from(s.probe_factor(ch))));
+            if self.seen[ch] != now {
+                let period = self.period_ms[ch];
+                self.seen[ch] = now;
+                self.since[ch] = ms;
+                self.hold_ms[ch] = COUNTER_HOLD_MS + if period > COUNTER_TICK_MS { 3 * period } else { 0 };
+            } else if ms.wrapping_sub(self.since[ch]) >= self.hold_ms[ch] {
+                self.hold_ms[ch] = 0;
+            }
+        }
+    }
+
+    pub fn held(&self, ch: usize) -> bool {
+        self.hold_ms[ch & 1] != 0
+    }
+
+    /// The reading of channel `ch` as the firmware may use it: 0 / 0 (no value) during a hold.
+    pub fn filter(&mut self, ch: usize, raw: StatsRaw) -> StatsRaw {
+        if self.held(ch) {
+            return StatsRaw::default();
+        }
+        self.period_ms[ch & 1] = raw.ticks.checked_div(raw.events).unwrap_or(0) / (measure::COUNTER_CLOCK_HZ / 1000) as u32;
+        raw
+    }
+}
 
 /// What the screen last showed of the readout: the caches the redraw compare reads (held state .. statistics).
 pub struct ReadoutShown {
@@ -18,6 +69,7 @@ pub struct ReadoutShown {
     pub meas_shown_at: u32,
     /// The shown frequency counter reading (time of the last refresh ms, trigger source, mHz).
     pub counter_shown: (u32, usize, Option<u64>),
+    pub counter_hold: CounterHold,
     /// Hold = Mask: the counts (tested, failed) the readout shows; None = not in Mask.
     pub mask_shown: Option<(u32, u32)>,
     /// Last measurement values of the readout's source channel (channel, values; None = no value).
@@ -29,7 +81,7 @@ pub struct ReadoutShown {
 impl ReadoutShown {
     /// The empty readout as a constant: the boot installs it by a copy from flash into the owner slot (no stack temporary,
     /// the Stats and the value array are ~0.8 KB; the frame limit, stack_frames.sh).
-    pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new() };
+    pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), counter_hold: CounterHold::NEW, mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new() };
 
     pub fn new() -> ReadoutShown {
         ReadoutShown::NEW
@@ -94,11 +146,13 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
 }
 
 /// Frequency counter: every MEAS_SHOW_MS while Counter is on, `shown` = (time, trigger source, mHz of its stats events /
-/// ticks) is refreshed.
+/// ticks) is refreshed. `hold`: a held source channel shows no value at once, and its first value right after the hold.
 #[inline(never)]
-pub fn counter(shown: &mut (u32, usize, Option<u64>), s: &UserSettings, setup: &Setup, meas_last: &[Option<Update>; 2], ms: u32) {
-    if s.get(Setting::Counter) == 1 && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
-        let src = setup.trig_source as usize & 1;
+pub fn counter(shown: &mut (u32, usize, Option<u64>), hold: &CounterHold, s: &UserSettings, setup: &Setup, meas_last: &[Option<Update>; 2], ms: u32) {
+    let src = setup.trig_source as usize & 1;
+    if s.get(Setting::Counter) == 1 && hold.held(src) {
+        *shown = (ms.wrapping_sub(MEAS_SHOW_MS), src, None);
+    } else if s.get(Setting::Counter) == 1 && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
         *shown = (ms, src, meas_last[src].filter(|_| setup.ch[src].on).and_then(|u| measure::counter_milli_hz(&u.stats)));
     }
 }

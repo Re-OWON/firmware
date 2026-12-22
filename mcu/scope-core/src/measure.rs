@@ -14,7 +14,7 @@ const FS_PER_MILLI: u64 = 1_000_000_000_000_000; // 1e15: ps x mSa/s
 /// One channel's FPGA counter of the last snap_stats (docs/37 'counter').
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StatsRaw {
-    /// Rising events in the counter window after the first (26 bit) and clocks from the first to the last (27 bit).
+    /// Rising events in the counter window after the first and clocks from the first to the last (widths: the register table).
     pub events: u32,
     pub ticks: u32,
 }
@@ -29,7 +29,7 @@ pub fn counter_milli_hz(s: &StatsRaw) -> Option<u64> {
     if s.events == 0 || s.ticks == 0 {
         return None;
     }
-    // events < 2^26: events x 1.25e11 < 8.4e18 fits u64
+    // the product fits u64 for every value of the events rows (checked at compile time in stats_regs)
     Some(s.events as u64 * (COUNTER_CLOCK_HZ * 1000) / s.ticks as u64)
 }
 
