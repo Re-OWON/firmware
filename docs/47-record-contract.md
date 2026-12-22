@@ -559,7 +559,7 @@ The first element may only be earlier in the model.
   Neighbouring elements differ, so a value can be checked against an expected `idx`; the value alone does not give the
   `idx`.
 - Trigger: `tb_recorder.v` fires 0 to 39 clocks after the arm rise (`$random`), `tb_readout.v` after 20. `idx` is the
-  one of about 4 clocks earlier (`hist[3]`), so it can lie before the arm rise.
+  one of 6 clocks earlier (`hist[5]`, `Trigger.LATENCY`), so it can lie before the arm rise.
 - The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
 
 ### 10.4 The comparison (`verify/model/verify.sh`)
