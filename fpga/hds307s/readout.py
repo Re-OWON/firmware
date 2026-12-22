@@ -17,7 +17,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import block_ram, carry_split, keep_reg, read_port, write_port
-from .resample import Resampler, MODE_PASS, MODE_ZIP
+from .resample import Resampler
 from .reader import TakenRecord, WordFetch
 
 FIFO_DEPTH = 1024
@@ -84,7 +84,7 @@ class Readout(wiring.Component):
         # trigger sample stays at the MCU's Acq::trig_sample
         r_short = Signal(16, name="r_short")
         r_span = Signal(ELEM_BITS + 2, name="r_span")
-        mode = Signal(2)
+        zip_mode = Signal()                              # 1: the window resamples as max / min per group, 0: pass
         # the recorder holds this reader's claim on the taken record: set at the take's ack (not none), cleared where the recorder
         # drops it (release, the next take, arm / run_hold). Gates the re-window.
         claimed = Signal(name="claimed")
@@ -189,14 +189,14 @@ class Readout(wiring.Component):
                 # loads at info_due, so CALC waits one clock more than after a re-window); mode PEAK too
                 rec.take_cases(m, state, TAKE, WAITACK, none=[state.eq(RETRYW), retry.eq(RETRY - 1)],
                                taken=[claimed.eq(1), state.eq(CALC), calc_wait.eq(CALC_CLOCKS),
-                                      mode.eq(Mux(zip_r[1:16] != 0, MODE_ZIP, MODE_PASS))])
+                                      zip_mode.eq(zip_r[1:16] != 0)])
                 with m.Case(RETRYW):
                     m.d.sync += retry.eq(retry - 1)
                     with m.If(retry == 0):
                         m.d.sync += state.eq(TAKE)
                 with m.Case(CALC):
-                    # mode of the window: a take set it at the ack (same zip_r), a re-window loaded a new zip_r
-                    m.d.sync += [calc_wait.eq(calc_wait - 1), mode.eq(Mux(zip_r[1:16] != 0, MODE_ZIP, MODE_PASS))]
+                    # zip mode of the window: a take set it at the ack (same zip_r), a re-window loaded a new zip_r
+                    m.d.sync += [calc_wait.eq(calc_wait - 1), zip_mode.eq(zip_r[1:16] != 0)]
                     with m.If(calc_wait == 0):
                         m.d.sync += state.eq(PLACE)
                         m.d.comb += restart_set.eq(1)
@@ -233,7 +233,7 @@ class Readout(wiring.Component):
             m.submodules[f"resample{c}"] = rs
             ratio = Signal(16, name=f"ratio{c}")       # registered: zip_r set at the request, PLACE clocks later
             m.d.sync += ratio.eq(zip_r)
-            m.d.comb += [rs.mode.eq(mode), rs.ratio.eq(ratio), rs.restart.eq(keep_reg(m, f"restart_rs{c}", restart_set))]
+            m.d.comb += [rs.zip.eq(zip_mode), rs.ratio.eq(ratio), rs.restart.eq(keep_reg(m, f"restart_rs{c}", restart_set))]
             sb = [Signal(8, name=f"sb{c}_{k}", reset_less=True) for k in range(4)]     # read only while not drained
             sn, si = Signal(3, name=f"sn{c}"), Signal(3, name=f"si{c}")
             si_next = Signal(4, name=f"si_next{c}")         # one incrementer for the load and the drained compare
