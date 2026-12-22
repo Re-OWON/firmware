@@ -205,7 +205,7 @@ pub fn phase_err(not_clean: Option<(u16, u16)>) -> Action {
     }
 }
 
-/// One record of the phase log: phase, glitches, negative samples of lanes a / b (of 1024), ms.
+/// One record of the phase log: phase, glitches, negative samples of lanes a / b (of 512), ms.
 pub struct PlogEntry {
     pub phase: u8,
     pub glitch: bool,

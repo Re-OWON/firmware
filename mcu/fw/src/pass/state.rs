@@ -270,7 +270,7 @@ pub(crate) struct DiagState {
 // +4 B (GenMod 16 -> 20 B: the sweep time and the burst period are two fields): within the bound.
 // +16 B (shadow Results::meas_renewed, 8 B of K16 measure thinning renew times + alignment; AcqState
 // 4312 B): bound + 16.
-// +8 B (sub-sample trigger alignment: shadow Run::align_skip Option<u16>, take::Plan::display_first u8, padding):
+// +8 B (sub-sample trigger alignment: shadow Run::align_skip Option<u16>, a take::Plan byte, since replaced by Plan::first_take, padding):
 // bound + 8.
 // +128 B (frequency response / phase: the 12 B tone bin in LevelResult, 24 -> 40 B in each of its six copies
 // here (shadow meas_out, LatestMeas, App::meas_last); App::bode, the 24 B Sweep; Shadow::tone_uhz, 8 B;
@@ -279,8 +279,10 @@ pub(crate) struct DiagState {
 // steps, three 14 B ColumnPos + the LPF state + next index; take::Plan::display_paired fits Plan's padding; AcqState
 // 4448 -> 4504 B): bound + 56.
 // +16 B (ModRun 8 -> 24 B: the generator rows as of the last apply command, gen::Applied): bound + 16.
+// +8 B (FR2-D8S: AcqState measured by bisecting the constant = bound + 384, 4 B over the former 380; the change is the
+// new read path of the shadow (Place of the written window kept, Step::Take with its window); no single field traced): bound + 8.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 380);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 388);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
@@ -474,7 +476,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     /// the step would end that run anyway), then `Acquire::select_segment`.
     fn select_segment(&mut self, shown: &fpgamap::start::Setup, k: u8) -> bool {
         let (shadow, fpga) = (&mut *self.shadow, &mut *self.bus);
-        match crate::readout::get().claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga, Some(shown))) {
+        match crate::readout::get().claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga)) {
             Ok(mut claim) => self.ac.engine.select_segment(fpga, shown, k, &mut claim),
             Err(_) => false,
         }

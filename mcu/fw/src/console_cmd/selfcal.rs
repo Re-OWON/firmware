@@ -85,7 +85,7 @@ pub(super) fn console_selfcal(
             if let app::scangate::ScanGate::Refuse(why) = scan_gate_now(app::scangate::ScanEntry::PhaseScan, &acq.app.acq_setup(), acq.acquire.engine.record(), &mut hw.fpga) {
                 console::reply(why)
             } else {
-                scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
+                scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
                 selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
                 let (app, mut ports) = app_view!(acq, &mut hw.fpga);
@@ -139,7 +139,7 @@ pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
 }
 
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
-/// glitches; negative samples of 1024 per lane).
+/// glitches; negative samples of 512 per lane).
 #[cfg_attr(target_os = "none", optimize(size))]
 #[cfg(feature = "debug-deep")]
 pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {

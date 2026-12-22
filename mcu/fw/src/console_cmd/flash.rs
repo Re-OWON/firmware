@@ -107,7 +107,7 @@ pub(super) fn console_flash(
             }
             let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
             // the shadow run ends before acq_setup is replaced by the restart below (its restore needs the setup and the old image)
-            scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
+            scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
             // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
             selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal); // before the restart
             // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")

@@ -261,7 +261,7 @@ fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, fpga
             // correction is stored and the note as without a scan); a Go preempts the shadow run.
             let gate = scan_gate_now(app::scangate::ScanEntry::SelfCalDone, &acq.app.acq_setup(), acq.acquire.engine.record(), fpga);
             if gate == app::scangate::ScanGate::Go {
-                scan_preempt(fpga, &mut acq.shadow, &mut acq.shadow_loop, &acq.app.acq_setup());
+                scan_preempt(fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase();
             }
             if !files.saver.has_store() {

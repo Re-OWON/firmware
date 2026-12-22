@@ -14,7 +14,7 @@
 //!    partial file removed, step R); every exit = one CMD_RELEASE;
 //!  2 READY polled once per pass (deadline Acq::ready_deadline_ms), then WIN_LEN pops of the source lane into SAMPLES,
 //!    release; a roll record keeps only the rows TAKE_LEN says are written, a held deep record cut by a
-//!    stop request only the rows TAKE_LEN / TAKE_SHORT say are written (WindowRows::mask);
+//!    stop request only the rows TAKE_LEN / TAKE_START / TAKE_REF say are written (WindowRows::mask);
 //!  3 replace the file (fat replace_len: same cluster count = entry + chain reused, one directory write;
 //!    else a new chain first, so a full drive keeps the old export; FAT + root change -> msc UNIT ATTENTION);
 //!  3b a replaced file's old chain is freed in the next lend (metadata work split over passes);
@@ -175,7 +175,7 @@ impl CsvIo {
         let wr = fpgamap::csv::window_rows(&acq);
         self.rows = wr;
         // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a stop request only in
-        // its TAKE_LEN / TAKE_SHORT part (read once READY comes): the display window tells which of its rows are stale
+        // its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY comes): the display window tells which of its rows are stale
         let roll = acq.roll(setup.sweep, setup.xy);
         self.mask_window = Some((fpgamap::start::display_window(setup, &self.rec), roll));
         self.at = setup.place();
@@ -322,7 +322,7 @@ impl CsvIo {
                 Some(self.finish(fpga, "No data", ms, 0))
             }
             Read::Wait { since } if self.record.is_some() => {
-                // whole record: READY of the take (TAKE_LEN / TAKE_SHORT -> the written part), then read 1
+                // whole record: READY of the take (TAKE_LEN / TAKE_START / TAKE_REF -> the written part), then read 1
                 if self.record.as_mut().is_some_and(|rec| rec.ready(&mut *fpga, &self.csv)) {
                     self.read = Read::Count;
                     None

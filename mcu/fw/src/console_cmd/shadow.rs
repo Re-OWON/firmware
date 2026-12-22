@@ -42,7 +42,7 @@ pub(super) fn console_shadow(
             acq.shadow_loop = app::shadow_loop::LoopRunner::new(mode, ms);
             let on = mode != fpgamap::shadow_args::ShadowLoop::Off;
             if !on {
-                acq.shadow.abort(&mut hw.fpga, acq.app.acq_setup().as_ref());
+                acq.shadow.abort(&mut hw.fpga);
             }
             reply::loop_set(on)
         }

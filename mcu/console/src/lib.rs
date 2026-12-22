@@ -544,7 +544,7 @@ pub enum RecordCmd {
     /// `RDUMP? <1|2> H` -> `RDUMP H L<ch> depth <d> mode <pass|zip N|interp N> start <s> len <n> crcR <hex> crcD
     ///     <hex>`; RDUMP? <1|2> R|D <p> -> `RDUMP R|D <p> <hex, 2 digits per code, <= 128 codes>` (held record, a re-
     ///     take per query: R = full depth from the record start, D = the display window; vectors for host tests);
-    ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll> <take_len> <take_short>` (the
+    ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll>` (the
     ///     record take's written samples [lo, hi) of 0..depth, `start::Partial::samples`; a deep record cut by a stop
     ///     request holds stale store bytes outside them)
     RecordDump { lane: u8, what: Dump },
@@ -648,7 +648,7 @@ pub const SREAD_PAGES: u32 = 4096 / SREAD_PAGE as u32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dump {
     Header,
-    /// `W`: the written part of the held record (TAKE_LEN / TAKE_SHORT of a record take, `start::Partial`).
+    /// `W`: the written part of the held record (TAKE_LEN / TAKE_START / TAKE_REF of a record take, `start::Partial`).
     Written,
     Record(u16),
     Display(u16),
