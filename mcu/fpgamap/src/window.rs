@@ -136,14 +136,20 @@ pub fn write<B: Bus>(bus: &mut B, win: &Window, at: Place) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::WriteRegs;
     use fpga_model::{RegFile, Status};
     use regs::addr;
 
     #[test]
     fn write_order() {
         let mut b = RegFile::default();
-        Window { mode: Mode::Zip(10), win_start: -3, win_len: 600 }.write(&mut b);
-        assert_eq!(b.writes(), vec![(0x51, 10), (0x50, 0xFFFD), (0x52, 600)]);
+        // docs/47 section 7.3: zip_m1 = ratio - 1, win_offset = first sample - trigger sample, win_words = FIFO words
+        write(&mut b, &Window { mode: Mode::Zip(10), win_start: 1997, win_len: 600 }, Place { zero: 2000, single: false });
+        assert_eq!(b.writes(), vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]);
+        // SINGLE: two points in a word
+        let mut b = RegFile::default();
+        write(&mut b, &Window { mode: Mode::Pass, win_start: 2005, win_len: 301 }, Place { zero: 2000, single: true });
+        assert_eq!(b.writes(), vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]);
         // record takes read from the record start: measure / FFT / T1 read the record from its first element
         assert_eq!(crate::take::record_window(4000).first(), 0);
         let mut b = RegFile::default();
@@ -153,33 +159,25 @@ mod tests {
                                     (addr::XY_SCALE_CH2, 0x400), (addr::XY_POS_CH2, 0), (addr::XY_ON, 0)]);
     }
 
-    /// The window register writes of a screen take that finds no record (take window written,
-    /// then the display window back where the take used another) and of the window itself are the values the bus
-    /// carried before `Window::write` took the substitution (screen_take wrote `take_window(display)`, restore_display
-    /// the display window as is): ZIP, WIN_START, WIN_LEN. INTERP 4: source = PASS from start - 3 - SPARE (4), ceil(600 / 4) + 7 + 2 SPARE
+    /// A screen take writes the window it is given, then takes; nothing is written back. The display window INTERP 4 has
+    /// no row: its take window is the PASS source from start - 3 - SPARE (4), ceil(600 / 4) + 7 + 2 SPARE points
     /// (trig_align).
     #[test]
-    fn write_is_the_take_window_bus_equal() {
-        use regs::status::STOPPED;
-        let (zip, start, len) = (0x51u8, 0x50u8, 0x52u8); // as write_order
-        let interp = Window { mode: Mode::Interp(4), win_start: 10, win_len: 600 };
-        let pass = Window { mode: Mode::Pass, win_start: 10, win_len: 600 };
-        let run = |display: &Window| {
-            let mut b = RegFile::with(Status::ready(STOPPED));
-            let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
-            assert!(!screen_take(&mut b, display, false, &mut claim));
-            b.writes()
-        };
-        assert_eq!(run(&interp), vec![(zip, 1), (start, 3), (len, 165), (zip, 1), (start, 10), (len, 600)]);
-        assert_eq!(run(&pass), vec![(zip, 1), (start, 10), (len, 600)]);
-        for (w, want) in [(&interp, [(zip, 1), (start, 10), (len, 600)]), (&pass, [(zip, 1), (start, 10), (len, 600)])] {
-            let mut b = RegFile::default();
-            write_own(&mut b, w);
-            assert_eq!(b.writes(), want);
+    fn screen_take_writes_its_own_window_once() {
+        use regs::status::{DONE_ANY, STOPPED};
+        let at = Place { zero: 2000, single: false };
+        let interp = Window { mode: Mode::Interp(4), win_start: 2010, win_len: 600 };
+        let rows = |offset, words| vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, offset), (addr::WIN_WORDS, words)];
+        for (display, want) in [(interp, rows(3, 165)), (Window { mode: Mode::Pass, ..interp }, rows(10, 600))] {
+            for (status, takes) in [(STOPPED, false), (STOPPED | DONE_ANY, true)] {
+                let mut b = RegFile::with(Status::ready(status));
+                let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+                assert_eq!(screen_take(&mut b, &take_window(&display), at, false, &mut claim), takes);
+                let mut want = want.clone();
+                want.extend(takes.then_some((addr::CMD_TAKE, 1)));
+                assert_eq!(b.writes(), want, "{display:?} {status:#x}");
+            }
         }
-        let mut b = RegFile::default();
-        interp.write(&mut b);
-        assert_eq!(b.writes(), vec![(zip, 1), (start, 3), (len, 165)]);
     }
 
     /// A hold with no DONE record takes nothing (answer at once); a DONE record, a running acquisition

@@ -74,8 +74,8 @@ mod tests {
     }
 
     /// Deep-depth K64 = the rule with one channel, SINGLE (INTERLEAVE 1: 250 MSa/s interleave or packed
-    /// SINGLE) at every timebase, depth word 0, pre / post 32768 + 15 / + 17, at most 60000 samples on screen (12 div);
-    /// the image check needs map_rev 3 or later (depth 0 = 65536, docs/46).
+    /// SINGLE) at every timebase; 32768 elements round the whole ring (ring_log2 0), the trigger element in the middle:
+    /// 16384 before it, 16383 after it (docs/47 section 3); at most 60000 samples on screen (12 div).
     #[test]
     fn k64_single_at_every_timebase() {
         let mut most = 0;
@@ -85,7 +85,7 @@ mod tests {
                 let r = a.regs();
                 assert_eq!(a.rate_index(), fit_rate_index(65536, tb as usize, true), "{a:?}");
                 assert!(r.interleave && !r.mode.is_peak(), "{a:?}");
-                assert_eq!((r.depth, r.pre_len, r.post_len), (0, 32768 + 15, 32768 + 17), "{a:?}");
+                assert_eq!((r.samples, r.ring_log2(), r.pre, r.post), (65536, 0, 16384, 16383), "{a:?}");
                 assert_eq!(crate::window::Fmt::of(&a), crate::window::Fmt::Single, "{a:?}");
                 let on_screen = 12 * tb_ns(a.tb_index()) as u128 * a.rate_milli_sps() as u128 / 1_000_000_000_000;
                 assert!(on_screen <= 60_000, "{a:?}: {on_screen}");
@@ -97,14 +97,13 @@ mod tests {
         let at = |tb| Acq { tb, depth: Depth::K64, ch_on: [true, false], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 };
         assert_eq!((at(11).rate_milli_sps(), at(11).regs().v3_sample_reload()), (250_000_000_000, 0));
         assert_eq!((at(16).rate_milli_sps(), at(16).regs().v3_sample_reload()), (5_000_000_000, 24));
-        assert!(crate::regs::MAP_REV_V3 >= 3, "0x1A = 0 = 65536 samples needs map_rev 3 or later");
     }
 
-    /// The deep predicate over every depth x Peak x channel count x timebase equals the recorder's
-    /// deep_next term (recorder.py: the record does not fit one slot): K4 / K8 / S8K / S16K never (S16K fits a slot
+    /// The deep predicate over every depth x Peak x channel count x timebase: a record is deep when it does not fit half
+    /// the store (scope-core `deep_is_the_record_bytes_rule` has the byte edges): K4 / K8 / S8K / S16K never (S16K fits a slot
     /// exactly in DUAL, SINGLE and PEAK), K32 in DUAL and PEAK but not in SINGLE (32768 samples = one slot), K64 always.
     #[test]
-    fn deep_mirrors_the_recorder_deep_next() {
+    fn deep_at_every_setting() {
         let (mut deep_seen, mut k32_single) = (0, 0);
         for depth in Depth::ALL {
             for peak in [false, true] {
@@ -125,26 +124,19 @@ mod tests {
             }
         }
         assert!(deep_seen > 0 && k32_single > 0);
-        // the byte rule at the word edges: exact fit = slot, one more = deep
-        let w = |interleave, peak, depth| AcqRegs { ch_enable: 3, sample_div: 1, interleave, depth, pre_len: 0, post_len: 0, mode: if peak { AcqMode::Peak } else { AcqMode::Sample }, seg_log2: 0, lp: 0 };
-        for (interleave, peak, fit) in [(false, false, 16384u16), (true, false, 32768), (false, true, 16384), (true, true, 16384)] {
-            assert!(!w(interleave, peak, fit).deep() && w(interleave, peak, fit + 1).deep(), "{interleave} {peak} {fit}");
-        }
-        // the word 0 (65536 samples) only occurs in the sample domain (K64 is always SINGLE): a DUAL word 0 does not
-        // exist, so `deep` = `record_bytes() > SLOT_BYTES` needs no case for it (review)
     }
 
     /// An active PEAK record is in the sample domain (2 samples per element) as SINGLE: trigger sample
-    /// N/2 - 32 for K4, K8 and K32.
+    /// N/2 for K4, K8 and K32, as in DUAL.
     #[test]
     fn peak_trig_sample_is_the_sample_domain_one() {
         for depth in [Depth::K4, Depth::K8, Depth::K32] {
             let a = Acq { tb: 15, depth, ch_on: [true, true], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
             assert!(a.peak_active(), "{a:?}");
             assert_eq!(a.sample_dom(), 2);
-            assert_eq!(a.trig_sample(), depth.samples() as i32 / 2 - 32, "{a:?}");
+            assert_eq!(a.trig_sample(), depth.samples() as i32 / 2, "{a:?}");
             let s = Acq { mode: AcqMode::Sample, ..a };
-            assert_eq!((s.sample_dom(), s.trig_sample()), (1, depth.samples() as i32 / 2 - 25), "{s:?}");
+            assert_eq!((s.sample_dom(), s.trig_sample()), (1, depth.samples() as i32 / 2), "{s:?}");
         }
         // Peak chosen where inactive (5 ns/div: INTERP, interleave) = the Sample record
         let fast = Acq { tb: 0, depth: Depth::K4, ch_on: [true, false], mode: AcqMode::Peak, split: 0, seg_choice: 0, lp: 0 };
@@ -211,12 +203,13 @@ mod tests {
     fn acq_write_order() {
         let mut bus = RegFile::default();
         Acq { tb: 34, depth: Depth::K4, ch_on: [true, true], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 }.regs().write(&mut bus);
+        // docs/47 section 2: a normal record has two rings in turn (ring_log2 1), whatever its length; the trigger element
+        // is one of the 4000: 2000 before it, 1999 after it.
         // reload = 500_000_000 - 1 = 0x1DCD_64FF (low word first, the high word commits), PEAK 0.
         assert_eq!(
             bus.writes(),
             [(addr::CH_ENABLE, 3), (addr::SAMPLE_RELOAD_LO, 0x64FF), (addr::SAMPLE_RELOAD_HI, 0x1DCD), (addr::INTERLEAVE, 0),
-             (addr::PEAK, 0), (addr::DEPTH, 4000), (addr::SEG_LOG2, 0), (addr::PRE_LEN_LO, 2015), (addr::PRE_LEN_HI, 0),
-             (addr::POST_LEN_LO, 2017), (addr::POST_LEN_HI, 0)]
+             (addr::PEAK, 0), (addr::SEQUENCE, 0), (addr::RING_LOG2, 1), (addr::PRE, 2000), (addr::POST, 1999)]
         );
     }
 

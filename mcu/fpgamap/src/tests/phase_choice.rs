@@ -148,7 +148,7 @@ fn reference(bus: &mut Eye, stored: Stored) {
     };
     let scan = |bus: &mut Eye| {
         traced(bus, &mut |b, ofs| {
-            let cx = phase::ScanCtx { polls: 80_000, trace: &mut phase::Trace::default(), log: &mut |_, _| {}, ofs: Some(ofs) };
+            let cx = phase::ScanCtx { window: phase::ScanWindow::of(&phase::scan_setup(&setup)), polls: 80_000, trace: &mut phase::Trace::default(), log: &mut |_, _| {}, ofs: Some(ofs) };
             phase::calibrate_logged(b, &mut test_claim(Scan), 1_000_000, || {}, cx);
             true
         });
@@ -157,7 +157,7 @@ fn reference(bus: &mut Eye, stored: Stored) {
         Stored::Match(p) => {
             let glitch = traced(bus, &mut |b, ofs| {
                 let budget = phase::CheckBudget { centre: 250_000, verdict: 150_000 };
-                let cx = phase::ScanCtx { polls: 80_000, trace: &mut phase::Trace::default(), log: &mut |_, _| {}, ofs: Some(ofs) };
+                let cx = phase::ScanCtx { window: phase::ScanWindow::of(&phase::scan_setup(&setup)), polls: 80_000, trace: &mut phase::Trace::default(), log: &mut |_, _| {}, ofs: Some(ofs) };
                 phase::check_logged(b, &mut test_claim(Scan), budget, || {}, cx, p)
                     == phase::Check::Glitch
             });
