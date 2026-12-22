@@ -9,8 +9,8 @@
 //!                      (4 digits) + run length 01..ff (2 digits; a longer run is split); the runs add up to 320
 //!   `SHOT end rows 240 sum <u32 hex>`  sum = wrapping sum of every P payload digit value (`line_sum`)
 //!   `SHOT abort <row> host|ready|stale`  row = the P row being sent; host = the host took no bytes (fw: 500 ms, 3 s
-//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US), stale = a window's ready 0 was not
-//!                      seen (its pixels may be stale; sent instead of the end line)
+//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US), stale = no longer sent
+//!                      (a window's ready 0 was not seen; the ready row is never stale after the strobe)
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;
@@ -39,7 +39,7 @@ pub enum Abort {
     Host,
     /// 0x64 stayed 0 for READY_TIMEOUT_US.
     Ready,
-    /// A window's ready 0 was not seen: its pixels may be the previous window's.
+    /// No longer sent by the fw (the ready row is never stale after the strobe); the host parser still knows the name.
     Stale,
 }
 
@@ -190,10 +190,6 @@ pub fn capture(bus: &mut impl Bus, wait_us: &dyn Fn(u32), port: &mut dyn Port) -
         }
     }
     let sink = &mut |b: &[u8]| port.send(b);
-    if rb.zero_missed > 0 {
-        let _ = enc.flush(sink);
-        return Err((HEIGHT, Abort::Stale));
-    }
     if !enc.end(sink) {
         return Err((HEIGHT, Abort::Host));
     }

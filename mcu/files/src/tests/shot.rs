@@ -1,4 +1,4 @@
-//! Host tests of the screenshot save (shot::ShotIo): the lend refused mid-file, a read-back timeout and `zero_missed`.
+//! Host tests of the screenshot save (shot::ShotIo): the lend refused mid-file, a read-back timeout.
 //! The harness is the parent module's (`Ram`, `file`, `fsck_clean`).
 use super::*;
 use crate::shot::ShotIo;
@@ -10,12 +10,10 @@ use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHO
 /// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::ReadBack::window).
 #[derive(Clone, Copy, PartialEq)]
 enum Ready {
-    /// The stale "done" (0) first, then 1.
+    /// 0 for the first read (the capture runs), then 1.
     Normal,
     /// Windows after the first `n` strobes never get ready (0 for ever).
     DeadAfter(u32),
-    /// Ready reads 1 from the start: the 0 is never seen.
-    NeverZero,
 }
 
 struct Glass {
@@ -49,7 +47,6 @@ impl fpga_model::Behaviour for Glass {
                 Ready::Normal => (self.reads > 1) as u16,
                 Ready::DeadAfter(n) if self.strobes > n => 0,
                 Ready::DeadAfter(_) => (self.reads > 1) as u16,
-                Ready::NeverZero => 1,
             });
         }
         (reg == SHOT_FIFO).then(|| {
@@ -85,14 +82,6 @@ fn run_shot(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram, mut ms: u32, step_ms
         ms += step_ms;
     }
     panic!("the shot never answered");
-}
-
-/// The (seen, missed) READY0 counts of the outcome's SAVE line.
-fn ready0(o: &Outcome) -> (u16, u16) {
-    match o.tail {
-        crate::SaveTail::Ready0 { seen, missed } => (seen, missed),
-        t => panic!("no ready0 in {t:?}"),
-    }
 }
 
 #[test]
@@ -139,24 +128,7 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
     fsck_clean("after the retry", &d);
 }
 
-#[test]
-fn shot_zero_missed_is_error_and_the_counts_swap_seen_for_missed() {
-    let ro = readout();
-    let (mut d, mut io) = (ram(), ShotIo::new());
-    without(&mut d, "IMAGE7.BMP");
-    io.request(6, ro);
-    let (normal, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10);
-    assert_eq!(normal.note, "Saved");
-    let (seen, missed) = ready0(&normal);
-    assert!(seen > 0 && missed == 0, "a normal read-back sees every 0: {seen}/{missed}");
-    io.request(6, ro);
-    let (o, _) = run_shot(&mut io, &mut glass(Ready::NeverZero), &mut d, 0, 10);
-    assert_eq!((o.note, o.name), ("Error", "IMAGE7.BMP"), "a window accepted without ready 0 makes the shot an Error");
-    assert_eq!(ready0(&o), (0, seen), "every window counted as missed, none seen");
-    assert!(file(&mut d, "IMAGE7.BMP").is_some(), "the file was written to its end");
-}
-
-/// The outcome fields of the screenshot save (saved, error without READY0, busy past the lend deadline), as in the SAVE lines
+/// The outcome fields of the screenshot save (saved, busy past the lend deadline; ready0 is 0/0: no ready-0 handshake any more), as in the SAVE lines
 /// recorded at master 43f683f31 (filereply tests pin the lines from the same fields).
 #[test]
 fn shot_save_reply_lines_recorded() {
@@ -165,14 +137,11 @@ fn shot_save_reply_lines_recorded() {
     without(&mut d, "IMAGE7.BMP");
     io.request(6, ro);
     let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10);
-    assert_eq!(save_fields(&o), "IMAGE7.BMP Saved ms 490 ready0 75/0");
-    io.request(6, ro);
-    let (o, _) = run_shot(&mut io, &mut glass(Ready::NeverZero), &mut d, 0, 10);
-    assert_eq!(save_fields(&o), "IMAGE7.BMP Error ms 490 ready0 0/75");
+    assert_eq!(save_fields(&o), "IMAGE7.BMP Saved ms 490 ready0 0/0");
     let mut b = glass(Ready::Normal);
     without(&mut d, "IMAGE3.BMP");
     d.grants = Some(2);
     io.request(2, ro);
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 100);
-    assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300 ready0 2/0");
+    assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300 ready0 0/0");
 }

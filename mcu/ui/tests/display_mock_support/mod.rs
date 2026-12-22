@@ -22,13 +22,11 @@ pub struct Screen {
     pub overlay: Vec<u16>,
     pub ovl_ptr: usize,
     pub composite: Vec<u16>,
-    pub stale_us: u32,
     pub fill_us: u32,
     pub never_ready: bool,
     /// The FIFO delivers the word of this pixel twice (a duplicated 0x63 word: later pixels shift by one).
     pub dup_at: Option<usize>,
     pub start: Option<u32>,
-    pub prev_done: bool,
     pub filled: bool,
     pub fifo: VecDeque<u16>,
 }
@@ -44,12 +42,10 @@ pub fn mock(frame: &Image) -> Mock {
         overlay: std::vec![0; FRAME_WORDS],
         ovl_ptr: 0,
         composite,
-        stale_us: 3,
         fill_us: 40,
         never_ready: false,
         dup_at: None,
         start: None,
-        prev_done: false,
         filled: false,
         fifo: VecDeque::new(),
     })
@@ -89,7 +85,6 @@ impl Behaviour for Screen {
         match reg {
             SHOT_READY => Some(match self.since_start() {
                 None => 0,
-                Some(t) if t < self.stale_us => self.prev_done as u16,
                 Some(_) => self.filled as u16,
             }),
             SHOT_FIFO => Some(self.fifo.pop_front().unwrap_or(0)),
@@ -107,7 +102,6 @@ impl Behaviour for Screen {
                 self.ovl_ptr = if p == FRAME_WORDS - 1 { 0 } else { p + 1 };
             }
             (SHOT_STROBE, 1) => {
-                self.prev_done = self.prev_done || self.filled;
                 self.filled = false;
                 self.fifo.clear();
                 self.start = Some(self.now);

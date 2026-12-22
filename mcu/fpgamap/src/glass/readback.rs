@@ -4,10 +4,13 @@
 //! Sequence: SETTLE_MS, then per window: start pixel -> 0x61 (low 16) / 0x62 (bit 16), 0x60 = 1,
 //! the 0x64 ready handshake, WINDOW_PIXELS RGB565 words from 0x63 (row-major, the window start is pixel granular). A window's words stay in the FPGA until the next 0x60 strobe, so
 //! a slow reader (USB back-pressure) only slows the capture.
-//! Ready handshake (FPGA behaviour notes, row 'Stale ready'): 0x64 still shows the previous
-//! request's "done" for ~1-3 us after 0x60 = 1; wait for 0x64 = 0 first (the stale "done" gone), then for 0x64 != 0.
-//! A 0 not seen within STALE_MAX_US means the stale window has passed and the 1 now read is this request's (counted in
-//! `zero_missed`).
+//! Ready handshake: poll 0x64 until it is not 0. After the strobe write the ready row is never stale: the compositor's
+//! shot_ready (= idle & ~accept) is 0 from the clock after the write was decoded, at the latest 48 ns after NWE fell
+//! (6 clocks at 125 MHz: write sample 32-40 ns, command register one clock later), until the capture is complete. The
+//! first read of 0x64 cannot sample the status earlier than 24 ns after NOE fell, and NOE falls only after the write
+//! has ended (NWE low 75 ns in this firmware, 41.7 ns in the fastest write the console can select): >= 99 ns (65.7 ns)
+//! after NWE fell, 6 (2) clocks later than the ready 0. So no wait for a 0 first (docs/41 section 2 'Bus timing',
+//! facade.py `_read_mux`, compose.py `_screenshot`).
 
 use crate::Bus;
 use crate::regs::{SHOT_ADDR, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
@@ -25,8 +28,6 @@ const _: () = assert!(PIXELS <= 1 << 17);
 pub const SETTLE_MS: u32 = 100;
 /// One window's 0x64 wait bound (stock polls without a bound).
 pub const READY_TIMEOUT_US: u32 = 50_000;
-/// Longest stale "done" after 0x60 = 1 (FPGA behaviour notes 'Stale ready': ~1-3 us).
-const STALE_MAX_US: u32 = 20;
 
 /// How a window read ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,12 +40,8 @@ pub enum Window {
     Stopped,
 }
 
-/// Read-back of one capture: the handshake statistics.
-pub struct ReadBack {
-    /// Windows whose ready 0 was seen / not seen within STALE_MAX_US (not seen = the window may hold stale pixels).
-    pub zero_seen: u16,
-    pub zero_missed: u16,
-}
+/// Read-back of one capture (the window reads keep no state).
+pub struct ReadBack {}
 
 impl Default for ReadBack {
     fn default() -> Self {
@@ -54,7 +51,7 @@ impl Default for ReadBack {
 
 impl ReadBack {
     pub const fn new() -> Self {
-        ReadBack { zero_seen: 0, zero_missed: 0 }
+        ReadBack {}
     }
 
     /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
@@ -71,24 +68,12 @@ impl ReadBack {
         SHOT_ADDR.write(bus, start as u32);
         bus.strobe_word(SHOT_STROBE, 1);
         let mut waited = 0;
-        let mut zero = false;
-        loop {
-            let ready = bus.read_row(SHOT_READY) != 0;
-            if !ready {
-                zero = true;
-            } else if zero || waited >= STALE_MAX_US {
-                break;
-            }
+        while bus.read_row(SHOT_READY) == 0 {
             if waited >= ready_timeout_us {
                 return Window::Timeout;
             }
             wait_us(1);
             waited += 1;
-        }
-        if zero {
-            self.zero_seen += 1;
-        } else {
-            self.zero_missed += 1;
         }
         for i in 0..WINDOW_PIXELS {
             if !reader(i, bus.pop(SHOT_FIFO)) {
