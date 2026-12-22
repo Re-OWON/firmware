@@ -816,6 +816,7 @@ ROWS = [
 
 
 # ---- the indexes, derived from ROWS (same shapes the consumers always read) --------------------------------------------
+# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line
 V3 = {r.addr: (r.name, r.kind, r.width, r.tag) for r in ROWS}        # V3[addr] = (name, kind, width, decision tag)
 ROW = {r.addr: r for r in ROWS}                                      # ROW[addr] = the Row (RTL readers: ROW[a].name / .kind / .width)
 ADDR = {r.name: r.addr for r in ROWS}                                # ADDR[name] = address of the v3 row (the one index)
