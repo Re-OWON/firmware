@@ -2,7 +2,8 @@
 
 The port contract for the recorder, the sample store's readers (host read-out and XY) and the slot hand-over between
 them. It describes the design to be built. The design built today is described in 34-recorder.md and 35-readout.md;
-section 9 lists how the two differ.
+section 9 lists how the two differ. Section 11 (XY reader) and section 12 (state after power-up) belong to the contract,
+too; they come last so that the older section numbers stay.
 
 - **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
   `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
@@ -63,6 +64,42 @@ There is one layout: `2^n` rings of `65536 >> n` bytes, ring `k` at byte `k * (6
 - An element is written at position `idx mod capacity` of its ring. There is no separate write pointer. A record can
   therefore start at any position, also when the ring is not full.
 
+### 2.1 Store read port (one per reader)
+
+Everything here is in the core clock and as built today (`store.py`, `iface.StoreRead`).
+
+| Signal | Driven by | Rule |
+|---|---|---|
+| `valid` | reader | high while the reader wants a word. It may fall at any time without having been accepted |
+| `addr` (16 bits) | reader | byte address in the store. Bits 1:0 are ignored: one access reads a whole word of 4 bytes |
+| `ready` | store | high when it is this reader's turn. The turn goes round all readers, one clock each, whether they ask or not: with two readers, each has every second clock |
+| `rvalid` | store | high for one clock, exactly `STORE_READ_LAT` (4) clocks after the clock with `valid` and `ready` |
+| `rdata` (4 bytes) | store | byte `k` is the store byte `addr + k` (`addr` with bits 1:0 = 0). Valid only in the clock of `rvalid` |
+
+- A request is accepted in each clock with `valid` and `ready`. The store can take one in every turn, without waiting
+  for the earlier answers; the answers come in the order of the requests. The reader cannot hold an answer back, so it
+  asks only when it has room for the word. The readers built today have at most one word in flight per fetcher.
+- **A write is visible** to a read that is accepted at least 2 clocks after the clock in which the recorder drives the
+  write port. A read accepted earlier may return the old bytes. The slot manager's two clocks (section 4) and the reader's
+  own placing of the window take longer than that, so a reader that starts after its grant needs no waiting time.
+- The store does not check who owns a ring. Only the slot port protects a record (section 5).
+
+Address of a record's data, with `n` and `ring` of its information:
+
+    ring base    = ring * (65536 >> n)                                      (bytes)
+    byte address = ring base + (offset in the ring) mod (65536 >> n)
+
+The ring base has only zeros where the offset has its bits, so the FPGA joins the two and needs no adder. Sample `f` of
+the ring (counted per channel, as in section 7) lies here:
+
+| Format | Word in the ring | Bytes of that word |
+|---|---|---|
+| DUAL | `f >> 1` | CH1: `2 * (f & 1)`; CH2: one higher |
+| SINGLE | `f >> 2` | `f & 3` |
+| PEAK | `f >> 1` | CH1: `f & 1`; CH2: `2 + (f & 1)`; `f & 1` = 0 is the minimum |
+
+Samples are 8-bit two's complement.
+
 ## 3. Record
 
 Settings, copied at the start of each record (all lengths in elements, exact, no hidden constant):
@@ -88,7 +125,8 @@ Writer states:
   (`frontend.SETTLE_CLOCKS`, imported by the model): the longest time from a settings write to a clean sample at the
   element former. It is the sum 2 (setting registers) + 8 (`lowpass.LATENCY`, the stage registers) + 32 (two boxcars of
   at most 16 samples) = 42 clocks for the acquisition low-pass, plus 1 (the sample register behind the low-pass) and
-  `REC_D` = 1 (clocks from the last raw beat of an element to `rec.valid`): 44 clocks. The one element after that is the
+  `REC_D` = 1 (`rec.valid` comes 2 clocks after the last raw beat of the element; `REC_D` counts the second one): 44
+  clocks. The one element after that is the
   one that was being formed. The time is in clocks, not in elements, because at slow time bases one element can last a
   large part of a second. The sum is an upper bound: in simulation the low-pass alone settles in 33 clocks (42 counted).
   `tb_frontend.v` (rows S, `set_lp_settle`) checks every raw beat and every element from the one after `SETTLE_CLOCKS` on
@@ -190,6 +228,34 @@ the record is dropped, both are true at once, and NEXT gets the newest finished 
 
 `stopped` = `hold`, or a stop request with the writer idle or a frozen roll record.
 
+### 4.1 What the host reads of the recorder
+
+| Bit or row | Value |
+|---|---|
+| status bit 0 `stopped` | as defined above |
+| status bit 1, **a record exists** (`done_any` in 46-register-map.md) | `valid` of the ring `newest` |
+| `seg_count` | `count` |
+| event bit 0 `record_done` | set by every FINISH; the MCU clears it by writing 1 |
+
+**A record exists** has no register of its own to set or clear; it follows `valid` (section 4):
+
+| Change | By |
+|---|---|
+| to 1 | the FINISH of any record, also of a deep record that was cut by a stop request |
+| to 0 | a START that clears the last valid ring: always for `n` = 0 (deep, roll), a new layout and a new sequence |
+| unchanged | arm, run 0 -> 1, stop request 1 -> 0 (they clear nothing in `valid`; the START after them may); every request, grant and release of a reader; a record that is dropped |
+
+- `valid` of the ring `newest` is 1 exactly when `valid` of any ring is 1, and in the sequence layout exactly when
+  `count` is not 0. So each of the three may be built.
+- Roll with `n` = 1 leaves the other ring alone. The bit can then be 1 for the record from before the roll. In roll the
+  host does not look at the bit, because it asks for LIVE.
+- **Use:** if `stopped` = 1, the bit is 0 and roll is off, no record can come until the next restart. The host then does
+  not send a take, because the request would wait forever (`mcu/fpgamap/src/window.rs`, `take_record`). In every other
+  case it may ask. In a held sequence the bit is not enough: ring `sel` exists only if `sel < count`.
+- **Order:** `stopped` never shows 1 before the record of that stop shows in the second bit. Both change in the clock of
+  the same FINISH, so both must pass the same number of registers on their way to the status row. Without a restart, the
+  pair `stopped` = 1 and "no record" is therefore final.
+
 ## 5. Slot port (one per reader)
 
 The reader drives `want`, `kind` and `sel`; the manager drives `grant` and `info`.
@@ -248,6 +314,56 @@ States: IDLE, WAIT (`want` high, no grant), OWNED. `ready` is a register, not a 
 re-window, arm, run/hold) acts in every state and wins over anything else in the same clock. A re-window acts only in
 OWNED; it places the window again on the same record.
 
+### 7.1 Host commands
+
+One bus write gives one command, so two commands never meet in one clock. "End" means: `want` low, `ready` 0, FIFO empty,
+state IDLE.
+
+| Row | Command | Host read-out | Recorder |
+|---|---|---|---|
+| 0x58 | take | in every state: the window rows are copied, `ready` 0, FIFO empty, `want` low for one clock (an owned ring is released by this), then `want` high with the `kind` below: WAIT | - |
+| 0x59 | release | in every state: end | - |
+| 0x5B | re-window | OWNED: the window rows are copied, `ready` 0, FIFO empty, the window is placed on the same record; `want` stays high. IDLE and WAIT: nothing, the rows of the waiting take stay | - |
+| 0x10 | arm | in every state: end | restart (section 4) |
+| 0x15 | run/hold | in every state: end | - |
+| 0x12, 0x14 | write of `run` or of the stop request | nothing | section 4 |
+
+`kind` of a take, chosen in the clock in which `want` rises, and kept until `want` falls:
+
+| `roll` setting | `kind` | Answer |
+|---|---|---|
+| 1 | LIVE | the record in flight |
+| 0 | NEXT | the slot manager decides between the next, the unread and the held record (section 5) |
+
+- The host never uses NEWEST. `run`, the stop request, the sweep and `hold` play no part in the choice.
+- A restart by run 0 -> 1 or stop request 1 -> 0 does not end a request or free the host's ring. Only the commands of
+  the table do. If such a restart switches roll on while the host waits, the request stays a NEXT, which a running roll
+  never answers. Therefore the MCU ends each start with an arm (`mcu/fpgamap/src/start.rs`, `start`, `resume`).
+- **Nothing old after a command:** a word that was requested from the store before the command, and arrives after it,
+  must not get into the FIFO. This holds for every command that empties the FIFO. The answers take up to 4 clocks
+  (section 2.1), the samples in the zip stage come on top.
+
+### 7.2 When a row takes effect
+
+A row that was written before a command is seen by that command, and one written after it is not. Today the facade
+gives this: a direct row reaches its register one clock after a command written by the same bus write would reach the
+block, and two bus writes are much further apart.
+
+| Row | Copied by | Takes effect |
+|---|---|---|
+| `win_offset`, `win_words`, `zip_m1` | the host read-out, all three together | at a take, and at a re-window in OWNED. A write at any other time, also between the take and the grant, changes nothing until the next take or re-window |
+| `sel` | nobody | in every clock: for a waiting NEXT in a held sequence until the grant, for `seg_time` always. After the grant a change does not touch the granted record |
+| `roll` | the facade; a write waits there for the next arm, run 0 -> 1 or stop request 1 -> 0 | then: for the host at the next rise of `want`, for XY at the next frame toggle (section 11), for the recorder at the next START |
+| `n`, `sequence`, `pre`, `post` | the facade, as `roll` | then: for the recorder at the next START (section 3). The readers do not look at them, they use `n`, `ring` and `fmt` of the record information |
+| `sweep` | the recorder | a direct row, it does not wait in the facade: for the recorder at the next START, for the trigger block at once |
+| `run`, stop request | nobody | at once (section 4) |
+| XY rows | the XY reader, all together | at a frame toggle (section 11) |
+
+`seg_time` follows a change of the `sel` register within 2 clocks, so the MCU can write `sel` and read the time in the
+next bus access.
+
+### 7.3 Window and FIFO
+
 **Window.** Two rows place the window and give its length.
 
 | Row | Bits | Meaning |
@@ -298,6 +414,24 @@ command.
 
 **What the MCU can read after a grant:** `start`, `length`, `ref`, `triggered`.
 
+These four hold their value from the grant until the next grant, also after a release. In a LIVE grant they are the
+snapshot of the grant. The MCU reads them after `ready` has risen. `ready` is status bit 4; each rise of it, also after a
+re-window, sets event bit 1.
+
+**Port to the bus side** (`iface.FifoRead`, core clock):
+
+| Signal | Driven by | Rule |
+|---|---|---|
+| `data` (16 bits) | read-out | the oldest word of the FIFO; valid while `valid` = 1 |
+| `valid` | read-out | the FIFO has a word and `data` shows it. 0 when a command empties the FIFO |
+| `pop` | bus side | one clock per bus read: removes the word. With `valid` = 0 it does nothing. In the next clock `data` and `valid` belong to the next word |
+
+The bus side takes `data` and `valid` at the start of the bus read and gives `pop` at its end, only if `valid` was 1 at
+the start. A read without a valid word sets event bit 3 (underrun) and removes nothing.
+
+`win_words` = 0 is not allowed: `ready` would rise with an empty FIFO. A window longer than the ring is allowed, and the
+samples repeat after one round.
+
 ## 8. Values that the implementation may choose
 
 The number of clocks from a request to its grant (at most 8 when the manager is idle and the record exists), the fetch
@@ -330,6 +464,17 @@ What the model does without this is checked by the self-test.
 | `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
 | `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
 | `short_full_window` | a full-ring SINGLE window has the full length; the trigger moves by one sample | one sample shorter, trigger fixed |
+
+### 9.1 Differences that the comparison does not show
+
+The recorded benches have neither the XY picture nor the way of the data into the FIFO, so the runner prints no name for
+these.
+
+| Name | Today | This contract |
+|---|---|---|
+| `xy_waits` | XY asks once per frame. If no finished record is there, it goes back to rest until the next frame toggle, and the old picture stays. In the deep layout a finished record is there only for a moment, so the XY picture hardly moves while the scope runs | the request waits for the FINISH, and is renewed at each frame toggle. XY gets each deep record that finishes while it waits. The grant can come in the middle of a frame (section 10.5) |
+| `xy_settings_waiting` | XY copies its settings at a frame toggle only when it is at rest | also at a frame toggle while it waits |
+| `one_fetch` | each channel reads the store for itself, so each DUAL and PEAK word is read twice | one stream of store words fills the one FIFO |
 
 ## 10. For the model
 
@@ -450,7 +595,121 @@ as the answer when none has finished. The contract has no such kind; list these 
 ### 10.5 Open points
 - `SETTLE_CLOCKS` is closed: the front end exports the sum (DROP above) and a bench row checks it.
 - `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is built; a check of
-  `trig.idx` against the element stream at the front end's output is still open.
+  `trig.idx` against the element stream at the front end's output is still open. How a bench would do it:
+  - It needs the front end and the trigger block together, connected by `raw`. Today each has its own bench. Two links
+    exist already: `raw.beat.idx` is the `idx` of the element that will hold the beat (`verify/frontend/tb_frontend.v`,
+    check `raw.idx`), and `trig.idx` is the `raw.beat.idx` of the crossing beat (`verify/trigger/tb_trigger.v`, array
+    `EI`). Missing is the distance at the event.
+  - In every clock: if `rec.valid`, `newest = rec.elem.idx`. If `trig.event`, after that update:
+    `d = (trig.idx - newest) mod 2^17`, taken as a signed 17-bit number. Error if `d < -TRIG_LATENCY` or `d > TRIG_AHEAD`.
+  - Exact value from the two latencies: let the crossing beat be `k` beats before the last beat of its element, and an
+    element `D` beats long. The element comes `k + 2` clocks after the beat, the event 4 clocks after it. So `d = +1` if
+    `k > 2`, else `d = -floor((2 - k) / D)`. At one element per clock that is always -2.
+  - Independent of `idx`: high resolution off, the input flat below the level, then one step to a value above it that
+    stays. The element with `idx = trig.idx` must be the first one that holds the new value (PEAK: as the maximum of the
+    source channel). In SINGLE with one element per clock `trig.lane` must be the first lane that holds it.
+  - Settings: DUAL, SINGLE and PEAK; `D` = 1, 2, 3, 4 and a large one; each `k` from 0 to `D - 1` for the small ones; a
+    forced event for each `D` (range check only); one event with `idx` close to 2^17. The run counts how often `d` was
+    -2, -1, 0 and +1; a count of 0 is an error, because that case has then not been tried. `-TRIG_LATENCY` itself is a
+    bound with a margin of 2 and is not reached.
 - `tb_recorder.v` and `tb_readout.v` reach roll with depths that fit one ring. Whether roll needs `n` = 0 depends on the
   depths the MCU uses.
 - Clock counts of the two-clock operations are a design choice, not a measurement.
+- **XY grant in the middle of a frame.** The plane has one buffer. If XY clears and draws at the grant (as the model
+  does), one LCD frame shows a partly drawn picture. If it keeps the ring and draws at the next frame toggle, the
+  picture is whole, but a deep recorder waits up to one frame longer, because the ring is owned. Not decided.
+- **XY switched off between two frame toggles.** The model looks at `xy_on` in every clock and lowers `want` at once,
+  also in the middle of a record. Today it is copied at the frame toggle only. Nobody sees the difference on the screen.
+  Not decided.
+- **XY and formats.** The model reads records of every format; the picture rule (no dot for SINGLE and PEAK) is in
+  section 11 only, and no model row checks it.
+- **Register rows.** 46-register-map.md has no address yet for `win_offset`, `win_words`, `zip_m1`, the reading of
+  `start`, `ref` and `triggered`, the `sequence` bit and the single FIFO row. Today's rows are 0x50 `win_start`, 0x51
+  `zip`, 0x52 `win_len`, 0x5A `take_len`, 0x5C `take_short`, 0x5E and 0x5F (one FIFO row per channel).
+
+## 11. XY reader
+
+XY draws one dot per element of a DUAL record into a picture of 200 x 200 screen pixels, the **plane**. It uses its own
+slot port (section 5) and its own store read port (section 2.1). It has no window rows and nothing in common with the
+host read-out. Core clock.
+
+**Settings**, copied together at a frame toggle in REST or WAIT:
+
+| Row | Bits | Meaning |
+|---|---|---|
+| 0x60 `xy_on` | 1 | XY picture on |
+| 0x61, 0x64 `xy_off` CH1, CH2 | 16, signed | added to the sample |
+| 0x62, 0x65 `xy_scale` CH1, CH2 | 16, unsigned | factor, 1024 = 1 pixel per code |
+| 0x63, 0x66 `xy_pos` CH1, CH2 | 16, signed | position, in pixels |
+| channel enables | 2 | both must be 1, else the plane stays empty |
+| `roll` | 1 | chooses the `kind` |
+
+**Port to the display** (`iface.XyPlane`): `frame` changes its level once at the start of each LCD frame and is already
+synchronised to the core clock; a change is the **frame toggle**. `xy` is the copied `xy_on`; the display shows the
+plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `xy_bit` write one plane bit per clock.
+
+**States**
+
+| State | `want` | What happens |
+|---|---|---|
+| REST | low | at a frame toggle: copy the settings; if `xy_on` = 1, ask |
+| WAIT | high; `kind` = LIVE if `roll` is 1, else NEWEST | at the grant: copy the information, go to READ. At a frame toggle without a grant: lower `want` for one clock, copy the settings, ask again (if `xy_on` = 1). A grant wins over a frame toggle in the same clock |
+| READ | high | clear the plane, draw the record, then lower `want`: REST. A frame toggle in READ is ignored. Open: whether the clearing starts at the grant or at the next frame toggle (section 10.5) |
+
+- So XY takes at most one record per frame. NEWEST gives the same record again in each frame while no newer one has
+  finished; it is drawn again, with the settings of that frame.
+- Only the end of READ, the renewal in WAIT and `xy_on` = 0 lower `want` (`xy_on`: at the next frame toggle or at once,
+  open, section 10.5). An arm or a run/hold command does not. A START that needs the ring waits until XY has drawn it
+  (section 4).
+- Clearing takes 20000 clocks, one bit each. Drawing takes about 5 clocks per element today, 1.3 ms for 32768 elements.
+  Together they are much shorter than one LCD frame.
+
+**Dots.** For `i` = 0 to `length - 1` the element at ring position `(start + i) mod capacity` gives one dot. All
+elements of the record are drawn, also those before `pre`. If `start` is odd, the first store word holds one element of
+the record only.
+
+    y(c) = (((sample(c) + xy_off(c)) * xy_scale(c)) >> 10) + xy_pos(c)       (exact; >> rounds down)
+    column = 100 + y(CH1) ,  row = 99 - y(CH2)                               (CH1 up = to the right, CH2 up = up)
+    xy_addr = row * 100 + (column >> 1) ,  xy_bit = 1
+
+- There is no dot if `y` of either channel is outside -100 to +99. The dot is left out, not moved to the edge.
+- `sample + xy_off` needs 18 bits, the shifted product 20 bits (it is cut to them, as today), the sum with `xy_pos` 21
+  bits, all signed.
+- One plane bit covers two columns.
+- SINGLE or PEAK record, or a channel off: the plane is cleared and stays empty, and the ring is released.
+- In a LIVE record the ring keeps filling while XY reads. In a full ring the oldest elements can be overwritten by the
+  newest ones before they are drawn. Roll is used at slow time bases only, so this touches a few dots at most.
+
+## 12. State after power-up and after a restart
+
+The core has **no reset signal**. Registers get their power-up value when the FPGA is loaded, and the core clock starts
+only after the PLLs have locked. A new load of the FPGA is the only way back to this state; after it the MCU writes all
+rows again. A restart (section 4) changes only what the last column says.
+
+| Register | After power-up | A restart |
+|---|---|---|
+| all rows in the facade | 0: `run` = 0, stop request 0, `roll` 0, `xy_on` 0 | `roll`, `n`, `sequence`, `pre` and `post` take the values written last |
+| writer state | IDLE | IDLE; the record in flight is dropped |
+| `trig.arm` | 0 | 0 |
+| DROP counter | any value: the first record can only start after run 0 -> 1, and that is a restart | `SETTLE_CLOCKS` and one element |
+| `valid` of all rings, `count` | 0 | unchanged; the next START may clear them |
+| layout of the last record | none: the first START is always one of a new layout | unchanged |
+| `newest` | any value, because `valid` is 0. The model uses 1, so that the first record of the normal layout goes to ring 0. A new layout sets it to this value again | unchanged |
+| `hold`, `unshown`, `fresh` of each reader | 0 | 0 |
+| "sequence running" | 0 | 0 |
+| record information, segment times | undefined; never shown while `valid` = 0 or `sel >= count` | unchanged |
+| `owned` of each reader, `grant` | 0 | unchanged (the host lowers `want` at an arm, section 7.1) |
+| `info` at the slot port | undefined; valid with `grant` only | unchanged |
+| `want` of each reader | 0 | host: 0 at an arm; XY: unchanged |
+| `kind`, `sel` at the slot port | undefined while `want` = 0; `sel` follows its row | unchanged |
+| host state, `ready` | IDLE, 0 | at an arm IDLE, 0; else unchanged |
+| copied window rows | undefined until the first take | unchanged |
+| FIFO | empty | at an arm empty; else unchanged |
+| `start`, `length`, `ref`, `triggered` for the MCU | 0 | unchanged |
+| XY state, copied `xy_on` | REST, 0 | unchanged |
+| plane | all bits 0; not shown while the copied `xy_on` is 0 | unchanged |
+| status bits `stopped`, "a record exists", `ready`; all event bits | 0 | they follow their registers; event bits stay until the MCU clears them |
+| store | undefined | unchanged |
+| turn of the store read ports | any reader | unchanged |
+
+"Undefined" is a permission for the implementation. Today these registers are 0 as well.
