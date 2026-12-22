@@ -86,11 +86,13 @@ def check(netlist, sdf, limit):
     if len(strobe) != 1:
         return ["FAIL %d pads named %s" % (len(strobe), STROBE), "NWE_HOLD FAIL"]
     strobe = strobe[0]
-    clock = cells[strobe][1].get("di[0]")
+    clock = {cells[strobe][1].get("di[0]")} - {None}             # the pad net and the same net behind a global buffer;
+    clock |= {pins["clko[0]"] for kind, pins in cells.values()   # the clock pin delay of the SDF is the whole route
+              if kind == "EG_PHY_GCLK" and pins.get("clki[0]") in clock and "clko[0]" in pins}
     pad_slow = max((high for _, high in timing[strobe][1].get("di[0]", {}).values()), default=None)
     lines, bad, worst, registers = [], 0, None, []
     for name, (kind, pins) in sorted(cells.items()):
-        if kind == "EG_PHY_PAD" or clock is None or pins.get("clk[0]") != clock:
+        if kind == "EG_PHY_PAD" or pins.get("clk[0]") not in clock:
             continue
         port, _, hold = timing.get(name, none)
         registers += [pins[pin] for pin in sorted(pins) if pin.startswith("q[")]
@@ -144,6 +146,8 @@ def selftest():
 """
     cases = [("limit 4", netlist, sdf, 4.0, "NWE_HOLD PASS worst 3.000 ns of 4.0 ns"),
              ("limit 2.9", netlist, sdf, 2.9, "NWE_HOLD FAIL worst 3.000 ns of 2.9 ns"),
+             ("global buffer", netlist.replace(".clk(s_di)", ".clk(s_g)") + "  EG_PHY_GCLK g (.clki(s_di), .clko(s_g));\n",
+              sdf, 4.0, "NWE_HOLD PASS worst 3.000 ns of 4.0 ns"),
              ("no register", netlist.replace(".clk(s_di)", ".clk(other)"), sdf, 4.0, "NWE_HOLD FAIL worst - ns of 4.0 ns"),
              ("no pad path", netlist.replace("d_di}", "1'b0}"), sdf, 4.0, "NWE_HOLD FAIL worst - ns of 4.0 ns"),
              ("no clock delay", netlist, sdf.replace("PORT clk", "PORT x"), 4.0, "NWE_HOLD FAIL worst - ns of 4.0 ns")]
