@@ -809,7 +809,8 @@ mod tests {
             clean(&p);
         }
 
-        /// (f) the access list = the sequence: STATUS read, span_ptr 0, 300 + 300 data words, swap; nothing else.
+        /// (f) the access list = the sequence: STATUS read, span_ptr 0, the 300 data words of lane 0, of lane 1 and of
+        /// lane 2 (EMPTY: no owner), swap; nothing else.
         #[test]
         fn write_sequence() {
             let s = random_spans(11);
@@ -817,8 +818,9 @@ mod tests {
             assert!(up(&mut p, &s, [true, true]));
             let mut want = std::vec![('r', regs::addr::STATUS, 0), ('w', regs::addr::SPAN_PTR, 0)];
             want.extend(s.iter().flat_map(|lane| lane.iter().map(|x| ('w', regs::addr::SPAN_DATA, x.port_word()))));
+            want.extend([('w', regs::addr::SPAN_DATA, EMPTY_WORD); SPAN_COLS]);
             want.push(('w', regs::addr::CMD_SPAN_SWAP, 0));
-            assert_eq!(p.log().len(), 603);
+            assert_eq!(want.len(), 1 + 902);
             assert_eq!(p.log(), want);
             assert_eq!(p.log().iter().filter(|a| a.0 == 'r').count(), 1, "exactly one read");
             assert!(p.log().iter().filter(|a| a.1 == regs::addr::SPAN_PTR).all(|a| a.2 & 0x1FF <= 299));
@@ -854,7 +856,8 @@ mod tests {
         }
 
         /// Retry rule (a): pending at the first attempt, then `frame()`, then the next pass uploads the frame; the
-        /// frame costs exactly 1 + 603 bus accesses, nothing is dropped.
+        /// frame costs exactly 1 + 903 bus accesses (the refused try's STATUS read; STATUS, 902 writes), the writes in
+        /// address order with lane 2 EMPTY; nothing is dropped.
         #[test]
         fn pending_frame_is_retried_next_pass() {
             let (a, b) = (random_spans(21), random_spans(22));
@@ -866,7 +869,15 @@ mod tests {
             p.frame();
             assert_eq!(f.pass(&mut p, true), PassResult { ran: true, uploaded: true });
             assert!(!f.owed());
-            assert_eq!(p.log().len(), 1 + 603);
+            let mut want = std::vec![('r', regs::addr::STATUS, 0); 2];
+            want[0].2 = p.log()[0].2; // the first read's value holds the pending bit
+            assert_ne!(want[0].2 & regs::status::SPAN_PENDING, 0);
+            want.push(('w', regs::addr::SPAN_PTR, 0));
+            want.extend(b.iter().flat_map(|lane| lane.iter().map(|x| ('w', regs::addr::SPAN_DATA, x.port_word()))));
+            want.extend([('w', regs::addr::SPAN_DATA, EMPTY_WORD); SPAN_COLS]);
+            want.push(('w', regs::addr::CMD_SPAN_SWAP, 0));
+            assert_eq!(want.len(), 1 + 903);
+            assert_eq!(p.log(), want);
             p.frame();
             for lane in 0..2 {
                 assert_eq!(p.front(lane), &words(&b[lane])[..], "lane {lane}");
