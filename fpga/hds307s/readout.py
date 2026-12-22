@@ -72,7 +72,7 @@ class Readout(wiring.Component):
         state = Signal(range(8))
         # == (state == LOAD) | (state == READY), registered (unregistered, state decode -> req -> grant -> wptr CE took
         # 7 LUT levels):
-        # load points = every state.eq into / out of LOAD and READY below (PLACE, release, cmd_take); 0 clocks to the use
+        # load points = every state.eq into / out of LOAD and READY below (PLACE, release, re-window, cmd_take); 0 clocks to the use
         active = Signal()
         prefilled = Signal()                             # both FIFOs hold the prefill (registered, section ready below)
         retry = Signal(range(RETRY))
@@ -178,7 +178,7 @@ class Readout(wiring.Component):
                 with m.Case(PLACE):
                     m.d.sync += [state.eq(LOAD), active.eq(1), first_drop.eq(Mux(r_single, first_byte[0:2], first_byte[1]))]
                 with m.Case(LOAD):
-                    # here, below the commands: a release / re-window / take in the clock that leaves LOAD wins
+                    # in the commands' Else: a release / re-window / take in the clock that leaves LOAD wins
                     with m.If(prefilled):
                         m.d.sync += state.eq(READY)
         # record of the take: info / seg_log2 / seg_idx valid in the clock after the ack (info_due); r_* load there,
