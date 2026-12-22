@@ -1,0 +1,89 @@
+diff --git a/amaranth/hdl/_ir.py b/amaranth/hdl/_ir.py
+index 57f9d4a6078236f89c34559141a22576646b03dd..b6c137d7050883ee9974b304a5c16e7f6949a424 100644
+--- a/amaranth/hdl/_ir.py
++++ b/amaranth/hdl/_ir.py
+@@ -213,7 +213,7 @@ class Fragment:
+         collector(self)
+ 
+         new_domains = []
+-        for domain_name in collector.used_domains - collector.defined_domains:
++        for domain_name in sorted(collector.used_domains - collector.defined_domains):
+             if domain_name == "comb":
+                 continue
+             value = missing_domain(domain_name)
+diff --git a/amaranth/tracer.py b/amaranth/tracer.py
+index 36b6ae745072b48b425f203f0dcf188788d7044b..89f6c6c944be56c1df77e807633cefd1b10f3595 100644
+--- a/amaranth/tracer.py
++++ b/amaranth/tracer.py
+@@ -43,8 +43,12 @@ def get_var_name(depth=2, default=_raise_exception):
+         elif opc in ("STORE_NAME", "STORE_ATTR"):
+             imm |= int(code.co_code[index + 1])
+             return code.co_names[imm]
+-        elif opc == "STORE_FAST":
++        elif opc in ("STORE_FAST", "STORE_FAST_STORE_FAST"):
+             imm |= int(code.co_code[index + 1])
++            if opc == "STORE_FAST_STORE_FAST":
++                # Two local indices packed into one argument. The value being stored is the one
++                # on top of the stack, which goes to the variable named by the high bits.
++                imm >>= 4
+             if sys.version_info >= (3, 11) and platform.python_implementation() == 'CPython':
+                 return code._varname_from_oparg(imm)
+             else:
+diff --git a/tests/test_hdl_ir.py b/tests/test_hdl_ir.py
+index a4829b2a7ebb007212a30c46030433afc46a2783..1fefc5c5e6f42dea4b03b71dc6fbe20d00987e69 100644
+--- a/tests/test_hdl_ir.py
++++ b/tests/test_hdl_ir.py
+@@ -624,6 +624,23 @@ class FragmentDomainsTestCase(FHDLTestCase):
+         self.assertEqual(f1.domains["sync"], f2.domains["sync"])
+         self.assertEqual(new_domains, [f1.domains["sync"]])
+ 
++    def test_propagate_create_missing_sorted(self):
++        # The order in which missing domains are created (and so the order of the clock and reset
++        # ports of a converted design) must not depend on the string hash seed.
++        names = [f"cd{n}" for n in (7, 3, 9, 1, 5, 0, 8, 2, 6, 4)]
++        f1 = Fragment()
++        for name in names:
++            f1.add_statements(name, Signal(name=f"s_{name}").eq(1))
++
++        requested = []
++        def missing_domain(name):
++            requested.append(name)
++            return ClockDomain(name)
++
++        new_domains = f1._propagate_domains(missing_domain=missing_domain)
++        self.assertEqual(requested, sorted(names))
++        self.assertEqual([cd.name for cd in new_domains], sorted(names))
++
+     def test_propagate_create_missing_fragment(self):
+         s1 = Signal()
+         f1 = Fragment()
+diff --git a/tests/test_tracer.py b/tests/test_tracer.py
+index 5c637ef9225a6580ea3c625ed04db1b090bd134c..8d5104e9f695710dd0f88d8a29ada36c2943ad25 100644
+--- a/tests/test_tracer.py
++++ b/tests/test_tracer.py
+@@ -1,6 +1,8 @@
+ from amaranth.hdl._ast import *
+ from amaranth.hdl import _ast
+ from types import SimpleNamespace
++import dis
++import unittest
+ 
+ from .utils import *
+ 
+@@ -11,6 +13,16 @@ class TracerTestCase(FHDLTestCase):
+         s2 = Signal()
+         self.assertEqual(s2.name, "s2")
+ 
++    @unittest.skipUnless("STORE_FAST_STORE_FAST" in dis.opmap,
++                         "Python does not have STORE_FAST_STORE_FAST")
++    def test_fast_pair(self):
++        # Python 3.13+ compiles `a, b = x(), y()` to a single STORE_FAST_STORE_FAST. The value on
++        # top of the stack, which is the result of the last call, goes to the first-listed index.
++        s1, s2 = Signal(), Signal()
++        self.assertEqual(s2.name, "s2")
++        s3, s4 = 0, Signal()
++        self.assertEqual(s4.name, "s4")
++
+     def test_call_variants(self):
+         args = []
+         kwargs = {}

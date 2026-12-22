@@ -7,12 +7,11 @@
 # Writes OUTDIR/<block>.v; module name = the block name (chip: hds307s_fpga, the name the flow expects). A block with
 # a status record is wrapped in Packed (below). The output is generated; never edit it by hand. emit_src=False:
 # comments and line numbers do not reach the Verilog, Python Signal names do (testbenches and fault injection use them).
-import os, re, sys
+import json, os, re, sys
+from importlib import metadata
 
 from amaranth.back import verilog
-from amaranth.hdl import Cat, ClockDomain, Module
-from amaranth.hdl._ir import Fragment, PortDirection
-from amaranth.hdl._xfrm import DomainCollector
+from amaranth.hdl import Cat, Module
 from amaranth.lib import wiring
 from amaranth.lib.wiring import Out
 
@@ -50,32 +49,36 @@ class Packed(wiring.Component):
                     m.d.comb += (ours.eq(theirs) if mem.flow == Out else theirs.eq(ours))   # flow seen from the block
         return m
 
+def require_pinned_amaranth():
+    """exit unless the installed Amaranth is the fork pinned in toolchain/amaranth_pin.txt. The fork reports the version of
+    its base release (0.5.10), so the version alone cannot tell it from the stock package: the commit pip recorded for the
+    install (direct_url.json of the distribution) has to be the pinned one as well. Stock Amaranth orders the clock and
+    reset ports of undefined clock domains by string hash and leaves some Signal names unset, so its text differs"""
+    pin_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "toolchain", "amaranth_pin.txt")
+    try:
+        with open(pin_file) as f:
+            pin = dict(l.strip().split("=", 1) for l in f if l.strip() and not l.startswith("#"))
+    except OSError as e:
+        sys.exit("emit FAILED: no pin file for the Amaranth fork (%s)" % e)
+    import amaranth
+    try:
+        direct = json.loads(metadata.distribution("amaranth").read_text("direct_url.json") or "{}")
+    except metadata.PackageNotFoundError:
+        direct = {}
+    installed = direct.get("vcs_info", {}).get("commit_id", "no vcs commit recorded")
+    if amaranth.__version__ != pin["version"] or installed != pin["commit"]:
+        sys.exit("emit FAILED: Amaranth %s (%s) is not the pinned fork %s (%s, commit %s).\n"
+                 "install it with: pip install \"amaranth @ git+%s@%s\"\n"
+                 "(pin: toolchain/amaranth_pin.txt)" % (amaranth.__version__, installed, pin["tag"], pin["version"],
+                                                        pin["commit"], pin["url"], pin["commit"]))
+
+
 def classes():
     """the emit targets, name -> class: the blocks of top.BLOCKS, the resampler, the core top and the chip top"""
     from .top import BLOCKS, Top
     from .chip import Chip
     from .resample import Resampler
     return dict(BLOCKS, resample=Resampler, top=Top, chip=Chip)
-
-
-def convert_block(dut, name):
-    """Verilog of a block whose clock domains are not defined inside it (clk/rst of the core domain, fe_clk/fe_rst, ...):
-    Amaranth creates a missing domain's clk/rst input ports in the iteration order of a set of domain NAMES (str hash =
-    PYTHONHASHSEED), so the port order of a block flipped between runs. Here the missing domains are defined sorted by
-    name and their clk/rst are the last ports in that order: one block = one text, any hash seed"""
-    fragment = Fragment.get(dut, None)
-    collector = DomainCollector()
-    collector(fragment)
-    domains = [ClockDomain(d) for d in sorted(collector.used_domains - collector.defined_domains - {"comb"})]
-    fragment.add_domains(*domains)
-    ports = {"__".join(map(str, path)): (value.as_value() if hasattr(value, "as_value") else value,
-                                         PortDirection.Input if member.flow == wiring.In else PortDirection.Output)
-             for path, member, value in dut.signature.flatten(dut)}
-    for d in domains:
-        ports[d.clk.name] = (d.clk, PortDirection.Input)
-        ports[d.rst.name] = (d.rst, PortDirection.Input)
-    text, _ = verilog.convert_fragment(fragment, ports, name, emit_src=False)
-    return text
 
 
 def image_spec(env):
@@ -89,6 +92,7 @@ def image_spec(env):
 
 
 if __name__ == "__main__":
+    require_pinned_amaranth()
     blk, out = sys.argv[1], sys.argv[2]
     params = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
     if blk in ("top", "chip"):           # the image: built once, here (the only environment read)
@@ -100,7 +104,7 @@ if __name__ == "__main__":
     if blk == "chip":                    # chip: pins as ports, module name of the flow (hds307s_fpga)
         text = verilog.convert(cls, name="hds307s_fpga", ports=cls.ports(), emit_src=False)
     else:
-        text = verilog.convert(cls, name=blk, emit_src=False) if blk == "top" else convert_block(cls, blk)
+        text = verilog.convert(cls, name=blk, emit_src=False)
     # functional names: an unnamed Signal (e.g. `a, b = Signal(), Signal()`) would emit as $signal$N
     unnamed = sorted(set(re.findall(r"\\\$signal\$\d+", text)))
     if unnamed:
