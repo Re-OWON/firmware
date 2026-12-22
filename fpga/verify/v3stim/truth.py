@@ -1046,8 +1046,8 @@ def gen_stage(wave, gain, offset):
 
 def gen_list(text):
     """the list's table (W 8d = point address 0, W 8e = point at the address, then + 1 mod 1024) and per 'S n gap' op:
-    n, gap and the last value of every row written before it"""
-    pts, addr, w, blocks = [None] * GEN_POINTS, 0, {}, []
+    n, gap, the last value of every row written before it and the burst commands (W a9) since the previous S op"""
+    pts, addr, w, blocks, bursts = [None] * GEN_POINTS, 0, {}, [], 0
     for ln in text.splitlines():
         p = ln.split()
         if p[:1] == ["W"]:
@@ -1056,9 +1056,11 @@ def gen_list(text):
                 addr = 0
             elif r == 0x8E:
                 pts[addr], addr = v & 0x3FFF, (addr + 1) % GEN_POINTS
+            bursts += r == 0xA9
             w[r] = v
         elif p[:1] == ["S"]:
-            blocks.append(dict(n=int(p[1]), gap=float(p[2]), rows=dict(w)))
+            blocks.append(dict(n=int(p[1]), gap=float(p[2]), rows=dict(w), bursts=bursts))
+            bursts = 0
     return pts, blocks
 
 
@@ -1099,7 +1101,7 @@ def gen_block(pts, b, raw):
         else:
             runs.append([j, i, 1])
     return dict(runs=runs, m=len(lv), p_ns=p_ns, dwell=[k * p_ns / GEN_POINTS for _, k in lv], gap=b["gap"],
-                mode=r.get(0x87, 0) & 0xF, count=r.get(0x8A, 0), period=r.get(0x8B, 0) | r.get(0x8C, 0) << 16)
+                mode=r.get(0x87, 0) & 7, bursts=b["bursts"], count=r.get(0x8A, 0), period=r.get(0x8B, 0) | r.get(0x8C, 0) << 16)
 
 
 def gen_bursts(g, start_idle=False):
@@ -1134,15 +1136,15 @@ def gen_rows(name, d):
                 the uploaded points, distinct point 0), consecutive levels follow the table order (level j -> j + 1, the
                 last -> point 0), every level seen, every inner run lasts its points x P / 1024 within one sample gap
                 + 1 DAC clock (P = 2^40 / phase step DAC clocks); sample count = the S op's n.
-    row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period 0x8B/0x8C DAC clocks, gen_mode 0x87 = 1; 'D 2' = the
-    words handed over (docs/42 §2 ~70 DAC clocks), 'S 2600 8'):
+    row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period 0x8B/0x8C DAC clocks, gen_mode 0x87 = 1, then the apply
+    command 0xA8, docs/42 §2; 'D 2', 'S 2600 8'):
       GENBURST  docs/42 §3: the block starts idle (gate on: no plain playback left), >= 2 complete bursts, each exactly N full cycles in table order from point 0 back to the idle point-0
                 level, N x P long within 2 DAC clocks + one gap; successive starts one period apart within 2 DAC clocks
                 + one gap; every sample a table level; no point-0 run is missing between bursts (no idle = no burst).
-    row_gen_manual (gen::mod_hw with the manual start, gen_mode 3; 'D 2', 'S 800 8'; gen::mod_trigger toggles [3]
-    before each later S block):
-      GENMANUAL block 0: idle throughout (> one period: no automatic start); each later block (one W
-                87 before it flipping [3], [1:0] kept): starts idle, exactly one burst of N cycles (as GENBURST), idle
+    row_gen_manual (gen::mod_hw with the manual start, gen_mode 3; 'D 2', 'S 800 8'; gen::mod_trigger = one burst
+    command 0xA9 before each later S block):
+      GENMANUAL block 0: idle throughout (> one period: no automatic start); each later block (one
+                W a9 before it, gen_mode [1:0] still 3): starts idle, exactly one burst of N cycles (as GENBURST), idle
                 to the block end (no second start in more than one period)."""
     pts, blocks = gen_list(d["list"])
     sm = d.get("samples", [])
@@ -1191,14 +1193,13 @@ def gen_rows(name, d):
         for k, g in enumerate(gs):
             bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
             if k == 0:
-                good = unknown == 0 and not bl and trail == 0 and lead == 0
+                good = unknown == 0 and not bl and trail == 0 and lead == 0 and g["bursts"] == 0
             else:
-                prev, cur = gs[k - 1]["mode"], g["mode"]
                 good = unknown == 0 and lead == 0 and trail == 0 and len(bl) == 1 and burst_ok(g, bl) and \
-                    (prev ^ cur) == 8 and cur & 3 == 3
+                    g["bursts"] == 1 and g["mode"] & 3 == 3
             ok = ok and good
-            det.append("block %d mode %d: bursts %s lead %d trailing %d unknown %d%s" %
-                       (k, g["mode"], fmt(bl), lead, trail, unknown, "" if good else " BAD"))
+            det.append("block %d mode %d commands %d: bursts %s lead %d trailing %d unknown %d%s" %
+                       (k, g["mode"], g["bursts"], fmt(bl), lead, trail, unknown, "" if good else " BAD"))
         row("GENMANUAL", name, ok, "; ".join(det))
     else:
         row(tag, name, False, "no rule")

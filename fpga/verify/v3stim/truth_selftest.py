@@ -324,11 +324,11 @@ def selftest(tmp):
     out.append(not gen_case("bur_idle", "row_gen_burst", [dict(phase0=5)]))                 # no idle (plain playback)
     out.append(not gen_case("bur_per", "row_gen_burst", [dict(bb, starts=[375, 1040, 1705])]))   # period 665
     out.append(not gen_case("bur_lead", "row_gen_burst", [dict(bb, lead=70, phase0=0x2345678901)]))  # gate on late
-    # row_gen_manual: block 0 idle, one burst after each toggle (70 clocks hand-over)
+    # row_gen_manual: block 0 idle, one burst after each burst command (start 70 clocks into the block)
     mb = [dict(starts=[]), dict(starts=[70]), dict(starts=[70])]
     out.append(gen_case("man", "row_gen_manual", mb))
     out.append(not gen_case("man_rep", "row_gen_manual", [mb[0], dict(starts=[70, 695]), mb[2]]))   # automatic repeat
-    out.append(not gen_case("man_none", "row_gen_manual", [mb[0], dict(starts=[]), mb[2]]))         # toggle ignored
+    out.append(not gen_case("man_none", "row_gen_manual", [mb[0], dict(starts=[]), mb[2]]))         # command ignored
     out.append(not gen_case("man_early", "row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))  # burst untriggered
     # LANE (NEXT-IMAGE D3a): merged record stream x(r) = ((r + bofs) // 2) % 256 (cosim ramp sh 0, b = a + bofs);
     # wrap (first sample after the drop) at r = 1536 - bofs = trigger element 768 (s0 slot 0) / 767 (s1 slot 1).
