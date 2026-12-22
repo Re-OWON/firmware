@@ -9,7 +9,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry, less_than
+from .eg4 import carry
 
 TICK_BITS = 22                                # read-back tick every 2^22 clocks (33.6 ms, chosen)
 EVENT_BITS, TICKS_BITS = 26, 27               # counter widths (FW reads the `events_*` / `ticks_*` rows as these widths)
@@ -36,18 +36,18 @@ class ChannelStats:
         if len(samples) == 1:
             bmx, bmn, bseen = Mux(o0, x0, -128), Mux(o0, x0, 127), o0
         else:
-            # pair compares as carry() borrows (an 8-bit LUT compare into a mux select took 8 LUT levels into beat_max)
-            x1_above = less_than(m, n("x1_above"), x0, x1, 8)     # x1 > x0
-            x1_below = less_than(m, n("x1_below"), x1, x0, 8)     # x1 < x0
+            # pair compares on carry chains (as LUT logic into a mux select: 8 LUT levels into beat_max)
+            x1_above = x0 < x1
+            x1_below = x1 < x0
             bmx = Mux(o0 & o1, Mux(x1_above, x1, x0), Mux(o1, x1, Mux(o0, x0, -128)))
             bmn = Mux(o0 & o1, Mux(x1_below, x1, x0), Mux(o1, x1, Mux(o0, x0, 127)))
             bseen = o0 | o1
         m.d.sync += [beat_max.eq(bmx), beat_min.eq(bmn), beat_seen.eq(bseen), block_end_q.eq(block_end)]
-        # signed compares as the sign of a 9-bit carry difference (as LUT logic: 10 levels into max/min, 9.1 ns)
-        beat_above = less_than(m, n("beat_above"), run_max, beat_max, 8)     # beat_max > run_max
-        beat_below = less_than(m, n("beat_below"), beat_min, run_min, 8)     # beat_min < run_min
-        # no beat_seen term: an unseen beat holds -128 / 127, whose borrow is never set (beat_max > run_max false), so each
-        # run bit = LUT4 (block_end_q, borrow, beat, run) behind the carry (otherwise beat_max -> run_max took 3 LUT levels
+        # signed compares on carry chains (as LUT logic: 10 levels into max/min, 9.1 ns)
+        beat_above = run_max < beat_max
+        beat_below = beat_min < run_min
+        # no beat_seen term: an unseen beat holds -128 / 127, whose compare is never true (beat_max > run_max false), so each
+        # run bit = LUT4 (block_end_q, compare, beat, run) behind the carry (otherwise beat_max -> run_max took 3 LUT levels
         # and missed timing)
         mx = Mux(beat_above, beat_max, run_max)
         mn = Mux(beat_below, beat_min, run_min)
@@ -67,7 +67,7 @@ class ChannelStats:
         ordered = Signal(name=n("max_above_min"))
         m.d.sync += [p2p.eq(carry(m, n("p2p_next"), block_max - block_min, 9)),
                      sum_q.eq(carry(m, n("sum_next"), block_max + block_min, 9).as_signed()),
-                     ordered.eq(less_than(m, n("ordered_next"), block_min, block_max, 8))]   # max > min
+                     ordered.eq(block_min < block_max)]
         thr_hi, thr_lo = Signal(signed(9), name=n("thr_hi")), Signal(signed(9), name=n("thr_lo"))
         edges_ok = Signal(name=n("edges_ok"))
         mid = sum_q >> 1

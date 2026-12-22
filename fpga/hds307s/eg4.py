@@ -27,13 +27,6 @@ def carry(m, name, value, width):
     return s
 
 
-def less_than(m, name, a, b, width):
-    """a < b of two operands of at most `width` bits (both unsigned or both signed) as the borrow of a - b on a carry chain: bit
-    `width` of the (width + 1)-bit difference. Synthesis fact: a LUT compare takes 6-10 LUT levels into a mux select
-    / CE at 125 MHz, the carry borrow one chain (the 125 MHz design rule 'compare >= 8 bit as a subtract borrow')"""
-    return carry(m, name, a - b, width + 1)[width]
-
-
 def down_counter(m, name, cnt, load, load_value, reload=None):
     """next value of a down-counter `cnt` (an unsigned Signal, one bit wider than its start value): `load_value` while
     `load`, else cnt - 1 (carry(), named `name`) until its top bit is set (= negative: expired), then it holds
@@ -42,17 +35,16 @@ def down_counter(m, name, cnt, load, load_value, reload=None):
     return Mux(load, load_value, Mux(cnt[-1], cnt if reload is None else reload, carry(m, name, cnt - 1, len(cnt))))
 
 
-def pwm(m, cnt, period, next_name=None, duties=(), end=None, domain="sync", width=16):
-    """a period counter 0 .. period - 1 on `domain` (wraps when `end`, default cnt == period - 1) and one compare per
-    duty entry (name, register): cnt < register as less_than() of `width` bits (so the output is high while counter < register).
-    next_name: the +1 as carry() of that name, None = a plain +1. Returns the compare bits, to be
-    registered or gated by the caller. Synthesis fact: as carry() / less_than()"""
+def pwm(m, cnt, period, next_name=None, duties=(), end=None, domain="sync"):
+    """a period counter 0 .. period - 1 on `domain` (wraps when `end`, default cnt == period - 1) and one compare
+    cnt < duty per duty register (so the output is high while counter < register). next_name: the +1 as carry() of that
+    name, None = a plain +1. Returns the compare bits, to be registered or gated by the caller. Synthesis fact: the
+    flow puts every compare on a carry chain"""
     if end is None:
         end = cnt == period - 1
     step = cnt + 1 if next_name is None else carry(m, next_name, cnt + 1, len(cnt))
-    high = [less_than(m, name, cnt, reg, width) for name, reg in duties]     # before the counter statement: an open
-    m.d[domain] += cnt.eq(Mux(end, 0, step))     # m.If of the caller still sits in m._ctrl_stack for carry() (emit-identical)
-    return high
+    m.d[domain] += cnt.eq(Mux(end, 0, step))
+    return [cnt < duty for duty in duties]
 
 
 def carry_split(m, name, a, b, width, lo=10, subtract=False, cin=None):
@@ -89,7 +81,7 @@ def bram32k_x8_outreg(m, name, waddr, wdata, we, raddr, domain="sync"):
     `domain` after raddr (clock 1 = the RAM's read latch, clock 2 = the output register, power-up 0, no enable, no
     reset). Returns the 8-bit read data. An Instance, not block_ram(): inference maps only the read latch (NOREG), so the
     second register would stay in the fabric at the end of a long BRAM -> logic route (review ni10-pnr4 F1).
-    Settings and pins are the ones toolchain/nextpnr_eg4/brams_eg4_map.v ($__EG4_BRAM32K_) writes for an inferred
+    Settings and pins are the ones eg4_brams_map.v of the yosys fork ($__EG4_BRAM32K_) writes for an inferred
     4096 x 8 write + read RAM, plus REGMODE_B OUTREG and OCEBMUX 1 (oceb open: the register loads every clock), as TD's
     own OUTREG mapping (toolchain/ext/simtest/t_bram32k_oreg, tools/sim/tests/t_bram32k_oreg_ce.v): 8-bit port = word
     address addr[11:1] + byte select addr[0]; cs forced on (CSxMUX 1), port A writes on wea, port B never writes
@@ -135,7 +127,7 @@ def keep_reg(m, name, d, domain="sync"):
     """a register of len(d) bits (power-up 0, no reset) that yosys keeps as its own cells: copies of one register for fanout
     (each copy drives a share of the loads). A Signal attrs keep keeps the name only: opt_merge folds equal FFs (a test
     design with two keep-wire FFs synthesized to 17 sequential cells, with two kept FF instances to 18). DFF = the open flow's
-    generic FF exactly as toolchain/nextpnr_eg4/cells_map.v writes a plain $_DFF_P_ (CLKMUX CLK, REGSET RESET, CE / SR open);
+    generic FF exactly as eg4_cells_map.v of the yosys fork writes a plain $_DFF_P_ (CLKMUX CLK, REGSET RESET, CE / SR open);
     sim model: toolchain/sim/eg4_prims.v DFF"""
     q = Signal(len(d), name=name)
     for k in range(len(d)):

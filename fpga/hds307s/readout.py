@@ -16,7 +16,7 @@ from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import block_ram, carry, carry_split, keep_reg, less_than
+from .eg4 import block_ram, carry, carry_split, keep_reg
 from .resample import Resampler, MODE_PASS, MODE_ZIP
 from .reader import TakenRecord, WordFetch
 
@@ -305,8 +305,8 @@ class Readout(wiring.Component):
         m.d.sync += thr.eq(Mux(w_len >= FIFO_DEPTH - 25, FIFO_DEPTH - 24, w_len + 1))
         # prefill reached, registered (two 11-bit count >= thr compares into the state enable took 10.0 ns): READY one
         # clock later; only sampled in LOAD (counts reset at PLACE, so no count of the previous window leaks in)
-        # count >= thr as carry() borrows (as LUT compares: 7 levels thr -> prefilled)
-        below = [less_than(m, f"prefill_below{c}", counts[c], thr, 11) for c in range(2)]     # count < thr
+        # compares on carry chains (as LUT logic: 7 levels thr -> prefilled)
+        below = [counts[c] < thr for c in range(2)]
         m.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])
         # take_len (v3 0x5A): element count of the taken record = r_len (latched at info_due), saturated at 0xFFFF;
         # holds until the next take's WAITACK (a FILLING roll take: the count so far, docs/46 §4)

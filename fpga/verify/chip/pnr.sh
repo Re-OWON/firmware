@@ -10,7 +10,7 @@
 # Own sources (STOCK-CFG-OWN, no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), bitstream header toolchain/bitstream/hds307s_header.py, per-seed gate
 # chip/pad_table_check.py. toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
-# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_CMP2LUT, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
+# Knobs (env): PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_REDUCED=1 (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork (TF-D13-QOR): forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of
 # eg4_legalize.py (every row before ec25787n1s0); synth0 = it reads the yosys output synth0.json and the fork's pack() legalizes
@@ -134,11 +134,8 @@ done
 # the netlist dir is per job tree ($O/hdssim), so a unit-test and a full pnr.sh may run at the same time
 mkdir -p $O/hdssim
 # PNR_LUT = abc LUT sizes (default 4:6 + EG4_ABC9=1 = upstream synth_anlogic map_luts; LUT6 -> FUNC6 by
-# eg4_legalize.py; 4 = LUT4 only); engine via EG4_ABC9 (eg4_synthopt.sh), FF pre-mapping always (flow_build.sh)
+# eg4_legalize.py; 4 = LUT4 only); engine via EG4_ABC9 (eg4_synthopt.sh), FF pre-mapping always
 export EG4_ABC9=${EG4_ABC9-1}
-# EG4_CMP2LUT=1 (default; eg4_synthopt.sh): compares against a constant are mapped to LUTs / $lcu instead of carry
-# chains (shorter paths; an image built with it passed on the scope); recorded in the stamp. A fork-only option.
-export EG4_CMP2LUT=${EG4_CMP2LUT-1}
 case "${PNR_LUT:=4:6}" in 4|4:5|4:6) export PNR_LUT;; *) echo "PNR PNR_LUT=$PNR_LUT: only 4, 4:5, 4:6"; exit 1;; esac
 # plain yosys-abc (upstream) instead of gf.sh's abcwrap.sh (same fpga.bin); no --ignore-loops / --ignore-rel-clk
 # (upstream default)
@@ -149,7 +146,8 @@ echo "PNR synth knobs: PNR_LUT=$PNR_LUT EG4_ABC9=${EG4_ABC9:-0} abc=$ABC tdt=ups
 # every flow knob + tool version ("DEVIATIONS: ..." line), appended to each seed's stamp.txt below; the image packaging
 # step prints it and refuses a knob set that differs from the live image's without an explicit review
 DEV="DEVIATIONS: fork=$PNR_FORK carry=$CARRY ripple=$EG4_RIPPLE_SLICE ripff=${EG4_NO_RIPPLE_FF:+off}${EG4_NO_RIPPLE_FF:-on}"
-DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=$EG4_CMP2LUT lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
+# cmp2lut=0: fixed (every compare on a carry chain); the token stays because the stamps of older images say cmp2lut=1
+DEV="$DEV abc9=${EG4_ABC9:-0} cmp2lut=0 lut=$PNR_LUT heap=$(echo $HEAP | tr ' ' '_') cons_crit=${EG4_CONS_CRIT:-0} legalize=$([ $PNR_NL = synth0 ] && echo fork_pack || echo eg4_legalize) heapcfg=${PNR_HEAPCFG:-none}"
 # pad electrical keys: own table fpga/hds307s/pins.py pad_table() (pins_elec.py -> prjeagle.bitgen --pads; STOCK-CFG-OWN D8)
 DEV="$DEV pads=own"
 DEV="$DEV yosys=$($YOSYS -V 2>/dev/null | awk '{print $2}')"; case "$DEV" in *"yosys=") DEV="${DEV}missing";; esac
