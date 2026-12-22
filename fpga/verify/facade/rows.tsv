@@ -122,9 +122,9 @@ gen_on	W	1	0	-	-	gen.gen_on:0:0:1	-
 gen_output	W	1	0	-	-	gen.gen_output:0:0:1	-
 gen_band_word	W	16	0	-	-	gen.gen_band_word:0:0:16	-
 gen_band_ref	W	16	0	-	-	gen.gen_band_ref:0:0:16	-
-gen_phase_lo	W	16	0	gen_phase	-	gen.gen_phase:0:0:40	-
-gen_phase_mid	W	16	0	gen_phase	-	gen.gen_phase:1:0:40	-
-gen_phase_hi	W	8	0	gen_phase	-	gen.gen_phase:2:0:40	-
+gen_phase_lo	W	16	0	gen_phase	block	gen.gen_phase:0:0:40	-
+gen_phase_mid	W	16	0	gen_phase	block	gen.gen_phase:1:0:40	-
+gen_phase_hi	W	8	0	gen_phase	block	gen.gen_phase:2:0:40	-
 gen_mode	W	6	0	-	-	gen.gen_mode:0:0:6	burst:0:1 manual:1:1 reserved:2:1 noise_lvl:3:3
 gen_gain	W	16	0	-	-	gen.gen_gain:0:0:16	-
 gen_jump	W	4	0	-	-	gen.:0:0:0	-

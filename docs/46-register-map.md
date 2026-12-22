@@ -29,9 +29,10 @@ Every change of the map is a new `map_rev` (§7): the firmware supports exactly 
   (`facade.py`, read mux).
 - **Commands** are write-only strobe registers (kind S), one per command; the data is ignored unless stated. No command
   hides in a settings write.
-- **COMMIT groups** (`regmap_v3.COMMIT`: 0x16/0x17, 0x18/0x19, 0x20/0x21, 0x84/0x85/0x86): a quantity wider than 16 bits
+- **COMMIT groups** (`regmap_v3.COMMIT`: 0x16/0x17, 0x18/0x19, 0x20/0x21, 0x39/0x3A, 0x3B/0x3C, 0x84/0x85/0x86): a quantity wider than 16 bits
   is written low word first; the low words are staged, and the write of the highest word commits all words in one clock,
-  so the block never sees a half-written value. A low word waits in the facade for as long as it takes; words of other
+  so the block never sees a half-written value. The words of 0x84/0x85/0x86 are not staged: the generator takes them
+  together at its apply command (0xA8). A low word waits in the facade for as long as it takes; words of other
   rows may be written in between.
 - **APPLY rows** (`regmap_v3.APPLY`: 0x13, 0x16-0x1A, 0x20-0x23): acquisition settings land in a facade pending copy and
   reach the blocks only at an apply event = a record-start bus write (`regmap_v3.APPLY_EVENTS`: any write to 0x10, 0x12

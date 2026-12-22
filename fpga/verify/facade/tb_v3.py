@@ -583,9 +583,9 @@ async def tb_timed(ctx):
     under = EV["fifo_underrun"]
     # ---- writes: one row per write path, every phase, both write shapes -----------------------------------------
     gen_gain = single_row_field(A["gen_gain"])
-    gen_phase, depth = dutt.gen_settings.gen_phase, dutt.readout_settings.depth
-    commit_group = (A["gen_phase_lo"], A["gen_phase_mid"], A["gen_phase_hi"])
-    assert commit_group in V.COMMIT and not set(commit_group) & set(V.APPLY)
+    holdoff, depth = dutt.trigger_settings.trig_holdoff, dutt.readout_settings.depth
+    commit_group = (A["trig_holdoff_lo"], A["trig_holdoff_hi"])
+    assert commit_group in V.COMMIT and commit_group[0] in V.STAGED
     assert A["depth"] in V.APPLY and V.APPLY_EVENTS[A["run"]] == "rise"
     snap, stream_row = A["cmd_stats_snap"], A["span_data"]
     assert V.COMMANDS[snap] == "cmd_stats_snap" and stream_row in V.WSTREAM
@@ -595,14 +595,14 @@ async def tb_timed(ctx):
             # direct register (gen_gain 0x88): the field = the written word
             await twr_at(ctx, shape, ph, A["gen_gain"], v); await settle(ctx)
             chk_at("direct", shape, ph, ctx.get(gen_gain), v & ((1 << len(gen_gain)) - 1), "gen_gain = written word")
-            # COMMIT group (gen_phase 0x84-0x86): nothing until the high word, then all three words in one clock
-            before = ctx.get(gen_phase)
-            await twr_at(ctx, shape, ph, commit_group[0], v); await twr_at(ctx, shape, ph, commit_group[1], v ^ 0x5555)
+            # COMMIT group (trig_holdoff): nothing until the high word, then both words in one clock
+            before = ctx.get(holdoff)
+            await twr_at(ctx, shape, ph, commit_group[0], v)
             await settle(ctx)
-            chk_at("COMMIT", shape, ph, ctx.get(gen_phase), before, "gen_phase unchanged before the high word")
-            await twr_at(ctx, shape, ph, commit_group[2], ph + si + 1); await settle(ctx)
-            chk_at("COMMIT", shape, ph, ctx.get(gen_phase), ((ph + si + 1) << 32) | ((v ^ 0x5555) << 16) | v,
-                   "gen_phase = the group at its high word")
+            chk_at("COMMIT", shape, ph, ctx.get(holdoff), before, "trig_holdoff unchanged before the high word")
+            await twr_at(ctx, shape, ph, commit_group[1], v ^ 0x5555); await settle(ctx)
+            chk_at("COMMIT", shape, ph, ctx.get(holdoff), ((v ^ 0x5555) << 16) | v,
+                   "trig_holdoff = the group at its high word")
             # APPLY row (depth 0x1A): pending until the apply event run 0 -> 1 (0x12)
             await twr_at(ctx, shape, ph, A["run"], 0)
             before = ctx.get(depth)

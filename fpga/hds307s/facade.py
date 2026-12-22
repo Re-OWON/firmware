@@ -111,9 +111,10 @@ class Facade(wiring.Component):
         apply_ev = Signal(name="acq_apply_ev")
         m.d.comb += apply_ev.eq(Cat(*starts).any())
         m.d.sync += self.cmd.record_start.eq(apply_ev)
-        # rows whose value waits for a later write: an acquisition setting (rm.APPLY) for the record start, a low word of
-        # any other multi-word group (rm.COMMIT) for the group's high word. Every other row changes with its own write
-        load = {low: write[g[-1]] for g in rm.COMMIT for low in g[:-1]}
+        # rows whose value waits for a later write: an acquisition setting (rm.APPLY) for the record start, a low word that
+        # the block uses at once (rm.STAGED: the 32-bit trigger times) for its high word, so the trigger never runs with
+        # half a value. Every other row changes with its own write; the generator takes its rows with its apply command
+        load = {low: write[high] for low, high in rm.STAGED.items()}
         load.update({a: apply_ev for a in rm.APPLY})
         for a, value in reg.items():
             if a in load:
@@ -140,7 +141,9 @@ class Facade(wiring.Component):
         for a, field in rm.COMMANDS.items():
             m.d.sync += getattr(self.cmd, field).eq(write[a])
         # write stream (regmap_v3.WSTREAM: data words, pointers, gen_jump): the word at its own v3 address.
-        # `data` also carries the word of a command, from the command's clock until the next write (gen.py)
+        # `data` also carries the word of a command, from the command's clock until the next write (gen.py). A register
+        # copy of waddr / wdata: these already drive every row decoder and the data input of every settings register, the copy
+        # keeps the long routes to the table and palette logic of gen and compose off them
         m.d.sync += [self.wstream.valid.eq(Cat(*(write[a] for a in rm.WSTREAM)).any()),
                      self.wstream.addr.eq(waddr), self.wstream.data.eq(wdata)]
 

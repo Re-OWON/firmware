@@ -11,7 +11,8 @@
 #            only: every image has every row of the facade
 #   group = COMMIT group name: a low word waits in the facade, the write of the highest word changes the whole group in one
 #           clock (a group of APPLY rows waits for the record start instead)
-#   apply = "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
+#   apply = "block": a word of a group whose block takes all words with a command of its own; the facade passes it at once
+#           "row": the written value waits in the facade and reaches the block at the next record start, in the clock of
 #           cmd.record_start (APPLY row, docs/46 §4 row 0x10); "any" / "rise" / "fall": the write (any / its rising
 #           / falling edge) is a record-start event
 #   sinks = where the row goes, one constructor per role. `field` is a field of the block's struct (<Block>Settings,

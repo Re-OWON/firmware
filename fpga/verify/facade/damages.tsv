@@ -71,7 +71,7 @@ facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += event
 facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read fifo_a
 facade.py	write[a].eq(wr & (waddr == a))	write[a].eq(wr & (waddr[:7] == a & 0x7F))	rows	product write unmapped_0x95
 facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	product read unmapped_0x9c
-facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write gen_phase_lo
+facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write trig_time_lo
 eg4.py	i_D=d[k]	i_D=d[-1 - k]	rows	product read map_rev
 rows_base.py	event("compose", "span_swap", lsb=2)	event("compose", "span_swap", lsb=1)	rows	map events
 rows_base.py	status("trigger", "trig_wait", lsb=2)	status("trigger", "trig_wait", lsb=3)	rows	map status

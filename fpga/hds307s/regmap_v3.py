@@ -126,6 +126,8 @@ COMMIT = [tuple(sorted(g)) for g in _groups.values()]                 # multi-wo
 APPLY = tuple(r.addr for r in ROWS if r.apply == "row")
 APPLY_EVENTS = {r.addr: (None if r.apply == "any" else r.apply)       # address: None = any write, else the edge of its 1-bit W row
                 for r in ROWS if r.apply in ("any", "rise", "fall")}
+# a low word that waits in the facade -> the high word it waits for
+STAGED = {low: g[-1] for g in COMMIT for low in g[:-1] if ROW[low].apply == ""}
 FIELDS = {r.addr: list(r.fields) for r in ROWS if r.fields}           # packed W rows: [(field, lsb, width)]
 WSTREAM = {r.addr: s.block for r in ROWS if r.kind in "TPW" for s in r.sinks if not s.field}   # row -> consumer block
 COMMANDS = {r.addr: r.name for r in ROWS if r.kind == "S"}            # S row -> command name (a field of iface.Commands)
@@ -248,7 +250,8 @@ def check():
     for g in COMMIT:
         assert g == tuple(range(g[0], g[0] + len(g))) and set(g) <= settings_rows, "COMMIT group %s" % V3[g[0]][0]
         assert set(g) <= set(APPLY) or not set(g) & set(APPLY), "COMMIT group %s: half of it in APPLY" % V3[g[0]][0]
-    assert all(r.apply in ("", "row", "any", "rise", "fall") for r in ROWS), "apply column"
+    assert all(r.apply in ("", "row", "block", "any", "rise", "fall") for r in ROWS), "apply column"
+    assert all(r.group for r in ROWS if r.apply == "block"), "apply=block is for the words of a group"
     assert set(APPLY) <= settings_rows, "APPLY rows = W rows of a settings field"
     assert all(V3[a][1] == "S" if e is None else V3[a][1:] == ("W", 1) for a, e in APPLY_EVENTS.items()), "APPLY_EVENTS"
 

@@ -179,7 +179,7 @@ class Model:
             self.value.update(self.pending)
         if row.kind == "E":
             self.events &= ~data
-        if row.group and row.apply != "row":                   # an APPLY row waits for the record start only
+        if row.group and row.apply == "":                      # row: waits for the record start; block: no wait
             words = self.groups[row.group]
             if row is words[-1]:
                 for low in words[:-1]:
