@@ -39,7 +39,7 @@ srcdmg S "claim kept at cmd_run_hold (row RC: 0x5B in the next clock acts)" 'cmd
 srcdmg S "LOAD -> READY overrides a command of the same clock (row LR: release / re-window / take lost)" 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])' 'm.d.sync += prefilled.eq((state == LOAD) & ~below[0] & ~below[1])
         with m.If((state == LOAD) & prefilled):
             m.d.sync += state.eq(READY)'
-# READOUT-ARM-STOP: the design before the fix (arm / run_hold clear only the claim); rows N + AR only (row RC sees it too)
+# READOUT-ARM-STOP: the design before the fix (arm / run_hold clear only the claim); row AR only (+rows=100 is hex; row RC sees it too)
 VVP_ARGS=+rows=100 srcdmg S "arm / run_hold leave the read-out running (row AR: take_ready / FIFO words after the command)" 'with m.Elif(cmd.cmd_arm | cmd.cmd_run_hold):' 'with m.Elif(Const(0)):'
 # S4-6 D5 (segmented memory, row Z): segment base off by one slot; segment ring mask stuck to slot; seg_sel / seg_time dead
 SRC=iface.py srcdmg inv "segment base off by one slot (row Z: segment k read at k + 1)" 'Cat(Const(0, bits - n), seg_idx[:n])' 'Cat(Const(0, bits - n), (seg_idx + 1)[:n])'

@@ -303,9 +303,9 @@ impl Acquire {
     /// mode (one store) are not stopped (start::shot_stops, a stop request would cut the deep record in
     /// flight, recorder.py FILL); the held screen uploads keep the picture and the record runs on.
     /// The stop (and the release's resume) bumps the record generation like RUN/STOP, so a shadow run
-    /// in flight aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM drop the read-out's claim
-    /// (fpga readout.py:167-169), its next CMD_REWINDOW is then ignored (readout.py:117 `cmd_rewindow & claimed`), READY
-    /// stays from the previous window and the plan's pops of the new window empty the FIFO (events bit 3).
+    /// in flight aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end
+    /// the read-out in the FPGA (readout.py): READY 0, both FIFOs empty, the claim dropped, so CMD_REWINDOW is ignored
+    /// and only a new take delivers samples again.
     pub fn shot_hold<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>) {
         if let Some(s) = setup {
             if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {

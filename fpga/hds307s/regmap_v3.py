@@ -240,7 +240,8 @@ ROWS = [
         apply="any", tag="K2", sinks=(Sink("recorder", ""), Sink("readout", ""),),
         doc=("start a record (APPLY event, §0). Always restarts the record, also a filling roll record; in "
              "hold (run 0) it starts nothing. No record start in the restart clock nor while a deep-memory "
-             "mode change is pending")),
+             "mode change is pending. Ends the read-out: take_ready 0, a waiting take cancelled; read on "
+             "after a new take")),
     Row(0x12, "run", "W", 1,
         apply="rise", tag="-", sinks=(Sink("recorder", "run", 0), Sink("readout", "run", 3)),
         doc=("[0] 1 run, 0 hold (level only; APPLY event on 0 -> 1)")),
@@ -262,7 +263,8 @@ ROWS = [
     Row(0x15, "cmd_run_hold", "S", 16,
         tag="-", sinks=(Sink("recorder", ""), Sink("readout", ""),),
         doc=("run / hold event; the firmware writes `run`, then this strobe. The readout holds while run = 0 "
-             "or a finished SINGLE record is held")),
+             "or a finished SINGLE record is held. Ends the read-out: take_ready 0, a waiting take cancelled; "
+             "read on after a new take")),
     Row(0x16, "pre_len_lo", "W", 16,
         group="pre_len", apply="row", tag="-", sinks=(Sink("recorder", "pre_len", 3),),
         doc=("32-bit pre-trigger length (COMMIT group). MCU: N/2 + 15 + split (H-POS-RANGE D2, `Acq::split`: "

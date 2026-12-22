@@ -71,7 +71,8 @@ class Readout(wiring.Component):
         state = Signal(range(8))
         # == (state == LOAD) | (state == READY), registered (unregistered, state decode -> req -> grant -> wptr CE took
         # 7 LUT levels):
-        # load points = every state.eq into / out of LOAD and READY below (PLACE, release, re-window, cmd_take); 0 clocks to the use
+        # load points = every state.eq into / out of LOAD and READY below (PLACE, release, arm / run_hold,
+        # re-window, cmd_take); 0 clocks to the use
         active = Signal()
         prefilled = Signal()                             # both FIFOs hold the prefill (registered, section ready below)
         retry = Signal(range(RETRY))
