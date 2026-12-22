@@ -58,9 +58,9 @@ The gate acts on the phase accumulator only; the table, interpolation, gain and 
   (= remaining == 1) is registered together with it (loaded from `count == 1` at the start), so the final carry only
   ANDs with a register. `count_nz` / `count_one` are registered from the setting (a new count comes with a stop, so they are
   stable for >= 1 clock before any start). Count 0 never starts.
-- **Period down-counter** (32 bit): free-running, reloads `period - 1` (from a registered `burst_reload`) on its borrow;
-  the borrow is the automatic start (`manual` 0). An apply (`stop`, one clock late so the reload register holds
-  the new period) reloads it, so the first burst follows one period after the apply. In manual mode the start is the
+- **Period down-counter** (32 bit): free-running, reloads the `reload` value (the MCU writes period - 1) on its borrow;
+  the borrow is the automatic start (`manual` 0). An apply (`stop`, one clock late so the live reload value is
+  the new one) reloads it, so the first burst follows one period after the apply. In manual mode the start is the
   `trigger` pulse instead.
 - **Start while running is ignored** (`start` requires `~running`); `stop` or `burst` = 0 clears `running` and idles.
 - Cost expectation (estimate, not a build result): about +250 FF / +200 LUT, 0 new MULT18, 0 new BRAM. The critical path is the 40-bit carry-out to `zero` (the core clock

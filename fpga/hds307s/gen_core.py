@@ -71,7 +71,7 @@ class Timebase(wiring.Component):
     burst: In(1)
     manual: In(1)
     count: In(16)
-    period: In(32)
+    reload: In(32)                           # period count start value = the clocks between two starts - 1 (the MCU writes it, docs/46)
     phase_inc: In(PHASE_BITS)
     index: Out(ADDR_BITS)
 
@@ -85,16 +85,14 @@ class Timebase(wiring.Component):
         m.d.comb += self.index.eq(Mux(zero, 0, phase[-ADDR_BITS:]))
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
 
-        # period counter: free-running down-counter, reload = period - 1 on its borrow (a start every `period` clocks);
-        # an apply (stop, one clock later: the reload register holds the new period then) reloads it
-        reload = Signal(32, name="burst_reload")
-        m.d.sync += reload.eq(self.period - 1)
+        # period counter: free-running down-counter, reloaded with `reload` on its borrow: a start every reload + 1 clocks
+        # (reload 0 = every clock). An apply (stop, one clock later: the live reload value has changed then) reloads it
         per = Signal(32, name="burst_period_count")
         per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
         m.d.comb += per_next.eq(per - 1)
         stop_d, tick = Signal(name="burst_stop_d"), Signal(name="burst_tick")
         m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~self.stop & ~stop_d),
-                     per.eq(Mux(per_next[32] | stop_d, reload, per_next[:32]))]
+                     per.eq(Mux(per_next[32] | stop_d, self.reload, per_next[:32]))]
 
         # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a new count
         # comes with a stop)

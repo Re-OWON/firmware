@@ -428,7 +428,7 @@ module tb_gen;
     quick = $test$plusargs("QUICK");
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
     upload_nat(0, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; settle; settle;
-    // idle: burst on, count 3, period 2^32 (no start in the test) -> point 0
+    // idle: burst on, count 3, reload value 2^32 - 1 = period 2^32 (no start in the test) -> point 0
     `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 32'hFFFF_FFFF; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_MODE = 4'h1;
     settle; settle;
     n = 0; for (i = 0; i < 2000; i = i + 1) begin @(posedge clk); n = n + (code != n13(8)); end
@@ -437,7 +437,7 @@ module tb_gen;
     for (kk = 0; kk < (quick ? 2 : 4); kk = kk + 1) begin     // +QUICK: 4 samples/cycle only
       n2 = (kk & 1) ? 3 : 1; p = (kk < 2) ? 2 : 10;
       `F_GEN_MODE = 4'h0; settle; settle;
-      `F_GEN_PHASE = 40'h1 << (40 - p); `F_GEN_BURST_COUNT = n2; `F_GEN_BURST_PERIOD = (n2 << p) + 300; settle; settle;
+      `F_GEN_PHASE = 40'h1 << (40 - p); `F_GEN_BURST_COUNT = n2; `F_GEN_BURST_PERIOD = (n2 << p) + 300 - 1; settle; settle;
       `F_GEN_MODE = 4'h1; settle;
       n = 0; mn = 0;
       for (ff = 0; ff < 3; ff = ff + 1) begin
@@ -453,19 +453,19 @@ module tb_gen;
     end
     // automatic: a burst command between two bursts starts nothing, the next burst comes one period after the last
     `F_GEN_MODE = 4'h0; settle; settle;
-    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 1; `F_GEN_BURST_PERIOD = 304; settle; settle;
+    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 1; `F_GEN_BURST_PERIOD = 304 - 1; settle; settle;
     `F_GEN_MODE = 4'h1; settle;
     burst_run(1, 2, 700, 20, -1); n = berr; bprev = bfirst;
     -> fire_ev; burst_run(1, 2, 700, 250, -1);
     check("auto: a burst command adds no burst", n + berr == 0 && bfirst - bprev == 304, 1);
     // an apply command that takes effect 3 clocks before to 1 clock after the period count runs out
-    `F_GEN_BURST_PERIOD = PER; settle; edge_err = 0; edge_seen = 0;
+    `F_GEN_BURST_PERIOD = PER - 1; settle; edge_err = 0; edge_seen = 0;
     for (kk = PER - 28; kk <= PER - 10; kk = kk + 1) edge_run(kk);
     $display("INFO apply around the borrow clock: clocks reached %b", edge_seen);
     check("apply in the borrow clock starts no burst", edge_err == 0 && edge_seen == 5'h1F, 1);
     // manual trigger: no burst without a command, one burst per command; count 0 = no burst
     `F_GEN_MODE = 4'h0; settle; settle;
-    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400; settle; settle;
+    `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400 - 1; settle; settle;
     `F_GEN_MODE = 4'h3; settle;
     n = 0; for (i = 0; i < 3000; i = i + 1) begin @(posedge clk); n = n + (code != n13(8)); end
     check("manual: no burst without a command (period 400 ignored)", n, 0);
@@ -534,7 +534,7 @@ module tb_gen;
     check("noise level 7 at zero: saturates at 0 (no wrap), reaches the rail", (nz_max <= 520) && (nz_bot > 0), 1);
     // level back to 0 after noise: the burst stream is exact again (clock-for-clock the noise-free stream)
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
-    upload_nat(0, 1); `F_GEN_MODE = 4'h0; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400; settle; settle;
+    upload_nat(0, 1); `F_GEN_MODE = 4'h0; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 400 - 1; settle; settle;
     `F_GEN_MODE = 4'h3; settle;
     -> fire_ev; burst_run(3, 2, 400, 3000, -1);
     check("noise level 0 after noise: manual burst of 3 cycles exact, then point 0", berr, 0);

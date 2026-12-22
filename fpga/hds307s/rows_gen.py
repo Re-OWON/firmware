@@ -44,7 +44,8 @@ ROWS = [
         doc=("burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle)")),
     Row(0x8B, "gen_burst_period_lo", "W",
         sinks=(setting("gen", "gen_burst_period"),),
-        doc=("burst repeat period in DAC clocks (8 ns .. 34 s), hi = 0x8C; the apply command takes both "
+        doc=("burst repeat reload value = period in DAC clocks - 1 (a burst starts every value + 1 clocks, 8 ns .. 34 s; "
+             "0 = every clock), hi = 0x8C; the apply command takes both "
              "words together; with gen_mode [1] = 0 a burst starts every period")),
     Row(0x8C, "gen_burst_period_hi", "W",
         sinks=(setting("gen", "gen_burst_period"),),

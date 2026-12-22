@@ -185,7 +185,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0x88, 0x8F | gen_gain, gen_offset | W | amplitude gain, signed DAC-code offset |
 | 0x89 | gen_jump | W | [3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data write only, then 0 |
 | 0x8A | gen_burst_count | W | burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle) |
-| 0x8B/0x8C | gen_burst_period_lo, gen_burst_period_hi | W | burst repeat period in DAC clocks (8 ns .. 34 s), hi = 0x8C; the apply command takes both words together; with gen_mode [1] = 0 a burst starts every period |
+| 0x8B/0x8C | gen_burst_period_lo, gen_burst_period_hi | W | burst repeat reload value = period in DAC clocks - 1 (a burst starts every value + 1 clocks, 8 ns .. 34 s; 0 = every clock), hi = 0x8C; the apply command takes both words together; with gen_mode [1] = 0 a burst starts every period |
 | 0x8D | cmd_gen_restart | S | table restart: the next gen_data word is point 0 |
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |
