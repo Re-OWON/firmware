@@ -49,7 +49,7 @@ module tb_fectl;
     check("coupling 2 (pin = bit 0 only)", coupling, 2'b01); check("gain 2", gain, {3'd6, 3'd2});
     check("atten 2", atten, 2'b10); check("bw 2", bw, 2'b01);
     // ---- ADC input switch: field ch_enable [0] CH1 [1] CH2 -> {out39, out38} = {~CH1, ~CH2}, adc_clk0 inverted
-    // unless both are on (as stock 0x27 = 3/1/2, ../docs/14)
+    // unless both are on (as stock 0x27 = 3/1/2)
     `F_CH_ENABLE = 3; repeat (4) @(posedge clk); check("both mux", adc_mux, 2'b00); check("both inv", adc_inv, 0);
     `F_CH_ENABLE = 1; repeat (4) @(posedge clk); check("CH1 mux", adc_mux, 2'b01); check("CH1 inv", adc_inv, 1);
     `F_CH_ENABLE = 2; repeat (4) @(posedge clk); check("CH2 mux", adc_mux, 2'b10); check("CH2 inv", adc_inv, 1);

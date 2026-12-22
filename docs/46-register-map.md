@@ -2,11 +2,9 @@
 
 The register interface between the MCU firmware and the FPGA: every address the MCU writes or reads over the EXMC bus,
 its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 2.0 = 0x0200). Earlier
-map generations existed during development; they are described in
-[history/46-register-map-v1-v2.md](history/46-register-map-v1-v2.md) only.
+map generations existed during development; they are not described here.
 
-**Frozen (P1, S3 exit 2026-12-14, S3-IMPL-g D47):** interface v3 `map_rev` 10 as flashed in the product image d8prod
-(build 1a7c, caps 0x68F0). A change after this point is a new `map_rev` with its own Fable review (map_rev 11: NEXT-IMAGE D2, third span lane, caps 0x68F1).
+Every change of the map is a new `map_rev` (§7): the firmware supports exactly one value.
 
 - **Data source:** `fpga/hds307s/regmap_v3.py` defines the map (addresses, names, kinds, widths, windows, image kinds, status /
   event bits, COMMIT groups, APPLY rows). The tables of §1-§4 are generated from it (row notes = its `DOC_*` data,
@@ -16,7 +14,7 @@ map generations existed during development; they are described in
   `fpga/hds307s/pads.py` (0x49 ready, 0x4A lock lost, 0xBE image ID), `fpga/hds307s/testbank.py` (unit test bank, test and unit
   images), the owner blocks per window.
   MCU side: crate `regs` (`fpgamap::regs`), generated from `regmap_v3.py` at build time (`mcu/regs/build.rs` -> `gen_regs.py`).
-- **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `v3_damage.py` injected faults),
+- **Verified by:** `fpga/verify/facade/` (`tb_v3.py` per-row testbench + `damages.tsv` injected faults),
   `fpga/verify/v3stim/` (register-stimulus replay on the whole design), `fpga/verify/chip/` (chip testbench writes by v3
   name, `mk_map_vh.py`).
 - MCU register table: generated at every build by `mcu/regs/build.rs` (runs `gen_regs.py` on `regmap_v3.py` into OUT_DIR);
@@ -73,7 +71,7 @@ are in the debug and unit images only, never in the product image.
 | 0xCA | palette_10 | W | overlay palette (frame code 13); the same register is the colour of trace span lane 2 |
 <!-- regmap_v3 table base end -->
 0xB9 is the sleep row (a settings row the pad layer takes); the screenshot read-back 0x60-0x65 is for diagnosis (§2), in every image, not base ABI. 0x49, 0x4A and
-0xBE answer in every image, also without the unit test bank (Q-D6; chip tb product rows).
+0xBE answer in every image, also without the unit test bank (checked by the chip testbench).
 
 ## 2. Windows
 
@@ -115,14 +113,13 @@ else: what a product function needs is told by `map_rev` alone. 0 is no kind (an
 The MCU reads the word once per image load, after image ID and `map_rev` match. An image with a value that is not in the
 table is refused like one with another `map_rev` (`fpgamap::image::Loaded::state`).
 
-**Known limits (NEXT-STAGE D5, 2026-12-14):** (a) the `map_rev` refusal (firmware boots on an image whose ID/`map_rev` differ
-from the one it supports and keeps the FPGA paths off) is proven host-only (`fpgamap` image tests); no non-v3 image is loaded
-into slot B on the unit, so it has no unit observation (S3F-UNIT). (b) the reference-slot note 'No waveform saved' is proven
-host-only (V2165): every unit slot R1-R4 holds a stored wave and the firmware has no clear, and Factory reset keeps them (B32,
-run work/main/s3_exit_run_1214_1239.log: REF? still lists R2), so an empty slot is not reachable on the unit (8.5-GATE B33).
+**Known limits:** (a) the `map_rev` refusal (firmware boots on an image whose ID/`map_rev` differ from the one it supports
+and keeps the FPGA paths off) is proven by host tests only (`fpgamap` image tests), not on a unit. (b) the reference-slot
+note 'No waveform saved' is proven by host tests only: on the unit used for the tests every slot R1-R4 holds a stored wave,
+and neither the firmware nor Factory reset clears one.
 
 **status** (R, no side effect): [0] stopped, [1] done_any = a finished record exists, [3:2] trigger wait state (= the source channel's enable while a
-qualified trigger event came within the auto timeout; CHANGE S4-4 D4: the qualified event of the trigger type, row
+qualified trigger event came within the auto timeout; the qualified event of the trigger type, row
 0x3F, restarts that timeout and the auto tick, not the raw edge; type 0 unchanged), [4] take
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
 generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
@@ -189,7 +186,7 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0x8D | gen_ptr | P | table restart: any write sets the point address to 0 (the value is not used; the MCU writes 0) |
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |
-| 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2, ../docs/10; setting names DC/AC/Ground by menu order, docs/28: HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
+| 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2; setting names DC/AC/Ground by menu order, docs/28: HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
 | 0xA3/0xA4 | offset_ch1, offset_ch2 | W | offset DAC PWM high count |
 | 0xA5 | dmm_aux | W | [0] DMM power, [1] DMM pattern line (docs/29-dmm) |
 | 0xA6 | buzzer | W | [0] 2 kHz tone |
@@ -211,15 +208,11 @@ gen_mode write that follows. The 40-bit phase step 0x84-0x86 reaches the DAC dom
 With these the generator window 0x80-0x8F is fully used (no free address).
 
 Trace render, measure and FFT are MCU work (§3); their FPGA modules, testbenches and store / recorder / compose
-plumbing are gone (ADAPTER-RETIRE V1816, DEAD-FFT-PORTS).
+plumbing are gone.
 
 ## 5. (removed)
 
-## 6. Open work
-
-- TODO(S3-IMPL-c): remove the remaining removed-function code.
-- TODO(S3-IMPL-e): remaining v3 evidence: chip testbench with direct v3 writes and the system-level comparison on v3.
-Plans: [planning/](planning/README.md).
+## 6. (removed)
 
 ## 7. Revision history
 

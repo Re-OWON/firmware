@@ -1,19 +1,19 @@
-// trigger reference tb (S4-4 D6): replays the seeded random vectors of fpga/verify/trigger/ref_model.py (every type 0-5
+// trigger reference tb: replays the seeded random vectors of fpga/verify/trigger/ref_model.py (every type 0-5
 // x condition x DUAL / SINGLE, holdoff, arm / force) on the tb build and compares event / idx / lane / forced every
 // clock with the model's expectation. Clock entry t is driven before posedge t; the event register after posedge t is
 // checked at the following negedge (beat t - (REF_LATENCY - 1) and its idx; REF_LATENCY comes from ref_model.py). Files from ref_model.py: ref_clk.hex
 // ([7:0] lane a, [15:8] lane b, [16] single, [17] arm, [18] cmd_force, [19] vector start, [20] event, [21] lane,
-// [22] forced, [39:24] vector; F4-MCU-A: 16 bit, was [31:24]), ref_set.hex (per vector: [3:0] trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2
-// from bit 68 (8 bits each), [100] source, [101] slope, S4-8: [143:128] ser_pattern, [159:144] ser_mask, [170:160]
+// [22] forced, [39:24] vector, 16 bit, was [31:24]), ref_set.hex (per vector: [3:0] trig_type, [35:4] time, [67:36] holdoff, hi1 lo1 hi2 lo2
+// from bit 68 (8 bits each), [100] source, [101] slope, [143:128] ser_pattern, [159:144] ser_mask, [170:160]
 // ser_cfg, [175:172] ser_cfg2, [239:192] ser_pattern [63:16], [287:240] ser_mask [63:16], [295:288] check group: 0 or the number of a group of
-// rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. S4-8 D7: the type 6 vectors (from
+// rows with written-out expectations, ref_model.py G_*), ref_n.vh. One "BAD" line per mismatch, RESULT at the end. The type 6 vectors (from
 // REF_SER_START on, after the LONG vectors) start from one rst clock (the model restarts from power-up there); LONG = 0
 // skips from REF_SHORT_CLOCKS to them.
 `timescale 1ns/1ps
 `include "fields.vh"
 `include "ref_n.vh"
 module tb_trigger_ref;
-  parameter LONG = 1;   // 0: without the last vectors of ~200k clocks each (item-4 D4: pulse T = 65535 .. 65537), REF_SHORT_CLOCKS
+  parameter LONG = 1;   // 0: without the last vectors of ~200k clocks each (pulse T = 65535 .. 65537), REF_SHORT_CLOCKS
   reg clk = 0, rst = 0, arm = 0, restart = 0;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
   reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0;

@@ -1,5 +1,5 @@
 # Chip pins: the 113 top-level ports of hds307s_fpga (the chip top, chip.py; spec docs/43 §1) in the stock port order.
-# Names follow docs/09; ball assignment = toolchain/data/pins.csv. Used by chip.py (one port per entry) and pads.py.
+# Names follow docs/09; ball assignment = the pin table of the chip build. Used by chip.py (one port per entry) and pads.py.
 # (name, direction): 'i' input, 'o' output, 'io' bidirectional (EXMC data bus).
 PINS = (
     ("adc_clk0", "o"), ("adc_clk1", "o"), ("adc_d0", "i"), ("adc_d1", "i"), ("adc_d10", "i"), ("adc_d11", "i"),
@@ -23,12 +23,12 @@ PINS = (
     ("out43", "o"), ("out44", "o"), ("out45", "o"), ("out46", "o"), ("out47", "o"),
 )
 
-# PAD TABLE (STOCK-CFG-OWN D3): the one source of every pad electrical setting of the 113 nets. pins_elec.py writes
+# PAD TABLE: the one source of every pad electrical setting of the 113 nets. pins_elec.py writes
 # IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB / EG_PHY_PAD cells) and the
-# whole row incl. SRMODE into pads.json (eg4_bitgen.py --pads); no stock decode is read. Values = group rules below, one
-# reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (pnr.sh, s7pkg.sh).
+# whole row incl. SRMODE into pads.json (bitstream generator option --pads); no stock decode is read. Values = group rules below, one
+# reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (fpga/verify/chip/pnr.sh).
 # Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the rows reproduce the electrical
-# bits of the images built so far except SRMODE (below); toolchain/data/pins.csv mode / iotype / drive = this table (pad_table_test.py).
+# bits of the images built so far except SRMODE (below); the chip build's pin table columns mode / iotype / drive = this table (fpga/verify/chip/pad_table_test.py).
 UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
 PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
 PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")   # pin-file order; SRMODE never via the pin file (pads.json)

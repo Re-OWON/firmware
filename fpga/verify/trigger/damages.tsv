@@ -8,7 +8,7 @@ trigger.py	trig_mean_ch2.eq(mean["b"])	trig_mean_ch2.eq(mean["a"])	block_short	m
 # the trigger index is one too high
 trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	block_short	model
 # relative thresholds wrap instead of saturating
-trigger.py	sum_hi.eq(sat(level_hi + offset))	sum_hi.eq((level_hi + offset)[:8])	block_short	D4 thresholds k 0
+trigger.py	sum_hi.eq(sat(level_hi + offset))	sum_hi.eq((level_hi + offset)[:8])	block_short	thresholds k 0
 # pulse width: 'shorter than' includes the limit
 trigger.py	less.eq(1 + shorter)	less.eq(1 + (shorter & (self.settings.trig_type[:3] == 4)))	ref	ref type 1
 # timeout: fires again in the same idle stay

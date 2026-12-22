@@ -1,5 +1,5 @@
 #!/bin/bash
-# MBOOT reload-address check of a tb_chip.v NETLIST run log (RELOAD-B review F3 / D5): the decoded post-route netlist
+# MBOOT reload-address check of a tb_chip.v NETLIST run log: the decoded post-route netlist
 # carries the real routed dynamic_addr / rebootn arcs, and the tb's `ifndef NETLIST rows cannot read inside it, so the
 # only pre-unit evidence of the routed address is the MBOOT model's own print (toolchain/sim/eg4_prims.v, module
 # EG_LOGIC_MBOOT: "MBOOT: rebootn fell at <t> -> reload from 0x%02x0000 (<n>)", "MBOOT: WARNING ..." on a rebootn

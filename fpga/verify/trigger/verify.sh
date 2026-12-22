@@ -3,7 +3,7 @@
 #   block        tb_trigger.v: arm / event logic, levels, means, auto timeout, force, holdoff
 #   block_short  the same without its holdoff row of 2^20 clocks (damages)
 #   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
-# ref_model.py needs mcu/testdata/trig_s4_8_serial.txt. It also regenerates mcu/testdata/trig_s4_4_vectors.txt, which
+# ref_model.py needs mcu/testdata/trig_s4_8_serial.txt. It also regenerates the vector file (12 MB, not published) that
 # the firmware's host test replays: a difference fails the run.
 # Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT trigger PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/, toolchain/ and mcu/:

@@ -21,6 +21,9 @@ chip.v	.d(adc_d11),	.d(1'h0),	product	CH1 signal path: a sample bit never change
 # CH2 captured one clock earlier than CH1: its pad registers without the second stage
 chip.v	re:\.PIPEMODE\("PIPED"\)(\n  \) \S+ \(\n    \.clk\(clk_cap125_ps\),\n    \.d\(adc_d[0-7]\),)	.PIPEMODE("NONE")\g<1>	product	signal path: CH1 and CH2 do not have the same latency
 
+# sample store: the upper read address bit of the 32K block RAMs is stuck at 0
+store.py	raddr.eq(sel_addr[2:14])	raddr.eq(Cat(sel_addr[2:13], Const(0, 1)))	product	32K record: a CH1 sample is not the code at the pins
+
 # reload trigger: a write of any other key value does not end the pulse of the active key
 multiboot.py	self.rebootn.eq(~(key & (key_b == slot)))	self.rebootn.eq(~(key & (key_b == slot)) & self.rebootn)	product	slot A release
 

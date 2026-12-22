@@ -1,6 +1,6 @@
 """Python bridge to the co-simulation model of this design's top (libcosim_s7top*.so from fpga/verify/cosim/build.sh;
 used by fpga/verify/v3stim/replay.py; build host). The top has no D13/D14 swap (the board swap sits in the chip
-wrapper, docs/43): RawFpga passes MCU values straight to the bus (toolchain/cosim/cosim_fpga.py's Fpga swaps them for the
+wrapper, docs/43): RawFpga passes MCU values straight to the bus (the Fpga class of the build tools' cosim module swaps them for the
 stock netlists)."""
 import ctypes
 import os
@@ -49,7 +49,7 @@ class RawFpga(C.Fpga):
 def model(name):
     """a stock/recovered netlist -> C.Fpga (swap1314); this design's top ('s7...') speaks interface v3 only, so the
     stock-firmware scenarios do not apply to it: it is driven by fpga/verify/v3stim (RawFpga)"""
-    # v3stim/run.sh points S7TOP_LIB at this tree's libcosim_s7top_<sha>.so (parallel jobs share toolchain/ext/cosim)
+    # v3stim/run.sh points S7TOP_LIB at this tree's libcosim_s7top_<sha>.so (parallel jobs share the model directory)
     if not name.startswith("s7"):
         return C.Fpga(name)
     raise SystemExit("stock-firmware scenarios do not run on the s7 top (interface v3 only): use fpga/verify/v3stim")

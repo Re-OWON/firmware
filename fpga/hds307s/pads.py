@@ -11,7 +11,7 @@ from .multiboot import MultibootTrigger
 from . import regmap_v3
 
 # ADC data pads (IDDR on the capture clock) by core input bit: CH1 (`adc.a`, fifo_a) = adc_d8..d15, CH2 (`adc.b`, fifo_b) =
-# adc_d7 d6 d5 d4 d3 d2 d0 d1 (../docs/14 'ADC input stage'); the instance name is the pad site
+# adc_d7 d6 d5 d4 d3 d2 d0 d1 (stock ADC input stage); the instance name is the pad site
 ADC_IDDR = {
     0: "pad_iol4_r_x40y11_3", 1: "pad_iol4_r_x40y2_1", 2: "pad_iol4_r_x40y17_3", 3: "pad_iol4_r_x40y11_2",
     4: "pad_iol4_r_x40y17_2", 5: "pad_iol4_r_x40y14_3", 6: "pad_iol4_r_x40y20_1", 7: "pad_iol4_r_x40y23_1",
@@ -21,7 +21,7 @@ ADC_IDDR = {
 ADC_A = (8, 9, 10, 11, 12, 13, 14, 15)
 ADC_B = (7, 6, 5, 4, 3, 2, 0, 1)
 
-# LCD: RGB565 one palette bit per pin (../docs/14 'LCD', ball list -> docs/09 pin names), then the sync pins
+# LCD: RGB565 one palette bit per pin (stock LCD, ball list -> docs/09 pin names), then the sync pins
 LCD_RGB = (3, 4, 8, 7, 14,               # B0..B4 = rgb bits 0..4
            15, 17, 16, 0, 19, 2,         # G0..G5 = rgb bits 5..10
            1, 6, 10, 5, 9)               # R0..R4 = rgb bits 11..15
@@ -118,8 +118,8 @@ class Pads(Elaboratable):
         m.d.comb += p["lcd_pclk"].eq(n("clk_lcd_out"))
 
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter preset at power-up, pin =
-        #      registered 'counter at zero' (as the stock disp_lcd_ctl_h lcd_on / disp_lcd_rb_h, stock simulation
-        #      ../docs/14); no re-preset (the stock run strobe has no firmware user, docs/46 §5)
+        #      registered 'counter at zero' (as the stock disp_lcd_ctl_h lcd_on / disp_lcd_rb_h, stock simulation);
+        #      no re-preset (the stock run strobe has no firmware user)
         for k, pin in enumerate(LCD_RGB):
             m.d.comb += p["lcd_%d" % pin].eq(core.lcd.rgb[k])
         m.d.comb += [p["lcd_%d" % LCD_HSYNC].eq(core.lcd.hsync), p["lcd_%d" % LCD_VSYNC].eq(core.lcd.vsync),

@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Pad electrical keys from our own pad table (build host, light; called by chip/flow_build.sh). STOCK-CFG-OWN D4.
+"""Pad electrical keys from our own pad table (build host, light; called by chip/flow_build.sh).
 pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/hds307s/pins.py pad_table() per net (keys
 != UNSET, in pins.py PIN_FILE_KEYS order): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
-uarch/eg4.cc:455-465) = the cell parameters eg4_bitgen.py writes, and the fork's PAD timing signature hits TD's learned
+uarch/eg4.cc:455-465) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned
 pad keys. SRMODE is not written into the pin file (the fork would copy it onto the PAD cells, and the timing signature
-keeps register keys -> td_pad_nodata risk); the whole row incl. SRMODE goes to PADS.json for eg4_bitgen.py --pads.
+keeps register keys -> td_pad_nodata risk); the whole row incl. SRMODE goes to PADS.json for eg4_bitgen --pads.
 PADS.json: {ball: {"net", "MODE", IOTYPE, DRIVE, SLEWRATE, PULLMODE, SRMODE}} (UNSET = "-" = no term).
 Unit-test images (HDS_REDUCED=1, docs/44): the probe balls of fpga/hds307s/probe.py as inputs with their pull (own
 source too), in pins.txt and PADS.json.
-Own sources only: toolchain/ext/stock307 is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never read here.
+Own sources only: the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never read here.
 Usage: pins_elec.py PINS.txt PADS.json [--from-csv PINS.csv]   (rewrites PINS.txt, writes PADS.json; one count line;
---from-csv: PINS.txt is first written as the "net ball" lines of the rows of PINS.csv (toolchain/data/pins.csv) that have a net)"""
+--from-csv: PINS.txt is first written as the "net ball" lines of the rows of PINS.csv (the pin list) that have a net)"""
 import csv
 import json
 import os

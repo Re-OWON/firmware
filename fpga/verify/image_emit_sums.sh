@@ -3,7 +3,7 @@
 # (HDS_TEST_FLAG=1 HDS_BUILD=beef) and unit (HDS_REDUCED=1), print one sha256 per file. Run before and after a host-only
 # refactor of top.py / clocks.py / pads.py / chip.py / emit.py and compare the lists (same lines = identical RTL). Compare lists
 # from the same host and venv only (desktop yosys backend differs from gf): never local vs gf.
-#   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/image_emit_sums.sh
+#   bash fpga/verify/image_emit_sums.sh
 set -e
 ABS=$PWD; O=fpga/build/image_emit_sums; mkdir -p $O
 PY=${AMARANTH_PY:-python3}

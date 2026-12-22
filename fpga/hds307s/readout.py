@@ -4,10 +4,10 @@
 # (stock 0x39 / 0x4E) - the MCU interpolates, and no firmware uses the full mode.
 # Clock domain: core. Ports: slot (SlotPort, reader 'host') + rd (StoreRead) to recorder / store, fifo_ch1 / fifo_ch2
 # (FifoRead) to the facade; status record: take_ready (v3 status [4]), take_len (the taken record's element count,
-# v3 0x5A) and take_short (its elements missing to the nominal end, v3 0x5C, STOP-DEEP D2); settings = the native readout
-# record (register window 0x50-0x5F, docs/46 §4). Re-window (v3 0x5B, B27-FORCE-NORMAL D5): the claimed record again
+# v3 0x5A) and take_short (its elements missing to the nominal end, v3 0x5C); settings = the native readout
+# record (register window 0x50-0x5F, docs/46 §4). Re-window (v3 0x5B): the claimed record again
 # through the window rows as now written, no new take (one record per claim: docs/35 'request').
-# Segmented memory (S4-6 D3): v3 0x53 seg_sel goes to the recorder (a hold take then answers that segment, a run-mode
+# Segmented memory: v3 0x53 seg_sel goes to the recorder (a hold take then answers that segment, a run-mode
 # take the newest finished one); the take's answer carries the segment layout, registered here as the store word
 # mask / base (iface.record_words); 0x54-0x56 seg_time = the recorder's timestamp at seg_sel.
 # Verification: fpga/verify/readout/.
@@ -72,14 +72,14 @@ class Readout(wiring.Component):
         scan = Signal()                                  # `scan` (stock 0x26) = 1: take the FILLING record (stock readies in scan mode)
         # ---- record (from the take) --------------------------------------------------------------------------------
         r_fmt = Signal(2, name="r_fmt")
-        # the taken record (reader.TakenRecord): store geometry (iface.record_words: slot / deep / segment n, S4-6 D3),
+        # the taken record (reader.TakenRecord): store geometry (iface.record_words: slot / deep / segment n),
         # word address = (wptr & r_amask) | r_abase, r_start, r_len; registered at info_due (the clock after the take's
         # ack) from the recorder's registered answer (a constant mux on slot / deep / seg_log2 / seg_idx), used from
         # CALC on (>= 1 clock later)
         rec = TakenRecord(self.slot, self.slots)
         r_amask, r_start, r_len = rec.amask, rec.start, rec.length
         r_lane = Signal(name="r_lane")                   # the record's trigger lane (RecordInfo trig_lane, info_due)
-        # STOP-DEEP D3: r_short = elements between the last written one and the nominal end of a cut deep record (info
+        # r_short = elements between the last written one and the nominal end of a cut deep record (info
         # short, 0 for every complete record); r_span = r_len + r_short = record start -> nominal end, registered at the
         # take's info_due (one carry from the registered info port), so the window is placed from the nominal end and the
         # trigger sample stays at the MCU's Acq::trig_sample
@@ -109,7 +109,7 @@ class Readout(wiring.Component):
         cap_mask = Mux(peak, r_amask, Cat(Const(1, 1), r_amask))    # elements per ring (slot / store / segment) - 1
         # first = (sample_dom ? 2 x end : end) - depth + win_start (docs/46 §4), no lead added: the MCU sends the final
         # first sample (mcu/fpgamap window.rs: display windows place the trigger sample Acq::trig_sample at column 150,
-        # record takes start at 0). end = the nominal end = start + length + short (STOP-DEEP D3; short = 0: the last
+        # record takes start at 0). end = the nominal end = start + length + short (short = 0: the last
         # written element + 1 as before); 16 + 17 + 16 bit operands stay below 2^18, the cap mask takes the ring modulo
         end_elem = Signal(18, name="end_elem")
         m.d.sync += end_elem.eq(r_start + r_span)   # nominal last + 1
@@ -119,7 +119,7 @@ class Readout(wiring.Component):
         # DUAL / PEAK always 1 (first = end + start - depth as before), SINGLE the record's trigger lane (below)
         w_off_m1 = carry_split(m, "w_off_m1", w_start, Cat(~w_depth, Const(0b111, 3)), 19)
         # FMT_SINGLE: depth (0x1A) and start count merged samples, an element holds 2:
-        # first = 2 x end + w_off_m1 + trigger lane in samples (NEXT-IMAGE D3b): the trigger sample 2 x trig + lane sits
+        # first = 2 x end + w_off_m1 + trigger lane in samples: the trigger sample 2 x trig + lane sits
         # at ONE window index for both pair samples (trig_sample + 1 of the lane-blind window, which placed lane 1 one
         # index later); a lane 0 record starts the window one sample before the pair-aligned one. Ring full (the depth
         # = the record's ring: the largest depth of a slot / deep / segment record): that sample is not in the record
@@ -168,7 +168,7 @@ class Readout(wiring.Component):
             # the claim itself, recorder.py host_drop)
             m.d.sync += [state.eq(IDLE), active.eq(0)]
         with m.Elif(cmd.cmd_rewindow & claimed):
-            # re-window (B27-FORCE-NORMAL D5): no slot.mark, no slot.take: a run-mode take marks the newest DONE as
+            # re-window: no slot.mark, no slot.take: a run-mode take marks the newest DONE as
             # released and answers only a later one (recorder.py host_rel / TAKE_NEWER_THAN), so a second take per
             # shadow run waited for a second record. The record (r_amask, r_abase, r_fmt, r_start, r_len) stays as taken;
             # CALC derives first from the new w_start / w_depth: w_off_m1 2 clocks + first_raw 2 + first + first_byte =
@@ -339,7 +339,7 @@ class Readout(wiring.Component):
         # take_len; 0 for a complete record and a FILLING take
         m.d.comb += self.status.take_short.eq(r_short)
         m.d.comb += self.status.take_ready.eq(state == READY)
-        # segmented memory (S4-6 D3/D4): 0x53 seg_sel to the recorder (its hold take's segment, the table read), 0x54-0x56
+        # segmented memory: 0x53 seg_sel to the recorder (its hold take's segment, the table read), 0x54-0x56
         # = the recorder's registered timestamp at seg_sel
         m.d.comb += [self.slot.seg_sel.eq(st.seg_sel), self.status.seg_time.eq(self.slot.seg_time)]
         return m

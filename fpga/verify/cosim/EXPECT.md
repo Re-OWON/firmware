@@ -2,7 +2,7 @@
 
 The co-simulation model of this directory (`build.sh` -> `libcosim_s7top_<sha>.so`, driven from Python through
 `cosim_new.py`) was first used for a system gate: the stock firmware ran each scenario once on this design's top and
-once on the stock gate-level netlist (../docs/22), and the two runs were compared per diff class (write sequence, poll
+once on the stock gate-level netlist, and the two runs were compared per diff class (write sequence, poll
 runs, exact read-backs, counters, samples, streams). That gate needs the stock register map. The top now speaks
 interface v3 only (docs/46), which the stock firmware cannot drive, so the stock-firmware gate no longer runs (the
 earlier version of this file, with its diff classes and scenario rows, is in the git history).

@@ -1,13 +1,13 @@
-# Trigger reference model (S4-4 D6; spec docs/33, the type semantics in fpga/hds307s/trigger.py "stage 3 qualifier"
+# Trigger reference model (spec docs/33, the type semantics in fpga/hds307s/trigger.py "stage 3 qualifier"
 # and regmap_v3.py row 0x3F trig_type): a behavioural, sample-level model of the trigger types 0-5, holdoff and the
 # one-event-per-arm rule. Independent of the RTL STRUCTURE only (elapsed times are beat differences, not a down-counter);
 # it shares the RTL's SEMANTICS (per-sample zones, timer restart rules, the runt depth and window inside states), so
 # its random vectors prove RTL = model, not RTL = intent: the intent is pinned by the directed vectors with literal
-# expectations (gen_directed) and their damaged-rule counterparts (item-4 review F3).
+# expectations (gen_directed) and their damaged-rule counterparts.
 # Generates seeded random vectors (every type x condition x DUAL / SINGLE), the expected events per clock, and writes
-#   OUT/ref_clk.hex, OUT/ref_set.hex, OUT/ref_n.vh   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
-#   OUT/ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (item-4 D4, last in the file; tb parameter LONG)
-#   TXT (data only)                                  for the MCU fpga-model replay (S4-4 D7)
+#   ref_clk.hex, ref_set.hex, ref_n.vh in the directory OUT   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
+#   ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (last in the file; tb parameter LONG)
+#   TXT (data only)                                  for the MCU fpga-model replay
 #   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT]        (cwd hds307s/; no amaranth needed)
 # Clock convention: clock entry t is driven before posedge t (beat, arm, cmd_force, settings). Every expected trigger
 # position is the index of a sample (beat); its event is seen after posedge beat + EV, with idx = beat mod 2^17. EV comes
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from signs import s8                                     # noqa: E402  (fpga/verify/signs.py)
 
 SEED = 0x5440
-RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold (S4-4 runt-neg D3)
+RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past the idle-side threshold
 LATENCY = 6                 # clocks from a sample at the trigger's input to its event at the output (Trigger.LATENCY)
 EV = LATENCY - 1            # clock entry of the event - clock entry of its sample
 SETTLE = 2                  # a settings write acts from the beat that enters this many clocks after it (Trigger.SETTLE)
@@ -49,12 +49,12 @@ class Model:
         # settings of the clock entries; before the first one no type is set
         self.entries = [dict(type=-1, cond=0, time=0, holdoff=0, hi1=0, lo1=0, hi2=0, lo2=0, source=0, slope=0)] * SETTLE
         self.writes = []                # clock entries of the writes
-        self.depth = depth              # runt depth in codes (0 = the rule before S4-4 runt-neg D2, for the dither proof)
+        self.depth = depth              # runt depth in codes (0 = the rule without depth, for the dither proof)
         # window inside state: set by a mid sample at least win_depth codes inside the band, cleared by a high / low
-        # sample (item-4 D1); 0 = hysteresis removed (set by any mid sample), for the directed window dither proof
+        # sample; 0 = hysteresis removed (set by any mid sample), for the directed window dither proof
         self.win_depth = win_depth
         self.inside = False             # window: the signal is in the band (power-up: outside)
-        # timeout due as a level until a real fire consumes it (REVIEW-TARGETS item 3); False = the pulse rule before it
+        # timeout due as a level until a real fire consumes it; False = the pulse rule before it
         # (one qualified beat at the expiry, lost when unarmed / in holdoff), for the directed timeout proof
         self.tmo_level = tmo_level
         self.deep = False               # the current mid stay reached the runt depth (cleared by an idle sample)
@@ -67,7 +67,7 @@ class Model:
         self.fired = self.arm_q = self.force = 0
         self.last_real = None           # (clock, holdoff) of the last real (not forced) event
         self.t = 0
-        self.ser = SerModel()           # type 6 engine (S4-8 D7)
+        self.ser = SerModel()           # type 6 engine
         self.ser_in = []                # per beat: the engine inputs (d_lvl, d_start, d_chg, c_lvl, single)
         self.ser_hits = []              # engine beats of the hits (the beat of the last sample)
 
@@ -351,7 +351,7 @@ def ser_directed():
     cfg8 = 7 | 1 << 7
     for lab, msk, hits in (("mask_bit_off", 0xF7, [210]), ("mask_bit_on", 0xFF, [])):
         v.append((lab, ser_settings(20, 1, pat(bits) ^ 8, msk, cfg8), ser_clocks(frame(bits, 20, 60, 60), 0), hits))
-    # write pair (D5): A (pattern 0) has a frame running (start 60, 3 samples taken) when B (pattern = that frame's 8
+    # write pair: A (pattern 0) has a frame running (start 60, 3 samples taken) when B (pattern = that frame's 8
     # samples 0 1 0 1 1 1 1 1) is written; the frame started under A must not fire under B; no later falling edge
     bits = [0, 1, 0, 1, 1, 1, 1, 1]
     p = frame(bits, 20, 60, 60)
@@ -529,7 +529,7 @@ def ser_directed_long(frame, pat):
 
 
 def ser_vectors():
-    """type 6 vectors (S4-8 D7): the Rust PATTERNS vectors (SER_TXT, required) + the directed rows; main() checks each
+    """type 6 vectors: the Rust PATTERNS vectors (SER_TXT, required) + the directed rows; main() checks each
     vector's SerModel hits against the Rust / literal expectation and its events (the first hit, one per arm)"""
     if not os.path.exists(SER_TXT):
         sys.exit("ref_model: %s missing (cargo test -p scope-core serial_rows writes it; gf: -i %s)" % (SER_TXT, SER_TXT))
@@ -603,12 +603,12 @@ def gen_vectors(rnd):
 
 
 class Exact(list):
-    """expected real-event clocks of a directed vector, exactly (item-4 D3 / D4 boundary vectors, derived from docs/33
+    """expected real-event clocks of a directed vector, exactly (boundary vectors, derived from docs/33
     alone); .disputed = a text when the hand derivation differs from the model (the vector stays, the row reports it)"""
     disputed = None
 
 
-# item-4 D3 / D4 boundary vectors. Every vector: 12-clock prefix (settings restart), then scenarios, each with a 14-clock
+# Boundary vectors. Every vector: 12-clock prefix (settings restart), then scenarios, each with a 14-clock
 # idle lead; hi 20 / lo -20, idle -+60, mid 0, active +-60 (falling slope: mirrored). arm is high from 4 clocks before the
 # scenario's first sample change to 1 clock after the nominal event clock (beat + ev), low in between (re-arm >= 5 clocks).
 # The expected beats are hand-derived from docs/33 §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
@@ -771,7 +771,7 @@ BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), der
 
 
 def gen_directed(ev):
-    """S4-4 runt-neg D3 directed runt vectors (after the random ones): (settings, clock entries, label, expect) with
+    """directed runt vectors (after the random ones): (settings, clock entries, label, expect) with
     expect "zero" = no real event, "dither" = no real event although the rule without depth fires, "fire" = real events.
     Sample streams: DUAL one sample per clock (both lanes), SINGLE two per clock (slot 0, slot 1), so pulse ends fall
     into both slots."""
@@ -830,7 +830,7 @@ def gen_directed(ev):
     vec("inner 124 rising (lo 120): peak 124 fires", "fire", 127, 120, 0, pulses(100, [124, 123, 126], 6, 7), 0)
     vec("inner -124 falling (hi -120): peak -124 fires", "fire", -120, -127, 1, pulses(-100, [-124, -123, -126], 6, 7), 1)
 
-    # REVIEW-TARGETS item 3 D3 / D4: timeout (type 2) due as a level. DUAL rising, hi 20 / lo -20, T = 10; the 12-clock
+    # Timeout (type 2) due as a level. DUAL rising, hi 20 / lo -20, T = 10; the 12-clock
     # prefix as above (arm low); body from clock 12: active (60) clocks 12..17, the edge to idle at beat 18, idle (-60)
     # to the end -> due from beat 29. Expect = the vector-relative beats of the real events (level rule); the pulse rule before it loses the held one.
     def tmo(label, holdoff, active, arm_low, n, expect):
@@ -841,15 +841,15 @@ def gen_directed(ev):
             clocks.append(dict(la=v, lb=v, single=0, arm=int(not any(a <= k < b for a, b in arm_low)), force=0))
         clocks += [dict(la=-128, lb=-128, single=0, arm=0, force=0)] * 4
         vecs.append((s, clocks, label, expect))
-    # D3 tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
+    # tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
     # the timeout fires once at the first armed clock, for the beat that is there then (34)
     tmo("tmo_late_arm", 0, [(12, 18)], [(23 + ev, 34 + ev)], 80, [34])
-    # D4 tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 41 beats later); arm
+    # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 41 beats later); arm
     # low for 2 clocks after that event (the re-arm, high otherwise); active 38..41, edge to idle at beat 42 -> due at
     # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 70
     tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 70])
 
-    # item-4 D2 window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
+    # window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
     # = [-2, 2], 5 codes; mcu/scope-core acq.rs band_codes). Per vector one threshold X (hi or lo) is crossed 3 times
     # out of the band and 3 times into it, each crossing slow with +-1-code dither at X (runs of X - 1, X, X + 1 on the
     # outside side, of the mid codes between X and the inner band on the inside side). Expectation literal from the
@@ -905,7 +905,7 @@ def gen_directed(ev):
             for fall in (0, 1):
                 wvec("window dither +-1 at %s %s %s" % (thr, "falling (enter)" if fall else "rising (leave)",
                                                         "SINGLE" if single else "DUAL"), thr, fall, single)
-    # item-4 D3-D4 boundary
+    # boundary
     bound_matrix(vecs, BOUND_EXPECT, ev)
     return vecs
 
@@ -981,7 +981,7 @@ def directed_check(vecs):
             if not good:
                 fails.append(label)
             continue
-        if isinstance(expect, Exact):       # item-4 D3 / D4: exactly these beats, hand-derived from docs/33
+        if isinstance(expect, Exact):       # exactly these beats, hand-derived from docs/33
             at = real_beats(Model(), clocks, s)
             good = at == list(expect)
             rows.append("%s: real events at beats %s, hand-derived %s %s" % (
@@ -1212,7 +1212,7 @@ def write_txt(path, vecs):
     """the replay file of the MCU's fpga-model: the vectors without the literal and serial rows, plus the restart rows that
     need no serial engine; events EV clocks after their beat. Every V line is a write to a trigger row: the replay raises
     the restart pulse in its first clock"""
-    lines = ["# trigger reference vectors (S4-4 D6), generated by fpga/verify/trigger/ref_model.py (seed 0x%04X); data only" % SEED,
+    lines = ["# trigger reference vectors, generated by fpga/verify/trigger/ref_model.py (seed 0x%04X); data only" % SEED,
              "# V n t type cond(1 = '<') time holdoff source slope hi1 lo1 hi2 lo2 single : settings from clock t on (arm low)",
              "# la lb arm force : the next clock entry (t counts these lines from 0; driven before posedge t; beat idx = t mod 2^17)",
              "# E t idx lane forced : trig event after posedge t (beat t - %d, idx = (t - %d) mod 2^17); no E line = no event" % (EV, EV),

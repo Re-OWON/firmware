@@ -9,14 +9,14 @@
          cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
   RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
          (an output code held k ramp codes by the gain < 1 counts as k = round(run / median run); first/last run excluded).
-  DEEP32 deep32 (tests.rs, deep-depth D16): K32 dual (W 1a 8000); MONO on both takes, no TRIG (take 0 = display window,
+  DEEP32 deep32 (tests.rs): K32 dual (W 1a 8000); MONO on both takes, no TRIG (take 0 = display window,
          take 1 = raw record window 15360 + 2048 across element 16384 = the record centre, not the trigger); RATE on
          take 1 as the record row.
-  DEEP64 deep64 (tests.rs, deep-depth D23): K64 CH1 at 1 ms/div (W 1a 0000, packed SINGLE reload 24); as DEEP32 (take 1 =
-         samples 31744 + 2048 across sample 32768 = the record centre, not the trigger (that is 32736, ADJ-CENTRE F4);
+  DEEP64 deep64 (tests.rs): K64 CH1 at 1 ms/div (W 1a 0000, packed SINGLE reload 24); as DEEP32 (take 1 =
+         samples 31744 + 2048 across sample 32768 = the record centre, not the trigger (that is 32736);
          every word one group-a interval sample, so RATE on all words).
   MERGE  record_single (ramp bofs 64): SINGLE takes carry CH1 merged on both FIFOs (a, b, a, b per element), FIFO_A =
-         FIFO_B. Pair phase per take (NEXT-IMAGE D3b): word 0 = pair sample a (phase 0) or b (phase 1: a lane-0 trigger
+         FIFO_B. Pair phase per take: word 0 = pair sample a (phase 0) or b (phase 1: a lane-0 trigger
          record with a ring above the depth starts its window one sample before the pair-aligned one, readout.py
          Readout first_cin); the phase = the sign of the median non-wrapping word-pair difference (b - a = +bofs x gain);
          a phase-1 take is judged from word 1. Then b - a within 2 codes of its median except at a wrap. WEAK: an a / b swap
@@ -26,15 +26,15 @@
   TRIG   triggered, not free-running: take 0 = take 1 within 1 code + one word's mean step (sampling phase) on the 9 pairs around the record centre (the takes
          start at different ramp phases, so equality needs the level trigger); single_fast (ramp sh 3, list header
          '# ramp sh 3') also needs a moving ramp there (centre pair span > 0). Lists with a '# ramp bofs' header: n/a (INFO).
-  ROLL   roll (tests.rs, roll review D7; not a MONO / TRIG list: untriggered, the window part before take_len is stale):
+  ROLL   roll (tests.rs; not a MONO / TRIG list: untriggered, the window part before take_len is stale):
          every take READY < 1 ms (a FILLING take waits for nothing); takes 0 -> 1 while filling: take_len grows; the
          STATUS read right after stop()'s RUN 0 write (<= 16 clocks = 128 ns) has STOPPED [0]; the two held takes 2, 3
          (3 ms apart): equal take_len and data, take_len >= take 1; resume() = stop release: take 4 < take 2 (a new
          roll record), take 5 > take 4; SCAN 0 written without a record-start event (APPLY): take 6 > take 5 (same record).
-  TRIGPOS centre_* lists (tests.rs, ADJ-CENTRE D7/D8: falling trigger on the default ramp, Normal sweep; MONO, no TRIG):
+  TRIGPOS centre_* lists (tests.rs: falling trigger on the default ramp, Normal sweep; MONO, no TRIG):
          take 1 = PASS window of 1000 samples from trig_sample - 500 (header '# trig_sample N' = mcu Acq::trig_sample);
          per lane the single step below -half span at index w: (trig_sample - 500) + w + 1 = trig_sample within 1
-         sample (DUAL) / 2 samples (SINGLE = W 22 0001, PEAK = W 23 0001). PEAK (centre_peak_zip, PEAK-FABLE D14): the
+         sample (DUAL) / 2 samples (SINGLE = W 22 0001, PEAK = W 23 0001). PEAK (centre_peak_zip): the
          (min, max) pair holding the wrap reads (bottom, top), so the take drops into it and out of it again: up to two
          drops within 2 samples, the first one counts.
   CENTRE centre_* lists: the wrap column in take 0 (header '# centre mode M ratio R win_len N'): ZIP = the first (max,
@@ -44,7 +44,7 @@
          (centre_hpos: h_pos +2 div = trigger 2 div right of the centre, mcu Window::at, = 200) within max(1 column,
          1 sample in columns; SINGLE and PEAK 2 samples). centre_peak_zip = the fw's PEAK start (falling, Normal, K4,
          500 us/div: ramp period ~2097 samples < the 3000-sample display take, whose first wrap is the trigger one).
-  centre_hpos_min / centre_hpos_max (H-POS-RANGE D9: K4 DUAL, tb 13 = zip 10, h_pos at the D1 end where post_len is
+  centre_hpos_min / centre_hpos_max (K4 DUAL, tb 13 = zip 10, h_pos at the range end where post_len is
          minimum 0 (trigger sample 3992) / maximum 3992 (trigger sample 0)): the same TRIGPOS rule with the extra headers
          '# take1 start S' (the PASS take clamped into the record; default trig_sample - 500), '# take_len_min N' (depth
          in elements = samples, DUAL), '# centre target C|none' (the trigger marker column of the display take, mcu
@@ -55,42 +55,42 @@
          within one code of the floor of take 1 of centre_dual_zip (post-wrap bottom, same front end); WEAK: that only
          bounds the trigger to within ~1 code (~40 samples) after the wrap. TAKELEN (lists with take_len_min): every
          take's take_len >= N; a take that completes (READY, no BAD take) = the record armed and finished (DONE).
-  SEG*   seg_dual / seg_single (tests.rs, S4-6 D5: segmented K4 DUAL 8 / SINGLE 4 segments, PASS centre list): CENTRE
+  SEG*   seg_dual / seg_single (tests.rs: segmented K4 DUAL 8 / SINGLE 4 segments, PASS centre list): CENTRE
          + TRIGPOS of the fill takes, SEGCOUNT, SEGPOS per hold take of a segment, SEGTIME (whole ramp periods, increasing),
          SEGREWIN (one 0x5B inside a hold claim = the same segment record); rules in seg_rows.
-  TQ*    trig_pulse / trig_timeout / trig_runt / trig_slope / trig_window (tests.rs, item-5 D8: one list per non-edge
+  TQ*    trig_pulse / trig_timeout / trig_runt / trig_slope / trig_window (tests.rs: one list per non-edge
          trigger type with a holdoff, segmented K4, fast ramp; no MONO / TRIG): TQPOS the trigger sample lies the
          docs/33 §2.1 event delay after the last ramp wrap (tq_window; thresholds on the front-end raw code, fe_code), TQHOLD consecutive SEG_TIME gaps in
          (holdoff, holdoff + one ramp period] (docs/33 §1 holdoff); rules in tq_rows.
-  NONE rows row_* (tests.rs, process-cut D5: each list = the bus log of the fpgamap function the fw uses for the row):
+  NONE rows row_* (tests.rs: each list = the bus log of the fpgamap function the fw uses for the row):
          DONEANY TRIGWAIT EVRECDONE EVUNDER (row_status_events), TRIGMEAN (row_trig_mean), CMDFORCE
          (row_cmd_force), REFPTR (row_ref_ptr), STATS (row_stats), TAKESHORT (row_take_short); rules in none_rows.
-  SPAN row (NEXT-IMAGE D2, row_span3): SPAN3EVENT; rules in span_rows (its LCD checks SPAN3EMPTY / SPAN3LANES = UIFRAME of ui_full / ui_trace).
-  UI rows ui_* (NATIVE-COSIM D3 / D7, tests.rs ui_lists: the fw's palette / overlay / span / screenshot writes, replay.py 'L' LCD pin
+  SPAN row (row_span3): SPAN3EVENT; rules in span_rows (its LCD checks SPAN3EMPTY / SPAN3LANES = UIFRAME of ui_full / ui_trace).
+  UI rows ui_* (tests.rs ui_lists: the fw's palette / overlay / span / screenshot writes, replay.py 'L' LCD pin
          captures + 'Q' / 'N' read-back pops): 'UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)' per capture against
          v3/<list>_<n>.rgb565 (+ <list>_<n>.png in the pickle dir), 'UISHOT <list> PASS|FAIL popped=<n>/76800 diff=.. first=..' (ui_shot);
          rules in ui_rows.
-  SER rows ser_* (tests.rs, NI10-F4-V3STIM: UART 8N1 115200 frames in a generator table, replay.py 'A loop' = DAC looped
+  SER rows ser_* (tests.rs: UART 8N1 115200 frames in a generator table, replay.py 'A loop' = DAC looped
          to both ADC inputs; Normal, CH1, serial type; ser_uart = fw start() one-byte rows, ser_uart2 = two-byte rows
          with the UART pair framing): SERHIT the take completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
          restarted at the last segment's start edge) after the start edge of a frame (message) decoded from the take as the
          header's want bytes, within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
          cycles, 1 after the force, and the forced take decodes the near-miss frames; rules in ser_rows.
-  GEN rows row_gen_* (tests.rs, process-cut D5 gen: gen::Upload of a clean-jump staircase, gen::mod_hw, gen::mod_trigger;
+  GEN rows row_gen_* (tests.rs: gen::Upload of a clean-jump staircase, gen::mod_hw, gen::mod_trigger;
          replay.py 'S' DAC samples decoded with gen.py PIN_OF_BIT): GENTABLE (row_gen_table), GENBURST (row_gen_burst),
          GENMANUAL (row_gen_manual); expected codes from the list's own upload + settings through the docs/42 §1 output
          stage, burst rules docs/42 §3; rules in gen_rows.
-  LANE   lane_single_s0 / lane_single_s1 (tests.rs, NEXT-IMAGE D3a: SINGLE 250 MSa/s K4, CH1 falling, Normal; ramp sh 0,
+  LANE   lane_single_s0 / lane_single_s1 (tests.rs: SINGLE 250 MSa/s K4, CH1 falling, Normal; ramp sh 0,
          s1 '# ramp bofs 1' = the merged a, b stream of s0 one sample earlier, so the wrap edge falls on pair sample 0
          (group a) in s0 and on pair sample 1 (group b) in s1, trigger.py stage 1): both lists write the same registers,
          2 PASS takes of 1000 samples from the even start at or below trig_sample - 500 each (header '# take1 start';
-         trig_sample = Acq::trig_sample, K4 1969 since NEXT-IMAGE D5: + 1 for a SINGLE record whose ring holds more samples
-         than the depth, the D3b lane carry-in). Per take and FIFO the window index of the first word
+         trig_sample = Acq::trig_sample, K4 1969: + 1 for a SINGLE record whose ring holds more samples
+         than the depth, the lane carry-in). Per take and FIFO the window index of the first word
          after the wrap drop (step below -half span) nearest index trig_sample - start: that index trig_sample - start in
-         all 8 (2 lists x 2 takes x 2 FIFOs; NEXT-IMAGE code review D6: all 8 equal but off by one = FAIL) = the trigger
+         all 8 (2 lists x 2 takes x 2 FIFOs; all 8 equal but off by one = FAIL) = the trigger
          sample sits at its window index whatever the pair position. A readout that places the SINGLE window from the
          trigger element only (no lane) reads the s1 edge one index later: FAIL.
-  LANESEQ the same 2 lists (NEXT-IMAGE code review D7): every word of both takes and both FIFOs equals the model. Merged
+  LANESEQ the same 2 lists: every word of both takes and both FIFOs equals the model. Merged
          sample r (pair sample a at even r, b at odd r; cosim_top.v adc a = rv, adc b = rv + bofs) carries the pad code
          x(r) = ((r + bofs) // 2) % 256 - 128; the offset is fixed by the wrap index, not fitted: window word i =
          r = i - (trig_sample - start) - bofs, so word trig_sample - start is the first sample after the wrap (r = -bofs,
@@ -165,7 +165,7 @@ def rates(take, group_a):
 
 
 def merge_phase(v):
-    """MERGE pair phase of one SINGLE take (module doc, NEXT-IMAGE D3b): 0 = word 0 is pair sample a, 1 = word 0 is pair
+    """MERGE pair phase of one SINGLE take (module doc): 0 = word 0 is pair sample a, 1 = word 0 is pair
     sample b of the element before (readout.py Readout first_cin = 0: a lane-0 trigger record, ring above the depth).
     The non-wrapping word pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
     half = span(v) / 2
@@ -392,7 +392,7 @@ def lane_row(load):
         ps = [lane_drop(v, near) for take in d["takes"] for v in lanes(take)]
         pos += [(p, near) for p in ps]
         det.append("%s %s (trig_sample at %d)" % (name, ps, near))
-    # D6: every edge at its list's trig_sample - start (one index alone would pass a window shifted in all 8)
+    # every edge at its list's trig_sample - start (one index alone would pass a window shifted in all 8)
     ok = bool(pos) and all(x is not None and x[0] == x[1] for x in pos) and len(set(pos)) == 1
     row("LANE", "lane_single", ok, "edge index per take x FIFO: " + "; ".join(det))
 
@@ -542,7 +542,7 @@ def seg_wrap_pos(v, start, peak=False):
 
 
 def seg_rows(name, d):
-    """S4-6 D5 segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
+    """segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
     CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the newest finished segment);
     SEGCOUNT the SEG_COUNT read after the sequence wait = 2^n (headers '# seg segments N'); SEGPOS every hold take of
     a segment (sels header; SEG_SEL k, hold take = recorder.py seg_hold_take answers table entry k, the readout reads
@@ -550,7 +550,7 @@ def seg_rows(name, d):
     / 2 (SINGLE), i.e. a written, triggered record at the segment's ring position (an unwritten segment = flat, no wrap);
     WEAK: the ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong but
     written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo, 0x55 mid, 0x56 hi [7:0])
-    at SEG_SEL k: k = 0 reads 0 (S4-6 D2); else a whole number m of ramp periods (every segment triggers on a ramp wrap,
+    at SEG_SEL k: k = 0 reads 0; else a whole number m of ramp periods (every segment triggers on a ramp wrap,
     the falling level crossing) within 2 sample intervals (2 x (SAMPLE_RELOAD + 1) clocks: each trigger lands on the
     first sample after its wrap; a SINGLE element = 2 samples), m >= k, m strictly increasing with k (segments fill in
     order, one trigger each); SEGREWIN (header '# seg rewindow off O len L'): the raw claim's STATUS read has
@@ -729,7 +729,7 @@ def tq_window(w, sh, binv):
 
 
 def tq_rows(name, d):
-    """item-5 D8 trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp sh N',
+    """trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp sh N',
     trig_runt SINGLE '# ramp binv 1'; take 0 = run take, takes 1.. = hold takes of segments 3 0 1 2, each a PASS window
     over the whole record; header '# trig_sample N').
     TQPOS (docs/33 §2.1): in every take the trigger sample (index trig_sample) lies tq_window clocks after the last ramp
@@ -779,7 +779,7 @@ def tq_rows(name, d):
         (hold, period, gaps, hold, hold + period, tol, ts[0]))
 
 
-# process-cut D5: the item-5 (a) NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
+# the NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
 # function the fw uses; R reads in list order). Bits: docs/46 §3 (status 0x0E, events 0x0F).
 ST_DONE_ANY, ST_TRIG_WAIT = 0x02, 0x0C
 EV_RECORD_DONE, EV_UNDERRUN, EV_OVERRUN = 0x01, 0x08, 0x10
@@ -829,7 +829,7 @@ def span_rows(name, d):
         "events after the swap / after span_ptr lane 3: %s" % ["0x%02x" % e for e in ev])
 
 
-# ---- ui_* lists (NATIVE-COSIM): the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the top ------------
+# ---- ui_* lists: the fw's own display writes (mcu/fpgamap/src/tests.rs ui_lists) replayed on the top ------------
 # Expected frame of the n-th 'L' capture of <list> = EXP_DIR/<list>_<n>.rgb565 (RGB565 big-endian, 320 x 240 row-major,
 # glass::compose::Layers::row over the overlay words the list wrote); PNG of the decoded LCD pins = OUT_DIR/<list>_<n>.png.
 EXP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3")
@@ -1027,7 +1027,7 @@ def none_rows(name, d):
             (", ".join(got), want - 1, want, per, tol))
 
 
-# gen_rows (process-cut D5 gen; RTL interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit
+# gen_rows (RTL interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit
 # k), regmap_v3.py gen_data (point address wraps at 1024) / gen_ptr (address 0), gen_core.py PHASE_BITS 40, DAC clock
 # 125 MHz (docs/42 §1 DAC row)
 GEN_PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)
@@ -1209,7 +1209,7 @@ def gen_rows(name, d):
         row(tag, name, False, "no rule")
 
 
-# ser_rows (NI10-F4-V3STIM; tests.rs v3stim_scenarios ser_*): headers '# trig_sample N', '# ser uart period T frame F
+# ser_rows (tests.rs v3stim_scenarios ser_*): headers '# trig_sample N', '# ser uart period T frame F
 # want b1 [b2]', '# ser stim m1 m2 ..' (table messages, bytes joined by '+'). Lane 0 = CH1 (DUAL), samples per clock
 # (1 + interleave 0x22) / (reload + 1) as tq_rows. Hit point (docs/33 §2.2 mode 0, trigser.py): samples at (T >> 1) +
 # i x T clocks after the start edge (UART pair framing: the grid restarts at each byte's start edge), the hit at the last
@@ -1346,7 +1346,7 @@ def skip_reason(stage, name, stim):
 
 # Register addresses judged as literals (list rows 'W aa vvvv', pickle reads r["reg"], fe_code / tq_window / gen rows):
 # the judge stays an independent oracle (no address imported from the RTL map), but regmap_check() asserts at every
-# judge() that each literal still names this row in fpga/hds307s/regmap_v3.py V3 (X2-19): a moved row = a REGMAP FAIL
+# judge() that each literal still names this row in fpga/hds307s/regmap_v3.py V3: a moved row = a REGMAP FAIL
 # row instead of a judge reading the wrong register. _b rows = the CH2 / lane b copy (address + 1 in fe_code).
 REG_ROWS = {
     0x0E: "status", 0x0F: "events", 0x10: "cmd_arm", 0x16: "pre_len_lo", 0x17: "pre_len_hi", 0x18: "post_len_lo",

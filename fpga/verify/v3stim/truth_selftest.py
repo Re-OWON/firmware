@@ -1,9 +1,9 @@
-"""Self-test of truth.py (local, light; split out of truth.py, CODE-AUDIT F2-11): synthetic ramp pickles incl. a 2x
+"""Self-test of truth.py (local, light; split out of truth.py): synthetic ramp pickles incl. a 2x
 PEAK scale, a falling-step damage and the centre cases: centred PASS, a wrap 3 columns off, TRIGPOS 5 samples off, a take
 with no wrap; a centred PEAK case with the wrap pair (bottom, top) and the same PEAK case 3 samples late; LANE / LANESEQ:
 lane-aware PASS, lane-blind, s1 stimulus not one sample earlier, all 8 edges equal but 1 off, a / b swapped in every
 element (both lists; s0 only: LANE PASS, LANESEQ FAIL) and window 1 sample early FAIL; the regmap_v3 row-name check of
-REG_ROWS (clean, and one renamed row FAIL); the UIFRAME / UISHOT control pair (frame unchanged PASS, one pixel flipped FAIL with that (x,y), NATIVE-COSIM D8). Last line: SELFTEST PASS|FAIL [case results].
+REG_ROWS (clean, and one renamed row FAIL); the UIFRAME / UISHOT control pair (frame unchanged PASS, one pixel flipped FAIL with that (x,y)). Last line: SELFTEST PASS|FAIL [case results].
 Usage: python3 -I fpga/verify/v3stim/truth_selftest.py   (or truth.py --selftest)"""
 import os
 import pickle
@@ -70,7 +70,7 @@ def selftest(tmp):
         if centre:   # centre_dual_pass: (take-0 wrap index of 300 points, take-1 wrap index of 1000 samples)
             mk(d, "centre_dual_pass", [[wrapped(300, centre[0])] * 2, [wrapped(1000, centre[1])] * 2],
                "# trig_sample 1975\n# centre mode pass ratio 1 win_len 300 tb 5\nW 22 0000\n")
-        if hpos:   # centre_hpos_min / _max (D9): (name, take-1 lane, take_len per take) next to the centre_dual_zip reference
+        if hpos:   # centre_hpos_min / _max: (name, take-1 lane, take_len per take) next to the centre_dual_zip reference
             mk(d, "centre_dual_zip", [[wrapped(300, 150)] * 2, [wrapped(1000, 500)] * 2],
                "# trig_sample 1975\n# centre mode zip ratio 10 win_len 600 tb 13\nW 22 0000\n")
             nm, v1, tl = hpos
@@ -132,17 +132,17 @@ def selftest(tmp):
     out.append(case(pcentre=(150, 500)))                  # PEAK centred: two drops at the wrap pair, ORDER both takes
     out.append(not case(pcentre=(150, 504)))              # PEAK trigger 4 samples late fails TRIGPOS (tol 2)
     rise = lambda n, lo=-120: [(lo + k // 50) & 0xFFFF for k in range(n)]
-    out.append(case(hpos=("min", wrapped(1000, 992), (4000, 4000))))      # D9 min: trigger 992 into the take, take_len = depth
+    out.append(case(hpos=("min", wrapped(1000, 992), (4000, 4000))))      # hpos min: trigger 992 into the take, take_len = depth
     out.append(not case(hpos=("min", wrapped(1000, 995), (4000, 4000))))  # trigger 3 samples late fails TRIGPOS
     out.append(not case(hpos=("min", wrapped(1000, 992), (4000, 3999))))  # take_len below the depth fails TAKELEN
-    out.append(case(hpos=("max", rise(1000), (4000, 4096))))              # D9 max: trigger = the first sample, floor = reference
+    out.append(case(hpos=("max", rise(1000), (4000, 4096))))              # hpos max: trigger = the first sample, floor = reference
     out.append(not case(hpos=("max", rise(1000, -117), (4000, 4000))))    # first sample 3 codes above the floor fails
     out.append(not case(hpos=("max", wrapped(1000, 300), (4000, 4000))))  # a wrap inside the take (trigger later) fails
 
     def seg(tag, count=8, late=0, time_off=0, rw_shift=0):
         """synthetic seg_dual (layout of tests.rs v3stim_scenarios seg_*): fill takes 300 / 1000 with the wrap at the
         trigger, hold takes of segments 7, 0, 5 (wrap `late` samples after it), SEG_COUNT `count` (recorder.py
-        seg_count), SEG_TIME = k ramp periods + 3 clocks of sampling phase (recorder.py segment table ts, D2: segment
+        seg_count), SEG_TIME = k ramp periods + 3 clocks of sampling phase (recorder.py segment table ts: segment
         0 = 0) + `time_off` on segment 5, STATUS take_ready (readout.py status [4]) and the re-window pops = the last
         hold take's words 400.. (`rw_shift` words later = a damage)"""
         def wr(n, at):
@@ -188,7 +188,7 @@ def selftest(tmp):
     out.append(not seg("rewin", rw_shift=1))         # re-window words one later fail SEGREWIN
 
     def tq(tag, shift=0, gap=7 * 2048):
-        # item-5 D8 trig_pulse: the checked-in list (v3/trig_pulse.lst: falling, hi 12, ramp sh 3, reload 0, holdoff
+        # trig_pulse: the checked-in list (v3/trig_pulse.lst: falling, hi 12, ramp sh 3, reload 0, holdoff
         # 12500, gain_a 0x2C = 0x3C3); takes = cosim_top.v ramp value (rca >> 3)[7:0] - 128 with the wrap 1128 clocks
         # (= samples) before trig_sample 1975 (fe_code: hi 12 is first reached at ADC code 13, (13 + 128) x 8 = 1128;
         # recorded gf s7_v3stim_pc6 trig_pulse.pkl, all 5 takes: wrap 847, trigger 1128 later, take code 12 there);
@@ -215,7 +215,7 @@ def selftest(tmp):
     out.append(not tq("long", gap=8 * 2048))         # 8 periods > H + one period fails TQHOLD
 
     def none(tag, name, regs_values, takes=0, sh=11, take_lens=None):
-        # process-cut D5: the checked-in list with the reads none_rows expects by its docstring (regs_values = the read
+        # The checked-in list with the reads none_rows expects by its docstring (regs_values = the read
         # values in list order); a damage case changes one value
         text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "v3", name + ".lst")).read()
         regs = [int(ln.split()[1], 16) for ln in text.splitlines() if ln.startswith("R ")]
@@ -238,7 +238,7 @@ def selftest(tmp):
     out.append(not none("se_under", "row_status_events", se_ok[:4] + [0x01], takes=1))         # pop sets no underrun
     out.append(not none("se_recdone", "row_status_events", [0x06, 0x00] + se_ok[2:], takes=1))  # no record done
     # 0xFF89 / 0xFF8A: computed for a gain that rounds to the nearest code, not recorded yet. With the gain that cut
-    # 0xFF09 / 0xFF0A: the low bytes 9, 10 recorded by gf s7_v3stim_d3alane1 (V3099 'trig_mean ch1, ch2 [9, 10]'), high
+    # 0xFF09 / 0xFF0A: the low bytes 9, 10 recorded by a gf v3stim run ('trig_mean ch1, ch2 [9, 10]'), high
     # byte 0xFF = the bits total[22:30] the pre-8.8 register read as 0xffff (fpga/build/v3stim/v3/row_trig_mean.log
     # lines 1-2); trigger.py Trigger mean = total[nb-8:nb+8]
     out.append(none("tm", "row_trig_mean", [0xFF89, 0xFF8A, 0x04]))
@@ -249,7 +249,7 @@ def selftest(tmp):
     out.append(not none("tm_nogain", "row_trig_mean", [0xFF80, 0xFF80, 0x04]))                # clean ramp, front end ignored
     out.append(not none("tm_swap", "row_trig_mean", [0xFF8A, 0xFF89, 0x04]))                  # ch1 / ch2 gains swapped
     # STATUS before / after the force: 0x0C = trig_wait 3 inside the power-up timeout (trigger.py trig_wait / waiting),
-    # 0x0E = + done_any (recorded fpga/build/v3stim/v3/row_cmd_force.log lines 1-2, gf s7_v3stim_pc5, V2740)
+    # 0x0E = + done_any (recorded fpga/build/v3stim/v3/row_cmd_force.log lines 1-2, gf v3stim run)
     out.append(none("cf", "row_cmd_force", [0x0C, 0x0E], takes=1))
     out.append(not none("cf_none", "row_cmd_force", [0x0C, 0x0C], takes=1))                   # force without effect
     out.append(not none("cf_wait0", "row_cmd_force", [0x00, 0x02], takes=1))                  # trig_wait 0 at power-up
@@ -274,7 +274,7 @@ def selftest(tmp):
     out.append(not none("ts_full", "row_take_short", [25423, 8408, 32768, 64], take_lens=[25423, 32768]))  # complete cut
     out.append(not none("ts_post", "row_take_short", [25423, 16408, 32768, 0], take_lens=[25423, 32768]))  # nothing after
     out.append(not none("ts_claim", "row_take_short", tks, take_lens=[25000, 32768]))                       # other take
-    # process-cut D5 gen (gen_rows): synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback
+    # gen_rows: synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback
     # = table point (phase >> 30) of the staircase (clean jumps: a segment plays its lower point, gen_core.py weight 0 at
     # jump position 7) through gen_stage; burst gate = phase held at 0 outside [start, start + N x P) (docs/42 §3)
     def gen_case(tag, name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None):
@@ -366,10 +366,10 @@ def selftest(tmp):
     out.append(lane_case("aware", True) == [True, True])
     out.append(lane_case("blind", False) == [False, False])             # s1 edge one index later
     out.append(not any(lane_case("stim", True, s1_bofs=0)))             # s1 stimulus not one sample earlier
-    out.append(lane_case("late1", True, shift=1)[0] is False)            # D6: all 8 equal but 1 off
-    out.append(lane_case("swap", True, swap=both)[1] is False)           # D7: a / b swapped in every element
-    out.append(lane_case("swap_s0", True, swap=both[:1]) == [True, False])  # D7 alone: LANE blind to the s0 swap
-    out.append(lane_case("early1", True, shift=-1) == [False, False])    # D7: window 1 sample early
+    out.append(lane_case("late1", True, shift=1)[0] is False)            # all 8 equal but 1 off
+    out.append(lane_case("swap", True, swap=both)[1] is False)           # a / b swapped in every element
+    out.append(lane_case("swap_s0", True, swap=both[:1]) == [True, False])  # swap in s0 alone: LANE blind to the s0 swap
+    out.append(lane_case("early1", True, shift=-1) == [False, False])    # window 1 sample early
     # MERGE (NEXT-IMAGE D3b): merged CH1 stream a = ramp, b = ramp + 64 (cosim bofs), 2 samples per element, gain 0.94
     # (record_single pickles: codes -119..118); phase 1 = the window starts on pair sample b (lane-0 trigger record)
     def merge_case(phases, differ=False, off=False):

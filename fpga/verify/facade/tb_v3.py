@@ -13,9 +13,9 @@
 # the image kind of a second facade.
 # Every row of the table (settings routing, read and write sweep of all addresses, absent rows, power-up values, events
 # against their clear): tb_rows.py, run from here, counted in RESULT v3.
-# Timed section (tb_timed, EXMC-FACADE D3/D4): the bus on a ns time base in the chip tb's write / mode-A read shapes and
+# Timed section (tb_timed): the bus on a ns time base in the chip tb's write / mode-A read shapes and
 # the stock mode-1 shapes, strobe phase swept 0..7 ns per write path / read kind ("SWEEP" lines); a FIFO model with a
-# live source (readout.py pop & valid); the F1 case and the D6 window sweep count apart ("RESULT f1"); the bus limits of
+# live source (readout.py pop & valid); the F1 case and the window sweep count apart ("RESULT f1"); the bus limits of
 # docs/41 section 2 (tb_limits): distance of back-to-back writes, smallest gap between two reads, late address, one stray
 # sample on NOE, on NWE and on the address.
 # Usage: cd fpga && $AMARANTH_PY verify/facade/tb_v3.py DIR   (DIR holds the hds307s package: fpga/ or a
@@ -44,7 +44,7 @@ EV = {n: 1 << b for n, b in V.EVENTS.items()}
 dut = Facade(build=BUILD)
 x = dut.exmc
 res = dict(tb_rows.res)           # RESULT v3 counts the table checks and the sections below
-res_f1 = {"ok": 0, "bad": 0}      # F1 case (D4) + D6 window sweep: its own RESULT line (valid_q, EXMC-FACADE D6)
+res_f1 = {"ok": 0, "bad": 0}      # F1 case + window sweep: its own RESULT line (valid_q)
 
 
 def chk(got, exp, what, bucket=None):
@@ -149,7 +149,7 @@ async def tb(ctx):
         await ctx.tick().repeat(2)
         chk(await rd(ctx, A["take_len"]), n, f"take_len {n} after a take")
     chk(await rd(ctx, A["take_len"]), 37, "take_len 2nd read (no side effect)")
-    # take_short (0x5C, STOP-DEEP D2/D5): the readout's value of the take on the bus, independent of take_len (each row
+    # take_short (0x5C): the readout's value of the take on the bus, independent of take_len (each row
     # its own port), saturated value passed as is; no side effect
     for n, short in ((4000, 0), (16000, 1234), (37, 0xFFFF)):
         ctx.set(dut.readout_status.take_len, n)
@@ -407,7 +407,7 @@ async def tb_unit(ctx):
         x = x_saved
 
 
-# ==== ns-timed EXMC bus (EXMC-FACADE D3 / D4, review process/reviews/2026-12-12-exmc-facade-fable.md F1, F4) ==========
+# ==== ns-timed EXMC bus ===========================================================================
 # The bus runs on its own time base (ns, ctx.delay), not on the core clock: every access of a row starts so that its
 # strobe (NWE / NOE) falls `phase` ns after a core clock edge, phase swept 0..7 ns in 1 ns steps (core clock 8 ns, so
 # every phase is covered). The other edges of an access follow its shape (fractions of the 120 MHz HCLK), so they land
@@ -439,7 +439,7 @@ READ_SHAPES = {
 # the limits of the facade (docs/41 section 2), swept over every phase in tb_limits
 READ_SHAPE_MIN_GAP = (0.0, 100.0, 16.0)        # NOE high 16 ns between two reads
 ADDR_LATE_NS = 7                               # read address valid this long after the NOE fall
-BURST_SPACING_NS = 192             # D4: FIFO burst, one read every 192 ns (start to start)
+BURST_SPACING_NS = 192             # FIFO burst, one read every 192 ns (start to start)
 LIVE_LEAD_NS = 48                  # live source: element k pushed 48 ns before read k starts
 F1_PUSH_NS = 40                    # F1 case: element pushed 40 ns after NOE fell (valid rises after read_at, before rd_end)
 
@@ -572,7 +572,7 @@ def single_row_field(row):
 
 
 async def settle(ctx):
-    await ctx.tick().repeat(6)       # > wr (before D8: 2-3 clocks after NWE rise) + register / cmd / stream clock
+    await ctx.tick().repeat(6)       # > wr (was 2-3 clocks after NWE rise) + register / cmd / stream clock
 
 
 async def tb_timed(ctx):
@@ -581,7 +581,7 @@ async def tb_timed(ctx):
     await ctx.tick().repeat(8)
     events_row = A["events"]
     under = EV["fifo_underrun"]
-    # ---- D3 writes: one row per write path, every phase, both write shapes -----------------------------------------
+    # ---- writes: one row per write path, every phase, both write shapes -----------------------------------------
     gen_gain = single_row_field(A["gen_gain"])
     gen_phase, depth = dutt.gen_settings.gen_phase, dutt.readout_settings.depth
     commit_group = (A["gen_phase_lo"], A["gen_phase_mid"], A["gen_phase_hi"])
@@ -628,7 +628,7 @@ async def tb_timed(ctx):
             await settle(ctx)
             chk_at("T/P", shape, ph, mon["words"], [(stream_row, w) for w in burst], "4 back-to-back stream words")
             chk_at("T/P", shape, ph, sum(mon["cmd"].values()), 0, "no command")
-    # ---- D3 reads: status, every phase, both read shapes -----------------------------------------------------------
+    # ---- reads: status, every phase, both read shapes -----------------------------------------------------------
     src = status_sources(dutt)
     await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)
     for ri, shape in enumerate(READ_SHAPES):
@@ -646,7 +646,7 @@ async def tb_timed(ctx):
         ctx.set(sig, 0)
     await ctx.tick().repeat(2)
     await twr_at(ctx, "dset6", 0, events_row, 0xFFFF)     # take_ready edges above set events[1]
-    # ---- D4 FIFO reads (fifo_a 0x5E -> fifo_ch1, FifoModel): 8-word bursts at 192 ns spacing ------------------------
+    # ---- FIFO reads (fifo_a 0x5E -> fifo_ch1, FifoModel): 8-word bursts at 192 ns spacing ------------------------
     fm, fifo_a = fifo_ch1_model, A["fifo_a"]
     for ri, shape in enumerate(READ_SHAPES):
         setup, low, idle = READ_SHAPES[shape]
@@ -674,10 +674,10 @@ async def tb_timed(ctx):
                 chk_at(path, shape, ph, fm.pops, 8, "8 pops")
                 chk_at(path, shape, ph, ctx.get(dutt.fifo_ch1.valid), 0, "FIFO empty after the burst")
                 chk_at(path, shape, ph, (await trd_at(ctx, "modeA", 0, events_row)) & under, 0, "no underrun event")
-    # ---- D4 F1 case: FIFO empty at read_at, valid rises before rd_end -----------------------------------------------
-    # Expected (review F1 fix, D6): the read is an underrun (events[3] set) and the element stays for the next read.
-    # The pre-D6 RTL judged valid at rd_end (facade.py underrun / pop): the element was popped unread, no event (verify.sh
-    # damage F); D6 judges valid_q (taken with the data). The checks count in res_f1 (RESULT f1), apart from RESULT v3.
+    # ---- F1 case: FIFO empty at read_at, valid rises before rd_end -----------------------------------------------
+    # Expected (F1 fix): the read is an underrun (events[3] set) and the element stays for the next read.
+    # The earlier RTL judged valid at rd_end (facade.py underrun / pop): the element was popped unread, no event (verify.sh
+    # damage F); the fix judges valid_q (taken with the data). The checks count in res_f1 (RESULT f1), apart from RESULT v3.
     for ri, shape in enumerate(READ_SHAPES):
         for ph in PHASES:
             e = (0xF100 + 0x10 * ri + ph) & 0xFFFF
@@ -687,15 +687,15 @@ async def tb_timed(ctx):
             await trd_at(ctx, shape, ph, fifo_a, mid=(F1_PUSH_NS, lambda e=e: fm.push(e)))
             await settle(ctx)
             ev = await trd_at(ctx, "modeA", 0, events_row)
-            chk_at("F1 (after D6)", shape, ph, ev & under, under, "valid rose inside the read: events[3] set", res_f1)
-            chk_at("F1 (after D6)", shape, ph, await trd_at(ctx, shape, ph, fifo_a), e,
+            chk_at("F1 (window sweep)", shape, ph, ev & under, under, "valid rose inside the read: events[3] set", res_f1)
+            chk_at("F1 (window sweep)", shape, ph, await trd_at(ctx, shape, ph, fifo_a), e,
                    "the element is kept for the next read", res_f1)
             await settle(ctx)
-    # ---- D6 window sweep: one element pushed at every offset 0..40 ns (2 ns steps) after the NOE fall ---------------
+    # ---- window sweep: one element pushed at every offset 0..40 ns (2 ns steps) after the NOE fall ---------------
     # Covers the clock where the facade takes the data (data_q on the rd_start edge) and the clocks around it: each
     # read must either return the element and pop it (no underrun) or count as an underrun and keep the element for the
     # next read; a stale word with a pop (silent slip) or an element lost fails. Both outcomes must occur per shape (else
-    # the offsets missed the window). Counted in res_f1 (fails on the D6-reverted damage F).
+    # the offsets missed the window). Counted in res_f1 (fails on damage F).
     for ri, shape in enumerate(READ_SHAPES):
         seen = {"returned": 0, "underrun": 0}
         for ph in PHASES:
@@ -820,5 +820,5 @@ simt.add_process(monitor)
 simt.add_testbench(tb_timed)
 simt.run()
 sweep_report()
-print(f"RESULT f1 ok={res_f1['ok']} bad={res_f1['bad']} (F1 case + D6 window sweep, valid_q)")
+print(f"RESULT f1 ok={res_f1['ok']} bad={res_f1['bad']} (F1 case + window sweep, valid_q)")
 print(f"RESULT v3 ok={res['ok']} bad={res['bad']}")

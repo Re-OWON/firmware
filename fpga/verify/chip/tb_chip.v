@@ -10,10 +10,12 @@
 //             screenshot rows 0x60-0x65 answer
 //   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
 //   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
-//   -DNETLIST netlist after place and route: pin and bus rows only; with -DTEST for a test image
+//   -DNETLIST netlist after place and route: pin and bus rows only, in the product image with the signal path; with -DTEST
+//             for a test image
+// +adc_bit_stuck (product image, also with -DNETLIST): the pad of CH1 bit 3 stays 0; the run ends after the signal path rows.
 // The last line is RESULT ok=<checks passed> bad=<checks failed>, or TIMEOUT for a void run.
 `timescale 1ns/1ps
-// LUT4 sim model: toolchain/sim/eg4_logic_sim.v (shared with emit_check.sh)
+// LUT4 sim model: eg4_logic_sim (not published; shared with emit_check.sh)
 module tb;
   reg clk_in = 0;
   always #50 clk_in = ~clk_in;                       // 10 MHz board oscillator
@@ -34,6 +36,7 @@ module tb;
   `define TB_END 25600000  // + the screenshot row after the span swap: the scan reaches picture row 19 (~2.1 ms)
 `else
   `define TB_END 20600000  // + the span swap row: up to one LCD frame (375 x 264 pixel clocks at 6.49 MHz = 15.3 ms)
+  `define SIGNAL_PATH      // task adc_rows, on the RTL and on the netlist
 `endif
   integer ok = 0, bad = 0;
   wire lcd_pclk, adc_clk0, dac_clk, out30, out38, out39, out46, lcd_18;
@@ -41,7 +44,8 @@ module tb;
   // stage' of the board notes): bits 0..7 of CH1 = adc_d8 .. adc_d15, bits 0..7 of CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1.
   reg [7:0] adc_ch1 = 0, adc_ch2 = 0;
   wire [15:0] adc_d;
-  assign adc_d[15:8] = adc_ch1;
+  reg adc_bit_stuck = 0;                             // damage run: a dead pad, the codes of the pin history stay as they were
+  assign adc_d[15:8] = adc_ch1 & (adc_bit_stuck ? 8'hF7 : 8'hFF);
   assign {adc_d[1], adc_d[0], adc_d[2], adc_d[3], adc_d[4], adc_d[5], adc_d[6], adc_d[7]} = adc_ch2;
   realtime t_on = 0;
   always @(posedge lcd_18) t_on = $realtime;
@@ -215,15 +219,13 @@ module tb;
     if (inv_ocv38) force `UT_BANK.ut_ocv_cap_38 = ~`UT_BANK.ut_tdc_cap_ref;
   end
 `endif
-`ifndef TEST
-`ifndef UT
-`ifndef NETLIST
+`ifdef SIGNAL_PATH
   // ---- Signal path: ADC pins -> capture -> front end -> recorder -> read-out -> bus (product image, task adc_rows).
   // Both converters give a new pseudo-random code at every rising edge of adc_clk0. With both channels on, the chip
   // captures the pads half a period (4 ns, plus the capture phase setting) later, so the data never changes at the capture
   // edge. adc_log holds what was at the pins: {CH2 code, CH1 code} of clock n. A record of consecutive samples read over the
   // bus must be the same codes in the same order.
-  localparam ADC_LOG = 8192, ADC_WORDS = 64;         // clocks of pin history (the record ends long before), words per channel
+  localparam ADC_LOG = 40960, ADC_WORDS = 64;        // clocks of pin history (both records end before), words per channel
   reg adc_run = 0;
   reg [15:0] adc_next;
   reg [15:0] adc_log [0:ADC_LOG - 1];
@@ -243,10 +245,10 @@ module tb;
     code = ch ? adc_log[n][15:8] : adc_log[n][7:0];
     adc_word = {{8{code[7]}}, code};
   end endfunction
-  // number of code bits that differ between the words read of channel ch and the pin history from clock n on
-  function integer adc_differ(input ch, input integer n); integer w, b; reg [15:0] x; begin
+  // number of code bits that differ between the first `words` words read of channel ch and the pin history from clock n on
+  function integer adc_differ(input ch, input integer n, input integer words); integer w, b; reg [15:0] x; begin
     adc_differ = 0;
-    for (w = 0; w < ADC_WORDS; w = w + 1) begin
+    for (w = 0; w < words; w = w + 1) begin
       x = adc_read[ch * ADC_WORDS + w] ^ adc_word(ch, n + w);
       for (b = 0; b < 8; b = b + 1) if (x[b] !== 1'b0) adc_differ = adc_differ + 1;
     end
@@ -254,17 +256,17 @@ module tb;
   // Clock of the pin history where the words read of channel ch begin = the first with less than a quarter of the bits
   // different; -1 = none. Unrelated codes differ in half of the bits; a wrong or dead bit keeps 7 of 8 bits right, so the
   // rows after this one can tell a wrong bit from a wrong channel.
-  function integer adc_first(input ch); integer n; begin
+  function integer adc_first(input ch, input integer words); integer n; begin
     adc_first = -1; n = 0;
-    while (adc_first < 0 && n + ADC_WORDS <= ADC_LOG && n + ADC_WORDS <= adc_n) begin
-      if (adc_differ(ch, n) < ADC_WORDS * 8 / 4) adc_first = n;
+    while (adc_first < 0 && n + words <= ADC_LOG && n + words <= adc_n) begin
+      if (adc_differ(ch, n, words) < words * 8 / 4) adc_first = n;
       n = n + 1;
     end
   end endfunction
 
   // the rows of one channel; first = where its words begin in the pin history
   task adc_judge(input ch, output integer first); integer w, wrong; reg [7:0] was1, was0, differ; reg [15:0] r; begin
-    first = adc_first(ch); wrong = 0; was1 = 0; was0 = 0; differ = 0;
+    first = adc_first(ch, ADC_WORDS); wrong = 0; was1 = 0; was0 = 0; differ = 0;
     for (w = 0; w < ADC_WORDS; w = w + 1) begin
       r = adc_read[ch * ADC_WORDS + w]; was1 = was1 | r[7:0]; was0 = was0 | ~r[7:0];
       if (first < 0 || r !== adc_word(ch, first + w)) wrong = wrong + 1;
@@ -319,8 +321,61 @@ module tb;
     adc_judge(1'b1, adc_first2);
     chk(adc_first1 >= 0 && adc_first1 == adc_first2, "signal path: CH1 and CH2 do not have the same latency");
   end endtask
-`endif
-`endif
+
+  // ---- A record of 32768 elements over the whole sample store, right after adc_rows (its settings stay). An element is
+  // one sample of both channels = 2 bytes: element bit 0 and the channel select the column, bits 12:1 are the address of
+  // the block RAM, bits 14:13 its row (store.py: 4 x 4 block RAMs of 32 Kbit). Read back: windows of 16 elements at
+  // k * 8192 and k * 8192 + 2^b, k = 0 .. 3, b = 4 .. 12, and the last 16 elements. Where the record begins in the store
+  // is not visible on the bus and does not matter: + 2^b turns element bit b over, k * 8192 takes the same place in each
+  // row, and 16 elements have both values of bits 3:0. So every one of the 16 RAMs is read with both values of each of its
+  // address bits. Not read: the elements between the windows (656 of 32768 are read).
+  localparam DEEP_WORDS = 16;
+  integer deep_first1, deep_first2, deep_wrong1, deep_wrong2, deep_late, deep_n, deep_k, deep_b;
+  realtime t_deep;
+  // the 16 elements from `start` of the taken record on: words of both channels against the pin history
+  task deep_window(input integer start); integer w, wrong1, wrong2; begin
+    wr(`R_WIN_START, start); wr(`R_CMD_REWINDOW, 16'h0001);
+    q = 0; w = 0;
+    while (q[4] !== 1'b1 && w < 200) begin #200; rd(`R_STATUS, q); w = w + 1; end
+    if (q[4] !== 1'b1) deep_late = deep_late + 1;
+    for (w = 0; w < DEEP_WORDS; w = w + 1) begin rd(`R_FIFO_A, q); adc_read[w] = q; end
+    for (w = 0; w < DEEP_WORDS; w = w + 1) begin rd(`R_FIFO_B, q); adc_read[ADC_WORDS + w] = q; end
+    if (deep_n == 0) begin deep_first1 = adc_first(1'b0, DEEP_WORDS); deep_first2 = adc_first(1'b1, DEEP_WORDS); end
+    wrong1 = 0; wrong2 = 0;
+    for (w = 0; w < DEEP_WORDS; w = w + 1) begin
+      if (deep_first1 < 0 || adc_read[w] !== adc_word(1'b0, deep_first1 + start + w)) wrong1 = wrong1 + 1;
+      if (deep_first2 < 0 || adc_read[ADC_WORDS + w] !== adc_word(1'b1, deep_first2 + start + w)) wrong2 = wrong2 + 1;
+    end
+    if (wrong1 + wrong2 != 0) $display("INFO 32K record, window at element %0d: CH1 %0d, CH2 %0d of %0d samples wrong",
+                                       start, wrong1, wrong2, DEEP_WORDS);
+    deep_wrong1 = deep_wrong1 + wrong1; deep_wrong2 = deep_wrong2 + wrong2; deep_n = deep_n + 1;
+  end endtask
+  task deep_rows; begin
+    t_deep = $realtime; deep_wrong1 = 0; deep_wrong2 = 0; deep_late = 0; deep_n = 0;
+    wr(`R_DEPTH, 16'd32768); wr(`R_PRE_LEN_LO, 16'd16399); wr(`R_POST_LEN_LO, 16'd16401); wr(`R_WIN_LEN, DEEP_WORDS);
+    adc_n = 0; adc_run = 1;
+    wr(`R_CMD_RUN_HOLD, 16'h0001); wr(`R_CMD_ARM, 16'h0001);
+    q = 0; k = 0;                                    // 32800 clocks = 262 us
+    while (q[0] !== 1'b1 && k < 400) begin #1000; wr(`R_CMD_FORCE, 16'h0001); rd(`R_STATUS, q); k = k + 1; end
+    adc_run = 0;
+    chk(q[1:0] === 2'b11, "32K record: no finished record (status [0] stopped, [1] record there)");
+    wr(`R_CMD_TAKE, 16'h0001);
+    q = 0; k = 0;
+    while (q[4] !== 1'b1 && k < 40) begin #1000; rd(`R_STATUS, q); k = k + 1; end
+    if (q[4] !== 1'b1) deep_late = deep_late + 1;
+    for (deep_k = 0; deep_k < 4; deep_k = deep_k + 1) begin
+      deep_window(deep_k * 8192);
+      for (deep_b = 4; deep_b <= 12; deep_b = deep_b + 1) deep_window(deep_k * 8192 + (1 << deep_b));
+    end
+    deep_window(32768 - DEEP_WORDS);
+    wr(`R_CMD_RELEASE, 16'h0001);
+    $display("INFO 32K record: first element = clock %0d (CH1), %0d (CH2) of the pin history, %0d windows, wrong samples CH1 %0d CH2 %0d, %0.1f us",
+             deep_first1, deep_first2, deep_n, deep_wrong1, deep_wrong2, ($realtime - t_deep) / 1000.0);
+    chk(deep_late == 0, "32K record: a window is not ready (status [4])");
+    chk(deep_first1 >= 0 && deep_first1 == deep_first2, "32K record: the first window does not follow the pins of both channels");
+    chk(deep_wrong1 == 0, "32K record: a CH1 sample is not the code at the pins");
+    chk(deep_wrong2 == 0, "32K record: a CH2 sample is not the code at the pins");
+  end endtask
 `endif
 `ifndef NETLIST
   // PLL start-up (clocks.py): PLL3 locks at 150 ns, PLL0 stays in reset until its start flag: 2^16 clocks of PLL3 lock
@@ -372,6 +427,10 @@ module tb;
 `else
     rd(`R_IMAGE_KIND, q); chk(q === `KIND_PRODUCT, "0x05 image_kind: not the product image");
     rd(`R_BUILD, q); chk(q === `BUILD, "0x06 build = env HDS_BUILD of the emit");
+`endif
+`ifdef SIGNAL_PATH
+    adc_bit_stuck = $test$plusargs("adc_bit_stuck");
+    if (adc_bit_stuck) begin adc_rows; $display("RESULT ok=%0d bad=%0d", ok, bad); $finish; end
 `endif
     // multiboot (multiboot.py MultibootTrigger, regmap_v3.RELOAD_SLOTS): the pad-order keys do not
     // reboot; key A -> rebootn low pulse + address 0x00; key B -> pulse + address 0x10, held across the release (0)
@@ -551,13 +610,15 @@ module tb;
     rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
     rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
 `else
+`ifdef SIGNAL_PATH
+    adc_rows; deep_rows;
+`endif
 `ifndef NETLIST
     rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0x90 absent, reads 0");
     rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xE0 absent, reads 0");
 `ifdef TEST
     rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else
-    adc_rows;
     // product image: page 1 (0x91-0x9F) is absent and reads 0; 0x49 / 0xBE answer without them
     rd(`R_UT_CLK_PLL0REF, q); chk(q === 16'h0000, "product: 0x92 page 1 absent, reads 0");
     rd(`R_UT_BRAM_STATUS, q); chk(q === 16'h0000, "product: 0x9C BRAM probe absent: reads 0");

@@ -76,7 +76,7 @@ class Xy(wiring.Component):
                          off[0].eq(st.xy_off_ch1), off[1].eq(st.xy_off_ch2)]
 
         # ---- record (from the take) -----------------------------------------------------------------------------------
-        # the taken record (reader.TakenRecord): store geometry (iface.record_words: slot / deep / segment n, S4-6 D3),
+        # the taken record (reader.TakenRecord): store geometry (iface.record_words: slot / deep / segment n),
         # word address = (wptr & r_amask) | r_abase, r_start, r_len; registered at info_due (the clock after the take's
         # ack, used from RUN on)
         rec = TakenRecord(self.slot, self.slots)

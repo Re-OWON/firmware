@@ -8,9 +8,11 @@
 # FAIL-budget, FAIL-synth, FAIL-rule4 = a general multiply in the fabric). Run from the directory that holds fpga/ and
 # toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/chip/verify.sh
-# Netlist mode, only the pin rows on the netlist after place and route (chip/pnr.sh writes hds_s7pnr_s<S>.v):
+# Netlist mode, only the pin and bus rows on the netlist after place and route (chip/pnr.sh writes hds_s7pnr_s<S>.v). A
+# product image also gets the signal path rows and, when they pass, one damage run on the same netlist: a dead ADC pad
+# (testbench plusarg +adc_bit_stuck) that must be caught:
 #   NETLIST_V=<netlist> [HDS_TEST_FLAG=1 for a test image] HDS_BUILD_NL=<build word of the image> bash fpga/verify/chip/verify.sh
-# Its last line is `VERDICT chip-netlist PASS|FAIL-sim|FAIL-mboot ok=<n> bad=<n> mboot=<line of mboot_log_check.sh>`.
+# Its last line is `VERDICT chip-netlist PASS|FAIL-sim|FAIL-mboot|FAIL-dmg ok=<n> bad=<n> dmg=<caught/run> mboot=<line of mboot_log_check.sh>`.
 set -e
 B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
@@ -27,7 +29,16 @@ if [ -n "${NETLIST_V:-}" ]; then
   ML=$(bash $V/mboot_log_check.sh $O/tb_netlist.log) && MR=ok || MR=bad; echo "$ML"
   simok "$NOK" "$NBAD" && R=PASS || R=FAIL-sim
   [ "$MR" = ok ] || R=FAIL-mboot
-  echo "VERDICT chip-netlist $R ok=${NOK:-0} bad=${NBAD:-1} mboot=$ML"
+  DMG=0/0
+  if [ "$R" = PASS ] && [ -z "$TF" ]; then   # a test image has no signal path rows
+    ROW="CH1 signal path: a sample bit never changes"
+    if [ -z "$(run_vvp $O/tb_nl.vvp tb_netlist_dmg +adc_bit_stuck 2> /dev/null)" ]; then
+      DMG=0/1; R=FAIL-dmg; echo "damage (dead ADC pad, CH1 bit 3): void run"
+    elif WHY=$(python3 -I fpga/verify/damage.py caught $O/tb_netlist_dmg.log "$ROW" 2>&1); then
+      DMG=1/1; echo "damage (dead ADC pad, CH1 bit 3): caught by 'BAD $ROW'"
+    else DMG=0/1; R=FAIL-dmg; echo "damage (dead ADC pad, CH1 bit 3): not caught: $WHY"; fi
+  fi
+  echo "VERDICT chip-netlist $R ok=${NOK:-0} bad=${NBAD:-1} dmg=$DMG mboot=$ML"
   [ "$R" = PASS ] || exit 1
   exit 0
 fi

@@ -3,9 +3,9 @@
 # primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
 # negative tests (emit.py must refuse a Signal and a memory port without a name), then the register
 # table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
-#   toolchain/gf.sh run -j -n NAME -i fpga -- bash fpga/verify/emit_check.sh <block>
+#   bash fpga/verify/emit_check.sh <block>
 set -e
-. fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile (TB-PORTW)
+. fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile
 B=$1; O=fpga/build/$B; mkdir -p $O
 ABS=$PWD; T=fpga/verify/emit_damages.tsv   # the source changes of the negative tests
 for t in $B top; do
@@ -42,8 +42,8 @@ for n in 3 4; do
     tail -5 "$N/emit.log"; echo "UNNAMED damage ($file) failed without the unnamed-net error"; exit 1; }
   echo "UNNAMED damage caught: $file ($N/emit.log)"
 done
-# unread-settings negative test (regmap_v3.unread_settings, review 12-17 D2): a copied tree where the zip row sinks into
-# the recorder again (it never reads zip: F1-04) must FAIL the block-source check with its error text.
+# unread-settings negative test (regmap_v3.unread_settings): a copied tree where the zip row sinks into
+# the recorder again (it never reads zip) must FAIL the block-source check with its error text.
 Z=$(mktemp -d "$ABS/fpga/build/unread_dmg.XXXXXX"); cp -r fpga/hds307s "$Z/"
 python3 -I -B fpga/verify/damage.py apply $T 2 "$Z/hds307s/rows_readout.py"
 if python3 -I -B "$Z/hds307s/regmap_v3.py" --no-docs --block-sources > "$Z/check.log" 2>&1; then

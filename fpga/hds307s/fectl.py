@@ -66,7 +66,7 @@ class FeCtl(wiring.Component):
         aux_high, = pwm(m, aux_cnt, AUX_GATE_PERIOD, [AUX_GATE_HIGH], end=aux_end)
         m.d.sync += self.board.aux_sw[0].eq(aux.power & aux_high)
 
-        # ---- ADC input switch (stock simulation, ../docs/14 'What 0x27 does on the ADC side', 0x27 = 3/1/2/7; on the
+        # ---- ADC input switch (stock simulation, what 0x27 does on the ADC side, 0x27 = 3/1/2/7; on the
         # device with both pins 0 the second ADC samples CH2 in the 250 MSa/s merge): out38 = 0 while CH2 is on, out39 = 0 while
         # CH1 is on, s64 (bit 2) takes the CH1-only values; adc_clk0 same phase only with both channels on.
         # HYPOTHESIS: the bit formula for values the FW never writes (0, 4-6)

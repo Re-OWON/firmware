@@ -1,4 +1,4 @@
-// readout block tb (docs/35 §4; PROCESS-CUT D9): ONE build of the emitted `recorder` + `store` + `readout`, wired as
+// readout block tb (docs/35 §4): ONE build of the emitted `recorder` + `store` + `readout`, wired as
 // in hds307s/top.py (recorder.slot_host <-> readout.slot, store.rd_host <-> readout.rd, recorder.store_wr -> store.wr;
 // the xy slot / read port idle). No block models another: the take / ack / none / info / seg_* answers are the real
 // recorder's, the store holds what the recorder wrote. The tb is the front end (rec stream: lanes = h(idx)), the
@@ -19,10 +19,10 @@
 // re-window / release in the ack clock and in the info_due clock of a real take); 32 Z (segmented memory, DUAL /
 // SINGLE / PEAK, n = 1..4, every segment overfilled (record = the ring), depth = the ring: run take = newest segment,
 // hold take at seg_sel k = segment k, window across the ring end by re-window, seg_time = the recorder's, seg_sel
-// = 2^n -> none until seg_sel is valid again); 64 L (SINGLE trigger lane, NEXT-IMAGE D3b: full-depth windows of slot
+// = 2^n -> none until seg_sel is valid again); 64 L (SINGLE trigger lane: full-depth windows of slot
 // 4K, deep 64K and segment records triggered on pair sample 0 / 1: only record samples, the trigger at one window index).
-// 128 LR (READOUT-LOAD-RACE: a release / re-window / take in every clock of LOAD, the LOAD -> READY clock included).
-// 256 AR (READOUT-ARM-STOP: an arm / a run/hold in every read-out state and every clock of LOAD ends the read-out).
+// 128 LR (a release / re-window / take in every clock of LOAD, the LOAD -> READY clock included).
+// 256 AR (an arm / a run/hold in every read-out state and every clock of LOAD ends the read-out).
 // 512 CL (command sweep: a release / re-window / take in every clock from a take, and from a re-window, to past
 // take_ready; the take also in run mode).
 // SINGLE window model (readout.py first_cin): one sample before the pair-aligned start unless the record's trigger lane
@@ -607,14 +607,14 @@ module tb_readout;
     end
     stop_on_bad;
     if (rows & 64) begin
-      // L (NEXT-IMAGE D3b): SINGLE records triggered on pair sample elane, full-depth window (win_start 0, win_len =
+      // L: SINGLE records triggered on pair sample elane, full-depth window (win_start 0, win_len =
       // depth), pre / post as the MCU's centred record (N/2 + 15, N/2 + 17): v 0 / 1 slot record depth 4096 (ring 32768
       // samples) lane 0 / 1; v 2 / 3 deep record depth 0 = 65536 samples = the ring (ring full) lane 0 / 1; v 4 segment 1
       // of n = 2 (ring 16384 samples, hold take: the segment table's lane) depth 4096 lane 1. Checks: the record answers
       // the lane; every window sample = the mirror at the model's position (chkr); the window lies inside the written
       // record (start offset from the record start + depth <= 2 x length: no sample before its start, none after its
       // end); the trigger sample 2 x trig_elem + lane sits at ONE window index: v 1 = v 4 = v 0 = 2017 (MCU
-      // Acq::trig_sample 4096 - 2 x (1032 + POST_ADD + 1) = 2016, + 1: NEXT-IMAGE D5), v 3 = v 2 + 1 (ring full: the
+      // Acq::trig_sample 4096 - 2 x (1032 + POST_ADD + 1) = 2016, + 1), v 3 = v 2 + 1 (ring full: the
       // lane-blind pair-aligned window, the record-end case)
       for (v = 0; v < 5; v = v + 1) begin
         defaults; set_fmt(1); elane = v == 4 ? 1 : v % 2;
