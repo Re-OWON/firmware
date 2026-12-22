@@ -50,9 +50,9 @@ SELE = re.compile(r"SELECTOR\(PLL,(\w+),(\d+)\)$")
 
 # (cell kind, parameter pattern, value or None = any, reason). A parameter here has no PROPERTY term on purpose.
 NO_TERM = [
-    ("BRAM*", r"INITP?_[0-9A-F]+", None, "memory content: stored as MEMORY terms, not PROPERTY; no gate compares it with the decode (review Q3)"),
+    ("BRAM*", r"INITP?_[0-9A-F]+", None, "memory content: stored as MEMORY terms, not PROPERTY; no gate compares it with the decode"),
     ("BRAM*", r"\w+MUX", "SIG", "SIG = the mux passes the pin: db default, no bit (s9: 57 EMB + 16 EMB32K cells carry it, decode has 0 terms)"),
-    ("BRAM*", r"REGMODE_[AB]", "NOREG", "NOREG is the db default and may be left out of the decode (NI10-BRAMTERM header text)"),
+    ("BRAM*", r"REGMODE_[AB]", "NOREG", "NOREG is the db default and may be left out of the decode"),
     ("PAD", "BALL", None, "ball = placement of the pad cell, the tile of the BEL itself; no config bit (pad_table_check.py checks the ball table)"),
     ("PLL", "FIN", None, "input frequency in MHz: timing information of nextpnr, no bit"),
     ("PLL", "FEEDBK_PATH", None, "feedback source: the routed arc ARCVAL(FBCLK,..) carries it (pll_post.py rule 1), no PROPERTY"),
@@ -312,7 +312,7 @@ def selftest():
     def cell(netlist, pred):
         return next(c for c in netlist["modules"]["top"]["cells"].values() if pred(c))
 
-    case("undamaged: ni10 block RAM slice + pad + PLL + multiplier + GND_DRV", (synth, routed, dec), True)
+    case("undamaged: block RAM slice + pad + PLL + multiplier + GND_DRV", (synth, routed, dec), True)
     # the 4 damage cases of the former BRAM-only gate
     for pat, label in (("REGMODE_B,OUTREG", "one REGMODE_B=OUTREG term removed"), ("OCEBMUX,1", "one OCEBMUX=1 term removed")):
         def rm(sy, ro, de, pat=pat):

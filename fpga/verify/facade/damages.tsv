@@ -39,7 +39,7 @@ facade.py	WR_SAMPLE = 1 	WR_SAMPLE = 4 	v3	timed direct dset6 phase 0 ns: gen_ga
 facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_start & at_fifo & valid_q)	v3	timed FIFO burst prefilled modeA phase 0 ns: read k = element k
 
 # [F] FIFO valid judged at the end of the read
-facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_end & at_fifo & port.valid)	f1	timed F1 (after D6) modeA phase 0 ns: the element is kept for the next read
+facade.py	port.pop.eq(rd_end & at_fifo & valid_q)	port.pop.eq(rd_end & at_fifo & port.valid)	f1	timed F1 (window sweep) modeA phase 0 ns: the element is kept for the next read
 
 # [G] one low sample of NOE starts a read
 facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	_s = Signal(3); m.d.sync += _s.eq(Cat(~x.ncs & ~x.noe, _s[:2])); rd_start, rd_end = _s[1] & ~_s[2], ~_s[1] & _s[2]	v3	stray sample on NOE -4 clocks from its fall

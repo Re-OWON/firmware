@@ -249,15 +249,15 @@ module tb_trigger;
       @(negedge clk); arm = 0; cfg(1, 0, 0); `F_TRIG_HI_CH2 = 100; `F_TRIG_LO_CH2 = 90; `F_CH_ENABLE = 2; `F_TRIG_LEVEL_MODE = 0;
       `F_TRIG_TYPE = k ? 4'b1001 : 4'b0001; `F_TRIG_TIME = 1000; single = 0;
       for (t = 0; t < 700; t = t + 1) beat(0, (t % 32) < 16 ? 110 : 0);
-      if (trig_wait !== (k ? 3 : 0)) begin bad = bad + 1; $display("BAD D4 trig_wait %h type %0d", trig_wait, `F_TRIG_TYPE); end else ok = ok + 1;
+      if (trig_wait !== (k ? 3 : 0)) begin bad = bad + 1; $display("BAD trig_wait %h type %0d", trig_wait, `F_TRIG_TYPE); end else ok = ok + 1;
       evcount = 0; nforced = 0;
       for (j = 0; j < 8; j = j + 1) begin
         @(negedge clk); arm = 1;
         for (t = 0; t < 150; t = t + 1) begin beat(0, (t % 32) < 16 ? 110 : 0); if (ev) begin evcount = evcount + 1; nforced = nforced + forced; end end
         @(negedge clk); arm = 0; beat(0, 0);
       end
-      $display("INFO D4 auto qualified k %0d events %0d forced %0d", k, evcount, nforced);
-      if (evcount != 8 || nforced != (k ? 0 : 8)) begin bad = bad + 1; $display("BAD D4 auto qualified k %0d", k); end else ok = ok + 1;
+      $display("INFO auto qualified k %0d events %0d forced %0d", k, evcount, nforced);
+      if (evcount != 8 || nforced != (k ? 0 : 8)) begin bad = bad + 1; $display("BAD auto qualified k %0d", k); end else ok = ok + 1;
     end
     // relative levels saturate for every type. Constant lanes 120 / -120 give
     // means 120 / -120 (period 2^8 in the tb build).
@@ -273,7 +273,7 @@ module tb_trigger;
         2: begin probe(-128, -41, -36, -41, 127, 126, 127); i = 0; end            // window: both 127, no band (wrapped: -36 / -46)
         default: begin probe(127, 31, 36, 31, -128, -127, -128); i = 0; end       // window: both -128, no band
       endcase
-      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD D4 thresholds k %0d hits %b exp %b", k, hits, i[6:0]); end
+      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD thresholds k %0d hits %b exp %b", k, hits, i[6:0]); end
       else ok = ok + 1;
     end
     // relative sums just outside the 8-bit range on the timed types: 128 -> 127 (CH1, mean 120), -129 -> -128 (CH2,
@@ -290,7 +290,7 @@ module tb_trigger;
         // rising slope, -100 / -128: the ramp over -110 is slow enough; the direct jump takes no time
         default: begin cfg(1, 0, 1); `F_TRIG_HI_CH2 = 20; `F_TRIG_LO_CH2 = -9; probe(-128, -110, 0, -128, 0, -110, 0); i = 7'b0000100; end
       endcase
-      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD D6 saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
+      if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
       else ok = ok + 1;
     end
     // ---- phase F: holdoff H = 0, 1, 2, 2^20 clocks. SINGLE (-100, 100): a rising edge every clock; re-arm at
@@ -305,24 +305,24 @@ module tb_trigger;
       for (t = 0; j < i && t < 3 * (32'h100000 + 8); t = t + 1) begin
         beat(-100, 100);
         if (ev) begin
-          if (forced) begin bad = bad + 1; $display("BAD D5 forced event H %0d", `F_TRIG_HOLDOFF); end
+          if (forced) begin bad = bad + 1; $display("BAD forced event H %0d", `F_TRIG_HOLDOFF); end
           if (j > 0 && T - ev_t !== ((k == 3) ? 32'h100001 : (k == 2 ? 3 : 2))) begin
-            bad = bad + 1; $display("BAD D5 holdoff %0d gap %0d", `F_TRIG_HOLDOFF, T - ev_t);
+            bad = bad + 1; $display("BAD holdoff %0d gap %0d", `F_TRIG_HOLDOFF, T - ev_t);
           end else if (j > 0) ok = ok + 1;
           ev_t = T; j = j + 1; arm = 0; @(negedge clk); arm = 1; la = -100; lb = 100;
         end
       end
-      if (j != i) begin bad = bad + 1; $display("BAD D5 holdoff %0d: %0d events", `F_TRIG_HOLDOFF, j); end
+      if (j != i) begin bad = bad + 1; $display("BAD holdoff %0d: %0d events", `F_TRIG_HOLDOFF, j); end
       // forced events are not gated (H = 2^20): right after the last real event a 0x30 force fires 2 clocks after it
       @(negedge clk); arm = 0; `F_TRIG_SWEEP = 1; @(negedge clk); arm = 1; cmd[`C_CMD_FORCE] = 1; @(negedge clk); cmd[`C_CMD_FORCE] = 0;
       evcount = 0; nforced = 0;
       for (t = 0; t < 4; t = t + 1) begin beat(-100, 100); if (ev) begin evcount = evcount + 1; nforced = nforced + forced; end end
-      if (k == 3 && (evcount != 1 || nforced != 1)) begin bad = bad + 1; $display("BAD D5 force under holdoff %0d: %0d events %0d forced", `F_TRIG_HOLDOFF, evcount, nforced); end
+      if (k == 3 && (evcount != 1 || nforced != 1)) begin bad = bad + 1; $display("BAD force under holdoff %0d: %0d events %0d forced", `F_TRIG_HOLDOFF, evcount, nforced); end
       else if (k == 3) ok = ok + 1;
       if (k == 3) begin   // the force did not reload the holdoff: the next real event still waits for 2^20 + 1 after s0
         @(negedge clk); arm = 0; @(negedge clk); arm = 1;
         for (t = 0; t < 32'h100010 && !ev; t = t + 1) beat(-100, 100);
-        if (!ev || forced || T - ev_t !== 32'h100001) begin bad = bad + 1; $display("BAD D5 after force gap %0d", T - ev_t); end else ok = ok + 1;
+        if (!ev || forced || T - ev_t !== 32'h100001) begin bad = bad + 1; $display("BAD after force gap %0d", T - ev_t); end else ok = ok + 1;
       end
     end
     single = 0; arm = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TYPE = 0;

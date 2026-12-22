@@ -687,8 +687,8 @@ async def tb_timed(ctx):
             await trd_at(ctx, shape, ph, fifo_a, mid=(F1_PUSH_NS, lambda e=e: fm.push(e)))
             await settle(ctx)
             ev = await trd_at(ctx, "modeA", 0, events_row)
-            chk_at("F1 (after D6)", shape, ph, ev & under, under, "valid rose inside the read: events[3] set", res_f1)
-            chk_at("F1 (after D6)", shape, ph, await trd_at(ctx, shape, ph, fifo_a), e,
+            chk_at("F1 (window sweep)", shape, ph, ev & under, under, "valid rose inside the read: events[3] set", res_f1)
+            chk_at("F1 (window sweep)", shape, ph, await trd_at(ctx, shape, ph, fifo_a), e,
                    "the element is kept for the next read", res_f1)
             await settle(ctx)
     # ---- window sweep: one element pushed at every offset 0..40 ns (2 ns steps) after the NOE fall ---------------
@@ -820,5 +820,5 @@ simt.add_process(monitor)
 simt.add_testbench(tb_timed)
 simt.run()
 sweep_report()
-print(f"RESULT f1 ok={res_f1['ok']} bad={res_f1['bad']} (F1 case + D6 window sweep, valid_q)")
+print(f"RESULT f1 ok={res_f1['ok']} bad={res_f1['bad']} (F1 case + window sweep, valid_q)")
 print(f"RESULT v3 ok={res['ok']} bad={res['bad']}")
