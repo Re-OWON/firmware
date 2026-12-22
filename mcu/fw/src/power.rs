@@ -1,5 +1,5 @@
-//! Power switch key (HDS300 manual front-panel key #13) on PA0: pull-down input, high while pressed (../docs/10 pin table).
-//! The stock app switches off when PA0 stays high ~1.65 s (docs/16-usb-scpi 'Power-off paths', stock app 0x08042B1C); switching off =
+//! Power switch key (HDS300 manual front-panel key #13) on PA0: pull-down input, high while pressed.
+//! The stock app switches off when PA0 stays high ~1.65 s (stock app 0x08042B1C); switching off =
 //! PA1 (power hold) low. The key is still held from the switch-on press when the app starts, so a press only counts
 //! after the key was seen released once.
 

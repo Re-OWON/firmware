@@ -3,7 +3,7 @@
 //! The bootloader's jump to the app (bootloader.bin 0x08000D78) only checks the initial SP
 //! (`*0x0800C800 & 0x2FFE0000 == 0x20000000`), loads MSP and branches to the reset vector: it does not
 //! mask interrupts, does not set VTOR and does not de-initialise its peripherals. It has run its clocks,
-//! the free watchdog (~19 s, cannot be stopped), the display and a USB device (../docs/15, docs/17).
+//! the free watchdog (~19 s, cannot be stopped), the display and a USB device (docs/17-dualboot-mcu.md).
 //! So the app starts with interrupts possibly enabled and VTOR still pointing at the bootloader's table.
 
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
@@ -101,7 +101,7 @@ pub fn quiesce_bootloader_state(rcu: &pac::RCU, dma0: &pac::DMA0, dma1: &pac::DM
     // follows the reset pulses above. The bootloader runs a 1 ms SysTick (RVR 119999) with TICKINT; a tick that came
     // due after `__pre_init`'s cpsid stays pending in ICSR (PENDSTSET), which neither SYST CSR nor the NVIC ICPR
     // clears. The app has no SysTick handler, so the first `cpsie` (usb::enable_interrupt) took it on DefaultHandler
-    // (unit 12-11 swd_app_1211_094419: FAULT_RECORD 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
+    // (seen on the unit: FAULT_RECORD 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
     for word in 0..3 {
         // SAFETY: volatile reads of NVIC ISPR into the debugger record (see above).
         unsafe { write_volatile(addr_of_mut!(HANDOVER_PENDING[word + 1]), cp.NVIC.ispr[word].read()) };

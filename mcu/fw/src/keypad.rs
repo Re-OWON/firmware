@@ -1,4 +1,4 @@
-//! Front-panel keys (../docs/10 'Other GPIO'). Scan = the stock line-reversal scan (stock app: 0x0803D61C phases,
+//! Front-panel keys. Scan = the stock line-reversal scan (stock app: 0x0803D61C phases,
 //! 0x0803CA6C pin modes; GPIO helpers 0x0803BF84 = BC (low), 0x0803BF88 = BOP (high)), re-implemented, not copied:
 //!   rows    PC14 PC13 PE1 PE0  -> word bits 0..3
 //!   columns PC0  PC1  PC2 PC15 -> word bits 4..7

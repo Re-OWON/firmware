@@ -44,7 +44,7 @@ pub(super) fn console_screen(
         ScreenCmd::Shot(pace_us) => shot_compare(pace_us, hw, acq, ui, power, files, pending),
         // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
         // flash write, no FPGA register beyond the band sweep finished first; one handler invocation.
-        // Screenshot(target usb|flash) (user 12-11): the FPGA read-back of the glass -> the console
+        // Screenshot(target usb|flash): the FPGA read-back of the glass -> the console
         // (one handler pass, no flash write) | the BMP file (the Save > File > Image path). One arm
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
@@ -480,7 +480,7 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
     }
 }
 
-/// Screenshot(target usb|flash) (user 12-11: "Screenshot(target={usb,flash}) Framebuffer->$(target)"): the FPGA
+/// Screenshot(target usb|flash) (target = usb or flash: the framebuffer to the target): the FPGA
 /// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file (screenshot_flash). Both
 /// targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
 #[inline(never)]

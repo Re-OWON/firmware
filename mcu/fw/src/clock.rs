@@ -170,7 +170,7 @@ pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
     Ok(())
 }
 
-/// FWHOST host test double (pass/host_harness.rs): the DWT counter is a per-thread value the harness sets (`set_ms`);
+/// FWHOST host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the harness sets (`set_ms`);
 /// every read advances it by 1 us so a busy wait ends; the watchdog kick does nothing.
 #[cfg(test)]
 pub(crate) mod host {

@@ -55,8 +55,7 @@ macro_rules! task_list {
 }
 
 // List order = progress priority (Self-cal, then the CSV save; the others show no bar). A task's trait defaults (idle,
-// no bar, not exempt) keep it out of a query it has no part in: a screenshot save is exempt only (no bar: user 12-11
-//; not busy), the drive, the data log and the ARB load are busy only.
+// no bar, not exempt) keep it out of a query it has no part in: a screenshot save is exempt only (no bar; not busy); the drive, the data log and the ARB load are busy only.
 task_list!(
     selfcal: SelfCalState,
     csv: files::csv::CsvIo,

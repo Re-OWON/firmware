@@ -1,5 +1,5 @@
-//! SPI0 NOR flash = the user drive `1:` (FatFs, 4096-byte sectors): ../docs/10 'SPI0' row + ../docs/03 'USB mass storage'.
-//! Chip: 8 MB, 64 Mbit NOR; this device = JEDEC 0xC84017 (GigaDevice GD25Q64, read over SWD); ../docs/10 = 0xC22017 (Macronix
+//! SPI0 NOR flash = the user drive `1:` (FatFs, 4096-byte sectors).
+//! Chip: 8 MB, 64 Mbit NOR; this device = JEDEC 0xC84017 (GigaDevice GD25Q64, read over SWD); the stock app expects 0xC22017 (Macronix
 //! MX25L64). Stock disk_initialize compares with 0xC22017 but returns OK either way (stock app 0x08031076), so both IDs are accepted;
 //! any other ID (dead bus 000000/ffffff) = no drive; stock: SPI0 mode 0, master, 8 bit, APB2/8 = 15 MHz, PA4 = chip
 //! select (GPIO), PA5 SCK, PA6 MISO, PA7 MOSI (default pin map, no AFIO remap).
@@ -145,8 +145,8 @@ impl From<NorError> for FlashError {
     }
 }
 
-/// FWHOST host test double (pass/host_harness.rs): the drive is a per-thread RAM image (an SPI0 dump such as
-/// mcu/testdata/reported.bin); read / equals / write_sector work on it, nothing else is reached.
+/// FWHOST host test double (console_cmd/host_harness.rs): the drive is a per-thread RAM image (an SPI0 dump of the unit,
+/// not published); read / equals / write_sector work on it, nothing else is reached.
 #[cfg(test)]
 pub(crate) mod host {
     use std::{cell::RefCell, vec::Vec};

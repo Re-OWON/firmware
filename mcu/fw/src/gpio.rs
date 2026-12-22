@@ -1,9 +1,9 @@
 //! GPIOA owner: `PortA` is the ONLY code that touches GPIOA. It holds the PAC
-//! singleton by value, so nothing else can reach the registers; toolchain/flash/swd_app_flash.py refuses a build that names
+//! singleton by value, so nothing else can reach the registers; the SWD app flash script (toolchain/flash/) refuses a build that names
 //! GPIOA outside this file.
 //! Two pins are fixed for the whole run and refused by every general method:
-//! - PA1 = power hold (../docs/10 pin table, docs/16-usb-scpi power-off paths): output high keeps the unit on; low = unit off once
-//!   the key is let go. The stock bootloader does NOT drive it; the patched bootloader's stub (toolchain/flash/blpatch) raises it
+//! - PA1 = power hold: output high keeps the unit on; low = unit off once
+//!   the key is let go. The stock bootloader does NOT drive it; the patched bootloader's stub raises it
 //!   before the app. Only `take` (raise) and `release_power_hold` (power off) change it.
 //! - PA0 = power switch key (HDS300 manual front-panel key #13): pull-down input, high while pressed. Set once by `take`.
 //! Every configuration change is a read-modify-write of one 4-bit pin field (never a whole CTL0/CTL1/OCTL write, which

@@ -1,7 +1,7 @@
-//! Status page 0x0807D000 = the stock bootloader's upgrade record (../docs/15 'How the "USB download" / update actually works'): word 0 = stored app CRC,
+//! Status page 0x0807D000 = the stock bootloader's upgrade record (the stock "USB download" update): word 0 = stored app CRC,
 //! word 2 = `updata_flag` (1 = on the next boot the bootloader flashes `1:/Scope.upp`, then clears the flag and deletes
 //! the file), word 3 = model/hw gate field. The rest of the 2 KB page is kept byte for byte.
-//! This module is the ONLY internal-flash (FMC) writer of the firmware (guard in toolchain/flash/swd_app_flash.py): one page, one address,
+//! This module is the ONLY internal-flash (FMC) writer of the firmware (guard in the SWD app flash script, toolchain/flash/): one page, one address,
 //! page erase + word program only. Never mass erase, never option bytes, never any other page (project flash safety rule).
 //! The RMW is the one tested on the stock bootloader in an emulation of the stock bootloader (armed -> flasher -> flag back to 0;
 //! armed with the file missing -> error blink, flag back to 0, app starts).

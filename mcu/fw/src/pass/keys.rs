@@ -18,7 +18,7 @@ const NOT_DID: app::command::KeyDid = app::command::KeyDid::Nothing;
 /// One menu key (console `KEY <name>` or a mapped physical key); any event but `Ignored` redraws, and so does an `Ignored`
 /// one the app then acted on (the third value: RUN/STOP, AUTO; `app::command::KeyReply` names it for the console).
 /// System > Upgrade (confirmed) arms the FW upgrade like console `ARM` (same battery floor, same flag write): the stock
-/// bootloader flashes Scope.upp from the drive at the next restart (HDS300 manual p21 / ../docs/02: the stock menu
+/// bootloader flashes Scope.upp from the drive at the next restart (HDS300 manual p21: the stock menu
 /// arms, the user restarts; no reboot here); a press while armed disarms. `battery` = the floor reading's source (read only
 /// when an arm needs it). Returns the event and a console note on the arm result (empty for every other event).
 pub(crate) fn menu_key(

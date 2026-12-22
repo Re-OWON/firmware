@@ -96,7 +96,7 @@ pub(crate) fn init_usb(slot: &'static mut MaybeUninit<UsbState>, bufs: UsbBufs, 
             buffer: [0u8; 64],
             // CDC bytes not fed yet (the console's own suspended SCPI line stops the feed; the rest waits in
             // `buffer`). A USBTMC message suspended on a screen read does not stop it: console KEY lines land as key
-            // presses do (user 12-11 23:4x 'press the run/stop yourself', b); a console SCPI line then
+            // presses do; a console SCPI line then
             // is refused (one SCPI client).
             cdc_pos: 0,
             cdc_len: 0,

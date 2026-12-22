@@ -17,7 +17,7 @@ fn master_bytes() -> &'static [u8] {
     // Safety: the calibration master record lies inside the internal flash (read only, never written by this app).
     #[cfg(not(test))]
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
-    // FWHOST host test double (console_cmd/host_harness.rs): the master record of mcu/testdata/calib_master.bin
+    // FWHOST host test double (console_cmd/host_harness.rs): the master record of the unit's calibration dump (a device dump, not published)
     // (internal flash 0x0807D000.., the master at +0x800, as scope_core fe tests master_record_gives_the_same_cal).
     #[cfg(test)]
     return &include_bytes!("../../../testdata/calib_master.bin")[0x800..0x800 + MASTER_LEN];

@@ -8,7 +8,7 @@ publish = false
 console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)
 dmm = { path = "../dmm" }
 fat = { path = "../fat" }
-files = { path = "../files" }   # the file-save step machines (CSV), host-tested (ARCH-REVIEW-2 D23)
+files = { path = "../files" }   # the file-save step machines (CSV), host-tested
 filereply = { path = "../filereply" }   # files -> console line mapping, host-tested (C12-FW-MAP)
 fpgamap = { path = "../fpgamap" }
 app = { path = "../app" }   # the application layer (crate mcu/app)
@@ -27,17 +27,17 @@ scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 
 [features]
-default = ["debug-cmds", "debug-deep"]  # FS2-D10 (user 12-20 "keep Them in"): the deep tail is back in the default image
+default = ["debug-cmds", "debug-deep"]  # the deep tail is in the default image
 # The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = today's
 # command set; `--no-default-features` (keep ui-stock if wanted) builds the image without them.
 debug-cmds = ["console/debug-cmds"]
-# The deep tail of the debug set (the command list and the rule: console/Cargo.toml debug-deep). Default on since FS2-D10
-# (user 12-20 "keep Them in"); `--no-default-features --features debug-cmds` builds without the deep tail. Implies debug-cmds.
+# The deep tail of the debug set (the command list and the rule: console/Cargo.toml debug-deep). Default on;
+# `--no-default-features --features debug-cmds` builds without the deep tail. Implies debug-cmds.
 debug-deep = ["debug-cmds", "console/debug-deep"]
 # UI-FRESH: build with the stock-look UI (ui/ui-stock).
 ui-stock = ["ui/ui-stock"]
 
-# FWHOST: host test harness only (pass/host_harness.rs; never in the fw image)
+# FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 fpga-model = { path = "../fpga-model" }
 critical-section = "1"   # the host test critical section (host_harness.rs; the cortex-m single-core impl is target only)

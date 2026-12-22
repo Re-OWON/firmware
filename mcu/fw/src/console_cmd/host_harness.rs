@@ -1,6 +1,6 @@
-//! FWHOST (review 2026-12-21-schedule-new-work-2 D3; FWHOST-MAINLOOP review schedule-new-work-3 D4): host test harness of
+//! FWHOST host test harness of
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
-//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (mcu/testdata/reported.bin, spi_flash.rs
+//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (a dump of the unit's SPI0 drive, not published; spi_flash.rs
 //! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key never pressed (gpio.rs), the
 //! USB classes built on a USBD block with no host attached (usb.rs `HostUsbd`, never polled); the other drivers of `Hw`
 //! are built without a register write (their `host` constructors) and their passes are not built in the host test
@@ -10,7 +10,7 @@
 //! `pass_usb_poll` reads on the unit), `console_dispatch` runs them, the reply = the bytes the pass queued on the CDC queue
 //! (`pass_usb_resume` sends them on the unit). A line of a domain whose handler reaches a driver without host double
 //! panics before it runs (no silent skip). Routed: KEY, GEN / GEN OFF, GEN?, GENUI?, NOTE?, console `SCPI <message>`.
-//! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for work/main/etsgen_unit.py `--host`.
+//! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
 use std::{boxed::Box, format, string::String, vec::Vec};
 use core::mem::MaybeUninit;
 use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
@@ -105,7 +105,7 @@ pub(crate) fn drive_with(files: &[(&str, &[u8])]) -> Vec<u8> {
             Ok(())
         }
     }
-    let mut d = Mem(std::fs::read(DUMP).expect("mcu/testdata/reported.bin"));
+    let mut d = Mem(std::fs::read(DUMP).expect("SPI0 dump of the unit"));
     for (name, bytes) in files {
         let v = fat::Volume::mount(&mut d).unwrap();
         let mut s = [0u8; fat::SECTOR];
@@ -197,11 +197,11 @@ impl Harness {
     }
 }
 
-/// The ARB<n>.CSV of the V5304 unit drive: a file in slot 1 only (work/mem_dump/etsgen_unit_1221_132408: Type stuck at
+/// The ARB<n>.CSV of a unit drive that made the Type row stick: a file in slot 1 only (Type stuck at
 /// FILE1). Content = the staircase test file of the files crate's ARB tests.
 const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
-/// The typekey walk of work/main/etsgen_unit.py `row_typekey` (V5304 replies.txt 73-142): GEN SIN on, KEY MODE x2 to the
+/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2 to the
 /// GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until ARB0, then 27 F2 presses with
 /// GEN? after each. Returns the 27 shapes.
 pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
@@ -256,8 +256,8 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// D3 keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
-    /// the missing file slots stepped past, BITS...) and never stay on FILE1 (V5304 on the parent of b0f8682c1).
+    /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
+    /// the missing file slots stepped past, BITS...) and never stay on FILE1 (as found on the unit before the fix).
     #[test]
     fn fwhost_typekey_walk_reads_every_type_once() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
@@ -265,7 +265,7 @@ mod tests {
         std::println!("typekey walk: {walk:?}");
         // GEN? reads the playing shape: a missing file slot reverts it to FILE1 ("No file"), so FILE1 reads once for the
         // present slot plus once per missing slot (FILE2..FILE8) on the fixed fw; every other Type reads exactly once and
-        // the walk wraps to ARB0 through BITS0 / BITS1 / BITS3. V5304 (stuck): FILE1 to the end, no BITS, no wrap.
+        // the walk wraps to ARB0 through BITS0 / BITS1 / BITS3. Before the fix (stuck): FILE1 to the end, no BITS, no wrap.
         let mut steps: Vec<&str> = walk.iter().map(|s| s.as_str()).collect();
         steps.dedup();
         let want: Vec<String> = (1..=15).map(|n| format!("ARB{n}")).chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from)).collect();
@@ -461,12 +461,12 @@ mod tests {
         assert_eq!(plan, dmm::Plan::new(), "image of another map: no plan");
     }
 
-    /// FWHOST-D4: the harness as a console on stdin / stdout for work/main/etsgen_unit.py `--host` (its transport; the
+    /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host` (its transport; the
     /// script's own judge code reads the replies). Drive = the typekey drive (ARB1.CSV only). Protocol: `FWHOST ready ..`
     /// once after boot; per stdin line one `FWHOST> <reply>` line (line ends inside a reply -> ` | `); `@passes <n>` =
     /// n harness passes without a line (the script's sleeps). An unrouted line panics: the script sees the end of stdout.
     #[test]
-    #[ignore = "stdin-driven: run by work/main/etsgen_unit.py --host"]
+    #[ignore = "stdin-driven: run by the unit's ETS / generator script --host"]
     fn fwhost_stdio() {
         use std::io::BufRead;
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));

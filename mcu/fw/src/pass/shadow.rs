@@ -52,7 +52,7 @@ pub(crate) fn pass_shadow(clock: crate::clock::Clock, fpga: &mut impl fpgamap::B
         diag.steps.record(tag, step_us);
         diag.defer_run_us = if tag == DEFER_TAG { 0 } else { diag.defer_run_us.saturating_add(step_us) };
         diag.pass_sh_us = clock.us_since(pass_t0);
-        // FFT16-RATE D5: a deferred compute step chains one further deferred compute step when the pass fits
+        // A deferred compute step chains one further deferred compute step when the pass fits
         if tag == DEFER_TAG {
             defer_n += 1;
             if app::shadow_loop::defer_again(acq.shadow.compute_pending(), tag, defer_n, diag.pass_sh_us,

@@ -1,9 +1,9 @@
-//! Battery monitor ADC (docs/16-usb-scpi 'Self power-offs ... power diagnostics'; ../docs/10 pin table):
+//! Battery monitor ADC:
 //!   ADC0 channel 15 = PC5 = battery divider (the stock monitor's inserted conversion, 0x080401D8, average of 200),
 //!   ADC0 channel 17 = VREFINT (1.20 V nominal) -> VDDA_mV = 1200 * 4095 / raw17,
-//!   battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459 (permille 1459: INFERRED, sr-line calibration against the cell,
-//!   docs/16-usb-scpi 'k 1459'; one meter reading refines it: k_new = k * meter_mV / battery_mV).
-//!   PB0 = external power sense, input with pull-up: 0 = USB/charger power present (../docs/10 pin table, docs/16-usb-scpi).
+//!   battery_mV = raw15 * VDDA_mV / 4095 * k, k = 1.459 (permille 1459: INFERRED, calibration against the cell;
+//!   one meter reading refines it: k_new = k * meter_mV / battery_mV).
+//!   PB0 = external power sense, input with pull-up: 0 = USB/charger power present.
 //! Regular group, one channel per conversion, software trigger (ETERC + ETSRC = SWRCST), longest sample time
 //! (239.5 cycles), ADC clock = APB2 / 16 = 7.5 MHz: 239.5 cycles = 32 us >= the 17.1 us minimum sample time of VREFINT
 //! (measured: raw 1462 vs 1597 at APB2/8 = 16 us; cause HYPOTHESIS: short sample, ch15 carry-over or TSVREN

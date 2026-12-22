@@ -131,7 +131,7 @@ pub(crate) fn bus_read_test(clock: crate::clock::Clock, fpga: &mut impl fpgamap:
 }
 
 /// FPGA? / RELOAD image values (BUNDLE map_rev and build are read on the v3 image id only: 0 / none on any other);
-/// the text is `console::reply::screen::image_tokens` (rawrec.py `_image`).
+/// the text is `console::reply::screen::image_tokens` (the host decoder `_image`).
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn image_loaded(l: &fpgamap::image::Loaded) -> console::reply::screen::ImageLoaded<'static> {
     console::reply::screen::ImageLoaded { id: l.id, map_rev: l.map_rev, build: l.build, expect: fpgamap::image::EXPECTED, state: l.state().name() }

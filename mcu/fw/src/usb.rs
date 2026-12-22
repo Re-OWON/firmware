@@ -20,7 +20,7 @@ pub(crate) type UsbHw = usbd::Mmio;
 pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(HostUsbd);
 #[cfg(test)]
 pub(crate) type UsbHw = HostUsbd;
-/// FWHOST host test double of the USBD block (pass/host_harness.rs builds the USB classes on it, never polls them).
+/// FWHOST host test double of the USBD block (console_cmd/host_harness.rs builds the USB classes on it, never polls them).
 #[cfg(test)]
 pub(crate) struct HostUsbd;
 #[cfg(test)]
@@ -57,7 +57,7 @@ fn startup_delay() {
 /// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events into the usbd
 /// latches (registers + atomics only; no usb-device or class object here). `UsbDevice::poll` in the main loop reads
 /// the latches (a status ZLP is acknowledged here within the interrupt latency, so a SETUP that
-/// follows within a long main pass is not stored unflagged, variant S, unit log ep0_probe_1211_0818).
+/// follows within a long main pass is not stored unflagged; seen in an ep0 probe on the unit).
 #[cfg(not(test))] // FWHOST: target only
 #[interrupt]
 fn USBD_LP_CAN0_RX0() {

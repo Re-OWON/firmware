@@ -1,4 +1,4 @@
-//! FPGA register bus on the EXMC (../docs/10 'EXMC bus' + 'Bus configuration', both taken from the stock app):
+//! FPGA register bus on the EXMC (bus setup and pins taken from the stock app):
 //! region 0 (NE0), async SRAM access, 16-bit data, non-multiplexed, A16..A23 = register number,
 //! register address = 0x6000_0000 + (reg << 17), halfword access only. No wait/ready line: every access completes
 //! in fixed time, so a missing or unconfigured FPGA can never stall the MCU (USB/MSC never waits on the FPGA).
@@ -6,8 +6,8 @@
 //! Pins (stock board_gpio_init 0x080394DC: gpio_init AF push-pull 50 MHz per mask):
 //!   GPIOD 0xC703 (D0-D3, D13-D15) | 0x3800 (A16-A18) | 0x30 (NOE, NWE) | 0x80 (NE0) = 0xFFB3
 //!   GPIOE 0xFF80 (D4-D12) | 0x7C (A19-A23) = 0xFFFC; PE0/PE1 = keypad GPIOs, not touched.
-//! Stock floats PB12..PB15 (inputs) before the EXMC pins; kept in the same order (their FPGA role: HYPOTHESIS, ../docs/10).
-//! Stock then polls register 0x49 until it reads 1 ('design up' flag, ../docs/10) - here a single read on request.
+//! Stock floats PB12..PB15 (inputs) before the EXMC pins; kept in the same order (their FPGA role: HYPOTHESIS).
+//! Stock then polls register 0x49 until it reads 1 ('design up' flag) - here a single read on request.
 //!
 //! Timing (docs/41 §2, GD32F30x user manual Rev 2.9 §21.3): extended mode A, set once at boot. The stock app uses mode 1
 //! (SNCTL0 0x1091), where a read lowers NOE together with the address. In mode A the address leads NOE, and NOE is high
@@ -26,7 +26,7 @@ const GPIOE_EXMC_PINS: u32 = 0xFFFC;
 /// GPIO CTL nibble: MD = 0b11 (output 50 MHz), CTL = 0b10 (AF push-pull).
 const CFG_AF_PP_50MHZ: u32 = 0b1011;
 /// SNCTL0: NRBKEN (bit 0), NRW = 16 bit (bits 5:4 = 01), bit 7 = reserved reset-1, WREN (bit 12); SRAM, no mux,
-/// no async wait / burst (stock exmc_norsram_init, ../docs/10 'Bus configuration'), and EXMODEN (bit 14): writes take
+/// no async wait / burst (as the stock exmc_norsram_init), and EXMODEN (bit 14): writes take
 /// SNWTCFG0, the ASYNCMOD fields apply.
 const SNCTL0_SRAM16_EXT: u32 = 0x0000_5091;
 /// SNTCFG0, reads (fields hold n-1): ASET 3 HCLK, AHLD unused, DSET 12, BUSLAT 2, ASYNCMOD A. At HCLK 120 MHz: address

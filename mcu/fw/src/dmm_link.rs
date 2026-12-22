@@ -25,12 +25,12 @@ const RING: usize = 256;
 const RX_PRIO: u8 = 0b10;
 // static: ISR-shared: DMA0 ch5 writes the receive ring, the main loop reads it
 static mut RX_RING: [u8; RING] = [0; RING];
-/// No frame this long after the entry plan's TX_MODE = entry failed (own design; the stock mode entry <stock routine>
+/// No frame this long after the entry plan's TX_MODE = entry failed (own design; the stock mode entry
 /// waits for nothing). Unit dmmnocc: DCV frames 5 s after the power-up, so the wait is 5 s past that.
 pub const START_TIMEOUT_MS: u32 = 10000;
 /// Raw frames kept for `DMM?` (unit items: frame rate, bytes 1/4/5, OL bits).
 pub const RAW_KEEP: usize = 4;
-/// Output push-pull 2 MHz (MD 0b10, CTL 0b00): stock 'out, 2 MHz' (../docs/10).
+/// Output push-pull 2 MHz (MD 0b10, CTL 0b00): stock 'out, 2 MHz'.
 const NIBBLE_OUT_2MHZ: u32 = 0b0010;
 
 pub struct DmmLink {
@@ -163,7 +163,7 @@ impl DmmLink {
 
     /// Link closed after the stop plan: the receive ring (DMA ch5) off, no more events. The DMM power, the USART with
     /// the TX pin (idle high) and the switch lines (pattern 0) stay as the stop plan left them: the leave
-    /// (`dmm::mode_plan`, stock <stock routine>) keeps the chip powered outside DMM mode. switching the
+    /// (`dmm::mode_plan`, as the stock mode change) keeps the chip powered outside DMM mode. switching the
     /// power off here (TX floating, switch lines still driven) left the chip stuck on the next start (frames with
     /// count 0 and no AC/DC bit).
     pub fn close(&mut self) {
@@ -200,6 +200,31 @@ impl DmmLink {
     fn set_power(&mut self, on: bool, fpga: &mut impl fpgamap::Bus) {
         self.power = on;
         self.write_aux(fpga);
+    }
+    /// A reload configured the FPGA anew: its auxiliary row is 0 again (chip power off), the state here is written again.
+    /// `restart` = the DMM is open and the chip lost its power: the power state is off here too, and the start plan runs
+    /// again (it switches the power on, waits, and sends the mode byte as an entry does).
+    pub fn image_loaded(&mut self, fpga: &mut impl fpgamap::Bus, restart: Option<Plan>, ms: u32) {
+        match restart {
+            Some(p) if self.open => {
+                self.power = false;
+                self.abort();
+                self.write_aux(fpga);
+                self.skip_frames(ms);
+                let _ = self.run(p, ms);
+            }
+            _ => self.write_aux(fpga),
+        }
+    }
+    /// The plan being run or waiting for its steps (host tests of the reload).
+    #[cfg(test)]
+    pub(crate) fn running_plan(&self) -> Plan {
+        if self.step < self.plan.steps().len() { self.plan } else { Plan::new() }
+    }
+    /// The link as the DMM entry leaves it, without the register set-up of `open` (host tests of the reload).
+    #[cfg(test)]
+    pub(crate) fn host_open(&mut self) {
+        self.open = true;
     }
     fn write_aux(&self, fpga: &mut impl fpgamap::Bus) {
         fpgamap::fe::write_dmm_aux(fpga, self.power, self.aux1);

@@ -123,8 +123,8 @@ fn rdump_header(fpga: &mut crate::Fpga, s: &fpgamap::start::Setup, lane: u8, clo
 
 /// `RDUMP? <lane> W`: one take of the record window (as `dump_take` R) to READY, its written part (`take::read_part`:
 /// TAKE_LEN / TAKE_SHORT, read before the release), then the display window back. A deep record cut by a stop request
-/// (recorder STOP-DEEP D1) is written only in `Partial::samples`; the R pages outside it are stale store bytes
-/// (NI10-DEEP64: deep_d29 judged such a tail as a sample skip).
+/// (of a stopped deep record) is written only in `Partial::samples`; the R pages outside it are stale store bytes
+/// (a unit checker once judged such a tail as a sample skip).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn written_take(fpga: &mut impl Bus, setup: &Setup, clock: crate::clock::Clock, kick: &mut dyn FnMut(), rec: RecordView, claim: &mut fpgamap::readout::Claim<'_>) -> Result<take::Partial, &'static str> {

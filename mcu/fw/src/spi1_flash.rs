@@ -1,4 +1,4 @@
-//! SPI1 = the FPGA configuration flash (../docs/10 'SPI1' row, docs/18 layout): SPI1 0x40003800, mode 0, master, 8 bit,
+//! SPI1 = the FPGA configuration flash (layout: docs/18-fpga-multiboot.md): SPI1 0x40003800, mode 0, master, 8 bit,
 //! APB1/8 = 7.5 MHz (stock rate), PB12 = CS (GPIO), PB13 SCK, PB14 MISO, PB15 MOSI. The FPGA loads itself from this
 //! flash, so the pins are borrowed per operation only and floated afterwards (stock floats PB12-15 before any reload,
 //! docs/18 'MCU prerequisites'): between operations the bus belongs to the FPGA.

@@ -1,4 +1,4 @@
-//! USB mass storage = the SPI0 flash as one raw disk (stock behaviour, ../docs/03 'USB mass storage': block n = flash address
+//! USB mass storage = the SPI0 flash as one raw disk (stock behaviour: block n = flash address
 //! n x 4096, no offset; FatFs drive `1:` of the stock app and bootloader). Unlike stock: every LBA is range-checked (stock
 //! reads/writes past the capacity unchecked) and a block equal to the flash content is not rewritten.
 //! SCSI over Bulk-Only (usbd-storage), one LUN, 2048 blocks of 4096 B = 8 MB.

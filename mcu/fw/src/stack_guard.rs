@@ -11,7 +11,7 @@
 //! shows DACCVIOL/MSTKERR). The guard RAM below the faulting SP is the HardFault handler's stack: a frame that crosses
 //! deep into the guard leaves the handler little room (HYPOTHESIS: then the entry stacking runs below RAM ->
 //! lockup until the FWDGT reset, no record; the statics stay intact either way).
-//! `STACK_GUARD` holds the guard base for the SWD host scripts (work/main/crash_reset_test.sh stack mode: SP = base +
+//! `STACK_GUARD` holds the guard base for the SWD host scripts (the crash-reset stack test: SP = base +
 //! `_stack_guard_size` (0x400) = the guard top, the next push faults).
 
 use core::sync::atomic::{AtomicU32, Ordering};
