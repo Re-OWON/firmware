@@ -6,8 +6,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 - **Code:** `fpga/hds307s/trigger.py`.
 - **Verification:** `fpga/verify/trigger/verify.sh`.
 - **Stock behaviour it is modelled on:** the black-box simulation of the stock bitstream (trigger and
-  read-out window; wins at the MCU boundary) and the stock trigger registers; recovered stock headers `../fpga/rtl/human/trig_*_h.v`
-  only for the RTL-IF rows (their register labels are netlist latch names).
+  read-out window; wins at the MCU boundary) and the stock trigger registers.
 - MCU registers: docs/46 §4 window 0x30-0x3F; register numbers below are stock word addresses (docs/31), except the
   rows (types, time, holdoff: 0x39-0x3C, 0x3F), which are native v3 rows of docs/46 and have no stock address.
 
@@ -23,7 +22,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 | auto | W[13:12] == 0: a tick every 2^20 clocks (8.39 ms, chosen) forces a trigger unless the source channel is on and an event came less than 2^26 clocks ago (0.537 s, chosen; counted in ticks, the first forced event comes 64 to 65 ticks after the last real one) | 0x31, 0x27 | stock firmware W[13:12]; constants OWN |
 | force | W[13:12] != 0 (normal / single): each write to 0x30 forces one trigger | 0x30 (`cmd.trig_force`) | stock firmware |
 | running mean | per group: sum over 2^22 clocks (chosen), mean = sum[29:22], latched at each period end; read at 0xB2 (a) / 0xB3 (b) sign-extended | R 0xB2/0xB3 | RTL-IF (stock firmware reads it signed) |
-| 0x3C | both bits = the source channel's enable (0x27 bit of W14; stock simulation: CH2 off, source CH1 -> 3) while the auto timeout runs: until the 64th auto tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not; stock cosim reads 3 only before 536.9 ms, 0 after, without edges), in scan mode too (stock on the unit reads 0 from 20 s in roll), else 0 (stock simulation: reads 3 with both channels on) | R 0x3C | stock simulation |
+| trig_wait | status bit [2] (one bit; the status row, docs/46) = the source channel's enable (0x27 bit of W14) while the auto timeout runs: until the 64th auto tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not), in scan mode too, else 0 | R status | stock simulation |
 | type | 0x3F [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2; 7 = edge); a type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 = the edge trigger above bit for bit (testbench: 0 changed rows, a 59510-clock trace identical) | 0x3F | OWN |
 | condition | 0x3F [3] = 0 longer than the time ("Longer"), 1 shorter ("Shorter"); acts for pulse width and slope only, timeout and runt are always "longer" | 0x3F | OWN |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type 6 reads it as its bit time, §2.2); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
@@ -210,7 +209,7 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
 Directed + random testbench on the emitted Verilog (constructor args `tick_bits`, `timeout_bits`, `mean_bits` shrink
 the auto / mean counters for the testbench build): ramps and random signals in DUAL and SINGLE, rising / falling,
 absolute and relative levels, both sources, one event per arm, idx = beat of the crossing, auto tick + timeout, 0x30
-force, 0x3C, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
+force, trig_wait, means. `fpga/verify/trigger/ref_model.py` (a sample-level reference model, no amaranth) generates
 seeded random vectors for every type x condition in DUAL and SINGLE, and the RTL must equal it (72 vectors).
 Two more random sets run on it: 1200 settings writes of the types 0 - 5 while armed, at least 5 clocks apart, at any place
 of the signal; and 70 vectors of serial frames of every line and frame type (bit time, N, K and mask at random; wrong bits,
