@@ -20,9 +20,9 @@ registers (OWN).
 |---|---|---|
 | product image | default (caps 0x68FF) | none: no bank row answers (0x91-0x9F read 0); 0x49 and 0xBE still answer on the strobe path; only the core / dac / fe timebase counters stay (top.py `timebase`) |
 | test-flag image | `HDS_TEST_FLAG=1` (caps 0xF8FF) | page 1 bank 0x91-0x9F (caps bit 12 `page1`; + 0x49 and 0xBE on the same strobe path) |
-| unit image | `HDS_REDUCED=1` (caps 0x7BFF; place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0xB0-0xB8 (caps bit 8 `unit_bank`) + pull probe rows 0xD0-0xD9 (caps bit 9 `pull_probe`); the oscilloscope blocks are those of the product image |
+| unit image | `HDS_REDUCED=1` (caps 0x7BFF; place and route: `toolchain/README.md`, needs the matching vendor-tool oracle) | page 1 + TDC rows 0x90 and 0xD8-0xDF (caps bit 8 `unit_bank`) + pull probe rows 0xE0-0xE9 (caps bit 9 `pull_probe`); the oscilloscope blocks are those of the product image |
 The layout is `fpga/hds307s/regmap_v3.py` TEST_ROWS (names, addresses, caps) in the interface-v3 windows `unit_tdc` /
-`unit_probe` (docs/46 §2); 0xB0 = `UNIT_REV` (the layout revision, now 10); a host decoder refuses another revision.
+`unit_probe` (docs/46 §2); 0x90 = `UNIT_REV` (the layout revision, now 11); a host decoder refuses another revision.
 
 ## 2. Page 1 bank 0x91-0x9F (test-flag and unit images, caps [12]; read-only, strobe path, no clock needed)
 
@@ -42,24 +42,25 @@ There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would ad
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an
 ADC phase sweep with a signal on the inputs.
 
-## 3. TDC and pull probe rows (unit image, `UNIT_REV` 10)
+## 3. TDC and pull probe rows (unit image, `UNIT_REV` 11)
 
 | addr | entry |
 |---|---|
-| 0xB0 ut_rev | `UNIT_REV` (a full image reads 0) |
-| 0xB1 ut_tdc_status | bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 index of the A6 capture pair shown at 0xB8 |
-| 0xB2..0xB6 ut_tdc_hold_half / lut / carry / fan / bram | TDC holds A0 half-period / A1 LUT / A2 carry / A3 fan-out / A4 BRAM: ones of diff_k in the last 2^15 captures |
-| 0xB7 ut_tdc_hold_dsp | A5 DSP hold (4 LUT4 + MULT18 input-register setup on the capture clock), as 0xB2..0xB6 |
-| 0xB8 ut_tdc_hold_ocv | A6 hold of the capture pair selected by 0xB1[10:5] (64 capture pairs on the launch net: on-chip variation) |
-| 0xD0..0xD4 ut_probe_level_0..4 | pull probe levels: bit i of word w = ball `PROBE_BALLS[16 w + i]` (`probe.py`), 2-FF synchronised |
-| 0xD5..0xD9 ut_probe_changed_0..4 | pull probe sticky 'changed' bits (word layout as 0xD0..0xD4) |
+| 0x90 ut_rev | `UNIT_REV` (a full image reads 0) |
+| 0xD8 ut_tdc_status | bits 3..0 TDC window sequence (+1 per window), bit 4 probe armed, bits 10..5 index of the A6 capture pair shown at 0xDF |
+| 0xD9..0xDD ut_tdc_hold_half / lut / carry / fan / bram | TDC holds A0 half-period / A1 LUT / A2 carry / A3 fan-out / A4 BRAM: ones of diff_k in the last 2^15 captures |
+| 0xDE ut_tdc_hold_dsp | A5 DSP hold (4 LUT4 + MULT18 input-register setup on the capture clock), as 0xD9..0xDD |
+| 0xDF ut_tdc_hold_ocv | A6 hold of the capture pair selected by 0xD8[10:5] (64 capture pairs on the launch net: on-chip variation) |
+| 0xE0..0xE4 ut_probe_level_0..4 | pull probe levels: bit i of word w = ball `PROBE_BALLS[16 w + i]` (`probe.py`), 2-FF synchronised |
+| 0xE5..0xE9 ut_probe_changed_0..4 | pull probe sticky 'changed' bits (word layout as 0xE0..0xE4) |
 
 | revision | adds |
 |---|---|
 | 7 | pull probe (0x04-0x08, row 5) + TDC A0-A4 (0x0A-0x0F) |
 | 8 | A5 DSP hold (0x5D) |
 | 9 | A6 on-chip-variation capture pairs (0x5E, 0x0F[10:5]) |
-| 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows) |
+| 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows; earlier map) |
+| 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pull probe rows 0xE0-0xE9 (docs/46 §2) |
 Addresses of revisions 7-9 are the rev-9 layout (page 2 0x04-0x0F, row 5). Revisions 1-6 (test PLLs, DRP self-test, reference-clock tests) are no longer built; their layouts and measured results
 are in [history/44-unittest-revisions.md](history/44-unittest-revisions.md).
 
@@ -72,7 +73,7 @@ or 'changed' bit = ACTIVE (logged); else the level is recorded, floating / tied 
 tied / active / follows-pull. 'Follows-pull' = no source stronger than the weak pull while observed (a tri-stated MCU
 GPIO reads the same), never 'safe to drive'. Dual-purpose balls (P14 suspend, T12, T11, N11, configuration data pins,
 vref, ch0..7) expect 'tied' on straps; two shorted balls with opposite pulls read noise. The 'changed' bits are not
-re-armed and pulses < 8 ns can be missed; the host reads 0xD5-0xD9 before each phase step and ORs. Weak pulls on T12 / vref /
+re-armed and pulses < 8 ns can be missed; the host reads 0xE5-0xE9 before each phase step and ORs. Weak pulls on T12 / vref /
 ch0..7 touch analog nodes: no analog result is judged on this image.
 
 ### 3.2 Time-to-digital converter (TDC)
@@ -83,9 +84,9 @@ launch polarity (even inversions, BRAM INIT inverted), else the hold reads 1 - d
 (INIT 0x5555, black box so the inverters are not folded), A2 = 48-bit carry chain (ones = `armed`), A3 = 4 LUT4 stages x
 16 kept load FFs, A4 = block RAM clk -> do[0], A5 = 4 LUT4 + MULT18 a[0] input register, A6 = capture pairs on the launch
 net.
-Host procedure: refuse 0xB0 != 10 (a full image reads 0); require 0xB1 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
+Host procedure: refuse 0x90 != 11 (a full image reads 0); require 0xD8 bit 4 (armed) before reading A2 (unarmed A2 reads ~16384); for k =
 0..63 set the capture phase to k and check the 0x9A/0x9B delta equals the commanded move (else the firmware interfered:
-VOID), wait until the 0xB1 sequence advanced >= 2; per hold the median of 3 reads; sweep up and down; count psdone /
+VOID), wait until the 0xD8 sequence advanced >= 2; per hold the median of 3 reads; sweep up and down; count psdone /
 psstep from a checked start at phase 0 as one running total and return to phase 0. Run at warm steady state.
 Prediction (static timing of the routed image, per device, max and min corner): Delta_pred_k = [arr(cap_k.D) -
 clkarr(cap_k)] - [arr(cap_ref.D) - clkarr(cap_ref)]; A4 adds BRAM clk->do minus FF clk->q. A0 (half period): with

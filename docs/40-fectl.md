@@ -8,8 +8,8 @@ buzzer, auxiliary outputs and the idle serial front-end pins (ser2).
 - **Stock behaviour it is modelled on:** ../docs/10 "Channels, vertical, front end" + "Other GPIO" (stock firmware
   writers), ../docs/14 (0xFC/0xFD one register); RTL-IF only for pin-visible values the others leave open: the
   ctrl_out table of docs/09 (from `../fpga/rtl/human/cap_rest_c10m_h.v`, `cap_rest_pwm_h.v`, `disp_lcd_ctl_h.v`).
-- MCU registers (docs/46 §4): window 0x40-0x4F (ch_enable 0x40, fe_ch1 0x41, fe_ch2 0x42, offset_ch1 0x43, offset_ch2
-  0x44, dmm_aux 0x45, buzzer 0x46) and backlight 0xAD. The tables below give the v3 names; the stock word addresses the
+- MCU registers (docs/46 §4): window 0xA0-0xAF (ch_enable 0xA0, fe_ch1 0xA1, fe_ch2 0xA2, offset_ch1 0xA3, offset_ch2
+  0xA4, dmm_aux 0xA5, buzzer 0xA6) and backlight 0xAD. The tables below give the v3 names; the stock word addresses the
   sources quote are history (docs/31).
 
 ## 1. Contract

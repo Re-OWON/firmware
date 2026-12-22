@@ -25,7 +25,7 @@ facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords
 facade.py	rwords = {a: w for a, w in rwords.items() if a in self.present}	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items() if a in self.present}	v3	take_short 1234 (take_len 16000)
 
 # [S] cmd_stats_snap strobe dead
-facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v3	0xef cmd_stats_snap: one cmd.cmd_stats_snap clock
+facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	v3	0xf0 cmd_stats_snap: one cmd.cmd_stats_snap clock
 
 # [L] a sleep bit is never cleared: no wake
 facade.py	m.d.sync += value.eq(wdata)	m.d.sync += value.eq(wdata | (value if rm.ROW[a].name == "sleep" else 0))	v3	sleep: ADC off

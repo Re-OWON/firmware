@@ -1,5 +1,5 @@
-//! Front-end model: channel settings + calibration record -> the front-end registers (FE_CH1/2 0x28/0x29,
-//! OFFSET_CH1/2 0x2A/0x2B, frontend arithmetic 0x40-0x4B; docs/46, docs/32-frontend). Pure arithmetic,
+//! Front-end model: channel settings + calibration record -> the front-end registers (fe_ch1/2 0xA1/0xA2,
+//! offset_ch1/2 0xA3/0xA4, frontend arithmetic rows adc_ofs .. gnd_pos 0x24-0x2F; docs/46, docs/32-frontend). Pure arithmetic,
 //! host-tested with hand-computed own-spec rows (trim and skew arithmetic).
 //!
 //! Sources (the stock V8.8.2 app, run in an emulator; stock functions are named by address below, `f16544` = the stock

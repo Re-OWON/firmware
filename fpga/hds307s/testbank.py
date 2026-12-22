@@ -28,7 +28,7 @@
 #   0xE5..0xE9  sticky 'changed' bits (word layout as 0xE0..0xE4), set from `armed` on
 # TDC (time-to-digital converter: measures path delays on silicon by sweeping the capture clock phase; arms A0..A6 =
 # the paths under test): launch = toggle FF in `ps` (clk_125_pll0ref, never stepped), captures in `ut_core` =
-# clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xE0 / cmd_cap_phase 0xE1); diff_k = cap_k ^ cap_ref
+# clk_cap125_ps (PLL0 C1, stepped by the host over cap_phase 0xB0 / cmd_cap_phase 0xB1); diff_k = cap_k ^ cap_ref
 # after a second FF: 1 while the capture phase is in [t_ref, t_k) mod 8 ns -> delay_k = 125 ps x sum over the 64 phases
 # of hold_k / 32768. Every DUT keeps the launch polarity (even inversions, BRAM INIT inverted), else hold reads 1 - delay / 8 ns.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, Elaboratable, Instance, Module, Signal

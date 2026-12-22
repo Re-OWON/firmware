@@ -51,7 +51,7 @@ points on 0..299 with scale 0x400 / 0x200, pos +-, off, clamp at -100..+99, dots
 only, not across frames.
 
 ## 5. XY plot (`xy.py`, live)
-- MCU registers: docs/46 §4 rows 0x60-0x66 (xy_on, xy_off / xy_scale / xy_pos per channel; caps bit [4]).
+- MCU registers: docs/46 §4 rows 0xD0-0xD6 (xy_on, xy_off / xy_scale / xy_pos per channel; caps bit [4]).
 - At each compose frame toggle with xy_on: take a record on the own recorder reader `xy` (scan ? FILLING :
   NEWEST_DONE), clear the 200 x 100 bit XY plane (20000 clocks), then one dot per element of the whole record (DUAL
   only; no window registers, no coupling to the read-out): y = (s + off) x scale >> 10 + pos per channel (the §1 y

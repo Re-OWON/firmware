@@ -9,10 +9,10 @@ own Schmitt edges, all on the full-rate `raw` stream (the frequency must not dep
   0xDA-0xDD) and of the frequency counter (0x41-0x48, 32-bit reads), and ../docs/14 "Measurement registers"
   (0x65/0x66 = CH2 max/min, +127/-128 on a full ramp); provenance per row in §1 'Src'. The recovered RTL is not stock
   evidence here.
-- MCU registers: docs/46 §4 rows 0xEF-0xFF (`regmap_v3.STATUS_FIELDS`). Register numbers below are stock word
+- MCU registers: docs/46 §4 rows 0xF0-0xF9 (`regmap_v3.STATUS_FIELDS`). Register numbers below are stock word
   addresses (docs/31), behaviour references: the stock words win_max/win_min = 0x62/0x63 (CH2 0x65/0x66),
   ext_max/ext_min = 0xDA/0xDB (CH2 0xDC/0xDD), events hi/lo = 0x42/0x41 (CH2 0x44/0x43), ticks hi/lo = 0x46/0x45 (CH2
-  0x48/0x47) are the v3 rows 0xF0-0xF7 (CH2 0xF8-0xFF).
+  0x48/0x47) are the v3 rows 0xF2-0xF5 (CH2 0xF6-0xF9; events lo, hi, ticks lo, hi: low word first).
 
 ## 1. Contract
 | Item | Rule | Regs | Src |
@@ -22,7 +22,7 @@ own Schmitt edges, all on the full-rate `raw` stream (the frequency must not dep
 | extremes | per channel running signed max/min, restart at the end of a level block; finished values = block pair (edge level only, no read row); read-back pair = the loaded record extremes (`load` input), held between loads, init 0; the tick copies into the read-back pair only in scan (0x26 = 1; stock roll window HYPOTHESIS); no sample in the period -> 0 (the firmware computes Vpp = 0x62 - 0x63) | R 0x62/0x63 (CH1 max/min), 0x65/0x66 (CH2), sign-extended 16 bit; R 0xDA/0xDB (CH1 max/min), 0xDC/0xDD (CH2) = the tick pair, every tick, never loaded (stock on the unit: DA/DB follow the input while waiting with the record frozen, 0x62/0x63 hold), sign-extended 16 bit | stock firmware + stock simulation (0x65/0x66) |
 | edge level | per channel from the extremes of the previous level block = 8 ticks (2^25 clocks = 268 ms, `LEVEL_TICKS`), loaded once per block and held for the next: mid = (max + min) / 2, hysteresis = p2p / 8; p2p < 16 -> no events (HYPOTHESIS: stock = trigger window) | - | OWN |
 | event | Schmitt state set at v > mid + hyst, cleared at v < mid - hyst; event = each set (rising edge); SINGLE: both lanes in order (up to 2 per clock) | - | OWN |
-| snapshot | cmd_stats_snap (v3 0xEF, `cmd.stats_snap`): the strobe registered once, then every read row of both channels copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window; no facade snapshot | W 0xEF; every R row above | OWN (A6) |
+| snapshot | cmd_stats_snap (v3 0xF0, `cmd.stats_snap`): the strobe registered once, then every read row of both channels copied in one clock; the rows read the snapshot only (last strobe, power-up 0), so both words of a pair and both channels belong to one counter window; no facade snapshot | W 0xEF; every R row above | OWN (A6) |
 | counter | per channel (chosen): window = 2 ticks (2^23 clocks = 67 ms); the first event starts it, ticks +1 per clock (stops at bit 26), each later event: events + n, last = ticks; window end -> latch {events, last}, restart; no event after the first -> the window extends until one comes or ticks stop (low frequencies); no event at all -> 0 / 0. The firmware computes f = events x 1e9 / (ticks x k) | R 0x41/0x42 CH1 events (26 bit: low / high word), 0x43/0x44 CH2; 0x45/0x46 CH1 ticks (27 bit), 0x47/0x48 CH2 | stock firmware; window OWN |
 **Lower frequency limit and settling** (bench rows (f) of §4: 2-20 Hz squares of 50 % duty, 5 Hz sine; the limits themselves are
 derived, no bench row):
@@ -44,7 +44,7 @@ derived, no bench row):
 
 The `load` input is driven only by the measurement engine (facade STOCK-COMPAT, docs/31 §12), which no interface-v3
 image contains: in a v3 image the read-back pair changes only through the scan-mode tick copy. Every row the MCU reads
-(docs/46 0xF0-0xFF) is the snapshot of the last cmd_stats_snap (power-up 0): the firmware writes 0xEF, then reads.
+(docs/46 0xF2-0xF9) is the snapshot of the last cmd_stats_snap (power-up 0): the firmware writes 0xF0, then reads.
 
 ## 2. New inside
 - One channel class used twice; the event detector takes 1 or 2 samples per clock (Schmitt state through both lanes in

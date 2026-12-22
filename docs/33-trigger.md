@@ -50,7 +50,7 @@ that enters 2 clocks after the write (`SETTLE`), whether armed or not. A pulse, 
 that beat is not timed, and a running serial frame is dropped; one that starts at that beat or later counts. This holds
 also when the write repeats the old value. The hysteresis state and the window state run on, so an edge (type 0) or a window
 event is never lost. The facade gives the restart as one pulse (`trigger_restart`), high in the first clock of the new
-value; the channel enable row (0x40) and the commands do not restart. The holdoff time and the sweep mode are no part of the
+value; the channel enable row (0xA0 ch_enable) and the commands do not restart. The holdoff time and the sweep mode are no part of the
 qualifier: they act within 3 clocks of their write.
 
 **Timeout consumed:** a fired timeout ends its idle stay one clock after the event's decision (a register). The up to 4 later
@@ -111,8 +111,8 @@ Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A 
 One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N <= 16
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit
-N - 1 - i (the first bit on the wire = the highest pattern bit, so the pattern reads like the frame). Rows: 0xAE pattern,
-0xAF mask, 0xCE cfg ([3:0] N - 1, [5:4] mode, [6] SPI clock polarity, [10:7] idle count K), 0x39/0x3A time T (docs/46).
+N - 1 - i (the first bit on the wire = the highest pattern bit, so the pattern reads like the frame). Rows: 0x40 ser_pattern (+ 0x41-0x43),
+0x44 ser_mask (+ 0x45-0x47), 0x48 ser_cfg ([3:0] N - 1, [5:4] mode, [6] SPI clock polarity, [10:7] idle count K), 0x39/0x3A time T (docs/46).
 Modes (cfg [5:4]):
 - 0 async: start = the data edge in the slope direction (the falling bit of the slope row, as for the edge type) while no frame runs and the idle rule below holds; sample i at
   (T >> 1) + i x T clocks after the start clock (the middle of bit cell i, the start bit = cell 0), T = the bit period in
@@ -135,10 +135,10 @@ Leaving type 6 aborts it. SINGLE beats: modes 1 / 2 never run (async runs). The 
 input is `beat.single` of pipeline stage 0 (the entry b + 2 for beat b), not stage 3; the cycle model matches it, and it
 is harmless while `single` is static for a timebase (it only changes with the timebase, which restarts the acquisition).
 Engine v2 (NI10 D3, caps [3] trig_serial2): N = 1..64 logical bits, N-1 = Cat(ser_cfg [3:0], ser_cfg2 [1:0]) (row
-0x90 ser_cfg2: [1:0] n_minus_1_hi, [2] destuff, [8:3] seg, [9] resync, [10] slide; map_rev 12); 64-bit pattern / mask = 0xAE + 0xDA-0xDC / 0xAF + 0xDD-0xDF;
+0x4B ser_cfg2: [1:0] n_minus_1_hi, [2] destuff, [8:3] seg, [9] resync, [10] slide; map_rev 12); 64-bit pattern / mask = 0x40-0x43 / 0x44-0x47 (ser_pattern, ser_pattern_1..3 / ser_mask, ser_mask_1..3, low word first);
 hit when (shift ^ pattern) & mask == 0. Destuff (any mode): after 5 equal raw samples the next one is a stuff sample and
 is skipped; a 6th equal sample drops the frame. Seg (async only): after seg logical bits the frame pauses (still busy, no
-timeout) until the next start edge, which restarts the bit grid at T/2 (UART 8N1: seg = 10). A 0x90 write drops a running
+timeout) until the next start edge, which restarts the bit grid at T/2 (UART 8N1: seg = 10). A 0x4B write drops a running
 frame. Hit latency unchanged from v1 for every mode, N, destuff and seg; ser_cfg2 = 0 = v1 clock for clock (`trigser.py`).
 125 MHz (NI10-SERLAST, review ni10-pnr3 F2): the frame counter counts down (`ser_left` = N - 1 - samples taken,
 loaded at a start from the registers N - 1 / N - 2); the at_last register's D is `ser_left == 1` (a constant compare) or
@@ -176,7 +176,7 @@ pulse-width type (§2.1). The I2C / SPI clock channel uses its own level rows 0x
 MCU side (f4-mcu-b, F4-MCU-CAN): the trigger write (`serial_rows::trigger_rows`) uses the v2 layout on every caps [3] image
 (CAN always destuff = 1; the v1 stuffed 11-bit CAN rows are gone: without caps [3] the Serial mode on CAN is refused,
 stored Edge / SCPI -241); UART without byte 2 and I2C without a data byte
-keep the one-frame rows (0x90 = 0); the UART byte pair has K = F: it matches only after one frame time of idle, so a
+keep the one-frame rows (0x4B = 0); the UART byte pair has K = F: it matches only after one frame time of idle, so a
 pair inside a back-to-back burst (e.g. CR LF) does not trigger.
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 
