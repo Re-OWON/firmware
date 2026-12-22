@@ -294,7 +294,7 @@ SER_LEVELS = dict(hi1=30, lo1=-30, hi2=30, lo2=-30)
 
 
 def ser_settings(T, slope, pattern, mask, cfg, cfg2=0):
-    """pattern / mask: 64 bits (rows 0xAE + 0xDA-0xDC / 0xAF + 0xDD-0xDF), cfg2 = row 0x90 (NI10-F4 v2)"""
+    """pattern / mask: 64 bits (rows 0x40-0x43 / 0x44-0x47), cfg2 = row 0x4B (NI10-F4 v2)"""
     return dict(type=6, cond=0, time=T, holdoff=0, source=0, slope=slope, ser_pattern=pattern, ser_mask=mask,
                 ser_cfg=cfg, ser_cfg2=cfg2, **SER_LEVELS)
 
@@ -314,7 +314,7 @@ def ser_rust_vectors(path):
             continue
         if f[0] == "V":
             single, T, slope, pat, msk, cfg = int(f[2]), int(f[3]), int(f[4]), int(f[5], 0), int(f[6], 0), int(f[7], 0)
-            cfg2 = int(f[8], 0) if len(f) > 8 else 0          # NI10-F4 v2 rows (F4-MCU-A): row 0x90, absent = 0 = v1
+            cfg2 = int(f[8], 0) if len(f) > 8 else 0          # NI10-F4 v2 rows (F4-MCU-A): row 0x4B, absent = 0 = v1
             out.append([f[1], ser_settings(T, slope, pat, msk, cfg, cfg2), single, [], []])
         elif f[0] == "R":
             out[-1][3] += [(int(f[1]), int(f[2]))] * int(f[3])

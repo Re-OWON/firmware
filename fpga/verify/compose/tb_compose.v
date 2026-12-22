@@ -20,7 +20,7 @@ module tb_compose;
   reg wv = 0, pop = 0; reg [7:0] wa = 0; reg [15:0] wd = 0;
   wire frame, shot_valid, hs, vs, de, span_swap, stream_overrun; wire [15:0] shot_data, rgb;
   wire [`STATUS_W-1:0] status;
-  wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows 0x0E / 0xA4
+  wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows status (0x0E) / shot_ready
   compose dut(.clk(clk), .rst(1'b0), .lcd_clk(lcd_clk), .lcd_rst(1'b0),
     .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
     .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot__pop(pop), .shot__data(shot_data),
@@ -171,7 +171,7 @@ module tb_compose;
       repeat (10) @(posedge clk);
       cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
       repeat (100) @(posedge clk); #1;
-      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, 0xA4 not ready", start); end
+      if (shot_ready && shot_valid) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot start %0d: not ignored, shot_ready not set", start); end
       `F_SHOT_START = SHOT_START;
       repeat (10) @(posedge clk);
     end
@@ -263,22 +263,22 @@ module tb_compose;
     check = 1;
     wait (capture); wait (!capture);
     $display("INFO frames=%0d lcd ok=%0d bad=%0d", frames, ok, bad);
-    // screenshot: 0xA5 = 1, 0xA1 = pixel address, 0xA0 strobe, poll 0xA4, 1920 reads of 0xA3 (pop each)
+    // screenshot: shot_enable = 1, shot_addr_lo = pixel address, shot_strobe, poll shot_ready, 1920 reads of shot_fifo (pop each)
     `F_SHOT_ENABLE = 1; shot_beyond(76800);
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
-    @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD 0xA4 ready right after 0xA0"); end
+    @(posedge clk); if (shot_ready) begin bad = bad + 1; $display("BAD shot_ready right after shot_strobe"); end
     // a second strobe with another start address while the request is open: ignored (the 1920 words below stay those of
     // the first one). The scan is above the start pixel here, so the request is still waiting.
     repeat (100) @(posedge clk);
     `F_SHOT_START = SHOT_START + 777;
     @(posedge clk) cmd[`C_SHOT_STROBE] <= 1; @(posedge clk) cmd[`C_SHOT_STROBE] <= 0;
     repeat (200) @(posedge clk);
-    if (!shot_ready) ok = ok + 1; else begin bad = bad + 1; $display("BAD second 0xA0 while busy: 0xA4 ready"); end
+    if (!shot_ready) ok = ok + 1; else begin bad = bad + 1; $display("BAD second shot_strobe while busy: shot_ready"); end
     fork : shot_wait
       begin wait (shot_ready); disable shot_wait; end
-      begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD 0xA4 never ready after 0xA0"); disable shot_wait; end
+      begin repeat (WAIT_MAX) @(posedge clk); bad = bad + 1; $display("BAD shot_ready never set after shot_strobe"); disable shot_wait; end
     join
-    // read row 0xA4 shot_ready (the shot data 0xA3 is the shot FIFO port)
+    // read row shot_ready (the shot data is read at shot_fifo)
     for (k = 0; k < 1920; k = k + 1) begin
       repeat (16) @(posedge clk);
       exp = model((SHOT_START + k) % 320, (SHOT_START + k) / 320, 0);

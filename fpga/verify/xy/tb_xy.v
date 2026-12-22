@@ -1,4 +1,4 @@
-// xy block tb (register rows 0x60-0x66 in docs/46 §4; y model as the display renderer's, docs/38): emitted `xy` + the
+// xy block tb (register rows 0xD0-0xD6 in docs/46 §4; y model as the display renderer's, docs/38): emitted `xy` + the
 // recorder's `store`; the tb preloads the store (byte a = hb(a)), answers takes like the recorder (ack 1 clock later), toggles the
 // compose frame and keeps its own copy of the 200 x 100 bit XY plane from the xy_we writes. After each pass (release)
 // the WHOLE plane is compared with the model: plane cleared, then one dot per record element (start .. + length,

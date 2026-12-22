@@ -7,9 +7,9 @@ compose.v	16'ha3df	16'ha3de	main	lcd col
 # screenshot start + 1
 compose.py	start.eq(self.settings.shot_start[:17])	start.eq(self.settings.shot_start[:17] + 1)	main	shot
 # screenshot strobe dead
-compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	0xA4 ready right after 0xA0
+compose.v	re:= cmd\[@C_SHOT_STROBE@\] & settings\[[0-9]*\];	= 1'h0;	main	shot_ready right after shot_strobe
 # screenshot ready stuck 1
-compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	0xA4 ready right after 0xA0
+compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	shot_ready right after shot_strobe
 # overlay nibble pairs swapped
 compose.v	(wstream__data)	((wstream__addr == 8'h01) ? {wstream__data[11:8], wstream__data[15:12], wstream__data[3:0], wstream__data[7:4]} : wstream__data)	main	lcd col
 # overlay pointer ignored
@@ -35,7 +35,7 @@ compose.py	(PALETTE_ROW, PALETTE_ROW + 13)	(PALETTE_ROW, PALETTE_ROW + 12)	main	
 # progress bar in the screenshot
 compose.py	return picture	return shown_index	main	shot
 # a second screenshot strobe while a request is open is not ignored
-compose.py	accept.eq(strobe & idle & start_valid)	accept.eq(strobe & start_valid)	main	second 0xA0 while busy
+compose.py	accept.eq(strobe & idle & start_valid)	accept.eq(strobe & start_valid)	main	second shot_strobe while busy
 # a screenshot start beyond the last pixel is not ignored
 compose.py	self.settings.shot_start < PIXELS	self.settings.shot_start <= PIXELS	main	shot start 76800
 # settings sent all the time, not once per frame

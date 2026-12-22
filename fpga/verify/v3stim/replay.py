@@ -7,8 +7,8 @@ writes: the MCU shadow run's one take before a FORCE, scope-core take.rs; poll R
 simulation run us microseconds, `L n` = capture the 20 LCD pins at n rising pixel clocks (RawFpga.lcd_start: lcd_q =
 {de, vsync, hsync, rgb[15:0]} with sync active low, fpga/verify/cosim/cosim_top.v lcd_q; pixel clock period 2 x 77.042 ns,
 cosim_top.v clk_lcd; n <= 200000 = the capture buffer of lcd_start), `Q rr mask max_us` = poll register rr until (value & mask) != 0 (RawFpga.poll, 1 us gap, bounded by max_us; the screenshot
-read-back's 0xA4 ready wait of glass/shot_stream capture: mcu/fpgamap/src/glass/readback.rs ReadBack::window; a timeout prints 'BAD Q'),
-`N rr n` = pop n words of register rr in order (the 0xA3 shot FIFO; kept per op in the pickle `pops`), `S n gap_ns` = n DAC samples: n times (run gap_ns, read the cosim probe1 = the top's
+read-back's 0x64 ready wait of glass/shot_stream capture: mcu/fpgamap/src/glass/readback.rs ReadBack::window; a timeout prints 'BAD Q'),
+`N rr n` = pop n words of register rr in order (the 0x63 shot FIFO; kept per op in the pickle `pops`), `S n gap_ns` = n DAC samples: n times (run gap_ns, read the cosim probe1 = the top's
 DAC register in pin order, fpga/verify/cosim/cosim_top.v probe1 default; truth.py decodes it with gen.py PIN_OF_BIT),
 `A loop` / `A ramp` = the ADC source from here on (RawFpga.adc_source, cosim_top.v adc_loop): loop = both ADC inputs
 play the DAC ((code >> 6) - 128, two's complement, the generator output looped back: a serial frame from the generator table reaches the

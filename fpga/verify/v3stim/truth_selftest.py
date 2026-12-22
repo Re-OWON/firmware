@@ -410,7 +410,7 @@ def selftest(tmp):
     out.append(span3_case("ok", ev=(0x04, 0x14)))
     out.append(not span3_case("ev", ev=(0x04, 0x04)))                                 # lane 3 without event [4]
     # UIFRAME / UISHOT control pair (NATIVE-COSIM D8): an expected frame file, the same frame as LCD pins (lcd_words above,
-    # capture of 198000 clocks like replay.py 'L 198000') and as the 0xA3 shot pops -> every row PASS; one pixel flipped in
+    # capture of 198000 clocks like replay.py 'L 198000') and as the 0x63 shot pops -> every row PASS; one pixel flipped in
     # the pins -> UIFRAME FAIL naming that pixel; one pixel flipped in the pops -> UISHOT FAIL naming it
     import contextlib
     import io
@@ -433,7 +433,7 @@ def selftest(tmp):
         with open(os.path.join(dd, "ui_selftest.pkl"), "wb") as fh:
             pickle.dump(dict(list="# v3stim ui_selftest\n", stim={}, takes=[], samples=[], reads=[],
                              lcd=[dict(clocks=198000, words=lcd_words(lambda r, c: pins[r][c], 41000), after_writes=3)],
-                             pops=[dict(reg=0xA3, words=pops, after_writes=3)]), fh)
+                             pops=[dict(reg=0x63, words=pops, after_writes=3)]), fh)
         ROWS.clear()
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

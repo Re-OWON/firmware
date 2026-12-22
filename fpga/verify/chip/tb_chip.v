@@ -7,7 +7,7 @@
 //
 // Images, one per define (register rows of each image: regmap_v3.image_caps):
 //   none      product image: the debug rows 0x91-0x9F (page 1) is absent (read 0, writes ignored); the
-//             screenshot rows 0xA0-0xA5 answer
+//             screenshot rows 0x60-0x65 answer
 //   -DTEST    test image (emitted with HDS_TEST_FLAG=1): page 1
 //   -DUT      unit-test image (HDS_REDUCED=1): product + pull probe and timing test bank
 //   -DNETLIST netlist after place and route: pin and bus rows only; with -DTEST for a test image
@@ -134,7 +134,7 @@ module tb;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) n_step = n_step + 1;
 `endif
-  // signed net position (psdown sampled at psstep, as the PLL takes it) = the 0xD0 target, not only a count
+  // signed net position (psdown sampled at psstep, as the PLL takes it) = the cap_phase target, not only a count
   integer ps_net = 0, ps_min = 0;
 `ifndef NETLIST
   always @(posedge `PLL_STEP) begin
@@ -432,15 +432,15 @@ module tb;
     adc_edge; t_slp = $realtime; dac_edge; slp_off1 = $realtime - t_slp;
     $display("INFO sleep: dac_clk vs adc_clk0 %0.4f ns before, %0.4f ns after wake", slp_off0, slp_off1);
     chk(slp_off1 - slp_off0 > -0.001 && slp_off1 - slp_off0 < 0.001, "sleep 0: dac_clk vs adc_clk0 phase changed");
-    // PLL0 absolute phase stepper (contract row 0xD0/0xD1): 0xD0 = absolute value,
+    // PLL0 absolute phase stepper (rows cap_phase / cmd_cap_phase): cap_phase = absolute value,
     // pulses = |new - old| position; one step per PS_GAP = 64 clocks of 8 ns = 512 ns
     phase_move(16'h0005);
 `ifndef NETLIST
-    chk(n_step == 5 && ps_net == 5, "psstep pulses != 0xD0 = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
+    chk(n_step == 5 && ps_net == 5, "psstep pulses != cap_phase = 5 / net +5"); $display("INFO psstep pulses = %0d", n_step);
 `endif
     wr(`R_CMD_CAP_PHASE, 16'h0001); phase_rest;
 `ifndef NETLIST
-    chk(n_step == 5, "bare 0xD1 re-apply: 0 pulses");
+    chk(n_step == 5, "bare cmd_cap_phase re-apply: 0 pulses");
 `endif
     phase_move(16'h0103);
 `ifndef NETLIST
@@ -497,7 +497,7 @@ module tb;
     chk(ps_sel_moved == 0, "psclksel never changes around a phase step");
 `endif
 `ifdef UT   // unit-test image (HDS_REDUCED=1 emit, docs/44): pull probe + TDC rows (regmap_v3.TEST_ROWS), no test PLLs
-    rd(`R_UT_REV, q); chk(q === `UT_REV, "0xB0 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
+    rd(`R_UT_REV, q); chk(q === `UT_REV, "0x90 ut_rev = regmap_v3.UNIT_REV (chip_map.vh)");
     rd(`R_MAP_REV, q); chk(q === `MAP_REV, "unit image: map_rev = regmap_v3.MAP_REV");
     rd(`R_CAPS, q); chk(q[8] === 1'b1 && q[9] === 1'b1, "unit image: caps unit_bank [8] + pull_probe [9]");
     // pull probe: levels follow the pads (2 FF in ps), 'changed' stays 0 before arm, sticky after
@@ -549,12 +549,12 @@ module tb;
     rd_ut(8'h52, q, h); chk(h === 1'b0, "0x52 (v3 win_len) not a bank read");
     rd_ut(8'h5E, q, h); chk(h === 1'b0, "0x5E (v3 fifo_a) not a bank read");
     rd_ut(8'h0F, q, h); chk(h === 1'b0, "0x0F (v3 events) not a bank read");
-    rd_ut(8'hB9, q, h); chk(h === 1'b0, "0xB9 (free) not a bank read"); rd_ut(8'hDA, q, h); chk(h === 1'b0, "0xDA (free) not a bank read");
-    rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xB8 is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xD9 is a bank read");
+    rd_ut(8'hD7, q, h); chk(h === 1'b0, "0xD7 (free, between the xy rows and the TDC rows) not a bank read"); rd_ut(8'hEA, q, h); chk(h === 1'b0, "0xEA (free, after the probe rows) not a bank read");
+    rd_ut(`R_UT_TDC_HOLD_OCV, q, h); chk(h === 1'b1, "0xDF is a bank read"); rd_ut(`R_UT_PROBE_CHANGED_4, q, h); chk(h === 1'b1, "0xE9 is a bank read");
 `else
 `ifndef NETLIST
-    rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0xB0 absent, reads 0");
-    rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xD0 absent, reads 0");
+    rd(`R_UT_REV, q); chk(q === 16'h0000, "full: 0x90 absent, reads 0");
+    rd(`R_UT_PROBE_LEVEL_0, q); chk(q === 16'h0000, "full: 0xE0 absent, reads 0");
 `ifdef TEST
     rd(`R_UT_CLK_PLL0REF, q); chk(q !== 16'h0000 && ^q !== 1'bx, "test: 0x92 page 1 answers (125 MHz counter not 0)");
 `else
@@ -582,23 +582,23 @@ module tb;
     wr(`R_EVENTS, 16'hFFFF);
 `ifdef TEST
     // screenshot path (caps shotbuf, docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
-    // the pixel values are judged by v3stim ui_shot (UISHOT). 0xA4 is 0 while the capture is open, then 1.
+    // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
     wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
-    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "test: 0xA4 0 right after the 0xA0 strobe (capture open)");
+    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "test: shot_ready 0 right after the shot_strobe (capture open)");
     k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end
     $display("INFO shot ready after %0d x 10 us", k);
-    chk(q === 16'h0001, "test: 0xA4 ready within one LCD frame");
+    chk(q === 16'h0001, "test: shot_ready within one LCD frame");
     rd(`R_SHOT_FIFO, q); rd(`R_SHOT_FIFO, q);   // the pixel values = v3stim ui_shot (UISHOT); here: two pops, then no underrun
     rd(`R_EVENTS, q); chk(q[3] === 1'b0, "test: no FIFO underrun on the shot reads");
     wr(`R_SHOT_ENABLE, 16'h0000);
 `else
     // screenshot path (caps shotbuf, docs/39), right after the span swap (a frame start just passed), window at pixel 6090;
-    // the pixel values are judged by v3stim ui_shot (UISHOT). 0xA4 is 0 while the capture is open, then 1.
+    // the pixel values are judged by v3stim ui_shot (UISHOT). shot_ready is 0 while the capture is open, then 1.
     wr(`R_SHOT_ENABLE, 16'h0001); wr(`R_SHOT_ADDR_LO, 16'd6090); wr(`R_SHOT_ADDR_HI, 16'h0000); wr(`R_SHOT_STROBE, 16'h0001);
-    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "product: shot path answers: 0xA4 0 right after the 0xA0 strobe (capture open)");
+    rd(`R_SHOT_READY, q); chk(q === 16'h0000, "product: shot path answers: shot_ready 0 right after the shot_strobe (capture open)");
     k = 0; while (q !== 16'h0001 && k < 1800) begin #10000; rd(`R_SHOT_READY, q); k = k + 1; end
     $display("INFO product shot ready after %0d x 10 us", k);
-    chk(q === 16'h0001, "product: shot path answers: 0xA4 ready within one LCD frame");
+    chk(q === 16'h0001, "product: shot path answers: shot_ready within one LCD frame");
     rd(`R_SHOT_FIFO, q); rd(`R_SHOT_FIFO, q);   // the pixel values = v3stim ui_shot (UISHOT); here: two pops, then no underrun
     rd(`R_EVENTS, q); chk(q[3] === 1'b0, "product: shot path answers: no FIFO underrun on the shot reads");
     wr(`R_SHOT_ENABLE, 16'h0000);

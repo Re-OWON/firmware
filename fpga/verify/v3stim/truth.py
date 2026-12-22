@@ -647,9 +647,9 @@ def fe_code(w, g, x):
     head + §2), which is the front-end sample after offset + clamp + gain + saturation (docs/32 §2 arithmetic pipeline,
     fpga frontend.py sample_path; rows docs/46 §4 / regmap_v3: 0x24/0x25 adc_ofs, 0x26/0x27 over_thr, 0x28/0x29
     under_thr (signed 10), 0x2A/0x2B clamp_vals {over [15:8], under [7:0]}, 0x2C/0x2D gain (signed 12, 1024 = 1.0),
-    0x41/0x42 fe_ch [1:0] = 2 GND). None = a GND lane or a list without the front-end rows."""
+    0xA1/0xA2 fe_ch [1:0] = 2 GND). None = a GND lane or a list without the front-end rows."""
     i = 0 if g == "a" else 1
-    if 0x2C + i not in w or (w.get(0x41 + i, 0) & 3) == 2:
+    if 0x2C + i not in w or (w.get(0xA1 + i, 0) & 3) == 2:
         return None
 
     def sx(v, bits):
@@ -877,7 +877,7 @@ def read_expected(name, n):
 def ui_rows(name, d, load=None):
     """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file pixel for pixel; diff=<k>/76800
     and the first differing pixel (x, y, rtl, expected); the decoded frame is written as <list>_<n>.png. UISHOT <list>: the
-    words popped from the 0xA3 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
+    words popped from the 0x63 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
@@ -894,7 +894,7 @@ def ui_rows(name, d, load=None):
         ROWS.append(diff == 0)
         print("UIFRAME %s %d %s diff=%d/76800 first=%s%s" % (name, n, "PASS" if diff == 0 else "FAIL", diff, first_text(first),
                                                               " " + detail if detail else ""))
-    shot = [w for p in d.get("pops", []) if p["reg"] == 0xA3 for w in p["words"]]
+    shot = [w for p in d.get("pops", []) if p["reg"] == 0x63 for w in p["words"]]
     if shot:
         lcd = frames[-1] if frames else None
         want = None if lcd is None or len(lcd) != UI_H or any(len(r) != UI_W for r in lcd) else lcd
@@ -1349,10 +1349,11 @@ REG_ROWS = {
     0x29: "under_thr_b", 0x2A: "clamp_vals_a", 0x2B: "clamp_vals_b", 0x2C: "gain_a", 0x2D: "gain_b",
     0x32: "trig_slope", 0x35: "trig_hi_ch1", 0x36: "trig_lo_ch1", 0x39: "trig_time_lo", 0x3A: "trig_time_hi",
     0x3B: "trig_holdoff_lo", 0x3C: "trig_holdoff_hi", 0x3D: "trig_mean_ch1", 0x3E: "trig_mean_ch2", 0x3F: "trig_type",
-    0x41: "fe_ch1", 0x42: "fe_ch2", 0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
-    0x5A: "take_len", 0x5C: "take_short", 0x5E: "fifo_a", 0x5F: "fifo_b", 0x80: "gen_on", 0x84: "gen_phase_lo",
+    0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
+    0x5A: "take_len", 0x5C: "take_short", 0x5E: "fifo_a", 0x5F: "fifo_b", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
     0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8D: "gen_ptr", 0x8E: "gen_data", 0x8F: "gen_offset",
+    0xA1: "fe_ch1", 0xA2: "fe_ch2",
 }
 
 
