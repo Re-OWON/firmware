@@ -142,6 +142,10 @@ class Source(wiring.Component):
         addr_s1 = Signal(ADDR_BITS)
         m.d.sync += addr_s1.eq(self.index)
         index, fraction = addr_s1[S:], addr_s1[:S]
+        # A write and a read of one address in the same clock: the point is stored, but the word read in that clock is
+        # undefined. block_ram asks yosys for no bypass (no_rw_check), and the EG4 cell promises nothing for its two ports
+        # (the simulation cell returns the old word). An upload while the generator plays is no supported use: the
+        # firmware applies gen_on 0 first, so the output is the mid code whatever is read
         words = {}
         for parity, raddr in (("even", index[1:] + index[0]), ("odd", index[1:])):   # point i+1 / i of an even i (9-bit
                                              # address: point 1023's upper neighbour wraps to point 0)
