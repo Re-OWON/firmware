@@ -5,7 +5,7 @@
 # table self-check (regmap_v3.py check() + --block-sources) and the unread-settings negative test. Last line on success: EMIT_CHECK <block> PASS.
 #   bash fpga/verify/emit_check.sh <block>
 set -e
-. fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile (TB-PORTW)
+. fpga/verify/ivl.sh   # iverilog -> ivl: a port-width mismatch fails the compile
 B=$1; O=fpga/build/$B; mkdir -p $O
 ABS=$PWD; T=fpga/verify/emit_damages.tsv   # the source changes of the negative tests
 for t in $B top; do

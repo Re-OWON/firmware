@@ -7,7 +7,7 @@ ivl() {
   iverilog "$@" 2> "$_ivl_log"; _ivl_rc=$?
   cat "$_ivl_log" >&2
   if grep -qE 'expects [0-9]+ bit\(s\), given [0-9]+' "$_ivl_log"; then
-    echo "BAD port width (TB-PORTW): $(grep -cE 'expects [0-9]+ bit\(s\), given [0-9]+' "$_ivl_log") mismatch(es) above" >&2
+    echo "BAD port width: $(grep -cE 'expects [0-9]+ bit\(s\), given [0-9]+' "$_ivl_log") mismatch(es) above" >&2
     _ivl_rc=1
   fi
   rm -f "$_ivl_log"
