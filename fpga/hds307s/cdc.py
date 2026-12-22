@@ -1,4 +1,4 @@
-# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of 16-bit words
+# Clock-domain crossing helpers shared by the blocks (docs/31 section 6): toggle hand-over of a 16-bit word
 # (handover_words), one-clock event to another domain (pulse_to), a register chain in a domain (delayed).
 from amaranth.hdl import *
 from amaranth.lib import data
@@ -35,29 +35,24 @@ def pulse_to(m, name, event, domain, i_domain="sync"):
     return pulse
 
 
-def handover_words(m, words, domain, start):
-    """word-serial toggle hand-over (docs/31 §6) of 16-bit core words to `domain` (saves flip-flops: one 16-bit
-    hold + index instead of a full-width hold).
-    start: a core pulse; the sender then makes one pass over the words per pulse and rests until the next one, so the
-    copy changes only during a pass (compose.py: once per frame in vertical blank). A pulse during a pass, its last clock
-    included, gives one more pass after it, so the last values always arrive; more pulses during the same pass count as one.
-    The sender sends every word in turn, without a change detect (an unchanged word is rewritten with its own value):
-    at ack == req it loads word[ptr] (ptr is a register: the 16-bit mux select) and its index, then toggles req; the
-    receiver writes that copy word and toggles ack. One pass = len(words) round trips (two 2-flop synchronizers
-    each, ~0.5 us at the 6.49 MHz lcd clock).
-    Timing of the held bus (hw_hold, hw_index: no synchronizer): it changes in the same core clock as req. The receiver
+def handover_words(m, word, domain, start):
+    """toggle hand-over (docs/31 §6) of one core word of up to 16 bits to `domain`.
+    start: a core pulse; the sender then sends the word once per pulse and rests until the next one, so the copy changes
+    only during a pass (compose.py: once per frame in vertical blank). A pulse during a pass, its last clock included, gives
+    one more pass after it, so the last value always arrives; more pulses during the same pass count as one.
+    The sender sends the word without a change detect (an unchanged word is rewritten with its own value): at ack == req it
+    loads the word into the hold register, then toggles req; the receiver writes the copy and toggles ack (two 2-flop
+    synchronizers per pass, ~0.5 us at the 6.49 MHz lcd clock).
+    Timing of the held bus (hw_hold: no synchronizer): it changes in the same core clock as req. The receiver
     sees req_far after two flip-flops and uses the bus one `domain` clock later, so the bus may arrive up to 2 `domain`
     periods later than req arrives at its first flip-flop: 308 ns for lcd (6.49 MHz). verify/chip/cross_bound.py checks it
     on the routed design, without the credit for the delay of req; its bound for ps (16 ns) covers the data beside a
     pulse_to.
-    Returns the copy words as a data.View of ArrayLayout(16, n) (index `[i]` = the copy of words[i], 16 bits; a word
-    shorter than 16 bits is sliced by the caller to its own width)"""
-    n = len(words)
-    assert all(len(w) <= 16 for w in words)
-    ptr = Signal(range(n), name="hw_ptr")
-    hold_w, hold_i = Signal(16, name="hw_hold"), Signal(range(n), name="hw_index")
+    Returns the copy (16 bits; a word shorter than 16 bits is sliced by the caller to its own width)"""
+    assert len(word) <= 16
+    hold_w = Signal(16, name="hw_hold")
     req, req_far, ack, ack_near = Signal(name="hw_req"), Signal(name="hw_req_far"), Signal(name="hw_ack"), Signal(name="hw_ack_near")
-    copy = [Signal(16, name=f"hw_{domain}_{i}") for i in range(n)]
+    copy = Signal(16, name=f"hw_{domain}_0")
     m.submodules += [FFSynchronizer(req, req_far, o_domain=domain), FFSynchronizer(ack, ack_near, o_domain="sync")]
     send = ack_near == req
     sending = Signal(name="hw_sending")
@@ -66,18 +61,12 @@ def handover_words(m, words, domain, start):
     with m.If(start):
         m.d.sync += [sending.eq(1), again.eq(sending)]
     with m.If(send):
-        m.d.sync += [hold_w.eq(Array(words)[ptr]), hold_i.eq(ptr), req.eq(~req), ptr.eq(Mux(ptr == n - 1, 0, ptr + 1))]
-        with m.If(ptr == n - 1):
-            m.d.sync += [sending.eq(start | again), again.eq(0)]
+        m.d.sync += [hold_w.eq(word), req.eq(~req), sending.eq(start | again), again.eq(0)]
     written = Signal(name="hw_written")
     m.d.comb += written.eq(req_far != ack)
     with m.If(written):
-        m.d[domain] += ack.eq(~ack)
-        with m.Switch(hold_i):
-            for i in range(n):
-                with m.Case(i):
-                    m.d[domain] += copy[i].eq(hold_w)
-    return data.View(data.ArrayLayout(16, n), Cat(*copy))
+        m.d[domain] += [ack.eq(~ack), copy.eq(hold_w)]
+    return copy
 
 
 def delayed(m, value, n, domain, name=None, first=1):

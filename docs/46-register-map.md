@@ -124,10 +124,11 @@ qualified trigger event came within the auto timeout; the qualified event of the
 ready, [5] removed in map_rev 7 (read 0; was the generator table complete flag, which had no MCU reader: the
 generator still gates its output on it internally, the mid code until point 1023 was written, docs/42 §1), [6] span swap requested (0x6A), not yet taken at a frame start.
 
-**events** (R; write 1 clears the bit): [0] record done, [2] span swap taken (frame start), [3] FIFO
+**events** (R; write 1 clears the bit): [0] record done, [1] record ready = take_ready rose after a take or a re-window (the FIFO
+holds the window, or its first 1000 words: win_words, 0x52), one event per take, [2] span swap taken (frame start), [3] FIFO
 underrun (a read that returns no valid element: an empty FIFO, or its valid dropped during the read), [4] stream overrun = a pointer row written with a value beyond its stream
 (overlay_ptr > 19199, span_ptr column > 299 or lane 7); wraps by data words never set it; the generator sets
-none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
+none (its 10-bit pointer = the table size). [5] to [15] read 0.
 
 ## 4. Block windows
 
@@ -180,11 +181,11 @@ none (its 10-bit pointer = the table size). [1] and [5] to [15] read 0.
 | 0x73, 0x7D | ref_show, progress | W | REF slots shown (bit n = slot n), progress bar |
 | 0x80-0x83 | gen_on, gen_output, gen_band_word, gen_band_ref | W | generator on, output relay (1 = connected, power-up 0 = off), band PWMs (docs/42) |
 | 0x84-0x86 | gen_phase_lo, gen_phase_mid, gen_phase_hi | W | 40-bit phase step per DAC clock, hi = [7:0]; the apply command takes the three words together; the MCU writes f x 2^40 / 125 MHz (step 114 uHz); table index = top 13 bits (`fpga/hds307s/gen_core.py` PHASE_BITS) |
-| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes (4 summed LFSR slices, saturating)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/hds307s/gen_core.py` Timebase) |
+| 0x87 | gen_mode | W | generator mode (power-up 0 = plain playback): [0] burst, [1] manual trigger (0 = a burst every gen_burst_period), [4:2] noise_lvl (0 = off; level k adds a pseudo-random noise of about +-510 x 2^(k-7) DAC codes: the 4 bytes of each new 32-bit word of one 65-bit LFSR summed, centred and shifted right by 7 - k (a bell, sigma 148 x 2^(k-7) codes, no saturation of its own; the DAC code clamps at 0 / 16383)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, then phase 0 and idle; a start while running is ignored; the apply command returns to idle (`fpga/hds307s/gen_core.py` Timebase) |
 | 0x88, 0x8F | gen_gain, gen_offset | W | amplitude gain, signed DAC-code offset |
 | 0x89 | gen_jump | W | [3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data write only, then 0 |
 | 0x8A | gen_burst_count | W | burst length in full table cycles 1..65535 (0 = no burst: the gate stays idle) |
-| 0x8B/0x8C | gen_burst_period_lo, gen_burst_period_hi | W | burst repeat period in DAC clocks (8 ns .. 34 s), hi = 0x8C; the apply command takes both words together; with gen_mode [1] = 0 a burst starts every period |
+| 0x8B/0x8C | gen_burst_period_lo, gen_burst_period_hi | W | burst repeat reload value = period in DAC clocks - 1 (a burst starts every value + 1 clocks, 8 ns .. 34 s; 0 = every clock), hi = 0x8C; the apply command takes both words together; with gen_mode [1] = 0 a burst starts every period |
 | 0x8D | cmd_gen_restart | S | table restart: the next gen_data word is point 0 |
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |

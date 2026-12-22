@@ -18,12 +18,12 @@ from dataclasses import fields
 
 import compare
 import vectors
-from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, NEWEST, NEXT, NORMAL, PEAK, SETTLE_CLOCKS, SINGLE,
+from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, LIVE, NEWEST, NEXT, NORMAL, PEAK, SETTLE_CLOCKS, SINGLE,
                           SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window,
                           window_words)
 
-EXPECTED_ROWS = 48              # rows with the contract's rules
-EXPECTED_FAULTS = 47            # the same rows with one rule switched off
+EXPECTED_ROWS = 49              # rows with the contract's rules
+EXPECTED_FAULTS = 48            # the same rows with one rule switched off
 
 
 vector_file = None              # with --vectors: returns the vectors.PortVectors for the next Bench
@@ -461,6 +461,31 @@ def row_next_held_sequence(rules):
     check(b.host.info == b.rec.log[1].info, "ring 1")
 
 
+def row_sequence_live_ring(rules):
+    """each reader takes a ring of a running sequence as LIVE. A change of the format ends that record, and the sequence
+    waits for the ring. If the record finishes, the next ring begins although the reader keeps this one. The lines are
+    driven by hand"""
+    for reader in (XY, HOST):
+        b = Bench(rules, n=2, sequence=True, pre=10, post=10, run=True)
+        port = b.m.ports[reader]
+
+        def take_live(ring):
+            b.until(lambda: b.rec.live and b.rec.ring == ring, 300, f"ring {ring} in flight")
+            port.want, port.kind = True, LIVE
+            b.until(lambda: port.grant, 10, "the record in flight")
+            check(port.info.ring == ring, "the ring in flight")
+        take_live(1)
+        b.fmt = SINGLE
+        b.run(200)
+        check(b.rec.state == "IDLE" and b.out.count == 1, "no record while the reader has the ring")
+        port.want = False
+        b.finished(2)
+        check(b.rec.log[1].info.ring == 1 and b.rec.log[1].info.fmt == SINGLE, "ring 1 written again after the release")
+        take_live(2)
+        b.finished(4)
+        check(port.grant and b.out.count == 4, "ring 3 is recorded while the reader has ring 2")
+
+
 def live_check(rules):
     """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven by hand"""
     b, _ = one_read(rules)
@@ -779,6 +804,7 @@ def row_trace_full_window(rules):
 
 # row -> rules without which it must fail
 ROWS = {
+    row_sequence_live_ring: ["sequence_ring_waits"],
     row_cut_record_xy: ["cut_start_written"],
     row_cut_record_window: ["cut_ref_fixed"],
     row_stop_before_trigger: ["untriggered_ref_next"],

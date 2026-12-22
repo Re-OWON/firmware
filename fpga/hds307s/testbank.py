@@ -8,7 +8,7 @@
 # no write decode), so a device with a dead PLL still reads which clocks run. The `core` clock row reads the core's
 # shared timebase (Top.timebase, counted in top.py, input core_count) instead of an own counter. Verification: fpga/verify/chip/ (chip testbench, -DUT for the test image).
 # Page 1 (debug and unit images):
-#   0x91..0x98  edge counter of each global clock (UT_CLOCKS order), bits 27..12 of a free-running 28-bit counter in
+#   0x91..0x97  edge counter of each global clock (UT_CLOCKS order), bits 27..12 of a free-running 28-bit counter in
 #               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in
 #               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
 #   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide; read twice)
@@ -63,8 +63,8 @@ def init_word(a):
     return (a & 0x1FF) | ((~a & 0x7F) << 9)
 
 
-# rows 0x91..0x98: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
-UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core", None)   # None = no clock behind this row: reads 0
+# rows 0x91..0x97: the domain that counts each clock (0x93, the ADC clock pads, is the same clock as 0x92)
+UT_CLOCKS = ("ut_10m", "ps", "ut_adc125", "ut_lcd_out", "lcd", "ut_pll0_fb", "core")
 # the domains only the test bank uses; core, lcd and ps are the shared ones of chip.py
 LOCAL_DOMAINS = {"ut_10m": "clk_10m", "ut_adc125": "clk_125_pll0ref", "ut_lcd_out": "clk_lcd_out", "ut_pll0_fb": "pll0_fb"}
 
@@ -124,12 +124,10 @@ class UnitTestBank(wiring.Component):
         return self.entries[name]
 
     def clock_counters(self, m):
-        """rows 0x91..0x98: one 28-bit edge counter per clock (Gray value registered, read asynchronously); the `core` row
+        """rows 0x91..0x97: one 28-bit edge counter per clock (Gray value registered, read asynchronously); the `core` row
         reads the core's timebase (core_count), no own counter"""
         for k, dom in enumerate(UT_CLOCKS):
             row = self.entry(regmap_v3.TEST_ROWS[REG_UT_FIRST + k][0])
-            if dom is None:
-                continue
             if dom == "core":
                 cnt = self.core_count
             else:

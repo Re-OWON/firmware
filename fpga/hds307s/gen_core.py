@@ -71,7 +71,7 @@ class Timebase(wiring.Component):
     burst: In(1)
     manual: In(1)
     count: In(16)
-    period: In(32)
+    reload: In(32)                           # period count start value = the clocks between two starts - 1 (the MCU writes it, docs/46)
     phase_inc: In(PHASE_BITS)
     index: Out(ADDR_BITS)
 
@@ -85,16 +85,14 @@ class Timebase(wiring.Component):
         m.d.comb += self.index.eq(Mux(zero, 0, phase[-ADDR_BITS:]))
         m.d.sync += phase.eq(Mux(zero, 0, phase_next[:PHASE_BITS]))
 
-        # period counter: free-running down-counter, reload = period - 1 on its borrow (a start every `period` clocks);
-        # an apply (stop, one clock later: the reload register holds the new period then) reloads it
-        reload = Signal(32, name="burst_reload")
-        m.d.sync += reload.eq(self.period - 1)
+        # period counter: free-running down-counter, reloaded with `reload` on its borrow: a start every reload + 1 clocks
+        # (reload 0 = every clock). An apply (stop, one clock later: the live reload value has changed then) reloads it
         per = Signal(32, name="burst_period_count")
         per_next = Signal(33, name="burst_period_next")       # bit 32 = borrow
         m.d.comb += per_next.eq(per - 1)
         stop_d, tick = Signal(name="burst_stop_d"), Signal(name="burst_tick")
         m.d.sync += [stop_d.eq(self.stop), tick.eq(per_next[32] & ~self.stop & ~stop_d),
-                     per.eq(Mux(per_next[32] | stop_d, reload, per_next[:32]))]
+                     per.eq(Mux(per_next[32] | stop_d, self.reload, per_next[:32]))]
 
         # the gate. count flags registered from the setting (stable for >= 1 clock before any start: a new count
         # comes with a stop)
@@ -168,14 +166,16 @@ class Source(wiring.Component):
         rise_s4, eighths_s4 = Signal(signed(15), name="rise_s4"), Signal(4, name="eighths_s4")
         after_jump = fraction_s3 > jump_pos_s3
         m.d.sync += [rise_s4.eq(upper_s3 - lower_s3), eighths_s4.eq(Mux(jump_s3, Cat(C(0, 3), after_jump), fraction_s3))]
-        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x 16383, without its bits 1:0
+        # stages 5 and 6 (registers inside the MULT18), stage 7: the product, -8 x 16383 .. 8 x 16383, without its bits 1:0;
+        # stage 8 needs it modulo 2^15 only
         product_s6 = mult18(m, "step_mult", Cat(rise_s4, rise_s4[14].replicate(3)), Cat(eighths_s4, C(0, 14)), signed=True)
-        product_s7 = Signal(signed(16), name="product_s7")
-        m.d.sync += product_s7.eq(product_s6[2:18])
+        product_s7 = Signal(15, name="product_s7")
+        m.d.sync += product_s7.eq(product_s6[2:17])
         lower_s7 = delayed(m, lower_s3, 4, "sync", name="lower", first=4)
         # stage 8: lower + ((product + 4) >> 3), which rounds the wave value half up on rising and falling segments alike.
         # One carry chain: twice the lower point + 1 + product / 4, then half of it. The sum lies between the two points
-        doubled = Signal(16, name="sample_x2")
+        # (twice their values: 0 .. 32767), so 15 bits hold it and the sign of the product is not needed
+        doubled = Signal(15, name="sample_x2")
         m.d.comb += doubled.eq(Cat(C(1, 1), lower_s7) + product_s7)
         m.d.sync += self.sample.eq(doubled[1:15])
         return m

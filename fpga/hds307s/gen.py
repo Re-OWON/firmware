@@ -101,7 +101,7 @@ class Gen(wiring.Component):
             up.restart.eq(self.cmd.cmd_gen_restart), up.point_written.eq(stream_word(self.wstream, ADDR["gen_data"])),
             up.jump_written.eq(stream_word(self.wstream, ADDR["gen_jump"])), up.data.eq(self.wstream.data[:14]),
             tb.clear.eq(phase_clear), tb.stop.eq(gate_stop), tb.trigger.eq(trigger), tb.burst.eq(mode.burst),
-            tb.manual.eq(mode.manual), tb.count.eq(live["gen_burst_count"]), tb.period.eq(live["gen_burst_period"]),
+            tb.manual.eq(mode.manual), tb.count.eq(live["gen_burst_count"]), tb.reload.eq(live["gen_burst_period"]),
             tb.phase_inc.eq(live["gen_phase"]),
             src.index.eq(tb.index), src.write.eq(up.write), src.write_index.eq(up.index), src.write_word.eq(up.word),
             noise.level.eq(mode.noise_lvl),

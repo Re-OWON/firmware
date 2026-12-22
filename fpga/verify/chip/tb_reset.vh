@@ -19,9 +19,9 @@
     if (dut.u_core.timebase !== 0) moved_timebase = 1;
     if (dut.u_core.frontend.lowpass.write_ptr !== 0) moved_frontend = 1;    // counter
     if (dut.u_core.trigger.tick !== 0) moved_trigger = 1;                   // 1 while the timebase is 0
-    if (dut.u_core.recorder.all_unclaimed_q !== 0) moved_recorder = 1;      // 1 while no reader holds a record
+    if (dut.u_core.recorder.manager.op_readers !== 0) moved_recorder = 1;   // 2 while no reader can be answered
     if (dut.u_core.store.turn !== 0) moved_store = 1;                       // toggle between the two readers
-    if (dut.u_core.readout.fifo_space0 !== 0) moved_readout = 1;            // 1 while the CH1 FIFO is empty
+    if (dut.u_core.readout.prefetch.space !== 0) moved_readout = 1;         // 1 while the FIFO has space
     if (dut.u_core.stats.tick !== 0) moved_stats = 1;                       // 1 while the timebase is 0
     if (dut.u_core.compose.colour_index !== 0) moved_compose = 1;           // address 0 gives the first palette colour, 3
     if (dut.u_core.gen.band_cnt !== 0) moved_gen = 1;                       // counter

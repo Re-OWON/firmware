@@ -140,8 +140,8 @@ class Compose(wiring.Component):
         frame_event = Signal()
         m.d.sync += frame_seen.eq(self.xy_plane.frame)
         m.d.comb += frame_event.eq(self.xy_plane.frame != frame_seen)
-        copy = handover_words(m, [Cat(self.settings.ref_show, self.settings.progress)], "lcd", start=frame_event)
-        settings = LCD_SETTINGS(copy[0][:LCD_SETTINGS.size])
+        copy = handover_words(m, Cat(self.settings.ref_show, self.settings.progress), "lcd", start=frame_event)
+        settings = LCD_SETTINGS(copy[:LCD_SETTINGS.size])
 
         self._scan(m)
         picture = self._pixel(m, settings)

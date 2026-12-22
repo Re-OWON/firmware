@@ -7,7 +7,7 @@ facade.py	events.eq((events & ~clear) | event_set)	events.eq(events | event_set)
 facade.py	Cat(*(write[a] for a in rm.WSTREAM)).any()	Cat(*(write[a] for a in rm.WSTREAM if rm.V3[a][1] != "W")).any()	rows	product write gen_jump: write stream
 
 # [A] record-start registers applied at every clock
-facade.py	load.update({a: apply_ev for a in rm.APPLY})	load.update({a: Const(1) for a in rm.APPLY})	rows	product write post_len_lo: settings
+facade.py	load.update({a: apply_ev for a in rm.APPLY})	load.update({a: Const(1) for a in rm.APPLY})	rows	product write post: settings
 
 # [Q] record_start command dead
 facade.py	m.d.sync += self.cmd.record_start.eq(apply_ev)	m.d.sync += self.cmd.record_start.eq(0)	rows	product write cmd_arm: command clocks
@@ -21,8 +21,8 @@ facade.py	| (port.pop & ~port.valid))	)	rows	product fifo read, valid drops duri
 # [R] take_len reads 0
 facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords = {a: (Const(0, 16) if rm.V3.get(a, ("",))[0] == "take_len" else w) for a, w in rwords.items()}; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rows	product read take_len: word
 
-# [T] take_short reads take_len
-facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_short" else w) for a, w in rwords.items()}; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rows	product read take_short: word
+# [T] take_start reads take_len
+facade.py	events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rwords = {a: (rwords[a - 2] if rm.V3.get(a, ("",))[0] == "take_start" else w) for a, w in rwords.items()}; events = Signal(max(rm.EVENTS.values()) + 1, name="v3_events")	rows	product read take_start: word
 
 # [S] cmd_stats_snap strobe dead
 facade.py	getattr(self.cmd, field).eq(write[a])	getattr(self.cmd, field).eq(0)	rows	product write cmd_stats_snap: command clocks
@@ -61,12 +61,12 @@ regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damag
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(addr=0x8E) if r.name == "gen_burst_period_hi" else r for r in ROWS if r.addr != 0x8E]	rows	table check not adjacent
 gen.py	gen_offset: signed(14)	gen_offset: signed(13)	rows	map gen_offset
 gen.py	gen_offset: signed(14)	gen_offset: 14	rows	map gen_offset
-regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "scan" else r for r in ROWS]	rows	table check no row carries
+regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(sinks=r.sinks[:2]) if r.name == "roll" else r for r in ROWS]	rows	table check no row carries
 regmap_v3.py	# ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS on this line	ROWS[:] = [r._replace(apply="row") if r.name == "gen_gain" else r for r in ROWS]	rows	map gen_gain
 facade.py	name="r_%s" % rm.ROW[a].name, 	name="r_%s" % rm.ROW[a].name, init=1, 	rows	product power-up run
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq((events | event_set) & ~clear)	rows	event record_done
 facade.py	m.d.sync += events.eq((events & ~clear) | event_set)	m.d.sync += events.eq(Mux(clear.any(), events & ~clear, events | event_set))	rows	event fifo_underrun
-facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read fifo_a
+facade.py	named = rd_addr == a 	named = rd_addr[1:] == a >> 1 	rows	product read unmapped_0x5f
 facade.py	group_hot[g].eq(wr & (waddr[4:] == g))	group_hot[g].eq(wr & (waddr[4:7] == g & 7))	rows	product write unmapped_0x95
 facade.py	m.d.sync += rd_addr.eq(x.addr)	m.d.sync += rd_addr.eq(x.addr & 0x7F)	rows	product read unmapped_0x9c
 facade.py	with m.If(load[a]):	with m.If(load[a] & (a in rm.APPLY)):	rows	product write trig_time_lo
@@ -85,3 +85,9 @@ facade.py	rd_start, rd_end = strobe("rd", ~x.ncs & ~x.noe)	rd_start, rd_end = st
 facade.py	we_start, _ = strobe("we", ~x.ncs & ~x.nwe)	we_start, _ = strobe("we", ~x.nwe)	rows	product bus idle: a strobe with NCS high changed something
 facade.py	m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]	m.d.sync += [read_at.eq(1), pick_at.eq(1)]	rows	product read status while its source changes
 regtypes.py	MAP_REV = 3 << 8 | 0	MAP_REV = 3 << 8 | 1	rows	map map_rev
+
+# [H] seg_time held 1 clock after a write of seg_sel (the recorder answers 1 clock after its setting: the old time is taken)
+facade.py	SEG_TIME_LOAD = 3	SEG_TIME_LOAD = 1	v3	timed seg_time
+
+# [L] seg_time follows the recorder (not held)
+facade.py	status.seg_time.eq(held)	status.seg_time.eq(live.seg_time)	rows	product read seg_time_lo while its source changes: word

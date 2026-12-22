@@ -119,8 +119,17 @@ gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a
 # board: two gain pads of CH1 swapped
 pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
 
-# trigger position: one element more after the trigger (the step moves one element)
-recorder.py	POST_ADD = 7 	POST_ADD = 8 	product	trigger: the CH1 step is not at the element of the post-trigger length
+# the record ends one element too late after the trigger
+record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	product	trigger: the record does not end POST elements after the CH1 step
+
+# the same fault, seen in the rows of the taken record
+record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	product	trigger: take_len / start / ref are not a full ring, POST after the trigger
+
+# the window starts one sample too late
+readout.py	first.eq(trigger_sample + settings.win_offset)	first.eq(trigger_sample + settings.win_offset + 1)	product	trigger: the trigger sample is not the CH1 step
+
+# the taken record gives no record_ready event
+readout.py	self.status.record_ready.eq(filled & ~ready)	self.status.record_ready.eq(0)	product	signal path: events [1] record_ready not set by the taken record
 
 # board: CH1 coupling and CH1 attenuator pads swapped (both carried the same pattern in the old pad row)
 pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row

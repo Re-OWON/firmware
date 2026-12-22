@@ -206,6 +206,7 @@ module tb_trigger;
       end else ok = ok + 1;
     end
     // ---- phase D: normal mode, 0x30 force, one event per arm, trig_wait --------------------------------------------
+    arm = 0; beat(0, 0);                             // the timeout loop above used up the event of its arm
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3; arm = 1;
     for (t = 0; t < 20; t = t + 1) beat(0, 0);
     // trig_wait = the source channel enable while a real edge came within the timeout (power-up counts), else 0
@@ -319,7 +320,7 @@ module tb_trigger;
     @(negedge clk); arm = 1; evcount = 0;
     for (k = 0; k < 6; k = k + 1) begin
       for (t = 0; t < 12; t = t + 1) begin beat(40, 40); if (ev) evcount = evcount + 1; end
-      @(negedge clk); `F_TRIG_LEVEL_MODE = ~k[0];
+      @(negedge clk); `F_TRIG_LEVEL_MODE = k[0] ? 0 : 1;
       if (ev) evcount = evcount + 1;
     end
     for (t = 0; t < 12; t = t + 1) begin beat(40, 40); if (ev) evcount = evcount + 1; end
