@@ -1,1 +1,497 @@
-//! Host tests.
+//! Host tests on a model of the chip (flash that only programs erased words, CRC unit, operation log, power cut) and a
+//! FAT drive image. The first block has one test per required behaviour, named after it.
+
+use crate::layout::*;
+use crate::package::{check, Refused};
+use crate::update::{boot, update, valid_app, Failure};
+use crate::{crc, Chip, FlashFault, ReadOnly, Source};
+use fat::test_support::MemDisk;
+use fat::{Volume, SECTOR};
+use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
+
+const FLASH: u32 = 0x0800_0000;
+const FLAG: usize = (STATUS_PAGE - FLASH) as usize + 8;
+const KEY: [u8; 8] = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Op {
+    Erase(u32),
+    Program(u32, u32),
+}
+
+/// 512 KB of flash with the FMC rules of the GD32F303 (2 KB pages; a word programs only when erased).
+#[derive(Clone)]
+struct Model {
+    mem: Vec<u8>,
+    ops: Vec<Op>,
+    /// Power fails during operation number n (0-based): it is done halfway, nothing works after it.
+    cut: Option<usize>,
+    /// Every program of this address stores a wrong word.
+    bad_cell: Option<u32>,
+    crc: u32,
+    crc_words: u32,
+}
+
+impl Model {
+    fn new() -> Model {
+        let mut mem = vec![0xFF; 0x80000];
+        // stand-ins for the bootloader, the status page and the calibration pages: any change shows
+        mem[..(APP_BASE - FLASH) as usize].fill(0xB0);
+        for (index, byte) in mem[(STATUS_PAGE - FLASH) as usize..].iter_mut().enumerate() {
+            *byte = index as u8 ^ 0x5A;
+        }
+        let mut model = Model { mem, ops: vec![], cut: None, bad_cell: None, crc: 0, crc_words: 0 };
+        model.arm(false);
+        model
+    }
+    fn arm(&mut self, armed: bool) {
+        self.mem[FLAG..FLAG + 4].copy_from_slice(&u32::from(armed).to_le_bytes());
+    }
+    fn armed(&self) -> bool {
+        self.word(STATUS_PAGE + 8) == 1
+    }
+    fn app(&self, len: usize) -> &[u8] {
+        &self.mem[(APP_BASE - FLASH) as usize..][..len]
+    }
+    /// True when the operation is the one the power fails in.
+    fn step(&mut self, op: Op) -> Result<bool, FlashFault> {
+        if self.cut.is_some_and(|cut| self.ops.len() > cut) {
+            return Err(FlashFault);
+        }
+        self.ops.push(op);
+        Ok(self.cut == Some(self.ops.len() - 1))
+    }
+}
+
+impl Chip for Model {
+    fn word(&self, address: u32) -> u32 {
+        assert_eq!(address % 4, 0);
+        crate::u32_at(&self.mem, (address - FLASH) as usize)
+    }
+    fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
+        assert_eq!(page % PAGE, 0);
+        let torn = self.step(Op::Erase(page))?;
+        let at = (page - FLASH) as usize;
+        self.mem[at..at + if torn { PAGE as usize / 2 } else { PAGE as usize }].fill(0xFF);
+        if torn { Err(FlashFault) } else { Ok(()) }
+    }
+    fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault> {
+        if self.word(address) != u32::MAX {
+            return Err(FlashFault); // PGERR
+        }
+        let torn = self.step(Op::Program(address, word))?;
+        let word = if self.bad_cell == Some(address) { word ^ 1 } else { word };
+        let at = (address - FLASH) as usize;
+        let count = if torn { 2 } else { 4 };
+        self.mem[at..at + count].copy_from_slice(&word.to_le_bytes()[..count]);
+        if torn { Err(FlashFault) } else { Ok(()) }
+    }
+    fn crc_reset(&mut self) {
+        self.crc = u32::MAX;
+    }
+    fn crc_word(&mut self, word: u32) {
+        self.crc_words += 1;
+        self.crc ^= word;
+        for _ in 0..32 {
+            self.crc = (self.crc << 1) ^ if self.crc >> 31 == 1 { 0x04C1_1DB7 } else { 0 };
+        }
+    }
+    fn crc_state(&self) -> u32 {
+        self.crc
+    }
+    fn crc_flash(&mut self, address: u32, words: u32) {
+        for index in 0..words {
+            let word = self.word(address + index * 4).reverse_bits();
+            self.crc_word(word);
+        }
+    }
+    fn kick(&mut self) {}
+}
+
+/// CRC-32 written down a second time, bit by bit over bytes (zlib form).
+fn zlib(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, &byte| (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }))
+}
+
+fn image(len: usize, seed: u8) -> Vec<u8> {
+    let mut app: Vec<u8> = (0..len).map(|i| (i * 7 + i / 256) as u8 ^ seed).collect();
+    app[..4].copy_from_slice(&0x2000_F000u32.to_le_bytes());
+    app[4..8].copy_from_slice(&(APP_BASE + 0x201).to_le_bytes());
+    app
+}
+
+/// The container as toolchain/package/package.py builds it, before the byte code.
+fn plain(app: &[u8]) -> Vec<u8> {
+    let mut p = vec![0u8; 0xC8];
+    p[4..10].copy_from_slice(b"V8.8.2");
+    p[0x14..0x1F].copy_from_slice(b"UpgradePack");
+    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(app))] {
+        p[field..field + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    p.extend(app);
+    seal(p)
+}
+
+fn seal(mut p: Vec<u8>) -> Vec<u8> {
+    let crc = zlib(&p[4..]);
+    p[..4].copy_from_slice(&crc.to_le_bytes());
+    p
+}
+
+fn encoded(plain: &[u8]) -> Vec<u8> {
+    plain.iter().enumerate().map(|(i, b)| b.wrapping_add(KEY[i % 8])).collect()
+}
+
+/// An 8 MB drive with `files` in the root (made with the FAT layer's own writer).
+fn drive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut d = vec![0u8; 2048 * SECTOR];
+    d[0] = 0xEB;
+    d[11..24].copy_from_slice(&[0x00, 0x10, 1, 1, 0, 1, 0x00, 0x02, 0x00, 0x08, 0xF8, 1, 0]);
+    d[510..512].copy_from_slice(&[0x55, 0xAA]);
+    d[SECTOR..SECTOR + 3].copy_from_slice(&[0xF8, 0xFF, 0xFF]);
+    let mut disk = MemDisk::new(d);
+    let volume = Volume::mount(&mut disk).unwrap();
+    for (name, data) in files {
+        let entry = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, data.len() as u32).unwrap();
+        let at = volume.data as usize + (entry.cluster as usize - 2) * SECTOR;
+        disk.d[at..at + data.len()].copy_from_slice(data);
+    }
+    disk.d
+}
+
+/// A drive that logs what is read.
+#[derive(Clone)]
+struct Drive {
+    data: Rc<Vec<u8>>,
+    reads: Rc<RefCell<Vec<Range<u32>>>>,
+}
+
+impl Drive {
+    fn new(data: Vec<u8>) -> Drive {
+        Drive { data: Rc::new(data), reads: Rc::default() }
+    }
+}
+
+impl Source for Drive {
+    fn read(&mut self, address: u32, buf: &mut [u8]) -> Result<(), ()> {
+        self.reads.borrow_mut().push(address..address + buf.len() as u32);
+        let at = address as usize;
+        buf.copy_from_slice(self.data.get(at..at + buf.len()).ok_or(())?);
+        Ok(())
+    }
+}
+
+fn with_package(app: &[u8]) -> Drive {
+    Drive::new(drive(&[("REOWON.UPP", encoded(&plain(app)))]))
+}
+
+fn start(model: &mut Model, drive: &Drive) -> bool {
+    boot(model, || Some(drive.clone()), &mut [0; SECTOR])
+}
+
+/// A unit that runs `app`, written by the bootloader itself.
+fn unit(app: &[u8]) -> Model {
+    let mut model = Model::new();
+    assert!(start(&mut model, &with_package(app)));
+    model.ops.clear();
+    model
+}
+
+/// Armed, with a valid old app: the package is refused, nothing is erased or programmed, the old app starts.
+fn assert_refused(package: Vec<u8>, why: Refused) {
+    let old = image(3000, 1);
+    let mut model = unit(&old);
+    model.arm(true);
+    let before = model.mem.clone();
+    let drive = Drive::new(drive(&[("REOWON.UPP", encoded(&package))]));
+    assert_eq!(check(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]).unwrap_err(), why);
+    assert_eq!(update(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]), Err(Failure::Refused(why)));
+    assert!(start(&mut model, &drive), "the old app still starts");
+    assert!(model.ops.is_empty() && model.mem == before);
+}
+
+// ------------------------------------------------------------------------------------------ one test per clause
+
+#[test]
+fn reads_reowon_upp_only_never_scope_upp() {
+    let new = image(9000, 2);
+    let mut model = unit(&image(3000, 1));
+    model.arm(true);
+    // Scope.upp alone, a good package: not taken, no byte of its data read
+    let only_stock = Drive::new(drive(&[("SCOPE.UPP", encoded(&plain(&new)))]));
+    assert!(start(&mut model, &only_stock));
+    assert!(model.ops.is_empty());
+    let data = Volume::mount(&mut MemDisk::new(only_stock.data.to_vec())).unwrap().data;
+    assert!(only_stock.reads.borrow().iter().all(|read| read.end <= data));
+    // both files: only the clusters of REOWON.UPP are read
+    let both = Drive::new(drive(&[("SCOPE.UPP", encoded(&plain(&image(9000, 3)))), ("REOWON.UPP", encoded(&plain(&new)))]));
+    assert!(start(&mut model, &both));
+    assert_eq!(model.app(new.len()), new);
+    let own = data + 3 * SECTOR as u32; // SCOPE.UPP = 9200 bytes = the first 3 clusters
+    assert!(both.reads.borrow().iter().all(|read| read.end <= data || read.start >= own));
+}
+
+#[test]
+fn refuses_before_any_erase_when_the_package_crc_fails() {
+    let good = plain(&image(9000, 2));
+    for at in [0, 5, 0x70, 0xC8, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[at] ^= 0x10;
+        assert_refused(bad, Refused::PackageCrc);
+    }
+    // whole-file CRC right, app section CRC wrong
+    let mut bad = good.clone();
+    bad[0x6C] ^= 1;
+    assert_refused(seal(bad), Refused::PackageCrc);
+}
+
+#[test]
+fn refuses_before_any_erase_when_the_initial_sp_is_outside_ram() {
+    for sp in [0u32, 0x1FFF_FFFC, 0x2000_0000, 0x2001_0004, 0x0800_6000, u32::MAX] {
+        let mut app = image(9000, 2);
+        app[..4].copy_from_slice(&sp.to_le_bytes());
+        assert_refused(plain(&app), Refused::StackPointer);
+    }
+    let mut app = image(9000, 2);
+    app[..4].copy_from_slice(&0x2001_0000u32.to_le_bytes()); // the very top is a legal stack start
+    assert_eq!(&unit(&app).app(9000), &app);
+}
+
+#[test]
+fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
+    let len = 9000;
+    for reset in [0, 0x0800_0145, APP_BASE - 1, APP_BASE + 1, APP_BASE + len + 1, APP_END + 1, 0x2000_0101, APP_BASE + 0x200] {
+        let mut app = image(len as usize, 2);
+        app[4..8].copy_from_slice(&reset.to_le_bytes());
+        assert_refused(plain(&app), Refused::ResetVector);
+    }
+}
+
+#[test]
+fn clears_status_word_2_only_after_the_read_back_crc_equals_the_package() {
+    let new = image(9001, 2);
+    let mut model = unit(&image(3000, 1));
+    model.arm(true);
+    let status = model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize].to_vec();
+    assert!(start(&mut model, &with_package(&new)));
+    let flag = model.ops.iter().position(|op| *op == Op::Erase(STATUS_PAGE)).unwrap();
+    let last_app = model.ops.iter().rposition(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a < STATUS_PAGE)).unwrap();
+    assert!(last_app < flag, "the status page is touched after the last app write");
+    assert!(!model.armed());
+    let mut expected = status;
+    expected[8..12].fill(0);
+    assert_eq!(&model.mem[(STATUS_PAGE - FLASH) as usize..][..PAGE as usize], expected, "every other status byte kept");
+
+    // a flash cell that does not take the data: read-back CRC wrong, flag kept, no jump
+    let mut model = unit(&image(3000, 1));
+    model.arm(true);
+    model.bad_cell = Some(APP_BASE + 0x1000);
+    assert!(!start(&mut model, &with_package(&new)));
+    assert!(model.armed());
+    assert!(!model.ops.contains(&Op::Erase(STATUS_PAGE)));
+}
+
+#[test]
+fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_the_flag() {
+    let (old, new) = (image(9000, 1), image(7000, 2));
+    let damage: [(&str, u32); 5] = [("code", APP_BASE + 0x900), ("last byte", APP_BASE + 8999), ("magic", RECORD), ("length", RECORD + 4), ("crc", RECORD + 8)];
+    for (what, address) in damage {
+        let mut model = unit(&old);
+        model.mem[(address - FLASH) as usize] ^= 1;
+        assert!(!model.armed());
+        assert!(start(&mut model, &with_package(&new)), "{what}");
+        assert_eq!(model.app(new.len()), new, "{what}");
+        // and without a file: no jump into a damaged app
+        let mut model = unit(&old);
+        model.mem[(address - FLASH) as usize] ^= 1;
+        assert!(!start(&mut model, &Drive::new(drive(&[]))), "{what}");
+        assert!(model.ops.is_empty());
+    }
+    // a valid app without the flag: the drive is not even opened
+    let mut model = unit(&old);
+    assert!(boot(&mut model, || -> Option<Drive> { panic!("drive opened") }, &mut [0; SECTOR]));
+}
+
+#[test]
+fn no_spi0_write_by_the_bootloader() {
+    // `Source` has no write; the one write the FAT layer knows is refused by the adapter
+    let drive = with_package(&image(9000, 2));
+    let mut disk = ReadOnly(drive.clone());
+    assert_eq!(fat::Disk::write_sector(&mut disk, 0, &[0; SECTOR]), Err(()));
+    let volume = Volume::mount(&mut disk).unwrap();
+    assert!(volume.remove(&mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err());
+    // outside the rescue (where the USB host writes through msc.rs) no source names a sector write
+    for (name, text) in sources().iter().filter(|(name, _)| !name.ends_with("lib.rs")) {
+        assert!(!text.contains("write_sector"), "{name}");
+    }
+}
+
+#[test]
+fn no_erase_outside_the_app_region_and_the_status_page() {
+    // longest image, armed: every operation the bootloader ever makes
+    let app = image(APP_MAX as usize, 2);
+    let mut model = Model::new();
+    model.arm(true);
+    let before = model.mem.clone();
+    assert!(start(&mut model, &with_package(&app)));
+    assert_eq!(model.app(app.len()), app);
+    for op in &model.ops {
+        let (Op::Erase(address) | Op::Program(address, _)) = *op;
+        assert!((APP_BASE..=0x0807_CFFF).contains(&address) || (0x0807_D000..=0x0807_D7FF).contains(&address), "{op:x?}");
+    }
+    let same = |range: Range<u32>| before[(range.start - FLASH) as usize..(range.end - FLASH) as usize] == model.mem[(range.start - FLASH) as usize..(range.end - FLASH) as usize];
+    assert!(same(FLASH..APP_BASE) && same(0x0807_D800..0x0808_0000), "bootloader or calibration changed");
+    // the guard the hardware side applies again
+    for (address, allowed) in [(APP_BASE - 4, false), (APP_BASE, true), (0x0807_CFFC, true), (0x0807_D000, true), (0x0807_D7FC, true), (0x0807_D800, false), (FLASH, false)] {
+        assert_eq!(writable(address), allowed, "{address:#x}");
+    }
+}
+
+/// Static check of the image's memory map and sources; the run itself is the emulator's (HYPOTHESIS until then).
+#[test]
+fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
+    let link = include_str!("../link.x");
+    assert!(link.contains("RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00"));
+    assert!(link.contains("_boot_stack_top = ORIGIN(RAM) + LENGTH(RAM);"), "the stack grows down from the end of RAM");
+    assert_eq!(RAM_START + 0xFF00, PRESERVED);
+    // the stub up to the Save decision: no backup-domain address
+    let stub = include_str!("../../../toolchain/flash/blpatch/bl_patch.S");
+    let not_held = &stub[stub.find("\nreset_hold:").unwrap()..stub.find("\nsave_held:").unwrap()];
+    let code: String = not_held.lines().map(|line| format!("{}\n", line.split('@').next().unwrap())).collect();
+    assert!(code.contains("STOCK_RESET") && !code.contains("BKP") && !code.contains("PMU"));
+    // and nothing after it names the backup registers or their write enable
+    for (name, text) in sources() {
+        assert!(!text.to_lowercase().contains("bkp"), "{name}");
+    }
+}
+
+/// COMPUTED, not measured (HYPOTHESIS): cycles of the `crc_flash` loop in chip.rs, longest image.
+#[test]
+fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
+    // one check per normal boot, one CRC word per flash word
+    let mut model = unit(&image(9000, 1));
+    model.crc_words = 0;
+    assert!(start(&mut model, &Drive::new(drive(&[]))));
+    assert_eq!(model.crc_words, 9000 / 4);
+    // Cortex-M4 cycles for 8 words: 2 x (ldmia of 4 = 5, 4 rbit = 4, 4 str that each wait for the CRC unit's 4 AHB
+    // clocks = 16) + cmp + taken branch = 4
+    let loop_cycles = 2 * (5 + 4 + 16) + 4;
+    let words = u64::from(APP_MAX / 4);
+    let ms = |cycles: u64, hz: u64| cycles as f64 * 1000.0 / hz as f64;
+    let zero_wait = words * loop_cycles / 8;
+    // above 256 KB the flash is not zero-wait: 20 extra clocks per word at 120 MHz (assumed)
+    let slow_words = u64::from(RECORD - 0x0804_0000) / 4;
+    let fast_clock = ms(zero_wait + slow_words * 20, 120_000_000);
+    let crystal_failed = ms(zero_wait, 8_000_000);
+    println!("app check of {} B: {fast_clock:.1} ms at 120 MHz, {crystal_failed:.1} ms at 8 MHz", APP_MAX);
+    assert!(fast_clock <= 150.0 && crystal_failed <= 150.0);
+}
+
+// ------------------------------------------------------------------------------------------ supporting tests
+
+/// Source lines without comments: the crate's own files (tests apart) and the app drivers the image includes, except
+/// the mass-storage side, which exists to write the drive for the USB host.
+fn sources() -> Vec<(String, String)> {
+    let own = ["chip.rs", "crc.rs", "layout.rs", "lib.rs", "package.rs", "run.rs", "start.rs", "update.rs", "rescue.rs", "main.rs"];
+    let root = env!("CARGO_MANIFEST_DIR");
+    own.iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(format!("{root}/src/{name}")).unwrap();
+            (String::from(*name), text.lines().map(|line| format!("{}\n", line.split("//").next().unwrap())).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn a_power_cut_in_any_flash_operation_ends_in_the_new_app() {
+    let (old, new) = (image(5000, 1), image(4099, 2));
+    let drive = with_package(&new);
+    let mut armed = unit(&old);
+    armed.arm(true);
+    let mut whole = armed.clone();
+    assert!(start(&mut whole, &drive));
+    let total = whole.ops.len();
+    assert!(total > 1000);
+    for cut in 0..total {
+        let mut model = armed.clone();
+        model.cut = Some(cut);
+        start(&mut model, &drive);
+        model.cut = None;
+        model.ops.clear();
+        assert!(start(&mut model, &drive), "cut in operation {cut}: next boot");
+        assert_eq!(model.app(new.len()), new, "cut in operation {cut}");
+        assert!(!model.armed(), "cut in operation {cut}");
+    }
+}
+
+#[test]
+fn a_cut_between_record_and_flag_does_not_flash_twice() {
+    let app = image(5000, 1);
+    let mut model = unit(&app);
+    model.arm(true);
+    assert!(start(&mut model, &with_package(&app)));
+    assert!(!model.armed());
+    assert!(model.ops.iter().all(|op| matches!(op, Op::Erase(a) | Op::Program(a, _) if *a >= STATUS_PAGE)));
+}
+
+#[test]
+fn flag_set_and_no_file_starts_the_app_and_keeps_the_flag() {
+    let mut model = unit(&image(5000, 1));
+    model.arm(true);
+    assert!(start(&mut model, &Drive::new(drive(&[]))));
+    assert!(boot(&mut model, || None::<Drive>, &mut [0; SECTOR]), "drive dead");
+    assert!(model.armed() && model.ops.is_empty());
+}
+
+#[test]
+fn a_package_with_an_fpga_section_or_a_bad_table_is_refused() {
+    let app = image(9000, 2);
+    let edit = |edits: &[(usize, u32)]| {
+        let mut p = plain(&app);
+        for &(at, value) in edits {
+            p[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        seal(p)
+    };
+    for edits in [
+        &[(0x20, 2), (0x28, 1000)][..], // FPGA section
+        &[(0x28, 1000)],                // data in an empty entry
+        &[(0x60, 0), (0x68, 0)],        // no app
+        &[(0x68, 9001)],                // longer than the file
+        &[(0x68, u32::MAX)],
+        &[(0x68, 4)],
+        &[(0x64, u32::MAX)],
+        &[(0x64, 0)],
+        &[(0x14, 0)],
+    ] {
+        assert_refused(edit(edits), Refused::Format);
+    }
+    assert_refused(vec![0; 100], Refused::Format);
+    // one byte longer than the space below the record
+    assert_refused(plain(&image(APP_MAX as usize + 1, 2)), Refused::Format);
+}
+
+#[test]
+fn crc_equals_zlib_for_every_tail_length() {
+    let mut model = Model::new();
+    let text = b"123456789";
+    let mut c = crc::Crc::start(&mut model);
+    c.feed(&mut model, text);
+    assert_eq!(c.finish(&mut model), 0xCBF4_3926);
+    let data = image(64, 9);
+    model.mem[(APP_BASE - FLASH) as usize..][..64].copy_from_slice(&data);
+    for len in 8..=64 {
+        assert_eq!(crc::of_flash(&mut model, APP_BASE, len), zlib(&data[..len as usize]), "{len}");
+    }
+    assert_eq!(valid_app(&mut model), None);
+}
+
+#[test]
+fn layout_agrees_with_the_link_script_and_the_package_tool() {
+    let link = include_str!("../link.x");
+    assert!(link.contains("LENGTH = 0x5800") && FLASH + 0x5800 <= APP_BASE);
+    let tool = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../toolchain/package/upp.py")).unwrap();
+    assert!(tool.contains(&KEY.map(|b| format!("{b:02x}")).concat()), "KEY of upp.py");
+    assert_eq!(STATUS_PAGE, 0x0807_D000);
+    assert_eq!(settings::upgrade_record::PAGE_BYTES, PAGE as usize);
+}
