@@ -513,7 +513,8 @@ def used_outputs(net, wrapper):
 def main():
     net = Net(sys.argv[1])
     outs = used_outputs(net, sys.argv[2])
-    core = [it for it in net.items if net.items[it]["clk"] == 0]
+    live = live_items(net, outs)
+    core = [it for it in net.items if it in live and net.items[it]["clk"] == 0]
     if "--groups" in sys.argv:
         spec = json.load(open(sys.argv[sys.argv.index("--groups") + 1]))
         of = {x: k for k, g in enumerate(spec) for x in g}
