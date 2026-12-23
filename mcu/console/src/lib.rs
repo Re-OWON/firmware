@@ -406,11 +406,11 @@ pub enum SelfcalCmd {
     SelfCalClear,
     /// `SCAL?`: Self-cal state (run step / idle, menu note, last end with its step and measures, stored or not,
     /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 30; idle = the last run's);
-    /// `SCAL? <1|2> <LO|HI|BW|AD>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
+    /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
     /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
     /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
     SelfCalQuery(Option<(u8, u8)>),
-    /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW> <code>`: that cell of the correction in force set to `code` (DAC codes,
+    /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code>`: that cell of the correction in force set to `code` (DAC codes,
     /// signed), RAM only: never stored, lost at power-off, reboot, a Self-cal run or `SCAL CLEAR` (the mean per code at one end point). The fw refuses it during a run, outside the Self-cal ranges and beyond
     /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
     SelfCalSet { ch: u8, range: u8, end: u8, code: i16 },

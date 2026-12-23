@@ -287,8 +287,9 @@ pub(crate) struct DiagState {
 // Shadow 2816 -> 2824 B; the AcqState total grew by 4 B, other fields shrank by 4 B; measured = bound + 384): bound 380 -> 385.
 // +16 B (selfcal::Correction::halves, 8 B, in its two copies here: acquire::Fw::correction and the Self-cal model in
 // App::selfcal; measured = bound + 400): bound 385 -> 401.
+// +48 B (selfcal::Correction::mid, 20 B, in the same two copies, with alignment padding): bound 401 -> 449.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 401);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 449);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]

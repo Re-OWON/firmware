@@ -224,6 +224,12 @@ impl Note {
         self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{USB_HOST_WRITING}"));
     }
 
+    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic (settings::selfcal_check).
+    #[inline(never)]
+    pub fn selfcal_needed(&mut self, now_ms: u32) {
+        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Self-cal needed"));
+    }
+
     // ---- Self-cal: plain words, stays until the next key ----
 
     /// The Self-cal end tag of the fw ("Done", "Fail sig", "Fail clip", "Fail rng", "Fail conv", "No data", "No cal",

@@ -612,6 +612,7 @@ fn saved_record_loads_into_user_settings() {
     let saved = Saved::<SETTINGS> {
         current: State { setup, menu, measures: 0b1_0101 },
         selfcal: None,
+        selfcal_on: None,
         gen_zero: None,
         gen: None,
         phase: None,

@@ -82,8 +82,8 @@ pub fn query(run: Option<(u8, Pos)>, note: &str, stored: bool, end: Option<&End>
     })
 }
 
-/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD> <code> ...`): one cell of one channel over the ranges
-/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_POINT, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
+/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of one channel over the ranges
+/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
 pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> Action {
     rec("SCALC", |r| {
         r.ws(&[u32::from(ch), u32::from(end)]);
@@ -110,7 +110,7 @@ pub enum SetOutcome {
 }
 
 /// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
-/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>); host text `SCAL SET <ch> r<r> <LO|HI|BW> <code> was <was>
+/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>); host text `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was>
 /// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
 pub fn set(o: SetOutcome) -> Action {
     match o {

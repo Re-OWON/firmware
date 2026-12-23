@@ -97,7 +97,7 @@ const FRAMED: bool = cfg!(not(feature = "ui-stock"));
 fn tone_table_every_put_site() {
     type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 31] = [
+    let table: [(&str, Put, Tone, Option<u32>); 32] = [
         ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
@@ -111,6 +111,7 @@ fn tone_table_every_put_site() {
         ("No file", |n| assert!(n.file_result(0, "No file", "ARB3.CSV")), Tone::Hint, Some(ERROR_MS)),
         ("Battery low - not saved", |n| n.battery_low(0), Tone::Error, Some(ERROR_MS)),
         ("USB host writing - retry", |n| n.usb_host_writing(0), Tone::Error, Some(ERROR_MS)),
+        ("Self-cal needed", |n| n.selfcal_needed(0), Tone::Hint, Some(ERROR_MS)),
         ("Done", |n| assert!(n.selfcal_result(0, "Done")), Tone::Info, UNTIL_KEY),
         ("Inputs not idle - disconnect them", |n| assert!(n.selfcal_result(0, "Fail sig")), Tone::Error, UNTIL_KEY),
         ("Inputs not idle - disconnect them", |n| assert!(n.selfcal_result(0, "Fail clip")), Tone::Error, UNTIL_KEY),

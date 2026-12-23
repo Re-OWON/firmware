@@ -125,7 +125,66 @@ pub const AD_AT: usize = GN_AT + GN_LEN;
 const AD_MAGIC: [u8; 4] = *b"ADHV";
 const AD_PAYLOAD: usize = 2 * 2 * 2;
 const AD_LEN: usize = 4 + AD_PAYLOAD + 4;
-const _: () = assert!(AD_AT + AD_LEN <= SECTOR);
+/// The self-cal centre cells (Correction::mid, [channel][range - RANGE_MIN] i8) and what the correction was measured on
+/// (`CalOn`: FPGA image id, build, arithmetic revision, u16 LE; revision 0 = not known), right after the ADC halves
+/// block, same rules as the BW block. Absent (a copy of an older layout) or torn = no centre cell and `CalOn` not known:
+/// the rest of the stored calibration loads unchanged.
+pub const MC_AT: usize = AD_AT + AD_LEN;
+const MC_MAGIC: [u8; 4] = *b"SCMC";
+const MC_HEAD: usize = 4 + 3 * 2;
+const MC_PAYLOAD: usize = MC_HEAD + 2 * scope_core::fe::RANGES;
+const MC_LEN: usize = MC_PAYLOAD + 4;
+const _: () = assert!(MC_AT + MC_LEN <= SECTOR);
+
+/// What a self-cal correction was measured on: the FPGA image (id 0xBE, build 0x06) and the revision of the fw's
+/// arithmetic (`scope_core::selfcal::ARITH_REV`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CalOn {
+    pub image: u16,
+    pub build: u16,
+    pub rev: u16,
+}
+
+impl CalOn {
+    /// This fw on the loaded image.
+    pub fn now(image: u16, build: u16) -> CalOn {
+        CalOn { image, build, rev: scope_core::selfcal::ARITH_REV }
+    }
+}
+
+/// What the stored correction is worth on the running system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CalCheck {
+    /// No stored correction: the master record alone applies, no note (as before).
+    NoneStored,
+    /// Measured on this FPGA build and arithmetic: applied, no note.
+    Fits,
+    /// Measured on another build or arithmetic, or not known on which (a record of an older fw): applied, and the note
+    /// "Self-cal needed" is shown.
+    Repeat,
+}
+
+impl CalCheck {
+    /// The stored correction is put in force. Also for `Repeat`: its cells are mostly the offsets of the analog front end
+    /// (up to several codes), which no build changes; the digital part of an image or of the fw's rounding moves the
+    /// level by about one code. Dropping it would leave the larger error until the next Self-cal.
+    pub const fn applies(self) -> bool {
+        !matches!(self, CalCheck::NoneStored)
+    }
+    /// The note "Self-cal needed" is shown (once per boot).
+    pub const fn note(self) -> bool {
+        matches!(self, CalCheck::Repeat)
+    }
+}
+
+/// `stored` = a correction is stored, `on` = what it was measured on (None = not known), `now` = the running system.
+pub fn selfcal_check(stored: bool, on: Option<CalOn>, now: CalOn) -> CalCheck {
+    match (stored, on) {
+        (false, _) => CalCheck::NoneStored,
+        (true, Some(on)) if on == now => CalCheck::Fits,
+        (true, _) => CalCheck::Repeat,
+    }
+}
 
 /// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC tables, dac_lo then
 /// dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
@@ -169,6 +228,8 @@ pub struct Saved<const M: usize> {
     pub current: State<M>,
     /// Self-cal result (None = never run: the master record alone).
     pub selfcal: Option<Correction>,
+    /// What `selfcal` was measured on (None = not known: a record without the block).
+    pub selfcal_on: Option<CalOn>,
     /// Generator zero trim in band-ref counts (None = never set: the master record alone).
     pub gen_zero: Option<i16>,
     /// Stored capture phase (None = never scanned clean: the first start() scans).
@@ -402,6 +463,7 @@ pub fn encode<const M: usize>(s: &Saved<M>, op: &SlotOp<M>, keep_slots: bool, se
         put_cal(c, master, &mut out[CAL2_AT..CAL2_AT + CAL2_LEN]);
         put_bw(c, &mut out[BW_AT..BW_AT + BW_LEN]);
         put_ad(c, &mut out[AD_AT..AD_AT + AD_LEN]);
+        put_mc(c, s.selfcal_on, &mut out[MC_AT..MC_AT + MC_LEN]);
     }
     if let Some(g) = s.gen_zero {
         put_gz(g, &mut out[GZ_AT..GZ_AT + GZ_LEN]);
@@ -462,6 +524,7 @@ pub fn decode_into<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M], 
     let seq = check::<M>(b)?;
     out.current = get_state(&b[HEADER..HEADER + state_len(stored_m(b))], defaults)?;
     out.selfcal = get_cal(b, master);
+    out.selfcal_on = out.selfcal.and_then(|_| get_cal_on(b));
     out.gen_zero = get_gz(b);
     out.phase = get_ph(b);
     out.gen = get_gn(b);
@@ -499,6 +562,33 @@ fn put_ad(c: &Correction, out: &mut [u8]) {
     }
     let crc = crc32(0, &out[..4 + AD_PAYLOAD]);
     out[4 + AD_PAYLOAD..AD_LEN].copy_from_slice(&crc.to_le_bytes());
+}
+
+fn put_mc(c: &Correction, on: Option<CalOn>, out: &mut [u8]) {
+    let on = on.unwrap_or(CalOn { image: 0, build: 0, rev: 0 });
+    out[0..4].copy_from_slice(&MC_MAGIC);
+    out[4..6].copy_from_slice(&on.image.to_le_bytes());
+    out[6..8].copy_from_slice(&on.build.to_le_bytes());
+    out[8..MC_HEAD].copy_from_slice(&on.rev.to_le_bytes());
+    for (o, v) in out[MC_HEAD..MC_PAYLOAD].iter_mut().zip(c.mid.iter().flatten()) {
+        *o = *v as u8;
+    }
+    let crc = crc32(0, &out[..MC_PAYLOAD]);
+    out[MC_PAYLOAD..MC_LEN].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// The valid centre block of a copy (magic + CRC).
+fn mc_block(b: &Sector) -> Option<&[u8]> {
+    let blk = &b[MC_AT..MC_AT + MC_LEN];
+    let crc = u32::from_le_bytes(blk[MC_PAYLOAD..].try_into().unwrap());
+    (blk[0..4] == MC_MAGIC && crc == crc32(0, &blk[..MC_PAYLOAD])).then_some(blk)
+}
+
+fn get_cal_on(b: &Sector) -> Option<CalOn> {
+    let blk = mc_block(b)?;
+    let u = |o: usize| u16::from_le_bytes([blk[o], blk[o + 1]]);
+    let on = CalOn { image: u(4), build: u(6), rev: u(8) };
+    (on.rev != 0).then_some(on)
 }
 
 fn put_gz(v: i16, out: &mut [u8]) {
@@ -577,12 +667,17 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
             h.trim = i16::from_le_bytes([o[2], o[3]]);
         }
     }
+    if let Some(blk) = mc_block(b) {
+        for (v, o) in c.mid.iter_mut().flatten().zip(&blk[MC_HEAD..MC_PAYLOAD]) {
+            *v = *o as i8;
+        }
+    }
     Some(c)
 }
 
 /// By value (host tests, tools): (seq, content) of a valid copy.
 pub fn decode<const M: usize>(b: &Sector, master: u32, defaults: &[u8; M]) -> Option<(u32, Saved<M>)> {
-    let mut out = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     decode_into(b, master, defaults, &mut out).map(|seq| (seq, out))
 }
 
@@ -626,12 +721,13 @@ pub struct Store {
 }
 
 /// CRC of the content of an encoded copy: slot bitmap + states (magic, version and M are fixed; seq excluded), mixed
-/// with the self-cal (SCA2 + SCBW), gen zero, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
+/// with the self-cal (SCA2 + SCBW + ADHV + SCMC), gen zero, capture phase and generator state blocks (a correction-only change is written too) without their own CRCs (a CRC-32 over
 /// data + its CRC is a constant residue: every valid block would hash the same).
 fn content_crc(copy: &Sector, n: usize) -> u32 {
     crc32(0, &copy[12..n]) ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7) ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
         ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19) ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
         ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29) ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
+        ^ crc32(0, &copy[MC_AT..MC_AT + MC_PAYLOAD]).rotate_left(11)
 }
 
 /// The two fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN): one open (mount, find, create at boot) and one refind

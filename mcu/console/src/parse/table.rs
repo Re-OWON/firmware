@@ -227,9 +227,9 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     #[cfg(feature = "debug-cmds")]
     exact(b"SCAL?", SCAL_Q),
     #[cfg(feature = "debug-cmds")]
-    rest(b"SCAL? ", SCAL_Q_CELL, b"ERR SCAL? <1|2> <LO|HI|BW|AD>"),
+    rest(b"SCAL? ", SCAL_Q_CELL, b"ERR SCAL? <1|2> <LO|HI|BW|AD|MI>"),
     #[cfg(feature = "debug-cmds")]
-    rest(b"SCAL SET ", SCAL_SET, b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW> <code -4096..4096>"),
+    rest(b"SCAL SET ", SCAL_SET, b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>"),
     #[cfg(feature = "debug-cmds")]
     exact(b"FE?", FE),
     #[cfg(feature = "debug-cmds")]

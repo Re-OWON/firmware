@@ -19,7 +19,7 @@ pub(super) fn console_selfcal(
             // back to the factory master (a bad Done is otherwise only replaced by
             // another Done; factory reset keeps the correction). A running cal ends first.
             selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal);
-            files.saver.update(ms, |s| s.selfcal = None);
+            files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
             acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
             if acq.app.acq_setup().is_some() {
                 let (app, mut ports) = app_view!(acq, &mut hw.fpga);
@@ -42,7 +42,7 @@ pub(super) fn console_selfcal(
                 (None, Some(l)) => {
                     let p = pos(&l.model);
                     let c = l.model.current();
-                    let (rg, pt) = (p.range as usize % 16, p.point as usize);
+                    let (rg, pt) = (p.range as usize % 16, fpgamap::selfcal::point_cell(p.point));
                     let m = l.m.map(|m| m.map(|m| EndMeas { mean_milli_code: m.mean_milli_code, p2p: m.p2p, base: m.base, top: m.top }));
                     Some(End { pos: p, fail_ch: l.fail_ch, corr: [c.cell(0, rg, pt), c.cell(1, rg, pt)], m })
                 }
@@ -151,7 +151,7 @@ pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {
     console::reply::selfcal::plog(page, count, first, entries)
 }
 
-/// Console `SCAL? <1|2> <LO|HI>`: one end point of one channel over the 16 ranges, from `running` (a Self-cal run's
+/// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from `running` (a Self-cal run's
 /// model) or else the correction applied (stored, or a SCAL SET override). Cold (console only): placed by the memory.x cold block.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
@@ -179,7 +179,7 @@ pub(crate) fn selfcal_set_cell(
         return set(SetOutcome::NoCal);
     };
     let in_force = ac.correction();
-    let was = in_force.cell(cell.ch as usize % 2, cell.range as usize % 16, cell.end as usize);
+    let was = in_force.cell(cell.ch as usize % 2, cell.range as usize % 16, cell.end);
     match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
             ac.set_correction(&c);

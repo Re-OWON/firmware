@@ -5,14 +5,24 @@
 //! and end point correction in DAC codes, measured with the inputs idle so a 0 V input sits on its GND marker.
 //!
 //! Procedure: both channels on, DC, for each range RANGE_MIN..=RANGE_MAX and each of its POINTS (0: pos = -POS_SPAN ->
-//! dac_lo, 1: +POS_SPAN -> dac_hi, both with the 20 MHz limit off; BW_POINT: pos 0 with the limit on -> the
-//! Correction's bw_on cell): apply, let the measures settle (autoset::settle_ms), read the mean, move that cell by the
+//! dac_lo, 1: +POS_SPAN -> dac_hi, MID_POINT: pos 0 -> the Correction's mid cell, all with the 20 MHz limit off;
+//! BW_POINT: pos 0 with the limit on -> the bw_on cell): apply, let the measures settle (autoset::settle_ms), read the mean, move that cell by the
 //! error converted with the range's DAC span, repeat until the mean is within the tolerance.
 //! The 20 MHz limit shifts the level by its own offset (BW on - off r4 +1.4, r5 +0.7, r6..r13 <= 0.3
 //! codes on one unit): the ends are measured with the limit off (the boot default, Setup::default) and the bw_on cell
 //! of each channel and range is measured on top of them, so the correction applied (`corrected`) matches the limit
 //! state in use. HYPOTHESIS (one end measured): the limit's shift is the same at both ends of a range (an offset
 //! after the offset DAC; a unit script judges the BW-on residual at both ends).
+//! The centre has its own cell because it does not lie on the line through the two ends: on one unit, inputs open, the
+//! mean at pos 0 was below that line by 0.38 codes on average (0.02 to 0.76, all 10 ranges of both channels, limit
+//! off). The DAC word there is already the nearest code (at most half a DAC step, 0.33 codes on the shortest span, of
+//! either sign), so rounding does not explain a deviation of one sign. HYPOTHESIS (cause not shown): the ADC's steps
+//! around code 0. For it: the size is about the same in codes on every range and on both channels (so it arises behind
+//! the PGA), and the mean of a sine of +-0.5 div deviated by at most 0.23 codes. If so, the cell centres an
+//! idle or small signal and moves the mean of a large one up by the same amount. HYPOTHESIS (nothing measured between
+//! the three points): the deviation falls linearly from the centre to the ends (`fe::front_end`).
+//! The centre points correct a first reading that is off by more than CENTRE_TOL_MC, not only beyond the tolerance: the
+//! deviation has one sign, and a first reading just inside the tolerance would be left there.
 //! Once the error was seen with both signs the marker lies between those two codes (bracket): the next code stays
 //! strictly inside it (where the line through the two ends crosses the marker) and a bracket of adjacent codes ends
 //! with the better one (the model step alone cycled over 2 codes where the local slope was 1.6x the record's).
@@ -28,7 +38,7 @@
 //! Not covered: the channels' own gain words, and the time difference of the halves (no register trims it).
 
 use crate::num::div_round;
-use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN};
+use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGES, RANGE_MAX, RANGE_MIN};
 use crate::start::Setup;
 use crate::acq::Sweep;
 
@@ -42,19 +52,35 @@ pub struct Correction {
     pub bw_on: [[i16; 16]; 2],
     /// [channel]: the match of the other ADC half while that channel is on alone.
     pub halves: [HalfMatch; 2],
+    /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`), measured at MID_POINT.
+    /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a larger one is a fault.
+    pub mid: [[i8; RANGES]; 2],
 }
-pub const ZERO: Correction = Correction { ends: [[[0; 2]; 16]; 2], bw_on: [[0; 16]; 2], halves: [HalfMatch::NOT_MEASURED; 2] };
+pub const ZERO: Correction =
+    Correction { ends: [[[0; 2]; 16]; 2], bw_on: [[0; 16]; 2], halves: [HalfMatch::NOT_MEASURED; 2], mid: [[0; RANGES]; 2] };
 
-/// Self-cal points per range: 0 = dac_lo end, 1 = dac_hi end (20 MHz limit off), BW_POINT = the bw_on cell.
-pub const POINTS: u8 = 3;
+/// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
+/// into register words, and how a point is judged. Raised with every change that moves the trace of a stored
+/// correction; a record of another revision asks for a new Self-cal (settings::selfcal_check). 0 = a record without the
+/// field. 1 = nearest DAC code, centre cell.
+pub const ARITH_REV: u16 = 1;
+
+/// Self-cal points per range in run order: 0 = dac_lo end, 1 = dac_hi end, MID_POINT = the centre (20 MHz limit off),
+/// BW_POINT = the bw_on cell.
+pub const POINTS: u8 = 4;
 /// Steps of the ADC halves after the last range, as points POINTS..: CH1 at -HALF_POS, +HALF_POS, then CH2.
 pub const HALF_POINTS: u8 = 4;
 const RANGE_STEPS: u16 = (RANGE_MAX - RANGE_MIN + 1) as u16 * POINTS as u16;
 /// Steps of one Self-cal run (ranges RANGE_MIN..=RANGE_MAX x POINTS, then the ADC halves): the `N` of the `SCAL?`
 /// `prog=n/N` cell.
 pub const PROGRESS_TOTAL: u16 = RANGE_STEPS + HALF_POINTS as u16;
-/// Console cell index of the ADC halves (`end_codes`): the first two of its 16 values are the gain and the trim.
+/// Cell numbers of a Correction (`Correction::cell`, the console's `end`): 0 = dac_lo end, 1 = dac_hi end, BW_CELL =
+/// bw_on, HALF_CELL = the ADC halves (the first two of its 16 values are the gain and the trim), MID_CELL = the centre.
+/// Not the run order of the points: the numbers go over the wire to the host tools, so the older ones stay.
+pub const BW_CELL: u8 = 2;
 pub const HALF_CELL: u8 = 3;
+pub const MID_CELL: u8 = 4;
+const CELLS: u8 = 5;
 /// Range of the halves steps: the highest PGA gain with the attenuator relay as in the last range (no relay settle).
 const HALF_RANGE: u8 = 9;
 /// Trace position (pixels) of the halves steps: 2 divisions, so gain words down to about 450 keep the pads off the rails.
@@ -66,18 +92,28 @@ const HALF_TRIG_CODE: i32 = 100;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
 const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 const HALF_TRIM_MAX: i64 = 16;
-/// The point (and console cell index `end`) of the 20 MHz limit cell: measured at pos 0 with the limit on. At the
-/// centre the two ends' residuals (each within its tolerance) enter the cell at half weight each, so the BW-on level
-/// at either end is off by half their difference plus the cell's own residual (measured at an end, the cell would
-/// absorb that end's full residual and pass it to the other end).
-pub const BW_POINT: u8 = 2;
+/// The point of the centre cell: measured at pos 0 with the 20 MHz limit off.
+pub const MID_POINT: u8 = 2;
+/// The point of the 20 MHz limit cell: measured at pos 0 with the limit on, after the centre cell, so it holds the
+/// limit's shift alone and none of the centre's deviation (which would move both ends).
+pub const BW_POINT: u8 = 3;
+
+/// The cell a point sets.
+pub fn point_cell(point: u8) -> u8 {
+    match point {
+        POINTS.. => HALF_CELL,
+        MID_POINT => MID_CELL,
+        BW_POINT => BW_CELL,
+        end => end,
+    }
+}
 
 /// The trace position (pixels) a point is measured at.
 fn point_pos(point: u8) -> i32 {
     match point {
         0 => -POS_SPAN,
         1 => POS_SPAN,
-        BW_POINT => 0,
+        MID_POINT | BW_POINT => 0,
         p if (p - POINTS) % 2 == 0 => -HALF_POS,
         _ => HALF_POS,
     }
@@ -97,20 +133,26 @@ impl core::ops::IndexMut<usize> for Correction {
 }
 
 impl Correction {
-    /// One cell: `point` 0 / 1 = that end, BW_POINT = the 20 MHz limit cell, above it the match of the ADC halves
-    /// (`range` 0 = gain, 1 = trim, else 0).
-    pub fn cell(&self, ch: usize, range: usize, point: usize) -> i16 {
-        match (point, range) {
-            (0 | 1, _) => self.ends[ch][range][point],
-            (2, _) => self.bw_on[ch][range],
-            (_, 0) => self.halves[ch].gain,
-            (_, 1) => self.halves[ch].trim,
+    /// One cell by its number: 0 / 1 = that end, BW_CELL = the 20 MHz limit, HALF_CELL = the match of the ADC halves
+    /// (`range` 0 = gain, 1 = trim, else 0), MID_CELL = the centre (0 outside RANGE_MIN..=RANGE_MAX).
+    pub fn cell(&self, ch: usize, range: usize, cell: u8) -> i16 {
+        match (cell, range) {
+            (0 | 1, _) => self.ends[ch][range][cell as usize],
+            (BW_CELL, _) => self.bw_on[ch][range],
+            (HALF_CELL, 0) => self.halves[ch].gain,
+            (HALF_CELL, 1) => self.halves[ch].trim,
+            (MID_CELL, _) => self.mid[ch].get(range.wrapping_sub(RANGE_MIN as usize)).map_or(0, |&v| v as i16),
             _ => 0,
         }
     }
 
-    fn cell_mut(&mut self, ch: usize, range: usize, point: usize) -> &mut i16 {
-        if point < 2 { &mut self.ends[ch][range][point] } else { &mut self.bw_on[ch][range] }
+    /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within `cell_limit`).
+    fn set_cell(&mut self, ch: usize, range: usize, cell: u8, code: i16) {
+        match cell {
+            0 | 1 => self.ends[ch][range][cell as usize] = code,
+            MID_CELL => self.mid[ch][range - RANGE_MIN as usize] = code as i8,
+            _ => self.bw_on[ch][range] = code,
+        }
     }
 
     /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz limit `bw_limit`.
@@ -126,9 +168,18 @@ pub const TOL_MARGIN_MC: i64 = 150;
 
 /// Converged band (milli-codes) of an end point whose master DAC span is `span` (DAC codes over 2 POS_SPAN pixels).
 pub fn tolerance_mc(span: i64) -> i64 {
-    let half_step = POS_SPAN as i64 * 1000 / span.abs();
-    TOL_MC.max(half_step) + TOL_MARGIN_MC
+    TOL_MC.max(half_step_mc(span)) + TOL_MARGIN_MC
 }
+
+/// Half a DAC step in milli-codes.
+fn half_step_mc(span: i64) -> i64 {
+    POS_SPAN as i64 * 1000 / span.abs()
+}
+
+/// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance of the marker (or
+/// half a DAC step, where the next code is no closer): the noise margin of the averaged mean. Later readings end at
+/// `tolerance_mc` as at the ends.
+const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
 
 // One DAC code can move the averaged mean by more than twice the tolerance (CH2 range 4: +0.40 / -0.35 code between
 // two adjacent codes; CH2 range 9 end point 1: 1.24 px for one code, 0.53 nominal; a unit trace),
@@ -163,6 +214,7 @@ const TRIG_AWAY_PX: i32 = 40;
 pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
     let mut cal = master.clone();
     cal.halves = c.halves;
+    cal.mid = c.mid;
     for ch in 0..2 {
         for r in 0..16 {
             cal.dac_lo[ch][r] = (cal.dac_lo[ch][r] as i32 + c.applied(ch, r, 0, bw_limit[ch])).clamp(0, 0xFFFF) as u16;
@@ -180,7 +232,14 @@ pub fn corr_limit_codes(span: i64) -> i64 {
     CORR_MAX_CODES * span.abs() / (2 * POS_SPAN as i64)
 }
 
-/// One cell of a Correction: channel 0..=1, range, end point 0 = dac_lo (LO) / 1 = dac_hi (HI) / BW_POINT = bw_on (BW).
+/// `corr_limit_codes` of one cell: the centre cell also stays within its i8.
+fn cell_limit(cell: u8, span: i64) -> i64 {
+    let limit = corr_limit_codes(span);
+    if cell == MID_CELL { limit.min(i8::MAX as i64) } else { limit }
+}
+
+/// One cell of a Correction: channel 0..=1, range, `end` = the cell number: 0 = dac_lo (LO), 1 = dac_hi (HI), BW_CELL
+/// (BW) or MID_CELL (MI).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub ch: u8,
@@ -191,11 +250,11 @@ pub struct Cell {
 /// Why `with_cell` refuses a code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellRefusal {
-    /// Channel above 1, end above BW_POINT, or a range outside RANGE_MIN..=RANGE_MAX (Self-cal corrects only those).
+    /// Channel above 1, HALF_CELL (measured only) or no cell number, or a range outside RANGE_MIN..=RANGE_MAX (Self-cal corrects only those).
     NoSuchCell,
     /// The master DAC span of that range is 0: no correction is legal there.
     NoSpan,
-    /// |code| above the legal limit (`corr_limit_codes`, DAC codes) of that cell.
+    /// |code| above the legal limit (`cell_limit`, DAC codes) of that cell.
     Code { limit: i16 },
 }
 
@@ -204,7 +263,7 @@ pub enum CellRefusal {
 /// stays as it is, so the override is lost at power-off and by any Self-cal run, `SCAL CLEAR` or reboot.
 // Cold (console only): own section, out of the fast-flash hot patterns (fw/memory.x).
 pub fn with_cell(master: &Cal, c: &Correction, cell: Cell, code: i16) -> Result<Correction, CellRefusal> {
-    if cell.ch > 1 || cell.end > BW_POINT || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
+    if cell.ch > 1 || cell.end == HALF_CELL || cell.end >= CELLS || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
         return Err(CellRefusal::NoSuchCell);
     }
     let (ch, r) = (cell.ch as usize, cell.range as usize);
@@ -212,20 +271,20 @@ pub fn with_cell(master: &Cal, c: &Correction, cell: Cell, code: i16) -> Result<
     if span == 0 {
         return Err(CellRefusal::NoSpan);
     }
-    let limit = corr_limit_codes(span);
+    let limit = cell_limit(cell.end, span);
     if (code as i64).abs() > limit {
         return Err(CellRefusal::Code { limit: limit.min(i16::MAX as i64) as i16 });
     }
     let mut out = *c;
-    *out.cell_mut(ch, r, cell.end as usize) = code;
+    out.set_cell(ch, r, cell.end, code);
     Ok(out)
 }
 
-/// One cell (end 0 = LO, 1 = HI, BW_POINT = BW) of one channel over the 16 ranges, as console `SCAL? <1|2> <LO|HI|BW|AD>`
-/// reports it; HALF_CELL = AD: gain, trim of the ADC halves, then zeros.
+/// One cell (end 0 = LO, 1 = HI, BW_CELL = BW, MID_CELL = MI) of one channel over the 16 ranges, as console
+/// `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports it; HALF_CELL = AD: gain, trim of the ADC halves, then zeros.
 pub fn end_codes(c: &Correction, ch: u8, end: u8) -> [i16; 16] {
     let ch = ch as usize % 2;
-    core::array::from_fn(|r| c.cell(ch, r, end as usize % (HALF_CELL as usize + 1)))
+    core::array::from_fn(|r| c.cell(ch, r, end))
 }
 
 /// Measured state of one channel at the current step: the mean in milli-codes relative to screen centre
@@ -378,7 +437,7 @@ impl SelfCal {
         &self.corr
     }
 
-    /// The current step (range, end point 0 = lo / 1 = hi, iterations per channel) for the console readout (SCAL?).
+    /// The current step (range, point in run order, iterations per channel) for the console readout (SCAL?).
     pub fn position(&self) -> (u8, u8, [u8; 2]) {
         (self.range, self.point, self.iter)
     }
@@ -445,8 +504,8 @@ impl SelfCal {
         self.first_at_point() && self.point == 0 && (self.range == RANGE_MIN || atten(self.range) != atten(self.range - 1))
     }
 
-    /// The acquisition setup of the current step: the 20 MHz limit on at BW_POINT only (the ends are measured with it
-    /// off, the boot default).
+    /// The acquisition setup of the current step: the 20 MHz limit on at BW_POINT only (the ends and the centre are
+    /// measured with it off, the boot default).
     pub fn setup(&self) -> Setup {
         let mut s = Setup::default();
         let pos = point_pos(self.point);
@@ -454,7 +513,7 @@ impl SelfCal {
         s.bw_limit = [self.point == BW_POINT; 2];
         s.sweep = Sweep::Auto;
         s.h_pos_ps = 0;
-        // The trigger level 40 px off the converging trace (toward the centre; at BW_POINT, pos 0, 40 px below it):
+        // The trigger level 40 px off the converging trace (toward the centre; at pos 0, 40 px below it):
         // idle noise must not fire edges that restart the FPGA auto timeout (settle_ms assumes forced records after it).
         s.trig_level_px = if self.point == 0 { TRIG_AWAY_PX } else { -TRIG_AWAY_PX };
         if self.point >= POINTS {
@@ -473,11 +532,11 @@ impl SelfCal {
     // Cold (Self-cal only, once per measurement update): own section, out of the fast-flash hot patterns (fw/memory.x).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
-        let (r, p) = (self.range as usize, self.point as usize);
-        let before = [self.corr.cell(0, r, p), self.corr.cell(1, r, p)];
         if self.point >= POINTS {
             return self.half_step(master, m);
         }
+        let (r, p) = (self.range as usize, point_cell(self.point));
+        let before = [self.corr.cell(0, r, p), self.corr.cell(1, r, p)];
         let mut fail = None;
         for c in 0..2 {
             if let Err(f) = self.channel(master, c, m[c]) {
@@ -582,7 +641,7 @@ impl SelfCal {
 
     /// Judges channel `c` at the current end point: done, or its correction moved by the error.
     fn channel(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<(), Fail> {
-        let (r, p) = (self.range as usize, self.point as usize);
+        let (r, p) = (self.range as usize, point_cell(self.point));
         let s = m.ok_or(Fail::NoData)?;
         if !s.flat() {
             return Err(Fail::Signal);
@@ -602,8 +661,10 @@ impl SelfCal {
         let err = s.mean_milli_code as i64 - pos * 1000;
         let model_delta = div_round(-err * span, 2 * POS_SPAN as i64 * 1000);
         let cur = self.corr.cell(c, r, p) as i64;
-        // within the tolerance, or no DAC code closer by the record's slope.
-        if err.abs() <= tolerance_mc(span) || model_delta == 0 {
+        let first_at_centre = matches!(self.point, MID_POINT | BW_POINT) && self.below[c].is_none() && self.above[c].is_none();
+        let tolerance = if first_at_centre { CENTRE_TOL_MC.max(half_step_mc(span)) } else { tolerance_mc(span) };
+        // within the tolerance, or no DAC code closer by the record's slope (nearer than half a DAC step).
+        if err.abs() <= tolerance || model_delta == 0 {
             self.done[c] = true;
             return Ok(());
         }
@@ -628,7 +689,7 @@ impl SelfCal {
                     // than twice the tolerance, see the HYPOTHESIS under tolerance_mc). An unsettled reading that
                     // fakes a bracket is a settle defect, fixed at its cause, not here.
                     let best = if other.err_mc.abs() < err.abs() { other.corr } else { cur as i16 };
-                    *self.corr.cell_mut(c, r, p) = best;
+                    self.corr.set_cell(c, r, p, best);
                     self.done[c] = true;
                     return Ok(());
                 }
@@ -644,10 +705,10 @@ impl SelfCal {
         if self.iter[c] > MAX_ITER {
             return Err(Fail::NoConverge);
         }
-        if next.abs() > corr_limit_codes(span) {
+        if next.abs() > cell_limit(p, span) {
             return Err(Fail::Range);
         }
-        *self.corr.cell_mut(c, r, p) = next as i16;
+        self.corr.set_cell(c, r, p, next as i16);
         Ok(())
     }
 }
@@ -834,7 +895,7 @@ mod tests {
         let b = Board { master: Cal::parse(TABLE).unwrap(), err_codes: [[8, -5], [-11, 3]], bw_shift: NO_SHIFT, p2p: 2 };
         let mut sc = SelfCal::new();
         assert_eq!(sc.progress(), (0, PROGRESS_TOTAL));
-        assert_eq!(PROGRESS_TOTAL, 34);
+        assert_eq!(PROGRESS_TOTAL, 44);
         let (mut last, mut n) = (0, 0);
         loop {
             let m = b.measure(&sc.setup(), sc.current());
@@ -1013,10 +1074,10 @@ mod tests {
         // the other ranges carry no correction in either state
         assert_eq!(corrected(&master, &c, [true; 2]).dac_lo[0][5], master.dac_lo[0][5]);
         // the BW cell reads and writes like an end (console SCAL? / SCAL SET <ch> <range> BW)
-        assert_eq!(end_codes(&c, 1, BW_POINT)[4], -7);
-        let set = with_cell(&master, &c, Cell { ch: 0, range: 5, end: BW_POINT }, -2).unwrap();
+        assert_eq!(end_codes(&c, 1, BW_CELL)[4], -7);
+        let set = with_cell(&master, &c, Cell { ch: 0, range: 5, end: BW_CELL }, -2).unwrap();
         assert_eq!((set.bw_on[0][5], set.ends, set.bw_on[1]), (-2, c.ends, c.bw_on[1]));
-        assert_eq!(with_cell(&master, &c, Cell { ch: 0, range: 5, end: BW_POINT + 1 }, 0), Err(CellRefusal::NoSuchCell));
+        assert_eq!(with_cell(&master, &c, Cell { ch: 0, range: 5, end: HALF_CELL }, 0), Err(CellRefusal::NoSuchCell));
     }
 
     /// A front end whose 20 MHz limit shifts the level per range (as r4 / r5 more than the rest).
@@ -1340,7 +1401,7 @@ mod tests {
 
     fn r9_p1_trace((master, mut sc): (Cal, SelfCal)) {
         assert_eq!(sc.step(&master, [flat(74778), flat(74700)]), Progress::Again);
-        assert_eq!(sc.position(), (9, BW_POINT, [0, 0]), "range 9 end point 1 done, on to its BW point");
+        assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "range 9 end point 1 done, on to its centre point");
         assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0));
         let t: Vec<_> = sc.trace().map(|e| (e.iter, e.before, e.after)).collect();
         assert_eq!(t, [([1, 1], [0, 0], [-2, -1]), ([2, 1], [-2, -1], [-1, 0]), ([2, 1], [-1, 0], [-1, 0])]);
@@ -1366,7 +1427,7 @@ mod tests {
         // on the line: CH1 at -4 -226 mc, CH2 at -3 +31 mc -> both done.
         let mut sc = start();
         assert_eq!(sc.step(&master, [flat(74774), flat(75031)]), Progress::Again);
-        assert_eq!(sc.position(), (11, BW_POINT, [0, 0]));
+        assert_eq!(sc.position(), (11, MID_POINT, [0, 0]));
         assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-4, -3));
         // staircase: the lower level again -> CH1 tries -5, CH2 -4; the upper level there -> 1-code brackets end on
         // the lower |error| (CH1 -4: 484 < 549, CH2 -3: 473 < 535).
@@ -1374,7 +1435,7 @@ mod tests {
         assert_eq!(sc.step(&master, [flat(74516), flat(74527)]), Progress::Again);
         assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-5, -4));
         assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
-        assert_eq!(sc.position(), (11, BW_POINT, [0, 0]));
+        assert_eq!(sc.position(), (11, MID_POINT, [0, 0]));
         assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-4, -3));
         let iters: Vec<_> = sc.trace().map(|e| e.iter).collect();
         assert_eq!(iters, [[1, 1], [2, 2], [3, 3], [3, 3]], "no NoConverge: 3 moves each");
@@ -1384,7 +1445,7 @@ mod tests {
         assert_eq!(sc.step(&master, [flat(74374), flat(73937)]), Progress::Again);
         assert_eq!((sc.current()[0][10][1], sc.current()[1][10][1]), (-2, -4));
         assert_eq!(sc.step(&master, [flat(74853), flat(75386)]), Progress::Again);
-        assert_eq!(sc.position(), (10, BW_POINT, [0, 0]));
+        assert_eq!(sc.position(), (10, MID_POINT, [0, 0]));
         assert_eq!((sc.current()[0][10][1], sc.current()[1][10][1]), (-2, -4));
     }
 
@@ -1405,7 +1466,7 @@ mod tests {
         for ch1_at_minus_1 in [74300, 75700] {
             let (master, mut sc) = two_steps();
             assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
-            assert_eq!(sc.position(), (9, BW_POINT, [0, 0]), "{}", ch1_at_minus_1);
+            assert_eq!(sc.position(), (9, MID_POINT, [0, 0]), "{}", ch1_at_minus_1);
             assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "{}", ch1_at_minus_1);
             assert_eq!(sc.trace().last().unwrap().iter, [2, 1], "{}: no iteration added", ch1_at_minus_1);
         }
@@ -1439,6 +1500,7 @@ mod tests {
                             let slope = 0.3 + 2.2 * (lcg(seed) + 1.0) / 2.0;
                             level[k] = level[k - 1] + slope * nominal_mc;
                         }
+                        let bound = bound.min(cell_limit(point_cell(p), span) as f64); // the centre cell's is lower
                         let cross = lcg(seed) * (bound - 2.0) / 2.6 + reach as f64;
                         let (k0, frac) = (cross.floor() as usize, cross.fract());
                         let at_cross = level[k0] + frac * (level[k0 + 1] - level[k0]);
@@ -1477,7 +1539,7 @@ mod tests {
                 steps += 1;
                 let pos = point_pos(p) as f64;
                 let m = [0, 1].map(|c| {
-                    let rel = board.rel(c, r, p, sc.current().cell(c, r as usize, p as usize) as i64);
+                    let rel = board.rel(c, r, p, sc.current().cell(c, r as usize, point_cell(p)) as i64);
                     flat((pos * 1000.0 + rel).round() as i32)
                 });
                 match sc.step(&master, equal_halves(&sc.setup()).unwrap_or(m)) {
@@ -1490,7 +1552,7 @@ mod tests {
                 for r in RANGE_MIN..=RANGE_MAX {
                     let span = master.dac_span(c, r as usize);
                     for p in 0..POINTS {
-                        let k = corr.cell(c, r as usize, p as usize) as i64;
+                        let k = corr.cell(c, r as usize, point_cell(p)) as i64;
                         let err = board.rel(c, r, p, k).abs();
                         // (+1 mc: the search sees the mean rounded to whole milli-codes)
                         let no_worse = |n: i64| err <= board.rel(c, r, p, n).abs() + 1.0;
@@ -1566,7 +1628,7 @@ mod tests {
         assert_eq!(with_cell(&master, &stored, cell, i16::MIN), Err(CellRefusal::Code { limit: l }));
         // cells Self-cal does not correct
         for bad in [Cell { range: RANGE_MIN - 1, ..cell }, Cell { range: RANGE_MAX + 1, ..cell }, Cell { range: 15, ..cell },
-                    Cell { ch: 2, ..cell }, Cell { end: 3, ..cell }] {
+                    Cell { ch: 2, ..cell }, Cell { end: HALF_CELL, ..cell }, Cell { end: CELLS, ..cell }] {
             assert_eq!(with_cell(&master, &stored, bad, 0), Err(CellRefusal::NoSuchCell), "{:?}", bad);
         }
         let mut flat = master.clone();
@@ -1574,5 +1636,105 @@ mod tests {
         assert_eq!(with_cell(&flat, &stored, Cell { ch: 1, ..cell }, 0), Err(CellRefusal::NoSpan));
         assert_eq!(end_codes(&stored, 1, 1)[9], 1);
         assert_eq!(end_codes(&stored, 0, 0), [0; 16]);
+    }
+
+    /// A front end whose level at the centre is `BOW_MC` below the line of its ends (both limit states, falling linearly
+    /// to the ends), plus end errors and a limit shift.
+    const BOW_MC: i64 = -500;
+    fn bowed(b: &Board, bow_mc: i64, s: &Setup, corr: &Correction) -> [Option<Sample>; 2] {
+        let mut m = b.measure(s, corr);
+        if s.ch[0].on && s.ch[1].on {
+            for (c, m) in m.iter_mut().enumerate() {
+                let bow = bow_mc * (POS_SPAN - s.ch[c].pos.abs()) as i64 / POS_SPAN as i64;
+                m.as_mut().unwrap().mean_milli_code += bow as i32;
+            }
+        }
+        m
+    }
+
+    fn bowed_run(b: &Board, bow_mc: i64) -> Correction {
+        let mut sc = SelfCal::new();
+        for _ in 0..1000 {
+            let m = bowed(b, bow_mc, &sc.setup(), sc.current());
+            match sc.step(&b.master, m) {
+                Progress::Again => {}
+                Progress::Done(c) => return c,
+                p => panic!("{:?}", p),
+            }
+        }
+        panic!("no end")
+    }
+
+    /// The centre 0.5 code below the line of the ends: limit off at -75, 0, +75 and limit on at 0 end inside the tolerance
+    /// on every range; the words at both ends are those of the same front end without the deviation. Without the centre
+    /// cell (a stored correction from before it) the centre misses.
+    #[test]
+    fn centre_below_the_line_of_the_ends_is_corrected() {
+        let master = Cal::parse(TABLE).unwrap();
+        let mut bw_shift = NO_SHIFT;
+        (bw_shift[0][4], bw_shift[1][5]) = (2, -2);
+        for err_codes in [[[0; 2]; 2], [[4, -2], [-3, 1]]] {
+            let b = Board { master: master.clone(), err_codes, bw_shift, p2p: 2 };
+            let (c, straight) = (bowed_run(&b, BOW_MC), bowed_run(&b, 0));
+            let old = Correction { mid: ZERO.mid, ..c };
+            assert_eq!(c.ends, straight.ends);
+            let mut old_misses = 0;
+            for range in RANGE_MIN..=RANGE_MAX {
+                for (pos, bw) in [(-POS_SPAN, false), (0, false), (POS_SPAN, false), (0, true)] {
+                    let mut s = Setup::default();
+                    s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
+                    s.bw_limit = [bw; 2];
+                    let words = |k: &Correction| front_end(&corrected(&master, k, s.bw_limit), &s.ch).offset;
+                    if pos != 0 {
+                        assert_eq!(words(&c), words(&straight), "r{} pos {}", range, pos);
+                        assert_eq!(words(&c), words(&old), "r{} pos {}", range, pos);
+                    }
+                    for ch in 0..2 {
+                        let tol = tolerance_mc(master.dac_span(ch, range as usize));
+                        let err = |k: &Correction| bowed(&b, BOW_MC, &s, k)[ch].unwrap().mean_milli_code as i64 - pos as i64 * 1000;
+                        assert!(err(&c).abs() <= tol, "r{} pos {} bw {} ch {}: {} > {}", range, pos, bw, ch, err(&c), tol);
+                        old_misses += (pos == 0 && !bw && err(&old).abs() > tol) as u32;
+                    }
+                }
+            }
+            assert!(old_misses >= 3, "the front end shows the fault without the cell: {}", old_misses);
+        }
+    }
+
+    /// The centre cell: full at pos 0, half at half way, none at the ends, either sign of the span; a first centre
+    /// reading just inside the end tolerance is corrected; SCAL? / SCAL SET reach the cell within its i8.
+    #[test]
+    fn centre_cell_applies_and_is_set() {
+        let mut master = Cal::parse(TABLE).unwrap();
+        for (lo, hi) in [(1000, 3000), (3000, 1000)] {
+            (master.dac_lo[0][10], master.dac_hi[0][10]) = (lo, hi);
+            let c = with_cell(&master, &ZERO, Cell { ch: 0, range: 10, end: MID_CELL }, -8).unwrap();
+            assert_eq!((end_codes(&c, 0, MID_CELL)[10], c.mid[1], c.ends), (-8, ZERO.mid[1], ZERO.ends));
+            let word = |k: &Correction, pos: i32, bw: bool| {
+                let on = Channel { on: true, coupling: Coupling::Dc, range: 10, pos, invert: false };
+                front_end(&corrected(&master, k, [bw; 2]), &[on; 2]).offset[0] as i32
+            };
+            for bw in [false, true] {
+                let added = [-75, 0, 75].map(|pos| word(&c, pos, bw) - word(&ZERO, pos, bw));
+                assert_eq!(added, [0, -8, 0]);
+            }
+            assert!([-5, -4, -3].contains(&(word(&c, 38, false) - word(&ZERO, 38, false))));
+        }
+        let cell = Cell { ch: 0, range: 8, end: MID_CELL };
+        (master.dac_lo[0][8], master.dac_hi[0][8]) = (10_000, 14_500);
+        assert!(with_cell(&master, &ZERO, cell, -127).is_ok());
+        assert_eq!(with_cell(&master, &ZERO, cell, 128), Err(CellRefusal::Code { limit: 127 }));
+        assert_eq!(end_codes(&ZERO, 1, MID_CELL), [0; 16]);
+        let mut sc = SelfCal { range: 8, point: MID_POINT, ..SelfCal::new() };
+        assert_eq!(sc.step(&master, [flat(-400), flat(100)]), Progress::Again);
+        assert_eq!((sc.position(), sc.current().mid[0][4], sc.current().mid[1][4]), ((8, MID_POINT, [1, 0]), 12, 0));
+        assert_eq!(sc.step(&master, [flat(-160), flat(100)]), Progress::Again);
+        assert_eq!(sc.position(), (8, BW_POINT, [0, 0]), "a later reading ends at tolerance_mc");
+    }
+
+    /// The cell numbers of the wire stay, whatever the run order.
+    #[test]
+    fn points_map_to_cells() {
+        assert_eq!([0, 1, MID_POINT, BW_POINT, POINTS, POINTS + HALF_POINTS - 1].map(point_cell), [0, 1, 4, 2, 3, 3]);
     }
 }

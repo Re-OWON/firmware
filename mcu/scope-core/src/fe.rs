@@ -35,6 +35,9 @@ pub const RANGE_MIN: u8 = 4;
 
 pub const RANGE_MAX: u8 = 13;
 
+/// Number of ranges RANGE_MIN..=RANGE_MAX.
+pub const RANGES: usize = (RANGE_MAX - RANGE_MIN + 1) as usize;
+
 /// V/div in uV per range (stock 25 x u32 0x08047F94[range]).
 pub const VDIV_UV: [u32; 16] = [
     5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
@@ -152,6 +155,10 @@ pub struct Cal {
     /// Per channel the measured match of the other ADC group in single-channel mode; replaces `gain_skew` and
     /// `adc_ofs_lo/hi` when measured. Not in the master record (`selfcal::corrected` sets it).
     pub halves: [HalfMatch; 2],
+    /// Offset DAC codes added at pos 0 on top of the line dac_lo..dac_hi, per channel and range - RANGE_MIN, falling
+    /// linearly to 0 at both ends (measured by Self-cal at the centre). Not in the master record (`selfcal::corrected`
+    /// sets it).
+    pub mid: [[i8; RANGES]; 2],
     /// Generator output-stage band PWMs with the generator off (stock gen-off routine 0x0802AD68).
     pub gen_off: GenOff,
 }
@@ -255,6 +262,7 @@ impl Cal {
             adc_ofs_hi: u(OFS_ADC_HI) as i16,
             gain_skew: u(OFS_SKEW) as i16,
             halves: [HalfMatch::NOT_MEASURED; 2],
+            mid: [[0; RANGES]; 2],
             gen_off: GenOff {
                 band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
                 band_ref: zero.wrapping_add(f4) as u16,
@@ -333,8 +341,9 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         let lo = cal.dac_lo[c][r] as i32;
         let span = cal.dac_span(c, r) as i32;
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
-        // division is exact, so the end points lo / hi are unchanged.
-        let step = crate::num::div_round(((pos(c) + POS_SPAN) * span) as i64, (2 * POS_SPAN) as i64) as i32;
+        // division is exact and the centre term 0, so the end points lo / hi are unchanged.
+        let mid = 2 * (POS_SPAN - pos(c).abs()) * cal.mid[c][r - RANGE_MIN as usize] as i32;
+        let step = crate::num::div_round(((pos(c) + POS_SPAN) * span + mid) as i64, (2 * POS_SPAN) as i64) as i32;
         fe.offset[c] = s16(step + lo) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);

@@ -62,6 +62,19 @@ pub(crate) fn selfcal_end(
     selfcal_note(ui, note);
 }
 
+/// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA build or fw arithmetic
+/// (`settings::selfcal_check`; it stays in force). No note without this fw's image (its own panel shows).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Saved, ms: u32) {
+    let (true, Some(build)) = (ui.image.is_match(), ui.image.build) else {
+        return;
+    };
+    if settings::selfcal_check(saved.selfcal.is_some(), saved.selfcal_on, settings::CalOn::now(ui.image.id, build)).note() {
+        note_show(&mut ui.note, |n| n.selfcal_needed(ms));
+    }
+}
+
 /// Console SCAL line `note=`: "Running" while the item box holds it, else the end tag of the note line ("-" = none).
 pub(crate) fn selfcal_tag(ui: &UiState) -> &'static str {
     let tag = ui.note.tag();

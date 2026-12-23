@@ -254,7 +254,8 @@ fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, fpga
         // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
         let mut text = note;
         if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
-            files.saver.update(ms, |s| s.selfcal = Some(*l.model.current()));
+            let on = acq.acquire.phase_key().map(|(k, _)| settings::CalOn::now(k.image, k.build));
+            files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (Some(*l.model.current()), on));
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one (take_scanned).
             // Not under a read-out or a running screenshot (scan_gate: Skip = the stored phase is kept; the

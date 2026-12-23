@@ -96,13 +96,13 @@ fn state(k: u8) -> State<M> {
 }
 
 fn saved(k: u8) -> Saved<M> {
-    Saved { current: state(k), selfcal: None, gen_zero: None, phase: None, gen: None }
+    Saved { current: state(k), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None }
 }
 
 /// The by-value shape over the in-place API: (store, Some(content) | None); checks `out` is untouched without a
 /// valid copy.
 fn open_<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<(Store, Option<Saved<M>>), Error<D::Error>> {
-    let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let untouched = out;
     let (st, found) = Store::open(disk, buf, create, MASTER, &mut out)?;
     let mut cmp = out;
@@ -120,7 +120,7 @@ fn codec_round_trip_and_rejects() {
         assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(k as u32), s)));
         assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
     }
-    let d = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, gen_zero: None, phase: None, gen: None };
+    let d = Saved { current: State { setup: Setup::default(), menu: [0; M], measures: 0 }, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     encode(&d, &SlotOp::Keep, false, 1, &mut b);
     assert_eq!(decode::<M>(&b), Some((1, d)));
     // Other M: more menu values than the record holds loads (the rest = defaults), fewer is rejected; erased, torn,
@@ -270,7 +270,7 @@ fn reset_actions() {
     s.current = d;
     assert_eq!(s.current, d);
     s.factory(d);
-    assert_eq!(s, Saved { current: d, selfcal: None, gen_zero: None, phase: None, gen: None });
+    assert_eq!(s, Saved { current: d, selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None });
 }
 
 /// A record that a load would reject (timebase index out of range) is never written.
@@ -374,7 +374,7 @@ fn selfcal_block_survives_version_change_and_factory() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let (mut st3, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert!(!found);
     assert_eq!((out.current, out.selfcal), (state(99), s2.selfcal));
@@ -511,14 +511,14 @@ fn selfcal_is_bound_to_its_master() {
     // the record
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
-    let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let (mut st, _) = Store::open(&mut m, &mut buf, true, master, &mut out).unwrap();
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let mut img = m.copy_image();
-    let mut same = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut same = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, master, &mut same).unwrap();
     assert_eq!((found, same.selfcal, same.current), (true, Some(c), s.current));
-    let mut foreign = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut foreign = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let (_, found) = Store::open(&mut img, &mut buf, false, other, &mut foreign).unwrap();
     assert_eq!((found, foreign.selfcal, foreign.current), (true, None, s.current));
 }
@@ -545,7 +545,7 @@ fn gen_zero_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.gen_zero, out.selfcal), (Some(-15), s.selfcal));
     let mut b = [0u8; SECTOR];
@@ -582,7 +582,7 @@ fn cap_phase_block_saved_loaded_and_kept() {
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
     }
-    let mut out = Saved { current: state(99), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out = Saved { current: state(99), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.phase, out.gen_zero), (Some(p), Some(7)));
     let mut b = [0u8; SECTOR];
@@ -925,7 +925,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(0, state(11))).unwrap());
     assert!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))).unwrap());
     // the build with M + 3 menu values
-    let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, gen_zero: None, phase: None, gen: None };
+    let mut out: Saved<N> = Saved { current: wide(state(0)), selfcal: None, selfcal_on: None, gen_zero: None, phase: None, gen: None };
     let (mut st, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert!(found);
     assert_eq!(out.current, wide(state(1)));
@@ -1077,4 +1077,69 @@ fn gen_change_alone_arms_no_save() {
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let (_, back) = open_(&mut m, &mut buf, false).unwrap();
     assert_eq!(back.map(|b| (b.current, b.gen)), Some((state(2), Some(gen_square()))));
+}
+
+const ON: CalOn = CalOn { image: 0x53C4, build: 0xC1C1, rev: scope_core::selfcal::ARITH_REV };
+
+/// A record with centre cells survives save and load; the record before the block and a torn block load everything else
+/// unchanged, without centre cells and without `CalOn`; a change of the cells or of `CalOn` alone is a new content.
+#[test]
+fn centre_cells_and_cal_on_are_stored() {
+    let mut c = scope_core::selfcal::ZERO;
+    c[0][4] = [-12, 5];
+    c.bw_on[0][4] = 7;
+    let before = c;
+    (c.mid[0][0], c.mid[0][9], c.mid[1][5]) = (1, -128, 127);
+    let mut s = saved(1);
+    (s.selfcal, s.selfcal_on) = (Some(c), Some(ON));
+    let coded = |s: &Saved<M>| {
+        let mut b = [0xFFu8; SECTOR];
+        encode(s, &SlotOp::Keep, false, 9, &mut b);
+        b
+    };
+    let read = |b: &Sector| {
+        let s = decode::<M>(b).unwrap().1;
+        (s.selfcal, s.selfcal_on)
+    };
+    let b = coded(&s);
+    assert_eq!(decode::<M>(&b).unwrap().1, s);
+    let mut old = b;
+    old[MC_AT..MC_AT + MC_LEN].fill(0xFF);
+    assert_eq!(read(&old), (Some(before), None));
+    for at in [0, 5, MC_HEAD + 3, MC_LEN - 1] {
+        let mut torn = b;
+        torn[MC_AT + at] ^= 1;
+        assert_eq!(read(&torn), (Some(before), None), "byte {at}");
+    }
+    // an old record saved again by a settings change does not claim a build
+    let mut again = s;
+    (again.selfcal, again.selfcal_on) = (Some(before), None);
+    assert_eq!(read(&coded(&again)), (Some(before), None));
+    let n = record_len(M);
+    let crc = |s: &Saved<M>| content_crc(&coded(s), n);
+    let mut other = s;
+    other.selfcal_on = Some(CalOn { build: 1, ..ON });
+    assert_ne!(crc(&s), crc(&other));
+    other = s;
+    other.selfcal.as_mut().unwrap().mid[1][0] = 1;
+    assert_ne!(crc(&s), crc(&other));
+}
+
+/// The rule for a stored correction: applied whenever there is one, the note on any mismatch.
+#[test]
+fn selfcal_check_table() {
+    let now = CalOn::now(0x53C4, 0xC1C1);
+    assert_eq!(now, ON);
+    let table = [
+        ("match", true, Some(ON), CalCheck::Fits, true, false),
+        ("other build", true, Some(CalOn { build: 0xC1C2, ..ON }), CalCheck::Repeat, true, true),
+        ("other image", true, Some(CalOn { image: 0x53C3, ..ON }), CalCheck::Repeat, true, true),
+        ("other arithmetic", true, Some(CalOn { rev: ON.rev + 1, ..ON }), CalCheck::Repeat, true, true),
+        ("old record without the fields", true, None, CalCheck::Repeat, true, true),
+        ("no Self-cal stored", false, None, CalCheck::NoneStored, false, false),
+    ];
+    for (what, stored, on, want, applies, note) in table {
+        let got = selfcal_check(stored, on, now);
+        assert_eq!((got, got.applies(), got.note()), (want, applies, note), "{what}");
+    }
 }

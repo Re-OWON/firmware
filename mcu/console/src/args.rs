@@ -356,22 +356,22 @@ pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
 }
 
 /// The correction cell names of `selfcal_cell` (a named static: cold rodata, see `lit!`).
-static SELFCAL_CELLS: [[u8; 2]; 4] = [*b"LO", *b"HI", *b"BW", *b"AD"];
+static SELFCAL_CELLS: [[u8; 2]; 5] = [*b"LO", *b"HI", *b"BW", *b"AD", *b"MI"];
 
-/// A correction cell name: LO = 0, HI = 1, BW = 2 (selfcal::BW_POINT, the 20 MHz limit cell), AD = 3
-/// (selfcal::HALF_CELL, the match of the ADC halves; query only), any case.
+/// A correction cell name: LO = 0, HI = 1, BW = 2 (selfcal::BW_CELL, the 20 MHz limit cell), AD = 3
+/// (selfcal::HALF_CELL, the match of the ADC halves; query only), MI = 4 (selfcal::MID_CELL, the centre), any case.
 pub(crate) fn selfcal_cell(name: &[u8]) -> Option<u8> {
     SELFCAL_CELLS.iter().position(|n| name.eq_ignore_ascii_case(n)).map(|i| i as u8)
 }
 
-/// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW> <code>`, code signed (-4096..4096; the legal limit per cell is
+/// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW|MI> <code>`, code signed (-4096..4096; the legal limit per cell is
 /// the fw's check).
 #[inline(never)]
 pub(crate) fn selfcal_set(s: &[u8]) -> Option<Action> {
     let mut it = Words::loose(s);
     let ch = channel(it.next()?)?;
     let range = it.num(0, 15)? as u8;
-    let end = selfcal_cell(it.next()?).filter(|&e| e < 3)?; // AD is measured only
+    let end = selfcal_cell(it.next()?).filter(|&e| e != 3)?; // AD is measured only
     let code = signed(it.next()?, 4096)? as i16;
     it.end().then_some(Action::Selfcal(SelfcalCmd::SelfCalSet { ch, range, end, code }))
 }
