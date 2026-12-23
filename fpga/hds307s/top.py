@@ -31,13 +31,12 @@ from . import regmap_v3
 
 
 # the blocks of the core, by name = module name (design order = the order of the facade's per-block ports; emit.py reads
-# this list for its block emits); Top builds each from here, the facade with the arguments of the image
+# this list for its block emits); Top builds each from here, the facade with the arguments of the image. Traces,
+# measurements and the FFT view have no block: the firmware computes them
 BLOCKS = {
     "frontend": FrontEnd, "trigger": Trigger, "recorder": RecordCapture, "store": Store, "readout": Readout, "stats": Stats,
     "compose": Compose, "gen": Gen, "fectl": FeCtl, "facade": Facade, "xy": Xy,
 }
-
-# trace render, measure and the FFT view are MCU work
 
 
 @dataclass(frozen=True)
@@ -154,6 +153,9 @@ class Top(wiring.Component):
             b.stats.cmd.eq(b.facade.cmd),
             b.facade.stats_status.eq(b.stats.status),
         ]
+        # The recorder has no settings / status ports: each of its ports is the port of the part inside that has the signal, with
+        # the same name and width (iface.py RecordCapturePorts), and the record model bench replays those ports. So the
+        # structs of the register table are taken apart here
         recorder_settings, recorder_status = b.facade.recorder_settings, b.facade.recorder_status
         m.d.comb += [
             b.recorder.restart.eq(b.facade.cmd.record_start),
