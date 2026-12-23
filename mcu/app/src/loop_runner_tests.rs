@@ -180,7 +180,7 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
 /// steps or one compute step, `tick`, `started`).
 #[test]
 fn every_run_of_an_fft_view_carries_the_take() {
-    const COMPUTE_STEPS: u32 = 8; // the deferred steps of an 8K FFT (log 12-19: tag 18 n 542 for 68 FFTs)
+    const COMPUTE_STEPS: u32 = 8; // the deferred steps of an 8K FFT (a unit log: tag 18 n 542 for 68 FFTs)
     const RUN_PASSES: u32 = 16;
     const FFT_POP_AT: u32 = 6; // the run's passes before its first FFT pop (display + measure 0 takes)
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
@@ -262,7 +262,7 @@ fn compute_in_wait_truth_table() {
     assert!(!compute_in_wait(true, false, 3, 0), "the run pops (or no run)");
     assert!(!compute_in_wait(true, true, DEFER_TAG, 0), "one compute step per pass");
     assert!(!compute_in_wait(true, true, 3, WAIT_COMPUTE_US + 1), "the pass already ran pops");
-    // p99: the pass stays at the level of a pass of chained pops (tag 18 max 2.53 ms in the 12-19 log)
+    // p99: the pass stays at the level of a pass of chained pops (tag 18 max 2.53 ms in a unit log)
     assert!(WAIT_COMPUTE_US + 2_530 <= crate::shadow_loop::PASS_FIT_US + 30);
 }
 
@@ -433,7 +433,7 @@ fn step_budget() {
 #[test]
 fn step_fits_pass() {
     use crate::shadow_loop::PASS_FIT_US;
-    // idle unit 12-14 means: tag 9 (2048 pops) ~2000 us, 512 pops ~500 us
+    // idle unit means: tag 9 (2048 pops) ~2000 us, 512 pops ~500 us
     assert!(step_again(true, 9, 1999, 2000, 500));
     assert!(step_again(true, 9, PASS_FIT_US - 500, 4000, 500));
     assert!(!step_again(true, 9, PASS_FIT_US - 499, 4000, 500));

@@ -1,4 +1,4 @@
-# Facade bench, bus timing (build host, amaranth venv; run by fpga/verify/facade/verify.sh): Facade() under amaranth.sim,
+# Facade bench, bus timing (amaranth venv; run by fpga/verify/facade/verify.sh): Facade() under amaranth.sim,
 # the EXMC bus (the MCU's external memory bus) driven on a nanosecond time base.
 # Every row of the register table (settings routing, read and write sweep of all addresses, absent rows, power-up values,
 # events against their clear, the data lines, a source moving under NOE low): tb_rows.py, run first from here and counted

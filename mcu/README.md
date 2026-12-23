@@ -32,6 +32,8 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `dmm` | yes | host tests |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
 | `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`Mmio` on the chip, a model in the host tests) | - | yes | host tests on the register model |
+| `vendor/usb-device` | the `usb-device` 0.3.3 crate, vendored with one change (string-descriptor language list 16 -> 1, saves about 480 B of RAM; `mcu/Cargo.toml` `[patch.crates-io]`) | - | yes | not run here |
+| `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
@@ -40,7 +42,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
@@ -145,7 +147,7 @@ whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` s
 
 ## Build, test, check, package, flash
 
-Host tests (desktop):
+Host tests (on a PC):
 
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but the firmware
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p hds307s-fw)                      # the firmware's boot and loop

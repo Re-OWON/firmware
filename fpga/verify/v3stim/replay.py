@@ -1,4 +1,4 @@
-"""Replay one MCU register write list (build host, run by fpga/verify/v3stim/run.sh; <name>.lst from
+"""Replay one MCU register write list (run by fpga/verify/v3stim/run.sh; <name>.lst from
 mcu/fpgamap/src/tests.rs v3stim_scenarios) on the s7top cosim lib through RawFpga (raw register writes, no
 translation): `W rr vvvv` = write, `T n` = take by docs/47 section 7: write cmd_take 0x58, poll STATUS take_ready, read
 take_len 0x5A, take_start 0x5C, take_ref 0x5D, pop n words of the one FIFO record_fifo 0x5E, write cmd_release 0x59. The list

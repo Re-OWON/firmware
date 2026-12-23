@@ -1,7 +1,8 @@
 # Pads of the chip (docs/43): everything between the package pins and the core `Top`, except the clock generation
 # (clocks.py): the pad registers (IDDR / ODDR), the pin order tables, the LCD-on delay, the sleep gates of the converter
 # clocks, the external bus with the bit 13/14 swap, the image ID and the ready row, the reload trigger (multiboot.py).
-# Pad instance names are the stock pad sites. The chip reads an open primitive input as 1, so every one is driven.
+# Pad instance names are the stock pad sites. The chip reads an open primitive input as 1 (the OPEN-1 rule,
+# docs/GLOSSARY.md), so every one is driven.
 from amaranth.hdl import Cat, ClockDomain, ClockSignal, Const, IOBufferInstance, Instance, Module, Mux, Signal
 from amaranth.lib import data, wiring
 from amaranth.lib.cdc import FFSynchronizer

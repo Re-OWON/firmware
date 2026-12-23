@@ -2,8 +2,8 @@
 
 Everything here checks the Amaranth design in `fpga/hds307s/` (overview: `fpga/README.md`). All commands run from the
 directory that holds `fpga/` and `toolchain/`; paths below are relative to it. The benches run anywhere with Python +
-Amaranth (named by `AMARANTH_PY`, default `python3`), iverilog (yosys only for the quick synthesis); the maintainers run the heavy steps on a build
-host with a job script of the build tools. Specs: `docs/README.md`; terms (damage, VERDICT, facade,
+Amaranth (named by `AMARANTH_PY`, default `python3`), iverilog (yosys only for the quick synthesis). The long runs (column "run" of the directory table) need a machine
+you can leave busy and, for synthesis and the chip flow, tools that are not in this tree. Specs: `docs/README.md`; terms (damage, VERDICT, facade,
 HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
 
 ## What "verified" means for a block
@@ -23,8 +23,8 @@ HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
 4. **Quick synth**: the quick-synthesis script of the build tools = yosys with the chip flow's synthesis pass, for cell counts and logic
    depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS. A tree without that script
    (this one carries no synthesis tools) skips the step: the line ends with `synth=not-run`, the counts are 0 and the
-   result rests on the testbench and the damages. That PASS is a bench result only, not a complete verification: the
-   maintainers' own gate judges `synth=not-run` as FAIL.
+   result rests on the testbench and the damages. That PASS is a bench result only, not a complete verification: a run
+   without synthesis does not count as a full pass.
 
 Exit status 0 only for PASS. Last line of every block verify.sh:
 
@@ -45,45 +45,50 @@ Exit status 0 only for PASS. Last line of every block verify.sh:
     AMARANTH_PY=<python with Amaranth> bash fpga/verify/all.sh [BLOCK...]    # all, or the named ones; last line ALL PASS <n>/<n>, plus synth=not-run without the synthesis tools
 
 `TB_TIMEOUT=<seconds>` limits each simulation (default 3600). `DMG_JOBS=<n>` runs n damages at the same time (default 1). Logs and generated files: `fpga/build/verify_<blk>/`
-(`good_<variant>.log`, `dmg<n>.log`, `synth.txt`). The maintainers start `all.sh` through a wrapper that refuses to run
-on a desktop machine. On the build host the maintainers run one block as a job with its own copy of the tree; job names are never reused. A job
-script of the build tools starts it, waits for it (the log tail holds the VERDICT line and the return code), pulls
-`fpga/build/verify_<blk>` (`good_main.log`, `dmg<n>.log`, `synth.txt`) and removes the job after the results are read.
-Before the launch, check that the damages still find their text: `python3 -I fpga/verify/dmg_check.py <blk>`. The job
-script runs a compile preflight and refuses to start a job whose emit or iverilog compile fails.
+(`good_<variant>.log`, `dmg<n>.log`, `synth.txt`). For a long run, work on a copy of the tree
+on a machine that can stay busy: start one block per run, read the VERDICT line at the end of the log, and keep
+`fpga/build/verify_<blk>` (`good_main.log`, `dmg<n>.log`, `synth.txt`) of each run apart. The authors' job script of the
+build tools (not in this tree) does this with a fresh job name per run and a compile preflight that refuses a run whose emit
+or iverilog compile fails. Before a run, check that the damages still find their text: `python3 -I fpga/verify/dmg_check.py <blk>`.
 
 ## Directory
 
-| dir / file | verifies | entry | heavy? |
+Column "run": `local` = a short run on any PC with the tools named at the top; `long run` = the simulations with all damages take long; the other
+entries name the tool that is missing here.
+
+| dir / file | verifies | entry | run |
 |---|---|---|---|
-| `frontend/` | sample front end (gain, offset, saturation, decimation reload) | `verify.sh` | build host |
-| `trigger/` | trigger (levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | build host |
-| `port_rules/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof: no error on the model's port values, one broken line per rule is found | `verify.sh` | build host |
-| `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | build host |
-| `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | build host |
-| `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | build host |
-| `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | build host |
-| `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | build host |
-| `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | build host |
-| `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | build host |
-| `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | build host |
-| `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
-| `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | build host |
-| `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | build host |
-| `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | build host |
+| `frontend/` | sample front end (gain, offset, saturation, decimation reload) | `verify.sh` | long run |
+| `trigger/` | trigger (levels, hysteresis, auto timeout, 0x3C) on a small-counter build (`emit_tb.py`) | `verify.sh` | long run |
+| `port_rules/` | the port rules of the record writer (`port_rules.v`, used by `record_writer/`, `record_capture/`, `slot_manager/`) and their proof: no error on the model's port values, one broken line per rule is found | `verify.sh` | long run |
+| `prefetch/` | window position to FIFO words of the host read-out (fetch, zip, FIFO), against the record model (`model/readers.py`) | `verify.sh` | long run |
+| `readout/` | host read-out: take port, window placement, `ready`, every FIFO word, against the record model (`model/readers.py`) | `verify.sh` | long run |
+| `stats/` | streaming stats (extremes, frequency counters) | `verify.sh` | long run |
+| `slot_manager/` | slot manager and segment table of the recorder contract (docs/47) against the port vectors of `model/` | `verify.sh` | long run |
+| `xy/` | XY plane writer: take port, settings copy, every plane bit, against the record model (`model/readers.py`) | `verify.sh` | long run |
+| `record_writer/` | record writer: every output in every clock against the record model (stimulus and bench: `model/replay.py`, `model/tb_replay.v`) | `verify.sh` | long run |
+| `record_capture/` | slot manager, record writer and segment table connected: the same bench at the outer ports, with the port rules (`port_rules/port_rules.v`) between manager and writer | `verify.sh` | long run |
+| `compose/` | compositor (LCD pixels, overlay, REF, screenshot) | `verify.sh` | long run |
+| `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | long run |
+| `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | long run |
+| `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | long run |
+| `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
+| `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | long run |
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
-| `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | build host |
-| `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | build host |
-| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py`, `truth_selftest.py`) | `run.sh` | build host |
-| `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`) | `run_probes.sh` | build host |
-| `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | build host |
-| `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | build host |
+| `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | long run; synthesis and the chip flow need the build tools |
+| `cosim/` | Verilator model of the top for co-simulation (`build.sh`, `cosim_top.v`, `cosim_new.py`, `vl_tie.py`) | `build.sh` | long run; needs Verilator |
+| `v3stim/` | MCU register write lists replayed on the cosim model (`run.sh`, `replay.py`, `truth.py`, `truth_selftest.py`) | `run.sh` | not runnable here (see below) |
+| `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`) | `run_probes.sh` | needs the quick-synthesis script |
+| `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | long run |
+| `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | needs yosys and the quick-synthesis script |
+| `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
+| `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, test flag and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
 | `damage.py` | format of the damage tables (read its header); applies one damage, judges one log | - | - |
 | `dmg_check.py` | every damage of a `.py` file finds its text exactly once; prints `<n> anchors, 0 bad` per table | `python3 -I fpga/verify/dmg_check.py [BLOCK...]` | local |
-| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), four negative tests (`emit_damages.tsv`: unwired port, unread setting, unnamed Signal, unnamed memory port); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | build host |
+| `emit_check.sh` | emit a block + the top, compile both, run the register table self-check (`regmap_v3.py`), four negative tests (`emit_damages.tsv`: unwired port, unread setting, unnamed Signal, unnamed memory port); last line `EMIT_CHECK <blk> PASS` | `bash fpga/verify/emit_check.sh <blk>` | long run |
 
 ## Damages (`<blk>/damages.tsv`)
 
@@ -136,13 +141,13 @@ checked for release outside a read. Last line
 | gates | `pnr.sh` (fork checks, DRC, own-pad-table gate `pad_table_check.py`, `iol_same.py`), `pll_post.py` (PLL placement rules vs TD references + STA per PLL output), `sta_names.py` | `pnr_verdict.txt` = PASS or FAILED | `ext/simtest/` (TD references), `ext/stock307/` (checker-only: `pll_post.py`, s7pkg `drive_check.py`; no flow input) |
 
 The job exits 0 only if every seed passed. Knobs and their defaults are listed in the `pnr.sh` header.
-`chip/drive_check.py` (pad drive <= stock) belongs to the image packaging step, which is not in this tree yet.
+`chip/drive_check.py` (pad drive <= stock) belongs to the image packaging step, whose scripts are not published.
 
 ## Flow scripts that need files this tree does not contain
 
 These scripts are published because their logic is the documentation of the flow, but they stop or skip a step without
 the input named here. "Build tools" are the scripts that connect the tool forks (quick start in `fpga/README.md`); none of
-them is part of this tree yet. A script that is not in this tree at all (it compares against stored runs of the authors'
+them is published. A script that is not in this tree at all (it compares against stored runs of the authors'
 flow or against old revisions of the repository) is not listed.
 
 | script | what it does | missing input |
@@ -169,12 +174,21 @@ is covered now.
 
 ## Register-stimulus replay (`v3stim/`)
 
-`bash fpga/verify/v3stim/run.sh` (build host) builds the cosim model and replays every `v3stim/v3/*.lst` - the
+`bash fpga/verify/v3stim/run.sh` (needs Verilator) builds the cosim model and replays every `v3stim/v3/*.lst` - the
 register write lists the MCU host test writes (`mcu/fpgamap/src/tests.rs`, which fails when a checked-in list is
 stale; do not edit the lists), then runs `truth.py` (judges those replays against the ramp stimulus, `VERDICT
 v3stim-truth`; also run by hand: `python3 -I fpga/verify/v3stim/truth.py [V3_DIR]`) and its selftest
 (`truth_selftest.py` = `truth.py --selftest`), ending in `VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha>
 truth=<p>/<n> selftest=PASS|FAIL` (PASS = all three).
+
+What `v3stim` judges: that the whole chip, driven with the register writes the MCU code really makes (the lists of the host
+test), gives back what the MCU expects. `truth.py` checks the sample data against the ramp that feeds the ADC pins (every lane
+rises, words per take, the order inside peak pairs, time-base scale, sample rate, the deep rings, the merge of the single-channel
+mode, trigger placement, roll mode) and the user-interface frames against the frames of the MCU's display code, pixel by pixel.
+The block benches judge each block alone; this is the check of the blocks together under the MCU's own write sequences. **A reader of this tree cannot run it**: `run.sh` needs Verilator
+and the C bridge of the co-simulation harness of the build tools (not in this tree), and `truth.py` judges only the replay
+files that `run.sh` writes. Only `python3 -I fpga/verify/v3stim/truth.py --selftest` (the judge against made-up replays) runs here.
+Its result is therefore not part of what `all.sh` shows.
 UI lists (`ui_full`, `ui_trace`, `ui_shot`, written by `tests.rs` `v3stim_ui_lists` from the fw's glass display code, each
 with one expected `<list>_<n>.rgb565` frame per `L` capture): `truth.py` UIFRAME decodes each capture (`lcd_frame`, own pin
 order) and compares it to the expected frame (`UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)`, PNG

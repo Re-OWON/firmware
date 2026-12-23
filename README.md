@@ -1,7 +1,7 @@
 # Replacement firmware for the OWON HDS307S
 
 Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
-application and the FPGA design. It contains no stock firmware and no vendor files. All paths in the documents are
+application and the FPGA design. It contains no stock firmware and no vendor files. The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
 relative to this directory.
 
 | directory | contents | result |
@@ -19,11 +19,11 @@ Five steps for the FPGA, in the order of the flow; the commands and the table of
 
 | step | what | from this tree today |
 |---|---|---|
-| 1 | tools and forks: Python 3, iverilog, and forks of Amaranth, yosys, nextpnr and prjeagle (the Amaranth fork first: `emit.py` refuses any other) | the Amaranth fork can be installed once its address is set; the addresses of all four forks are placeholders until the forks are released |
+| 1 | tools: Python 3.13 or newer, iverilog and vvp (same directory), GNU `timeout` and `stdbuf`, the Amaranth fork of `toolchain/amaranth_pin.txt` (first: `emit.py` refuses any other), and for steps 3 (quick synthesis) to 5 forks of yosys, nextpnr and prjeagle | the Amaranth fork can be installed with the address of `toolchain/amaranth_pin.txt`; the yosys, nextpnr and prjeagle forks are not published |
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit` | yes |
 | 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
-| 4 | place and route: `fpga/verify/chip/pnr.sh` | no: needs the yosys, nextpnr and prjeagle forks, the chip data of step 5 and the scripts that connect them |
-| 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not in this tree yet |
+| 4 | place and route: `fpga/verify/chip/pnr.sh` | no: needs the yosys, nextpnr and prjeagle forks (not published), the chip data of step 5 and the scripts that connect them |
+| 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not published |
 
 The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 
@@ -39,7 +39,7 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 ## What is missing
 
 - The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
-  vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree yet.
+  vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
   `reported.bin`, `calib_master.bin`, `awgu/`, recorded vectors) do not build here.
 

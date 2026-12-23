@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cell parameters and ties between synthesis and bitstream (build host, light; called by chip/pnr.sh per seed; replaces the earlier BRAM-only gate, whose terms and 4 damage cases are part (a) here).
+"""Cell parameters and ties between synthesis and bitstream (light; called by chip/pnr.sh per seed; replaces the earlier BRAM-only gate, whose terms and 4 damage cases are part (a) here).
 Why: eg4_bitgen silently drops a PROPERTY the bit database does not know (comment at the PLL_DB_NAMES line): a cell parameter
 the synthesis asked for can vanish between synth.json and decoded.json with no other gate noticing (an OUTREG block RAM
 without register bit reads one clock early). And unused block RAM / multiplier / pad inputs stay open, never tied

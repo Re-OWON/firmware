@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pad electrical keys from our own pad table (build host, light; called by chip/flow_build.sh).
+"""Pad electrical keys from our own pad table (light; called by chip/flow_build.sh).
 pins.txt ("net ball" lines) gets IOTYPE / DRIVE / SLEWRATE / PULLMODE of fpga/hds307s/pins.py pad_table() per net (keys
 != UNSET, in pins.py PIN_FILE_KEYS order): nextpnr copies them onto the IOB / EG_PHY_PAD cells (fork
 uarch/eg4.cc:455-465) = the cell parameters eg4_bitgen writes, and the fork's PAD timing signature hits TD's learned

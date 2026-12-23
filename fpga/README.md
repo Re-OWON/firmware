@@ -10,7 +10,7 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | `fpga/hds307s/` | the Amaranth package: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
 | `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
-| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, produced on the build host |
+| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, written by the commands below |
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`) |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
@@ -25,23 +25,22 @@ today; steps 4 and 5 do not (what is missing is named there). Every command runs
 ### 1. Tools and forks
 
 Needs Python 3.13 or newer (used with 3.15), iverilog (`iverilog` and `vvp` in the same directory) and the GNU tools
-`timeout` and `stdbuf`. The flow also needs forks of four tools. Their addresses are not fixed yet:
-each placeholder below stands for the address of the fork's repository and is replaced when that fork is released (`toolchain/amaranth_pin.txt` already names the intended address of the first one).
+`timeout` and `stdbuf`. The flow also needs forks of four tools. Only the Amaranth fork is needed to emit and check the design; the yosys, nextpnr and prjeagle forks are not published, so a bitstream cannot be built from this tree.
 This table is the only place that lists them.
 
 | release order | tool | used for | address | needed from step |
 |---|---|---|---|---|
-| 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `<FORK_URL_AMARANTH>` | 2 |
-| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `<FORK_URL_YOSYS>` | 3 (quick synthesis), 4 |
-| 3 | nextpnr fork | place and route for the EG4 | `<FORK_URL_NEXTPNR>` | 4 |
-| 4 | prjeagle fork | bitstream writer and reader, chip database importer | `<FORK_URL_PRJEAGLE>` | 4, 5 |
+| 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `https://github.com/Re-OWON/amaranth.git` (`toolchain/amaranth_pin.txt`) | 2 |
+| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | not published | 3 (quick synthesis), 4 |
+| 3 | nextpnr fork | place and route for the EG4 | not published | 4 |
+| 4 | prjeagle fork | bitstream writer and reader, chip database importer | not published | 4, 5 |
 
 The revision to install is the one the fork's release names; for Amaranth it is also in `toolchain/amaranth_pin.txt`
 (commit, version, patch checksum). Install Amaranth:
 
     python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
     pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
-    venv/bin/pip install "amaranth @ git+<FORK_URL_AMARANTH>@$(pin commit)"
+    venv/bin/pip install "amaranth @ git+$(pin url)@$(pin commit)"
     export AMARANTH_PY=$PWD/venv/bin/python
 
 `pip` derives the version from the upstream tag `v0.6.0.dev0`, so the fork needs that tag, else the install fails. The
@@ -73,15 +72,15 @@ and the last line then reads `VERDICT stats PASS ... synth=not-run`. `bash fpga/
 
 `fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing report and the
 checks on all three. It needs the three forks of step 1, the chip data of step 5 (make them first) and the scripts that
-connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
-`toolchain/`, the job script and the synthesis cache) are not in this tree yet; "Bitstream" below and `fpga/verify/README.md`
+connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, `data`, `check` (all but `mcu_arch.sh`) and `package` of
+`toolchain/`, the job script and the synthesis cache) are not published; "Bitstream" below and `fpga/verify/README.md`
 (section "Flow scripts") say which script needs which of them.
 
 ### 5. Chip data (not possible from this tree today)
 
 The numbers about the EG4X20 chip that only the vendor tool contains (speed model, delay table, chip database) are not
 shipped. A script reads them from your own install of the vendor tool (Anlogic TD 5.0.3) and writes them to a directory
-of the toolchain that git does not track; the flow reads them from there. That script and its callers are not in this tree yet.
+of the toolchain that git does not track; the flow reads them from there. That script and its callers are not published.
 
 ## Modules
 
@@ -97,9 +96,11 @@ stepper, `testbank.py` the clocks it counts.
 | `frontend.py` | ADC samples: offset, clamp, gain, GND select; element former (acquisition formats DUAL = two channels, SINGLE = one channel at double rate, PEAK = min/max pairs) | docs/32 | `fpga/verify/frontend/` |
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
+| `trigser.py` | serial pattern trigger engine (trigger type 6: start condition, N samples, pattern and mask) used by trigger | docs/33 §2.2 | (trigger) |
 | `record_capture.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
-| `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/47 §2.1 | (recorder, readout) |
+| `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader | docs/47 §2.1 | (recorder, readout) |
 | `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47 §7 | `fpga/verify/readout/` |
+| `reader.py`, `prefetch.py` | the stages of the read-out: `reader.py` fetches the store words of one record in order, `prefetch.py` turns a window position into the 1024-word FIFO (zip stage, head FIFO) | docs/47 §7.3 | `fpga/verify/prefetch/`, `readout/`, `xy/` |
 | `resample.py` | pass / zip (max-min) resampler used by readout | docs/47 §7.3 | (readout) |
 | `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/verify/stats/` |
 | `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
@@ -112,6 +113,12 @@ stepper, `testbank.py` the clocks it counts.
 | `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
 | `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
+| `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), register chain (`delayed`) | docs/31 §6 | (blocks that cross domains) |
+| `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/verify/chip/mk_held_vh.py` |
+| `flash_map.py` | the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it; the MCU constants and `multiboot.py` take them from there) | docs/18 | `mcu/regs` tests, `regmap_v3.py` `check()` |
+| `regtypes.py`, `regmap_scan.py`, `regmap_doc.py` | parts of the register table (below): the `Row` type and image constants (`regtypes.py`); the reader of the block sources that works without Amaranth, which the MCU build uses (`regmap_scan.py`); the generator of the docs/46 tables (`regmap_doc.py`) | docs/46 | `regmap_v3.py` `check()` |
+| `rows_base.py`, `rows_frontend.py`, `rows_trigger.py`, `rows_trigser.py`, `rows_recorder.py`, `rows_readout.py`, `rows_xy.py`, `rows_stats.py`, `rows_compose.py`, `rows_gen.py`, `rows_fectl.py`, `rows_pads.py`, `rows_unit_test.py` | one file of rows of the register table per owner window (the base window, then one per block, the pad layer and the unit-test image) | docs/46 | `regmap_v3.py` `check()` |
+| `__init__.py` | marks `hds307s` as a package (empty) | - | - |
 | `emit.py`, `port_check.py` | Verilog emit (below); check of the emitted text for block inputs that nothing drives | - | `fpga/verify/emit_check.sh` |
 
 ## Register table
@@ -143,8 +150,8 @@ stepper, `testbank.py` the clocks it counts.
        bash fpga/verify/<block>/verify.sh
        bash fpga/verify/all.sh
 
-The simulations with all faults take long. The maintainers run them on a second machine with a job script of the build tools, which
-copies the tree there, sets `AMARANTH_PY` and runs the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
+The simulations with all faults take long. Run them on a machine that can stay busy: copy the tree there, set `AMARANTH_PY`
+and run the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
 
 ## Bitstream
 

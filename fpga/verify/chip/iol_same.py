@@ -1,5 +1,5 @@
 # IO tile terms (PROPERTY(IOL..)) of two decoded.json (the decoded bitstream of a seed run, chip/flow_build.sh) must
-# be equal: the pad electrical keys (pins_elec.py) do not depend on the seed. Gate in chip/pnr.sh (build host, light).
+# be equal: the pad electrical keys (pins_elec.py) do not depend on the seed. Gate in chip/pnr.sh (light).
 # Last line IOL_SAME PASS|FAIL.   iol_same.py A_JSON B_JSON (the decoded.json files)
 import json, sys
 a, b = (json.load(open(f)) for f in sys.argv[1:3])

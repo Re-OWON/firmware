@@ -12,7 +12,7 @@ mcu/fw/memory.x between the HOT-ALLOWLIST-BEGIN / -END markers, one demangled na
 `--memx FILE` (stack_frames.sh) FAILs, naming the memory.x line, when the block differs from the walk: a callee that became allowed / slow or
 left the slow zone changes the list, and the list is then re-generated (and reviewed) with the placement change. Comment only: no byte of flash.
 
-Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]   (--reachable: every reachable hot-path function, for #[optimize(speed)] picks, FS2 12-20; --inline: MUST_INLINE helpers called out of line, FS2-RATEDIAG)
+Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]   (--reachable: every reachable hot-path function, for #[optimize(speed)] picks; --inline: MUST_INLINE helpers called out of line)
 """
 import re
 import subprocess

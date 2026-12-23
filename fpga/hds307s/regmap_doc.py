@@ -111,7 +111,7 @@ def docs_render(rm, text):
 
 def main(rm, argv):
     """the plain run of regmap_v3.py after check(): docs/46 current = 0, stale = 1; --write-docs rewrites the tables.
-    A job tree without docs/ (build host) has no docs/46 to compare."""
+    A job tree without docs/ has no docs/46 to compare."""
     doc_check(rm)
     if not os.path.exists(DOC_46):
         print("DOCS docs/46 not in this tree: tables not compared")

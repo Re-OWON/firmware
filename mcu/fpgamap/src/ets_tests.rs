@@ -224,7 +224,7 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
 /// sine of uniform random phase locks within 40 fed records in at least 99 of 100 seeds (no run of more than 3
 /// empty bins + the balanced histogram); (b) a 50 MHz sine (+-60 codes) at 125 MSa/s (ratio 40, CH1 + CH2) drawn at the
 /// first locked record (20 seeds, empty bins interpolated, outer empty bins extrapolated on the line of the two nearest
-/// filled bins, placement as d10a), every column 0..300. Measured 12-21: interior max 4.23 codes, edge columns up to
+/// filled bins, placement as d10a), every column 0..300. Measured on the unit: interior max 4.23 codes, edge columns up to
 /// 12.0 (an extrapolated outer bin carries the unaveraged placement error of one sample per filled bin; the settled
 /// floor of d10a is 1.9). Bound 12.5 codes = below the real-time (Lanczos) frame's 16.68 of d10a on this signal, so the
 /// first locked trace is never worse than Sample's (the outer repeat drew up to 21 codes flat: worse);
@@ -310,7 +310,7 @@ fn d10c_commensurate_phase_times_out() {
 
 /// The s7_unit f5ets signal (GEN SIN 27067795.582388 Hz at 125 MSa/s, ratio 40, CH1 + CH2; +-30, 60,
 /// 100 codes) with uniform random crossing fractions gives every bin class of the `ETS?` histogram (`ets_place`
-/// residues) within 1/2 .. 3/2 of its mean (measured 12-21: 157 .. 262 of 200). The unit's starved class (class 16:
+/// residues) within 1/2 .. 3/2 of its mean (measured on the unit: 157 .. 262 of 200). The unit's starved class (class 16:
 /// 1 of 272 fed records, a unit run) is therefore the source's phase distribution, not the placement.
 #[test]
 fn lockloss_f5ets_sine_residue_classes_uniform_phase() {

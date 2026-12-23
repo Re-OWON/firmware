@@ -1,11 +1,11 @@
 #!/bin/bash
-# Whole-chip place and route + bitstream + timing (build host, cwd = the tree root, a fresh job tree): emit chip.v, per
+# Whole-chip place and route + bitstream + timing (cwd = the tree root, a fresh copy of the tree): emit chip.v, per
 # seed chip/flow_seed.sh + chip/flow_build.sh (yosys, the legalizer eg4_legalize, nextpnr EG4 fork with free placement and the
 # clock constraints clocks.sdc of the emit; chip.v keeps the pad nets of the pin list pins.csv, bitgen,
 # decode), then per seed the gates below, the per-clock Fmax lines of nextpnr, pll_post.py (decoded PLL checks + STA)
 # and the decoded STA with RTL endpoint names (sta_names.py). One emit, the seeds in parallel (run names
 # s7pnr_s<SEED> under fpga/build/pnr/runs/; netlists fpga/build/pnr/hdssim/hds_<NAME>.v).
-#   bash fpga/verify/chip/pnr.sh [SEED...]   (as a job of the build host's job runner, in its fresh copy of the tree; default seeds 1-6)
+#   bash fpga/verify/chip/pnr.sh [SEED...]   (in a fresh copy of the tree, by the job script of the build tools; default seeds 1-6)
 # Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every seed passed.
 # Own sources (no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script hds307s_header, per-seed gate
@@ -136,7 +136,7 @@ PNR_HEAPCFG=${PNR_HEAPCFG-gsac}
 # denser spread close the occupied-slice gap vs TD?
 [ -n "${PNR_HEAP_BETA:-}" ] && HEAP="$HEAP --placer-heap-beta $PNR_HEAP_BETA"
 # a reused run dir keeps older routed/decode files and a failed seed would read stale data. No deletes (no rm -rf on
-# variable paths): the run dirs must be fresh (a job tree of the build host: fpga/build is not copied), and the hdssim netlist of
+# variable paths): the run dirs must be fresh (a job tree: fpga/build is not copied), and the hdssim netlist of
 # each seed must be newer than this run's start mark (checked per seed below)
 for S in $SEEDS; do
   [ -e $O/runs/s7pnr_s$S ] && { echo "PNR run dir $O/runs/s7pnr_s$S exists: not a fresh tree"; exit 1; }
@@ -148,7 +148,7 @@ mkdir -p $O/hdssim
 . toolchain/nextpnr_eg4/eg4_synthopt.sh
 eg4_synth_settings "${PNR_LUT-}" || { echo "PNR PNR_LUT=${PNR_LUT-}: only 4, 4:5, 4:6"; exit 1; }
 export PNR_LUT=$EG4_LUT
-# plain yosys-abc (upstream) instead of the abc wrapper of the build host (same fpga.bin); no --ignore-loops / --ignore-rel-clk
+# plain yosys-abc (upstream) instead of the abc wrapper of the build tools (same fpga.bin); no --ignore-loops / --ignore-rel-clk
 # (upstream default)
 export ABC=$YOSYS_ABC; [ -x "$ABC" ] || { echo "no yosys-abc beside $YOSYS"; exit 1; }
 # no anlogic_fixcarry (it splits carry chains into fabric re-entries, worse timing); eg4_legalize keeps chains whole

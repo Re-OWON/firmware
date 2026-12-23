@@ -82,7 +82,7 @@ samples per element); min/max per channel per decimation interval (docs/31 §1).
 **element / idx** - one entry of the recorder's sample stream (2 or 4 bytes) and its 17-bit running number; positions
 are element indices, not clock cycles (docs/31 §1).
 
-**emit** - writing an Amaranth block or the top as Verilog (`fpga/hds307s/emit.py`); runs on the build host.
+**emit** - writing an Amaranth block or the top as Verilog (`fpga/hds307s/emit.py`); runs on any machine with the Amaranth fork (`fpga/README.md`).
 
 **EXMC** - the GD32 external memory controller; the MCU <-> FPGA register bus (8-bit address, 16-bit data) (docs/46 §0,
 docs/41).
@@ -90,11 +90,20 @@ docs/41).
 **EXMC mode A** - the GD32 EXMC access mode of our firmware for the FPGA bus: the address leads NOE, NOE is high between two
 reads; the stock firmware uses mode 1, where NOE falls with the address (docs/41 §2).
 
+**ext/** - `toolchain/ext/`, the directory of the authors' toolchain that git does not track: chip data made from the
+vendor tool, snapshots of the nextpnr fork (`nextpnr-eg4/snap/`: binary and chip database), results of TD oracles
+(`simtest/`), the stock FPGA image (`stock307/`) and Verilator builds (`cosim/`). Paths below it appear in scripts and
+documents of the flow; none of it is in this tree.
+
 **facade** - the FPGA block that decodes the register bus into block settings, commands and write streams and serves
 register reads (docs/41, `fpga/hds307s/facade.py`).
 
 **fast flash** - the first 256 KB of the GD32F303 flash (below 0x08040000), which runs without wait states; the hot code
 must end there (`mcu/fw/memory.x`, `toolchain/flash/stack_frames.sh`).
+
+**FD34x (fd34f, fd34h, fd34m, fd34n, fd34o)** - names of nextpnr forks in `fpga/verify/chip/forks.tsv`: each is its
+predecessor plus the change in the note column. `chip/fork.sh` and the flow scripts select a fork by these names and by the
+upper-case token in column 7, so they stay as written.
 
 **FIXUP** - the list of findings, review items and proof items of the FPGA blocks, worked after all blocks existed;
 now rows of the open-work list.
@@ -111,8 +120,12 @@ scenarios, equal wherever stock is defined; at interface v3 it is the replay of 
 
 **GCLK** - a global clock net of the EG4; PLL0..PLL3 are its four PLLs (docs/09).
 
-**gf** - the build host that runs every heavy job (emit, simulation, synthesis, place and route), and
-its runner script of the toolchain.
+**gf** - the authors' build machine for the heavy jobs (simulation with all damages, synthesis, place and route), and
+its runner script of the toolchain (not published).
+
+**GF_PREFLIGHT / GF_IVL** - environment variables read by `fpga/verify/lib.sh` and the verify scripts. GF_PREFLIGHT set:
+the compile-only preflight of the build tools (vvp and yosys are stubs, only emits and compiles count). GF_IVL: the directory
+of the iverilog installation in use, echoed in the INFO line. The names come from the script of the build tools that sets them.
 
 **held store** - the stopped (held) record in the FPGA sample store, read by the MCU in takes; read-only for the
 MCU.
@@ -154,6 +167,9 @@ and shown through the palette (docs/39, `mcu/ui`).
 
 **OWN** - marks a behaviour or feature of this design that the stock design does not have (no stock counterpart).
 
+**P14M2** - the hold check of the packaging script `s7pkg`: no failing hold arc on any clock of the routed run
+(conservative timing); the `hold=1` column of `fpga/verify/chip/forks.tsv` marks forks whose runs need it.
+
 **PA1 / power hold** - the MCU pin that keeps the scope powered; low = unit off (docs/17).
 
 **pad domain** - the raw ADC code at the FPGA pad, before offset and gain; the front-end clamp thresholds are given in it
@@ -188,8 +204,17 @@ to recover a unit (`mcu/console`).
 **ROLL / scan** - acquisition mode for slow time bases: the record fills continuously and is shown while it fills
 (docs/47 section 4).
 
-**RTL-IF** - provenance class: taken from the interface of the recovered stock RTL (`../fpga/rtl/human/`); such rows are
-HYPOTHESIS (docs/30-amaranth-fpga §3).
+**RTL-IF** - provenance class: taken from the interface of the recovered stock RTL; that RTL is not published, so such
+rows cannot be compared with its source here, and they are HYPOTHESIS (docs/30-amaranth-fpga §3).
+
+**s7pkg** - the packaging script of the build tools (`toolchain/package/s7pkg.sh`, not in this tree): routed run to the one
+FPGA image, after the gates stamp, DRC, PLL placement, hold check (P14M2) and pad drive.
+
+**s7pnr_s<SEED>** - the name of the run directory `fpga/build/pnr/runs/s7pnr_s<SEED>/` that `fpga/verify/chip/pnr.sh` makes for
+placement seed SEED, and of its netlist `hds_s7pnr_s<SEED>.v`; the checks and testbenches find the run by this name.
+
+**s7top** - part of the file names of the co-simulation model (`libcosim_s7top_<sha>.so`, `vl_s7top_<sha>`): the Verilated
+top, built by `fpga/verify/cosim/build.sh` from the emitted chip top.
 
 **S4 reserve** - the MCU RAM (up to 8 KB) kept free for the S4 features.
 
@@ -231,8 +256,8 @@ not part of this tree.
 **stock simulation** - black-box simulation of the decoded stock bitstream, used as evidence of stock behaviour (Src
 column of the block docs).
 
-**stock word address** - the register number of the stock design; the block docs still quote it as a behaviour
-reference (docs/31 intro). The MCU's registers are the docs/46 rows (`regmap_v3.py`); the facade keeps one register per
+**stock word address** - the register number of the stock design. The block docs do not quote it: they name a row by
+its name (docs/31 intro). The MCU's registers are the docs/46 rows (`regmap_v3.py`); the facade keeps one register per
 settings row there.
 
 **STOCK-COMPAT** - marks code that exists only to reproduce a stock behaviour (docs/31 §12).

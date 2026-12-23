@@ -1,9 +1,9 @@
-# nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg,
-# the scripts regress_td and eg4_nlflow) and the comparison with a stored run. TAB separated; the first non-# line
+# nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg
+# and the scripts regress_td and eg4_nlflow of the build tools; docs/GLOSSARY.md) and the comparison with a stored run. TAB separated; the first non-# line
 # is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
 # snap/<dbn>. Each fork = its predecessor + the change in the note column; the older entries stay selectable for
 # comparisons, recorded runs on them are judged from their logs, not re-run.
-# pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the P14M2 hold gate;
+# pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the hold check P14M2 (docs/GLOSSARY.md);
 # column 7 (TOKEN): a recorded adoption review of TOKEN is needed before an image (a fork change is reviewed first).
 # heap_up=1: upstream HeAP flags (no timeout flag unless PNR_HEAP_DIV); gsac=1: uarch heapcfg default gsac (no -o heapcfg);
 # knee=1: pnr.sh adds -o predict=250,92,91,4,40,38 (the fork has no knee default built in); default=1: the PNR_FORK default.

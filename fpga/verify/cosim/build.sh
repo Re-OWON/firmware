@@ -1,5 +1,5 @@
 #!/bin/bash
-# Co-simulation model build (build host, cwd = the tree root; run by fpga/verify/v3stim/run.sh): emit the top, Verilate it
+# Co-simulation model build (cwd = the tree root; run by fpga/verify/v3stim/run.sh): emit the top, Verilate it
 # inside fpga/verify/cosim/cosim_top.v and link the C harness of the build tools -> the model library libcosim_s7top_<sha>.so
 # (+ a libcosim_s7top.so copy; loaded by fpga/verify/cosim/cosim_new.py, raw bus values). Last line: "built ... in N s (verilate_s=.. compile_s=..)"
 # or "BUILD FAIL first errors: ...".   bash fpga/verify/cosim/build.sh
@@ -12,7 +12,7 @@ E=${COSIM_OUT:-toolchain/ext/cosim}
 O=fpga/build/top; mkdir -p $O $E
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit top $PWD/../$O)
 # obj dir + .so per model key (libkey.sh: top.v + wrapper + harness + primitives + Verilator version and flags), so parallel
-# build-host jobs (they share the model directory) never overwrite each other's model; v3stim/run.sh loads
+# jobs (they share the model directory) never overwrite each other's model; v3stim/run.sh loads
 # libcosim_s7top_<key>.so of its own tree (S7TOP_LIB)
 SHA=$(bash fpga/verify/cosim/libkey.sh)
 # probe builds (VL_EXTRA) get their own model name: a probed lib never replaces the plain one in the shared model directory
@@ -40,7 +40,7 @@ $GXX $GXX_FLAGS -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.
 T4=$(date +%s.%N)
 # verilate_s = Verilator; compile_s = make of the model + g++ of the harness and link (M3 = both)
 STAGES=$(awk -v a=$T1 -v b=$T2 -v d=$T4 'BEGIN { printf "verilate_s=%.1f compile_s=%.1f", b - a, d - b }')
-# provenance (job trees on the build host share the model directory via symlink): a runner compares this sha with its own tree's top.v
+# provenance (job trees share the model directory via symlink): a runner compares this sha with its own tree's top.v
 # before and after each s7top run
 [ -n "${VL_EXTRA:-}" ] && { echo "built $E/libcosim_s7top_$SHA.so (probe)"; exit 0; }
 cp $E/libcosim_s7top_$SHA.so $E/libcosim_s7top.so.$$ && mv $E/libcosim_s7top.so.$$ $E/libcosim_s7top.so

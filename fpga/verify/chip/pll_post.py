@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-seed post-route PLL check + decoded STA (build host, cwd = hds307s/; called by chip/pnr.sh). PLL placement is
+"""Per-seed post-route PLL check + decoded STA (cwd = hds307s/; called by chip/pnr.sh). PLL placement is
 free (no placement pins); every rule below exists because TD (Anlogic Tang Dynasty, the vendor tool) or the scope's
 silicon was seen to do it, and a configuration TD never produced has no reference ("TD-seen" / "oracle" = a TD-built
 reference design in the simtest directory (<name>, not published), decoded the same way).

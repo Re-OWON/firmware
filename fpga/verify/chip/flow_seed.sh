@@ -1,5 +1,5 @@
 #!/bin/bash
-# One place-and-route seed of chip/pnr.sh (build host, cwd = the tree root; called by pnr.sh, not by hand):
+# One place-and-route seed of chip/pnr.sh (cwd = the tree root; called by pnr.sh, not by hand):
 #   flow_seed.sh NAME SEED [extra nextpnr args...]   -> fpga/build/pnr/runs/NAME (+ NAME.out / .args)
 # flow_build.sh under timeout 3000, then the decoded STA at the stock clock names (sta.txt / sta.tsv); pll_post.py (pnr.sh)
 # reruns it with the decoded PLL output names and rebuilds sta_r.tsv / newfail.txt.

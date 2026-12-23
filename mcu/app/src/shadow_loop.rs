@@ -237,7 +237,7 @@ pub const fn may_keep(pacer_keeps: bool, decode_read: bool) -> bool {
 }
 
 /// Shadow time per main-loop pass after which no further plan step starts (fw main SHADOW_PASS_BUDGET_US,
-/// ../docs/30-take-plan §3). loop-p99 (12-14): with the 512-pop Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms each) a pass's shadow time stays below this +
+/// ../docs/30-take-plan §3). loop p99: with the 512-pop Timing steps (take::TIMING_CHUNK_POPS, <= ~1.35 ms each) a pass's shadow time stays below this +
 /// the slowest step (~4.4 ms; the fit rule PASS_FIT_US bounds the chaining by the mean cost). run-rate
 ///: 3 ms (was 2.5 ms): 2.5 ms split the idle run's ~11.4 ms of busy shadow work into ~5 passes instead of 4,
 /// and each pass pays ~0.5 ms of non-shadow work before the next run's CMD_TAKE; a run-mode take answers the first
@@ -301,7 +301,7 @@ pub const fn compute_again(on: bool, advanced: bool, last_tag: u8, next_tag: u8,
 
 /// Compute overlap: shadow time of a pass up to which a pending deferred FFT compute step is
 /// added behind a READY wait that did not advance (`compute_in_wait`). Such a pass then has at most this + the
-/// slowest compute step (2.53 ms, LOOP? tag 18 max of the 12-19 log) = 3.53 ms of shadow time: the PASS_FIT_US level
+/// slowest compute step (2.53 ms, LOOP? tag 18 max of a unit log) = 3.53 ms of shadow time: the PASS_FIT_US level
 /// of a pass of chained pops, so the loop p99 keeps its margin.
 pub const WAIT_COMPUTE_US: u32 = 1_000;
 
