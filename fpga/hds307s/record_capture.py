@@ -6,8 +6,9 @@
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import connect, flipped
+from amaranth.utils import bits_for
 
-from .iface import READERS, RecordCapturePorts
+from .iface import POS_BITS, READERS, RING_BITS, SEG_LOG2_MAX, SEG_TIME_BITS, RecordCapturePorts
 from .record_writer import RecordWriter
 from .segment_table import SegmentTable
 from .slot_manager import SlotManager
@@ -34,6 +35,13 @@ class RecorderStatus(data.Struct):
     seg_count: 5
     seg_time: 40
     record_done: 1
+
+
+# regmap_scan.py reads the structs from the source text and takes plain numbers only. They have to be the widths of the ports
+settings_layout, status_layout = data.Layout.cast(RecorderSettings), data.Layout.cast(RecorderStatus)
+assert settings_layout["n"].width == bits_for(SEG_LOG2_MAX) and settings_layout["seg_sel"].width == RING_BITS
+assert settings_layout["pre"].width == settings_layout["post"].width == POS_BITS
+assert status_layout["seg_count"].width == bits_for(2 ** SEG_LOG2_MAX) and status_layout["seg_time"].width == SEG_TIME_BITS
 
 
 class RecordCapture(wiring.Component):
