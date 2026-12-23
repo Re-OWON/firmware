@@ -128,7 +128,8 @@ class HeadFifo(wiring.Component):
         m = Module()
         m.submodules.mem = mem = block_ram(16, FIFO_DEPTH)
         wr, rd = write_port(mem, "fifo_write"), read_port(mem, "fifo_read")
-        tail, head, head_plus1 = Signal(range(FIFO_DEPTH), name="tail"), Signal(range(FIFO_DEPTH), name="head"), Signal(range(FIFO_DEPTH), init=1, name="head_plus1")
+        tail, head = Signal(range(FIFO_DEPTH), name="tail"), Signal(range(FIFO_DEPTH), name="head")
+        head_plus1 = Signal(range(FIFO_DEPTH), init=1)
         level = Signal(range(FIFO_DEPTH + 1))
         # comparisons with `level` as registers: behind the count they made the loop pop -> level -> valid -> pop too slow
         nonempty, one = Signal(name="nonempty"), Signal(name="one")          # == (level != 0), == (level == 1)
