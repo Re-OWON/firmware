@@ -18,15 +18,42 @@ Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). T
 
 ## Quick start
 
-Needs Python 3 (used with 3.15) and iverilog; no other tool.
+Five steps from a fresh copy of this tree to a bitstream, in the order of the flow. Steps 1 to 3 work from this tree
+today; steps 4 and 5 do not (what is missing is named there). Every command runs from the directory that holds `fpga/`,
+`mcu/` and `toolchain/`.
+
+### 1. Tools and forks
+
+Needs Python 3 (used with 3.15) and iverilog. The flow also needs forks of four tools. Their addresses are not fixed yet:
+each placeholder below stands for the address of the fork's repository and is replaced when that fork is released.
+This table is the only place that lists them.
+
+| release order | tool | used for | address | needed from step |
+|---|---|---|---|---|
+| 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `<FORK_URL_AMARANTH>` | 2 |
+| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `<FORK_URL_YOSYS>` | 3 (quick synthesis), 4 |
+| 3 | nextpnr fork | place and route for the EG4 | `<FORK_URL_NEXTPNR>` | 4 |
+| 4 | prjeagle fork | bitstream writer and reader, chip database importer | `<FORK_URL_PRJEAGLE>` | 4, 5 |
+
+The revision to install is the one the fork's release names; for Amaranth it is also in `toolchain/amaranth_pin.txt`
+(commit, version, patch checksum). Install Amaranth:
 
     python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
     pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
-    venv/bin/pip install "amaranth @ git+$(pin url)@$(pin commit)"
+    venv/bin/pip install "amaranth @ git+<FORK_URL_AMARANTH>@$(pin commit)"
     export AMARANTH_PY=$PWD/venv/bin/python
 
-    # Verilog of the whole chip: fpga/build/emit/chip.v (top module hds307s_fpga)
+`pip` derives the version from the upstream tag `v0.6.0.dev0`, so the fork needs that tag, else the install fails. The
+Amaranth version matters: `emit.py` uses internal modules of it and exits with the install line on any other.
+
+### 2. Make the Verilog
+
+    # Verilog of the whole chip: fpga/build/emit/chip.v (top module hds307s_fpga) and clocks.sdc
     (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
+
+`HDS_IMAGE=debug` or `HDS_IMAGE=unit` in front of the command emits the test images (see "Image variants").
+
+### 3. Run the checks
 
     # one testbench: emit the statistics block, compile it with its testbench, simulate
     O=fpga/build/stats; mkdir -p $O
@@ -34,9 +61,26 @@ Needs Python 3 (used with 3.15) and iverilog; no other tool.
     iverilog -g2005 -I $O -o $O/tb.vvp fpga/verify/stats/tb_stats.v $O/stats.v toolchain/sim/eg4_prims.v
     vvp -n $O/tb.vvp            # last line: RESULT ok=<checks> bad=0
 
-The amaranth version matters: `emit.py` uses internal modules of it. `bash fpga/verify/stats/verify.sh` runs the same
-testbench, repeats it with injected faults and adds a quick synthesis. That last step needs the quick-synthesis script of the
-build tools and the yosys fork; without them the script ends with `FAIL-synth` even when every check passed.
+    # emit a block and the chip, compile both, check the register table and four deliberate faults
+    bash fpga/verify/emit_check.sh chip          # last line: EMIT_CHECK chip PASS
+
+`bash fpga/verify/stats/verify.sh` runs the testbench of the statistics block, repeats it with injected faults and adds a quick
+synthesis. That last step needs the quick-synthesis script of the build tools (not in this tree) and the yosys fork; without
+them the script ends with `FAIL-synth` even when every check passed. `bash fpga/verify/all.sh` does this for every block.
+
+### 4. Place and route (not possible from this tree today)
+
+`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing report and the
+checks on all three. It needs the three forks of step 1, the chip data of step 5 (make them first) and the scripts that
+connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
+`toolchain/`, the job script and the synthesis cache) are not in this tree yet; "Bitstream" below and `fpga/verify/README.md`
+(section "Flow scripts") say which script needs which of them.
+
+### 5. Chip data (not possible from this tree today)
+
+The numbers about the EG4X20 chip that only the vendor tool contains (speed model, delay table, chip database) are not
+shipped. A script reads them from your own install of the vendor tool (Anlogic TD 5.0.3) and writes them below
+`toolchain/ext/`; the flow reads them from there. That script and its callers are not in this tree yet.
 
 ## Modules
 
@@ -103,17 +147,18 @@ copies the tree there, sets `AMARANTH_PY` and runs the same scripts, for example
 
 ## Bitstream
 
-`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream. It cannot run in the published tree: these parts
-are **not published yet**.
+`fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a bitstream. It cannot run from this tree today. What it needs
+and the tree does not contain:
 
-- the yosys fork (synthesis for the EG4) and the nextpnr fork (place and route),
-- `prjeagle`, the bitstream writer and reader, and the chip database that it and nextpnr need,
+- the yosys fork (synthesis for the EG4), the nextpnr fork (place and route) and the prjeagle fork (the bitstream writer
+  and reader, and the chip database that it and nextpnr need): see "Tools and forks" above for the placeholders,
+- the chip data made from the reader's own vendor tool (quick start, step 5),
 - the co-simulation harness (the directory `cosim` of `toolchain/`: a Verilator model of the core top with its C++ driver) that
   `fpga/verify/cosim/` builds and `fpga/verify/v3stim/` replays,
-- the scripts that connect them (the job script and the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
+- the scripts that connect them (the job script and the directories `nextpnr_eg4`, `bitstream`, `data` and `package` of
   `toolchain/`), including the program that packs a bitstream into an update file.
 
-Until then the published tree ends at the Verilog, which the testbenches check.
+Until then this tree ends at the Verilog, which the testbenches check.
 
 Rules for edits: `emit.py` converts with `emit_src=False`, so comments never reach the Verilog, but Python Signal,
 port and module names do - testbenches probe them and the fault injection of `fpga/verify/` edits them, so renaming one
