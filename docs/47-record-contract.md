@@ -931,7 +931,7 @@ the record only.
     xy_addr = row * 100 + (column >> 1) ,  xy_bit = 1
 
 - There is no dot if `y` of either channel is outside -100 to +99. The dot is left out, not moved to the edge.
-- `sample + xy_off` needs 18 bits, the shifted product 20 bits (it is cut to them, as today), the sum with `xy_pos` 21
+- `sample + xy_off` needs 18 bits, the shifted product 24 bits (nothing is cut off), the sum with `xy_pos` 25
   bits, all signed.
 - One plane bit covers two columns.
 - SINGLE or PEAK record, or a DUAL record with a channel off: XY takes the record, clears the plane, draws no dot and
