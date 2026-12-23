@@ -285,8 +285,10 @@ pub(crate) struct DiagState {
 // +8 B (shadow Run::at, the window placement of the run as a Place of 8 B: zero i32 + single bool; a take may
 // place the window again from the end of the record (take::placed_part), so it cannot be recomputed from Run::setup;
 // Shadow 2816 -> 2824 B; the AcqState total grew by 4 B, other fields shrank by 4 B; measured = bound + 384): bound 380 -> 385.
+// +16 B (selfcal::Correction::halves, 8 B, in its two copies here: acquire::Fw::correction and the Self-cal model in
+// App::selfcal; measured = bound + 400): bound 385 -> 401.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 385);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 401);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]

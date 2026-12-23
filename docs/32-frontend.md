@@ -99,8 +99,23 @@ lanes swapped, an off-by-one compare, ... -> must FAIL. A quick synthesis runs w
 ## 5. Firmware use
 The firmware (`mcu/scope-core/src/fe.rs` `front_end`, written by `mcu/fpgamap/src/fe.rs`) writes all three clamp rows
 (`over_thr_*`, `under_thr_*`, `clamp_vals_*`) and `gain_*` of both groups with every front-end write, from the
-calibration record. The clamp is a symmetric pair (hi = -lo = a magnitude of at most 127; with one channel on, 127 less
-the magnitude of the ADC trim, both groups the same; with two channels on, 127). The gain is the calibrated word of the channel and range
-(calibrated |gain| < 2048; 1024 = 1.0), at one channel on the other group gets it plus or minus a skew word; a GND-coupled
+calibration record. The clamp is a symmetric pair (hi = -lo = a magnitude of at most 127; with one channel on see below; with
+two channels on, 127). The gain is the calibrated word of the channel and range
+(calibrated |gain| < 2048; 1024 = 1.0), at one channel on the other group gets a matched word (below); a GND-coupled
 channel with two channels on gets 1024; an inverted channel gets the negated gain. The firmware masks `gain` to
 12 bits and applies no other limit.
+
+**One channel on: the match of the two groups.** Both ADC halves then sample the same input behind the same offset DAC,
+but differ slightly in gain and offset (one unit, CH1 alone: gain +1.83 %, offset -0.69 code, group b against group a). The channel's own
+group (CH1: a, CH2: b) keeps its calibrated words; the other group is matched to it:
+- **Measured** (Self-cal, `mcu/scope-core/src/selfcal.rs`; stored per channel in the settings file with the self-calibration): `gain` =
+  own word x ratio / 16384, `adc_ofs` = the stored trim (whole codes before the gain, so up to half a code x gain stays).
+  The clamps are 127 less the magnitude of the trim at the group with the smaller gain, and that times small / large gain at the other, so a
+  clipped signal ends at the same code in both groups.
+- **Not measured** (never run, or a settings file of an older firmware): the words of the calibration record: `gain` plus (CH1) or minus (CH2) its
+  skew word, `adc_ofs` from its two trims, both clamps 127 less the magnitude of the trim.
+
+Self-cal measures the match with each channel alone at 250 MSa/s and no signal, at two positions: with the gains +1.0
+(own group) and -1.0 (other group) the mean of the record is half the difference of the two groups. Console:
+`SCAL? <1|2> AD` (stored ratio and trim), `FE?` (the words in force).
+HYPOTHESIS: one match serves every range (it is measured on one). The time difference of the halves is not corrected.

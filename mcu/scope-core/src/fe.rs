@@ -114,6 +114,27 @@ pub struct Channel {
     pub invert: bool,
 }
 
+/// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B) and the other one. This
+/// is what the other group gets so that both read the same code, measured on the unit (Self-cal, `selfcal`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HalfMatch {
+    /// Gain word of the other group relative to the channel's own word, 1/16384 (`HalfMatch::ONE` = the same gain).
+    /// 0 = not measured (the master record's `gain_skew`, `adc_ofs_lo/hi` apply), `HalfMatch::PROBE_GAIN` = the setting
+    /// Self-cal measures with.
+    pub gain: i16,
+    /// ADC offset of the other group (codes, added before its gain).
+    pub trim: i16,
+}
+
+impl HalfMatch {
+    pub const ONE: i32 = 1 << 14;
+    const PROBE_GAIN: i16 = i16::MIN;
+    pub const NOT_MEASURED: HalfMatch = HalfMatch { gain: 0, trim: 0 };
+    /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the difference of the two pads, in
+    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift enters it.
+    pub const PROBE: HalfMatch = HalfMatch { gain: Self::PROBE_GAIN, trim: 0 };
+}
+
 /// Front-end calibration (from the settings/calibration record).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cal {
@@ -128,6 +149,9 @@ pub struct Cal {
     pub adc_ofs_hi: i16,
     /// Gain difference of the second ADC group in single-channel mode.
     pub gain_skew: i16,
+    /// Per channel the measured match of the other ADC group in single-channel mode; replaces `gain_skew` and
+    /// `adc_ofs_lo/hi` when measured. Not in the master record (`selfcal::corrected` sets it).
+    pub halves: [HalfMatch; 2],
     /// Generator output-stage band PWMs with the generator off (stock gen-off routine 0x0802AD68).
     pub gen_off: GenOff,
 }
@@ -230,6 +254,7 @@ impl Cal {
             adc_ofs_lo: u(OFS_ADC_LO) as i16,
             adc_ofs_hi: u(OFS_ADC_HI) as i16,
             gain_skew: u(OFS_SKEW) as i16,
+            halves: [HalfMatch::NOT_MEASURED; 2],
             gen_off: GenOff {
                 band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
                 band_ref: zero.wrapping_add(f4) as u16,
@@ -314,6 +339,27 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.gnd_pos[c] = screen_pos(src) as u16;
     }
     match solo {
+        Some(s) if cal.halves[s] == HalfMatch::PROBE => {
+            fe.gain[s] = 0x400;
+            fe.gain[1 - s] = (-0x400_i32) as u16;
+        }
+        Some(s) if cal.halves[s] != HalfMatch::NOT_MEASURED => {
+            let (g, m) = (cal.gain[s][range(s)] as i32, cal.halves[s]);
+            let other = (g * m.gain as i32 + HalfMatch::ONE / 2) >> 14;
+            fe.gain[s] = g as u16;
+            fe.gain[1 - s] = other as u16;
+            fe.adc_ofs[1 - s] = m.trim as u16;
+            // Symmetric clamps, the ADC trim inside them. Both groups end at the same code after their gains (a clipped
+            // signal shows no zigzag): the group with the larger gain is clamped earlier.
+            let mag = 0x7F - (m.trim as i32).abs();
+            let low = g.min(other);
+            for c in 0..2 {
+                let gain = (fe.gain[c] as i32).max(1);
+                let hi = (mag * low + gain / 2) / gain;
+                fe.clamp_hi[c] = hi as u16;
+                fe.clamp_lo[c] = (-hi) as u16;
+            }
+        }
         Some(s) => {
             let g = cal.gain[s][range(s)] as i32;
             let skew = cal.gain_skew as i32;
@@ -419,6 +465,35 @@ mod tests {
         assert_eq!(VDIV_UV[RANGE_MAX as usize], 10_000_000);
         assert_eq!(RANGE_BITS[10], rb(1, 0, 6));
         assert_eq!((RANGE_MIN..=RANGE_MAX).filter(|&r| RANGE_BITS[r as usize].atten == 1).count(), 5);
+    }
+
+    /// The measured match of the other ADC group replaces the record's skew and trims (CH1 solo: group B, CH2 solo: group A),
+    /// computed by hand: gain 768 x 16089 / 16384 = 754.2, 640 x 16679 / 16384 = 651.5; clamps 127 - |trim| at the group with the
+    /// smaller gain, the other group (127 - |trim|) x small / large.
+    #[test]
+    fn measured_halves_replace_the_record_words() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        (cal.adc_ofs_lo, cal.adc_ofs_hi, cal.gain_skew) = (-3, 9, 5);
+        (cal.gain[0][10], cal.gain[1][10]) = (768, 640);
+        cal.halves = [HalfMatch { gain: 16089, trim: 2 }, HalfMatch { gain: 16679, trim: -3 }];
+        let w = |v: [i16; 2]| [v[0] as u16, v[1] as u16];
+        for pos in [-75, 0, 75] {
+            for invert in [false, true] {
+                let sign = if invert { -1 } else { 1 };
+                let ch = |c: usize| Channel { on: true, coupling: Coupling::Dc, range: 10, pos: if c == 0 { pos } else { -pos }, invert };
+                let off = |c: usize| Channel { on: false, ..ch(c) };
+                let fe = front_end(&cal, &[ch(0), off(1)]);
+                assert_eq!((fe.gain, fe.adc_ofs), (w([768 * sign, 754 * sign]), w([0, 2])), "CH1 {pos} {invert}");
+                assert_eq!((fe.clamp_hi, fe.clamp_lo), (w([123, 125]), w([-123, -125])), "CH1 {pos} {invert}");
+                let fe = front_end(&cal, &[off(0), ch(1)]);
+                assert_eq!((fe.gain, fe.adc_ofs), (w([652 * sign, 640 * sign]), w([-3, 0])), "CH2 {pos} {invert}");
+                assert_eq!((fe.clamp_hi, fe.clamp_lo), (w([122, 124]), w([-122, -124])), "CH2 {pos} {invert}");
+            }
+        }
+        // Two channels on: each group its own channel, the match is not used.
+        let both = [0, 1].map(|_| Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 20, invert: false });
+        let plain = Cal { halves: [HalfMatch::NOT_MEASURED; 2], ..cal.clone() };
+        assert_eq!(front_end(&cal, &both), front_end(&plain, &both));
     }
 
     /// Own-spec rows for the arithmetic the sample record cannot exercise (it has adc_ofs_lo = adc_ofs_hi = 1,

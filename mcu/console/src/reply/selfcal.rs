@@ -82,8 +82,8 @@ pub fn query(run: Option<(u8, Pos)>, note: &str, stored: bool, end: Option<&End>
     })
 }
 
-/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW> <code> ...`): one cell of one channel over the ranges
-/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_POINT, the 20 MHz limit cell).
+/// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD> <code> ...`): one cell of one channel over the ranges
+/// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_POINT, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
 pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> Action {
     rec("SCALC", |r| {
         r.ws(&[u32::from(ch), u32::from(end)]);
