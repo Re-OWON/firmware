@@ -371,7 +371,8 @@ fn selfcal_bar(p2p: u8, cancel_after: Option<u32>) -> (Vec<u8>, Option<fpgamap::
         // idle inputs: every channel reads its GND marker exactly (the trace position)
         let s = sc.setup();
         let samples = [0, 1].map(|c| {
-            let pos = s.ch[c].pos;
+            // a channel alone = the step of the ADC halves: their difference, 0 for equal halves
+            let pos = if s.ch[0].on == s.ch[1].on { s.ch[c].pos } else { 0 };
             Some(Sample { mean_milli_code: pos * 1000, p2p, top: pos as i8, base: pos as i8 })
         });
         if cancel_after == Some(steps) {

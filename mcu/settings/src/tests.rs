@@ -425,6 +425,40 @@ fn old_selfcal_block_loads_without_bw_cell() {
     assert_eq!(get_cal(&no_scal), None);
 }
 
+/// A copy written before the ADC halves block existed loads its ends and BW cells unchanged, the halves not measured; a
+/// torn block reads the same; a change of the halves alone is saved.
+#[test]
+fn old_selfcal_block_loads_without_adc_halves() {
+    use scope_core::fe::HalfMatch;
+    let mut c = scope_core::selfcal::ZERO;
+    c[0][4] = [-12, 5];
+    c.bw_on[0][4] = 7;
+    let before = c;
+    c.halves = [HalfMatch { gain: 16089, trim: 2 }, HalfMatch { gain: 16679, trim: -2 }];
+    let mut s = saved(1);
+    s.selfcal = Some(c);
+    let mut b = [0xFFu8; SECTOR];
+    encode(&s, &SlotOp::Keep, false, 9, &mut b);
+    assert_eq!(get_cal(&b), Some(c));
+    let mut old = b;
+    old[AD_AT..].fill(0xFF);
+    assert_eq!(get_cal(&old), Some(before));
+    assert_eq!(decode::<M>(&old).unwrap().1.selfcal, Some(before));
+    let mut torn = b;
+    torn[AD_AT + 5] ^= 1;
+    assert_eq!(get_cal(&torn), Some(before));
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    s.selfcal = Some(before);
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    s.selfcal = Some(c);
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    assert!(!st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    assert_eq!(l.unwrap().selfcal, Some(c));
+}
+
 /// The self-cal (and its BW cells) loads only against the master it was measured against; a changed master
 /// (one DAC table cell), an old format 1 "SCAL" block and a torn block read as no correction, the settings record
 /// itself loads as before, and a save binds the block to the Store's master.
