@@ -192,7 +192,7 @@ def intent(n, p):
 # PLL: whole pll_m term set vs the stock tile (term names are site-free) minus the DECLARED diffs, pin forms of every decoded pin
 # (non-user pins too), GND tie sets of both pib tiles (same x side only, letters identical at x40y0 / x40y71), raw PLL
 # record (dump/bram t1_id<K>.bin, 288 site-free bits): the XOR bit set must equal the declared raw bits. Raw bits of the frame
-# tiles (pib): terms explain every bit when the decoder reports 0 mismatches; any mismatch = unexplained = FAIL.
+# tiles (pib): the terms explain every bit when the bitstream decoder reports 0 mismatches; any mismatch = unexplained = FAIL.
 STOCK_BIN, STOCK_SHA = "toolchain/ext/stock307/fpga.bin", "e62e776b2fd539d228096aa97e0b4a1f9ff804344947cf9879cb2eaa5af8ed2b"
 STOCK = {"u_clocks.pll3": ("x40y0", "pll3"), "u_clocks.pll0": ("x0y0", "pll0")}
 # declared ours-vs-stock differences: "-term" stock only, "+term" ours only (value = reason); "pin:<p>" pin form = (ours form,

@@ -5,8 +5,8 @@ former that produces the `rec` and `raw` sample streams (docs/31 §1).
 
 - **Code:** `fpga/hds307s/frontend.py`; low-pass `fpga/hds307s/lowpass.py`.
 - **Verification:** `fpga/verify/frontend/verify.sh`.
-- **Stock behaviour it is modelled on:** the stock ADC input stage (black-box simulation) and the stock acquisition / channel registers; recovered
-  stock headers `../fpga/rtl/human/adc_*_h.v` only for the RTL-IF rows.
+- **Behaviour it is modelled on:** the ADC input stage and the acquisition / channel registers of the original device, found by studying
+  the device (black-box simulation of the input stage; the interface rows follow the original register layout).
 - MCU registers: docs/46 §4 window 0x20-0x2F (rate, interleave, peak, per-lane arithmetic); register numbers below are
   stock word addresses (docs/31).
 
