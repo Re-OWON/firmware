@@ -5,7 +5,7 @@ record model (record_model.HostReader, XyReader).
 
 Files written to DIR:
 image.hex       the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store
-bench.txt       one step per line, `row NAME` before the steps of a row. The steps are described in ../BLOCK/tb_BLOCK.v
+bench.txt       one step per line, `row NAME` before the steps of a row. The steps are described in tb_BLOCK.v in the directory of the block
 ports.vh        widths and places of the fields at the ports of the block, from its structures in fpga/hds307s/
 
 A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or `ready`
