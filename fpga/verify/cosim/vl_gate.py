@@ -54,7 +54,7 @@ class Net:
         used = set()
 
         def uniq(s):
-            s = re.sub(r"\W+", "_", s).strip("_")
+            s = re.sub(r"[\W_]+", "_", s).strip("_")  # no double underscore: Verilator rewrites it
             t, k = s, 1
             while t in used:
                 k += 1
