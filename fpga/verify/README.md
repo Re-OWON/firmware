@@ -70,6 +70,7 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `gen/` | signal generator (table upload, gain, band PWMs) | `verify.sh` | build host |
 | `fectl/` | front-end control + board outputs (relays, PWMs, serial frames) | `verify.sh` | build host |
 | `trig_align/` | front end + trigger together: distance of `trig.idx` to the newest rec element at every event | `verify.sh` | build host |
+| `model/` | the record model (`record_model.py`, docs/47) and its self-test, which also holds the replay and reader benches that `record_writer/`, `record_capture/`, `slot_manager/`, `prefetch/`, `readout/` and `xy/` use; pure Python, no Verilog | `verify.sh` | local |
 | `facade/` | host register interface v3 (`tb_v3.py` runs the Python source under amaranth.sim) | `verify.sh` | build host |
 | `native/` | `mk_fields_vh.py BLOCK` (settings record -> `fields.vh` of the block's tb); `--prefix P --vec NAME` adds a second block to the same tb (readout: `recorder --prefix R --vec rset` -> `fields_rec.vh`: `RF_*` / `RS_*` / `RSETTINGS_W` / `RSTATUS_W`, no `CMD_W` / `C_*` / `WS_*`) | - | - |
 | `chip/` | whole chip: tb + budget synth (`verify.sh`), place and route + bitstream + timing (`pnr.sh`) | see below | build host |
@@ -78,6 +79,8 @@ script runs a compile preflight and refuses to start a job whose emit or iverilo
 | `probes/` | RAM-shape mapping probes (`run_probes.sh`, `mem_probes.py`) | `run_probes.sh` | build host |
 | `all.sh` | every block's `verify.sh`, one after the other | `bash fpga/verify/all.sh [BLOCK...]` | build host |
 | `block_synth.sh` | cell counts and logic levels of every block, without simulation | `bash fpga/verify/block_synth.sh [BLOCK...]` | build host |
+| `ivl.sh`, `ivl_selftest.sh` | `ivl`: iverilog with the port-width guard that every `verify.sh` sources; the self-test of the compile guards that depend on the text of the iverilog messages | `bash fpga/verify/ivl_selftest.sh` | local |
+| `emit_pair_sums.sh`, `emit_sums_tree.sh`, `image_emit_sums.sh` | sha256 of the emitted Verilog: of two git commits (`emit_pair_sums.sh`), of this tree (`emit_sums_tree.sh`), of the three images product, test flag and unit (`image_emit_sums.sh`); compare lists from one host and venv only | see the script headers | local |
 | `lib.sh` | shared parts of the verify.sh files: `good` (undamaged run of a variant), `run_tb` (compile + simulate -> `ok bad`), `expect_checks`, `synth` (quick synth + cell counts), `verdict` (the VERDICT line and the exit status) | - | - |
 | `signs.py` | `s8` / `s16` two's-complement helpers of the host models (`v3stim/truth.py`, `trigger/ref_model.py`) | - | - |
 | `damage.sh` | `damages`: runs every line of the block's `damages.tsv` | - | - |
@@ -175,6 +178,15 @@ stale; do not edit the lists), then runs `truth.py` (judges those replays agains
 v3stim-truth`; also run by hand: `python3 -I fpga/verify/v3stim/truth.py [V3_DIR]`) and its selftest
 (`truth_selftest.py` = `truth.py --selftest`), ending in `VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha>
 truth=<p>/<n> selftest=PASS|FAIL` (PASS = all three).
+
+What `v3stim` judges: that the whole chip, driven with the register writes the MCU code really makes (the lists of the host
+test), gives back what the MCU expects. `truth.py` checks the sample data against the ramp that feeds the ADC pins (every lane
+rises, words per take, the order inside peak pairs, time-base scale, sample rate, the deep rings, the merge of the single-channel
+mode, trigger placement, roll mode) and the user-interface frames against the frames of the MCU's display code, pixel by pixel.
+The block benches judge each block alone; this is the check of the blocks together under the MCU's own write sequences. **A reader of this tree cannot run it**: `run.sh` needs Verilator
+and the C bridge of the co-simulation harness of the build tools (not in this tree), and `truth.py` judges only the replay
+files that `run.sh` writes. Only `python3 -I fpga/verify/v3stim/truth.py --selftest` (the judge against made-up replays) runs here.
+Its result is therefore not part of what `all.sh` shows.
 UI lists (`ui_full`, `ui_trace`, `ui_shot`, written by `tests.rs` `v3stim_ui_lists` from the fw's glass display code, each
 with one expected `<list>_<n>.rgb565` frame per `L` capture): `truth.py` UIFRAME decodes each capture (`lcd_frame`, own pin
 order) and compares it to the expected frame (`UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)`, PNG
