@@ -1889,7 +1889,7 @@ mod ui_lists {
     use std::rc::Rc;
 
     /// Longest simulated settle before the first window (fw SETTLE_MS = 100 ms is the stock pacing; the RTL holds the composite
-    /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the gf wall bound.
+    /// within one LCD frame, tb_chip.v 'shot ready within one LCD frame'): ops stay within the wall-time bound of a test run.
     const SETTLE_US_MAX: u32 = 40_000;
     type Log = Rc<RefCell<Vec<String>>>;
 

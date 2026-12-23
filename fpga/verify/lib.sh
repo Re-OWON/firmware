@@ -9,7 +9,8 @@
 # generated files that each run starts from (default $O/full).
 #
 # From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per simulation),
-# GF_PREFLIGHT (set: vvp and yosys are stubs, only emits and compiles count), VVP_SLOTS / VVP_SLOT_N / VVP_SLOT_POLL (set
+# GF_PREFLIGHT (set by the compile-only preflight of the build host: vvp and yosys are stubs, only emits and compiles count;
+# GF_IVL names the iverilog directory there; both in docs/GLOSSARY.md), VVP_SLOTS / VVP_SLOT_N / VVP_SLOT_POLL (set
 # VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a slot at the same time, over all scripts that use
 # the same directory; the wait for a slot is not part of TB_TIMEOUT; unset = no limit), VVP_TIME (set: CPU time and peak memory
 # of every simulation to <log>.time, one INFO cpu line per block; needs GNU time in TIME).
@@ -93,8 +94,6 @@ expect_checks() {
   echo "$ok $bad"
 }
 
-# good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void). It takes the same way as a damage run:
-# an unchanged copy of the package is emitted and simulated.
 # src_copy DIR: a fresh copy of the package below DIR in the layout of the tree (fpga/hds307s, toolchain/amaranth_pin.txt:
 # emit.py reads its pin from there); prints the directory that holds fpga/
 src_copy() {
@@ -103,6 +102,8 @@ src_copy() {
     cp toolchain/amaranth_pin.txt "$t/toolchain/" && echo "$t/fpga"
 }
 GOOD=" "
+# good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void). It takes the same way as a damage run:
+# an unchanged copy of the package is emitted and simulated.
 good() {
   local d=$O/good_$1 r=$O/good_$1.result t
   case $GOOD in *" $1 "*) ;; *)
@@ -122,8 +123,7 @@ good() {
 }
 
 # synth DIR MODULE...: quick synthesis (the probe script of the nextpnr EG4 flow) of the emitted DIR; sets LUT FF BRAM B32K MULT
-# (LUT = LUT4 + 2 x LUT5 + 4 x LUT6)
-# (cell sums), DEPTH (logic levels per module) and SYNF (not empty: synth=FAILED or synth=not-run, see synf)
+# (cell sums; LUT = LUT4 + 2 x LUT5 + 4 x LUT6), DEPTH (logic levels per module) and SYNF (not empty: synth=FAILED or synth=not-run, see synf)
 synth() {
   quick_synth "$O/synth.txt" "$@"; SYNF=$(synf "$O/synth.txt"); S=$(cat "$O/synth.txt")
   LUT=$(( $(cnt LUT4) + 2 * $(cnt '[$]lut_5') + 4 * $(cnt '[$]lut_6') )); FF=$(cnt 'DFF|_FF|REG'); B32K=$(cnt BRAM32K); BRAM=$(( $(cnt BRAM) - B32K )); MULT=$(cnt MULT18)
@@ -150,9 +150,9 @@ time_sum() {
     END { printf "INFO cpu runs=%d user=%.2f sys=%.2f total=%.2f maxrss_kb=%d\n", n, u, s, u + s, m }'; }
 }
 
-# verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; the gate script reads it) and end the
+# verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; a gate script reads it) and end the
 # script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth; a missing one (synth=not-run)
-# leaves the result as it is and the maintainers' gate refuses the word.
+# leaves the result as it is; a gate that requires a quick synthesis does not accept the word synth=not-run.
 verdict() {
   local r=$1; [ "$SYNF" != " synth=FAILED" ] || r=FAIL-synth
   time_sum

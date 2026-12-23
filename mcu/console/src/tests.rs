@@ -538,7 +538,7 @@ fn s1w_payload_decodes_a_half_page_and_refuses_more() {
 
 #[test]
 fn cut_reply_still_ends_the_line() {
-    // SCAL? idle with a long trace (12-11): the last "\r\n" did not fit, the host waited for a line end
+    // SCAL? idle with a long trace: the last "\r\n" did not fit, the host waited for a line end
     let mut l = Line::new();
     assert!(write!(l, "{}", "x".repeat(LINE_CAP - 2)).is_ok() && !l.is_cut());
     assert!(write!(l, " 75106").is_err() && l.is_cut());

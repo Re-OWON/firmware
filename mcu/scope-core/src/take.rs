@@ -41,8 +41,8 @@ pub const ARENA_POINTS: usize = ARENA_BYTES / 4;
 pub const CHUNK_POPS: u16 = 2048;
 
 /// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us per
-/// sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a 2048-pop replay,
-/// follow-up 12-14), so a 2048 step started near the end of the pass budget made a 5-10 ms pass; 512 bounds a Timing
+/// sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a 2048-pop replay),
+/// so a 2048 step started near the end of the pass budget made a 5-10 ms pass; 512 bounds a Timing
 /// step to ~1.2 ms (the fw pass budget SHADOW_PASS_BUDGET_US chains ~6 of them per pass: same Timing work per run).
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
@@ -920,7 +920,7 @@ impl Default for TakeStats {
 
 /// FFT pacing of the shadow loop (the FFT rate follows the display refresh rate): every loop run of an FFT
 /// config carries the FFT take, so each shown frame has its own spectrum and the FFT rate = the run rate; the FFT's
-/// cost lowers both together. (Until 12-19 a debt of run time over a 50 ms trace period held the trace at 20/s and
+/// cost lowers both together. (Earlier, a debt of run time over a 50 ms trace period held the trace at 20/s and
 /// gave the FFT the rest: 1 take per 3 runs at 8K, one per MAX_AGE_MS at 16K or a slow timebase.) A run skips the
 /// take only for another read that cannot share it (the decode read: app::shadow_loop::may_keep). The pacer keeps
 /// the age of the last result for the deferred compute's mode 2 burst (`overdue`).

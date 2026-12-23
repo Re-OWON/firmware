@@ -114,7 +114,7 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   (image ID, ready, lock lost, the facade, the test bank).
 - Clock crossings that hold a bus while the receiver samples it (`cdc.pulse_to`: ps, `cdc.handover_words`: lcd) must
   arrive within 2 periods of the receiving clock after the event or request; `fpga/verify/chip/cross_bound.py` checks that on the routed design.
-- Every used primitive input is driven: the chip reads an open input as 1 (OPEN-1 rule, headers of `clocks.py` and `pads.py`).
+- Every used primitive input is driven: the chip reads an open input as 1 (the OPEN-1 rule: docs/GLOSSARY.md, headers of `clocks.py` and `pads.py`).
 - The unit image (`HDS_IMAGE=unit`) is the product image plus the test bank (docs/44).
 
 ## 3. Verification: `fpga/verify/chip/verify.sh`

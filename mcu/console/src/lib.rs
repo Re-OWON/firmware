@@ -654,7 +654,7 @@ pub enum Dump {
 }
 
 /// Ends a reply cut at LINE_CAP: `~` glued to the last token (a cut number never parses) + the line end, so the
-/// host never waits for a "\r\n" that did not fit (SCAL? idle with a long trace, 320 B and no line end, 12-11).
+/// host never waits for a "\r\n" that did not fit (SCAL? idle with a long trace, 320 B and no line end).
 pub const CUT_TAIL: &[u8] = b"~\r\n";
 
 /// One reply line (fixed capacity, no allocation). Content up to LINE_CAP; a write past it ends the line with
