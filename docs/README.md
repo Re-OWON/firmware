@@ -30,7 +30,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [28](28-stock-screen-layout.md) | Screen layout | stock screen geometry + own menu bar | `mcu/ui/src/main_screen.rs`, `mcu/ui/src/menu/mod.rs` |
 | [29-generator-design](29-generator-design.md) | Generator (AWG) core | phase accumulator, 1024-point table + jumps | `fpga/hds307s/gen_core.py` |
 | [30-amaranth-fpga](30-amaranth-fpga.md) | FPGA design overview | mechanisms, block list, document template, layout | `fpga/hds307s/` |
-| [30-take-plan](30-take-plan.md) | MCU take plan | MCU reads of a record for display, measure, FFT; MCU FFT view | `mcu/fpgamap/src/take.rs`, `fft_mcu.rs` |
+| [30-take-plan](30-take-plan.md) | MCU take plan | MCU reads of a record for display, measure, FFT; MCU FFT view | `mcu/fpgamap/src/take.rs`, `mcu/scope-core/src/fft_mcu.rs` |
 | [31](31-interfaces.md) | Shared interfaces | streams, trigger, slots, store, settings, read path, budget, ownership | `fpga/hds307s/iface.py` |
 | [32](32-frontend.md) | Sample front end | offset / clamp / gain, element former | `fpga/hds307s/frontend.py` |
 | [33](33-trigger.md) | Trigger | edge / level, auto, force, running mean | `fpga/hds307s/trigger.py` |
