@@ -104,7 +104,7 @@ class Clocks(wiring.Component):
         for domain, released in self.released.items():
             m.submodules["release_" + domain] = FFSynchronizer(running, released, o_domain=domain)
 
-        # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply; H-s7-top-ps).
+        # ---- PLL0 phase stepper (cap_phase absolute phase value, cmd_cap_phase apply).
         # The firmware writes an ABSOLUTE value (cap_phase[8] = direction, [7:0] = count) and re-applies
         # it with bare cmd_cap_phase writes; stock resets PLL0 on its apply write and steps from the power-up phase. OWN: no PLL0
         # reset (it would stop the core clock that takes the write), the stepper walks from its position to the target, one step

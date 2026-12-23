@@ -45,7 +45,7 @@ DYNCFG_SITES = ("X0Y0/PLL",)               # TD DYNCFG oracle sites (docs/44); e
 
 def ref_class(bits):
     """class of a reference net, traced through EG_PHY_GCLK.clki: pad, gclk_pad, pll, fabric.
-    ('gclk_pad' is not produced by the current fork: pack_gclk removes every GCLK from routed.json; FINAL round 2 NOTE 9)"""
+    ('gclk_pad' is not produced by the current fork: pack_gclk removes every GCLK from routed.json)"""
     t, c = drv.get(bits[0], (None, None)) if bits else (None, None)
     if t in ("IOB_IN", "IOB", "EG_PHY_PAD"):
         return "pad"
@@ -679,7 +679,7 @@ def main():
 
     # IO-register clock kind per clocked IOL register from the decode (ioclk_kinds.py): tile clock (clk0/1), iogclk (TD t_iogclk*)
     # or the bank IO clock ioclkbkclko (TD t_bufio*); a register without a clkswi arc = tileclk-default; any other source = FAIL
-    # (not TD-oracled). One 'IOCLK net <pad net> in|out <kind>' line per register: the package diff compares them per net (D8)
+    # (not TD-oracled). One 'IOCLK net <pad net> in|out <kind>' line per register: the package diff compares them per net
     sys.path.insert(0, "fpga/verify/chip")
     import ioclk_kinds  # noqa: E402
     kinds, ionets, iofails = ioclk_kinds.ioclk_kinds(dec)

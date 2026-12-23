@@ -31,11 +31,12 @@ PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
 
 # Clocks that come from a bus pin: (pin, shortest period in ns). exmc_nwe = the write strobe, clock of the reload trigger
-# (multiboot.py). The fastest
-# write timing in use is 5 + 6 bus clocks of 8.333 ns (verify/chip/tb_chip.v wr; the firmware's own is slower). The period only checks paths between these registers. Not covered by it, to be read from the
-# routed design (exmc_nwe pad -> clock pin against the data, address and NE0 pads -> D / CE pins): address and data are
-# valid >= 41.7 ns before the rising edge (setup) and stay 8.3 ns after it (hold), so
-#   clock path (slowest) + hold time < 8.3 ns + data path (fastest)
+# (multiboot.py). The shortest period is 11 bus clocks of 8.333 ns: the fastest write timing in use is 5 + 6 bus clocks
+# (verify/chip/tb_chip.v wr; the firmware's own is slower). The constraint only covers paths between registers of this
+# clock. The relations to the bus pins are checked on the routed design by pnr.sh: nwe_hold.py (exmc_nwe pad -> clock
+# pin against the data, address and NE0 pads -> D / CE pins: these stay valid >= 41.7 ns before the rising edge (setup)
+# and 8.3 ns after it (hold), so clock path (slowest) + hold time < 8.3 ns + data path (fastest)), bus_io.awk (the read
+# paths of the bus pads) and cross_bound.py (the held-bus paths between clock domains)
 BUS_CLOCKS = (("exmc_nwe", 11 * 1000 / 120),)
 
 PLLS = {"pll3": PLL3_PARAMS, "pll0": PLL0_PARAMS}

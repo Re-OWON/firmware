@@ -3,7 +3,7 @@
 Everything here checks the Amaranth design in `fpga/hds307s/` (overview: `fpga/README.md`). All commands run from the
 directory that holds `fpga/` and `toolchain/`; paths below are relative to it. The benches run anywhere with Python +
 Amaranth (named by `AMARANTH_PY`, default `python3`), iverilog and yosys; the maintainers run the heavy steps on a build
-host with a job script of the build tools. Specs: `docs/README.md`; terms (gf, damage, VERDICT, facade,
+host with a job script of the build tools. Specs: `docs/README.md`; terms (damage, VERDICT, facade,
 HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
 
 ## What "verified" means for a block

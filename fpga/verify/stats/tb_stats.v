@@ -4,8 +4,8 @@
 // CH2 P=1250 +-30), phase 2 SINGLE (CH1 period 1600 samples = 800 clocks, CH2 none -> frequency 0 / 0).
 // Every read-back (8 rows: events / ticks of both channels) is the last cmd_stats_snap (task snap = one cmd.stats_snap
 // clock); checked after two full windows of each phase. One line per failure ("BAD").
-// The extremes rows (0xF0-0xF3 / 0xF8-0xFB) and the scan setting (their tick copy) are gone in map_rev 7 (no MCU reader,
-// ARCH-REVIEW-2 W11b); their checks went with them. The block has no settings.
+// The block has no read rows for its extremes (0xF0-0xF3 / 0xF8-0xFB) and no scan setting (their tick copy), so the bench has no
+// check of them. The block has no settings.
 // Rows: (a) before the first strobe every row reads 0 (boot); phase 1 (DUAL); (c) no strobe over two windows while the
 // stream switches DUAL -> SINGLE: every row bit-identical; (d) the next strobe shows phase 2; back to DUAL: the next
 // strobes show the DUAL period again. (e) CH1 / CH2 periods swap at every window end (A: 1000 / 1250, B: 1250 / 1000):

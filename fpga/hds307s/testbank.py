@@ -12,7 +12,7 @@
 #               that clock, Gray coded and registered in its own clock (an asynchronous read sees at most one bit in
 #               flight); the host reads an entry twice ~1 s apart: f = delta * 4096 / dt (16 bits wrap after 2.1 s at 125 MHz)
 #   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide; read twice)
-#   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; H-s7-top-ps: one psdone per psstep)
+#   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; HYPOTHESIS: one psdone per psstep)
 #   0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern read back at every address,
 #               then a write to one address and a read of it in the next clock:
 #               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E is no row (reads 0);
@@ -53,7 +53,7 @@ TDC_FAN_LOAD = 16                       # ... each net also on the D pin of 16 k
 TDC_DSP_LUT_N = 4                       # A5 kept LUT stages before the MULT18 (even): launch -> a[0] alone is predicted
                                         # at -0.08 / +0.40 ns vs ref = a TDC wrap at 0; LUT4 = A1 class
 TDC_DUTS = ("half", "lut", "carry", "fan", "bram", "dsp")
-TDC_OCV_N = 64                          # A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct (H-s7-clk-ocv)
+TDC_OCV_N = 64                          # A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct
 TDC_OCV_DWELL = 11                      # A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query:
                                         # the host 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal index); one shared counter
 
@@ -291,7 +291,7 @@ class UnitTestBank(wiring.Component):
         check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
         mism = Signal(16, name="ut_probe_mism")
         done = Signal(name="ut_probe_done")
-        # the write uses the read address (WRITE_ADDR in that state): a constant write address would tie block RAM address pins to 0 (F-OPEN1)
+        # the write uses the read address (WRITE_ADDR in that state): a constant write address would tie block RAM address pins to 0 (OPEN-1 rule: an unused input must stay open, net_terms_check.py)
         m.d.comb += [rp.addr.eq(a), rp.en.eq(1), wp.addr.eq(a)]
         m.d.ut_10m += [a_q.eq(a), check.eq(0)]
         with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
