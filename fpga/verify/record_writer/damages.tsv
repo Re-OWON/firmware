@@ -12,6 +12,16 @@ record_writer.py	extent.lane & extent.triggered	extent.lane	main	progress.extent
 record_writer.py	self.lengths.pre + TRIG_LATENCY	self.lengths.pre + TRIG_LATENCY - 1	main	trig.arm
 # pre length: a full ring does not arm
 record_writer.py	(last_missing | fills_ring)	last_missing	main	trig.arm
+# early register `last_missing`: set one element late
+record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == 1)	main	trig.arm
+# early register `fills_ring`: set one element late
+record_writer.py	extent.length[:POS_BITS] ^ 1 | ~elem_mask	extent.length[:POS_BITS] | ~elem_mask	main	progress.extent.length
+# early register `last_next`: the element in the clock of the event is not counted
+record_writer.py	(first_open + valid)[:near]	first_open	main	progress.ended
+# early register `last_next`: a long `post` with the latest event is taken for a short one
+record_writer.py	self.lengths.post > TRIG_LATENCY + 1, TRIG_LATENCY + 2	self.lengths.post > TRIG_LATENCY, TRIG_LATENCY + 1	main	progress.ended
+# early register `last_next`: set one element late in POST
+record_writer.py	second_idx.eq(elem.idx + 2)	second_idx.eq(elem.idx + 1)	main	progress.ended
 # post length: one element too many
 record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	main	progress.ended
 # post length: a late event with a small `post` misses the end
@@ -27,15 +37,15 @@ record_writer.py	& byte_mask | ring_base	& byte_mask	main	store_wr.addr
 # ring size of a PEAK record in elements of 2 bytes
 record_writer.py	Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])	byte_mask[1:]	main	progress.extent.start
 # stop without a trigger: the record goes on
-record_writer.py	deep | (state != State.POST)	deep	main	progress.busy
+record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post	main	progress.busy
 # stop with a trigger: the record is dropped
-record_writer.py	deep | (state != State.POST)	deep | C(1, 1)	main	progress.busy
+record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post | C(1, 1)	main	progress.busy
 # stop in a sequence: a triggered record goes on
-record_writer.py	mode.roll | mode.sequence | deep	mode.roll | deep	main	progress.busy
+record_writer.py	stop_ends_post.eq(mode.sequence | deep)	stop_ends_post.eq(deep)	main	progress.busy
 # stop of a deep record: no result
 record_writer.py	Mux(deep & live, State.ENDED, State.IDLE)	State.IDLE	main	progress.ended
 # stop of a roll record: elements are still written
-record_writer.py	control.stop & (mode.roll | 	control.stop & ~mode.roll & (	main	store_wr.we
+record_writer.py	control.stop & (	control.stop & ~mode.roll & (	main	store_wr.we
 # drop and stop do not win over the event
 record_writer.py	trig.event & ~blind & ~fmt_change	trig.event & ~fmt_change	main	progress.event
 # change of the format does not end the record
