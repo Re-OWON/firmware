@@ -19,7 +19,7 @@ trigger), ramp = the cosim ramp (the power-up source; a list without A ops repla
 The pickle keeps the list text + sha, the lib stamp, every take's streams and take_len, the R reads and the S blocks
 (`samples`: per S op gap_ns, raw probe1 words, ns since the last write at its first sample, writes before it). Last
 line (conservation):
-'replayed n/n writes, popped m/m samples, sampled k/k dac, list sha S'.
+'replayed n/n writes, popped m/m samples, sampled k/k dac, list sha S', preceded by 'sim <ns> ns, <evals> evals'.
 Usage: S7TOP_LIB=<lib> python3 fpga/verify/v3stim/replay.py LIST OUT.pkl"""
 import argparse
 import hashlib
@@ -184,6 +184,8 @@ def main():
     with open(out, "wb") as fh:
         pickle.dump(dict(list=text, list_sha=sha, stim=stim, lib=cosim_new.lib_stamp("s7top"), takes=takes,
                          reads=reads, samples=samples, lcd=lcd, polls=polls, pops=pops), fh)
+    # simulated time and Verilator eval calls of the whole list (toolchain/verilator/bench.sh: sim_ns, evals); the line after it stays the conservation line
+    print("sim %.0f ns, %d evals" % (f.now(), f.lib.cs_evals()))
     print("replayed %d/%d writes, popped %d/%d samples, sampled %d/%d dac, list sha %s" % (wrote, want_w, popped, want_p,
                                                                                        sampled, want_s, sha))
 
