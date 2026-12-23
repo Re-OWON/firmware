@@ -480,6 +480,9 @@ mod tests {
             assert_eq!(got.state(), want, "kind {kind:#x}");
             bus.write_raw(RUN, 1);
             assert_eq!(bus.ungated().writes().len(), usize::from(want == ImageState::Match), "write gate, kind {kind:#x}");
+            // a block of stream words has the same gate
+            bus.push_all(crate::regs::SPAN_DATA, 0..3);
+            assert_eq!(bus.ungated().writes().len(), 4 * usize::from(want == ImageState::Match), "block gate, kind {kind:#x}");
         }
         // another map revision: Mismatch, build read, kind not; the stock image: only 0x49 and 0xBE read
         let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1, 1);

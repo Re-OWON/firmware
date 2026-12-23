@@ -1271,7 +1271,7 @@ impl DecodeSink for DecodeSpy {
         self.begun.push((0, take.len));
     }
     fn pops(&mut self, pops: &[u16]) {
-        self.ones.extend_from_slice(pops);
+        self.ones.extend(pops.iter().map(|&p| p & 0xFF)); // only the low byte is the code (DecodeSink::pops)
     }
     fn pairs(&mut self, pairs: &[[u16; 2]]) {
         self.pairs.extend_from_slice(pairs);

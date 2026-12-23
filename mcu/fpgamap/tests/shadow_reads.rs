@@ -164,6 +164,27 @@ fn fft_run_finds_the_tone_of_its_channel() {
     }
 }
 
+/// The FIFO words of one run with the 16K FFT, both channels on, whichever channel the FFT takes: one word
+/// per point and read, a read of one channel costs no second read for the other.
+#[test]
+fn fft_16k_run_reads_each_point_once_per_read() {
+    for (source, bin, passes) in [(FftSource::Ch1, 600, 3), (FftSource::Ch2, 3400, 4)] {
+        let s = setup(Depth::S16K, [true, true], false);
+        let a = s.acq();
+        assert_eq!(a.depth.samples(), 16384);
+        let ch = [tone(16384, 300), tone(16384, 1700)];
+        let record = Record::new(Fmt::Dual, a.regs().ring_log2(), 100, [&ch[0], &ch[1]], Some((a.trig_sample() as usize, 0)));
+        let mut b = RegFile::with(Take::held(vec![record], regs::status::STOPPED | regs::status::DONE_ANY));
+        let extra = Extra { fft: Some(FftTake { size: FftSize::K16, source }), decode: None };
+        run_with(&s, &mut b, extra, &mut (), |sh| {
+            sh.fft_with(|f| assert_eq!(f.expect("a spectrum").spectrum.peak_bin, bin, "{source:?}"));
+        });
+        // the record twice for the FFT, then the measure of CH1, the channel this run renews: its timing, and its levels
+        // unless the FFT pops of CH1 carry them
+        assert_eq!((b.burst_pops, b.writes_to(addr::CMD_TAKE)), (passes * 16384, 1), "{source:?}");
+    }
+}
+
 /// The decode read of 1737 samples from sample 301: of both channels as pairs, of one of two channels, and of a SINGLE
 /// record, where the read begins on the second sample of an element and spans several bursts.
 #[test]

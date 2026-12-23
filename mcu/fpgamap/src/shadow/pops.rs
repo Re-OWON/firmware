@@ -171,13 +171,16 @@ fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
             (b[0], b[1]) = (w & 0xFF, w >> 8);
         }
     } else {
-        // two words per step (one 32-bit load, two 32-bit stores); every DMA piece but the last has an even length
+        // two words per step: one 32-bit load, two 32-bit stores
         let mut pairs = words.chunks_exact(2);
-        for ((a, b), w) in a.chunks_exact_mut(2).zip(b.chunks_exact_mut(2)).zip(&mut pairs) {
+        for ((a, b), w) in a.as_chunks_mut::<2>().0.iter_mut().zip(b.as_chunks_mut::<2>().0).zip(&mut pairs) {
             let w = w[0] as u32 | (w[1] as u32) << 16;
-            let (lo, hi) = (w & 0x00FF_00FF, w >> 8 & 0x00FF_00FF);
-            (a[0], a[1]) = (lo as u16, (lo >> 16) as u16);
-            (b[0], b[1]) = (hi as u16, (hi >> 16) as u16);
+            // SAFETY: `a` and `b` are arrays of two u16 = 4 bytes each, the write needs no alignment; the low half of
+            // the value is the first element (little endian, host and M4). As two u16 stores the CH2 half stays split.
+            unsafe {
+                a.as_mut_ptr().cast::<u32>().write_unaligned(w & 0x00FF_00FF);
+                b.as_mut_ptr().cast::<u32>().write_unaligned(w >> 8 & 0x00FF_00FF);
+            }
         }
         if let [w] = *pairs.remainder() {
             let k = words.len() - 1;
@@ -314,7 +317,8 @@ pub trait DecodeSink {
     /// The decode read's first Pop step: `take` = the run's take::Config::decode, `ms` = the pass's time, `skip` = as
     /// `end`'s (the decode job's held pre-roll drops the entries before the window).
     fn begin(&mut self, ms: u32, take: take::DecodeTake, skip: u32);
-    /// One-lane samples, in order.
+    /// One-lane samples, in order: the code is the low byte of each (meas_stream::code), the high byte is not zero for CH1 of
+    /// a DUAL record (`Layout::Ch1Words`).
     fn pops(&mut self, pops: &[u16]);
     /// Two-lane sample pairs (lane A, lane B), in order.
     fn pairs(&mut self, pairs: &[[u16; 2]]);
@@ -665,5 +669,48 @@ impl<'a> Shadow<'a> {
         }
         plan.done();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A record FIFO: word k = CH1 code k (low byte), CH2 code !k (high byte); counts its words.
+    struct Fifo(usize);
+
+    impl Burst for Fifo {
+        type Error = ();
+        fn read_while<R>(&mut self, _: regs::Fifo, buf: &mut [u16], during: impl FnOnce() -> R) -> Result<R, ()> {
+            for w in buf {
+                *w = u16::from_le_bytes([self.0 as u8, !self.0 as u8]);
+                self.0 += 1;
+            }
+            Ok(during())
+        }
+    }
+
+    /// Every lane choice gets its codes in order, also an odd count, for one FIFO word per point. A read of CH1 only (the
+    /// FFT, 32768 points a run at 16K) hands on the DMA pieces themselves: split into STAGE points it made the 16K FFT
+    /// view 12 to 16 % slower.
+    #[test]
+    fn pop_each_hands_on_each_lane_for_one_word_per_point() {
+        for count in [1usize, 63, 64, 129, 1000, 1024] {
+            for (lanes, stage) in [([Some(0), None], DMA_STAGE), ([Some(1), None], STAGE), ([Some(0), Some(1)], STAGE)] {
+                let (mut io, mut got, mut pieces) = (Fifo(0), [vec![], vec![]], 0);
+                let r = pop_each(&mut io, || 0, false, lanes, None, count, |lane, at, p| {
+                    assert_eq!(at, got[lane as usize].len());
+                    got[lane as usize].extend(p.iter().map(|&w| w as u8));
+                    pieces += 1;
+                });
+                assert_eq!((r, io.0), (Ok(0), count));
+                let n = lanes.iter().flatten().count();
+                assert_eq!(pieces, n * count.div_ceil(stage), "{lanes:?} {count}");
+                for lane in lanes.into_iter().flatten() {
+                    let want: Vec<u8> = (0..count).map(|k| if lane == 0 { k as u8 } else { !k as u8 }).collect();
+                    assert_eq!(got[lane as usize], want, "lane {lane} of {lanes:?}, {count} points");
+                }
+            }
+        }
     }
 }
