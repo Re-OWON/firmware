@@ -25,7 +25,7 @@ ROWS = [
         doc=Follows(0xA3)),
     Row(0xA5, "dmm_aux", "W",
         packed="DmmAuxRow", sinks=(setting("fectl", "dmm_aux"),),
-        doc=("[0] DMM power, [1] DMM pattern line (docs/29-dmm)")),
+        doc=("[0] DMM power, [1] DMM pattern line (the stock DMM reference)")),
     Row(0xA6, "buzzer", "W",
         sinks=(setting("fectl", "buzzer"),),
         doc=("[0] 2 kHz tone")),

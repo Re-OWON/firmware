@@ -1,4 +1,4 @@
-//! DMM screen (docs/29-dmm 'Stock UX' + contract rows C1-C10): a view of the `dmm::Session`, key -> chip plan
+//! DMM screen (the stock DMM reference 'Stock UX' + contract rows C1-C10): a view of the `dmm::Session`, key -> chip plan
 //! mapping and drawing. The chip link (USART, switch lines, plan timing) is the firmware's; this module only decides
 //! which `dmm::Plan` a key needs and what the screen shows. Own look (not an exact stock copy), stock functions:
 //! F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input, F4 Ohm -> Cont -> Diode -> Cap, Measure = RANGE step,
@@ -46,7 +46,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         _ => None,
     };
     if let Some(n) = fkey {
-        // Stock F keys clear the local hold and send no byte 1 (docs/29 'Stock UX'); REL is the chip's (frame b7 bit 6).
+        // Stock F keys clear the local hold and send no byte 1 (the stock DMM reference 'Stock UX'); REL is the chip's (frame b7 bit 6).
         d.hold = false;
         return match dmm::fkey_target(n, cur) {
             Some(t) => DmmEvent::Run(dmm::plan_to(cur, t)),

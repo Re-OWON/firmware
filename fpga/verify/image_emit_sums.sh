@@ -1,5 +1,5 @@
 #!/bin/bash
-# Emitted-RTL identity of the three images (build host, cwd = hds307s/): emit chip + top for product, test flag
+# Emitted-RTL identity of the three images (build host, cwd = the tree root): emit chip + top for product, test flag
 # (HDS_IMAGE=debug HDS_BUILD=beef) and unit (HDS_IMAGE=unit), print one sha256 per file. Run before and after a host-only
 # refactor of top.py / clocks.py / pads.py / chip.py / emit.py and compare the lists (same lines = identical RTL). Compare lists
 # from the same host and venv only (the yosys backend of a desktop differs from that of the build host): never a local list against a build-host one.

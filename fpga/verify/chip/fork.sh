@@ -1,4 +1,4 @@
-# Reader of the nextpnr fork table fpga/verify/chip/forks.tsv, sourced by sh / bash scripts (cwd = hds307s/):
+# Reader of the nextpnr fork table fpga/verify/chip/forks.tsv, sourced by sh / bash scripts (cwd = the tree root):
 #   . fpga/verify/chip/fork.sh
 #   fork_get FORK COLUMN       value of COLUMN (header name of forks.tsv) for the fork name; status 1 if there is no such fork
 #   fork_get_bin BIN COLUMN    same, the row found by its binary name (w17fd34o)

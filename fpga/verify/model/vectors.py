@@ -2,7 +2,7 @@
 
     python3 selftest.py --vectors DIR [ROW ...]        one file per model that the rows make
 
-The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in hds307s/iface.py; names and
+The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in fpga/hds307s/iface.py; names and
 widths are taken from there. The first line names them, `clock` first. A value is a hexadecimal number with all digits of
 its port. A digit x is undefined: an input may have any value there, an output is not compared.
 

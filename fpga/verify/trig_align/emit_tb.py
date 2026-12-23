@@ -1,6 +1,6 @@
-# Front end + trigger bench build (build host and preflight, cwd = hds307s/fpga; run by fpga/verify/trig_align/verify.sh):
+# Front end + trigger bench build (build host and preflight, cwd = fpga/; run by fpga/verify/trig_align/verify.sh):
 # one module `trig_align` that holds the emitted front end and the emitted trigger (small counters, as the trigger bench)
-# connected by `raw`, as hds307s/top.py connects them, and trig_align_n.vh in OUTDIR with the timing numbers the bench takes
+# connected by `raw`, as fpga/hds307s/top.py connects them, and trig_align_n.vh in OUTDIR with the timing numbers the bench takes
 # from the package (never typed in the bench): FE_REC_D, FE_SETTLE_CLOCKS, TR_LATENCY, TRIG_AHEAD (Trigger.AHEAD, the
 # contract's bound, docs/47 section 1). The package hds307s is taken from the current directory:
 #   cd fpga && "$AMARANTH_PY" verify/trig_align/emit_tb.py OUTDIR

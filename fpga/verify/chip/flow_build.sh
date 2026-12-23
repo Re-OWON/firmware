@@ -1,12 +1,12 @@
 #!/bin/bash
 . toolchain/heavy_guard.sh   # heavy-job guard (one implementation)
-# Build of one place-and-route seed (build host, cwd = hds307s/; called by chip/flow_seed.sh, not by hand):
+# Build of one place-and-route seed (build host, cwd = the tree root; called by chip/flow_seed.sh, not by hand):
 #   chip_nl.v -> yosys (eg4_synthopt, abc LUT sizes PNR_LUT) -> eg4_legalize -> nextpnr (free placement:
 #   pads by the pin list pins.csv only, no BEL file) -> prjeagle.bitgen -> decode -> hdssim netlist fpga/build/pnr/hdssim/hds_NAME.v
 #   flow_build.sh NETLIST.v OUTDIR NAME
 # Own sources: pad keys = fpga/hds307s/pins.py pad_table() via chip/pins_elec.py (pins.txt + pads.json for
 # prjeagle.bitgen --pads); header = own header script hds307s_header ($W/params_own.json). The decoded stock config (not published) is
-# checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), not read here.
+# checker-only (drive_check.py, pll_post.py, the comparison with a stored run), not read here.
 # env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e

@@ -3,6 +3,6 @@ name = "dmm"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "DMM model of the HDS307S app (contract rows C1-C10 of docs/29-dmm): frame reader + decode, mode/range plans for the DMM chip, range names, overload. no_std. Host tests: cargo test -p dmm --target x86_64-unknown-linux-gnu"
+description = "DMM model of the HDS307S app (contract rows C1-C10 of the stock DMM reference): frame reader + decode, mode/range plans for the DMM chip, range names, overload. no_std. Host tests: cargo test -p dmm --target x86_64-unknown-linux-gnu"
 
 [dependencies]

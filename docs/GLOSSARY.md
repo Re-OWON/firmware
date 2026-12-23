@@ -1,7 +1,7 @@
 # Glossary
 
-Project terms and abbreviations used in `hds307s/`, alphabetical. Format: **term** - definition (where it is
-specified). Paths are relative to `hds307s/`.
+Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
+specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
 **.upp** - the scope's update package (stock format: header + app section + optional FPGA section); the bootloader
 installs a file named `Scope.upp` from the user drive. Built by the package script of the toolchain (app-only), codec
@@ -67,7 +67,7 @@ detect; every block verification runs at least one and fails if a damage is not 
 **deep memory** - one record over the whole 64K x 8 sample store (32K per channel dual, 64K single channel) instead of
 two rings in turn (docs/47 section 2).
 
-**DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines (docs/29-dmm,
+**DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines (the stock DMM reference,
 `mcu/dmm`).
 
 **DRC** - design rule check of a placed and routed image.
@@ -77,7 +77,7 @@ samples per element); min/max per channel per decimation interval (docs/31 §1).
 
 **DUT** - device under test: here one measured path of the time-to-digital converter in the unit-test image (docs/44).
 
-**EG4 / EG4X20** - the Anlogic EG4X20BG256 FPGA on the board (docs/05, docs/09).
+**EG4 / EG4X20** - the Anlogic EG4X20BG256 FPGA on the board (docs/09).
 
 **element / idx** - one entry of the recorder's sample stream (2 or 4 bytes) and its 17-bit running number; positions
 are element indices, not clock cycles (docs/31 §1).
@@ -214,7 +214,7 @@ torn pair = the two halves read from different moments (docs/46).
 0x68-0x6A).
 
 **SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: Scope.upp, screenshots,
-settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B an A/B target) (docs/05, docs/18).
+settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B an A/B target) (docs/18).
 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative
 corner.
@@ -222,8 +222,8 @@ corner.
 **status page** - internal flash 0x0807D000-0x0807D7FF: app record (CRC, reset request, update armed) + bootloader
 parameter block (docs/17).
 
-**stock** - the original OWON firmware V8.8.2 and its FPGA bitstream; the reverse-engineered reference outside
-`hds307s/` (`../docs`, `../fpga`, `../firmware`).
+**stock** - the original OWON firmware V8.8.2 and its FPGA bitstream; the reverse-engineered reference, which is
+not part of this tree.
 
 **stock simulation** - black-box simulation of the decoded stock bitstream, used as evidence of stock behaviour (Src
 column of the block docs).

@@ -2,7 +2,7 @@
 //! (USBTMC, debug console) hands in one program message (the final terminator may stay or be removed) and gets the
 //! response bytes through `Output`. Main types: `Scpi` (the engine: `execute`, `resume`), `Device` (the IEEE 488.2
 //! common commands the app implements), `Node` tables (the command tree, defined by the app in `app/src/scpi_tree/`),
-//! `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own. Spec: `docs/16-usb-scpi`.
+//! `Params` / `Param`, `Error` / `ErrorQueue`. No device access of its own. Spec: the stock SCPI reference.
 //! Host tests (cwd `mcu/`): `cargo test -p scpi --target x86_64-unknown-linux-gnu`.
 //!
 //! Program message = units separated by ';'. A unit is a common command (`*IDN?`) or a header path of keywords separated

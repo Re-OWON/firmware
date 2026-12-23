@@ -12,16 +12,32 @@ relative to this directory.
 | `toolchain/` | the few tools that the builds above call | |
 | `scripts/` | `check-no-vendor.sh`, a guard for commits | |
 
+## Quick start
+
+Five steps for the FPGA, in the order of the flow; the commands and the table of fork addresses are in
+`fpga/README.md` ("Quick start").
+
+| step | what | from this tree today |
+|---|---|---|
+| 1 | tools and forks: Python 3, iverilog, and forks of Amaranth, yosys, nextpnr and prjeagle (the Amaranth fork first: `emit.py` refuses any other) | the Amaranth fork can be installed once its address is set; the addresses of all four forks are placeholders until the forks are released |
+| 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit` | yes |
+| 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree (the run ends `FAIL-synth`) |
+| 4 | place and route: `fpga/verify/chip/pnr.sh` | no: needs the yosys, nextpnr and prjeagle forks, the chip data of step 5 and the scripts that connect them |
+| 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not in this tree yet |
+
+The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
+
 ## Requirements
 
 - MCU: the Rust nightly of `mcu/rust-toolchain.toml` with target `thumbv7em-none-eabihf`, Python 3 and git.
   `cd mcu && cargo check --workspace --exclude fpga-model` checks the code (`fpga-model` runs on the host only).
-- FPGA: Python 3 with the packages of `fpga/requirements.txt`; iverilog for the testbenches.
+- FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
+  the testbenches.
 
 ## What is missing
 
-- The tools that turn the Verilog into a bitstream (forks of yosys and nextpnr, the bitstream writer, the chip data) and
-  the packaging and flashing tools. A bitstream cannot be built from this tree yet.
+- The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
+  vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree yet.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
   `reported.bin`, `calib_master.bin`, `awgu/`, recorded vectors) do not build here.
 

@@ -1,5 +1,5 @@
 # nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg,
-# the scripts regress_td and eg4_nlflow) and chip/bitgen_own_cmp.py. TAB separated; the first non-# line
+# the scripts regress_td and eg4_nlflow) and the comparison with a stored run. TAB separated; the first non-# line
 # is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
 # snap/<dbn>. Each fork = its predecessor + the change in the note column; the older entries stay selectable for
 # comparisons, recorded runs on them are judged from their logs, not re-run.

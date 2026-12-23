@@ -69,8 +69,8 @@ pub(crate) fn text(a: Action) -> std::string::String {
     }
 }
 
-/// Five console replies byte-equal to the ones the unit answered (hds307s/logs/restore_1212_live_004707.log
-/// and restore_1212_dry_004648.log; the log lines are stripped of their line end, the console sends `\r\n`).
+/// Five console replies byte-equal to the ones the unit answered (two recorded console logs of a restore; the log
+/// lines are stripped of their line end, the console sends `\r\n`).
 #[cfg(test)]
 mod recorded {
     use super::text;

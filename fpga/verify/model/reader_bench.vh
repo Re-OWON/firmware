@@ -1,6 +1,6 @@
 // Common part of the benches of a record reader (tb_prefetch.v, tb_readout.v, tb_xy.v), included in the module: clock, the
-// real `store` filled through its write port, checks, and the reading of bench.txt (model/readers.py: DIR/image.hex,
-// DIR/bench.txt, +dir=DIR). The bench drives at 1 ns after the rising edge (`tick`) and looks at the rules of every clock at
+// real `store` filled through its write port, checks, and the reading of bench.txt (model/readers.py: the files image.hex
+// and bench.txt of the directory DIR, +dir=DIR). The bench drives at 1 ns after the rising edge (`tick`) and looks at the rules of every clock at
 // the falling edge. The other reader of the store asks at random, so `ready` alone never means this reader's word, and
 // `rdata` holds foreign words. HOST_READER is defined: the block under test has the store port of the host, else that of XY.
   reg clk = 0, rst = 0;

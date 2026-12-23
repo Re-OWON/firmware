@@ -8,7 +8,7 @@
 #   ref_clk.hex, ref_set.hex, ref_n.vh in the directory OUT   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
 #   ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (last in the file; tb parameter LONG)
 #   TXT (data only)                                  for the MCU fpga-model replay
-#   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]        (cwd hds307s/; no amaranth needed)
+#   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]        (cwd = the tree root; no amaranth needed)
 # SEED: another set of random vectors. checks.tsv and the stored TXT belong to the default one.
 # Clock convention: clock entry t is driven before posedge t (beat, arm, cmd_force, settings). Every expected trigger
 # position is the index of a sample (beat); its event is seen after posedge beat + EV, with idx = beat mod 2^17. EV comes

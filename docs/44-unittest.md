@@ -95,4 +95,4 @@ the band.
 
 ## 4. Not in this tree yet
 The host-side helpers that ran these measurements (phase sweep, TDC decode) and the procedure to
-load a test image onto the unit are not part of `hds307s/` yet.
+load a test image onto the unit are not part of this tree yet.

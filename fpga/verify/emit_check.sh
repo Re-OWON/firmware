@@ -1,5 +1,5 @@
 #!/bin/bash
-# Emit check (build host, cwd = hds307s/): emit <block> and the top, iverilog compile both with the EG4 simulation
+# Emit check (build host, cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4 simulation
 # primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
 # negative tests (emit.py must refuse a Signal and a memory port without a name) and the four of the chip level (a clock
 # domain that the chip does not define, an input that chip.py does not connect, a misspelt clock net, an output pin
@@ -17,7 +17,7 @@ for t in $B top; do
     || { echo "iverilog $t FAIL"; exit 1; }   # '&& echo' would hide a failed compile from set -e
   echo "iverilog $t OK"
 done
-# undriven input negative test (hds307s/port_check.py): in a copied tree the connection of trigger.timebase is removed, so
+# undriven input negative test (fpga/hds307s/port_check.py): in a copied tree the connection of trigger.timebase is removed, so
 # that input would be a silent constant 0; emit must refuse the top with the name of the input. The undamaged top emitted
 # above. Fresh mktemp dir under fpga/build (no deletes).
 D=$(mktemp -d "$ABS/fpga/build/undriven_dmg.XXXXXX"); mkdir "$D/fpga" "$D/toolchain"

@@ -3,7 +3,7 @@
 //!   band's halfword writes to register 0x01 in order (one `strh` per word, no extra delay: the EXMC write time paces it);
 //! - palette = stock 0x0802FD38: registers 0xC0..0xCD = `crate::glass::UI_PALETTE` (stock / Carbon by feature ui-stock; the stock boot writes it right after its
 //!   first frame upload);
-//! - backlight = register 0xAD, PWM duty 0..1000 (0 = off; stock writes it every main-loop pass, docs/16-usb-scpi 'Backlight').
+//! - backlight = register 0xAD, PWM duty 0..1000 (0 = off; stock writes it every main-loop pass, the stock SCPI reference 'Backlight').
 //! The overlay data / palette / backlight rows are base rows of every interface v3 image (docs/46 §1, fpga compose).
 
 //! Generic over `crate::Bus`: the firmware passes its EXMC `FpgaBus`, host tests a register mock

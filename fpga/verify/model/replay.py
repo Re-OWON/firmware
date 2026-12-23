@@ -3,9 +3,10 @@ and 10.3).
 
     python3 replay.py BLOCK DIR [BLOCK DIR ...]     BLOCK = record_writer, record_capture, slot_manager or segment_table
 
-DIR/<row>.<n>.vec    the vectors of the model (in the first DIR only: the model runs once for all blocks of a call)
-DIR/bench.txt        one line per clock:  row clock INPUTS EXPECTED
-DIR/ports.vh         how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in iface.py
+Files written to DIR:
+<row>.<n>.vec        the vectors of the model (in the first DIR only: the model runs once for all blocks of a call)
+bench.txt            one line per clock:  row clock INPUTS EXPECTED
+ports.vh             how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in iface.py
 
 The rows are all vector rows of selftest.py and the rows below. These drive the model where the others do not reach a
 block; the comment of each names the rule it is for. A row starts at clock 0 with the power-up state. INPUTS and EXPECTED

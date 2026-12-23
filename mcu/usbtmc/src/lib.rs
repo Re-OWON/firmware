@@ -1,7 +1,7 @@
 //! USBTMC 1.0 + USB488 1.0 device protocol of the HDS307S app, without a USB stack; `no_std`, no allocation. Main types:
 //! `Tmc` (the state machine: Bulk-OUT assembly, Bulk-IN transfers, class control requests via `control_in`) and `Sink`
 //! (response writer). The fw glue (fw/src/tmc.rs) moves 64-byte packets between the USB endpoints and this state
-//! machine and runs the SCPI engine (crate `scpi`) on each complete message. Spec: `docs/16-usb-scpi`.
+//! machine and runs the SCPI engine (crate `scpi`) on each complete message. Spec: the stock SCPI reference.
 //! Host tests (cwd `mcu/`): `cargo test -p usbtmc --target x86_64-unknown-linux-gnu`.
 //!
 //! Bulk-OUT: DEV_DEP_MSG_OUT transfers are assembled into the input buffer; a transfer with EOM completes a program

@@ -229,7 +229,7 @@ pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
 /// Screenshot (Save -> Image): true = stop the running recorder for the read-back (fw acquire::shot_hold). A roll keeps
 /// running: the release would restart it and clear the roll; the fw holds the screen uploads while a shot runs, so the
 /// file still shows the key-press picture (roll review). A deep record (`Acq::deep`, one store) keeps running the
-/// same way: a stop request would cut the record in flight (recorder.py FILL, map_rev 5), so a
+/// same way: a stop request would cut the record in flight, so a
 /// screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
     let acq = setup.acq();
@@ -370,10 +370,10 @@ pub fn stepped(setup: &Setup, held: bool) -> bool {
 
 /// The record in flight is abandoned at a stop (RULES): slot mode with a triggered (non-roll) run. A
 /// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop abandons the
-/// segment in flight and the finished segments stay (0x1C seg_count, recorder.py). Deep mode
+/// segment in flight and the finished segments stay (0x1C seg_count). Deep mode
 /// has one store (`Acq::deep`): abandoning its record would leave nothing to show, so it keeps the STOP_REQ-first order
 /// and the recorder ends the record at the stop request as far as written; a roll keeps its frozen
-/// scan record (recorder.py FILL `~run & ~stop_req` would abandon it too).
+/// scan record (abandoning it would leave nothing to show either).
 pub fn stop_abandons(setup: &Setup) -> bool {
     shot_stops(setup) // the same rule: neither a roll nor a deep record is stopped / abandoned
 }

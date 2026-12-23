@@ -1,4 +1,4 @@
-//! DMM chip link (docs/29-dmm 'Link' + 'Switch lines', contract rows C1-C10): USART1 at 9600 8N1
+//! DMM chip link (the stock DMM reference 'Link' + 'Switch lines', contract rows C1-C10): USART1 at 9600 8N1
 //! (PA2 TX, PA3 RX), receive by DMA0 channel 5 (the USART1_RX request line) into a circular ring, the six switch lines
 //! PB5-PB8 / PD3 / PD6 and the FPGA register DMM_AUX ([0] DMM power, [1] pattern line; docs/46).
 //! Runs `dmm::Plan`s step by step without blocking (the main loop calls `poll` every pass).

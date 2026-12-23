@@ -285,7 +285,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
     const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
     const STEP_US: u32 = 1_450;
     let cycle_us = |in_wait: bool, early: bool, period: u32| {
-        // READY model (readout.py run-mode CMD_TAKE, recorder.py): a run's first take answers the record after the
+        // READY model (readout.py run-mode CMD_TAKE, docs/47 section 7): a run's first take answers the record after the
         // newest DONE one = the next record end on the grid of the record period; a re-window (CALC + FIFO refill)
         // is READY by the next pass
         let next_record_end = |t: u32| (t / period + 1) * period;

@@ -21,10 +21,10 @@ HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
    damage counts as caught only by that row, and only when the undamaged run of the same variant passes. One damage not
    caught fails the block.
 4. **Quick synth**: the quick-synthesis script of the build tools = yosys with the chip flow's synthesis pass, for cell counts and logic
-   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS. A tree without `toolchain/nextpnr_eg4/probe.sh`
-   (an export carries no synthesis tools) skips this step: the line ends with `synth=not-run`, the counts are 0 and the
-   result rests on the testbench and the damages. That PASS is a bench result only; the maintainers' gate
-   (`toolchain/gate.sh`) judges `synth=not-run` as FAIL.
+   depth. A failed quick synth makes the run void (`FAIL-synth`), never a PASS. A tree without that script
+   (this one carries no synthesis tools) skips the step: the line ends with `synth=not-run`, the counts are 0 and the
+   result rests on the testbench and the damages. That PASS is a bench result only, not a complete verification: the
+   maintainers' own gate judges `synth=not-run` as FAIL.
 
 Exit status 0 only for PASS. Last line of every block verify.sh:
 
@@ -137,6 +137,27 @@ checked for release outside a read. Last line
 
 The job exits 0 only if every seed passed. Knobs and their defaults are listed in the `pnr.sh` header.
 `chip/drive_check.py` (pad drive <= stock) belongs to the image packaging step, which is not in this tree yet.
+
+## Flow scripts that need files this tree does not contain
+
+These scripts are published because their logic is the documentation of the flow, but they stop or skip a step without
+the input named here. "Build tools" are the scripts that connect the tool forks (quick start in `fpga/README.md`); none of
+them is part of this tree yet. A script that is not in this tree at all (it compares against stored runs of the authors'
+flow or against old revisions of the repository) is not listed.
+
+| script | what it does | missing input |
+|---|---|---|
+| `chip/pnr.sh` | whole chip: emit, synthesis, legalize, pads, place and route, bitstream, decode, timing, gates | the three forks of the quick start (yosys, nextpnr, prjeagle), the nextpnr binary and chip database that go with the fork, the chip data of quick start step 5, and the build tools: the yosys wrapper, the netlist legalizer, the chip-database and routing checks, the environment script of prjeagle, the job script |
+| `chip/flow_seed.sh` | one seed of `pnr.sh`: build, then the decoded static timing | the build tools: the no-timing wrapper, the block-RAM tile check, the environment script of prjeagle, the timing-table script |
+| `chip/flow_build.sh` | synthesis, legalize, place and route, bitstream and decode of one seed | the build tools: the legalizer, the decoder and the header writer of the bitstream, the synthesis cache, the stamp and watch scripts of nextpnr, the heavy-job guard; the pin table of the chip build (ball to net) |
+| `chip/fork.sh` | reads the table of nextpnr forks `chip/forks.tsv` | the nextpnr binaries that the table names |
+| `chip/net_terms_check.py` | cell parameters and ties between synthesis and bitstream | the output of the decode step of `flow_build.sh` (decoded tiles), `synth.json` of the run, the netlist writer of the build tools |
+| `chip/ioclk_kinds.py` | clock kind of every pad register of a decode | the decoded tiles of the decode step |
+| `chip/pad_table_check.py`, `chip/pad_table_test.py` | the own pad table against the pin table | the pin table of the chip build |
+| `chip/pll_post.py` | PLL placement rules and static timing per PLL output | the decoded run of the flow; the checks against reference runs of the vendor tool and against the stock design print NOT RUN without them (`PNR_NO_STOCK_REF=1`); the cell-name file and the site-renaming script of the build tools |
+| `cosim/build.sh`, `cosim/libkey.sh` (and `v3stim/run.sh`, which calls them) | Verilator model of the top and its key | the C++ bridge of the co-simulation harness of the build tools, and Verilator |
+| `probes/run_probes.sh`, `block_synth.sh`, the `synth` step of `lib.sh` | quick synthesis (cell counts, logic levels) | the quick-synthesis script of the build tools and the yosys fork; without it a block run ends `synth=not-run` |
+| `trigger/verify.sh` | trigger testbench with and without the large vector file | nothing required: the comparison with the vectors that `trigger/ref_model.py` writes runs only when that file exists |
 
 ## Co-simulation (`cosim/`)
 

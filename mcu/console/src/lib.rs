@@ -149,7 +149,7 @@ pub enum DeviceCmd {
     ///     are checked again when the spin starts (refusal line then, no spin). Never more than `HANG_MS` without the
     ///     power key: the key works again after the reset or after the bound.
     Hang,
-    /// `DMM?`: multimeter link state + the last raw frames (open items of docs/29-dmm).
+    /// `DMM?`: multimeter link state + the last raw frames (open items of the stock DMM reference).
     DmmRead,
     /// `DMMUI?`: the DMM screen's local view state, hold flag and note line (`DMMUI hold <0|1> note "<text>"`).
     DmmUi,

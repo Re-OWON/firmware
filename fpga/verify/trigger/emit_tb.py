@@ -1,4 +1,4 @@
-# Trigger tb build (build host, cwd = hds307s/fpga; run by fpga/verify/trigger/verify.sh): the trigger with small
+# Trigger tb build (build host, cwd = fpga/; run by fpga/verify/trigger/verify.sh): the trigger with small
 # counters (tick 2^6, timeout 2^9, mean 2^8), module `trigger`, status packed as the facade reads it (emit.Packed:
 # status, 0xB2, 0xB3 words). Writes trigger.v into OUTDIR.
 # The package hds307s is taken from the current directory:

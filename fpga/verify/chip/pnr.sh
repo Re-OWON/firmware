@@ -1,5 +1,5 @@
 #!/bin/bash
-# Whole-chip place and route + bitstream + timing (build host, cwd = hds307s/, a fresh job tree): emit chip.v, per
+# Whole-chip place and route + bitstream + timing (build host, cwd = the tree root, a fresh job tree): emit chip.v, per
 # seed chip/flow_seed.sh + chip/flow_build.sh (yosys, the legalizer eg4_legalize, nextpnr EG4 fork with free placement and the
 # clock constraints clocks.sdc of the emit; chip.v keeps the pad nets of the pin list pins.csv, bitgen,
 # decode), then per seed the gates below, the per-clock Fmax lines of nextpnr, pll_post.py (decoded PLL checks + STA)
@@ -9,7 +9,7 @@
 # Per seed: fpga/build/pnr/runs/s7pnr_s<SEED>/pnr_verdict.txt = PASS or FAILED; exit code 0 = every seed passed.
 # Own sources (no stock config copied): pad table fpga/hds307s/pins.py pad_table() (chip/pins_elec.py ->
 # pins.txt + pads.json -> prjeagle.bitgen --pads), own bitstream header script hds307s_header, per-seed gate
-# chip/pad_table_check.py. the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), never a flow input.
+# chip/pad_table_check.py. the decoded stock config (not published) is checker-only (drive_check.py, pll_post.py, the comparison with a stored run), never a flow input.
 # Knobs (env): PNR_NO_STOCK_REF=1 (references not available, below), PNR_FORK (nextpnr fork, list below), PNR_STOPITER (router2/stopIter, default 300 = the old core patch; the fork's own default is 0), PNR_LUT, EG4_ABC9, EG4_RIPPLE_SLICE, PNR_HEAPCFG,
 # PNR_PREDICT, HDS_IMAGE=unit (unit-test image); diagnosis only: PNR_HEAP_TW, PNR_HEAP_BETA, PNR_NEG_NOPAD, IOL_REF.
 # Netlist per fork: forks.tsv column nl -> PNR_NL for flow_build.sh: synth = nextpnr reads synth.json of

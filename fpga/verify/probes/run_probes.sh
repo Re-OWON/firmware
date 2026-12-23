@@ -1,5 +1,5 @@
 #!/bin/bash
-# Memory mapping probes (build host, cwd = hds307s/): emit the RAM shapes of probes/mem_probes.py and synthesize them
+# Memory mapping probes (build host, cwd = the tree root): emit the RAM shapes of probes/mem_probes.py and synthesize them
 # with the quick synth of the build tools. Last line: VERDICT probes <cell counts per probe>.
 #   bash fpga/verify/probes/run_probes.sh
 set -e
