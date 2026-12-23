@@ -100,7 +100,8 @@ impl Update {
     /// own generator): a period of a whole number of samples puts the edges at one fixed phase in every record, so
     /// the exact take sum is off by (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes,
     /// aliasing) and no averaging helps. The running mean sums every full-rate sample, so the
-    /// true mean lies in [rm, rm + 1) codes, widened by run_mean_margin_milli. No period (DC, no edges) or no running
+    /// true mean lies in [rm, rm + 1) codes (rm = floor of the FPGA's 8.8 mean, also below 0; test run_mean_floor_matches_clamp_window),
+    /// widened by run_mean_margin_milli. No period (DC, no edges) or no running
     /// mean = the take mean as is (no such bias without edges).
     // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).
     #[inline(never)]
@@ -719,6 +720,53 @@ mod tests {
         assert_eq!(run_mean_margin_milli(239, 1_000_000_000_000), 1_780_689);
         assert_eq!(slow.mean_gnd_milli_code(&s, 0), 6280);
         assert_eq!(run_mean_margin_milli(255, u64::MAX), 1 << 28, "capped, no overflow");
+    }
+
+    /// The FPGA running mean as fw gets it: Trigger._means (fpga/hds307s/trigger.py) keeps `total[nb:nb+16]` of the two's
+    /// complement sum = floor(mean x 256) as signed 8.8; capture_run_means (fpgamap shadow/pops.rs) takes `(raw as i16 >> 8) as i8`,
+    /// an arithmetic shift = floor again. `mean_milli` = the true mean in milli-codes.
+    fn fpga_run_mean(mean_milli: i32) -> i8 {
+        let raw = (mean_milli as i64 * 256).div_euclid(1000) as i16;
+        (raw >> 8) as i8
+    }
+
+    /// STATS-RM-TEST: the running mean is the FLOOR (also below 0), so the true mean lies in [rm, rm + 1) codes, the window
+    /// `mean_milli_code_at` clamps to (+- margin). Mean just below / above a code step, ground 0 and ground -2.
+    #[test]
+    fn run_mean_floor_matches_clamp_window() {
+        let rate = 500_000_000u64;
+        let k20 = phase_locked_square(13, 12, Some(0));
+        let margin = run_mean_margin_milli(239, k20.period_ps(rate).unwrap());
+        assert_eq!(margin, 90);
+        // true mean (milli-codes, ground 0) -> (floor rm); the model itself: negative values round down
+        for (m, rm) in [(-1500, -2), (-1001, -2), (-1000, -1), (-1, -1), (0, 0), (1, 0), (999, 0), (1000, 1), (1001, 1)] {
+            assert_eq!(fpga_run_mean(m), rm, "mean {m} milli-codes");
+        }
+        // levels of 4000 samples (pkpk 239) with take mean `m` relative to ground `pos`: sum = (m / 1000 + pos) x 4000
+        let upd = |m: i32, pos: i32| {
+            let l = LevelResult { sum: m as i64 * 4 + pos as i64 * 4000, ..levels(-120, 119, 119, -120, 4000, 0, 0) };
+            let rm = fpga_run_mean(m + pos * 1000);
+            Update { levels: l, run_mean: Some(rm), ..k20 }
+        };
+        for pos in [0, -2, 3] {
+            // each side of every step: the take mean (= true mean of an ideal take) passes the clamp unchanged
+            for m in [-2001, -2000, -1001, -1000, -1, 0, 1, 999, 1000, 1001] {
+                let u = upd(m, pos);
+                assert_eq!(u.mean_milli_code_at(rate, pos), m, "pos {pos} mean {m}: inside [rm, rm + 1) codes");
+            }
+        }
+        // the window is [rm, rm + 1000) milli-codes, widened by the margin on both sides; the clamp edges (ground 0)
+        let u = upd(-1, 0);
+        assert_eq!(u.run_mean, Some(-1), "-0.001 codes floors to -1, not 0");
+        assert_eq!(u.mean_milli_code_at(rate, 0), -1);
+        let off = |take: i32, rm: i8| Update { levels: LevelResult { sum: take as i64 * 4, ..u.levels }, run_mean: Some(rm), ..u };
+        assert_eq!(off(-1000 - margin - 1, -1).mean_milli_code_at(rate, 0), -1000 - margin, "below rm - margin: clamped up");
+        assert_eq!(off(-1000 - margin, -1).mean_milli_code_at(rate, 0), -1000 - margin);
+        assert_eq!(off(margin, -1).mean_milli_code_at(rate, 0), margin);
+        assert_eq!(off(margin + 1, -1).mean_milli_code_at(rate, 0), margin, "above rm + 1 + margin: clamped down");
+        // a ROUNDED rm would be wrong: true mean 0.6 codes floors to 0; round-to-nearest gives 1 and clamps it by 400 - margin
+        assert_eq!(off(600, 0).mean_milli_code_at(rate, 0), 600);
+        assert_eq!(off(600, 1).mean_milli_code_at(rate, 0), 1000 - margin);
     }
 
     fn vals(f: Option<u64>, v: Option<i64>) -> [Option<Value>; Kind::COUNT] {
