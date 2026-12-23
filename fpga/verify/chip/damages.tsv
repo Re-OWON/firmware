@@ -81,13 +81,17 @@ top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "gen
 # block fectl without its reset
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "fectl" else ResetInserter({"core": ~released})(blk)	product	reset: fectl changes before the release
 # block facade without its reset
-top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade takes a bus write before the release
+top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "facade" else ResetInserter({"core": ~released})(blk)	product	reset: facade changes before the release
 # write path of the facade (strobe filter, sample clock, write strobe) without reset: a write before the release is taken
-facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **{**k, "reset_less": True}, src_loc_at=1)):	product	reset: settings read 0 after the release
+facade.py	def _bus_capture(self, m):	def _bus_capture(self, m, Signal=lambda *a, **k: Signal(*a, **k, src_loc_at=1) if k.get("name", "")[:3] == "rd_" else (reg := Signal(*a, **{**k, "reset_less": True}, src_loc_at=1), holds(reg))[0]):	product	reset: settings read 0 after the release
+# turn counter of the sample store without a reset: named as a register that holds, but it counts
+store.py	turn = Signal(range(N_READERS))	turn = Signal(range(N_READERS), reset_less=True); from .noreset import holds; holds(turn)	product	reset: store changes before the release
+# a settings register that starts with 1: it holds, but its start value is not 0
+facade.py	reset_less=rm.ROW[a].name not in RESET_SETTINGS)\n	reset_less=rm.ROW[a].name not in RESET_SETTINGS, init=rm.ROW[a].name == "ser_mask_3")\n	product	reset: settings read 0 after the release
 # block xy without its reset
 top.py	return ResetInserter({"core": ~released})(blk)	return blk if name == "xy" else ResetInserter({"core": ~released})(blk)	product	reset: xy changes before the release
 # timebase without its reset
-top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebase + 1)	product	reset: timebase counts before the release
+top.py	m.d.core += self.timebase.eq(0)	m.d.core += self.timebase.eq(self.timebase + 1)	product	reset: core top (timebase, release registers) changes before the release
 # phase stepper: a fixed gap of 64 clocks, the answer psdone is not used
 clocks.py	Mux(ps_answered, 0, ps_wait - 1)	ps_wait - 1	product	phase step: follows the answer of the last step
 # phase stepper: no time limit, a missing answer stops it for good

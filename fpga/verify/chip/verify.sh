@@ -51,7 +51,8 @@ BASE=$O/base; cp $V/tb_$B.v $BASE/
 dut() {
   local flag=
   case $1 in test) flag=HDS_IMAGE=debug ;; unit) flag=HDS_IMAGE=unit ;; esac
-  (cd "$2" && env $flag $PY -m hds307s.emit $B "$ABS/$3")
+  # held_regs.vh: the registers of this very design that must not move during the reset (tb_reset.vh)
+  (cd "$2" && env $flag $PY -m hds307s.emit $B "$ABS/$3" && env $flag $PY "$ABS/$V/mk_held_vh.py" "$ABS/$3")
 }
 sim() {
   local def=

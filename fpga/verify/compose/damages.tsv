@@ -9,7 +9,7 @@ compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start 
 # screenshot start loses bit 16: a capture above pixel 65535 starts elsewhere
 compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start[:16])	main	shot at start
 # screenshot strobe dead
-compose.v	re:assign shot_strobe = cmd\[@C_SHOT_STROBE@\];	assign shot_strobe = 1'h0;	main	shot_ready right after shot_strobe
+compose.py	strobe.eq(self.cmd.shot_strobe)	strobe.eq(0)	main	shot_ready right after shot_strobe
 # screenshot ready stuck 1
 compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	main	shot_ready right after shot_strobe
 # overlay nibble pairs swapped
@@ -55,7 +55,7 @@ cdc.py	again.eq(sending)	again.eq(0)	main	hand-over: a start during a pass
 # settings hand-over: the end of a pass drops a start in the same clock
 cdc.py	sending.eq(start | again)	sending.eq(again)	main	hand-over: a start in the clock of the last word
 # screenshot data reported valid before the first capture
-compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main	shot start 76800
+compose.py	rd_ptr = Signal(11, init=SHOT_WORDS)	rd_ptr = Signal(11, init=0)	main	shot_valid before the first strobe
 # screenshot data still valid after the last word
 compose.py	(rd_ptr != SHOT_WORDS)	(rd_ptr != SHOT_WORDS + 1)	main	shot_valid after the last word
 # overlay pointer bit 15 dropped from the overrun compare

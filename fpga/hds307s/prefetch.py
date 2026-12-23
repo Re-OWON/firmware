@@ -10,6 +10,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import FMT_PEAK, FMT_SINGLE, RING_BITS, SEG_LOG2_MAX, STORE_READ_LAT, FifoRead, StoreRead
 from .eg4 import block_ram, read_port, write_port
+from .noreset import holds, read_under
 from .reader import WordFetch
 
 FIFO_DEPTH = 1024
@@ -42,6 +43,7 @@ class WindowSamples(wiring.Component):
         assert STORE_READ_LAT + 1 >= 4
         b = self.word
         rest = Signal(32, reset_less=True)
+        holds(rest)
         left, skip = Signal(3, name="left"), Signal(2, name="skip")           # samples in `rest`; of these the first `skip` are dropped
         sample_valid = Signal()
         m.d.comb += sample_valid.eq((left != 0) & (skip == 0))
@@ -60,6 +62,7 @@ class WindowSamples(wiring.Component):
         # ---- one sample per lane, with its place in the group
         valid, first, last = Signal(name="valid"), Signal(name="first"), Signal(name="last")
         lane = [Signal(signed(8), name=f"lane{c}", reset_less=True) for c in range(2)]
+        read_under(valid, *lane)
         group_left = Signal(16)                     # samples of the group after this one
         group_start, group_end = Signal(init=1, name="group_start"), Signal(name="group_end")    # the next sample is the first / last one (zip on)
         m.d.sync += [valid.eq(sample_valid & self.run), first.eq(group_start), last.eq(group_end)]
@@ -74,6 +77,7 @@ class WindowSamples(wiring.Component):
 
         # ---- maximum and minimum of the group
         top, bottom = ([Signal(signed(8), name=f"{n}{c}", reset_less=True) for c in range(2)] for n in ("top", "bottom"))
+        holds(*top, *bottom)
         with m.If(valid):
             for c in range(2):
                 m.d.sync += [top[c].eq(Mux(first | (top[c] < lane[c]), lane[c], top[c])),
@@ -81,10 +85,12 @@ class WindowSamples(wiring.Component):
         # the clock after the last sample: top and bottom are final. `bottom` is copied, the next group may begin at once
         group_done, bottom_due = Signal(name="group_done"), Signal(name="bottom_due")
         bottom_kept = Signal(16, reset_less=True)
+        holds(bottom_kept)
 
         # ---- FIFO words
         half = Signal()                             # SINGLE without zip: the first sample of the pair is kept
         kept = Signal(8, reset_less=True)
+        holds(kept)
         m.d.sync += [self.o_valid.eq(0), group_done.eq(self.run & zip_on & valid & last), bottom_due.eq(0)]
         with m.If(~self.run):
             m.d.sync += half.eq(0)

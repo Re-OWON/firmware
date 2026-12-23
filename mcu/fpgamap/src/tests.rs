@@ -799,13 +799,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     //  (truth.py TRIGPOS + CENTRE): falling trigger on the default ramp (sh 11, no '# ramp' header: the
     // sawtooth wrap = a one-sample drop every 2^19 core clocks), Normal sweep; take 0 = the display take (INTERP: its
     // interp_source PASS take), take 1 = a PASS window of 1000 samples from trig_sample - 500. Header lines (replay.py
-    // ignores them): '# trig_sample N' (Acq::trig_sample) and '# centre mode M ratio R win_len N tb T' (the display
+    // ignores them): '# centre mode M ratio R win_len N tb T' (the display
     // window; INTERP: the interpolated window, ratio = outputs per sample). The tb per list = the slowest one whose window
     // has the list's (Fmt, Mode) and whose ramp period exceeds twice the longest take (one wrap per take = the trigger);
     // centre_hpos also needs h_pos = +2 div unclamped. centre_hpos_min / centre_hpos_max: K4 DUAL at tb 13
     // (zip 10) with h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
     // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the trigger lies at the
-    // record's edge), extra headers '# hpos ...', '# take1 start S', '# take_len_min N', '# centre target C|none'.
+    // record's edge), extra headers '# hpos ...', '# centre target C|none'.
     use crate::acq::{Acq, Slope, TIMEBASES};
     use crate::window::{Fmt, Mode};
     let falling = Setup { slope: Slope::Falling, sweep: Sweep::Normal, ..base };
@@ -863,17 +863,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let ratio = w.interp_source().map_or(w.ratios().0, |(_, i)| i);
         let depth = a.depth.samples() as i32;
         let start1 = (t - 500).clamp(0, depth - 1000);   // the PASS take inside the record (the trigger at its edge)
-        let mut v = vec![format!("# trig_sample {t}"),
-                         format!("# centre mode {} ratio {ratio} win_len {} tb {}", kind(w.mode), w.win_len, s.tb)];
+        let mut v = vec![format!("# centre mode {} ratio {ratio} win_len {} tb {}", kind(w.mode), w.win_len, s.tb)];
         if matches!(hp, Hp::PostMin | Hp::PostMax) {
             let r = a.regs();
             assert!(Fmt::of(&a) == Fmt::Dual && ratio == 10 && kind(w.mode) == "zip" && start1 + 1000 <= depth, "{name}");
             assert!(r.pre as u32 + 1 + r.post as u32 == a.depth.samples(), "{name}: PRE, the trigger element and POST are the record");
             assert!(start1 <= t && t < start1 + 1000, "{name}: trigger in the PASS take");
             v.push(format!("# hpos h_pos_ps {} post {} pre {} split {}", s.h_pos_ps, r.post, r.pre, a.split));
-            v.push(format!("# take1 start {start1} len 1000"));
-            // Take_len (elements; DUAL = samples) must reach the depth, the whole record is there
-            v.push(format!("# take_len_min {}", depth));
             // the trigger marker column of the display take (Window::at): none where the trigger precedes the first shown
             // point (no wrap to see in take 0)
             let rel = t - w.first();
@@ -903,7 +899,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let start1 = t - 500;
         assert!(start1 >= 0 && start1 + 1000 <= a.depth.samples() as i32, "{name}: PASS take in the record");
         let pass = Window { mode: Mode::Pass, win_start: start1, win_len: 1000 };
-        let mut v = vec![format!("# trig_sample {t}"), format!("# take1 start {start1} len 1000"), format!("# tb {}", s.tb)];
+        let mut v = vec![format!("# tb {}", s.tb)];
         v.extend(ops(&s, &[pass, pass]));
         (name, v)
     };
@@ -921,7 +917,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let seg = |name: &'static str, s: Setup, fmt: Fmt, choice: u8, sels: &[u8], rewin: bool| -> (&'static str, Vec<String>) {
         let s = Setup { seg_lp: choice, ..s };
         let (_, mut v) = centre(name, s, fmt, "pass", Hp::Centre, None);
-        let tb: u8 = v[1].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
+        let tb: u8 = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
         let s = Setup { tb, ..s };
         let a = s.acq();
         let segments = a.segments();
@@ -934,7 +930,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let per_seg = ((a.depth.samples() + 64) as f64 / ramp_period(&a)).ceil() + 1.0;
         let wait_us = (segments as f64 * per_seg * RAMP_PERIOD_US).ceil() as u64;
         let sel_list: Vec<String> = sels.iter().map(|k| k.to_string()).collect();
-        v.insert(2, format!("# seg segments {segments} sels {}", sel_list.join(" ")));
+        v.insert(1, format!("# seg segments {segments} sels {}", sel_list.join(" ")));
         v.push(format!("D {wait_us}"));
         v.push(format!("R {:02x}", crate::regs::addr::SEG_COUNT));
         for &k in sels {
@@ -945,7 +941,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             v.extend(take(&s, &Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 }));
         }
         if rewin {
-            v.insert(3, "# seg rewindow off 400 len 32".into());
+            v.insert(2, "# seg rewindow off 400 len 32".into());
             v.push(format!("W {CMD_TAKE:02x} 0001"));
             v.push("D 200".into());
             v.push(format!("R {:02x}", crate::regs::addr::STATUS));
@@ -973,8 +969,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // give the spacing of consecutive triggers: holdoff H < spacing <= H + one ramp period (docs/33 §1 holdoff row, §2.1
     // Holdoff; H above the segment re-arm, so the holdoff is the binding gap). List: start() (segments 2 = 4), a PASS
     // window over the whole record, one run take (the newest finished segment), the sequence wait, SEG_COUNT, then per
-    // segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. Headers '# trig_sample N', '# tq segments 4
-    // sels 3 0 1 2'.
+    // segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. No headers.
     use crate::acq::{TrigKind, TrigQual};
     // docs/33 §2.1: clocks after the ramp wrap (raw -128) where the type's event lies, for a rising sawtooth of 2^sh
     // clocks per code (first clock at code x: (x + 128) << sh); None = the type does not fire on this stimulus.
@@ -1047,7 +1042,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         }
         let sels = [3u8, 0, 1, 2];
         let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth as u16 };
-        let mut v = vec![format!("# trig_sample {t}"), "# tq segments 4 sels 3 0 1 2".to_string()];
+        let mut v = Vec::<String>::new();
         v.extend(ops(&s, &[whole]));
         for (row, val) in [(0x35u8, r.hi), (0x36, r.lo), (0x32, r.slope), (0x3F, r.kind)] {
             assert!(v.iter().any(|l| *l == format!("W {row:02x} {val:04x}")), "{name}: truth.py reads row {row:#x}");
@@ -1257,7 +1252,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // (it completes only on a trigger); the table holds near-miss frames before the matching one in every cycle. Miss
     // lists: the same setup on a table without the matching message: STATUS after >= 3 table cycles (no record done),
     // then the row_cmd_force sequence (take, force, STATUS, pops) proves the record ran and shows the frames it saw.
-    // Headers: '# trig_sample N', '# ser uart period T frame F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the
+    // Headers: '# ser uart period T frame F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the
     // table, bytes joined by '+').
     use crate::decode_menu::{self as dm, DecodeItem};
     use crate::serial_rows::{bit_period, serial_rows, trigger_rows, SerialValue};
@@ -1352,7 +1347,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth };
         let want = match two { Some(b2) => format!("a7 {b2:02x}"), None => "a7".into() };
         let stim: Vec<String> = msgs.iter().map(|m| m.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join("+")).collect();
-        let mut v = vec![format!("# trig_sample {}", a.trig_sample()), format!("# ser uart period {t_bit} frame 10 want {want}"),
+        let mut v = vec![format!("# ser uart period {t_bit} frame 10 want {want}"),
                          format!("# ser stim {}", stim.join(" "))];
         v.extend(ser_upload(&cells));
         v.extend(w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
@@ -1464,8 +1459,7 @@ fn v3stim_peak_lists() {
         assert_eq!(v.iter().filter(|l| l.starts_with("W 23 ")).count(), 1, "{name}: one acq group");
     }
     let c = list("centre_peak_zip");
-    assert_eq!(c[0], "# trig_sample 2000");
-    assert!(c[1].starts_with("# centre mode zip ratio 10 win_len 600 tb 15"), "{}", c[1]);
+    assert!(c[0].starts_with("# centre mode zip ratio 10 win_len 600 tb 15"), "{}", c[0]);
     assert!(has(&c, "W 50 fa24"), "{c:?}");
     assert!(has(&c, "W 50 fe0c"), "PASS take from trig_sample - 500");
 }

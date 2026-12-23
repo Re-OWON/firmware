@@ -1,9 +1,6 @@
 # v3stim centre_hpos_min (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 3993
 # centre mode zip ratio 10 win_len 600 tb 13
 # hpos h_pos_ps 997200000 post 6 pre 3993 split 1993
-# take1 start 3000 len 1000
-# take_len_min 4000
 # centre target none
 W a1 0005
 W a2 0005

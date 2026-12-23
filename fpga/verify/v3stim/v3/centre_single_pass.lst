@@ -1,5 +1,4 @@
 # v3stim centre_single_pass (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 2000
 # centre mode pass ratio 1 win_len 300 tb 4
 W a1 0005
 W a2 0005
