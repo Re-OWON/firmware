@@ -34,10 +34,10 @@ readout.py	cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold	cmd.cmd_release | cm
 readout.py	cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold	cmd.cmd_release | cmd.cmd_arm	main	want row grant_run_hold
 
 # a take of the next record keeps `want` high, the ring is not given back
-readout.py	[state.eq(ASK), want.eq(0)]	[state.eq(ASK)]	main	want row full_ring_lane1
+readout.py	[state.eq(State.ASK), want.eq(0)]	[state.eq(State.ASK)]	main	want row full_ring_lane1
 
 # a re-window before the grant changes the window of the waiting take
-readout.py	cmd.cmd_rewindow & (state == OWNED)	cmd.cmd_rewindow	main	word row grant_rewindow
+readout.py	cmd.cmd_rewindow & (state == State.OWNED)	cmd.cmd_rewindow	main	word row grant_rewindow
 
 # a re-window copies the rows, but the fetch goes on
 readout.py	with m.If(end | cmd.cmd_take | place_again):	with m.If(end | cmd.cmd_take):	main	empty row rewindow_dual

@@ -43,4 +43,4 @@ xy.py	(record.extent.fmt == FMT_DUAL)	(record.extent.fmt != FMT_PEAK)	main	plane
 xy.py	(settings.ch_enable == 0b11)	settings.ch_enable[0]	main	plane row only_ch1
 
 # the ring after the granted one is read
-reader.py	self.ring[:n]	(self.ring + 1)[:n]	main	plane row wrap
+reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self.ring + 1, WORD_BITS)	main	plane row wrap

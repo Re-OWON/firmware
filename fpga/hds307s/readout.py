@@ -4,14 +4,17 @@
 # The MCU interpolates; the read-out does not.
 # Clock domain: core. Verification: fpga/verify/readout/.
 from amaranth.hdl import *
-from amaranth.lib import data, wiring
-from amaranth.lib.wiring import In, Out
+from amaranth.lib import data, enum, wiring
+from amaranth.lib.wiring import In, Out, connect, flipped
 
-from .iface import *
+from .iface import (FMT_DUAL, FMT_SINGLE, POS_BITS, STORE_ADDR_BITS, Commands, FifoRead, RecordDesc, StoreRead, TakeKind,
+                    TakePort)
 from .noreset import holds
-from .prefetch import Prefetch
+from .prefetch import FIFO_DEPTH, FIFO_MARGIN, Prefetch
 
 READY_WORDS = 1000                      # `ready` waits for no more FIFO words than this
+# at this level the prefetch stops to ask for words: with a larger READY_WORDS a long window would never be ready
+assert READY_WORDS <= FIFO_DEPTH - FIFO_MARGIN
 # clocks from the grant to the first fetch: the record copied, trigger sample, first sample, start of the fetch
 PLACE_CLOCKS = 3
 
@@ -36,6 +39,19 @@ class ReadoutStatus(data.Struct):
     record_ready: 1
 
 
+# regmap_scan.py reads the struct from the source text and takes plain numbers only. They have to be the widths of the record
+status_layout = data.Layout.cast(ReadoutStatus)
+assert status_layout["take_start"].width == status_layout["take_ref"].width == POS_BITS
+assert status_layout["take_len"].width == POS_BITS + 1
+
+
+class State(enum.Enum, shape=2):
+    IDLE = 0                            # no record and no request
+    ASK = 1                             # `want` is low for the one clock between two takes
+    WAIT = 2                            # `want` is up, the record has not come yet
+    OWNED = 3                           # the ring is the read-out's
+
+
 class Readout(wiring.Component):
     def __init__(self):
         super().__init__({
@@ -50,8 +66,7 @@ class Readout(wiring.Component):
     def elaborate(self, platform):
         m = Module()
         cmd = self.cmd
-        IDLE, ASK, WAIT, OWNED = range(4)           # ASK: `want` is low for the one clock between two takes
-        state = Signal(range(4))
+        state = Signal(State)
         want, kind = Signal(name="want"), Signal(TakeKind, reset_less=True, name="kind")
         record = Signal(RecordDesc)                 # the record of the last grant: its values stay for the MCU to read
         settings = Signal(ReadoutSettings, reset_less=True)     # the window rows of the last take or re-window
@@ -60,26 +75,26 @@ class Readout(wiring.Component):
         filled, ready = Signal(name="filled"), Signal(name="ready")
 
         end = cmd.cmd_release | cmd.cmd_arm | cmd.cmd_run_hold
-        place_again = cmd.cmd_rewindow & (state == OWNED)
+        place_again = cmd.cmd_rewindow & (state == State.OWNED)
         with m.If(end | cmd.cmd_take | place_again):
             m.d.sync += [settled.eq(0), filled.eq(0), ready.eq(0)]
         with m.Else():
-            m.d.sync += [settled.eq(Mux(state == OWNED, Cat(Const(1, 1), settled[:-1]), 0)), ready.eq(ready | filled)]
+            m.d.sync += [settled.eq(Mux(state == State.OWNED, Cat(Const(1, 1), settled[:-1]), 0)), ready.eq(ready | filled)]
         with m.If(cmd.cmd_take | place_again):
             m.d.sync += settings.eq(self.settings)
         with m.If(end):
-            m.d.sync += [state.eq(IDLE), want.eq(0)]
+            m.d.sync += [state.eq(State.IDLE), want.eq(0)]
         with m.Elif(cmd.cmd_take):
-            m.d.sync += [state.eq(ASK), want.eq(0)]
-        with m.Elif(state == ASK):
-            m.d.sync += [state.eq(WAIT), want.eq(1), kind.eq(Mux(self.settings.roll, TakeKind.LIVE, TakeKind.NEXT))]
-        with m.Elif((state == WAIT) & self.take.done):
-            m.d.sync += [state.eq(OWNED), record.eq(self.take.record)]
+            m.d.sync += [state.eq(State.ASK), want.eq(0)]
+        with m.Elif(state == State.ASK):
+            m.d.sync += [state.eq(State.WAIT), want.eq(1), kind.eq(Mux(self.settings.roll, TakeKind.LIVE, TakeKind.NEXT))]
+        with m.Elif((state == State.WAIT) & self.take.done):
+            m.d.sync += [state.eq(State.OWNED), record.eq(self.take.record)]
         m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]
 
         # ---- window: first sample = trigger sample + win_offset, modulo the ring (WordFetch masks it)
         extent = record.extent
-        trigger_sample, first = Signal(16, name="trigger_sample"), Signal(16, name="first")
+        trigger_sample, first = Signal(STORE_ADDR_BITS, name="trigger_sample"), Signal(STORE_ADDR_BITS, name="first")
         m.d.sync += [
             trigger_sample.eq(Mux(extent.fmt == FMT_DUAL, extent.ref, Cat(extent.lane & (extent.fmt == FMT_SINGLE), extent.ref))),
             first.eq(trigger_sample + settings.win_offset),
@@ -89,11 +104,9 @@ class Readout(wiring.Component):
         m.d.comb += [
             prefetch.run.eq(run), prefetch.n.eq(record.n), prefetch.ring.eq(record.ring), prefetch.fmt.eq(extent.fmt),
             prefetch.first.eq(first), prefetch.zip_m1.eq(settings.zip_m1),
-            self.rd.valid.eq(prefetch.rd.valid), self.rd.addr.eq(prefetch.rd.addr), prefetch.rd.ready.eq(self.rd.ready),
-            prefetch.rd.rvalid.eq(self.rd.rvalid), prefetch.rd.rdata.eq(self.rd.rdata),
-            self.fifo.data.eq(prefetch.fifo.data), self.fifo.valid.eq(prefetch.fifo.valid),
-            prefetch.fifo.pop.eq(self.fifo.pop),
         ]
+        connect(m, prefetch.rd, flipped(self.rd))
+        connect(m, prefetch.fifo, flipped(self.fifo))
 
         # ---- ready: the FIFO holds the window, or READY_WORDS words of it. The FIFO is empty while `run` is 0, so the level of
         # the window before is gone when `run` rises

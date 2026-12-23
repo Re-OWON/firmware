@@ -124,10 +124,10 @@ gen.py	PIN_OF_BIT = (0, 1, 7, 13,	PIN_OF_BIT = (1, 0, 7, 13,	product	DAC pads: a
 pads.py	("board", "gain"): ("out42", "out41", "out44",	("board", "gain"): ("out41", "out42", "out44",	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
 
 # the record ends one element too late after the trigger
-record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	product	trigger: the record does not end POST elements after the CH1 step
+record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	product	trigger: the record does not end POST elements after the CH1 step
 
 # the same fault, seen in the rows of the taken record
-record_writer.py	end_idx.eq(trig.idx + post)	end_idx.eq(trig.idx + post + 1)	product	trigger: take_len / start / ref are not a full ring, POST after the trigger
+record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	product	trigger: take_len / start / ref are not a full ring, POST after the trigger
 
 # the window starts one sample too late
 readout.py	first.eq(trigger_sample + settings.win_offset)	first.eq(trigger_sample + settings.win_offset + 1)	product	trigger: the trigger sample is not the CH1 step

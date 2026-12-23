@@ -4,17 +4,16 @@
 # Latency: one register. What the inputs say in one clock shows at all outputs in the next, all together.
 # No delay line: an element is written when it arrives, at position idx mod ring size. The event comes up to TRIG_LATENCY
 # elements late, so the trigger is armed only when the ring holds that many elements more than `pre`.
-# Clock domain: sync. Verification: fpga/verify/record_writer/.
+# Clock domain: core. Verification: fpga/verify/record_writer/.
 from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
 from .frontend import SETTLE_CLOCKS
-from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
+from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, ring_geometry
 from .trigger import Trigger
 
 TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
 TRIG_AHEAD = Trigger.AHEAD          # most elements by which it is ahead: the element that is still being formed
-RING_SELECT_BITS = 4                # address bits that depend on the number of rings: the smallest ring has 4096 bytes
 
 
 class State(enum.Enum, shape=3):
@@ -79,10 +78,7 @@ class RecordWriter(wiring.Component):
         # ---- place in the ring -----------------------------------------------------------------------------------------
         # A ring is a power of two, so "mod ring size" is a mask and the ring base is joined without an adder. Positions
         # count elements of 2 bytes, or 4 bytes in PEAK.
-        select_mask, select_base = segment_ring(mode.n, control.ring, RING_SELECT_BITS, (1 << RING_SELECT_BITS) - 1, 0)
-        low_bits = STORE_ADDR_BITS - RING_SELECT_BITS
-        byte_mask = Cat(Const(-1, low_bits), select_mask[:RING_SELECT_BITS])
-        ring_base = Cat(Const(0, low_bits), select_base[:RING_SELECT_BITS])
+        byte_mask, ring_base = ring_geometry(mode.n, control.ring, STORE_ADDR_BITS)
 
         def position_mask(fmt):
             return Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])
@@ -108,52 +104,45 @@ class RecordWriter(wiring.Component):
         # ---- trigger against the stream --------------------------------------------------------------------------------
         # The trigger block names an element close to the newest one, so the low bits of the numbers are enough. `idx` rises
         # by 1, so an element that comes with the event is the one after the newest written. Both numbers that the trigger
-        # element is compared with are therefore ready before the event, and one short compare is left for its clock:
+        # element is compared with are therefore ready before the event, and two short distances are left for its clock:
         #   extent.ref   the first element not written yet. The trigger element is before it: it is written
         #   first_open   `post` elements before that. The trigger element is before it: the last element of the record,
-        #                trig.idx + post, is written, too. The compare with `end_idx` would come too late for it
+        #                trig.idx + post, is written, too. The trigger element is `first_open`: the next element is the last
         # No event comes more than TRIG_LATENCY elements late. With `post` = TRIG_LATENCY + 2 at least two elements are
         # missing after the clock of the event, and every larger `post` counts as that.
         short_post = Signal(range(TRIG_LATENCY + 3))
-        near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 3)).width     # of trig.idx - first_open
-        assert near <= IDX_BITS         # the compare on the low bits of idx has to cover both bounds of the trigger's distance
+        near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 2)).width     # of both distances
+        assert near <= IDX_BITS         # the low bits of idx have to cover both bounds of the trigger's distance
         first_open = Signal(near)
 
-        def trig_before(idx):           # or equal to it, if this clock brings the element `idx`
-            return (trig.idx[:near] - idx[:near])[near - 1] | valid & (trig.idx[:near] == idx[:near])
+        def distance(idx):              # trigger element - idx; if this clock brings an element, from the one after idx
+            return (trig.idx[:near] - idx[:near] - valid)[:near].as_signed()
 
-        # ---- elements that are missing before the trigger may be armed; counts for FILL only ---------------------------
-        post = Signal(POS_BITS)
+        from_written = Signal(signed(near))
+        from_open = Signal(signed(near))
+        m.d.comb += [from_written.eq(distance(extent.ref)), from_open.eq(distance(first_open))]
+
+        # ---- elements that are missing ---------------------------------------------------------------------------------
+        # In FILL: before the trigger may be armed. In POST: before the record ends. The event loads the counter with the
+        # distance to trig.idx + post, the element of its clock not counted any more. A record that has its last element
+        # at the event goes from ARMED to ENDED, so in POST at least one element is missing:
+        #   post = 0       POST only if the trigger element is still to come; then it ends the record
+        #   event ahead    up to post + TRIG_AHEAD elements are missing
+        # In the other states and in a roll record the count has no meaning.
+        trig_and_post = Signal(POS_BITS + 1)    # elements from the trigger element to the end of the record
         missing = Signal(POS_BITS + 1)
-        last_missing = Signal()         # in FILL: missing == 1, set by the element before
+        last_missing = Signal()         # missing == 1: the next element is the last one. Set by the element before or by the
+                                        # event, there with the short distance
         with m.If(control.start):
             m.d.sync += [
-                post.eq(self.lengths.post),
+                trig_and_post.eq(self.lengths.post + 1),
                 short_post.eq(Mux(self.lengths.post > TRIG_LATENCY + 1, TRIG_LATENCY + 2, self.lengths.post)),
                 missing.eq(self.lengths.pre + TRIG_LATENCY),
             ]
+        with m.Elif(event):
+            m.d.sync += [missing.eq(trig_and_post + from_written), last_missing.eq(from_open == 0)]
         with m.Elif(take):
             m.d.sync += [missing.eq(missing - 1), last_missing.eq(missing == 2)]
-
-        # ---- the last element, trig.idx + post -------------------------------------------------------------------------
-        # In POST it is still to come: a record that has it at the event, the element of that clock included, goes from ARMED
-        # to ENDED. `idx` rises by 1, so the first equal one is the last element of the record:
-        #   post = 0             POST only if the trigger element is ahead; then the trigger element ends the record
-        #   event ahead          up to post + TRIG_AHEAD elements are missing, 1 at least
-        #   wrap of idx (2^17)   both sides wrap at 2^16, which divides it. No more than 2^15 elements are missing, so 16
-        #                        bits do not match too early
-        end_idx = Signal(POS_BITS + 1)
-        second_idx = Signal(POS_BITS + 1)       # of the second element after the newest written
-        last_next = Signal()            # in POST: the next element is the last one. Set by the event, before
-                                        # `end_idx` is there, with a short compare, then by each element
-        with m.If(event):
-            m.d.sync += end_idx.eq(trig.idx + post)
-        with m.If(take):
-            m.d.sync += second_idx.eq(elem.idx + 2)
-        with m.If(state != State.POST):         # first_open + 1: the element that comes with the event
-            m.d.sync += last_next.eq(trig.idx[:near] == (first_open + valid)[:near])
-        with m.Elif(valid):                     # not taken: the record ends, `last_next` is not used any more
-            m.d.sync += last_next.eq(second_idx == end_idx)
 
         # ---- account of the ring ---------------------------------------------------------------------------------------
         # `ref` is the position after the newest element until the event, then the position of the trigger element. If
@@ -181,7 +170,7 @@ class RecordWriter(wiring.Component):
         with m.If(event):
             m.d.sync += [
                 extent.ref.eq(trig.idx & position_mask(extent.fmt)),
-                extent.triggered.eq(trig_before(extent.ref)),
+                extent.triggered.eq(from_written < 0),
                 extent.lane.eq(trig.lane),
                 event_idx.eq(trig.idx),
             ]
@@ -214,13 +203,13 @@ class RecordWriter(wiring.Component):
                 with m.Elif(other_fmt):
                     m.d.sync += state.eq(State.IDLE)
                 with m.Elif(trig.event):
-                    m.d.sync += state.eq(Mux(trig_before(first_open), State.ENDED, State.POST))
+                    m.d.sync += state.eq(Mux(from_open < 0, State.ENDED, State.POST))
             with m.Case(State.POST):
                 with m.If(halt):
                     m.d.sync += state.eq(after_stop)
                 with m.Elif(other_fmt):
                     m.d.sync += state.eq(State.IDLE)
-                with m.Elif(valid & last_next):
+                with m.Elif(valid & last_missing):
                     m.d.sync += state.eq(State.ENDED)
             with m.Case(State.ENDED):
                 with m.If(control.finish):
