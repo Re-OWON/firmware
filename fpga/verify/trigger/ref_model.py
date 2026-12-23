@@ -1032,6 +1032,19 @@ def literal_rows():
         # slope "> 2": reaches active in slot 0 / in slot 1
         literal(out, G_LANE, "lane slope", lead + pr((I, I, 4), (M, M, 5), (A, A, 3), (I, I, 4), (M, M, 5), (M, A, 1), (A, A, 3)),
                 [(o + 9, 0), (o + 21, 1)], single=1, slope=fall, type=4, time=2)
+    # window: leaves the band in slot 1 / in slot 0; enters it in slot 1 / in slot 0
+    literal(out, G_LANE, "lane window leave", runs(((A, A), 4), ((M, M), 4), ((M, A), 1), ((A, A), 3), ((M, M), 4), ((A, A), 4)),
+            [(8, 1), (16, 0)], single=1, type=5)
+    literal(out, G_LANE, "lane window enter", runs(((A, A), 4), ((A, M), 1), ((M, M), 3), ((A, A), 4), ((M, M), 4)),
+            [(4, 1), (12, 0)], single=1, type=5, slope=1)
+    # slope: the time runs from the last leaving of idle. First edge: idle left at beat 4, back at 12, left again at 16,
+    # active at 21 = 5 clocks; second edge: 28 to 40 = 12 clocks
+    for fall in (0, 1):
+        sg, lead = (-1, [60] * 4) if fall else (1, [])         # falling: the prefix ends low, so go high first (no event)
+        body = lead + runs(*((sg * v, n) for v, n in ((I, 4), (M, 8), (I, 4), (M, 5), (A, 3), (I, 4), (M, 12), (A, 3))))
+        for cond, at in ((0, 40), (1, 21)):
+            literal(out, G_SLOPE, "slope %s 10, idle left twice, %s" % ("<" if cond else ">", "falling" if fall else "rising"),
+                    body, [(len(lead) + at, 0)], type=4, cond=cond, time=10, slope=fall)
     # forced event: one per arm, none while arm is low, lane 0
     literal(out, G_FORCE, "force", [I] * 50, [forced(10), forced(22), forced(36)], force=(10, 14, 22, 30, 36),
             arm_low=[20, 28, 29, 30, 31, 32, 33])
