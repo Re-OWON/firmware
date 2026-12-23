@@ -26,7 +26,9 @@
     if (dut.u_clocks.ps_done_before !== 1) moved_ps = 1;                    // follows the psdone forced below
   end
   initial begin
-    force dut.u_core.xy.plane__frame = 1'b1; force dut.u_clocks.ps_done = 1'b0;
+    // the new picture frame as the event wire inside each block: a force on the port xy.plane__frame runs back through the
+    // joined port nets into the synchronizer register that drives it
+    force dut.u_core.xy.frame_toggle = 1'b1; force dut.u_core.compose.frame_event = 1'b1; force dut.u_clocks.ps_done = 1'b0;
     #5; rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0000, "0x49 reads 0 before the PLLs lock");
     #1000; chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until PLL3 is stable");
 `ifdef UT
@@ -64,7 +66,7 @@
     chk(!moved_scan, "reset: lcd domain (compose scan) changes before the release");
     chk(!moved_lcd_on, "reset: lcd domain (LCD-on delay) changes before the release");
     chk(!moved_ps, "reset: ps domain (phase stepper) changes before the release");
-    release dut.u_core.xy.plane__frame; release dut.u_clocks.ps_done;
+    release dut.u_core.xy.frame_toggle; release dut.u_core.compose.frame_event; release dut.u_clocks.ps_done;
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0000, "0x49 reads 0 before the release");
     #(500000 - $realtime);
     chk(dut.u_clocks.running === 1'b1 && dut.u_clocks.ps_released === 1'b1, "reset: released after 2048 clocks of both locks");
