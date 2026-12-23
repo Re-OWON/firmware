@@ -53,7 +53,7 @@ Each block = one module in `fpga/hds307s/`, one design document, one verificatio
 | unit test bank (test and unit images) | `testbank.py` | - | docs/44 | `probes/` |
 | EG4 primitive helpers | `eg4.py` | - | - | - |
 
-Trace render (docs/38), measurement engine (docs/36) and FFT (docs/45) are MCU work in interface v3 (docs/46 §3): their
+Trace render, measurements and FFT (docs/45) are MCU work in interface v3 (docs/46 §3): their
 FPGA modules and testbenches are gone; the docs stay as the behaviour reference.
 
 One register table: `regmap_v3.py` (interface v3, docs/46).

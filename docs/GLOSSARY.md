@@ -262,6 +262,6 @@ and the TDC rows 0x90, 0xD8-0xDF (unit image) (docs/44, docs/46 §3).
 
 **VERDICT** - the last line of every verification script, `VERDICT <name> PASS|FAIL ...`; tools parse it
 
-**XY** - display mode that plots CH2 against CH1 (docs/38 §5).
+**XY** - display mode that plots CH2 against CH1 (docs/38).
 
 **zip** - the resampler factor of a read-out window (docs/47 section 7).

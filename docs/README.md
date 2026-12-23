@@ -35,9 +35,8 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [31](31-interfaces.md) | Shared interfaces | streams, trigger, slots, store, settings, read path, budget, ownership | `fpga/hds307s/iface.py` |
 | [32](32-frontend.md) | Sample front end | offset / clamp / gain, element former | `fpga/hds307s/frontend.py` |
 | [33](33-trigger.md) | Trigger | edge / level, auto, force, running mean | `fpga/hds307s/trigger.py` |
-| [36](36-measure.md) | Measurement engine (not in v3 images) | FPGA measurements (module removed) | - |
 | [37](37-stats.md) | Streaming stats | extremes, frequency counter | `fpga/hds307s/stats.py` |
-| [38](38-render.md) | Display renderer and XY plot | trace render (removed), y model, XY | `fpga/hds307s/xy.py` |
+| [38](38-render.md) | XY plot and y model | XY plot, y model (also used by the MCU trace render) | `fpga/hds307s/xy.py` |
 | [39](39-compose.md) | Compositor | overlay, layers, graticule, LCD timing, screenshot | `fpga/hds307s/compose.py` |
 | [40](40-fectl.md) | Front-end control + board outputs | relays, PWMs, buzzer, serial frame | `fpga/hds307s/fectl.py` |
 | [41](41-facade.md) | Host facade | bus capture, decode, read mux | `fpga/hds307s/facade.py` |
