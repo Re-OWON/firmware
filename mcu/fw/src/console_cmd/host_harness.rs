@@ -157,14 +157,19 @@ pub(crate) struct Harness {
 impl Harness {
     /// main.rs `boot` on the drive `image` (one harness per test thread: the flash and the clock doubles are per thread).
     pub(crate) fn boot(image: Vec<u8>) -> Harness {
+        let mut h = Harness::boot_bare(image);
+        h.passes(PASSES_PER_LINE);
+        h
+    }
+
+    /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs `boot`.
+    pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
         spi_flash::host::load(image);
         clock::host::set_ms(0);
         let hw = leak(host_hw(clock::host::clock()));
         let (slots, bufs) = host_owners();
         let s = crate::boot(hw, slots, bufs, leak(Pending::default()));
-        let mut h = Harness { s, check: console::Console::new(), ms: 0 };
-        h.passes(PASSES_PER_LINE);
-        h
+        Harness { s, check: console::Console::new(), ms: 0 }
     }
 
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power` reads it).
@@ -282,6 +287,41 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bus accesses of main.rs `boot` (`Harness::boot_bare`) against fpga/verify/v3stim/v3/boot_full.lst before its first
+    /// 0xC0 write (the palette = the first redraw, main_pass), in order: the list's reads and writes up to the last image read
+    /// stand first; the boot's phase scan (setup block, capture phase, take, per candidate: the host FPGA gives it no record,
+    /// the RTL replay would decide it by its own records) stands between; the list's final start block closes the log.
+    /// A differing row is fixed in the generator (fpgamap tests.rs `ui_lists::boot_full_with_time`), not here.
+    #[test]
+    fn fwhost_boot_log_is_the_boot_full_list_head() {
+        const LIST: &str = include_str!("../../../../fpga/verify/v3stim/v3/boot_full.lst");
+        let mut head: Vec<(char, u8, u16)> = Vec::new();
+        for l in LIST.lines().filter(|l| !l.starts_with('#')) {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let hex = |t: &str| u8::from_str_radix(t, 16).unwrap();
+            match f[0] {
+                "W" if hex(f[1]) == 0xC0 => break,
+                "W" => head.push(('w', hex(f[1]), u16::from_str_radix(f[2], 16).unwrap())),
+                "R" => head.push(('r', hex(f[1]), 0)),
+                _ => {}
+            }
+        }
+        // the list's first block ends with the last image read (0x05, IMAGE_KIND) of engine.start's Loaded::read
+        let kind = fpgamap::regs::IMAGE_KIND.addr();
+        let split = head.iter().rposition(|a| a.0 == 'r' && a.1 == kind).unwrap() + 1;
+        let (before, start_block) = head.split_at(split);
+        let mut h = Harness::boot_bare(drive_with(&[]));
+        // reads carry the fpga's answer in the log; the list only names the row
+        let log: Vec<(char, u8, u16)> = h.s.hw.fpga.ungated().0.log().iter().map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 })).collect();
+        // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
+        let log: Vec<(char, u8, u16)> = log.into_iter().filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr())).collect();
+        assert!(log.len() > before.len() + start_block.len(), "the scan sits between the two blocks");
+        assert_eq!(&log[..before.len()], before, "boot head");
+        assert_eq!(&log[log.len() - start_block.len()..], start_block, "final start block");
+        let scan = &log[before.len()..log.len() - start_block.len()];
+        assert!(scan.iter().all(|a| a.1 != 0xC0), "no palette write in the boot");
+    }
 
     /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
     /// the missing file slots stepped past, BITS...) and never stay on FILE1 (as found on the unit before the fix).
