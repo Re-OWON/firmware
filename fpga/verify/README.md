@@ -160,7 +160,7 @@ flow or against old revisions of the repository) is not listed.
 | `chip/ioclk_kinds.py` | clock kind of every pad register of a decode | the decoded tiles of the decode step |
 | `chip/pad_table_check.py`, `chip/pad_table_test.py` | the own pad table against the pin table | the pin table of the chip build |
 | `chip/pll_post.py` | PLL placement rules and static timing per PLL output | the decoded run of the flow; the checks against reference runs of the vendor tool and against the stock design print NOT RUN without them (`PNR_NO_STOCK_REF=1`); the cell-name file and the site-renaming script of the build tools |
-| `cosim/build.sh`, `cosim/libkey.sh` (and `v3stim/run.sh`, which calls them) | Verilator model of the top and its key | the C++ bridge of the co-simulation harness of the build tools, and Verilator |
+| `cosim/build.sh`, `cosim/libkey.sh` (and `v3stim/run.sh`, which calls them) | Verilator model of the top and its key: the default model (activity-gated, clang++, needs yosys; 15 times as fast) or, with `COSIM_PLAIN=1`, the plain model; flags only in `libkey.sh` | the C++ bridge of the co-simulation harness of the build tools, and Verilator |
 | `probes/run_probes.sh`, `block_synth.sh`, the `synth` step of `lib.sh` | quick synthesis (cell counts, logic levels) | the quick-synthesis script of the build tools and the yosys fork; without it a block run ends `synth=not-run` |
 | `trigger/verify.sh` | trigger testbench with and without the large vector file | nothing required: the comparison with the vectors that `trigger/ref_model.py` writes runs only when that file exists |
 
