@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Slot manager and segment table (docs/47 sections 4 to 6), three runs:
-#   main   slot_manager.v alone, every output in every clock against the record model (docs/47 10.3; bench: ../model/replay.py,
-#          tb_replay.v), with the port rules of recorder/port_rules.v on its writer ports
+#   main   slot_manager.v alone, every output in every clock against the record model (`fpga/verify/model/README.md`, "Port values of each clock"; bench: ../model/replay.py,
+#          tb_replay.v), with the port rules of port_rules/port_rules.v on its writer ports
 #   table  segment_table.v alone, the same way
 #   race   tb_slot_manager.v: both blocks with a small writer in front, the orders of take, finish and restart that the vectors
 #          hardly reach, expected from the rules of docs/47
@@ -26,12 +26,15 @@ sim() {   # VARIANT DIR OUT
   local VVP_ARGS
   case $1 in
     main) VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
-          run_tb fpga/verify/model/tb_replay.v "$3" "$2/slot_manager.v fpga/verify/recorder/port_rules.v" "-I $VEC" ;;
+          run_tb fpga/verify/model/tb_replay.v "$3" "$2/slot_manager.v fpga/verify/port_rules/port_rules.v" "-I $VEC" ;;
     table) VVP_ARGS="+vectors=$ABS/$VECT/bench.txt"
            run_tb fpga/verify/model/tb_replay.v "$3" "$2/segment_table.v" "-I $VECT" ;;
-    *) run_tb $V/tb_$B.v "$3" "$2/slot_manager.v $2/segment_table.v fpga/verify/recorder/port_rules.v" "-I $2" ;;
+    *) run_tb $V/tb_$B.v "$3" "$2/slot_manager.v $2/segment_table.v fpga/verify/port_rules/port_rules.v" "-I $2" ;;
   esac
 }
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv race $V/tb_$B.v
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv main "$VEC/ports.vh" fpga/verify/model/tb_replay.v
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv table "$VECT/ports.vh" fpga/verify/model/tb_replay.v
 dut race fpga $O/full
 R=PASS
 good table; simok "$OK" "$BAD" || R=FAIL; TABLE=$OK/$BAD

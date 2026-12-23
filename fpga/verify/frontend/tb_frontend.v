@@ -47,7 +47,7 @@ module tb_frontend;
   localparam REC_D = `FE_REC_D;   // the rec element leaves REC_D clocks after the clock behind its last raw beat
   reg [7:0] ea, eb, mn_a, mx_a, mn_b, mx_b, l0, l1, l2, l3; reg [1:0] fmt;
   integer k, j, n;
-  // hi-res (docs/32 §2): 0x23 = {k, peak}; outside PEAK a stored sample = (sum of the last min(2^k, interval)
+  // hi-res (docs/32 §2): 0x23 [4:1] = k, [0] = peak; outside PEAK a stored sample = (sum of the last min(2^k, interval)
   // raw samples of its interval + 2^(k-1)) >> k. wr_cyc = clock of the last set_hires write: an element is checked
   // only when the element before it left >= 8 clocks after the write (that element's end applied the new settings,
   // 2 stage registers + REC_D + 1 < 8), raw.single likewise; n_chk = checked elements; kchg = a k change pending

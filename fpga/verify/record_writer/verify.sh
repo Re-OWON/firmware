@@ -9,10 +9,11 @@ B=record_writer; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
 VEC=$(mktemp -d "$O/vectors.XXXXXX")   # one set for all runs: it does not depend on the design
 $PY fpga/verify/model/replay.py $B "$VEC" > $O/vectors.log; tail -1 $O/vectors.log
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv main "$VEC/ports.vh" fpga/verify/model/tb_replay.v
 VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full")
 dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
-sim() { run_tb fpga/verify/model/tb_replay.v "$3" "$2/$B.v fpga/verify/recorder/port_rules.v" "-I $VEC"; }
+sim() { run_tb fpga/verify/model/tb_replay.v "$3" "$2/$B.v fpga/verify/port_rules/port_rules.v" "-I $VEC"; }
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

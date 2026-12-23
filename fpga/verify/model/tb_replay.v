@@ -3,7 +3,7 @@
 // compared, then comes the clock edge. A row starts in the power-up state: the first one with the initial values, the
 // others after a reset, which loads the same values. The bits that are 1 in the last number of a line are undefined and not
 // compared; every other bit must have its value, so an output that floats is a difference.
-// The checkers of recorder/port_rules.v watch the ports between the slot manager and the record writer, and the store write
+// The checkers of port_rules/port_rules.v watch the ports between the slot manager and the record writer, and the store write
 // against the rings that the readers own, in the same run.
 // Per row and field only the first difference is printed; all are counted.
 // ports.vh (replay.py): `IN_BITS, `OUT_BITS, `FIELDS, the block as `DUT, one check per output field as `CHECKS, and
@@ -38,11 +38,15 @@ module tb_replay;
     end
   endtask
 
-  task end_row;
+  task fail(input [8*40-1:0] name);
+    begin bad = bad + 1; $display("BAD %0s row %0s clock %0d", name, row, clock); end
+  endtask
+
+  task end_row;                             // `clock` is the one that began the next row, or the last of the file
     begin
       if (`RULED) begin
         if (rule_errors === rule_errors_before) ok = ok + 1;
-        else begin bad = bad + 1; $display("BAD port rules row %0s", row); end
+        else fail("port rules");
       end
       rule_errors_before = rule_errors;
     end
@@ -67,8 +71,7 @@ module tb_replay;
         // section 4.2: an output is a register or logic behind registers (`FOLLOW_MASK leaves out the table read)
         if ((out & `FOLLOW_MASK) === (before & `FOLLOW_MASK)) ok = ok + 1;
         else begin
-          bad = bad + 1;
-          if (!reported[`FIELDS]) $display("BAD output follows an input, row %0s clock %0d", row, clock);
+          if (reported[`FIELDS]) bad = bad + 1; else fail("output follows an input");
           reported[`FIELDS] = 1;
         end
         `CHECKS

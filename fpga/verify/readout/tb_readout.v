@@ -8,9 +8,11 @@
 //   words ...           ../model/fifo_reader.vh
 // Settings and record hold random values in each clock in which the block has no reason to look at them.
 // In every clock:
+//   - `want` and `kind` stay as the last step has left them, also while the words are read
 //   - the read rows show the held record, their unused bits are 0
 //   - no store read while `want` is 0, or before the grant of the request
-//   - `ready` rises only in the clock after a `record_ready` pulse, which lasts one clock; it falls with a command and only then
+//   - `ready` rises only in the clock after a `record_ready` pulse, which lasts one clock; it falls with a command and only then.
+//     When the pulse comes is not a rule of the clock: LIMIT bounds it above, the BURST of the words that follow below
 `timescale 1ns/1ps
 module tb_readout;
   `include "ports.vh"
@@ -29,8 +31,11 @@ module tb_readout;
   // rules of every clock
   reg [`STATUS_W-1:0] held = 0;
   reg granted = 0;                              // the request has its record
+  reg want_now = 0; reg [1:0] kind_now = 0;     // the ownership of the ring after the last step
   reg ready_due = 0, pulse_before = 0;          // what `ready` must be in this clock; `record_ready` in the clock before
   always @(negedge clk) begin
+    if (want !== want_now) fail("want", want, want_now);
+    if (want_now && kind !== kind_now) fail("kind", kind, kind_now);
     if ((status & `HELD_MASK) !== held) fail("held", status & `HELD_MASK, held);
     if (rd_valid !== 0 && !(want === 1 && granted)) fail("store read", rd_valid, 0);
     if (ready !== ready_due) fail("ready", ready, ready_due);
@@ -63,24 +68,24 @@ module tb_readout;
       case (op)
         "row": ;
         "clock": begin
-          got = $fscanf(file, "%h %h %h %h %h %h %h %h", cmd, settings, done, record, next_want, next_kind, empty, next_held);
+          got = $fscanf(file, "%h %h %h %h %h %h %h %h", cmd, settings, done, record, next_want, next_kind, empty, next_held); expect_fields(8);
           tick;
-          cmd = 0; done = 0; noise; held = next_held;
+          cmd = 0; done = 0; noise; held = next_held; want_now = next_want; kind_now = next_kind;
           outputs;
           if (good) ok = ok + 1;
         end
         "idle": begin
-          got = $fscanf(file, "%h %h", clocks, empty);
+          got = $fscanf(file, "%h %h", clocks, empty); expect_fields(2);
           repeat (clocks) begin tick; noise; outputs; end
           if (good) ok = ok + 1;
         end
         "ready": begin
-          got = $fscanf(file, "%h", clocks);
+          got = $fscanf(file, "%h", clocks); expect_fields(1);
           while (ready !== 1 && clocks != 0) begin tick; noise; clocks = clocks - 1; end
           check("no ready", ready, 1);
         end
         "words": read_words;
-        default: fail("step", op, 0);
+        default: unknown_step;
       endcase
       next_step;
     end

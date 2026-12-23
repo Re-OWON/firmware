@@ -1,62 +1,77 @@
 # file	old	new	variant	expected row (format: fpga/verify/damage.py)
 
 # trigger position: the newest element instead of the trigger element
-record_writer.py	extent.ref.eq(trig.idx & position_mask(extent.fmt))	extent.ref.eq(after)	main	progress.extent.ref
+record_writer.py	extent.ref.eq(trig.idx & position_mask(extent.fmt))	extent.ref.eq(after)	main	progress.extent.ref row cut_record_window.0
 # trigger position: `ref` moves on after the event
-record_writer.py	            with m.Else():\n                m.d.sync += extent.ref.eq(after)	            m.d.sync += extent.ref.eq(after)	main	progress.extent.ref
+record_writer.py	            with m.Else():\n                m.d.sync += extent.ref.eq(after)	            m.d.sync += extent.ref.eq(after)	main	progress.extent.ref row cut_record_window.0
 # trigger element ahead of the stream counts as written
-record_writer.py	extent.triggered.eq(from_written < 0)	extent.triggered.eq(1)	main	progress.extent.triggered
+record_writer.py	extent.triggered.eq(from_written < 0)	extent.triggered.eq(1)	main	progress.extent.triggered row event_ahead.0
 # lane shown before the trigger element is written
-record_writer.py	extent.lane & extent.triggered	extent.lane	main	progress.extent.lane
+record_writer.py	extent.lane & extent.triggered	extent.lane	main	progress.extent.lane row full_single_window.1
 # pre length: armed one element early
-record_writer.py	self.lengths.pre + TRIG_LATENCY	self.lengths.pre + TRIG_LATENCY - 1	main	trig.arm
+record_writer.py	self.lengths.pre + TRIG_LATENCY	self.lengths.pre + TRIG_LATENCY - 1	main	trig.arm row cut_record_window.0
 # pre length: a full ring does not arm
-record_writer.py	(last_missing | fills_ring)	last_missing	main	trig.arm
+record_writer.py	(last_missing | fills_ring)	last_missing	main	trig.arm row writer_arm_limit.2
 # early register `last_missing`: set one element late
-record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == 1)	main	trig.arm
+record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == 1)	main	trig.arm row cut_record_window.0
 # early register `fills_ring`: set one element late
-record_writer.py	extent.length[:POS_BITS] ^ 1 | ~elem_mask	extent.length[:POS_BITS] | ~elem_mask	main	progress.extent.length
+record_writer.py	extent.length[:POS_BITS] ^ 1 | ~elem_mask	extent.length[:POS_BITS] | ~elem_mask	main	progress.extent.length row full_single_window.0
 # early register `last_missing`: the element in the clock of the event is not counted
-record_writer.py	last_missing.eq(from_open == 0)	last_missing.eq(from_open + valid == 0)	main	progress.ended
+record_writer.py	last_missing.eq(from_open == 0)	last_missing.eq(from_open + valid == 0)	main	progress.ended row writer_small_post.0
 # early register `last_missing`: a long `post` with the latest event is taken for a short one
-record_writer.py	self.lengths.post > TRIG_LATENCY + 1, TRIG_LATENCY + 2	self.lengths.post > TRIG_LATENCY, TRIG_LATENCY + 1	main	progress.ended
+record_writer.py	self.lengths.post > TRIG_LATENCY + 1, TRIG_LATENCY + 2	self.lengths.post > TRIG_LATENCY, TRIG_LATENCY + 1	main	progress.ended row margin.1
 # early register `last_missing`: set one element late in POST
-record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == Mux(state == State.POST, 1, 2))	main	progress.ended
+record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == Mux(state == State.POST, 1, 2))	main	progress.ended row drop_after_restart.0
 # post length: one element too many
-record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	main	progress.ended
+record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	main	progress.ended row drop_after_restart.0
 # post length: a late event with a small `post` misses the end
-record_writer.py	first_open.eq(elem.idx + 1 - short_post)	first_open.eq(elem.idx - short_post)	main	progress.ended
+record_writer.py	first_open.eq(elem.idx + 1 - short_post)	first_open.eq(elem.idx - short_post)	main	progress.ended row writer_small_post.0
+# post length: the sum has no bit for the largest `post`
+record_writer.py	trig_and_post = Signal(POS_BITS + 1)	trig_and_post = Signal(POS_BITS)	main	progress.ended row writer_long_post.0
 # late event: the element in the clock of the event is not counted
-record_writer.py	idx[:near] - valid)[:near]	idx[:near])[:near]	main	progress.ended
+record_writer.py	idx[:near] - valid)[:near]	idx[:near])[:near]	main	progress.ended row drop_after_restart.0
 # wrap of the ring: the oldest element stays when the ring is full
-record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	progress.extent.start
+record_writer.py	extent.start.eq(after)	extent.start.eq(extent.start)	main	progress.extent.start row full_single_window.0
 # wrap of the ring: the position runs over the end
-record_writer.py	after.eq((elem.idx + 1) & elem_mask)	after.eq(elem.idx + 1)	main	progress.extent.ref
+record_writer.py	after.eq((elem.idx + 1) & elem_mask)	after.eq(elem.idx + 1)	main	progress.extent.ref row full_single_window.0
 # ring base missing
-record_writer.py	& byte_mask | ring_base	& byte_mask	main	store_wr.addr
+record_writer.py	& byte_mask | ring_base	& byte_mask	main	store_wr.addr row drop_after_restart.0
 # ring size of a PEAK record in elements of 2 bytes
-record_writer.py	Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])	byte_mask[1:]	main	progress.extent.start
+record_writer.py	Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])	byte_mask[1:]	main	progress.extent.start row port_random_0.0
 # stop without a trigger: the record goes on
-record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post	main	progress.busy
+record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post	main	progress.busy row next_stop_request.0
 # stop with a trigger: the record is dropped
-record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post | C(1, 1)	main	progress.busy
+record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post | C(1, 1)	main	progress.busy row port_commands.14
 # stop in a sequence: a triggered record goes on
-record_writer.py	stop_ends_post.eq(mode.sequence | deep)	stop_ends_post.eq(deep)	main	progress.busy
+record_writer.py	stop_ends_post.eq(mode.sequence | deep)	stop_ends_post.eq(deep)	main	progress.busy row port_commands.2
 # stop of a deep record: no result
-record_writer.py	after_stop = Mux(deep, State.ENDED, State.IDLE)	after_stop = State.IDLE	main	progress.ended
+record_writer.py	after_stop = Mux(deep, State.ENDED, State.IDLE)	after_stop = State.IDLE	main	progress.ended row cut_record_window.0
 # stop of a roll record: elements are still written
-record_writer.py	control.stop & (	control.stop & ~mode.roll & (	main	store_wr.we
+record_writer.py	control.stop & (	control.stop & ~mode.roll & (	main	store_wr.we row port_commands.10
 # drop and stop do not win over the event
-record_writer.py	trig.event & ~blind & ~fmt_change	trig.event & ~fmt_change	main	progress.event
+record_writer.py	trig.event & ~blind & ~fmt_change	trig.event & ~fmt_change	main	progress.event row port_commands.12
 # change of the format does not end the record
-record_writer.py	other_fmt.eq(valid & ~same_fmt)	other_fmt.eq(0)	main	progress.busy
+record_writer.py	other_fmt.eq(valid & ~same_fmt)	other_fmt.eq(0)	main	progress.busy row fmt_change.0
 # PEAK pair: the end of the element is not written
-record_writer.py	self.store_wr.wide.eq(peak)	self.store_wr.wide.eq(0)	main	store_wr.wide
+record_writer.py	self.store_wr.wide.eq(peak)	self.store_wr.wide.eq(0)	main	store_wr.wide row event_ahead.1
 # PEAK pair: address of a 2 byte element
-record_writer.py	Mux(peak, elem.idx << 2, elem.idx << 1)	(elem.idx << 1)	main	store_wr.addr
+record_writer.py	Mux(peak, elem.idx << 2, elem.idx << 1)	(elem.idx << 1)	main	store_wr.addr row event_ahead.1
 # settling time one clock short
-record_writer.py	settle.eq(SETTLE_CLOCKS - 1)	settle.eq(SETTLE_CLOCKS - 2)	main	store_wr.we
+record_writer.py	settle.eq(SETTLE_CLOCKS - 1)	settle.eq(SETTLE_CLOCKS - 2)	main	store_wr.we row cut_record_window.0
 # extent goes on with the stream after the end
-record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	progress.extent.ref
+record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	progress.extent.ref row drop_after_restart.0
 # trig.arm depends on an input
-record_writer.py	trig.arm.eq(state == State.ARMED)	trig.arm.eq((state == State.ARMED) & ~control.drop)	main	output follows an input
+record_writer.py	trig.arm.eq(state == State.ARMED)	trig.arm.eq((state == State.ARMED) & ~control.drop)	main	output follows an input row next_run_off.0
+
+# after its trigger event a record is not live
+record_writer.py	progress.live.eq(live)	progress.live.eq(live & (state != State.POST))	main	progress.live row cut_record_window.0
+# the format PEAK is given as DUAL
+record_writer.py	progress.extent.lane.eq(extent.lane & extent.triggered),	progress.extent.lane.eq(extent.lane & extent.triggered), progress.extent.fmt.eq(extent.fmt & 1),	main	progress.extent.fmt row event_ahead.1
+# the first two bytes of a store word are swapped
+record_writer.py	self.store_wr.data.eq(elem.lane)	self.store_wr.data.eq(Cat(elem.lane[1], elem.lane[0], elem.lane[2], elem.lane[3]))	main	store_wr.data row cut_record_window.0
+# trace: the trigger event in place of the newest element
+record_writer.py	self.trace.last.eq(newest_idx)	self.trace.last.eq(event_idx)	main	trace.last row cut_record_window.0
+# trace: the newest element in place of the trigger event
+record_writer.py	self.trace.trig.eq(event_idx)	self.trace.trig.eq(newest_idx)	main	trace.trig row cut_record_window.0
+# an ended record goes on taking elements: its extent changes while `ended` = 1
+record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	port rules row drop_after_restart.0

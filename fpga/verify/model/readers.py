@@ -10,6 +10,13 @@ ports.vh        widths and places of the fields at the ports of the block, from 
 
 A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or `ready`
 comes is free (docs/47 section 8); of these the bench checks the order, the values and a generous limit.
+
+The places in ports.vh and bench.txt come from the package of the design, so a field that moves there moves here too and these
+three benches do not notice. Other benches hold the places as literal numbers: facade/rows.tsv (tb_rows.py) the register, word,
+lsb and width of every setting, command and status field that the MCU uses, with the bit of `record_ready` in `events`;
+slot_manager/tb_slot_manager.v (`race take`) the order ring, n, extent of RecordDesc. The places inside `extent` and inside
+Commands, ReadoutSettings and XySettings are internal: the blocks on both sides take them from the same structure by name.
+
 The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv.
 """
 import os

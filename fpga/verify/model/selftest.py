@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md, section 10.1.
+"""Self-test of record_model.py: one row per rule of docs/47-record-contract.md; the rows are listed in `fpga/verify/model/README.md`, "Rows to have in the self-test".
 
     python3 selftest.py            all rows
     python3 selftest.py -v         also show the check that finds each fault
@@ -23,7 +23,7 @@ from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, LIVE, NEWEST, 
                           SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, HostReader, Model, Recorder, Rules, XyReader,
                           capacity, full_single_window, window_words)
 
-EXPECTED_ROWS = 43              # rows with the contract's rules
+EXPECTED_ROWS = 42              # rows with the contract's rules
 EXPECTED_FAULTS = 44            # the same rows, each with a fault
 EXPECTED_RUNS = 6               # PORT_RUNS
 
@@ -667,8 +667,10 @@ def row_sequence_live_ring(design):
         check(port.grant and b.out.count == 4, "ring 3 is recorded while the reader has ring 2")
 
 
-def live_check(design):
-    """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven by hand"""
+def row_live_check(design):
+    """a NEWEST request that is taken back after one clock and renewed as NEXT. The lines are driven by hand.
+    Without the rule CHOOSE takes the request of the clock before, in the clock in which `want` is low, or it takes the request in its
+    first clock and `want` is low in APPLY"""
     b, _ = one_read(design)
     b.run(5)
     port = b.m.ports[HOST]
@@ -681,16 +683,6 @@ def live_check(design):
     for _ in range(50):
         b.step()
         check(not port.grant, "the NEXT request got the answer of the NEWEST request")
-
-
-def row_live_check_choose(design):
-    """without the rule CHOOSE takes the request of the clock before, in the clock in which `want` is low"""
-    live_check(design)
-
-
-def row_live_check_apply(design):
-    """CHOOSE takes the request in its first clock, `want` is low in APPLY"""
-    live_check(design)
 
 
 def row_stop_wait(design):
@@ -998,8 +990,8 @@ ROWS = {
     row_next_run_off: {"held_only_at_rise": "granted after run 1 -> 0"},
     row_next_want_in_hold: {"hold_ignores_fresh": "host request granted"},
     row_next_held_sequence: {"hold_sequence_sel": "ring 2 of the sequence"},
-    row_live_check_choose: {"request_one_clock_late": "the NEXT request got the answer of the NEWEST request"},
-    row_live_check_apply: {"live_check_apply": "the NEXT request got the answer of the NEWEST request"},
+    row_live_check: {"request_one_clock_late": "the NEXT request got the answer of the NEWEST request",
+                     "live_check_apply": "the NEXT request got the answer of the NEWEST request"},
     row_stop_wait: {"stop_waits_for_finish": "waits for the record that will still finish"},
     row_stopped_after_finish: {"stopped_before_finish": "stopped = 1 with seg_count = 1, ring 1 is missing"},
     row_run_off_count: {"run_off_drops": "seg_count 2 at `stopped`, ring 1 finished before: False"},

@@ -32,3 +32,15 @@ reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self
 
 # the largest ring but one is as long as the largest
 reader.py	mask.eq(ring_mask)	mask.eq(Mux(self.n == 1, (1 << WORD_BITS) - 1, ring_mask))	main	word row ring_n1_dual
+
+# the number of words stays when `run` falls
+prefetch.py	head_plus1.eq(1), level.eq(0), 	head_plus1.eq(1), 	main	empty row flush_dual_1_low1
+
+# the FIFO is filled to one half only
+prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH // 2	main	full row full_dual_1
+
+# the FIFO is filled to one half only: a burst runs dry
+prefetch.py	store.level < FIFO_DEPTH - FIFO_MARGIN	store.level < FIFO_DEPTH // 2	main	burst row full_dual_1
+
+# the fetch waits for ever after its first store word
+reader.py	pending.eq(0), stale.eq(0)	stale.eq(0)	main	no word row dual_start0

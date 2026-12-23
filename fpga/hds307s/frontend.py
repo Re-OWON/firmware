@@ -27,7 +27,7 @@ REC_D = 1                           # rec.valid comes this many clocks after the
 # registers, stage registers, two boxcars of the longest length), then the sample register (1) and the rec delay.
 # In simulation the low-pass alone settles 9 clocks earlier (33 against 42); the sum is an upper bound.
 SETTLE_CLOCKS = LOWPASS_SETTLE_CLOCKS + 1 + REC_D
-INTERVAL_BITS = 30                  # bits of the sample interval - 1: the largest reload the MCU writes, 2 x 250,000,000 - 1 (slowest
+INTERVAL_BITS = 30                  # bits of the sample interval - 1: the largest reload the MCU writes, 2 x 500,000,000 - 1 (slowest
                                     # rate, dual-channel PEAK), is below 2^30
 # High resolution: the mean of 2^k samples, k = 0..15. The samples are added as sample x 2^(15 - k), so the mean always sits
 # in bits [15:23] of the sum and needs no output shifter. The sum starts at half a code (2^14) for the rounding.

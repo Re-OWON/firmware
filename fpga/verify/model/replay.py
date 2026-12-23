@@ -65,6 +65,13 @@ def full_ring():
             b.finished(3)
 
 
+def long_post():
+    """section 3: the largest `post`. The trigger element and everything after it fill the largest ring"""
+    b = bench(n=0, fmt=DUAL, pre=4, post=capacity(0, DUAL) - 1)
+    record = b.finished(1, 40000)
+    selftest.check(record.info.length == capacity(0, DUAL), "the record fills the ring")
+
+
 def arm_limit():
     """section 3: armed with pre + TRIG_LATENCY elements, or with a full ring; both meet at the same element for 0"""
     size = capacity(4, PEAK)
@@ -180,7 +187,7 @@ def stopped_roll_live():
             b.run(30)
 
 
-ROWS = (both_rings_owned, single_hold, stopped_roll_live, full_ring, arm_limit, small_post, meet_event, roll_ring, index_wrap)
+ROWS = (both_rings_owned, single_hold, stopped_roll_live, full_ring, long_post, arm_limit, small_post, meet_event, roll_ring, index_wrap)
 
 
 def width(shape):
@@ -254,7 +261,7 @@ def follow_mask(block, outputs):
 
 
 def rules_header(block):
-    """the checkers of recorder/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
+    """the checkers of port_rules/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
     `RULE_ERRORS = the sum of the counts"""
     if block not in WRITER_AT:
         return "`define RULES\n`define RULE_ERRORS 32'd0"

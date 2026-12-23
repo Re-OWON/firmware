@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Front end and trigger together (docs/47 section 10.5): the emitted front end and the emitted trigger connected by `raw`
+# Front end and trigger together (docs/47 section 1): the emitted front end and the emitted trigger connected by `raw`
 # (emit_tb.py), one testbench (tb_trig_align.v): at every event the distance d = trig.idx - newest rec idx lies in
 # [-LATENCY, TRIG_AHEAD], equals the value that the two latencies give, and trig.idx is the idx of the first rec element
 # that holds the new value. Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only

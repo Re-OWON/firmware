@@ -1,8 +1,8 @@
 # Record model
 
 `record_model.py` is the executable form of `docs/47-record-contract.md`: plain Python, one call per clock. `selftest.py` runs it
-(`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 93, is in `checks.tsv`:
-43 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
+(`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 92, is in `checks.tsv`:
+42 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
 
 The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side
 (docs/47 section 1); of that side the front-end bench checks `idx`, and the bench of front end and trigger
@@ -97,7 +97,7 @@ the inputs and compares the outputs, so the parts can be built and tested apart 
   that no output follows an input of the same clock leaves out `access.rd_extent` of the segment table (section 4.2, the one
   exception). `slot_manager/tb_slot_manager.v` keeps only the race rows: the orders of take, finish and restart around a
   FINISH, which the vectors hardly reach.
-- Next to the blocks `tb_replay.v` runs the port rules of `recorder/port_rules.v` on the signals between the slot manager and
+- Next to the blocks `tb_replay.v` runs the port rules of `port_rules/port_rules.v` on the signals between the slot manager and
   the writer: strobes, `start` only while idle, `finish` only after the end, a stable `extent`, `ring` and `mode` change only
   after `start`. For the three blocks connected, one `owned_ring_rule` per reader adds: no `we` into a ring that a reader owns,
   unless it has it as LIVE of the record in flight (section 4, START).

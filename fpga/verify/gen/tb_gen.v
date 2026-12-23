@@ -1,4 +1,4 @@
-// gen (signal generator) block tb (docs/42 §3): emitted `gen` = the outer contract (gen.py: settings loaded
+// gen (signal generator) block tb (docs/42 §4): emitted `gen` = the outer contract (gen.py: settings loaded
 // by the apply command, table upload, gain, band PWMs) around the gen_core waveform core (gen_core.py; it has no tb of its own, the
 // pattern / ramp / jump rows below exercise it). Rows: power-up mid code (table only, no test sawtooth), a 1024-point
 // upload through cmd_gen_restart + gen_data words (constant table -> constant code), gen_jump words (the jump

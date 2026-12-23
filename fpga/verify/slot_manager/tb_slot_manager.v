@@ -4,6 +4,7 @@
 // segment_table.v alone: verify.sh, variants main and table).
 //   row "take, finish, restart"   2 layouts x 2 readers x 9 x 9 orders of take and restart around a FINISH, 4 checks each
 //   row "overwritten newest"      4 checks
+//   row "segment time"            21 checks
 //   port rules                    1 check
 `timescale 1ns/1ps
 
@@ -31,6 +32,12 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   wire [31:0] rule_errors;
   port_rules rules(.clk(clk), .rst(1'b0), .start(start), .drop(drop), .finish(finish), .ring(ring), .mode(mode), .busy(busy),
     .ended(ended), .extent(number), .errors(rule_errors));
+
+  // a second table for the row "segment time": segment 1 of a sequence of 2
+  reg time_event = 0; reg [3:0] time_ring = 0; wire [39:0] long_time;
+  segment_table long_segments(.clk(clk), .rst(1'b0), .access__rd_ring(4'd0), .progress__busy(1'b1), .progress__live(1'b1),
+    .progress__ended(1'b0), .progress__extent(50'd0), .progress__event(time_event), .finish(1'b0), .ring(time_ring),
+    .seg_sel(4'd1), .seg_count(5'd2), .seg_time(long_time));
 
   integer i, r, take_at, restart_at;            // r = the reader of the row, clocks from `finish` to its events
   task check(input good, input [8*32-1:0] name);
@@ -84,7 +91,9 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that sees a request which has missed the finish. With two rings a START is chosen in F + 1
+      // the first CHOOSE that sees a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY is a
+      // CHOOSE; section 5.1, "Both readers wait for a record": the FINISH is applied in F, F + 1 is a CHOOSE. With two rings that
+      // one takes the START of the next record, so F + 2 is its APPLY and a request of F + 2 is seen in F + 3
       choose_at = take_at <= 1 ? 1 : n == 1 && take_at == 2 ? 3 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
@@ -118,6 +127,18 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
     end
   endtask
 
+  // Row "segment time": the times that need bits 19 to 39, which no vector reaches (2^19 clocks are 4 ms). The counter is set to
+  // one below 2^b (its register has the name of the write data of the table in the emitted file), so the clock before the event carries through all bits below b
+  task segment_times;
+    for (i = 19; i < 40; i = i + 1) begin
+      time_ring = 0; time_event = 1; tick; time_event = 0;
+      long_segments.time_wr__data = (40'd1 << i) - 1; tick;
+      time_ring = 1; time_event = 1; tick; time_event = 0;
+      tick;
+      check(long_time === 40'd1 << i, "segment time");
+    end
+  endtask
+
   initial begin
     ok = 0; bad = 0; finished = 0; r = 0; take_at = 0; restart_at = 0; clear;
     @(posedge clk); #1;
@@ -127,6 +148,7 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
           for (restart_at = -4; restart_at <= 4; restart_at = restart_at + 1)
             take_finish_restart;
     overwritten_newest;
+    segment_times;
     check(rule_errors === 0, "port rules");
     finished = 1;
   end
