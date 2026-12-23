@@ -1,5 +1,5 @@
 //! HDS307S MCU application (`hds307s-fw`): the firmware of the GD32F303 (Cortex-M4F, target thumbv7em-none-eabihf),
-//! started by the stock bootloader at 0x0800C800 (flash layout: fw/memory.x, docs/17). It drives the FPGA over the
+//! started by the bootloader at the FLASH origin of fw/memory.x (flash layout: fw/memory.x, docs/17). It drives the FPGA over the
 //! EXMC bus (fpga_bus.rs; register interface and acquisition logic: crate fpgamap), the LCD overlay (crate ui), the
 //! keys, the battery ADC, the multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash
 //! (drive `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's updata_flag, REBOOT,
@@ -245,6 +245,9 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(acq);
+    // the update package of this image (1:/REOWON.UPP, own bootloader) is deleted once the app runs on it: one attempt per boot
+    let _ = files::package::retire(&mut store!(hw).drive(&mut kick, &mut usb.disk), status_page::app_record());
+    kick();
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).

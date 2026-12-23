@@ -2,9 +2,9 @@
 //! FAT drive image. The first block has one test per required behaviour, named after it.
 
 use crate::layout::*;
-use crate::package::{check, Refused};
+use crate::package::{check, check_vectors, Refused};
 use crate::update::{boot, update, valid_app, Failure};
-use crate::{crc, Chip, FlashFault, ReadOnly, Source};
+use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
 use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
@@ -125,7 +125,7 @@ fn plain(app: &[u8]) -> Vec<u8> {
     let mut p = vec![0u8; 0xC8];
     p[4..10].copy_from_slice(b"V8.8.2");
     p[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(app))] {
+    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(app)), (0x70, APP_BASE)] {
         p[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
     p.extend(app);
@@ -234,7 +234,7 @@ fn reads_reowon_upp_only_never_scope_upp() {
 #[test]
 fn refuses_before_any_erase_when_the_package_crc_fails() {
     let good = plain(&image(9000, 2));
-    for at in [0, 5, 0x70, 0xC8, good.len() - 1] {
+    for at in [0, 5, 0x80, 0xC8, good.len() - 1] {
         let mut bad = good.clone();
         bad[at] ^= 0x10;
         assert_refused(bad, Refused::PackageCrc);
@@ -265,6 +265,29 @@ fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
         app[4..8].copy_from_slice(&reset.to_le_bytes());
         assert_refused(plain(&app), Refused::ResetVector);
     }
+}
+
+#[test]
+fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vectors_pass() {
+    // Exactly the hole of OWNBL-LOADADDR: an app linked at the stock bootloader's app base (STOCK_BASE below), 0x7000 B long:
+    // its reset vector lies inside APP_BASE..APP_BASE + len, so the vector check passes at APP_BASE = 0x08006000 and the image
+    // would be flashed and crash. Only the load address word of the package tells.
+    const STOCK_BASE: u32 = APP_BASE + 0x6800; // the stock layout's app base (toolchain/flash/flashmap.py STOCK_APP_BASE)
+    let len = 0x7000;
+    let mut app = image(len, 2);
+    app[4..8].copy_from_slice(&(STOCK_BASE + 0x145).to_le_bytes());
+    assert_eq!(check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32), Ok(()), "the vector check alone accepts this image");
+    for load in [STOCK_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
+        let mut p = plain(&app);
+        p[0x70..0x74].copy_from_slice(&load.to_le_bytes());
+        assert_refused(seal(p), Refused::LoadAddress);
+    }
+    // the package of the same bytes with APP_BASE in the word is flashed: the word is all that tells (package.py writes it from the link)
+    assert_eq!(&unit(&app).app(len), &app);
+    // a package without the word (the stock layout) is refused too
+    let mut p = plain(&image(9000, 2));
+    p[0x70..0x74].fill(0);
+    assert_refused(seal(p), Refused::LoadAddress);
 }
 
 #[test]
