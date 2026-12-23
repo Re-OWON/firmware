@@ -35,7 +35,9 @@ ROWS = [
              "(`fpga/hds307s/gen_core.py` Timebase)")),
     Row(0x88, "gen_gain", "W",
         sinks=(setting("gen", "gen_gain"),),
-        doc=("amplitude gain, signed DAC-code offset")),
+        doc=("gain: unsigned 16 bit, 65536 = 1.0 (gen_gain); gen_offset: signed 14 bit, in DAC codes. Output code = "
+             "clamp(((wave - 8192) x gen_gain) >> 16 + 8192 + gen_offset, 0, 16383), wave = the table sample (0..16383); "
+             "the noise of gen_mode is added before the clamp")),
     Row(0x89, "gen_jump", "W", 4,
         sinks=(stream("gen"),),
         doc=("[3] clean jump, [2:0] step position 0..7 in the segment; one-shot: applies to the next gen_data "
@@ -46,8 +48,8 @@ ROWS = [
     Row(0x8B, "gen_burst_period_lo", "W",
         sinks=(setting("gen", "gen_burst_period"),),
         doc=("burst repeat reload value = period in DAC clocks - 1 (a burst starts every value + 1 clocks, 8 ns .. 34 s; "
-             "0 = every clock), hi = 0x8C; the apply command takes both "
-             "words together; with gen_mode [1] = 0 a burst starts every period")),
+             "0 = every clock), the high word is gen_burst_period_hi; the apply command takes both "
+             "words together; with gen_mode bit 1 (manual) = 0 a burst starts every period")),
     Row(0x8C, "gen_burst_period_hi", "W",
         sinks=(setting("gen", "gen_burst_period"),),
         doc=Follows(0x8B)),
