@@ -19,7 +19,7 @@ copy and reach the blocks only at a record-start bus write (arm, run 0 -> 1, sto
 ...) instead of a static buffer per user.
 
 **arm** - the record-start command (v3 0x10 cmd_arm); also the recorder -> trigger level that enables one trigger event
-(docs/31 §2, docs/34).
+(docs/31 §2, docs/47 section 4).
 
 **AWG** - arbitrary waveform generator: the scope's signal generator output (FPGA docs/42, docs/29-generator-design;
 MCU `fpgamap/src/gen.rs`).
@@ -65,7 +65,7 @@ detect; every block verification runs at least one and fails if a damage is not 
 (docs/46 §2).
 
 **deep memory** - one record over the whole 64K x 8 sample store (32K per channel dual, 64K single channel) instead of
-two record slots (docs/34).
+two rings in turn (docs/47 section 2).
 
 **DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines (docs/29-dmm,
 `mcu/dmm`).
@@ -183,7 +183,7 @@ to recover a unit (`mcu/console`).
 **rider** - a small open item that travels with a roadmap stage and must close before that stage's exit.
 
 **ROLL / scan** - acquisition mode for slow time bases: the record fills continuously and is shown while it fills
-(docs/34 'scan / roll').
+(docs/47 section 4).
 
 **RTL-IF** - provenance class: taken from the interface of the recovered stock RTL (`../fpga/rtl/human/`); such rows are
 HYPOTHESIS (docs/30-amaranth-fpga §4).
@@ -264,4 +264,4 @@ and the TDC rows 0x90, 0xD8-0xDF (unit image) (docs/44, docs/46 §3).
 
 **XY** - display mode that plots CH2 against CH1 (docs/38 §5).
 
-**zip** - the resampler factor of a read-out window (docs/35).
+**zip** - the resampler factor of a read-out window (docs/47 section 7).

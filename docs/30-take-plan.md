@@ -1,6 +1,6 @@
 # 30 - MCU take plan (display, measure and FFT reads of a record)
 
-How the MCU reads a held record through the host read-out (docs/35) for its own display spans, measurements and FFT
+How the MCU reads a held record through the host read-out (docs/47 section 7) for its own display spans, measurements and FFT
 view, one step per main-loop pass, inside the loop's time limits. This is the MCU-side design for the functions that
 interface v3 moved from the FPGA to the MCU (docs/46 §3). Note: two documents carry the number 30 - this one
 (`docs/30-take-plan`) and the FPGA overview (`docs/30-amaranth-fpga`); MCU code comments that write `docs/30 §N` mean
@@ -13,10 +13,10 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 ## 1. Facts the plan rests on
 | Fact | Source |
 |---|---|
-| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/35 'request', 'ready', 'deep read' |
+| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/47 section 7 |
 | CSV whole-record export (fw csv_io.rs + fpgamap csv.rs RecordExport): a host-take user: one CMD_TAKE with record_window(depth), part_window + one CMD_REWINDOW, pops per cluster, one CMD_RELEASE on every exit, display window written back |
-| A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/35 'request', `recorder.py:245-252` |
-| In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/35 'request', 'deep read' |
+| A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `recorder.py:245-252` |
+| In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
 | WIN_START / ZIP / WIN_LEN are shared with the FPGA trace render and measure where those blocks exist (images of the older register layout) | (modules removed) |
 | Lanes are independent: per-lane store pointer, resampler and FIFO space (one lane may be drained while the other waits full) | `readout.py` |
 | Pop cadence ~125 ns + BUSLAT ~17 ns (DMA from the fixed FIFO address): 8000 pops ~1.1 ms, 16384 ~2.3 ms | EXMC mode A (cadence), DMA rate JUDGEMENT |
@@ -25,7 +25,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 | App record depth 4000 / 8000 per channel; DEPTH plain 16 bit, deep >= 16384 (DUAL 16K ring) | `mcu/fpgamap/src/acq.rs`, docs/46 §4 (0x1A), docs/45 §9 |
 
 ## 2. One shadow run
-One record per run, in run and hold alike (re-window rule of docs/35 'request'): the first read
+One record per run, in run and hold alike (re-window rule of docs/47 section 7): the first read
 (the display take) writes CMD_TAKE, every later FIFO read writes its window and CMD_REWINDOW, the run's one CMD_RELEASE
 follows the last FIFO read. Reason (first-design `recorder.py`, deleted FR2-D7W; git history): the release and the mark of a run-mode take set host_rel of
 the record, and NEWER_THAN answers only a DONE record without it, so a second CMD_TAKE per run waited for a second
@@ -56,7 +56,7 @@ Restore if written, Done; the run restarts from step 1 later (host test `abort_e
 
 ### 2.1 Paired-lane read (Math)
 Math reads lane A then the same indices of lane B of one record, in chunks of <= 64 pops (`chan_math::PairStream`, pure
-scope-core; the paired order is the window's: PEAK pairs come as (max, min) of A, then of B, docs/35-readout.md:20-21,
+scope-core; the paired order is the window's: PEAK pairs come as (max, min) of A, then of B, docs/47 section 7.3,
 `fpgamap/src/window.rs:51,58-59`, pair order confirmed on the unit). Each pair becomes one ground-referenced i16 math code
 for Op {Add, Sub, Mul} in the unit of the coarser V/div (Mul: vdivA x vdivB); PEAK pairs give outer bounds. Math on forces both
 channels on. Three consumers use the same stream and do not add a take: the display (`spans::display_math` writes lane 1),
@@ -83,7 +83,7 @@ Decode is one read of the run's record (`take::Purpose::Decode`, `Config::decode
 the display read (step 2 of §2): ONE `Step::Take{rewindow:true}` of `part_window(first, len)` (the shown window's samples of the
 decode lane(s), clipped to the valid part of a roll / cut record), then Pop steps of `TIMING_CHUNK_POPS` (512) samples; `takes()` counts it like
 the other reads. The record is claimed by the run's one CMD_TAKE; the decode read
-adds only a CMD_REWINDOW (docs/35 'request'), so the one-take rule of §2 holds. With `decode: None` the step list is the same as
+adds only a CMD_REWINDOW (docs/47 section 7), so the one-take rule of §2 holds. With `decode: None` the step list is the same as
 before. Lanes: UART, CAN (CAN_H) and LIN pop one lane (the `Input` channel); I2C and SPI pop two (`DECODE_PAIRS`: each step pops
 its samples of FIFO A, then the same of FIFO B, `fpgamap::shadow` `pop_pairs`, pair k = (A[k], B[k])) and need both channels on.
 The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS?).

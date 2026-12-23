@@ -53,9 +53,9 @@ stepper, `testbank.py` the clocks it counts.
 | `lowpass.py` | acquisition low-pass (two cascaded moving sums) used by frontend | docs/32 | (frontend) |
 | `trigger.py` | edge trigger with hysteresis, auto / force, running means | docs/33 | `fpga/verify/trigger/` |
 | `record_capture.py` | the recorder: `slot_manager.py` (which ring, who owns it), `record_writer.py` (writes one record), `segment_table.py` (docs/47) | docs/47 | `fpga/verify/record_capture/`, `record_writer/`, `slot_manager/` |
-| `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/34 | (recorder, readout) |
-| `readout.py` | host read-out: takes a record, places the window, fills the two FIFOs the MCU reads | docs/35 | `fpga/verify/readout/` |
-| `resample.py` | pass / zip (max-min) resampler used by readout | docs/35 §2 | (readout) |
+| `store.py` | sample store: 16 BRAM32K, one write port, one read port per reader; FFT work RAM | docs/47 §2.1 | (recorder, readout) |
+| `readout.py` | host read-out: takes a record, places the window, fills the FIFO the MCU reads | docs/47 §7 | `fpga/verify/readout/` |
+| `resample.py` | pass / zip (max-min) resampler used by readout | docs/47 §7.3 | (readout) |
 | `stats.py` | streaming extremes and reciprocal frequency counter on the full-rate stream | docs/37 | `fpga/verify/stats/` |
 | `xy.py` | XY display dots from a whole record into the XY plane | docs/38, docs/46 | `fpga/verify/xy/` |
 | `compose.py` | LCD compositor: MCU overlay + palette, trace / REF (stored reference trace) spans, graticule, XY plane, progress bar; screenshot | docs/39 | `fpga/verify/compose/` |

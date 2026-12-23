@@ -28,7 +28,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type 6 reads it as its bit time, §2.2); COMMIT group, commits on 0x3A | 0x39 / 0x3A | OWN |
 | holdoff | 32-bit count of 8 ns clocks, 0 = off; COMMIT group, commits on 0x3C; a real (not forced) event fires H + 2 clocks after the last real event or later (H = the count); forced events are not gated and do not restart it | 0x3B / 0x3C | OWN |
 The window position relative to the trigger (first = trigger + 0x17 + 7 - 0x1A + 0x1C) is the recorder's, from `idx`
-(docs/34).
+(docs/47 section 4).
 
 ## 2. New inside
 Pipeline on the raw stream, one register between the stages (`LATENCY` = 6 clocks raw beat -> `event`):
@@ -57,7 +57,7 @@ the new value; the channel enable row (0xA0 ch_enable) and the commands do not r
 beats that are already on the way are removed with it. If a next idle stay is due within these 4 beats it is lost too. That
 needs a time of 0 or 1 clocks; from 2 clocks on (the shortest time the firmware writes, 16 ns) nothing is lost.
 
-0x2D is the recorder's stop request (`stop_req`, docs/34).
+0x2D is the recorder's stop request (`stop_req`, docs/47 section 4).
 
 ### 2.1 Types and holdoff
 Zones: per sample high = at hi, low = not above lo (hi wins when lo >= hi), mid = between. For a rising slope "active" =
