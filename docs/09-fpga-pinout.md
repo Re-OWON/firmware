@@ -2,7 +2,7 @@
 
 The board around the FPGA: ball and pad roles, pad settings, the clock input, the PLL chain and what each pin does on
 the board. The board facts were found by studying the original device. The design's pin list is
-`fpga/hds307s/pins.py` (port names and directions), the ball of each pin is in `toolchain/data/pins.csv`, and the pad
+`fpga/hds307s/pins.py` (port names and directions), the balls are in the tables below, and the pad
 electrical settings are in `pins.py` (`pad_table()`, docs/43). This document is the board fact sheet behind those
 files: a pin is found here by the net name used in the design (`adc_d3`, `exmc_a19`, `out20`, ...). Statements
 marked HYPOTHESIS are not measured on the board.

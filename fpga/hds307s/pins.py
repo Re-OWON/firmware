@@ -38,7 +38,7 @@ PAD_MODE = {"i": "IN", "o": "OUT", "io": "BI"}
 # pull (always driven outputs).
 CONVERTER_NETS = ("adc_clk0", "adc_clk1", "dac_clk") + tuple("dac_d%d" % i for i in range(14))
 CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE": "NONE"}
-# OUT18: every other output (LCD bus, control outputs), 1.8 V banks: LVCMOS18 4 mA, no pull (always driven).
+# OUT18: every other output (LCD bus, control outputs): LVCMOS18 4 mA, no pull (always driven).
 # SLEWRATE UNSET, not SLOW: db MC12_SLEW_0 = LVCMOS18*SLOW+.., MC12_SLEW_1 = LVCMOS18*(MED+FAST) -> an explicit SLOW
 # sets MC12_SLEW_0; no value leaves both bits clear, only UNSET does.
 # HYPOTHESIS H-slew18-clear: slew bits 00 on LVCMOS18 = slowest edge; not measured.

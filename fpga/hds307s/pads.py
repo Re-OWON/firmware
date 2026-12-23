@@ -29,7 +29,7 @@ LCD_RGB = (3, 4, 8, 7, 14,               # B0..B4 = rgb bits 0..4
 LCD_HSYNC, LCD_VSYNC, LCD_DE, LCD_F8 = 12, 11, 13, 18
 LCD_ON_DELAY = 1000                      # lcd_18 low for this many pixel clocks after power-up (stock RTL interface, docs/09 lcd_18)
 
-# board pins (docs/09 FACT rows): Board / GenPins field -> pins, bit 0 first
+# board pins (docs/09): Board / GenPins field -> pins, bit 0 first
 BOARD_PINS = {
     ("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),
     ("board", "bw_limit"): ("out43", "out33"),

@@ -51,12 +51,12 @@ ADC phase sweep with a signal on the inputs.
 
 | revision | adds |
 |---|---|
-| 7 | the pin experiment of docs/09 (0x04-0x08, row 5; removed in 12) + TDC A0-A4 (0x0A-0x0F) |
+| 7 | a pin experiment (0x04-0x08, row 5; removed in 12) + TDC A0-A4 (0x0A-0x0F) |
 | 8 | A5 DSP hold (0x5D) |
 | 9 | A6 on-chip-variation capture pairs (0x5E, 0x0F[10:5]) |
 | 10 | same entries at 0xB0-0xB8 / 0xD0-0xD9 (interface v3 windows; earlier map) |
 | 11 | the rows moved to the window of their owner: ut_rev 0x90, TDC rows 0xD8-0xDF, pin experiment rows 0xE0-0xE9 (docs/46 §2) |
-| 12 | rows 0xE0-0xE9 removed (the experiment is described in docs/09) |
+| 12 | rows 0xE0-0xE9 (pin experiment) removed |
 | 13 | row 0x98 (counter of the DAC clock) removed: the DAC clock is the capture clock, row 0x97 |
 Addresses of revisions 7-9 are the rev-9 layout (page 2 0x04-0x0F, row 5). Revisions 1-6 (test PLLs, DRP self-test, reference-clock tests) are no longer built; their layouts and measured results
 are history and not part of this tree.
