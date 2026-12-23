@@ -204,8 +204,8 @@ to recover a unit (`mcu/console`).
 **ROLL / scan** - acquisition mode for slow time bases: the record fills continuously and is shown while it fills
 (docs/47 section 4).
 
-**RTL-IF** - provenance class: taken from the interface of the recovered stock RTL (`../fpga/rtl/human/`); such rows are
-HYPOTHESIS (docs/30-amaranth-fpga §3).
+**RTL-IF** - provenance class: taken from the interface of the recovered stock RTL; that RTL is not published, so such
+rows cannot be compared with its source here, and they are HYPOTHESIS (docs/30-amaranth-fpga §3).
 
 **s7pkg** - the packaging script of the build tools (`toolchain/package/s7pkg.sh`, not in this tree): routed run to the one
 FPGA image, after the gates stamp, DRC, PLL placement, hold check (P14M2) and pad drive.

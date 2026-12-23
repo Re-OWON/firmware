@@ -42,7 +42,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
@@ -147,7 +147,7 @@ whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` s
 
 ## Build, test, check, package, flash
 
-Host tests (desktop):
+Host tests (on a PC):
 
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but the firmware
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p hds307s-fw)                      # the firmware's boot and loop

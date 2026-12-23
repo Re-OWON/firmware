@@ -10,7 +10,7 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | `fpga/hds307s/` | the Amaranth package: one module per block, the shared interfaces, the register tables, the tops, `emit.py` |
 | `fpga/verify/` | block verifications, chip testbench, place and route: see `fpga/verify/README.md` |
 | `fpga/requirements.txt` | the Python packages with their versions |
-| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, produced on the build host |
+| `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, written by the commands below |
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`) |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
@@ -72,15 +72,15 @@ and the last line then reads `VERDICT stats PASS ... synth=not-run`. `bash fpga/
 
 `fpga/verify/chip/pnr.sh` goes from the Amaranth sources to a routed design, a bitstream, a timing report and the
 checks on all three. It needs the three forks of step 1, the chip data of step 5 (make them first) and the scripts that
-connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, `data`, `check` and `package` of
-`toolchain/`, the job script and the synthesis cache) are not in this tree yet; "Bitstream" below and `fpga/verify/README.md`
+connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, `data`, `check` (all but `mcu_arch.sh`) and `package` of
+`toolchain/`, the job script and the synthesis cache) are not published; "Bitstream" below and `fpga/verify/README.md`
 (section "Flow scripts") say which script needs which of them.
 
 ### 5. Chip data (not possible from this tree today)
 
 The numbers about the EG4X20 chip that only the vendor tool contains (speed model, delay table, chip database) are not
 shipped. A script reads them from your own install of the vendor tool (Anlogic TD 5.0.3) and writes them to a directory
-of the toolchain that git does not track; the flow reads them from there. That script and its callers are not in this tree yet.
+of the toolchain that git does not track; the flow reads them from there. That script and its callers are not published.
 
 ## Modules
 
@@ -150,8 +150,8 @@ stepper, `testbank.py` the clocks it counts.
        bash fpga/verify/<block>/verify.sh
        bash fpga/verify/all.sh
 
-The simulations with all faults take long. The maintainers run them on a second machine with a job script of the build tools, which
-copies the tree there, sets `AMARANTH_PY` and runs the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
+The simulations with all faults take long. Run them on a machine that can stay busy: copy the tree there, set `AMARANTH_PY`
+and run the same scripts, for example `bash fpga/verify/<block>/verify.sh`.
 
 ## Bitstream
 
