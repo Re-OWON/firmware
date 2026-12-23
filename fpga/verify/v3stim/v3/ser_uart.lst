@@ -1,5 +1,4 @@
 # v3stim ser_uart (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 2000
 # ser uart period 1085 frame 10 want a7
 # ser stim a6 27 a7
 W 80 0000

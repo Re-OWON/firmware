@@ -1,7 +1,5 @@
 # v3stim trig_timeout (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
 # ramp sh 3
-# trig_sample 2000
-# tq segments 4 sels 3 0 1 2
 W a1 0005
 W a2 0005
 W a3 3ac1

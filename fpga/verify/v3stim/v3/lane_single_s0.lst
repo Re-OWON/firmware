@@ -1,7 +1,5 @@
 # v3stim lane_single_s0 (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
 # ramp sh 0
-# trig_sample 2000
-# take1 start 1500 len 1000
 # tb 0
 W a1 0005
 W a2 0005

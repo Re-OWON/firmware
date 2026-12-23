@@ -1,5 +1,4 @@
 # v3stim centre_k64_zip (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 32768
 # centre mode zip ratio 100 win_len 600 tb 13
 W a1 0005
 W a2 0005

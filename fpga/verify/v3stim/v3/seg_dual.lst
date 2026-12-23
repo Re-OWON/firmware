@@ -1,5 +1,4 @@
 # v3stim seg_dual (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 2000
 # centre mode pass ratio 1 win_len 300 tb 5
 # seg segments 8 sels 7 0 5
 # seg rewindow off 400 len 32
