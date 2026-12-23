@@ -101,27 +101,81 @@ fn phase_encode_shorter_walk() {
     assert_eq!([encode(0), encode(16), encode(32), encode(33), encode(48), encode(63), encode(64)], [0, 16, 32, 0x11F, 0x110, 0x101, 0]);
 }
 
+/// A scan where the phases of `a` glitch on lane a (CH1) alone and those of `b` on lane b (CH2) alone (a phase in both: both).
+fn zones(a: impl Fn(u8) -> bool, b: impl Fn(u8) -> bool) -> impl FnMut(u8) -> [bool; 2] {
+    move |p| [a(p), b(p)]
+}
+
+/// Phases 60..63, 0 (lane a) shifted by `k`.
+fn a_zone(k: u8) -> impl Fn(u8) -> bool {
+    move |p| matches!((p + phase::PERIOD - k) % phase::PERIOD, 60..=63 | 0)
+}
+
 #[test]
 fn phase_search_unit_eye() {
-    // device eye scan: CH1 fails -4..0 (= 60..64), CH2 fails at 32 -> runs 1..31 and 33..59 -> centre of 1..31.
-    let bad = |p: u8| p >= 60 || p == 0 || p == 32;
+    // device eye scan: CH1 fails -4..0 (= 60..64), CH2 fails at 32 -> runs 1..31 (after lane a's zone) and 33..59
+    // -> centre of 1..31.
     let mut order = Vec::new();
+    let mut bad = zones(a_zone(0), |p| p == 32);
     let got = phase::search(|p| {
         order.push(p);
-        !bad(p)
+        bad(p)
     });
     assert_eq!(got, Some(16));
     assert_eq!(order, (0..phase::PERIOD).collect::<Vec<_>>());
 }
 
 #[test]
-fn phase_search_wraps_and_edges() {
-    assert_eq!(phase::search(|p| p != 32), Some(0)); // run 33..31 wraps through 0
-    assert_eq!(phase::search(|p| !(10..=20).contains(&p)), Some(47)); // run 21..9 (53 long)
-    assert_eq!(phase::search(|_| false), None);
-    assert_eq!(phase::search(|_| true), Some(phase::FALLBACK));
-    assert_eq!(phase::search(|p| p == 5), Some(5));
-    assert_eq!(phase::search(|p| p == 63 || p == 0 || p == 1), Some(0));
+fn phase_search_takes_the_run_after_lane_a_when_it_is_the_shorter() {
+    // lane b's zone at 28: runs 1..27 (27 steps, starts after lane a's zone) and 29..59 (31 steps): the shorter is the
+    // pairing window (unit: lane a 60..0, lane b near 32; the longest-run rule took the other window: stored 46)
+    assert_eq!(phase::search(zones(a_zone(0), |p| p == 28)), Some(14));
+    // ... and the same with the zone of lane b widened to 3 phases
+    assert_eq!(phase::search(zones(a_zone(0), |p| (27..=29).contains(&p))), Some(13));
+}
+
+#[test]
+fn phase_search_zones_at_every_offset() {
+    // both zones shifted by every offset 0..63 (they wrap at 63 / 0): 27 against 31 steps and 31 against 27 steps
+    for k in 0..phase::PERIOD {
+        let sh = |z: u8| (z + k) % phase::PERIOD;
+        for (b_at, want) in [(28u8, 14u8), (32, 16), (36, 18)] {
+            let got = phase::search(zones(a_zone(k), |p| p == sh(b_at)));
+            assert_eq!(got, Some(sh(want)), "offset {k}, lane b at {b_at}");
+        }
+    }
+}
+
+#[test]
+fn phase_search_names_a_lane_from_one_zone() {
+    for k in 0..phase::PERIOD {
+        let sh = |z: u8| (z + k) % phase::PERIOD;
+        // only lane a's zone visible: the run after it (1..59 = 59 steps), centre 30
+        assert_eq!(phase::search(zones(a_zone(k), |_| false)), Some(sh(30)), "a only, offset {k}");
+        // only lane b's zone visible (at 20, 1 phase wide): the run that ends at it (21..19 wrapped, 63 steps), the
+        // run is the only one; centre = start 21 + 31
+        assert_eq!(phase::search(zones(|_| false, |p| p == sh(20))), Some(sh(52)), "b only, offset {k}");
+    }
+    // lane b only with two zones: the longer run that ends at a zone of lane b (zones 10 and 40: runs 11..39, 41..9)
+    assert_eq!(phase::search(zones(|_| false, |p| p == 10 || p == 40)), Some(57));
+}
+
+#[test]
+fn phase_search_without_a_named_lane_takes_the_longest_run() {
+    // every bad phase bad on both lanes, or none bad: today's rule
+    assert_eq!(phase::search(|p| [p == 32; 2]), Some(0)); // run 33..31 wraps through 0
+    assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), Some(47)); // run 21..9 (53 long)
+    assert_eq!(phase::search(|p| [p >= 60 || p == 0 || p == 32; 2]), Some(16));
+    assert_eq!(phase::search(|p| [!(p == 5); 2]), Some(5));
+    assert_eq!(phase::search(|p| [!(p == 63 || p == 0 || p == 1); 2]), Some(0));
+    // lane a's zone shares its phases with lane b's: no phase of lane a alone, none of lane b alone
+    assert_eq!(phase::search(|p| [matches!(p, 60..=63 | 0 | 32); 2]), Some(16));
+}
+
+#[test]
+fn phase_search_all_or_none_clean() {
+    assert_eq!(phase::search(|_| [true; 2]), None);
+    assert_eq!(phase::search(|_| [false; 2]), Some(phase::FALLBACK));
 }
 
 #[test]
@@ -155,7 +209,7 @@ fn phase_measure_record() {
     // lane a all negative (-120: also a glitch), lane b zero: one glitch and one negative sample per word and lane a
     assert_eq!(
         phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || waits += 1),
-        Some(phase::Record { glitches: phase::WORDS as u32, negative: [phase::WORDS as u16, 0] })
+        Some(phase::Record { glitches: phase::WORDS as u32, lane_glitches: [phase::WORDS as u32, 0], negative: [phase::WORDS as u16, 0] })
     );
     assert_eq!(waits, 2);
     // the take's own window rows first (the FPGA copies them at CMD_TAKE), then the take, the pops, the release
@@ -222,11 +276,11 @@ fn phase_measure_mixed_needs_both_signs_on_both_lanes() {
     let win = scan_window().0;
     let mut f = eye(0, 0);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 256] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, lane_glitches: [0; 2], negative: [256, 256] }));
     // lane b all 0000 (not flipping): not mixed, even without glitches
     let mut f = eye(0, u32::MAX);
     phase::apply(&mut f, phase::FALLBACK);
-    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, negative: [256, 0] }));
+    assert_eq!(phase::measure(&mut f, &mut test_claim(Scan), &win, 10, || {}), Some(phase::Record { glitches: 0, lane_glitches: [0; 2], negative: [256, 0] }));
 }
 
 /// Device eye model: CH1 (lane a) glitches at 60..63 and 0..1, CH2 (lane b) at 30..34 (its glitch words
@@ -240,6 +294,8 @@ struct EyeScene {
     unsettled: std::ops::Range<u32>,
     ready: bool,
     zone_a: bool,
+    /// Lane b's eye zone (device CH2: 30..=34).
+    zone_b: std::ops::RangeInclusive<u8>,
     /// READY polls of a record that read 0 before it reads 1 (slow / forced records)
     ready_after: u32,
     ready_polls: u32,
@@ -252,7 +308,7 @@ struct EyeScene {
 /// The eye model on the register file (fields through `Deref`: `e.records`, `e.zone_a`).
 type Eye = RegFile<EyeScene>;
 fn eye(unsettled_from: u32, unsettled_to: u32) -> Eye {
-    RegFile::with(EyeScene { target: 0, phase: 0, records: 0, pops: 0, unsettled: unsettled_from..unsettled_to, ready: true, zone_a: true,
+    RegFile::with(EyeScene { target: 0, phase: 0, records: 0, pops: 0, unsettled: unsettled_from..unsettled_to, ready: true, zone_a: true, zone_b: 30..=34,
               ready_after: 0, ready_polls: 0, b_flips: None,
               b_by_dac: None, ofs_b: None })
 }
@@ -293,7 +349,7 @@ impl Behaviour for EyeScene {
                 let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
                 let b = if self.unsettled.contains(&self.records) {
                     0x00
-                } else if (30..=34).contains(&p) && b != 0 {
+                } else if self.zone_b.contains(&p) && b != 0 {
                     0x2c
                 } else {
                     b
@@ -311,6 +367,22 @@ fn phase_calibrate_settled() {
     let mut e = eye(0, 0);
     assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
     // settle (3 records) + 2 per phase
+    assert_eq!(e.records, phase::SETTLED_RUN + 2 * phase::PERIOD as u32);
+}
+
+#[test]
+fn phase_calibrate_takes_the_window_after_lane_a_when_it_is_the_shorter() {
+    // lane b's zone at 24..=26: runs 2..23 (22 steps, after lane a's zone 60..1) and 27..59 (33 steps). The longest-run
+    // rule took 43 (the window that draws CH2 one ADC sample ahead of CH1 on the unit); the scan takes 12, with
+    // the records of the default scan: the lanes' side costs no record
+    let mut e = eye(0, 0);
+    e.zone_b = 24..=26;
+    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(12));
+    assert_eq!(e.records, phase::SETTLED_RUN + 2 * phase::PERIOD as u32);
+    // lane b's zone not visible at all: the run after lane a's zone (2..59), centre 30
+    let mut e = eye(0, 0);
+    e.zone_b = 100..=100;
+    assert_eq!(phase::calibrate(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(30));
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * phase::PERIOD as u32);
 }
 

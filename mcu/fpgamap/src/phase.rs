@@ -8,12 +8,21 @@
 //!
 //! Stock calibrates with a coarse (k << 3) then fine (0..7) sweep and a trigger window test around GND (stock app
 //! 0x0802f7cc / 0x0803c1b4: levels 0x0D..0x19 and the inverted window, 0x3C within 500 ms) and keeps the value in its
-//! settings. OWN: this app scans all `PERIOD` phases with a read-out record per phase (both lanes, `scan_setup`) and takes the centre of
-//! the longest circular run of clean phases (`calibrate`: after a settle wait, and only from records where both lanes
-//! flip at GND). The scanned phase is stored per FPGA image id (settings, as stock) and
+//! settings. OWN: this app scans all `PERIOD` phases with a read-out record per phase (both lanes, `scan_setup`), keeps which lane
+//! glitched at each, and takes the centre of the clean run that pairs the channels (`search`, below; `calibrate`: after a
+//! settle wait, and only from records where both lanes flip at GND). The scanned phase is stored per FPGA image id (settings, as stock) and
 //! a configuration starts at the stored phase after a `check_logged` (no scan; a Glitch rescans); the scan runs when
-//! nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. Every scan on the device gave 12 (boot, SLOT, runtime):
+//! nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. Earlier images gave 12 on every scan (boot, SLOT, runtime):
 //! HYPOTHESIS the eye is a property of image + board, no per-boot temperature tracking (window ~31 steps wide).
+//!
+//! Which clean window pairs the channels (unit, image 53c4/8364, one sine on both inputs, work/main/logs/chskew_1223_0509.log
+//! and _0511.log): the two clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
+//! (between lane b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn 0.0 ns from CH1. In
+//! the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46. The lane pairing is a property of the window,
+//! not of one phase in it. One channel at 250 MSa/s works in both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16),
+//! so there is no separate rule for that mode. The longest-run rule took whichever window was longer (earlier images
+//! stored 12, the image above 46): `search` takes the run that starts after lane a's bad zone (else the run that ends at
+//! lane b's), and a stored phase of the older block formats is not used (settings: block "PHA3").
 use crate::readout::Claim;
 use crate::{regs, Bus};
 
@@ -22,7 +31,8 @@ pub use choice::*;
 
 /// PLL0 steps per capture clock period (eye scan: -64, 0 and +64 fail alike on CH1).
 pub const PERIOD: u8 = 64;
-/// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye scan on the device.
+/// Phase used when no phase is clean (large input during the scan): the clean-eye centre of the eye scan on the device;
+/// it lies in the run after lane a's bad zone (1..31), the window that pairs the channels (header).
 pub const FALLBACK: u8 = 16;
 /// A sample further than this from 0 (signed code) counts as a glitch during the scan. The scan runs in the least
 /// sensitive range with the input near GND (noise flips the mid-scale code); glitch codes seen: -120, +44, +117..119
@@ -159,6 +169,8 @@ pub const ATTEMPTS: u32 = 2;
 pub struct Record {
     /// `glitches` over both lanes.
     pub glitches: u32,
+    /// `glitches` per lane (lane a = CH1, lane b = CH2): which lane's bad zone the phase is in.
+    pub lane_glitches: [u32; 2],
     /// Negative samples per lane (lane a, lane b; 0..=WORDS): the offset's side of GND (scan log).
     pub negative: [u16; 2],
 }
@@ -176,11 +188,14 @@ pub fn measure<B: Bus>(bus: &mut B, claim: &mut Claim, window: &ScanWindow, poll
         }
         wait();
     }
-    let mut rec = Record { glitches: 0, negative: [0; 2] };
+    let mut rec = Record { glitches: 0, lane_glitches: [0; 2], negative: [0; 2] };
     if ready {
         for _ in 0..WORDS {
             let word = bus.pop(regs::RECORD_FIFO);
             rec.glitches += glitches([word]);
+            for (n, sample) in rec.lane_glitches.iter_mut().zip(word.to_le_bytes()) {
+                *n += glitches([sample as u16]);
+            }
             for (negative, sample) in rec.negative.iter_mut().zip(word.to_le_bytes()) {
                 *negative += (sample >> 7) as u16;
             }
@@ -345,7 +360,13 @@ fn centre<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace:
 /// Judge phase `p` (moved there, one record discarded): Some(false) = a record glitched, Some(true) = clean once both lanes
 /// flipped `MIN_SIGN` times each way over at most `RETRIES` records, None = no verdict (the lanes did not flip enough or
 /// READY did not come: the bad zone may be invisible).
-fn judge<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace, p: u8) -> Option<bool> {
+fn judge<B: Bus>(bus: &mut B, polls: &mut Polls, wait: impl FnMut(), trace: &mut Trace, p: u8) -> Option<bool> {
+    judge_lanes(bus, polls, wait, trace, p).map(|bad| !(bad[0] || bad[1]))
+}
+
+/// `judge` with the lanes that glitched: Some([false; 2]) = clean, Some([a, b]) = the first glitched record had glitches on
+/// lane a (CH1) and / or lane b (CH2): no further record is taken for it, so the scan costs what it did.
+fn judge_lanes<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: &mut Trace, p: u8) -> Option<[bool; 2]> {
     apply(bus, p);
     polls.phase = p;
     let _ = take(bus, polls, &mut wait, trace); // record from before or during the move
@@ -355,14 +376,14 @@ fn judge<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace: 
         let r = take(bus, polls, &mut wait, trace)?;
         // glitches prove the bad zone is visible; clean counts only once both lanes flipped MIN_SIGN times each way
         if r.glitches > 0 {
-            return Some(false);
+            return Some(r.lane_glitches.map(|n| n > 0));
         }
         for (lane, &n) in signs.iter_mut().zip(&r.negative) {
             lane[0] += n as u32;
             lane[1] += WORDS as u32 - n as u32;
         }
         if signs.iter().flatten().all(|&n| n >= MIN_SIGN) {
-            return Some(true);
+            return Some([false; 2]);
         }
     }
     None
@@ -381,14 +402,14 @@ fn attempt<B: Bus>(bus: &mut B, polls: &mut Polls, mut wait: impl FnMut(), trace
     let mut void = false;
     let found = search(|p| {
         if void {
-            return false;
+            return [true; 2];
         }
-        match judge(bus, polls, &mut wait, trace, p) {
-            Some(clean) => clean,
+        match judge_lanes(bus, polls, &mut wait, trace, p) {
+            Some(bad) => bad,
             None => {
                 void = true;
                 void_phase = Some(p);
-                false
+                [true; 2]
             }
         }
     });
@@ -501,37 +522,74 @@ pub fn check_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: CheckBudget,
     Check::Clean
 }
 
-/// Centre of the longest circular run of phases where `clean` holds (ties: the first run after the first failing
-/// phase); None if no phase is clean; FALLBACK if all are. `clean` is called once per phase, in order 0..PERIOD-1.
-pub fn search(mut clean: impl FnMut(u8) -> bool) -> Option<u8> {
+/// The capture phase from a scan: `bad(p)` = the lanes that glitched at phase `p` ([a, b], [false; 2] = clean), called once per
+/// phase, in order 0..PERIOD-1. Which clean run is taken decides how the two channels pair (header: one ADC sample = 8 ns
+/// apart in the wrong window), so the run is named by the lanes' bad zones (they sit anywhere and wrap at 63 / 0):
+/// 1. a phase bad on lane a alone exists: the run that starts after the bad stretch holding it (longest of those);
+/// 2. else a phase bad on lane b alone exists: the run that ends before the bad stretch holding it (longest of those);
+/// 3. else (no bad phase, or every bad phase bad on both lanes): the longest circular run (ties: the first run after the
+///    first failing phase).
+/// The centre of that run; None if no phase is clean; FALLBACK if all are.
+pub fn search(mut bad: impl FnMut(u8) -> [bool; 2]) -> Option<u8> {
     let n = PERIOD as usize;
-    let mut ok = [false; PERIOD as usize];
-    for (p, o) in ok.iter_mut().enumerate() {
-        *o = clean(p as u8);
+    let mut lanes = [[false; 2]; PERIOD as usize];
+    for (p, l) in lanes.iter_mut().enumerate() {
+        *l = bad(p as u8);
     }
-    if !ok.iter().any(|&o| o) {
+    let ok = |p: usize| !(lanes[p][0] || lanes[p][1]);
+    if !(0..n).any(ok) {
         return None;
     }
-    if ok.iter().all(|&o| o) {
+    if (0..n).all(ok) {
         return Some(FALLBACK);
     }
-    // Start at a failing phase, so every run is contiguous in the walk below.
-    let fail = ok.iter().position(|&o| !o).unwrap();
-    let (mut best_start, mut best_len, mut start, mut len) = (0, 0, 0, 0);
-    for i in 1..=n {
-        let p = (fail + i) % n;
-        if ok[p] {
-            if len == 0 {
-                start = p;
+    let a_only = |p: usize| lanes[p][0] && !lanes[p][1];
+    let b_only = |p: usize| lanes[p][1] && !lanes[p][0];
+    let a_named = (0..n).any(a_only);
+    let b_named = (0..n).any(b_only);
+    // Walk from a failing phase so every run is contiguous. Per run: its length and whether the bad stretch before it
+    // holds a phase bad on lane a alone / the bad stretch after it a phase bad on lane b alone.
+    let fail = (0..n).find(|&p| !ok(p)).unwrap();
+    let pick = |named: &dyn Fn(usize, usize) -> bool| {
+        let (mut best_start, mut best_len) = (0, 0);
+        let mut i = 1;
+        while i <= n {
+            let start = (fail + i) % n;
+            if !ok(start) {
+                i += 1;
+                continue;
             }
-            len += 1;
-            if len > best_len {
+            let mut len = 0;
+            while i + len <= n && ok((fail + i + len) % n) {
+                len += 1;
+            }
+            if len > best_len && named(start, len) {
                 best_start = start;
                 best_len = len;
             }
-        } else {
-            len = 0;
+            i += len;
         }
-    }
-    Some(((best_start + (best_len - 1) / 2) % n) as u8)
+        (best_len > 0).then(|| ((best_start + (best_len - 1) / 2) % n) as u8)
+    };
+    let stretch_has = |from: usize, step: usize, hit: &dyn Fn(usize) -> bool| {
+        let mut p = from;
+        for _ in 0..n {
+            if ok(p) {
+                break;
+            }
+            if hit(p) {
+                return true;
+            }
+            p = (p + step) % n;
+        }
+        false
+    };
+    let rule = if a_named {
+        pick(&|start, _| stretch_has((start + n - 1) % n, n - 1, &a_only))
+    } else if b_named {
+        pick(&|start, len| stretch_has((start + len) % n, 1, &b_only))
+    } else {
+        None
+    };
+    rule.or_else(|| pick(&|_, _| true))
 }
