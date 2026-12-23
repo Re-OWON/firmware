@@ -3,8 +3,9 @@
 
 APP_BASE, APP_MAX, STATUS_PAGE come from the FLASH line of mcu/fw/memory.x (the linker script is the source; its
 header comment names the layout). HOT_END is a chip fact with no executable statement in memory.x (GD32F303 zero-wait
-flash = its first 256 KB), so it is the one literal here. The Rust copies (status_page.rs STATUS_PAGE, handover.rs
-APP_VECTOR_TABLE) stay literals; flashmap_test.py holds them equal to this module.
+flash = its first 256 KB), so it is a literal here, and so is STOCK_APP_BASE (below). The Rust copy status_page.rs STATUS_PAGE stays a
+literal; handover.rs takes the app base from the linker symbol __vector_table. flashmap_test.py holds the Rust copy equal to this module and
+fails on any other spelling of the app base under mcu/ and toolchain/ (OWNBL-D6).
 
 Import: `import flashmap` (toolchain/flash on sys.path). Shell: `eval "$(python3 flashmap.py --sh)"` defines the decimal
 variables FLASH_BASE FLASH_END PAGE_BYTES APP_BASE APP_MAX STATUS_PAGE HOT_END; `python3 flashmap.py NAME` prints one as 0x%08x.
@@ -20,6 +21,8 @@ FLASH_BASE = 0x08000000   # GD32F303 internal flash start (the stock bootloader 
 FLASH_END = 0x08080000    # 512 KB part
 PAGE_BYTES = 0x800        # erase page
 HOT_END = 0x08040000      # zero-wait flash ends here; slower above (stack_frames.sh, hot_calls.py, mcu_arch.sh check 6)
+STOCK_APP_BASE = 0x0800C800   # stock-bootloader-app: where the STOCK V8.8.2 image and the stock bootloader's erase range start; a fact of the
+                              # stock firmware the cosim rigs and the golden tests run on, NOT the base of our app (that is APP_BASE)
 
 
 def parse_memory_x(path=MEMORY_X):

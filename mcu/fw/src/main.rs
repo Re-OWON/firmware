@@ -1,5 +1,5 @@
 //! HDS307S MCU application (`hds307s-fw`): the firmware of the GD32F303 (Cortex-M4F, target thumbv7em-none-eabihf),
-//! started by the stock bootloader at 0x0800C800 (flash layout: fw/memory.x, docs/17). It drives the FPGA over the
+//! started by the bootloader at the FLASH origin of fw/memory.x (flash layout: fw/memory.x, docs/17). It drives the FPGA over the
 //! EXMC bus (fpga_bus.rs; register interface and acquisition logic: crate fpgamap), the LCD overlay (crate ui), the
 //! keys, the battery ADC, the multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash
 //! (drive `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's updata_flag, REBOOT,

@@ -1,6 +1,7 @@
 /* GD32F303 (512 KB flash / 64 KB SRAM) behind the stock bootloader (docs/17 flash layout):
-   0x08000000-0x0800C7FF bootloader (never written by us)
-   0x0800C800-0x0807CFFF app region: the bootloader erases exactly this range and writes the app at 0x0800C800
+   0x08000000 up to the FLASH origin below: bootloader (never written by us)
+   FLASH below = app region: the bootloader erases exactly this range and writes the app at its origin; this FLASH line is the ONLY place the
+   app base is set (flashmap.py reads it; handover.rs takes the linker symbol __vector_table; flashmap_test.py fails on any other spelling)
    0x0807D000-0x0807D7FF status page (app record + bootloader parameter block): the app writes only word 2 (updata_flag,
    rescue ARM) by a full-page RMW in status_page.rs (the only FMC writer; the SWD flash script guards the same words)
    0x0807D800-0x0807FFFF identity + calibration master: READ-ONLY for the app, never erased
