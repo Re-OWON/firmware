@@ -1,7 +1,7 @@
 # mcu/ - the MCU firmware (Rust)
 
 The application firmware of the HDS307S's GigaDevice GD32F303 (Cortex-M4F, 512 KB flash, 64 KB SRAM), written from
-scratch in Rust (`no_std`). It runs as the app behind the stock bootloader (with one small patch, see the table below) and drives the FPGA of `fpga/`
+scratch in Rust (`no_std`). It runs as the app behind our own bootloader (`mcu/boot`) and drives the FPGA of `fpga/`
 over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
 USBTMC and a CDC console, mass storage), saved settings.
 
@@ -11,8 +11,8 @@ All paths below are relative to the root of the tree (the directory that holds `
 
 | range | content |
 |---|---|
-| 0x08000000-0x0800C7FF | stock bootloader (+ a small patch at 0x08008800, written by the flash toolchain); never written by the app |
-| 0x0800C800-0x0807CFFF | this app (0x70800 B max; the bootloader erases exactly this range) |
+| 0x08000000-0x08005FFF | own bootloader (`mcu/boot`); never written by the app |
+| 0x08006000-0x0807CFFF | this app, with its record (magic, length, CRC-32) in the last 16 bytes |
 | 0x0807D000-0x0807D7FF | status page: the app writes only the update / rescue flag word, read-modify-write of the whole page |
 | 0x0807D800-0x0807FFFF | identity + calibration master: read-only for the app |
 | SRAM 0x20000000-0x2000FEFF | MPU stack guard at the base, stack, then the statics up to the top (memory.x `.stack`); 0x2000FF00-0x2000FFEF survives a system reset; 0x2000FFF0-FFFF kept free for the SWD reset trampoline |
