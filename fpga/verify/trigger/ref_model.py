@@ -1,12 +1,18 @@
-# Trigger reference model (spec docs/33, the type semantics in fpga/hds307s/trigger.py "stage 3 qualifier"
-# and regmap_v3.py row 0x3F trig_type): a behavioural, sample-level model of the trigger types 0-5, holdoff and the
-# one-event-per-arm rule. Independent of the RTL STRUCTURE only (elapsed times are beat differences, not a down-counter);
-# it shares the RTL's SEMANTICS (per-sample zones, timer restart rules, the runt depth and window inside states), so
-# its random vectors prove RTL = model, not RTL = intent: the intent is pinned by the directed vectors with literal
-# expectations (gen_directed) and their damaged-rule counterparts.
-# Generates seeded random vectors (every type x condition x DUAL / SINGLE), the expected events per clock, and writes
+# Trigger reference model (docs/33): a sample-level model of the trigger types 0-6, the holdoff and the rule of one event
+# per arm, and the vectors for it.
+# What a match of RTL and model shows:
+#   types 0-5  `Model` has another structure than the RTL (elapsed times are beat differences, not a down-counter) but the
+#              same rules (zones per sample, start of the timer, runt depth, window band): random vectors show RTL = model
+#   type 6     `SerModel` works at counter level, with the dividers and flags of fpga/hds307s/trigser.py: a random vector
+#              shows no more than that both do the same
+# That the rules are the wanted ones is shown by the rows with written expectations, and for type 6 also by the vectors of
+# the Rust host test (SER_TXT).
+# Not modelled, checked by tb_trigger.v: relative levels, running means, auto sweep, `trig_wait`.
+# Every generator appends rows to one list (class Row): the settings, the clock entries, the check group and, where they are
+# written down, the expected events. main() replays the list on one model, whose state carries over from row to row as in the
+# RTL, stops when a written expectation is not met, and writes
 #   ref_clk.hex, ref_set.hex, ref_n.vh in the directory OUT   for fpga/verify/trigger/tb_trigger_ref.v ($readmemh)
-#   ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (last in the file; tb parameter LONG)
+#   ref_n.vh also REF_SHORT_CLOCKS: the clocks before the LONG vectors (tb parameter LONG)
 #   TXT (data only)                                  for the MCU fpga-model replay
 #   python3 -I fpga/verify/trigger/ref_model.py OUT [TXT [SEED]]        (cwd = the tree root; no amaranth needed)
 # SEED: another set of random vectors. checks.tsv and the stored TXT belong to the default one.
@@ -14,11 +20,14 @@
 # position is the index of a sample (beat); its event is seen after posedge beat + EV, with idx = beat mod 2^17. EV comes
 # from the one constant LATENCY below: a trigger with another latency needs only that number changed (for tb_trigger.v
 # too, through ref_n.vh). The MCU file TXT follows the same EV (its E lines name the beat EV clocks back).
-# Settings are changed only at a vector start with arm low; each vector starts with flat / high / low samples so every
-# counter of the RTL restarts under the new settings; restart_rows() writes settings next to an edge with arm high.
+# Settings change at the start of a row. The random and the directed rows of the types 0-5 change them with arm low and then
+# drive flat / high / low samples; armed_writes(), restart_rows(), cfg_change_rows() and the random serial rows change them
+# next to an edge or inside a frame, with arm high. Two writes are at least 5 clocks apart here. In the chip they are at
+# least 10 clocks apart (iface.WRITE_GAP_MIN), so that a write inside the blanking of the one before it does not occur.
 import os
 import random
 import sys
+from collections import namedtuple
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
 from signs import s8                                     # noqa: E402  (fpga/verify/signs.py)
@@ -35,15 +44,28 @@ SER_T_MAX = (1 << 20) - 1   # the longest bit time of the serial engine; a longe
 FRAMING_PLAIN, FRAMING_CAN, FRAMING_UART_PAIR = range(3)     # ser_cfg [14:13]
 CAN_IDLE = 6                # idle bits before a CAN frame, fixed in the engine
 FORCE_DELAY = 1             # clock entry of a forced event - clock entry of the force strobe (it belongs to no sample)
-RUNT_ARM_PHASE = 3          # the directed runt vectors re-arm every 12 beats at this phase (laid out for an event 3 clocks after its beat; kept as they are)
+RUNT_ARM_PHASE = 3          # the directed runt rows are armed again every 12 beats, at this phase of their beats
 NEVER = -(1 << 40)          # "no change yet": elapsed time beyond any 32-bit limit
+
+# one row of the replay. clocks: the clock entries dict(la, lb, single, arm, force); group: 0 or the check group G_*;
+# expect: the events (beat in the row, lane or None = any, forced), or None = nothing written down, the model decides
+Row = namedtuple("Row", "settings clocks group label expect")
+
+
+def real(beats):
+    """expected events at these beats, not forced, of any lane"""
+    return [(b, None, 0) for b in beats]
+
+
+def meets(events, expect):
+    return len(events) == len(expect) and all(
+        e[0] == w[0] and w[1] in (None, e[1]) and e[2] == w[2] for e, w in zip(events, expect))
 
 
 class Model:
     """beat-level trigger model; step() takes one clock entry and returns (ev, lane, forced) of that clock"""
 
-    def __init__(self, ev=EV):
-        self.ev = ev
+    def __init__(self):
         # restart beat of the last write = the first beat judged by the new settings alone. It and the beats before it
         # back to the one that entered in the clock before the write are no event; a time counts only from a later beat,
         # but for the timeout of a line that is idle at the restart beat: from that beat
@@ -74,9 +96,7 @@ class Model:
 
     def beat(self, b, xs, s):
         """qualify beat b (samples xs = slot 0, slot 1) under settings s; returns (qualified, lane, timeout stay)"""
-        ty, cond_lt, T, fall = s["type"], s["cond"], s["time"], s["slope"]
-        if ty == 7:
-            ty = 0                             # 6 = serial: no beat qualifies here (SerModel, through step())
+        ty, cond_lt, T, fall = s["type"], s["cond"], s["time"], s["slope"]      # 6 = serial: no beat qualifies here (SerModel)
         hi, lo = s["hi"], s["lo"]
         act, idl = ("L", "H") if fall else ("H", "L")
         lt = cond_lt if ty in (1, 4) else 0
@@ -185,10 +205,10 @@ class Model:
         stopped = any(0 <= t - w <= SETTLE + 1 for w in self.writes[-4:])
         if t >= SER_LAG and self.ser.step(*self.ser_in[t - SER_LAG], written, stopped):
             self.q[t - SER_LAG] = (True, 0, None)     # the beat of the last sample
-        qv, ql, qstay = self.q[t - self.ev] if t >= self.ev else (False, 1, None)
+        qv, ql, qstay = self.q[t - EV] if t >= EV else (False, 1, None)
         arm = e["arm"]
         arm_rise = arm and not self.arm_q
-        if t - self.ev - SETTLE in self.writes[-8:]:  # a write ends the holdoff, also when the next one follows at once
+        if t - EV - SETTLE in self.writes[-8:]:  # a write ends the holdoff, also when the next one follows at once
             self.last_real = None
         hold_ok = self.last_real is None or t - self.last_real[0] > self.last_real[1] + 1
         real = qv and hold_ok
@@ -202,8 +222,8 @@ class Model:
             if real and qstay is not None:
                 # the timeout of this idle stay is delivered: its later beats no longer qualify. The trigger knows it
                 # one clock after the event, so a next stay that is due within those clocks is lost with it
-                stays = {self.q[j][2] for j in range(t - self.ev, t)} - {None}
-                for j in range(t - self.ev + 1, t + 1):
+                stays = {self.q[j][2] for j in range(t - EV, t)} - {None}
+                for j in range(t - EV + 1, t + 1):
                     if self.q[j][2] in stays:
                         self.q[j] = (False, 1, None)
                 if self.stay in stays:
@@ -216,7 +236,7 @@ class Model:
 
 
 class SerModel:
-    """the type 6 engine (fpga/hds307s/trigser.py, docs/33 §2.2), counter-exact: per beat b it takes that beat's
+    """the type 6 engine (fpga/hds307s/trigser.py, docs/33 §2.2) at counter level: per beat b it takes that beat's
     inputs and the rows of clock entry b + SER_LAG; chg = a write stops the engine: no frame, no hit.
     step() returns the hit of beat b."""
 
@@ -293,6 +313,40 @@ class SerModel:
 
 SER_TXT = "mcu/testdata/trig_s4_8_serial.txt"
 SER_LEVELS = dict(hi1=30, lo1=-30, hi2=30, lo2=-30)
+SER_HIGH, SER_LOW = 100, -100
+
+
+def bits_of(value, n):
+    """the n low bits of value, the highest first"""
+    return [value >> (n - 1 - i) & 1 for i in range(n)]
+
+
+def word(bits):
+    """bits to a number, the first one highest (sample 0 = pattern bit N - 1)"""
+    return sum(b << (len(bits) - 1 - i) for i, b in enumerate(bits))
+
+
+def uart(byte):
+    """the line bits of an 8N1 byte: start 0, data with the lowest bit first, stop 1"""
+    return [0] + [byte >> i & 1 for i in range(8)] + [1]
+
+
+def frame(bits, T, lead, tail):
+    """an async line, idle high: `lead` clocks of rest, the bits with T clocks each, `tail` clocks of rest"""
+    return [(SER_HIGH, 0)] * lead + [(SER_HIGH if b else SER_LOW, 0) for b in bits for _ in range(T)] + [(SER_HIGH, 0)] * tail
+
+
+def i2c_line(bits):
+    """data / clock pairs of a START, the bits (data set while the clock is low, clock high for 6 clocks) and a STOP; and the
+    beats of the rising clock edges"""
+    H, L = SER_HIGH, SER_LOW
+    p, rises = [(H, H)] * 40 + [(L, H)] * 6 + [(L, L)] * 3, []
+    for b in bits:
+        d = H if b else L
+        p += [(d, L)] * 3
+        rises.append(len(p))
+        p += [(d, H)] * 6 + [(d, L)] * 3
+    return p + [(L, L)] * 6 + [(L, H)] * 6 + [(H, H)] * 40, rises
 
 
 def ser_cfg(n, mode=0, falling=0, idle=0, framing=FRAMING_PLAIN):
@@ -311,6 +365,14 @@ def ser_clocks(pairs, single):
     return [dict(la=a, lb=b, single=single, arm=int(i > 0), force=0) for i, (a, b) in enumerate(pairs)]
 
 
+def ser_row(group, label, s, clocks, hits):
+    """a row whose events are the hits = the beats of the last samples; arm is low for one clock after each"""
+    for b in hits:
+        if b + EV + 1 < len(clocks):
+            clocks[b + EV + 1]["arm"] = 0
+    return Row(s, clocks, group, "ser " + label, [(b, 0, 0) for b in hits])
+
+
 def ser_rust_vectors(path):
     """the vectors of the Rust host test (mcu/scope-core/src/serial_rows.rs `trig_s4_8_serial_vectors`, over
     decode_patterns::PATTERNS): stimulus and the expected engine hit beats (vector-relative) of its bit-level scan"""
@@ -326,77 +388,60 @@ def ser_rust_vectors(path):
             out[-1][3] += [(int(f[1]), int(f[2]))] * int(f[3])
         elif f[0] == "H":
             out[-1][4].append(int(f[1]))
-    return [(lb, s, ser_clocks(p, sg), h) for lb, s, sg, p, h in out]
+    return [ser_row(0, label, s, ser_clocks(p, single), hits) for label, s, single, p, hits in out]
 
 
 def ser_directed():
-    """directed type 6 rows with literal expectations: [(label, s, clocks, hits)], hits = engine beats of the last
-    sample (vector-relative); levels +-100 against thresholds +-30, DUAL source = lane a, clock channel = lane b"""
+    """directed type 6 rows with written hits = the beats of the last samples; levels +-100 against thresholds +-30, DUAL source = lane a, clock channel = lane b"""
     H, L = 100, -100
     v = []
-
-    def frame(bits, T, lead, tail):          # mode 0 line: lead high, bits (T clocks each), tail high
-        return [(H, 0)] * lead + [(H if b else L, 0) for b in bits for _ in range(T)] + [(H, 0)] * tail
-
-    def pat(bits):                            # sample 0 at bit N - 1
-        return sum(b << (len(bits) - 1 - i) for i, b in enumerate(bits))
     # idle K = 3, T = 20, N = 4 (pattern 0 1 0 1): high 100, low 80 (a frame of zeros, no hit), high 2 / 4 bit periods,
     # then the start edge: gap 40 clocks is not > (T >> 1) + (K - 1) T = 50 -> no start; gap 80 -> start at 260, hit at
     # 260 + 10 + 3 x 20 = 330
     cfg_k3 = ser_cfg(4, idle=3)
     for gap, hits in ((2, []), (4, [330])):
         p = [(H, 0)] * 100 + [(L, 0)] * 80 + [(H, 0)] * (gap * 20) + frame([0, 1, 0, 1], 20, 0, 100)
-        v.append(("idle_k3_gap%d" % gap, ser_settings(20, 1, pat([0, 1, 0, 1]), 15, cfg_k3), ser_clocks(p, 0), hits))
+        v.append(ser_row(0, "idle_k3_gap%d" % gap, ser_settings(20, 1, word([0, 1, 0, 1]), 15, cfg_k3), ser_clocks(p, 0), hits))
     # mask: 8 samples 0 1 1 0 1 0 0 1 (K = 1), pattern bit 3 flipped and masked out (hit) / not masked (none); start at
     # clock 60, last sample at 60 + 10 + 7 x 20 = 210
     bits = [0, 1, 1, 0, 1, 0, 0, 1]
     cfg8 = ser_cfg(8, idle=1)
     for lab, msk, hits in (("mask_bit_off", 0xF7, [210]), ("mask_bit_on", 0xFF, [])):
-        v.append((lab, ser_settings(20, 1, pat(bits) ^ 8, msk, cfg8), ser_clocks(frame(bits, 20, 60, 60), 0), hits))
+        v.append(ser_row(0, lab, ser_settings(20, 1, word(bits) ^ 8, msk, cfg8), ser_clocks(frame(bits, 20, 60, 60), 0), hits))
     # write pair: A (pattern 0) has a frame running (start 60, 3 samples taken) when B (pattern = that frame's 8
     # samples 0 1 0 1 1 1 1 1) is written; the frame started under A must not fire under B; no later falling edge
     bits = [0, 1, 0, 1, 1, 1, 1, 1]
     p = frame(bits, 20, 60, 60)
     cut = 60 + 10 + 2 * 20 + 5
-    v.append(("write_a", ser_settings(20, 1, 0, 0xFF, cfg8), ser_clocks(p[:cut], 0), []))
-    v.append(("write_b", ser_settings(20, 1, pat(bits), 0xFF, cfg8), ser_clocks(p[cut:], 0), []))
+    v.append(ser_row(0, "write_a", ser_settings(20, 1, 0, 0xFF, cfg8), ser_clocks(p[:cut], 0), []))
+    v.append(ser_row(0, "write_b", ser_settings(20, 1, word(bits), 0xFF, cfg8), ser_clocks(p[cut:], 0), []))
 
-    # I2C (mode 1): SDA = lane a, SCL = lane b; START (SDA falls, SCL high), address MSB first, data set while SCL low,
-    # SCL high 6 clocks per bit; hit at the 8th rising edge beat; then STOP
-    def i2c(addr):
-        p = [(H, H)] * 40 + [(L, H)] * 6 + [(L, L)] * 3
-        rises = []
-        for i in range(8):
-            d = H if addr >> (7 - i) & 1 else L
-            p += [(d, L)] * 3
-            rises.append(len(p))
-            p += [(d, H)] * 6 + [(d, L)] * 3
-        return p + [(L, L)] * 6 + [(L, H)] * 6 + [(H, H)] * 40, rises
-    p, rises = i2c(0xA4)
+    # I2C (mode 1): SDA = lane a, SCL = lane b; address MSB first; hit at the 8th rising edge beat
+    p, rises = i2c_line(bits_of(0xA4, 8))
     cfg_i2c = ser_cfg(8, mode=1)
-    v.append(("i2c_a4", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 0), [rises[7]]))
-    v.append(("i2c_a6", ser_settings(4, 1, 0xA6, 0xFF, cfg_i2c), ser_clocks(p, 0), []))
+    v.append(ser_row(0, "i2c_a4", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 0), [rises[7]]))
+    v.append(ser_row(0, "i2c_a6", ser_settings(4, 1, 0xA6, 0xFF, cfg_i2c), ser_clocks(p, 0), []))
     # the framing field acts in the async mode only: the pair framing changes nothing here, nor CAN framing for SPI below
-    v.append(("i2c_a4_pair_framing", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c | FRAMING_UART_PAIR << 13), ser_clocks(p, 0), [rises[7]]))
-    v.append(("i2c_single", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 1), []))
+    v.append(ser_row(0, "i2c_a4_pair_framing", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c | FRAMING_UART_PAIR << 13), ser_clocks(p, 0), [rises[7]]))
+    v.append(ser_row(0, "i2c_single", ser_settings(4, 1, 0xA4, 0xFF, cfg_i2c), ser_clocks(p, 1), []))
     # SPI (mode 2): MOSI = lane a, SCK = lane b resting at the non-sampling level (rising: low, falling: high); K = 8,
     # T = 4: a start needs > (T >> 1) + 7 T = 30 clocks rest (60 here); 8 pulses, data set 2 clocks before the edge;
     # hit at the 8th sampling edge beat
-    for fall, word, framing in ((0, 0x3C, FRAMING_PLAIN), (1, 0xC5, FRAMING_PLAIN), (0, 0x7C, FRAMING_CAN)):
+    for fall, value, framing in ((0, 0x3C, FRAMING_PLAIN), (1, 0xC5, FRAMING_PLAIN), (0, 0x7C, FRAMING_CAN)):
         rest, act = (H, L) if fall else (L, H)
         p = [(L, rest)] * 60
         edges = []
         for i in range(8):
-            d = H if word >> (7 - i) & 1 else L
+            d = H if value >> (7 - i) & 1 else L
             p += [(d, rest)] * 2
             edges.append(len(p))
             p += [(d, act)] * 4 + [(d, rest)] * 2
         p += [(L, rest)] * 60
         cfg_spi = ser_cfg(8, mode=2, falling=fall, idle=8)
-        v.append(("spi_%s%s" % ("fall" if fall else "rise", "_can_framing" if framing else ""),
-                  ser_settings(4, 0, word, 0xFF, cfg_spi | framing << 13), ser_clocks(p, 0),
+        v.append(ser_row(0, "spi_%s%s" % ("fall" if fall else "rise", "_can_framing" if framing else ""),
+                  ser_settings(4, 0, value, 0xFF, cfg_spi | framing << 13), ser_clocks(p, 0),
                   [edges[7]]))
-    v += ser_directed_long(frame, pat)
+    v += ser_directed_long()
     return v
 
 
@@ -415,18 +460,17 @@ def can_stuff(bits):
     return line, idx
 
 
-def ser_directed_long(frame, pat):
+def ser_directed_long():
     """rows with N > 16, CAN framing, UART pair framing and the shortest I2C / SPI times; literal expectations
     (hit beat = start edge + (T >> 1) + line index of the last logical sample x T; I2C / SPI: the beat of the last
     sampling edge); mode 0 line level = the logical bit (idle / recessive high, start edge falling)"""
     H, L = 100, -100
-    v, T, lead = [], 20, 60
+    v, T = [], 20
     lc = 260                                      # CAN lead: 13 idle bits before SOF
     ones = lambda n: (1 << n) - 1
-    bitsof = lambda x, n: [x >> (n - 1 - i) & 1 for i in range(n)]
     # CAN 29-bit ID (N = 33: SOF, ID-A 11, SRR 1, IDE 1, ID-B 18, RTR 0); ID 0x1F07C1E0 has
     # runs of 5 (stuff bits in the line); the pattern's ID bits 7..0 are masked and differ from the frame there
-    can29 = lambda ident: [0] + bitsof(ident >> 18, 11) + [1, 1] + bitsof(ident & ones(18), 18) + [0]
+    can29 = lambda ident: [0] + bits_of(ident >> 18, 11) + [1, 1] + bits_of(ident & ones(18), 18) + [0]
     ident = 0x1F07C1E0
     logical = can29(ident)
     line, idx = can_stuff(logical)
@@ -434,10 +478,10 @@ def ser_directed_long(frame, pat):
     cfg = ser_cfg(33, framing=FRAMING_CAN)
     msk = ones(33) & ~(ones(8) << 1)              # ID bits 7..0 = pattern bits 8..1 (RTR = bit 0)
     hit = lc + T // 2 + idx[-1] * T
-    v.append(("can29_masked", ser_settings(T, 1, pat(can29(ident ^ 0xA5)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
-    v.append(("can29_wrong_id", ser_settings(T, 1, pat(can29(ident ^ 0x100)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(ser_row(0, "can29_masked", ser_settings(T, 1, word(can29(ident ^ 0xA5)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
+    v.append(ser_row(0, "can29_wrong_id", ser_settings(T, 1, word(can29(ident ^ 0x100)), msk, cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
     # plain framing takes the stuff bits as data
-    v.append(("can29_plain_framing", ser_settings(T, 1, pat(logical), msk, ser_cfg(33, idle=CAN_IDLE)), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(ser_row(0, "can29_plain_framing", ser_settings(T, 1, word(logical), msk, ser_cfg(33, idle=CAN_IDLE)), ser_clocks(frame(line, T, lc, 60), 0), []))
     bad = list(line)                              # the first stuff bit made equal to its run: 6 equal = stuff error
     s0 = next(i for i in range(len(line)) if i not in idx)
     bad[s0] = 1 - bad[s0]
@@ -451,96 +495,83 @@ def ser_directed_long(frame, pat):
             dec.append(b)
             run, run_bit = (run + 1 if b == run_bit else 1), b
         k += 1
-    v.append(("can29_stuff_error", ser_settings(T, 1, pat(dec), msk, cfg), ser_clocks(frame(bad, T, lc, 60), 0), []))
+    v.append(ser_row(0, "can29_stuff_error", ser_settings(T, 1, word(dec), msk, cfg), ser_clocks(frame(bad, T, lc, 60), 0), []))
     # CAN 11-bit ID + data byte 1 (N = 27: SOF, ID 11, RTR, IDE, r0, DLC 4 = 1, data 8), all bits compared
-    can11 = lambda ident, d: [0] + bitsof(ident, 11) + [0, 0, 0] + bitsof(1, 4) + bitsof(d, 8)
+    can11 = lambda ident, d: [0] + bits_of(ident, 11) + [0, 0, 0] + bits_of(1, 4) + bits_of(d, 8)
     logical = can11(0x0F8, 0x83)
     line, idx = can_stuff(logical)
     assert len(line) > len(logical)
     cfg = ser_cfg(27, framing=FRAMING_CAN)
     hit = lc + T // 2 + idx[-1] * T
-    v.append(("can11_data", ser_settings(T, 1, pat(logical), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
-    v.append(("can11_data_wrong", ser_settings(T, 1, pat(can11(0x0F8, 0x82)), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
+    v.append(ser_row(0, "can11_data", ser_settings(T, 1, word(logical), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), [hit]))
+    v.append(ser_row(0, "can11_data_wrong", ser_settings(T, 1, word(can11(0x0F8, 0x82)), ones(27), cfg), ser_clocks(frame(line, T, lc, 60), 0), []))
     # CAN idle time: 12 dominant bits (dropped as a stuff error), a recessive gap, the frame. The engine counts the bit
     # centres of the gap: 5 are one too few, 6 start the frame
     for gap in (5, 6):
         p = frame([0] * 12 + [1] * gap + line, T, lc, 60)
-        v.append(("can11_idle_%d" % gap, ser_settings(T, 1, pat(logical), ones(27), cfg), ser_clocks(p, 0),
+        v.append(ser_row(0, "can11_idle_%d" % gap, ser_settings(T, 1, word(logical), ones(27), cfg), ser_clocks(p, 0),
                   [hit + (12 + gap) * T] if gap == 6 else []))
     # UART 8N1 byte 1 + byte 2 across a 3-bit-time gap (UART pair, N = 20, K = 4): the second byte starts at the second
     # start edge (lead + 13 T); hit at its stop bit sample. Plain framing samples the gap (no hit). The lead is a rest
     # of more than (T >> 1) + 3 T = 70 clocks: rest before the settings write does not count
     lead = 100
-    uart = lambda b: [0] + [b >> i & 1 for i in range(8)] + [1]
     b1, b2 = 0x4B, 0xD2
     line = uart(b1) + [1] * 3 + uart(b2)
     cfg = ser_cfg(20, idle=4, framing=FRAMING_UART_PAIR)
     hit = lead + 13 * T + T // 2 + 9 * T
-    v.append(("uart2_gap", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), [hit]))
-    v.append(("uart2_gap_byte2_wrong", ser_settings(T, 1, pat(uart(b1) + uart(b2 ^ 0x10)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), []))
-    v.append(("uart2_gap_plain_framing", ser_settings(T, 1, pat(uart(b1) + uart(b2)), ones(20), ser_cfg(20, idle=4)), ser_clocks(frame(line, T, lead, 60), 0), []))
-
+    v.append(ser_row(0, "uart2_gap", ser_settings(T, 1, word(uart(b1) + uart(b2)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), [hit]))
+    v.append(ser_row(0, "uart2_gap_byte2_wrong", ser_settings(T, 1, word(uart(b1) + uart(b2 ^ 0x10)), ones(20), cfg), ser_clocks(frame(line, T, lead, 60), 0), []))
+    v.append(ser_row(0, "uart2_gap_plain_framing", ser_settings(T, 1, word(uart(b1) + uart(b2)), ones(20), ser_cfg(20, idle=4)), ser_clocks(frame(line, T, lead, 60), 0), []))
     # I2C address + data byte (mode 1, N = 17: address 8, ACK 0, data 8); hit at the 17th rising edge
-    def i2c(bits):
-        p = [(H, H)] * 40 + [(L, H)] * 6 + [(L, L)] * 3
-        rises = []
-        for b in bits:
-            d = H if b else L
-            p += [(d, L)] * 3
-            rises.append(len(p))
-            p += [(d, H)] * 6 + [(d, L)] * 3
-        return p + [(L, L)] * 6 + [(L, H)] * 6 + [(H, H)] * 40, rises
-    bits = bitsof(0xA4, 8) + [0] + bitsof(0x5C, 8)
-    p, rises = i2c(bits)
+    bits = bits_of(0xA4, 8) + [0] + bits_of(0x5C, 8)
+    p, rises = i2c_line(bits)
     cfg = ser_cfg(17, mode=1)
-    v.append(("i2c_addr_data", ser_settings(4, 1, pat(bits), ones(17), cfg), ser_clocks(p, 0), [rises[16]]))
-    v.append(("i2c_addr_data_wrong", ser_settings(4, 1, pat(bits) ^ 1, ones(17), cfg), ser_clocks(p, 0), []))
+    v.append(ser_row(0, "i2c_addr_data", ser_settings(4, 1, word(bits), ones(17), cfg), ser_clocks(p, 0), [rises[16]]))
+    v.append(ser_row(0, "i2c_addr_data_wrong", ser_settings(4, 1, word(bits) ^ 1, ones(17), cfg), ser_clocks(p, 0), []))
     # I2C at the fastest edge rate, every level 1 clock: START, 3 bits, a repeated START, then the address byte; T = 0 as
     # the firmware writes it. Only the repeated START puts the address into the 8 samples
     p = [(H, H)] * 40 + [(L, H)]
     for b in (1, 0, 1):
         p += [(H if b else L, L), (H if b else L, H)]
     p += [(L, H)]                                 # SDA falls while SCL is high
-    for b in bitsof(0xA4, 8):
+    for b in bits_of(0xA4, 8):
         p += [(H if b else L, L), (H if b else L, H)]
-    v.append(("i2c_fast_repeated_start", ser_settings(0, 1, 0xA4, 0xFF, ser_cfg(8, mode=1)), ser_clocks(p + [(L, L)] * 40, 0), [len(p) - 1]))
+    v.append(ser_row(0, "i2c_fast_repeated_start", ser_settings(0, 1, 0xA4, 0xFF, ser_cfg(8, mode=1)), ser_clocks(p + [(L, L)] * 40, 0), [len(p) - 1]))
     # SPI at the fastest edge rate (one sampling edge per 2 beats), N = 40: the compare of the earlier samples (one clock
     # behind) must be current at the last edge; a mismatch only in pattern bit 36 must not hit
-    word = 0x9A_5C3E_71B4
+    value = 0x9A_5C3E_71B4
     p = [(L, L)] * 60
     edges = []
-    for b in bitsof(word, 40):
+    for b in bits_of(value, 40):
         d = H if b else L
         p.append((d, L))
         edges.append(len(p))
         p.append((d, H))
     p += [(L, L)] * 60
     cfg = ser_cfg(40, mode=2, idle=8)
-    v.append(("spi_fast40", ser_settings(4, 0, word, ones(40), cfg), ser_clocks(p, 0), [edges[-1]]))
-    v.append(("spi_fast40_hi_wrong", ser_settings(4, 0, word ^ 1 << 36, ones(40), cfg), ser_clocks(p, 0), []))
+    v.append(ser_row(0, "spi_fast40", ser_settings(4, 0, value, ones(40), cfg), ser_clocks(p, 0), [edges[-1]]))
+    v.append(ser_row(0, "spi_fast40_hi_wrong", ser_settings(4, 0, value ^ 1 << 36, ones(40), cfg), ser_clocks(p, 0), []))
     # SPI clock rest before a word (T = 4, K = 8): a start needs more than (T >> 1) + 7 T = 30 clocks. 8 zeros
     # (a complete frame), the rest, the word, all with 1 + 1 clocks per bit
     for rest in (30, 31):
         p = [(L, L)] * 60 + [(L, L), (L, H)] * 8 + [(L, L)] * rest
         first = len(p)
-        for b in bitsof(0x9A, 8):
+        for b in bits_of(0x9A, 8):
             p += [(H if b else L, H), (H if b else L, L)]
-        v.append(("spi_rest_%d" % rest, ser_settings(4, 0, 0x9A, 0xFF, ser_cfg(8, mode=2, idle=8)), ser_clocks(p + [(L, L)] * 10, 0),
+        v.append(ser_row(0, "spi_rest_%d" % rest, ser_settings(4, 0, 0x9A, 0xFF, ser_cfg(8, mode=2, idle=8)), ser_clocks(p + [(L, L)] * 10, 0),
                   [first + 14] if rest == 31 else []))
     return v
 
 
 def ser_vectors():
-    """type 6 vectors: the Rust PATTERNS vectors (SER_TXT, required) + the directed rows; main() checks each
-    vector's SerModel hits against the Rust / literal expectation and its events (the first hit, one per arm)"""
+    """type 6 rows: the Rust PATTERNS vectors (SER_TXT, required) and the directed ones"""
     if not os.path.exists(SER_TXT):
         sys.exit("ref_model: %s missing (cargo test -p scope-core serial_rows writes it)" % SER_TXT)
     return ser_rust_vectors(SER_TXT) + ser_directed()
 
 
-def gen_vectors(rnd):
-    """(settings, clock entries) per vector: every type 0-5 x condition x DUAL / SINGLE, 3 each"""
-    vecs = []
+def gen_vectors(plan, rnd):
+    """random rows: every type 0-5 x condition x DUAL / SINGLE, 3 each"""
     for ty in range(6):
         for cond in (0, 1):
             for single in (0, 1):
@@ -600,17 +631,12 @@ def gen_vectors(rnd):
                             n += 1
                     for _ in range(4):
                         put(-128, -128)
-                    vecs.append((s, clocks))
-    return vecs
-
-
-class Exact(list):
-    """expected real-event clocks of a directed vector, exactly (boundary vectors, derived from docs/33 alone)"""
+                    plan.append(Row(s, clocks, 0, "", None))
 
 
 # Boundary vectors. Every vector: 12-clock prefix (settings restart), then scenarios, each with a 14-clock
 # idle lead; hi 20 / lo -20, idle -+60, mid 0, active +-60 (falling slope: mirrored). arm is high from 4 clocks before the
-# scenario's first sample change to 1 clock after the nominal event clock (beat + ev), low in between (re-arm >= 5 clocks).
+# scenario's first sample change to 1 clock after the nominal event clock (beat + EV), low in between (re-arm >= 5 clocks).
 # The expected beats are hand-derived from docs/33 §2.1 (the event belongs to the ending beat; elapsed = clock difference of the
 # ending and the starting sample, both slots of a clock count as that clock) and listed in BOUND_EXPECT.
 BOUND_LEAD = 14
@@ -622,7 +648,7 @@ def _bound_clocks(smp, k, wins, single):
             for i in range(n)]
 
 
-def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
+def bound_vec(plan, label, ty, cond, T, fall, single, scens):
     """type 1 pulse: scens (e, p0, p1) = active from slot p0 of clock c0 until slot p1 of clock c0 + e (elapsed e);
     type 4 slope: (e, pL, pA, jump) = leaves idle in slot pL of clock cL (jump: that sample is already active), first
     active sample in slot pA of clock cL + e (elapsed e; a jump = elapsed 0); type 2 timeout: scens = [pe, ...] the slot of
@@ -638,7 +664,7 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
             smp += [act] * (k * ce + pe - len(smp))
             ca = ce + 12
             smp += [idl] * (k * ca - len(smp))
-            wins.append((ce + 1, ce + T + 2 + ev))        # the timeout is due at beat ce + T + 1
+            wins.append((ce + 1, ce + T + 2 + EV))        # the timeout is due at beat ce + T + 1
             ce = ca + 6
         smp += [ip] * (4 * k)
     else:
@@ -651,7 +677,7 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
                 c1 = c0 + e
                 smp += [idl] * (k * c0 + p0 - len(smp)) + [act] * (k * c1 + p1 - (k * c0 + p0))
                 smp += [idl] * (k * (c1 + 1) - len(smp))
-                wins.append((c0 - 4, c1 + ev + 1))
+                wins.append((c0 - 4, c1 + EV + 1))
                 cur = c1 + 1
             else:
                 e, pL, pA, jump = sc
@@ -661,14 +687,14 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
                 cA = sA // k
                 smp += [idl] * (sL - len(smp)) + [mid] * (sA - sL)
                 smp += [act] * (k * (cA + 6) - len(smp))
-                wins.append((cL - 4, cA + ev + 1))
+                wins.append((cL - 4, cA + EV + 1))
                 cur = cA + 6
         smp += [idl] * (12 * k) + [ip] * (4 * k)
-    s = dict(type=ty, cond=cond, time=T, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=len(vecs) & 1, slope=fall)
-    vecs.append((s, _bound_clocks(smp, k, wins, single), label, Exact(expect)))
+    s = dict(type=ty, cond=cond, time=T, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=len(plan) & 1, slope=fall)
+    plan.append(Row(s, _bound_clocks(smp, k, wins, single), 0, label, real(BOUND_EXPECT[label])))
 
 
-def bound_matrix(vecs, expect, ev):
+def bound_matrix(plan):
     """pulse (1) and slope (4) x ">" / "<" x DUAL / SINGLE x T 0..3 (rising; falling for T = 1), elapsed around T and 0;
     timeout (2) T 0..2 DUAL / SINGLE"""
     names = {1: "pulse", 4: "slope"}
@@ -692,26 +718,26 @@ def bound_matrix(vecs, expect, ev):
                                     scens.append((e, p0, p1) if ty == 1 else (e, p0, p1, 0))
                             if ty == 4:
                                 scens += [(0, 0, 0, 1), (0, 1, 0, 1)]               # jumps: slot 0 -> 1, slot 1 -> 0 of the next clock
-                        bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect[label], ev)
+                        bound_vec(plan, label, ty, cond, T, fall, single, scens)
     for fall, ts in ((0, (0, 1, 2)), (1, (1,))):
         for single in (0, 1):
             for T in ts:
                 label = "bnd_tmo_T%d_%s_%s" % (T, "S" if single else "D", "fall" if fall else "rise")
-                bound_vec(vecs, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0], expect[label], ev)
+                bound_vec(plan, label, 2, 0, T, fall, single, [0, 1, 0] if single else [0, 0, 0])
 
 
-def bound_long(vecs, expect, ev):
+def bound_long(plan):
     """pulse T = 65535 / 65536 / 65537, elapsed T-1, T, T+1, both conditions (DUAL, ~200k clocks per vector), and the
     SINGLE "<" T = 65536 vector with elapsed 0 (same clock) and 1 (slot 1 -> slot 0 of the next clock); the pulse ">" at
     T = 131073 (above 2^17) with elapsed T (no event) and T + 1 only"""
     for T in (65535, 65536, 65537):
         for cond in (0, 1):
             label = "bnd_long_pulse_%s_T%d" % ("lt" if cond else "gt", T)
-            bound_vec(vecs, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)], expect[label], ev)
+            bound_vec(plan, label, 1, cond, T, 0, 0, [(e, 0, 0) for e in (T - 1, T, T + 1)])
     label = "bnd_long_pulse_lt_T65536_S_e0"
-    bound_vec(vecs, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)], expect[label], ev)
+    bound_vec(plan, label, 1, 1, 65536, 0, 1, [(0, 0, 1), (1, 1, 0), (0, 0, 1)])
     label = "bnd_long_pulse_gt_T131073"
-    bound_vec(vecs, label, 1, 0, 131073, 0, 0, [(e, 0, 0) for e in (131073, 131074)], expect[label], ev)
+    bound_vec(plan, label, 1, 0, 131073, 0, 0, [(e, 0, 0) for e in (131073, 131074)])
 
 
 BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), derived by hand from docs/33 §2.1, see above
@@ -774,16 +800,14 @@ BOUND_EXPECT = {      # label -> beats of the real events (vector-relative), der
 }
 
 
-def gen_directed(ev):
-    """directed runt vectors (after the random ones): (settings, clock entries, label, expect) with
-    expect = the beats of the real events (vector-relative), derived by hand from the pulse ends (see each row); [] = none.
+def gen_directed(plan):
+    """directed runt, timeout and window rows. The expected beats are derived by hand from the pulse ends (see each row).
     Sample streams: DUAL one sample per clock (both lanes), SINGLE two per clock (slot 0, slot 1), so pulse ends fall
     into both slots."""
     rnd = random.Random(SEED + 1)
-    vecs = []
 
     def vec(label, expect, hi, lo, fall, samples, single):
-        s = dict(type=3, cond=0, time=0, holdoff=0, hi1=hi, lo1=lo, hi2=hi, lo2=lo, source=len(vecs) & 1, slope=fall)
+        s = dict(type=3, cond=0, time=0, holdoff=0, hi1=hi, lo1=lo, hi2=hi, lo2=lo, source=len(plan) & 1, slope=fall)
         clocks = []
 
         def put(a, b, arm):
@@ -794,10 +818,10 @@ def gen_directed(ev):
             put(v, v, 0)
         pairs = [(samples[k], samples[k + 1]) for k in range(0, len(samples) - 1, 2)] if single else [(x, x) for x in samples]
         for k, (a, b) in enumerate(pairs):
-            put(a, b, int((k - ev + RUNT_ARM_PHASE) % 12 != 0))   # re-armed every 12 clocks: every qualifying runt can show
+            put(a, b, int((k - EV + RUNT_ARM_PHASE) % 12 != 0))   # re-armed every 12 clocks: every qualifying runt can show
         for _ in range(4):
             put(-128, -128, 0)
-        vecs.append((s, clocks, label, expect))
+        plan.append(Row(s, clocks, 0, label, real(expect)))
 
     def pulses(idle, peaks, mid_len, gap):
         """idle, then per peak: mid_len samples ramping to the peak and back, gap idle samples"""
@@ -837,7 +861,7 @@ def gen_directed(ev):
 
     # Timeout (type 2) due as a level. DUAL rising, hi 20 / lo -20, T = 10; the 12-clock
     # prefix as above (arm low); body from clock 12: active (60) clocks 12..17, the edge to idle at beat 18, idle (-60)
-    # to the end -> due from beat 29. Expect = the vector-relative beats of the real events (level rule); the pulse rule before it loses the held one.
+    # to the end -> due from beat 29. Expect = the vector-relative beats of the real events
     def tmo(label, holdoff, active, arm_low, n, expect):
         s = dict(type=2, cond=0, time=10, holdoff=holdoff, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
         clocks = [dict(la=v, lb=v, single=0, arm=0, force=0) for v in [-128] * 6 + [127, 127] + [-128] * 4]
@@ -845,14 +869,14 @@ def gen_directed(ev):
             v = 60 if any(a <= k < b for a, b in active) else -60
             clocks.append(dict(la=v, lb=v, single=0, arm=int(not any(a <= k < b for a, b in arm_low)), force=0))
         clocks += [dict(la=-128, lb=-128, single=0, arm=0, force=0)] * 4
-        vecs.append((s, clocks, label, expect))
+        plan.append(Row(s, clocks, 0, label, real(expect)))
     # tmo_late_arm: one edge to idle, idle to the end; arm low until 5 clocks after the expiry's event clock:
     # the timeout fires once at the first armed clock, for the beat that is there then (34)
-    tmo("tmo_late_arm", 0, [(12, 18)], [(23 + ev, 34 + ev)], 80, [34])
+    tmo("tmo_late_arm", 0, [(12, 18)], [(23 + EV, 34 + EV)], 80, [34])
     # tmo_in_holdoff: holdoff 40; stay 1 fires for beat 29 (real, loads the holdoff: free from 42 beats later); arm
     # low for 2 clocks after that event (the re-arm, high otherwise); active 38..41, edge to idle at beat 42 -> due at
     # beat 53, inside the holdoff -> fires once when the holdoff ends, beat 71
-    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + ev, 33 + ev)], 100, [29, 71])
+    tmo("tmo_in_holdoff", 40, [(12, 18), (38, 42)], [(31 + EV, 33 + EV)], 100, [29, 71])
 
     # window dither: type 5 with the minimum firmware band (13 codes: hi 6, lo -6, inner band [lo + 4, hi - 4]
     # = [-2, 2], 5 codes; mcu/scope-core acq.rs band_codes). Per vector one threshold X (hi or lo) is crossed 3 times
@@ -891,7 +915,7 @@ def gen_directed(ev):
                     at.append(len(smp) + k)
                 smp += part
         smp += [x + out_sign * 20] * (len(smp) & 1)                  # even count (SINGLE pairs)
-        s = dict(type=5, cond=0, time=0, holdoff=0, hi1=W_HI, lo1=W_LO, hi2=W_HI, lo2=W_LO, source=len(vecs) & 1,
+        s = dict(type=5, cond=0, time=0, holdoff=0, hi1=W_HI, lo1=W_LO, hi2=W_HI, lo2=W_LO, source=len(plan) & 1,
                  slope=fall)
         clocks = [dict(la=v, lb=v, single=single, arm=0, force=0) for v in [-128] * 6 + [127, 127] + [-128] * 4]
         if single:
@@ -902,29 +926,26 @@ def gen_directed(ev):
             body = [(v, v) for v in smp for _ in (0, 1)]
             beats = [2 * i for i in at]
         for k, (a, b) in enumerate(body):
-            clocks.append(dict(la=a, lb=b, single=single, arm=(12 + k + ev + 1) & 1, force=0))
+            clocks.append(dict(la=a, lb=b, single=single, arm=(12 + k + EV + 1) & 1, force=0))
         clocks += [dict(la=-128, lb=-128, single=single, arm=0, force=0)] * 4
-        vecs.append((s, clocks, label, [12 + b for b in beats]))
+        plan.append(Row(s, clocks, 0, label, real(12 + b for b in beats)))
     for single in (0, 1):
         for thr in ("hi", "lo"):
             for fall in (0, 1):
                 wvec("window dither +-1 at %s %s %s" % (thr, "falling (enter)" if fall else "rising (leave)",
                                                         "SINGLE" if single else "DUAL"), thr, fall, single)
-    # boundary
-    bound_matrix(vecs, BOUND_EXPECT, ev)
-    return vecs
+    bound_matrix(plan)
 
 
-def cfg_change_vectors():
-    """timer state across a settings change: pairs of consecutive vectors A, B on ONE model (state carries from A into B):
-    [(label, (sA, clocksA), (sB, clocksB), expect = the beats of B's real events, hand-derived)]. B has no prefix and other
+def cfg_change_rows(plan):
+    """timer state across a settings change: pairs of consecutive rows A, B. A has no event, those of B are written. B has no prefix and other
     timed settings than A; A runs with arm low, B arms at its clock 0 (a rise); no timer restart in B's clocks 0-1.
     hi 20 / lo -20, active 60, idle -60.
     cfg_lt (stale '<', condition + limit write): A = pulse '>' 200, edge to active at A clock 6, active to A's end;
       B = pulse '<' 100: B's first edge to idle at clock 10 (elapsed 40 < 100 from the stale start) must not qualify;
       the 2nd pulse (active 20..29, edge to idle at 30, elapsed 10 < 100) = the one event, beat 30.
     cfg_gt (stale '>', limit-only write): A = pulse '>' 5, edge to active at A clock 6, active 60 clocks; B = pulse
-      '>' 50: B's first edge to idle at clock 10 (elapsed 64 > 50 from the stale start) must not qualify; the 2nd
+      '>' 50: B's first edge to idle at clock 10 (elapsed 70 > 50 from the stale start) must not qualify; the 2nd
       pulse (active 20..79, edge to idle at 80, elapsed 60 > 50) = the one event, beat 80.
     cfg_tmo (stale timeout, limit-only write): A = timeout T = 10, edge to idle at A clock 14, A ends at clock 19 idle
       (due at beat 25: pending, not yet due); B = timeout T = 3, idle with arm high: the stale idle stay must not fire
@@ -945,56 +966,22 @@ def cfg_change_vectors():
         (dict(ta, time=3), clocks([-60] * 10 + [60] * 6 + [-60] * 40 + [-128] * 4, 1))
     ty_a, ty_b = (ta, clocks([-128] * 6 + [60] * 30, 0)), \
         (dict(ta, type=1), clocks([60] * 10 + [-60] * 10 + [60] * 20 + [-60] * 10 + [-128] * 4, 1))
-    return [("cfg_lt", lt_a, lt_b, [30]), ("cfg_gt", gt_a, gt_b, [80]), ("cfg_tmo", tm_a, tm_b, [6]),
-            ("cfg_ty", ty_a, ty_b, [40])]
-
-
-def real_beats(m, clocks, s):
-    """the beats (vector-relative) of the real (not forced) events of model m over these clock entries"""
-    return [t - m.ev for t, e in enumerate(clocks) if (lambda r: r[0] and not r[2])(m.step(e, s))]
-
-
-def cfg_change_check():
-    """per pair: the beats of B's real events = the hand-derived list"""
-    rows, fails = [], []
-    for label, (sa, ca), (sb, cb), expect in cfg_change_vectors():
-        m = Model()
-        for e in ca:
-            m.step(e, sa)
-        at = real_beats(m, cb, sb)
-        good = at == expect
-        rows.append("%s: B real events at beats %s %s" % (label, at, "ok" if good else "WRONG"))
-        if not good:
-            fails.append(label)
-    return rows, fails
-
-
-def directed_check(vecs):
-    """the directed vectors on a fresh model: the real events of each vector, beat by beat, vs the hand-derived list"""
-    fails, rows = [], []
-    for s, clocks, label, expect in vecs:
-        at = real_beats(Model(), clocks, s)
-        good = at == list(expect)
-        rows.append("%s: real events at beats %s, hand-derived %s %s" % (
-            label, at if len(at) < 12 else str(at[:11])[:-1] + ", ...]", list(expect) if len(expect) < 12 else "...",
-            "ok" if good else "WRONG"))
-        if not good:
-            fails.append(label)
-    return rows, fails
+    for label, a, b, beat in (("cfg_lt", lt_a, lt_b, 30), ("cfg_gt", gt_a, gt_b, 80), ("cfg_tmo", tm_a, tm_b, 6),
+                              ("cfg_ty", ty_a, ty_b, 40)):
+        plan += [Row(*a, 0, label + ": before", []), Row(*b, 0, label, real([beat]))]
 
 
 # ---- literal rows: check groups with written-out expected events --------------------------------------------------
-# The expected beats and lanes below are written down from the stimulus, never taken from Model. main() stops when the
-# model gives anything else, and the testbench compares the RTL with the same events. A mismatch prints
+# The expected beats and lanes below are written down from the stimulus, never taken from Model. A mismatch prints
 # "BAD group <number>" besides the "BAD ref type" line.
-G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_TYPE7, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
+G_EDGE, G_LANE, G_FORCE, G_RUNT, G_HOLDOFF, G_SLOPE, G_LONG_T, G_SLOW, G_SER_NEXT, G_RESYNC, G_SLIDE, G_HOLD_MAX, \
     G_RESTART, G_RESTART_SER, G_APPLY, G_SER_LONG, G_TIMEOUT_ONCE, G_SER_IDLE, G_WRITE_DC, G_WRITE_HOLDOFF, \
     G_WRITE_I2C, G_SER_RANDOM, G_WRITE_IDLE = range(1, 24)
 LIT_LEAD = 9 + EV         # entries before the body, arm low: low, high, low long enough that this edge is over before arm
 
 
 def literal(out, group, label, body, expect, single=0, arm_low=None, force=(), quiet=0, **settings):
-    """append (settings, clock entries, group, label, events). body: per beat one level (DUAL, on the source's lane; the
+    """append a row. body: per beat one level (DUAL, on the source's lane; the
     other lane carries the inverted signal) or a pair (SINGLE). expect: [(body beat, lane)] of real events or
     [(body beat, lane, 1)] of forced ones. arm is high over the body and low for one clock after each expected event
     (arm_low: these body clocks instead), so every further event would show. quiet: clocks added at the end."""
@@ -1008,7 +995,7 @@ def literal(out, group, label, body, expect, single=0, arm_low=None, force=(), q
         a, b = v if isinstance(v, tuple) else ((v, v) if single or i < LIT_LEAD else ((-v, v) if s["source"] else (v, -v)))
         clocks.append(dict(la=a, lb=b, single=single, arm=int(i >= LIT_LEAD and i not in low),
                            force=int(i - LIT_LEAD in force)))
-    out.append((s, clocks, group, label, events))
+    out.append(Row(s, clocks, group, label, events))
 
 
 def runs(*parts):
@@ -1019,17 +1006,16 @@ def runs(*parts):
 def literal_rows():
     out = []
     forced = lambda f: (f + FORCE_DELAY - EV, 0, 1)       # the forced event of a strobe in body clock f
-    # hysteresis edge (types 0 and 7), thresholds 20 / -20: 19 is not high, 20 is; -19 does not re-arm the edge, -20 does
-    for ty, group in ((0, G_EDGE), (7, G_TYPE7)):
-        for src in (0, 1):
-            for fall in (0, 1):
-                sg = -1 if fall else 1
-                lv = lambda *parts: runs(*((sg * v, n) for v, n in parts))
-                head = [(60, 4)] if fall else []           # falling: the prefix ends low, so go high first (no event)
-                o = 4 * fall
-                body = runs(*head) + lv((-60, 4), (60, 6), (-60, 6), (19, 4), (20, 4), (-19, 4), (20, 4), (-20, 4), (20, 4))
-                literal(out, group, "edge type %d source %d %s" % (ty, src, "falling" if fall else "rising"), body,
-                        [(o + 4, 0), (o + 20, 0), (o + 36, 0)], type=ty, source=src, slope=fall)
+    # hysteresis edge, thresholds 20 / -20: 19 is not high, 20 is; -19 does not re-arm the edge, -20 does
+    for src in (0, 1):
+        for fall in (0, 1):
+            sg = -1 if fall else 1
+            lv = lambda *parts: runs(*((sg * v, n) for v, n in parts))
+            head = [(60, 4)] if fall else []               # falling: the prefix ends low, so go high first (no event)
+            o = 4 * fall
+            body = runs(*head) + lv((-60, 4), (60, 6), (-60, 6), (19, 4), (20, 4), (-19, 4), (20, 4), (-20, 4), (20, 4))
+            literal(out, G_EDGE, "edge source %d %s" % (src, "falling" if fall else "rising"), body,
+                    [(o + 4, 0), (o + 20, 0), (o + 36, 0)], source=src, slope=fall)
     # lane = the slot of the sample that ends the event (SINGLE)
     I, A, M = -60, 60, 0
     for sg in (1, -1):
@@ -1102,7 +1088,7 @@ def restart_rows():
         literal(out, group, label + ": before", runs((before, rest)), [], arm_low=range(rest + 20), **dict(settings[0]))
         s = dict(base, **settings[1])
         clocks = [dict(la=other if s["source"] else v, lb=v if s["source"] else other, single=0, arm=1, force=0) for v in body]
-        out.append((s, clocks + [dict(clocks[-1], arm=0)] * 8, group, label, [(b, 0, 0) for b in events]))
+        out.append(Row(s, clocks + [dict(clocks[-1], arm=0)] * 8, group, label, [(b, 0, 0) for b in events]))
 
     L, H = -60, 60
     for k in range(5):
@@ -1128,7 +1114,7 @@ def restart_rows():
         s = dict(base, **dict(before, **new))
         v = -dc if s["source"] else dc
         levels = [v] * 20 + body + [body[-1]] * 8
-        out.append((s, [dict(la=dc if s["source"] else x, lb=x if s["source"] else -dc, single=0, arm=1, force=0) for x in levels],
+        out.append(Row(s, [dict(la=dc if s["source"] else x, lb=x if s["source"] else -dc, single=0, arm=1, force=0) for x in levels],
                     G_WRITE_DC, label, [(20 + b, 0, 0) for b in events]))
     on_dc("source write on DC levels", -60, dict(source=1), runs((-60, 8), (60, 8)), [8])
     on_dc("lower level on a DC level", 10, dict(hi1=5, lo1=-35), runs((-60, 8), (60, 8)), [8])
@@ -1146,7 +1132,7 @@ def restart_rows():
         first = SETTLE + 1
         body = runs((L, first), (H, 2), (L, 2), (H, 2), (L, 6), (H, 3), (L, 12))      # edges at 3, 7 and 15
         events = [first] + [first + 12] * (s["holdoff"] == 10)
-        out.append((s, [dict(la=v, lb=0, single=0, arm=int(i != first + EV + 1), force=0) for i, v in enumerate(body)],
+        out.append(Row(s, [dict(la=v, lb=0, single=0, arm=int(i != first + EV + 1), force=0) for i, v in enumerate(body)],
                     G_WRITE_HOLDOFF, label, [(b, 0, 0) for b in events]))
     # the long holdoff written last ends here
     pair(G_WRITE_HOLDOFF, "holdoff off", L, ({}, {}), runs((L, 6), (H, 4), (L, 12)), [6])
@@ -1160,8 +1146,8 @@ def restart_rows():
     # after it complete no frame. The start at beat 30 is one, its second clock edge is at beat 48
     old = dict(base, type=6, ser_pattern=0, ser_mask=3, ser_cfg=ser_cfg(2, mode=1), hi1=5, lo1=-35)
     i2c = lambda arm, *parts: [dict(la=a, lb=b, single=0, arm=arm, force=0) for a, b, n in parts for _ in range(n)]
-    out.append((old, i2c(0, (10, H, 20)), G_WRITE_I2C, "I2C, level write on a constant line: before", []))
-    out.append((dict(old, hi1=60, lo1=40), i2c(1, (10, H, 8), (10, L, 4), (10, H, 4), (10, L, 4), (10, H, 4), (70, H, 6), (0, H, 6),
+    out.append(Row(old, i2c(0, (10, H, 20)), G_WRITE_I2C, "I2C, level write on a constant line: before", []))
+    out.append(Row(dict(old, hi1=60, lo1=40), i2c(1, (10, H, 8), (10, L, 4), (10, H, 4), (10, L, 4), (10, H, 4), (70, H, 6), (0, H, 6),
                                                (0, L, 4), (0, H, 4), (0, L, 4), (0, H, 12)),
                 G_WRITE_I2C, "I2C, level write on a constant line", [(48, 0, 0)]))
     # a bit time of 2^20 clocks counts as 2^20 - 1: no sample comes soon after the start
@@ -1176,7 +1162,7 @@ def restart_rows():
         literal(out, G_WRITE_IDLE, label + ": before", runs((body[0], 60)), [], arm_low=range(80), **s)
         for n in range(writes):
             low = [*range(EV), *(b + EV + 1 for b in events)]     # the old stay was due while unarmed: it is over at clock EV
-            out.append((dict(s), [dict(la=v, lb=v if single else 0, single=single, arm=int(i not in low), force=0)
+            out.append(Row(dict(s), [dict(la=v, lb=v if single else 0, single=single, arm=int(i not in low), force=0)
                                   for i, v in enumerate(body)] + [dict(la=body[-1], lb=body[-1] if single else 0, single=single, arm=0,
                                                                                   force=0)] * 8,
                         G_WRITE_IDLE, "%s, write %d" % (label, n + 1), [(b, 0, 0) for b in events]))
@@ -1200,13 +1186,9 @@ def literal_last():
 
 
 def ser_rows():
-    """serial rows with several frames per vector: [(group, label, settings, clock entries, hits)]; hits = the beats of the
-    last samples = start edge + T // 2 + (samples since that edge) * T"""
+    """serial rows with several frames per vector; hits = the beats of the last samples = start edge + T // 2 + (samples since that edge) * T"""
     H, L = 100, -100
     v = []
-    bits = lambda x, n: [x >> (n - 1 - i) & 1 for i in range(n)]
-    pat = lambda b: sum(x << (len(b) - 1 - i) for i, x in enumerate(b))
-    uart = lambda b: [0] + [b >> i & 1 for i in range(8)] + [1]
 
     def line(frames, Tb, lead):
         """frames = [(bits, pause in bit periods)] -> (samples, start edge of each frame)"""
@@ -1218,11 +1200,11 @@ def ser_rows():
     # one event per matching byte, none for the byte in between; 63 clocks per bit = 2 Mbaud, the shortest in use
     T = 63
     p, at = line([(uart(b), g) for b, g in ((0xA5, 0), (0xA5, 0), (0x3C, 0), (0xA5, 1))], T, 200)
-    v.append((G_SER_NEXT, "uart 4 bytes", ser_settings(T, 1, pat(uart(0xA5)), 0x3FF, ser_cfg(10, idle=1)), ser_clocks(p, 0),
+    v.append(ser_row(G_SER_NEXT, "uart 4 bytes", ser_settings(T, 1, word(uart(0xA5)), 0x3FF, ser_cfg(10, idle=1)), ser_clocks(p, 0),
               [at[i] + T // 2 + 9 * T for i in (0, 1, 3)]))
     # CAN 11-bit frames, a sender 5 % slow or fast. Every falling edge restarts the bit grid, so the last sample counts
     # from the last falling edge
-    logical = [0] + bits(0x0F8, 11) + [0, 0, 0] + bits(1, 4) + bits(0x83, 8)
+    logical = [0] + bits_of(0x0F8, 11) + [0, 0, 0] + bits_of(1, 4) + bits_of(0x83, 8)
     stuffed, idx = can_stuff(logical)
     last = idx[-1]
     j = max(i for i in range(1, last + 1) if stuffed[i] == 0 and stuffed[i - 1] == 1)      # last falling edge
@@ -1230,8 +1212,8 @@ def ser_rows():
     # the same frame at the shortest bit period, 16 clocks: a sample is 8 clocks from the restart of the grid
     for T, Tb in ((63, 66), (63, 60), (16, 16)):
         p, at = line([(stuffed, 12), (stuffed, 12)], Tb, 900)
-        v.append((G_RESYNC, "can sender %d clocks per bit" % Tb,
-                  ser_settings(T, 1, pat(logical), (1 << 27) - 1, cfg), ser_clocks(p, 0),
+        v.append(ser_row(G_RESYNC, "can sender %d clocks per bit" % Tb,
+                  ser_settings(T, 1, word(logical), (1 << 27) - 1, cfg), ser_clocks(p, 0),
                   [a + j * Tb + T // 2 + (last - j) * T for a in at]))
     # UART pair: the byte pair 0x4B 0xD2 anywhere in a byte stream (bytes 1-2 and 4-5 of 0-5): every byte is compared
     # together with the one before it. At 63 and at the shortest bit period, 16 clocks
@@ -1239,8 +1221,8 @@ def ser_rows():
     cfg = ser_cfg(20, idle=1, framing=FRAMING_UART_PAIR)
     for T in (63, 16):
         p, at = line(stream, T, 200)
-        v.append((G_SLIDE, "uart pair in a byte stream, %d clocks per bit" % T,
-                  ser_settings(T, 1, pat(uart(0x4B) + uart(0xD2)), (1 << 20) - 1, cfg),
+        v.append(ser_row(G_SLIDE, "uart pair in a byte stream, %d clocks per bit" % T,
+                  ser_settings(T, 1, word(uart(0x4B) + uart(0xD2)), (1 << 20) - 1, cfg),
                   ser_clocks(p, 0), [at[i] + T // 2 + 9 * T for i in (2, 5)]))
     return v
 
@@ -1380,10 +1362,9 @@ def ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl):
         prev_end = end
 
 
-def armed_writes(rnd):
+def armed_writes(plan, rnd):
     """random settings writes of the types 0 - 5 while armed, at least 5 clocks apart: one or more settings change, or the
     old ones are written again, at any place of the signal. The signal and the state run on across the writes"""
-    out = []
     s = dict(type=0, cond=0, time=3, holdoff=0, hi1=20, lo1=-20, hi2=20, lo2=-20, source=0, slope=0)
     v, single = [0, 0], 0
     for n in range(ARMED_WRITES):
@@ -1403,16 +1384,15 @@ def armed_writes(rnd):
                 move = rnd.random()                             # most samples stay: constant levels, steps, small noise
                 v[ch] = rnd.randint(-70, 70) if move < 0.15 else max(-128, min(127, v[ch] + rnd.randint(-6, 6))) if move < 0.4 else v[ch]
             clocks.append(dict(la=v[0], lb=v[1], single=single, arm=int(rnd.random() > 0.1), force=int(rnd.random() < 0.004)))
-        out.append((s, clocks))
-    return out
+        plan.append(Row(s, clocks, 0, "", None))
 
 
-def write_txt(path, vecs, seed):
-    """the replay file of the MCU's fpga-model: the vectors without the literal and serial rows, plus the restart rows that
-    need no serial engine; events EV clocks after their beat. Every V line is a write to a trigger row: the replay raises
+def write_txt(path, plan, seed):
+    """the replay file of the MCU's fpga-model: the rows of the types 0-5 without a check group, and the restart rows that
+    need no serial engine (the types the model there has); events EV clocks after their beat. Every V line is a write to a trigger row: the replay raises
     the restart pulse in its first clock"""
     lines = ["# trigger reference vectors, generated by fpga/verify/trigger/ref_model.py (seed 0x%04X); data only" % seed,
-             "# V n t type cond(1 = '<') time holdoff source slope hi1 lo1 hi2 lo2 single : settings from clock t on (arm low)",
+             "# V n t type cond(1 = '<') time holdoff source slope hi1 lo1 hi2 lo2 single : settings from clock t on",
              "# la lb arm force : the next clock entry (t counts these lines from 0; driven before posedge t; beat idx = t mod 2^17)",
              "# E t idx lane forced : trig event after posedge t (beat t - %d, idx = (t - %d) mod 2^17); no E line = no event" % (EV, EV),
              "# a V line = a write to a trigger row: restart = 1 in the first clock of its new value (trigger_restart)",
@@ -1420,7 +1400,8 @@ def write_txt(path, vecs, seed):
              "# 0x30 strobe one clock earlier), ch_enable 3; DUAL: both slots = lane a (source 0) / lane b (source 1); SINGLE:",
              "# slot 0 = la, slot 1 = lb; zone high x >= hi, low x <= lo (and not high), else mid"]
     m = Model()
-    for n, (s, clocks) in enumerate(vecs):
+    rows = [r for r in plan if r.group in (0, G_RESTART, G_APPLY) and r.settings["type"] < 6]
+    for n, (s, clocks, *_) in enumerate(rows):
         lines.append("V %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
             n, m.t, s["type"], s["cond"], s["time"], s["holdoff"], s["source"], s["slope"], s["hi1"], s["lo1"], s["hi2"],
             s["lo2"], clocks[0]["single"]))
@@ -1434,20 +1415,6 @@ def write_txt(path, vecs, seed):
         f.write("\n".join(lines) + "\n")
 
 
-def base_vectors(ev, seed):
-    """the random (of `seed`), directed, settings change and LONG vectors for one event clock offset:
-    (vectors in replay order, index of the first LONG one, directed rows, LONG rows)"""
-    vecs = gen_vectors(random.Random(seed))
-    directed, longv = gen_directed(ev), []
-    vecs += [(s, clocks) for s, clocks, _, _ in directed]
-    for _, va, vb, _ in cfg_change_vectors():
-        vecs += [va, vb]
-    vecs += armed_writes(random.Random(seed + 3))
-    first_long = len(vecs)
-    bound_long(longv, BOUND_EXPECT, ev)                    # ~200k clocks each
-    return vecs + [(s, clocks) for s, clocks, _, _ in longv], first_long, directed, longv
-
-
 def set_word(s, group):
     return "%074x" % (group << 288 | s.get("ser_pattern", 0) << 128 | s.get("ser_mask", 0) << 192 | s.get("ser_cfg", 0) << 256
                       | (s["type"] | s["cond"] << 3) | s["time"] << 4 | s["holdoff"] << 36 | (s["hi1"] & 255) << 68
@@ -1459,25 +1426,19 @@ def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
     seed = int(sys.argv[3], 0) if len(sys.argv) > 3 else SEED
-    base, first_long, directed, longv = base_vectors(EV, seed)
-    drows, dfails = directed_check(directed + longv)
-    crows, cfails = cfg_change_check()                    # settings change pairs
-    drows += crows
-    dfails += cfails
-    # replay order: (settings, clock entries, check group, label, expected events or None). The serial vectors start from
-    # a fresh model (the testbench: one rst clock before REF_SER_START); LONG = 0 skips the LONG vectors before them
-    plan = [(s, c, 0, "", None) for s, c in base[:first_long]] + literal_rows() + restart_rows()
-    short_clocks = sum(len(v[1]) for v in plan)
-    plan += [(s, c, 0, "", None) for s, c in base[first_long:]]
-    nser = len(plan)
-    serv = [(0, lab, s, c, h) for lab, s, c, h in ser_vectors()] + ser_rows()
-    for group, lab, s, clocks, hits in serv:
-        for b in hits:                                    # arm low for one clock after each expected event
-            if b + EV + 1 < len(clocks):
-                clocks[b + EV + 1]["arm"] = 0
-        plan.append((s, clocks, group, "ser " + lab, [(b, 0, 0) for b in hits]))
-    plan += [(s, clocks, G_SER_RANDOM, kind, None) for kind, s, clocks in ser_random(random.Random(seed + 4))]
+    plan = []
+    gen_vectors(plan, random.Random(seed))
+    gen_directed(plan)
+    cfg_change_rows(plan)
+    armed_writes(plan, random.Random(seed + 3))
+    plan += literal_rows() + restart_rows()
+    short_clocks = sum(len(r.clocks) for r in plan)       # LONG = 0 goes on from here with the serial rows
+    bound_long(plan)                                      # ~200k clocks each
+    nser = len(plan)                                      # these start from a fresh model (one rst clock in the testbench)
+    plan += ser_vectors() + ser_rows()
+    plan += [Row(s, clocks, G_SER_RANDOM, kind, None) for kind, s, clocks in ser_random(random.Random(seed + 4))]
     plan += literal_last()
+    written, wrong = [], []
     m = Model()
     ser_start, clk_hex, set_hex, stats, group_events, total = None, [], [], {}, {}, 0
     ser_events = {}                                       # events of the random serial vectors per kind
@@ -1502,11 +1463,11 @@ def main():
         total += len(got)
         group_events[group] = group_events.get(group, 0) + len(got)
         if expect is not None:
-            good = got == expect
-            show = lambda ev: "[%s]" % ", ".join("%d/%d%s" % (b, l, "f" if f else "") for b, l, f in ev)
-            drows.append("%s: events (beat/lane) %s, written %s %s" % (label, show(got), show(expect), "ok" if good else "WRONG"))
+            good = meets(got, expect)
+            show = lambda ev: "[%s]" % ", ".join("%d/%s%s" % (b, "*" if l is None else l, "f" if f else "") for b, l, f in ev)
+            written.append("%s: events (beat/lane) %s, written %s %s" % (label, show(got), show(expect), "ok" if good else "WRONG"))
             if not good:
-                dfails.append(label)
+                wrong.append(label)
     if len(set_hex) > 65536:                              # 16 bit vector field
         sys.exit("ref_model: %d vectors > 65536 (ref_clk.hex [39:24])" % len(set_hex))
     with open(os.path.join(out, "ref_clk.hex"), "w") as f:
@@ -1517,20 +1478,19 @@ def main():
         f.write("`define REF_CLOCKS %d\n`define REF_VECS %d\n`define REF_SHORT_CLOCKS %d\n`define REF_SER_START %d\n"
                 "`define REF_LATENCY %d\n" % (len(clk_hex), len(set_hex), short_clocks, ser_start, LATENCY))
     if len(sys.argv) > 2:
-        restart = [(s, c) for s, c, g, _, _ in restart_rows() if g in (G_RESTART, G_APPLY)]    # the types the model has here
-        write_txt(sys.argv[2], base[:first_long] + restart + base[first_long:], seed)
+        write_txt(sys.argv[2], plan, seed)
     thin = [k for k in sorted(set((t, c, sg) for t in range(6) for c in (0, 1) for sg in (0, 1)))
             if stats.get(k, [0, 0])[0] < 3]
     print("ref_model: %d vectors, %d clocks, real events per (type, cond, single): %s" % (
         len(set_hex), len(clk_hex), " ".join("%d%d%d=%d/%d" % (k + tuple(v)) for k, v in sorted(stats.items()))))
-    print("ref_model rows with written expectations:\n  " + "\n  ".join(drows))
+    print("ref_model rows with written expectations:\n  " + "\n  ".join(written))
     print("ref_model: %d expected events = the checks of the full ref run; per group %s" % (
         total, " ".join("%d=%d" % g for g in sorted(group_events.items()))))
     print("ref_model: seed 0x%X, events of the random serial vectors: %s" % (seed, ser_events))
     if len(ser_events) < 5 or min(ser_events.values()) < 5:
         sys.exit("ref_model: a kind of random serial vectors has fewer than 5 events")
-    if dfails:
-        sys.exit("ref_model: directed vectors wrong: %s" % dfails)
+    if wrong:
+        sys.exit("ref_model: the model does not meet the written events of %s" % wrong)
     if thin:
         sys.exit("ref_model: fewer than 3 real events for (type, cond, single) %s" % thin)
 
