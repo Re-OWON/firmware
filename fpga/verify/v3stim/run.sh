@@ -18,7 +18,8 @@ if [ -n "${GF_PREFLIGHT:-}" ]; then
   ls $D/*.lst > /dev/null
   echo "VERDICT v3stim PREFLIGHT lists=$(ls $D/*.lst | wc -l)"; exit 0
 fi
-bash fpga/verify/cosim/build.sh 2>&1 | tail -2
+# the model form line (default | plain | custom, libkey.sh) and the last two lines of the build
+bash fpga/verify/cosim/build.sh 2>&1 | awk '/^model form:/ { print } { a = b; b = $0 } END { print a; print b }'
 export LD_LIBRARY_PATH=$(dirname $(g++ -print-file-name=libstdc++.so.6))
 SHA=$(sha256sum fpga/build/top/top.v | cut -c1-16); export S7TOP_LIB=$PWD/toolchain/ext/cosim/libcosim_s7top_$(bash fpga/verify/cosim/libkey.sh).so
 O=fpga/build/v3stim/v3; mkdir -p $O

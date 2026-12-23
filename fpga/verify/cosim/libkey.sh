@@ -18,7 +18,7 @@
 #   COSIM_VL_FLAGS     extra Verilator flags, appended to the base line   (bench config field 2)
 #   OPT_FAST OPT_SLOW OPT_GLOBAL   Verilator's make variables, given to make only when set   (fields 3-5)
 #   COSIM_GXX_FLAGS    extra flags of the harness C++ line (compile and link), appended   (field 6)
-#   CXX                the C++ compiler of model and harness (default g++)   (field 7)
+#   CXX                the C++ compiler of model and harness (default g++; CXX=g++ counts as not set)   (field 7)
 #   COSIM_ENV          NAME=value words exported for the whole build, an empty value is exported empty   (field 9)
 #   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 10)
 # Tools: a form that needs clang++ / ld.lld (CXX or -fuse-ld=lld) or yosys (CS_GATED) stops with a message naming the missing one.
@@ -30,11 +30,15 @@
 # vl_groups.json; needs yosys). No inner names of the design in it: probe builds (VL_EXTRA with PROBE0, WRLOG ..) use the plain form.
 # Switch: +define+CS_ONEEVAL (needs CS_EXTCLK) = one eval per rising clock edge, no eval at a falling edge (cosim_top.v, cosim_c.cpp).
 VL=${VL:-verilator}
+# every nix stdenv shell (the job shell of gf.sh too) exports CXX=g++: that is the plain default compiler, not a choice
+[ "${CXX:-}" != g++ ] || unset CXX
 if [ -n "${COSIM_PLAIN:-}" ]; then COSIM_FORM=plain
 elif [ -n "${VL_EXTRA:-}" ]; then COSIM_FORM=plain
 elif [ -z "${COSIM_VL_FLAGS:-}${OPT_FAST:-}${OPT_SLOW:-}${OPT_GLOBAL:-}${COSIM_GXX_FLAGS:-}${CXX:-}${COSIM_ENV:-}${COSIM_MAKE:-}" ]; then
   COSIM_FORM=default
   # default values (the one home of the d_gate flags)
+  # unset first: a variable exported empty would hand its value to the `bash libkey.sh` of build.sh, which then sees a custom form
+  unset COSIM_VL_FLAGS OPT_FAST OPT_SLOW OPT_GLOBAL COSIM_GXX_FLAGS CXX COSIM_ENV COSIM_MAKE
   COSIM_VL_FLAGS="+define+CS_EXTCLK +define+CS_ONEEVAL +define+CS_GATED -CFLAGS -fno-semantic-interposition"
   OPT_FAST=-O2 OPT_SLOW=-O2 OPT_GLOBAL=-O2
   COSIM_GXX_FLAGS="-fuse-ld=lld -Wl,-Bsymbolic-functions"
