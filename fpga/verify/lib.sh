@@ -9,13 +9,49 @@
 # generated files that each run starts from (default $O/full).
 #
 # From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per simulation),
-# GF_PREFLIGHT (set: vvp and yosys are stubs, only emits and compiles count).
+# GF_PREFLIGHT (set: vvp and yosys are stubs, only emits and compiles count), VVP_SLOTS / VVP_SLOT_N / VVP_SLOT_POLL (set
+# VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a slot at the same time, over all scripts that use
+# the same directory; the wait for a slot is not part of TB_TIMEOUT; unset = no limit), VVP_TIME (set: CPU time and peak memory
+# of every simulation to <log>.time, one INFO cpu line per block; needs GNU time in TIME).
 ABS=$PWD
 PY=${AMARANTH_PY:-python3}
 BASE=$O/full
 VVP_ARGS=   # vvp plusargs of run_tb
 export PYTHONDONTWRITEBYTECODE=1
 . fpga/verify/ivl.sh
+
+# tools_check: the INFO line of the tools in use, once per script run. iverilog (compiler) and vvp (runtime) have to be of one
+# installation: a compiled .vvp file of one version does not run on the other. Two different directories void the run (exit 2).
+# Not under GF_PREFLIGHT (vvp is a stub there). A tool that is not found only shows as none (the compile then fails by itself).
+tools_check() {
+  local iv vv
+  iv=$(command -v iverilog) && iv=$(readlink -f "$iv") || iv=
+  vv=$(command -v vvp) && vv=$(readlink -f "$vv") || vv=
+  echo "INFO tools iverilog=${iv:-none} vvp=${vv:-none} $( { vvp -V 2>&1 || true; } | head -1)${GF_IVL:+ GF_IVL=$GF_IVL}"
+  if [ -n "$iv" ] && [ -n "$vv" ] && [ "$(dirname "$iv")" != "$(dirname "$vv")" ]; then
+    echo "void run: iverilog ($iv) and vvp ($vv) are in different directories" >&2; exit 2
+  fi
+}
+[ -n "${GF_PREFLIGHT:-}" ] || tools_check
+
+# vvp_slot CMD...: run CMD (a simulation command line) holding one of the VVP_SLOT_N lock files in VVP_SLOTS; without VVP_SLOTS
+# it just runs CMD. A free slot is looked for every VVP_SLOT_POLL seconds (default 2). The lock belongs to the running process:
+# when CMD ends or is killed the kernel frees the slot. A process holds at most one slot and never asks for a second, so
+# waiting ends. flock -n -E 200 = "slot taken" (a CMD that itself exits with 200 would be started again: none does).
+vvp_slot() {
+  local i f rc
+  if [ -z "${VVP_SLOTS:-}" ]; then "$@"; return; fi
+  command -v flock > /dev/null || { echo "vvp_slot: no flock, simulation runs without a limit" >&2; "$@"; return; }
+  mkdir -p "$VVP_SLOTS"
+  while :; do
+    for ((i = 0; i < ${VVP_SLOT_N:-12}; i++)); do
+      f=$VVP_SLOTS/slot$i; : >> "$f"
+      rc=0; flock -n -E 200 "$f" "$@" || rc=$?
+      [ $rc = 200 ] || return $rc
+    done
+    sleep "${VVP_SLOT_POLL:-2}"
+  done
+}
 
 # void_log LOG: the reason why a simulation log is no result, or nothing
 void_log() {
@@ -25,7 +61,9 @@ void_log() {
 # run_vvp BINARY OUT [ARGS]: simulate, print "ok bad"; a run cut by TB_TIMEOUT gets a TIMEOUT line in its log
 run_vvp() {
   local bin=$ABS/$1 log=$ABS/$O/$2.log rc=0 why; shift 2
-  (cd "${TB_CWD:-.}" && timeout "${TB_TIMEOUT:-3600}" stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
+  local -a tm=()   # VVP_TIME: GNU time around timeout: user s, system s, peak memory (kB) of the run to <log>.time
+  [ -z "${VVP_TIME:-}" ] || [ ! -x "${TIME:-}" ] || tm=("$TIME" -f '%U %S %M' -o "$log.time")
+  (cd "${TB_CWD:-.}" && vvp_slot ${tm[@]+"${tm[@]}"} timeout "${TB_TIMEOUT:-3600}" stdbuf -oL vvp -n "$bin" "$@" > "$log") || rc=$?
   [ $rc != 124 ] || echo "TIMEOUT after ${TB_TIMEOUT:-3600} s" >> "$log"
   grep '^BAD\|^TIMEOUT' "$log" | head -20 >&2 || true
   why=$(void_log "$log"); [ -z "$why" ] || { echo "void run ($log): $why" >&2; return 0; }
@@ -105,11 +143,19 @@ synf() {
 }
 cnt() { echo "$S" | grep -oE "[A-Za-z0-9_\$]*($1)[A-Za-z0-9_\$]*=[0-9]+" | awk -F= '{s+=$2} END{print s+0}'; }
 
+# time_sum: with VVP_TIME one line for the block: runs, user s, system s, their sum and the largest peak memory of all .time files
+# below $O (the VVP_TIME files of run_vvp). A job tree is fresh; a second run in the same tree overwrites files of the same name and keeps the others.
+time_sum() {
+  [ -z "${VVP_TIME:-}" ] || { find "$O" -name '*.time' -print0 2> /dev/null | xargs -0 -r cat | awk 'NF == 3 { u += $1; s += $2; if ($3 > m) m = $3; n++ }
+    END { printf "INFO cpu runs=%d user=%.2f sys=%.2f total=%.2f maxrss_kb=%d\n", n, u, s, u + s, m }'; }
+}
+
 # verdict RESULT "FIELDS": print the VERDICT line (format: fpga/verify/README.md; the gate script reads it) and end the
 # script: exit 0 only for PASS. A failed quick synthesis turns every result into FAIL-synth; a missing one (synth=not-run)
 # leaves the result as it is and the maintainers' gate refuses the word.
 verdict() {
   local r=$1; [ "$SYNF" != " synth=FAILED" ] || r=FAIL-synth
+  time_sum
   echo "VERDICT $B $r $2 LUT=$LUT FF=$FF BRAM=$BRAM B32K=$B32K MULT=$MULT depth=$DEPTH$SYNF"
   [ "$r" = PASS ] || exit 1
   exit 0
