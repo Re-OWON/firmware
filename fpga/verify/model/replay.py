@@ -187,7 +187,24 @@ def stopped_roll_live():
             b.run(30)
 
 
-ROWS = (both_rings_owned, single_hold, stopped_roll_live, full_ring, long_post, arm_limit, small_post, meet_event, roll_ring, index_wrap)
+def early_deep_stop():
+    """section 4, stop request in deep mode: the record ends at once with what was written, also with its first elements; with no
+    element written there is no record"""
+    for fmt, period in ((DUAL, 1), (SINGLE, 3), (PEAK, 2)):
+        for elements in (0, 1, 2, 34, 35, 36, 40):
+            b = bench(n=0, fmt=fmt, period=period, pre=3000, post=10)
+            b.until(lambda: b.rec.state != "IDLE" and b.rec.length == elements, 500, f"{elements} elements")
+            b.set.stop = True
+            b.run(60)
+            selftest.check(b.out.stopped and b.rec.state == "IDLE", "stopped")
+            lengths = [record.info.length for record in b.rec.log]
+            # the stop takes effect one clock later: one more element can still come
+            selftest.check(lengths in ([elements], [elements + 1]) if elements else lengths == [],
+                           f"stop after {elements} elements: records {lengths}")
+
+
+ROWS = (both_rings_owned, single_hold, stopped_roll_live, early_deep_stop, full_ring, long_post, arm_limit, small_post, meet_event, roll_ring,
+        index_wrap)
 
 
 def width(shape):
