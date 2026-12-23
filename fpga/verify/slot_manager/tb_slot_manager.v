@@ -126,11 +126,11 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
   endtask
 
   // Row "segment time": the times that need bits 19 to 39, which no vector reaches (2^19 clocks are 4 ms). The counter is set to
-  // one below 2^b, so the clock before the event carries through all bits below b
+  // one below 2^b (its register has the name of the write data of the table in the emitted file), so the clock before the event carries through all bits below b
   task segment_times;
     for (i = 19; i < 40; i = i + 1) begin
       time_ring = 0; time_event = 1; tick; time_event = 0;
-      long_segments.elapsed = (40'd1 << i) - 1; tick;
+      long_segments.time_wr__data = (40'd1 << i) - 1; tick;
       time_ring = 1; time_event = 1; tick; time_event = 0;
       tick;
       check(long_time === 40'd1 << i, "segment time");

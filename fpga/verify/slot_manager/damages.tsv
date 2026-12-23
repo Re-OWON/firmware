@@ -58,5 +58,5 @@ slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	r
 slot_manager.py	record.ring.eq(Mux(in_flight, writer.ring, grant_ring))	record.ring.eq(grant_ring)	race	newest next record
 # a START while a record is in flight
 slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	race	port rules
-# the segment time has 32 bits
-segment_table.py	elapsed = Signal(SEG_TIME_BITS)	elapsed = Signal(32)	race	segment time
+# the counter of the segment time has 32 bits
+segment_table.py	elapsed.eq(elapsed + 1)	elapsed.eq((elapsed + 1)[:32])	race	segment time
