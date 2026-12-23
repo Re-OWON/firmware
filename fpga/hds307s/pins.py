@@ -28,8 +28,8 @@ PINS = (
 # IOTYPE / DRIVE / SLEWRATE / PULLMODE into the pin file (nextpnr copies them onto the IOB / EG_PHY_PAD cells) and the
 # whole row incl. SRMODE into pads.json (bitstream generator option --pads); no stock decode is read. Values = group rules below, one
 # reason each; checked per ball against the decoded image by fpga/verify/chip/pad_table_check.py (fpga/verify/chip/pnr.sh).
-# Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the rows reproduce the electrical
-# bits of the images built so far except SRMODE (below); the chip build's pin table columns mode / iotype / drive = this table (fpga/verify/chip/pad_table_test.py).
+# Meaning of each value = the TD bit db (eg4_chipfacts.TD_DB/bits/iol_*); the chip build's pin table columns mode / iotype / drive = this table
+# (fpga/verify/chip/pad_table_test.py).
 UNSET = "-"   # key not written: no bitgen term, the key's db bits stay clear
 PAD_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE", "SRMODE")
 PIN_FILE_KEYS = ("IOTYPE", "DRIVE", "SLEWRATE", "PULLMODE")   # pin-file order; SRMODE never via the pin file (pads.json)
@@ -40,7 +40,7 @@ CONVERTER_NETS = ("adc_clk0", "adc_clk1", "dac_clk") + tuple("dac_d%d" % i for i
 CONVERTER = {"IOTYPE": "LVCMOS33", "DRIVE": "8", "SLEWRATE": "FAST", "PULLMODE": "NONE"}
 # OUT18: every other output (LCD bus, control outputs), 1.8 V banks: LVCMOS18 4 mA, no pull (always driven).
 # SLEWRATE UNSET, not SLOW: db MC12_SLEW_0 = LVCMOS18*SLOW+.., MC12_SLEW_1 = LVCMOS18*(MED+FAST) -> an explicit SLOW
-# sets MC12_SLEW_0; no value leaves both bits clear = the state of every image so far.
+# sets MC12_SLEW_0; no value leaves both bits clear, only UNSET does.
 # HYPOTHESIS H-slew18-clear: slew bits 00 on LVCMOS18 = slowest edge; not measured.
 OUT18 = {"IOTYPE": "LVCMOS18", "DRIVE": "4", "SLEWRATE": UNSET, "PULLMODE": "NONE"}
 # IN18 / BI18: inputs and the EXMC data bus, LVCMOS18, PULLUP. EXMC strobes (exmc_ne0 / nwe / noe) are active low and

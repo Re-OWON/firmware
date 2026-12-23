@@ -7,7 +7,7 @@
 set -e
 O=fpga/build/top; mkdir -p $O toolchain/ext/cosim
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit top $PWD/../$O)
-# obj dir + .so per model key (libkey.sh: top.v + wrapper + harness + primitives), so parallel gf -j jobs (they share
+# obj dir + .so per model key (libkey.sh: top.v + wrapper + harness + primitives), so parallel build-host jobs (they share
 # the model directory) never overwrite each other's model; v3stim/run.sh loads libcosim_s7top_<key>.so of its own tree (S7TOP_LIB)
 SHA=$(bash fpga/verify/cosim/libkey.sh)
 # probe builds (VL_EXTRA) get their own model name: a probed lib never replaces the plain one in the shared model directory

@@ -27,7 +27,7 @@ to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebu
         operand is data: counted as INFO only (zero-extension of a narrow operand cannot be told from used data).
       pad (EG_PHY_PAD / IOB): rst unless OUTRSTMUX or INRSTMUX is RST; do unless MODE is OUT / BI / BIDIR; ts unless MODE is
         BI / BIDIR.
-    PLL control inputs are driven on purpose (F-OPEN1) and not counted. Above 0 = FAIL.
+    PLL control inputs are driven on purpose (OPEN-1 rule) and not counted. Above 0 = FAIL.
 (c) START CONTENT of the block RAMs (9K and 32K). The cell's INIT_xx / INITP_xx parameters of synth.json must equal the memory
     block the decoder dumped from fpga.bin (RUN_DIR/dump/bram/t0_id<N>.bin, written by prjeagle.bitfile from the blocks of the
     bitstream itself, not the generator's own bram/ dir). N = the decoded SELECTOR(<blk>,RID,..) of the cell's block (the
@@ -46,7 +46,7 @@ to 0 (ties to 0 on unused block RAM address bits scrambled the LCD of every rebu
     (The decoder's own netlist writer, toolchain/bitstream/eg4_verilog.py bram_init_params lines 51-52 and 60, reads a missing
     block file as 1024 zero words and writes no INIT parameter for all-zero content: in the decoded netlist "no INIT" and "zero
     INIT" look alike. This gate is stricter on purpose: it compares the presence of the block too.)
-    (prjeagle pin da00bfd5; the verdict line prints cells, blocks and bits compared.)
+    (the verdict line prints cells, blocks and bits compared.)
 Data on neither table is a finding: never widen the tables to hide a FAIL.
 Usage: net_terms_check.py RUN_DIR [--bram DIR] | --synth S.json --routed R.json --decoded D.json --bram DIR | --selftest
 (RUN_DIR alone reads RUN_DIR/synth.json routed.json decoded.json dump/bram.)

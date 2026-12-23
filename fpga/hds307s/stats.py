@@ -1,6 +1,6 @@
 # Streaming stats (spec docs/37): on the full-rate raw stream, per channel a reciprocal frequency counter (stock 0x41-0x48; v3 `events_*` / `ticks_*` rows 0xF2-0xF9)
-# on own Schmitt edges whose level comes from the extremes of the previous 8-tick block (the extremes are internal: their read
-# rows had no MCU reader and went in map_rev 7). Clock domain: core. Ports: raw (RawStream) from
+# on own Schmitt edges whose level comes from the extremes of the previous 8-tick block (the extremes are internal: they have no read
+# rows). Clock domain: core. Ports: raw (RawStream) from
 # the front end, timebase from top.py; no settings; cmd.cmd_stats_snap (v3 0xF0 cmd_stats_snap); read rows
 # 0xF2-0xF9 of interface v3 (docs/46 §4): rows = last cmd_stats_snap, power-up 0 (one snapshot of every row of both channels in one clock; reads have no side
 # effect). Verification: fpga/verify/stats/.

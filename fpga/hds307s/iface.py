@@ -319,5 +319,5 @@ Board = wiring.Signature({          # front-end control (docs/40): bit 0 = CH1, 
     "aux_sw": Out(2), "ofs_pwm": Out(2), "backlight": Out(1), "buzzer": Out(1),
     # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted vs adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
-    "toggle_1k": Out(1),    # out35, stock 1 kHz square (role open, HYPOTHESIS H-s7-fc-tog)
+    "toggle_1k": Out(1),    # out35, stock 1 kHz square (role open, HYPOTHESIS)
 })

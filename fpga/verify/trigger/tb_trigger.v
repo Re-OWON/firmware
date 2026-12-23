@@ -148,7 +148,7 @@ module tb_trigger;
       end
     end
     check = 0; arm = 0; `F_TRIG_LEVEL_MODE = 0; mean_a = 0; mean_b = 0; single = 0;
-    // ---- phase B2 (TRIG-MEAN-16): the 16-bit mean read (8 integer + 8 fractional bits = sum * 16 over the 16-clock
+    // ---- phase B2: the 16-bit mean read (8 integer + 8 fractional bits = sum * 16 over the 16-clock
     // period) on unclipped signals: full-scale constants (B15 = sign: 0x7F00 / 0x8000), fractions +-0.5, a ramp,
     // one-sample outliers, and a pseudo-random period; no event model (check 0), read after two mean periods ---------
     for (seg = 0; seg < 8; seg = seg + 1) begin

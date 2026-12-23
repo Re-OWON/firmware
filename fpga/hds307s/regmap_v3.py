@@ -137,9 +137,8 @@ EVENTS = {s.field: s.lsb for s in ROW[ADDR["events"]].sinks}          # a bit wi
 EVENT_BLOCKS = {s.field: s.block for s in ROW[ADDR["events"]].sinks}
 # MCU readers (consumer check: gen_regs.py emits regs::READ_ITEMS, mcu/fpgamap/tests/readers.rs scans the non-test MCU
 # sources): every R / E / Q row, status bit and event bit has a non-test MCU reader, or a mark here. HOST_ONLY = read
-# by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev
-# (W11 scan 12-12: the stats extremes rows and status gen_complete, removed in map_rev 7); a marked item that gains a
-# reader fails the check (stale mark)
+# by host tools only (mcu/host, toolchain). NO_READER = no reader found: such an item is removed with the next map_rev; a marked item
+# that gains a reader fails the check (stale mark)
 HOST_ONLY = {}
 NO_READER = {}
 
