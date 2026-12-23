@@ -2123,8 +2123,10 @@ mod ui_lists {
     /// swap, two LCD frames; then one take every `BOOT_TAKE_MS` up to `BOOT_END_MS` of simulated time.
     const BOOT_TAKE_MS: u32 = 20;
     const BOOT_END_MS: u32 = 500;
-    /// Simulated time of the take's own READY wait at the base setup (boot.log of the base replay: 8404 us).
-    const TAKE_READY_US: u32 = 8_404;
+    /// Simulated time of the first take's READY wait (boot_full.log of the base replay: 6133.7 us, the pre-trigger fill included).
+    const TAKE_READY_US: u32 = 6_134;
+    /// The same for every later take (72.7 us: the memory kept filling during the wait before it).
+    const NEXT_TAKE_READY_US: u32 = 73;
 
     /// (the list, simulated ms the ops add up to, the number of takes)
     pub fn boot_full_with_time() -> (UiList, u32, usize) {
@@ -2188,7 +2190,7 @@ mod ui_lists {
         let mut takes = 1;
         while us / 1000 + (BOOT_TAKE_MS as u64) <= BOOT_END_MS as u64 {
             take(&mut s);
-            s.op(format!("D {}", (BOOT_TAKE_MS * 1000 - TAKE_READY_US).max(1000)));
+            s.op(format!("D {}", (BOOT_TAKE_MS * 1000 - NEXT_TAKE_READY_US).max(1000)));
             us += BOOT_TAKE_MS as u64 * 1000;
             takes += 1;
         }
