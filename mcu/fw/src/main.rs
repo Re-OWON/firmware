@@ -245,6 +245,9 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     boot_ready_wait(&mut hw.fpga, &mut kick);
     load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga); // image state once per image load
     image_features(acq);
+    // the update package of this image (1:/REOWON.UPP, own bootloader) is deleted once the app runs on it: one attempt per boot
+    let _ = files::package::retire(&mut store!(hw).drive(&mut kick, &mut usb.disk), status_page::app_record());
+    kick();
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
