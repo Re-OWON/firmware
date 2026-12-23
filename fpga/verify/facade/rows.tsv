@@ -27,8 +27,8 @@ post	W	15	0	row	recorder.post:0:0:15	-	0x18
 sequence	W	1	0	row	recorder.sequence:0:0:1	-	0x1a
 ring_log2	W	3	0	row	recorder.n:0:0:3	-	0x1b
 seg_count	R	5	0	-	recorder.seg_count:0:0:5	-	0x1c
-sample_reload_lo	W	16	0	row	frontend.sample_div:0:0:32	-	0x20
-sample_reload_hi	W	16	0	row	frontend.sample_div:1:0:32	-	0x21
+sample_reload_lo	W	16	0	row	frontend.sample_div:0:0:30	-	0x20
+sample_reload_hi	W	14	0	row	frontend.sample_div:1:0:30	-	0x21
 interleave	W	1	0	row	frontend.interleave:0:0:1	-	0x22
 peak	W	8	0	row	frontend.peak:0:0:8	peak:0:1 hires_log2:1:4 acq_lp:5:3	0x23
 adc_ofs_a	W	8	1	-	frontend.adc_ofs_a:0:0:8	-	0x24
