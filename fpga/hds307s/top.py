@@ -3,7 +3,7 @@
 # clocks, pads and the reload trigger is chip.py (docs/43). Host registers: the facade over regmap_v3
 # (docs/46). Image variants: one ImageSpec (kind, build) per image, built only by the CLI entry emit.py
 # (environment HDS_IMAGE / HDS_BUILD) and passed down chip.py -> Top: product (default),
-# debug (test flag) and unit (product + unit test bank with the delay measurement). The core is the same in all. This module reads no
+# debug (product + page 1 of the unit test bank) and unit (product + the whole bank with the delay measurement). The core is the same in all. This module reads no
 # environment, so a testbench result does not depend on the shell.
 # Verification: fpga/verify/chip/ (chip testbench + budget synthesis), fpga/verify/cosim/ (Verilator model of the core).
 from dataclasses import dataclass
@@ -17,7 +17,7 @@ from .iface import *
 from .eg4 import keep_reg
 from .noreset import holds
 from .frontend import FrontEnd
-from .trigger import Trigger
+from .trigger import Trigger, TrigSweep
 from .record_capture import RecordCapture
 from .store import Store
 from .readout import Readout
@@ -79,8 +79,9 @@ class Top(wiring.Component):
                           # chip pad layer (clocks.py, pads.py, docs/43): commands (cmd_cap_phase), top_settings
                           # (cap_phase, sleep), the switch of the DAC clock pad
                           "cmd": Out(Commands), "top_settings": Out(TopSettings), "dac_clk_on": Out(1),
-                          # shared core timebase: free-running core clock count since power-up, counted here (trigger,
-                          # stats); out to the unit test bank, which reads it as its `core` clock row (testbank.py)
+                          # shared core timebase: core clock count since the release of the core from reset (0 while it is
+                          # held), counted here (trigger, stats); out to the unit test bank, which reads it as its
+                          # `core` clock row (testbank.py)
                           "timebase": Out(TIME_BITS)})
 
     def elaborate(self, platform):
@@ -159,14 +160,14 @@ class Top(wiring.Component):
             b.recorder.run.eq(recorder_settings.run), b.recorder.stop_req.eq(recorder_settings.stop_req),
             b.recorder.mode.n.eq(recorder_settings.n), b.recorder.mode.sequence.eq(recorder_settings.sequence),
             b.recorder.mode.roll.eq(recorder_settings.roll),
-            b.recorder.single_sweep.eq(recorder_settings.trig_sweep == 2),      # 0 auto, 1 normal, 2 single
+            b.recorder.single_sweep.eq(recorder_settings.trig_sweep == TrigSweep.SINGLE),
             b.recorder.lengths.pre.eq(recorder_settings.pre), b.recorder.lengths.post.eq(recorder_settings.post),
             b.recorder.seg_sel.eq(recorder_settings.seg_sel),
             recorder_status.stopped.eq(b.recorder.stopped), recorder_status.done_any.eq(b.recorder.done_any),
             recorder_status.seg_count.eq(b.recorder.seg_count), recorder_status.seg_time.eq(b.recorder.seg_time),
             recorder_status.record_done.eq(b.recorder.record_done),
         ]
-        connect(m, b.facade.wstream, b.compose.wstream)  # spans, palette, screenshot reads
+        connect(m, b.facade.wstream, b.compose.wstream)  # overlay, spans, palette
         connect(m, b.facade.wstream, b.gen.wstream)      # generator table
         connect(m, b.readout.fifo, b.facade.record_fifo)
         connect(m, b.compose.shot, b.facade.shot)
@@ -174,7 +175,7 @@ class Top(wiring.Component):
         # to the pad layer (chip.py)
         m.d.comb += [self.cmd.eq(b.facade.cmd), self.top_settings.eq(b.facade.top_settings)]
 
-        # shared core timebase: one free-running counter, read by trigger and stats
+        # shared core timebase: one counter from the release of the core, read by trigger and stats
         m.d.core += self.timebase.eq(self.timebase + 1)
         if not self.own_domains:
             with m.If(~self.released):

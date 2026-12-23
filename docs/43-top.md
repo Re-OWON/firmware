@@ -42,19 +42,22 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
   also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
-  = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
+  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_table.py`; that the panel samples on the rising edge is a HYPOTHESIS), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
-  oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; 7.75 ns for place and route, one
-  more step, a margin for the jitter of the two cascaded PLLs and for the differences between the delay model of the
-  router and the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
+  oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; the sign-off has no jitter allowance
+  (a path at slack 0 has no margin for the jitter of the two cascaded PLLs; the report states the achieved slack);
+  7.75 ns for place and route, one more step, a margin for the differences between the delay model of the router and
+  the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
   same 0.125 ns. The domains `core`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable. A fourth clock is not from a PLL: the write strobe pad
   `exmc_nwe` (domain `nwe`, shortest period 91.7 ns = 11 clocks of 120 MHz, `BUS_CLOCKS` in `clock_table.py`) clocks the two flip-flops of the
   reload trigger, so the reload works while every PLL is down. Its hold is checked on the routed design by
   `fpga/verify/chip/nwe_hold.py` (called by `pnr.sh`): the bus keeps data, address and NE0 at least that long after the rise
-  of NWE (limit 4.0 ns by default).
+  of NWE: the bus figure is 8.3 ns (one 120 MHz bus clock) and the check needs the clock path plus hold time minus the
+  data path to stay below 4.0 ns by default, about half of it, as a stricter gate for the pad and delay model of the analysis
+  (chosen, HYPOTHESIS).
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
   with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks `fpga_ready` never
@@ -102,5 +105,5 @@ MBOOT request, offset PWM on out46, lcd_pclk / adc_clk toggle, capture phase seq
 position| (re-apply 0, sign flips, sweep). Signal path (product image): pseudo-random codes at the 16 ADC pins, one
 record, 64 words per channel read over the bus = the codes at the pins, both channels with the same latency; the pin
 order is also checked in the emitted Verilog (`adc_pins_check.py`). Damages: `damages.tsv`. Known limits: the ODDR d0/d1 edge order of the
-model vs the chip (forwarded clocks inverted); the PLL model's phase step (one VCO eighth) is not
+model vs the chip (forwarded clocks inverted; the order is stated once, in `pads.py`); the PLL model's phase step (one VCO eighth) is not
 the chip's (unit).

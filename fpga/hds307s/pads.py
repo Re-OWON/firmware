@@ -94,7 +94,11 @@ class Pads(wiring.Component):
                 i_d=p["adc_d%d" % bit], i_rst=0)
         m.d.comb += [self.adc.a.eq(Cat(adc_q[b] for b in ADC_A)), self.adc.b.eq(Cat(adc_q[b] for b in ADC_B))]
 
-        # ---- clock-forwarding pads (ODDR d0 0 / d1 1 = the stock values) and the DAC data pads
+        # ---- clock-forwarding pads and the DAC data pads. ODDR order, stated here once: d0 goes out after the rising edge of
+        # its clock, d1 after the falling edge, so a clock pad with d1 = 1, d0 = 0 is high in the second half of the clock and
+        # its rising edge lies half a period after the data pads' edge. d0 0 / d1 1 are the stock values. HYPOTHESIS: this is
+        # the order of the silicon; the simulation model and the chip may differ (forwarded clocks inverted), which no check
+        # here can tell, and the DAC sampling point below depends on it
         def oddr(inst, pin, domain, d1, d0):
             q = Signal(name=pin + "_ddr")
             m.submodules[inst] = Instance("EG_LOGIC_ODDR", p_ASYNCRST="ENABLE", o_q=q, i_clk=ClockSignal(domain),
@@ -110,8 +114,8 @@ class Pads(wiring.Component):
         m.submodules.adc_clk0_inv_sync = FFSynchronizer(self.board.adc_clk0_inv, adc_clk0_inv, o_domain="ps")
         oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)
         oddr("pad_iol4_r_x40y35_1", "adc_clk1", "ps", adc_on, 0)
-        # DAC: the data pads change at the rising edge of `core`; the clock pad is high in the second half of the clock (d1),
-        # so the DAC takes a word in the middle of the time it stands on the pads. It stays low until the core is released: gen
+        # DAC: the data pads change at the rising edge of `core`; by the ODDR order above the clock pad rises in the middle of
+        # the clock, so the DAC takes a word in the middle of the time it stands on the pads. It stays low until the core is released: gen
         # asks for the clock while it is held in reset, when the PLL may not have locked yet
         dac_clk_run = Signal(name="dac_clk_run")         # its own register, near the pad
         m.d.core += dac_clk_run.eq(self.dac_clk_on & self.core_released & ~self.sleep.sleep_dac)
