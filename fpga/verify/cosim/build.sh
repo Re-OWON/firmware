@@ -1,35 +1,46 @@
 #!/bin/bash
 # Co-simulation model build (build host, cwd = the tree root; run by fpga/verify/v3stim/run.sh): emit the top, Verilate it
 # inside fpga/verify/cosim/cosim_top.v and link the C harness of the build tools -> the model library libcosim_s7top_<sha>.so
-# (+ a libcosim_s7top.so copy; loaded by fpga/verify/cosim/cosim_new.py, raw bus values). Last line: "built ... in N s"
+# (+ a libcosim_s7top.so copy; loaded by fpga/verify/cosim/cosim_new.py, raw bus values). Last line: "built ... in N s (verilate_s=.. compile_s=..)"
 # or "BUILD FAIL first errors: ...".   bash fpga/verify/cosim/build.sh
 # VL_EXTRA: extra verilator args (diagnosis probes, e.g. '+define+PROBE0=...', read via cs_probe0).
 set -e
-O=fpga/build/top; mkdir -p $O toolchain/ext/cosim
+# flags, tool and OPT_* of the model: the one definition in libkey.sh (it also keys the model name on them)
+. fpga/verify/cosim/libkey.sh
+# COSIM_OUT: another model/lib directory (toolchain/verilator/bench.sh builds into a fresh one of its own); default = the shared one
+E=${COSIM_OUT:-toolchain/ext/cosim}
+O=fpga/build/top; mkdir -p $O $E
 (cd fpga && ${AMARANTH_PY:-python3} -m hds307s.emit top $PWD/../$O)
-# obj dir + .so per model key (libkey.sh: top.v + wrapper + harness + primitives), so parallel build-host jobs (they share
-# the model directory) never overwrite each other's model; v3stim/run.sh loads libcosim_s7top_<key>.so of its own tree (S7TOP_LIB)
+# obj dir + .so per model key (libkey.sh: top.v + wrapper + harness + primitives + Verilator version and flags), so parallel
+# build-host jobs (they share the model directory) never overwrite each other's model; v3stim/run.sh loads
+# libcosim_s7top_<key>.so of its own tree (S7TOP_LIB)
 SHA=$(bash fpga/verify/cosim/libkey.sh)
 # probe builds (VL_EXTRA) get their own model name: a probed lib never replaces the plain one in the shared model directory
 [ -n "${VL_EXTRA:-}" ] && SHA=${SHA}_p$(echo "$VL_EXTRA" | sha256sum | cut -c1-8)
-M=toolchain/ext/cosim/vl_s7top_$SHA
-VL=${VL:-verilator}; $VL --version
-T0=$(date +%s)
+M=$E/vl_s7top_$SHA
+$VL --version
+T0=$(date +%s.%N)
 # Verilator copy with the open DFF CE/SR tied (2-state: EG4_Z = 0 -> keep_reg would never load); top.v unchanged
 python3 fpga/verify/cosim/vl_tie.py $O/top.v $O/top_vl.v
-# on failure the LAST lines carry the first errors (callers often show only the tail of the log)
 fail() { tail -30 $M.build.log; echo "BUILD FAIL first errors: $(grep -m3 -E '%Error|error:|Killed|signal' $M.build.log | cut -c1-200 | tr '\n' '|')"; exit 1; }
-$VL --cc --build --timing -j 8 --default-language 1364-2005 -O3 --x-assign fast --x-initial fast \
-  -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-COMBDLY -Wno-TIMESCALEMOD \
-  -Wno-INITIALDLY $VL_EXTRA -CFLAGS -fPIC --top-module cosim_top --Mdir $M fpga/verify/cosim/cosim_top.v $O/top_vl.v \
+# two steps instead of `--build` (the same make call, `make -C Mdir -f Vcosim_top.mk -j N`) so the log gets verilate_s and compile_s
+J=$(echo "$VL_FLAGS" | sed -n 's/.*-j \([0-9][0-9]*\).*/\1/p')
+T1=$(date +%s.%N)
+$VL --cc $VL_FLAGS $VL_EXTRA --top-module cosim_top --Mdir $M fpga/verify/cosim/cosim_top.v $O/top_vl.v \
   toolchain/sim/eg4_prims.v > $M.build.log 2>&1 || fail
+T2=$(date +%s.%N)
+make -C $M -f Vcosim_top.mk -j ${J:-8} >> $M.build.log 2>&1 || fail
+T3=$(date +%s.%N)
 VR=$($VL --getenv VERILATOR_ROOT)
-g++ -O2 -fPIC -shared -std=c++20 -fcoroutines -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.cpp \
-  $M/Vcosim_top__ALL.a $M/libverilated.a -pthread -latomic -o toolchain/ext/cosim/libcosim_s7top_$SHA.so >> $M.build.log 2>&1 \
+$GXX $GXX_FLAGS -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.cpp \
+  $M/Vcosim_top__ALL.a $M/libverilated.a $GXX_LIBS -o $E/libcosim_s7top_$SHA.so >> $M.build.log 2>&1 \
   || fail
+T4=$(date +%s.%N)
+# verilate_s = Verilator; compile_s = make of the model + g++ of the harness and link (M3 = both)
+STAGES=$(awk -v a=$T1 -v b=$T2 -v d=$T4 'BEGIN { printf "verilate_s=%.1f compile_s=%.1f", b - a, d - b }')
 # provenance (job trees on the build host share the model directory via symlink): a runner compares this sha with its own tree's top.v
 # before and after each s7top run
-[ -n "${VL_EXTRA:-}" ] && { echo "built toolchain/ext/cosim/libcosim_s7top_$SHA.so (probe)"; exit 0; }
-cp toolchain/ext/cosim/libcosim_s7top_$SHA.so toolchain/ext/cosim/libcosim_s7top.so.$$ && mv toolchain/ext/cosim/libcosim_s7top.so.$$ toolchain/ext/cosim/libcosim_s7top.so
-echo $SHA > toolchain/ext/cosim/libcosim_s7top.sha
-echo "built toolchain/ext/cosim/libcosim_s7top.so ($(cat toolchain/ext/cosim/libcosim_s7top.sha)) in $(( $(date +%s) - T0 )) s"
+[ -n "${VL_EXTRA:-}" ] && { echo "built $E/libcosim_s7top_$SHA.so (probe)"; exit 0; }
+cp $E/libcosim_s7top_$SHA.so $E/libcosim_s7top.so.$$ && mv $E/libcosim_s7top.so.$$ $E/libcosim_s7top.so
+echo $SHA > $E/libcosim_s7top.sha
+echo "built $E/libcosim_s7top.so ($(cat $E/libcosim_s7top.sha)) in $(printf %.0f $(awk -v a=$T0 -v b=$T4 'BEGIN { print b - a }')) s ($STAGES)"
