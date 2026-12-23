@@ -12,6 +12,8 @@
 #   OPT_FAST OPT_SLOW OPT_GLOBAL   Verilator's make variables, given to make only when set   (fields 3-5)
 #   COSIM_GXX_FLAGS    extra flags of the harness g++ line (compile and link), appended   (field 6)
 #   CXX                the C++ compiler of model and harness (default g++)   (field 7)
+#   COSIM_ENV          NAME=value words exported for the whole build, an empty value is exported empty   (field 10)
+#   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 11)
 # Switch: +define+CS_EXTCLK in COSIM_VL_FLAGS = the clocks come from the C harness instead of delays in cosim_top.v; then
 # --timing becomes --no-timing and the harness gets -DCS_EXTCLK. Both land in the key, so the two forms never share a model.
 VL=${VL:-verilator}
@@ -31,4 +33,7 @@ GXX_LIBS="-pthread -latomic"
   echo "OPT: fast=${OPT_FAST:-} slow=${OPT_SLOW:-} global=${OPT_GLOBAL:-}"
   echo "CXX: $GXX $($GXX --version 2>&1 | head -1)"
   echo "GXX: $GXX_FLAGS | $GXX_LIBS"
+  # only when set, so the key of a build without them stays the one it had before these two existed
+  [ -z "${COSIM_ENV:-}" ] || echo "ENV: $COSIM_ENV"
+  [ -z "${COSIM_MAKE:-}" ] || echo "MAKE: $COSIM_MAKE"
 } | sha256sum | cut -c1-16

@@ -7,6 +7,8 @@
 set -e
 # flags, tool and OPT_* of the model: the one definition in libkey.sh (it also keys the model name on them)
 . fpga/verify/cosim/libkey.sh
+# COSIM_ENV (bench config field 10, e.g. NIX_HARDENING_ENABLE= for the nix compiler wrapper): exported for everything below
+[ -z "${COSIM_ENV:-}" ] || export $COSIM_ENV
 # COSIM_OUT: another model/lib directory (toolchain/verilator/bench.sh builds into a fresh one of its own); default = the shared one
 E=${COSIM_OUT:-toolchain/ext/cosim}
 O=fpga/build/top; mkdir -p $O $E
@@ -31,6 +33,7 @@ $VL --cc $VL_FLAGS $VL_EXTRA --top-module cosim_top --Mdir $M fpga/verify/cosim/
 T2=$(date +%s.%N)
 # OPT_* and CXX go on the make command line: the generated makefile assigns them with `=`, which beats the environment
 MV=(); for v in OPT_FAST OPT_SLOW OPT_GLOBAL CXX; do [ -z "${!v:-}" ] || MV+=("$v=${!v}"); done
+[ -z "${COSIM_MAKE:-}" ] || MV+=($COSIM_MAKE)      # words, e.g. AR=llvm-ar for ThinLTO bitcode in the archives
 make -C $M -f Vcosim_top.mk -j ${J:-8} "${MV[@]}" >> $M.build.log 2>&1 || fail
 T3=$(date +%s.%N)
 VR=$($VL --getenv VERILATOR_ROOT)
