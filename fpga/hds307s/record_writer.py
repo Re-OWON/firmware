@@ -52,6 +52,7 @@ class RecordWriter(wiring.Component):
         blind = Signal()
         settled = Signal()
         same_fmt = elem.fmt == extent.fmt
+        other_fmt = Signal()        # an element of another format is there
         take = Signal()             # the element belongs to the record
         fmt_change = Signal()       # it has another format: the record ends without a result
         event = Signal()            # the trigger event belongs to the record
@@ -59,7 +60,8 @@ class RecordWriter(wiring.Component):
             halt.eq(control.stop & (stop_ends_post | (state != State.POST))),
             blind.eq(control.drop | halt),
             take.eq(valid & ~blind & (waiting & settled | live & same_fmt)),
-            fmt_change.eq(valid & ~blind & live & ~same_fmt),
+            other_fmt.eq(valid & ~same_fmt),
+            fmt_change.eq(other_fmt & ~blind & live),
             event.eq(trig.event & ~blind & ~fmt_change & (state == State.ARMED)),
         ]
 
@@ -110,8 +112,8 @@ class RecordWriter(wiring.Component):
         #   extent.ref   the first element not written yet. The trigger element is before it: it is written
         #   first_open   `post` elements before that. The trigger element is before it: the last element of the record,
         #                trig.idx + post, is written, too. The compare with `end_idx` would come too late for it
-        # No event comes more than TRIG_LATENCY elements late. With `post` = TRIG_LATENCY + 2 at least two elements are missing
-        # after the clock of the event, and every larger `post` counts as that.
+        # No event comes more than TRIG_LATENCY elements late. With `post` = TRIG_LATENCY + 2 at least two elements are
+        # missing after the clock of the event, and every larger `post` counts as that.
         short_post = Signal(range(TRIG_LATENCY + 3))
         near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 3)).width     # of trig.idx - first_open
         first_open = Signal(near)
@@ -141,8 +143,8 @@ class RecordWriter(wiring.Component):
         #                        bits do not match too early
         end_idx = Signal(POS_BITS + 1)
         second_idx = Signal(POS_BITS + 1)       # of the second element after the newest written
-        last_next = Signal()            # in POST: the next element is the last one. Set by the event, before `end_idx` is there,
-                                        # with a short compare, then by each element
+        last_next = Signal()            # in POST: the next element is the last one. Set by the event, before
+                                        # `end_idx` is there, with a short compare, then by each element
         with m.If(event):
             m.d.sync += end_idx.eq(trig.idx + post)
         with m.If(take):
@@ -158,8 +160,8 @@ class RecordWriter(wiring.Component):
         newest_idx = Signal(IDX_BITS)   # of the newest element written
         event_idx = Signal(IDX_BITS)    # of the trigger event
         full = Signal()
-        fills_ring = Signal()           # the next element takes the last free position. Set by the element before, which finds
-                                        # length = ring elements - 2: all ones but bit 0
+        fills_ring = Signal()           # the next element takes the last free position. Set by the element before,
+                                        # which finds length = ring elements - 2: all ones but bit 0
         with m.If(control.start):
             m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0), fills_ring.eq(0)]
         with m.If(take):
@@ -183,29 +185,47 @@ class RecordWriter(wiring.Component):
                 event_idx.eq(trig.idx),
             ]
 
-        # ---- state; the later assignment wins --------------------------------------------------------------------------
+        # ---- state -----------------------------------------------------------------------------------------------------
+        # The conditions stand in the order of their priority; `drop` wins over all. They are `take`, `fmt_change` and `event`
+        # without the terms that their place in the table already gives, which keeps the enable of `state` short.
+        after_stop = Mux(deep, State.ENDED, State.IDLE)                 # a deep record ends with what it has
         with m.Switch(state):
             with m.Case(State.IDLE):
                 with m.If(control.start):
                     m.d.sync += state.eq(State.WAIT)
             with m.Case(State.WAIT):
-                with m.If(take):
+                with m.If(halt):
+                    with m.If(~mode.roll):
+                        m.d.sync += state.eq(State.IDLE)
+                with m.Elif(valid & settled):
                     m.d.sync += state.eq(State.FILL)
             with m.Case(State.FILL):
-                with m.If(take & ~mode.roll & (last_missing | fills_ring)):
+                with m.If(halt):
+                    with m.If(~mode.roll):                              # a roll record freezes
+                        m.d.sync += state.eq(after_stop)
+                with m.Elif(other_fmt):
+                    m.d.sync += state.eq(State.IDLE)
+                with m.Elif(valid & ~mode.roll & (last_missing | fills_ring)):
                     m.d.sync += state.eq(State.ARMED)
+            with m.Case(State.ARMED):
+                with m.If(halt):
+                    m.d.sync += state.eq(after_stop)
+                with m.Elif(other_fmt):
+                    m.d.sync += state.eq(State.IDLE)
+                with m.Elif(trig.event):
+                    m.d.sync += state.eq(Mux(trig_before(first_open), State.ENDED, State.POST))
             with m.Case(State.POST):
-                with m.If(take & last_next):
+                with m.If(halt):
+                    m.d.sync += state.eq(after_stop)
+                with m.Elif(other_fmt):
+                    m.d.sync += state.eq(State.IDLE)
+                with m.Elif(valid & last_next):
                     m.d.sync += state.eq(State.ENDED)
             with m.Case(State.ENDED):
                 with m.If(control.finish):
                     m.d.sync += state.eq(State.IDLE)
-        with m.If(halt & ~mode.roll & (waiting | live)):                # a deep record ends with what it has
-            m.d.sync += state.eq(Mux(deep & live, State.ENDED, State.IDLE))
-        with m.If(control.drop | fmt_change):
+        with m.If(control.drop):
             m.d.sync += state.eq(State.IDLE)
-        with m.If(event):                                               # from ARMED; no event if one of the above ends it
-            m.d.sync += state.eq(Mux(trig_before(first_open), State.ENDED, State.POST))
 
         # ---- outputs ---------------------------------------------------------------------------------------------------
         m.d.sync += progress.event.eq(event)

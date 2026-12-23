@@ -43,13 +43,13 @@ record_writer.py	stop_ends_post | (state != State.POST)	stop_ends_post | C(1, 1)
 # stop in a sequence: a triggered record goes on
 record_writer.py	stop_ends_post.eq(mode.sequence | deep)	stop_ends_post.eq(deep)	main	progress.busy
 # stop of a deep record: no result
-record_writer.py	Mux(deep & live, State.ENDED, State.IDLE)	State.IDLE	main	progress.ended
+record_writer.py	after_stop = Mux(deep, State.ENDED, State.IDLE)	after_stop = State.IDLE	main	progress.ended
 # stop of a roll record: elements are still written
 record_writer.py	control.stop & (	control.stop & ~mode.roll & (	main	store_wr.we
 # drop and stop do not win over the event
 record_writer.py	trig.event & ~blind & ~fmt_change	trig.event & ~fmt_change	main	progress.event
 # change of the format does not end the record
-record_writer.py	fmt_change.eq(valid & ~blind & live & ~same_fmt)	fmt_change.eq(0)	main	progress.busy
+record_writer.py	other_fmt.eq(valid & ~same_fmt)	other_fmt.eq(0)	main	progress.busy
 # PEAK pair: the end of the element is not written
 record_writer.py	self.store_wr.wide.eq(peak)	self.store_wr.wide.eq(0)	main	store_wr.wide
 # PEAK pair: address of a 2 byte element
