@@ -1,13 +1,13 @@
 # Sample store (spec docs/47 section 2 and 2.1, interface docs/31 §4): 16 BRAM32K (4 rows x 4 columns of 4096 x 8), byte address b:
 # column = b[1:0], row = b[15:14], RAM address = b[13:2]. One write port (recorder, registered twice before the RAMs),
 # one read port per reader (iface.READERS), time-multiplexed (reader n served when the turn counter is n). Clock domain:
-# core. Read data leaves each RAM through the RAM's own output register (BRAM32K OUTREG = T3). Verification: through
-# the recorder / readout / xy verifications (fpga/verify/<blk>/ emit the store next to the block).
+# core. Read data leaves each RAM through the RAM's own output register (BRAM32K OUTREG = T3). Verification: in the benches
+# of its readers, fpga/verify/prefetch/, readout/ and xy/, which connect the store to the block.
 from amaranth.hdl import *
 from amaranth.lib import wiring
 from amaranth.lib.wiring import In, Out
 
-from .iface import *
+from .iface import N_READERS, READERS, STORE_ADDR_BITS, STORE_READ_LAT, StoreRead, StoreWrite
 from .eg4 import bram32k_x8_outreg
 from .noreset import read_under
 
