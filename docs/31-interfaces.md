@@ -45,7 +45,8 @@ Positions are **element indices**, not clock beats: `idx` (17 bit, `IDX_BITS`) =
   event names an element between `LATENCY` elements behind and `AHEAD` elements ahead of the newest element delivered. The
   recorder has no delay line: it writes an element when it arrives and covers the late event by the margin of `LATENCY`
   elements (docs/47 sections 1 and 3).
-- Record end: `end_idx = idx + post`; "post reached" = `(idx - end_idx) mod 2^17 < 2^16`.
+- Record end: the writer counts the elements still missing (`missing`). The event loads the count with the elements to be
+  written up to `trig.idx + post`; with the last one the record is ended (docs/47 section 3).
 
 ## 3. Recorder parts and take port (mechanism B) - recorder, readers (`core`)
 The store is split into `2^n` rings, n = 0 .. `SEG_LOG2_MAX` (4): at most 16 rings. A record lies in one ring; ring `k`
@@ -77,7 +78,7 @@ starts at byte `k * (65536 >> n)`. The recorder is three blocks, wired by `recor
 - Layout: byte address `b` (16 bit, `STORE_ADDR_BITS`); RAM column = `b[1:0]`, RAM row = `b[15:14]`, RAM address = `b[13:2]`
   (4096 x 8 per BRAM32K, 4 rows x 4 columns = 16 BRAM32K = 64K bytes). A record's byte address = ring base + (element
   position in its ring) * element bytes + lane. Bytes of one element sit in different columns, so there is one write per RAM
-  per clock; `iface.segment_ring` is the one definition of the ring's mask and base.
+  per clock; `iface.ring_geometry` is the one definition of the ring's mask and base.
 - Write port (record writer, `StoreWrite`): `we`, `addr` (byte address of lane 0), `data` 4 x 8, `wide` (0: 2 bytes, 1: 4 bytes);
   registered twice before the RAMs (address / data / we per column, for routing delay). Port A of each BRAM32K.
 - Read port per reader (`StoreRead`): request `valid` / `ready` (a reader's turn), `addr` (16-bit byte address, word-aligned),
@@ -221,7 +222,7 @@ read row one source, checked by `regmap_v3.check()` at every facade elaboration:
 own address, read by block settings fields (`NATIVE`); an S row = a one-clock command (`COMMANDS`, `iface.Commands`); a
 T / P row and the W event `gen_jump` = a write-stream word at the row's own address (`WSTREAM`); an R row = a block status
 field (`STATUS_FIELDS`) or the facade's / pad layer's own word (`own_read`); a Q row = a FIFO port (`FifoRead`).
-Rows that two blocks read are declared once, as a packed struct in `iface.py` (`PeakRow`, `FeRow`); the owner and the readers of
+Packed rows are declared once, as a struct in `iface.py`: `FeRow` is read by two blocks (front end and `fectl`), `PeakRow` by the front end alone. The owner and the readers of
 each row are listed in docs/46.
 
 ## 10. Firmware-visible timing invariants
