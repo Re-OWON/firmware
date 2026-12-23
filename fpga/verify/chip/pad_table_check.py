@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pad electrical gate (build host, light; called by chip/pnr.sh per seed):
+"""Pad electrical gate (light; called by chip/pnr.sh per seed):
 the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
 prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball.
 Needs the build tools beside the design: toolchain/prjeagle_env.py (the decoder prjeagle) and toolchain/data/pins.csv (package

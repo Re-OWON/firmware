@@ -1,4 +1,4 @@
-# Chip tb helper (build host, cwd = the directory that holds the package hds307s, Amaranth venv; run by chip/verify.sh for every emitted chip, the
+# Chip tb helper (cwd = the directory that holds the package hds307s, Amaranth venv; run by chip/verify.sh for every emitted chip, the
 # damaged ones as well): writes held_regs.vh in OUT, included by tb_reset.vh. For every register of the core it compares the
 # value with the start value (init) on each clock while the domain is held, and sets moved_<block> on the first difference.
 # Left out are only the registers read under a valid bit (noreset.read_under): they may change during the reset.

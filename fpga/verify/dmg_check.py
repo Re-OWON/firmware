@@ -4,7 +4,7 @@
 
 TABLE = a damages.tsv file, BLOCK = a directory name in fpga/verify/; without arguments every table there. Needs no
 Amaranth. Damages of generated files (Verilog, include files) are only counted: they can be checked after an emit, which
-the compile preflight of the build host does. Prints "dmg_check <table>: <n> anchors, 0 bad" per table; exit 1 = a text was not found, or a
+the compile preflight of the build tools does. Prints "dmg_check <table>: <n> anchors, 0 bad" per table; exit 1 = a text was not found, or a
 table has no damage. Format of the table: damage.py.
 """
 import glob

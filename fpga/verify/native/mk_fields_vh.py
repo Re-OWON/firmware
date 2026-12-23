@@ -1,4 +1,4 @@
-"""A block's port records -> Verilog defines for its tb (build host, Amaranth venv; run by the block verify.sh).
+"""A block's port records -> Verilog defines for its tb (Amaranth venv; run by the block verify.sh).
 Usage (cwd = fpga/): python verify/native/mk_fields_vh.py BLOCK > fields.vh
 Emits `define SETTINGS_W <record width> and one `define F_<FIELD> settings[hi:lo] and `define F_<FIELD>_LSB <offset> per field of
 the block's settings struct (regrecords.SETTINGS: the record the emitted block takes), `define CMD_W <iface.Commands width>

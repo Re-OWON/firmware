@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Global-clock driver list of our own decoded bitstream (prjeagle.netlist --out dir), for prjeagle.verilog --gclk (build host,
+"""Global-clock driver list of our own decoded bitstream (prjeagle.netlist --out dir), for prjeagle.verilog --gclk (
 called by chip/flow_build.sh). A net is global when one of its decoded arcs sits in a gclk_ctmux tile (centre mux of the
 global network). The list comes from our image, not from the stock one (a stock list wraps our pad net in a fake
 EG_PHY_GCLK and the timing run is void).

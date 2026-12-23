@@ -1,5 +1,5 @@
 #!/bin/bash
-# Register-stimulus replay (build host, cwd = the tree root): builds the cosim model of the current top (cosim/build.sh) and
+# Register-stimulus replay (cwd = the tree root): builds the cosim model of the current top (cosim/build.sh) and
 # replays MCU register write lists on it (replay.py), all lists in parallel. Last line:
 # VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none (truth.py rows on the replayed
 # pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS and selftest PASS).
@@ -8,7 +8,7 @@
 #   when a checked-in list is stale) -> fpga/build/v3stim/v3/<name>.pkl.
 set -e -o pipefail
 D=fpga/verify/v3stim/v3
-# GF_PREFLIGHT=1 (the compile preflight of the build host): emit the top + the Verilator tie copy, byte-compile the Python,
+# GF_PREFLIGHT=1 (the compile-only preflight of the build tools): emit the top + the Verilator tie copy, byte-compile the Python,
 # check the lists exist; no Verilator build (it would write the shared model directory), no replay
 if [ -n "${GF_PREFLIGHT:-}" ]; then
   mkdir -p fpga/build/top; (cd fpga && "${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}" -m hds307s.emit top $PWD/../fpga/build/top)

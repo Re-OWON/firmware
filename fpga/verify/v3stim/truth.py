@@ -1,4 +1,4 @@
-"""Stimulus-truth rows (local or build host, light): judges the v3 replay pickles (fpga/build/v3stim/v3/<name>.pkl, run.sh) against the cosim ADC ramp itself
+"""Stimulus-truth rows (light): judges the v3 replay pickles (fpga/build/v3stim/v3/<name>.pkl, run.sh) against the cosim ADC ramp itself
 (cosim_top.v: value = (rca >> sh)[7:0], rca +1 per core clock), not against a stock or v2 stream. Rows:
   MONO   every lane follows the rising ramp: pair maxima and pair minima never fall except at a ramp wrap
          (a drop > half the lane's code span); a sample = signed 8-bit code after the front-end gain.

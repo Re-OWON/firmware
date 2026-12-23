@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cosim tie pass (build host, light; called by cosim/build.sh): Verilator is 2-state, so toolchain/sim/eg4_prims.v
+"""Cosim tie pass (light; called by cosim/build.sh): Verilator is 2-state, so toolchain/sim/eg4_prims.v
 reads an open pin through `EG4_Z` = 0 there (the iverilog tbs see 1'bz). An open DFF CE (keep_reg, eg4.py: CE / SR open =
 the OPEN-1 rule) then never loads: iverilog ff_q=1, Verilator ff_q=0 -> every keep_reg copy stuck at 0 in the cosim
 (e.g. the boot record is lost). This pass ties the

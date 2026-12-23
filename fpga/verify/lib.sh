@@ -9,7 +9,7 @@
 # generated files that each run starts from (default $O/full).
 #
 # From the environment: AMARANTH_PY (Python with Amaranth, default python3), TB_TIMEOUT (seconds per simulation),
-# GF_PREFLIGHT (set by the compile-only preflight of the build host: vvp and yosys are stubs, only emits and compiles count;
+# GF_PREFLIGHT (set by the compile-only preflight of the build tools: vvp and yosys are stubs, only emits and compiles count;
 # GF_IVL names the iverilog directory there; both in docs/GLOSSARY.md), VVP_SLOTS / VVP_SLOT_N / VVP_SLOT_POLL (set
 # VVP_SLOTS to a directory: at most VVP_SLOT_N, default 12, simulations hold a slot at the same time, over all scripts that use
 # the same directory; the wait for a slot is not part of TB_TIMEOUT; unset = no limit), VVP_TIME (set: CPU time and peak memory

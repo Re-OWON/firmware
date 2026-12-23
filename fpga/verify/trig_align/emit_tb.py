@@ -1,4 +1,4 @@
-# Front end + trigger bench build (build host and preflight, cwd = fpga/; run by fpga/verify/trig_align/verify.sh):
+# Front end + trigger bench build (cwd = fpga/; run by fpga/verify/trig_align/verify.sh):
 # one module `trig_align` that holds the emitted front end and the emitted trigger (small counters, as the trigger bench)
 # connected by `raw`, as fpga/hds307s/top.py connects them, and trig_align_n.vh in OUTDIR with the timing numbers the bench takes
 # from the package (never typed in the bench): FE_REC_D, FE_SETTLE_CLOCKS, TR_LATENCY, TRIG_AHEAD (Trigger.AHEAD, the

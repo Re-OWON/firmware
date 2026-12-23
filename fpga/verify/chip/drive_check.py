@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pad drive check (local or build host, light; run by the image packaging step, which is not in this tree yet; docs/44): pad drive must be equal to or less than stock's, stock is the reference. Per ball of our
+"""Pad drive check (light; run by the image packaging step, whose scripts are not published; docs/44): pad drive must be equal to or less than stock's, stock is the reference. Per ball of our
 decoded package vs the stock decode (not published): every driven ball (mode OUT / BI) has stock's IOTYPE and a
 DRIVE <= stock's (decode names are not mA: compare only at equal IOTYPE), no SLEWRATE FAST where stock has none; a ball
 stock does not drive passes only as listed in DRIVE_OK ("ball:IOTYPE:DRIVE ..." exact). Exit 1 on a breach.

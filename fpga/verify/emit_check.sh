@@ -1,5 +1,5 @@
 #!/bin/bash
-# Emit check (build host, cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4 simulation
+# Emit check (cwd = the tree root): emit <block> and the top, iverilog compile both with the EG4 simulation
 # primitives, the undriven input negative test (top with trigger.timebase not connected must fail), the two unnamed net
 # negative tests (emit.py must refuse a Signal and a memory port without a name) and the four of the chip level (a clock
 # domain that the chip does not define, an input that chip.py does not connect, a misspelt clock net, an output pin

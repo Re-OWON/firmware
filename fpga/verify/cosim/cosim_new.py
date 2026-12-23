@@ -1,5 +1,5 @@
 """Python bridge to the co-simulation model of this design's top (libcosim_s7top*.so from fpga/verify/cosim/build.sh;
-used by fpga/verify/v3stim/replay.py; build host). The top has no D13/D14 swap (the board swap sits in the chip
+used by fpga/verify/v3stim/replay.py). The top has no D13/D14 swap (the board swap sits in the chip
 wrapper, docs/43): RawFpga passes MCU values straight to the bus (the Fpga class of the build tools' cosim module swaps them for the
 stock netlists)."""
 import ctypes
