@@ -42,7 +42,7 @@ const LOG2_M: u32 = 12;
 pub const COLUMNS: usize = 300;
 /// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2) x 64.
 pub const FLOOR_CODE: i16 = -4252;
-/// Displayed span of the view (FPGA fold, docs/45 §10 'Zoom'; ../docs/30-take-plan §6): span = B >> zoom
+/// Displayed span of the view (FPGA fold, docs/45 §5; ../docs/30-take-plan §6): span = B >> zoom
 /// bins (B = N / 2), zoom clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of
 /// bin k = ((k - start) x 300) >> log2 span, bins below start or at column >= 300 ignored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,7 +71,7 @@ impl Fold {
     }
 }
 
-/// Bins of the DC main lobe left out of the peak search (docs/45 §11): rect 0, Hann 0-1, flat-top 0-4.
+/// Bins of the DC main lobe left out of the peak search (docs/45 §2): rect 0, Hann 0-1, flat-top 0-4.
 pub fn dc_bins(win: Window) -> usize {
     match win {
         Window::Rect => 1,
@@ -173,7 +173,7 @@ const fn q16(a: f64) -> i64 {
     (a * 65536.0 + 0.5) as i64
 }
 
-/// Matlab flattopwin coefficients (ref_fft FLATTOP, docs/45 §13) in Q16.
+/// Matlab flattopwin coefficients (ref_fft FLATTOP, docs/45 §2) in Q16.
 const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
 /// `weight` sums the FlatTop terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.

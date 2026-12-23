@@ -299,7 +299,7 @@ pub(super) fn next_turn(live: &mut Option<fft::Fft>, ran: &fft::Fft) {
     }
 }
 
-/// The FFT view into the finished frame: lane 1 = the trace (docs/45 §2 'Display'); with CH1+CH2 lane 0 = the
+/// The FFT view into the finished frame: lane 1 = the trace (docs/45 §5); with CH1+CH2 lane 0 = the
 /// CH1 trace and lane 1 the CH2 trace, an off channel's lane EMPTY. Returns the marker column.
 #[inline(never)]
 pub(super) fn draw_view(traces: &[Trace; 2], frame: &mut crate::spans::Frame, cfg: &fft::Fft, live: Option<&fft::Fft>, s: &Setup) -> Option<usize> {

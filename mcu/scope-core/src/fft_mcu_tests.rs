@@ -756,7 +756,7 @@ fn pops_of(codes: &[i8]) -> Vec<u16> {
     codes.iter().map(|&c| c as u8 as u16).collect()
 }
 
-/// Fold (../docs/30-take-plan §6, FPGA formula docs/45 §10): zoomed / shifted views incl. the start clamp (start past
+/// Fold (../docs/30-take-plan §6, FPGA formula docs/45 §5): zoomed / shifted views incl. the start clamp (start past
 /// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak = the f64
 /// strongest bin of the span outside the DC lobe (within floor_tol).
 /// SHADOWF? fstart: start clamped to B - span (span = B >> zoom, >= 512 bins).
@@ -811,7 +811,7 @@ fn fold_columns_and_peak() {
 fn peak_skips_dc_lobe() {
     for size in SIZES {
         let n = size.n() as usize;
-        // first bin past the lobe from the spec (docs/45 §11), not from dc_bins
+        // first bin past the lobe from the spec (docs/45 §2), not from dc_bins
         for (win, k) in [(Window::Rect, 1usize), (Window::Hann, 2), (Window::FlatTop, 5)] {
             let codes: Vec<i8> = (0..n)
                 .map(|i| (60.0 + 30.0 * (i as f64 * core::f64::consts::TAU * k as f64 / n as f64).sin()).round() as i8)

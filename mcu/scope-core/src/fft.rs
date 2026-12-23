@@ -2,7 +2,7 @@
 //! FFT block, docs/46 §3). The fields and their units keep the FFT block spec docs/45-fft (power codes, start bin,
 //! zoom, trace mode), which fft_view models; the view draws into the CH2 columns.
 
-/// The view's record size (docs/45 'size' codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size the menu uses).
+/// The view's record size (size codes 0..=3 = 8192 >> code; code 4 = the 16K take, the only size the menu uses).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Size {
     K8 = 0,
@@ -43,9 +43,9 @@ impl Size {
     }
 }
 
-/// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB; docs/45 'Unit settings').
+/// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB; docs/45 §5).
 pub const GAIN_20DB_DIV: u32 = 3853;
-/// Linear unit: gain for the full screen (docs/45 section 13: 199 rows x 16 = 3184).
+/// Linear unit: gain for the full screen (docs/45 §5: 199 rows x 16 = 3184).
 const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
 /// The 0 dBFS code of `win` in FPGA units (the column codes of `fft_mcu::Run::view(.., fpga = true)`): a full-scale sine on a
@@ -384,7 +384,7 @@ impl Fft {
     /// The default reference level of this view's unit and window (power-up, Unit change, Up+Down chord): dB = 0 (the
     /// power-up dB view); linear = the window's 0 dBFS code with the flat-top ref_eff offset added back (fft_view::ref_eff
     /// subtracts FLATTOP_REF), so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above
-    /// the bottom (docs/45 section 13 'Linear'; test fft_view::tests::linear_row_is_the_dbfs_amplitude).
+    /// the bottom (docs/45 §5; test fft_view::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
         if !self.linear {
             return Fft::DEFAULT.ref_code;

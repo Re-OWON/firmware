@@ -757,7 +757,7 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
 
 /// The Measure > FFT menu sequence On, Zoom x2, Mode Average, Unit Linear, Window Rect must leave a
 /// drawable spectrum. Rows are those of the shadow's view trace (fpgamap::fft_view: Trace::update + rows) for a tone at
-/// code 1600 over a floor at 300 (FPGA units: 0 dBFS is ~1792..1920, docs/45 section 13). Before the fix the Unit press kept the dB
+/// code 1600 over a floor at 300 (FPGA units: 0 dBFS is ~1792..1920, docs/45 §5). Before the fix the Unit press kept the dB
 /// reference 0, below every code: linear `e <= 0` = full scale for ALL columns, one flat row-99 line and no trace.
 #[test]
 fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {

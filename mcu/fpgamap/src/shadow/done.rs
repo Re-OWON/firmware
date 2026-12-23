@@ -49,7 +49,7 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
                 f.view_marker = draw_view(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, res.fft_view.as_ref(), s);
             } else if let Some(cfg) = f.view {
                 // FFT view: trace state update (a trace-settings change restarts it), then the composite's
-                // CH2 spans = the FFT trace (docs/45 §2 'Display': FFT on replaces the CH2 trace).
+                // CH2 spans = the FFT trace (docs/45 §5: FFT on replaces the CH2 trace).
                 update_view_trace(&mut bufs.view_trace, &mut res.view_last, &mut res.view_restart, &mut res.fft_view, &cfg, f);
                 f.view_marker = draw_view(&bufs.view_trace, bufs.frame.cur_mut(), &cfg, res.fft_view.as_ref(), s);
             }

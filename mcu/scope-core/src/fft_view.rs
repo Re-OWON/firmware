@@ -168,7 +168,7 @@ pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
     out
 }
 
-/// Peak marker (docs/45 §11): the column of the largest y (first wins) and its tick span (min(top + 8, 99), bottom),
+/// Peak marker (docs/45 §6): the column of the largest y (first wins) and its tick span (min(top + 8, 99), bottom),
 /// replacing that column's span; None with the marker off.
 pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
     if !f.marker {
@@ -188,7 +188,7 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
     key(a) != key(b)
 }
 
-/// The composite's CH2 spans while the FFT is on (docs/45 §2 'Display': the FFT replaces the CH2 trace): plot columns
+/// The composite's CH2 spans while the FFT is on (docs/45 §5: the FFT replaces the CH2 trace): plot columns
 /// 0..300 = `spans` of the trace rows with the marker tick in its column, columns past the plot EMPTY. Returns the
 /// marker column.
 pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {

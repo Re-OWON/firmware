@@ -22,7 +22,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 | Pop cadence ~125 ns + BUSLAT ~17 ns (DMA from the fixed FIFO address): 8000 pops ~1.1 ms, 16384 ~2.3 ms | EXMC mode A (cadence), DMA rate JUDGEMENT |
 | Loop limits: pass p99 <= 10 ms, max <= 30 ms (listed exceptions); FFT resumable, no pass > 30 ms | main-loop budget (`mcu/fw/src/main.rs`) |
 | Arena room 32,732 B -> 16 KB arena (owners: FFT / measure) | |
-| App record depth 4000 / 8000 per channel; DEPTH plain 16 bit, deep >= 16384 (DUAL 16K ring) | `mcu/fpgamap/src/acq.rs`, docs/46 §4 (0x1A), docs/45 §9 |
+| App record depth 4000 / 8000 per channel; DEPTH plain 16 bit, deep >= 16384 (DUAL 16K ring) | `mcu/fpgamap/src/acq.rs`, docs/46 §4 (0x1A), docs/45 §1 |
 
 ## 2. One shadow run
 One record per run, in run and hold alike (re-window rule of docs/47 section 7): the first read
@@ -155,7 +155,7 @@ min was never written. PASS and INTERP windows count single points. Host tests: 
 ## 6. FFT view on the MCU
 Functions: zoom, peak marker + search, averaging, max hold, Hann / flat-top / rect window, linear scale, MHz/div +
 dB/div readouts. The FPGA FFT is in no interface-v3 image, so the MCU view is the product path. Spec = the FPGA view
-(docs/45 §10-§13, rows R4/R5 of the removed FFT checker), compared on the unit against the composite read-back of
+(docs/45 §5, rows R4/R5 of the removed FFT checker), compared on the unit against the composite read-back of
 the FFT trace.
 - **Settings** = fpgamap::fft::Fft (0xA7 bits, 0xA8 start bin, 0xA9 ref_code, 0xAC gain): the shadow reads the FPGA's
   readback 0xA7/0xA8 (clamped start) and uses the same ref/gain the console wrote (console `FFT` grows the view args).

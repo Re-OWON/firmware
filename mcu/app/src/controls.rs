@@ -208,7 +208,7 @@ pub const fn chord(focus: Focus, key: ChordKey) -> Chord {
     }
 }
 
-/// Reference level step per press in power codes (1 code = 1/64 octave of power = 0.047 dB, docs/45 'Unit settings'):
+/// Reference level step per press in power codes (1 code = 1/64 octave of power = 0.047 dB, docs/45 §5):
 /// 21 codes = about 1 dB; held keys use `step_mult`. HYPOTHESIS (step size not checked by eye).
 pub const FFT_REF_STEP: i32 = 21;
 /// Largest reference code (12 bit register 0xA9).
