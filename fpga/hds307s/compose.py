@@ -1,6 +1,6 @@
 # LCD compositor (spec docs/39). A pixel is the first of: progress bar (0x7D), MCU overlay (0x01, 4 bits per pixel; code 0
 # is the colour key and lets the layers below show), XY plane, live trace spans (CH1, CH2, lane 2), REF spans (lanes 3..6),
-# graticule (0x7C), black.
+# graticule (fixed, no setting), black.
 #
 # Every layer gives a 5-bit colour index (table below); one 32 x 16 LUT RAM turns the index into RGB565. The parts:
 #   _layer_writers  core clock: write stream (iface.stream_word) and XY plane into the layer memories and the palette
@@ -19,7 +19,9 @@ from .cdc import handover_words
 from .noreset import holds, read_under
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
-LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
+LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each). Lane 2 is a third live
+                                                # trace: the MCU fills it with any spans it wants drawn (empty at power-up),
+                                                # in the colour of palette_10, under CH2 and over REF
 REF_LANE0, REF_SLOTS = LIVE_LANES, 4            # span_ptr lanes 3..6: REF slots 0..3 (one buffer each)
 LANES = REF_LANE0 + REF_SLOTS                   # span_ptr lane 7 does not exist: a pointer to it is an overrun
 
@@ -118,7 +120,7 @@ class Compose(wiring.Component):
         for lane in range(LIVE_LANES):
             # power-up content empty (stock simulation shows no trace before its first record; all-0 spans would be y 0)
             mem = block_ram(16, 2 * 512, [EMPTY_SPAN] * (2 * 512))
-            m.submodules["span%d" % (lane + 1)] = mem
+            m.submodules["span%d" % lane] = mem
             self.spans.append(mem)
         self.refs = []                                           # one per slot, word column = {top, bottom}, no swap
         for n in range(REF_SLOTS):
@@ -127,7 +129,10 @@ class Compose(wiring.Component):
             self.refs.append(mem)
         m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
         m.submodules.colours = self.colours = lut_ram(16, 32, [COLOURS.get(i, 0) for i in range(32)])
-
+        # Crossing core -> lcd without a synchronizer: the colour table is written in `core` and read combinationally into
+        # the `lcd` register of the pins (lcd_colour_read). A palette write during a pixel can give that one pixel a mixed
+        # colour (bits of the old and the new word); the table is written by the MCU, not while a picture is drawn. The
+        # path from the core register to the lcd register must arrive within 2 lcd periods (cross_bound.py, CORE=LCD)
         # span buffer swap (docs/39 §2): `filled` toggles in the core per swap request, `front` (the buffer the lcd shows)
         # follows it at the next frame start
         self.filled = Signal(name="span_filled")
@@ -136,7 +141,7 @@ class Compose(wiring.Component):
         self._layer_writers(m)
 
         # settings: one pass of the word hand-over per frame, started by the frame toggle at line 0 (16 blank lines remain,
-        # ~900 us; a pass takes ~5 us), so a frame is drawn with one set of settings
+        # ~900 us; a pass takes ~0.5 us, cdc.py handover_words), so a frame is drawn with one set of settings
         frame_seen = Signal()
         frame_event = Signal()
         m.d.sync += frame_seen.eq(self.xy_plane.frame)
@@ -213,7 +218,7 @@ class Compose(wiring.Component):
         read_under(span_we_q, span_data_q)
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
-            wp = write_port(mem, f"span{lane + 1}_write")
+            wp = write_port(mem, f"span{lane}_write")
             m.d.comb += [wp.en.eq(span_we_q & (span_lane_q == lane)), wp.addr.eq(Cat(span_col_q, ~front_core)),
                          wp.data.eq(span_data_q)]
         for n, mem in enumerate(self.refs):
@@ -357,7 +362,7 @@ class Compose(wiring.Component):
         m.d.comb += trace_y.eq(CENTRE_ROW - row)
         span_hit = Signal(len(self.spans))
         for lane, mem in enumerate(self.spans):
-            rp = read_port(mem, f"span{lane + 1}_read", domain="lcd")
+            rp = read_port(mem, f"span{lane}_read", domain="lcd")
             bottom, top = rp.data[0:8].as_signed(), rp.data[8:16].as_signed()
             m.d.comb += [rp.addr.eq(Cat(plot_col_next, self.front)),
                          span_hit[lane].eq(in_plot & (bottom <= trace_y) & (trace_y <= top))]
@@ -466,7 +471,10 @@ class Compose(wiring.Component):
         colour_r = read_port(self.colours, "shot_colour_read", domain="comb")
         m.d.comb += [colour_r.addr.eq(rd_index), self.shot.data.eq(colour_r.data)]
 
-        # lcd: capture from the start pixel on, over picture pixels only
+        # lcd: capture from the start pixel on, over picture pixels only. `start` (17 bits) crosses to `lcd` without a
+        # synchronizer: it is loaded in the clock of the request toggle and used only under req_lcd != ack, which reaches
+        # the lcd side after the two synchronizer flip-flops, so `start` has been stable for two lcd periods
+        # (cross_bound.py: every core -> lcd path arrives within 2 lcd periods, as for the held bus of handover_words)
         capturing = Signal()
         count = Signal(11)                                       # pixels written
         write = Signal(name="shot_write")

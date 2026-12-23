@@ -125,24 +125,18 @@ class Xy(wiring.Component):
         with m.Elif(emit):
             m.d.sync += si.eq(si + 1)
 
-        # elements left - 1 as a down counter split 9 + 7 bits (no 16-bit carry per element): `fin` turns 1 with the CH2
-        # sample that takes it past -1. A CH2 sample comes every >= 2 clocks; hi changes on a lo borrow (next borrow
-        # >= 512 elements later), hi_zero registered from hi
-        cnt_lo, cnt_hi = Signal(9, name="cnt_lo"), Signal(7, name="cnt_hi")
-        cnt_borrow, cnt_hi_zero = Signal(name="cnt_borrow"), Signal(name="cnt_hi_zero")
-        cnt_lo_next = Signal(10)                         # cnt_lo - 1, bit 9 = borrow
-        m.d.comb += cnt_lo_next.eq(cnt_lo - 1)
+        # elements left - 1 as one 16-bit down counter; `fin` turns 1 with the CH2 sample that takes it past -1. The zero
+        # flag is registered from the counter: a CH2 sample comes every >= 2 clocks, so the flag has caught up with the
+        # last decrement before the next sample reads it
+        cnt, cnt_zero = Signal(16, name="cnt"), Signal(name="cnt_zero")
         with m.If(restart):
-            m.d.sync += [cnt_lo.eq(len_m1[0:9]), cnt_hi.eq(len_m1[9:]), cnt_hi_zero.eq(len_m1[9:] == 0),
-                         cnt_borrow.eq(0)]
+            m.d.sync += [cnt.eq(len_m1), cnt_zero.eq(len_m1 == 0)]
         with m.Else():
-            m.d.sync += [cnt_borrow.eq(0), cnt_hi_zero.eq(cnt_hi == 0)]
+            m.d.sync += cnt_zero.eq(cnt == 0)
             with m.If(emit & si[0]):
-                m.d.sync += [cnt_lo.eq(cnt_lo_next[0:9]), cnt_borrow.eq(cnt_lo_next[9])]
-                with m.If(cnt_lo_next[9] & cnt_hi_zero):
+                m.d.sync += cnt.eq(cnt - 1)
+                with m.If(cnt_zero):
                     m.d.sync += fin.eq(1)
-            with m.If(cnt_borrow):
-                m.d.sync += cnt_hi.eq(cnt_hi - 1)
 
         # ---- y pipeline: sample + off -> MULT18 (2 stages) -> >> 10 -> + pos -> clip (docs/38 y model) ------------------
         v = Signal(Y_LAT, name="v")                      # valid per stage

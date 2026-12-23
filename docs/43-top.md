@@ -21,7 +21,7 @@ reload trigger.
 | EXMC bus | MCU bit 13 on pad exmc_d14, bit 14 on pad exmc_d13, both directions; everything inside is MCU order | exmc_d* |
 | image ID | a read of `image_id` drives `regmap_v3.IMAGE_ID_V3` (interface v3, docs/46 §1; in MCU order) | `image_id` (R) |
 | multiboot | two flip-flops clocked by the write strobe (domain `nwe`): slot (DYNAMIC address: A = offset 0, B = 0x100000) and rebootn. Keys (MCU order): `RELOAD_KEY` 0xD007 = A, `RELOAD_KEY_B` 0xD00B = B. A write of the key of the other slot, while rebootn is high, selects that slot; of the key of the selected slot takes rebootn low (reload); of the key of the other slot, while rebootn is low, takes it high and keeps the slot; of any other value takes it high. The firmware writes key, key, 0 | `image_id` (W) |
-| ready, lock lost | `fpga_ready` bit 0 = 1 when the core has left its reset and both PLL locks are high; 0 at once when a lock is lost. `pll_lock_lost` bit 0 = a lock was lost since the release from reset, sticky until the next FPGA load, answered without the core clock. Both are read by the pad layer, so they answer while a PLL is down; an image without `pll_lock_lost` reads 0 there (docs/46 §1) | `fpga_ready`, `pll_lock_lost` (R) |
+| ready, lock lost | `fpga_ready` bit 0 = 1 when the core has left its reset and both PLL locks are high; 0 at once when a lock is lost. `pll_lock_lost` bit 0 = a lock was lost since the release from reset, sticky until the next FPGA load, answered without the core clock; bits 1 to 4 = PLL3 lock, PLL0 lock, core released, reference clock has run (§2). Both are read by the pad layer, so they answer while a PLL is down; an image without `pll_lock_lost` reads 0 there (docs/46 §1) | `fpga_ready`, `pll_lock_lost` (R) |
 | ADC data | pad register on the capture clock (rising edge); CH1 = adc_d8..d15 (bits 0..7), CH2 = adc_d7 d6 d5 d4 d3 d2 d0 d1 | adc_d* |
 | ADC clocks | adc_clk0/1 = the 125 MHz PLL3 output C3 (`ps` domain) forwarded through ODDR (d0 0, d1 1); adc_clk0 is inverted (d0 1, d1 0) when `board.adc_clk0_inv` is 1, which `fectl` sets unless both channels are on | adc_clk0/1 |
 | capture phase | `cap_phase` = absolute phase value (bit 8 = direction, bits 7:0 = steps); each `cmd_cap_phase` write (also bare, = re-apply) moves PLL0 to (bit 8 ? -1 : +1) x steps from the power-up phase: steps = target - position, one psstep pulse at a time, the next one after the PLL has answered with psdone or, without an answer, `PS_TIMEOUT` = 64 `ps` clocks (512 ns) later; no PLL0 reset. A new `cmd_cap_phase` write replaces the target also during a move. The position is not cleared by a lock loss | `cap_phase` (W), `cmd_cap_phase` (S) |
@@ -42,19 +42,22 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
   also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
-  = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
+  = lcd_pclk pad (lags C4 by about 38.5 ns, a quarter of the 154 ns pixel period: the whole setup and hold argument of the LCD data, which leaves fabric registers in `lcd`; `PLL3_LCD_SHIFT_NS` in `clock_table.py`; that the panel samples on the rising edge is a HYPOTHESIS), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
-  oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; 7.75 ns for place and route, one
-  more step, a margin for the jitter of the two cascaded PLLs and for the differences between the delay model of the
-  router and the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
+  oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; the sign-off has no jitter allowance
+  (a path at slack 0 has no margin for the jitter of the two cascaded PLLs; the report states the achieved slack);
+  7.75 ns for place and route, one more step, a margin for the differences between the delay model of the router and
+  the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
   same 0.125 ns. The domains `core`, `lcd` and the phase
   stepper's `ps` are held in reset until both PLLs are stable. A fourth clock is not from a PLL: the write strobe pad
   `exmc_nwe` (domain `nwe`, shortest period 91.7 ns = 11 clocks of 120 MHz, `BUS_CLOCKS` in `clock_table.py`) clocks the two flip-flops of the
   reload trigger, so the reload works while every PLL is down. Its hold is checked on the routed design by
   `fpga/verify/chip/nwe_hold.py` (called by `pnr.sh`): the bus keeps data, address and NE0 at least that long after the rise
-  of NWE (limit 4.0 ns by default).
+  of NWE: the bus figure is 8.3 ns (one 120 MHz bus clock) and the check needs the clock path plus hold time minus the
+  data path to stay below 4.0 ns by default, about half of it, as a stricter gate for the pad and delay model of the analysis
+  (chosen, HYPOTHESIS).
 - Reset generator (clocks.py), domain `ref` = the 10 MHz pad through its own global buffer, which runs without any PLL.
   PLL0 leaves its reset after 2048 clocks in a row with the PLL3 lock (0.2 ms), the domains leave theirs after 2048 more
   with both locks. A gap in a lock starts the count again; there is no timeout, because without both locks `fpga_ready` never
@@ -74,6 +77,25 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   behind `pll_lock_lost` when a lock is low; locks are sampled every 100 ns, so a shorter low pulse can be missed. A loss resets
   nothing: the firmware would not know that its settings are gone. The firmware waits for `fpga_ready` = 1 before it writes any
   setting.
+- Which clock failed: bits 1 to 4 of `pll_lock_lost`, read when `fpga_ready` stays 0. The two locks go from the PLLs to the
+  bus pads without a register: a synchroniser in `ref` would keep the old level when the reference clock stops, and only the lock
+  that is low now while bit 0 is still 0 shows that fault. `ref_ran` is one flip-flop that the first edge of `ref` sets.
+
+  | Fault | `fpga_ready` | bits 4 3 2 1 0 (ran, released, PLL0, PLL3, lost) |
+  |---|---|---|
+  | none | 1 | 1 1 1 1 0 |
+  | from the FPGA load on: no reference clock | 0 | 0 0 0 0 0 |
+  | from the FPGA load on: PLL3 does not lock (PLL0 stays in its reset) | 0 | 1 0 0 0 0 |
+  | from the FPGA load on: PLL0 does not lock | 0 | 1 0 0 1 0 |
+  | from the FPGA load on: no core clock, or a lock that is never high for 2048 clocks in a row | 0 | 1 0 1 1 0 (an unsteady lock can also read 0) |
+  | later: PLL3 loses its lock | 0 | 1 1 x 0 1 (x: PLL0 runs on an output of PLL3 and can lose its lock too) |
+  | later: PLL0 loses its lock | 0 | 1 1 0 1 1 |
+  | later: the reference clock stops | 0 | 1 1 x 0 0 |
+  | a lock was lost and is back | 1 | 1 1 1 1 1 |
+
+  HYPOTHESIS: the lock output of a PLL goes low when its reference stops (not measured). If it stays high, `fpga_ready` stays 1 and
+  no bit shows the fault. Two cases stay open. A reference clock that stops after bit 0 was set reads as a lost PLL3 lock. One
+  that stops between its first edge and the release reads as a PLL that does not lock.
 - `Top` exposes three extra outputs for this layer: `cmd`, `top_settings`, `gen_on`. In the chip it has the input
   `released` and no clock input (the parent defines the domains). The core emitted alone (`emit.py top`: the co-simulation model,
   testbenches, block synthesis) has the clock inputs `clk` instead and starts from its power-up values.
@@ -102,5 +124,5 @@ MBOOT request, offset PWM on out46, lcd_pclk / adc_clk toggle, capture phase seq
 position| (re-apply 0, sign flips, sweep). Signal path (product image): pseudo-random codes at the 16 ADC pins, one
 record, 64 words per channel read over the bus = the codes at the pins, both channels with the same latency; the pin
 order is also checked in the emitted Verilog (`adc_pins_check.py`). Damages: `damages.tsv`. Known limits: the ODDR d0/d1 edge order of the
-model vs the chip (forwarded clocks inverted); the PLL model's phase step (one VCO eighth) is not
+model vs the chip (forwarded clocks inverted; the order is stated once, in `pads.py`); the PLL model's phase step (one VCO eighth) is not
 the chip's (unit).

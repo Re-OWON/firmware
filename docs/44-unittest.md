@@ -28,7 +28,7 @@ A read of 0x90 + k drives entry k through a mux without a register on the read p
 reads which clocks run. 0x49 (fpga_ready = 1) and 0xBE (image ID) are answered the same way.
 | addr | entry |
 |---|---|
-| 0x91..0x97 | Gray-coded bits 27..12 of a free-running 28-bit counter in clk_10m, clk_125_pll0ref, clk_adc125, clk_lcd_out, clk_lcd_pix, pll0_fb, clk_cap125_ps. 0x98 is no row (reads 0) |
+| 0x91, 0x92, 0x94..0x97 | Gray-coded bits 27..12 of a 28-bit counter in clk_10m, clk_125_pll0ref, clk_lcd_out, clk_lcd_pix, pll0_fb, and (0x97) the core timebase of clk_cap125_ps, counted from the release of the core from reset (0 while it is held). 0x93 and 0x98 are no rows (read 0) |
 | 0x99 | bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide) |
 | 0x9A / 0x9B | PLL0 psdone / psstep pulse counts since power-up (Gray; one psdone per psstep is a HYPOTHESIS the count checks) |
 | 0x9C | BRAM probe: bit 0 done, bit 1 INIT mismatch seen |
@@ -39,7 +39,7 @@ There is no in-FPGA reference clock (clk_10m is PLL3 C0; tapping clk_in would ad
 bits and counts: read twice, equal. The psstep count proves the phase stepper only; the phase move itself shows in an
 ADC phase sweep with a signal on the inputs.
 
-## 3. TDC rows (unit image, `UNIT_REV` 14)
+## 3. TDC rows (unit image, `UNIT_REV` 15)
 
 | addr | entry |
 |---|---|

@@ -10,7 +10,8 @@ import sys
 
 CLK_IN_MHZ = 10.0                        # board oscillator on pin clk_in, reference of PLL3
 
-PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz, C2 / C4 6.4935 MHz (C2 phase-shifted)
+PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz, C2 / C4 6.4935 MHz; C2 (the lcd_pclk pad) lags C4 (the `lcd`
+                           # registers that drive the LCD pins) by about 38.5 ns, see PLL3_LCD_SHIFT_NS
     CLKC0_CPHASE=49, CLKC0_DIV=50, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
     CLKC1_CPHASE=1, CLKC1_DIV=1, CLKC1_FPHASE=0,
     CLKC2_CPHASE=18, CLKC2_DIV=77, CLKC2_ENABLE="ENABLE", CLKC2_FPHASE=2,
@@ -19,6 +20,17 @@ PLL3_PARAMS = dict(        # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz,
     FBCLK_DIV=1, FEEDBK_PATH="CLKC0_EXT", FIN="10.000", FREQ_LOCK_ACCURACY=2, GMC_GAIN=0, GMC_TEST=14,
     ICP_CURRENT=9, KVCO=2, LPF_CAPACITOR=2, LPF_RESISTOR=8, PLLRST_ENA="ENABLE", REFCLK_DIV=1,
     SYNC_ENABLE="DISABLE", STDBY_ENABLE="DISABLE")
+
+# The LCD pins are driven by fabric registers in `lcd` (C4), the lcd_pclk pad by C2. C2 has CPHASE 18 against 76 at divider
+# 77 (modulo 77 a lag of 19 oscillator periods of 2 ns: the oscillator runs at 10 MHz x 50 = 500 MHz) and FPHASE 2 (2 x
+# 1/8 period = 0.5 ns more): 38.5 ns, a quarter of the 154 ns pixel period. The pins therefore change a quarter period
+# before the pad's rising edge and stay a quarter period after it plus the register delay: the shift is the whole
+# setup and hold argument of the LCD data. HYPOTHESIS: the panel samples on the rising edge of lcd_pclk and the
+# lag has this sign; the picture on the device has shown no error, the margin is not measured.
+PLL3_VCO_NS = 1000 / (float(PLL3_PARAMS["FIN"]) * PLL3_PARAMS["CLKC0_DIV"])          # 2 ns
+PLL3_LCD_SHIFT_NS = ((PLL3_PARAMS["CLKC2_CPHASE"] - PLL3_PARAMS["CLKC4_CPHASE"]) % PLL3_PARAMS["CLKC2_DIV"]
+                     + (PLL3_PARAMS["CLKC2_FPHASE"] - PLL3_PARAMS["CLKC4_FPHASE"]) / 8) * PLL3_VCO_NS
+assert PLL3_LCD_SHIFT_NS == 38.5
 
 PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 125 MHz), C2..C4 off, dynamic phase shift on
     CLKC0_CPHASE=7, CLKC0_DIV=8, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
@@ -34,8 +46,11 @@ PLL0_PARAMS = dict(        # FIN 125 MHz; C0 feedback, C1 capture and DAC (both 
 # (multiboot.py). The shortest period is 11 bus clocks of 8.333 ns: the fastest write timing in use is 5 + 6 bus clocks
 # (verify/chip/tb_chip.v wr; the firmware's own is slower). The constraint only covers paths between registers of this
 # clock. The relations to the bus pins are checked on the routed design by pnr.sh: nwe_hold.py (exmc_nwe pad -> clock
-# pin against the data, address and NE0 pads -> D / CE pins: these stay valid >= 41.7 ns before the rising edge (setup)
-# and 8.3 ns after it (hold), so clock path (slowest) + hold time < 8.3 ns + data path (fastest)), bus_io.awk (the read
+# pin against the data, address and NE0 pads -> D / CE pins). Two hold numbers, one reason each: the bus keeps these pins
+# valid 8.3 ns after the rising edge of NWE (one 120 MHz bus clock: the bus figure, hold must satisfy clock path
+# (slowest) + hold time - data path (fastest) < 8.3 ns), and valid >= 41.7 ns before it (setup). nwe_hold.py fails at
+# a need above 4.0 ns, about half the bus figure: the stricter gate leaves the other half for the pad and delay model
+# of the analysis, which is not measured (chosen, HYPOTHESIS). bus_io.awk (the read
 # paths of the bus pads) and cross_bound.py (the held-bus paths between clock domains)
 BUS_CLOCKS = (("exmc_nwe", 11 * 1000 / 120),)
 
@@ -87,11 +102,12 @@ DOMAIN_MHZ = {domain: {net: mhz for _, _, net, mhz in PLL_CLOCKS}[_PRE[net]] for
 # Two periods of the core clock besides its true 8 ns, both judged in ns:
 #  - sign-off (analysis of the finished bitstream, sta_args() and pll_post.py): a phase step of the capture clock moves
 #    its edge by one eighth of the oscillator period of PLL0 and so shortens one core period by that much, to 7.875 ns.
-#    Every setup path of the core is judged at that period; the jitter of the two cascaded PLLs comes on top and is
-#    covered by the extra step below, not by the analysis.
+#    Every setup path of the core is judged at that period. The sign-off holds no jitter allowance: a path that passes it
+#    at slack 0 has no margin for the jitter of the two cascaded PLLs, and the achieved slack is what the report states.
 #  - place and route (sdc()): one more step shorter, 7.75 ns. The router stops improving a path once it meets this
-#    number, so a path that passes there keeps 0.125 ns against the sign-off figure, for the jitter and for the
-#    differences between the delay model of the router and the analysis of the bitstream (a margin chosen, not measured).
+#    number, so a path that passes there keeps 0.125 ns against the sign-off figure, as a margin against the
+#    differences between the delay model of the router and the analysis of the bitstream (chosen, not measured; the
+#    jitter has no figure here).
 PHASE_STEP_NS = 1000 / (output_mhz("pll0", 0) * PLL0_PARAMS["CLKC0_DIV"]) / 8
 CORE_SIGNOFF_NS = 1000 / DOMAIN_MHZ["core"] - PHASE_STEP_NS
 CORE_CONSTRAINT_NS = CORE_SIGNOFF_NS - PHASE_STEP_NS

@@ -1,6 +1,6 @@
 # number of checks a full undamaged run makes (variant TAB number). netlist, netlist_test: not yet run
-product	162
-test	148
-unit	171
+product	164
+test	150
+unit	173
 netlist	70
 netlist_test	57
