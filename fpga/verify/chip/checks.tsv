@@ -1,8 +1,6 @@
-# number of checks a full undamaged run makes (variant TAB number)
-# to be confirmed by the first run. Gf run s7_chip_fr2d5a gave 156 / 148 / 170 (product / test / unit); since then - 1 / - 1 / - 16 rows of the pin probe,
-# product and netlist + 5 rows (3 signal path, 2 trigger). netlist: never run in this state
-product	160
-test	146
-unit	153
-netlist	68
-netlist_test	56
+# number of checks a full undamaged run makes (variant TAB number). netlist, netlist_test: not yet run
+product	162
+test	148
+unit	171
+netlist	70
+netlist_test	57

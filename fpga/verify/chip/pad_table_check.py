@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Pad electrical gate (build host, light; called by chip/pnr.sh per seed and by the packaging script s7pkg):
-the run's IOL electrical terms (pnr.sh / s7pkg: <run>/decoded.json = the eg4_bitgen term list, read with
-prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball. Replaces the stock-copy stat gates (bitgen.log 'ELEC: ...', pins_pull_check,
-elec_probe_ok; both removed).
+"""Pad electrical gate (build host, light; called by chip/pnr.sh per seed):
+the run's IOL electrical terms (<run>/decoded.json = the eg4_bitgen term list, read with
+prjeagle.padtable io_settings) equal the own pad table fpga/hds307s/pins.py pad_table() per ball.
+Needs the build tools beside the design: toolchain/prjeagle_env.py (the decoder prjeagle) and toolchain/data/pins.csv (package
+pins of the chip with the net names of the board). A tree without them can run neither the check nor its --selftest.
 Ball -> IOL site: pins.csv pad column P<side><n><letter> (prjeagle.padtable SIDE_XY: l x=0 y=n, r x=40 y=n,
 t x=n y=71, b x=n y=0; letter A..D = IOL0..3); net -> ball: pins.csv net column (the pins.txt flow_build.sh writes).
 Expected keys per ball: MODE + every PAD_KEYS value != UNSET, PULLUP included: eg4_bitgen keeps the cell's PULLMODE
-term (case 2 of bitgen_pads_test). A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
+term. A bit decode (<run>/tiles/decoded.json, prjeagle.unpack_fast) has no PULLUP term (in no TD db
 expression, pins.py H-pad-pullup) and is not this checker's input. Compared keys: MODE + PAD_KEYS; register / mux keys (TSMUX, *DFFMODE,
 *DDRMODE, ...) are not electrical and not compared. A decoded IOL with an electrical term outside the expected balls FAILS.
 --damage NET:KEY=VAL alters one table value before the compare (damage case; must FAIL on a passing run).
@@ -25,7 +26,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "../../..")
 sys.path.insert(0, os.path.join(ROOT, "fpga"))
 sys.path.insert(0, os.path.join(ROOT, "toolchain"))
-import prjeagle_env  # noqa: E402
+try:
+    import prjeagle_env  # noqa: E402
+except ImportError:
+    sys.exit("pad_table_check: toolchain/prjeagle_env.py is missing, the build tools are not in this tree")
 from hds307s.pins import PAD_KEYS, UNSET, pad_table  # noqa: E402
 sys.path.insert(0, prjeagle_env.check())      # the pinned prjeagle (REFUSES at another commit)
 from prjeagle.padtable import SIDE_XY, io_settings  # noqa: E402
