@@ -7,6 +7,8 @@
 # DMG_JOBS (environment, default 1) damages run at the same time; each writes only its own $O/dmg<n>* files and its own copy
 # of the package. The report comes at the end, in the order of the table; before that, $O/dmg<n>.why exists for each damage
 # that is done (empty = caught).
+# DMG_ONLY=none (environment): only the undamaged runs of all variants, no damage; every damage then counts as not caught, so
+# such a run never passes.
 # Sets DMG = "caught/total", DMG_OK = 1 when all are caught (and there is at least one), and DMARKS = one mark per damage:
 # <id>+ caught, <id>- not caught, <id>? the text to change was not found. <id> = the [X] at the start of the label, else
 # the number of the damage.
@@ -38,6 +40,7 @@ damages() {
     if [ -z "${GF_PREFLIGHT:-}" ] && ! simok "$OK" "$BAD"; then
       echo "the undamaged run of variant $variant fails" > "$O/dmg$n.why"; continue
     fi
+    [ "${DMG_ONLY:-}" != none ] || continue
     if [ $running -ge "${DMG_JOBS:-1}" ]; then wait -n || true; running=$((running - 1)); fi
     { damage_run "$n" "$file" "$variant" "$row" > "$O/dmg$n.part" && mv "$O/dmg$n.part" "$O/dmg$n.why"; } < /dev/null &
     running=$((running + 1))
