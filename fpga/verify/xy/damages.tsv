@@ -15,8 +15,8 @@ xy.py	y_valid & y_ch & ~y_clip & ~clip1	y_valid & y_ch & ~y_clip	main	plane row 
 # odd start: the element before the record is drawn
 xy.py	first_q & start[0]	Const(0, 1)	main	plane row one_odd
 
-# the upper half of the element counter ends one step early
-xy.py	cnt_hi_zero.eq(cnt_hi == 0)	cnt_hi_zero.eq(cnt_hi <= 1)	main	plane row length_513
+# the zero flag of the element counter comes one element early: the last dot is missing
+xy.py	cnt_zero.eq(cnt == 0)	cnt_zero.eq(cnt <= 1)	main	plane row length_513
 
 # the last bit of the plane is not cleared
 xy.py	XY_PLANE - 2	XY_PLANE - 3	main	plane row wrap
