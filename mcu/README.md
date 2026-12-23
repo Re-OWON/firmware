@@ -67,7 +67,7 @@ main.rs      boot, build the state structs, the fixed schedule of pass functions
 The nine rules, as they hold in the code now (rules 1, 5, 6, 8, 9 and the `main.rs` size are checked by
 the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` runs):
 
-1. Only `mcu/fw` names `gd32f3` / `cortex_m` (script check 2).
+1. Only `mcu/fw` and the chip modules of the own bootloader (`mcu/boot/src/{chip,rescue,run,start}.rs`) name `gd32f3` / `cortex_m` (script check 2).
 2. Only `main.rs` and the drivers own peripherals; the rest gets `&mut impl Bus` or a port. The ports are `gpio::PortA` and `ports::{PortB, PortC, PortE, Rcu}` (each holds its
    PAC block by value; `fw/src/pass/{diag,modes,screen,state}.rs` name no `pac` type). The fw pass functions (`fw/src/pass/`) name neither `Hw` nor
    `FpgaBus`: they take `&mut impl Bus` (generic, monomorphised to the one `FpgaBus`, no `dyn`), the `Time` / `Store` borrow bundles (a `Drive` only via `Store::drive`)

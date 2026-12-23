@@ -33,10 +33,11 @@ T=$(mktemp -d); V=$T/v
 L=$(wc -l < "$MCU/fw/src/main.rs"); [ "$L" -gt 800 ] && echo "mcu/fw/src/main.rs: $L lines (> 800)" > $V
 report 1 "main.rs <= 800 lines" $V
 
-# 2: target-specific crates only in fw
+# 2: target-specific crates only in fw and in the target-only modules of the own bootloader (main.rs compiles these four for
+#    target_os = "none" only; its logic modules crc, layout, package, update stay checked)
 : > $V
-{ SRC | grep -v "^$MCU/fw/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*"; } | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
-report 2 "gd32f3|cortex_m outside mcu/fw" $V
+{ SRC | grep -v "^$MCU/fw/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
+report 2 "gd32f3|cortex_m outside mcu/fw and the chip modules of mcu/boot" $V
 
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
 #   - fpga-model (the register model, a host test double) only in [dev-dependencies], or [dependencies] with `optional = true`
