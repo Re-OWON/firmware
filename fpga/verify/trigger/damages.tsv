@@ -132,6 +132,10 @@ trigger.py	Signal(self.timeout_bits - self.tick_bits + 1,	Signal(self.timeout_bi
 trigger.py	ticks + (waiting & tick)	ticks + waiting	block_short	auto timeout
 # I2C: a fall of the data line that comes from a settings write starts a frame
 trigser.py	i2c_start.eq(~abort & is_i2c	i2c_start.eq(is_i2c	ref	group 21
+# serial: the rest before a frame needs one bit cell too much
+trigser.py	idle_count >= idle_min	idle_count > idle_min	ref	ref type 6
+# serial: the rest timer reloads one clock too long
+trigser.py	idle_timer.eq(down_counter(idle_timer, line_changed, half_period, reload=period))	idle_timer.eq(down_counter(idle_timer, line_changed, half_period, reload=period + 1))	ref	ref type 6
 # serial, plain frames: an edge inside the frame restarts the bit grid
 trigser.py	restart_grid = open_edge & (is_can | ~running)	restart_grid = open_edge	ref	group 22
 # auto: the force command acts in the auto sweep too

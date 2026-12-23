@@ -314,7 +314,7 @@ class SerModel:
         return hit
 
 
-SER_TXT = "mcu/testdata/trig_s4_8_serial.txt"
+SER_TXT = "mcu/testdata/trigger_serial.txt"
 SER_LEVELS = dict(hi1=30, lo1=-30, hi2=30, lo2=-30)
 SER_HIGH, SER_LOW = 100, -100
 
@@ -377,7 +377,7 @@ def ser_row(group, label, s, clocks, hits):
 
 
 def ser_rust_vectors(path):
-    """the vectors of the Rust host test (mcu/scope-core/src/serial_rows.rs `trig_s4_8_serial_vectors`, over
+    """the vectors of the Rust host test (mcu/scope-core/src/serial_rows.rs `serial_trigger_vectors`, over
     decode_patterns::PATTERNS): stimulus and the expected engine hit beats (vector-relative) of its bit-level scan"""
     out = []
     for ln in open(path):

@@ -6,7 +6,7 @@ from hds307s.regtypes import Row, Follows, setting, status, command
 ROWS = [
     Row(0x30, "cmd_force", "S",
         sinks=(command("trigger"),),
-        doc=("force a trigger")),
+        doc=("force a trigger; ignored in auto sweep")),
     Row(0x31, "trig_source", "W",
         sinks=(setting("trigger", "trig_source"),),
         doc=("trigger source: 0 = CH1, 1 = CH2 (docs/33)")),
@@ -60,7 +60,7 @@ ROWS = [
         doc=("[2:0] trigger type: 0 edge, 1 pulse width (ends at the edge back to idle), 2 timeout (idle longer "
              "than the time), 3 runt (mid zone entered from idle returns to idle, depth >= 4 codes past the idle-side threshold, mid >= 2 clocks; shallower runts do not fire), 4 slope (idle -> "
              "active through mid), 5 window (rising: enters high or low; falling: enters mid), 6 serial pattern (rows "
-             "ser_pattern_0, ser_mask_0 and ser_cfg), 7 = edge; [3] "
+             "ser_pattern_0, ser_mask_0 and ser_cfg), 7 reserved: no signal event; [3] "
              "condition of types 1 / 4: 0 = longer than the time, 1 = shorter (docs/33); levels hi / lo of the "
              "source; relative levels saturate to -128..127 for every type; "
              "runt depth limits: thr_lo + 4 / thr_hi - 4; "
