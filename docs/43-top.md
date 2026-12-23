@@ -33,6 +33,12 @@ reload trigger.
 | other pins | out35 = `board.toggle_1k`, a 1 kHz square wave from the front-end control counter (docs/40, role open: HYPOTHESIS); out38/out39 = `board.adc_mux` (docs/40; follows the channel enables; 1/1 at power-up until the firmware writes them) | out35, out38, out39 |
 | pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
 
+**Which clean window to use.** One turn of the phase has 64 steps and two stretches where a lane of the ADC bus is sampled on its
+edge, one per channel, about half a turn apart. The two clean windows between them are not equal: in the window after CH1's bad
+stretch both channels of a word are from the same ADC sample, in the other one CH2 is one sample (8 ns) ahead of CH1. Measured
+with one sine on both inputs: 0.0 ns at steps 13 and 16, 8.0 ns at step 46. The firmware scan takes the centre of the window after
+CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
+
 ## 2. New inside
 - Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
   also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
