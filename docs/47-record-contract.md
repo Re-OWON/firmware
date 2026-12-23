@@ -1,14 +1,14 @@
 # 47 - Record and read-out contract
 
 The port contract for the recorder, the sample store's readers (host read-out and XY) and the hand-over of records
-between them. The port signatures are in `fpga/hds307s/iface.py`. It describes the design to be built. The design built today is described in 34-recorder.md and 35-readout.md;
-section 9 lists how the two differ. Section 11 (XY reader) and section 12 (state after power-up) belong to the contract,
-too; they come last so that the older section numbers stay.
+between them. The port signatures are in `fpga/hds307s/iface.py`. Sections 1 to 8 cover the recorder (slot manager, record
+writer, segment table; `record_capture.py`), the store read ports and the host read-out (`readout.py`, `prefetch.py`),
+section 11 the XY reader (`xy.py`) and section 12 the state after power-up. Register rows are named, not numbered: the
+addresses are in the generated docs/46.
 
 - **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
   `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
-- The rules come from reading the design built today. The self-test shows that the rules fit together and that each one
-  is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`,
+- The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`,
   and the bench of front end and trigger checks the distance of `trig.idx`.
   Points marked OPEN are not checked.
 
@@ -28,7 +28,7 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead**. The writer relies on both bounds. The bench `fpga/verify/trig_align/` checks them at every event |
 | `trig.lane` | SINGLE only: which of the two samples crossed the level; 0 for a forced event |
 
-Both bounds are constants of the trigger block: `TRIG_LATENCY` is `Trigger.LATENCY` (6 clocks today), `TRIG_AHEAD` is
+Both bounds are constants of the trigger block: `TRIG_LATENCY` is `Trigger.LATENCY` (6 clocks), `TRIG_AHEAD` is
 `Trigger.AHEAD`. The record writer and the model import them, so neither is typed in a second time. One element per clock
 is the fastest stream, so the latency in clocks is also the largest distance in elements. The recorder has **no delay
 line**. Elements are written when they arrive; the late event is covered by a margin of `TRIG_LATENCY` elements (section 3).
@@ -37,8 +37,8 @@ The trigger is **ahead** when an element takes longer than the trigger block (de
 at raw samples and names the element that is still being formed. The bound of 1 holds because the element before that one
 has already been delivered: the front end delivers an element `REC_D + 1` (2) clocks after its last raw beat, and the
 event comes `Trigger.LATENCY` clocks after its raw beat, which is a later one. The trigger block asserts
-`LATENCY >= REC_D + 1` when it is built. The bench `fpga/verify/trig_align/` connects the front end and the trigger and
-checks at every event that the distance is inside both bounds (section 10.5).
+`LATENCY >= REC_D + 1` when it is elaborated. The bench `fpga/verify/trig_align/` connects the front end and the trigger and
+checks at every event that the distance is inside both bounds (section 10.2).
 
 The trigger block also makes the event of the AUTO sweep, after its own timeout. The recorder has no timer and sees no
 difference between a forced and a real event.
@@ -69,7 +69,7 @@ There is one layout: `2^n` rings of `65536 >> n` bytes, ring `k` at byte `k * (6
 
 ### 2.1 Store read port (one per reader)
 
-Everything here is in the core clock and as built today (`store.py`, `iface.StoreRead`).
+Everything here is in the core clock (`store.py`, `iface.StoreRead`).
 
 | Signal | Driven by | Rule |
 |---|---|---|
@@ -81,11 +81,15 @@ Everything here is in the core clock and as built today (`store.py`, `iface.Stor
 
 - A request is accepted in each clock with `valid` and `ready`. The store can take one in every turn, without waiting
   for the earlier answers; the answers come in the order of the requests. The reader cannot hold an answer back, so it
-  asks only when it has room for the word. The readers built today have at most one word in flight per fetcher.
+  asks only when it has room for the word. The two readers have at most one word in flight each.
 - **A write is visible** to a read that is accepted at least 2 clocks after the clock in which the recorder drives the
   write port. A read accepted earlier may return the old bytes. The slot manager's two clocks (section 4) and the reader's
   own placing of the window take longer than that, so a reader that starts after its grant needs no waiting time.
 - The store does not check who owns a ring. Only the take port protects a record (section 5).
+- **Build** (`store.py`): 16 BRAM32K, 4 rows x 4 columns of 4096 x 8. A byte address `b` selects column `b[1:0]`, row `b[15:14]`
+  and RAM address `b[13:2]`, so the bytes of one element sit in different columns and one write per RAM and clock is enough.
+  The write port is registered twice before the RAMs. A read takes 4 clocks: the address register, the RAM, the RAM's own
+  output register, and the row mux register.
 
 Address of a record's data, with `n` and `ring` of its information:
 
@@ -265,7 +269,7 @@ the status bit that the MCU polls (section 4.1); no block needs the earlier valu
 | Bit or row | Value |
 |---|---|
 | status bit 0 `stopped` | as defined above |
-| status bit 1, **a record exists** (`done_any` in 46-register-map.md) | `valid` of the ring `newest` |
+| status bit 1, **a record exists** (`done_any` in docs/46) | `valid` of the ring `newest` |
 | `seg_count` | `count` |
 | event bit 0 `record_done` | set by every FINISH; the MCU clears it by writing 1 |
 
@@ -540,12 +544,12 @@ state IDLE.
 
 | Row | Command | Host read-out | Recorder |
 |---|---|---|---|
-| 0x58 | take | in every state: the window rows are copied, `ready` 0, FIFO empty, `want` low for one clock (an owned ring is released by this), then `want` high with the `kind` below: WAIT | - |
-| 0x59 | release | in every state: end | - |
-| 0x5B | re-window | OWNED: the window rows are copied, `ready` 0, FIFO empty, the window is placed on the same record; `want` stays high. IDLE and WAIT: nothing, the rows of the waiting take stay | - |
-| 0x10 | arm | in every state: end | restart (section 4) |
-| 0x15 | run/hold | in every state: end | - |
-| 0x12, 0x14 | write of `run` or of the stop request | nothing | section 4 |
+| `cmd_take` | take | in every state: the window rows are copied, `ready` 0, FIFO empty, `want` low for one clock (an owned ring is released by this), then `want` high with the `kind` below: WAIT | - |
+| `cmd_release` | release | in every state: end | - |
+| `cmd_rewindow` | re-window | OWNED: the window rows are copied, `ready` 0, FIFO empty, the window is placed on the same record; `want` stays high. IDLE and WAIT: nothing, the rows of the waiting take stay | - |
+| `cmd_arm` | arm | in every state: end | restart (section 4) |
+| `cmd_run_hold` | run/hold | in every state: end | - |
+| `run`, `stop_req` | write of `run` or of the stop request | nothing | section 4 |
 
 `kind` of a take, chosen in the clock in which `want` rises, and kept until `want` falls:
 
@@ -564,7 +568,7 @@ state IDLE.
 
 ### 7.2 When a row takes effect
 
-A row that was written before a command is seen by that command, and one written after it is not. Today the facade
+A row that was written before a command is seen by that command, and one written after it is not. The facade
 gives this: a direct row reaches its register one clock after a command written by the same bus write would reach the
 block, and two bus writes are much further apart.
 
@@ -622,7 +626,7 @@ decision of the MCU; the model has it as the switch `short_full_window`, default
 its maximum, then its minimum. The row has 16 bits. Groups start at the first sample of the window. In SINGLE **a group may have an odd
 number of samples** and may start or end in the middle of an element.
 
-**FIFO.** 1024 words of 16 bits, one word per bus read:
+**FIFO.** 1024 words of 16 bits (2 BRAM9K), one word per bus read:
 
 | Record | zip off | zip on |
 |---|---|---|
@@ -658,45 +662,25 @@ The number of clocks from a request to its grant as a reader sees it (at most 8 
 rate (at least one store word per 8 clocks), and the clock in which `ready` rises. Benches must not test these exactly. No port carries a clock count, so nothing else
 depends on these values.
 
-## 9. Differences from the design built today
+## 9. Rules on which the MCU relies
 
-Each one has a short name. The comparison runner prints these names. A difference that fits none of them is an error. No difference is left without a decision. In two cases the
-runner copies today's behaviour into the model and counts it, because the recorded stimulus fits today's run only:
-- `settings_at_arm`, change of the ring size or away from SINGLE: today's restart, as an arm;
-- `deep_unshown`: when today's design overwrites a deep record that nobody was given, the model may start, too.
+Each rule is stated once, in the section named here.
 
-What the model does without this is checked by the self-test.
-
-| Name | Today | This contract |
-|---|---|---|
-| `lossless` | 35 elements are dropped at each start, and an element is written 32 elements and a few clocks late (section 10.2) | elements are dropped only after a restart, the end is seen at once. Records can start earlier and hold more elements before the trigger; a record stopped or read live also holds the elements that today are still in the delay line; a record that was dropped just before its end now finishes |
-| `margin` | the trigger is armed with 16 + 8 elements above the `pre` row, and the MCU keeps these and the 7 of `post` free | `TRIG_LATENCY` above `pre`. The horizontal trigger position can go about 20 elements further left and 7 further right |
-| `exact_lengths` | `pre + 16`, `post + 7`; halved by the FPGA in SINGLE and PEAK | the rows are the lengths |
-| `one_layout` | the first element of a record is at position 0 | at `idx mod capacity`. The ring number can differ, too |
-| `info_ref` | `trig_elem`, `length`, `short`; a cut deep record is placed by its missing elements | `start`, `length`, `ref`, `triggered`; the window is placed from the trigger |
-| `want_grant` | "nothing available" and a new try every 64 clocks | the request waits |
-| `next_kind` | a run-mode take inside a sequence gets the last finished ring at once, also if it was read before. A run-mode take outside a sequence waits for the next FINISH, also if an unread record is there | `fresh`: an unread record at once, else the next FINISH |
-| `next_in_hold` | the reader picks the kind when the command comes | the manager decides in every clock. The same holds for `sel`: today a take in a held sequence uses the `sel` of the clock before the take, the contract the one of the clock in which the manager looks. Nobody sees this: the MCU writes `sel` and the take one after the other |
-| `settings_at_arm` | rows written while the recorder runs or is held can act without an arm: a change of the sweep away from SINGLE ends the hold, a change between the deep and the normal layout restarts the recorder, and rows written within 8 clocks after a record count for the next one | rows are copied at the start of a record, and a restart comes from a command only (section 4). `hold` stays until an arm; a record in flight finishes with the rows and the layout it started with. Nobody sees this: each MCU path that writes these rows ends in an arm (`mcu/fpgamap/src/start.rs:82` after a change of the settings, `:127` when the scope starts to run again). A single register written from the debug console was not looked at |
-| `stop_wait` | a hold take while a record still runs and none has finished gets the unfinished record at once | the request waits for the FINISH of a triggered record (stop rule, section 4), else for the next record |
-| `stop_auto` | in the AUTO sweep a stop request lets a record without a trigger go on: it waits for the trigger or the timeout, then finishes | the record is dropped at once (stop rule, section 4). The last finished record is shown |
-| `deep_unshown` | a finished deep record can be requested for 10 clocks and 35 elements, then the next record overwrites it, read or not. A reader that comes in this time gets it, also if it got it before | the next deep record waits until a reader was given the last one (`unshown`, section 4). After the reader's release it begins at once. So a stop right after that leaves a short record; today the same happens to a stop that comes a little later |
-| `fmt_at_start` | `fmt` changes while the start still drops its 35 elements: no element of the old `fmt` was written, the record goes on | the record was already being filled, so it restarts (section 3) and begins up to 3 elements later than today's |
-| `segment_time` | the segment time belongs to a take | read at any time while held, by `sel` alone |
-| `paired_fifo` | one FIFO of bytes per channel; in SINGLE both hold the same samples | one FIFO of 16-bit words, section 7 |
-| `ready_threshold` | min(`win_len` + 1, 1000) values in each FIFO | min(`win_words`, 1000) words |
-| `short_full_window` | a full-ring SINGLE window has the full length; the trigger moves by one sample | one sample shorter, trigger fixed |
-
-### 9.1 Differences that the comparison does not show
-
-The recorded benches have neither the XY picture nor the way of the data into the FIFO, so the runner prints no name for
-these.
-
-| Name | Today | This contract |
-|---|---|---|
-| `xy_waits` | XY asks once per frame. If no finished record is there, it goes back to rest until the next frame toggle, and the old picture stays. In the deep layout a finished record is there only for a moment, so the XY picture hardly moves while the scope runs | the request waits for the FINISH, and is renewed at each frame toggle. XY gets each deep record that finishes while it waits. The grant can come in the middle of a frame (section 11) |
-| `xy_settings_waiting` | XY copies its settings at a frame toggle only when it is at rest | also at a frame toggle while it waits. `xy_on` is one of these rows: it is looked at at a frame toggle only (section 11) |
-| `one_fetch` | each channel reads the store for itself, so each DUAL and PEAK word is read twice | one stream of store words fills the one FIFO |
+| Rule | Section |
+|---|---|
+| `pre` and `post` are exact lengths; the trigger is armed with `pre + TRIG_LATENCY` elements in the ring | 3 |
+| Elements are dropped only after a restart (`SETTLE_CLOCKS`); the end of a record is seen at once | 3 |
+| An element lies at `idx mod capacity` of its ring; the ring number is part of the record information | 2, 3 |
+| Record information `start`, `length`, `ref`, `triggered`; the window is placed from the trigger | 3, 7.3 |
+| A request waits; there is no "nothing available" and no retry | 5 |
+| `fresh`: an unread record is given at once, else the next FINISH | 4, 5 |
+| A stop request drops a record without a trigger at once, AUTO included | 4 |
+| A deep record waits until a reader has been given the last one (`unshown`) | 4 |
+| A change of `fmt` inside a record ends it; the next one begins with the new `fmt` | 3 |
+| `seg_time` is read at any time while held, by `sel` alone | 6 |
+| One FIFO of 16-bit words; `ready` at min(`win_words`, 1000) words | 7.3 |
+| A full-ring SINGLE window is one sample shorter, the trigger stays on one sample | 7.3 |
+| XY renews a waiting request at each frame toggle; one store fetch fills one FIFO | 5, 11 |
 
 ## 10. For the model
 
@@ -753,100 +737,21 @@ Each row must fail when its rule is switched off. `selftest.py` has these rows (
 | segment time | read at each `sel` while held, with no request ever made |
 | full SINGLE ring | `lane` 0 and 1 with `short_full_window` on: only record samples, one trigger index; off: the index moves by one |
 
-### 10.2 The design built today, in formulas
-| Item | Formula | Where |
-|---|---|---|
-| delay | an element is written 3 clocks after the arrival of the element 32 later. With one element per clock the last written `idx` is 34 behind the input; with gaps in the stream it is less, down to 32 | `hds307s/recorder.py` `_delay_line`, `_write_stage`; `SD_LAG` in `verify/recorder/tb_recorder.v:207` |
-| LIVE take | the last element is the newest one that had arrived 5 clocks before `info` is valid (one clock after `ack`), minus 32 | `_take_common`, `_reader_answer` |
-| dropped at the start | `SKIP` = 35 delayed elements; `GRACE` = 8 clocks after a finished record | first-design `recorder.py` (deleted FR2-D7W; the same rules: `record_writer.py`, `slot_manager.py`) |
-| `pre`, `post` | row, or row / 2 in SINGLE and PEAK; arm at `pre + 16 + 8` elements in the ring, last element = trigger + `post + 7` | `_arm_and_lengths` |
-| deep | DUAL depth > 16384; SINGLE depth > 32768 or 0; PEAK depth > 16384 or 0 | `_layout_request` |
-| start ring | a FREE ring, else the oldest one that no reader owns | `_start_rule` |
-| take answer | take in clock t, `ack` and `none` in t + 2, `info` in t + 3; `none` is tried again after 64 clocks | `_reader_take`, `_reader_answer`; `hds307s/readout.py` `RETRY` |
-| window, first sample | `end = start_elem + length + short`; DUAL `end + win_start - depth`; PEAK `2 * end + win_start - depth`; SINGLE as PEAK, minus 1 if `lane` = 0 and the depth is below the ring | `hds307s/readout.py` `end_elem`, `first_cin`; the same formula in `verify/readout/tb_readout.v:124` |
-| depth 0 | 65536 samples | as above |
-| `zip` row | 0 and 1 = pass, else the ratio itself (the contract row holds ratio - 1) | `hds307s/readout.py`, `mode` |
-| `ready` | min(`win_len` + 1, 1000) outputs in both FIFOs | `hds307s/readout.py`, `thr` |
-
-To translate the bench settings: `pre_new = pre_old + 16`, `post_new = post_old + 7` (after the halving), `zip_m1 =
-max(zip - 1, 0)`, and `win_offset = (win_start - depth - 1) + distance`. `win_start - depth - 1` is the offset from the end
-of the record; `distance` leads from the trigger to that end (`post` in elements, new value):
-
-| Record | DUAL | SINGLE | PEAK |
-|---|---|---|---|
-| triggered | post + 2 | 2 * post + 2 | 2 * post + 3 |
-| not triggered, live | 1 | 0 | 1 |
-
-With the MCU's own trigger sample (`trig_sample` = position of the trigger in the nominal record) this is simply
-`win_offset = win_start - trig_sample`. In SINGLE a full-ring window ignores `lane` today: see `short_full_window`.
-
-Then the trigger element and the last element of each complete record must be equal in both designs.
-The first element may only be earlier in the model.
-
-### 10.3 Existing stimuli
-| Bench | Runs | Last line |
-|---|---|---|
-| `verify/recorder/tb_recorder.v` (deleted FR2-D7W, git history) | default; `-Ptb_recorder.SLOTS=1` on the deep build; `-Ptb_recorder.DEEPRT=1` | `RESULT ok=<n> bad=<n>` (`bad=0` = pass) |
-| `verify/readout/tb_readout.v` | default; row groups by `+rows=<hex mask>` | `RESULT ok=<n> bad=<n>` |
-
-`verify/recorder/verify.sh` and `verify/readout/verify.sh` show how the Verilog and `fields.vh` are made and started
-(`run_tb`). They run on the build host. Each prints a `VERDICT` line at the end.
-
-- Stream data: lane `l` of element `x` is `h(x, l)`, `tb_recorder.v:48` and the same function in `tb_readout.v:46`.
-  Neighbouring elements differ, so a value can be checked against an expected `idx`; the value alone does not give the
-  `idx`.
-- Trigger: `tb_recorder.v` fires 0 to 39 clocks after the arm rise (`$random`), `tb_readout.v` after 20. `idx` is the
-  one of 6 clocks earlier (`hist[5]`, `Trigger.LATENCY`), so it can lie before the arm rise.
-- The benches use `$random` inside, so the stimulus cannot be rebuilt in Python. It must be recorded.
-
-### 10.4 The comparison (`verify/model/verify.sh`)
-1. A second top module, `verify/model/tap.v` (deleted FR2-D7W, git history), reads the bench's signals by their hierarchical names and writes a trace
-   file. The benches stay unchanged. Icarus Verilog 13 compiles two top modules with the options of `run_tb`, for the
-   three builds of `tb_recorder.v` and for `tb_readout.v`. `run_tb` takes `tap.v` in its list of design files.
-2. Trace: element runs (clock, first `idx`, `fmt`, count), events, changes of settings and commands, store write runs,
-   finished records with their information, take answers, FIFO reads (channel, value), the reset input of the design at
-   each change (`N`). The benches reset the design between their parts; the chip has no reset. The state after a reset is
-   the one after power-up (section 12), and nothing counts while the reset is active. In the write clock the `idx` of
-   the element being written is `dut.dut.last_idx` in `tb_recorder.v` and `rec.dut.last_idx` in `tb_readout.v`. The tap
-   should also check the data against `h(last_idx, lane)`. The register has this name in all these builds.
-3. A Python runner replays the trace into the model, pairs the records by the trigger's `idx`, and compares sample by
-   sample index: last element, first element, content, take answers, FIFO values. Each difference gets a name of
-   section 9 only if a rule for that name predicts its size; else the runner fails. Two LIVE answers are not compared by
-   their distance, which depends on the gaps in the stream: each must end with the newest element its design had written. Whether a record was unread and
-   whether the recorder was held is worked out from the trace, not taken from the model. `stop_wait` is an error: no
-   recorded trace has such a take, so no rule can be derived from one. Four more names are no differences:
-   `early_end` (a request that ended before the 8 clocks of section 8, so the model need not have answered) and
-   `outside_record` (a window longer than the record: today's value is not a sample of the record, nothing to compare),
-   `segment_running` (a segment time while the acquisition runs) and `segment_other_count` (the two designs have finished
-   a different number of rings, or the model is not held): these segment times are skipped, and their number is printed.
-4. The events in the trace were requested by today's `arm`. The model arms earlier, so it should accept each of them.
-   An event that the model does not accept is an error, except under `settings_at_arm`,
-   `stop_auto` and `deep_unshown`. This needs `Model(settle_clocks=0)`: with the full settling time
-   the model would arm about 10 elements **later** than today after a restart (at one element per clock). The bench
-   streams never carry old settings, so there is nothing to wait for.
-5. The model gives what the comparison needs: `Recorder.log` (information, trigger `idx`, last `idx` and clock of each
-   record) and a tag (`idx`, lane) for each sample that a reader gets.
-
-Kinds for the replay: NEWEST_DONE and, on the XY port, NEWER_THAN -> NEWEST; NEWER_THAN and DONE_ELSE_FILLING of the
-host -> NEXT; FILLING -> LIVE. A `none` in the trace corresponds to "no grant until then"; the replay then lowers `want`
-if the bench gave up. OPEN: `tb_recorder.v` also makes DONE_ELSE_FILLING takes on the XY port, and expects a live record
-as the answer when none has finished. The contract has no such kind; list these rows under `want_grant`.
-
-### 10.5 Open points
+### 10.2 Open points
 - `SETTLE_CLOCKS` is closed: the front end exports the sum (DROP above) and a bench row checks it.
-- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is built, and the bench
+- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is elaborated, and the bench
   `verify/trig_align/` (front end and trigger connected by `raw`) checks at every event that `d = trig.idx - newest` lies in
   [-TRIG_LATENCY, TRIG_AHEAD], equals `+1` if `k > LATENCY - 2`, else `-floor((LATENCY - 2 - k) / D)`, that `trig.idx` is the
   `idx` of the first element that holds the new value, and that each of -2, -1, 0 and +1 occurs; `-TRIG_LATENCY` itself is a
   bound with a margin of 2 and is not reached.
 - Roll with `n` = 0 is not covered by the recorded benches: `tb_recorder.v` and `tb_readout.v` reach roll only with depths
   that fit one of two rings. The contract and the model take `n` = 0 and 1.
-- **Register rows** (closed; 46-register-map.md): `win_offset` 0x50, `zip_m1` 0x51, `win_words` 0x52, `sel` 0x53 `seg_sel`,
-  `seg_time` 0x54-0x56, `length` 0x5A `take_len`, `start` 0x5C `take_start`, `ref` 0x5D bits 14:0 and `triggered` 0x5D
-  bit 15, the FIFO 0x5E `record_fifo`; `roll` 0x13, `pre` 0x16, `post` 0x18, `sequence` 0x1A bit 0, `n` 0x1B `ring_log2`,
-  `count` 0x1C `seg_count`. Event bit 1 is `record_ready`.
+- **Register rows** (closed; docs/46): window rows `win_offset`, `zip_m1`, `win_words`; `seg_sel`, `seg_time_lo`, `seg_time_mid`,
+  `seg_time_hi`; the record information `take_len` (`length`), `take_start` (`start`), `take_ref` (`ref` in bits 14:0 and
+  `triggered` in bit 15), the FIFO `record_fifo`; recorder rows `roll`, `pre`, `post`, `sequence`, `ring_log2` (`n`),
+  `seg_count`. Event `record_ready` is bit 1 of the events.
 
-### 10.6 Port values of each clock (`verify/model/vectors.py`)
+### 10.3 Port values of each clock (`verify/model/vectors.py`)
 The runs of the self-test can write what each port of the recorder's parts shows in each clock. A bench of one part plays
 the inputs and compares the outputs, so the parts can be built and tested apart from each other.
 
@@ -890,10 +795,10 @@ host read-out. Core clock.
 
 | Row | Bits | Meaning |
 |---|---|---|
-| 0xD0 `xy_on` | 1 | XY picture on |
-| 0xD1, 0xD4 `xy_off` CH1, CH2 | 16, signed | added to the sample |
-| 0xD2, 0xD5 `xy_scale` CH1, CH2 | 16, unsigned | factor, 1024 = 1 pixel per code |
-| 0xD3, 0xD6 `xy_pos` CH1, CH2 | 16, signed | position, in pixels |
+| `xy_on` | 1 | XY picture on |
+| `xy_off_ch1`, `xy_off_ch2` | 16, signed | added to the sample |
+| `xy_scale_ch1`, `xy_scale_ch2` | 16, unsigned | factor, 1024 = 1 pixel per code |
+| `xy_pos_ch1`, `xy_pos_ch2` | 16, signed | position, in pixels |
 | channel enables | 2 | both must be 1, else the plane stays empty |
 | `roll` | 1 | chooses the `kind` |
 
@@ -919,8 +824,8 @@ plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `
 - **Clear and draw at the grant.** XY clears the plane and draws when the grant comes, also in the middle of a frame; it
   does not wait for the next frame toggle. A deep recorder never waits for a frame toggle. The plane has one buffer, so
   the LCD frame in which this happens can show a partly drawn picture.
-- Clearing takes 20000 clocks, one bit each. Drawing takes about 5 clocks per element today, 1.3 ms for 32768 elements.
-  Together they are much shorter than one LCD frame.
+- Clearing takes 20000 clocks, one bit each. Drawing sends one sample per clock, so it takes at least 2 clocks per element (CH1 and CH2); the store fetch comes on top
+  (section 8).
 
 **Dots.** For `i` = 0 to `length - 1` the element at ring position `(start + i) mod capacity` gives one dot. All
 elements of the record are drawn, also those before `pre`. If `start` is odd, the first store word holds one element of
@@ -973,4 +878,4 @@ rows again. A restart (section 4) changes only what the last column says.
 | store | undefined | unchanged |
 | turn of the store read ports | any reader | unchanged |
 
-"Undefined" is a permission for the implementation. Today these registers are 0 as well.
+"Undefined" is a permission for the implementation. The implementation sets these registers to 0 as well.

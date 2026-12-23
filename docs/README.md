@@ -35,8 +35,6 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [31](31-interfaces.md) | Shared interfaces | streams, trigger, slots, store, settings, read path, budget, ownership | `fpga/hds307s/iface.py` |
 | [32](32-frontend.md) | Sample front end | offset / clamp / gain, element former | `fpga/hds307s/frontend.py` |
 | [33](33-trigger.md) | Trigger | edge / level, auto, force, running mean | `fpga/hds307s/trigger.py` |
-| [34](34-recorder.md) | Recorder + sample store | record slots, window, roll, deep memory, stop | `fpga/hds307s/record_capture.py`, `slot_manager.py`, `record_writer.py`, `segment_table.py`, `store.py` |
-| [35](35-readout.md) | Host read-out + resampler | take window, zip, FIFOs | `fpga/hds307s/readout.py`, `resample.py` |
 | [36](36-measure.md) | Measurement engine (not in v3 images) | FPGA measurements (module removed) | - |
 | [37](37-stats.md) | Streaming stats | extremes, frequency counter | `fpga/hds307s/stats.py` |
 | [38](38-render.md) | Display renderer and XY plot | trace render (removed), y model, XY | `fpga/hds307s/xy.py` |
@@ -48,7 +46,7 @@ addresses, which key the facade's shadows (docs/31, introduction).
 | [44](44-unittest.md) | Unit test bank and test image | test registers, unit image, TDC | `fpga/hds307s/testbank.py` |
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT (modules removed); numerics the MCU FFT reproduces | - |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
-| [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over and read-out as they are to be rebuilt (not the design built today) | `fpga/verify/model/` |
+| [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over, host read-out and XY reader | `fpga/hds307s/record_capture.py`, `readout.py`, `xy.py`, `fpga/verify/model/` |
 | 48 | Tool data | origin of every chip-data file; making the chip data from your own vendor tool install | the chip-data and timing-table scripts of the toolchain (not published) |
 | [49](49-tool-upstream-news.md) | Tool upstream news | what changed in yosys, nextpnr and Amaranth since our versions, what to take, what breaks our code | our nextpnr fork (not published), `fpga/hds307s/emit.py` |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
