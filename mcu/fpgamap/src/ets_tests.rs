@@ -411,8 +411,12 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
     for (gain, fixed, rounded) in cases {
         std::println!("ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})");
     }
-    for (gain, fixed, rounded) in cases {
-        assert!(fixed <= 1.15 * unity, "gain {gain}: read-out with the gain {fixed:.4} > 1.15 x {unity:.4}");
+    // A gain < 1024 stores some neighbour ADC codes as one: that part no read-out gets back. The ADC and gain stage alone, in
+    // one-column bins (work/main/ets_best_residual.py): 0.137 codes at 1024, 0.245 / 0.192 through `code64` at 963 / 955, and
+    // 0.226 / 0.177 with the best table for this very signal. Limit = `unity` with its own part exchanged for the gain's.
+    for ((gain, fixed, rounded), part) in cases.into_iter().zip([0.245f64, 0.192]) {
+        let limit = (unity * unity - 0.137 * 0.137 + part * part).sqrt();
+        assert!(fixed <= limit, "gain {gain}: read-out with the gain {fixed:.4} > {limit:.4}");
         assert!(fixed < rounded, "gain {gain}: read-out with the gain {fixed:.4} not below the rounded {rounded:.4}");
     }
 }
