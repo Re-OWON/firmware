@@ -67,7 +67,7 @@ def ring_geometry(n, ring, bits):
     """where a ring lies in the store, the one definition: 2^n rings, n = 0 .. SEG_LOG2_MAX, split a store of 2^bits units
     (bytes, words) into equal parts. Returns (mask, base), both `bits` wide: unit p of the ring is at (p & mask) | base.
     Users: record_writer.py in bytes, reader.py in words"""
-    mask, base = Const(-1, bits), Const(0, bits)
+    mask, base = Const((1 << bits) - 1, bits), Const(0, bits)
     for k in range(1, SEG_LOG2_MAX + 1):
         mask = Mux(n == k, Const((1 << (bits - k)) - 1, bits), mask)
         base = Mux(n == k, Cat(Const(0, bits - k), ring[:k]), base)
