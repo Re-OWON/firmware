@@ -94,12 +94,11 @@ class Trigger(wiring.Component):
 
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
         # auto tick 2^20 clocks (8.39 ms), auto timeout 2^26 (0.537 s, counted in ticks), mean period 2^22; smaller only in the testbench
-        assert tick_bits <= min(mean_bits, timeout_bits) and self.LATENCY <= TRIG_LATENCY_MAX
+        assert tick_bits <= min(mean_bits, timeout_bits)
         # an element leaves the front end REC_D + 1 clocks after its last raw beat; the event must not come before it
         assert self.LATENCY >= REC_D + 1
-        # the recorder arms with ARM_MARGIN elements more than the pre-trigger needs: an event right after the arm may
-        # name a beat that is LATENCY clocks old
-        assert self.LATENCY <= ARM_MARGIN
+        # The record writer takes LATENCY and AHEAD from this class: it arms with `pre` + LATENCY elements and compares
+        # trig.idx with the stream on the low bits that cover both bounds (the assert at `near` in record_writer.py)
         assert 0 < self.RUNT_DEPTH < 128    # threshold +- RUNT_DEPTH fits the 9 bits of sat()
         self.tick_bits, self.timeout_bits, self.mean_bits = tick_bits, timeout_bits, mean_bits
         super().__init__({

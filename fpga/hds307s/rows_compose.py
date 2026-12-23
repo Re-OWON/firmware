@@ -74,7 +74,7 @@ LAYERS = [
 SCREENSHOT = [
     Row(0x60, "shot_strobe", "S",
         sinks=(command("compose"),),
-        doc=("screenshot read-back, debug only: strobe, pixel address lo/hi (17 bits: lo word, hi bit 0), FIFO, ready")),
+        doc=("screenshot read-back (a product function): strobe, pixel address lo/hi (17 bits: lo word, hi bit 0), FIFO, ready")),
     Row(0x61, "shot_addr_lo", "W",
         sinks=(setting("compose", "shot_start"),),
         doc=Follows(0x60)),

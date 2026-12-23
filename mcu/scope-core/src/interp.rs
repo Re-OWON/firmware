@@ -3,7 +3,7 @@
 //! 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
 //! - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k at w[3] + phase/16.
 //!   A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input m (m >= 7) = x[m - 4] + k / ratio
-//!   (the reader starts its window 3 samples early, docs/35-readout).
+//!   (the MCU starts the source take 3 samples early: `Window::interp_source`).
 //! - Phase of output k = floor(16 k / ratio): the RTL's Bresenham step (q, rem) = divmod(16, ratio) (ratio > 31: 0, 16)
 //!   gives exactly this sequence (err = 16 k mod ratio).
 //! - Value = clamp(round_half_up(sum c * w / 2^14), -128, 127) (RTL stage 5: floor + bit 13, clamp on the 30-bit acc).

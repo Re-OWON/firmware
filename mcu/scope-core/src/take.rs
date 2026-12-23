@@ -1,6 +1,6 @@
 //! Take plan of the shadow checks: a plan of read-out takes per main-loop pass (display, measure, FFT); design text
 //! ../docs/30-take-plan. The MCU shadows read a record (the held one after STOP / Single, else the newest finished one)
-//! through the readout's host take (docs/46 0x50-0x5F, docs/35-readout) in steps small enough for one main-loop pass each (pass limits: p99 <= 10 ms,
+//! through the readout's host take (docs/46 0x50-0x5F, docs/47 section 7) in steps small enough for one main-loop pass each (pass limits: p99 <= 10 ms,
 //! max <= 30 ms), so keys, USB and the watchdog keep being served between them.
 //!
 //! One shadow run on one record, in run and hold alike: ONE host take (CMD_TAKE) claims the
@@ -332,7 +332,7 @@ pub enum Error {
 /// (0x5A starts 4 elements earlier). HYPOTHESIS (../docs/30-take-plan test row T1): a plain take of this window in
 /// hold reads exactly the held record.
 /// `len` above the 16-bit win_len row is written as 0xFFFF: the pops come from the plan, the stream is unbounded
-/// (docs/35 §2).
+/// (docs/47 section 7.3: the fetch does not stop at the end of the window).
 pub const fn record_window(len: u32) -> Window {
     part_window(0, len)
 }

@@ -1,6 +1,6 @@
 //! Acquisition start: one call writes the whole instrument state to the FPGA (interface v3) in block
 //! order front end -> acquisition -> trigger -> read-out window -> render, then SCAN (roll), STOP_REQ = 0, RUN = 1 and the
-//! CMD_ARM strobe (record start; the recorder re-arms itself after every record, docs/34 'record start').
+//! CMD_ARM strobe (record start; the recorder re-arms itself after every record, docs/47 sections 2 and 4).
 //! Live trace: the analog offset DAC carries the channel position, so render Y_POS/Y_OFF = 0 and Y_SCALE = 1.0
 //! (HYPOTHESIS, to check on the device: trace at its GND marker).
 

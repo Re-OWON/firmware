@@ -1,4 +1,4 @@
-"""Port values of the recorder's parts, one line per clock, written while record_model.py runs (docs/47, section 10.6).
+"""Port values of the recorder's parts, one line per clock, written while record_model.py runs (docs/47, section 10.3).
 
     python3 selftest.py --vectors DIR [ROW ...]        one file per model that the rows make
 

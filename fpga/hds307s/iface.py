@@ -39,8 +39,6 @@ RawBeat = data.StructLayout({
 RawStream = wiring.Signature({"beat": Out(RawBeat)})   # valid every clock
 
 # ---- §2 trigger (source = trigger) --------------------------------------------------------------------------------
-ARM_MARGIN = 8                      # recorder arms only with >= pre + ARM_MARGIN elements in the ring
-TRIG_LATENCY_MAX = 32               # recorder's store write delay line (elements); assert trigger.LATENCY <= this
 TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
@@ -75,7 +73,7 @@ def segment_ring(seg_log2, seg_idx, bits, mask, base):
     return mask, base
 
 
-STORE_READ_LAT = 4                  # clocks from an accepted request to rvalid (docs/34: RAM output + row mux registered)
+STORE_READ_LAT = 4                  # clocks from an accepted request to rvalid (docs/47 section 2.1: address register, RAM, RAM output register, row mux register)
 StoreWrite = wiring.Signature({
     "we": Out(1),
     "addr": Out(STORE_ADDR_BITS),   # byte address of lane 0
