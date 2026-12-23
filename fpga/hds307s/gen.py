@@ -134,8 +134,8 @@ class Gen(wiring.Component):
         m.d.comb += total.eq(scaled.as_signed() + bias_noisy)
         clamped = Mux(total[15], 0, Mux(total[14], 16383, total[:14]))
         # A switch-on waits until the wave is made with the settings of the same apply, all of them; until then the mid code.
-        # A switch-off acts at once. Two applies are at least two bus writes apart, longer than the delay: a
-        # short off does not leave an old 1 in it. up.complete never falls, so the delayed bit stands for it too
+        # A switch-off acts at once. It lasts at least two bus writes (gen_on, apply), longer than the delay, so no 1 from
+        # before it is left in the delay when gen_on is 1 again. up.complete never falls, so the delayed bit stands for it too
         assert 2 * WRITE_GAP_MIN > GEN_ON_DELAY
         play = Signal(name="play")
         m.d.comb += play.eq(live["gen_on"] & delayed(m, live["gen_on"] & up.complete, GEN_ON_DELAY, "sync", name="gen_on"))
