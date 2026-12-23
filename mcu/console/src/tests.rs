@@ -128,6 +128,9 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SCAL? 1 MID", end), Action::Reply(_)));
         // The 20 MHz limit cell (selfcal::BW_POINT = 2)
         assert!(matches!(line(&mut c, b"SCAL? 1 BW", end), Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, 2))))));
+        // The ADC halves (selfcal::HALF_CELL = 3): query only
+        assert!(matches!(line(&mut c, b"SCAL? 2 AD", end), Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, 3))))));
+        assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
         assert!(matches!(line(&mut c, b"SCAL SET 2 4 bw -3", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: 2, code: -3 })));
         // SCAL SET <1|2> <range> <LO|HI> <code>
         assert!(matches!(line(&mut c, b"SCAL SET 1 9 HI -4", end), Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: -4 })));
@@ -923,7 +926,7 @@ fn table_first_match_edges() {
     assert_eq!(text(b"SHADOWM? 3"), "ERR unknown command\r\n");
     assert_eq!(text(b"SHADOWM? 1 stats 2"), "ERR unknown command\r\n");
     assert_eq!(text(b"REG 1 2 3"), "ERR REG <0..255> <0..65535>\r\n");
-    assert_eq!(text(b"SCAL? 1 LO X"), "ERR SCAL? <1|2> <LO|HI|BW>\r\n");
+    assert_eq!(text(b"SCAL? 1 LO X"), "ERR SCAL? <1|2> <LO|HI|BW|AD>\r\n");
     assert_eq!(text(b"FRAME?X"), "ERR FRAME? takes no argument\r\n");
     assert_eq!(text(b"S1E 12345678X"), "ERR S1E <hex addr>\r\n");
     assert_eq!(text(b"SHADOW DEPTH 8193"), "ERR SHADOW DEPTH <0|8192|16384>\r\n");

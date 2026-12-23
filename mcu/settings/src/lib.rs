@@ -117,7 +117,15 @@ pub const GN_AT: usize = CAL2_AT + CAL2_LEN;
 const GN_MAGIC: [u8; 4] = *b"GENS";
 const GN_PAYLOAD: usize = 4 + GEN_SAVED_LEN;
 const GN_LEN: usize = GN_PAYLOAD + 4;
-const _: () = assert!(GN_AT + GN_LEN <= SECTOR);
+/// The match of the ADC halves (Correction::halves, per channel gain, trim, i16 LE), right after the generator block,
+/// same rules as the BW block: written with the self-cal block, read only with it (`get_cal`, same copy). Absent (a copy
+/// of an older layout) or torn = not measured: the rest of the stored calibration loads unchanged and the master record's
+/// words apply as before, until Self-cal runs again.
+pub const AD_AT: usize = GN_AT + GN_LEN;
+const AD_MAGIC: [u8; 4] = *b"ADHV";
+const AD_PAYLOAD: usize = 2 * 2 * 2;
+const AD_LEN: usize = 4 + AD_PAYLOAD + 4;
+const _: () = assert!(AD_AT + AD_LEN <= SECTOR);
 
 /// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC tables, dac_lo then
 /// dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
@@ -393,6 +401,7 @@ pub fn encode<const M: usize>(s: &Saved<M>, op: &SlotOp<M>, keep_slots: bool, se
     if let Some(c) = &s.selfcal {
         put_cal(c, master, &mut out[CAL2_AT..CAL2_AT + CAL2_LEN]);
         put_bw(c, &mut out[BW_AT..BW_AT + BW_LEN]);
+        put_ad(c, &mut out[AD_AT..AD_AT + AD_LEN]);
     }
     if let Some(g) = s.gen_zero {
         put_gz(g, &mut out[GZ_AT..GZ_AT + GZ_LEN]);
@@ -482,6 +491,16 @@ fn put_bw(c: &Correction, out: &mut [u8]) {
     out[4 + BW_PAYLOAD..BW_LEN].copy_from_slice(&crc.to_le_bytes());
 }
 
+fn put_ad(c: &Correction, out: &mut [u8]) {
+    out[0..4].copy_from_slice(&AD_MAGIC);
+    for (o, h) in out[4..4 + AD_PAYLOAD].chunks_exact_mut(4).zip(&c.halves) {
+        o[..2].copy_from_slice(&h.gain.to_le_bytes());
+        o[2..].copy_from_slice(&h.trim.to_le_bytes());
+    }
+    let crc = crc32(0, &out[..4 + AD_PAYLOAD]);
+    out[4 + AD_PAYLOAD..AD_LEN].copy_from_slice(&crc.to_le_bytes());
+}
+
 fn put_gz(v: i16, out: &mut [u8]) {
     out[0..4].copy_from_slice(&GZ_MAGIC);
     out[4..6].copy_from_slice(&v.to_le_bytes());
@@ -528,7 +547,7 @@ pub fn get_gz(b: &Sector) -> Option<i16> {
         .then(|| i16::from_le_bytes([blk[4], blk[5]]))
 }
 
-/// The self-cal block of a copy, with the BW block of the same copy (absent or torn: bw_on zero, see BW_AT). None:
+/// The self-cal block of a copy, with the BW and ADC halves blocks of the same copy (absent or torn: bw_on zero, see BW_AT; halves not measured, see AD_AT). None:
 /// absent, torn, a format 1 "SCAL" block, or measured against another master than `master` (`master_crc` of this
 /// unit): no correction, Self-cal must be re-run (the settings record itself is unaffected).
 pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
@@ -549,6 +568,13 @@ pub fn get_cal(b: &Sector, master: u32) -> Option<Correction> {
         for v in c.bw_on.iter_mut().flatten() {
             *v = i16::from_le_bytes([bw[o], bw[o + 1]]);
             o += 2;
+        }
+    }
+    let ad = &b[AD_AT..AD_AT + AD_LEN];
+    if ad[0..4] == AD_MAGIC && u32::from_le_bytes(ad[4 + AD_PAYLOAD..].try_into().unwrap()) == crc32(0, &ad[..4 + AD_PAYLOAD]) {
+        for (o, h) in ad[4..4 + AD_PAYLOAD].chunks_exact(4).zip(&mut c.halves) {
+            h.gain = i16::from_le_bytes([o[0], o[1]]);
+            h.trim = i16::from_le_bytes([o[2], o[3]]);
         }
     }
     Some(c)
@@ -605,7 +631,7 @@ pub struct Store {
 fn content_crc(copy: &Sector, n: usize) -> u32 {
     crc32(0, &copy[12..n]) ^ crc32(0, &copy[CAL2_AT..CAL2_AT + CAL2_HEAD + CAL_PAYLOAD]).rotate_left(7) ^ crc32(0, &copy[GZ_AT..GZ_AT + 6]).rotate_left(13)
         ^ crc32(0, &copy[PH_AT..PH_AT + PH_PAYLOAD]).rotate_left(19) ^ crc32(0, &copy[BW_AT..BW_AT + 4 + BW_PAYLOAD]).rotate_left(23)
-        ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29)
+        ^ crc32(0, &copy[GN_AT..GN_AT + GN_PAYLOAD]).rotate_left(29) ^ crc32(0, &copy[AD_AT..AD_AT + 4 + AD_PAYLOAD]).rotate_left(3)
 }
 
 /// The two fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN): one open (mount, find, create at boot) and one refind
