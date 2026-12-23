@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL stays as it is).
-Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json | --hot-only]
-FLAT.json = the flat word-level netlist of `top` (vl_flat.sh: yosys proc, flatten, opt_dff). OUT.v = a module `top` with the same ports.
+Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace]
+FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json = lists of item names, made by toolchain/verilator/gate/part.py from
+a change trace of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0. OUT.v = a module `top` with the same ports.
 
 Verilator runs the whole clocked code on every edge, although most registers of this design hold for thousands of clocks. Here the
 registers and memory write ports are split into groups. A group is evaluated at a core clock only when something it reads (a register, a
@@ -516,9 +517,12 @@ def main():
     if "--groups" in sys.argv:
         spec = json.load(open(sys.argv[sys.argv.index("--groups") + 1]))
         of = {x: k for k, g in enumerate(spec) for x in g}
-        groups = [[] for _ in spec]
+        groups, new = [[] for _ in spec], 0
         for it in core:
-            groups[of.get(it[1] if it[0] == "ff" else "%s:%d" % it[1], 0)].append(it)
+            nm = it[1] if it[0] == "ff" else "%s:%d" % it[1]
+            new += nm not in of
+            groups[of.get(nm, 0)].append(it)
+        print("vl_gate: %d of %d items are not in the group file: evaluated at every clock (right, but slower)" % (new, len(core)))
     else:
         groups = [core]
     text = generate(net, outs, groups, "--trace" in sys.argv)

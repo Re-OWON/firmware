@@ -16,6 +16,8 @@
 #   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 11)
 # Switch: +define+CS_EXTCLK in COSIM_VL_FLAGS = the clocks come from the C harness instead of delays in cosim_top.v; then
 # --timing becomes --no-timing and the harness gets -DCS_EXTCLK. Both land in the key, so the two forms never share a model.
+# Switch: +define+CS_GATED (with CS_ONEEVAL) = the model is built from the activity-gated copy of the top (vl_flat.py + vl_gate.py, groups in
+# vl_groups.json; needs yosys). No inner names of the design in it: probe builds (VL_EXTRA with PROBE0, WRLOG ..) use the plain form.
 # Switch: +define+CS_ONEEVAL (needs CS_EXTCLK) = one eval per rising clock edge, no eval at a falling edge (cosim_top.v, cosim_c.cpp).
 VL=${VL:-verilator}
 TIMING=--timing EXTCLK_DEF=
@@ -49,6 +51,7 @@ GXX_LIBS="-pthread -latomic"
   echo "CXX: $GXX $($GXX --version 2>&1 | head -1)"
   echo "GXX: $GXX_FLAGS | $GXX_LIBS"
   # only when set, so the key of a build without them stays the one it had before these two existed
+  case "$VL_FLAGS" in *CS_GATED*) cat fpga/verify/cosim/vl_flat.py fpga/verify/cosim/vl_gate.py fpga/verify/cosim/vl_groups.json; ${YOSYS:-yosys} -V ;; esac
   [ -z "${COSIM_ENV:-}" ] || echo "ENV: $COSIM_ENV"
   [ -z "${COSIM_MAKE:-}" ] || echo "MAKE: $COSIM_MAKE"
 } | sha256sum | cut -c1-16
