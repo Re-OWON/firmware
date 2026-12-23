@@ -33,7 +33,7 @@ of the live spans while the block's `xy` flag (`xy_on` as taken at the frame) is
 - CLEAR writes one plane bit per clock (20000 clocks). DRAW starts only when the record is DUAL and both channels are
   enabled; otherwise the record is released after CLEAR and the plane stays empty.
 - Word fetch: a store word = 2 elements = 4 samples (CH1, CH2, CH1, CH2); an odd start skips the element before the record.
-  The element count runs as a down counter in two parts (9 + 7 bits); `fin` rises with the CH2 sample that takes it past zero.
+  The element count runs as one 16-bit down counter (elements left - 1) with a registered zero flag; `fin` rises with the CH2 sample that takes it past zero.
 - y pipeline, `Y_LAT` = 7 clocks: sample + offset (18 bit) -> multiplier (2 register stages) -> shift by 10 -> + pos -> clip.
   The same multiplier serves both channels in turn. Dot address: 3 stages, then the write; `DRAIN` = 15 clocks after the
   last sample let the pipeline run empty before the slot is given back.
@@ -46,5 +46,5 @@ has no counterpart: the trace is the MCU's.
 ## 4. Verification: `fpga/verify/xy/verify.sh`
 Testbench on the emitted `xy` with a store model: the take port and the settings copy against the XY reader of the record model
 (`fpga/verify/model/readers.py`), each plane against the dot formula, with the clip limits, far dots (no wrap), odd start,
-record lengths around the counter split, SINGLE / PEAK / channel-off records (empty plane). Damaged copies of the source
+record lengths around 512 elements (511 to 1025), a wrapped ring record, SINGLE / PEAK / channel-off records (empty plane). Damaged copies of the source
 (`damages.tsv`) must fail the plane rows; quick synthesis.
