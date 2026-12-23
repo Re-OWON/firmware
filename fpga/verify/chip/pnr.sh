@@ -213,6 +213,8 @@ for S in $SEEDS; do
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }
   # a PAD configuration without TD IOPATH data has no arc (fork w17p14b) -> refused here
   N=$(grep -c "td_pad_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_pad_nodata PAD arcs without TD data: oracle them)"; grep -m3 "td_pad_nodata:" $L | cut -c1-200; rc=1; }
+  # a DSP / FIFO / EMB_32K / BRAM configuration without TD data has no configuration-free arc or check (nextpnr td_hard_block) -> refused here
+  N=$(grep -c "td_hard_nodata:" $L); [ "$N" = 0 ] || { echo "PNR FAILED ($N td_hard_nodata hard-block arcs / checks without TD data: learn the configuration)"; grep -m3 "td_hard_nodata:" $L | cut -c1-200; rc=1; }
   # pad electrical terms of the decoded image = the own pad table per ball (fpga/hds307s/pins.py pad_table(), every image);
   # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
