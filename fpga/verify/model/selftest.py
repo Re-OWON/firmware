@@ -1139,7 +1139,8 @@ def port_random(seed, clocks=20000):
             elif action == "stop":
                 s.stop = not s.stop and rnd.randrange(2) == 0
             elif action == "layout":
-                s.n, s.sequence, s.roll = rnd.choice(((1, 0, 0), (1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 1, 0), (2, 1, 0), (4, 1, 0)))
+                s.n, s.sequence, s.roll = rnd.choice(((1, 0, 0), (1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 1), (1, 0, 1),
+                                                      (1, 1, 0), (2, 1, 0), (4, 1, 0)))
                 s.sweep = rnd.randrange(3)
             elif action == "lengths":
                 s.pre, s.post = rnd.randrange(60), rnd.randrange(TRIG_LATENCY, 60)
