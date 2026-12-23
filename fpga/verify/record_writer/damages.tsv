@@ -26,6 +26,8 @@ record_writer.py	last_missing.eq(missing == 2)	last_missing.eq(missing == Mux(st
 record_writer.py	missing.eq(trig_and_post + from_written)	missing.eq(trig_and_post + from_written + 1)	main	progress.ended
 # post length: a late event with a small `post` misses the end
 record_writer.py	first_open.eq(elem.idx + 1 - short_post)	first_open.eq(elem.idx - short_post)	main	progress.ended
+# post length: the sum has no bit for the largest `post`
+record_writer.py	trig_and_post = Signal(POS_BITS + 1)	trig_and_post = Signal(POS_BITS)	main	progress.ended row writer_long_post.0
 # late event: the element in the clock of the event is not counted
 record_writer.py	idx[:near] - valid)[:near]	idx[:near])[:near]	main	progress.ended
 # wrap of the ring: the oldest element stays when the ring is full
