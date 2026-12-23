@@ -106,7 +106,7 @@ fn acquire_start_writes_the_start_sequence() {
         phase::apply(b, 3);
     }));
     assert_eq!((a.run_state(), a.record()), (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain() }));
-    // D2: the record carries the gain rows of the start's front-end write (`Fe::gain` of this setup, the test table's calibration)
+    // The record carries the gain rows of the start's front-end write (`Fe::gain` of this setup, the test table's calibration)
     assert_eq!(a.record().gain, [974, 954]);
 }
 

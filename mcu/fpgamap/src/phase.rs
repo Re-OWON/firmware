@@ -15,8 +15,8 @@
 //! nothing is stored, in Self-cal (inputs open) and on PHASE SCAN. Earlier images gave 12 on every scan (boot, SLOT, runtime):
 //! HYPOTHESIS the eye is a property of image + board, no per-boot temperature tracking (window ~31 steps wide).
 //!
-//! Which clean window pairs the channels (unit, image 53c4/8364, one sine on both inputs, work/main/logs/chskew_1223_0509.log
-//! and _0511.log): the two clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
+//! Which clean window pairs the channels (measured on the device, one sine on both
+//! inputs): the two clean runs are about 1..31 (27 to 31 steps, between lane a's bad zone and lane b's) and 33..59
 //! (between lane b's zone and lane a's). In the first the lanes are paired: at phase 16 CH2 is drawn 0.0 ns from CH1. In
 //! the second CH2 is drawn 8.0 ns (one ADC sample) ahead of CH1: at phase 46. The lane pairing is a property of the window,
 //! not of one phase in it. One channel at 250 MSa/s works in both windows (CH1 sine fit rms 0.68 px at 46, 0.63 px at 16),

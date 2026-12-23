@@ -405,14 +405,14 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
     assert_eq!(unity, residual(1024, 0, 1024), "at gain 1024 both gain stages give the ADC code");
     assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.3}");
     assert!(cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47, "cut off {cut:.3}, nearest {nearest:.3}");
-    // D4 (third case): the same records through the fixed read-out, which is told the gain rows (`code64`: the bins take the
+    // Third case: the same records through the fixed read-out, which is told the gain rows (`code64`: the bins take the
     // mean of the ADC codes a stored code stands for, `ets_place` the same for its taps): the second rounding is gone.
     let cases = [963, 955].map(|gain| (gain, residual(gain, 512, gain as i16), residual(gain, 512, 1024)));
     for (gain, fixed, rounded) in cases {
         std::println!("ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})");
     }
     // A gain < 1024 stores some neighbour ADC codes as one: that part no read-out gets back. The ADC and gain stage alone, in
-    // one-column bins (work/main/ets_best_residual.py): 0.137 codes at 1024, 0.245 / 0.192 through `code64` at 963 / 955, and
+    // one-column bins (computed outside this test): 0.137 codes at 1024, 0.245 / 0.192 through `code64` at 963 / 955, and
     // 0.226 / 0.177 with the best table for this very signal. Limit = `unity` with its own part exchanged for the gain's.
     for ((gain, fixed, rounded), part) in cases.into_iter().zip([0.245f64, 0.192]) {
         let limit = (unity * unity - 0.137 * 0.137 + part * part).sqrt();

@@ -703,7 +703,7 @@ mod tests {
         }
     }
 
-    /// D3: the gain rows reach the ETS read only where the codes are of the gain stage's form; the acquisition low-pass,
+    /// The gain rows reach the ETS read only where the codes are of the gain stage's form; the acquisition low-pass,
     /// high resolution, a GND input and the interleaved SINGLE read give the identity 1024.
     #[test]
     fn d3_ets_gain_is_the_identity_where_the_codes_are_not_of_the_gain_stage_form() {

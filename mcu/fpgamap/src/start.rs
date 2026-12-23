@@ -92,7 +92,7 @@ pub fn force<B: Bus>(bus: &mut B) {
 /// RUN/STOP key, scope running -> stopped (manual 'Stop: stop collecting waveform data'): the read-out keeps serving the
 /// newest finished record (checked on the device with a register script).
 ///
-/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1 (docs/47 section 4, checked on the unit V5868):
+/// Abandon form (`stop_abandons`): RUN 0, CMD_RUN_HOLD, STOP_REQ 1 (docs/47 section 4, checked on the device):
 /// `run` falls while there is no stop request, so the record in flight is dropped, also one that has its trigger; the
 /// STOP_REQ 1 write then finds no record in flight and the status says stopped. The read-out serves the last finished
 /// record without a wait for the elements after the trigger. Not CMD_ARM: that applies the pending settings and clears

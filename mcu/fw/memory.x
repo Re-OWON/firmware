@@ -178,7 +178,7 @@ SECTIONS
     *(.text.*10scope_core12gen_settings*11GenSettings3set);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
        (the acquisition start of a key press / SCPI message; scope_core::start::same_record is HOT, no pattern here:
-       Shadow::poll calls it on every step, from slow flash it cost the 16K FFT 0.3/s, V5877), and
+       Shadow::poll calls it on every step, from slow flash it cost the 16K FFT 0.3 frames/s), and
        the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
     *(.text.*_7fpgamap5start5start*
       .text.*_8settings5check* .text.*_8settings9get_state* .text.*_8settings9put_state*);
