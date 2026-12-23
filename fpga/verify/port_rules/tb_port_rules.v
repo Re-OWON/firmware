@@ -1,4 +1,4 @@
-// Driver of the checkers of port_rules.v on the port values of the record model (docs/47, section 10.3):
+// Driver of the checkers of port_rules.v on the port values of the record model (`fpga/verify/model/README.md`, "Port values of each clock"):
 //   vvp tb_port_rules.vvp +lines=FILE
 // FILE is written by port_rules_edit.py: one line per clock, the clock number and 18 signals in binary. The inputs of a line
 // change at the time 8 * n and the rising edge that samples them comes at 8 * n + 4 (ns), n = the clock number of the line (the

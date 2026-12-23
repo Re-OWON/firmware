@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Slot manager and segment table (docs/47 sections 4 to 6), three runs:
-#   main   slot_manager.v alone, every output in every clock against the record model (docs/47 10.3; bench: ../model/replay.py,
+#   main   slot_manager.v alone, every output in every clock against the record model (`fpga/verify/model/README.md`, "Port values of each clock"; bench: ../model/replay.py,
 #          tb_replay.v), with the port rules of port_rules/port_rules.v on its writer ports
 #   table  segment_table.v alone, the same way
 #   race   tb_slot_manager.v: both blocks with a small writer in front, the orders of take, finish and restart that the vectors

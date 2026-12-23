@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proof of the checkers of port_rules.v (port_rules and owned_ring_rule; used by the benches of record_writer, record_capture
-# and slot_manager) on the port values of the record model (docs/47, section 10.3):
+# and slot_manager) on the port values of the record model (`fpga/verify/model/README.md`, "Port values of each clock"):
 #   good     the model writes the vector files of `port_commands` and `port_random_0`; no checker may count an error on any
 #   broken   per rule, port_rules_edit.py changes one line of a vector file; the run must print the message of that rule
 #            only, at the time of the changed clock (8 * clock + 4 ns), and count 1 error, in the checker of that rule. ring and mode

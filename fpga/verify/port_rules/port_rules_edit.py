@@ -1,4 +1,4 @@
-"""Writes the ports that the checkers of port_rules.v watch, from a vector file of the record model (docs/47, section 10.3), for
+"""Writes the ports that the checkers of port_rules.v watch, from a vector file of the record model (`fpga/verify/model/README.md`, "Port values of each clock"), for
 tb_port_rules.v; on request with one line changed so that it breaks one rule (see verify.sh).
 
     python3 -I port_rules_edit.py RULE IN OUT      RULE: none strobes start finish extent ring mode own_xy own_host

@@ -1,8 +1,8 @@
 # Record model
 
 `record_model.py` is the executable form of `docs/47-record-contract.md`: plain Python, one call per clock. `selftest.py` runs it
-(`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 93, is in `checks.tsv`:
-43 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
+(`python3 fpga/verify/model/selftest.py`, last line `RESULT model ok=<n> bad=0`). The count, 92, is in `checks.tsv`:
+42 rows with the contract's rules, 44 rows with a fault in the model, and 6 runs of all commands and requests (`PORT_RUNS`).
 
 The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side
 (docs/47 section 1); of that side the front-end bench checks `idx`, and the bench of front end and trigger

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Record model (docs/47-record-contract.md): its self-test. Build host, cwd = the tree root:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/model/verify.sh
-# One row per rule of the contract (section 10.1) with the contract's rules, then once more for each of its faults: the row must
+# One row per rule of the contract (`fpga/verify/model/README.md`, "Rows to have in the self-test") with the contract's rules, then once more for each of its faults: the row must
 # fail with the check named for the fault (selftest.py). Then the runs of all commands and requests, the random ones with a check
 # of what they reach. The number of runs is pinned in checks.tsv. The model against the blocks is run by the verify.sh of
 # record_writer, record_capture and slot_manager (replay.py) and of prefetch, readout and xy (readers.py).

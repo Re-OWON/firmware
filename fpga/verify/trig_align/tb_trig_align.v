@@ -1,4 +1,4 @@
-// Front end + trigger tb (docs/47 section 10.5; run by trig_align/verify.sh): the emitted front end and trigger
+// Front end + trigger tb (docs/47 section 1; run by trig_align/verify.sh): the emitted front end and trigger
 // connected by raw (emit_tb.py). At every trigger event d = trig.idx - (idx of the newest rec element), taken as a signed
 // 17-bit number, lies in [-LATENCY, TRIG_AHEAD]. For a step on the input that crosses the level, the crossing beat is k
 // beats before the last beat of its element (D beats long), the element leaves k + 1 + REC_D clocks after the beat and the
