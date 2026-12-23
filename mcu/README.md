@@ -32,6 +32,8 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `dmm` | yes | host tests |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
 | `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`Mmio` on the chip, a model in the host tests) | - | yes | host tests on the register model |
+| `vendor/usb-device` | the `usb-device` 0.3.3 crate, vendored with one change (string-descriptor language list 16 -> 1, saves about 480 B of RAM; `mcu/Cargo.toml` `[patch.crates-io]`) | - | yes | not run here |
+| `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
