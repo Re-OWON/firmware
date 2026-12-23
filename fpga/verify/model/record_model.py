@@ -176,12 +176,20 @@ class Recorder:
         self.log = []                           # finished records, for tests only
         self.violations = []                    # broken promises to the readers; must stay empty
         # writer
-        self.state = "IDLE"                     # IDLE, DROP, PRE, ARMED, POST, ENDED (waits for FINISH)
+        # IDLE, DROP, PRE, ARMED, POST, ENDED (waits for FINISH). IDLE, ARMED, POST and ENDED are the states of record_writer.py of the
+        # same names. The design has WAIT and FILL where the model has DROP and PRE, cut elsewhere: DROP = WAIT while the settling
+        # time runs; PRE = FILL and also WAIT when no settling time runs (a record that starts clean has no DROP). So no model
+        # state takes the name WAIT or FILL; see README.md, paragraph "Names in the model"
+        self.state = "IDLE"
         self.rec = Settings()                   # settings of the record in flight
         self.ring = self.length = self.last_idx = 0
         self.fmt = None
         self.trig_got = self.trig_written = False
-        self.trig_idx = self.trig_lane = self.end_idx = 0
+        self.trig_idx = self.trig_lane = 0
+        # index of the last element of the record, trig_idx + post (docs/47 section 3). The design has no such number: it counts the
+        # elements that are missing (`missing` of record_writer.py) and ends the record when none is left. The model keeps the index
+        # and compares it with last_idx; both reach the same element, only the ports are compared
+        self.end_idx = 0
         self.settle, self.drop_elems = 0, 0     # front end not clean yet: clocks, then elements
         self.record_no = 0                      # tells the live record's owner from an owner of an older record
         # slot manager
@@ -600,7 +608,7 @@ class XyReader:
 
     def __init__(self, rules, store, port):
         self.rules, self.store, self.port = rules, store, port
-        self.state = "REST"                     # REST, ASK, WAIT, READ
+        self.state = "REST"                     # REST, ASK, WAIT, READ as docs/47 section 11; READ = CLEAR and DRAW of xy.py (`want` high)
         self.on, self.roll, self.ch_enable = False, False, 0b11     # the copied rows
         self.info, self.at = None, 0
         self.dots = []                          # tags and values of the record being read
