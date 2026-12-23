@@ -396,7 +396,7 @@ fn selfcal_block_survives_version_change_and_factory() {
 
 /// A copy written before the BW block existed (SCAL block alone, 0xFF after the phase block) loads its
 /// ends unchanged with no BW cell (no forced re-cal: both limit states apply the ends as before); a torn BW block
-/// reads the same, and the SCAL block stays the layout before the bandwidth cell (GZER / PHA2 offsets unchanged).
+/// reads the same, and the SCAL block stays the layout before the bandwidth cell (GZER / PHA3 offsets unchanged).
 #[test]
 fn old_selfcal_block_loads_without_bw_cell() {
     assert_eq!((CAL_AT, GZ_AT, PH_AT, BW_AT, CAL2_AT), (3072, 3072 + 136, 3072 + 136 + 10, 3072 + 136 + 10 + 15, 3072 + 136 + 10 + 15 + 72));
@@ -612,6 +612,39 @@ fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
     assert_eq!(stored_phase_for(l.phase, KEY), Stored::NoneStored);
     assert_eq!((l.current, l.gen_zero, l.selfcal), (s.current, s.gen_zero, s.selfcal), "other settings kept");
     // by value as well (decode = the copy alone)
+    let mut b = [0u8; SECTOR];
+    b.copy_from_slice(&m.d[at - PH_AT..at - PH_AT + SECTOR]);
+    let (_, d) = decode::<M>(&b).unwrap();
+    assert_eq!((d.phase, d.current, d.gen_zero), (None, s.current, s.gen_zero));
+}
+
+/// A format-2 phase block ("PHA2", the layout of format 3, a phase chosen by the longest clean run: 46 on the unit,
+/// the window that draws CH2 one ADC sample ahead of CH1) is no stored phase either: the first start() scans once and
+/// stores the new choice. Every other setting of that file loads; a format-3 block (what `save` writes) round-trips.
+#[test]
+fn cap_phase_format2_block_scans_once_and_format3_round_trips() {
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    let mut s = saved(3);
+    s.gen_zero = Some(-5);
+    let p = CapPhase { key: KEY, phase: 46 };
+    s.phase = Some(p);
+    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
+    // the format-3 block round-trips (the block as written starts with the new magic)
+    let at = *m.writes.last().unwrap() as usize + PH_AT;
+    assert_eq!(&m.d[at..at + 4], b"PHA3");
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    assert_eq!(l.expect("record loads").phase, Some(p));
+    // the same block under the format-2 magic with a valid CRC of its own
+    m.d[at..at + 4].copy_from_slice(&PH_MAGIC_V2);
+    let crc = crc32(0, &m.d[at..at + PH_PAYLOAD]);
+    m.d[at + PH_PAYLOAD..at + PH_LEN].copy_from_slice(&crc.to_le_bytes());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    let l = l.expect("the settings record of the old file loads");
+    assert_eq!(l.phase, None, "a format-2 block is no stored phase");
+    assert_eq!(stored_phase_for(l.phase, KEY), Stored::NoneStored);
+    assert_eq!((l.current, l.gen_zero), (s.current, s.gen_zero), "other settings kept");
     let mut b = [0u8; SECTOR];
     b.copy_from_slice(&m.d[at - PH_AT..at - PH_AT + SECTOR]);
     let (_, d) = decode::<M>(&b).unwrap();

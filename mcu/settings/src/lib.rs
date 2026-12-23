@@ -73,15 +73,20 @@ const GZ_MAGIC: [u8; 4] = *b"GZER";
 const GZ_LEN: usize = 4 + 2 + 4;
 /// The stored capture phase block (configuration key + phase, console PHASE?), right after the gen
 /// zero block, same rules (own magic + CRC, kept by a format change and a factory reset: it belongs to the hardware).
-/// Block format 2 (magic "PHA2"): magic, image id, build, image kind (u16 LE each), phase, CRC-32 of the bytes before it.
-/// Format 1 (magic "PHAS", image id + phase only, the first layout) reads as no stored phase (`get_ph` None): its
-/// key cannot tell two builds of one image id apart, so the next start() scans; the settings record itself (VERSION)
-/// is untouched by this block, so every other setting of such a file loads as before.
+/// Block format 3 (magic "PHA3"): magic, image id, build, image kind (u16 LE each), phase, CRC-32 of the bytes before it.
+/// Format 2 ("PHA2", the same layout) holds a phase the scan chose by the longest clean run: on the unit that run was
+/// the one that draws CH2 one ADC sample ahead of CH1 (phase 46), so such a phase must not be used again. Format 1
+/// ("PHAS", image id + phase only, the first layout) has a key that cannot tell two builds of one image id apart.
+/// Both read as no stored phase (`get_ph` None), so the next start() scans once and stores the new choice; the
+/// settings record itself (VERSION) is untouched by this block, so every other setting of such a file loads as before.
 pub const PH_AT: usize = GZ_AT + GZ_LEN;
-const PH_MAGIC: [u8; 4] = *b"PHA2";
+const PH_MAGIC: [u8; 4] = *b"PHA3";
 /// Format 1 magic (id-only key): recognised only to be ignored (tests build one).
 #[cfg(test)]
 const PH_MAGIC_V1: [u8; 4] = *b"PHAS";
+/// Format 2 magic (same layout, phase chosen by the longest clean run): recognised only to be ignored (tests build one).
+#[cfg(test)]
+const PH_MAGIC_V2: [u8; 4] = *b"PHA2";
 const PH_PAYLOAD: usize = 4 + 2 + 2 + 2 + 1;
 const PH_LEN: usize = PH_PAYLOAD + 4;
 /// The self-cal 20 MHz limit block (Correction::bw_on, [channel][range] i16 LE), right after the phase
@@ -508,7 +513,7 @@ pub fn get_gn(b: &Sector) -> Option<GenSaved> {
         .then(|| blk[4..GN_PAYLOAD].try_into().unwrap())
 }
 
-/// The stored capture phase block of a copy (None: absent, torn, foreign or format 1, see PH_AT).
+/// The stored capture phase block of a copy (None: absent, torn, foreign or format 1 / 2, see PH_AT).
 pub fn get_ph(b: &Sector) -> Option<CapPhase> {
     let blk = &b[PH_AT..PH_AT + PH_LEN];
     let u = |i: usize| u16::from_le_bytes([blk[i], blk[i + 1]]);
