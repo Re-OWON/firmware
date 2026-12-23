@@ -795,7 +795,8 @@ module tb;
     #100000;
     for (k = 1; k <= 7; k = k + 1) begin
       rd(8'h90 + k, q); dt = ungray(q) - c0[k]; $display("INFO bank 0x%h counter delta %0d (x4096 edges / 100 us)", 8'h90 + k, dt);
-      if (k == 2 || k == 3 || k == 7) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
+      if (k == 2 || k == 7) chk(dt >= 2 && dt <= 4, "bank 125 MHz counter");
+      if (k == 3) chk(q === 16'h0000, "0x93 is no bank row: reads 0");
     end
     rd(8'h98, q); chk(q === 16'h0000, "0x98 is no bank row: reads 0");
     rd(8'h99, q); chk(q === 16'h0003, "bank PLL locks != 3"); $display("INFO bank 0x99 locks = %h", q);
