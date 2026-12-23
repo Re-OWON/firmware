@@ -46,7 +46,13 @@ ROWS = [
         base=True, sinks=(own_read("pads"),), strobe=(0, None),
         doc=("bit 0 = a PLL lock was lost after the release of the clock domains from reset (both PLLs had locked, clocks.py); "
              "stays 1 until the FPGA is loaded again. PLLs that never lock together "
-             "do not set it (fpga_ready stays 0). Answered on the strobe path; an image without this row reads 0")),
+             "do not set it (fpga_ready stays 0). Bits 1 to 4 = the clocks at the moment "
+             "of the read: bit 1 = PLL3 is locked, bit 2 = PLL0 is locked, bit 3 = the core has left its reset (stays 1), bit 4 = the reference "
+             "clock has run since the FPGA was loaded (stays 1). They say why fpga_ready reads 0 after its time limit. "
+             "Bit 3 = 0 (never ready): bit 4 = 0: no reference clock; bit 1 = 0: PLL3 does not lock; bit 2 = 0: PLL0 does not lock; none of "
+             "these: no core clock, or the locks are not steady; the first one that fits counts. "
+             "Bit 3 = 1 (was ready) and bit 1 or 2 = 0: that PLL has no lock; with bit 0 = 0 the reference clock has stopped (table: docs/43 §2). "
+             "Answered on the strobe path; an image without this row reads 0, an image without bits 1 to 4 reads 0 there also while fpga_ready reads 1")),
     Row(0xAD, "backlight", "W",
         base=True, sinks=(setting("fectl", "backlight"),),
         doc=("backlight PWM duty")),

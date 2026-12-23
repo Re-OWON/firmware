@@ -40,6 +40,7 @@ class Clocks(wiring.Component):
             "cmd_cap_phase": In(1),                      # core: one-clock pulse, apply cap_phase
             "lock": Out(2),                              # bit 0 PLL3, bit 1 PLL0 (asynchronous)
             "pll_lock_lost": Out(1),                     # `ref`: a lock was lost since the release, sticky
+            "ref_ran": Out(1),                           # `ref`: 1 from its first clock edge after the FPGA load on
             "pll0_psdone": Out(1),                       # PLL0 step done, straight from the PLL (asynchronous)
             "pll0_psstep": Out(1),                       # `ps`: PLL0 step request
         })
@@ -89,6 +90,7 @@ class Clocks(wiring.Component):
         pll3_locked, pll0_locked = Signal(name="pll3_locked"), Signal(name="pll0_locked")   # the locks in `ref`
         m.submodules.pll3_lock_sync = FFSynchronizer(pll3_lock, pll3_locked, o_domain="ref")
         m.submodules.pll0_lock_sync = FFSynchronizer(pll0_lock, pll0_locked, o_domain="ref")
+        m.d.ref += self.ref_ran.eq(1)                                   # powers up 0: stays 0 only without a reference clock
         lock_count = Signal(range(LOCK_STABLE), name="lock_count")      # clocks in a row with the locks of this step
         running = Signal(name="running")                                # rises once
         locked = pll3_locked & (pll0_locked | pll0_reset)               # PLL0 cannot lock before its reset falls

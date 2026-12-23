@@ -50,7 +50,8 @@ class Chip(Elaboratable):
             clocks.clk_in.eq(self.pins["clk_in"]),
             clocks.cap_phase.eq(core.top_settings.cap_phase), clocks.cmd_cap_phase.eq(core.cmd.cmd_cap_phase),
             core.released.eq(clocks.released["core"]), pads.core_released.eq(clocks.released["core"]),
-            pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.pll_lock_lost), pads.clk_lcd_out.eq(clocks.clk_lcd_out),
+            pads.lock.eq(clocks.lock), pads.lock_lost.eq(clocks.pll_lock_lost), pads.ref_ran.eq(clocks.ref_ran),
+            pads.clk_lcd_out.eq(clocks.clk_lcd_out),
             pads.dac.eq(core.dac), pads.dac_clk_on.eq(core.dac_clk_on), pads.sleep.eq(core.top_settings.sleep),
         ]
         connect(m, pads.adc, core.adc)
