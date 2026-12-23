@@ -589,8 +589,18 @@ module tb;
       b_bad = b_bad + 1; $display("INFO FE pattern %0d: pads %b, want %b", j, fe_got, fe_want);
     end
   end endtask
-  task ch_pads(input [1:0] en, input [1:0] want); begin   // out38 = not CH2 on, out39 = not CH1 on
+  // out38 = not CH2 on, out39 = not CH1 on. The clocks of the two converters: adc_clk0 rises with adc_clk1 while both channels
+  // are on, and half a clock (4 ns) away from it with one channel, where both converters sample the same input in turn
+  integer clk_bad;
+  realtime t_adc0 = 0, t_adc1 = 0;                   // last rising edges
+  real clk_off;
+  always @(posedge adc_clk0) t_adc0 = $realtime;
+  always @(posedge adc_clk1) t_adc1 = $realtime;
+  task ch_pads(input [1:0] en, input [1:0] want); begin
     wr(`R_CH_ENABLE, {14'h0, en}); #500; if ({out38, out39} !== want) b_bad = b_bad + 1;
+    adc_edge; #2 clk_off = wrap8(t_adc0 - t_adc1); if (clk_off < 0) clk_off = -clk_off;    // 2 ns: between two edges
+    $display("INFO ch_enable %b: adc_clk0 is %0.3f ns away from adc_clk1", en, clk_off);
+    if (en == 2'b11 ? clk_off > 0.5 : clk_off < 3.5) clk_bad = clk_bad + 1;
   end endtask
   // PWM pads {out20 backlight, out47 offset CH2, out28 band word, out29 band ref, out30 gen_off}; gen_off is 1 while
   // gen_output is 0 (generator disconnected)
@@ -609,8 +619,9 @@ module tb;
   task board_rows; reg bl_bad, ofs_bad, band_bad, off_bad, aux_bad, bz_bad, tg_bad; begin
     b_bad = 0; fe_pads(0); fe_pads(1); fe_pads(2); fe_pads(3); wr(`R_FE_CH1, 16'h0000); wr(`R_FE_CH2, 16'h0000);
     chk(b_bad == 0, "FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row");
-    b_bad = 0; ch_pads(2'b01, 2'b10); ch_pads(2'b10, 2'b01); ch_pads(2'b11, 2'b00); ch_pads(2'b00, 2'b11);
+    b_bad = 0; clk_bad = 0; ch_pads(2'b01, 2'b10); ch_pads(2'b10, 2'b01); ch_pads(2'b11, 2'b00); ch_pads(2'b00, 2'b11);
     chk(b_bad == 0, "out38 / out39 do not follow ch_enable (out38 = not CH2, out39 = not CH1)");
+    chk(clk_bad == 0, "adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one");
     // PWM pads at their ends (the period of each is under 130 us), one register per step: step 1 .. 4 sets backlight,
     // CH2 offset, band word, band ref to FFFF with the others 0, step 5 sets gen_output (out30 = not gen_output); step 0
     // has all registers 0. Only the pad of the set register may differ from the step 0 level.

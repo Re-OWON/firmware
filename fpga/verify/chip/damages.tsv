@@ -140,3 +140,9 @@ pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40",
 
 # bus: the data pads are driven by a read strobe while NE0 is high
 facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high
+
+# the first ADC clock is never turned over: with one channel both converters sample at the same time
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+
+# the first ADC clock is turned over in the wrong mode, with both channels on
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
