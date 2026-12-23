@@ -14,7 +14,7 @@ const RECORD: (u32, u32) = (0x0003_1234, 0xDEAD_BEEF);
 fn package(len: u32, crc: u32) -> Vec<u8> {
     let mut plain = vec![0u8; 0xC8 + 16];
     plain[0x14..0x14 + 11].copy_from_slice(b"UpgradePack");
-    for (i, w) in [1, 0xC8, len, crc, 0x0800_C800].into_iter().enumerate() {
+    for (i, w) in [1, 0xC8, len, crc, 0x0800_6000].into_iter().enumerate() {
         plain[0x60 + 4 * i..0x64 + 4 * i].copy_from_slice(&u32::to_le_bytes(w));
     }
     plain.iter().enumerate().map(|(i, b)| b.wrapping_add(KEY[i % 8])).collect()

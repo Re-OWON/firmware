@@ -269,14 +269,15 @@ fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
 
 #[test]
 fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vectors_pass() {
-    // Exactly the hole of OWNBL-LOADADDR: an app linked at the stock base 0x0800C800 (memory.x of the stock layout), 0x7000 B long:
+    // Exactly the hole of OWNBL-LOADADDR: an app linked at the stock bootloader's app base (STOCK_BASE below), 0x7000 B long:
     // its reset vector lies inside APP_BASE..APP_BASE + len, so the vector check passes at APP_BASE = 0x08006000 and the image
     // would be flashed and crash. Only the load address word of the package tells.
+    const STOCK_BASE: u32 = APP_BASE + 0x6800; // the stock layout's app base (toolchain/flash/flashmap.py STOCK_APP_BASE)
     let len = 0x7000;
     let mut app = image(len, 2);
-    app[4..8].copy_from_slice(&0x0800_C945u32.to_le_bytes());
+    app[4..8].copy_from_slice(&(STOCK_BASE + 0x145).to_le_bytes());
     assert_eq!(check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32), Ok(()), "the vector check alone accepts this image");
-    for load in [0x0800_C800u32, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
+    for load in [STOCK_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
         let mut p = plain(&app);
         p[0x70..0x74].copy_from_slice(&load.to_le_bytes());
         assert_refused(seal(p), Refused::LoadAddress);
