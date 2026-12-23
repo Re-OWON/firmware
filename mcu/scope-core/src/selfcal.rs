@@ -13,6 +13,8 @@
 //! of each channel and range is measured on top of them, so the correction applied (`corrected`) matches the limit
 //! state in use. HYPOTHESIS (one end measured): the limit's shift is the same at both ends of a range (an offset
 //! after the offset DAC; a unit script judges the BW-on residual at both ends).
+//! The bw_on cell moves all three points together by whole DAC codes, so it cannot remove what each is left with: it
+//! aims at the smallest worst deviation over the ends and the centre, not at 0 at the centre alone (`bw_target_mc`).
 //! The centre has its own cell because it does not lie on the line through the two ends: on one unit, inputs open, the
 //! mean at pos 0 was below that line by 0.38 codes on average (0.02 to 0.76, all 10 ranges of both channels, limit
 //! off). The DAC word there is already the nearest code (at most half a DAC step, 0.33 codes on the shortest span, of
@@ -94,8 +96,8 @@ const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 const HALF_TRIM_MAX: i64 = 16;
 /// The point of the centre cell: measured at pos 0 with the 20 MHz limit off.
 pub const MID_POINT: u8 = 2;
-/// The point of the 20 MHz limit cell: measured at pos 0 with the limit on, after the centre cell, so it holds the
-/// limit's shift alone and none of the centre's deviation (which would move both ends).
+/// The point of the 20 MHz limit cell: measured at pos 0 with the limit on, after the centre cell, so none of the
+/// centre's deviation gets into it (it would move both ends).
 pub const BW_POINT: u8 = 3;
 
 /// The cell a point sets.
@@ -176,10 +178,22 @@ fn half_step_mc(span: i64) -> i64 {
     POS_SPAN as i64 * 1000 / span.abs()
 }
 
-/// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance of the marker (or
-/// half a DAC step, where the next code is no closer): the noise margin of the averaged mean. Later readings end at
-/// `tolerance_mc` as at the ends.
+/// The centre points (MID_POINT, BW_POINT) leave a first reading as it is only within this distance of their target (or
+/// half a DAC step, where the next code is no closer): the noise margin of the averaged mean. Later readings of the
+/// centre cell end at `tolerance_mc` as at the ends; those of the bw_on cell do not, its target is already off the marker.
 const CENTRE_TOL_MC: i64 = TOL_MARGIN_MC;
+
+/// The mean (milli-codes) the bw_on cell aims at, from what the limit-off points of that range are left with (`left`:
+/// dac_lo end, dac_hi end, centre). With the limit on, all three move by the same amount; the reading at the centre that
+/// puts the largest and the smallest of them equally far from their markers is the centre's own minus the middle of the
+/// three. Limited so that a reading within half a DAC step of it is within `tolerance_mc` at the centre (the default
+/// position) in any case.
+fn bw_target_mc(left: [i16; 3], span: i64) -> i64 {
+    let [lo, hi, centre] = left.map(|v| v as i64);
+    let middle = (lo.min(hi).min(centre) + lo.max(hi).max(centre)) / 2;
+    let limit = tolerance_mc(span) - CENTRE_TOL_MC.max(half_step_mc(span));
+    (centre - middle).clamp(-limit, limit)
+}
 
 // One DAC code can move the averaged mean by more than twice the tolerance (CH2 range 4: +0.40 / -0.35 code between
 // two adjacent codes; CH2 range 9 end point 1: 1.24 px for one code, 0.53 nominal; a unit trace),
@@ -405,6 +419,8 @@ pub struct SelfCal {
     below: [Option<Reading>; 2],
     /// ... and with the mean above it (error > 0): both set = the marker lies between their codes (bracket).
     above: [Option<Reading>; 2],
+    /// Per channel the deviation (milli-codes) this range's points 0..=MID_POINT were left with (`bw_target_mc`).
+    left_mc: [[i16; 3]; 2],
     corr: Correction,
     trace: [Option<Trace>; TRACE_LEN],
     trace_next: u8,
@@ -426,6 +442,7 @@ impl SelfCal {
             done: [false; 2],
             below: [None; 2],
             above: [None; 2],
+            left_mc: [[0; 3]; 2],
             corr: ZERO,
             trace: [None; TRACE_LEN],
             trace_next: 0,
@@ -639,6 +656,14 @@ impl SelfCal {
         Ok(Some(HalfMatch { gain: gain as i16, trim: trim as i16 }))
     }
 
+    /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
+    fn finish(&mut self, c: usize, err_mc: i64) {
+        self.done[c] = true;
+        if let Some(left) = self.left_mc[c].get_mut(self.point as usize) {
+            *left = err_mc.clamp(i16::MIN as i64, i16::MAX as i64) as i16;
+        }
+    }
+
     /// Judges channel `c` at the current end point: done, or its correction moved by the error.
     fn channel(&mut self, master: &Cal, c: usize, m: Option<Sample>) -> Result<(), Fail> {
         let (r, p) = (self.range as usize, point_cell(self.point));
@@ -656,16 +681,17 @@ impl SelfCal {
         if self.done[c] {
             return Ok(());
         }
-        // Error vs the GND marker in milli-codes; 1 code of trace = span / (2 POS_SPAN) DAC codes.
+        // Error vs the GND marker (BW_POINT: vs its target) in milli-codes; 1 code of trace = span / (2 POS_SPAN) DAC codes.
         let pos = point_pos(self.point) as i64;
-        let err = s.mean_milli_code as i64 - pos * 1000;
+        let target = if self.point == BW_POINT { bw_target_mc(self.left_mc[c], span) } else { 0 };
+        let err = s.mean_milli_code as i64 - pos * 1000 - target;
         let model_delta = div_round(-err * span, 2 * POS_SPAN as i64 * 1000);
         let cur = self.corr.cell(c, r, p) as i64;
-        let first_at_centre = matches!(self.point, MID_POINT | BW_POINT) && self.below[c].is_none() && self.above[c].is_none();
-        let tolerance = if first_at_centre { CENTRE_TOL_MC.max(half_step_mc(span)) } else { tolerance_mc(span) };
+        let first_at_centre = self.point == MID_POINT && self.below[c].is_none() && self.above[c].is_none();
+        let tolerance = if first_at_centre || self.point == BW_POINT { CENTRE_TOL_MC.max(half_step_mc(span)) } else { tolerance_mc(span) };
         // within the tolerance, or no DAC code closer by the record's slope (nearer than half a DAC step).
         if err.abs() <= tolerance || model_delta == 0 {
-            self.done[c] = true;
+            self.finish(c, err);
             return Ok(());
         }
         // Keep the reading on its side of the marker; a reading on the other side = bracket.
@@ -688,9 +714,9 @@ impl SelfCal {
                     // Fail would reject a run whose code is already the closest (one code can move the mean by more
                     // than twice the tolerance, see the HYPOTHESIS under tolerance_mc). An unsettled reading that
                     // fakes a bracket is a settle defect, fixed at its cause, not here.
-                    let best = if other.err_mc.abs() < err.abs() { other.corr } else { cur as i16 };
-                    self.corr.set_cell(c, r, p, best);
-                    self.done[c] = true;
+                    let best = if other.err_mc.abs() < err.abs() { other } else { reading };
+                    self.corr.set_cell(c, r, p, best.corr);
+                    self.finish(c, best.err_mc);
                     return Ok(());
                 }
                 // Where the line through the two ends crosses the marker (their measured slope, not the record's),
@@ -821,8 +847,8 @@ mod tests {
         assert!(!waits(&sc));
     }
 
-    /// A simulated front end: the ADC mean (milli-codes) for an offset DAC word = (dac - dac_true_gnd(pos)) / slope,
-    /// with an offset error of `err_dac` DAC codes per channel/end against the master record.
+    /// A simulated front end: the ADC mean (milli-codes) for an offset DAC word = (dac - dac_true_gnd(pos)) / slope, the
+    /// true word with its fraction, with an offset error of `err_dac` DAC codes per channel/end against the master record.
     struct Board {
         master: Cal,
         /// Offset error per channel at its two end points in trace codes (as a DC level on the input would add).
@@ -858,9 +884,10 @@ mod tests {
                 let (x, s2) = (pos + POS_SPAN as i64, 2 * POS_SPAN as i64);
                 let shift = if s.bw_limit[c] { self.bw_shift[c][r] as i64 } else { 0 };
                 let (e0, e1) = (self.err_codes[c][0] as i64 + shift, self.err_codes[c][1] as i64 + shift);
-                let e = (e0 * (s2 - x) + e1 * x) * span / (s2 * s2);
-                let true_word = lo + (pos + POS_SPAN as i64) * span / (2 * POS_SPAN as i64) + e;
-                let code_mc = pos * 1000 + (fe.offset[c] as i64 - true_word) * 2 * POS_SPAN as i64 * 1000 / span;
+                // The true word keeps its fraction (in 1 / s2^2 words): cut to whole words the limit's shift would differ
+                // between the ends and the centre by up to 2 words, which no single bw_on cell can correct.
+                let true_word = lo * s2 * s2 + x * span * s2 + (e0 * (s2 - x) + e1 * x) * span;
+                let code_mc = pos * 1000 + div_round((fe.offset[c] as i64 * s2 * s2 - true_word) * 1000, span * s2);
                 let code = (code_mc / 1000) as i8;
                 Some(Sample { mean_milli_code: code_mc as i32, p2p: self.p2p, top: code, base: code })
             })
@@ -1551,11 +1578,16 @@ mod tests {
             for c in 0..2 {
                 for r in RANGE_MIN..=RANGE_MAX {
                     let span = master.dac_span(c, r as usize);
+                    let code = |p: u8| corr.cell(c, r as usize, point_cell(p)) as i64;
+                    let left = [0, 1, MID_POINT].map(|p| board.rel(c, r, p, code(p)).round() as i16);
                     for p in 0..POINTS {
-                        let k = corr.cell(c, r as usize, point_cell(p)) as i64;
-                        let err = board.rel(c, r, p, k).abs();
+                        let k = code(p);
+                        // the bw_on cell aims at its target, the others at the marker
+                        let target = if p == BW_POINT { bw_target_mc(left, span) as f64 } else { 0.0 };
+                        let off = |k: i64| (board.rel(c, r, p, k) - target).abs();
+                        let err = off(k);
                         // (+1 mc: the search sees the mean rounded to whole milli-codes)
-                        let no_worse = |n: i64| err <= board.rel(c, r, p, n).abs() + 1.0;
+                        let no_worse = |n: i64| err <= off(n) + 1.0;
                         let best_of_neighbours = no_worse(k - 1) && no_worse(k + 1);
                         assert!(
                             err <= tolerance_mc(span) as f64 + 0.5 || best_of_neighbours,
@@ -1730,6 +1762,22 @@ mod tests {
         assert_eq!((sc.position(), sc.current().mid[0][4], sc.current().mid[1][4]), ((8, MID_POINT, [1, 0]), 12, 0));
         assert_eq!(sc.step(&master, [flat(-160), flat(100)]), Progress::Again);
         assert_eq!(sc.position(), (8, BW_POINT, [0, 0]), "a later reading ends at tolerance_mc");
+    }
+
+    /// The bw_on target: the middle of the three deviations goes to 0, so ends left on one side of their markers pull the
+    /// centre to the other side, but never beyond the centre's own tolerance.
+    #[test]
+    fn bw_cell_aims_at_the_smallest_worst_deviation() {
+        for span in [280, -280, 5600] {
+            assert_eq!(bw_target_mc([0, 0, 0], span), 0);
+            assert_eq!(bw_target_mc([-100, 60, 60], span), 80);
+            assert_eq!(bw_target_mc([200, 200, 200], span), 0, "all three left alike: a reading of 0 clears them all");
+            assert_eq!(bw_target_mc([-90, 90, 40], span), 40, "nothing gained by a move: the centre stays where it is");
+            for left in [[450, 450, -450], [-450, -450, 450]] {
+                let reach = bw_target_mc(left, span).abs() + CENTRE_TOL_MC.max(half_step_mc(span));
+                assert_eq!(reach, tolerance_mc(span));
+            }
+        }
     }
 
     /// The cell numbers of the wire stay, whatever the run order.

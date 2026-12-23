@@ -288,8 +288,9 @@ pub(crate) struct DiagState {
 // +16 B (selfcal::Correction::halves, 8 B, in its two copies here: acquire::Fw::correction and the Self-cal model in
 // App::selfcal; measured = bound + 400): bound 385 -> 401.
 // +48 B (selfcal::Correction::mid, 20 B, in the same two copies, with alignment padding): bound 401 -> 449.
+// +8 B (selfcal::SelfCal::left_mc, 12 B, part of it in padding; measured = bound + 456): bound 449 -> 457.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 449);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 457);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
