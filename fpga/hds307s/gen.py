@@ -29,6 +29,10 @@ APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode",
 # DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it.
 # The count starts full: after power-up the DAC gets the mid code too, before the first gen_on
 DAC_CLK_HOLD = 7
+# clocks from gen_on (and a complete table) to the wave: the way of a setting to the choice wave / mid code. The first
+# table address made with the new phase step, restart bit and burst mode comes 1 clock after the load; Source takes 8
+# clocks from there, the gain multiplier and its result register 3. The offset and the noise level have shorter ways
+GEN_ON_DELAY = 1 + 8 + 3
 PIN_OF_BIT = (0, 1, 7, 13, 6, 10, 5, 12, 4, 9, 3, 8, 2, 11)       # DAC pin carrying code bit k (gen_core, pad order)
 MID_SCALE_PINS = sum((MID_SCALE >> bit & 1) << pin for bit, pin in enumerate(PIN_OF_BIT))   # the DAC register starts at mid code
 
@@ -129,8 +133,14 @@ class Gen(wiring.Component):
         total = Signal(16, name="scaled_sum")                               # two's complement, -9000..25100
         m.d.comb += total.eq(scaled.as_signed() + bias_noisy)
         clamped = Mux(total[15], 0, Mux(total[14], 16383, total[:14]))
+        # A switch-on waits until the wave is made with the settings of the same apply, all of them; until then the mid code.
+        # A switch-off acts at once. Two applies are at least two bus writes apart, longer than the delay: a
+        # short off does not leave an old 1 in it. up.complete never falls, so the delayed bit stands for it too
+        assert 2 * WRITE_GAP_MIN > GEN_ON_DELAY
+        play = Signal(name="play")
+        m.d.comb += play.eq(live["gen_on"] & delayed(m, live["gen_on"] & up.complete, GEN_ON_DELAY, "sync", name="gen_on"))
         dac_code = Signal(14, init=MID_SCALE)
-        m.d.sync += dac_code.eq(Mux(live["gen_on"] & up.complete, clamped, MID_SCALE))   # no test sawtooth
+        m.d.sync += dac_code.eq(Mux(play, clamped, MID_SCALE))   # no test sawtooth
         dac_pins = Signal(14)
         m.d.comb += [dac_pins[pin].eq(dac_code[bit]) for bit, pin in enumerate(PIN_OF_BIT)]
         m.d.sync += self.dac.eq(dac_pins)

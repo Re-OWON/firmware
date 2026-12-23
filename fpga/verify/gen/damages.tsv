@@ -75,6 +75,9 @@ gen_core.py	start.eq(self.burst & ~running & count_nz	start.eq(self.burst & coun
 # a burst command stays pending: bursts without end
 gen.py	trigger.eq(self.cmd.cmd_gen_burst)	trigger.eq(trigger | self.cmd.cmd_gen_burst)	quick	manual: two commands in a row
 
+# the wave comes one clock too early after a switch-on: its first code is an address of the old phase
+gen.py	GEN_ON_DELAY = 1 + 8 + 3	GEN_ON_DELAY = 1 + 8 + 2	quick	switch-on with a restart and a new phase step
+
 # the DAC register starts at code 0
 gen.py	Out(14, init=MID_SCALE_PINS)	Out(14)	quick	DAC code before the first DAC clock
 

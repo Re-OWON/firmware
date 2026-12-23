@@ -17,6 +17,7 @@
 // which the period count runs out leaves no burst of the old period.
 // Interpolation: random points with a random jump word each, every one of the 8192 table addresses against the exact rule.
 // Noise: every code against a model of the bit sequence that starts with the same bits (Noise.SEED in gen_core.py).
+// Switch-on: the first code after the mid code is made with every setting of the same apply.
 // DAC clock switch: after power-up a few clocks with the mid code, then off until the first gen_on; after a switch-off it stays on until the DAC has taken the mid code.
 // Expected burst samples = the gen_core Timebase model: sample k of a burst plays phase k x inc (k = 0 .. N x 2^L - 1 at
 // inc = 2^(40-L)), then point 0.
@@ -415,6 +416,12 @@ module tb_gen;
     check("gen_on 0: the DAC clock never stops on another code", n2, 0);
     check("gen_on 0: DAC clock off", dac_clk_on, 0);
     check("gen_on 0", code, 14'h2000);
+    // one apply with gen_on and a new gain and offset: mid code or the new settings, never the old ones. 0x1234 = 4660:
+    // (4660 - 8192) / 2 + 8192 + 100 = 6526; with the old gain and offset 4660
+    `F_GEN_ON = 1; `F_GEN_GAIN = 16'h8000; `F_GEN_OFFSET = 14'sd100; code_step(8192, 6526);
+    check("switch-on with a new gain and offset: no code of the old ones", step_err, 0);
+    `F_GEN_ON = 0; `F_GEN_GAIN = 16'hFFFF; `F_GEN_OFFSET = 14'd0; code_step(6526, 8192);
+    check("switch-off with a new gain and offset: from the old wave straight to the mid code", step_err, 0);
     `F_GEN_ON = 1; settle;
 
     // ---- band PWMs (core): duty over one period 12500; gen_off pin
@@ -427,7 +434,19 @@ module tb_gen;
     // ---- burst gate, apply with and without the restart bit. Ramp table, clean jump into point 0
     quick = $test$plusargs("QUICK");
     for (u = 0; u < 1024; u = u + 1) pat[u] = u * 16 + 8;
-    upload_nat(0, 1); `F_GEN_GAIN = 16'hFFFF; `F_GEN_ON = 1; settle; settle;
+    upload_nat(0, 1);
+    // one apply with gen_on, the restart bit and a new phase step, gain and offset: the first code of the wave is table address 0
+    // (two clocks, as at each restart), then one address per clock. Address a plays (2a + 8 - 8192) / 2 + 8192 + 100 = 4200 + a.
+    // The phase ran on while the generator was off, at a quarter address per clock
+    `F_GEN_ON = 0; `F_GEN_PHASE = 40'h00_0200_0000; settle;
+    `F_GEN_ON = 1; `F_GEN_PHASE = 40'h00_0800_0000; `F_GEN_GAIN = 16'h8000; `F_GEN_OFFSET = 14'sd100;
+    n = -1; n2 = 0; -> apply_ev;
+    for (i = 0; i < 200; i = i + 1) begin
+      @(posedge clk);
+      if (n >= 0 || code != 14'h2000) begin n = n + 1; n2 = n2 + (code != 4200 + (n > 1 ? n - 1 : 0)); end
+    end
+    check("switch-on with a restart and a new phase step: the wave starts at point 0", n > 100 && n2 == 0, 1);
+    `F_GEN_GAIN = 16'hFFFF; `F_GEN_OFFSET = 14'd0; settle; settle;
     // idle: burst on, count 3, reload value 2^32 - 1 = period 2^32 (no start in the test) -> point 0
     `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 32'hFFFF_FFFF; `F_GEN_PHASE = 40'h40_0000_0000; `F_GEN_MODE = 4'h1;
     settle; settle;
