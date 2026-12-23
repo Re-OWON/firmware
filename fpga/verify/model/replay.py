@@ -261,7 +261,7 @@ def follow_mask(block, outputs):
 
 
 def rules_header(block):
-    """the checkers of recorder/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
+    """the checkers of port_rules/port_rules.v on the signals inside the block: `RULES = their instances and error counts,
     `RULE_ERRORS = the sum of the counts"""
     if block not in WRITER_AT:
         return "`define RULES\n`define RULE_ERRORS 32'd0"

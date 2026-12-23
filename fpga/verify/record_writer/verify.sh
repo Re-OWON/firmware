@@ -12,7 +12,7 @@ $PY fpga/verify/model/replay.py $B "$VEC" > $O/vectors.log; tail -1 $O/vectors.l
 VVP_ARGS="+vectors=$ABS/$VEC/bench.txt"
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full")
 dut() { (cd "$2" && $PY -m hds307s.emit $B "$ABS/$3"); }
-sim() { run_tb fpga/verify/model/tb_replay.v "$3" "$2/$B.v fpga/verify/recorder/port_rules.v" "-I $VEC"; }
+sim() { run_tb fpga/verify/model/tb_replay.v "$3" "$2/$B.v fpga/verify/port_rules/port_rules.v" "-I $VEC"; }
 good main; SOK=$OK; SBAD=$BAD
 damages
 synth $O/full $B

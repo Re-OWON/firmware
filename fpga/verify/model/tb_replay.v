@@ -3,7 +3,7 @@
 // compared, then comes the clock edge. A row starts in the power-up state: the first one with the initial values, the
 // others after a reset, which loads the same values. The bits that are 1 in the last number of a line are undefined and not
 // compared; every other bit must have its value, so an output that floats is a difference.
-// The checkers of recorder/port_rules.v watch the ports between the slot manager and the record writer, and the store write
+// The checkers of port_rules/port_rules.v watch the ports between the slot manager and the record writer, and the store write
 // against the rings that the readers own, in the same run.
 // Per row and field only the first difference is printed; all are counted.
 // ports.vh (replay.py): `IN_BITS, `OUT_BITS, `FIELDS, the block as `DUT, one check per output field as `CHECKS, and
