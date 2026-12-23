@@ -177,8 +177,8 @@ pads.py	m.d.lcd += lcd_on.eq(lcd_on_left == 0)	m.d.lcd += lcd_on.eq((lcd_on_left
 # domain lcd without its reset
 chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (LCD-on delay) changes before the release
 
-# domain ps without its reset
-chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "ps" else 0)	product	reset: ps domain (phase stepper) changes before the release
+# a register of the phase stepper without its reset
+clocks.py	Signal(init=1, name="ps_done_before")	Signal(init=1, name="ps_done_before", reset_less=True)	product	reset: ps domain (phase stepper) changes before the release
 
 # the swap of the span buffers gives no event
 compose.py	self.status.span_swap.eq(front_core ^ front_core_d)	self.status.span_swap.eq(0)	product	events [2] span_swap set by the swap
@@ -187,7 +187,7 @@ compose.py	self.status.span_swap.eq(front_core ^ front_core_d)	self.status.span_
 compose.py	self.status.stream_overrun.eq(ovl_beyond | span_beyond)	self.status.stream_overrun.eq(span_beyond)	product	events [4] stream_overrun after overlay_ptr 19200
 
 # screenshot: ready before the capture is complete
-compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(1)	product	shot_ready 0 right after the shot_strobe (capture open)
+compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(~accept)	product	shot_ready 0 right after the shot_strobe (capture open)
 
 # test bank: the clock counters stand still
 testbank.py	m.d[dom] += cnt.eq(cnt + 1)	m.d[dom] += cnt.eq(cnt)	test	bank 125 MHz counter
