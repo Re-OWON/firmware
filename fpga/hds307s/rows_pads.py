@@ -16,7 +16,7 @@ CAPTURE = [
     Row(0xB0, "cap_phase", "W",
         sinks=(setting("top", "cap_phase"),),
         doc=("absolute PLL capture phase and the strobe that moves it there (docs/43); the fw stores the "
-             "settled phase keyed on image id 0xBE + build 0x06 + image kind 0x05, a key mismatch or an old record "
+             "settled phase keyed on image_id + build + image_kind, a key mismatch or an old record "
              "scans (mcu/settings)")),
     Row(0xB1, "cmd_cap_phase", "S",
         sinks=(command("top"),),

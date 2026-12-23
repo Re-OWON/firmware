@@ -9,8 +9,8 @@ ROWS = [
         doc=("next overlay word at overlay_ptr, then pointer + 1 (wraps 19199 -> 0)")),
     Row(0x03, "overlay_ptr", "P", 15,
         base=True, sinks=(stream("compose"),),
-        doc=("word address 0..19199 of the next 0x01 word, so the MCU can upload a changed band of the screen "
-             "alone; a value > 19199 (bit 15 included) sets event [4]")),
+        doc=("word address 0..19199 of the next overlay_data word, so the MCU can upload a changed band of the screen "
+             "alone; a value > 19199 (bit 15 included) sets the event stream_overrun")),
     Row(0x04, "map_rev", "R",
         base=True, sinks=(own_read("facade"),),
         doc=("0x%04X = the revision of this table, [15:8] major, [7:0] minor; the history of the revisions is in the section "
@@ -46,7 +46,7 @@ ROWS = [
         base=True, sinks=(own_read("pads"),), strobe=(0, None),
         doc=("bit 0 = a PLL lock was lost after the release of the clock domains from reset (both PLLs had locked, clocks.py); "
              "stays 1 until the FPGA is loaded again. PLLs that never lock together "
-             "do not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0")),
+             "do not set it (fpga_ready stays 0). Answered on the strobe path; an image without this row reads 0")),
     Row(0xAD, "backlight", "W",
         base=True, sinks=(setting("fectl", "backlight"),),
         doc=("backlight PWM duty")),
