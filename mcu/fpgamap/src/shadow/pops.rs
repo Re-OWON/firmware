@@ -120,30 +120,66 @@ pub(super) fn pop_burst<T: Burst>(io: &mut T, cycles: fn() -> u32, fifo: regs::F
     Ok(wait)
 }
 
+/// Takes the pieces of `pop_lanes`: `piece(offset, [CH1, CH2])`. Every closure of that form is one. The reads share one
+/// body of `pop_lanes` and call the taker through its table, once per piece and never per point (an own trait and not
+/// `dyn FnMut`: that table holds a second body of each closure, fast flash).
+trait LanesTake {
+    fn piece(&mut self, off: usize, lanes: [&mut [u16]; 2]);
+}
+
+impl<F: FnMut(usize, [&mut [u16]; 2])> LanesTake for F {
+    #[inline(always)]
+    fn piece(&mut self, off: usize, lanes: [&mut [u16]; 2]) {
+        self(off, lanes)
+    }
+}
+
+/// Takes the pieces of `pop_each`: `piece(lane, offset, points)` (a trait for the same reason as `LanesTake`).
+trait LaneTake {
+    fn piece(&mut self, lane: u8, off: usize, points: &[u16]);
+}
+
+impl<F: FnMut(u8, usize, &[u16])> LaneTake for F {
+    #[inline(always)]
+    fn piece(&mut self, lane: u8, off: usize, points: &[u16]) {
+        self(lane, off, points)
+    }
+}
+
+/// The points of the FIFO words `words`: a word is one point of both channels (CH1 low byte, CH2 high byte), or in a
+/// SINGLE record (`single`) two points of the one channel, which both places get.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path
+fn split_words(single: bool, words: &[u16], [a, b]: &mut [[u16; STAGE]; 2]) {
+    if single {
+        for ((a, b), &w) in a.chunks_exact_mut(2).zip(b.chunks_exact_mut(2)).zip(words) {
+            (a[0], a[1]) = (w & 0xFF, w >> 8);
+            (b[0], b[1]) = (w & 0xFF, w >> 8);
+        }
+    } else {
+        for ((a, b), &w) in a.iter_mut().zip(b.iter_mut()).zip(words) {
+            (*a, *b) = (w & 0xFF, w >> 8);
+        }
+    }
+}
+
 /// The one read loop of the shadow run: pops `count` points per lane and hands them on in pieces of <= STAGE points,
-/// `consume(offset, [CH1, CH2])`, one code per u16 (low byte); in a SINGLE record (`single`) both places hold the points
-/// of the one channel (window::pop_points: the same word layout, read one by one). Ok = cycles spent waiting for the
-/// burst. Frame: 512 B (pop_burst) + 256 B.
-#[inline(always)]
-fn pop_lanes<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, count: usize, mut consume: impl FnMut(usize, [&mut [u16]; 2])) -> Result<u32, T::Error> {
+/// `take.piece(offset, [CH1, CH2])`, one code per u16 (low byte); in a SINGLE record (`single`) both places hold the
+/// points of the one channel (window::pop_points: the same word layout, read one by one). Ok = cycles spent waiting for
+/// the burst. Frame: 512 B (pop_burst) + 256 B.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+fn pop_lanes<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, count: usize, take: &mut dyn LanesTake) -> Result<u32, T::Error> {
     let per_word = 1 + usize::from(single);
     let mut lanes = [[0u16; STAGE]; 2];
     pop_burst(io, cycles, regs::RECORD_FIFO, count.div_ceil(per_word), |off, words| {
-        for (i, piece) in words.chunks(STAGE / per_word).enumerate() {
+        for (i, piece) in words.chunks(STAGE >> u32::from(single)).enumerate() {
             let at = off * per_word + i * STAGE;
-            let [a, b] = &mut lanes;
-            for (k, w) in piece.iter().enumerate() {
-                let [lo, hi] = w.to_le_bytes().map(u16::from);
-                if single {
-                    (a[2 * k], a[2 * k + 1]) = (lo, hi);
-                    (b[2 * k], b[2 * k + 1]) = (lo, hi);
-                } else {
-                    (a[k], b[k]) = (lo, hi);
-                }
-            }
+            split_words(single, piece, &mut lanes);
             // an odd `count` of a SINGLE record drops the high byte of the last word
-            let n = (piece.len() * per_word).min(count - at);
-            consume(at, [&mut a[..n], &mut b[..n]]);
+            let n = (piece.len() * per_word).min(count - at).min(STAGE);
+            let [a, b] = &mut lanes;
+            take.piece(at, [&mut a[..n], &mut b[..n]]);
         }
     })
 }
@@ -151,21 +187,28 @@ fn pop_lanes<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, count: usi
 /// Pops `count` points of the plan lanes `lanes` in one pass: `consume(lane, offset, points)` per piece and lane. A
 /// channel gets its own points, take::MATH_LANE the i8 math codes of both (chan_math::PairStream; `math` None = the
 /// caller's error, checked before).
-#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+#[inline(always)]
 pub(super) fn pop_each<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<u8>; 2], math: Option<crate::chan_math::Math>, count: usize,
                                  mut consume: impl FnMut(u8, usize, &[u16])) -> Result<u32, T::Error> {
+    pop_each_to(io, cycles, single, lanes, math, count, &mut consume)
+}
+
+/// The one body of `pop_each`.
+#[inline(never)]
+fn pop_each_to<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, lanes: [Option<u8>; 2], math: Option<crate::chan_math::Math>, count: usize,
+                         take: &mut dyn LaneTake) -> Result<u32, T::Error> {
     use crate::chan_math::{PairStream, STAGE_POPS};
     const { assert!(STAGE <= STAGE_POPS) };
     let mut ps = math.filter(|_| lanes[0] == Some(take::MATH_LANE)).map(|m| PairStream::new(m, false));
-    pop_lanes(io, cycles, single, count, |at, [a, b]| match ps.as_mut() {
+    pop_lanes(io, cycles, single, count, &mut |at, [a, b]: [&mut [u16]; 2]| match ps.as_mut() {
         Some(ps) => {
             ps.lane_a(a);
             let n = ps.lane_b_pops(b);
-            consume(take::MATH_LANE, at, &b[..n]);
+            take.piece(take::MATH_LANE, at, &b[..n]);
         }
         None => {
             for lane in lanes.into_iter().flatten() {
-                consume(lane, at, if lane & 1 == 0 { &*a } else { &*b });
+                take.piece(lane, at, if lane & 1 == 0 { &*a } else { &*b });
             }
         }
     })
@@ -176,7 +219,7 @@ pub(super) fn pop_each<T: Burst>(io: &mut T, cycles: fn() -> u32, single: bool, 
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub(super) fn pop_pairs<T: Burst>(io: &mut T, cycles: fn() -> u32, count: usize, mut consume: impl FnMut(&[[u16; 2]])) -> Result<u32, T::Error> {
     let mut pairs = [[0u16; 2]; STAGE];
-    pop_lanes(io, cycles, false, count, |_, [a, b]| {
+    pop_lanes(io, cycles, false, count, &mut |_, [a, b]: [&mut [u16]; 2]| {
         for (p, (&a, &b)) in pairs.iter_mut().zip(a.iter().zip(b.iter())) {
             *p = [a, b];
         }

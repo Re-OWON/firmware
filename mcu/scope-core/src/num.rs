@@ -21,9 +21,42 @@ pub fn div_round_u(n: u64, d: u64) -> u64 {
     (n + d / 2) / d
 }
 
+/// `n / d` (`d` != 0). The only 128-bit division of the fw: this core has no library routine for it, every `/` on 128 bits
+/// becomes a loop of about 700 B in place, so it stays one function (128-bit `/` elsewhere = call this).
+#[inline(never)]
+pub fn div_u128(n: u128, d: u128) -> u128 {
+    n / d
+}
+
+/// `n / d` rounded toward 0 (`d` > 0).
+#[inline(never)]
+pub fn div_i128(n: i128, d: i128) -> i128 {
+    let q = div_u128(n.unsigned_abs(), d as u128) as i128;
+    if n < 0 { -q } else { q }
+}
+
+/// `n / d` rounded half away from zero (`d` > 0).
+#[inline(never)]
+pub fn div_round_i128(n: i128, d: i128) -> i128 {
+    div_i128(if n < 0 { n - d / 2 } else { n + d / 2 }, d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_divisions_equal_the_operators() {
+        let ns = [0i128, 1, 2, 499, 500, 501, 999, 1000, 1500, 12_345_678_901_234_567_890_123, i64::MAX as i128 * 1_000_000_007];
+        for d in [1i128, 2, 3, 1000, 999_999_999_989, 1_000_000_000_000_000] {
+            for n in ns.into_iter().flat_map(|n| [n, -n]) {
+                assert_eq!(div_i128(n, d), n / d, "{n} / {d}");
+                let half = if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) };
+                assert_eq!(div_round_i128(n, d), half, "{n} / {d} rounded");
+                assert_eq!(div_u128(n.unsigned_abs(), d as u128), n.unsigned_abs() / d as u128);
+            }
+        }
+    }
 
     #[test]
     fn div_round_halves_go_away_from_zero_for_either_sign_of_d() {

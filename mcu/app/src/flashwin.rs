@@ -8,8 +8,9 @@
 //! - an `S1W` (program) refreshes the idle timer;
 //! - an `S1CRC?` whose range [address, address + len) covers every marked block closes the window (a CRC over part of
 //!   the marked blocks leaves it open: it is the end-of-write check of the whole image the tool runs, not a per-block one);
-//! - safety timeout: a window with no S1E / S1W for TIMEOUT_MS closes itself (an aborted tool run must not lock the power
-//!   key forever); the console / key paths see it closed from the next `power_off_blocked` call on;
+//! - safety timeout: after TIMEOUT_MS without an S1E / S1W the power-off is allowed again (an aborted tool run must not
+//!   lock the power key forever). The window itself stays open: the image is still incomplete (`incomplete`), so the
+//!   automatic FPGA reload stays off until the covering S1CRC?;
 //! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays intact there.
 //! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway) and a reset.
 
@@ -17,7 +18,7 @@ use fpgamap::image::{BLOCK, SLOT_A_END};
 
 /// Slot-A blocks (12 x 64 KiB).
 const BLOCKS: u32 = SLOT_A_END / BLOCK;
-/// Idle time (no S1E / S1W) after which an open window closes itself.
+/// Idle time (no S1E / S1W) after which an open window no longer blocks the power-off.
 pub const TIMEOUT_MS: u32 = 10 * 60_000;
 
 #[derive(Clone, Copy, Default)]
@@ -27,11 +28,13 @@ pub struct SlotAWindow {
     erased: u16,
     /// Time of the last S1E / S1W of the open window.
     last_ms: u32,
+    /// The open window was idle for TIMEOUT_MS: the power-off is allowed. Kept, because the ms clock wraps.
+    idle: bool,
 }
 
 impl SlotAWindow {
     pub const fn new() -> Self {
-        SlotAWindow { erased: 0, last_ms: 0 }
+        SlotAWindow { erased: 0, last_ms: 0, idle: false }
     }
 
     /// An S1E of `address` reached the flash (not refused before the bus access).
@@ -41,6 +44,7 @@ impl SlotAWindow {
         if address < SLOT_A_END {
             self.erased |= 1 << (address / BLOCK);
             self.last_ms = now_ms;
+            self.idle = false;
         }
     }
 
@@ -50,6 +54,7 @@ impl SlotAWindow {
     pub fn program(&mut self, now_ms: u32) {
         if self.erased != 0 {
             self.last_ms = now_ms;
+            self.idle = false;
         }
     }
 
@@ -70,14 +75,20 @@ impl SlotAWindow {
         }
     }
 
-    /// True while the app must refuse the power key and the auto power-off. Closes a timed-out window first.
+    /// True from the first S1E of slot A to the covering S1CRC?, however long that takes: the image at 0 must not be
+    /// loaded.
+    pub fn incomplete(&self) -> bool {
+        self.erased != 0
+    }
+
+    /// True while the app must refuse the power key and the auto power-off: the window is open and not idle.
     // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn power_off_blocked(&mut self, now_ms: u32) -> bool {
-        if self.erased != 0 && now_ms.wrapping_sub(self.last_ms) >= TIMEOUT_MS {
-            self.erased = 0;
+        if now_ms.wrapping_sub(self.last_ms) >= TIMEOUT_MS {
+            self.idle = true;
         }
-        self.erased != 0
+        self.erased != 0 && !self.idle
     }
 }
 
@@ -123,8 +134,12 @@ mod tests {
         w.program(100 + TIMEOUT_MS - 1);
         assert!(w.power_off_blocked(100 + 2 * TIMEOUT_MS - 2));
         assert!(!w.power_off_blocked(100 + 2 * TIMEOUT_MS - 1));
-        // closed for good until the next S1E, also across the u32 ms wrap
+        // allowed until the next S1E / S1W, also across the u32 ms wrap; the image stays incomplete until the CRC
         assert!(!w.power_off_blocked(100 + 2 * TIMEOUT_MS));
+        assert!(!w.power_off_blocked(100 + TIMEOUT_MS));
+        assert!(w.incomplete());
+        w.crc(0, SLOT_A_END);
+        assert!(!w.incomplete());
         w.erase(0x04_0000, u32::MAX - 5);
         assert!(w.power_off_blocked(10));
     }

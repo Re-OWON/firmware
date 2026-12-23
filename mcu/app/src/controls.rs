@@ -14,6 +14,7 @@ use fpgamap::acq::{tb_ns, TIMEBASES};
 use crate::command::FftView;
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
 use fpgamap::measure::Update;
+use fpgamap::num::{div_i128, div_round_i128};
 use ui::menu::{Act, Key, Menu, UserSettings};
 use fpgamap::fe::{PX_PER_DIV, POS_SPAN, RANGE_MAX, RANGE_MIN};
 use fpgamap::start::Setup;
@@ -58,11 +59,6 @@ pub fn clamp_ranges(s: &mut Setup, means: Means) {
     s.trig_level_px = s.trig_level_px.clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
 }
 
-/// a / b rounded half away from zero (b > 0).
-fn div_round(a: i128, b: i128) -> i128 {
-    if a >= 0 { (a + b / 2) / b } else { -((-a + b / 2) / b) }
-}
-
 /// Menu Hor Center (manual p13): the trigger back to the screen centre; true = `s` changed.
 pub fn hor_centre(s: &mut Setup) -> bool {
     let was = s.h_pos_ps;
@@ -76,7 +72,7 @@ pub fn hor_centre(s: &mut Setup) -> bool {
 // Cold (key path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
 pub fn trig_centre(s: &mut Setup, min: i8, max: i8, means: Means) -> bool {
     let was = s.trig_level_px;
-    let mid = div_round(min as i128 + max as i128, 2) as i32;
+    let mid = div_round_i128(min as i128 + max as i128, 2) as i32;
     s.trig_level_px = mid - level_ref(s, means);
     clamp_ranges(s, means);
     s.trig_level_px != was
@@ -324,10 +320,10 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
             let acq = s.acq();
             let rate = acq.rate_milli_sps().max(1) as i128;
             let col_ps = tb_ns(acq.tb_index()) as i128 * 1000 / (COLS / DIVS) as i128;
-            let step = div_round(STEP_PX as i128 * col_ps * rate, FS).max(1) * h_step_mult(repeat);
-            let now = div_round(s.h_pos_ps as i128 * rate, FS);
+            let step = div_round_i128(STEP_PX as i128 * col_ps * rate, FS).max(1) * h_step_mult(repeat);
+            let now = div_round_i128(s.h_pos_ps as i128 * rate, FS);
             let n = if key == Arrow::Right { now + step } else { now - step };
-            s.h_pos_ps = (n * FS / rate).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+            s.h_pos_ps = div_i128(n * FS, rate).clamp(i64::MIN as i128, i64::MAX as i128) as i64;
         }
         // the cursor lines move in ui::cursor; the FFT view settings are not in the Setup: `fft_arrow`
         (Focus::Cursor | Focus::Fft, _) => {}

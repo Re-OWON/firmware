@@ -1,7 +1,7 @@
 # 46 - FPGA register map (interface v3)
 
 The register interface between the MCU firmware and the FPGA: every address the MCU writes or reads over the EXMC bus,
-its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 2.0 = 0x0200). Earlier
+its kind, width and meaning. The current interface is called **interface v3** (image ID 0x53C4, `map_rev` 3.0 = 0x0300). Earlier
 map generations existed during development; they are not described here.
 
 Every change of the map is a new `map_rev` (§7): the firmware supports exactly one value.
@@ -31,11 +31,11 @@ Every change of the map is a new `map_rev` (§7): the firmware supports exactly 
   hides in a settings write.
 - **Wide values** (`regmap_v3.WIDE`): a settings value wider than 16 bits has one row per word, at adjacent addresses,
   and is written low word first. The words change one by one; the block takes them together, with its apply command (0xA8:
-  0x84-0x86, 0x8B/0x8C; 0x60: 0x61/0x62) or at the record start (APPLY rows: 0x16-0x19, 0x20/0x21), so a half-written
+  0x84-0x86, 0x8B/0x8C; 0x60: 0x61/0x62) or at the record start (APPLY rows: 0x20/0x21), so a half-written
   value has no effect until then. Two values are used all the time and change in one clock: the trigger times 0x39/0x3A
   and 0x3B/0x3C (`apply="high"`). Their low word waits in the facade for as long as it takes, the write of the high word
   changes both; rows of other values may be written in between.
-- **APPLY rows** (`regmap_v3.APPLY`: 0x13, 0x16-0x1A, 0x20-0x23): acquisition settings land in a facade pending copy and
+- **APPLY rows** (`regmap_v3.APPLY`: 0x13, 0x16, 0x18, 0x1A, 0x1B, 0x20-0x23): acquisition settings land in a facade pending copy and
   reach the blocks only at an apply event = a record-start bus write (`regmap_v3.APPLY_EVENTS`: any write to 0x10, 0x12
   run 0 -> 1, 0x14 stop release 1 -> 0). The pending copies land on the same clock edge as the facade's record-start
   command (`cmd.record_start`, one clock per such write; the recorder restarts on it) and as the new run / stop value,
@@ -81,7 +81,7 @@ One owner block per window, contiguous (`regmap_v3.WINDOWS`).
 | window | owner | content |
 |---|---|---|
 | 0x00-0x0F | facade | base ABI rows above + 0x0E status, 0x0F events |
-| 0x10-0x1F | recorder | arm, run, scan, stop, run/hold, pre/post trigger lengths, depth |
+| 0x10-0x1F | recorder | arm, run, roll, stop, run/hold, lengths before and after the trigger, sequence, ring layout, segment count |
 | 0x20-0x2F | frontend | sample rate, interleave, peak, front-end arithmetic per ADC lane |
 | 0x30-0x4F | trigger | force, source, slope, sweep, level mode, levels, running means; serial pattern trigger 0x40-0x48 (the base rows 0x49 / 0x4A between them are answered by pads.py) |
 | 0x50-0x5F | readout | take window, take / release, FIFOs |

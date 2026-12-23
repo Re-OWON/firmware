@@ -1236,6 +1236,7 @@ impl Run {
     /// k, codes of the FIFO pops as meas_stream::code); 16K: `dif4_add` (the pieces of a read in stream order: the
     /// first quarter's pops set their points, so the arena needs no zeroing; cycle proxy: the 16 KB clear per read
     /// was 1.3 % of a Hann 16K FFT).
+    #[inline(never)] // this crate's code for the per-sample loop, not the size-first caller's (fpgamap shadow `poll`, in fw)
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
             FftSize::K8 => {

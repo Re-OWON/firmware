@@ -1,7 +1,7 @@
 # v3stim centre_hpos_min (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)
-# trig_sample 3992
+# trig_sample 3993
 # centre mode zip ratio 10 win_len 600 tb 13
-# hpos h_pos_ps 996800000 post_len 0 pre_len 4032 split 2017
+# hpos h_pos_ps 997200000 post 6 pre 3993 split 1993
 # take1 start 3000 len 1000
 # take_len_min 4000
 # centre target none
@@ -26,12 +26,10 @@ W 20 0031
 W 21 0000
 W 22 0000
 W 23 0000
-W 1a 0fa0
-W 1b 0000
-W 16 0fc0
-W 17 0000
-W 18 0000
-W 19 0000
+W 1a 0000
+W 1b 0001
+W 16 0f99
+W 18 0006
 W 53 0000
 W 35 000c
 W 36 0000
@@ -44,9 +42,6 @@ W 3a 0000
 W 3b 0000
 W 3c 0000
 W 3f 0000
-W 51 000a
-W 50 0000
-W 52 0258
 W d1 0000
 W d2 0400
 W d3 0000
@@ -59,8 +54,11 @@ W 14 0000
 W 12 0001
 W 15 0000
 W 10 0000
+W 51 0009
+W 50 f067
+W 52 0258
 T 600
-W 51 0001
-W 50 0bb8
+W 51 0000
+W 50 fc1f
 W 52 03e8
 T 1000

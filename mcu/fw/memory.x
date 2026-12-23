@@ -220,7 +220,7 @@ SECTIONS
     /* generic fns (mangled _RINv..., instantiated in fw): formerly .text.slow attributes; the per-module patterns above
        were generated from the non-generic symbols and missed them */
     *(.text.*_7fpgamap5glass7display15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
-      .text.*_7fpgamap6window15restore_display* .text.*_7fpgamap6window11screen_take*
+      .text.*_7fpgamap6window11screen_take*
       .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*
       .text.*_7fpgamap6shadow4pops17capture_run_means*);
     /* scope_core::meas_stream Timing::add_pairs is HOT (no pattern here): the per-pop loop of every

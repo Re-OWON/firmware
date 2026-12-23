@@ -155,6 +155,8 @@ pub(crate) fn init_ui(slot: &'static mut MaybeUninit<UiState>, frame: &'static m
             gen_preview: ui::gen_screen::PreviewCache::EMPTY,
             console_hold: app::keyrep::ConsoleHold::new(),
             image: fpgamap::image::Loaded::NONE,
+            lock_watch: fpgamap::lock::LockWatch::new(),
+            lock_polled_ms: 0,
             note: ui::note::Note::new(),
         });
         ui

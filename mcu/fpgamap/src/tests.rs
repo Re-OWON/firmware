@@ -1494,7 +1494,6 @@ fn v3stim_takes_bring_their_window() {
 }
 
 #[recorded::recorded("testdata/TABLE.BIN")]
-#[ignore = "lists are of map 2, ported with v3stim"]
 #[test]
 fn v3stim_lists() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim");

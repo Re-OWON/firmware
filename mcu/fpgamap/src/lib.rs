@@ -21,6 +21,7 @@ pub mod fe;
 pub mod gen;
 pub mod glass;
 pub mod image;
+pub mod lock;
 pub mod phase;
 pub mod refwave;
 pub mod shadow;
