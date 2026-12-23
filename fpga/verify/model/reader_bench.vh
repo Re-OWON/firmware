@@ -2,7 +2,9 @@
 // real `store` filled through its write port, checks, and the reading of bench.txt (model/readers.py: the files image.hex
 // and bench.txt of the directory DIR, +dir=DIR). The bench drives at 1 ns after the rising edge (`tick`) and looks at the rules of every clock at
 // the falling edge. The other reader of the store asks at random, so `ready` alone never means this reader's word, and
-// `rdata` holds foreign words. HOST_READER is defined: the block under test has the store port of the host, else that of XY.
+// `rdata` holds foreign words. The write port is busy during the rows as well: at random it writes words of the image again,
+// so a read that a write disturbs shows. The contents stay the same: how old the data of a read is does not show here.
+// HOST_READER is defined: the block under test has the store port of the host, else that of XY.
   reg clk = 0, rst = 0;
   always #4 clk = ~clk;
   reg we = 0, wide = 0; reg [15:0] waddr = 0; reg [31:0] wdata = 0;
@@ -21,6 +23,7 @@
   reg [8*32-1:0] row = "power_up", shown_row = 0; reg [8*24-1:0] shown_what = 0;
   reg [8*8-1:0] op; reg [8*256-1:0] dir;
   reg [31:0] image [0:16383];
+  reg writes = 0; reg [15:0] target;            // writes = 1: the image is in the store, `tick` writes parts of it again
 
   // one failure: every one counts, a repetition of the last one in the same row is not printed
   task fail(input [8*24-1:0] what, input [63:0] value, input [63:0] expected);
@@ -36,7 +39,15 @@
   endtask
 
   task tick;
-    begin @(posedge clk); #1 other_valid = $random; other_addr = $random; end
+    begin
+      @(posedge clk); #1 other_valid = $random; other_addr = $random;
+      if (writes) begin
+        we = $random; wide = $random; target = $random;
+        if (wide) target[1] = 0;                // a PEAK element is a whole store word
+        target[0] = 0; waddr = target;
+        wdata = wide ? image[target[15:2]] : {16'hdead, target[1] ? image[target[15:2]][31:16] : image[target[15:2]][15:0]};
+      end
+    end
   endtask
 
   task open_bench;
@@ -54,6 +65,7 @@
         end
       tick; we = 0;
       repeat (4) tick;
+      writes = 1;
     end
   endtask
 
