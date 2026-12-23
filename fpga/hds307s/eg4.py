@@ -29,8 +29,9 @@ def pwm(m, cnt, period, duties=(), end=None, domain="sync"):
 
 def carry_split(m, name, a, b, width, lo=10, subtract=False, cin=None):
     """a + b (or a - b) as two registered adder stages, valid 2 clocks after the operands: the low `lo` bits with
-    their carry / borrow, then the high bits (an 18-19 bit register-register carry takes ~10 ns, too slow for the
-    125 MHz capture clock). Operands are unsigned or `width`-bit two's complement; the result wraps at `width` bits; an
+    their carry / borrow, then the high bits (HYPOTHESIS: an 18-19 bit register-register carry takes ~10 ns, too slow
+    for the 125 MHz capture clock; the Timebase carry of 40 bits and the burst period borrow of 33 bits meet 8 ns in one
+    clock, so the split may cost registers and latency for nothing until the measured carry_split path shows the need). Operands are unsigned or `width`-bit two's complement; the result wraps at `width` bits; an
     int operand is a `width`-bit constant (a bare int has no slices). cin (add only): a 1-bit carry-in of the low stage
     (a + b + cin: one adder with a carry-in, as the high stage's)"""
     a, b = (Const(v, width) if isinstance(v, int) else v for v in (a, b))
@@ -114,6 +115,14 @@ def mult18(m, name, a, b, signed=False, domain="sync"):
         p_SRMODE="SYNC",
         i_a=Cat(a, Const(0, 18 - len(a))), i_b=Cat(b, Const(0, 18 - len(b))), i_clk=ClockSignal(domain), o_p=p)
     return p
+
+
+def kept_inverter(m, name, x):
+    """one blackbox LUT4 inverter (INIT 0x5555 = not I0; I1..I3 open): a comb ~x is folded by Amaranth / yosys pairwise
+    (keep keeps names only: with plain inverters the emitted ut_tdc_lut1 was the launch net)"""
+    s = Signal(name=name, attrs={"keep": 1})
+    m.submodules[name + "_lut"] = Instance("LUT4", p_INIT=Const(0x5555, 16), i_I0=x, o_F=s)
+    return s
 
 
 def keep_reg(m, name, d, domain="sync"):

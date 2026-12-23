@@ -6,7 +6,7 @@ from hds307s.regtypes import Row, Follows, setting
 ROWS = [
     Row(0x20, "sample_reload_lo", "W",
         apply="row", sinks=(setting("frontend", "sample_div"),),
-        doc=("sample interval - 1 in 125 MHz clocks, 30 bits (the low word and bits 13:0 of the high word; the frontend reads `INTERVAL_BITS` = 30 bits, the top two stay unused): the MCU writes 2 x div - 1 for dual-channel PEAK, "
+        doc=("sample interval - 1 in 125 MHz clocks, 30 bits (the low word and bits 13:0 of the high word; the bits above are dropped): the MCU writes 2 x div - 1 for dual-channel PEAK, "
              "else max(div, 1) - 1 (`mcu/fpgamap/src/acq.rs`); the frontend only reloads its counter with it")),
     Row(0x21, "sample_reload_hi", "W",
         apply="row", sinks=(setting("frontend", "sample_div"),),

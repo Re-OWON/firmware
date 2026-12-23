@@ -91,13 +91,13 @@ def classes():
 
 
 def image_spec(env):
-    """the image of this emit (top.ImageSpec) from the environment: HDS_IMAGE = product (default), debug or unit; any
-    other value is an error; build = HDS_BUILD (hex)"""
+    """the image of this emit (top.ImageSpec) from the environment: HDS_IMAGE = product (default), debug or unit (ImageSpec
+    refuses any other value, which ends the emit); build = HDS_BUILD (hex)"""
     from .top import ImageSpec
-    kind = env.get("HDS_IMAGE", "product")
-    if kind not in ("product", "debug", "unit"):
-        sys.exit("emit FAILED: HDS_IMAGE=%r: expected product, debug or unit" % kind)
-    return ImageSpec(kind, int(env.get("HDS_BUILD", "0"), 16))
+    try:
+        return ImageSpec(env.get("HDS_IMAGE", "product"), int(env.get("HDS_BUILD", "0"), 16))
+    except ValueError as e:
+        sys.exit("emit FAILED: HDS_IMAGE / HDS_BUILD: %s" % e)
 
 
 if __name__ == "__main__":

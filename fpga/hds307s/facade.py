@@ -37,8 +37,8 @@ RESET_SETTINGS = ("run", "stop_req", "gen_on", "dmm_aux", "buzzer", "backlight",
 
 class Facade(wiring.Component):
     def __init__(self, kind="product", build=0, block_order=()):
-        """the host register map over one register per W row / the settings views over regmap_v3
-        (interface v3, docs/46); kind / build = the image kind (docs/46 §3, read at 0x05) and commit word (0x06);
+        """the host register map (interface v3, docs/46, rows of regmap_v3): one register per W row that feeds a settings
+        field, and the settings views over them; kind / build = the image kind (docs/46 §3, read at 0x05) and commit word (0x06);
         block_order = block names in the design's order (Top: its blocks, then "top"), the order of the per-block ports
         (emitted RTL port order); a block it does not name follows, by name"""
         rm.check()
@@ -139,7 +139,8 @@ class Facade(wiring.Component):
         m.d.sync += self.cmd.record_start.eq(apply_ev)
         # rows whose value waits for a later write: an acquisition setting (rm.APPLY) for the record start, a low word that
         # the block uses at once (rm.STAGED: the 32-bit trigger times) for its high word, so the trigger never runs with
-        # half a value. Every other row changes with its own write; the generator takes its rows with its apply command
+        # half a value. Every other row changes with its own write (the serial pattern and mask words too: they are live); the
+        # generator takes its rows with its apply command
         load = {low: write[high] for low, high in rm.STAGED.items()}
         load.update({a: apply_ev for a in rm.APPLY})
         for a, value in reg.items():

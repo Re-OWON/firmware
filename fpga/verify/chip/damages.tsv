@@ -43,7 +43,16 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A reads 0x1F after the PLL3 lock is back
+
+# 0x4A: the two lock bits swapped
+pads.py	clock_state = Cat(self.lock_lost, self.lock, 	clock_state = Cat(self.lock_lost, self.lock[1], self.lock[0], 	product	0x4A reads 0x1D after PLL3 lost its lock
+
+# 0x4A: the PLL0 lock in the place of the core release
+pads.py	self.lock, self.core_released, self.ref_ran)	self.lock, self.lock[1], self.ref_ran)	product	0x4A reads 0x1B while PLL0 has no lock
+
+# 0x4A: the reference bit never rises
+clocks.py	m.d.ref += self.ref_ran.eq(1)	m.d.ref += self.ref_ran.eq(0)	product	0x4A reads 0x1E before the forced lock loss
 
 # 0x49 does not depend on the locks, only on the core flip-flop
 pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock
@@ -135,8 +144,68 @@ readout.py	first.eq(trigger_sample + settings.win_offset)	first.eq(trigger_sampl
 # the taken record gives no record_ready event
 readout.py	self.status.record_ready.eq(filled & ~ready)	self.status.record_ready.eq(0)	product	signal path: events [1] record_ready not set by the taken record
 
-# board: CH1 coupling and CH1 attenuator pads swapped (both carried the same pattern in the old pad row)
+# board: CH1 coupling and CH1 attenuator pads swapped
 pads.py	("board", "coupling"): ("out45", "out31"), ("board", "atten"): ("out40", "out32"),	("board", "coupling"): ("out40", "out31"), ("board", "atten"): ("out45", "out32"),	product	FE pads: a relay, attenuator, bandwidth or gain pad does not follow its row
 
 # bus: the data pads are driven by a read strobe while NE0 is high
 facade.py	x.d_oe.eq(~x.ncs & ~x.noe)	x.d_oe.eq(~x.noe)	product	bus pads driven by a read strobe with NE0 high
+
+# the first ADC clock is never turned over: with one channel both converters sample at the same time
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_on, Const(0, 1))	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+
+# the first ADC clock is turned over in the wrong mode, with both channels on
+pads.py	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", ~adc_clk0_inv & adc_on, adc_clk0_inv & adc_on)	oddr("pad_iol4_r_x40y35_3", "adc_clk0", "ps", adc_clk0_inv & adc_on, ~adc_clk0_inv & adc_on)	product	adc_clk0 / adc_clk1: not in phase with both channels or not 4 ns apart with one
+
+# sleep: the clock pads of the ADC run on
+pads.py	adc_on = ~adc_asleep	adc_on = Const(1, 1)	product	sleep 0b011: adc_clk0 / dac_clk not held low
+
+# the backlight PWM pad stays low
+fectl.py	self.board.backlight.eq(bl_high)	self.board.backlight.eq(0)	product	out20 backlight PWM: not high at FFFF, low at 0 or not switching at 500
+
+# the buzzer tone does not stop
+fectl.py	st.buzzer[0] & (tone_cnt < TONE_HIGH)	(tone_cnt < TONE_HIGH)	product	out16 buzzer: no tone with buzzer 1 or a tone / high level with 0
+
+# the aux switch clock is not gated: the pad is at a constant level
+fectl.py	aux.power & aux_high	aux.power	product	out18 / out19 aux switch: gated clock on out18, pattern bit on out19
+
+# LCD hsync one pixel clock too long
+compose.py	H_TOTAL, H_SYNC_END, H_START = 375, 5, 52	H_TOTAL, H_SYNC_END, H_START = 375, 6, 52	product	LCD hsync pad: not 4 pixel clocks low every 375
+
+# LCD vsync one line too long
+compose.py	V_TOTAL, V_SYNC_END, V_START = 264, 5, 17	V_TOTAL, V_SYNC_END, V_START = 264, 6, 17	product	LCD vsync pad: not low for 4 lines
+
+# LCD data enable ends one pixel early
+compose.py	de.eq(within(hpos, (H_START, H_START + WIDTH - 1))	de.eq(within(hpos, (H_START, H_START + WIDTH - 2))	product	LCD data enable pad: a line does not carry 320 pixels
+
+# the LCD-on flag comes after half the pixel clocks
+pads.py	LCD_ON_DELAY = 1000 	LCD_ON_DELAY = 500 	product	lcd_18 on 1000 px after the reset release
+
+# the LCD-on flag gives one early pulse, its last rising edge is at the right time
+pads.py	m.d.lcd += lcd_on.eq(lcd_on_left == 0)	m.d.lcd += lcd_on.eq((lcd_on_left == 0) | (lcd_on_left == 500))	product	lcd_18: not exactly one rising edge since power-up
+
+# domain lcd without its reset
+chip.py	ResetSignal(domain).eq(~clocks.released[domain])	ResetSignal(domain).eq(~clocks.released[domain] if domain != "lcd" else 0)	product	reset: lcd domain (LCD-on delay) changes before the release
+
+# a register of the phase stepper without its reset
+clocks.py	Signal(init=1, name="ps_done_before")	Signal(init=1, name="ps_done_before", reset_less=True)	product	reset: ps domain (phase stepper) changes before the release
+
+# the swap of the span buffers gives no event
+compose.py	self.status.span_swap.eq(front_core ^ front_core_d)	self.status.span_swap.eq(0)	product	events [2] span_swap set by the swap
+
+# an overlay address past its stream gives no event
+compose.py	self.status.stream_overrun.eq(ovl_beyond | span_beyond)	self.status.stream_overrun.eq(span_beyond)	product	events [4] stream_overrun after overlay_ptr 19200
+
+# screenshot: ready before the capture is complete
+compose.py	self.status.shot_ready.eq(idle & ~accept)	self.status.shot_ready.eq(~accept)	product	shot_ready 0 right after the shot_strobe (capture open)
+
+# test bank: the clock counters stand still
+testbank.py	m.d[dom] += cnt.eq(cnt + 1)	m.d[dom] += cnt.eq(cnt)	test	bank 125 MHz counter
+
+# test bank: the step counters count clocks and not pulses
+testbank.py	with m.If(sig & ~prev):	with m.If(sig):	test	bank psdone count != 544 + 1 (idle high)
+
+# test bank: the block RAM probe writes one bit wrong
+testbank.py	wp.data.eq(WRITE_DATA)	wp.data.eq(WRITE_DATA ^ 1)	test	bank BRAM write readback
+
+# test bank: the counter of arm A3 is dead
+testbank.py	m.d.ut_core += hold.eq(ones_k)	m.d.ut_core += hold.eq(0 if name == "fan" else ones_k)	unit	A3 counts 32768 when inverted

@@ -3,6 +3,9 @@
 the core clock to a register of the lcd or ps clock must arrive within 2 periods of that clock.
 There is no list of path names: the check takes every path of a clock pair. For CORE=LCD these are the held words with
 their index and the request toggle. For CORE=PS they are the capture phase beside its load pulse, that pulse, and the control bits of the ADC clock pads.
+Not judged here: the route between the flip-flops of one synchronizer. Both have the receiving clock, so it is a path inside
+that clock and must arrive within one period of it: the clock constraints made from clock_table.py, which cover every clock,
+and the setup result of the static timing analysis of the same routed design (sta.tsv there).
 Input = the text that prjeagle.sta.analyze prints with --cross, on the files the pre-flash STA script leaves in its output directory
 (NET names of the clocks: clock_map.tsv there):
     python3 -m prjeagle.sta.analyze --db DB hds.v dec.sdf --clock ... --cross CORE=LCD --cross CORE=PS > cross.txt

@@ -297,7 +297,8 @@ async def tb_timed(ctx):
     # Covers the clock where the facade takes the data (data_q on the rd_start edge) and the clocks around it: each
     # read must either return the element and pop it (no underrun) or count as an underrun and keep the element for the
     # next read; a stale word with a pop (silent slip) or an element lost fails. Both outcomes must occur per shape (else
-    # the offsets missed the window). Counted in res_f1 (fails on damage F).
+    # the offsets missed the window). Counted in res_f1 (fails when the facade judges the FIFO valid at the end of the read
+    # instead of at the start: damages.tsv [F]).
     for ri, shape in enumerate(READ_SHAPES):
         seen = {"returned": 0, "underrun": 0}
         for ph in PHASES:

@@ -7,10 +7,10 @@ section 11 the XY reader (`xy.py`) and section 12 the state after power-up. Regi
 addresses are in the generated docs/46.
 
 - **Executable form:** `fpga/verify/model/record_model.py`, plain Python, one call per clock. Check it with
-  `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`).
+  `python3 fpga/verify/model/selftest.py` (last line `RESULT model ok=<n> bad=0`). Its rows, its port vectors and the benches
+  that play them are in `fpga/verify/model/README.md` (section 10).
 - The self-test shows that the rules fit together and that each one is needed. It does not show that the front end keeps its side (section 1); of that side the front-end bench checks `idx`,
   and the bench of front end and trigger checks the distance of `trig.idx`.
-  Points marked OPEN are not checked.
 
 Terms: an **element** is one entry of the record stream (DUAL: one sample of each channel; SINGLE: two consecutive
 samples of one channel; PEAK: minimum and maximum of each channel). A **ring** is a part of the store that is written
@@ -38,7 +38,7 @@ at raw samples and names the element that is still being formed. The bound of 1 
 has already been delivered: the front end delivers an element `REC_D + 1` (2) clocks after its last raw beat, and the
 event comes `Trigger.LATENCY` clocks after its raw beat, which is a later one. The trigger block asserts
 `LATENCY >= REC_D + 1` when it is elaborated. The bench `fpga/verify/trig_align/` connects the front end and the trigger and
-checks at every event that the distance is inside both bounds (section 10.2).
+checks at every event that the distance is inside both bounds, and that each of -2, -1, 0 and +1 occurs.
 
 The trigger block also makes the event of the AUTO sweep, after its own timeout. The recorder has no timer and sees no
 difference between a forced and a real event.
@@ -118,17 +118,31 @@ Settings, copied at the start of each record (all lengths in elements, exact, no
 | `post` (15 bits) | elements wanted after the trigger element; the MCU writes `TRIG_LATENCY` to `capacity - 1`. A smaller value is legal at the port ("small `post`" below) |
 | `sweep` | AUTO, NORMAL or SINGLE |
 
-Writer states:
+Writer states (`record_writer.py`, `State`):
 
-| State | Leaves when |
-|---|---|
-| IDLE | a start (section 4) |
-| DROP | `SETTLE_CLOCKS` clocks have passed, and after them one more element. The first of these clocks is the one of `drop` (section 4.2) or of the element with the other `fmt`. The count also runs in IDLE. So only the first record after one of these two waits; every other record goes from IDLE straight to PRE |
-| PRE | the ring holds `pre + TRIG_LATENCY` elements, or is full |
-| ARMED | the event arrives. The end is then fixed: `end_idx = trig.idx + post` |
-| POST | an element with `(idx - end_idx) mod 2^17 < 2^16` has been written. The comparison is "at or past the end", so it also works when the event comes late |
+| State | Meaning | Leaves when |
+|---|---|---|
+| IDLE | no record | `start` (section 4): WAIT |
+| WAIT | a record without an element: the settling time (below) runs, or no element has come yet. Every record passes it | the first element after the settling time: FILL |
+| FILL | the ring holds fewer than `pre + TRIG_LATENCY` elements and is not full; `trig.arm` is low. A roll record stays here | the element that makes `pre + TRIG_LATENCY` (`missing` counts the rest, `last_missing` marks the last one), or that fills the last free position of the ring (`fills_ring`): ARMED |
+| ARMED | `trig.arm` is high: the event may come | the event: ENDED if the last element of the record, `trig.idx + post`, has been written (a late event with a small `post`), else POST |
+| POST | the event has come and elements after it are missing. `missing` counts them down to `trig.idx + post`, loaded at the event | the last of them is written: ENDED |
+| ENDED | the last element is written; `ended` is high | `finish`: IDLE |
 
-- **DROP** removes elements that still carry the old settings. `SETTLE_CLOCKS` is a constant that the front end exports
+- `drop` leads from every state to IDLE. A stop that ends the record (stop rule, section 4) leads from WAIT to IDLE, and
+  from FILL, ARMED and POST to IDLE, or in a deep record to ENDED; a roll record freezes where it is. An element of another `fmt` in FILL, ARMED or
+  POST ends the record without a result: IDLE.
+- At the event `missing` takes the number of elements still to be written up to `trig.idx + post`. The event comes up to
+  `TRIG_LATENCY` elements late, and the trigger element can be `TRIG_AHEAD` element ahead of the newest, so up to
+  `post + TRIG_AHEAD` elements are missing after it. With `post` = `TRIG_LATENCY + 2` at least two elements are missing after
+  the clock of the event, and every larger `post` counts as that.
+- **Settling time.** `settle` is loaded by `drop` or by a change of `fmt` in a live record (FILL, ARMED, POST), counts
+  `SETTLE_CLOCKS` clocks, and then the writer waits for one more element, which is dropped: `settled` is 0 until then. The
+  first of the clocks is the one of the `drop` (section 4.2) or of the element with the other `fmt`. The count runs in every
+  state. Only the first record after one of these two waits; every other record goes from IDLE to WAIT and takes its first
+  element. A change of `fmt` in IDLE, WAIT or ENDED loads nothing. Such a change comes with new settings, and the MCU ends
+  every start with an arm (section 9): the arm's restart gives `drop`, and `drop` gives the settling time.
+- The settling time removes elements that still carry the old settings. `SETTLE_CLOCKS` is a constant that the front end exports
   (`frontend.SETTLE_CLOCKS`, imported by the model): the longest time from a settings write to a clean sample at the
   element former. It is the sum 2 (setting registers) + 8 (`lowpass.LATENCY`, the stage registers) + 32 (two boxcars of
   at most 16 samples) = 42 clocks for the acquisition low-pass, plus 1 (the sample register behind the low-pass) and
@@ -240,7 +254,7 @@ before a restart clears it, so the manager does not compare the ring with `newes
 **Commands**
 | Command | Effect |
 |---|---|
-| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold`, `unshown` and every `fresh` are cleared, the settings are applied, the next record begins with DROP |
+| arm, run 0 -> 1, stop request 1 -> 0 | restart: a record in flight is dropped, `hold`, `unshown` and every `fresh` are cleared, the settings are applied, the settling time of the writer starts (section 3) |
 | run 1 -> 0 without a stop request | the record in flight is dropped, also one that has ended and waits for its FINISH; a sequence ends |
 | stop request, normal | a triggered record finishes, any other is dropped, AUTO included (stop rule below) |
 | stop request, deep | the record ends at once with what was written. With no element written there is no record |
@@ -324,7 +338,7 @@ exception is `rd_extent`, a table read in the clock of its address; it feeds onl
 | Signal | Bits | Rule |
 |---|---|---|
 | `start` | 1 | one clock: begin a record. Only while `busy` = 0 |
-| `drop` | 1 | one clock, in the clock after a restart or after run 1 -> 0 without a stop request: end the record in flight without a result, in any state, and load the settling time of DROP again (section 3). `drop` also comes when no record is in flight |
+| `drop` | 1 | one clock, in the clock after a restart or after run 1 -> 0 without a stop request: end the record in flight without a result, in any state, and load the settling time (section 3) again. `drop` also comes when no record is in flight |
 | `finish` | 1 | one clock, only while `ended` = 1: the record goes into the table, the writer goes idle |
 | `stop` | 1 | `stop_req`, delayed by the manager's register |
 | `ring`, `mode` | 4, 5 | of the record in flight. They change in the clock after `start` and stay until the clock after the next `start` |
@@ -416,7 +430,7 @@ copied, in the design and in the model. No operation is chosen from them in the 
 they may also arrive one clock after `restart`.
 
 **Store writes.** The writer drives `store_wr` (`iface.StoreWrite`). Byte address = ring base + (`idx` mod `capacity`) *
-element bytes, as in section 2; `iface.segment_ring` gives the ring's mask and base. The write of an element comes not
+element bytes, as in section 2; `iface.ring_geometry` gives the ring's mask and base. The write of an element comes not
 later than the clock in which `extent` counts it, and the write of the last element not later than the first clock of
 `ended`. With the delay of a grant, this makes every element of a granted record visible to its reader (section 2.1).
 
@@ -533,7 +547,7 @@ record.
 
 ## 7. Host read-out
 
-States: IDLE, WAIT (`want` high, no `done` yet), OWNED. `ready` is a register, not a state. A command (take, release,
+States (`readout.py`, `State`): IDLE, ASK (`want` low for the one clock between two takes), WAIT (`want` high, no `done` yet), OWNED. `ready` is a register, not a state. A command (take, release,
 re-window, arm, run/hold) acts in every state and wins over anything else in the same clock. A re-window acts only in
 OWNED; it places the window again on the same record.
 
@@ -561,7 +575,7 @@ state IDLE.
 - The host never uses NEWEST. `run`, the stop request, the sweep and `hold` play no part in the choice.
 - A restart by run 0 -> 1 or stop request 1 -> 0 does not end a request or free the host's ring. Only the commands of
   the table do. If such a restart switches roll on while the host waits, the request stays a NEXT, which a running roll
-  never answers. Therefore the MCU ends each start with an arm (`mcu/fpgamap/src/start.rs`, `start`, `resume`).
+  never answers. Therefore the MCU ends each start with an arm (section 9; `mcu/fpgamap/src/start.rs`, `start`, `resume`).
 - **Nothing old after a command:** a word that was requested from the store before the command, and arrives after it,
   must not get into the FIFO. This holds for every command that empties the FIFO. The answers take up to 4 clocks
   (section 2.1), the samples in the zip stage come on top.
@@ -669,7 +683,8 @@ Each rule is stated once, in the section named here.
 | Rule | Section |
 |---|---|
 | `pre` and `post` are exact lengths; the trigger is armed with `pre + TRIG_LATENCY` elements in the ring | 3 |
-| Elements are dropped only after a restart (`SETTLE_CLOCKS`); the end of a record is seen at once | 3 |
+| Elements are dropped only for `SETTLE_CLOCKS` clocks and one element after a restart, and after a change of `fmt` inside a record; the end of a record is seen at once | 3 |
+| Every start of the acquisition (`start`, `resume`) ends with an arm. Settings, a change of `fmt` among them, are written before it, so a change outside a live record gets its settling time from the restart of the arm. A host request that waits as a NEXT also ends at the arm | 3, 7.1 |
 | An element lies at `idx mod capacity` of its ring; the ring number is part of the record information | 2, 3 |
 | Record information `start`, `length`, `ref`, `triggered`; the window is placed from the trigger | 3, 7.3 |
 | A request waits; there is no "nothing available" and no retry | 5 |
@@ -682,108 +697,10 @@ Each rule is stated once, in the section named here.
 | A full-ring SINGLE window is one sample shorter, the trigger stays on one sample | 7.3 |
 | XY renews a waiting request at each frame toggle; one store fetch fills one FIFO | 5, 11 |
 
-## 10. For the model
+## 10. The model and its checks
 
-Nothing in this section is part of the contract. File names are relative to `fpga/`.
-
-**Names in the model.** `SlotPort` stands for the take port and for `seg_sel` (`sel`). It keeps `grant` as a level until
-`want` falls; its first clock is the clock of `done`, and `info` is `record`. `Recorder.record_no` only lets the model
-check that nobody writes into an owned ring.
-`Recorder.op` is the operation in APPLY; for START and FINISH this is the strobe of the design. The model looks at `run`,
-`stop` and the restart one clock later than the design (section 4.2): it cancels a START or FINISH where the design does
-not set the strobe.
-
-### 10.1 Rows to have in the self-test
-Each row must fail when its rule is switched off. `selftest.py` has these rows (some of them as two) and does both runs.
-
-| Rule | Row |
-|---|---|
-| record information | stop a deep record after its trigger: XY reads only written elements, and the host window keeps the trigger at the same index |
-| `triggered`, stop before the event | deep stop before the trigger: `triggered` = 0, and the window counts from the next position |
-| `triggered`, stop after the event | the event is one element ahead, the deep stop comes before that element: `triggered` = 0 |
-| event ahead | decimated DUAL and PEAK, `trig.idx` one ahead: trigger element and last element exact |
-| XY waiting in roll | no finished record, XY waits for NEWEST, switch to roll: at the next frame toggle XY asks again (LIVE) and gets a grant |
-| `xy_on` in READ | `xy_on` = 0 written in the middle of a record: the record is read to its end, XY rests at the next frame toggle and asks no more |
-| `xy_on` while waiting | `xy_on` = 0 written while XY waits: `want` stays high until the next frame toggle, then falls |
-| XY draws at the grant | a record that finishes in the middle of a frame is drawn without a further frame toggle |
-| XY empty plane | SINGLE, PEAK, DUAL with a channel off: the plane is cleared, no dot, ring released; DUAL with both channels on: dots |
-| release at arm | the host owns a ring, arm: `want` falls, the ring is free, no further FIFO word |
-| release at run/hold | the same with a run/hold command |
-| release before the grant | the host waits, release: no grant comes at the next FINISH |
-| `fresh` | a FINISH while `want` is low: NEXT is granted at once, a second NEXT waits for the next FINISH |
-| `fresh` after an overwrite | the unread newest record is overwritten: NEXT waits, it does not get the older ring. Once with the host as the owner of the older ring, once with XY |
-| START clears `valid` | NEWEST during a record that overwrites the only finished ring waits for its FINISH |
-| NEXT against hold, stop request | NEXT waits, stop request drops the untriggered record: granted at once |
-| NEXT against hold, run 1 -> 0 | the same with run 1 -> 0 |
-| NEXT against hold, `want` while held | `want` rises while held, the newest record was read before: granted at once |
-| NEXT against hold, sequence | held sequence: ring `sel`; `sel >= count` waits until `sel` is changed |
-| LIVE in a sequence | each reader takes the ring in flight as LIVE, then `fmt` changes: the ring is written again only after the release. If the record finishes instead, the next ring begins at once |
-| live check, CHOOSE | `want` falls in the clock of CHOOSE and rises again one clock later with another kind: no old answer |
-| live check, APPLY | the same with `want` falling in the clock of APPLY |
-| stop wait | stop request during a triggered record, NEXT with `fresh` = 0: granted with its FINISH, not before |
-| run 1 -> 0 drops the record in flight | run falls in each clock around the end of ring 1 of a sequence, a stop request follows: `seg_count` includes the ring exactly if its FINISH came before the fall, is the same at `stopped`, and stays |
-| `stopped` is final | a stop meets a sequence ring that has ended and waits for its FINISH: `stopped` rises with `count`, not before. A frozen roll record counts as stopped |
-| deep record nobody was given, request | deep, the host is busy at the FINISH: the next record waits, the request gets the finished one; roll and an arm end the waiting |
-| deep record nobody was given, stop | stop request, and run 1 -> 0, after a deep FINISH: the finished record stays |
-| stop in AUTO | stop request: a record without a trigger is dropped at once, a triggered one finishes within `post` elements |
-| odd zip | SINGLE, ratio 3 and 5, odd first sample |
-| lossless | the distance between two records is only the manager's clocks |
-| drop after a restart | elements with the old settings during `SETTLE_CLOCKS`, at one element per clock and decimated: none is in the record |
-| margin | event with latency 0 and 4, one element per clock: at least `pre` elements before the trigger |
-| change of `fmt` | the format and the lengths change inside a record: that record is dropped, the next one has the new lengths and only new elements |
-| small `post` | `post` = 0 with a late event: the record ends, the trigger position is exact |
-| wrap of `idx` | `idx` passes 2^17 inside a record |
-| wrap of the ring | a record that starts at the last ring position |
-| segment time | read at each `sel` while held, with no request ever made |
-| full SINGLE ring | `lane` 0 and 1 with `short_full_window` on: only record samples, one trigger index; off: the index moves by one |
-
-### 10.2 Open points
-- `SETTLE_CLOCKS` is closed: the front end exports the sum (DROP above) and a bench row checks it.
-- `TRIG_AHEAD` = 1 and `TRIG_LATENCY`: `Trigger.LATENCY >= REC_D + 1` is asserted when the trigger is elaborated, and the bench
-  `verify/trig_align/` (front end and trigger connected by `raw`) checks at every event that `d = trig.idx - newest` lies in
-  [-TRIG_LATENCY, TRIG_AHEAD], equals `+1` if `k > LATENCY - 2`, else `-floor((LATENCY - 2 - k) / D)`, that `trig.idx` is the
-  `idx` of the first element that holds the new value, and that each of -2, -1, 0 and +1 occurs; `-TRIG_LATENCY` itself is a
-  bound with a margin of 2 and is not reached.
-- Roll with `n` = 0 is not covered by the recorded benches: `tb_recorder.v` and `tb_readout.v` reach roll only with depths
-  that fit one of two rings. The contract and the model take `n` = 0 and 1.
-- **Register rows** (closed; docs/46): window rows `win_offset`, `zip_m1`, `win_words`; `seg_sel`, `seg_time_lo`, `seg_time_mid`,
-  `seg_time_hi`; the record information `take_len` (`length`), `take_start` (`start`), `take_ref` (`ref` in bits 14:0 and
-  `triggered` in bit 15), the FIFO `record_fifo`; recorder rows `roll`, `pre`, `post`, `sequence`, `ring_log2` (`n`),
-  `seg_count`. Event `record_ready` is bit 1 of the events.
-
-### 10.3 Port values of each clock (`verify/model/vectors.py`)
-The runs of the self-test can write what each port of the recorder's parts shows in each clock. A bench of one part plays
-the inputs and compares the outputs, so the parts can be built and tested apart from each other.
-
-    python3 fpga/verify/model/selftest.py --vectors DIR [ROW ...]
-
-- One file per model run, `DIR/<row>.<number>.vec`. Without a row name it writes all rows of the self-test, except those
-  with a recorded trace, and the `PORT_RUNS`. `port_commands` puts every command in each clock around a FINISH,
-  `port_restart` puts a restart in the clocks before, in and after each `start` and `finish`,
-  `port_random_<seed>` mixes commands, settings, requests and formats. These are the main test of a part.
-- The first line has the column names, then there is one line per clock, values separated by one space. The first column,
-  `clock`, is a decimal number. The others are the ports of `SlotManagerPorts`, `RecordWriterPorts` and
-  `SegmentTablePorts` with their names in `iface.py`, and their values are hexadecimal with all digits of the port. The
-  emitted Verilog has the same names with `__` in place of the dot.
-- Signals that connect two parts have one column. `writer.*` is `control.*` at the writer; `writer.finish` and
-  `writer.ring` are `finish` and `ring` at the table. `table.*` is `access.*` at the table.
-- A digit `x` is undefined. At an input the bench may drive any value there, at an output it does not compare the digit.
-- Before the first line the part is in its power-up state. For each line the bench drives the inputs, compares the
-  outputs of the same line before the clock edge (`access.rd_extent` follows `access.rd_ring` in the same clock) and
-  then gives one clock edge. There is no delay to add: `run`, `stop_req` and `restart` are already in the
-  design's clock.
-- The outputs of a part never change the inputs in the file. So the first line that differs shows the fault, and the
-  lines after it say little.
-- `verify/model/replay.py BLOCK DIR [BLOCK DIR ...]` makes the bench files of a block from these vectors, for the record writer,
-  the slot manager, the segment table or the three blocks connected (`record_capture`); `tb_replay.v` plays them. The check
-  that no output follows an input of the same clock leaves out `access.rd_extent` of the segment table (section 4.2, the one
-  exception). `slot_manager/tb_slot_manager.v` keeps only the race rows: the orders of take, finish and restart around a
-  FINISH, which the vectors hardly reach.
-- Next to the blocks `tb_replay.v` runs the port rules of `port_rules/port_rules.v` on the signals between the slot manager and
-  the writer: strobes, `start` only while idle, `finish` only after the end, a stable `extent`, `ring` and `mode` change only
-  after `start`. For the three blocks connected, one `owned_ring_rule` per reader adds: no `we` into a ring that a reader owns,
-  unless it has it as LIVE of the record in flight (section 4, START).
-- The files are made when they are needed and are not kept in the repository (all rows: about 360000 lines, 70 MB).
+The rows of the self-test, the port vectors of the record model and the benches that play them are described in
+`fpga/verify/model/README.md`. They are not part of the contract.
 
 ## 11. XY reader
 
@@ -855,7 +772,7 @@ rows again. A restart (section 4) changes only what the last column says.
 | all rows in the facade | 0: `run` = 0, stop request 0, `roll` 0, `xy_on` 0 | `roll`, `n`, `sequence`, `pre` and `post` take the values written last |
 | writer state | IDLE | IDLE; the record in flight is dropped |
 | `trig.arm` | 0 | 0 |
-| DROP counter | any value: the first record can only start after run 0 -> 1, and that is a restart | `SETTLE_CLOCKS` and one element |
+| `settle`, `settled` (settling time) | 0, 0: the first record can only start after run 0 -> 1, and that is a restart | `SETTLE_CLOCKS` and one element |
 | `valid` of all rings, `count` | 0 | unchanged; the next START may clear them |
 | layout of the last record | none: the first START is always one of a new layout | unchanged |
 | `newest` | any value, because `valid` is 0. The model uses 1, so that the first record of the normal layout goes to ring 0. A new layout sets it to this value again | unchanged |

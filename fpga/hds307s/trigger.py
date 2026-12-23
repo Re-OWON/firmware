@@ -12,6 +12,9 @@
 # blanked beat is the restart beat, it enters SETTLE clocks after the write and is the first one judged by the new
 # settings alone. It takes up the state of the signal: on an idle line the time of the timeout type starts there. Events
 # and the times of the other types begin with the beat after it. The write also ends a running holdoff (docs/33 section 2).
+# Relative levels: a new running mean (every 2^mean_bits clocks) moves the thresholds without blanking, as blanking would cut
+# every longer time measurement. If a constant signal lies between the old and the new threshold its state changes, and that
+# can give an event with no edge in the record.
 # Also here: the running means, the auto trigger, the holdoff.
 # Clock domain: core. Verification: fpga/verify/trigger/.
 from amaranth.hdl import *
@@ -21,7 +24,7 @@ from amaranth.lib.wiring import In, Out
 from .iface import *
 from .eg4 import carry_split, down_counter
 from .frontend import REC_D
-from .trigser import SerialTrigger, SETTLE_CLOCKS, SETTLING_CLOCKS
+from .trigser import SerialTrigger
 
 
 def sat(v):
@@ -59,16 +62,30 @@ class TriggerSettings(data.Struct):
     ser_cfg: 15
 
 
-# status of the trigger block, read by the facade: the fields of the read rows, then the one-clock event pulses. The register
-# table (rows_*.py) names the fields and takes width and sign from this struct
+# status of the trigger block, read by the facade: the fields of the read rows. The register table (rows_*.py) names the
+# fields and takes width and sign from this struct
 class TriggerStatus(data.Struct):
     trig_wait: 1
     trig_mean_ch1: signed(16)
     trig_mean_ch2: signed(16)
 
 
+class TrigSweep(enum.Enum, shape=2):
+    """codes of `trig_sweep`. The trigger tells only AUTO from the rest; the recorder stops after one record in SINGLE. The code
+    3 is reserved, it acts as NORMAL here"""
+    AUTO = 0
+    NORMAL = 1
+    SINGLE = 2
+
+
+class TrigLevelMode(enum.Enum, shape=2):
+    """codes of `trig_level_mode`; 2 and 3 are reserved, they act as ABSOLUTE"""
+    ABSOLUTE = 0
+    RELATIVE = 1                        # the levels are offsets from the running mean of their channel
+
+
 class TrigType(enum.Enum, shape=3):
-    """the trigger types of the `type` field (docs/33); the code 7, not offered, acts as an edge trigger"""
+    """the trigger types of the `type` field (docs/33); the code 7 is reserved: no signal event"""
     EDGE = 0
     PULSE = 1
     TIMEOUT = 2
@@ -76,7 +93,6 @@ class TrigType(enum.Enum, shape=3):
     SLOPE = 4
     WINDOW = 5
     SERIAL = 6
-    EDGE_ALIAS = 7
 
 
 # packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(TrigTypeRow, value) at the use
@@ -89,7 +105,8 @@ class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
     AHEAD = 1                           # most elements by which the event's idx leads the newest rec element: the one that
                                         # is still being formed. The one before it is delivered (assert on REC_D below)
-    SETTLE = SETTLE_CLOCKS              # the restart beat enters this many clocks after a settings write
+    SETTLE = 2                          # the restart beat enters this many clocks after a settings write
+    BEAT_TO_STAGE3 = 2                  # clocks from a beat's entry to stage 3, where the qualifier and the serial engine see it
     RUNT_DEPTH = 4                      # the inner band starts this many codes inside the thresholds (runt, window)
 
     def __init__(self, tick_bits=20, timeout_bits=26, mean_bits=22):
@@ -116,7 +133,8 @@ class Trigger(wiring.Component):
         m = Module()
         beat = self.raw.beat
         mean = self._means(m, {"a": beat.lane[0].as_signed(), "b": beat.lane[1].as_signed()})
-        restarts = Signal(SETTLING_CLOCKS)         # the restart 1 .. SETTLE + BEAT_TO_STAGE3 clocks ago; the last = with the restart beat at stage 3
+        # the restart 1 .. SETTLE + BEAT_TO_STAGE3 clocks ago; the last = with the restart beat at stage 3
+        restarts = Signal(self.SETTLE + self.BEAT_TO_STAGE3)
         m.d.sync += restarts.eq(Cat(self.restart, restarts[:-1]))
         settling = restarts.any()                  # stage 3 holds a beat that enters up to SETTLE clocks after the write
         samples, clock_sample = self._samples(m, self.settings.trig_source)
@@ -137,10 +155,9 @@ class Trigger(wiring.Component):
         """running mean per channel: 8 integer and 8 fractional bits, new every 2^mean_bits clocks"""
         nb = self.mean_bits
         period = self.timebase
-        # period_end = (period == 0) as a register (the 22-bit equality into the sum Mux selects / mean CE, fanout 76,
-        # was the worst path on the 125 MHz capture clock). Load point: period wraps to 0; two chunks, each compared one
-        # clock ahead:
-        # low_top = low half all ones now, period_end = whole count all ones one clock ago = period is 0 now.
+        # period_end = (period == 0) as a register, as it drives the Mux of both sums and the enable of both means. The
+        # compare is made ahead in two halves: low_top = the low half is all ones now, period_end = the whole count was
+        # all ones one clock ago = it is 0 now
         h = nb // 2
         low_top = Signal()                   # period[0:h] all ones (registered from "== all ones - 1")
         period_end = Signal(init=1)          # power-up period = 0
@@ -179,7 +196,7 @@ class Trigger(wiring.Component):
         channel_mean = Mux(use_ch2, mean["b"][8:16], mean["a"][8:16])      # integer part
         m.d.sync += [level_hi.eq(Mux(use_ch2, st.trig_hi_ch2, st.trig_hi_ch1)),
                      level_lo.eq(Mux(use_ch2, st.trig_lo_ch2, st.trig_lo_ch1)),
-                     offset.eq(Mux(st.trig_level_mode == 1, channel_mean, 0))]
+                     offset.eq(Mux(st.trig_level_mode == TrigLevelMode.RELATIVE, channel_mean, 0))]
         sum_hi = Signal(signed(8), name=name + "_sum_hi")
         sum_lo = Signal(signed(8), name=name + "_sum_lo")
         m.d.sync += [sum_hi.eq(sat(level_hi + offset)), sum_lo.eq(sat(level_lo + offset))]
@@ -226,9 +243,8 @@ class Trigger(wiring.Component):
         kind = data.View(TrigTypeRow, st.trig_type)
         shorter = kind.cond & ((kind.type == TrigType.PULSE) | (kind.type == TrigType.SLOPE))
         limit = self._time_limit(m, shorter, kind.type == TrigType.RUNT)
-        decoded = Cat((kind.type == TrigType.EDGE) | (kind.type == TrigType.EDGE_ALIAS),
-                      *(kind.type == t for t in (TrigType.PULSE, TrigType.TIMEOUT, TrigType.RUNT, TrigType.SLOPE,
-                                                 TrigType.WINDOW)),
+        decoded = Cat(*(kind.type == t for t in (TrigType.EDGE, TrigType.PULSE, TrigType.TIMEOUT, TrigType.RUNT,
+                                                 TrigType.SLOPE, TrigType.WINDOW)),
                       shorter, st.trig_slope,
                       shorter & (st.trig_time != 0))
         is_edge, is_pulse, is_timeout, is_runt, is_slope, is_window, is_shorter, falling, zero_ok = \
@@ -319,7 +335,8 @@ class Trigger(wiring.Component):
         return merged, merged_lane
 
     def _auto(self, m, merged, is_timeout):
-        """forced events: the force command, or in auto sweep a tick while no event came within the auto timeout"""
+        """forced events. In auto sweep a tick forces one while no event came within the auto timeout or the source channel is
+        off, and the force command is ignored; in the other sweeps only the force command does"""
         st = self.settings
         merged_before = Signal()
         tick = Signal()
@@ -334,7 +351,7 @@ class Trigger(wiring.Component):
         auto = Signal()
         force = Signal()
         source_on = Mux(st.trig_source, st.ch_enable[1], st.ch_enable[0])
-        m.d.sync += [tick.eq(self.timebase[:self.tick_bits] == 0), auto.eq(st.trig_sweep == 0),
+        m.d.sync += [tick.eq(self.timebase[:self.tick_bits] == 0), auto.eq(st.trig_sweep == TrigSweep.AUTO),
                      force.eq(Mux(auto, tick & ~(source_on & waiting), self.cmd.cmd_force))]
         m.d.comb += self.status.trig_wait.eq(waiting & source_on)
         return force
@@ -343,8 +360,8 @@ class Trigger(wiring.Component):
         """stage 6: the first real or forced event after a rise of `arm`. The holdoff counter starts at a real event and
         blocks the next one until it is negative: H + 1 clocks, so the next event comes H + 2 clocks later or more. With
         H = 0 that is one clock, in which `fired` blocks too: no holdoff. Forced events neither wait for the counter nor
-        start it. A settings write ends it: the last event of the old settings is over at the restart beat (`restart_beat`: the clock with it at stage 3), the first of the new
-        ones comes later"""
+        start it. A settings write ends it: the last event of the old settings is over at the restart beat (`restart_beat`:
+        the clock with it at stage 3), the first of the new ones comes later"""
         holdoff_count = Signal(33, init=1 << 32)
         real = merged & holdoff_count[32]
         armed_before = Signal()

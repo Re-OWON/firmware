@@ -25,7 +25,7 @@ the trigger hand-over to the recorder (docs/31 §2).
 | force | `trig_sweep` != 0 (normal / single): each write to `cmd_force` forces one trigger (`cmd.cmd_force`); in auto sweep the command does nothing | `cmd_force` |
 | running mean | per group: sum of the lane's samples over 2^22 clocks, latched at each period end as a signed 16-bit value = codes x 256 (8 integer + 8 fractional bits; the integer part feeds the relative levels) | `trig_mean_ch1`, `trig_mean_ch2` |
 | trig_wait | status bit (docs/46) = the source channel's `ch_enable` bit while the auto timeout runs: until the 64th tick after the last real event, 63 to 64 ticks (power-up counts; forced events do not), in scan mode too, else 0 | `trig_wait` (status) |
-| type | `trig_type` [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2); 7 acts as an edge. A type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 is the plain edge trigger | `trig_type` |
+| type | `trig_type` [2:0] = 0 edge, 1 pulse width, 2 timeout, 3 runt, 4 slope, 5 window, 6 serial pattern (§2.2); 7 is reserved: no signal event. A type decides its event at the sample that ends it, with that beat's `idx` / `lane`; type 0 with holdoff 0 is the plain edge trigger | `trig_type` |
 | condition | `trig_type` [3] = 0 longer than the time, 1 shorter; acts for pulse width and slope only, timeout and runt are always "longer" | `trig_type` |
 | time | 32-bit count of 8 ns clocks, pulse width / timeout / slope only (runt and window ignore it; the serial type reads it as its bit time, §2.2); the low word waits and both words change when the high word is written | `trig_time_lo`, `trig_time_hi` |
 | holdoff | 32-bit count of 8 ns clocks, 0 = off; low word waits as for the time; a real (not forced) event fires H + 2 clocks after the last real event or later (H = the count); forced events are not gated and do not restart it | `trig_holdoff_lo`, `trig_holdoff_hi` |
@@ -111,7 +111,7 @@ Scan: the recorder's arm excludes scan, so no type and no holdoff acts there. A 
 (firmware). Write order: time and holdoff first, type last. The menu is specified in the design notes (not published).
 
 ### 2.2 Serial pattern trigger (type 6)
-`fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6 (7 stays edge).
+`fpga/hds307s/trigser.py` (owner `trigger.py`: its `hit` joins the other types at pipeline stage 5). Type 6 = `trig_type` [2:0] = 6.
 One generic bit-pattern engine for UART / LIN / CAN (async), I2C and SPI: a frame starts at a start condition, takes N = 2 .. 64
 samples of the data line's hysteresis state (the same state the edge type uses; thresholds from the level rows) and hits
 iff `(samples ^ ser_pattern) & ser_mask == 0` at the N-th sample. Bit order: sample i of the frame lands at pattern bit

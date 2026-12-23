@@ -22,7 +22,7 @@ with open(out, "w") as f:
     for a in sorted(R.V3):
         f.write("`define R_%s 8'h%02X   // %s\n" % (R.V3[a][0].upper(), a, R.V3[a][1]))
     f.write("`define MAP_REV %d\n" % R.MAP_REV)
-    # boot reads the fw checks before it trusts an image (G6 at v3 item (c)): image kind of each image + build word 0x06
+    # what the firmware reads before it trusts an image: image kind of each image + build word 0x06
     # (the tb picks by define: none = product, -DTEST = debug image, -DUT = unit image)
     for kind, value in R.IMAGE_KINDS.items():
         f.write("`define KIND_%s 16'h%04X\n" % (kind.upper(), value))

@@ -278,20 +278,19 @@ def test_rows():
 
 def read_items():
     """consumer check items (regmap_v3.read_items; mcu/fpgamap/tests/readers.rs)"""
-    M = ["/// Consumer check (regmap_v3.read_items): (module, NAME, mark) of every R / E / Q row (module \"\"; a Read32 word",
-         "/// row: the Read32 name) and status / events bit; mark \"\" = needs a non-test MCU reader, else the reason it has",
-         "/// none (host tool only / removal).",
-         "pub const READ_ITEMS: &[(&str, &str, &str)] = &["]
-    # a row word of a two-row read (Read32) is read through that Read32: the item is its name (once, the words' mark)
+    M = ["/// Consumer check (regmap_v3.read_items): (module, NAME) of every R / E / Q row (module \"\"; a Read32 word",
+         "/// row: the Read32 name) and status / events bit; each needs a non-test MCU reader.",
+         "pub const READ_ITEMS: &[(&str, &str)] = &["]
+    # a row word of a two-row read (Read32) is read through that Read32: the item is its name (once)
     # (an N-row read, ReadWide, likewise: the item is the field's name)
     word_of = {V.V3[a][0].upper(): n.upper() for n, (blk, rows, lsb, w, sg) in V.STATUS_FIELDS.items() if len(rows) >= 2 for a in rows}
     items, seen = [], set()
-    for m, n, k in V.read_items():
+    for m, n in V.read_items():
         n = word_of.get(n, n) if m == "" else n
         if (m, n) not in seen:
             seen.add((m, n))
-            items.append((m, n, k))
-    M += ["    (\"%s\", \"%s\", \"%s\")," % (m, n, k.replace('"', "'")) for m, n, k in items]
+            items.append((m, n))
+    M += ["    (\"%s\", \"%s\")," % (m, n) for m, n in items]
     return M + ["];", ""]
 
 
