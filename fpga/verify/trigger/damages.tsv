@@ -130,3 +130,9 @@ trigger.py	ticks + (waiting & tick)	ticks + waiting	block_short	auto timeout
 trigser.py	i2c_start.eq(~abort & is_i2c	i2c_start.eq(is_i2c	ref	group 21
 # serial, plain frames: an edge inside the frame restarts the bit grid
 trigser.py	restart_grid = open_edge & (is_can | ~running)	restart_grid = open_edge	ref	group 22
+# auto: the force command acts in the auto sweep too
+trigger.py	Mux(auto, tick & ~(source_on & waiting), self.cmd.cmd_force)	Mux(auto, (tick & ~(source_on & waiting)) | self.cmd.cmd_force, self.cmd.cmd_force)	block_short	force in auto
+# auto: sweep 2 (single) counts as auto
+trigger.py	auto.eq(st.trig_sweep == TrigSweep.AUTO)	auto.eq(~st.trig_sweep[0])	block_short	sweep 2
+# relative levels: the clock line of the serial types gets the mean of the data channel
+trigger.py	self._thresholds(m, "clock", ~source, mean)	self._thresholds(m, "clock", ~source, {"a": mean["b"], "b": mean["a"]})	block_short	relative serial

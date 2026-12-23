@@ -231,6 +231,25 @@ module tb_trigger;
     @(negedge clk); cfg(1, 0, 1); `F_CH_ENABLE = 3;
     for (t = 0; t < 600; t = t + 1) beat(0, 110);                                   // no edge > timeout 2^9
     if (trig_wait !== 0) begin bad = bad + 1; $display("BAD trig_wait after timeout %h", trig_wait); end else ok = ok + 1;
+    // auto sweep ignores cmd_force: a real edge just came, so no tick forces an event either
+    @(negedge clk); arm = 0; cfg(1, 0, 1);
+    for (t = 0; t < 8; t = t + 1) beat(0, 0);
+    for (t = 0; t < 8; t = t + 1) beat(0, 110);
+    @(negedge clk); cfg(1, 0, 0); @(negedge clk); arm = 1;
+    @(negedge clk); cmd[`C_CMD_FORCE] = 1; @(negedge clk); cmd[`C_CMD_FORCE] = 0; evcount = 0;
+    for (t = 0; t < 30; t = t + 1) begin beat(0, 110); if (ev) evcount = evcount + 1; end
+    if (evcount !== 0) begin bad = bad + 1; $display("BAD force in auto: %0d events", evcount); end else ok = ok + 1;
+    // sweep 2 (single) is no auto sweep: timed out, two ticks and more force nothing, cmd_force does
+    @(negedge clk); arm = 0; for (t = 0; t < 600; t = t + 1) beat(0, 110);
+    @(negedge clk); cfg(1, 0, 2); for (t = 0; t < 4; t = t + 1) beat(0, 110);
+    arm = 1; evcount = 0;
+    for (t = 0; t < 150; t = t + 1) begin beat(0, 110); if (ev) evcount = evcount + 1; end
+    if (evcount !== 0) begin bad = bad + 1; $display("BAD sweep 2: %0d events without a signal", evcount); end else ok = ok + 1;
+    @(negedge clk); cmd[`C_CMD_FORCE] = 1; @(negedge clk); cmd[`C_CMD_FORCE] = 0; evcount = 0; nforced = 0;
+    for (t = 0; t < 10; t = t + 1) begin beat(0, 110); if (ev) begin evcount = evcount + 1; nforced = nforced + forced; end end
+    if (evcount !== 1 || nforced !== 1) begin bad = bad + 1; $display("BAD sweep 2: cmd_force gave %0d events, %0d forced", evcount, nforced); end
+    else ok = ok + 1;
+    @(negedge clk); arm = 0;
     // source selection: firmware source 0 = CH1 = lane a with trig_hi_ch1 / trig_lo_ch1, source 1 = CH2 = lane b with trig_hi_ch2 / trig_lo_ch2. Per
     // source: edges on the other channel over its own level fire nothing, edges on the source fire (one event per arm)
     for (k = 0; k < 2; k = k + 1) begin
@@ -298,6 +317,28 @@ module tb_trigger;
       endcase
       if (hits !== i[6:0]) begin bad = bad + 1; $display("BAD saturation k %0d hits %b exp %b", k, hits, i[6:0]); end
       else ok = ok + 1;
+    end
+    // serial type at relative levels, source CH1 / CH2: each line has the mean of its own channel. I2C, the two bits 1 0.
+    // Data line at rest 40 (levels 0 / -30 -> 40 / 10, low 0), clock line at rest -20 (0 / -40 -> -20 / -60, low -80)
+    for (k = 0; k < 2; k = k + 1) begin
+      @(negedge clk); arm = 0; cfg(k, 1, 1); `F_TRIG_LEVEL_MODE = 1; `F_TRIG_TYPE = 6; `F_TRIG_TIME = 0;
+      `F_SER_CFG = 65; `F_SER_PATTERN = 2; `F_SER_MASK = 3;
+      `F_TRIG_HI_CH1 = 0; `F_TRIG_LO_CH1 = k ? -40 : -30; `F_TRIG_HI_CH2 = 0; `F_TRIG_LO_CH2 = k ? -30 : -40;
+      for (t = 0; t < 600; t = t + 1) beat(k ? -20 : 40, k ? 40 : -20);
+      while (tb_time != 8) beat(k ? -20 : 40, k ? 40 : -20);        // the means hold for the row, as in `probe`
+      evcount = 0; nforced = 0;                                     // nforced: events that are not the expected one
+      for (t = 0; t < 40; t = t + 1) begin
+        @(negedge clk);
+        if (ev) begin evcount = evcount + 1; if (forced || lane || tidx !== pidx) nforced = nforced + 1; end
+        // rest 0-3, START 4 (the data falls), clock low 8-13, bit 1 at 14, clock low 18-23, bit 0 at 24 = the last sample
+        i = (t < 4 || (t >= 11 && t < 21)) ? 40 : 0;                                            // data line
+        j = (t < 8 || (t >= 14 && t < 18) || (t >= 24 && t < 28)) ? -20 : -80;                  // clock line
+        la = k ? j : i; lb = k ? i : j; ridx = ridx + 1; if (t == 24) pidx = ridx;
+        arm = 1;
+      end
+      if (evcount !== 1 || nforced !== 0) begin
+        bad = bad + 1; $display("BAD relative serial source %0d: %0d events, %0d at a wrong place", k, evcount, nforced);
+      end else ok = ok + 1;
     end
     // a write of level_mode on DC levels, no record: lanes at 40 for good (the means are 40), edge rising, armed. Absolute
     // levels 20 / 10 hold the state high, relative ones 60 / 50 make it low: every write moves the state, and the one back to
