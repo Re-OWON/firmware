@@ -24,12 +24,13 @@ SHA=$(sha256sum fpga/build/top/top.v | cut -c1-16); export S7TOP_LIB=$PWD/toolch
 O=fpga/build/v3stim/v3; mkdir -p $O
 PY="python3.withPackages(ps: [ps.unicorn ps.numpy])"
 OK=0; N=0
-# lists in parallel (each may simulate up to the 1.5 s READY bound); judged after all finished
+# lists in parallel (each may simulate up to the 1.5 s READY bound), from one nix-shell; judged after all finished
+export D O
+nix-shell -p "$PY" --run '
 for L in $D/*.lst; do
-  B=$(basename $L .lst)
-  nix-shell -p "$PY" --run "python3 fpga/verify/v3stim/replay.py $L $O/$B.pkl" > $O/$B.log 2>&1 &
+  B=$(basename $L .lst); python3 fpga/verify/v3stim/replay.py $L $O/$B.pkl > $O/$B.log 2>&1 &
 done
-wait
+wait'
 for L in $D/*.lst; do
   B=$(basename $L .lst); N=$((N + 1))
   C=$(tail -1 $O/$B.log); echo "$B: $C"
