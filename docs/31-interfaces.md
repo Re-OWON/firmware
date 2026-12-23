@@ -165,8 +165,9 @@ only: the MCU interpolates.
   (`valid_q`, docs/41 §2); `pop` and the `fifo_underrun` event follow `valid_q`, not the live `valid` at the strobe end.
   An element arriving after the data was taken is not popped (the read is an underrun).
 - Timing: `d_out` loaded 40-48 ns after NOE falls (two registered mux levels), the MCU takes it 100 ns after (docs/41 §2);
-  a FIFO read every >= 15 clocks, but only the NOE-high time (>= 3 clocks) between a `pop` and the next read's start: the
-  next element is on `data` at the third clock edge after the `pop` edge (prefetch depth 2 in the source).
+  a FIFO read every >= 15 clocks, but only the NOE-high time (>= 3 clocks) between a `pop` and the next read's start. A
+  source must show the next element on `data` within that time: the record FIFO (`prefetch.HeadFifo`) one clock after the
+  `pop`, the screenshot source three clocks after it (docs/41 §2).
 - Read side effects (pop / clear) are listed in the owning block's contract table.
 
 ## 8. Resource budget - checked by `fpga/verify/chip/verify.sh` on the whole core (VERDICT FAIL-budget)

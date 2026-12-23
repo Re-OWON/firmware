@@ -79,4 +79,4 @@ observe is not a contract row.
 (`fpga/build/`), never hand-edited. Amaranth = the fork of `toolchain/amaranth_pin.txt`, 0.6 style
 (`lib.memory`, `lib.wiring`, explicit domains); every state element is a `Signal(init=...)` with the power-up value of
 the contract. The chip reads an open primitive input as 1 (the OPEN-1 rule, headers of `fpga/hds307s/clocks.py` and `pads.py`): every
-used primitive input is driven explicitly, unused ports stay open as in the stock design. Emit, simulation and synthesis run on the build host through the toolchain's remote job script (not published).
+used primitive input is driven explicitly, unused ports stay open. Emit, simulation and synthesis run on the build host through the toolchain's remote job script (not published).
