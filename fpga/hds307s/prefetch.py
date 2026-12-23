@@ -6,17 +6,21 @@
 # Clock domain: core. Verification: fpga/verify/prefetch/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
-from amaranth.lib.wiring import In, Out
+from amaranth.lib.wiring import In, Out, connect, flipped
 
-from .iface import FMT_PEAK, FMT_SINGLE, RING_BITS, SEG_LOG2_MAX, STORE_READ_LAT, FifoRead, StoreRead
+from .iface import FMT_PEAK, FMT_SINGLE, RING_BITS, SEG_LOG2_MAX, STORE_ADDR_BITS, STORE_READ_LAT, FifoRead, StoreRead
 from .eg4 import block_ram, read_port, write_port
 from .noreset import holds, read_under
-from .reader import WordFetch
+from .reader import WORD_BITS, WordFetch
 
 FIFO_DEPTH = 1024
-# FIFO words that can still come when `space` falls: `space` is one clock old, and at most 3 store words are under way (in
-# flight, in the unpacker, behind it), 2 FIFO words each
-FIFO_MARGIN = 8
+FIFO_MARGIN = 8                         # `space` falls when the FIFO has room for this many words only
+# What can still come then: a store word gives at most 2 FIFO words, and it is under way from its accept until `level` counts
+# the last of them. That is STORE_READ_LAT clocks to `word_valid` and at most 8 more: unpacked (1), three more samples (3),
+# a register per sample (1), maximum and minimum (1), FIFO word (1), level (1). The accept in the clock in which `level`
+# reaches the limit is still allowed, because `space` is one clock old. Two accepts are STORE_READ_LAT + 1 clocks apart
+WORDS_UNDER_WAY = -(-(STORE_READ_LAT + 8) // (STORE_READ_LAT + 1))      # rounded up
+assert FIFO_MARGIN >= 2 * WORDS_UNDER_WAY
 
 
 class WindowSamples(wiring.Component):
@@ -107,7 +111,10 @@ class WindowSamples(wiring.Component):
 
 
 class HeadFifo(wiring.Component):
-    """FIFO in one block RAM whose oldest word already stands at the output: a pop shows the next word in the next clock"""
+    """FIFO in one block RAM whose oldest word already stands at the output: a pop shows the next word in the next clock.
+    Written by hand because the buffered FIFO of the Amaranth library has no input that empties it, which `run` = 0 has to
+    do in one clock, and because it compares the count of its words in the clock of the pop: `nonempty` and `one` are
+    registers here"""
 
     def __init__(self):
         super().__init__({
@@ -121,8 +128,8 @@ class HeadFifo(wiring.Component):
         m = Module()
         m.submodules.mem = mem = block_ram(16, FIFO_DEPTH)
         wr, rd = write_port(mem, "fifo_write"), read_port(mem, "fifo_read")
-        tail, head, head_plus1 = Signal(10, name="tail"), Signal(10, name="head"), Signal(10, init=1, name="head_plus1")
-        level = Signal(11)
+        tail, head, head_plus1 = Signal(range(FIFO_DEPTH), name="tail"), Signal(range(FIFO_DEPTH), name="head"), Signal(range(FIFO_DEPTH), init=1, name="head_plus1")
+        level = Signal(range(FIFO_DEPTH + 1))
         # comparisons with `level` as registers: behind the count they made the loop pop -> level -> valid -> pop too slow
         nonempty, one = Signal(name="nonempty"), Signal(name="one")          # == (level != 0), == (level == 1)
         popped = self.fifo.pop & self.fifo.valid
@@ -140,7 +147,7 @@ class HeadFifo(wiring.Component):
             m.d.sync += [tail.eq(0), head.eq(0), head_plus1.eq(1), level.eq(0), nonempty.eq(0), one.eq(0), shown.eq(0)]
         with m.Else():
             m.d.sync += [tail.eq(tail + write), head.eq(next_head),
-                         level.eq(level + Mux(write == popped, 0, Mux(write, 1, 0x7FF)))]
+                         level.eq(level + Mux(write == popped, 0, Mux(write, 1, -1)))]
             with m.If(popped):
                 m.d.sync += head_plus1.eq(head_plus1 + 1)
             with m.If(write & ~popped):
@@ -156,7 +163,7 @@ class Prefetch(wiring.Component):
             "run": In(1),                           # 0: FIFO empty, stands at `first`. Low for at least one clock
             # the record and the window, stable from 2 clocks before `run` rises until it falls; `first` from 1 clock before
             "n": In(range(SEG_LOG2_MAX + 1)), "ring": In(RING_BITS), "fmt": In(2),
-            "first": In(16),                        # first sample of the window in the ring, counted per channel; modulo the ring
+            "first": In(STORE_ADDR_BITS),           # first sample of the window in the ring, counted per channel; modulo the ring
             "zip_m1": In(16),                       # group size - 1; 0: samples as they are
             "level": Out(range(FIFO_DEPTH + 1)),    # words in the FIFO
             "fifo": Out(FifoRead), "rd": Out(StoreRead),
@@ -172,14 +179,13 @@ class Prefetch(wiring.Component):
         m.d.sync += space.eq(store.level < FIFO_DEPTH - FIFO_MARGIN)
         m.d.comb += [
             fetch.n.eq(self.n), fetch.ring.eq(self.ring), fetch.run.eq(self.run), fetch.space.eq(space),
-            fetch.start_word.eq(Mux(single, self.first[2:], self.first[1:15])),
+            fetch.start_word.eq(Mux(single, self.first[2:], self.first[1:1 + WORD_BITS])),
             samples.run.eq(self.run), samples.fmt.eq(self.fmt), samples.zip_m1.eq(self.zip_m1),
             samples.skip.eq(Mux(single, self.first[:2], self.first[0])),
             samples.word_valid.eq(fetch.word_valid), samples.word.eq(fetch.word),
             store.run.eq(self.run), store.w_valid.eq(samples.o_valid), store.w_data.eq(samples.o_data),
             self.level.eq(store.level),
-            self.rd.valid.eq(fetch.rd.valid), self.rd.addr.eq(fetch.rd.addr), fetch.rd.ready.eq(self.rd.ready),
-            fetch.rd.rvalid.eq(self.rd.rvalid), fetch.rd.rdata.eq(self.rd.rdata),
-            self.fifo.data.eq(store.fifo.data), self.fifo.valid.eq(store.fifo.valid), store.fifo.pop.eq(self.fifo.pop),
         ]
+        connect(m, fetch.rd, flipped(self.rd))
+        connect(m, store.fifo, flipped(self.fifo))
         return m
