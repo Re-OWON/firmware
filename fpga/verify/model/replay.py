@@ -5,13 +5,13 @@ and 10.3).
 
 Files written to DIR:
 <row>.<n>.vec        the vectors of the model (in the first DIR only: the model runs once for all blocks of a call)
-bench.txt            one line per clock:  row clock INPUTS EXPECTED
+bench.txt            one line per clock:  row clock INPUTS EXPECTED UNDEFINED
 ports.vh             how the bits of INPUTS and EXPECTED go to the ports of the block, made from its signature in iface.py
 
 The rows are all vector rows of selftest.py and the rows below. These drive the model where the others do not reach a
-block; the comment of each names the rule it is for. A row starts at clock 0 with the power-up state. INPUTS and EXPECTED
-are one hexadecimal number each, every signal in whole digits. An undefined digit of an input gets a random value, one of
-an output is written as z = not compared.
+block; the comment of each names the rule it is for. A row starts at clock 0 with the power-up state. INPUTS, EXPECTED and
+UNDEFINED are one hexadecimal number each, every signal in whole digits. An undefined bit of an input has a random value. The
+ones of UNDEFINED are the bits of EXPECTED that are not compared.
 The last line printed is `RESULT checks=<n>`: the checks of the undamaged run, the number for checks.tsv. With more than one
 block the lines `<block> checks=<n>` come first, the last line is `RESULT blocks=<count>`.
 """
@@ -232,7 +232,8 @@ def ports(block):
 
 def ports_header(block, inputs, outputs):
     """ports.vh"""
-    checks = [f'check({number}, "{name}", out[{first} +: {bits}], want[{first} +: {bits}]);'
+    assert all(bits <= 64 for *_, bits in outputs.fields), "the task `check` of tb_replay.v takes 64 bits"
+    checks = [f'check({number}, "{name}", out[{first} +: {bits}], want[{first} +: {bits}], undefined[{first} +: {bits}], {bits}\'h{(1 << bits) - 1:x});'
               for number, (name, first, bits) in enumerate(outputs.fields)]
     lines = [f"// made by fpga/verify/model/replay.py {block}", f"`define IN_BITS {4 * inputs.digits}",
              f"`define OUT_BITS {4 * outputs.digits}", f"`define FIELDS {len(checks)}",
@@ -275,23 +276,45 @@ def rules_header(block):
     return ("`define RULES \\\n  " + " \\\n  ".join(wires + instances) + "\n`define RULE_ERRORS (" + " + ".join(counts) + ")")
 
 
+def hexadecimal(text):
+    """one value of a vector file: (number, undefined bits), both as digits"""
+    number, _, undefined = text.partition("/")
+    return number, undefined or "0" * len(number)
+
+
+def joined(columns):
+    """the digits of all signals of one side: (number, undefined bits). The first signal has the lowest digits"""
+    return ("".join(part) for part in zip(*reversed(columns)))
+
+
 def bench_lines(path, inputs, outputs, rnd, ruled):
     """(lines of bench.txt, number of checks) of one vector file"""
     row = os.path.basename(path)[:-len(".vec")]
-    first_digits = [first // 4 for _, first, _ in outputs.fields]
+    fields = [((1 << bits) - 1) << first for _, first, bits in outputs.fields]
     lines, checks = [], int(ruled)                              # the port rules at the end of the row
     with open(path) as f:
         names = f.readline().split()
         sources, targets = ([(names.index(column), digits) for column, digits in side.columns] for side in (inputs, outputs))
-        steady = {names.index(column): rnd.choice("0123456789abcdef") for column in STEADY}
+        steady = {names.index(column): rnd.getrandbits(4 * inputs.digits) for column in STEADY}
+
+        def side(values, columns):
+            return joined([[part[-digits:] for part in hexadecimal(values[i])] for i, digits in columns])
+
+        counted = {}                                            # UNDEFINED -> fields compared
         for line in f:
             values = line.split()
-            drive = "".join("".join(rnd.choice(steady.get(i, "0123456789abcdef")) if d == "x" else d
-                                    for d in values[i][-digits:]) for i, digits in reversed(sources))
-            expect = "".join(values[i][-digits:] for i, digits in reversed(targets)).replace("x", "z")
-            lines.append(f"{row} {values[0]} {drive} {expect}\n")
-            # a field whose lowest bit is undefined is not compared; one more: no output follows an input
-            checks += 1 + sum(expect[-1 - digit] != "z" for digit in first_digits)
+            drive = []
+            for i, digits in reversed(sources):
+                number, undefined = (int(part[-digits:], 16) for part in hexadecimal(values[i]))
+                if undefined:
+                    number |= undefined & (steady[i] if i in steady else rnd.getrandbits(4 * digits))
+                drive.append(f"{number:0{digits}x}")
+            expect, undefined = side(values, targets)
+            lines.append(f"{row} {values[0]} {''.join(drive)} {expect} {undefined}\n")
+            if undefined not in counted:                        # a field without a defined bit is not compared
+                mask = int(undefined, 16)
+                counted[undefined] = sum(mask & field != field for field in fields)
+            checks += 1 + counted[undefined]                    # one more: no output follows an input
     return lines, checks
 
 

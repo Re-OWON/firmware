@@ -1,9 +1,14 @@
 """Executable model of the record and read-out contract (docs/47-record-contract.md).
 
-Plain Python; only SETTLE_CLOCKS is read from the front end (hds307s.frontend, so Amaranth has to be importable). One call of `Model.step()` is one core clock. The model follows the contract's rules, not the
-gates of any implementation. At the ports between the recorder's parts it is exact to the clock: a design shows the same
-values if it gets `run`, `stop_req` and `restart` one clock before the model does (section 4.2). vectors.py writes these
-port values to a file.
+Plain Python. One call of `Model.step()` is one core clock. The rules and the data path are written from the contract, with
+sizes of their own. Three constants are imported from the design (so Amaranth has to be importable): SETTLE_CLOCKS of the
+front end, Trigger.LATENCY and Trigger.AHEAD (sections 1 and 3). A wrong value there moves model and design together; the
+benches of the front end and of the trigger check them.
+The clock counts at the ports between the recorder's parts are the design's, too: one clock of CHOOSE and one of APPLY per
+operation of the manager, `run`, `stop_req` and `restart` one clock later than the design gets them (section 4.2), and
+the settling time that begins in the clock of a change of format. The self-test does not judge these clocks, only the
+comparison of the port values (vectors.py) with the design does. The host reader's four samples per clock with zip are the
+design's rate as well.
 
     m = Model()
     m.set.n, m.set.pre, m.set.post = 1, 100, 100      # settings; run and stop are levels
@@ -21,7 +26,6 @@ import sys
 from collections import deque, namedtuple
 from dataclasses import dataclass
 
-# the front end and the trigger export the clock counts that the contract takes from them (needs the Amaranth that the package imports)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from hds307s.frontend import SETTLE_CLOCKS
 from hds307s.trigger import Trigger
@@ -31,6 +35,8 @@ AUTO, NORMAL, SINGLE_SWEEP = 0, 1, 2            # Settings.sweep
 NEXT, NEWEST, LIVE = "NEXT", "NEWEST", "LIVE"   # SlotPort.kind
 
 STORE_BYTES = 65536
+RINGS = 16                      # most rings of a layout, n = 4
+SEG_TIME_BITS = 40              # segment times are modulo 2^40 clocks
 IDX_BITS = 17
 IDX_MASK = (1 << IDX_BITS) - 1
 ELEM_BYTES = {DUAL: 2, SINGLE: 2, PEAK: 4}
@@ -174,9 +180,8 @@ class Store:
 class Recorder:
     """Writer (section 3), slot manager (section 4) and segment time (section 6)"""
 
-    def __init__(self, rules, store, ports, settle_clocks):
+    def __init__(self, rules, store, ports):
         self.rules, self.store, self.ports = rules, store, ports
-        self.settle_clocks = settle_clocks
         self.clock = 0
         self.log = []                           # finished records, for tests only
         self.violations = []                    # broken promises to the readers; must stay empty
@@ -191,7 +196,7 @@ class Recorder:
         self.record_no = 0                      # tells the live record's owner from an owner of an older record
         # slot manager
         self.op = None                          # operation chosen in the last clock: its strobe is 1 in this one
-        self.valid, self.info = [False] * 16, [None] * 16
+        self.valid, self.info = [False] * RINGS, [None] * RINGS
         self.newest, self.count = 1, 0
         self.hold = False
         self.layout = None                      # (n, sequence) of the last START
@@ -202,13 +207,13 @@ class Recorder:
         self.request = [(False, NEXT, 0)] * 2   # the readers' lines one clock ago
         self.held_at_rise = [False, False]
         # segment time
-        self.time_zero, self.trig_time, self.time = 0, 0, [0] * 16
+        self.time_zero, self.trig_time, self.time = 0, 0, [0] * RINGS
         self.run_q = self.stop_q = False
         # one-clock outputs, seen in the clock after they are set
         self.event = self.record_done = False
         self.done = [False, False]
         self.written = None                     # element at the store's write port
-        self.seg_time_q = 0
+        self.seg_time = 0                       # of ring `sel`
         self.stopped = False
         self.vectors = None                     # vectors.PortVectors, if the port values are to be written to a file
 
@@ -266,7 +271,7 @@ class Recorder:
         restart, drop = self._commands(s, arm_cmd)
         if self.vectors:
             self.vectors.clock(self, s, elem, event, restart, drop)
-        self.seg_time_q = self.seg_time(self.ports[HOST].sel)
+        self.seg_time = self._seg_time(self.ports[HOST].sel)
         self.stopped = self._stopped(s)
         start = self._manage(s, drop)
         self._write(s, elem, event, drop)
@@ -276,7 +281,8 @@ class Recorder:
         self.run_q, self.stop_q = s.run, s.stop
         self.clock += 1
 
-    def seg_time(self, sel):
+    def _seg_time(self, sel):
+        """next value of `seg_time`"""
         if not self.rules.seg_time_without_request:
             host = self.owned[HOST]
             return self.time[sel] if host and host[0] == sel and sel < self.count else 0
@@ -316,7 +322,7 @@ class Recorder:
         return self.drop_elems == 0
 
     def _unsettled(self):
-        self.settle, self.drop_elems = (self.settle_clocks, 1) if self.rules.drop_after_restart else (0, 0)
+        self.settle, self.drop_elems = (SETTLE_CLOCKS, 1) if self.rules.drop_after_restart else (0, 0)
 
     def _stop(self):
         """stop rule (section 4) for a record that has not ended"""
@@ -481,7 +487,7 @@ class Recorder:
                 self.fresh[r] = not self.rules.fresh_cleared_by_grant
         self.state = "IDLE"
         if self.rec.sequence:
-            self.time[ring] = (self.trig_time - self.time_zero) % (1 << 40) if ring else 0
+            self.time[ring] = (self.trig_time - self.time_zero) % (1 << SEG_TIME_BITS) if ring else 0
             if ring == 0:
                 self.time_zero = self.trig_time
             self.count = ring + 1
@@ -509,7 +515,7 @@ class Recorder:
         if not self.sequence_running:
             layout = (chosen.n, chosen.sequence)
             if chosen.sequence or self.layout != layout:
-                self.valid, self.count = [False] * 16, 0
+                self.valid, self.count = [False] * RINGS, 0
                 self.newest = 0 if chosen.sequence or chosen.n == 0 else 1
                 self.fresh = [False, False]
             self.layout = layout
@@ -676,13 +682,13 @@ class XyReader:
 class Model:
     """Recorder, store, host read-out and XY together"""
 
-    def __init__(self, rules=None, settle_clocks=SETTLE_CLOCKS, vectors=None):
-        """settle_clocks: 0 for a recorded stream that never carries old settings. vectors: see Recorder.vectors"""
+    def __init__(self, rules=None, vectors=None):
+        """vectors: see Recorder.vectors"""
         self.rules = rules or Rules()
         self.set = Settings()
         self.store = Store()
         self.ports = [SlotPort(), SlotPort()]
-        self.rec = Recorder(self.rules, self.store, self.ports, settle_clocks)
+        self.rec = Recorder(self.rules, self.store, self.ports)
         self.rec.vectors = vectors
         self.xy = XyReader(self.rules, self.store, self.ports[XY])
         self.host = HostReader(self.rules, self.store, self.ports[HOST])
@@ -702,5 +708,5 @@ class Model:
         self.rec.step(s, elem, event, arm)
         for p, line in zip(self.ports, after):
             p.want, p.kind, p.sel = line
-        return Out(self.rec.arm, self.rec.stopped, self.rec.count, self.rec.seg_time(s.sel), self.host.ready,
+        return Out(self.rec.arm, self.rec.stopped, self.rec.count, self.rec.seg_time, self.host.ready,
                    word[0] if word else None, word[1] if word else None)
