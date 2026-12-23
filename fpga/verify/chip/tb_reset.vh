@@ -68,11 +68,12 @@
     chk(!moved_ps, "reset: ps domain (phase stepper) changes before the release");
     release dut.u_core.xy.frame_toggle; release dut.u_core.compose.frame_event; release dut.u_clocks.ps_done;
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0000, "0x49 reads 0 before the release");
+    rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h0016, "0x4A reads 0x16 before the release");
     #(500000 - $realtime);
     chk(dut.u_clocks.running === 1'b1 && dut.u_clocks.ps_released === 1'b1, "reset: released after 2048 clocks of both locks");
     // Most settings registers have no reset (facade.py): only the reset of the write strobe keeps the bus write above out
     chk(`FACADE_SETTINGS === 0, "reset: settings read 0 after the release");
     chk(dut.u_core.timebase !== 0 && dut.u_pads.lcd_on_left !== 1000, "reset: core and lcd run after the release");
     rd(`R_FPGA_READY, q_rst); chk(q_rst === 16'h0001, "0x49 reads 1 after the release");
-    rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h0000, "0x4A reads 0 after a start with both locks");
+    rd(`R_PLL_LOCK_LOST, q_rst); chk(q_rst === 16'h001E, "0x4A reads 0x1E after a start with both locks");
   end
