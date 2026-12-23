@@ -131,8 +131,8 @@ class RecordWriter(wiring.Component):
         # In the other states and in a roll record the count has no meaning.
         trig_and_post = Signal(POS_BITS + 1)    # elements from the trigger element to the end of the record
         missing = Signal(POS_BITS + 1)
-        last_missing = Signal()         # missing == 1: the next element is the last one. Set by the element before or by the
-                                        # event, there with the short distance
+        last_missing = Signal()         # missing == 1: the next element is the last one. Set by the element before, or by
+                                        # the event from `from_open`
         with m.If(control.start):
             m.d.sync += [
                 trig_and_post.eq(self.lengths.post + 1),
