@@ -16,6 +16,7 @@ from .iface import *
 from .regmap_v3 import ADDR
 from .cdc import delayed
 from .eg4 import mult18, pwm
+from .noreset import holds
 from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
 
 BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < gen_band_word / gen_band_ref (stock RTL interface, docs/09 out28/29)
@@ -84,6 +85,8 @@ class Gen(wiring.Component):
         for name in APPLIED_SETTINGS:
             row = getattr(st, name)
             live[name] = Signal.like(row, name="live_" + name, reset_less=name != "gen_on")
+            if name != "gen_on":
+                holds(live[name])
             with m.If(load):
                 m.d.sync += live[name].eq(row)
         mode = data.View(GenModeRow, live["gen_mode"])

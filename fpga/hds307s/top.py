@@ -15,6 +15,7 @@ from amaranth.lib.wiring import In, Out, connect
 
 from .iface import *
 from .eg4 import keep_reg
+from .noreset import holds
 from .frontend import FrontEnd
 from .trigger import Trigger
 from .record_capture import RecordCapture
@@ -105,6 +106,7 @@ class Top(wiring.Component):
             # clock, and the router has no path from a global buffer to a set / reset pin. All blocks start with the same
             # clock edge. Active low, because the chip powers a flip-flop up to 0 (= reset)
             released = keep_reg(m, name + "_released", self.released, "core")
+            holds(released)
             return ResetInserter({"core": ~released})(blk)
 
         args = {name: {} for name in BLOCKS}

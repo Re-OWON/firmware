@@ -5,8 +5,8 @@
 # A read: one address register, sampled every clock and taken at the start of the read strobe; two mux levels; the word is
 # held until the next read. FIFO rows pop at the end of their read.
 # The rows come from regmap_v3 (docs/46, the one register table), the bit packing from regrecords.pack_words.
-# Reset (rule: docs/43): strobes, valid bits, commands and events have it. Data that loads under a strobe or is read only
-# under a valid bit is reset_less: while the strobes are held in reset it keeps its power-up value, 0.
+# Reset (rule: docs/43): strobes, valid bits, commands and events have it. Data that loads under a strobe (it holds) or is
+# read only under a valid bit is reset_less; noreset.py names the class of each such register.
 # One clock domain (sync = `core` in top.py). Register window: the whole bus. Verification: fpga/verify/facade/.
 from functools import reduce
 from operator import or_
@@ -19,6 +19,7 @@ from . import regmap_v3 as rm
 from .iface import *
 from .regrecords import SETTINGS, STATUS, pack_words
 from .eg4 import keep_reg
+from .noreset import holds, read_under
 
 FIFO_OF = {"record_fifo": "record_fifo", "shot_fifo": "shot"}   # v3 "Q" row -> FIFO port; read k = element k
 FIFO_SOURCES = tuple(FIFO_OF.values())
@@ -98,6 +99,7 @@ class Facade(wiring.Component):
         sample_at = Signal(WR_SAMPLE)
         waddr = Signal(8, reset_less=True)
         wdata = Signal(16, reset_less=True)
+        holds(waddr, wdata)
         wr = Signal()
         m.d.sync += [sample_at.eq(Cat(we_start, sample_at[:-1])), wr.eq(sample_at[-1])]
         with m.If(sample_at[-1]):
@@ -122,6 +124,7 @@ class Facade(wiring.Component):
         assert set(RESET_SETTINGS) <= {rm.ROW[a].name for a in native}, "RESET_SETTINGS: no such settings row"
         reg = {a: Signal(rm.ROW[a].width, name="r_%s" % rm.ROW[a].name, reset_less=rm.ROW[a].name not in RESET_SETTINGS)
                for a in native}
+        holds(*(value for a, value in reg.items() if rm.ROW[a].name not in RESET_SETTINGS))
         # record start (rm.APPLY_EVENTS: any ARM write, run 0 -> 1, stop release 1 -> 0): the write itself. New settings,
         # the new run / stop value, cmd_arm and record_start reach the blocks in one clock (docs/41 "Record start")
         starts = []
@@ -142,6 +145,7 @@ class Facade(wiring.Component):
         for a, value in reg.items():
             if a in load:
                 waiting = Signal(len(value), name="wait_%s" % rm.ROW[a].name, reset_less=True)
+                holds(waiting)
                 with m.If(write[a]):
                     m.d.sync += waiting.eq(wdata)
                 with m.If(load[a]):
@@ -173,6 +177,7 @@ class Facade(wiring.Component):
         """the recorder status with seg_time held from one write of seg_sel to the next (SEG_TIME_LOAD)"""
         load = Signal(SEG_TIME_LOAD, name="seg_time_load")
         held = Signal(len(live.seg_time), name="seg_time_held", reset_less=True)
+        holds(held)
         m.d.sync += load.eq(Cat(write[rm.ADDR["seg_sel"]], load[:-1]))
         with m.If(load[-1]):
             m.d.sync += held.eq(live.seg_time)
@@ -210,9 +215,11 @@ class Facade(wiring.Component):
         # codes: group = address[7:4], low = address[3:0]. One-hot, so both mux levels are AND-OR: a binary 16:1 mux took
         # 5 LUT levels and missed timing, as did the whole mux in one clock
         rd_addr = Signal(8, reset_less=True)
+        read_under(rd_start, rd_addr)
         m.d.sync += rd_addr.eq(x.addr)
         groups = sorted({a >> 4 for a in rwords})
         group_hot = {g: Signal(name=f"rd_group_{g:x}_hot", reset_less=True) for g in groups}
+        holds(*group_hot.values())
         with m.If(rd_start):
             m.d.sync += [group_hot[g].eq(rd_addr[4:] == g) for g in groups]
         # the low code in one kept copy per 4 groups (a single copy: 17-63 loads over 22 tiles, missed timing)
@@ -220,12 +227,16 @@ class Facade(wiring.Component):
         for quad in sorted({g >> 2 for g in groups}):
             low_hot[quad] = Signal(16, name=f"rd_low_hot_q{quad}")
             now = Cat(rd_addr[:4] == low for low in range(16))
-            m.d.comb += low_hot[quad].eq(keep_reg(m, f"rd_low_hot{quad}", Mux(rd_start, now, low_hot[quad])))
+            kept = keep_reg(m, f"rd_low_hot{quad}", Mux(rd_start, now, low_hot[quad]))
+            holds(kept)
+            m.d.comb += low_hot[quad].eq(kept)
         # ---- read mux: clock 1 after the start: one word per group; clock 2: the word of the group, held until the next read
         read_at, pick_at = Signal(name="read_at"), Signal(name="pick_at")
         m.d.sync += [read_at.eq(rd_start), pick_at.eq(read_at)]
+        read_under(read_at, *(rwords[a] for a in self.fifo_addrs))
         group_word = {g: Signal(16, name=f"rd_group_{g:x}", reset_less=True) for g in groups}
         rd_word = Signal(16, reset_less=True)
+        holds(*group_word.values(), rd_word)
         pick = lambda terms: reduce(or_, (Mux(hot, word, 0) for hot, word in terms))
         with m.If(read_at):
             for g in groups:

@@ -8,6 +8,7 @@ from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
+from .noreset import holds
 from .prefetch import Prefetch
 
 READY_WORDS = 1000                      # `ready` waits for no more FIFO words than this
@@ -54,6 +55,7 @@ class Readout(wiring.Component):
         want, kind = Signal(name="want"), Signal(TakeKind, reset_less=True, name="kind")
         record = Signal(RecordDesc)                 # the record of the last grant: its values stay for the MCU to read
         settings = Signal(ReadoutSettings, reset_less=True)     # the window rows of the last take or re-window
+        holds(kind, settings)
         settled = Signal(PLACE_CLOCKS)              # shifts in ones from the grant or re-window on; the top bit lets the fetch run
         filled, ready = Signal(name="filled"), Signal(name="ready")
 

@@ -12,6 +12,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import mult18
+from .noreset import holds
 from .lowpass import LowPass, SETTLE_CLOCKS as LOWPASS_SETTLE_CLOCKS
 
 GROUPS = ("a", "b")                 # pad group a = pins of 0x4B, b = 0x4C; DUAL: lane 0 = a, lane 1 = b
@@ -263,7 +264,8 @@ class FrontEnd(wiring.Component):
             m.d.sync += [idx.eq(idx + 1), emit_idx.eq(idx), emit_peak.eq(peak), emit_single.eq(single),
                          emit_packed.eq(packed)]
         # ---- rec stream (registered) ------------------------------------------------------------------------------
-        elem = Signal.like(self.rec.elem, name="rec_elem", reset_less=True)     # loads only under emit, which has the reset
+        elem = Signal.like(self.rec.elem, name="rec_elem", reset_less=True)
+        holds(elem)                                 # loads only under emit
         m.d.comb += self.rec.elem.eq(elem)
         m.d.sync += [self.rec.valid.eq(emit)]
         with m.If(emit):
