@@ -1,0 +1,2 @@
+# Checks that no damage can prove, read by check_names.py: folder of the damages.tsv	variant	check name	reason
+slot_manager	table	port rules	the segment table has no port to the record writer, so the bench runs no port rule on it (`RULED = 0 in ports.vh)

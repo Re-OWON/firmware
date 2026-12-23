@@ -31,7 +31,7 @@ segment_table.py	(self.seg_sel == 0) | (self.seg_sel >= self.seg_count)	self.seg
 # the event of ring 0 is not the zero of the segment time
 segment_table.py	elapsed.eq(1) 	elapsed.eq(0) 	table	seg_time
 # the record information goes to the wrong entry
-segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	table	access.rd_extent
+segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	table	access.rd_extent.start
 # `run` 1 -> 0 does not drop the record in flight
 slot_manager.py	run_ends = run_q & ~self.run & ~self.stop_req	run_ends = Const(0, 1)	main	writer.drop row next_run_off.0
 # both readers can be answered: the host comes before XY
@@ -60,3 +60,66 @@ slot_manager.py	record.ring.eq(Mux(in_flight, writer.ring, grant_ring))	record.r
 slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	race	port rules
 # the counter of the segment time has 32 bits
 segment_table.py	elapsed.eq(elapsed + 1)	elapsed.eq((elapsed + 1)[:32])	race	segment time
+
+# ---- one damage for each of the other outputs of the two blocks: its value or its connection
+
+# take_xy: the lowest bit of `extent.start` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.start.eq(record.extent.start ^ 1)	main	take_xy.record.extent.start
+# take_xy: the lowest bit of `extent.length` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.length.eq(record.extent.length ^ 1)	main	take_xy.record.extent.length
+# take_xy: the lowest bit of `extent.ref` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.ref.eq(record.extent.ref ^ 1)	main	take_xy.record.extent.ref
+# take_xy: the lowest bit of `extent.triggered` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.triggered.eq(record.extent.triggered ^ 1)	main	take_xy.record.extent.triggered
+# take_xy: the lowest bit of `extent.lane` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.lane.eq(record.extent.lane ^ 1)	main	take_xy.record.extent.lane
+# take_xy: the lowest bit of `extent.fmt` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.extent.fmt.eq(record.extent.fmt ^ 1)	main	take_xy.record.extent.fmt
+# take_xy: the lowest bit of `n` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.n.eq(record.n ^ 1)	main	take_xy.record.n
+# take_xy: the lowest bit of `ring` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_xy.record.ring.eq(record.ring ^ 1)	main	take_xy.record.ring
+# take_host: the lowest bit of `extent.start` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.extent.start.eq(record.extent.start ^ 1)	main	take_host.record.extent.start
+# take_host: the lowest bit of `extent.ref` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.extent.ref.eq(record.extent.ref ^ 1)	main	take_host.record.extent.ref
+# take_host: the lowest bit of `extent.triggered` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.extent.triggered.eq(record.extent.triggered ^ 1)	main	take_host.record.extent.triggered
+# take_host: the lowest bit of `extent.lane` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.extent.lane.eq(record.extent.lane ^ 1)	main	take_host.record.extent.lane
+# take_host: the lowest bit of `extent.fmt` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.extent.fmt.eq(record.extent.fmt ^ 1)	main	take_host.record.extent.fmt
+# take_host: the lowest bit of `n` is inverted
+slot_manager.py	m.d.comb += [take.record.eq(record) for take in takes]	m.d.comb += [take.record.eq(record) for take in takes]\n        m.d.comb += self.take_host.record.n.eq(record.n ^ 1)	main	take_host.record.n
+# the stop request does not reach the writer
+slot_manager.py	writer.stop.eq(self.stop_req)	writer.stop.eq(0)	main	writer.stop
+# a START gives the writer another number of rings
+slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.n.eq(op_mode.n ^ 1),	main	writer.mode.n
+# a START gives the writer no sequence
+slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.sequence.eq(0),	main	writer.mode.sequence
+# a START gives the writer no roll
+slot_manager.py	writer.mode.eq(op_mode),	writer.mode.eq(op_mode), writer.mode.roll.eq(0),	main	writer.mode.roll
+# a held sequence reads the table entry of the ring that finished last
+slot_manager.py	self.table.rd_ring.eq(grant_ring)	self.table.rd_ring.eq(newest)	main	table.rd_ring
+# `done_any` only when both rings hold a finished record
+slot_manager.py	self.done_any.eq(valid.any())	self.done_any.eq(valid.all())	main	done_any
+# a START does not clear the count of the sequence before
+slot_manager.py	self.seg_count.eq(0), 		main	seg_count
+# no `record_done` for a record that a waiting reader gets
+slot_manager.py	self.record_done.eq(writer.finish)	self.record_done.eq(writer.finish & ~given.any())	main	record_done
+# a START while a record is in flight
+slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	main	port rules
+# a restart reaches `done_any` in its own clock
+slot_manager.py	self.done_any.eq(valid.any())	self.done_any.eq(valid.any() & ~self.restart)	main	output follows an input
+# the lowest bit of `length` is inverted at the read port
+segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.length.eq(extent_rd.data.length ^ 1),	table	access.rd_extent.length
+# the lowest bit of `ref` is inverted at the read port
+segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.ref.eq(extent_rd.data.ref ^ 1),	table	access.rd_extent.ref
+# the lowest bit of `triggered` is inverted at the read port
+segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.triggered.eq(extent_rd.data.triggered ^ 1),	table	access.rd_extent.triggered
+# the lowest bit of `lane` is inverted at the read port
+segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.lane.eq(extent_rd.data.lane ^ 1),	table	access.rd_extent.lane
+# the lowest bit of `fmt` is inverted at the read port
+segment_table.py	self.access.rd_extent.eq(extent_rd.data),	self.access.rd_extent.eq(extent_rd.data), self.access.rd_extent.fmt.eq(extent_rd.data.fmt ^ 1),	table	access.rd_extent.fmt
+# `seg_time` is no register: it follows `seg_sel` in the same clock
+segment_table.py	m.d.sync += self.seg_time.eq(time_rd.data)\n        with m.If((self.seg_sel == 0) | (self.seg_sel >= self.seg_count)):\n            m.d.sync += 	m.d.comb += self.seg_time.eq(time_rd.data)\n        with m.If((self.seg_sel == 0) | (self.seg_sel >= self.seg_count)):\n            m.d.comb += 	table	output follows an input

@@ -62,3 +62,16 @@ record_writer.py	settle.eq(SETTLE_CLOCKS - 1)	settle.eq(SETTLE_CLOCKS - 2)	main	
 record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	progress.extent.ref
 # trig.arm depends on an input
 record_writer.py	trig.arm.eq(state == State.ARMED)	trig.arm.eq((state == State.ARMED) & ~control.drop)	main	output follows an input
+
+# after its trigger event a record is not live
+record_writer.py	progress.live.eq(live)	progress.live.eq(live & (state != State.POST))	main	progress.live
+# the format PEAK is given as DUAL
+record_writer.py	progress.extent.lane.eq(extent.lane & extent.triggered),	progress.extent.lane.eq(extent.lane & extent.triggered), progress.extent.fmt.eq(extent.fmt & 1),	main	progress.extent.fmt
+# the first two bytes of a store word are swapped
+record_writer.py	self.store_wr.data.eq(elem.lane)	self.store_wr.data.eq(Cat(elem.lane[1], elem.lane[0], elem.lane[2], elem.lane[3]))	main	store_wr.data
+# trace: the trigger event in place of the newest element
+record_writer.py	self.trace.last.eq(newest_idx)	self.trace.last.eq(event_idx)	main	trace.last
+# trace: the newest element in place of the trigger event
+record_writer.py	self.trace.trig.eq(event_idx)	self.trace.trig.eq(newest_idx)	main	trace.trig
+# an ended record goes on taking elements: its extent changes while `ended` = 1
+record_writer.py	waiting & settled | live & same_fmt	waiting & settled | (live | (state == State.ENDED)) & same_fmt	main	port rules

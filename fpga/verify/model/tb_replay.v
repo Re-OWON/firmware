@@ -38,11 +38,15 @@ module tb_replay;
     end
   endtask
 
-  task end_row;
+  task fail(input [8*40-1:0] name);
+    begin bad = bad + 1; $display("BAD %0s row %0s clock %0d", name, row, clock); end
+  endtask
+
+  task end_row;                             // `clock` is the one that began the next row, or the last of the file
     begin
       if (`RULED) begin
         if (rule_errors === rule_errors_before) ok = ok + 1;
-        else begin bad = bad + 1; $display("BAD port rules row %0s", row); end
+        else fail("port rules");
       end
       rule_errors_before = rule_errors;
     end
@@ -67,8 +71,7 @@ module tb_replay;
         // section 4.2: an output is a register or logic behind registers (`FOLLOW_MASK leaves out the table read)
         if ((out & `FOLLOW_MASK) === (before & `FOLLOW_MASK)) ok = ok + 1;
         else begin
-          bad = bad + 1;
-          if (!reported[`FIELDS]) $display("BAD output follows an input, row %0s clock %0d", row, clock);
+          if (reported[`FIELDS]) bad = bad + 1; else fail("output follows an input");
           reported[`FIELDS] = 1;
         end
         `CHECKS

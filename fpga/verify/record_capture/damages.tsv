@@ -18,3 +18,76 @@ slot_manager.py	can_finish = progress.ended & ~writer.drop	can_finish = progress
 
 # crossed connection: the segment table stores at `drop`, not at `finish`
 record_capture.py	table.finish.eq(manager.writer.finish)	table.finish.eq(manager.writer.drop)	main	take_host.record.extent.length row next_held_sequence.0
+
+# ---- one damage for each of the other outputs: its value or its connection
+
+# the trigger is armed only while a finished record is there
+record_capture.py	        # status\n	        m.d.comb += self.trig.arm.eq(writer.trig.arm & manager.done_any)\n        # status\n	main	trig.arm
+# the first two bytes of a store word are swapped
+record_writer.py	self.store_wr.data.eq(elem.lane)	self.store_wr.data.eq(Cat(elem.lane[1], elem.lane[0], elem.lane[2], elem.lane[3]))	main	store_wr.data
+# PEAK: half of the store word is written
+record_writer.py	self.store_wr.wide.eq(peak)	self.store_wr.wide.eq(0)	main	store_wr.wide
+# take_xy gets the `done` of take_host
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.done.eq(manager.take_host.done)	main	take_xy.done
+# take_xy: the lowest bit of `extent.start` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.start.eq(manager.take_xy.record.extent.start ^ 1)	main	take_xy.record.extent.start
+# take_xy: the lowest bit of `extent.length` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.length.eq(manager.take_xy.record.extent.length ^ 1)	main	take_xy.record.extent.length
+# take_xy: the lowest bit of `extent.ref` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.ref.eq(manager.take_xy.record.extent.ref ^ 1)	main	take_xy.record.extent.ref
+# take_xy: the lowest bit of `extent.triggered` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.triggered.eq(manager.take_xy.record.extent.triggered ^ 1)	main	take_xy.record.extent.triggered
+# take_xy: the lowest bit of `extent.lane` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.lane.eq(manager.take_xy.record.extent.lane ^ 1)	main	take_xy.record.extent.lane
+# take_xy: the lowest bit of `extent.fmt` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.extent.fmt.eq(manager.take_xy.record.extent.fmt ^ 1)	main	take_xy.record.extent.fmt
+# take_xy: the lowest bit of `n` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.n.eq(manager.take_xy.record.n ^ 1)	main	take_xy.record.n
+# take_xy: the lowest bit of `ring` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_xy.record.ring.eq(manager.take_xy.record.ring ^ 1)	main	take_xy.record.ring
+# take_host gets the `done` of take_xy
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.done.eq(manager.take_xy.done)	main	take_host.done
+# take_host: the lowest bit of `extent.start` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.extent.start.eq(manager.take_host.record.extent.start ^ 1)	main	take_host.record.extent.start
+# take_host: the lowest bit of `extent.ref` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.extent.ref.eq(manager.take_host.record.extent.ref ^ 1)	main	take_host.record.extent.ref
+# take_host: the lowest bit of `extent.triggered` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.extent.triggered.eq(manager.take_host.record.extent.triggered ^ 1)	main	take_host.record.extent.triggered
+# take_host: the lowest bit of `extent.lane` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.extent.lane.eq(manager.take_host.record.extent.lane ^ 1)	main	take_host.record.extent.lane
+# take_host: the lowest bit of `extent.fmt` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.extent.fmt.eq(manager.take_host.record.extent.fmt ^ 1)	main	take_host.record.extent.fmt
+# take_host: the lowest bit of `n` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.n.eq(manager.take_host.record.n ^ 1)	main	take_host.record.n
+# take_host: the lowest bit of `ring` is inverted
+record_capture.py	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))	connect(m, flipped(getattr(self, f"take_{name}")), getattr(manager, f"take_{name}"))\n        m.d.comb += self.take_host.record.ring.eq(manager.take_host.record.ring ^ 1)	main	take_host.record.ring
+# `done_any` is not connected
+record_capture.py	self.done_any.eq(manager.done_any)	self.done_any.eq(0)	main	done_any
+# `seg_count` is not connected
+record_capture.py	self.seg_count.eq(manager.seg_count)	self.seg_count.eq(0)	main	seg_count
+# `seg_time` is not connected
+record_capture.py	self.seg_time.eq(table.seg_time)	self.seg_time.eq(0)	main	seg_time
+# trace: `drop` in place of `finish`
+record_capture.py	self.trace.finish.eq(manager.writer.finish)	self.trace.finish.eq(manager.writer.drop)	main	trace.finish
+# trace: the trigger event in place of the newest element
+record_capture.py	self.trace.index.eq(writer.trace)	self.trace.index.eq(writer.trace), self.trace.index.last.eq(writer.trace.trig)	main	trace.index.last
+# trace: the newest element in place of the trigger event
+record_capture.py	self.trace.index.eq(writer.trace)	self.trace.index.eq(writer.trace), self.trace.index.trig.eq(writer.trace.last)	main	trace.index.trig
+# trace: the lowest bit of `extent.start` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.start.eq(writer.progress.extent.start ^ 1),	main	trace.record.extent.start
+# trace: the lowest bit of `extent.length` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.length.eq(writer.progress.extent.length ^ 1),	main	trace.record.extent.length
+# trace: the lowest bit of `extent.ref` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.ref.eq(writer.progress.extent.ref ^ 1),	main	trace.record.extent.ref
+# trace: the lowest bit of `extent.triggered` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.triggered.eq(writer.progress.extent.triggered ^ 1),	main	trace.record.extent.triggered
+# trace: the lowest bit of `extent.lane` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.lane.eq(writer.progress.extent.lane ^ 1),	main	trace.record.extent.lane
+# trace: the lowest bit of `extent.fmt` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.extent.fmt.eq(writer.progress.extent.fmt ^ 1),	main	trace.record.extent.fmt
+# trace: the lowest bit of `n` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.n.eq(manager.writer.mode.n ^ 1),	main	trace.record.n
+# trace: the lowest bit of `ring` is inverted
+record_capture.py	self.trace.record.ring.eq(manager.writer.ring),	self.trace.record.ring.eq(manager.writer.ring), self.trace.record.ring.eq(manager.writer.ring ^ 1),	main	trace.record.ring
+# a restart reaches `stopped` in its own clock
+record_capture.py	self.stopped.eq(manager.stopped)	self.stopped.eq(manager.stopped & ~self.restart)	main	output follows an input

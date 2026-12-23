@@ -33,6 +33,8 @@ sim() {   # VARIANT DIR OUT
   esac
 }
 python3 -I fpga/verify/model/check_names.py $V/damages.tsv race $V/tb_$B.v
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv main "$VEC/ports.vh" fpga/verify/model/tb_replay.v
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv table "$VECT/ports.vh" fpga/verify/model/tb_replay.v
 dut race fpga $O/full
 R=PASS
 good table; simok "$OK" "$BAD" || R=FAIL; TABLE=$OK/$BAD
