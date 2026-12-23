@@ -1,10 +1,11 @@
 # Shared interfaces of the FPGA blocks (spec: docs/31; a "§N" heading below = docs/31 section N).
 # Contents: the clock domain names, the stream / port signatures between blocks (sample streams, trigger, record slots,
-# sample store, recorder parts, write streams, read window, pad groups) and the packed register rows two blocks both read. No register
+# sample store, recorder parts, write streams, read window, pad groups) and the packed register rows PeakRow and FeRow. No register
 # table here: a block's settings and status records are typed structs in the block's own module; regrecords.py packs
 # the status into read words and checks every struct against the table. Used by every block module, top.py, facade.py and emit.py.
 # Signatures are written from the SOURCE's view (Out = driven by the source); a sink takes `In(sig)` = the flipped
-# signature. No logic of its own; verified through the block verifications (fpga/verify/<blk>/).
+# signature. The only logic is in the two helpers ring_geometry and stream_word; verified through the block verifications
+# (fpga/verify/<blk>/).
 from amaranth.hdl import *
 from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
@@ -14,7 +15,7 @@ from amaranth.lib.wiring import In, Out
 DOMAINS = ("core", "lcd")
 TIME_BITS = 28                      # core timebase width (top.timebase; the unit test bank's clock row counters are as wide)
 
-# XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1])
+# XY plane geometry (xy.py writes, compose.py reads): 200 rows x 100 bit columns, a bit column = 2 screen columns
 XY_SIZE = 200                       # plane rows / columns in pixels
 XY_ROW_BITS = XY_SIZE // 2          # bits per plane row
 XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
@@ -51,7 +52,8 @@ TriggerDebug = wiring.Signature({
 })
 
 # ---- §3 readers of the store and the take port ----------------------------------------------------------------------
-# READERS = slot/store reader ports in order (a new reader, e.g. a decoder, = one more name here + its top wiring)
+# READERS = the reader ports of the slot manager and the store, in the order of their priority. These two only: the choice of the
+# reader in slot_manager.py is written for two (assert there), so a third one needs a new choice, too, not only a name here
 READERS = ("xy", "host")            # xy: the XY block (xy.py); host: the read-out (readout.py)
 N_READERS = len(READERS)
 
@@ -61,22 +63,21 @@ SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (segment table d
 STORE_ADDR_BITS = 16                # byte address over the 64K store
 
 
-def segment_ring(seg_log2, seg_idx, bits, mask, base):
-    """Segment geometry, the one definition: segment layout n >= 1 (seg_log2) splits a ring of `bits` address bits
-    into 2^n rings of bits - n bits each; segment seg_idx = the top n bits. Returns (mask, base) as constant muxes over
-    n = 1 .. SEG_LOG2_MAX, `mask` / `base` (the non-segment geometry) for n = 0: mask = (1 << (bits - n)) - 1,
-    base = seg_idx[:n] << (bits - n). User: record_writer.py (the ring select bits of the store byte address)"""
-    for n in range(1, SEG_LOG2_MAX + 1):
-        sel = seg_log2 == n
-        mask = Mux(sel, (1 << (bits - n)) - 1, mask)
-        base = Mux(sel, Cat(Const(0, bits - n), seg_idx[:n]), base)
+def ring_geometry(n, ring, bits):
+    """where a ring lies in the store, the one definition: 2^n rings, n = 0 .. SEG_LOG2_MAX, split a store of 2^bits units
+    (bytes, words) into equal parts. Returns (mask, base), both `bits` wide: unit p of the ring is at (p & mask) | base.
+    Users: record_writer.py in bytes, reader.py in words"""
+    mask, base = Const((1 << bits) - 1, bits), Const(0, bits)
+    for k in range(1, SEG_LOG2_MAX + 1):
+        mask = Mux(n == k, Const((1 << (bits - k)) - 1, bits), mask)
+        base = Mux(n == k, Cat(Const(0, bits - k), ring[:k]), base)
     return mask, base
 
 
 STORE_READ_LAT = 4                  # clocks from an accepted request to rvalid (docs/47 section 2.1: address register, RAM, RAM output register, row mux register)
 StoreWrite = wiring.Signature({
     "we": Out(1),
-    "addr": Out(STORE_ADDR_BITS),   # byte address of lane 0
+    "addr": Out(STORE_ADDR_BITS),   # byte address of lane 0, a multiple of the 2 or 4 bytes that `wide` names
     "data": Out(data.ArrayLayout(8, 4)),
     "wide": Out(1),                 # 0: 2 bytes (DUAL/SINGLE), 1: 4 bytes (PEAK)
 })
@@ -238,12 +239,9 @@ class TopSettings(data.Struct):
     sleep: 2
 
 
-# 1-clock events, one per interface v3 S row, named like the row, in address order: cmd_arm 0x10,
-# cmd_run_hold 0x15, cmd_force 0x30 (one forced trigger per write outside auto mode, docs/33), cmd_take 0x58, cmd_release
-# 0x59, cmd_rewindow 0x5B (the claimed record again through the current window, readout.py), cmd_span_swap 0x6A,
-# shot_strobe 0x60, cmd_gen_restart 0x8D (point 0 of the table next), cmd_gen_apply 0xA8 (load the generator settings), cmd_gen_burst 0xA9 (start one burst, docs/42), cmd_cap_phase 0xB1 (start the PLL0 phase steps to cap_phase, clocks.py, docs/43), cmd_stats_snap 0xF0
-# (stats latches its rows, docs/37); last field record_start (no S row of its own): one clock per record-start bus write =
-# the facade's apply event registered (any 0x10 write, run 0 -> 1, stop release 1 -> 0); the recorder restarts on it.
+# one-clock events: one per command row of the register table, named like the row and in the order of the table. What a command
+# does stands in its row (rows_*.py). The last field has no row of its own: `record_start` is one clock for each bus write
+# that starts the record again, which is every write of `cmd_arm`, `run` 0 -> 1 and `stop_req` 1 -> 0; the recorder restarts on it.
 # The register table (regmap_v3.check) refuses the emit when these fields are not its commands, in the same order
 class Commands(data.Struct):
     cmd_arm: 1
@@ -273,17 +271,17 @@ def stream_word(ws, addr):
     return ws.valid & (ws.addr == addr)
 
 
-# packed W rows two blocks read (the other packed rows are in their block's module): the row is a settings field of the
+# packed W rows declared here (the other packed rows are in their block's module): the row is a settings field of the
 # record, flat; a block views it as data.View(PeakRow, st.peak). Sub-fields from bit 0 up; the register table takes their
 # names and places from these structs (Row.packed)
-# peak row 0x23: the recorder reads the peak flag, the frontend all three
+# row `peak`: read by the front end alone. The recorder needs no peak flag, it takes the format of a record from the stream
 class PeakRow(data.Struct):
     peak: 1
     hires_log2: 4
     acq_lp: 3
 
 
-# fe_ch1 / fe_ch2 (0xA1, 0xA2): the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
+# rows `fe_ch1` and `fe_ch2`: the front-end setting of one channel, read by fectl (board pins) and frontend (ground select)
 class FeRow(data.Struct):
     coupling: 2
     atten: 1
@@ -317,5 +315,5 @@ Board = wiring.Signature({          # front-end control (docs/40): bit 0 = CH1, 
     "aux_sw": Out(2), "ofs_pwm": Out(2), "backlight": Out(1), "buzzer": Out(1),
     # analog input switch (bit 0 = out38 CH1 -> both ADCs, bit 1 = out39) + adc_clk0 DDR inverted vs adc_clk1
     "adc_mux": Out(2), "adc_clk0_inv": Out(1),
-    "toggle_1k": Out(1),    # out35, stock 1 kHz square (role open, HYPOTHESIS)
+    "toggle_1k": Out(1),    # out35, 1 kHz square wave (role open, HYPOTHESIS)
 })

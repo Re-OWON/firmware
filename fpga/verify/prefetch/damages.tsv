@@ -28,7 +28,7 @@ prefetch.py	shown & nonempty & ~fresh	shown & nonempty	main	word row empty_singl
 prefetch.py	m.d.sync += half.eq(0)	m.d.sync += half.eq(half)	main	word row flush_single_1_low1
 
 # ring base of the next ring
-reader.py	self.ring[:n]	(self.ring + 1)[:n]	main	word row dual_start0
+reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self.ring + 1, WORD_BITS)	main	word row dual_start0
 
 # the largest ring but one is as long as the largest
-reader.py	mask.eq((1 << (WORD_BITS - n)) - 1)	mask.eq((1 << (WORD_BITS - (n if n != 1 else 0))) - 1)	main	word row ring_n1_dual
+reader.py	mask.eq(ring_mask)	mask.eq(Mux(self.n == 1, (1 << WORD_BITS) - 1, ring_mask))	main	word row ring_n1_dual
