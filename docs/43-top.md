@@ -47,7 +47,9 @@ CH1's bad stretch, not the longer one (`mcu/fpgamap/src/phase.rs`).
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the
   finished bitstream (sign-off), because a phase step of the capture clock moves its edge by one eighth of the 1 GHz
   oscillator period of PLL0 (0.125 ns) and so shortens one core period by that much; the sign-off has no jitter allowance
-  (a path at slack 0 has no margin for the jitter of the two cascaded PLLs; the report states the achieved slack);
+  (a path at slack 0 has no margin for the jitter of the two cascaded PLLs, so the achieved slack is that margin: at
+  7.875 ns the worst `core` path has 1.26 ns in the product image, 1.49 ns in the debug image, 1.30 ns in the unit image;
+  0.93, 1.16 and 0.97 ns with the capturing clock at its earliest and no credit for the shared clock path);
   7.75 ns for place and route, one more step, a margin for the differences between the delay model of the router and
   the analysis (chosen, not measured). A phase step moves the generator output with the capture clock, by the
   same 0.125 ns. The domains `core`, `lcd` and the phase

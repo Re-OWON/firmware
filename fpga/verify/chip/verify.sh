@@ -18,6 +18,7 @@ B=chip; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/base $O/synth
 . fpga/verify/lib.sh; . fpga/verify/damage.sh
 export HDS_BUILD=C0DE   # known build word (register 0x06); the testbench reads it back (`BUILD, mk_map_vh.py)
 if [ -n "${NETLIST_V:-}" ]; then
+  export TB_TIMEOUT="${TB_TIMEOUT:-14400}"   # one netlist simulation takes longer than the 3600 s of lib.sh
   [ -f "$NETLIST_V" ] || { echo "VERDICT chip-netlist FAIL-sim no netlist '$NETLIST_V'"; exit 1; }
   [ -z "${HDS_BUILD_NL:-}" ] || export HDS_BUILD=$HDS_BUILD_NL
   TF=; [ "${HDS_IMAGE:-product}" != debug ] || TF=-DTEST
