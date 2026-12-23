@@ -35,8 +35,13 @@ fn main() {
     let stub = fs::read_to_string(RESET_STUB).unwrap();
     assert!(!stub.contains(".incbin") && !stub.contains(".include"), "the reset stub reads another file");
 
-    let trial = env::var_os("CARGO_FEATURE_TRIAL").is_some();
-    let (origin, reset) = if trial { ("0x0800C800", "boot_start") } else { ("0x08000000", "reset_hold") };
+    let feature = |name: &str| env::var_os(name).is_some();
+    let (origin, reset) = match (feature("CARGO_FEATURE_TRIAL"), feature("CARGO_FEATURE_PAYLOAD")) {
+        (false, false) => ("0x08000000", "reset_hold"),
+        (true, false) => ("0x0800C800", "trial_entry"),
+        (false, true) => ("0x08040000", "boot_start"),
+        (true, true) => panic!("trial and payload are two images"),
+    };
     let script = fs::read_to_string("link.x").unwrap().replace("@ORIGIN@", origin).replace("@RESET@", reset);
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("link.x"), script).unwrap();

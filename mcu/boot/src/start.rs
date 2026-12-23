@@ -1,12 +1,47 @@
 //! Vector table, start-up code and the jump to the app. No interrupt is ever enabled here.
 
+#[cfg(not(feature = "payload"))]
 use boot::layout::APP_BASE;
-use core::arch::{asm, global_asm};
+#[cfg(not(feature = "payload"))]
+use core::arch::asm;
+use core::arch::global_asm;
 
 // The reset stub: assembled unchanged, first code after reset (the trial build is entered by the stock bootloader,
-// whose own stub has run already).
-#[cfg(not(feature = "trial"))]
+// whose own stub has run already; the trial payload by the trial build).
+#[cfg(not(any(feature = "trial", feature = "payload")))]
 global_asm!(include_str!("../../../toolchain/flash/blpatch/bl_patch.S"), options(raw));
+
+// Trial build only: the core state a reset would have given. The stock bootloader jumps with its 1 ms SysTick interrupt
+// running and PRIMASK 0 (mcu/fw handover.rs `quiesce_bootloader_state`: a pending tick was taken at the app's first `cpsie`);
+// `jump` ends in `cpsie i`, so a tick left pending would end in `fault` instead of the app.
+#[cfg(feature = "trial")]
+global_asm!(
+    ".section .text,\"ax\"",
+    ".global trial_entry",
+    ".type trial_entry,%function",
+    ".thumb_func",
+    "trial_entry:",
+    "    cpsid i",
+    "    movs r1, #0",
+    "    ldr r0, =0xE000E010", // SysTick CTRL
+    "    str r1, [r0]",
+    "    mvn r1, #0",
+    "    ldr r0, =0xE000E180", // NVIC ICER0-2: every line off
+    "    str r1, [r0]",
+    "    str r1, [r0, #4]",
+    "    str r1, [r0, #8]",
+    "    ldr r0, =0xE000E280", // NVIC ICPR0-2: nothing pending
+    "    str r1, [r0]",
+    "    str r1, [r0, #4]",
+    "    str r1, [r0, #8]",
+    "    ldr r0, =0xE000ED04", // ICSR: PENDSVCLR | PENDSTCLR
+    "    ldr r1, =0x0A000000",
+    "    str r1, [r0]",
+    "    dsb",
+    "    isb",
+    "    b.w boot_start",
+    ".ltorg",
+);
 
 // Vector table: SP, reset, 14 system exceptions (all end in `fault`: the watchdog resets). No interrupt vectors.
 // `boot_start` sits at offset 0x144, the address the stub continues at. `.data` and `.bss` may be empty.
@@ -54,6 +89,7 @@ global_asm!(
     run = sym crate::run::run,
 );
 
+#[cfg(not(feature = "payload"))]
 /// Start the app as after a reset: its stack pointer, its reset vector, PRIMASK 0 with nothing pending of ours.
 pub fn jump() -> ! {
     // SAFETY: the app image was checked (CRC, stack pointer, reset vector); nothing of the bootloader is used after.
