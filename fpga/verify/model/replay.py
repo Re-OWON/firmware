@@ -25,7 +25,7 @@ from amaranth.hdl import Shape
 from amaranth.lib import data
 from amaranth.lib.wiring import In
 from hds307s.iface import READERS, RecordCapturePorts, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts
-from record_model import DUAL, HOST, IDX_MASK, LIVE, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, Rules, capacity
+from record_model import DUAL, HOST, IDX_MASK, LIVE, NEXT, PEAK, SINGLE, SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, capacity
 
 BLOCKS = {"record_writer": RecordWriterPorts, "record_capture": RecordCapturePorts, "slot_manager": SlotManagerPorts,
           "segment_table": SegmentTablePorts}
@@ -51,7 +51,7 @@ STEADY = ("writer.ring", "writer.mode")
 
 
 def bench(**settings):
-    return selftest.Bench(Rules(), run=True, **settings)
+    return selftest.Bench(selftest.Design(), run=True, **settings)
 
 
 def full_ring():
