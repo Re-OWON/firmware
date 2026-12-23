@@ -24,5 +24,22 @@ def tie(m):
 
 # DFF #( params ) name ( ports );  -- the port list closes with "\n  );" in the Amaranth/yosys emit
 out = re.sub(r"(\n\s*DFF\s*#\((?:.|\n)*?\)\s*[\\\w$.\[\]]+\s*\()((?:.|\n)*?)(\n\s*\);)", tie, src)
+# one name per clock bit: `posedge clk[0]` next to `posedge core_clk` (= clk[0] through a port) makes Verilator schedule the same edge
+# as two unrelated clocks, which splits the clocked code and its combinational logic
+nclk = 0
+
+
+def clk_net(mod):
+    global nclk
+    text, nets = mod.group(0), {}
+    text = re.sub(r"posedge ((?:\\\S+ |\w+))\s*\[(\d+)\]", lambda m: "posedge " + nets.setdefault((m[1], m[2]), "vl_tie_clk%d" % len(nets)), text)
+    nclk += len(nets)
+    for (sig, b), n in nets.items():           # the net goes right behind the declaration of its vector
+        text = re.sub(r"(\n  wire \[\d+:\d+\] " + re.escape(sig) + r"\s*;)", lambda m: "%s\n  wire %s = %s[%s];" % (m[1], n, sig, b), text, count=1)
+    return text
+
+
+out = re.sub(r"^module (?:.|\n)*?^endmodule", clk_net, out, flags=re.M)
+print("vl_tie: %d clock bit nets" % nclk)
 open(sys.argv[2], "w").write(out)
 print("vl_tie: %d open DFF pins tied (%d DFF instances)" % (n, len(re.findall(r"\n\s*DFF\s*#\(", src))))

@@ -52,7 +52,7 @@ yosys flow switches it off (`-nocmp2lut`).
 **COMMIT group** - registers that together hold one value wider than 16 bits; written low word first, the high word
 commits all words at once (docs/46 §0, `regmap_v3.COMMIT`).
 
-**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`fpga/verify/cosim/`, `fpga/verify/v3stim/`).
+**cosim** - co-simulation: the Verilator model of the whole FPGA design driven by register stimulus (`fpga/verify/cosim/`, `fpga/verify/v3stim/`). The default model is the activity-gated one built with clang++ (about 15 times as fast as the plain model, `toolchain/verilator/results/round3.md`); `COSIM_PLAIN=1` builds the plain model (`fpga/verify/cosim/libkey.sh`).
 
 **CRPR** - clock reconvergence pessimism removal: the clock path shared by launch and capture is not counted as skew
 in a timing check.

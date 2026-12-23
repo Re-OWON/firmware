@@ -332,7 +332,10 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
         let lo = cal.dac_lo[c][r] as i32;
         let span = cal.dac_span(c, r) as i32;
-        fe.offset[c] = s16((pos(c) + POS_SPAN) * span / (2 * POS_SPAN) + lo) as u16;
+        // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
+        // division is exact, so the end points lo / hi are unchanged.
+        let step = crate::num::div_round(((pos(c) + POS_SPAN) * span) as i64, (2 * POS_SPAN) as i64) as i32;
+        fe.offset[c] = s16(step + lo) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
         fe.coupling_code[c] = ch[src].coupling.code();
@@ -435,6 +438,64 @@ mod tests {
         assert_eq!(front_end(&cal, &ch).offset[0] as i32, lo);
         ch[0].pos = POS_SPAN + 40; // clamped
         assert_eq!(front_end(&cal, &ch).offset[0] as i32, hi);
+    }
+
+    /// The offset word is the nearest DAC code of lo + (pos + POS_SPAN) * span / (2 POS_SPAN) (half away from zero,
+    /// a negative span too). At +-POS_SPAN the division is exact: the words are lo / hi, the cut-off formula's, for
+    /// every range and channel of both records; the inverted channel is the same word at the mirrored position.
+    #[test]
+    fn offset_word_is_the_nearest_dac_code() {
+        let (mut halves, mut off_by_one) = (0, 0);
+        for rec in [TABLE.to_vec(), device_table()] {
+            let cal = Cal::parse(&rec).unwrap();
+            for r in RANGE_MIN..=RANGE_MAX {
+                for c in 0..2 {
+                    let (lo, span) = (cal.dac_lo[c][r as usize] as i64, cal.dac_span(c, r as usize));
+                    let word = |pos: i32, invert: bool| {
+                        let mut ch = [Channel { on: false, coupling: Coupling::Dc, range: r, pos: 0, invert: false }; 2];
+                        ch[c] = Channel { on: true, pos, invert, ..ch[c] };
+                        front_end(&cal, &ch).offset[c] as i64
+                    };
+                    assert_eq!(word(-POS_SPAN, false), lo);
+                    assert_eq!(word(POS_SPAN, false), lo + span);
+                    for pos in -POS_SPAN..=POS_SPAN {
+                        // reference: round half away from zero as (2n + sgn(n) d) / 2d truncated, d = 2 POS_SPAN
+                        let (n, d) = ((pos + POS_SPAN) as i64 * span, 2 * POS_SPAN as i64);
+                        let want = ((2 * n + n.signum() * d) / (2 * d) + lo) as i16 as u16 as i64;
+                        assert_eq!(word(pos, false), want, "r {r} c {c} pos {pos}");
+                        assert_eq!(word(pos, true), word(-pos, false), "inverted at pos = plain at -pos");
+                        halves += (2 * n.abs() % (2 * d) == d) as u32;
+                        off_by_one += ((n / d + lo) as i16 as u16 as i64 != want) as u32;
+                    }
+                }
+            }
+        }
+        assert!(halves > 0 && off_by_one > 0, "halves {halves} off_by_one {off_by_one}: the test sees the rounding");
+    }
+
+    /// Position 0 with an odd span: the nearest code (the half-way case rounds away from zero, so up for a rising
+    /// span and down for a falling one), where the cut-off word was the lower / higher neighbour.
+    #[test]
+    fn pos_zero_with_an_odd_span_gives_the_nearest_code() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        let on = Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
+        let ch = [on, Channel { on: false, ..on }];
+        // 75 * 201 / 150 = 100.5 -> 101 (cut-off: 100)
+        (cal.dac_lo[0][10], cal.dac_hi[0][10]) = (1000, 1201);
+        assert_eq!(front_end(&cal, &ch).offset[0], 1101);
+        // span 203: 101.5 -> 102 (cut-off 101)
+        cal.dac_hi[0][10] = 1203;
+        assert_eq!(front_end(&cal, &ch).offset[0], 1102);
+        // falling span -201: -100.5 -> -101 (cut-off: -100)
+        (cal.dac_lo[0][10], cal.dac_hi[0][10]) = (1300, 1099);
+        assert_eq!(front_end(&cal, &ch).offset[0], 1199);
+        // span 3: 1.5 -> 2 (cut-off 1)
+        (cal.dac_lo[0][10], cal.dac_hi[0][10]) = (0, 3);
+        assert_eq!(front_end(&cal, &ch).offset[0], 2);
+        // span 4: pos -30 gives 45 * 4 / 150 = 1.2 -> 1, pos -20 gives 1.47 -> 1, pos -16 gives 1.57 -> 2 (cut-off 1)
+        cal.dac_hi[0][10] = 4;
+        let at = |pos| front_end(&cal, &[Channel { pos, ..ch[0] }, ch[1]]).offset[0];
+        assert_eq!((at(-30), at(-20), at(-16), at(0)), (1, 1, 2, 2));
     }
 
 

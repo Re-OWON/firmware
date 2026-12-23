@@ -758,9 +758,7 @@ module EG_PHY_BRAM32K (doa, dia, addra, bytea, bytewea, csa, wea, clka, rsta, oc
   function mx(input [8*4-1:0] sel, input s);
     mx = (sel == "1") ? 1'b1 : (sel == "0") ? 1'b0 : (sel == "INV") ? ~s : s;
   endfunction
-  reg [15:0] mem [0:2047];
   integer k;
-  initial for (k = 0; k < 2048; k = k + 1) mem[k] = INIT_ALL[16*k +: 16];
   wire cka = (CLKAMUX == "INV") ? ~clka : clka, ckb = (CLKBMUX == "INV") ? ~clkb : clkb;
   // silicon test si11: after configuration a port ignores its first TWO clock edges (pulse clock:
   // pulses 1 and 2 did not load the read latch, pulse 3 did) - modelled as a 2-edge wake-up per port.
@@ -779,6 +777,25 @@ module EG_PHY_BRAM32K (doa, dia, addra, bytea, bytewea, csa, wea, clka, rsta, oc
 `else
   reg [15:0] ra = 16'd0, rb = 16'd0;
 `endif
+  // Two bodies of the array and the read latches with the same behaviour. g_x8 (Verilator only, for speed): both ports 8 bits wide
+  // and port B never writes = one byte array and one load per port; g_any: every other parameter set, and all of Icarus.
+`ifdef VERILATOR
+  localparam X8 = (DATA_WIDTH_A == "8") && (DATA_WIDTH_B == "8") && (WEBMUX == "0");
+`else
+  localparam X8 = 1'b0;
+`endif
+  generate if (X8) begin : g_x8
+  reg [7:0] mem [0:4095];
+  initial for (k = 0; k < 4096; k = k + 1) mem[k] = INIT_ALL[8*k +: 8];
+  always @(posedge cka) begin
+    if (wa) mem[{addra, bytea}] <= dia[7:0];
+    if (wa && WRITEMODE_A == "WRITETHROUGH") ra <= {8'd0, dia[7:0]};
+    else if (ena && wua && !wa) ra <= {8'd0, mem[{addra, bytea}]};
+  end
+  always @(posedge ckb) if (enb && wub) rb <= {8'd0, mem[{addrb, byteb}]};
+  end else begin : g_any
+  reg [15:0] mem [0:2047];
+  initial for (k = 0; k < 2048; k = k + 1) mem[k] = INIT_ALL[16*k +: 16];
   function [15:0] wr(input w8, input byt, input bwe, input [15:0] word, input [15:0] d);
     begin
       wr = word;
@@ -803,6 +820,7 @@ module EG_PHY_BRAM32K (doa, dia, addra, bytea, bytewea, csa, wea, clka, rsta, oc
     if (wb && WRITEMODE_B == "WRITETHROUGH") rb <= rd32(b8, byteb, wr(b8, byteb, byteweb, mem[addrb], dib));
     else if (enb && wub && !wb) rb <= rd32(b8, byteb, mem[addrb]);
   end
+  end endgenerate
   // output registers (REGMODE_x = OUTREG, clock enable ocex via OCExMUX): one more clock of read latency
   // (oracle test t_bram32k_oreg)
   // silicon test si5: rst acts on the output REGISTER only (REGMODE OUTREG: cleared, with or without oce / cs;

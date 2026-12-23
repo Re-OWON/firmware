@@ -78,7 +78,7 @@
          record cut by a stop request, then a complete one); rules in none_rows.
   SPAN row (row_span3): SPAN3EVENT; rules in span_rows (its LCD checks SPAN3EMPTY / SPAN3LANES = UIFRAME of ui_full / ui_trace).
   UI rows ui_* (tests.rs ui_lists: the fw's palette / overlay / span / screenshot writes, replay.py 'L' LCD pin
-         captures + 'Q' / 'N' read-back pops): 'UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)' per capture against
+         captures + 'Q' / 'N' read-back pops; boot_full = the whole boot list, UIFRAME of its one capture): 'UIFRAME <list> <n> PASS|FAIL diff=<k>/76800 first=(x,y,rtl,exp)' per capture against
          v3/<list>_<n>.rgb565 (+ <list>_<n>.png in the pickle dir), 'UISHOT <list> PASS|FAIL popped=<n>/76800 diff=.. first=..' (ui_shot);
          rules in ui_rows.
   SER rows ser_* (tests.rs: UART 8N1 115200 frames in a generator table, replay.py 'A loop' = DAC looped
@@ -1444,9 +1444,10 @@ FAMILIES = (
     ("trig_", lambda name, d, load: tq_rows(name, d)),        # TQPOS / TQHOLD
     ("row_", row_family),                                     # row_gen_* GEN rows, row_span3 SPAN, others none_rows
     ("ui_", lambda name, d, load: ui_rows(name, d, load)),    # UIFRAME / UISHOT
+    ("boot_full", lambda name, d, load: ui_rows(name, d, load)),   # UIFRAME: the one captured frame of the whole boot list
     ("ser_", lambda name, d, load: ser_rows(name, d)),        # SERHIT / SERMISS
 )
-OWN_ONLY = ("trig_", "row_", "lane_", "ui_", "ser_")
+OWN_ONLY = ("trig_", "row_", "lane_", "ui_", "ser_", "boot_full")
 
 # The generic-row skips of judge() in one table: (stage, match, pattern, reason). stage "generic" = no MONO / ORDER / TRIG
 # rows at all; stage "trig" = MONO / ORDER yes, TRIG pair row no. match: "name" = the list name is one of the patterns,
