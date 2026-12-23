@@ -180,7 +180,7 @@ for S in $SEEDS; do
   # per-seed verdict for the image packaging step; FAILED until every gate below passed (a 'continue' leaves it FAILED)
   rcs=$rc; rc=0; [ -d $R ] && echo "FAILED (pnr.sh seed gates incomplete or failed: job log)" > $R/pnr_verdict.txt
   grep -q "flow rc=0" $O/s7pnr_s$S.run || { grep -q "rc=124" $O/s7pnr_s$S.run $R.out 2>/dev/null && echo "PNR FAILED (timeout, placement spin?)" \
-    || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
+    || echo "PNR FAILED (flow rc != 0)"; grep -m2 "^ERROR\|^FF-INIT-CHECK FAIL\|START VALUE \|Unable to find legal placement" $R.out $L 2>/dev/null | cut -c1-200; rc=1; continue; }
   # heapcfg log line: "[upstream] HeAP config 'X'"
   [ -z "${PNR_HEAPCFG:-}" ] || grep -q "HeAP config '$PNR_HEAPCFG'" $L || { echo "PNR FAILED (heapcfg not applied by $BIN)"; rc=1; continue; }
   # a hold arc the post-route repair left failing fails the seed; only a final slack < HOLD_MIN counts ('slack A -> B
@@ -201,6 +201,8 @@ for S in $SEEDS; do
   [ "$PREMUX" = 0 ] || grep -q "PLL outputs on their dedicated premux path" $L || { echo "PNR FAILED ($BIN without its R11 clk_dedicated line)"; rc=1; continue; }
   # LUT5/LUTG packing and the router estimate are not checked against TD -> a log with them is no evidence
   grep -q "\[pack\] modes\|\[upstream\] router estimate" $L && { echo "PNR FAILED (unreviewed fork option: [pack] / router estimate in $L)"; rc=1; continue; }
+  # power-up value of every flip-flop = start value of its register (flow_build.sh, once per synthesis; the cache restores the log)
+  tail -1 $R/ff_init.log 2>/dev/null | grep "^FF-INIT-CHECK PASS" || { echo "PNR FAILED (no FF-INIT-CHECK PASS in $R/ff_init.log)"; rc=1; continue; }
   grep -q "^flow: synth_anlogic -eg4 " $R.out || { echo "PNR FAILED (flow did not run synth_anlogic -eg4: $R.out)"; rc=1; continue; }
   [ -f $L ] || { echo "PNR FAILED (no pnr.log; $R.out)"; tail -5 $R.out; rc=1; continue; }
   grep -q "clock constraints:" $L && { echo "PNR FAILED (stock clock-route constraints active in $L)"; rc=1; continue; }

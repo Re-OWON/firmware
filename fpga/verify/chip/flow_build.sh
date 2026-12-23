@@ -10,7 +10,7 @@
 # env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
 GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS (gf): GNU time from PATH
 set -e
-NL=$1; W=$2; NAME=$3
+NL=$1; W=$2; NAME=$3; EMIT=$1
 R=$PWD; T=toolchain/nextpnr_eg4
 . toolchain/prjeagle_env.sh || exit 1   # the PINNED prjeagle (PYTHONPATH, PRJEAGLE_DB = its chip db; refuses at another commit)
 DB_DIR=$PRJEAGLE_DB
@@ -38,13 +38,17 @@ YCMD="read_verilog -lib $EG4_SHARE/eg4_cells_bb.v; read_verilog -lib $EG4_SHARE/
 # SYNTH_CACHE=DIR: the yosys + legalize result is seed-independent -> computed once per content key (synth_cache:
 # netlist.v + synth.ys + the mapping files of the yosys fork + yosys/abc binaries + python); the other seeds restore it
 # byte-identical (run dir masked); concurrent seeds wait on the key's lock.
-SC=toolchain/nextpnr_eg4/synth_cache.py; SCK=
-if [ -n "${SYNTH_CACHE:-}" ] && SCK=$(python3 $SC key $W $YOSYS "$YCMD" $NL $W/synth.ys $T/eg4_legalize.py $EG4_SHARE/eg4_*.v $EG4_SHARE/eg4_*.txt $EG4_SHARE/arith_map.v); then
+# After the legalizer, once per synthesis: every flip-flop powers up at the start value of its register (FF-INIT-CHECK). A
+# failure stops the build before the store, so a cache entry is always a checked netlist; the check is part of the key.
+SC=toolchain/nextpnr_eg4/synth_cache.py; SCK=; FFI=toolchain/check/const_reg_check.py
+ff_init() { python3 $FFI --init $EMIT $W/synth.json > $W/ff_init.log || { cat $W/ff_init.log; exit 1; }; tail -1 $W/ff_init.log; }
+if [ -n "${SYNTH_CACHE:-}" ] && SCK=$(python3 $SC key $W $YOSYS "$YCMD" $NL $W/synth.ys $T/eg4_legalize.py $FFI $EG4_SHARE/eg4_*.v $EG4_SHARE/eg4_*.txt $EG4_SHARE/arith_map.v); then
   mkdir -p $SYNTH_CACHE; exec 7> $SYNTH_CACHE/.lock_$SCK; flock 7
   if python3 $SC restore $SYNTH_CACHE/$SCK $W; then echo "yosys: synth cache hit $SCK ($SYNTH_CACHE)"; cat $W/legalize.log 2>/dev/null || true
   else
     $TIMEBIN -f "yosys: %e s, %M KB" $YOSYS -q -l $W/yosys.log -p "$YCMD"
     python3 $T/eg4_legalize.py $W/synth0.json $W/synth.json > $W/legalize.log; cat $W/legalize.log
+    ff_init
     python3 $SC store $SYNTH_CACHE/$SCK $W && echo "synth cache: stored $SCK" || echo "synth cache: store failed (build continues)"
     python3 $SC prune $SYNTH_CACHE ${SYNTH_CACHE_KEEP:-40} || true
   fi
@@ -53,6 +57,7 @@ else
   [ -n "${SYNTH_CACHE:-}" ] && echo "synth cache: no key (cache not used)"
   $TIMEBIN -f "yosys: %e s, %M KB" $YOSYS -q -l $W/yosys.log -p "$YCMD"
   python3 $T/eg4_legalize.py $W/synth0.json $W/synth.json > $W/legalize.log; cat $W/legalize.log
+  ff_init
 fi
 # pins.txt + our pad table (fpga/hds307s/pins.py pad_table()): IOTYPE / DRIVE / SLEWRATE / PULLMODE
 # per net into the pin file (PAD cell parameters, the fork's PAD timing signature); the whole row incl. SRMODE into
