@@ -3,10 +3,8 @@
 # compiler is replaced by another version or build). Run from the directory that holds fpga/ and toolchain/:
 #   bash fpga/verify/ivl_selftest.sh
 # 1. ivl() of fpga/verify/ivl.sh must fail with "BAD port width" for a testbench that wires a 4-bit value to an 8-bit port;
-# 2. the compile of a testbench with an undefined macro must print a line matching 'macro .* undefined' (the pattern of
-#    toolchain/gf_preflight.sh), and ivl() must keep it on stderr.
-# Last line: `IVL-SELFTEST ok <iverilog -V first line>` (exit 0) or `IVL-SELFTEST FAIL: <what>` (exit 1). toolchain/gf_preflight.sh
-# runs it with the real iverilog before every launch of a job.
+# 2. the compile of a testbench with an undefined macro must print a line matching 'macro .* undefined', and ivl() must keep it on stderr.
+# Last line: `IVL-SELFTEST ok <iverilog -V first line>` (exit 0) or `IVL-SELFTEST FAIL: <what>` (exit 1).
 D=$(mktemp -d) || exit 1
 . fpga/verify/ivl.sh
 cat > "$D/dut.v" <<'V'
