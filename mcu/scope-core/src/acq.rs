@@ -469,7 +469,7 @@ impl AcqRegs {
     /// byte (32768) or PEAK samples, 2 per 4-byte element (16384); deep = the word above that (an exact fit is a slot
     /// record), or the word 0 (= 65536 samples) in the sample domain (INTERLEAVE or PEAK; PEAK decides first, as the
     /// recorder's Mux). The slots build (iface.SLOTS_MAX = 2) switches to deep mode on this term; start::stop keeps the
-    /// finish-the-record order for it (RULES).
+    /// finish-the-record order for it.
     pub const fn deep(&self) -> bool {
         self.record_bytes() > SLOT_BYTES
     }

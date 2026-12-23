@@ -1,4 +1,4 @@
-//! Shadow-loop hold on the DMM and GEN screens (RULES, row): the loop starts no new run while
+//! Shadow-loop hold on the DMM and GEN screens: the loop starts no new run while
 //! the DMM or GEN screen is shown, because nothing shows its result there and it costs loop time and DMM poll latency.
 //! A Self-cal needs the runs (it reads their measurements, also when started remotely in any mode), so it lifts the hold.
 //! Pure logic (host tests in loop_gate_tests.rs); the fw main loop calls `LoopHold::step` once per pass and `RunGaps` at every

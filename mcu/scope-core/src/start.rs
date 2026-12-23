@@ -323,7 +323,7 @@ impl Partial {
 }
 
 /// Screen points of `setup`'s read-out (`window::SCREEN_POINTS`) to leave out, as (leading, trailing), from the
-/// written part `part` of the taken record (RULES): a RUNNING roll record = the screen points of the
+/// written part `part` of the taken record: a RUNNING roll record = the screen points of the
 /// stale part before its last `Acq::roll_filled(take_len)` samples (`Window::screen_skip`, the same part the display
 /// leaves empty), trailing 0; a held (`stopped`) roll record 0, all 600 points; a cut deep record = `Window::screen_cut`
 /// of its display window; a complete or whole record (0, 0): always 600 points, those after its last sample (INTERP
@@ -368,7 +368,7 @@ pub fn stepped(setup: &Setup, held: bool) -> bool {
     held && setup.acq().segments() > 1
 }
 
-/// The record in flight is abandoned at a stop (RULES): slot mode with a triggered (non-roll) run. A
+/// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
 /// segmented record is a slot-mode record (never deep, never roll: `acq::seg_log2_of`): a stop abandons the
 /// segment in flight and the finished segments stay (0x1C seg_count). Deep mode
 /// has one store (`Acq::deep`): abandoning its record would leave nothing to show, so it keeps the STOP_REQ-first order

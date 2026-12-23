@@ -30,6 +30,8 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 ## Requirements
 
 - MCU: the Rust nightly of `mcu/rust-toolchain.toml` with target `thumbv7em-none-eabihf`, Python 3 and git.
+  `cargo` must be the one of rustup, which reads that file; the cargo of a Linux distribution has no such target.
+  `toolchain/flash/stack_frames.sh` also needs the binutils for `arm-none-eabi` (`objdump`, `nm`, `readelf`) and gawk.
   `cd mcu && cargo check --workspace --exclude fpga-model` checks the code (`fpga-model` runs on the host only).
 - FPGA: Python 3 with the packages of `fpga/requirements.txt`; the Amaranth fork of `toolchain/amaranth_pin.txt`; iverilog for
   the testbenches.

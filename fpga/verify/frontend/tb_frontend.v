@@ -327,7 +327,7 @@ module tb_frontend;
     $display("INFO hi-res checked elements %0d", n_chk);
     // L: acq_lp k = 1..4 and 7 (= 4), DUAL and SINGLE at 250/125 MSa/s, then slow rates, PEAK and hi-res
     // (the rec rows check rec against raw: trigger tap and record see the same filtered samples); a step and the
-    // full-scale corners (sweep 0) for the rounding / range; then k = 0 again = the ni9 path (arith rows, LAT)
+    // full-scale corners (sweep 0) for the rounding / range; then k = 0 again = the path without the low-pass (arith rows, LAT)
     set_arith(0, 0, 16'h0ff, 16'h0ff, 16'h100, 16'h100, 1024, 1024, 0, 0, 0);
     for (t = 1; t <= 5; t = t + 1) begin
       set_lp(t == 5 ? 7 : t, 0, 1, 0); sweep(300, 1); set_lp(t == 5 ? 7 : t, 0, 2, 0); sweep(300, 1);

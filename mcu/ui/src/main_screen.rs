@@ -667,7 +667,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     }
 }
 
-/// (RULES): the '!' in the battery icon below the stock 3.5 V level, and its priority below the
+/// The '!' in the battery icon below the stock 3.5 V level, and its priority below the
 /// power-off note.
 #[cfg(test)]
 mod low_battery_warn_tests {

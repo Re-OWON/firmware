@@ -3,7 +3,7 @@
 //! `app::low_battery`, which re-exports these (`ui` cannot depend on `app`, so the items ui itself reads stay here).
 
 /// Battery READING (mV, as `BAT?` shows it) below which, running on the battery, the status bar warns that measurements
-/// may be affected (a red '!' in the battery icon; RULES the stock level of 3.5 V, where the patched stock
+/// may be affected (a red '!' in the battery icon; the stock level of 3.5 V, where the patched stock
 /// app showed '!' + red). It equals the lowest battery-bar level (`main_screen::battery_bars` shows 0 bars below it),
 /// so the fw top-bar redraw key (bars, external power, power-off note) also covers the warning.
 pub const MEASUREMENT_WARN_MV: u32 = 3500;

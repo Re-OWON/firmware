@@ -2,7 +2,7 @@
 
 Everything here checks the Amaranth design in `fpga/hds307s/` (overview: `fpga/README.md`). All commands run from the
 directory that holds `fpga/` and `toolchain/`; paths below are relative to it. The benches run anywhere with Python +
-Amaranth (named by `AMARANTH_PY`, default `python3`), iverilog and yosys; the maintainers run the heavy steps on a build
+Amaranth (named by `AMARANTH_PY`, default `python3`), iverilog (yosys only for the quick synthesis); the maintainers run the heavy steps on a build
 host with a job script of the build tools. Specs: `docs/README.md`; terms (damage, VERDICT, facade,
 HYPOTHESIS, STOCK-COMPAT, OWN, ...): `docs/GLOSSARY.md`.
 
@@ -42,7 +42,7 @@ Exit status 0 only for PASS. Last line of every block verify.sh:
 ## Run one block or all
 
     AMARANTH_PY=<python with Amaranth> bash fpga/verify/stats/verify.sh      # one block
-    AMARANTH_PY=<python with Amaranth> bash fpga/verify/all.sh [BLOCK...]    # all, or the named ones; last line ALL PASS <n>/<n>
+    AMARANTH_PY=<python with Amaranth> bash fpga/verify/all.sh [BLOCK...]    # all, or the named ones; last line ALL PASS <n>/<n>, plus synth=not-run without the synthesis tools
 
 `TB_TIMEOUT=<seconds>` limits each simulation (default 3600). `DMG_JOBS=<n>` runs n damages at the same time (default 1). Logs and generated files: `fpga/build/verify_<blk>/`
 (`good_<variant>.log`, `dmg<n>.log`, `synth.txt`). The maintainers start `all.sh` through a wrapper that refuses to run

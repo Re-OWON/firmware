@@ -534,7 +534,7 @@ def ser_vectors():
     """type 6 vectors: the Rust PATTERNS vectors (SER_TXT, required) + the directed rows; main() checks each
     vector's SerModel hits against the Rust / literal expectation and its events (the first hit, one per arm)"""
     if not os.path.exists(SER_TXT):
-        sys.exit("ref_model: %s missing (cargo test -p scope-core serial_rows writes it; gf: -i %s)" % (SER_TXT, SER_TXT))
+        sys.exit("ref_model: %s missing (cargo test -p scope-core serial_rows writes it)" % SER_TXT)
     return ser_rust_vectors(SER_TXT) + ser_directed()
 
 

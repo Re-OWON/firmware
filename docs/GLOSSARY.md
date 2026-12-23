@@ -135,6 +135,9 @@ history and not part of this tree; no code uses them any more.
 
 **map_rev** - register 0x04: the revision of the register table within interface v3 (docs/46 §1).
 
+**legalize** - the step between synthesis and place and route that rewrites cells of the netlist into forms the EG4 has;
+its script (the legalizer) belongs to the build tools.
+
 **MBOOT / multiboot** - the EG4 reconfiguration from another SPI1 address; triggered by writing 0xD007 to 0xBE (docs/18,
 docs/43).
 

@@ -59,7 +59,7 @@ pub struct SweepIo<'a, S, C> {
 ///
 /// Rule: a band that does not fit this pass waits only if a pass among the last `LIGHT_WINDOW` passes (this one
 /// included, none before the sweep's start) was light enough to hold it. A light pass that recent is evidence that the
-/// pass train has room again soon (a periodic light pass, a shadow run's end); an older one is not (unit ni5 GEN ->
+/// pass train has room again soon (a periodic light pass, a shadow run's end); an older one is not (on the unit GEN ->
 /// SCOPE: one light pass after the edge, then every pass carries 3 ms of shadow steps, so band 28 waited the
 /// `max_deferred` cap ~26 passes after the only light pass). So a band waits at most `LIGHT_WINDOW - 1` passes after the
 /// last light pass, then draws in a heavy pass; `max_deferred` stays the cap of a wait that light passes keep renewing.
@@ -203,7 +203,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// the redraw). Why: on the scope page every pass carries up to SHADOW_PASS_BUDGET_US (3 ms) of shadow steps
     /// before the sweep, so a band had about 1 ms of the 4.5 ms pass target (one band a pass) and a band above that
     /// waited up to `max_deferred` passes for a lighter pass (the light first pass after GEN, shadow loop still held,
-    /// set the lightest load); unit ni5 GEN -> SCOPE: wall 70-97 ms for 22 ms of band work in 18-25 passes.
+    /// set the lightest load); on the unit GEN -> SCOPE: wall 70-97 ms for 22 ms of band work in 18-25 passes.
     pub fn page_sweep(&self) -> bool {
         self.page_sweep != PageSweep::None
     }

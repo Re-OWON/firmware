@@ -44,7 +44,7 @@ pub(crate) fn loop_fft_switch(take_on: &mut bool, mode: fpgamap::shadow_args::Sh
     (core::mem::replace(take_on, on), on)
 }
 
-/// Edge of the shadow loop hold (app::loophold, RULES): it begins = the measurements of the last scope
+/// Edge of the shadow loop hold (app::loophold): it begins = the measurements of the last scope
 /// run are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the first scope pass
 /// starts a run with the same setup at once and the stay is no gap between runs.
 // Cold (a mode change): own section, out of the fast-flash main loop.

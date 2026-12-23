@@ -139,7 +139,7 @@ PNR_HEAPCFG=${PNR_HEAPCFG-gsac}
 # variable paths): the run dirs must be fresh (a job tree of the build host: fpga/build is not copied), and the hdssim netlist of
 # each seed must be newer than this run's start mark (checked per seed below)
 for S in $SEEDS; do
-  [ -e $O/runs/s7pnr_s$S ] && { echo "PNR run dir $O/runs/s7pnr_s$S exists: not a fresh tree (gf.sh run -j)"; exit 1; }
+  [ -e $O/runs/s7pnr_s$S ] && { echo "PNR run dir $O/runs/s7pnr_s$S exists: not a fresh tree"; exit 1; }
 done
 # the netlist dir is per job tree ($O/hdssim), so a unit-test and a full pnr.sh may run at the same time
 mkdir -p $O/hdssim

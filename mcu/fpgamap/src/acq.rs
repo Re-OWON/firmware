@@ -148,7 +148,7 @@ mod tests {
     }
 
     /// The low-pass k goes to row 0x23 [7:5] with every mode (Sample, Peak, HiRes; the other fields as without it); 0 = off
-    /// writes the ni9 word (docs/32 acq_lp item).
+    /// writes the word without the filter (docs/32 acq_lp item).
     #[test]
     fn low_pass_k_is_written_to_bits_7_5() {
         for tb in [3u8, 15, 22] {

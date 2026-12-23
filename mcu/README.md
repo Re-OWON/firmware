@@ -1,7 +1,7 @@
 # mcu/ - the MCU firmware (Rust)
 
 The application firmware of the HDS307S's GigaDevice GD32F303 (Cortex-M4F, 512 KB flash, 64 KB SRAM), written from
-scratch in Rust (`no_std`). It runs as the app behind the unchanged stock bootloader and drives the FPGA of `fpga/`
+scratch in Rust (`no_std`). It runs as the app behind the stock bootloader (with one small patch, see the table below) and drives the FPGA of `fpga/`
 over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
 USBTMC and a CDC console, mass storage), saved settings.
 
@@ -36,8 +36,11 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
 | `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
+| `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
+| `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
+| `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG; `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
@@ -71,7 +74,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    access, not a second FPGA bus.
 4. Front-ends produce `Command`s, never call `acquire::*` or write registers: the keys and the SCPI tree go through
    `App::apply` (the GEN screen keys: `Command::GenKey`; console `GEN`: `Command::GenConsole`, `pass/keys.rs:gen_key`, `console_gen`).
-   (not yet: the console's diagnostic arms go straight to drivers by design. Direct
+   (Exceptions: the console's diagnostic arms go straight to drivers by design. Direct
    `restart` / `start_shown` calls outside `App::apply`: `main.rs:main`, `fw/src/pass/keys.rs:pass_menu_act`,
    `app/src/selfcal.rs:selfcal_apply`, `selfcal_set_cell`, `selfcal_end`, `console_cmd/shadow.rs:console_shadow`,
    `console_cmd/keys.rs:console_keys`, `console_cmd/selfcal.rs:console_selfcal` (2), `console_cmd/flash.rs:console_flash`.)
@@ -124,11 +127,11 @@ domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (U
 The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name pattern (rule 9), not by
 attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-core`, `regs`, `app::controls`, `ui`, `core`, `libm`, drawing,
 `Shadow::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
-0x08040000 with >= 8192 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
+0x08040000 with >= 4096 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
 `ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `fpgamap::csv`, `console_cmd` (all handlers), `console::reply`,
 `app::scpi_link`, the cold `app::controls` functions, the SCPI run (`scpi_run`) and the console FFT borrow (`fft_with`).
 A new cold module gets its pattern in the cold block of `memory.x`. `toolchain/flash/stack_frames.sh` fails when the margin
-is below 8192 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
+is below 4096 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
 (`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `fpgamap::csv`, `core::fmt`) lies below it, a frame is > 1 KB
 (`main` <= 2 KB).
 
@@ -137,14 +140,14 @@ is below 8192 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) l
 The register interface is docs/46 (interface v3), the one FPGA map. The crate `regs` (`fpgamap::regs`) is generated at every
 build that changes an input: `mcu/regs/build.rs` runs `python3 -I -B mcu/regs/gen_regs.py <OUT_DIR>/regs.rs`,
 which reads `fpga/hds307s/regmap_v3.py` (no committed copy, so the MCU map is always the FPGA map of the same tree;
-the build needs python3). The firmware enables scope features only on an FPGA image whose 0xBE reads 0x53C3 and
+the build needs python3). The firmware enables scope features only on an FPGA image whose 0xBE reads 0x53C4 and
 whose map_rev (0x04) equals the generated `MAP_REV_V3` (`fpgamap/src/image.rs` scope_image). Write order rules (wide values, APPLY rows): docs/46 §0.
 
 ## Build, test, check, package, flash
 
 Host tests (desktop):
 
-    (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but two
+    (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but the firmware
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p hds307s-fw)                      # the firmware's boot and loop
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock)          # the second colour set
     (cd mcu/host && cargo test)                                                                 # the PC renderer (own workspace)
@@ -162,14 +165,14 @@ with our reference model, in a new directory OUTDIR (about 15 s), then ask for t
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p fpga-model replays_the_reference_vectors -- --ignored)
 
 Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;
-`/usr/bin/cargo` has no such target):
+`cargo` must be the one of rustup, the cargo of a Linux distribution has no such target):
 
-    (cd mcu && ~/.cargo/bin/cargo build --release -p hds307s-fw)
+    (cd mcu && cargo build --release -p hds307s-fw)
 
 Output: `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` (ELF).
 
 Stack-frame + fast-flash check of the release ELF (exit 1 on a frame > 1 KB outside the allowed list, or a hot section
-ending above 0x08040000):
+ending above 0x08040000; needs `objdump`, `nm` and `readelf` of the binutils for `arm-none-eabi`, and gawk):
 
     sh toolchain/flash/stack_frames.sh
 

@@ -24,8 +24,9 @@ today; steps 4 and 5 do not (what is missing is named there). Every command runs
 
 ### 1. Tools and forks
 
-Needs Python 3 (used with 3.15) and iverilog. The flow also needs forks of four tools. Their addresses are not fixed yet:
-each placeholder below stands for the address of the fork's repository and is replaced when that fork is released.
+Needs Python 3.13 or newer (used with 3.15), iverilog (`iverilog` and `vvp` in the same directory) and the GNU tools
+`timeout` and `stdbuf`. The flow also needs forks of four tools. Their addresses are not fixed yet:
+each placeholder below stands for the address of the fork's repository and is replaced when that fork is released (`toolchain/amaranth_pin.txt` already names the intended address of the first one).
 This table is the only place that lists them.
 
 | release order | tool | used for | address | needed from step |
@@ -137,7 +138,7 @@ stepper, `testbank.py` the clocks it counts.
        (cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit)
 
 2. Verify a block (emit, testbench, injected faults that must fail, quick synthesis; last line
-   `VERDICT <block> PASS|FAIL ...`), or all blocks (last line `ALL PASS <n>/<n>`):
+   `VERDICT <block> PASS|FAIL ...`), or all blocks (last line `ALL PASS <n>/<n>`, from this tree with ` synth=not-run` behind it):
 
        bash fpga/verify/<block>/verify.sh
        bash fpga/verify/all.sh

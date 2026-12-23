@@ -2,6 +2,9 @@
 
 Category: FPGA failsafe, the redistributed image layout. Multiboot basics: `docs/18`.
 
+This is the layout planned for distributed units. The layout in use today is in `docs/18`: A = our image, B = the frozen golden image.
+The unit runs below were made with an earlier image of ours, whose ID was 0x53C3 (today 0x53C4).
+
 ## Goal (distribution target)
 An own bootloader will glitch by default and never erase A = stock.
 
@@ -50,5 +53,5 @@ Uninstall = remove our bootloader patch -> stock boots unchanged.
 - (answered by the run with both glitched) B fails too -> the FPGA re-reads offset 0 (A) and configures it: with A = stock, a bad B still boots stock.
 - Own bootloader (replaces the BL-PATCH stub).
 
-## Dev unit state
-A = our image (53c3), record -> B, B = edited-stock golden (id 0001); bootloader = build 2 (Save-armed).
+## State of the development unit
+A = our image, record -> B, B = edited-stock golden (id 0001); bootloader = build 2 (Save-armed).

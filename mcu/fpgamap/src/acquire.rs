@@ -239,7 +239,7 @@ impl Acquire {
     /// A held record: stopped by RUN/STOP, or a finished Single (FPGA status stopped; manual 'Single: When a trigger is
     /// detected, a waveform is sampled and then stopped' -> top bar 'Stop', as seen on the device).
     /// The decision is `start::held` (roll review): a STOP is acknowledged at once (held on the next status
-    /// read) when the record in flight is abandoned (slot mode, RULES) or a roll; a deep record (one store)
+    /// read) when the record in flight is abandoned (slot mode) or a roll; a deep record (one store)
     /// finishes first and is held once the recorder is idle (FPGA row). Until the acknowledge the record counts as
     /// running. The read-out serves the held record by itself (docs/46 0x15:
     /// the readout holds while run = 0 or a finished SINGLE record is held), so no fw mirror of the hold exists.

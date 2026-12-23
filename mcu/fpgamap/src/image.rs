@@ -99,7 +99,7 @@ pub fn read_ready<B: Bus>(bus: &mut B) -> u16 {
 
 /// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and
 /// `Missing` show "FPGA image mismatch" / "FPGA image missing", refuse scope functions and keep console, mass storage,
-/// the SPI1 commands and ARM alive (RULES).
+/// the SPI1 commands and ARM alive, so that a new image can be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageState {
     Match,

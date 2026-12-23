@@ -255,7 +255,7 @@ def check_ties(routed, out):
                 hits += [("ts", i) for i in ties("ts")]
         for pin, i in hits:
             cnt[(kind, "tied")] += 1
-            out.append("FAIL %s %s: unused input %s[%d] tied to constant 0 (F-OPEN1)" % (kind, name, pin, i))
+            out.append("FAIL %s %s: unused input %s[%d] tied to constant 0" % (kind, name, pin, i))
     return cnt
 
 
