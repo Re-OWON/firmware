@@ -56,6 +56,7 @@ module tb_xy;
         "row": ;
         "clock": begin
           got = $fscanf(file, "%h %h %h %h %h %h %h", toggle, settings, done, record, next_want, next_kind, next_xy);
+          expect_fields(7);
           frame = frame ^ toggle;
           tick;
           done = 0; noise;
@@ -63,12 +64,12 @@ module tb_xy;
           if (good) ok = ok + 1;
         end
         "idle": begin
-          got = $fscanf(file, "%h", clocks);
+          got = $fscanf(file, "%h", clocks); expect_fields(1);
           repeat (clocks) begin tick; noise; outputs; end
           if (good) ok = ok + 1;
         end
         "draw": begin
-          got = $fscanf(file, "%h %h", clocks, period);
+          got = $fscanf(file, "%h %h", clocks, period); expect_fields(2);
           for (k = 0; k < 20000; k = k + 1) plane[k] = 1'bx;
           for (waited = 0; want !== 0 && waited < clocks; waited = waited + 1) begin
             if (period != 0 && waited % period == period - 1) frame = ~frame;
@@ -78,13 +79,13 @@ module tb_xy;
           check("no end", want, 0);
           next_want = 0; wrong = 0;
           for (r = 0; r < 200; r = r + 1) begin
-            got = $fscanf(file, "%h", dots);
+            got = $fscanf(file, "%h", dots); expect_fields(1);
             for (b = 0; b < 100; b = b + 1) plane_row[b] = plane[100 * r + b];
             if (plane_row !== dots) wrong = wrong + 1;
           end
           check("plane", wrong, 0);             // the value of a failure = plane rows that differ
         end
-        default: fail("step", op, 0);
+        default: unknown_step;
       endcase
       next_step;
     end
