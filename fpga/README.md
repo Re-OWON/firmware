@@ -65,8 +65,8 @@ Amaranth version matters: `emit.py` uses internal modules of it and exits with t
     bash fpga/verify/emit_check.sh chip          # last line: EMIT_CHECK chip PASS
 
 `bash fpga/verify/stats/verify.sh` runs the testbench of the statistics block, repeats it with injected faults and adds a quick
-synthesis. That last step needs the quick-synthesis script of the build tools (not in this tree) and the yosys fork; without
-them the script ends with `FAIL-synth` even when every check passed. `bash fpga/verify/all.sh` does this for every block.
+synthesis. That last step needs the quick-synthesis script of the build tools, which is not in this tree: the step is skipped
+and the last line then reads `VERDICT stats PASS ... synth=not-run`. `bash fpga/verify/all.sh` does this for every block.
 
 ### 4. Place and route (not possible from this tree today)
 

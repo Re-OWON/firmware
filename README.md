@@ -21,7 +21,7 @@ Five steps for the FPGA, in the order of the flow; the commands and the table of
 |---|---|---|
 | 1 | tools and forks: Python 3, iverilog, and forks of Amaranth, yosys, nextpnr and prjeagle (the Amaranth fork first: `emit.py` refuses any other) | the Amaranth fork can be installed once its address is set; the addresses of all four forks are placeholders until the forks are released |
 | 2 | make the Verilog: `cd fpga && "$AMARANTH_PY" -m hds307s.emit chip build/emit` | yes |
-| 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree (the run ends `FAIL-synth`) |
+| 3 | run the checks: `bash fpga/verify/emit_check.sh chip`, `bash fpga/verify/<block>/verify.sh` | yes; the quick-synthesis step of a block run needs a script of the build tools that is not in this tree and is skipped (the result line says `synth=not-run`) |
 | 4 | place and route: `fpga/verify/chip/pnr.sh` | no: needs the yosys, nextpnr and prjeagle forks, the chip data of step 5 and the scripts that connect them |
 | 5 | chip data of the EG4X20 from your own copy of the vendor tool (Anlogic TD 5.0.3) | no: the script is not in this tree yet |
 
