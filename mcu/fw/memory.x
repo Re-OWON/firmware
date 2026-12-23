@@ -177,9 +177,10 @@ SECTIONS
        caller (app::command apply_inner, app::scpi_tree) is a slow-flash fn */
     *(.text.*10scope_core12gen_settings*11GenSettings3set);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
-       (the acquisition start of a key press / SCPI message, with scope_core::start::same_record), and
+       (the acquisition start of a key press / SCPI message; scope_core::start::same_record is HOT, no pattern here:
+       Shadow::poll calls it on every step, from slow flash it cost the 16K FFT 0.3/s, V5877), and
        the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
-    *(.text.*_7fpgamap5start5start* .text.*_10scope_core5start11same_record*
+    *(.text.*_7fpgamap5start5start*
       .text.*_8settings5check* .text.*_8settings9get_state* .text.*_8settings9put_state*);
     /* fw pass::keys::menu_act_run (split from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
        action (save / recall / self-cal / file saves). Moved for the fast-flash margin (3216 B were left, < 4096 B) */
@@ -221,8 +222,8 @@ SECTIONS
        were generated from the non-generic symbols and missed them */
     *(.text.*_7fpgamap5glass7display15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
       .text.*_7fpgamap6window11screen_take*
-      .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*
-      .text.*_7fpgamap6shadow4pops17capture_run_means*);
+      .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*);
+    /* fpgamap::shadow::pops::capture_run_means is HOT (no pattern here): once per take, three to four takes per FFT run */
     /* scope_core::meas_stream Timing::add_pairs is HOT (no pattern here): the per-pop loop of every
        PEAK Timing measure (8192 pops per lane and run). In the cold list it ran from slow flash at 0x08068e78, 170 B:
        tag 9 = 1.5-2.1 us per pop in PEAK (24 ms of a 42 ms run) */
