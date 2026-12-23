@@ -15,7 +15,12 @@
 // HYPOTHESIS (no board document of the generator-to-input path): code 0..16383 maps to ADC -128..127 linearly with the
 // 6 low bits dropped, same polarity, no analog gain / offset / bandwidth model; the loop is a stimulus path, not a
 // board model. LCD pins: lcd_q = {de, vsync, hsync, rgb[15:0]} plus a pixel-clock copy.
+// Clocks: made here with delays (default, needs --timing), or with CS_EXTCLK defined two input ports that cosim_c.cpp run_to
+// toggles at the same instants (no --timing; the switch is in libkey.sh).
 module cosim_top (
+`ifdef CS_EXTCLK
+  input clk_core, input clk_lcd,
+`endif
   input [7:0] mcu_a,
   input mcu_ne0, input mcu_nwe, input mcu_noe, input mcu_drive,
   input [15:0] mcu_d,
@@ -27,9 +32,11 @@ module cosim_top (
   output [31:0] probe0,
   output [31:0] probe1
 );
+`ifndef CS_EXTCLK
   reg clk_core = 0, clk_lcd = 0;
   always #4 clk_core = ~clk_core;
-  always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz
+  always #77.042 clk_lcd = ~clk_lcd;    // 6.49 MHz; both half periods also in cosim_c.cpp (CORE_HALF_PS, LCD_HALF_PS)
+`endif
   wire [15:0] d_out;
   wire d_oe;
   assign bus_q = mcu_drive ? mcu_d : d_out;   // MCU sees the FPGA output while it does not drive
