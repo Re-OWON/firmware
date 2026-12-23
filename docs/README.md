@@ -17,8 +17,8 @@ Two documents carry the number 30: [30-amaranth-fpga.md](30-amaranth-fpga.md) (t
 [30-take-plan.md](30-take-plan.md) (the MCU take plan). Other documents name them with their stem, `docs/30-amaranth-fpga`
 and `docs/30-take-plan`; the number 29 is the generator core, `docs/29-generator-design`.
 
-Register numbers: docs/46 uses the MCU-visible (interface v3) addresses; the block documents 32-45 use stock word
-addresses, which key the facade's shadows (docs/31, introduction).
+Register numbers: docs/46 lists the MCU-visible (interface v3) addresses. The block documents 32-45 name a register
+row by its name only and repeat no address (docs/31, introduction).
 
 ## Documents
 

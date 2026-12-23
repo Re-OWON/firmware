@@ -256,8 +256,8 @@ not part of this tree.
 **stock simulation** - black-box simulation of the decoded stock bitstream, used as evidence of stock behaviour (Src
 column of the block docs).
 
-**stock word address** - the register number of the stock design; the block docs still quote it as a behaviour
-reference (docs/31 intro). The MCU's registers are the docs/46 rows (`regmap_v3.py`); the facade keeps one register per
+**stock word address** - the register number of the stock design. The block docs do not quote it: they name a row by
+its name (docs/31 intro). The MCU's registers are the docs/46 rows (`regmap_v3.py`); the facade keeps one register per
 settings row there.
 
 **STOCK-COMPAT** - marks code that exists only to reproduce a stock behaviour (docs/31 §12).
