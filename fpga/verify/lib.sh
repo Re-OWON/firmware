@@ -28,7 +28,7 @@ tools_check() {
   local iv vv
   iv=$(command -v iverilog) && iv=$(readlink -f "$iv") || iv=
   vv=$(command -v vvp) && vv=$(readlink -f "$vv") || vv=
-  echo "INFO tools iverilog=${iv:-none} vvp=${vv:-none} $( { vvp -V 2>&1 || true; } | head -1)${GF_IVL:+ GF_IVL=$GF_IVL}"
+  echo "INFO tools iverilog=${iv:-none} vvp=${vv:-none} $( { vvp -V 2>&1 || true; } | head -1)"
   if [ -n "$iv" ] && [ -n "$vv" ] && [ "$(dirname "$iv")" != "$(dirname "$vv")" ]; then
     echo "void run: iverilog ($iv) and vvp ($vv) are in different directories" >&2; exit 2
   fi
