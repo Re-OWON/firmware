@@ -3,15 +3,15 @@
 The FFT view is computed by the MCU firmware from the held acquisition record; the interface-v3 FPGA images contain no FFT
 block and no FFT register. The view draws into the CH2 span lanes of the compose block (docs/39), like a trace.
 
-- **Code:** `mcu/scope-core/src/fft_mcu.rs` (transform, windows, levels, columns, peak), `fft_view.rs` (trace state, plot
-  rows, spans, marker), `fft.rs` (settings `Fft`, menu items), `fft_peaks.rs` (peak table, THD), `take.rs` (which samples
+- **Code:** `mcu/scope-core/src/fft_mcu.rs` (transform, windows, levels, columns, peak), `mcu/scope-core/src/fft_view.rs` (trace state, plot
+  rows, spans, marker), `mcu/scope-core/src/fft.rs` (settings `Fft`, menu items), `mcu/scope-core/src/fft_peaks.rs` (peak table, THD), `mcu/scope-core/src/take.rs` (which samples
   are read, `FftTake`, `FftSize`); labels and `FFT?` text in `mcu/ui/src/fft_label.rs`.
-- **Verification:** host tests of `mcu/scope-core` (`fft_mcu_tests.rs`, `fft_peaks_tests.rs`, tests inside `fft_view.rs`
-  and `fft.rs`), against an f64 reference (`fft_ref.rs`).
+- **Verification:** host tests of `mcu/scope-core` (`mcu/scope-core/src/fft_mcu_tests.rs`, `mcu/scope-core/src/fft_peaks_tests.rs`, tests inside
+  `mcu/scope-core/src/fft_view.rs` and `mcu/scope-core/src/fft.rs`), against an f64 reference (`mcu/scope-core/src/fft_ref.rs`).
 - **Registers:** none. The view settings live in the firmware (`Fft`); nothing of the FFT is written to the FPGA.
 
 ## 1. Input
-- **Record:** the record of the acquisition held by the take planner (`take.rs`), real 8-bit signed sample codes of one
+- **Record:** the record of the acquisition held by the take planner (`mcu/scope-core/src/take.rs`), real 8-bit signed sample codes of one
   stream: CH1, CH2, or the Math stream (both channels combined, only while both are on). The sample rate is the record's
   rate, so bin width = sample rate / N and the span is 0 .. rate / 2; slower timebases give finer bins.
 - **Length N:** the menu always uses N = 16384 (`Size::K16`, two reads of the record). The console can select 8192, 4096,
@@ -65,7 +65,7 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   column ((k - start) x 300) >> log2(span); a column holds the maximum power of its bins (the maximum of dB is the dB of the
   maximum); bins before the start or beyond column 299 are ignored.
 
-## 5. Trace state and plot rows (`fft_view.rs`)
+## 5. Trace state and plot rows (`mcu/scope-core/src/fft_view.rs`)
 - **State:** one value per column, code x 16 (12 + 4 fraction bits). Normal: replaced each run. Average: s += (code x 16 - s) >>
   k, k = 0..4 (the menu uses k = 3, alpha = 1/8; the average is taken in the code = log domain, so a noise floor reads
   about 2.5 dB below a power average; steady sines are unaffected). Max hold: s = max(s, code x 16). The first run
@@ -89,10 +89,10 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
 - **Peak:** per run, the strongest bin of the displayed span outside the DC main lobe (§2); the lowest bin wins a tie;
   none = bin 0 / `FLOOR_CODE`. It comes from the raw bins of the run, not from the averaged or held trace. Frequency =
   bin x sample rate / N.
-- **Label:** "FFT CH<n> <window> <Hz>/div" and "Pk <f> <dB>dB" at the top right of the trace area; the shown span under the
-  `M:` box; with CH1+CH2 a third line for the second peak. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
-  `peak_hz`, `peak_db` of the same values.
-- **Peak table** (menu item Peaks, `fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
+- **Label:** "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat) and "Pk <f> <dB>dB" ("Pk1" with CH1+CH2) at the top right of the trace area; the shown span under the
+  `M:` box; with CH1+CH2 a third line "Pk2 <f> <dB>dB" for the second peak. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
+  `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra).
+- **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is the column centre (the strongest keeps its bin when it lies in
   its column). THD = sqrt(sum of the powers of harmonics 2..6 inside the span) / fundamental power.
@@ -104,4 +104,4 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   is off. Switching On moves a console-set size back to 16384. Each item writes the `Fft` field that the console `FFT`
   command writes; no take command is needed.
 - **dBV:** dB unit with the label read in dBV: dBFS plus the full-scale level of the channel's V/div and probe factor
-  (`Fft::dbv`, `fft_label.rs`).
+  (`Fft::dbv`, `mcu/ui/src/fft_label.rs`).
