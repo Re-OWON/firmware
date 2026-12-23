@@ -69,7 +69,7 @@ def long_post():
     """section 3: the largest `post`. The trigger element and everything after it fill the largest ring"""
     b = bench(n=0, fmt=DUAL, pre=4, post=capacity(0, DUAL) - 1)
     record = b.finished(1, 40000)
-    selftest.check(record.length == capacity(0, DUAL), "the record fills the ring")
+    selftest.check(record.info.length == capacity(0, DUAL), "the record fills the ring")
 
 
 def arm_limit():

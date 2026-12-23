@@ -34,6 +34,8 @@ segment_table.py	elapsed.eq(1) 	elapsed.eq(0) 	table	seg_time
 segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	table	access.rd_extent
 # `run` 1 -> 0 does not drop the record in flight
 slot_manager.py	run_ends = run_q & ~self.run & ~self.stop_req	run_ends = Const(0, 1)	main	writer.drop row next_run_off.0
+# both readers can be answered: the host comes before XY
+slot_manager.py	reader.eq(~can_grant[0])	reader.eq(can_grant[1])	main	take_xy.done row port_commands.14
 # a held sequence answers with the ring that finished last, not with the ring `seg_sel`
 slot_manager.py	op_by_number.eq(Array(picks_number)[reader])	op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
 # LIVE: the information comes from the table, not from the record in flight

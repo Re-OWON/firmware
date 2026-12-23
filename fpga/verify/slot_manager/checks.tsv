@@ -1,6 +1,6 @@
 # number of checks of the undamaged run (variant TAB number)
 # main and table: ../model/replay.py slot_manager DIR segment_table DIR prints them (lines `<block> checks=<n>`)
-main	7927261
+main	8419636
 table	1058748
 # race: 324 orders of take, finish and restart x 4 + 4 of the overwritten newest + 21 segment times + 1 port rules
 race	1322
