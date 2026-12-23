@@ -93,10 +93,14 @@ class Top(wiring.Component):
             blk = DomainRenamer({"sync": "core"})(blk)
             if self.own_domains:
                 return blk
-            # Reset rule for the registers of a block (docs/43): a register is reset_less only if it loads under an enable
-            # that is 0 while all reset registers are at reset (it then keeps its value on any clock edge), or if it is read
-            # only under a valid bit that is reset. Counters, state, valid and strobe bits, crossing toggles, memory write
-            # enables and registers without an enable keep the reset; in doubt, reset.
+            # Which registers have a reset (docs/43). The reset is the default. A register of a block may be reset_less only in
+            # one of two classes:
+            # - It holds: its enable is 0 for any pad input while the registers with a reset are at their reset values. It
+            #   then keeps its power-up value, also on an irregular clock edge during the release.
+            # - It is read only under a valid bit that has a reset. Its value during the reset does not matter.
+            # In doubt: reset, because a forgotten counter without a reset fails silently. The registers that pads.py and
+            # clocks.py clock with `core` have no reset, because the domain itself has none. They hold because their inputs
+            # come from registers that are held.
             # One reset register per block: a single one for all flip-flops of `core` would have too long a net for one
             # clock, and the router has no path from a global buffer to a set / reset pin. All blocks start with the same
             # clock edge. Active low, because the chip powers a flip-flop up to 0 (= reset)
