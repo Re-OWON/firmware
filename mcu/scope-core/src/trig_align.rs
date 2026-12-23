@@ -335,7 +335,7 @@ mod tests {
     extern crate std;
     use std::vec::Vec;
 
-    /// D1: `code64` equals a brute-force table (the mean of n x gain / 1024 over the n the gain stage maps to the code,
+    /// `code64` equals a brute-force table (the mean of n x gain / 1024 over the n the gain stage maps to the code,
     /// frontend.py `sample_path`) for all 256 codes x every gain row fe.rs writes (`gain & 0xFFF`, signed 12 bit: -2048..2047).
     #[test]
     fn d1_code64_equals_the_brute_force_table_for_every_gain_row() {
