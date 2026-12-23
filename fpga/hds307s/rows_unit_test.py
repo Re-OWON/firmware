@@ -4,7 +4,7 @@
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row
 
-UNIT_REV = 13
+UNIT_REV = 14
 
 PAGE1 = [
     Row(0x90, "ut_rev", "R", images=("unit",)),
@@ -20,7 +20,6 @@ PAGE1 = [
     Row(0x9B, "ut_psstep", "R", images=("debug", "unit")),
     Row(0x9C, "ut_bram_status", "R", images=("debug", "unit")),
     Row(0x9D, "ut_bram_mismatch", "R", images=("debug", "unit")),
-    Row(0x9E, "ut_bram_rdw", "R", images=("debug", "unit")),
     Row(0x9F, "ut_bram_after", "R", images=("debug", "unit")),
 ]
 

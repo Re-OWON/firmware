@@ -782,7 +782,6 @@ module tb;
     rd(8'h9A, q); chk(ungray(q) == 545, "bank psdone count != 544 + 1 (idle high)"); $display("INFO bank 0x9A psdone = %0d", ungray(q));
     rd(8'h9C, q); chk(q === 16'h0001, "bank BRAM probe not done/ok"); $display("INFO bank 0x9C probe = %h", q);
     rd(8'h9D, q); chk(q === 16'h0000, "bank BRAM init mismatches");
-    rd(8'h9E, q); chk(q === 16'hF405 || q === 16'hA5C3, "bank BRAM rdw word"); $display("INFO bank 0x9E rdw = %h", q);
     rd(8'h9F, q); chk(q === 16'hA5C3, "bank BRAM write readback"); $display("INFO bank 0x9F = %h", q);
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 on the strobe path");
 `endif

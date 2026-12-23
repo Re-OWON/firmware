@@ -14,9 +14,9 @@
 #   0x99        bit 0 PLL3 extlock, bit 1 PLL0 extlock (raw PLL outputs; secondary evidence, the counters decide; read twice)
 #   0x9A/0x9B   PLL0 psdone / psstep pulses since power-up (`ps` clock, Gray coded; H-s7-top-ps: one psdone per psstep)
 #   0x9C..0x9F  BRAM probe in `ut_10m` after power-up: 512 x 16 block RAM with an INIT pattern read back at every address,
-#               then a write and a read of the same address in the same clock (read-during-write) and a read after it:
-#               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E = read-during-write data
-#               (old word INIT_WORD(RDW_ADDR) or RDW_DATA); 0x9F = the read after the write (RDW_DATA if the write took)
+#               then a write to one address and a read of it in the next clock:
+#               0x9C = bit 0 done, bit 1 init mismatch seen; 0x9D = init mismatch count; 0x9E is no row (reads 0);
+#               0x9F = the read after the write (WRITE_DATA if the write took)
 # TDC rows (unit image):
 #   0x90        layout revision UNIT_REV (the host refuses a decode against another layout; the debug image reads 0)
 #   0xD8        bits 3..0 TDC window sequence (+1 per window), bit 4 armed (2^24 ps clocks after power-up), bits 10..5 arm A6 index of 0xDF
@@ -35,15 +35,15 @@ from amaranth.lib.wiring import In, Out
 
 from . import regmap_v3
 from .iface import TIME_BITS
-from .eg4 import mult18, read_port, write_port
+from .eg4 import block_ram, mult18, read_port, write_port
 
 CNT_BITS = TIME_BITS                    # clock row counters = the core timebase width
 REG_UT_REV = next(a for a, (name, _) in regmap_v3.TEST_ROWS.items() if name == "ut_rev")
 REG_UT_FIRST = min(a for a, (_, c) in regmap_v3.TEST_ROWS.items() if "debug" in c)  # 0x91, first page-1 row
 CNT_SHIFT = 12                          # entry = counter bits 27..12
 PROBE_DEPTH = 512
-RDW_ADDR = 5
-RDW_DATA = 0xA5C3
+WRITE_ADDR = 5
+WRITE_DATA = 0xA5C3
 ARM_SHIFT = 24                          # `armed` rises 2^24 ps clocks (134 ms) after power-up: the A2 carry ones and the A6 capture enables
 TDC_WIN_BITS = 15                       # 2^15 captures per window (262 us)
 TDC_LUT_N = 8                           # A1 kept LUT stages (even: launch polarity); sized by the timing prediction
@@ -282,9 +282,8 @@ class UnitTestBank(wiring.Component):
             m.d.ps += self.entry("ut_" + name).eq(cnt ^ (cnt >> 1))
 
     def bram_check(self, m):
-        """rows 0x9C..0x9F, BRAM probe (`ut_10m`): read all INIT words, then read-during-write at RDW_ADDR, then read it back"""
-        m.submodules.ut_mem = mem = Memory(shape=16, depth=PROBE_DEPTH, init=[init_word(a) for a in range(PROBE_DEPTH)],
-                                           attrs={"ram_style": "block"})
+        """rows 0x9C, 0x9D, 0x9F, BRAM probe (`ut_10m`): read all INIT words, then write WRITE_ADDR, then read it back"""
+        m.submodules.ut_mem = mem = block_ram(16, PROBE_DEPTH, [init_word(a) for a in range(PROBE_DEPTH)])
         rp = read_port(mem, "ut_mem_read", domain="ut_10m")
         wp = write_port(mem, "ut_mem_write", domain="ut_10m")
         a = Signal(range(PROBE_DEPTH + 1), name="ut_probe_addr")      # read address of this clock
@@ -292,7 +291,7 @@ class UnitTestBank(wiring.Component):
         check = Signal(name="ut_probe_check")                           # rp.data is an INIT read to compare
         mism = Signal(16, name="ut_probe_mism")
         done = Signal(name="ut_probe_done")
-        # the write uses the read address (RDW_ADDR in that state): a constant write address would tie block RAM address pins to 0 (F-OPEN1)
+        # the write uses the read address (WRITE_ADDR in that state): a constant write address would tie block RAM address pins to 0 (F-OPEN1)
         m.d.comb += [rp.addr.eq(a), rp.en.eq(1), wp.addr.eq(a)]
         m.d.ut_10m += [a_q.eq(a), check.eq(0)]
         with m.If(check & (rp.data != Cat(a_q, ~a_q[:7]))):
@@ -301,24 +300,23 @@ class UnitTestBank(wiring.Component):
             with m.State("INIT"):
                 m.d.ut_10m += check.eq(1)
                 with m.If(a == PROBE_DEPTH - 1):
-                    m.d.ut_10m += a.eq(RDW_ADDR)
+                    m.d.ut_10m += a.eq(WRITE_ADDR)
                     m.next = "DRAIN"
                 with m.Else():
                     m.d.ut_10m += a.eq(a + 1)
             with m.State("DRAIN"):                                      # last INIT word is compared in this clock
-                m.next = "RDW"
-            with m.State("RDW"):                                        # write + read RDW_ADDR in the same clock
-                m.d.comb += [wp.data.eq(RDW_DATA), wp.en.eq(1)]
-                m.next = "RDW_Q"
-            with m.State("RDW_Q"):                                      # rp.data = the read-during-write word
-                m.d.ut_10m += self.entry("ut_bram_rdw").eq(rp.data)
+                m.next = "WRITE"
+            with m.State("WRITE"):                                      # no read of the address in this clock (block_ram)
+                m.d.comb += [wp.data.eq(WRITE_DATA), wp.en.eq(1), rp.en.eq(0)]
+                m.next = "READ"
+            with m.State("READ"):
                 m.next = "AFTER"
-            with m.State("AFTER"):                                      # rp.data = the read issued in RDW_Q
+            with m.State("AFTER"):                                      # rp.data = the read issued in READ
                 m.d.ut_10m += [self.entry("ut_bram_after").eq(rp.data), done.eq(1)]
                 m.next = "IDLE"
             with m.State("IDLE"):
                 pass
-        # read without a clock: these four rows are constant once `done` is set (about 60 us after power-up)
+        # read without a clock: these three rows are constant once `done` is set (about 60 us after power-up)
         m.d.comb += [self.entry("ut_bram_status").eq(Cat(done, mism != 0)), self.entry("ut_bram_mismatch").eq(mism)]
 
     def read_mux(self, m):
