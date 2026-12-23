@@ -82,7 +82,7 @@ samples per element); min/max per channel per decimation interval (docs/31 §1).
 **element / idx** - one entry of the recorder's sample stream (2 or 4 bytes) and its 17-bit running number; positions
 are element indices, not clock cycles (docs/31 §1).
 
-**emit** - writing an Amaranth block or the top as Verilog (`fpga/hds307s/emit.py`); runs on the build host.
+**emit** - writing an Amaranth block or the top as Verilog (`fpga/hds307s/emit.py`); runs on any machine with the Amaranth fork (`fpga/README.md`).
 
 **EXMC** - the GD32 external memory controller; the MCU <-> FPGA register bus (8-bit address, 16-bit data) (docs/46 §0,
 docs/41).
@@ -120,12 +120,12 @@ scenarios, equal wherever stock is defined; at interface v3 it is the replay of 
 
 **GCLK** - a global clock net of the EG4; PLL0..PLL3 are its four PLLs (docs/09).
 
-**gf** - the build host that runs every heavy job (emit, simulation, synthesis, place and route), and
-its runner script of the toolchain.
+**gf** - the authors' build machine for the heavy jobs (simulation with all damages, synthesis, place and route), and
+its runner script of the toolchain (not published).
 
 **GF_PREFLIGHT / GF_IVL** - environment variables read by `fpga/verify/lib.sh` and the verify scripts. GF_PREFLIGHT set:
-the compile-only preflight of the build host (vvp and yosys are stubs, only emits and compiles count). GF_IVL: the directory
-of the iverilog installation in use, echoed in the INFO line. The names come from the build host script that sets them.
+the compile-only preflight of the build tools (vvp and yosys are stubs, only emits and compiles count). GF_IVL: the directory
+of the iverilog installation in use, echoed in the INFO line. The names come from the script of the build tools that sets them.
 
 **held store** - the stopped (held) record in the FPGA sample store, read by the MCU in takes; read-only for the
 MCU.
