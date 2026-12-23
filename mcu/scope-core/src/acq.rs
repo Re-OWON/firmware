@@ -79,7 +79,7 @@ pub enum Depth {
     S16K,
     /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768
     /// elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits one slot and is a slot record
-    /// (`AcqRegs::deep`, recorder.py deep_next). Rate row derived (`fit_rate_index`).
+    /// (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
     K32,
     /// Deep record 65536 samples, one channel only (deep-depth review): SINGLE at every timebase (INTERLEAVE = 1,
     /// packed SINGLE below 250 MSa/s, docs/32), depth word 0 (docs/46 0x1A: 0 in the sample domain = 65536,
@@ -200,7 +200,7 @@ pub const STORE_BYTES: u32 = 2 * SLOT_BYTES;
 
 ///  (the one rule of the effective segment count): the segments setting a record of `regs` (its `seg_log2`
 /// ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the largest n <= min(choice, 4) whose
-/// segment (`STORE_BYTES >> n`, recorder.py: segment k at byte k x (65536 >> n)) holds the whole record
+/// segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >> n)) holds the whole record
 /// (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one record over the whole store, the FPGA ignores
 /// 0x1B there) and for choice 0. Roll is 0 by its choice (`start::Setup::acq`). Gives the review table (section 2):
 /// 4K DUAL / PEAK 8, 4K SINGLE 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and
@@ -224,7 +224,7 @@ pub const SLOT_BYTES: u32 = 32768;
 
 /// First roll (scan) timebase: 50 ms/div (tb 21; 12 divisions = 0.6 s per screen). OWN criterion (roll review
 /// CHANGED): roll where one screen takes >= 0.5 s to fill (20 ms/div = 0.24 s stays triggered), AUTO only because
-/// our recorder never arms in scan (recorder.py:326). HYPOTHESIS until the unit row judges it as the user would.
+/// our recorder never arms in scan. HYPOTHESIS until the unit row judges it as the user would.
 pub const ROLL_FROM_TB: u8 = 21;
 
 /// Fixed part of a take's READY deadline: the take / re-window, the status poll cadence and the recorder's AUTO
@@ -464,7 +464,7 @@ impl AcqRegs {
     }
 
     /// The recorder runs this record in deep mode, one record over the whole store (no second slot to keep the last
-    /// finished record while the next one fills): the mirror of recorder.py `deep_next` = the record does not fit one
+    /// finished record while the next one fills): = the record does not fit one
     /// slot (`SLOT_BYTES`). The depth word counts DUAL elements of 2 bytes (a slot holds 16384), SINGLE samples of 1
     /// byte (32768) or PEAK samples, 2 per 4-byte element (16384); deep = the word above that (an exact fit is a slot
     /// record), or the word 0 (= 65536 samples) in the sample domain (INTERLEAVE or PEAK; PEAK decides first, as the

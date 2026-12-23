@@ -1183,8 +1183,8 @@ fn gen_preview_cache_takes_no_sample_per_band() {
 /// both looks; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
 ///
 /// Run (both looks; main quotes the lines at each UI merge):
-///   cd hds307s/mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count
-///   cd hds307s/mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock -- --nocapture band_count
+///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count
+///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock -- --nocapture band_count
 ///
 /// HYPOTHESIS: "status-only" = a change of a state the user reads off one widget (trigger state, Run/Stop marker, power
 /// symbol, menu-bar minute, note line, measure / counter value), not a change of a setting or of the waveform area.

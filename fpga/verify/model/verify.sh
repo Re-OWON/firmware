@@ -1,10 +1,9 @@
 #!/bin/bash
-# Record model (docs/47-record-contract.md): its self-test. Build host, cwd = hds307s/:
+# Record model (docs/47-record-contract.md): its self-test. Build host, cwd = the tree root:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/model/verify.sh
 # One row per rule of the contract (section 10.1) with the contract's rules, then once more for each of its rules switched off:
 # the row must fail (selftest.py). The model against the blocks (the vectors of replay.py / readers.py) is run by the verify.sh
-# of record_writer, record_capture, slot_manager, readout and xy; the recorder of the first design, its traces and compare.py
-# are gone. The log is in $O/selftest.log. Last line:
+# of record_writer, record_capture, slot_manager, readout and xy; the recorder of the first design and its traces are gone. The log is in $O/selftest.log. Last line:
 #   VERDICT model PASS selftest=<ok>/<bad> ...
 set -e
 B=model; O=fpga/build/verify_$B; mkdir -p $O

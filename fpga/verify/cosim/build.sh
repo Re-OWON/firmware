@@ -1,5 +1,5 @@
 #!/bin/bash
-# Co-simulation model build (build host, cwd = hds307s/; run by fpga/verify/v3stim/run.sh): emit the top, Verilate it
+# Co-simulation model build (build host, cwd = the tree root; run by fpga/verify/v3stim/run.sh): emit the top, Verilate it
 # inside fpga/verify/cosim/cosim_top.v and link the C harness of the build tools -> the model library libcosim_s7top_<sha>.so
 # (+ a libcosim_s7top.so copy; loaded by fpga/verify/cosim/cosim_new.py, raw bus values). Last line: "built ... in N s"
 # or "BUILD FAIL first errors: ...".   bash fpga/verify/cosim/build.sh

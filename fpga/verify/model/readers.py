@@ -3,9 +3,10 @@ record model (record_model.HostReader, XyReader).
 
     python3 readers.py BLOCK DIR         BLOCK = prefetch, readout or xy
 
-DIR/image.hex   the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store
-DIR/bench.txt   one step per line, `row NAME` before the steps of a row. The steps are described in ../BLOCK/tb_BLOCK.v
-DIR/ports.vh    widths and places of the fields at the ports of the block, from its structures in hds307s/
+Files written to DIR:
+image.hex       the store: 16384 words of 4 random bytes. The bench writes them through the write port of the store
+bench.txt       one step per line, `row NAME` before the steps of a row. The steps are described in ../BLOCK/tb_BLOCK.v
+ports.vh        widths and places of the fields at the ports of the block, from its structures in fpga/hds307s/
 
 A clock is prescribed only where the contract does it: `want`, `kind` and everything a command does. When a word or `ready`
 comes is free (docs/47 section 8); of these the bench checks the order, the values and a generous limit.

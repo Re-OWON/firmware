@@ -58,7 +58,7 @@ expect_checks() {
 # good VARIANT: the undamaged run of VARIANT, once; sets OK and BAD (empty = void). It takes the same way as a damage run:
 # an unchanged copy of the package is emitted and simulated.
 # src_copy DIR: a fresh copy of the package below DIR in the layout of the tree (fpga/hds307s, toolchain/amaranth_pin.txt:
-# emit.py reads its pin from there); prints the directory that holds hds307s/
+# emit.py reads its pin from there); prints the directory that holds fpga/
 src_copy() {
   local t
   t=$(mktemp -d "$1/src.XXXXXX") && mkdir "$t/fpga" "$t/toolchain" && cp -r fpga/hds307s "$t/fpga/" &&

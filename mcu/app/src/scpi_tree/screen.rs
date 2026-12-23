@@ -3,7 +3,7 @@
 use super::*;
 
 
-// ---- waveform data (docs/16-usb-scpi rows :DATa:WAVe:SCReen*) ----
+// ---- waveform data (the stock SCPI reference rows :DATa:WAVe:SCReen*) ----
 
 /// Counts the bytes a formatter writes (the HEAD length prefix comes before the JSON).
 struct Count(usize);
@@ -109,7 +109,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     )
 }
 
-/// 4-byte little-endian length + the JSON (docs/16-usb-scpi: no '\n', stock framing).
+/// 4-byte little-endian length + the JSON (the stock SCPI reference: no '\n', stock framing).
 fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let mut n = Count(0);

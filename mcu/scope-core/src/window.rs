@@ -432,7 +432,7 @@ fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
     (ps(lo), ps(hi))
 }
 
-/// Points of the stock SCPI screen record (`:DATa:WAVe:SCReen:CHn?`, docs/16-usb-scpi: 600 bytes; HEAD FULLSCREEN/DATALEN).
+/// Points of the stock SCPI screen record (`:DATa:WAVe:SCReen:CHn?`, the stock SCPI reference: 600 bytes; HEAD FULLSCREEN/DATALEN).
 pub const SCREEN_POINTS: usize = 600;
 
 /// What the FPGA tells of a taken record (rows 0x5A, 0x5C, 0x5D; valid from take ready): positions in elements of the ring.

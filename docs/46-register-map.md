@@ -191,7 +191,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |
 | 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2; setting names DC/AC/Ground by menu order, docs/28: HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
 | 0xA3/0xA4 | offset_ch1, offset_ch2 | W | offset DAC PWM high count |
-| 0xA5 | dmm_aux | W | [0] DMM power, [1] DMM pattern line (docs/29-dmm) |
+| 0xA5 | dmm_aux | W | [0] DMM power, [1] DMM pattern line (the stock DMM reference) |
 | 0xA6 | buzzer | W | [0] 2 kHz tone |
 | 0xA8 | cmd_gen_apply | S | generator apply: gen_on, phase step, mode, gain, offset, burst count and period take effect together in one DAC clock; the burst gate goes idle. Word bit 0: 1 = the phase restarts, 0 = it runs on. The MCU writes the rows first, then this command (gen_output and the band PWM rows act at once, without it) |
 | 0xA9 | cmd_gen_burst | S | burst trigger: starts one burst with gen_mode [1:0] = 3; ignored while a burst runs and in every other mode |

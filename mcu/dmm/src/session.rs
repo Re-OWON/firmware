@@ -77,7 +77,7 @@ struct Resume {
 }
 
 /// A manual range reached by RANGE presses, closed loop on the frames (own design: the stock press counts per range
-/// are unknown, docs/29-dmm HYPOTHESIS): press while the frame shows auto range or another range index, then wait
+/// are unknown, the stock DMM reference HYPOTHESIS): press while the frame shows auto range or another range index, then wait
 /// `wait` frames for the chip to show the result; give up after `presses`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeGoal {

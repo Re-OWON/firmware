@@ -1,5 +1,5 @@
 #!/bin/bash
-# Whole-chip place and route + bitstream + timing (build host, cwd = hds307s/, a fresh job tree): emit chip.v, per
+# Whole-chip place and route + bitstream + timing (build host, cwd = the tree root, a fresh job tree): emit chip.v, per
 # seed chip/flow_seed.sh + chip/flow_build.sh (yosys, the legalizer eg4_legalize, nextpnr EG4 fork with free placement and the
 # clock constraints clocks.sdc of the emit; chip.v keeps the pad nets of the pin list pins.csv, bitgen,
 # decode), then per seed the gates below, the per-clock Fmax lines of nextpnr, pll_post.py (decoded PLL checks + STA)

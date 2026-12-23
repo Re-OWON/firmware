@@ -1,5 +1,5 @@
 #!/bin/bash
-# Register-stimulus replay (build host, cwd = hds307s/): builds the cosim model of the current top (cosim/build.sh) and
+# Register-stimulus replay (build host, cwd = the tree root): builds the cosim model of the current top (cosim/build.sh) and
 # replays MCU register write lists on it (replay.py), all lists in parallel. Last line:
 # VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none (truth.py rows on the replayed
 # pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS and selftest PASS).

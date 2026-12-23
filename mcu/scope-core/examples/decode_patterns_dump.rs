@@ -1,5 +1,5 @@
 //! Prints scope_core::decode_patterns::PATTERNS as JSON (for the independent Python check):
-//! `cd hds307s/mcu && ~/.cargo/bin/cargo run -q --target x86_64-unknown-linux-gnu -p scope-core --example decode_patterns_dump`.
+//! `cd mcu && ~/.cargo/bin/cargo run -q --target x86_64-unknown-linux-gnu -p scope-core --example decode_patterns_dump`.
 //! "levels" = the line level of each bit ("1" = high); CAN: high = dominant (logical 0), idle = low.
 
 use scope_core::decode_patterns::{Protocol, PATTERNS};

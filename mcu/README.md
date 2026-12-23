@@ -5,7 +5,7 @@ scratch in Rust (`no_std`). It runs as the app behind the unchanged stock bootlo
 over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
 USBTMC and a CDC console, mass storage), saved settings.
 
-All paths below are relative to `hds307s/`; commands run from `hds307s/` unless they say `cd mcu`.
+All paths below are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); commands run from there unless they say `cd mcu`.
 
 ## Where it runs (flash layout, details docs/17)
 
@@ -34,7 +34,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `usbd` | GD32F303 USBD bus driver for `usb-device` (derived from stm32-usbd 0.8.0, MIT): register and packet-RAM access behind the `Hardware` trait (`Mmio` on the chip, a model in the host tests) | - | yes | host tests on the register model |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
-| `dmm` | DMM model: frame reader / decode, range plans, OL (contract docs/29-dmm) | - | yes | host tests vs a chip model |
+| `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG; `--compare` against a stock screenshot | `ui`, `png` | no | runs on the desktop |
@@ -214,7 +214,7 @@ removed: the front end is checked against the unit instead. `fpgamap/tests/vecto
 a unit script of the authors (settings read back, gen stimulus, `SHADOWM?` numbers, raw codes, the `FE?` words, the `SCAL?` correction);
 host test `fe_unit_vectors` (`fpgamap/tests/unit_vectors.rs`) re-judges each row's bound and asserts `front_end(selfcal::corrected(master, correction),
 settings)` == the row's `FE?` words. The generator of the stock arb tables stays outside this tree as reference:
-nothing in `hds307s/` runs stock code.
+nothing in this tree runs stock code.
 
 ## Reference waveforms R1-R4 (`SYSTEM/NREF.BIN`)
 

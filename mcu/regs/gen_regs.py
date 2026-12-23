@@ -1,6 +1,6 @@
 # Generates the register table of the regs crate (module `regs`, docs/46 interface v3, the one FPGA interface) from
 # fpga/hds307s/regmap_v3.py. Run by mcu/regs/build.rs on every build that changes an input (no committed copy):
-#   python3 -I mcu/regs/gen_regs.py <output .rs>   (build.rs passes <OUT_DIR>/regs.rs; paths relative to hds307s/)
+#   python3 -I mcu/regs/gen_regs.py <output .rs>   (build.rs passes <OUT_DIR>/regs.rs; paths relative to the tree root)
 # Prints the files the table was read from, one per line: build.rs runs the script again when one of them changes.
 # One function per generated table (each returns its lines); main() joins them in file order.
 import ast, os, sys

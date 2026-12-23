@@ -15,7 +15,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 |---|---|
 | One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/47 section 7 |
 | CSV whole-record export (fw csv_io.rs + fpgamap csv.rs RecordExport): a host-take user: one CMD_TAKE with record_window(depth), part_window + one CMD_REWINDOW, pops per cluster, one CMD_RELEASE on every exit, display window written back |
-| A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `recorder.py:245-252` |
+| A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `slot_manager.py` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
 | WIN_START / ZIP / WIN_LEN are shared with the FPGA trace render and measure where those blocks exist (images of the older register layout) | (modules removed) |
 | Lanes are independent: per-lane store pointer, resampler and FIFO space (one lane may be drained while the other waits full) | `readout.py` |
@@ -27,7 +27,7 @@ Code: `mcu/fpgamap/src/take.rs` (`Plan`: one shadow run = a step sequence, one s
 ## 2. One shadow run
 One record per run, in run and hold alike (re-window rule of docs/47 section 7): the first read
 (the display take) writes CMD_TAKE, every later FIFO read writes its window and CMD_REWINDOW, the run's one CMD_RELEASE
-follows the last FIFO read. Reason (first-design `recorder.py`, deleted FR2-D7W; git history): the release and the mark of a run-mode take set host_rel of
+follows the last FIFO read. Reason: the release and the mark of a run-mode take set host_rel of
 the record, and NEWER_THAN answers only a DONE record without it, so a second CMD_TAKE per run waited for a second
 record (NORMAL + one Force: the measure take ran into the READY deadline on the unit; every run mode read display and
 measure from two records). Host test `one_record_feeds_the_whole_run` (fpgamap tests.rs).

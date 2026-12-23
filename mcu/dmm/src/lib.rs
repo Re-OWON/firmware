@@ -3,7 +3,7 @@
 //! `plan_to` (step lists of tx bytes and switch patterns that reach a target state), `lines` (switch pin levels).
 //! The firmware driver (fw/src/dmm_link.rs) owns the USART, the pins and the timing; the session (`Session`: link state, frames,
 //! hold, SCPI range goal) is `session`; the screen (ui `dmm_screen`) draws it.
-//! Contract = the stock firmware's behaviour, `docs/29-dmm` 'Contract rows' C1-C10 (cited below as C1..C10).
+//! Contract = the stock firmware's behaviour, the stock DMM reference 'Contract rows' C1-C10 (cited below as C1..C10).
 //! Host tests (cwd `mcu/`): `cargo test -p dmm --target x86_64-unknown-linux-gnu`.
 //!
 //! The DMM chip sits behind USART1 (9600 8N1). The app talks to it in three ways:
@@ -62,7 +62,7 @@ pub const PAT_MA: u8 = 3;
 pub const PAT_OHM: u8 = 5;
 pub const PAT_CAP: u8 = 6;
 
-/// Stock setter arguments per pattern (docs/29-dmm 'Switch lines'), columns PB7 PB6 PD6 PB5 AUX PB8 PD3.
+/// Stock setter arguments per pattern (the stock DMM reference 'Switch lines'), columns PB7 PB6 PD6 PB5 AUX PB8 PD3.
 const PATTERN_ARGS: [[u8; 7]; 8] = [
     [0, 0, 1, 1, 0, 1, 0],
     [0, 0, 0, 1, 1, 0, 0],
@@ -308,7 +308,7 @@ const fn bit(b: u8, n: u8) -> bool {
     b & (1 << n) != 0
 }
 
-/// Decodes payload b1..b7 (stock decoder, docs/29-dmm 'Frame decode'). None for a payload shorter than PAYLOAD_MIN. Codes without a function
+/// Decodes payload b1..b7 (stock decoder, the stock DMM reference 'Frame decode'). None for a payload shorter than PAYLOAD_MIN. Codes without a function
 /// (0xC, unknown) give func/input None, a V / A frame without the b5 AC/DC bit func None (`Reading::measuring`); a unit no bit selects is Unit::None (the stock keeps the previous one).
 pub fn decode(p: &[u8]) -> Option<Reading> {
     if p.len() < PAYLOAD_MIN {
@@ -655,7 +655,7 @@ pub fn plan_to(cur: Option<State>, t: Target) -> Plan {
     p
 }
 
-/// Stock F-key menu (UX reference, docs/29-dmm 'Stock UX'): F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input in
+/// Stock F-key menu (UX reference, the stock DMM reference 'Stock UX'): F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input in
 /// voltage / current, F4 Ohm -> Cont -> Diode -> Cap -> Ohm. None = the key does nothing in this state.
 pub fn fkey_target(fkey: u8, cur: Option<State>) -> Option<Target> {
     let group = cur.map(|c| c.func.group());

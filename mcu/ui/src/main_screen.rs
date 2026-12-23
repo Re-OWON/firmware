@@ -321,7 +321,7 @@ pub struct PowerInput {
     /// Battery voltage in mV; None = no reading (ADC error / none yet): no bars.
     pub battery_mv: Option<u32>,
     /// PB0 low = external (USB/charger) power: USB plug + charging bolt (the stock app draws the bolt from the same
-    /// pin, docs/16-usb-scpi 'power diagnostics'; HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full').
+    /// pin, the stock SCPI reference 'power diagnostics'; HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full').
     pub external: bool,
     /// 8.x-LOWBAT: the low-battery power-off is pending (note before the power drops).
     pub low_battery_off: bool,

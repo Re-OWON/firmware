@@ -14,7 +14,7 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`) |
 
 Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
-`docs/30`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`).
+`docs/30-amaranth-fpga`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`).
 
 ## Quick start
 
@@ -79,8 +79,8 @@ connect these tools. Those scripts (the directories `nextpnr_eg4`, `bitstream`, 
 ### 5. Chip data (not possible from this tree today)
 
 The numbers about the EG4X20 chip that only the vendor tool contains (speed model, delay table, chip database) are not
-shipped. A script reads them from your own install of the vendor tool (Anlogic TD 5.0.3) and writes them below
-`toolchain/ext/`; the flow reads them from there. That script and its callers are not in this tree yet.
+shipped. A script reads them from your own install of the vendor tool (Anlogic TD 5.0.3) and writes them to a directory
+of the toolchain that git does not track; the flow reads them from there. That script and its callers are not in this tree yet.
 
 ## Modules
 

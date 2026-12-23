@@ -174,7 +174,7 @@ pub const fn fft_depth(size: FftSize) -> Depth {
 }
 
 /// 64K is a one-channel Sample depth (deep-depth review SINGLE over the whole store; a PEAK
-/// record holds at most 32768 samples, recorder.py:93-94): allowed only with exactly one channel on and the
+/// record holds at most 32768 samples): allowed only with exactly one channel on and the
 /// Acquisition setting `peak` off.
 pub const fn depth_allowed(on: [bool; 2], depth: Depth, peak: bool) -> bool {
     !matches!(depth, Depth::K64) || (on[0] != on[1] && !peak)

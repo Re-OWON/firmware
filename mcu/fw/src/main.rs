@@ -4,7 +4,7 @@
 //! keys, the battery ADC, the multimeter chip (dmm_link.rs) and a USB composite device: mass storage on the SPI0 flash
 //! (drive `1:`, msc.rs), the CDC debug / rescue console (crate console: ARM sets the bootloader's updata_flag, REBOOT,
 //! `SCPI <msg>` lines, test commands) and USBTMC-USB488 (tmc.rs) with the SCPI engine (instrument.rs).
-//! Build (cwd `mcu/`): `~/.cargo/bin/cargo build --release -p hds307s-fw`; stack / fast-flash check (cwd `hds307s/`):
+//! Build (cwd `mcu/`): `~/.cargo/bin/cargo build --release -p hds307s-fw`; stack / fast-flash check (cwd = the tree root):
 //! `sh toolchain/flash/stack_frames.sh`; flashed over SWD with the SWD app flash script (toolchain/flash/).
 //! Rescue path without SWD: copy a stock Scope.upp to the drive, console ARM, REBOOT -> the stock bootloader flashes it.
 //!

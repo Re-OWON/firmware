@@ -9,7 +9,7 @@ pub enum Mode {
     Gen,
 }
 
-/// Acquisition state as the status bar shows it (docs/16-usb-scpi: AUTO / READY / TRIG / SCAN / STOP).
+/// Acquisition state as the status bar shows it (the stock SCPI reference: AUTO / READY / TRIG / SCAN / STOP).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Auto,

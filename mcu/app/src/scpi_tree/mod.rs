@@ -1,11 +1,11 @@
-//! The SCPI instrument tree: the stock command set (docs/16-usb-scpi 'Command table') on an instrument
+//! The SCPI instrument tree: the stock command set (the stock SCPI reference 'Command table') on an instrument
 //! instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the Instrument plus safe borrows of
 //! the App and the fw's per-message `Facts`) and push their changes as `Op` tags (state payloads staged once per
 //! kind in `Pending`) in message order; a query reads
 //! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw applies the queue
 //! after the message (app::scpi_link::scpi_apply), each op the way the key path does it.
 //!
-//! Formats (tool-facing replies of docs/16-usb-scpi kept, the rest not an exact stock copy; C printf notation):
+//! Formats (tool-facing replies of the stock SCPI reference kept, the rest not an exact stock copy; C printf notation):
 //! - CHn:SCALe '%.0e' V/div at the probe tip; a set picks the nearest range (log scale). CHn:OFFSet '%.2f' divisions.
 //! - HORizontal:SCALe '%.0e' s/div, nearest timebase on a set; HORizontal:OFFSet '%.2f' divisions (trigger right of
 //!   the centre = positive, HYPOTHESIS: stock sign unchecked).
@@ -14,11 +14,11 @@
 //! - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF | ohm.
 //!   FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test stimulus bypasses it (console Action::Gen).
 //!
-//! Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload (docs/16-usb-scpi row);
+//! Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload (the stock SCPI reference row);
 //! FUNCtion:BUZZer (the app has no buzzer setting).
 //! - DATa:WAVe:SCReen:HEAD? / CH1? / CH2? : stock binary framing (4-byte LE length, no '\n'); see head_json,
 //!   screen_q.
-//! - DMM (docs/29-dmm key map; DMM mode with a running link, else -221 / no frame yet -241): CONFigure
+//! - DMM (the stock DMM reference key map; DMM mode with a running link, else -221 / no frame yet -241): CONFigure
 //!   RES|DIOD|CONT|CAP (query VOLT|CURR|RES|DIOD|CONT|CAP), CONFigure:VOLTage|CURRent DC|AC, REL ON|OFF (refused on AC /
 //!   held: -221), AUTo ON|OFF (OFF = one RANGE press to manual, own: stock errors), RANGe <name> (200MV | 2V..1000V |
 //!   200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that input; ON = auto range; own:
@@ -150,7 +150,7 @@ use self::gen::*;
 use self::dmm::*;
 pub(crate) use self::screen::*;
 
-/// The root of the tree (docs/16-usb-scpi order).
+/// The root of the tree (the stock SCPI reference order).
 pub static TREE: [Node<Instrument>; 19] = [
     branch!("CH1", &CH1),
     branch!("CH2", &CH2),
