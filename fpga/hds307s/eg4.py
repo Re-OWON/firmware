@@ -100,8 +100,9 @@ def read_port(memory, name, domain="sync"):
 def mult18(m, name, a, b, signed=False, domain="sync"):
     """EG_PHY_MULT18 with input and output registers inside the DSP block: p = a * b two clocks of `domain` after a / b (36 bit).
     An Instance, not `a * b`: inference leaves the operand and product registers in the fabric (60-72 FF).
-    The control pins (cea, rstan, signeda, ..) are left open: a constant *MUX parameter replaces each of them, and unused
-    inputs of a hard block must not be tied to 0"""
+    The control pins (cea, rstan, signeda, ..) are left open: a constant *MUX parameter replaces each of them, and an
+    unused input of a multiplier must not be tied to 0 (an open input reads 1; net_terms_check.py fails a tie; PLL control inputs are the
+    exception, they are driven)"""
     p = Signal(36, name=name + "_p")
     sg = "1" if signed else "0"
     assert len(a) <= 18 and len(b) <= 18 and (not signed or len(a) == len(b) == 18), "signed operands: sign-extend to 18"

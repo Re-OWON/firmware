@@ -84,7 +84,7 @@ class Pads(wiring.Component):
         m = Module()
         p = self.pins
 
-        # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more rising-edge stage, H-p16s2-iddr; q1 unused)
+        # ---- ADC data pads: IDDR on the capture clock (PIPED: q0 = rising-edge sample + one more rising-edge stage; q1 unused)
         adc_q = {}
         for bit, inst in ADC_IDDR.items():
             adc_q[bit] = Signal(name="adc_d%d_q0" % bit)
@@ -121,7 +121,7 @@ class Pads(wiring.Component):
         m.d.comb += p["lcd_pclk"].eq(self.clk_lcd_out)
 
         # ---- LCD pins: RGB565 + syncs from the compositor, lcd_18 = LCD on flag: a down counter that starts at the release from reset, pin =
-        #      registered 'counter at zero' (as the stock disp_lcd_ctl_h lcd_on / disp_lcd_rb_h, stock simulation);
+        #      registered 'counter at zero' (as in the stock simulation);
         #      no re-preset (the stock run strobe has no firmware user)
         for k, pin in enumerate(LCD_RGB):
             m.d.comb += p["lcd_%d" % pin].eq(self.lcd.rgb[k])

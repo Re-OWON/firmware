@@ -1,5 +1,5 @@
 """Stimulus and expected outputs of tb_replay.v for one block of the recorder, made by the record model (docs/47, sections 10
-and 10.6).
+and 10.3).
 
     python3 replay.py BLOCK DIR [BLOCK DIR ...]     BLOCK = record_writer, record_capture, slot_manager or segment_table
 

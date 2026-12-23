@@ -44,9 +44,9 @@ ROWS = [
         doc=("bit 0 = both PLLs are locked, else 0; answered on the strobe path (the firmware polls it at boot and after a reload, with a time limit)")),
     Row(0x4A, "pll_lock_lost", "R",
         base=True, sinks=(own_read("pads"),), strobe=(0, None),
-        doc=("bit 0 = a PLL lock was lost since the start of PLL0 (clocks.py); stays 1 until the FPGA is loaded again; "
-             "also 1 when PLL0 was started by the time limit because PLL3 never reported lock. A PLL0 that never locks "
-             "does not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0")),
+        doc=("bit 0 = a PLL lock was lost after the release of the clock domains from reset (both PLLs had locked, clocks.py); "
+             "stays 1 until the FPGA is loaded again. PLLs that never lock together "
+             "do not set it (0x49 stays 0). Answered on the strobe path; an image without this row reads 0")),
     Row(0xAD, "backlight", "W",
         base=True, sinks=(setting("fectl", "backlight"),),
         doc=("backlight PWM duty")),

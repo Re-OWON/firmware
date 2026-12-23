@@ -8,7 +8,7 @@
 # prjeagle.bitgen --pads); header = own header script hds307s_header ($W/params_own.json). The decoded stock config (not published) is
 # checker-only (drive_check.py, pll_post.py, bitgen_own_cmp.py), not read here.
 # env (pnr.sh): NPNR DB META YOSYS ABC TIMEBIN PNR_LUT NPNR_ARGS, opt. SYNTH_CACHE, HDS_IMAGE, PNR_STOPITER, EG4_* knobs
-GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS (gf): GNU time from PATH
+GTIME=/usr/bin/time; [ -x $GTIME ] || GTIME=$(command -v time)   # NixOS: GNU time from PATH
 set -e
 NL=$1; W=$2; NAME=$3; EMIT=$1
 R=$PWD; T=toolchain/nextpnr_eg4

@@ -669,7 +669,7 @@ def bound_vec(vecs, label, ty, cond, T, fall, single, scens, expect, ev):
 
 
 def bound_matrix(vecs, expect, ev):
-    """D3: pulse (1) and slope (4) x ">" / "<" x DUAL / SINGLE x T 0..3 (rising; falling for T = 1), elapsed around T and 0;
+    """pulse (1) and slope (4) x ">" / "<" x DUAL / SINGLE x T 0..3 (rising; falling for T = 1), elapsed around T and 0;
     timeout (2) T 0..2 DUAL / SINGLE"""
     names = {1: "pulse", 4: "slope"}
     for ty in (1, 4):
@@ -701,7 +701,7 @@ def bound_matrix(vecs, expect, ev):
 
 
 def bound_long(vecs, expect, ev):
-    """D4: pulse T = 65535 / 65536 / 65537, elapsed T-1, T, T+1, both conditions (DUAL, ~200k clocks per vector), and the
+    """pulse T = 65535 / 65536 / 65537, elapsed T-1, T, T+1, both conditions (DUAL, ~200k clocks per vector), and the
     SINGLE "<" T = 65536 vector with elapsed 0 (same clock) and 1 (slot 1 -> slot 0 of the next clock); the pulse ">" at
     T = 131073 (above 2^17) with elapsed T (no event) and T + 1 only"""
     for T in (65535, 65536, 65537):
@@ -916,7 +916,7 @@ def gen_directed(ev):
 
 
 def cfg_change_vectors():
-    """TRIG-TIMER-STATE: pairs of consecutive vectors A, B on ONE model (state carries from A into B):
+    """timer state across a settings change: pairs of consecutive vectors A, B on ONE model (state carries from A into B):
     [(label, (sA, clocksA), (sB, clocksB), expect = the beats of B's real events, hand-derived)]. B has no prefix and other
     timed settings than A; A runs with arm low, B arms at its clock 0 (a rise); no timer restart in B's clocks 0-1.
     hi 20 / lo -20, active 60, idle -60.
@@ -1357,7 +1357,7 @@ def ser_random(rnd):
 
 
 def ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl):
-    """D7: a vector of I2C / SPI in SINGLE has no event; every clean matching frame (ser_random) has an event of the Model
+    """a vector of I2C / SPI in SINGLE has no event; every clean matching frame (ser_random) has an event of the Model
     with the beat of its last sample between its start and the end of its last bit"""
     m, run, beats = Model(), [dict(e) for e in clocks], []
     for i in range(len(run)):

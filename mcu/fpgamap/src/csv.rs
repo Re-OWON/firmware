@@ -1058,7 +1058,7 @@ mod tests {
         assert_eq!(record_part(&roll, Partial::Roll { take_len: 0 }), (32768, 32768), "nothing written");
     }
 
-    /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, docs/35-readout.md:20,
+    /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, docs/47 section 2 (PEAK bytes, minimum first) and 7.3,
     /// meas_stream::Timing::with_pairs) exports one row per pair = the pair mean (rounded half up, the ZIP row rule):
     /// rows = depth / 2, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]

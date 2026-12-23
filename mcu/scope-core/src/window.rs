@@ -14,7 +14,7 @@
 //!   measured by a line fit as the unit check does, at column 149.96-150.20, spread <= 1.08 column over the 77 INTERP
 //!   settings; tested tolerance: mean within 1.0 column of 150, spread <= 1.1, `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting`
 //!   and `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` in fpgamap spans.rs); 0x50 = win_start (the FPGA reads first = (sample domain ? 2 x end : end) - depth +
-//!   0x50, docs/35-readout 'window', no lead added);
+//!   0x50, docs/47 section 7.3 'Window', no lead added);
 //! - horizontal (trigger) position (HDS300 manual p13): a time offset of the trigger right of the screen
 //!   centre; the window moves within the record by that many samples (`Window::at`), clamped so the read-out window
 //!   stays inside the record (`Window::pan_range_ps` = today's range of one record)., pan first, split
@@ -40,7 +40,7 @@ pub const COLS: u32 = 300;
 /// Horizontal divisions on screen.
 pub const DIVS: u32 = 12;
 
-/// Read-out FIFO limit of one window (docs/35-readout 'ready': min(0x20 + 1, 1000)).
+/// Read-out FIFO limit of one window (docs/47 section 7.3: `ready` rises at min(win_words, 1000) words).
 pub const WIN_MAX: u16 = 1000;
 
 /// Q10 display gain 1.0 (stock register 0x6C).

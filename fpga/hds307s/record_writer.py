@@ -116,6 +116,7 @@ class RecordWriter(wiring.Component):
         # missing after the clock of the event, and every larger `post` counts as that.
         short_post = Signal(range(TRIG_LATENCY + 3))
         near = Shape.cast(range(-TRIG_LATENCY - 1, TRIG_AHEAD + TRIG_LATENCY + 3)).width     # of trig.idx - first_open
+        assert near <= IDX_BITS         # the compare on the low bits of idx has to cover both bounds of the trigger's distance
         first_open = Signal(near)
 
         def trig_before(idx):           # or equal to it, if this clock brings the element `idx`

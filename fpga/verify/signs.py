@@ -1,4 +1,4 @@
-"""Two's-complement sign helpers shared by the host-side verify models (CODE-AUDIT F2-15: were repeated in
+"""Two's-complement sign helpers shared by the host-side verify models (one copy for
 v3stim/truth.py s16 / s8 and trigger/ref_model.py sx8). Import with the script dir of the caller on sys.path:
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops it
     from signs import s8, s16

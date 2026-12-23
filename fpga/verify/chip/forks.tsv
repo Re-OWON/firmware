@@ -13,7 +13,7 @@
 # the [legalize] port (rows made by fork_build). eg4_legalize still runs on synth0 (synth.json = checker input; its legalize.log
 # lines must equal the fork's 'legalize:' lines). fork_get_bin finds the FIRST row of a binary (ec25787n1 for fkec25787n1).
 # tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src (f92_<fork>_uarch = a source tar; fd9_timing.patch / fd4_router2.patch = the
-# patch names written in the gf-side .src files of w17fd34*), NOT a repo file; do not rename a token without rewriting the .src on gf. fd4_router2.patch is a historic lineage token (17 gf snap/w17fd34*.src files record it; the patch file is gone, nextpnr_eg4_core.patch is the only patch) and STAYS.
+# patch names written in the .src files of the build host's fork snapshots), NOT a repo file; do not rename a token without rewriting the .src files there. fd4_router2.patch is a lineage token only (17 of those .src files record it; the patch file no longer exists, nextpnr_eg4_core.patch is the only patch) and stays.
 fork	dbn	bin	tar	pkg	hold	review	heap_up	gsac	knee	default	nl	note
 m1	db-f92g1	w17m1i	f92_m1i_uarch	1	0	-	0	0	0	0	synth	-
 p14	db-f92g1	w17p14	f92_p14_uarch	0	0	-	0	0	0	0	synth	m1i + check signatures without LSFXMUXk=LUTG (td_signature_chk) + fci / DPRAM check rules (td_fallback_ok)

@@ -29,7 +29,7 @@ module tb;
   `endif
 `endif
 `ifdef UT
-  `define DEBUG_ROWS       // page 1 and screenshot rows present (debug and unit image)
+  `define DEBUG_ROWS       // page 1 present (debug and unit image); the screenshot rows are in every image
   `define TB_END 8500000   // forced arm + 4 TDC windows (2^15 x 8 ns) + the forced-inversion case (600 us)
 `elsif TEST
   `define DEBUG_ROWS

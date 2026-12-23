@@ -23,8 +23,8 @@ LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2,
 REF_LANE0, REF_SLOTS = LIVE_LANES, 4            # span_ptr lanes 3..6: REF slots 0..3 (one buffer each)
 LANES = REF_LANE0 + REF_SLOTS                   # span_ptr lane 7 does not exist: a pointer to it is an overrun
 
-# LCD scan (HYPOTHESIS H-s7-cp-lcd, the stock LCD: 375 pixel clocks per line, 4-clock hsync; vertical from lcd_timing)
-# evidence: unit 0824: 65.53 swaps/s vs 65.59 Hz computed from 6.4935 MHz / (375 x 264); hsync details stay HYPOTHESIS
+# LCD scan (HYPOTHESIS: the stock LCD has 375 pixel clocks per line and a 4-clock hsync; the vertical timing is from lcd_timing)
+# evidence: a unit run measured 65.53 swaps/s against 65.59 Hz computed from 6.4935 MHz / (375 x 264); the hsync details stay HYPOTHESIS
 H_TOTAL, H_SYNC_END, H_START = 375, 5, 52       # hsync = hpos 1..4, picture columns = hpos 52..371
 V_TOTAL, V_SYNC_END, V_START = 264, 5, 17       # vsync = line 1..4, picture rows = line 17..256, line 0 = front porch (stock: 375 x 264)
 WIDTH, HEIGHT = 320, 240
@@ -41,11 +41,11 @@ CENTRE_COL, CENTRE_ROW = 160, 119                # row 119 = trace y 0, +y up
 # trace columns (stock simulation: trace on cols 11..310, inside the frame 10/311): plot column c = screen column 11 + c
 PLOT_COL0, PLOT_COLS = 11, 300
 PLOT_ROWS = (19, 219)
-# progress bar (stock RTL disp_pixel.v geometry; colours OWN, table below)
+# progress bar (the geometry of the stock progress bar; the colours are OWN, table below)
 BAR_COLS, BAR_ROWS = (106, 210), (111, 127)
 BAR_AREA_COLS, BAR_AREA_ROWS = (108, 208), (112, 125)
 BAR_FILL_COL0, BAR_FILL_ROWS = 109, (114, 124)
-# XY plane (stock 0x2C, docs/38 xy): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1]);
+# XY plane (docs/38 xy): 200 rows x 100 bit columns, a bit column = 2 screen columns (stock: column = x[7:1]);
 # box = screen cols 61..260, rows 19..218 (stock simulation)
 XY_COLS, XY_ROWS = (61, 260), (19, 218)
 assert XY_ROWS[1] - XY_ROWS[0] + 1 == XY_COLS[1] - XY_COLS[0] + 1 == XY_SIZE   # the box shows the whole plane (iface.XY_PLANE)
@@ -62,7 +62,7 @@ COLOURS = {
     KEY: 0x0000,
     1: 0xFFFF,                                   # overlay code 1 = white
     2: 0x0000,                                   # overlay code 2 = black
-    XY_DOT: 0xA3DF,                              # as stock (disp_pix_comp)
+    XY_DOT: 0xA3DF,                              # the stock value
     REF: 0xB9F7,                                 # stock simulation (hardwired)
     FRAME: 0x4A69,                               # stock simulation (not a palette value)
     BAR_FILL: 0x42F0,

@@ -444,7 +444,7 @@ fn lane_phase(x: &[i8], win: &crate::window::Window, acq: &crate::acq::Acq, rati
 /// Lane 0 (CH1, `y`), lane 1 (CH2) and the Math trace into lane 2 from one paired read of the display window: chunks of
 /// <= MATH_CHUNK words, combined by chan_math::PairStream. Math needs both channels, so the record is never SINGLE and
 /// a FIFO word is {CH2, CH1}. The math lane's mapping: 1 div = the math unit,
-/// zero at the screen centre (ChanY identity); ZIP windows = (max, min) pairs (docs/35-readout.md:21) -> interval
+/// zero at the screen centre (ChanY identity); ZIP windows = (max, min) pairs (docs/47 section 7.3, Zip and FIFO) -> interval
 /// bounds (chan_math PEAK). INTERP: both lanes interpolated alike (interp::Shift over both lanes), the points combined.
 /// Same roll / cut masks for both lanes (same record indices). `lane2` = (CH2's ChanY, lane 2).
 /// PASS / ZIP windows pop by FIFO bursts (`Burst::read_while`, the fw's DMA) into two chunk slots: while chunk i is

@@ -27,8 +27,8 @@
 //! HYPOTHESIS (to check on the device): the read-out record of a running acquisition = the screen window (docs/46 0x50-0x52,
 //! window.rs), popping one lane only and releasing is enough (phase.rs pops both lanes of 512 words).
 //! A whole-record take pops the source lane alone for the whole record (the other lane's FIFO full and stalled, as the
-//! shadow's per-lane measure reads), and K64 reads its 65536 samples through the 0xFFFF win_len row (docs/35-readout §2: the
-//! FIFO stream is unbounded; take::record_window); the file = the record `RDUMP?` reads (first / last page, CRC).
+//! shadow's per-lane measure reads), and K64 reads its 65536 samples through the 0xFFFF win_len row (docs/47 section 7.3: the fetch
+//! does not stop at the end of the window; take::record_window); the file = the record `RDUMP?` reads (first / last page, CRC).
 
 use crate::{FileSave, Lend, Outcome, Pass, SaveTail, Source, SECTOR};
 use fat::Sector;
