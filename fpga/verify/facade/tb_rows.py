@@ -4,7 +4,7 @@
 # until the file is recorded again with --print-map. The register model (class Model) is built from rows.tsv and takes
 # the address of a name from regmap_v3, so an error in the table and an error in the facade both show as a difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
-#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, power-up values ...);
+#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, adjacency, windows, apply rules ...);
 #                    a refusal by one of TABLE_RULES prints "table check <rule>"
 #   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `image_kind` also holds the value
 #                    of every image kind
@@ -14,7 +14,8 @@
 #                             its complement: the word, one pop of the row's own FIFO at most, nothing else happens
 #   <image> write <name>      write sweep over all 256 addresses, then every written row with a pattern and its
 #                             complement, then random writes: after each write every settings field of every block, all
-#                             commands, the write stream and the event word equal the model's
+#                             commands, the write stream, the one trigger_restart pulse of a write to a W row of the trigger
+#                             window (in the clock of its new value, none for any other write) and the event word equal the model's
 #                 (an address without a row is called unmapped_0xNN)
 #   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and no strobe, not with a
 #                     strobe and NCS high); a strobe with NCS high on every address: no pop, command, stream word,
@@ -211,6 +212,11 @@ class Model:
             self.store(row, data)
         return commands, [(addr, data)] if row.stream else []
 
+    def restarts(self, addr):
+        """a write to this address gives trigger_restart one pulse: a W row of the trigger window (docs/41)"""
+        row = self.at.get(addr)
+        return row is not None and row.name in self.rows and row.kind == "W" and V.in_window(addr, "trigger")
+
     def read(self, addr):
         """one bus read; returns (word, the Q row whose FIFO pops or None)"""
         row = self.at.get(addr)
@@ -289,7 +295,7 @@ class Bench:
 
     async def clocks(self, n, seen=None):
         """n clocks; seen = the record of one access: commands, pops, stream words, settings values, and the clocks of
-        record_start and of every settings change"""
+        record_start, of every settings change and of trigger_restart"""
         for _ in range(n):
             await self.ctx.tick()
             if seen is None:
@@ -305,6 +311,8 @@ class Bench:
                     addr_bits, data_bits = self.stream_width
                     seen["stream"].append((now >> self.stream_addr_at & (1 << addr_bits) - 1,
                                            now >> self.stream_data_at & (1 << data_bits) - 1))
+            if self.ctx.get(self.dut.trigger_restart):
+                seen["restart_at"].append(seen["t"])
             settings = self.ctx.get(self.settings)
             if settings != seen["settings"][-1]:
                 seen["settings"].append(settings)
@@ -316,7 +324,7 @@ class Bench:
 
     def record(self):
         return {"commands": [], "pops": [], "stream": [], "settings": [self.ctx.get(self.settings)], "t": 0,
-                "start_at": [], "settings_at": []}
+                "start_at": [], "settings_at": [], "restart_at": []}
 
     async def bus_write(self, addr, data):
         x, ctx, seen = self.dut.exmc, self.ctx, self.record()
@@ -364,6 +372,11 @@ class Bench:
         chk(sorted(seen["commands"]), sorted(commands), what, "command clocks")
         chk(seen["stream"], stream, what, "write stream")
         chk(seen["pops"], [], what, "FIFO pops")
+        # trigger_restart: one pulse for a write to a W row of the trigger window, none for any other write; where a value
+        # changes, the pulse is in the clock of its new value
+        chk(len(seen["restart_at"]), int(self.model.restarts(addr)), what, "trigger_restart pulses")
+        if self.model.restarts(addr) and seen["settings_at"]:
+            chk(seen["restart_at"], sorted(set(seen["settings_at"])), what, "trigger_restart clock")
         # the pending values, the run / stop value and record_start reach the blocks in one clock
         if "record_start" in commands:
             chk(sorted(set(seen["settings_at"]) - set(seen["start_at"])), [], what, "settings change outside the record_start clock")
@@ -380,7 +393,7 @@ class Bench:
         got, seen = await self.bus_read(addr)
         chk(got, exp, what, "word")
         chk(seen["pops"], [pop] if pop else [], what, "FIFO pops")
-        chk((seen["commands"], seen["stream"], len(seen["settings"])), ([], [], 1), what, "side effect")
+        chk((seen["commands"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], 1), what, "side effect")
 
     # ---- the check steps
     async def power_up(self):
@@ -462,7 +475,8 @@ class Bench:
             ctx.set(x.noe, 1); ctx.set(x.ncs, 1)
             await self.clocks(5, seen)
             chk(word, exp, what, "word")
-            chk((seen["commands"], seen["pops"], seen["stream"], len(seen["settings"])), ([], [], [], 1), what, "side effect")
+            chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], [], 1),
+                what, "side effect")
 
     async def bus_idle(self):
         """the data lines are driven only inside a read, and a strobe without NCS does nothing, on every address"""
@@ -487,8 +501,8 @@ class Bench:
             await self.clocks(10, seen)
             ctx.set(x.nwe, 1)
             await self.clocks(5, seen)
-        chk((seen["commands"], seen["pops"], seen["stream"], len(seen["settings"])), ([], [], [], 1), what,
-            "a strobe with NCS high changed something")
+        chk((seen["commands"], seen["pops"], seen["stream"], seen["restart_at"], len(seen["settings"])), ([], [], [], [], 1),
+            what, "a strobe with NCS high changed something")
         await self.read(V.ADDR["events"], what + " event word")
 
     async def valid_drop(self):

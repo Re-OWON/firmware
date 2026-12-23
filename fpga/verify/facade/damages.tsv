@@ -91,3 +91,6 @@ facade.py	SEG_TIME_LOAD = 3	SEG_TIME_LOAD = 1	v3	timed seg_time
 
 # [L] seg_time follows the recorder (not held)
 facade.py	status.seg_time.eq(held)	status.seg_time.eq(live.seg_time)	rows	product read seg_time_lo while its source changes: word
+
+# [K] a write to trig_slope gives no trigger_restart
+facade.py	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger")	restarts = sorted(a for a in reg if rm.ROW[a].owner == "trigger" and rm.ROW[a].name != "trig_slope")	rows	product write trig_slope: trigger_restart pulses
