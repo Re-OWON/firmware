@@ -477,15 +477,7 @@ impl<'a> Shadow<'a> {
                                 stopped: rec.stopped,
                                 eligible: align.edge.is_some() && s.sweep != crate::acq::Sweep::Single && acq.segments() <= 1
                                     && acq.depth != crate::acq::Depth::K64 && !s.xy,
-                                // The stored codes are of the form floor(n x gain / 1024 + 1/2) only without the acquisition
-                                // low-pass / high resolution (averaged codes), in a GND input (the position replaces the sample)
-                                // and in the interleaved SINGLE read (its two points per word come from alternating ADC groups with
-                                // gain and gain + skew); there the identity 1024 stands
-                                gain: if acq.lp != 0 || acq.mode == crate::acq::AcqMode::HiRes || at.single {
-                                    [1024; 2]
-                                } else {
-                                    [0, 1].map(|c| if s.ch[c].coupling == crate::fe::Coupling::Gnd { 1024 } else { rec.gain[c] })
-                                },
+                                gain: ets_gain_of(s, &acq, at.single, rec.gain),
                             };
                             (&mut self.bufs.hold, run)
                         });
@@ -681,6 +673,18 @@ impl<'a> Shadow<'a> {
     }
 }
 
+/// The gain rows the ETS bins and placement use for the record (`EtsRun::gain`): the rows in force (`RecordView::gain`), except
+/// the identity 1024 where the stored codes are not of the form floor(n x gain / 1024 + 1/2): with the acquisition low-pass or
+/// high resolution (averaged codes), in a GND input (the position replaces the sample) and in the interleaved SINGLE read (its
+/// two points per word come from alternating ADC groups with gain and gain + skew). `trig_align::code64` of 1024 is the old
+/// `code << 6`, so those reads are byte-identical to before.
+pub(super) fn ets_gain_of(s: &Setup, acq: &crate::acq::Acq, single: bool, rows: [i16; 2]) -> [i16; 2] {
+    if acq.lp != 0 || acq.mode == crate::acq::AcqMode::HiRes || single {
+        return [1024; 2];
+    }
+    [0, 1].map(|c| if s.ch[c].coupling == crate::fe::Coupling::Gnd { 1024 } else { rows[c] })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,6 +701,25 @@ mod tests {
             }
             Ok(during())
         }
+    }
+
+    /// D3: the gain rows reach the ETS read only where the codes are of the gain stage's form; the acquisition low-pass,
+    /// high resolution, a GND input and the interleaved SINGLE read give the identity 1024.
+    #[test]
+    fn d3_ets_gain_is_the_identity_where_the_codes_are_not_of_the_gain_stage_form() {
+        use crate::acq::{Acq, AcqMode};
+        let rows = [963, -955];
+        let (s, acq) = (Setup::default(), Setup::default().acq());
+        assert_eq!(acq.lp, 0);
+        assert_ne!(acq.mode, AcqMode::HiRes);
+        assert_eq!(ets_gain_of(&s, &acq, false, rows), rows, "plain Sample, two channels");
+        assert_eq!(ets_gain_of(&s, &Acq { lp: 1, ..acq }, false, rows), [1024; 2], "low-pass");
+        assert_eq!(ets_gain_of(&s, &Acq { lp: 4, ..acq }, false, rows), [1024; 2], "low-pass 4");
+        assert_eq!(ets_gain_of(&s, &Acq { mode: AcqMode::HiRes, ..acq }, false, rows), [1024; 2], "high resolution");
+        assert_eq!(ets_gain_of(&s, &acq, true, rows), [1024; 2], "interleaved SINGLE");
+        let mut g = s;
+        g.ch[1].coupling = crate::fe::Coupling::Gnd;
+        assert_eq!(ets_gain_of(&g, &acq, false, rows), [963, 1024], "GND on CH2 only");
     }
 
     /// Every lane choice gets its codes in order, also an odd count, for one FIFO word per point. A read of CH1 only (the

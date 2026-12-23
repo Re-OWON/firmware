@@ -379,7 +379,9 @@ fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
 fn f5ets_residual_comes_from_the_gain_rounding() {
     let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
     let cycles = 27_067_795.582388 / 125e6;
-    let residual = |gain: i32, half: i32| {
+    // `read` = the gain row the read-out is told (`EtsRun::gain`; 1024 = identity, the stored codes read as they are)
+    let residual = |gain: i32, half: i32, read: i16| {
+        let run = EtsRun { gain: [read; 2], ..RUN };
         let amp = 25.5 * 1024.0 / gain as f64;
         let sig = move |u: f64| {
             let adc = (-0.41 + amp * (2.0 * core::f64::consts::PI * cycles * u).sin()).round() as i32;
@@ -389,7 +391,7 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
         for seed in 1..=8 {
             let (mut rng, mut hold) = (Rng(0x0bad_cafe * seed), ets_on());
             for i in 0..600 {
-                let (out, ..) = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() }.read(Some((&mut hold, RUN)));
+                let (out, ..) = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() }.read(Some((&mut hold, run)));
                 if i >= 400 && i % 10 == 0 {
                     assert_eq!(hold.ets_state(), EtsState::Lock);
                     sum += sine_residual(&out[0], 40.0 / cycles);
@@ -398,9 +400,19 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
         }
         sum / 160.0
     };
-    let (unity, cut, nearest) = (residual(1024, 512), residual(963, 0), residual(963, 512));
+    let (unity, cut, nearest) = (residual(1024, 512, 1024), residual(963, 0, 1024), residual(963, 512, 1024));
     std::println!("ETS residual: gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows");
-    assert_eq!(unity, residual(1024, 0), "at gain 1024 both gain stages give the ADC code");
+    assert_eq!(unity, residual(1024, 0, 1024), "at gain 1024 both gain stages give the ADC code");
     assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.3}");
     assert!(cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47, "cut off {cut:.3}, nearest {nearest:.3}");
+    // D4 (third case): the same records through the fixed read-out, which is told the gain rows (`code64`: the bins take the
+    // mean of the ADC codes a stored code stands for, `ets_place` the same for its taps): the second rounding is gone.
+    let cases = [963, 955].map(|gain| (gain, residual(gain, 512, gain as i16), residual(gain, 512, 1024)));
+    for (gain, fixed, rounded) in cases {
+        std::println!("ETS residual: gain {gain} rounded {rounded:.4}, read with the gain {fixed:.4} rows (gain 1024 {unity:.4})");
+    }
+    for (gain, fixed, rounded) in cases {
+        assert!(fixed <= 1.15 * unity, "gain {gain}: read-out with the gain {fixed:.4} > 1.15 x {unity:.4}");
+        assert!(fixed < rounded, "gain {gain}: read-out with the gain {fixed:.4} not below the rounded {rounded:.4}");
+    }
 }
