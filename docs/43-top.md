@@ -34,7 +34,8 @@ reload trigger.
 | pad electrical | per pad IOTYPE / DRIVE / PULLMODE / SLEWRATE (+ SRMODE: ASYNC on the 33 pads with an IO register, the converter pads and the ADC data inputs; none elsewhere) = the board's values from our own pad table (`fpga/hds307s/pins.py` `pad_table()`; `pins_elec.py` writes the pin-file keys + `pads.json`, the bitstream generator's `--pads`; gate `pad_table_check.py`); MODE / TSMUX / IO registers are ours; PULLMODE / SLEWRATE of driven pads stay HYPOTHESIS (no unit scenario sees them) | all pads |
 
 ## 2. New inside
-- Clocks: clk_in pad (10 MHz) -> PLL3 refclk directly (no GCLK). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
+- Clocks: clk_in pad (10 MHz, T7) -> global buffer `gclk_clk_in` -> PLL3 reference input REFCLK_10 at site X40Y71 (the buffer
+  also clocks the reset generator). PLL3: C0 10 MHz = its feedback, C1 off, C2 6.49 MHz
   = lcd_pclk pad (phase-shifted), C3 125 MHz -> PLL0 reference, `ps` and the ADC clock pads, C4 6.49 MHz = `lcd`.
   PLL0: C0 feedback, C1 125 MHz = `core` (capture clock, also the clock of the generator and the DAC), C2 .. C4 off; one GCLK per
   clock (`clock_table.py`). The core clock has three periods (`clock_table.py`): 8 ns true; 7.875 ns in the timing analysis of the

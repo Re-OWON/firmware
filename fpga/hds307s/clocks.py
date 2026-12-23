@@ -60,10 +60,10 @@ class Clocks(wiring.Component):
             """clkc[4:0] of a PLL: the nets of the clock table, an own net for an output without a load"""
             return Cat(net[name] if name else Signal(name="%s_c%d_unused" % (pll, k)) for k, name in enumerate(PLL_NETS[pll]))
 
-        # PLL3 reference = the 10 MHz pad itself, pad-direct (y71 PIO2PLL route class; locks on the device). The stock
-        # pll3 takes REFCLK_11 from GCLK1; the pad-direct REFCLK_10 route is silicon-validated only for pad T7 into
-        # X40Y71. The same pad drives the global buffer gclk_clk_in for the reset generator, so the routed reference must be
-        # the REFCLK_10 one at that site; pll_post.py refuses every other combination.
+        # PLL3 reference = the 10 MHz pad T7. The same pad drives the global buffer gclk_clk_in for the reset generator, so
+        # the reference is routed over that buffer: T7 -> gclk_clk_in -> REFCLK_10 of the PLL at X40Y71. PLL3 locked on the
+        # device over this route, for this pad and site only; pll_post.py refuses every other REFCLK_10 combination. The stock
+        # pll3 takes REFCLK_11 from GCLK1.
         # every unused PLL control input (DRP daddr/di/dclk/dcs/dwe, stdby, ps*) const 0, as in the stock pll3/pll0;
         # left open, the PLL never locked on the device (an open primitive input reads 1);
         # fpga/verify/chip/pll_post.py fails an open control pin

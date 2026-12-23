@@ -14,7 +14,7 @@ marked HYPOTHESIS are not measured on the board.
 | Package | EG4X20BG256; 113 pads are used (65 outputs, 32 inputs, 16 bidirectional) and 7 more balls carry only a tri-state setting (unused) |
 | Pad name to IO tile | `PL<y>` is at (0, y), `PR<y>` at (40, y), `PT<x>` at (x, 71), `PB<x>` at (x, 0); the letter A-D selects IOL0-3 |
 | Pad settings | 96 pads LVCMOS18, 4 mA drive on outputs and bidir pads (see Pad settings); 17 converter pads LVCMOS33, 8 mA, fast slew |
-| Clock input | T7 (pad PT20B, `gclkiot_4`), a 10 MHz oscillator (HYPOTHESIS: not measured, fixed by the PLL dividers and the 125 MSa/s rate); its only load is the reference of PLL3 |
+| Clock input | T7 (pad PT20B, `gclkiot_4`), a 10 MHz oscillator (HYPOTHESIS: not measured, fixed by the PLL dividers and the 125 MSa/s rate); its loads are the reference of PLL3 and the reset generator (`clocks.py`) |
 | PLLs | PLL3 from T7 (500 MHz VCO), PLL0 from the 125 MHz output C3 of PLL3 (1 GHz VCO) |
 | MCU link | EXMC bus: 16 bidirectional data pads, 8 address inputs and the strobes NE0, NOE, NWE |
 
