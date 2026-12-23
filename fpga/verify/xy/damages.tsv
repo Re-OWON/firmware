@@ -44,3 +44,12 @@ xy.py	(settings.ch_enable == 0b11)	settings.ch_enable[0]	main	plane row only_ch1
 
 # the ring after the granted one is read
 reader.py	ring_geometry(self.n, self.ring, WORD_BITS)	ring_geometry(self.n, self.ring + 1, WORD_BITS)	main	plane row wrap
+
+# the store is asked for a word while the grant is awaited
+xy.py	self.rd.valid.eq(fetch.rd.valid),	self.rd.valid.eq(fetch.rd.valid | (state == WAIT)),	main	store read
+
+# the clearing of the plane runs one bit too far
+xy.py	plane_addr == XY_PLANE - 2	plane_addr == XY_PLANE - 1	main	xy_addr
+
+# `want` does not fall after the last dot
+xy.py	want.eq(0), running.eq(0)]	running.eq(0)]	main	no end
