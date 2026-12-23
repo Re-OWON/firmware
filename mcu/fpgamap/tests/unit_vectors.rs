@@ -523,11 +523,24 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
     let cal = corrected(master, &corr, [false; 2]);
     let mutate = std::env::var("FE_MUTATE").ok();
     for b in &blocks {
-        let want = fe_line(&front_end(&cal, &b.chans));
+        let mut fe = front_end(&cal, &b.chans);
+        let want = fe_line(&fe);
+        // The unit that recorded these words cut the offset DAC word off (toward zero); the model now rounds to the
+        // nearest code (ZERO-DACROUND). The two differ at the half-way cases only: a recorded word is accepted as
+        // the model's with the cut-off rule too, and the record is not rewritten.
+        for c in 0..2 {
+            let r = b.chans[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX) as usize;
+            let screen = b.chans[c].pos.clamp(-POS_SPAN, POS_SPAN);
+            let pos = if b.chans[c].invert { -screen } else { screen };
+            let cut = (pos + POS_SPAN) * cal.dac_span(c, r) as i32 / (2 * POS_SPAN) + cal.dac_lo[c][r] as i32;
+            fe.offset[c] = cut as i16 as u16;
+        }
+        let want_cut_off = fe_line(&fe);
         let mut have = b.fe.clone();
         if mutate.as_deref() == Some(b.row.as_str()) {
             have = have.replacen("ofs=", "ofs=1", 1);
         }
+        let have = if have == want_cut_off { want.clone() } else { have };
         assert_eq!(have, want, "{path}: row {} take {} ch{}: FE? words != front_end(corrected master, settings)", b.row, b.take, b.ch);
         assert!(b.chans.iter().all(|c| c.pos.abs() <= POS_SPAN), "{path}: {}", b.row);
     }

@@ -46,6 +46,28 @@ pub fn word(index: usize) -> u32 {
     unsafe { core::ptr::read_volatile((STATUS_PAGE as *const u32).add(index)) }
 }
 
+/// The own bootloader's app record (mcu/boot layout.rs RECORD, the last 16 bytes before the status page): magic "ReOW",
+/// length and CRC-32 of the flashed image. The stock bootloader writes none (the words read erased).
+const APP_RECORD: u32 = STATUS_PAGE - 16;
+const APP_RECORD_MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
+
+/// FWHOST host double: no internal flash, no record.
+#[cfg(test)]
+pub fn app_record() -> Option<(u32, u32)> {
+    None
+}
+
+/// (length, CRC-32) of the flashed image if the own bootloader's record is there (files::package::retire compares it
+/// with the update package).
+#[cfg(not(test))]
+pub fn app_record() -> Option<(u32, u32)> {
+    let word = |at: u32| {
+        // SAFETY: APP_RECORD..+12 lies inside the mapped internal flash; aligned read-only volatile loads.
+        unsafe { core::ptr::read_volatile((APP_RECORD + at) as *const u32) }
+    };
+    (word(0) == APP_RECORD_MAGIC).then(|| (word(4), word(8)))
+}
+
 /// Set `updata_flag` (word 2) to 1 (`armed`) or 0, keeping every other byte. The RAM copy is the first
 /// PAGE_BYTES of the MSC block lent by `Disk::lend_keep`; `held` = the block still holds the copy of a failed write (the
 /// flash page may be damaged: the copy stays the source). Returns the result and the new `held`

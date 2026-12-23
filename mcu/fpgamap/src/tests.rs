@@ -2111,7 +2111,95 @@ mod ui_lists {
         s.bus.flush_pops();
         s.capture(&bare);
         let (ops, frames) = s.finish();
-        vec![full, trace, ("ui_shot", ops, frames)]
+        let shot = ("ui_shot", ops, frames);
+        vec![full, trace, shot, boot_full()]
+    }
+
+    /// Capture phase the fw's boot scan ends on in the host harness (host_harness `Harness::boot_bare` log: the last two
+    /// writes, 0xB0 = 0x0010, 0xB1 = 0x0001 = phase::apply(16); the host FPGA gives the scan no record). The replay has no scan:
+    /// its phase scan would read the RTL's own records, which a fixed list cannot follow.
+    const BOOT_PHASE: u8 = 16;
+    /// Ramp, poll and image reads, ref layer, generator off, start rows, first redraw, one take, one span upload with
+    /// swap, two LCD frames; then one take every `BOOT_TAKE_MS` up to `BOOT_END_MS` of simulated time.
+    const BOOT_TAKE_MS: u32 = 20;
+    const BOOT_END_MS: u32 = 500;
+    /// Simulated time of the first take's READY wait (boot_full.log of the base replay: 6133.7 us, the pre-trigger fill included).
+    const TAKE_READY_US: u32 = 6_134;
+    /// The same for every later take (72.7 us: the memory kept filling during the wait before it).
+    const NEXT_TAKE_READY_US: u32 = 73;
+
+    /// (the list, simulated ms the ops add up to, the number of takes)
+    pub fn boot_full_with_time() -> (UiList, u32, usize) {
+        use crate::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV};
+        use crate::start::{start, Setup};
+        use crate::window::{self, Window};
+        let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap(); // the host drive's record (D2 compares with its boot)
+        let setup = Setup::default();
+        let mut s = Sess::new();
+        let mut us: u64 = 0;
+        s.op("A ramp");
+        // main.rs boot: boot_ready_wait (0x49), load_image (Loaded::read: 0x49, 0xBE, 0x04, 0x06, 0x05), ref_io.image_loaded
+        // (scope_image = the same five reads, then refwave::clear), GenOff (scope_check reads, gen::stop + gen::off),
+        // engine.start (Loaded::read once more)
+        let image_reads = |s: &Sess| {
+            for r in [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND] {
+                s.op(format!("R {:02x}", r.addr()));
+            }
+        };
+        s.op(format!("R {:02x}", FPGA_READY.addr()));
+        image_reads(&s);
+        image_reads(&s);
+        crate::refwave::clear(&mut s.bus);
+        image_reads(&s);
+        crate::gen::stop(&mut s.bus);
+        crate::gen::off(&mut s.bus, &cal.gen_off);
+        image_reads(&s);
+        start(&mut s.bus, &cal, &setup);
+        crate::phase::apply(&mut s.bus, BOOT_PHASE);
+        let disp = window::take_window(&Window::at(&setup.acq(), setup.h_pos_ps));
+        let take = |s: &mut Sess| {
+            window::write(&mut s.bus, &disp, setup.place());
+            s.op(format!("T {}", disp.words(setup.place().single)));
+        };
+        // main_pass redraw: palette, settle, the whole screen
+        s.boot_screen();
+        us += 200;
+        take(&mut s);
+        us += TAKE_READY_US as u64;
+        // the first shadow run's span upload and swap
+        let mut fu = FrameUpload::new();
+        fu.start();
+        {
+            let (fr, l2) = fu.cur_with_lane2().expect("no frame owed");
+            let sp = |base: i32, half: i32| Span { top: (base + half) as i8, bottom: (base - half) as i8 };
+            for c in 25..SPAN_COLS {
+                let c = c as i32;
+                fr[0][c as usize] = sp((c * 3) % 90 - 45, 4);
+                fr[1][c as usize] = sp((c * 5) % 120 - 60, 3);
+                l2[c as usize] = sp(60 - (c * 2) % 100, 2);
+            }
+        }
+        fu.finished(true);
+        assert!(fu.pass(&mut s.bus, true).uploaded);
+        s.op("D 17000");
+        us += 17_000;
+        let layers = compose::Layers { spans: fu.shown(), refs: compose::NO_REFS, lane2: Some(fu.shown_lane2()) };
+        s.capture(&layers);
+        us += 198_000 * 154_084 / 1_000_000; // pixel clocks x 154.084 ns, in us (replay.py L)
+        // the ramp runs on; one take every BOOT_TAKE_MS (window rows, take, release, then the rest of the period)
+        let mut takes = 1;
+        while us / 1000 + (BOOT_TAKE_MS as u64) <= BOOT_END_MS as u64 {
+            take(&mut s);
+            s.op(format!("D {}", (BOOT_TAKE_MS * 1000 - NEXT_TAKE_READY_US).max(1000)));
+            us += BOOT_TAKE_MS as u64 * 1000;
+            takes += 1;
+        }
+        let (ops, frames) = s.finish();
+        (("boot_full", ops, frames), (us / 1000) as u32, takes)
+    }
+
+    fn boot_full() -> UiList {
+        boot_full_with_time().0
     }
 }
 
@@ -2135,6 +2223,15 @@ fn v3stim_ui_lists() {
             }
         }
     }
+}
+
+/// boot_full.lst adds up to BOOT_END_MS of simulated time (the ops' own waits: D, the take's READY wait, the LCD capture) and
+/// holds one take at the first redraw plus one every 20 ms after the first captured frame.
+#[test]
+fn boot_full_list_time_and_takes() {
+    let (_, ms, takes) = ui_lists::boot_full_with_time();
+    assert!((480..=500).contains(&ms), "boot_full: {ms} ms simulated");
+    assert_eq!(takes, 23, "boot_full takes");
 }
 
 /// Start::ScreenWait over the step record: the take claims the Screen buffer; no READY = still waiting; READY =

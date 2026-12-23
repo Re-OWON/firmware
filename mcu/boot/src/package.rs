@@ -2,8 +2,10 @@
 //! so neither bootloader picks up a package made for the other. Everything is checked here, before any erase.
 //!
 //! Plain = file byte - KEY[position % 8]. 0x00 CRC-32 of the rest, 0x14 "UpgradePack", 0x20 two table entries of
-//! 0x40 bytes (type, offset, size, CRC-32), data from 0xC8. Type 1 = the MCU app; any other entry must be empty (an
-//! FPGA section = not our package).
+//! 0x40 bytes (type, offset, size, CRC-32, load address), data from 0xC8. Type 1 = the MCU app; any other entry must be
+//! empty (an FPGA section = not our package). LOAD_ADDRESS = the app entry's fifth word (toolchain/package/package.py
+//! writes the app base of the image's link there): a package whose word is missing (0, every stock package) or differs from
+//! APP_BASE is refused before any erase; the reset-vector check alone cannot tell an image linked at another base.
 
 use crate::crc::Crc;
 use crate::layout::{APP_BASE, APP_MAX, PAGE, RAM_END, RAM_START};
@@ -17,6 +19,8 @@ const MAGIC: &[u8] = b"UpgradePack";
 const TABLE: usize = 0x20;
 const ENTRY: usize = 0x40;
 const HEADER: u32 = 0xC8;
+/// Offset of the load address word inside the app entry (package.py LOAD_ADDRESS = TABLE + ENTRY + this).
+const LOAD_ADDRESS: usize = 0x10;
 const TYPE_APP: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +33,8 @@ pub enum Refused {
     PackageCrc,
     StackPointer,
     ResetVector,
+    /// The app entry holds no load address, or one that is not APP_BASE (the image is linked for another base).
+    LoadAddress,
 }
 
 /// A checked package: where the app lies in the file.
@@ -73,6 +79,9 @@ pub fn check(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [
         let [kind, offset, len, crc] = [0, 4, 8, 12].map(|field| u32_at(buf, entry + field));
         match (kind, len) {
             (TYPE_APP, 8..=APP_MAX) if app.is_none() && offset >= HEADER && offset <= file.size - len.min(file.size) => {
+                if u32_at(buf, entry + LOAD_ADDRESS) != APP_BASE {
+                    return Err(Refused::LoadAddress);
+                }
                 app = Some(Package { volume, file, offset, len, crc });
             }
             (0, 0) => {}
