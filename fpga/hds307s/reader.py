@@ -5,7 +5,7 @@ from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
 
-from .iface import RING_BITS, SEG_LOG2_MAX, STORE_ADDR_BITS, StoreRead
+from .iface import RING_BITS, SEG_LOG2_MAX, STORE_ADDR_BITS, StoreRead, ring_geometry
 
 WORD_BITS = STORE_ADDR_BITS - 2         # word position in a ring: the largest ring has 16384 words of 4 bytes
 
@@ -28,12 +28,10 @@ class WordFetch(wiring.Component):
 
     def elaborate(self, platform):
         m = Module()
-        # ring geometry: registered, no shifter in front of the store address
+        # ring geometry in words: registered, no shifter in front of the store address
         mask, base = Signal(WORD_BITS, name="mask"), Signal(WORD_BITS, name="base")
-        with m.Switch(self.n):
-            for n in range(SEG_LOG2_MAX + 1):
-                with m.Case(n):
-                    m.d.sync += [mask.eq((1 << (WORD_BITS - n)) - 1), base.eq(Cat(Const(0, WORD_BITS - n), self.ring[:n]))]
+        ring_mask, ring_base = ring_geometry(self.n, self.ring, WORD_BITS)
+        m.d.sync += [mask.eq(ring_mask), base.eq(ring_base)]
 
         position = Signal(WORD_BITS)
         pending = Signal()                          # a word is on its way: accepted, not returned

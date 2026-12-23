@@ -61,15 +61,14 @@ SEG_LOG2_MAX = 4                    # at most 2^4 = 16 segments (segment table d
 STORE_ADDR_BITS = 16                # byte address over the 64K store
 
 
-def segment_ring(seg_log2, seg_idx, bits, mask, base):
-    """Segment geometry, the one definition: segment layout n >= 1 (seg_log2) splits a ring of `bits` address bits
-    into 2^n rings of bits - n bits each; segment seg_idx = the top n bits. Returns (mask, base) as constant muxes over
-    n = 1 .. SEG_LOG2_MAX, `mask` / `base` (the non-segment geometry) for n = 0: mask = (1 << (bits - n)) - 1,
-    base = seg_idx[:n] << (bits - n). User: record_writer.py (the ring select bits of the store byte address)"""
-    for n in range(1, SEG_LOG2_MAX + 1):
-        sel = seg_log2 == n
-        mask = Mux(sel, (1 << (bits - n)) - 1, mask)
-        base = Mux(sel, Cat(Const(0, bits - n), seg_idx[:n]), base)
+def ring_geometry(n, ring, bits):
+    """where a ring lies in the store, the one definition: 2^n rings, n = 0 .. SEG_LOG2_MAX, split a store of 2^bits units
+    (bytes, words) into equal parts. Returns (mask, base), both `bits` wide: unit p of the ring is at (p & mask) | base.
+    Users: record_writer.py in bytes, reader.py in words"""
+    mask, base = Const(-1, bits), Const(0, bits)
+    for k in range(1, SEG_LOG2_MAX + 1):
+        mask = Mux(n == k, Const((1 << (bits - k)) - 1, bits), mask)
+        base = Mux(n == k, Cat(Const(0, bits - k), ring[:k]), base)
     return mask, base
 
 

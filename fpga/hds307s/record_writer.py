@@ -9,12 +9,11 @@ from amaranth.hdl import *
 from amaranth.lib import enum, wiring
 
 from .frontend import SETTLE_CLOCKS
-from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, segment_ring
+from .iface import FMT_PEAK, IDX_BITS, POS_BITS, STORE_ADDR_BITS, RecordExtent, RecordWriterPorts, ring_geometry
 from .trigger import Trigger
 
 TRIG_LATENCY = Trigger.LATENCY      # most elements by which trig.idx is behind the newest element at the event
 TRIG_AHEAD = Trigger.AHEAD          # most elements by which it is ahead: the element that is still being formed
-RING_SELECT_BITS = 4                # address bits that depend on the number of rings: the smallest ring has 4096 bytes
 
 
 class State(enum.Enum, shape=3):
@@ -79,10 +78,7 @@ class RecordWriter(wiring.Component):
         # ---- place in the ring -----------------------------------------------------------------------------------------
         # A ring is a power of two, so "mod ring size" is a mask and the ring base is joined without an adder. Positions
         # count elements of 2 bytes, or 4 bytes in PEAK.
-        select_mask, select_base = segment_ring(mode.n, control.ring, RING_SELECT_BITS, (1 << RING_SELECT_BITS) - 1, 0)
-        low_bits = STORE_ADDR_BITS - RING_SELECT_BITS
-        byte_mask = Cat(Const(-1, low_bits), select_mask[:RING_SELECT_BITS])
-        ring_base = Cat(Const(0, low_bits), select_base[:RING_SELECT_BITS])
+        byte_mask, ring_base = ring_geometry(mode.n, control.ring, STORE_ADDR_BITS)
 
         def position_mask(fmt):
             return Mux(fmt == FMT_PEAK, byte_mask[2:], byte_mask[1:])
