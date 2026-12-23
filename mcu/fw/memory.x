@@ -2,6 +2,7 @@
    0x08000000 up to the FLASH origin below: bootloader (never written by us)
    FLASH below = app region: the bootloader erases exactly this range and writes the app at its origin; this FLASH line is the ONLY place the
    app base is set (flashmap.py reads it; handover.rs takes the linker symbol __vector_table; flashmap_test.py fails on any other spelling)
+   FLASH ends 16 B below the status page: 0x0807CFF0-0x0807CFFF = the own bootloader's app record (magic, length, CRC-32; status_page.rs app_record), never linked over
    0x0807D000-0x0807D7FF status page (app record + bootloader parameter block): the app writes only word 2 (updata_flag,
    rescue ARM) by a full-page RMW in status_page.rs (the only FMC writer; the SWD flash script guards the same words)
    0x0807D800-0x0807FFFF identity + calibration master: READ-ONLY for the app, never erased
@@ -22,7 +23,7 @@
    `link_cold.py` (cold_auto.x); hand patterns only for code. */
 MEMORY
 {
-  FLASH : ORIGIN = 0x0800C800, LENGTH = 0x70800
+  FLASH : ORIGIN = 0x08006000, LENGTH = 0x76FF0
   /* RAM 0x20000000-0x2000FEFF = stack (bottom, MPU guard at the RAM base) + statics (top); the .stack block below. */
   RAM   : ORIGIN = 0x20000000, LENGTH = 0xFF00
   /* Survives a system reset: the stock bootloader initialises only 0x20000000-0x2000FA67 (scatter table at

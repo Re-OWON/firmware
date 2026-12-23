@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The GD32F303 flash map in one place.
 
-APP_BASE, APP_MAX, STATUS_PAGE come from the FLASH line of mcu/fw/memory.x (the linker script is the source; its
-header comment names the layout). HOT_END is a chip fact with no executable statement in memory.x (GD32F303 zero-wait
+APP_BASE, APP_MAX come from the FLASH line of mcu/fw/memory.x (the linker script is the source; its
+header comment names the layout); STATUS_PAGE = the end of the app region = APP_BASE + APP_MAX + RECORD_BYTES. HOT_END is a chip fact with no executable statement in memory.x (GD32F303 zero-wait
 flash = its first 256 KB), so it is a literal here, and so is STOCK_APP_BASE (below). The Rust copy status_page.rs STATUS_PAGE stays a
 literal; handover.rs takes the app base from the linker symbol __vector_table. flashmap_test.py holds the Rust copy equal to this module and
 fails on any other spelling of the app base under mcu/ and toolchain/ (OWNBL-D6).
@@ -21,6 +21,8 @@ FLASH_BASE = 0x08000000   # GD32F303 internal flash start (the stock bootloader 
 FLASH_END = 0x08080000    # 512 KB part
 PAGE_BYTES = 0x800        # erase page
 HOT_END = 0x08040000      # zero-wait flash ends here; slower above (stack_frames.sh, hot_calls.py, mcu_arch.sh check 6)
+RECORD_BYTES = 16         # the own bootloader's app record (magic, length, CRC-32 + 1 word) closes the app region (mcu/boot layout.rs RECORD = APP_END - 16);
+                          # the FLASH line ends at it, so the app can never link over it
 STOCK_APP_BASE = 0x0800C800   # stock-bootloader-app: where the STOCK V8.8.2 image and the stock bootloader's erase range start; a fact of the
                               # stock firmware the cosim rigs and the golden tests run on, NOT the base of our app (that is APP_BASE)
 
@@ -34,7 +36,7 @@ def parse_memory_x(path=MEMORY_X):
 
 
 APP_BASE, APP_MAX = parse_memory_x()   # memory.x FLASH ORIGIN / LENGTH
-STATUS_PAGE = APP_BASE + APP_MAX       # the app region ends where the bootloader's status page starts (memory.x header)
+STATUS_PAGE = APP_BASE + APP_MAX + RECORD_BYTES   # the record, then the bootloader's status page (memory.x header)
 assert FLASH_BASE < APP_BASE < HOT_END < STATUS_PAGE < FLASH_END and APP_BASE % PAGE_BYTES == 0 and STATUS_PAGE % PAGE_BYTES == 0, \
     'flash map inconsistent: memory.x FLASH line vs the chip constants of flashmap.py'
 
