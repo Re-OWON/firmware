@@ -95,6 +95,11 @@ export TDF=$ABS/$O/td_timing.txt NPNR=$ABS/$SNAP/$BIN DB=$SNAP/$DBN/chipdb-eg4x2
 echo "PNR td_timing: $(tail -1 $O/td_timing.log); $(grep '^PAD keys' $O/td_timing.log | head -1)"
 grep -q $TAR toolchain/ext/nextpnr-eg4/snap/$BIN.src || { echo "PNR $BIN.src does not name $TAR"; exit 1; }
 python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/eg4x20_meta.json > /dev/null || { echo "PNR $DBN stale vs its generator (eg4_chipdb.py stamp, or the fork chipdb.src hashes)"; exit 1; }
+# nextpnr drops a cell setting the learned table does not know, and with it the arcs: every path through a 6-input LUT was
+# untimed until the table had its delays. Asked of the binary, chipdb and table of this run
+(. toolchain/prjeagle_env.sh && python3 -I toolchain/nextpnr_eg4/lut6_arc_test.py $NPNR $DB $TDF $PRJEAGLE_DB/timing/timinglib.json) > $O/lut6_arc.log 2>&1 \
+  || { tail -12 $O/lut6_arc.log; echo "PNR FAILED (nextpnr has no or wrong delays through the 6-input LUT, $O/lut6_arc.log)"; exit 1; }
+echo "PNR lut6 arcs: $(tail -1 $O/lut6_arc.log)"
 # Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them (eg4_synthopt); without them
 # every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
