@@ -365,7 +365,7 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
             Some((hold, run)) if n as u32 == crate::window::COLS => {
-                ets_lane(&mut cs, (x, fed), phase, edge, win, acq, ratio, vectors, (hold, lane, (l == src).then_some(*run)))
+                ets_lane(&mut cs, (x, fed), phase, edge, win, acq, ratio, vectors, (hold, lane, run.gain[lane], (l == src).then_some(*run)))
             }
             _ => false,
         };
@@ -402,13 +402,13 @@ fn read_source<B: crate::Bus>(bus: &mut B, single: bool, win: &crate::window::Wi
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
 fn ets_lane(cs: &mut ColumnSpans<'_>, (x, (from, to)): (&[i8], (usize, usize)), phase: crate::hold::EtsPhase, edge: Option<trig_align::Edge>,
             win: &crate::window::Window, acq: &crate::acq::Acq, ratio: u16, vectors: bool,
-            (hold, lane, run): (&mut crate::hold::Hold, usize, Option<crate::hold::EtsRun>)) -> bool {
+            (hold, lane, gain, run): (&mut crate::hold::Hold, usize, i16, Option<crate::hold::EtsRun>)) -> bool {
     let trig = match (run, edge) {
-        (Some(run), Some(e)) => Some((run, trig_align::with_place(phase, x, win, acq, ratio, e, vectors))),
+        (Some(run), Some(e)) => Some((run, trig_align::with_place(phase, x, win, acq, ratio, e, vectors, gain))),
         (Some(run), None) => Some((run, phase)),
         (None, _) => None,
     };
-    hold.ets_read(lane, (&x[..to], from), ratio, trig) && {
+    hold.ets_read(lane, (&x[..to], from), ratio, gain, trig) && {
         hold.ets_points(lane, |v| cs.push(v));
         true
     }

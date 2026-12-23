@@ -1162,7 +1162,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
     assert!(cut.acq().deep() && !cut.roll(), "a non-roll deep record");
-    let held = crate::acquire::RecordView { stopped: true, gen: 0 };
+    let held = crate::acquire::RecordView { stopped: true, gen: 0, gain: [1024; 2] };
     let mut ts = ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(&mut |b| crate::start::stop(b, &cut));

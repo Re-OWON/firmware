@@ -477,6 +477,15 @@ impl<'a> Shadow<'a> {
                                 stopped: rec.stopped,
                                 eligible: align.edge.is_some() && s.sweep != crate::acq::Sweep::Single && acq.segments() <= 1
                                     && acq.depth != crate::acq::Depth::K64 && !s.xy,
+                                // The stored codes are of the form floor(n x gain / 1024 + 1/2) only without the acquisition
+                                // low-pass / high resolution (averaged codes), in a GND input (the position replaces the sample)
+                                // and in the interleaved SINGLE read (its two points per word come from alternating ADC groups with
+                                // gain and gain + skew); there the identity 1024 stands
+                                gain: if acq.lp != 0 || acq.mode == crate::acq::AcqMode::HiRes || at.single {
+                                    [1024; 2]
+                                } else {
+                                    [0, 1].map(|c| if s.ch[c].coupling == crate::fe::Coupling::Gnd { 1024 } else { rec.gain[c] })
+                                },
                             };
                             (&mut self.bufs.hold, run)
                         });

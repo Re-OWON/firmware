@@ -12,7 +12,7 @@ use crate::take::Partial;
 use crate::window::Window;
 use std::vec::Vec;
 
-const RUN: EtsRun = EtsRun { key: 7, stopped: false, eligible: true };
+const RUN: EtsRun = EtsRun { key: 7, stopped: false, eligible: true, gain: [1024; 2] };
 const EDGE: trig_align::Edge = trig_align::Edge { level: 0, falling: false };
 const BOTH: [bool; 2] = [true, true];
 

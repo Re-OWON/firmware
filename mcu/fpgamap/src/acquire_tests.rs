@@ -105,7 +105,9 @@ fn acquire_start_writes_the_start_sequence() {
         crate::start::start(&mut *b, &cal, &setup);
         phase::apply(b, 3);
     }));
-    assert_eq!((a.run_state(), a.record()), (RunState::Running, RecordView { stopped: false, gen: 1 }));
+    assert_eq!((a.run_state(), a.record()), (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain() }));
+    // D2: the record carries the gain rows of the start's front-end write (`Fe::gain` of this setup, the test table's calibration)
+    assert_eq!(a.record().gain, [974, 954]);
 }
 
 /// start: a foreign image or a calibration that does not parse writes nothing; the generation is bumped anyway.
@@ -145,11 +147,11 @@ fn acquire_run_stop_stops_and_resumes() {
     bus.take();
     assert!(a.run_stop(&mut bus, &mut setup));
     assert_eq!(bus.take(), writes(|b| crate::start::stop(b, &Setup::default())));
-    assert_eq!((a.run_state(), a.record()), (RunState::Stopped { shot: false }, RecordView { stopped: true, gen: 2 }));
+    assert_eq!((a.run_state(), a.record()), (RunState::Stopped { shot: false }, RecordView { stopped: true, gen: 2, gain: a.ets_gain() }));
     assert!(a.held(&mut stopped_fpga(), &setup));
     assert!(!a.run_stop(&mut bus, &mut setup));
     assert_eq!(bus.take(), writes(|b| crate::start::resume_setup(b, &mut Setup::default())));
-    assert_eq!((a.run_state(), a.record()), (RunState::Running, RecordView { stopped: false, gen: 3 }));
+    assert_eq!((a.run_state(), a.record()), (RunState::Running, RecordView { stopped: false, gen: 3, gain: a.ets_gain() }));
     // a finished Single (status stopped) is held: the key resumes it
     let mut single = Setup { sweep: crate::acq::Sweep::Single, ..setup };
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
@@ -265,7 +267,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     let ops = bus.ops();
     assert_eq!(bus.take(), [(regs::addr::SEG_SEL, 2), (regs::addr::CMD_RELEASE, 1), (regs::addr::CMD_TAKE, 1)]);
     assert!(!ops.contains(&('w', regs::addr::CMD_ARM)), "{ops:?}");
-    assert_eq!(a.record(), RecordView { stopped: false, gen: gen + 1 }, "one generation bump");
+    assert_eq!(a.record(), RecordView { stopped: false, gen: gen + 1, gain: a.ets_gain() }, "one generation bump");
     // not a finished segment / no segments: nothing written, no bump
     assert!(!a.select_segment(&mut bus, &setup, 8, &mut claim));
     assert!(!a.select_segment(&mut bus, &Setup { seg_lp: 0, ..setup }, 0, &mut claim));

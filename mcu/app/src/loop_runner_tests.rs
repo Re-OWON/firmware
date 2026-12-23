@@ -660,7 +660,7 @@ mod console_shadow {
         fpga_model::RegFile::with(fpga_model::Take::held(std::vec![record], fpgamap::regs::status::DONE_ANY))
     }
 
-    const REC: RecordView = RecordView { stopped: true, gen: 91 };
+    const REC: RecordView = RecordView { stopped: true, gen: 91, gain: [1024; 2] };
 
     fn shadow() -> (Shadow<'static>, &'static ReadOut) {
         let ro: &'static ReadOut = Box::leak(Box::new(ReadOut::new()));
@@ -709,7 +709,7 @@ mod console_shadow {
         assert!(sh.current(Some(&s), REC).is_some(), "SHADOWS? pages: the console run's spans of the shown record");
         assert!(l.console && l.run.is_none(), "{l:?}");
         // RUN (a new record generation): the result is no longer the shown record's, the loop runs again
-        let (ok, run) = (l.ok, RecordView { stopped: false, gen: 92 });
+        let (ok, run) = (l.ok, RecordView { stopped: false, gen: 92, gain: [1024; 2] });
         for ms in 4001..6001 {
             pass(&mut sh, ro, &mut l, &mut m, &s, run, ms);
         }

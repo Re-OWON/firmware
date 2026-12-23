@@ -218,12 +218,12 @@ pub fn phase_of(x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vecto
 /// inlined into it (fw memory.x cold block, the sinc search is off the fast flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
-pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool) -> crate::hold::EtsPhase {
+pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, ratio: u16, edge: Edge, vectors: bool, gain: i16) -> crate::hold::EtsPhase {
     if !p.ok {
         return p;
     }
     let trig = trig_index(win, acq);
-    match bracket(x, trig, edge).and_then(|m| ets_place(x, trig, m, edge, win, ratio, vectors)) {
+    match bracket(x, trig, edge).and_then(|m| ets_place(x, trig, m, edge, win, ratio, vectors, gain)) {
         Some(place) => crate::hold::EtsPhase { place, ..p },
         None => crate::hold::EtsPhase { ok: false, ..p },
     }
@@ -272,16 +272,25 @@ const ETS_TAPS: i32 = 8;
 /// sum_k (-1)^k y[m - 1 + k] w(t - k) / (t - k) (the common factor sin(pi t) / pi > 0 dropped): bisection, 12 steps.
 /// Always inlined into its one fw caller `with_place` (cold zone symbol).
 #[inline(always)]
-pub fn ets_place(x: &[i8], trig: i32, m: i32, e: Edge, win: &Window, ratio: u16, vectors: bool) -> Option<u16> {
-    let sg = |v: i8| if e.falling { -(v as f32) } else { v as f32 };
+pub fn ets_place(x: &[i8], trig: i32, m: i32, e: Edge, win: &Window, ratio: u16, vectors: bool, gain: i16) -> Option<u16> {
     let l = if e.falling { -e.level as f32 } else { e.level as f32 };
+    // the 16 taps in code, once (`code64` / 64: the mean of the ADC codes the stored code stands for), NAN = no sample
+    let mut taps = [f32::NAN; 2 * ETS_TAPS as usize];
+    for (i, tap) in taps.iter_mut().enumerate() {
+        let Some(&v) = usize::try_from(m - ETS_TAPS + i as i32).ok().and_then(|j| x.get(j)) else { continue };
+        let c = code64(v, gain) as f32 / 64.0;
+        *tap = if e.falling { -c } else { c };
+    }
     let g = |t: f32| {
         let mut sum = 0.0f32;
         for k in (1 - ETS_TAPS)..ETS_TAPS + 1 {
-            let Some(&v) = usize::try_from(m - 1 + k).ok().and_then(|i| x.get(i)) else { continue };
+            let sv = taps[(k + ETS_TAPS - 1) as usize];
+            if sv.is_nan() {
+                continue;
+            }
             let d = t - k as f32;
             let w = 1.0 - d * d / (ETS_TAPS * ETS_TAPS) as f32;
-            let y = (sg(v) - l) * w * w / d;
+            let y = (sv - l) * w * w / d;
             sum += if k & 1 == 0 { y } else { -y };
         }
         sum
@@ -456,7 +465,7 @@ mod tests {
                 let x: Vec<i8> = (0..n).map(|k| (sg * 60.0 * (2.0 * core::f64::consts::PI * 0.4 * (k as f64 - (ti - frac))).sin()).round() as i8).collect();
                 let p = phase_of(&x, &win, &acq, ratio, e, true);
                 assert!(p.ok, "frac {frac}");
-                let q = with_place(p, &x, &win, &acq, ratio, e, true);
+                let q = with_place(p, &x, &win, &acq, ratio, e, true, 1024);
                 assert!(q.ok && q.skip == p.skip);
                 let exact = (nominal_skip(&win, ratio) + 1) as f64 - frac * ratio as f64;
                 worst = worst.max((q.place as f64 - exact).abs());
@@ -467,7 +476,7 @@ mod tests {
         assert!(worst <= 0.75, "{worst}");
         assert!(worst_drawn > 1.0, "{worst_drawn}");
         let bad = crate::hold::EtsPhase { skip: 5, place: 5, ok: false };
-        assert_eq!(with_place(bad, &[0; 8], &win, &acq, ratio, Edge { level: 0, falling: false }, true), bad);
+        assert_eq!(with_place(bad, &[0; 8], &win, &acq, ratio, Edge { level: 0, falling: false }, true, 1024), bad);
     }
 
     /// ETS case 2 (residue histogram; a failing unit run): the
@@ -503,7 +512,7 @@ mod tests {
                 let x: Vec<i8> = (0..n)
                     .map(|k| (sig * gauss() + amp * (2.0 * core::f64::consts::PI * cyc * (k as f64 - (ti - frac))).sin()).round() as i8)
                     .collect();
-                let q = with_place(phase_of(&x, &win, &acq, ratio, e, true), &x, &win, &acq, ratio, e, true);
+                let q = with_place(phase_of(&x, &win, &acq, ratio, e, true), &x, &win, &acq, ratio, e, true, 1024);
                 assert!(q.ok, "amp {amp} frac {frac}");
                 h[(q.place % ratio) as usize * 20 / ratio as usize] += 1;
             }

@@ -134,7 +134,7 @@ fn window_rows(setup: &Setup) -> Vec<i8> {
         .collect()
 }
 
-const REC: RecordView = RecordView { stopped: false, gen: 0 };
+const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
 
 fn readout() -> &'static ReadOut {
     Box::leak(Box::new(ReadOut::new()))

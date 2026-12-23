@@ -100,8 +100,14 @@ impl Acquire {
     }
 
     /// The RUN/STOP state and the record generation as a copy (see `RecordView`).
+    /// The gain row (signed 12 bit, `Fe::gain` as `WriteFe::write` writes it) of each ADC group of the last start, 1024 before
+    /// any: the gains in force for the record shown, which a later setting changes only by a new start.
+    pub fn ets_gain(&self) -> [i16; 2] {
+        self.last_fe.as_ref().map_or([1024; 2], |fe| fe.gain.map(|g| ((g << 4) as i16) >> 4))
+    }
+
     pub fn record(&self) -> RecordView {
-        RecordView { stopped: self.run.stopped(), gen: self.record_gen }
+        RecordView { stopped: self.run.stopped(), gen: self.record_gen, gain: self.ets_gain() }
     }
 
     pub fn run_state(&self) -> RunState {

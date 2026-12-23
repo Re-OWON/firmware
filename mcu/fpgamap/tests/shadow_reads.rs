@@ -10,7 +10,7 @@ use fpgamap::start::Setup;
 use fpgamap::take::{DecodeTake, FftSize, FftSource, FftTake, DECODE_PAIRS};
 use fpgamap::fft;
 
-const REC: RecordView = RecordView { stopped: true, gen: 7 };
+const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2] };
 
 /// What a run reads besides the display and the measure.
 #[derive(Default)]

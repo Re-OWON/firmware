@@ -125,7 +125,7 @@ impl CsvIo {
             interval_ps: 0,
             samples: &[],
         };
-        CsvIo { save: FileSave::new(NAMES[0]), read: Read::Wait { since: 0 }, claim: None, setup: None, rows: fpgamap::csv::WindowRows { n: 0, zip: false, rows: 0, interval_ps: 0 }, mask_window: None, at: fpgamap::window::Place { zero: 0, single: false }, csv, gen: 0, record: None, record_len: 0, rec: RecordView { stopped: false, gen: 0 } }
+        CsvIo { save: FileSave::new(NAMES[0]), read: Read::Wait { since: 0 }, claim: None, setup: None, rows: fpgamap::csv::WindowRows { n: 0, zip: false, rows: 0, interval_ps: 0 }, mask_window: None, at: fpgamap::window::Place { zero: 0, single: false }, csv, gen: 0, record: None, record_len: 0, rec: RecordView { stopped: false, gen: 0, gain: [1024; 2] } }
     }
 
     /// Progress bar percent of the save (FileSave::percent); None when idle.

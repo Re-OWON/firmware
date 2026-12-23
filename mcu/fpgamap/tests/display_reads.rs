@@ -815,7 +815,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 /// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     use fpgamap::hold::{EtsRun, EtsState, Hold};
-    let run = EtsRun { key: 7, stopped: false, eligible: true };
+    let run = EtsRun { key: 7, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
     let deep = (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })
@@ -844,7 +844,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let first = window::take_window(&win).win_start;
                 let x: Vec<i8> = (0..src.win_len as i32).map(|k| code((first + k).clamp(t - before, t + after - 1))).collect();
                 let edge = Edge { level: 0, falling: false };
-                let phase = fpgamap::trig_align::with_place(fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true), &x, &win, &a, ratio, edge, true);
+                let phase = fpgamap::trig_align::with_place(fpgamap::trig_align::phase_of(&x, &win, &a, ratio, edge, true), &x, &win, &a, ratio, edge, true, 1024);
                 let mut hold = Hold::new();
                 hold.set_ets(true);
                 let mut out = [[OLD; SPAN_COLS]; 2];
