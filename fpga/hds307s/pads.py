@@ -163,10 +163,9 @@ class Pads(wiring.Component):
         ready = self.core_released & self.lock.all()
         ready_rd = Signal(name="ready_rd")
         m.d.comb += ready_rd.eq((addr == REG_READY) & ~p["exmc_ne0"] & ~p["exmc_noe"])
-        # 0x4A: answered here for the same reason: bit 0 = a lock was lost, bits 1 to 4 = what fpga_ready is made of. All are
-        # levels without a synchroniser. A register of `ref` or `core` in the path would stand still with its clock and show an old
-        # level. lock_lost, core_released and ref_ran only ever rise; a lock that changes during a read gives its old or new
-        # value, as in fpga_ready
+        # 0x4A: answered here for the same reason: bit 0 = a lock was lost, bits 1 to 4 = what fpga_ready is made of. The locks
+        # have no synchroniser: in `ref` or `core` it would stand still with its clock and show an old level. A lock that
+        # changes during a read gives its old or new value, as in fpga_ready; the other three bits only ever rise
         clock_state = Cat(self.lock_lost, self.lock, self.core_released, self.ref_ran)
         lost_rd = Signal(name="lock_lost_rd")
         m.d.comb += lost_rd.eq((addr == REG_LOCK_LOST) & ~p["exmc_ne0"] & ~p["exmc_noe"])
