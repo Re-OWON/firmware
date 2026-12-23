@@ -337,3 +337,70 @@ fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
         assert!(hist.iter().all(|&n| 2 * n >= mean && 2 * n <= 3 * mean), "amp {amp}: placement skewed {hist:?}");
     }
 }
+
+/// RMS of the residual (rows) of a drawn lane around the least-squares sine of `period` columns (a column = the middle of
+/// its span): the residual of case 4 of the unit row f5ets.
+fn sine_residual(lane: &[Span; SPAN_COLS], period: f64) -> f64 {
+    let rows: Vec<([f64; 3], f64)> = lane.iter().enumerate().map(|(c, s)| {
+        let a = 2.0 * core::f64::consts::PI * c as f64 / period;
+        ([1.0, a.sin(), a.cos()], (s.top as f64 + s.bottom as f64) / 2.0)
+    }).collect();
+    // normal equations [3 x 3 | 1], Gauss-Jordan (well conditioned: 1.6 periods)
+    let mut m = [[0.0f64; 4]; 3];
+    for (b, y) in &rows {
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] += b[i] * b[j];
+            }
+            m[i][3] += b[i] * y;
+        }
+    }
+    for i in 0..3 {
+        let pivot = m[i][i];
+        m[i].iter_mut().for_each(|v| *v /= pivot);
+        let row = m[i];
+        for (_, other) in m.iter_mut().enumerate().filter(|(j, _)| *j != i) {
+            let f = other[i];
+            other.iter_mut().zip(row).for_each(|(v, r)| *v -= f * r);
+        }
+    }
+    let e2: f64 = rows.iter().map(|(b, y)| (y - (0..3).map(|i| b[i] * m[i][3]).sum::<f64>()).powi(2)).sum();
+    (e2 / rows.len() as f64).sqrt()
+}
+
+/// The settled ETS trace of the unit row f5ets (27.067795582388 MHz at 125 MSa/s, 5 ns/div, +-25.5 codes) against the
+/// way the record codes are made: the ADC code times the gain row / 1024 (963 = CH1 at 1 V/div) is a second rounding, cut
+/// off (images before the rounding gain stage) or rounded to the nearest code (frontend.py `sample_path`). DC of the ADC
+/// code = -0.41 (the saved runs of both images give -0.40 and -0.44). Mean over 8 seeds x 20 settled
+/// frames, no noise and an ideal ADC (the saved frames of the unit: 0.37 cut off, 0.51-0.53 nearest).
+/// Measured: gain 1024 0.238, cut off 0.371, nearest 0.413 rows; the read-out of firmware d40d2d6e8 gives the same three
+/// numbers on the same records.
+#[test]
+fn f5ets_residual_comes_from_the_gain_rounding() {
+    let (acq, win) = setting(40, BOTH).expect("a CH1 + CH2 ratio 40 setting");
+    let cycles = 27_067_795.582388 / 125e6;
+    let residual = |gain: i32, half: i32| {
+        let amp = 25.5 * 1024.0 / gain as f64;
+        let sig = move |u: f64| {
+            let adc = (-0.41 + amp * (2.0 * core::f64::consts::PI * cycles * u).sin()).round() as i32;
+            ((adc * gain + half) >> 10) as f64
+        };
+        let mut sum = 0.0;
+        for seed in 1..=8 {
+            let (mut rng, mut hold) = (Rng(0x0bad_cafe * seed), ets_on());
+            for i in 0..600 {
+                let (out, ..) = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() }.read(Some((&mut hold, RUN)));
+                if i >= 400 && i % 10 == 0 {
+                    assert_eq!(hold.ets_state(), EtsState::Lock);
+                    sum += sine_residual(&out[0], 40.0 / cycles);
+                }
+            }
+        }
+        sum / 160.0
+    };
+    let (unity, cut, nearest) = (residual(1024, 512), residual(963, 0), residual(963, 512));
+    std::println!("ETS residual: gain 1024 {unity:.4}, 963 cut off {cut:.4}, 963 nearest {nearest:.4} rows");
+    assert_eq!(unity, residual(1024, 0), "at gain 1024 both gain stages give the ADC code");
+    assert!(unity < 0.26, "placement, bins and drawing alone: {unity:.3}");
+    assert!(cut > unity + 0.08 && nearest > cut + 0.03 && nearest < 0.47, "cut off {cut:.3}, nearest {nearest:.3}");
+}
