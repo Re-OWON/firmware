@@ -1,6 +1,6 @@
 //! The fw clock driver: the one reader of the DWT cycle counter and the one writer of the watchdog reload.
 //! The DWT counter (enabled by `start_counter`, 120 MHz, wraps every 35.8 s) is the time base of every wait, pass
-//! statistic and the uptime; the free watchdog (started by the bootloader, ~19 s, cannot be stopped) is reloaded by `kick`.
+//! statistic and the uptime; the free watchdog (started by the bootloader except under a debugger, ~19 s, cannot be stopped) is reloaded by `kick`.
 //! `Clock` is a zero-size `Copy` handle: `new` consumes the FWDGT peripheral, so no other code can reload the watchdog
 //! by handle, and the passes and drivers that need time or a kick are handed a copy.
 //!

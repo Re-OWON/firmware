@@ -3,8 +3,8 @@
 Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
-**.upp** - the scope's update package (stock format: header + app section + optional FPGA section); the bootloader
-installs a file named `Scope.upp` from the user drive. Built by the package script of the toolchain (app-only), codec
+**.upp** - the scope's update package (stock format: header + app section + optional FPGA section); the own
+bootloader installs a file named `REOWON.UPP` from the user drive (the stock one: `Scope.upp`). Built by the package script of the toolchain (app-only), codec
 in the toolchain (docs/17, mcu/README.md).
 
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
@@ -29,8 +29,8 @@ frame buffer; a band whose content changed is dirty and only dirty bands are upl
 
 **BASELINE** - the table of unit check rows B1.. (function, check script, expected value) re-run at stage exits.
 
-**BL-PATCH** - the patched stock bootloader on the unit: power hold (PA1) first, no watchdog while a debugger is
-attached (docs/17).
+**BL-PATCH** - the patched stock bootloader the unit had before the own bootloader (`mcu/boot`): power hold (PA1) first,
+no watchdog while a debugger is attached. Its reset stub is reused by the own bootloader (docs/17).
 
 **block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
 one verification directory `fpga/verify/<blk>/` (docs/30-amaranth-fpga §2).
@@ -154,7 +154,7 @@ its script (the legalizer) belongs to the build tools.
 **MBOOT / multiboot** - the EG4 reconfiguration from another SPI1 address; triggered by writing 0xD007 to 0xBE (docs/18,
 docs/43).
 
-**MSC** - USB mass storage: the user drive `1:` on SPI0 that receives `Scope.upp` (`mcu/fat`).
+**MSC** - USB mass storage: the user drive `1:` on SPI0 that receives `REOWON.UPP` (`mcu/fat`).
 
 **native record / settings record** - the settings port of a block: the list of its register fields (name, width,
 sign, apply boundary) as the facade hands them over (`regmap_v3.NATIVE`, the block's `<Block>Settings` struct; docs/31 §6).
@@ -241,14 +241,14 @@ torn pair = the two halves read from different moments (docs/46).
 **span** - one (top, bottom) pair per trace column, the unit the compositor draws traces in (docs/39, docs/46 §4
 0x68-0x6A).
 
-**SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: Scope.upp, screenshots,
+**SPI0 / SPI1 flash** - the two external SPI flashes: SPI0 = the user drive `1:` (FAT: REOWON.UPP, screenshots,
 settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot B an A/B target) (docs/18).
 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative
 corner.
 
-**status page** - internal flash 0x0807D000-0x0807D7FF: app record (CRC, reset request, update armed) + bootloader
-parameter block (docs/17).
+**status page** - internal flash 0x0807D000-0x0807D7FF: update flag + stock parameter block. The own bootloader's app
+record is not here but in the last 16 B of the app region (docs/17).
 
 **stock** - the original OWON firmware V8.8.2 and its FPGA bitstream; the reverse-engineered reference, which is
 not part of this tree.

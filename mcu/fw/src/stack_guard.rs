@@ -5,7 +5,7 @@
 //! it lands below 0x20000000 (outside RAM), never on the statics: they are above the stack top.
 //! `toolchain/flash/stack_frames.sh` fails below 14272 B stack total (= `_stack_start` - guard top; guard 1024 B).
 //! MPU present on this part: MPU_TYPE 0x800 = 8 regions (read over SWD). `enable` disables every region but the guard
-//! (RASR is UNKNOWN at reset on ARMv7-M, and the stock bootloader ran before us), the count read from MPU_TYPE DREGION.
+//! (RASR is UNKNOWN at reset on ARMv7-M, and a bootloader ran before us), the count read from MPU_TYPE DREGION.
 //! The fault: data access to the guard -> MemManage (not enabled) -> escalates to HardFault; HFNMIENA = 0 turns the MPU
 //! off inside HardFault, so the exception entry stacks into the guard RAM and fault.rs writes FAULT_RECORD (CFSR MMFSR
 //! shows DACCVIOL/MSTKERR). The guard RAM below the faulting SP is the HardFault handler's stack: a frame that crosses

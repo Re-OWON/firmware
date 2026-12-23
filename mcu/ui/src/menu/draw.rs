@@ -290,7 +290,7 @@ fn panel_draw(f: &mut Frame, p: &PanelView) {
             slow_str!("Self-cal"),
             [slow_str!("Disconnect all probes and wires from"), slow_str!("CH1 and CH2. The generator output"), slow_str!("switches off.")],
         ),
-        Act::Upgrade => (slow_str!("Upgrade"), [slow_str!("Updates from Scope.upp on the drive"), slow_str!("at the next restart."), ""]),
+        Act::Upgrade => (slow_str!("Upgrade"), [slow_str!("Updates from REOWON.UPP on the drive"), slow_str!("at the next restart."), ""]),
         _ => ("", ["", "", ""]),
     };
     panel_frame(f, title);

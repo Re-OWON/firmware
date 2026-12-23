@@ -1,6 +1,7 @@
-//! Status page 0x0807D000 = the stock bootloader's upgrade record (the stock "USB download" update): word 0 = stored app CRC,
-//! word 2 = `updata_flag` (1 = on the next boot the bootloader flashes `1:/Scope.upp`, then clears the flag and deletes
-//! the file), word 3 = model/hw gate field. The rest of the 2 KB page is kept byte for byte.
+//! Status page 0x0807D000 = the upgrade record, in the layout of the stock bootloader: word 0 = stored app CRC (stock only;
+//! the own bootloader keeps its record at the end of the app region), word 2 = `updata_flag` (1 = on the next boot the own
+//! bootloader flashes `1:/REOWON.UPP` and then clears the flag; the updated app deletes the file), word 3 = model/hw gate
+//! field. The rest of the 2 KB page is kept byte for byte.
 //! This module is the ONLY internal-flash (FMC) writer of the firmware (guard in the SWD app flash script, toolchain/flash/): one page, one address,
 //! page erase + word program only. Never mass erase, never option bytes, never any other page (project flash safety rule).
 //! The RMW is the one tested on the stock bootloader in an emulation of the stock bootloader (armed -> flasher -> flag back to 0;

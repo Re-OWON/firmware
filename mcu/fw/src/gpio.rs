@@ -3,7 +3,7 @@
 //! GPIOA outside this file.
 //! Two pins are fixed for the whole run and refused by every general method:
 //! - PA1 = power hold: output high keeps the unit on; low = unit off once
-//!   the key is let go. The stock bootloader does NOT drive it; the patched bootloader's stub raises it
+//!   the key is let go. The own bootloader's reset stub raises it (the unpatched stock one did not)
 //!   before the app. Only `take` (raise) and `release_power_hold` (power off) change it.
 //! - PA0 = power switch key (HDS300 manual front-panel key #13): pull-down input, high while pressed. Set once by `take`.
 //! Every configuration change is a read-modify-write of one 4-bit pin field (never a whole CTL0/CTL1/OCTL write, which

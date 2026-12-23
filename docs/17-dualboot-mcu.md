@@ -1,15 +1,56 @@
 # 17 MCU flash layout, bootloader and brick safety
 
-The GD32F303's internal flash as the stock bootloader lays it out, what the bootloader does with an update package, and
-when a unit can no longer receive a file. This firmware runs as the app behind the unchanged stock bootloader:
-`mcu/fw/memory.x` takes its regions from the table below. The scope runs a small bootloader patch
-(a bootloader patch of stubs in the erased bootloader gap at 0x08008800, e.g. the PA1 power hold at
-reset); flashing over SWD is done by a host tool (not published). Sections that described
-patches of the stock app are history and not part of this tree.
-Sources: bootloader and app disassembly of the stock firmware. Tags: **C** confirmed, **L** likely,
-**G** guess.
+How the GD32F303's internal flash is laid out with our own bootloader (`mcu/boot`), what the bootloader does with an update
+package, and how a unit gets back when the app does not start. The app base is set in one place, the FLASH line of
+`mcu/fw/memory.x`. The layout and behaviour of the stock bootloader follow as history.
+Sources: own source; for the history part the disassembly of the stock bootloader and app. Tags: **C** confirmed,
+**L** likely, **G** guess.
 
-## Flash layout (C)
+## Flash layout (own bootloader)
+
+| Range | Size | Content |
+|---|---|---|
+| 0x08000000-0x08005FFF | 24 KB | own bootloader (`mcu/boot`, variant R = with USB rescue); link limit 22 KB, one page of reserve; never written by an update |
+| 0x08006000-0x0807CFEF | 487,408 B | app, linked at 0x08006000 |
+| 0x0807CFF0-0x0807CFFF | 16 B | app record, written by the bootloader or the SWD flash script: magic `ReOW`, image length, CRC-32, reserved |
+| 0x0807D000-0x0807D7FF | 2 KB | status page, layout of the stock one: word 2 = update flag; the other bytes are kept |
+| 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written |
+
+RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFEF) survives a reset.
+
+## What the bootloader does
+
+1. Reset stub: power hold PA1 high before anything else.
+2. Watchdog on (FWDGT, 19.2 s nominal), except when a debugger is attached; then the clock is set to 120 MHz.
+3. System key held: USB rescue (below).
+4. App check: the record's magic and length, the initial stack pointer, the reset vector and the CRC-32 of the whole image.
+   App valid and update flag not set: jump.
+5. Otherwise `1:/REOWON.UPP` is read from the user drive (never `Scope.upp`). It is checked completely before the first
+   erase; a refused file changes nothing, and a valid app is started. A good file is written, read back and recorded; the
+   flag is cleared last. The bootloader never writes the drive: the updated app deletes the file.
+6. No valid app and no usable file: USB rescue.
+
+USB rescue: the user drive appears on the host as mass storage. Once a good `REOWON.UPP` is on it and the drive has been
+quiet for 3 s, the package is flashed and the unit restarts. The screen stays dark. The power key switches the unit off.
+
+## Brick analysis (own bootloader)
+
+- A power cut during an update leaves an app without a valid record. The next start repeats the update from the file, with
+  or without the flag.
+- App runs, USB works: put `REOWON.UPP` on the drive, arm (System > Upgrade or console `ARM`), restart.
+- App missing or damaged: the bootloader finds that itself (update from the file, else USB rescue).
+- App valid but crashing before USB: hold System at power-on for the USB rescue, or SWD.
+- Bootloader pages damaged: SWD only.
+- Proven on the unit: install, start of the app, update from `REOWON.UPP`. Not proven on the unit: restart by the
+  watchdog, and the rescue by the System key (both only in host tests or the emulator).
+
+## History: the stock bootloader
+
+The unit ran the stock bootloader, later with a small patch (stubs in the erased gap at 0x08008800: power hold at reset, no
+watchdog under a debugger), until the own bootloader replaced it. The stock bootloader enumerates no USB device: its USB
+code is linked in but never reached.
+
+### Flash layout, stock (C)
 
 | Range | Size | Content |
 |---|---|---|
@@ -22,7 +63,7 @@ Sources: bootloader and app disassembly of the stock firmware. Tags: **C** confi
 | 0x0807D800–0x0807FFFF | 10 KB | identity + calibration master |
 | SRAM | 64 KB | almost fully used by the app (BSS 0xF5B4 + data 0x834) |
 
-## Brick analysis (C unless noted)
+### Brick analysis, stock app and bootloader (C unless noted)
 
 - The bootloader always survives a `.upp` (never written) and verifies the package CRC **before** erasing anything.
 - It has **no USB of its own**; it only reads `1:/Scope.upp` when the armed flag is set; it deletes the file after

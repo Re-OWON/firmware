@@ -5,9 +5,9 @@
 //!   set by openocd's stm32f1x.cfg) -> the unit stays on and the debugger sees the crash;
 //! - a debugger was used this power cycle but is gone (DBGMCU_CR FWDGT_HOLD still set; DBGMCU is reset only by
 //!   power-on): keep reloading FWDGT -> the unit stays on until a debugger attaches;
-//! - no debugger since power-on: no reload -> FWDGT reset -> the patched bootloader's stub re-raises PA1 -> reboot; a crash
+//! - no debugger since power-on: no reload -> FWDGT reset -> the bootloader's reset stub re-raises PA1 -> reboot; a crash
 //!   that repeats = reboot loop with the unit on, the key cannot switch it off (SWD recovery).
-//! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the stock bootloader, survives
+//! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the bootloader, survives
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 
 use core::panic::PanicInfo;

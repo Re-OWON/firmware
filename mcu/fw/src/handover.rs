@@ -1,10 +1,10 @@
-//! Taking over from the stock bootloader.
+//! Taking over from the bootloader (the own one, mcu/boot; flash layout docs/17-dualboot-mcu.md).
 //!
-//! The bootloader's jump to the app (bootloader.bin 0x08000D78) only checks the initial SP
-//! (`*app_base & 0x2FFE0000 == 0x20000000`), loads MSP and branches to the reset vector: it does not
-//! mask interrupts, does not set VTOR and does not de-initialise its peripherals. It has run its clocks,
-//! the free watchdog (~19 s, cannot be stopped), the display and a USB device (docs/17-dualboot-mcu.md).
-//! So the app starts with interrupts possibly enabled and VTOR still pointing at the bootloader's table.
+//! Its jump (mcu/boot start.rs `jump`) loads MSP, enables interrupts (PRIMASK 0) and branches to the reset vector. It uses
+//! no interrupt itself, but it leaves VTOR at its own table, the 120 MHz clock (8 MHz if the crystal failed), PA1 high
+//! and the free watchdog running (~19 s, cannot be stopped; not started under a debugger).
+//! The stock bootloader left more: a running 1 ms SysTick with its interrupt, and the display set up; no USB device
+//! (its USB code is never reached). The app relies on none of this: it stops and resets whatever may be left.
 
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 use gd32f3::gd32f303 as pac;

@@ -6,7 +6,8 @@
 //! `SCPI <msg>` lines, test commands) and USBTMC-USB488 (tmc.rs) with the SCPI engine (instrument.rs).
 //! Build (cwd `mcu/`): `~/.cargo/bin/cargo build --release -p hds307s-fw`; stack / fast-flash check (cwd = the tree root):
 //! `sh toolchain/flash/stack_frames.sh`; flashed over SWD with the SWD app flash script (toolchain/flash/).
-//! Rescue path without SWD: copy a stock Scope.upp to the drive, console ARM, REBOOT -> the stock bootloader flashes it.
+//! Update path without SWD: copy REOWON.UPP to the drive, console ARM, REBOOT -> the own bootloader (mcu/boot) flashes it.
+//! Without a valid app the bootloader itself offers the drive over USB (mcu/boot rescue.rs).
 //!
 //! Main loop (`main`, single-threaded; `boot` builds the state structs, then `main_pass` = a fixed schedule of pass functions; every step
 //! is bounded so one pass stays short, the watchdog is kicked per pass). State = `Hw` (drivers, a local of `main`) + the six

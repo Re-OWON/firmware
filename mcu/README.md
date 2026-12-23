@@ -40,7 +40,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
-| `boot` | own bootloader (not installed; the unit runs the stock one): app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`). Image: `cargo build --profile boot -p hds307s-boot` | `fat`, `settings`, `usbd`, driver files of `fw` | yes (logic) | host tests |
+| `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`). Image: `cargo build --profile boot -p hds307s-boot` | `fat`, `settings`, `usbd`, driver files of `fw` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on a PC |
@@ -180,10 +180,11 @@ ending above 0x08040000; needs `objdump`, `nm` and `readelf` of the binutils for
     sh toolchain/flash/stack_frames.sh
 
 Update package: a package tool of the authors' toolchain (not published) writes an app-only `.upp` on the stock V8.8.2
-header from the release ELF (release builds only; it asserts the 0x70800 B limit). It needs the stock `Scope.upp`, which this
+header from the release ELF (release builds only; it asserts the app region's size, `mcu/fw/memory.x`). It needs the stock `Scope.upp`, which this
 tree does not contain.
 
-The scope's bootloader installs a package named `Scope.upp` from the user drive.
+The own bootloader installs a package named `REOWON.UPP` from the user drive once the update is armed (System > Upgrade or
+console `ARM`) and the scope is restarted; a `Scope.upp` is ignored.
 
 Flash over SWD (ST-Link + openocd; a step with the physical device - read docs/17 first). The SWD flash script of the
 authors' toolchain (not published) takes the release ELF and refuses a real flash without a `--dry` run of the same image
