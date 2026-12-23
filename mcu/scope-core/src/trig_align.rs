@@ -229,6 +229,35 @@ pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, r
     }
 }
 
+/// The stored code `code` of the FPGA gain stage (fpga frontend.py `sample_path`: stored = floor(n x gain / 1024 + 1/2),
+/// 1024 = 1.0, gain the signed 12 bit row) as the mean of the ADC codes n it can stand for, in 1/64 code: the mean of
+/// n x gain / 1024 over the n in -128..=127 with floor(n x gain / 1024 + 1/2) == code, rounded half up. The second
+/// rounding of the stored code (ETS averages stored codes, hold_ets.rs `ets_feed`) is the error this removes.
+/// `code << 6` where no such mean exists or is wanted: gain 1024 (identity, also the switch for an acquisition
+/// low-pass / high resolution, where the codes are no longer of this form), gain 0, no such n, and the saturated codes
+/// -128 / 127. Pure, two or three divides, no table. The n x gain are exact in i32 (|n x gain| < 2^18).
+pub fn code64(code: i8, gain: i16) -> i16 {
+    let plain = (code as i16) << 6;
+    if gain == 1024 || gain == 0 || code == -128 || code == 127 {
+        return plain;
+    }
+    // stored == code <=> 1024 code - 512 <= n x gain < 1024 code + 512
+    let (lo, hi, g) = (1024 * code as i32 - 512, 1024 * code as i32 + 512, gain as i32);
+    let up = |a: i32, b: i32| -(-a).div_euclid(b); // ceil(a / b), b > 0
+    let (n0, n1) = if g > 0 {
+        (up(lo, g), up(hi, g) - 1)
+    } else {
+        // n x |g| in (-hi, -lo]
+        (up(1 - hi, -g), (-lo).div_euclid(-g))
+    };
+    let (n0, n1) = (n0.max(-128), n1.min(127));
+    if n0 > n1 {
+        return plain;
+    }
+    // mean n = (n0 + n1) / 2: mean of n x gain / 1024 x 64 = (n0 + n1) x gain / 32
+    (((n0 + n1) * g + 16).div_euclid(32)) as i16
+}
+
 /// Half the taps of `ets_place`'s windowed sinc (16 taps).
 const ETS_TAPS: i32 = 8;
 
@@ -296,6 +325,51 @@ mod tests {
     use super::*;
     extern crate std;
     use std::vec::Vec;
+
+    /// D1: `code64` equals a brute-force table (the mean of n x gain / 1024 over the n the gain stage maps to the code,
+    /// frontend.py `sample_path`) for all 256 codes x every gain row fe.rs writes (`gain & 0xFFF`, signed 12 bit: -2048..2047).
+    #[test]
+    fn d1_code64_equals_the_brute_force_table_for_every_gain_row() {
+        let (mut mapped, mut shifted) = (0u32, 0u32);
+        for row in 0..0x1000u16 {
+            let gain = ((row << 4) as i16) >> 4;
+            let (mut sum, mut cnt) = ([0i64; 256], [0i64; 256]);
+            for n in -128i32..=127 {
+                // floor(n x gain / 1024 + 1/2) of the 10 bit `scaled`, the stored code only where it is not saturated
+                let c = (n * gain as i32 + 512).div_euclid(1024);
+                if (-128..=127).contains(&c) {
+                    sum[(c + 128) as usize] += n as i64 * gain as i64;
+                    cnt[(c + 128) as usize] += 1;
+                }
+            }
+            for code in -128i32..=127 {
+                let (s, k) = (sum[(code + 128) as usize], cnt[(code + 128) as usize]);
+                let plain = (code as i16) << 6;
+                // mean of n x gain / 1024 in 1/64 code, rounded half up: floor(s / (16 k) + 1/2)
+                let want = if gain == 1024 || gain == 0 || k == 0 || code == -128 || code == 127 { plain } else { (2 * s + 16 * k).div_euclid(32 * k) as i16 };
+                let got = code64(code as i8, gain);
+                assert_eq!(got, want, "gain {gain} code {code}");
+                mapped += (k > 0) as u32;
+                shifted += (got != plain) as u32;
+            }
+        }
+        assert!(mapped > 500_000 && shifted > 200_000, "the table is not trivial: {mapped} mapped, {shifted} moved");
+    }
+
+    #[test]
+    fn d1_code64_identity_cases_and_calibrated_gains() {
+        for c in [-128i8, -1, 0, 5, 126, 127] {
+            assert_eq!([code64(c, 1024), code64(c, 0)], [(c as i16) << 6; 2]);
+        }
+        assert_eq!([code64(-128, 963), code64(127, 963), code64(127, -963)], [-8192, 8128, 8128]);
+        // gain 963: codes 10 and 11 stand for several n; the mean lies within half a code of the stored code
+        for g in [963i16, 955, -963] {
+            for c in -126i8..=125 {
+                let d = (code64(c, g) - ((c as i16) << 6)).abs();
+                assert!(d <= 64 * 3 / 2, "gain {g} code {c}: {d}/64");
+            }
+        }
+    }
 
     /// 20 MHz sine at 250 MSa/s (12.5 samples per period), amplitude 60 codes, rounded to codes; phase `ph` samples.
     fn sine(n: usize, ph: f64) -> Vec<i8> {
