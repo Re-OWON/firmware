@@ -12,11 +12,15 @@
 #   OPT_FAST OPT_SLOW OPT_GLOBAL   Verilator's make variables, given to make only when set   (fields 3-5)
 #   COSIM_GXX_FLAGS    extra flags of the harness g++ line (compile and link), appended   (field 6)
 #   CXX                the C++ compiler of model and harness (default g++)   (field 7)
+# Switch: +define+CS_EXTCLK in COSIM_VL_FLAGS = the clocks come from the C harness instead of delays in cosim_top.v; then
+# --timing becomes --no-timing and the harness gets -DCS_EXTCLK. Both land in the key, so the two forms never share a model.
 VL=${VL:-verilator}
-VL_BASE_FLAGS="--timing -j 8 --default-language 1364-2005 -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-COMBDLY -Wno-TIMESCALEMOD -Wno-INITIALDLY -CFLAGS -fPIC"
+TIMING=--timing EXTCLK_DEF=
+case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_EXTCLK "*) TIMING=--no-timing EXTCLK_DEF=" -DCS_EXTCLK" ;; esac
+VL_BASE_FLAGS="$TIMING -j 8 --default-language 1364-2005 -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-COMBDLY -Wno-TIMESCALEMOD -Wno-INITIALDLY -CFLAGS -fPIC"
 VL_FLAGS="$VL_BASE_FLAGS ${COSIM_VL_FLAGS:-}"
 GXX=${CXX:-g++}
-GXX_BASE_FLAGS="-O2 -fPIC -shared -std=c++20 -fcoroutines"
+GXX_BASE_FLAGS="-O2 -fPIC -shared -std=c++20 -fcoroutines$EXTCLK_DEF"
 GXX_FLAGS="$GXX_BASE_FLAGS ${COSIM_GXX_FLAGS:-}"
 GXX_LIBS="-pthread -latomic"
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
