@@ -87,9 +87,10 @@ damages; each must FAIL. `arith_check.py` proves the interpolation arithmetic an
 
 ## 5. MCU modulation on top (sweep, slow AM, FM)
 Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs;
-its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/gen.rs` (`mod_step`, `mod_pos`, `burst_regs`; re-exported as
-`fpgamap::gen::*`, the bus writes `modulate` / `mod_hw` / `mod_trigger` stay in `mcu/fpgamap/src/gen.rs`), limits in
-`mcu/scope-core/src/gen_settings.rs` (`GenMod`, 16 B, volatile like all generator settings, not part of the saved record).
+its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/gen_mod.rs` (`mod_step`, `mod_pos`, `burst_regs`, `burst_min_clocks`, `GenMod`
+with `dev_limit_hz`, 20 B; re-exported as `fpgamap::gen::*`, the bus writes `modulate` / `mod_hw` / `mod_trigger` stay in
+`mcu/fpgamap/src/gen.rs`); `GenMod` is a field of `GenSettings` in `mcu/scope-core/src/gen_settings.rs` (volatile like all
+generator settings, not part of the saved record).
 - **Time based.** There is no 1 kHz tick: time is the DWT counter polled once per pass. The step is a pure function of the
   position `(now_ms - t0_ms) mod T` (wrap-safe on u32 ms), never of a step count. One update per pass at the most.
 - **Sweep:** Lin or Log between the carrier frequency (start) and the stop frequency (1 Hz..30 MHz, clamped to the
@@ -104,7 +105,7 @@ its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/
   a manual trigger = `cmd_gen_burst`; every other mode = 0 plus the noise level. A burst starts at phase 0; Sweep /
   AM / FM apply without a restart.
 - Limits are the pass rate: modulating frequency <= 10 Hz, sweep time >= 100 ms; the UI / SCPI clamp and say so. The
-  firmware runner is `ModRun` in `acquire::Fw` (`gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
+  firmware runner is `ModRun` (`mcu/fpgamap/src/gen.rs`, a field of `acquire::Fw` in `mcu/fw/src/acquire.rs`; `gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
   `gen_live` untouched; skipped when Off / output off / arb load running);
   the ui / SCPI / console (docs in the UX design "GEN Mod") set `GenMod`.
 
