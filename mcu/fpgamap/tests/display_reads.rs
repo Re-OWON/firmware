@@ -882,11 +882,10 @@ fn ets_bins_at_the_end_of_the_record_take_samples_of_the_record_only() {
     ets_bins_at_the_border(&[(1000, 2), (1000, 5), (1000, 12), (1000, 40)]);
 }
 
-/// The record begins a few samples before the trigger, or both borders: the feed of the bins (scope_core hold_ets.rs
-/// `ets_feed`, from sample 0 of the slice it gets) cannot start later, the first samples are held copies. A deep record has
-/// all its pre-trigger samples before the trigger fires, so no display reaches this; the FIX would be a start index of ets_read.
+/// The record begins a few samples before the trigger, or both borders: the first pops are held copies of its first
+/// sample; `ets_read` gets the start index (`window::record_pops`) and `ets_feed` skips those pops (the column keeps the
+/// index of the whole take). A deep record has all its pre-trigger samples before the trigger fires: no display reaches this.
 #[test]
-#[ignore = "FR2-D8E open: ets_read has no start index (hold_ets.rs, not in this branch's files)"]
 fn ets_bins_at_the_start_of_the_record_take_samples_of_the_record_only() {
     ets_bins_at_the_border(&[(1, 1000), (4, 1000), (10, 1000), (3, 3), (6, 9)]);
 }

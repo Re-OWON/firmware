@@ -345,8 +345,9 @@ pub fn display_lanes<B: crate::Bus>(bus: &mut B, single: bool, on: [bool; 2], ou
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     let record = part.samples(acq);
     read_source(bus, single, win, record, count, &mut buf);
-    // the pops after the last sample of the record are held copies: no ETS bin takes them
-    let fed = crate::window::record_pops(win, record, count).1 as usize;
+    // the pops before the first and after the last sample of the record are held copies: no ETS bin takes them
+    let (from, to) = crate::window::record_pops(win, record, count);
+    let fed = (from as usize, to as usize);
     let src = align.lane & 1;
     // the trigger lane first: the other lane takes its skip
     for l in [src, src ^ 1] {
@@ -398,7 +399,7 @@ fn read_source<B: crate::Bus>(bus: &mut B, single: bool, win: &crate::window::Wi
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per lane read; size over speed
-fn ets_lane(cs: &mut ColumnSpans<'_>, (x, fed): (&[i8], usize), phase: crate::hold::EtsPhase, edge: Option<trig_align::Edge>,
+fn ets_lane(cs: &mut ColumnSpans<'_>, (x, (from, to)): (&[i8], (usize, usize)), phase: crate::hold::EtsPhase, edge: Option<trig_align::Edge>,
             win: &crate::window::Window, acq: &crate::acq::Acq, ratio: u16, vectors: bool,
             (hold, lane, run): (&mut crate::hold::Hold, usize, Option<crate::hold::EtsRun>)) -> bool {
     let trig = match (run, edge) {
@@ -406,7 +407,7 @@ fn ets_lane(cs: &mut ColumnSpans<'_>, (x, fed): (&[i8], usize), phase: crate::ho
         (Some(run), None) => Some((run, phase)),
         (None, _) => None,
     };
-    hold.ets_read(lane, &x[..fed], ratio, trig) && {
+    hold.ets_read(lane, (&x[..to], from), ratio, trig) && {
         hold.ets_points(lane, |v| cs.push(v));
         true
     }
