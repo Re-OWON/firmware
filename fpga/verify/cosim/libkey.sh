@@ -16,9 +16,24 @@
 #   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 11)
 # Switch: +define+CS_EXTCLK in COSIM_VL_FLAGS = the clocks come from the C harness instead of delays in cosim_top.v; then
 # --timing becomes --no-timing and the harness gets -DCS_EXTCLK. Both land in the key, so the two forms never share a model.
+# Switch: +define+CS_ONEEVAL (needs CS_EXTCLK) = one eval per rising clock edge, no eval at a falling edge (cosim_top.v, cosim_c.cpp).
 VL=${VL:-verilator}
 TIMING=--timing EXTCLK_DEF=
 case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_EXTCLK "*) TIMING=--no-timing EXTCLK_DEF=" -DCS_EXTCLK" ;; esac
+case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_ONEEVAL "*) EXTCLK_DEF="$EXTCLK_DEF -DCS_ONEEVAL" ;; esac
+# cosim_prev MDIR: the harness define CS_PREV of a CS_ONEEVAL model = its clock edge memories (cosim_c.cpp). Fails when a memory is not
+# one of a clk bit, or when the model has falling-edge logic: then the falling edge needs an eval and CS_ONEEVAL is wrong for this top.
+cosim_prev() {
+  local v p=
+  ! grep -q '@(negedge' "$1"/Vcosim_top___024root__*.cpp || { echo "cosim_prev: the model has falling-edge logic" >&2; return 1; }
+  for v in $(grep -ohE '__Vtrigprevexpr_h\w+' "$1"/Vcosim_top___024root.h | sort -u); do
+    cat "$1"/Vcosim_top___024root__*.cpp | tr -s ' \n' ' ' | grep -qE "[.]$v = [(]1U & [(][^;]*__VprimaryPorts[.]clk[)]( >> 1U)?[)]+;" \
+      || { echo "cosim_prev: $v is not the memory of a clk bit" >&2; return 1; }
+    p="$p,top->rootp->$v"
+  done
+  [ -n "$p" ] || { echo "cosim_prev: no clock memory found" >&2; return 1; }
+  echo "-DCS_PREV=${p#,}"
+}
 VL_BASE_FLAGS="$TIMING -j 8 --default-language 1364-2005 -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT -Wno-MULTIDRIVEN -Wno-COMBDLY -Wno-TIMESCALEMOD -Wno-INITIALDLY -CFLAGS -fPIC"
 VL_FLAGS="$VL_BASE_FLAGS ${COSIM_VL_FLAGS:-}"
 GXX=${CXX:-g++}

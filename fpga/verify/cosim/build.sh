@@ -37,7 +37,8 @@ MV=(); for v in OPT_FAST OPT_SLOW OPT_GLOBAL CXX; do [ -z "${!v:-}" ] || MV+=("$
 make -C $M -f Vcosim_top.mk -j ${J:-8} "${MV[@]}" >> $M.build.log 2>&1 || fail
 T3=$(date +%s.%N)
 VR=$($VL --getenv VERILATOR_ROOT)
-$GXX $GXX_FLAGS -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.cpp \
+PREV=; case "$GXX_FLAGS" in *-DCS_ONEEVAL*) PREV=$(cosim_prev $M 2>> $M.build.log) || fail ;; esac
+$GXX $GXX_FLAGS $PREV -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.cpp \
   $M/Vcosim_top__ALL.a $M/libverilated.a $GXX_LIBS -o $E/libcosim_s7top_$SHA.so >> $M.build.log 2>&1 \
   || fail
 T4=$(date +%s.%N)
