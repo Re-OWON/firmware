@@ -16,6 +16,7 @@ from amaranth.lib.wiring import In, Out
 from . import regmap_v3
 from .iface import *
 from .cdc import handover_words
+from .noreset import holds, read_under
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
 LIVE_LANES = 3                                  # span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each)
@@ -158,7 +159,8 @@ class Compose(wiring.Component):
         # palette (0xC0..0xCD): registered, then one colour table word
         colour_we = Signal()
         colour_index = Signal(5)
-        colour_rgb = Signal(16, reset_less=True)                 # stream data: read only under colour_we
+        colour_rgb = Signal(16, reset_less=True)                 # stream data
+        read_under(colour_we, colour_rgb)
         m.d.sync += [
             colour_we.eq(ws.valid & within(ws.addr, (PALETTE_ROW, PALETTE_ROW + 13))),
             colour_index.eq(ws.addr[:4] + PALETTE),
@@ -171,7 +173,8 @@ class Compose(wiring.Component):
         # address 0..19199 of the next word, then + 1 (19199 -> 0)
         ovl_w = write_port(self.overlay, "overlay_write")
         ovl_addr = Signal(range(PIXELS))
-        ovl_word = Signal(16, reset_less=True)                   # stream data: read only while ovl_busy
+        ovl_word = Signal(16, reset_less=True)                   # loads only with a stream word
+        holds(ovl_word)
         ovl_nibble = Signal(2)
         ovl_busy = Signal()
         m.d.comb += [ovl_w.en.eq(ovl_busy), ovl_w.addr.eq(ovl_addr), ovl_w.data.eq(ovl_word.word_select(ovl_nibble, 4))]
@@ -206,7 +209,8 @@ class Compose(wiring.Component):
         span_we_q = Signal()
         span_col_q = Signal(9)
         span_lane_q = Signal(3)
-        span_data_q = Signal(16, reset_less=True)                # stream data: read only under span_we_q
+        span_data_q = Signal(16, reset_less=True)                # stream data
+        read_under(span_we_q, span_data_q)
         m.d.sync += [span_we_q.eq(span_word), span_col_q.eq(span_col), span_lane_q.eq(span_lane), span_data_q.eq(ws.data)]
         for lane, mem in enumerate(self.spans):
             wp = write_port(mem, f"span{lane + 1}_write")

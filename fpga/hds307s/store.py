@@ -9,6 +9,7 @@ from amaranth.lib.wiring import In, Out
 
 from .iface import *
 from .eg4 import bram32k_x8_outreg
+from .noreset import read_under
 
 ROWS, COLS = 4, 4
 RAM_LAT = 2                         # raddr -> dob: the RAM and its output register (eg4.bram32k_x8_outreg)
@@ -28,10 +29,13 @@ class Store(wiring.Component):
         # ---- write: stage 1 = the port registered, stage 2 = per column enable/address/byte -------------------------
         we1, wide1 = Signal(name="we1"), Signal(name="wide1", reset_less=True)
         addr1, data1 = Signal(STORE_ADDR_BITS, name="addr1", reset_less=True), Signal(32, name="data1", reset_less=True)
+        read_under(we1, wide1, addr1, data1)
         m.d.sync += [we1.eq(self.wr.we), addr1.eq(self.wr.addr), data1.eq(self.wr.data), wide1.eq(self.wr.wide)]
         col_we = [[Signal(name=f"we_r{r}c{c}") for c in range(COLS)] for r in range(ROWS)]
         col_addr = [Signal(12, name=f"waddr_c{c}", reset_less=True) for c in range(COLS)]
         col_data = [Signal(8, name=f"wdata_c{c}", reset_less=True) for c in range(COLS)]
+        for c in range(COLS):
+            read_under(Cat(col_we[r][c] for r in range(ROWS)), col_addr[c], col_data[c])
         for c in range(COLS):
             # wide (PEAK, addr[1:0] = 0): lane c -> column c; narrow (addr[0] = 0): lanes 0/1 -> columns addr[1]*2 + 0/1
             lane = Mux(wide1, c, c & 1)
@@ -51,6 +55,9 @@ class Store(wiring.Component):
         raddr = Signal(12, reset_less=True)
         rid = [Signal(N_READERS, name=f"rid{k}") for k in range(STORE_READ_LAT)]     # one-hot reader per stage
         rrow_d = [Signal(2, name=f"rrow{k}", reset_less=True) for k in range(STORE_READ_LAT)]
+        read_under(rid[0], raddr)
+        for k in range(STORE_READ_LAT):
+            read_under(rid[k], rrow_d[k])
         sel_addr = Array(p.addr for p in readers)[turn]
         m.d.sync += [raddr.eq(sel_addr[2:14]),
                      rid[0].eq(Cat(*[p.valid & p.ready for p in readers])), rrow_d[0].eq(sel_addr[14:16])]
@@ -60,6 +67,7 @@ class Store(wiring.Component):
         dob = [[bram32k_x8_outreg(m, f"ram_r{r}c{c}", col_addr[c], col_data[c], col_we[r][c], raddr)
                 for c in range(COLS)] for r in range(ROWS)]
         rdata = Signal(32, reset_less=True)
+        read_under(rid[-1], rdata)
         # stage k of rid / rrow_d belongs to the address that was in raddr k clocks ago; rdata is one register behind dob
         assert STORE_READ_LAT == 1 + RAM_LAT + 1
         m.d.sync += rdata.eq(Array(Cat(*dob[r]) for r in range(ROWS))[rrow_d[RAM_LAT]])

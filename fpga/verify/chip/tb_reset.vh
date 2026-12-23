@@ -3,35 +3,22 @@
   // steps come 50 us later. The force is on the synchronized lock: one on pll3_lock reaches extlock in the PLL model and
   // stops its clocks. The bus is free for these rows until 540 us.
   reg [15:0] q_rst;
-  // While a domain is held its clock runs, and one register per block is watched: it must keep its power-up value. Each one
-  // would leave that value without the reset, whatever the other blocks do: a counter, or a register whose next value
-  // differs from its power-up value while every other block is held. Three registers move only on an input, which the bench
-  // gives during the reset: a bus write (facade), a new picture frame (xy), a low psdone (ps).
-  // A register watched here must have a reset. If its block drops it for that register, watch another one of the block.
-  // Not watched, because they have no reset: the lock counter (domain ref), the pad registers of the ADC, the reload trigger
-  // (clocked by NWE), the synchronizers and the counters of the test bank, which are read as differences.
+  // While a domain is held its clock runs, and every register of the core that is not read under a valid bit must keep its
+  // start value: held_regs.vh (mk_held_vh.py), built from the design, compares them on each clock and sets moved_<block>, or
+  // moved_scan for the registers in the domain lcd. A register without a reset therefore passes only if it really holds.
+  // For that the bench moves the pads during the reset: bus writes and reads, ADC data, a new picture frame, a low psdone.
+  // Two registers beside the core are watched here: the LCD-on delay and the phase stepper. Not watched, because they have no
+  // reset: the lock counter (domain ref), the pad registers of the ADC, the reload trigger (clocked by NWE), the synchronizers
+  // beside the core and the counters of the test bank, which are read as differences.
   integer held_core = 0, held_lcd = 0, held_ps = 0;      // clock edges while the domain is held
-  reg moved_timebase = 0, moved_frontend = 0, moved_trigger = 0, moved_recorder = 0, moved_store = 0, moved_readout = 0,
-      moved_stats = 0, moved_compose = 0, moved_gen = 0, moved_fectl = 0, moved_facade = 0, moved_xy = 0;
-  reg moved_scan = 0, moved_lcd_on = 0, moved_ps = 0;
+  reg moved_lcd_on = 0, moved_ps = 0;
+  integer held_addr, held_seed = 1;
+`include "held_regs.vh"
   always @(negedge dut.u_clocks.clk_cap125_ps) if (dut.u_clocks.running === 1'b0) begin
     held_core = held_core + 1;
-    if (dut.u_core.timebase !== 0) moved_timebase = 1;
-    if (dut.u_core.frontend.lowpass.write_ptr !== 0) moved_frontend = 1;    // counter
-    if (dut.u_core.trigger.tick !== 0) moved_trigger = 1;                   // 1 while the timebase is 0
-    if (dut.u_core.recorder.manager.op_readers !== 0) moved_recorder = 1;   // 2 while no reader can be answered
-    if (dut.u_core.store.turn !== 0) moved_store = 1;                       // toggle between the two readers
-    if (dut.u_core.readout.prefetch.space !== 0) moved_readout = 1;         // 1 while the FIFO has space
-    if (dut.u_core.stats.tick !== 0) moved_stats = 1;                       // 1 while the timebase is 0
-    if (dut.u_core.compose.colour_index !== 0) moved_compose = 1;           // address 0 gives the first palette colour, 3
-    if (dut.u_core.gen.band_cnt !== 0) moved_gen = 1;                       // counter
-    if (dut.u_core.fectl.aux_cnt !== 0) moved_fectl = 1;                    // counter
-    if (dut.u_core.facade.wr !== 0) moved_facade = 1;                       // the bus write below
-    if (dut.u_core.xy.frame_seen !== 0) moved_xy = 1;                       // follows the frame toggle forced below
   end
   always @(negedge dut.u_clocks.clk_lcd_pix) if (dut.u_clocks.running === 1'b0) begin
     held_lcd = held_lcd + 1;
-    if (dut.u_core.compose.hpos !== 0) moved_scan = 1;                      // counter
     if (dut.u_pads.lcd_on_left !== 1000) moved_lcd_on = 1;                  // counter, down
   end
   always @(negedge `PLL_STEP_CLK) if (dut.u_clocks.running === 1'b0) begin
@@ -50,12 +37,19 @@
     #(200000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b1, "PLL0 reset high until 2048 clocks of PLL3 lock");
 `endif
     #(270000 - $realtime); chk(dut.u_clocks.pll0_reset === 1'b0, "PLL0 reset low after its start");
+    // every address with a setting, a command or a data stream, not the test bank, the reload trigger and 0xCE up
+    for (held_addr = 0; held_addr < 8'hCE; held_addr = held_addr + 1)
+      if (held_addr[7:4] != 4'h9 && held_addr != 8'hBE) begin
+        {adc_ch2, adc_ch1} = $random(held_seed); wr(held_addr, 16'hFFFF);
+        {adc_ch2, adc_ch1} = $random(held_seed); rd(held_addr, q_rst);
+      end
+    {adc_ch2, adc_ch1} = 16'h0000;
     #(400000 - $realtime);
     chk(dut.u_clocks.running === 1'b0, "reset: held until 2048 clocks of both locks");
     wr(`R_GAIN_A, 16'hFFFF); #100;                   // must be lost; `wr` of the facade would follow within 8 core clocks
     chk(held_core > 1000 && held_lcd > 1000 && held_ps > 1000,
         "reset: core, lcd and ps are clocked while they are held");
-    chk(!moved_timebase, "reset: timebase counts before the release");
+    chk(!moved_top, "reset: core top (timebase, release registers) changes before the release");
     chk(!moved_frontend, "reset: frontend changes before the release");
     chk(!moved_trigger, "reset: trigger changes before the release");
     chk(!moved_recorder, "reset: recorder changes before the release");
@@ -65,7 +59,7 @@
     chk(!moved_compose, "reset: compose changes before the release");
     chk(!moved_gen, "reset: gen changes before the release");
     chk(!moved_fectl, "reset: fectl changes before the release");
-    chk(!moved_facade, "reset: facade takes a bus write before the release");
+    chk(!moved_facade, "reset: facade changes before the release");
     chk(!moved_xy, "reset: xy changes before the release");
     chk(!moved_scan, "reset: lcd domain (compose scan) changes before the release");
     chk(!moved_lcd_on, "reset: lcd domain (LCD-on delay) changes before the release");
