@@ -3,11 +3,13 @@
 # inside fpga/verify/cosim/cosim_top.v and link the C harness of the build tools -> the model library libcosim_s7top_<sha>.so
 # (+ a libcosim_s7top.so copy; loaded by fpga/verify/cosim/cosim_new.py, raw bus values). Last line: "built ... in N s (verilate_s=.. compile_s=..)"
 # or "BUILD FAIL first errors: ...".   bash fpga/verify/cosim/build.sh
-# VL_EXTRA: extra verilator args (diagnosis probes, e.g. '+define+PROBE0=...', read via cs_probe0).
+# Model form: the default model (activity-gated, clang++; needs yosys, clang++, ld.lld) unless COSIM_PLAIN=1 or another COSIM_* /
+# OPT_* / CXX variable is set; the first output line names it (libkey.sh has the flags and the rules).
+# VL_EXTRA: extra verilator args (diagnosis probes, e.g. '+define+PROBE0=...', read via cs_probe0): the plain form, own key.
 set -e
 # flags, tool and OPT_* of the model: the one definition in libkey.sh (it also keys the model name on them)
 . fpga/verify/cosim/libkey.sh
-# COSIM_ENV (bench config field 10, e.g. NIX_HARDENING_ENABLE= for the nix compiler wrapper): exported for everything below
+# COSIM_ENV (bench config field 9, e.g. NIX_HARDENING_ENABLE= for the nix compiler wrapper): exported for everything below
 [ -z "${COSIM_ENV:-}" ] || export $COSIM_ENV
 # COSIM_OUT: another model/lib directory (toolchain/verilator/bench.sh builds into a fresh one of its own); default = the shared one
 E=${COSIM_OUT:-toolchain/ext/cosim}
@@ -17,9 +19,9 @@ O=fpga/build/top; mkdir -p $O $E
 # jobs (they share the model directory) never overwrite each other's model; v3stim/run.sh loads
 # libcosim_s7top_<key>.so of its own tree (S7TOP_LIB)
 SHA=$(bash fpga/verify/cosim/libkey.sh)
-# probe builds (VL_EXTRA) get their own model name: a probed lib never replaces the plain one in the shared model directory
-[ -n "${VL_EXTRA:-}" ] && SHA=${SHA}_p$(echo "$VL_EXTRA" | sha256sum | cut -c1-8)
+# a probe build (VL_EXTRA) has its own key (libkey.sh): a probed lib never replaces the plain one in the shared model directory
 M=$E/vl_s7top_$SHA
+echo "model form: $COSIM_FORM (key $SHA)"
 $VL --version
 T0=$(date +%s.%N)
 # Verilator copy with the open DFF CE/SR tied (2-state: EG4_Z = 0 -> keep_reg would never load); top.v unchanged
