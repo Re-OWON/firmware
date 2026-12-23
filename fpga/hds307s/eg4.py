@@ -29,10 +29,10 @@ def pwm(m, cnt, period, duties=(), end=None, domain="sync"):
 
 def carry_split(m, name, a, b, width, lo=10, subtract=False, cin=None):
     """a + b (or a - b) as two registered adder stages, valid 2 clocks after the operands: the low `lo` bits with
-    their carry / borrow, then the high bits (HYPOTHESIS: an 18-19 bit register-register carry takes ~10 ns, too slow
-    for the 125 MHz capture clock; the Timebase carry of 40 bits and the burst period borrow of 33 bits meet 8 ns in one
-    clock, so the split may cost registers and latency for nothing until the measured carry_split path shows the need). Operands are unsigned or `width`-bit two's complement; the result wraps at `width` bits; an
-    int operand is a `width`-bit constant (a bare int has no slices). cin (add only): a 1-bit carry-in of the low stage
+    their carry / borrow, then the high bits. Slack in the timing analysis of the product image for the 33-bit `time_limit`
+    of the trigger (lo = 16): 4.0 ns low part, 2.9 ns high part. The Timebase carry of 40 bits and the burst period borrow
+    of 33 bits meet the core clock in one stage, so the split is a margin, not a proven need.
+    Operands are unsigned or `width`-bit two's complement; the result wraps at `width` bits; an int operand is a `width`-bit constant (a bare int has no slices). cin (add only): a 1-bit carry-in of the low stage
     (a + b + cin: one adder with a carry-in, as the high stage's)"""
     a, b = (Const(v, width) if isinstance(v, int) else v for v in (a, b))
     assert cin is None or not subtract

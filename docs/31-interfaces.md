@@ -188,8 +188,8 @@ only: the MCU interpolates.
 LUT / FF: each block VERDICT records them; the sum must stay <= 70 % of the device. The chip VERDICT reports the
 measured totals.
 
-Measured on the product image after packing: LUT4 3544 of 19600 (18 %), flip-flops 5587 of 19600 (28 %),
-slices 2005 of 9800 (20 %), BRAM9K 57 of 64 (89 %), BRAM32K 16 of 16, MULT18 5 of 32, PLL 2 of 4.
+Measured on the product image after packing: LUT4 3536 of 19600 (18 %), flip-flops 5555 of 19600 (28 %),
+slices 2009 of 9800 (20 %), BRAM9K 57 of 64 (89 %), BRAM32K 16 of 16, MULT18 5 of 32, PLL 2 of 4.
 The block RAM is the tight resource: the sample store takes every BRAM32K, the 320 x 240 overlay 38 BRAM9K.
 
 Per block, from a synthesis run that keeps the block hierarchy:
@@ -197,20 +197,20 @@ Per block, from a synthesis run that keeps the block hierarchy:
 | block | LUT4 | LUT5+ | DFF | carry | BRAM9K | BRAM32K | MULT18 | dist-RAM 16x4 |
 |---|---|---|---|---|---|---|---|---|
 | compose | 575 | 98 | 310 | 825 | 53 | 0 | 0 | 16 |
-| trigger | 556 | 111 | 749 | 512 | 0 | 0 | 0 | 0 |
-| facade | 398 | 29 | 1274 | 0 | 0 | 0 | 0 | 0 |
+| trigger | 560 | 109 | 749 | 512 | 0 | 0 | 0 | 0 |
+| facade | 403 | 26 | 1271 | 0 | 0 | 0 | 0 | 0 |
 | frontend | 354 | 183 | 824 | 482 | 0 | 0 | 2 | 24 |
-| recorder | 349 | 36 | 385 | 208 | 0 | 0 | 0 | 23 |
+| recorder | 319 | 48 | 353 | 203 | 0 | 0 | 0 | 23 |
 | gen | 272 | 9 | 657 | 282 | 2 | 0 | 2 | 0 |
 | stats | 245 | 10 | 566 | 327 | 0 | 0 | 0 | 0 |
-| readout | 232 | 66 | 379 | 169 | 2 | 0 | 0 | 0 |
-| xy | 211 | 20 | 443 | 221 | 0 | 0 | 1 | 0 |
+| readout | 231 | 67 | 379 | 169 | 2 | 0 | 0 | 0 |
+| xy | 215 | 19 | 442 | 219 | 0 | 0 | 1 | 0 |
 | fectl | 89 | 14 | 78 | 138 | 0 | 0 | 0 | 0 |
-| clocks | 51 | 3 | 60 | 51 | 0 | 0 | 0 | 0 |
-| pads + chip level | 41 | 9 | 18 | 11 | 0 | 0 | 0 | 0 |
+| clocks | 52 | 4 | 61 | 51 | 0 | 0 | 0 | 0 |
+| pads + chip level | 38 | 6 | 18 | 11 | 0 | 0 | 0 | 0 |
 | store | 34 | 40 | 160 | 0 | 0 | 16 | 0 | 0 |
 | core glue (top) | 1 | 0 | 37 | 27 | 0 | 0 | 0 | 0 |
-| **design total** | 3408 | 628 | 5940 | 3253 | 57 | 16 | 5 | 63 |
+| **design total** | 3388 | 633 | 5905 | 3246 | 57 | 16 | 5 | 63 |
 
 - Cells after mapping, before packing. LUT5+ = functions of 5 or 6 inputs, each needs more than one LUT4;
   carry = adder cells; dist-RAM = 16 x 4 bit LUT RAM.
