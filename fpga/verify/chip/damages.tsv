@@ -43,7 +43,16 @@ pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq(addr == REG_I
 pads.py	mb.write.eq((addr == REG_ID) & ~p["exmc_ne0"])	mb.write.eq((addr[1:] == (REG_ID >> 1)) & ~p["exmc_ne0"])	product	reload: keys at address 0xBF
 
 # 0x4A: the lock-lost bit follows the locks, it is not sticky
-clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A stays 1 after the PLL3 lock is back
+clocks.py	with m.Elif(~locked):	with m.Elif(locked):\n            m.d.ref += self.pll_lock_lost.eq(0)\n        with m.Else():	product	0x4A reads 0x1F after the PLL3 lock is back
+
+# 0x4A: the two lock bits swapped
+pads.py	clock_state = Cat(self.lock_lost, self.lock, 	clock_state = Cat(self.lock_lost, self.lock[1], self.lock[0], 	product	0x4A reads 0x1D after PLL3 lost its lock
+
+# 0x4A: the PLL0 lock in the place of the core release
+pads.py	self.lock, self.core_released, self.ref_ran)	self.lock, self.lock[1], self.ref_ran)	product	0x4A reads 0x1B while PLL0 has no lock
+
+# 0x4A: the reference bit never rises
+clocks.py	m.d.ref += self.ref_ran.eq(1)	m.d.ref += self.ref_ran.eq(0)	product	0x4A reads 0x1E before the forced lock loss
 
 # 0x49 does not depend on the locks, only on the core flip-flop
 pads.py	ready = self.core_released & self.lock.all()	ready = Const(1, 1)	product	0x49 reads 0 before the PLLs lock

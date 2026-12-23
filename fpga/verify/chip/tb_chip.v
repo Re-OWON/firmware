@@ -964,16 +964,16 @@ module tb;
   task lock_loss_rows; begin
     // PLL3 loses its lock (PLL0 is not reset, the core clock goes on): 0x49 reads 0, 0xBE still starts a reload
     rd(`R_PLL_LOCK_LOST, q);
-    chk(q === 16'h0000, "0x4A reads 0 before the forced lock loss");
+    chk(q === 16'h001E, "0x4A reads 0x1E before the forced lock loss");
     force dut.u_clocks.pll3_lock = 1'b0; #500;                 // 0x4A samples the locks at 10 MHz
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL3 has no lock");
-    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A reads 1 after PLL3 lost its lock");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h001D, "0x4A reads 0x1D after PLL3 lost its lock");
     reload_k = reload_n; wr(`R_IMAGE_ID, `RELOAD_KEY_B); wr(`R_IMAGE_ID, `RELOAD_KEY_B); #100;
     chk(reload_n == reload_k + 1 && reload_at === `RELOAD_ADDR_B, "reload without the PLL3 lock");
     wr(`R_IMAGE_ID, 16'h0000);
     release dut.u_clocks.pll3_lock; #500;
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL3 lock is back");
-    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h0001, "0x4A stays 1 after the PLL3 lock is back");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h001F, "0x4A reads 0x1F after the PLL3 lock is back");
     // PLL3 loses its lock while the core clock stands still: 0x49 does not wait for a clock edge of the core
     force dut.u_clocks.clk_cap125_ps = 1'b0; #100;
     force dut.u_clocks.pll3_lock = 1'b0; #100;
@@ -983,6 +983,7 @@ module tb;
     // only PLL0 without a lock
     force dut.u_clocks.pll0_lock = 1'b0; #100;
     rd(`R_FPGA_READY, q); chk(q === 16'h0000, "0x49 reads 0 while PLL0 has no lock");
+    rd(`R_PLL_LOCK_LOST, q); chk(q === 16'h001B, "0x4A reads 0x1B while PLL0 has no lock");
     release dut.u_clocks.pll0_lock; #200;
     rd(`R_FPGA_READY, q); chk(q === 16'h0001, "0x49 reads 1 after the PLL0 lock is back");
     // every PLL output stands still: both slots can still be requested
