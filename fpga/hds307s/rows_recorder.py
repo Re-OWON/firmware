@@ -5,11 +5,11 @@ from hds307s.regtypes import Row, Follows, setting, status, command
 ROWS = [
     Row(0x10, "cmd_arm", "S",
         apply="any", sinks=(command("recorder"), command("readout"),),
-        doc=("restart (APPLY event, §0): a record in flight is dropped, also a roll record; with run 0 no new one starts. Ends "
+        doc=("restart (a record-start event: the settings that wait with apply row take effect in its clock): a record in flight is dropped, also a roll record; with run 0 no new one starts. Ends "
              "the read-out: take_ready 0, a waiting take is withdrawn")),
     Row(0x12, "run", "W",
         apply="rise", sinks=(setting("recorder", "run"),),
-        doc=("[0] 1 run, 0 hold (level only; APPLY event on 0 -> 1)")),
+        doc=("[0] 1 run, 0 hold (level only; the rising edge 0 -> 1 is a record-start event)")),
     Row(0x13, "roll", "W",
         apply="row", sinks=(setting("recorder", "roll"), setting("readout", "roll"), setting("xy", "roll")),
         doc=("[0] 1 = roll: one endless record without a trigger; a take then gets a snapshot of it (APPLY row)")),

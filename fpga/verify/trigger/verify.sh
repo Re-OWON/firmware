@@ -3,7 +3,7 @@
 #   block        tb_trigger.v: arm / event logic, levels, means, auto timeout, force, holdoff
 #   block_short  the same without its holdoff row of 2^20 clocks (damages)
 #   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
-# ref_model.py needs mcu/testdata/trig_s4_8_serial.txt. It also regenerates the vector file (12 MB, not published) that
+# ref_model.py needs mcu/testdata/trigger_serial.txt. It also regenerates the vector file (12 MB, not published) that
 # the firmware's host test replays: a difference fails the run.
 # Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT trigger PASS ...` (format: fpga/verify/README.md). Run from the directory that holds fpga/, toolchain/ and mcu/:
@@ -14,10 +14,10 @@ B=trigger; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/ref
 # $O/full: the full-size build; dut replaces it by the build with small counters in the directory of each run.
 # fields.vh: offsets of the settings record fields that the testbenches drive
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
-python3 -I $V/ref_model.py $O/ref $O/trig_s4_4_vectors.txt
-R=PASS; TXT=mcu/testdata/trig_s4_4_vectors.txt
+python3 -I $V/ref_model.py $O/ref $O/trigger_vectors.txt
+R=PASS; TXT=mcu/testdata/trigger_vectors.txt
 # the stored copy (12 MB) is not in the published tree: there the output of ref_model.py is only made, not compared
-if [ -f $TXT ]; then cmp $TXT $O/trig_s4_4_vectors.txt || { echo "BAD $TXT differs from the output of ref_model.py"; R=FAIL; }
+if [ -f $TXT ]; then cmp $TXT $O/trigger_vectors.txt || { echo "BAD $TXT differs from the output of ref_model.py"; R=FAIL; }
 else echo "no stored $TXT in this tree: not compared"; fi
 dut() { (cd "$2" && $PY "$ABS/$V/emit_tb.py" "$ABS/$3"); }
 sim() {

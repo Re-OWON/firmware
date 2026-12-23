@@ -635,9 +635,9 @@ mod tests {
     /// engine compares every byte with the one before it);
     /// I2C address + R/W + data with R/W compared / masked, wrong data, wrong R/W, address only. DUAL (1 sample /
     /// clock, lane a) and SINGLE (2 samples / clock, lanes a b) for the one-lane cases; levels +-100. Expected hits
-    /// from `async_hits` / `i2c_hits`. Writes testdata/trig_s4_8_serial.txt when its content changed.
+    /// from `async_hits` / `i2c_hits`. Writes testdata/trigger_serial.txt when its content changed.
     #[test]
-    fn trig_s4_8_serial_vectors() {
+    fn serial_trigger_vectors() {
         let mut cases: Vec<(String, SerialRows, Stim, bool)> = Vec::new();
         let line_of = |p: &pat::Pattern| (0..p.nbits as usize).map(|i| p.level(i)).collect::<Vec<bool>>();
         let can_p = PATTERNS.iter().find(|p| matches!(p.protocol, pat::Protocol::Can) && p.crc_ok).unwrap();
@@ -722,7 +722,7 @@ mod tests {
         }
         assert_eq!(cases.len(), 7 + 9 + 9 + 7);
         let mut out = String::from(
-            "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs trig_s4_8_serial_vectors;\n\
+            "# serial trigger (type 6) vectors, written by mcu/scope-core/src/serial_rows.rs serial_trigger_vectors;\n\
              # read by fpga/verify/trigger/ref_model.py. V label single T slope(1 = falling) pattern mask cfg\n\
              # (pattern / mask 64 bit, cfg = row 0x48); R la lb count = count clock entries (DUAL: lane\n\
              # a = source, lane b = the I2C clock; SINGLE: la = first, lb = second sample); H beat = expected engine hit\n\
@@ -771,9 +771,9 @@ mod tests {
                 }
             }
         }
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trig_s4_8_serial.txt");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trigger_serial.txt");
         if std::fs::read_to_string(path).ok().as_deref() != Some(out.as_str()) {
-            std::fs::write(path, &out).expect("testdata/trig_s4_8_serial.txt");
+            std::fs::write(path, &out).expect("testdata/trigger_serial.txt");
         }
     }
 }

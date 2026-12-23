@@ -3,7 +3,8 @@
 # damages, quick synthesis of the emitted facade.
 # The testbench counts two groups of checks; each is a variant: v3 = the register interface, f1 = a FIFO element that
 # becomes valid inside a read (either returned and popped, or underrun event and kept). Both must pass. Variant rows =
-# the checks of the register table alone (tb_rows.py, when it is there).
+# the checks of the register table alone (tb_rows.py); tb_v3.py runs the same checks in its v3 group, and the damages of
+# the register table are judged in variant rows.
 # Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv. Exit 0 only when the last line is
 # `VERDICT facade PASS ... v3dmg=<id>+...` (format: fpga/verify/README.md). Run from the directory that holds fpga/ and toolchain/:
 #   AMARANTH_PY=<python with amaranth> bash fpga/verify/facade/verify.sh
@@ -15,7 +16,7 @@ BASE=$O/base   # empty: the testbench runs the Python source, no generated file
 dut() { cp -r "$2/hds307s" "$3/"; }
 sim() {
   local tb=$TB/tb_v3.py group=$1 log=$O/$3.log rc=0 why
-  if [ "$1" = rows ]; then group=v3; [ ! -f $TB/tb_rows.py ] || tb=$TB/tb_rows.py; fi
+  if [ "$1" = rows ]; then group=v3; tb=$TB/tb_rows.py; fi
   # GF_PREFLIGHT: syntax check only
   if [ -n "${GF_PREFLIGHT:-}" ]; then
     $PY -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' $tb || echo "PREFLIGHT-FAIL $tb does not compile" >&2

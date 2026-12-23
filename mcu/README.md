@@ -161,7 +161,7 @@ follow the instrument's calibration record run in both trees on a made-up record
 measurements and a tool entry, are ignored in every tree.) One left-out test can be run anywhere: make its 12 MB file
 with our reference model, in a new directory OUTDIR (about 15 s), then ask for the ignored test:
 
-    python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trig_s4_4_vectors.txt
+    python3 -I fpga/verify/trigger/ref_model.py OUTDIR mcu/testdata/trigger_vectors.txt
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p fpga-model replays_the_reference_vectors -- --ignored)
 
 Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightly + `thumbv7em-none-eabihf`;
@@ -199,7 +199,7 @@ with `--slot B --unfreeze-b`.
 | `record.rs` | made-up calibration record in the layout of the stock `SYSTEM/TABLE.BIN` | tests of `scope-core`, `fpgamap`, `fat`, `files`, `fw` |
 | `drive.rs` | made-up image of the 8 MB user drive with that record | tests of `fat`, `files`, `settings`, `fw` |
 | `garbage.rs` | random byte changes for the parsers | tests of `fat`, `files`, `console`, `scpi`, `usbtmc`, `scope-core` |
-| `arb_staircase*`, `mask_*`, `trig_s4_8_serial.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
+| `arb_staircase*`, `mask_*`, `trigger_serial.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
 | `recorded/` | the attribute `#[recorded("FILE")]` for tests on the files below | all crates |
 | not published: | | |
 | `TABLE.BIN` | the calibration record of the authors' instrument (user drive) | recorded tests of `scope-core`, `fpgamap` |
@@ -208,7 +208,7 @@ with `--slot B --unfreeze-b`.
 | `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
 | `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `scope-core/src/gen.rs` `arb_vs_stock` |
 | `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
-| `trig_s4_4_vectors.txt` | trigger vectors of the reference model (12 MB) | `fpga-model` |
+| `trigger_vectors.txt` | trigger vectors of the reference model (12 MB) | `fpga-model` |
 
 Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
 Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from test generators of the authors' toolchain (own design, not published; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted).

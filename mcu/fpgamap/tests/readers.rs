@@ -1,7 +1,6 @@
 //! Consumer check: every FPGA read item - each R / E / Q row and each status / events bit of
-//! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3.py read_items) - has a non-test MCU reader, or a mark in
-//! regmap_v3 (HOST_ONLY: host tools only; NO_READER: removal pending). A marked item that has an MCU reader fails too
-//! (stale mark). Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`, `events::NAME`, or the bare
+//! `regs::READ_ITEMS` (generated from fpga/hds307s/regmap_v3.py read_items) - has a non-test MCU reader.
+//! Reader = a use of the generated constant (`regs::NAME`, `addr::NAME`, `status::NAME`, `events::NAME`, or the bare
 //! name in a file that imports from that module with `::{`) in an MCU crate's src/ outside tests: files tests.rs /
 //! *_tests.rs and everything from a file's first `#[cfg(test)]` on are skipped; mcu/host (host tools) is not MCU code.
 use std::fs;
@@ -43,7 +42,7 @@ fn has_reader(text: &str, module: &str, name: &str) -> bool {
 }
 
 #[test]
-fn every_read_item_has_a_reader_or_a_mark() {
+fn every_read_item_has_a_reader() {
     let mcu = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut files = Vec::new();
     for e in fs::read_dir(mcu).unwrap() {
@@ -61,17 +60,11 @@ fn every_read_item_has_a_reader_or_a_mark() {
             (p, t[..cut].to_string())
         })
         .collect();
-    let mut unmarked = Vec::new();
-    let mut stale = Vec::new();
-    for &(module, name, mark) in fpgamap::regs::READ_ITEMS {
-        let readers: Vec<_> = texts.iter().filter(|(_, t)| has_reader(t, module, name)).map(|(p, _)| p).collect();
-        if mark.is_empty() && readers.is_empty() {
-            unmarked.push(format!("{module}::{name}"));
-        }
-        if !mark.is_empty() && !readers.is_empty() {
-            stale.push(format!("{module}::{name} ({mark}) read in {:?}", readers[0]));
+    let mut unread = Vec::new();
+    for &(module, name) in fpgamap::regs::READ_ITEMS {
+        if !texts.iter().any(|(_, t)| has_reader(t, module, name)) {
+            unread.push(format!("{module}::{name}"));
         }
     }
-    assert!(unmarked.is_empty(), "read items without a non-test MCU reader (mark or remove them): {unmarked:?}");
-    assert!(stale.is_empty(), "marked items that have an MCU reader: {stale:?}");
+    assert!(unread.is_empty(), "read items without a non-test MCU reader (read or remove them): {unread:?}");
 }

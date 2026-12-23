@@ -18,7 +18,7 @@ pub const SETTLE: u32 = 2;
 /// and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds 0x35..0x38 per channel, and the beat format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigSettings {
-    /// Type 0..7 (7 = edge, 6 = serial: no event in this model).
+    /// Type 0..7 (6 = serial, 7 = reserved: both without an event in this model).
     pub kind: u8,
     /// Condition bit: true = shorter ("<"; counts for types 1 / 4 only).
     pub shorter: bool,
@@ -109,7 +109,7 @@ impl Decoded {
         let ty = s.kind & 7;
         let shorter = s.shorter && (ty == 1 || ty == 4);
         Decoded {
-            edge: ty == 0 || ty == 7,
+            edge: ty == 0,
             pulse: ty == 1,
             timeout: ty == 2,
             runt: ty == 3,
@@ -303,12 +303,12 @@ impl TrigModel {
 mod tests {
     use super::*;
 
-    const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trig_s4_4_vectors.txt");
+    const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trigger_vectors.txt");
 
     /// Replay every vector of the reference model in order from power-up; the events must equal its `E`
     /// lines (count, clock, idx, lane, forced). The failure names the first differing clock.
     /// The file (12 MB) is made by the reference model; the command stands in mcu/README.md, "Build, test".
-    #[recorded::recorded("testdata/trig_s4_4_vectors.txt")]
+    #[recorded::recorded("testdata/trigger_vectors.txt")]
     #[test]
     fn replays_the_reference_vectors() {
         let text = std::fs::read_to_string(VECTORS).expect("trigger vectors file");
