@@ -13,15 +13,16 @@ use crate::{regs, Bus};
 #[inline(always)]
 pub(crate) fn push_lanes<B: Bus>(bus: &mut B, lane: usize, words: impl Iterator<Item = u16>) {
     bus.set_ptr(regs::SPAN_PTR, (lane << 9) as u16);
-    for w in words {
-        bus.push(regs::SPAN_DATA, w);
-    }
+    bus.push_all(regs::SPAN_DATA, words);
 }
 
-/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of lane 2 (`push_lanes`),
+/// The port writes of one frame (no status check): the 300 words of lane 0, of lane 1 and of lane 2 (as `push_lanes`),
 /// cmd_span_swap. 902 writes; the spans are read in place.
 fn push_frame<B: Bus>(bus: &mut B, frame: &Frame, lane2: &[Span; SPAN_COLS]) {
-    push_lanes(bus, 0, frame.iter().chain([lane2]).flatten().map(|s| s.port_word()));
+    bus.set_ptr(regs::SPAN_PTR, 0);
+    for lane in [&frame[0], &frame[1], lane2] {
+        bus.push_all(regs::SPAN_DATA, lane.iter().map(|s| s.port_word()));
+    }
     bus.strobe(regs::CMD_SPAN_SWAP);
 }
 

@@ -240,6 +240,14 @@ impl<B: Bus> Bus for Gated<B> {
         }
     }
 
+    // the gate once per block: 900 span words per trace frame (a gated `push` costs ~5 times the bus write)
+    #[inline(always)]
+    fn push_all(&mut self, row: crate::regs::Stream, words: impl Iterator<Item = u16>) {
+        if written_on_any_image(row.addr()) || self.matching {
+            self.bus.push_all(row, words)
+        }
+    }
+
     #[inline(always)]
     fn read_raw(&mut self, reg: u8) -> u16 {
         self.bus.read_raw(reg)

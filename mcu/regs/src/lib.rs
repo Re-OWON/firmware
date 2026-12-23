@@ -330,6 +330,16 @@ pub trait Bus {
     fn push(&mut self, row: Stream, value: u16) {
         self.write_raw(row.0, value)
     }
+    /// `push` of every word of `words` (a bus with a write gate asks it once for the block).
+    #[inline(always)]
+    fn push_all(&mut self, row: Stream, words: impl Iterator<Item = u16>)
+    where
+        Self: Sized,
+    {
+        for w in words {
+            self.push(row, w);
+        }
+    }
     /// The 0xBE reload trigger (an image-ID row write, regmap_v3.STROBE_PATH): `key` = RELOAD_KEY (or a slot's key)
     /// starts the reload, 0 ends the pulse.
     fn write_reload(&mut self, key: u16) {
@@ -352,12 +362,16 @@ pub trait Bus {
 }
 
 /// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`).
-impl<T: Bus + ?Sized> Bus for &mut T {
+impl<T: Bus> Bus for &mut T {
     fn write_raw(&mut self, reg: u8, value: u16) {
         (**self).write_raw(reg, value)
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         (**self).read_raw(reg)
+    }
+    #[inline(always)]
+    fn push_all(&mut self, row: Stream, words: impl Iterator<Item = u16>) {
+        (**self).push_all(row, words)
     }
 }
 
