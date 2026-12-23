@@ -1,7 +1,7 @@
 //! Taking over from the stock bootloader.
 //!
 //! The bootloader's jump to the app (bootloader.bin 0x08000D78) only checks the initial SP
-//! (`*0x0800C800 & 0x2FFE0000 == 0x20000000`), loads MSP and branches to the reset vector: it does not
+//! (`*app_base & 0x2FFE0000 == 0x20000000`), loads MSP and branches to the reset vector: it does not
 //! mask interrupts, does not set VTOR and does not de-initialise its peripherals. It has run its clocks,
 //! the free watchdog (~19 s, cannot be stopped), the display and a USB device (docs/17-dualboot-mcu.md).
 //! So the app starts with interrupts possibly enabled and VTOR still pointing at the bootloader's table.
@@ -9,8 +9,6 @@
 use core::ptr::{addr_of_mut, read_volatile, write_volatile};
 use gd32f3::gd32f303 as pac;
 
-/// App vector table = start of the app region (memory.x FLASH origin).
-const APP_VECTOR_TABLE: u32 = 0x0800_C800;
 /// SCB vector table offset register.
 const SCB_VTOR: u32 = 0xE000_ED08;
 
@@ -26,13 +24,12 @@ core::arch::global_asm!(
     "__pre_init:",
     "    cpsid i",
     "    ldr r0, ={vtor}",
-    "    ldr r1, ={table}",
+    "    ldr r1, =__vector_table",   // cortex-m-rt link.x: the start of the app region = memory.x FLASH origin
     "    str r1, [r0]",
     "    dsb",
     "    isb",
     "    bx lr",
     vtor = const SCB_VTOR,
-    table = const APP_VECTOR_TABLE,
 );
 
 /// Stop everything the bootloader may have left running that can raise interrupts or move data.

@@ -22,6 +22,7 @@ mod decode_csv;
 mod fft_csv;
 mod log;
 mod logger;
+mod package;
 mod refs;
 mod save;
 mod shot;
