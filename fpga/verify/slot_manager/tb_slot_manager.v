@@ -91,7 +91,9 @@ module rows(input clk, output reg finished, output integer ok, output integer ba
         tick;
       end
       due = restart_at >= 0;
-      // the first CHOOSE that sees a request which has missed the finish. With two rings a START is chosen in F + 1
+      // the first CHOOSE that sees a request which has missed the finish. docs/47 section 4: every clock that is not an APPLY is a
+      // CHOOSE; section 5.1, "Both readers wait for a record": the FINISH is applied in F, F + 1 is a CHOOSE. With two rings that
+      // one takes the START of the next record, so F + 2 is its APPLY and a request of F + 2 is seen in F + 3
       choose_at = take_at <= 1 ? 1 : n == 1 && take_at == 2 ? 3 : take_at;
       given = due && (take_at <= -1 || restart_at >= choose_at);
       check(finishes == due && (!due || finish_at == F), "race finish");
