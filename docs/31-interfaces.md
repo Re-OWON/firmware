@@ -178,38 +178,38 @@ only: the MCU interpolates.
 | live spans, 3 lanes x 1024 x 16 bit, double buffer | compose | 6 | | |
 | XY bit plane 200 rows x 100 x 1 bit (2 px per bit column), single buffer (docs/38 xy) | xy / compose | 3 | | |
 | REF spans, 4 slots x 512 x 16 bit | compose | 4 | | |
-| generator table 1024 + jump | gen | 2 | | 1 |
+| generator table 1024 + jump; multipliers: step inside the table, gain | gen | 2 | | 2 |
 | screenshot, 2 x 1024 x 5 bit | compose | 2 | | |
 | read-out FIFOs | readout | 2 | | |
 | channel gain | front end | | | 2 |
 | XY plot scale | xy | | | 1 |
-| **sum** | | **57** of 64 | **16** of 16 | **4** of 32 |
+| **sum** | | **57** of 64 | **16** of 16 | **5** of 32 |
 LUT / FF: each block VERDICT records them; the sum must stay <= 70 % of the device. The chip VERDICT reports the
 measured totals.
 
-Measured on the product image after packing: LUT4 4061 of 19600 (20 %), flip-flops 6371 of 19600 (32 %),
-slices 2328 of 9800 (23 %), BRAM9K 57 of 64 (89 %), BRAM32K 16 of 16, MULT18 4 of 32, PLL 2 of 4.
+Measured on the product image after packing: LUT4 3544 of 19600 (18 %), flip-flops 5587 of 19600 (28 %),
+slices 2005 of 9800 (20 %), BRAM9K 57 of 64 (89 %), BRAM32K 16 of 16, MULT18 5 of 32, PLL 2 of 4.
 The block RAM is the tight resource: the sample store takes every BRAM32K, the 320 x 240 overlay 38 BRAM9K.
 
 Per block, from a synthesis run that keeps the block hierarchy:
 
 | block | LUT4 | LUT5+ | DFF | carry | BRAM9K | BRAM32K | MULT18 | dist-RAM 16x4 |
 |---|---|---|---|---|---|---|---|---|
-| recorder | 663 | 235 | 1153 | 271 | 0 | 0 | 0 | 49 |
-| trigger | 578 | 78 | 936 | 568 | 0 | 0 | 0 | 0 |
-| compose | 518 | 116 | 312 | 826 | 53 | 0 | 0 | 16 |
-| readout | 468 | 88 | 721 | 385 | 2 | 0 | 0 | 0 |
-| facade | 401 | 35 | 1418 | 0 | 0 | 0 | 0 | 0 |
-| gen | 401 | 52 | 813 | 387 | 2 | 0 | 1 | 0 |
-| frontend | 370 | 181 | 826 | 482 | 0 | 0 | 2 | 24 |
-| stats | 225 | 13 | 575 | 336 | 0 | 0 | 0 | 0 |
-| xy | 204 | 14 | 447 | 215 | 0 | 0 | 1 | 0 |
-| fectl | 77 | 1 | 78 | 138 | 0 | 0 | 0 | 0 |
-| clocks | 64 | 4 | 75 | 77 | 0 | 0 | 0 | 0 |
-| pads + chip level | 40 | 4 | 23 | 11 | 0 | 0 | 0 | 0 |
-| store | 33 | 40 | 160 | 0 | 0 | 16 | 0 | 0 |
-| core glue (top) | 0 | 0 | 22 | 23 | 0 | 0 | 0 | 0 |
-| **design total** | 4042 | 861 | 7559 | 3719 | 57 | 16 | 4 | 89 |
+| compose | 575 | 98 | 310 | 825 | 53 | 0 | 0 | 16 |
+| trigger | 556 | 111 | 749 | 512 | 0 | 0 | 0 | 0 |
+| facade | 398 | 29 | 1274 | 0 | 0 | 0 | 0 | 0 |
+| frontend | 354 | 183 | 824 | 482 | 0 | 0 | 2 | 24 |
+| recorder | 349 | 36 | 385 | 208 | 0 | 0 | 0 | 23 |
+| gen | 272 | 9 | 657 | 282 | 2 | 0 | 2 | 0 |
+| stats | 245 | 10 | 566 | 327 | 0 | 0 | 0 | 0 |
+| readout | 232 | 66 | 379 | 169 | 2 | 0 | 0 | 0 |
+| xy | 211 | 20 | 443 | 221 | 0 | 0 | 1 | 0 |
+| fectl | 89 | 14 | 78 | 138 | 0 | 0 | 0 | 0 |
+| clocks | 51 | 3 | 60 | 51 | 0 | 0 | 0 | 0 |
+| pads + chip level | 41 | 9 | 18 | 11 | 0 | 0 | 0 | 0 |
+| store | 34 | 40 | 160 | 0 | 0 | 16 | 0 | 0 |
+| core glue (top) | 1 | 0 | 37 | 27 | 0 | 0 | 0 | 0 |
+| **design total** | 3408 | 628 | 5940 | 3253 | 57 | 16 | 5 | 63 |
 
 - Cells after mapping, before packing. LUT5+ = functions of 5 or 6 inputs, each needs more than one LUT4;
   carry = adder cells; dist-RAM = 16 x 4 bit LUT RAM.
