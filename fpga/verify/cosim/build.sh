@@ -29,7 +29,9 @@ T1=$(date +%s.%N)
 $VL --cc $VL_FLAGS $VL_EXTRA --top-module cosim_top --Mdir $M fpga/verify/cosim/cosim_top.v $O/top_vl.v \
   toolchain/sim/eg4_prims.v > $M.build.log 2>&1 || fail
 T2=$(date +%s.%N)
-make -C $M -f Vcosim_top.mk -j ${J:-8} >> $M.build.log 2>&1 || fail
+# OPT_* and CXX go on the make command line: the generated makefile assigns them with `=`, which beats the environment
+MV=(); for v in OPT_FAST OPT_SLOW OPT_GLOBAL CXX; do [ -z "${!v:-}" ] || MV+=("$v=${!v}"); done
+make -C $M -f Vcosim_top.mk -j ${J:-8} "${MV[@]}" >> $M.build.log 2>&1 || fail
 T3=$(date +%s.%N)
 VR=$($VL --getenv VERILATOR_ROOT)
 $GXX $GXX_FLAGS -I$M -I$VR/include -I$VR/include/vltstd toolchain/cosim/cosim_c.cpp \

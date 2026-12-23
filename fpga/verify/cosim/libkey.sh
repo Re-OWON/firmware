@@ -9,7 +9,7 @@
 # prints nothing; `bash fpga/verify/cosim/libkey.sh` prints the key.
 #   VL                 the verilator binary (default verilator, as build.sh)
 #   COSIM_VL_FLAGS     extra Verilator flags, appended to the base line   (bench config field 2)
-#   OPT_FAST OPT_SLOW OPT_GLOBAL   Verilator's make variables, exported only when set   (fields 3-5)
+#   OPT_FAST OPT_SLOW OPT_GLOBAL   Verilator's make variables, given to make only when set   (fields 3-5)
 #   COSIM_GXX_FLAGS    extra flags of the harness g++ line (compile and link), appended   (field 6)
 #   CXX                the C++ compiler of model and harness (default g++)   (field 7)
 VL=${VL:-verilator}
@@ -19,10 +19,6 @@ GXX=${CXX:-g++}
 GXX_BASE_FLAGS="-O2 -fPIC -shared -std=c++20 -fcoroutines"
 GXX_FLAGS="$GXX_BASE_FLAGS ${COSIM_GXX_FLAGS:-}"
 GXX_LIBS="-pthread -latomic"
-[ -z "${OPT_FAST:-}" ] || export OPT_FAST
-[ -z "${OPT_SLOW:-}" ] || export OPT_SLOW
-[ -z "${OPT_GLOBAL:-}" ] || export OPT_GLOBAL
-[ -z "${CXX:-}" ] || export CXX
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 {
   cat fpga/build/top/top.v fpga/verify/cosim/cosim_top.v toolchain/cosim/cosim_c.cpp toolchain/sim/eg4_prims.v
