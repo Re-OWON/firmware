@@ -20,7 +20,7 @@ from record_model import (AUTO, DUAL, ELEM_BYTES, HOST, IDX_MASK, LIVE, NEWEST, 
                           SINGLE_SWEEP, TRIG_AHEAD, TRIG_LATENCY, XY, Element, Event, Model, Rules, capacity, full_single_window,
                           window_words)
 
-EXPECTED_ROWS = 42              # rows with the contract's rules
+EXPECTED_ROWS = 43              # rows with the contract's rules
 EXPECTED_FAULTS = 41            # the same rows with one rule switched off
 
 
@@ -48,7 +48,8 @@ def signed(value):
 
 class Bench:
     """A model with an element stream and a trigger. `behind`: distance from the newest delivered element back to the
-    trigger element (-1 = the element that is still being formed). The event comes `wait` clocks after the rise of arm."""
+    trigger element (-1 = the element that is still being formed). The event comes `wait` clocks after the rise of arm.
+    In every row the trigger index of each finished record must be the one that the bench has sent, so rows may use it."""
 
     def __init__(self, rules, fmt=DUAL, period=1, idx=1000, behind=2, wait=3, lane=0, fire=True, **settings):
         self.m = Model(rules, vectors=vector_file and vector_file())
@@ -61,6 +62,8 @@ class Bench:
         self.clock = self.armed_for = 0
         self.fired = False
         self.events = []                # clocks
+        self.sent = None                # last Event
+        self.judged = 0                 # finished records whose trigger index was compared
         self.delivered = {}             # idx -> clock
         self.out = self.m.step()
 
@@ -77,11 +80,14 @@ class Bench:
             # an event that is ahead cannot come in the clock of a delivery and still be early: wait for a free clock
             if self.fire and self.armed_for > self.wait and not (self.behind < 0 and elem):
                 self.fired = True
-                event = Event(self.idx - self.behind & IDX_MASK, self.lane)
+                self.sent = event = Event(self.idx - self.behind & IDX_MASK, self.lane)
                 self.events.append(self.clock)
         self.out = self.m.step(elem, event, **commands)
         self.clock += 1
         check(not self.rec.violations, "; ".join(self.rec.violations[:1]))
+        for rec in self.rec.log[self.judged:]:      # its FINISH is before the next arm: the last event is its own
+            self.judged += 1
+            check(not rec.info.triggered or rec.trig_idx == self.sent.idx, "the record has the trigger index of the event")
         return self.out
 
     def run(self, clocks):
@@ -126,13 +132,13 @@ class Bench:
                     return got
         raise CheckFailed(f"only {len(got)} of {count} FIFO words")
 
-    def samples(self, count, channel=0):
-        """[(value, (idx, lane))] of a window without zip, one channel"""
+    def samples(self, count):
+        """[(value, (idx, lane))] of a window without zip: CH1 of a DUAL record, or SINGLE"""
         single = self.host.info.fmt == SINGLE
         got = []
         for word, tags in self.words((count + 1) // 2 if single else count):
             pair = [(signed(word & 0xFF), tags[0]), (signed(word >> 8), tags[1])]
-            got += pair if single else [pair[channel]]
+            got += pair if single else pair[:1]
         return got[:count]
 
 
@@ -145,12 +151,18 @@ def check_record(rec, pre, post):
     check(before >= pre, f"{before} elements before the trigger, less than {pre}")
 
 
-def check_sequence(samples, first, what):
-    """DUAL samples of consecutive elements from idx `first` on"""
+def check_sequence(samples, first, what, lane=0):
+    """DUAL samples of one channel (lane 0 = CH1), consecutive elements from idx `first` on"""
     for k, (value, tag) in enumerate(samples):
         idx = first + k & IDX_MASK
-        check(tag == (idx, 0), f"{what}: sample {k} is {tag}, not element {idx}")
-        check(value == signed(byte(idx, 0)), f"{what}: sample {k} has the wrong value")
+        check(tag == (idx, lane), f"{what}: sample {k} is {tag}, not lane {lane} of element {idx}")
+        check(value == signed(byte(idx, lane)), f"{what}: sample {k} has the wrong value")
+
+
+def check_dots(dots, first, what):
+    """XY dots of consecutive elements from idx `first` on: CH1 and CH2 of one element each"""
+    for channel in (0, 1):
+        check_sequence([dot[channel] for dot in dots], first, what, lane=channel)
 
 
 def check_xy(b, rec, limit):
@@ -160,7 +172,7 @@ def check_xy(b, rec, limit):
     b.until(lambda: len(b.xy.frames) > seen, limit, "XY frame")
     info, dots = b.xy.frames[-1]
     check(info.length == rec.info.length, "XY has the length of the record")
-    check_sequence([d[0] for d in dots], rec.last_idx + 1 - info.length, "XY")
+    check_dots(dots, rec.last_idx + 1 - info.length, "XY")
 
 
 # ---- rows ------------------------------------------------------------------------------------------------------------
@@ -224,7 +236,7 @@ def row_xy_waits_in_roll(rules):
     b.until(lambda: b.xy.frames, 2000, "XY frame in roll")
     info, dots = b.xy.frames[0]
     check(not info.triggered, "a roll record has no trigger")
-    check_sequence([d[0] for d in dots], dots[0][0][1][0], "XY in roll")
+    check_dots(dots, dots[0][0][1][0], "XY in roll")
 
 
 def row_xy_on_in_read(rules):
@@ -648,6 +660,32 @@ def row_odd_zip(rules):
                 check(got == (max(group), min(group)), f"ratio {ratio}, group {k}: {got}")
 
 
+def row_window_two_channels(rules):
+    """DUAL and PEAK: which channel and which half of an element each byte of a FIFO word is, without zip and with a ratio
+    of 3, first after the grant, then after a rewindow to another offset and the other ratio. The expected words come from
+    the test signal and the index of the event alone"""
+    words = 12
+    for fmt, lanes in ((DUAL, 1), (PEAK, 2)):                   # lanes: samples per channel in one element
+        for ratios in ((1, 3), (3, 1)):
+            b = Bench(rules, fmt=fmt, pre=100, post=100, run=True, win_words=words)
+            b.finished(1)
+            for ratio, offset in zip(ratios, (-21, 14)):
+                b.set.win_offset, b.set.zip_m1 = offset, ratio - 1
+                if ratio == ratios[0]:
+                    b.take()
+                else:
+                    b.step(rewindow=True)
+                samples = [[signed(byte(f // lanes, channel * lanes + f % lanes)) for channel in (0, 1)]
+                           for f in range(b.sent.idx * lanes + offset, b.sent.idx * lanes + offset + words * ratio)]
+                want = samples
+                if ratio > 1:
+                    groups = [list(zip(*samples[k:k + ratio])) for k in range(0, len(samples), ratio)]
+                    want = [[pick(channel) for channel in group] for group in groups for pick in (max, min)]
+                for k, (word, _) in enumerate(b.words(words)):
+                    got = [signed(word & 0xFF), signed(word >> 8)]
+                    check(got == want[k], f"fmt {fmt}, ratio {ratio}, offset {offset}: word {k} is {got}, not {want[k]}")
+
+
 def row_lossless(rules):
     b = Bench(rules, pre=30, post=30, run=True)
     b.finished(5)
@@ -719,9 +757,12 @@ def row_ring_wrap(rules):
 
 
 def row_segment_time(rules):
+    """clocks from the trigger of ring 0 to the trigger of ring `sel`, modulo 2^40"""
     b = Bench(rules, n=2, sequence=True, pre=10, post=10, run=True)
     for k in range(4):
         b.wait = 10 + 37 * k
+        if k == 2:                                              # ring 2 comes 2^40 clocks later: not seen in its time
+            b.rec.clock += 1 << 40
         b.finished(k + 1)
     b.until(lambda: b.out.stopped, 10, "held")
     for sel in range(4):
@@ -795,6 +836,7 @@ ROWS = {
     row_unshown_stop: ["unshown_waits"],
     row_stop_auto: ["stop_drops_auto"],
     row_odd_zip: ["odd_zip"],
+    row_window_two_channels: [],
     row_lossless: ["lossless"],
     row_drop_after_restart: ["drop_after_restart"],
     row_margin: ["margin"],
