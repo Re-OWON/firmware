@@ -3,9 +3,9 @@
 # (BAD <port name> row <row> ...); race = tb_slot_manager.v, the two blocks with a small writer (BAD race ...)
 
 # a claimed slot is never written: a START takes the older ring also while a reader has it
-slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	writer.start
+slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	main	writer.start row writer_both_rings_owned.0
 # a running sequence writes the ring in flight again after a change of the format, although a reader has it as LIVE
-slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	writer.start
+slot_manager.py	ring_free.eq(~owns_flight.any())	ring_free.eq(1)	main	writer.start row sequence_live_ring.0
 # release and take in one clock: a reader is answered while its last ring still counts as owned
 slot_manager.py	asks.eq(want & ~owned)	asks.eq(want)	main	take_host.done
 # live check: `want` is not looked at again in APPLY
@@ -19,7 +19,7 @@ slot_manager.py	(self.restart | ~self.run | self.stop_req)	(self.restart | ~self
 # a restart wins over the FINISH of the same clock: `fresh` stays set
 slot_manager.py	[hold.eq(0), unshown.eq(0), fresh.eq(0)]	[hold.eq(0), unshown.eq(0)]	race	race take
 # single sweep holds after one record
-slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	stopped
+slot_manager.py	m.Elif(single_sweep)	m.Elif(0)	main	stopped row writer_single_hold.0
 # an unread deep record is not overwritten
 slot_manager.py	unshown.eq((writer.mode.n == 0) & ~given.any())	unshown.eq(0)	main	writer.start
 # the newest record is overwritten: `fresh` stays set and the host gets the older ring
@@ -32,3 +32,29 @@ segment_table.py	(self.seg_sel == 0) | (self.seg_sel >= self.seg_count)	self.seg
 segment_table.py	elapsed.eq(1) 	elapsed.eq(0) 	table	seg_time
 # the record information goes to the wrong entry
 segment_table.py	extent_wr.addr.eq(self.ring)	extent_wr.addr.eq(self.seg_sel)	table	access.rd_extent
+# `run` 1 -> 0 does not drop the record in flight
+slot_manager.py	run_ends = run_q & ~self.run & ~self.stop_req	run_ends = Const(0, 1)	main	writer.drop row next_run_off.0
+# a held sequence answers with the ring that finished last, not with the ring `seg_sel`
+slot_manager.py	op_by_number.eq(Array(picks_number)[reader])	op_by_number.eq(0)	main	take_host.record.ring row next_held_sequence.0
+# LIVE: the information comes from the table, not from the record in flight
+slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(writer.finish, 	main	take_host.record.extent.length row writer_stopped_roll_live.1
+# `stopped` comes one clock early, together with `seg_count` and `done_any`
+slot_manager.py	m.d.sync += self.stopped.eq(	m.d.comb += self.stopped.eq(	main	stopped row stopped_after_finish.0
+# a FINISH chosen in the clock of a restart is carried out
+slot_manager.py	writer.finish.eq(~(self.restart | run_ends))	writer.finish.eq(1)	race	race finish
+# a restart does not drop the record in flight
+slot_manager.py	writer.drop.eq(self.restart | run_ends)	writer.drop.eq(run_ends)	race	race drop
+# two rings: a START takes the newest ring, which the reader has just been given
+slot_manager.py	next_ring.eq(newest[0] ^ ~older_owned)	next_ring.eq(newest[0])	race	race claimed ring
+# a FINISH gives the information of an older record
+slot_manager.py	record.extent.eq(Mux(in_flight, 	record.extent.eq(Mux(op_live, 	race	race next record
+# two rings: no START while a reader has one of them
+slot_manager.py	ring_free.eq(~(older_owned & slot_owned[newest[0]]))	ring_free.eq(~owned.any())	race	newest first take
+# two rings: a START takes the older ring also while a reader has it
+slot_manager.py	older_owned = slot_owned[~newest[0]]	older_owned = Const(0, 1)	race	newest overwritten
+# a FINISH gives the number of the other ring
+slot_manager.py	record.ring.eq(Mux(in_flight, writer.ring, grant_ring))	record.ring.eq(grant_ring)	race	newest next record
+# a START while a record is in flight
+slot_manager.py	~hold & ~progress.busy & ~writer.drop	~hold & ~writer.drop	race	port rules
+# the segment time has 32 bits
+segment_table.py	elapsed = Signal(SEG_TIME_BITS)	elapsed = Signal(32)	race	segment time

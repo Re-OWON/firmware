@@ -32,6 +32,7 @@ sim() {   # VARIANT DIR OUT
     *) run_tb $V/tb_$B.v "$3" "$2/slot_manager.v $2/segment_table.v fpga/verify/recorder/port_rules.v" "-I $2" ;;
   esac
 }
+python3 -I fpga/verify/model/check_names.py $V/damages.tsv race $V/tb_$B.v
 dut race fpga $O/full
 R=PASS
 good table; simok "$OK" "$BAD" || R=FAIL; TABLE=$OK/$BAD

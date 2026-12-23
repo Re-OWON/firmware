@@ -6,9 +6,9 @@
 
   task read_words;
     begin
-      got = $fscanf(file, "%h %h %h %h", word_count, burst, gap, word_limit); late = 0;
+      got = $fscanf(file, "%h %h %h %h", word_count, burst, gap, word_limit); expect_fields(4); late = 0;
       for (w = 0; w < word_count; w = w + 1) begin
-        got = $fscanf(file, "%h", word); waited = 0;
+        got = $fscanf(file, "%h", word); expect_fields(1); waited = 0;
         while (fifo_valid !== 1 && waited < word_limit) begin
           fifo_pop = gap == 16'hffff; tick; waited = waited + 1;
         end

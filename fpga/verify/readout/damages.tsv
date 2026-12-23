@@ -56,3 +56,18 @@ store.py	raddr.eq(sel_addr[2:14])	raddr.eq(Mux(self.wr.we, self.wr.addr[2:14], s
 
 # store: the word of one reader is reported to the other
 store.py	p.rvalid.eq(rid[STORE_READ_LAT - 1][n])	p.rvalid.eq(rid[STORE_READ_LAT - 1][N_READERS - 1 - n])	main	word row dual_even
+
+# the ring goes back for one clock when the window is ready
+readout.py	self.take.want.eq(want)	self.take.want.eq(want & ~(filled & ~ready))	main	want row dual_even
+
+# the fetch runs before the grant
+readout.py	run = settled[-1]	run = settled[-1] | (state == State.WAIT)	main	store read row dual_even
+
+# `ready` stays over a re-window
+readout.py	[settled.eq(0), filled.eq(0), ready.eq(0)]	[settled.eq(0), filled.eq(0)]	main	ready row rewindow_dual
+
+# `ready` never comes
+readout.py	filled.eq(prefetch.level >= wanted)	filled.eq(0)	main	no ready row dual_even
+
+# the fetch waits for ever after its first store word
+reader.py	pending.eq(0), stale.eq(0)	stale.eq(0)	main	no word row dual_even

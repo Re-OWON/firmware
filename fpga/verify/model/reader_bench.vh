@@ -73,9 +73,20 @@
   task next_step;
     begin
       got = $fscanf(file, "%s", op);
-      if (got != 1) begin fail("bench.txt ends early", 0, 0); op = "end"; end
-      if (op == "row") got = $fscanf(file, "%s", row);
+      expect_fields(1);
+      if (got != 1) op = "end";
+      if (op == "row") begin got = $fscanf(file, "%s", row); expect_fields(1); end
     end
+  endtask
+
+  // `got` = the values that the last $fscanf has read. A step that is not complete is a fault of bench.txt, not of the block
+  task expect_fields(input integer count);
+    if (got != count) begin
+      bad = bad + 1; $display("BAD bench.txt: row %0s, step %0s: %0d values, expected %0d", row, op, got, count);
+    end
+  endtask
+  task unknown_step;
+    begin bad = bad + 1; $display("BAD bench.txt: row %0s: no step %0s", row, op); end
   endtask
 
   task finish_bench;

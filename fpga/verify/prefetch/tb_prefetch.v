@@ -32,7 +32,7 @@ module tb_prefetch;
       case (op)
         "row": ;
         "window": begin
-          got = $fscanf(file, "%h %h %h %h %h %h", low, next_n, next_ring, next_fmt, next_first, next_zip);
+          got = $fscanf(file, "%h %h %h %h %h %h", low, next_n, next_ring, next_fmt, next_first, next_zip); expect_fields(6);
           for (c = 0; c < low; c = c + 1) begin
             run = 0;
             if (low > 1) begin
@@ -45,13 +45,13 @@ module tb_prefetch;
           run = 1; #1;
           check("empty", {level, fifo_valid}, 0);
         end
-        "idle": begin got = $fscanf(file, "%h", clocks); repeat (clocks) tick; end
+        "idle": begin got = $fscanf(file, "%h", clocks); expect_fields(1); repeat (clocks) tick; end
         "full": begin
-          got = $fscanf(file, "%h", clocks); repeat (clocks) tick;
+          got = $fscanf(file, "%h", clocks); expect_fields(1); repeat (clocks) tick;
           check("full", level >= 1000 && level <= 1024, 1);
         end
         "words": read_words;
-        default: fail("step", op, 0);
+        default: unknown_step;
       endcase
       next_step;
     end
