@@ -3,8 +3,9 @@
 # What a match of RTL and model shows:
 #   types 0-5  `Model` has another structure than the RTL (elapsed times are beat differences, not a down-counter) but the
 #              same rules (zones per sample, start of the timer, runt depth, window band): random vectors show RTL = model
-#   type 6     `SerModel` works at counter level, with the dividers and flags of fpga/hds307s/trigser.py: a random vector
-#              shows no more than that both do the same
+#   type 6     `SerModel` works at counter level, with the dividers and flags of fpga/hds307s/trigser.py. What it and the RTL
+#              do with a random vector is compared with `ser_scan`, which reads the frames off the line by the rules of
+#              docs/33 section 2.2: beat numbers, no counters
 # That the rules are the wanted ones is shown by the rows with written expectations, and for type 6 also by the vectors of
 # the Rust host test (SER_TXT).
 # Not modelled, checked by tb_trigger.v: relative levels, running means, auto sweep, `trig_wait`.
@@ -24,6 +25,7 @@
 # drive flat / high / low samples; armed_writes(), restart_rows(), cfg_change_rows() and the random serial rows change them
 # next to an edge or inside a frame, with arm high. Two writes are at least 5 clocks apart here. In the chip they are at
 # least 10 clocks apart (iface.WRITE_GAP_MIN), so that a write inside the blanking of the one before it does not occur.
+import bisect
 import os
 import random
 import sys
@@ -37,6 +39,7 @@ RUNT_DEPTH = 4              # runt: the mid stay reaches RUNT_DEPTH codes past t
 LATENCY = 6                 # clocks from a sample at the trigger's input to its event at the output (Trigger.LATENCY)
 EV = LATENCY - 1            # clock entry of the event - clock entry of its sample
 SER_RANDOM_EACH = 14        # random serial vectors per line / frame type
+SER_RANDOM_FLOOR = (15, 8)  # the least number of compared frames and of hits in them, per line / frame type
 ARMED_WRITES = 1200         # random settings writes of the types 0 - 5 while armed
 SETTLE = 2                  # the restart beat enters this many clocks after a settings write (Trigger.SETTLE)
 SER_LAG = 2                 # the serial engine looks at beat b in clock entry b + SER_LAG (no effect on the position)
@@ -1240,15 +1243,111 @@ def ser_rows():
     return v
 
 
+def ser_scan(s, clocks):
+    """the frames of a serial row, read off the line by docs/33 section 2.2 in beat numbers: [(beat of the last sample, match)]
+    of every frame that gets all its samples inside the row. It shares no code with SerModel"""
+    T, cfg = s["time"], s["ser_cfg"]
+    N, mode, spi_falling, K, framing = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 8 & 1, cfg >> 9 & 15, cfg >> 13 & 3
+    half, end, single = T // 2, len(clocks), clocks[0]["single"]
+
+    def states(lanes):
+        """per beat the hysteresis states before and after each of its samples"""
+        out, state = [], 0
+        for e in clocks:
+            walk = [state]
+            for lane in lanes:
+                state = 1 if e[lane] >= SER_LEVELS["hi1"] else 0 if e[lane] <= SER_LEVELS["lo1"] else state
+                walk.append(state)
+            out.append(walk)
+        return out
+
+    def edges(line, level):
+        """beats with a change of the line to `level`. The changes up to the restart beat come from the settings write"""
+        return [b for b in range(SETTLE + 1, end) if any(p != level and q == level for p, q in zip(line[b], line[b][1:]))]
+
+    def rested(line):
+        """beat -> has the line been unchanged for more than half + (K - 1) T clocks? The restart beat counts as a change"""
+        changes = sorted({SETTLE, *edges(line, 0), *edges(line, 1)})
+        return lambda b: K == 0 or b - changes[bisect.bisect_left(changes, b) - 1] > half + (K - 1) * T
+    own, other = ("lb", "la") if s["source"] else ("la", "lb")
+    data, clock = states(("la", "lb") if single else (own,)), states((other,))
+    value = lambda b: data[b][-1]
+    match = lambda bits: not (word(bits) ^ s["ser_pattern"]) & s["ser_mask"]
+    found, free = [], SETTLE                                    # free: a frame may start after this beat
+    if mode != 0 and single:
+        return []                                               # no clock line
+    if mode == 1:
+        # START = the data falls while the clock is high in this beat and the one before; it also restarts a frame
+        starts = [b for b in edges(data, 0) if value(b - 1) and clock[b - 1][-1] and clock[b][-1]]
+        rises = edges(clock, 1)
+        for b, following in zip(starts, starts[1:] + [end]):
+            at = [r for r in rises if b < r < following][:N]
+            if len(at) == N:
+                found.append((at[-1], match([value(r) for r in at])))
+    elif mode == 2:
+        # the clock edges of one polarity; the first after the rest of the clock line is sample 0
+        takes, ready = edges(clock, 1 - spi_falling), rested(clock)
+        for i, b in enumerate(takes):
+            if b > free and ready(b) and i + N <= len(takes):
+                free = takes[i + N - 1]
+                found.append((free, match([value(r) for r in takes[i:i + N]])))
+            elif b > free and ready(b):
+                break                                           # still running at the end of the row
+    else:
+        starts = edges(data, 1 - s["slope"])
+        if framing == FRAMING_CAN:
+            K = CAN_IDLE
+        ready = rested(data)
+        if framing == FRAMING_UART_PAIR:
+            # every byte has its own start edge, only the first one asks for a rest; compared with the byte before it
+            F, before = N // 2, None
+            for b in starts:
+                if b > free and (before is not None or ready(b)):
+                    free = b + half + (F - 1) * T
+                    if free >= end:
+                        break
+                    byte = [value(b + half + i * T) for i in range(F)]
+                    if before:
+                        found.append((free, match(before + byte)))
+                    before = byte
+        elif framing == FRAMING_CAN:
+            restarts = set(starts)
+            for b in starts:
+                if b <= free or not ready(b):
+                    continue
+                bits, run, take = [], [], b + half              # run: the equal samples up to now, take: the next sample
+                for free in range(b + 1, end):
+                    if free == take:
+                        take, bit = free + T, value(free)
+                        stuff = len(run) == 5
+                        if stuff and bit == run[0]:
+                            break                               # six equal samples: no frame
+                        run = run + [bit] if run and bit == run[0] else [bit]
+                        if not stuff:
+                            bits.append(bit)
+                        if len(bits) == N:
+                            found.append((free, match(bits)))
+                            break
+                    if free in restarts:
+                        take = free + half
+        else:
+            for b in starts:
+                if b > free and ready(b):
+                    free = b + half + (N - 1) * T
+                    if free >= end:
+                        break
+                    found.append((free, match([value(b + half + i * T) for i in range(N)])))
+    return found
+
+
 def ser_random(rnd):
-    """random serial vectors of every line and frame type: (kind, settings, clock entries). Frames with the pattern, with
-    a wrong bit and with random bits, pauses around the K idle bits, bit times off by up to 1/8, short glitches, slow
-    edges, frames cut off (also by the next vector = a settings write inside a frame, armed). The limits of trigser.py hold.
-    The expected events are those of the Model. The settings of the firmware are drawn too: I2C with T = 0, SPI with
-    T = 125 and K = 8, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE (no clock line: no event).
-    Every clean matching frame that was built must be a hit of the Model (assert): its bits are the pattern, the frame is not
-    cut and the one before it is not, the idle before it is K + 2 bit times or more, no glitch or slow edge touches it or the
-    idle before it, and its last sample is inside the clocks of the vector"""
+    """random serial vectors of every line and frame type: the rows, and per type the number of compared frames and of hits.
+    Frames with the pattern, with a wrong bit and with random bits, pauses around the K idle bits, bit times off by up to 1/8,
+    short glitches, slow edges, frames cut off (also by the next vector = a settings write inside a frame, armed). The
+    limits of trigser.py hold. The expected events are the matches of `ser_scan`. The settings of the firmware are drawn too:
+    I2C with T = 0, SPI with T = 125 and K = 8, one async vector with K = 1 and T >= 1085 (115.2 kbaud), I2C / SPI in SINGLE
+    (no clock line: no event)."""
+    judged = {}
     out = []
     for n, kind in enumerate(("async", "can", "pair", "i2c", "spi") * SER_RANDOM_EACH):
         mode = {"i2c": 1, "spi": 2}.get(kind, 0)
@@ -1283,8 +1382,6 @@ def ser_random(rnd):
         def hold(d, c, clocks):
             line.extend([(d, c)] * max(1, int(clocks * steps)))
         jitter = rnd.choice([0, 0, 0, T // 16, T // 8])
-        frames = []                                             # (start, end of the last bit, clean so far) in samples
-        prev_end, prev_ok = 0, True
         cell = lambda: T + rnd.randint(-jitter, jitter) + rnd.choice([0, 0.5]) * (jitter > 0)
         rest = 1 - spi_falling if kind == "spi" and rnd.random() < 0.3 else spi_falling
         hold(idle if mode == 0 else 1, rest if kind == "spi" else 1, (K + 8) * Tl)
@@ -1292,7 +1389,6 @@ def ser_random(rnd):
         while len(line) < length:
             b = list(bits)
             what = rnd.random()
-            start, intact = len(line), what >= 0.35
             if what < 0.2:
                 b[rnd.randrange(1, N)] ^= 1
             elif what < 0.35:
@@ -1301,78 +1397,50 @@ def ser_random(rnd):
                 b = can_stuff(b)[0]
             if rnd.random() < 0.15:
                 b = b[:rnd.randint(1, len(b))]
-                intact = False
             if kind == "i2c":
                 half = lambda: rnd.randint(2, 7)
                 hold(1, 1, half()), hold(0, 1, half())          # start
                 for d in b:
                     hold(line[-1][0], 0, 1), hold(d, 0, half()), hold(d, 1, half())
-                end = len(line)
                 hold(line[-1][0], 0, 1), hold(rnd.randint(0, 1), 0, half())     # the clock low, then a stop or a new start
                 hold(line[-1][0], 1, half()), hold(1, 1, half())
             elif kind == "spi":
                 half = lambda: rnd.randint(1, max(1, T // 2))
                 for d in b:                                     # data settle on the edge that is not taken
                     hold(d, spi_falling, half()), hold(d, 1 - spi_falling, half())
-                end = len(line)
                 hold(rnd.randint(0, 1), rest, rnd.choice([1, K + 1, K + 2, K + 2]) * T + rnd.randint(0, T))
             else:
                 for n, d in enumerate(b):
                     hold(d, 1, cell())
                     if kind == "pair" and n == N // 2 - 1:
                         hold(idle, 1, rnd.choice([1, rnd.randint(1, 3 * T)]))
-                end = len(line)
                 hold(idle, 1, rnd.choice([1, rnd.randint(1, (K + 3) * T)] + [((CAN_IDLE if kind == "can" else K) + 2) * T] * 3))
-            waited = (start - prev_end) / steps               # clocks of idle line before this frame
-            kidle = CAN_IDLE if kind == "can" else K
-            frames.append((start, end, intact and prev_ok and (kind == "i2c" or waited >= (kidle + 2) * Tl)))
-            prev_end, prev_ok = end, intact
         level = lambda v: rnd.randint(30, 100) if v else rnd.randint(-100, -30)      # thresholds included
         data = [level(d) for d, _ in line]
         clock = [level(c) for _, c in line]
-        touched = set()                                         # samples with a glitch or a slow edge
         for _ in range(len(line) // (40 * Tl) if rnd.random() < 0.4 else 0):          # glitches
             at, target = rnd.randrange(len(line)), rnd.choice([data, clock])
             for i in range(at, min(at + rnd.randint(1, 3), len(line))):
                 target[i] = level(target[i] < 0)
-                touched.add(i)
         for i in range(1, len(line)):                           # slow edges: a sample between the thresholds changes nothing
             if rnd.random() < 0.1:
                 data[i] = rnd.randint(-29, 29)
-                touched.add(i)
         if single:
             pairs = list(zip(data[::2], data[1::2]))
         else:
             pairs = [(c, d) if s["source"] else (d, c) for d, c in zip(data, clock)]
         clocks = ser_clocks(pairs[:rnd.randint(len(pairs) // 2, len(pairs))], single)
         clocks[0]["arm"] = rnd.randint(0, 1)
-        ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl)
-        out.append((kind, s, clocks))
-    return out
-
-
-def ser_random_check(kind, s, clocks, single, steps, frames, touched, Tl):
-    """a vector of I2C / SPI in SINGLE has no event; every clean matching frame (ser_random) has an event of the Model
-    with the beat of its last sample between its start and the end of its last bit"""
-    m, run, beats = Model(), [dict(e) for e in clocks], []
-    for i in range(len(run)):
-        ev, lane, forced = m.step(run[i], s)
-        if ev and not forced:
-            beats.append(i - EV)
-            if i + 1 < len(run):
-                run[i + 1]["arm"] = 0                             # armed again after every event, as in the replay
-    if single and kind in ("i2c", "spi"):
-        assert not beats, "SER-RANDOM %s in SINGLE: events at beats %s, settings %r" % (kind, beats[:5], s)
-        return
-    prev_end = 0
-    for start, end, clean in frames:
-        clean = clean and not any(prev_end <= i < end for i in touched)
-        last = -(-end // steps)
-        clean = clean and last + EV + 2 < len(clocks)
-        if clean and not any(start // steps <= b <= last for b in beats):
-            raise AssertionError("SER-RANDOM %s: clean matching frame at clocks %d .. %d has no hit; events at beats %s; "
-                                 "settings %r" % (kind, start // steps, last, beats[:12], s))
-        prev_end = end
+        found = ser_scan(s, clocks)
+        while any(hit and b + EV + 1 >= len(clocks) for b, hit in found):      # its event, or the end of arm after it, would
+            clocks = clocks[:max(b for b, hit in found if hit)]                 # come in the next row: end before this sample
+            found = ser_scan(s, clocks)
+        hits = [b for b, hit in found if hit]
+        count = judged.setdefault(kind, [0, 0])
+        count[0] += len(found)
+        count[1] += len(hits)
+        out.append(ser_row(G_SER_RANDOM, "random %d %s" % (len(out), kind), s, clocks, hits))
+    return out, judged
 
 
 def armed_writes(plan, rnd):
@@ -1449,12 +1517,12 @@ def main():
     bound_long(plan)                                      # ~200k clocks each
     nser = len(plan)                                      # these start from a fresh model (one rst clock in the testbench)
     plan += ser_vectors() + ser_rows()
-    plan += [Row(s, clocks, G_SER_RANDOM, kind, None) for kind, s, clocks in ser_random(random.Random(seed + 4))]
+    rows, judged = ser_random(random.Random(seed + 4))
+    plan += rows
     plan += literal_last()
     written, wrong = [], []
     m = Model()
     ser_start, clk_hex, set_hex, stats, group_events, total = None, [], [], {}, {}, 0
-    ser_events = {}                                       # events of the random serial vectors per kind
     for n, (s, clocks, group, label, expect) in enumerate(plan):
         if n == nser:
             ser_start, m = len(clk_hex), Model()
@@ -1467,10 +1535,6 @@ def main():
                                       | e["force"] << 18 | (i == 0) << 19 | ev << 20 | lane << 21 | forced << 22 | n << 24))
             if ev:
                 got.append((i - EV, lane, forced))
-                if group == G_SER_RANDOM:
-                    ser_events[label] = ser_events.get(label, 0) + 1
-                    if i + 1 < len(clocks):
-                        clocks[i + 1]["arm"] = 0          # as for the written ones: armed again after every event
                 if group == 0 and s["type"] < 6:
                     stats.setdefault(key, [0, 0])[forced] += 1
         total += len(got)
@@ -1478,7 +1542,8 @@ def main():
         if expect is not None:
             good = meets(got, expect)
             show = lambda ev: "[%s]" % ", ".join("%d/%s%s" % (b, "*" if l is None else l, "f" if f else "") for b, l, f in ev)
-            written.append("%s: events (beat/lane) %s, written %s %s" % (label, show(got), show(expect), "ok" if good else "WRONG"))
+            if group != G_SER_RANDOM or not good:
+                written.append("%s: events (beat/lane) %s, written %s %s" % (label, show(got), show(expect), "ok" if good else "WRONG"))
             if not good:
                 wrong.append(label)
     if len(set_hex) > 65536:                              # 16 bit vector field
@@ -1499,9 +1564,10 @@ def main():
     print("ref_model rows with written expectations:\n  " + "\n  ".join(written))
     print("ref_model: %d expected events = the checks of the full ref run; per group %s" % (
         total, " ".join("%d=%d" % g for g in sorted(group_events.items()))))
-    print("ref_model: seed 0x%X, events of the random serial vectors: %s" % (seed, ser_events))
-    if len(ser_events) < 5 or min(ser_events.values()) < 5:
-        sys.exit("ref_model: a kind of random serial vectors has fewer than 5 events")
+    print("ref_model: seed 0x%X, random serial vectors against ser_scan, compared frames / hits: %s; together %d / %d" % (
+        seed, ", ".join("%s %d / %d" % (k, *c) for k, c in judged.items()), *map(sum, zip(*judged.values()))))
+    if len(judged) < 5 or any(c < floor for count in judged.values() for c, floor in zip(count, SER_RANDOM_FLOOR)):
+        sys.exit("ref_model: a kind of random serial vectors has fewer than %d compared frames or %d hits" % SER_RANDOM_FLOOR)
     if wrong:
         sys.exit("ref_model: the model does not meet the written events of %s" % wrong)
     if thin:
