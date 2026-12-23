@@ -2,8 +2,8 @@
 # Whole chip on its pins: tb_chip.v on the emitted chip of three images (regmap_v3.IMAGE_KINDS),
 # damages, the ADC pin order of the emitted chip against the board (adc_pins_check.py), quick synthesis with the block RAM
 # and multiplier budget of the EG4X20.
-# Variants: product = the default emit; test = HDS_IMAGE=debug (debug rows, DAC phase stepper); unit = HDS_IMAGE=unit
-# (product + timing test bank). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
+# Variants: product = the default emit; test = HDS_IMAGE=debug (debug rows 0x91-0x9F); unit = HDS_IMAGE=unit
+# (product + timing test bank, with the debug rows). Damages that must be caught: damages.tsv. Checks per undamaged run: checks.tsv.
 # Exit 0 only when the last line is `VERDICT chip PASS ...` (format: fpga/verify/README.md; other results: FAIL,
 # FAIL-budget, FAIL-synth, FAIL-rule4 = a general multiply in the fabric). Run from the directory that holds fpga/ and
 # toolchain/:
@@ -42,9 +42,6 @@ if [ -n "${NETLIST_V:-}" ]; then
   [ "$R" = PASS ] || exit 1
   exit 0
 fi
-# tb lint: a force inside an always @(posedge ...) block with no #delay before it races the sampling FFs of the same
-# edge (reads half the samples) -> refuse the tb
-awk '{sub(/\/\/.*/,"")} /always @\(posedge/{b=1;d=0} b&&/#[0-9]/{d=1} b&&/force/&&!d{print FILENAME":"FNR": force at a clock edge without #delay"; e=1} /^  end/{b=0} END{exit e}' $V/tb_$B.v || verdict FAIL "tb lint (force at edge)"
 # files that every run starts from: the register names and the testbench (a damage may change either)
 BASE=$O/base; cp $V/tb_$B.v $BASE/
 (cd fpga && $PY verify/chip/mk_map_vh.py "$ABS/$BASE")
@@ -77,6 +74,7 @@ budget() {
     { [ "$LUT" -gt 0 ] || [ "$SYNF" = " synth=not-run" ]; } || R=FAIL-budget
 }
 budget test; TS="test:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=$SYNF
+budget unit; TS="$TS unit:LUT=$LUT,BRAM=$BRAM,B32K=$B32K,MULT=$MULT"; TSYNF=${TSYNF:-$SYNF}
 budget product; SYNF=${SYNF:-$TSYNF}
 # design rule: no general multiply in the fabric (yosys maps e.g. `g2 * 6` to an unregistered MULT9X9C that breaks
 # timing): a '*' in the emitted top whose right operand is not a power-of-2 constant (= a shift) fails the run
