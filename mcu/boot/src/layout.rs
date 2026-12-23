@@ -1,0 +1,32 @@
+//! Flash and RAM layout as the bootloader sees it.
+//!
+//! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to the end of
+//! .data; the reset stub is 892 B of it). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
+//!   variant N (no USB)      7316 B
+//!   variant R (`rescue`)   21264 B  -> 0x08006000
+
+pub const PAGE: u32 = 2048;
+/// First address of the app = first address after the bootloader (chosen from the measured sizes above).
+#[cfg(not(feature = "trial"))]
+pub const APP_BASE: u32 = 0x0800_6000;
+/// Unit trial: a payload area in the upper half of the app region (the trial itself runs at 0x0800C800).
+#[cfg(feature = "trial")]
+pub const APP_BASE: u32 = 0x0804_0000;
+/// End of the app region (exclusive); the status page follows, then the identity + calibration pages (never written).
+pub const APP_END: u32 = 0x0807_D000;
+pub const STATUS_PAGE: u32 = APP_END;
+/// The app record = the last 16 bytes of the app region: magic, image length, CRC-32, reserved (erased).
+pub const RECORD: u32 = APP_END - 16;
+pub const RECORD_PAGE: u32 = APP_END - PAGE;
+/// Longest image: up to the record.
+pub const APP_MAX: u32 = RECORD - APP_BASE;
+
+pub const RAM_START: u32 = 0x2000_0000;
+pub const RAM_END: u32 = 0x2001_0000;
+/// First RAM byte that survives a reset for the app (mcu/fw/memory.x PRESERVED); link.x keeps the bootloader below it.
+pub const PRESERVED: u32 = 0x2000_FF00;
+
+/// The pages the bootloader may erase or program: the app region and the status page, nothing else.
+pub const fn writable(address: u32) -> bool {
+    address >= APP_BASE && address < STATUS_PAGE + PAGE
+}

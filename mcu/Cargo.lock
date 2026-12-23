@@ -242,6 +242,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hds307s-boot"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "fat",
+ "gd32f3",
+ "settings",
+ "usb-device",
+ "usbd",
+ "usbd-storage",
+]
+
+[[package]]
 name = "hds307s-fw"
 version = "0.1.0"
 dependencies = [

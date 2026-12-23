@@ -1,0 +1,34 @@
+[package]
+name = "hds307s-boot"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Own bootloader of the HDS307S, built from source only. Host tests: cargo test -p hds307s-boot --target x86_64-unknown-linux-gnu; image: cargo build --profile boot -p hds307s-boot [--features rescue]"
+
+[lib]
+name = "boot"
+
+[[bin]]
+name = "hds307s-boot"
+test = false
+
+[dependencies]
+fat = { path = "../fat" }
+settings = { path = "../settings" }   # upgrade_record: the status page read-modify-write, shared with the app
+
+[target.'cfg(target_os = "none")'.dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+# no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
+gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303"] }
+usbd = { path = "../usbd", optional = true }
+usb-device = { version = "0.3.3", optional = true }
+usbd-storage = { version = "3.0.0", features = ["scsi", "bbb"], optional = true }
+
+[dev-dependencies]
+fat = { path = "../fat", features = ["test-support"] }
+
+[features]
+# Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
+rescue = ["dep:usbd", "dep:usb-device", "dep:usbd-storage"]
+# Unit trial as an app behind the stock bootloader: linked at 0x0800C800, app area at 0x08040000, no reset stub.
+trial = []

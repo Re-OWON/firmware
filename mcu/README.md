@@ -40,6 +40,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `fat` | minimal FAT12 layer for the SPI0 user drive `1:` | - | yes | host tests on a stock drive dump and mkfs.fat images |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
+| `boot` | own bootloader (not installed; the unit runs the stock one): app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`). Image: `cargo build --profile boot -p hds307s-boot` | `fat`, `settings`, `usbd`, driver files of `fw` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
 | `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on a PC |

@@ -2,7 +2,7 @@
 # the host crate (UI/logic rendered to PNG) = mcu/host, its own workspace so the target in .cargo/config.toml stays simple.
 [workspace]
 resolver = "2"
-members = ["app", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "testdata/recorded", "ui", "usbd", "usbtmc"]
+members = ["app", "boot", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "settings", "testdata/recorded", "ui", "usbd", "usbtmc"]
 
 # usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
 # diff vs upstream = capacity 16 -> 1 (device.rs Config + the language-id buffer 32 -> 2 B, device_builder.rs docs).
@@ -46,6 +46,13 @@ opt-level = "z"
 # The other per-pass fw fns stay minsize (once per pass): speed on all 24 pass fns cost ~12 KB (trial: total margin 1500 B).
 # The FFT steps (scope_core fft_mcu, own speed marks) build identical at s or z. Total margin 4340 -> 7988 B.
 opt-level = "z"
+# The own bootloader (mcu/boot): release settings, every crate at "z". A profile of its own, so the app build keeps its levels.
+[profile.boot]
+inherits = "release"
+opt-level = "z"
+[profile.boot.package."*"]
+opt-level = "z"
+
 [profile.dev]
 opt-level = 1
 panic = "abort"

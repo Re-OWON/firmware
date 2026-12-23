@@ -1,0 +1,118 @@
+//! The boot decision and the flash write.
+//!
+//! The app is valid when its record (last 16 bytes of the app region) holds a length and the CRC-32 of the flash
+//! matches it. The write order makes a power cut at any point repairable: the record page is erased first, the record
+//! is written last (its magic last of all), the update flag is cleared after that. A cut before the record leaves an
+//! app that is not valid, and that alone starts the update again from the file, with or without the flag.
+
+use crate::layout::{APP_BASE, APP_MAX, PAGE, RECORD, RECORD_PAGE, STATUS_PAGE};
+use crate::package::{self, Package, Refused};
+use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
+use settings::upgrade_record as status;
+
+const MAGIC: u32 = u32::from_le_bytes(*b"ReOW");
+const STATUS_FLAG: u32 = STATUS_PAGE + 8;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// Nothing was erased.
+    Refused(Refused),
+    /// The write failed twice; the app is not valid.
+    Write,
+}
+
+/// Length and CRC of the app if the flash holds exactly that image.
+pub fn valid_app(chip: &mut impl Chip) -> Option<(u32, u32)> {
+    let [magic, len, stored] = [0, 4, 8].map(|field| chip.word(RECORD + field));
+    if magic != MAGIC || !(8..=APP_MAX).contains(&len) {
+        return None;
+    }
+    package::check_vectors(chip.word(APP_BASE), chip.word(APP_BASE + 4), len).ok()?;
+    chip.kick();
+    (crc::of_flash(chip, APP_BASE, len) == stored).then_some((len, stored))
+}
+
+/// One boot: true = the app is valid, jump. `disk` is opened only when there is something to do.
+pub fn boot<S: Source>(chip: &mut impl Chip, disk: impl FnOnce() -> Option<S>, buf: &mut [u8]) -> bool {
+    let valid = valid_app(chip).is_some();
+    if valid && status::flag(chip.word(STATUS_FLAG)) != status::Flag::Armed {
+        return true;
+    }
+    let Some(source) = disk() else { return valid };
+    match update(chip, &mut ReadOnly(source), buf) {
+        Ok(()) => true,
+        Err(Failure::Refused(_)) => valid,
+        Err(Failure::Write) => false,
+    }
+}
+
+/// Check the package and bring the app to it. The flag is cleared only at the end, with the app read back.
+pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut [u8]) -> Result<(), Failure> {
+    let package = package::check(chip, disk, buf).map_err(Failure::Refused)?;
+    // Equal already: the last update was cut between the record and the flag.
+    if valid_app(chip) != Some((package.len, package.crc)) {
+        let first = write(chip, disk, &package, buf);
+        if first.is_err() {
+            write(chip, disk, &package, buf).map_err(|_| Failure::Write)?;
+        }
+    }
+    // The app is good whatever happens to the flag: a flag that stays set repeats only the checks at the next boot.
+    let _ = clear_flag(chip, buf);
+    Ok(())
+}
+
+fn write(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, package: &Package, buf: &mut [u8]) -> Result<(), FlashFault> {
+    let buf = &mut buf[..PAGE as usize];
+    chip.erase(RECORD_PAGE)?;
+    let mut at = 0;
+    while at < package.len {
+        let count = package.read(disk, at, buf).map_err(|_| FlashFault)?;
+        buf[count..].fill(0xFF);
+        if APP_BASE + at != RECORD_PAGE {
+            chip.erase(APP_BASE + at)?;
+        }
+        program(chip, APP_BASE + at, &buf[..count.next_multiple_of(4)])?;
+        at += PAGE;
+    }
+    if crc::of_flash(chip, APP_BASE, package.len) != package.crc {
+        return Err(FlashFault);
+    }
+    chip.program(RECORD + 4, package.len)?;
+    chip.program(RECORD + 8, package.crc)?;
+    chip.program(RECORD, MAGIC)?;
+    match valid_app(chip) {
+        Some(_) => Ok(()),
+        None => Err(FlashFault),
+    }
+}
+
+/// `bytes` into erased flash; erased words are skipped.
+fn program(chip: &mut impl Chip, address: u32, bytes: &[u8]) -> Result<(), FlashFault> {
+    chip.kick();
+    for at in (0..bytes.len()).step_by(4) {
+        let word = u32_at(bytes, at);
+        if word != u32::MAX {
+            chip.program(address + at as u32, word)?;
+        }
+    }
+    Ok(())
+}
+
+/// Status word 2 to 0, every other byte of the page kept. An unknown flag value is left alone.
+fn clear_flag(chip: &mut impl Chip, buf: &mut [u8]) -> Result<(), FlashFault> {
+    let page = &mut buf[..status::PAGE_BYTES];
+    match status::plan(page, false, false, |index| chip.word(STATUS_PAGE + index as u32 * 4)) {
+        Ok(status::Plan::Write) => {}
+        _ => return Ok(()),
+    }
+    let mut result = Err(FlashFault);
+    for _ in 0..2 {
+        result = chip.erase(STATUS_PAGE).and_then(|()| program(chip, STATUS_PAGE, page));
+        let same = (0..status::PAGE_WORDS).all(|index| chip.word(STATUS_PAGE + index as u32 * 4) == status::word(page, index));
+        if result.is_ok() && same {
+            break;
+        }
+        result = Err(FlashFault);
+    }
+    result
+}
