@@ -18,7 +18,7 @@ pub const SETTLE: u32 = 2;
 /// and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds 0x35..0x38 per channel, and the beat format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigSettings {
-    /// Type 0..7 (7 = edge, 6 = serial: no event in this model).
+    /// Type 0..7 (6 = serial, 7 = reserved: both without an event in this model).
     pub kind: u8,
     /// Condition bit: true = shorter ("<"; counts for types 1 / 4 only).
     pub shorter: bool,
@@ -109,7 +109,7 @@ impl Decoded {
         let ty = s.kind & 7;
         let shorter = s.shorter && (ty == 1 || ty == 4);
         Decoded {
-            edge: ty == 0 || ty == 7,
+            edge: ty == 0,
             pulse: ty == 1,
             timeout: ty == 2,
             runt: ty == 3,
