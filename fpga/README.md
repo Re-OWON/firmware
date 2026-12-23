@@ -25,23 +25,22 @@ today; steps 4 and 5 do not (what is missing is named there). Every command runs
 ### 1. Tools and forks
 
 Needs Python 3.13 or newer (used with 3.15), iverilog (`iverilog` and `vvp` in the same directory) and the GNU tools
-`timeout` and `stdbuf`. The flow also needs forks of four tools. Their addresses are not fixed yet:
-each placeholder below stands for the address of the fork's repository and is replaced when that fork is released (`toolchain/amaranth_pin.txt` already names the intended address of the first one).
+`timeout` and `stdbuf`. The flow also needs forks of four tools. Only the Amaranth fork is needed to emit and check the design; the yosys, nextpnr and prjeagle forks are not published, so a bitstream cannot be built from this tree.
 This table is the only place that lists them.
 
 | release order | tool | used for | address | needed from step |
 |---|---|---|---|---|
-| 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `<FORK_URL_AMARANTH>` | 2 |
-| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | `<FORK_URL_YOSYS>` | 3 (quick synthesis), 4 |
-| 3 | nextpnr fork | place and route for the EG4 | `<FORK_URL_NEXTPNR>` | 4 |
-| 4 | prjeagle fork | bitstream writer and reader, chip database importer | `<FORK_URL_PRJEAGLE>` | 4, 5 |
+| 1 | Amaranth fork (upstream main plus two small fixes: `toolchain/amaranth-fork.patch`) | the Verilog; `emit.py` refuses any other Amaranth, so this fork comes first | `https://github.com/Re-OWON/amaranth.git` (`toolchain/amaranth_pin.txt`) | 2 |
+| 2 | yosys fork | synthesis for the EG4 (`synth_anlogic -eg4`) | not published | 3 (quick synthesis), 4 |
+| 3 | nextpnr fork | place and route for the EG4 | not published | 4 |
+| 4 | prjeagle fork | bitstream writer and reader, chip database importer | not published | 4, 5 |
 
 The revision to install is the one the fork's release names; for Amaranth it is also in `toolchain/amaranth_pin.txt`
 (commit, version, patch checksum). Install Amaranth:
 
     python3 -m venv venv && venv/bin/pip install -r fpga/requirements.txt
     pin() { sed -n "s/^$1=//p" toolchain/amaranth_pin.txt; }
-    venv/bin/pip install "amaranth @ git+<FORK_URL_AMARANTH>@$(pin commit)"
+    venv/bin/pip install "amaranth @ git+$(pin url)@$(pin commit)"
     export AMARANTH_PY=$PWD/venv/bin/python
 
 `pip` derives the version from the upstream tag `v0.6.0.dev0`, so the fork needs that tag, else the install fails. The
