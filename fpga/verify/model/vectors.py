@@ -4,19 +4,18 @@
 
 The columns are the ports of SlotManagerPorts, RecordWriterPorts and SegmentTablePorts in fpga/hds307s/iface.py; names and
 widths are taken from there. The first line names them, `clock` first. A value is a hexadecimal number with all digits of
-its port. A digit x is undefined: an input may have any value there, an output is not compared.
+its port. If some of its bits are undefined, a second number of the same length follows after a slash; its ones are the
+undefined bits: an input may have any value there, an output is not compared.
 
 The model gets `run`, `stop_req` and `restart` one clock later than the design (section 4.2). A line shows the design's
 clock, so these three come from the model's next clock, and a line is written one clock late.
 """
 from amaranth.hdl import Shape
 from amaranth.lib import data
-from hds307s.iface import RecordWriterPorts, SegmentTablePorts, SlotManagerPorts, TakeKind
+from hds307s.iface import READERS, RecordWriterPorts, SegmentTablePorts, SlotManagerPorts, TakeKind
+from record_model import HOST, PEAK, SINGLE_SWEEP, STORE_BYTES
 
-STORE_BYTES = 65536
-PEAK = 2                            # Element.fmt
 COMMANDS = ("run", "stop_req", "restart")
-READERS = ("xy", "host")            # in the order of the model's port numbers
 
 
 def columns():
@@ -31,11 +30,14 @@ def columns():
 
 
 def pack(shape, value):
-    """(number, mask of the undefined bits). A structure is a dict or a list; None = undefined"""
+    """(number, mask of the undefined bits). A structure is a dict or a list; None = undefined. A value that does not fit is
+    an error: the port of the design is too narrow for the contract"""
+    width = Shape.cast(shape).width
     if value is None:
-        return 0, (1 << Shape.cast(shape).width) - 1
+        return 0, (1 << width) - 1
     if not isinstance(shape, data.Layout):
-        return int(value) & (1 << Shape.cast(shape).width) - 1, 0
+        assert 0 <= int(value) < 1 << width, f"{value} does not fit into the {width} bits of the port"
+        return int(value), 0
     number = undefined = 0
     for key, field in shape:
         n, u = pack(field.shape, value[key])
@@ -46,9 +48,7 @@ def pack(shape, value):
 def digits(shape, value):
     number, undefined = pack(shape, value)
     count = (Shape.cast(shape).width + 3) // 4
-    if not undefined:
-        return f"{number:0{count}x}"
-    return "".join("x" if undefined >> 4 * i & 15 else f"{number >> 4 * i & 15:x}" for i in reversed(range(count)))
+    return f"{number:0{count}x}" + (f"/{undefined:0{count}x}" if undefined else "")
 
 
 def extent(info):
@@ -91,7 +91,7 @@ class PortVectors:
         rd_ring = operands[1] if op == "GRANT" and operands[1] != "LIVE" else None
         line = dict.fromkeys(COMMANDS)
         line |= {
-            "mode": mode(s), "single_sweep": s.sweep == 2, "seg_sel": rec.ports[1].sel,
+            "mode": mode(s), "single_sweep": s.sweep == SINGLE_SWEEP, "seg_sel": rec.ports[HOST].sel,
             "lengths": dict(pre=s.pre, post=s.post),
             "rec.valid": elem is not None,
             "rec.elem": elem and dict(idx=elem.idx, lane=[*elem.lanes, 0, 0][:4], fmt=elem.fmt),
@@ -104,7 +104,7 @@ class PortVectors:
             "table.rd_ring": rd_ring,
             "table.rd_extent": None if rd_ring is None else extent(rec.info[rd_ring]),
             "stopped": rec.stopped, "done_any": rec.valid[rec.newest], "seg_count": rec.count,
-            "record_done": rec.record_done, "seg_time": rec.seg_time_q,
+            "record_done": rec.record_done, "seg_time": rec.seg_time,
             "trace": {"last": rec.last_idx if now else None, "trig": rec.trig_idx if now and rec.trig_got else None},
         }
         for name, port, done in zip(READERS, rec.ports, rec.done):
