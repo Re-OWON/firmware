@@ -957,7 +957,9 @@ module tb;
     chk(`MBOOT.rebootn === 1'b1, "reload: release with all PLL clocks stopped");
 `endif
 `ifdef NETLIST
-    lcd_rows;                                        // the netlist has no span swap row: judged at the end
+    // no span swap row waited for a frame here: the last of the 240 picture lines ends about 15 ms after the release
+    while (lcd_de_lines < 240 && $realtime < t_release + 16000000) #10000;
+    lcd_rows;
 `endif
     $display("RESULT ok=%0d bad=%0d", ok, bad); $finish;
   end
