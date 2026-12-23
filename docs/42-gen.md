@@ -21,7 +21,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 |---|---|---|
 | waveform | the core of docs/29-generator-design: 40-bit phase step, table of 1024 points + jump info | `gen_phase_*`, `gen_data`, `gen_jump` |
 | upload | `cmd_gen_restart` sets the point address to 0; each `gen_data` write stores the point (14 bit) with the pending `gen_jump` info at that address, then the address + 1; `gen_jump` applies to the next `gen_data` write only | `cmd_gen_restart`, `gen_data`, `gen_jump` |
-| output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset + noise, 0..16383): gain 65536 = 1.0, offset in signed DAC codes, saturating; `gen_on` 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit, no MCU reader) | `gen_on`, `gen_gain`, `gen_offset` |
+| output stage | code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset + noise, 0..16383): gain 16 bit unsigned, 65536 = 1.0 (largest row value 65535 = 0.99998), offset in signed DAC codes, saturating; `gen_on` 0 -> mid code 0x2000; mid code until the first complete upload (point 1023 written since power-up, sticky, internal: no status bit, no MCU reader) | `gen_on`, `gen_gain`, `gen_offset` |
 | apply | `cmd_gen_apply`: every row of the waveform (`gen_on`, phase step, `gen_mode`, `gen_gain`, `gen_offset`, burst count and period) is loaded in one clock; without the command a written row has no effect, §2. Gain and offset (with the noise) reach the code in the same clock, 3 register stages after the loaded registers (no code with the one new and the other old). The wave reaches the DAC register `GEN_ON_DELAY` = 12 clocks after the load (1 clock to the first table address, 8 through the table pipeline, 3 for the gain multiplier and its result register). `gen_on` 0 gives the mid code at once; `gen_on` 1 gives the mid code until `GEN_ON_DELAY` clocks after the load, so the first code of the wave already has every setting of the same apply | `cmd_gen_apply` |
 | phase restart | an apply with bit 0 of the command word = 1 restarts the phase, whether a value changed or not, §2 | `cmd_gen_apply` [0] |
 | phase runs on | an apply with bit 0 of the command word = 0 does not restart the phase (the frequency / gain can move under a running wave), §2 | `cmd_gen_apply` [0] |
@@ -76,14 +76,21 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   there is no reset mux behind the adder.
 
 ## 4. Verification: `fpga/verify/gen/verify.sh`
-Block testbench on the emitted `gen` (settings as the native record): power-up mid code, table upload through the
-write stream (constant table -> constant code), the 1024-point upload with gen_jump, gain / gen_on through the apply
-command, band PWM duty, output relay pin, the output gate (mid code until point 1023 is written, still open after a
-cmd_gen_restart), a row without the command, a row written the shortest write distance after it; burst rows on a ramp table (N = 1, 3, 65535 cycles exact at 4 and >= 1000 samples per cycle,
-idle code = point 0, period exact to the clock, burst command = one burst, two commands = two bursts, a command
-during a running burst ignored, an apply stops a burst), an apply with and without the restart bit (a frequency change mid-cycle
-and across a hi-word boundary shows no phase jump and no intermediate step). `damages.tsv` lists the
-damages; each must FAIL. `arith_check.py` proves the interpolation arithmetic and the period of the noise.
+Block testbench `fpga/verify/gen/tb_gen.v` on the emitted `gen` (settings as the native record): power-up mid code, table
+upload through the write stream (constant table -> constant code), the 1024-point upload with gen_jump, gain / gen_on
+through the apply command, band PWM duty, output relay pin, the output gate (mid code until point 1023 is written, still
+open after a cmd_gen_restart), the first code after the mid code made with every setting of the same apply, the DAC clock
+switch (a few mid codes after power-up, off until the first gen_on, on after a switch-off until the DAC has taken the
+mid code), interpolation (random points with a random jump word each; every one of the 8192 table addresses against the
+exact rule), noise (every code against a model of the bit sequence from `Noise.SEED`), a row without the command, a row
+written the shortest write distance after it. Burst rows on a ramp table: N = 1 and 3 at 4 and 1024 samples per cycle
+(automatic, period exact to the DAC clock over 3 bursts), N = 65535 at 4 samples per cycle (manual), idle code = point 0,
+each burst command = one burst, a command during a running burst ignored, count 0 = no burst, a burst command starts
+nothing in an automatic burst mode or in plain playback, an apply stops a burst, an apply in the clock in which the period
+count runs out leaves no burst of the old period. An apply with and without the restart bit: a frequency change mid-cycle
+and across a phase hi-word boundary plays every clock with the old or the new step only. `fpga/verify/gen/damages.tsv`
+lists the damages; each must FAIL. `fpga/verify/gen/arith_check.py` proves the interpolation arithmetic, the period of the
+noise sequence and the rms per noise level.
 
 ## 5. MCU modulation on top (sweep, slow AM, FM)
 Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs;
@@ -94,7 +101,7 @@ generator settings, not part of the saved record).
 - **Time based.** There is no 1 kHz tick: time is the DWT counter polled once per pass. The step is a pure function of the
   position `(now_ms - t0_ms) mod T` (wrap-safe on u32 ms), never of a step count. One update per pass at the most.
 - **Sweep:** Lin or Log between the carrier frequency (start) and the stop frequency (1 Hz..30 MHz, clamped to the
-  shape's range); sweep time >= 100 ms (up to 100 s). Log uses a 16-entry 2^x table with linear interpolation (error
+  shape's range); sweep time >= 100 ms (up to 100 s). Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
   < 0.1 %). The gain follows the flatness line at the instantaneous frequency. The sweep restarts at t0 and repeats.
 - **AM (slow):** gain = carrier gain x (1 + d x s) / (1 + d), s = sine of the modulating wave, d = depth 0..100 % (0.1 %
   steps). Peak-preserving: the maximum is the set amplitude, so the output band (relay) never changes. Modulating
