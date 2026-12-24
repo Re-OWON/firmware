@@ -568,6 +568,7 @@ impl FileSave {
     }
 
     /// The save is over: `len` is the file's length, 0 when it was not saved.
+    #[inline(never)] // cold, one copy for its call sites
     fn ended(&mut self, note: FileResult, len: u32) -> Pass {
         self.step = Step::Idle;
         let len = if note == FileResult::Saved { len } else { 0 };

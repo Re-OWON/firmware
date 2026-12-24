@@ -210,8 +210,8 @@ fn an_overdue_page_ends_the_export_busy() {
     assert!(file(&mut d, NAME).is_none(), "partial file removed");
 }
 
-/// A list longer than the pages reach (I2C with edges on SDA while SCL rests high: each one is a Start or a Stop)
-/// is saved up to the last page, and the result says that it is cut.
+/// A list longer than the pages reach (I2C with edges on SDA while SCL rests high: each one is a
+/// Start or a Stop) is saved up to the last page, and the result says that it is cut.
 #[test]
 fn a_list_past_the_last_page_is_saved_as_cut() {
     use crate::decode_csv::MAX_LISTED;
