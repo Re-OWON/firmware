@@ -115,7 +115,13 @@ group (CH1: a, CH2: b) keeps its calibrated words; the other group is matched to
 - **Not measured** (never run, or a settings file of an older firmware): the words of the calibration record: `gain` plus (CH1) or minus (CH2) its
   skew word, `adc_ofs` from its two trims, both clamps 127 less the magnitude of the trim.
 
-Self-cal measures the match with each channel alone at 250 MSa/s and no signal, at two positions: with the gains +1.0
-(own group) and -1.0 (other group) the mean of the record is half the difference of the two groups. Console:
-`SCAL? <1|2> AD` (stored ratio and trim), `FE?` (the words in force).
+The match comes from two measurements, each with one channel alone at 250 MSa/s:
+- **Trim** (Self-cal, no signal; console `SCAL TRIM <1|2>`): positions of 5 px from -60 to +60 px, with the gains +1.0 (own
+  group) and -1.0 (other group), so the mean of a record is half the difference of the two groups. The difference is a
+  staircase, no line: the positions are weighted by the time a sine of 62 codes spends at them. The weighted slope is
+  the fallback for the gain.
+- **Gain** (console `SCAL GAIN`): the ratio of the two groups on a full-height sine of 1.003 MHz from the scope's own
+  generator. Once stored it stays through later Self-cal runs.
+
+Console: `SCAL? <1|2> AD` (stored ratio and trim), `FE?` (the words in force).
 HYPOTHESIS: one match serves every range (it is measured on one). The time difference of the halves is not corrected.
