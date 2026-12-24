@@ -48,14 +48,23 @@ STYLE_RE = {n: re.compile(p, re.I if n in ('vendor word', 'firmware address', 'h
 RS_COMMENT = re.compile(r'(?:^|[\s;{}(),])(//.*)$')
 
 
+def not_ignored():
+    """ROOT-relative paths git tracks or would add (tool checkouts below ROOT are ignored); None = ROOT is no git tree."""
+    r = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '-co', '--exclude-standard'], capture_output=True, text=True)
+    return set(r.stdout.split('\0')) if r.returncode == 0 else None
+
+
+OURS = not_ignored()
+
+
 def rel_files(tops, exts):
-    """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor and data directories left out."""
+    """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor, data and ignored files left out."""
     found = []
     for top in tops:
         for d, ds, fs in os.walk(os.path.join(ROOT, top)):
             ds[:] = sorted(x for x in ds if x not in SKIP_DIRS)
             found += [os.path.relpath(os.path.join(d, f), ROOT) for f in fs if f.endswith(exts)]
-    return sorted(found)
+    return sorted(f for f in found if OURS is None or f in OURS)
 
 
 _TEXT = {}
