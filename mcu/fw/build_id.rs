@@ -1,0 +1,39 @@
+// The app build id of fw/build.rs, as a pure function so a host test of the fw crate can run it
+// (src/main.rs includes this file under cfg(test)).
+
+/// `<commit>` or `<commit>.dirty`. `head` = output of `git rev-parse` (None: no git), `status` =
+/// output of `git status --porcelain` (None: the command failed). A failing status is never read
+/// as clean: it gives the `.dirty` id.
+pub fn build_id(head: Option<&str>, status: Option<&str>) -> String {
+    match head {
+        Some(h) if status.is_some_and(str::is_empty) => h.to_string(),
+        Some(h) => format!("{h}.dirty"),
+        None => "nogit".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_id;
+
+    #[test]
+    fn a_failing_git_status_gives_the_dirty_id() {
+        assert_eq!(build_id(Some("abc123def"), None), "abc123def.dirty");
+    }
+
+    #[test]
+    fn a_clean_tree_gives_the_bare_commit() {
+        assert_eq!(build_id(Some("abc123def"), Some("")), "abc123def");
+    }
+
+    #[test]
+    fn a_changed_file_gives_the_dirty_id() {
+        assert_eq!(build_id(Some("abc123def"), Some(" M fw/src/main.rs")), "abc123def.dirty");
+    }
+
+    #[test]
+    fn no_git_gives_nogit() {
+        assert_eq!(build_id(None, None), "nogit");
+        assert_eq!(build_id(None, Some("")), "nogit");
+    }
+}

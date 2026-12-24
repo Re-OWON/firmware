@@ -50,6 +50,9 @@ mod acquire;
     )
 )]
 mod adc;
+#[cfg(test)]
+#[path = "../build_id.rs"]
+mod build_id;
 mod cdc_tx;
 #[cfg_attr(
     not(feature = "debug-cmds"),
