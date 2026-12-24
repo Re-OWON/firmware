@@ -97,8 +97,10 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
             if menu[probe as usize] >= user::PROBE_AMP_FIRST { "A" } else { "V" },
         )?;
         write!(w, "\",\"OFFSET\":{},\"FREQUENCE\":", setup.ch[c].pos)?;
-        let freq =
-            i.meas()[c].as_ref().and_then(|u| measure::value(u, shown, c, measure::Kind::Freq));
+        let freq = i
+            .meas()
+            .and_then(|m| m[c].as_ref())
+            .and_then(|u| measure::value(u, shown, c, measure::Kind::Freq));
         let mhz = match freq {
             Some(Value::MilliHz(mhz)) => mhz.min(i64::MAX as u64) as i64,
             _ => 0,
@@ -109,7 +111,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     write!(
         w,
         "],\"DATATYPE\":\"SCREEN\",\"RUNSTATUS\":\"{}\",\"IDN\":\"owon_v1.2\",\"MODEL\":\"HDS272SE_1\",",
-        status_word(i.facts.status)
+        status_word(i.facts().status)
     )?;
     write!(
         w,
@@ -161,8 +163,8 @@ fn screen_query(
 ) -> Result<(), Error> {
     call.params.done()?;
     match i.screen {
-        ScreenRead::Unavailable => Err(Error::DATA_STALE),
-        ScreenRead::Idle => {
+        ScreenRead::Unchecked if !i.facts().screen_available => Err(Error::DATA_STALE),
+        ScreenRead::Unchecked | ScreenRead::Idle => {
             i.screen_request = Some(c);
             i.decode_reply = DecodeReply::Idle; // the message waits for this record only
             Err(Error::SUSPEND)

@@ -4,6 +4,7 @@ use super::{DecodeReply, gen_trigger, vocab_word};
 use crate::command::App;
 use crate::controls::{self, Means};
 use ::dmm::Session;
+use core::cell::LazyCell;
 use core::fmt::{self, Write};
 use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
 use fpgamap::fe::vdiv_uv;
@@ -230,14 +231,14 @@ pub struct Instrument {
     pub decode_reply: DecodeReply,
 }
 
-/// The fw-only facts of one message (fw scpi_sync builds them before execute / resume): borrowed by
-/// the run's `Remote` next to the App, never copied into the Instrument.
+/// The fw-only facts of one message, one sample taken when a handler first asks (`ReadFacts`):
+/// borrowed by the run's `Remote` next to the App, never copied into the Instrument.
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
     /// The calibrated generator level limit (fw: Acquire::gen_cal), applied to the App's generator settings read here.
     pub gen_cal: Option<fpgamap::gen::GenCal>,
-    /// A record read-out can start (an acquisition runs, no csv save holds it, no self-cal owns it): a CHn? query of
-    /// an executed message starts with `ScreenRead::Idle`, else `ScreenRead::Unavailable` (`Remote::new`).
+    /// A record read-out can start (an acquisition runs, no csv save holds it, no self-cal owns
+    /// it): the first CHn? of an executed message asks (`ScreenRead::Unchecked`).
     pub screen_available: bool,
     /// Run/Stop held (fw: the shown acquisition is held); a pending Run/Stop overlays it (`Remote::stopped`).
     pub stopped: bool,
@@ -263,10 +264,19 @@ pub struct Facts<'a> {
     pub decode: &'a fpgamap::decode_job::DecodeJob,
 }
 
-/// The decode job of `Facts::new` (no key: nothing listed).
-static NO_DECODE: fpgamap::decode_job::DecodeJob = fpgamap::decode_job::DecodeJob::new();
+/// The facts of a run, read on demand: every call of a run gives the same sample, so a message sees
+/// one state, and a message that asks for none reads none.
+pub trait ReadFacts {
+    fn facts(&self) -> &Facts<'_>;
+}
 
-/// The segment state of the shown acquisition, read by fw scpi_sync from the FPGA (0 for a record that is not
+impl<'a, F: FnOnce() -> Facts<'a>> ReadFacts for LazyCell<Facts<'a>, F> {
+    fn facts(&self) -> &Facts<'_> {
+        self
+    }
+}
+
+/// The segment state of the shown acquisition, read by fw remote_facts from the FPGA (0 for a record that is not
 /// segmented: `fpgamap::start::segment_count`, `Acquire::segment_shown`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegFacts {
@@ -279,8 +289,26 @@ pub struct SegFacts {
     pub time_clocks: u64,
 }
 
+/// Facts a test sets field by field.
+#[cfg(test)]
+impl ReadFacts for Facts<'_> {
+    fn facts(&self) -> &Facts<'_> {
+        self
+    }
+}
+
+#[cfg(test)]
+impl Default for Facts<'static> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
 impl Facts<'static> {
-    pub const fn new() -> Self {
+    pub fn new() -> Self {
+        /// No key: nothing listed.
+        static NO_DECODE: fpgamap::decode_job::DecodeJob = fpgamap::decode_job::DecodeJob::new();
         Facts {
             gen_cal: None,
             screen_available: false,
@@ -297,18 +325,15 @@ impl Facts<'static> {
     }
 }
 
-impl Default for Facts<'static> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// One engine run's device (`scpi::Device::Run`): the Instrument plus safe borrows of the App (menu, user Setup,
 /// generator, mode, measurements, the shown acquisition) and the fw facts. Reads overlay this message's pending ops.
 pub struct Remote<'v> {
     pub(super) inst: &'v mut Instrument,
     pub(super) app: &'v App,
-    pub(super) facts: &'v Facts<'v>,
+    facts: &'v dyn ReadFacts,
+    /// The points a `Ready` outcome popped: DATALEN for the rest of the run, whatever the record
+    /// holds since.
+    popped: Option<usize>,
     /// The run's screen read-out state (`:DATa:WAVe:SCReen:CHn?`, cooperative, the query suspends): the codes of a
     /// `Ready` outcome are borrowed from the fw's read-out buffer for this run only.
     pub screen: ScreenRead<'v>,
@@ -336,8 +361,8 @@ impl Device for Instrument {
 /// main-loop pass (keys, USB and the watchdog served in between) and resumes the message with `Ready` / `NoRecord`.
 #[derive(Clone, Copy, Debug)]
 pub enum ScreenRead<'c> {
-    /// No record path (no acquisition hardware / no running acquisition / a csv save holds it): -230.
-    Unavailable,
+    /// An executed message: without a record path (`Facts::screen_available`) -230, else `Idle`.
+    Unchecked,
     /// A read-out can start.
     Idle,
     /// READY came for the requested channel: the fw popped the record and released it; these are
@@ -413,15 +438,10 @@ impl Instrument {
     }
 }
 
-static NO_MEAS: [Option<Update>; 2] = [None; 2];
-
 impl<'v> Remote<'v> {
-    /// The run's device: `inst` with read borrows of the App and this message's fw facts; the screen read-out is
-    /// `Idle` / `Unavailable` (`Facts::screen_available`).
-    pub fn new(inst: &'v mut Instrument, app: &'v App, facts: &'v Facts<'v>) -> Self {
-        let screen =
-            if facts.screen_available { ScreenRead::Idle } else { ScreenRead::Unavailable };
-        Remote { inst, app, facts, screen }
+    /// The run's device: `inst` with read borrows of the App and this message's fw facts.
+    pub fn new(inst: &'v mut Instrument, app: &'v App, facts: &'v dyn ReadFacts) -> Self {
+        Remote::resumed(inst, app, facts, ScreenRead::Unchecked)
     }
 
     /// The resumed run of a message a CHn? query suspended: `read` = the fw's read-out outcome (`Ready` codes stay
@@ -429,19 +449,20 @@ impl<'v> Remote<'v> {
     pub fn resumed(
         inst: &'v mut Instrument,
         app: &'v App,
-        facts: &'v Facts<'v>,
+        facts: &'v dyn ReadFacts,
         read: ScreenRead<'v>,
     ) -> Self {
-        Remote { inst, app, facts, screen: read }
+        let popped = if let ScreenRead::Ready(codes) = read { Some(codes.len()) } else { None };
+        Remote { inst, app, facts, popped, screen: read }
     }
 
     pub(super) fn app(&self) -> &App {
         self.app
     }
 
-    /// The fw facts of this message.
-    pub fn facts(&self) -> &Facts<'v> {
-        self.facts
+    /// The fw facts of this message (the first call of the run reads them).
+    pub fn facts(&self) -> &'v Facts<'v> {
+        self.facts.facts()
     }
 
     /// An acquisition runs (fw: FPGA up, acq setup present). Without it RUN/STOP, AUToseton and Selfcorrec answer -241
@@ -451,8 +472,8 @@ impl<'v> Remote<'v> {
     }
 
     /// Last measurement per channel (none after a *RST of this message).
-    pub fn meas(&self) -> &[Option<Update>; 2] {
-        if self.pending.reset { &NO_MEAS } else { self.app.meas_last() }
+    pub fn meas(&self) -> Option<&[Option<Update>; 2]> {
+        (!self.pending.reset).then(|| self.app.meas_last())
     }
 
     /// The Setup the measurements were taken with = the shown acquisition (else the user's; default after a *RST).
@@ -463,9 +484,13 @@ impl<'v> Remote<'v> {
         self.app.acq_setup().unwrap_or(*self.app.user())
     }
 
-    /// HEAD DATALEN (`Facts::screen_len`; SCREEN_POINTS after a *RST of this message).
+    /// HEAD DATALEN (the popped record's points, else `Facts::screen_len`; SCREEN_POINTS after a
+    /// *RST of this message).
     pub fn screen_len(&self) -> usize {
-        if self.pending.reset { SCREEN_POINTS } else { self.facts.screen_len }
+        if self.pending.reset {
+            return SCREEN_POINTS;
+        }
+        self.popped.unwrap_or_else(|| self.facts().screen_len)
     }
 
     /// The user's Setup: this message's staged one, else the App's.
@@ -508,7 +533,7 @@ impl<'v> Remote<'v> {
             return self.pending.gen;
         }
         let mut g = self.app().gen;
-        if let Some(c) = &self.facts.gen_cal {
+        if let Some(c) = &self.facts().gen_cal {
             g.set_cal(c);
         }
         g
@@ -526,7 +551,7 @@ impl<'v> Remote<'v> {
     pub fn stopped(&self) -> bool {
         match self.pending.last(Op::RunStop(false)) {
             Some(Op::RunStop(stop)) => stop,
-            _ => self.facts.stopped,
+            _ => self.facts().stopped,
         }
     }
 
@@ -556,7 +581,7 @@ impl<'v> Remote<'v> {
     /// `u` with the menu fields of the choices `next`, under the console's depth override and the
     /// FFT view.
     fn setup_of(&self, next: &UserSettings, mut u: Setup) -> Setup {
-        let f = self.facts;
+        let f = self.facts();
         controls::apply_menu(
             &mut u,
             &controls::choices_under(next, f.depth_override, f.fft_on.then_some(f.fft_size)),
@@ -596,7 +621,7 @@ impl<'v> Remote<'v> {
 
     /// Clamp positions / levels as the arrows do; a SetUser when the Setup changed.
     fn set_user(&mut self, mut u: Setup) -> Result<(), Error> {
-        controls::clamp_ranges(&mut u, self.facts.means);
+        controls::clamp_ranges(&mut u, self.facts().means);
         let mut next = *self.settings();
         next.follow_setup(&u);
         self.stage(&next, &u, false)

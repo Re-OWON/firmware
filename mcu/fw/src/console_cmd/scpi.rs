@@ -1,10 +1,10 @@
 //! Console domain handler: console SCPI lines (cold: memory.x slow block by module pattern).
-use crate::pass::scpi_link::{scpi_after, scpi_sync};
+use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, UsbState};
 use crate::{Hw, instrument};
 use console::ScpiCmd;
 
-/// Console lines of a console SCPI line (one engine with USBTMC: scpi_sync, execute, scpi_after).
+/// Console SCPI line (one engine with USBTMC: remote_facts, execute, scpi_after).
 #[inline(never)]
 pub(super) fn console_scpi(
     cmd: ScpiCmd,
@@ -23,23 +23,17 @@ pub(super) fn console_scpi(
             let _ = usb.cdc_tx.push(console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
         }
         ScpiCmd::Line => {
-            let facts = scpi_sync(
-                &mut usb.instrument,
-                ui,
-                &acq.app,
-                &acq.acquire,
-                &acq.shadow,
-                &*acq.decode,
-                &mut hw.fpga,
-            );
-            // Suspended: the console owns the message (resumed in pass_usb_service); overflow: the session's rule
-            let mut run = instrument::Remote::new(&mut usb.instrument, &acq.app, &facts);
-            usb.scpi.execute(
-                scpi::Transport::Cdc,
-                &mut run,
-                usb.console.scpi_message(),
-                &mut usb.cdc_tx.scpi_reply(),
-            );
+            {
+                let facts = remote_facts(&mut usb.instrument, ui, acq, &mut hw.fpga);
+                // Suspended: the console owns the message (resumed in pass_usb_resume);
+                // overflow: the session's rule
+                usb.scpi.execute(
+                    scpi::Transport::Cdc,
+                    &mut instrument::Remote::new(&mut usb.instrument, &acq.app, &facts),
+                    usb.console.scpi_message(),
+                    &mut usb.cdc_tx.scpi_reply(),
+                );
+            }
             scpi_after(usb, ui, acq, files, ms, &mut hw.fpga);
         }
     }

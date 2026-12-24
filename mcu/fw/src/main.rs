@@ -577,9 +577,8 @@ pub(crate) fn main_pass(s: &mut State) {
     // domain.
     console_dispatch(hw, w.acq, w.ui, w.usb, w.files, power, diag, w.pending, t);
     lap!(Console);
-    // USBTMC service with `scpi_sync` / `scpi_apply` (pass/scpi_link.rs) around each SCPI message;
-    // a CHn? query's screen
-    // read-out start (a host read-out aborts the shadow run).
+    // USBTMC service with `remote_facts` / `scpi_apply` (pass/scpi_link.rs) around each SCPI
+    // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
     #[cfg(not(test))] // host: no double (USB device)
     {
         pass_usb_service(&mut hw.fpga, w.acq, w.ui, w.usb, w.files, t.ms);

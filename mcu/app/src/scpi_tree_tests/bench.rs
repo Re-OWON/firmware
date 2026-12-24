@@ -66,7 +66,7 @@ pub(super) struct Bench {
     pub(super) app: App,
     /// The engine ports (with their bus) `Command::MenuValues` runs on (it writes no register).
     pub(super) ports: Engine,
-    /// The fw facts of the next message (fw scpi_sync).
+    /// The fw facts of the next message (fw remote_facts).
     pub(super) facts: Facts<'static>,
     /// The change bits of the ops folded since the last `take_changes`.
     pub(super) changes: u16,

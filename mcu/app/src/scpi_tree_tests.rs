@@ -5,7 +5,9 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::{App, Command};
-use crate::scpi_tree::{DecodeReply, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts};
+use crate::scpi_tree::{
+    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts,
+};
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
 use scpi::Run;
@@ -1053,6 +1055,53 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
 }
 
 /// A running roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
+/// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
+/// and the App's own values, one for a message of several queries, one more for the run a CHn?
+/// record resumes, whose HEAD gives the popped points.
+#[test]
+fn fw_facts_are_read_on_demand_and_once_per_run() {
+    use core::cell::{Cell, LazyCell};
+    let mut b = Bench::new();
+    let reads = Cell::new(0);
+    let sample = || {
+        reads.set(reads.get() + 1);
+        // a unit that changes between two reads: a second sample would show
+        let n = reads.get();
+        let seg = SegFacts { count: n, index: n, time_clocks: 0 };
+        Facts { screen_available: true, stopped: n == 1, seg, ..Facts::new() }
+    };
+    let mut run = |msg: &str, read: Option<ScreenRead>| {
+        reads.set(0);
+        let mut out = Sink::new();
+        let facts = LazyCell::new(sample);
+        let end = match read {
+            None => {
+                let mut remote = Remote::new(&mut b.i, &b.app, &facts);
+                b.engine.execute(&mut remote, msg.as_bytes(), &mut out)
+            }
+            Some(read) => {
+                let mut remote = Remote::resumed(&mut b.i, &b.app, &facts, read);
+                b.engine.resume(&mut remote, msg.as_bytes(), &mut out)
+            }
+        };
+        (end.unwrap(), reads.get(), out.0)
+    };
+    for msg in ["*IDN?", ":CH1:SCALe?", ":MEASurement:CH1:MAX?"] {
+        let (end, count, _) = run(msg, None);
+        assert_eq!((end, count), (Run::Complete, 0), "{msg}");
+    }
+    let two = ":ACQuire:SEGMents:COUNt?;:ACQuire:SEGMents:INDex?;:ACQuire:SEGMents:COUNt?";
+    assert_eq!(run(two, None), (Run::Complete, 1, b"1;1;1\n".to_vec()));
+    let held = ":ACQuire:SEGMents:TIME?;:ACQuire:SEGMents:COUNt?";
+    assert_eq!(run(held, None).1, 1);
+    let record = ":DATa:WAVe:SCReen:CH1?;:DATa:WAVe:SCReen:HEAD?;:ACQuire:SEGMents:COUNt?";
+    assert_eq!(run(record, None).0, Run::Suspended);
+    let (end, count, reply) = run(record, Some(ScreenRead::Ready(&[1, 2, 3])));
+    assert_eq!((end, count), (Run::Complete, 1), "a resumed run takes its own sample");
+    let datalen = b"\"DATALEN\":3,";
+    assert!(reply.windows(datalen.len()).any(|w| w == datalen), "the popped points");
+}
+
 /// HEAD DATALEN = `screen_len`, FULLSCREEN stays 600; a full record is 600 again.
 #[test]
 fn screen_record_roll_partial() {
@@ -1287,7 +1336,7 @@ fn depmem_64k_one_channel_only() {
     assert_eq!((b.app.user.depth, b.run(":ACQuire:DEPMem?").as_str()), (Depth::K32, "32K"));
 }
 
-/// 8.x-REF (unit): with the console `SHADOW DEPTH` override set (fw scpi_sync -> `depth_override`), an SCPI
+/// 8.x-REF (unit): with the console `SHADOW DEPTH` override set (fw remote_facts -> `depth_override`), an SCPI
 /// menu write applies the override as the key path does (Setup unchanged, no SETUP change = no restart ending a STOP).
 #[test]
 fn menu_write_keeps_depth_override() {

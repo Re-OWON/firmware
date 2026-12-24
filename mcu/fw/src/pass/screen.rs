@@ -221,7 +221,7 @@ pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool)
 
 /// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3), on the draw
 /// pass's idle STATUS read (`held`, no second poll). FPGA rows (0x1C SEG_COUNT, the shown segment's time:
-/// `Acquire::segment_view_held`, as scpi_sync's `Acquire::segment_view`) only for a started segmented shown setup; the
+/// `Acquire::segment_view_held`, as remote_facts's `Acquire::segment_view`) only for a started segmented shown setup; the
 /// capacity (`SegShown::max`, the user Setup at the largest choice) only while HOR page 3 shows (the Segments item
 /// clamps and wraps at it). Nothing segmented and page 3 not shown: no work. A change redraws (ui::screen::dirty).
 // Cold (idle draw passes; returns at once unless segments are in use): own section, kept out of the fast-flash hot

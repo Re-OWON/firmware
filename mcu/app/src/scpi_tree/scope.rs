@@ -214,7 +214,7 @@ fn seg_choice_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// `:ACQuire:SEGMents:COUNt?` = the finished segments of the sequence (0 when the record is not segmented).
 fn seg_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    write!(out, "{}", u32::from(i.facts.seg.count))?;
+    write!(out, "{}", u32::from(i.facts().seg.count))?;
     Ok(())
 }
 
@@ -224,7 +224,7 @@ fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     call.params.done()?;
     let index = match i.pending.last(Op::Segment(0)) {
         Some(Op::Segment(k)) => k,
-        _ => i.facts.seg.index,
+        _ => i.facts().seg.index,
     };
     write!(out, "{}", u32::from(index))?;
     Ok(())
@@ -236,10 +236,10 @@ fn seg_index_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
 fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.integer()?;
     call.params.done()?;
-    if !i.stopped() || i.facts.seg.count == 0 {
+    if !i.stopped() || i.facts().seg.count == 0 {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    if k < 0 || k >= i32::from(i.facts.seg.count) {
+    if k < 0 || k >= i32::from(i.facts().seg.count) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
     i.push(Op::Segment(k as u8))
@@ -250,12 +250,13 @@ fn seg_index_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 /// pending (the time of the new segment is known only after the fw applied it).
 fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    if !i.stopped() || i.facts.seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
+    if !i.stopped() || i.facts().seg.count == 0 || i.pending.last(Op::Segment(0)).is_some() {
         return Err(Error::SETTINGS_CONFLICT);
     }
     sci(
         out,
-        (i.facts.seg.time_clocks as i64).saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
+        (i.facts().seg.time_clocks as i64)
+            .saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
         -12,
         9,
     )?;
@@ -289,7 +290,7 @@ pub(super) fn status_word(s: Status) -> &'static str {
 
 fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(status_word(i.facts.status))?;
+    out.write_str(status_word(i.facts().status))?;
     Ok(())
 }
 
@@ -455,8 +456,12 @@ fn meas_query(ck: usize, i: &mut Remote, call: &mut Call, out: &mut Response) ->
     let setup = i.meas_setup();
     i.pair_asked |= kind.is_pair();
     let v = match kind.is_pair() {
-        true => measure::pair_value(i.meas(), &setup, [0, 1].map(|c| i.probe(c)), kind),
-        false => i.meas()[c].as_ref().and_then(|u| measure::value(u, &setup, c, kind)),
+        true => {
+            i.meas().and_then(|m| measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind))
+        }
+        false => {
+            i.meas().and_then(|m| m[c].as_ref()).and_then(|u| measure::value(u, &setup, c, kind))
+        }
     };
     match v {
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,
@@ -647,7 +652,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     if reply == DecodeReply::Late {
         return Err(Error::DATA_STALE);
     }
-    let Some(p) = i.facts.decode.remote_page(Some(page)) else {
+    let Some(p) = i.facts().decode.remote_page(Some(page)) else {
         if matches!(reply, DecodeReply::Continue(_)) {
             return Err(Error::DATA_STALE);
         }
@@ -690,7 +695,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     decode_held(i)?;
-    let p = i.facts.decode.remote_page(None).ok_or(Error::DATA_STALE)?;
+    let p = i.facts().decode.remote_page(None).ok_or(Error::DATA_STALE)?;
     write!(out, "{}", u32::from(p.total))?;
     Ok(())
 }
