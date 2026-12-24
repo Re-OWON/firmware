@@ -16,7 +16,7 @@ use crate::acquire::RecordView;
 use crate::acq::Sweep;
 
 /// Instrument state as the user sets it (the subset the first trace needs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, Hash)]
 pub struct Setup {
     pub ch: [Channel; 2],
     pub bw_limit: [bool; 2],
@@ -55,6 +55,32 @@ pub struct Setup {
     /// `Acq::segments`), bits 3..=5 the acquisition low-pass k 0..=4 (`lp()`, `Acq::lp`; 0 = off; the menu value is
     /// saved). Read and write with the accessors; a literal sets the Segments only.
     pub seg_lp: u8,
+}
+
+/// Written out because the derived one cannot be kept out of line: every compare would carry a copy
+/// of all field compares.
+impl PartialEq for Setup {
+    #[inline(never)]
+    fn eq(&self, other: &Setup) -> bool {
+        // Destructured, so a new field does not compile until it is compared.
+        let Setup { ch, bw_limit, tb, depth, trig_source, slope, sweep, trig_level_px,
+                    h_pos_ps, trig_ac, trig_qual, xy, mode, rec_split, seg_lp } = *self;
+        ch == other.ch
+            && bw_limit == other.bw_limit
+            && tb == other.tb
+            && depth == other.depth
+            && trig_source == other.trig_source
+            && slope == other.slope
+            && sweep == other.sweep
+            && trig_level_px == other.trig_level_px
+            && h_pos_ps == other.h_pos_ps
+            && trig_ac == other.trig_ac
+            && trig_qual == other.trig_qual
+            && xy == other.xy
+            && mode == other.mode
+            && rec_split == other.rec_split
+            && seg_lp == other.seg_lp
+    }
 }
 
 /// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8, and the 8-byte serial
@@ -278,7 +304,7 @@ impl Partial {
     /// without a trigger alignment: the window at the end of the pan range of a whole record has points after the last
     /// sample. The display lanes (fpgamap spans) and the CSV window rows (fpgamap csv `WindowRows::mask`) leave them
     /// empty.
-    #[inline(always)]
+    #[inline(never)]
     pub fn mask(self, acq: &Acq, win: &Window) -> (u32, u32) {
         if let crate::window::Mode::Interp(ratio) = win.mode {
             return self.mask_at(acq, win, crate::trig_align::nominal_skip(win, ratio));
@@ -292,7 +318,7 @@ impl Partial {
 
     /// `mask` of an INTERP window whose trace starts after `skip` outputs (`Window::interp_mask`; `skip` of the trigger
     /// alignment).
-    #[inline(always)]
+    #[inline(never)]
     pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
         let (lo, hi) = self.samples(acq);
         win.interp_mask((lo as i32, hi as i32), skip)
