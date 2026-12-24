@@ -53,6 +53,9 @@ pub enum Window {
 /// Request the window at pixel `start` (pixel granular), wait for its ready, then hand its words
 /// in order to `reader(waiter, i, word)` (i = 0..WINDOW_PIXELS); `reader` returns false to stop.
 /// READY_TIMEOUT_US bounds the 0x64 wait. No kick here: the reader or the caller does it.
+/// A window that reaches past the last pixel goes on with the first pixels of the next picture (the
+/// capture counts picture pixels, `fpga/hds307s/compose.py` `_screenshot`): valid words, no overrun.
+/// A `start` past the last pixel is ignored by the FPGA and must not be asked for.
 pub fn read_window<W: Waiter + ?Sized>(
     bus: &mut impl Bus,
     start: usize,

@@ -36,8 +36,12 @@
 //!   with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA falls while SCL high (slope falling);
 //!   mode 1, no period, no K. The ACK of the address alone is never compared.
 //! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order item's order; start
-//!   = the first clock edge after the clock rested K x period (K = 8 x 1 us here: the menu has no SPI rate, the rest
-//!   time is a fixed word-gap guess, DECISION for review). Mode 2.
+//!   = the first clock edge after the clock rested K x period (K = 8 x 1 us: the menu has no SPI rate, so the
+//!   rest is fixed and does not follow the clock as the decoder's gap does). The FPGA counts 8 rests after 7.5 us without
+//!   a clock edge (`fpga/hds307s/trigser.py`, `idle_ok`). So a word that follows the one before after a shorter pause is
+//!   never framed and never triggers. With a clock below about 67 kHz (half period over 7.5 us) every selected edge can
+//!   open a frame: a running frame is not restarted, so 8 edges are taken from wherever the first one began, and words
+//!   are found only if that was a word start. Mode 2.
 //! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for LIN / SPI.
 //!
 //! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane
