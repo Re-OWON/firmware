@@ -22,7 +22,7 @@ fn console_depth(u: &mut Unit, depth: Option<Depth>) {
 }
 
 /// A recalled setting as the fw runs it: the choices, their Setup, then `Command::Recall`.
-fn recall(u: &mut Unit, st: &crate::command::SavedState) {
+pub(crate) fn recall(u: &mut Unit, st: &crate::command::SavedState) {
     u.app.load_state(st, |_| RefMenuWrite { display: 0 });
     let mut setup = st.setup;
     apply_menu(&mut setup, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);
