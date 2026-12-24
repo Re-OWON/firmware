@@ -480,8 +480,9 @@ fn generator_nodes() {
     assert!(b.err().starts_with("-224,"));
 }
 
-/// A suffix a numeric item has no unit for is -224 and changes nothing (`LOAD 1k` was 1 ohm); LOAD takes OHM with
-/// multipliers; `%` / `DIV` stay accepted where the item is a percentage / a division count.
+/// A suffix a numeric item has no unit for is -224 and changes nothing (`LOAD 1k` is rejected, it
+/// is not 1 ohm); LOAD takes OHM with multipliers; `%` / `DIV` stay accepted where the item is a
+/// percentage / a division count.
 #[test]
 fn suffix_without_a_unit_is_refused() {
     let mut b = Bench::new();
@@ -1430,8 +1431,9 @@ fn gen_mod_nodes_round_trip() {
 }
 
 /// The sweep time and the burst period are two settings. Defect 1: `:FUNC:BURS:PER` in Sweep mode
-/// no longer overwrites the sweep time. Defect 2: Burst -> Sweep with a sub-ms (or over-max) burst period keeps the sweep time.
-/// The burst period is kept >= its carrier minimum in every mode (`:BURS:NCYC`, the carrier), so Burst entry reads it valid.
+/// does not overwrite the sweep time. Defect 2: Burst -> Sweep with a sub-ms (or over-max) burst
+/// period keeps the sweep time. The burst period is kept >= its carrier minimum in every mode
+/// (`:BURS:NCYC`, the carrier), so Burst entry reads it valid.
 #[test]
 fn gen_mod_sweep_time_and_burst_period_split() {
     let mut b = Bench::new();

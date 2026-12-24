@@ -18,7 +18,8 @@ fn mcu_arch_gate_passes() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success(), "architecture gate failed ({:?}):\n{}", out.status.code(), text);
-    // check 6 (placement on the release ELF) is skipped here and runs in stack_frames.sh after the fw build
+    // check 6 (placement on the release ELF) is skipped here and runs in the stack-frame check
+    // after the fw build
     assert!(text.matches(": PASS").count() == 5, "expected 5 PASS lines:\n{}", text);
     assert!(text.contains("CHECK 6 placement on the release ELF: SKIP"), "expected the check 6 SKIP line:\n{}", text);
 }

@@ -24,7 +24,7 @@ pub enum Due {
     BacklightOff,
     /// Auto dim time passed on battery: duty `DIM_DUTY` (once per dim period).
     Dim,
-    /// The dim no longer applies (external power, Auto dim Off): restore the duty.
+    /// The dim stops applying (external power, Auto dim Off): restore the duty.
     Undim,
     /// Shutdown time passed: the key power-off path (settings save, power hold off).
     PowerOff,
@@ -115,8 +115,9 @@ impl Timers {
         }
     }
 
-    /// Auto dim at `now_ms` with the menu option index and the power source (`on_battery` false = external power
-    /// or no reading yet: never dim). Dim once per period; Undim when it no longer applies without a key.
+    /// Auto dim at `now_ms` with the menu option index and the power source (`on_battery` false =
+    /// external power or no reading yet: never dim). Dim once per period; Undim when it stops
+    /// applying without a key.
     pub fn tick_dim(&mut self, now_ms: u32, dim: u8, on_battery: bool) -> Due {
         if self.dark {
             return Due::Nothing; // Backlight time wins; the waking key clears the dim

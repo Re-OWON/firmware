@@ -95,12 +95,13 @@ impl Op {
 pub const PENDING: usize = 12;
 
 /// A message's ops in message order (small tags) plus one staged payload per state kind (the
-/// queue is no longer 12 by-value Commands; one copy of each payload).
+/// queue holds one copy of each payload, not 12 by-value Commands).
 ///
-/// A state op of a kind already queued replaces nothing in the order when only state ops follow its tag (the same end
-/// state with one acquisition restart); after a non-state op it gets a second tag, and every tag of a kind applies the
-/// kind's staged (= last) payload: the end state and the order against Run/Stop / Mode / Autoset are the message's,
-/// an intermediate payload between two non-state ops is not replayed (the next tag sets the last one anyway).
+/// A state op of a kind already queued replaces nothing in the order when only state ops follow
+/// its tag (the same end state with one acquisition restart); after a non-state op it gets a
+/// second tag, and every tag of a kind applies the kind's staged (= last) payload: the end state
+/// and the order against Run/Stop / Mode / Autoset are the message's, an intermediate payload
+/// between two non-state ops is not replayed (the next tag sets the last one anyway).
 #[derive(Clone, Debug)]
 pub struct Pending {
     pub(super) ops: [Op; PENDING],

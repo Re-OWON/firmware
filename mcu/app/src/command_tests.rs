@@ -1064,9 +1064,10 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
 }
 
 /// The Measure > FFT menu sequence On, Zoom x2, Mode Average, Unit Linear, Window Rect must leave a
-/// drawable spectrum. Rows are those of the shadow's view trace (fpgamap::fft_view: Trace::update + rows) for a tone at
-/// code 1600 over a floor at 300 (FPGA units: 0 dBFS is ~1792..1920, docs/45 §5). Before the fix the Unit press kept the dB
-/// reference 0, below every code: linear `e <= 0` = full scale for ALL columns, one flat row-99 line and no trace.
+/// drawable spectrum. Rows are those of the shadow's view trace (fpgamap::fft_view: Trace::update +
+/// rows) for a tone at code 1600 over a floor at 300 (FPGA units: 0 dBFS is ~1792..1920). The Unit
+/// press must move the dB reference off 0: a reference below every code makes linear `e <= 0` =
+/// full scale for ALL columns, one flat row-99 line and no trace.
 #[test]
 fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     use fpgamap::fft_view::Trace;
@@ -1432,10 +1433,11 @@ fn segments_scpi_end_to_end() {
     assert_eq!(out.error, Some(scpi::Error::SETTINGS_CONFLICT));
 }
 
-/// An FFT view that is on sets the record depth (scope-core user.rs `fft_depth`), so two channels hold 2 segments of the
-/// 8 asked for: `:RUNNing?` STOP with `:ACQuire:SEGMents:COUNt?` 2 is a complete sequence, while DEPMem? and SEGMents?
-/// still answer the user's choices. The recorder holds after 1 << ring_log2 segments (fpga slot_manager.py APPLY of a
-/// FINISH: `rings_done == (1 << writer.mode.n)`); the counts here come from the rows the start wrote.
+/// An FFT view that is on sets the record depth (scope-core user.rs `fft_depth`), so two channels
+/// hold 2 segments of the 8 asked for: `:RUNNing?` STOP with `:ACQuire:SEGMents:COUNt?` 2 is a
+/// complete sequence, while DEPMem? and SEGMents? still answer the user's choices. The recorder
+/// holds after 1 << ring_log2 segments (the slot manager finishes a sequence at
+/// `rings_done == (1 << writer.mode.n)`); the counts here come from the rows the start wrote.
 #[test]
 fn segments_scpi_with_the_fft_view_on() {
     use fpgamap::regs::addr;

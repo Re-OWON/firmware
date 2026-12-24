@@ -1,24 +1,30 @@
-//! Slot-A write window: between the first
-//! `S1E` of slot A and the matching `S1CRC?` the image at offset 0 is incomplete, so the app must not power off (key or
-//! auto power-off): a power loss there leaves no configurable image at 0 (docs/18). Pure logic; the fw (main.rs) feeds
-//! the console commands and the millisecond clock and asks `power_off_blocked` before it releases the power hold.
+//! Slot-A write window: between the first `S1E` of slot A and the matching `S1CRC?` the image at
+//! offset 0 is incomplete, so the app must not power off (key or auto power-off): a power loss
+//! there leaves no configurable image at 0. Pure logic; the fw (main.rs) feeds the console
+//! commands and the millisecond clock and asks `power_off_blocked` before it releases the power
+//! hold.
 //!
 //! Rule:
-//! - an erase of a 64 KiB block below SLOT_A_END opens the window and marks the block as erased since the last close;
+//! - an erase of a 64 KiB block below SLOT_A_END opens the window and marks the block as erased
+//!   since the last close;
 //! - an `S1W` (program) refreshes the idle timer;
-//! - an `S1CRC?` whose range [address, address + len) covers every marked block closes the window (a CRC over part of
-//!   the marked blocks leaves it open: it is the end-of-write check of the whole image the tool runs, not a per-block one);
-//! - safety timeout: after TIMEOUT_MS without an S1E / S1W the power-off is allowed again (an aborted tool run must not
-//!   lock the power key forever). The window itself stays open: the image is still incomplete (`incomplete`), so the
-//!   automatic FPGA reload stays off until the covering S1CRC?;
-//! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays intact there.
-//! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway) and a reset.
+//! - an `S1CRC?` whose range [address, address + len) covers every marked block closes the window
+//!   (a CRC over part of the marked blocks leaves it open: it is the end-of-write check of the
+//!   whole image the tool runs, not a per-block one);
+//! - safety timeout: after TIMEOUT_MS without an S1E / S1W the power-off is allowed again (an
+//!   aborted tool run must not lock the power key forever). The window itself stays open: the
+//!   image is still incomplete (`incomplete`), so the automatic FPGA reload stays off until the
+//!   covering S1CRC?;
+//! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays
+//!   intact there.
+//! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway)
+//! and a reset.
 
 use fpgamap::image::{BLOCK, SLOT_A_END};
 
 /// Slot-A blocks (12 x 64 KiB).
 const BLOCKS: u32 = SLOT_A_END / BLOCK;
-/// Idle time (no S1E / S1W) after which an open window no longer blocks the power-off.
+/// Idle time (no S1E / S1W) after which an open window stops blocking the power-off.
 pub const TIMEOUT_MS: u32 = 10 * 60_000;
 
 #[derive(Clone, Copy, Default)]

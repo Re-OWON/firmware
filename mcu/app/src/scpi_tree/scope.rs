@@ -558,16 +558,19 @@ impl Write for RowLen {
     }
 }
 
-/// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..: one export row per
-/// entry, `decode_table::csv_row` (Index, Time(s) from the trigger, Type, Data in the menu's Format, Error; CRLF ended,
-/// a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6 separators), a page <= 3.7 KB: a text reply, never a `#` block). The page the table shows (decode list on: the table's page) or the
-/// window's decode (list off: page 0, later pages empty) is answered at once; another list page moves the table to it and
-/// suspends the message like a CHn? (`decode_wait`: the fw resumes it once the held record re-decoded; -230 when the
-/// fw's deadline passes first). -221 while running or with the decode off, -222 past page 255.
-/// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B) streams: a row that
-/// does not fit (the message's final LF kept free) suspends the query at that row (`decode_next`, `decode_drain`), the fw
-/// sends the partial reply (USBTMC: transfers without EOM) and resumes the query once it left; -230 when its deadline
-/// passes first or the page is no longer held.
+/// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
+/// one export row per entry, `decode_table::csv_row` (Index, Time(s) from the trigger, Type, Data
+/// in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
+/// separators), a page <= 3.7 KB: a text reply, never a `#` block). The page the table shows
+/// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
+/// is answered at once; another list page moves the table to it and suspends the message like a
+/// CHn? (`decode_wait`: the fw resumes it once the held record re-decoded; -230 when the fw's
+/// deadline passes first). -221 while running or with the decode off, -222 past page 255.
+/// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B)
+/// streams: a row that does not fit (the message's final LF kept free) suspends the query at that
+/// row (`decode_next`, `decode_drain`), the fw sends the partial reply (USBTMC: transfers without
+/// EOM) and resumes the query once it left; -230 when its deadline passes first or the held record
+/// has gone.
 fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;

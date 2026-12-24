@@ -1,7 +1,8 @@
-//! The key route: one menu key (a panel key or console `KEY <name>`) from the press up to the
-//! menu step, `App::key_route`. The fw then runs its hardware menu effects (disk, kick, battery, bus) and, for a scope
-//! key, `App::key_after_menu`; the two stages keep that order. The GEN key and the note-line helpers of the route live
-//! here too (bus-free `ui::note` policy); they keep their own frames (`#[inline(never)]`, toolchain/flash/stack_frames.sh).
+//! The key route: one menu key (a panel key or console `KEY <name>`) from the press up to the menu
+//! step, `App::key_route`. The fw then runs its hardware menu effects (disk, kick, battery, bus)
+//! and, for a scope key, `App::key_after_menu`; the two stages keep that order. The GEN key and the
+//! note-line helpers of the route live here too (bus-free `ui::note` policy); they keep their own
+//! frames (`#[inline(never)]`, the stack-frame budget check).
 use crate::command::{App, Command, Ports};
 use crate::controls::fft_options;
 use crate::scpi_tree::Mode;

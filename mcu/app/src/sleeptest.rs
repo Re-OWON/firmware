@@ -1,11 +1,13 @@
-//! Sleep-current test (console `SLEEPTEST <delay s>`): after the delay the unit runs six 60 s states alone (no USB
-//! needed) while the user reads an inline USB meter once per state. The states write the FPGA sleep row 0xB9
-//! (docs/46: bit 0 holds the ADC clock pads low, bit 1 the DAC clock pad low, 0 restores both):
-//! 1/6 AWAKE (0), 2/6 ADC SLEEP (1), 3/6 AWAKE (0), 4/6 DAC SLEEP (2), 5/6 AWAKE (0), 6/6 BOTH SLEEP (3).
-//! Pure sequence logic; the fw writes the row, shows the state line (note slot, ui::note::Note::sleeptest) and keeps the backlight, the shutdown
-//! timer and the watchdog out of the way while `active`.
+//! Sleep-current test (console `SLEEPTEST <delay s>`): after the delay the unit runs six 60 s
+//! states alone (no USB needed) while the user reads an inline USB meter once per state. The
+//! states write the FPGA sleep row 0xB9 (bit 0 holds the ADC clock pads low, bit 1 the DAC clock
+//! pad low, 0 restores both):
+//! 1/6 AWAKE (0), 2/6 ADC SLEEP (1), 3/6 AWAKE (0), 4/6 DAC SLEEP (2), 5/6 AWAKE (0), 6/6 BOTH
+//! SLEEP (3). Pure sequence logic; the fw writes the row, shows the state line (note slot,
+//! ui::note::Note::sleeptest) and keeps the backlight, the shutdown timer and the watchdog out of
+//! the way while `active`.
 
-/// The sleep row (docs/46 0xB9, caps::SLEEP).
+/// The sleep row (0xB9, caps::SLEEP).
 pub const SLEEP_ROW: u8 = fpgamap::regs::addr::SLEEP;
 /// Seconds per state.
 pub const STATE_S: u32 = 60;
