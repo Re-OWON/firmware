@@ -3,9 +3,11 @@
 //! Rules:
 //! - a word is 8 bits; each bit is the DATA level at the sample *before* the selected CLK edge (Rising / Falling,
 //!   `decode_menu::spi_edge`), MSB or LSB first (`decode_menu::spi_order`);
-//! - the clock period is measured from the CLK edges seen so far: the shortest interval between two consecutive selected
-//!   edges (the first interval counts as soon as two edges were seen). A pause between two selected edges longer than
-//!   4 clock periods restarts the word: the bits shifted in before it become a `Fault::Partial` entry (value = the bits
+//! - the clock period is measured from the CLK edges seen last: the median of the last 3 intervals between consecutive
+//!   selected edges (with fewer than 3 intervals seen, the shortest of them; none = no period yet), so one glitch edge
+//!   or one fast burst does not fix the period for the rest of the record, and a clock that really changes speed is
+//!   followed after 2 intervals. A pause between two selected edges longer than
+//!   4 clock periods (the period before that interval) restarts the word: the bits shifted in before it become a `Fault::Partial` entry (value = the bits
 //!   so far, right-aligned in the order's shift direction), the edge after the pause is bit 0 of a new word;
 //! - words follow each other with no pause needed (no CS): the 8th selected edge closes a word, the next edge opens one;
 //! - a word still open at the record's end is not listed (no pause seen).
@@ -34,8 +36,10 @@ pub struct Spi {
     last_edge: u32,
     /// The open word's first edge.
     word_start: u32,
-    /// Shortest interval between two selected edges so far, samples; 0 = fewer than two edges seen.
-    period: u32,
+    /// The last intervals between two selected edges, samples, oldest first; only the last `intervals` entries count.
+    recent: [u32; 3],
+    /// How many entries of `recent` are valid (0..=3).
+    intervals: u8,
     /// Levels of the previous sample (CLK, DATA); None before the first sample.
     clk: Option<bool>,
     data: Option<bool>,
@@ -62,7 +66,8 @@ impl Spi {
             idx: 0,
             last_edge: 0,
             word_start: 0,
-            period: 0,
+            recent: [0; 3],
+            intervals: 0,
             clk: None,
             data: None,
             edge_level: decode_menu::spi_edge(o) == SpiEdge::Rising,
@@ -90,16 +95,27 @@ impl Spi {
         }
     }
 
+    /// The clock period, samples: the median of the last 3 intervals (the shortest of fewer); 0 = no interval seen yet.
+    fn period(&self) -> u32 {
+        let [a, b, c] = self.recent;
+        match self.intervals {
+            0 => 0,
+            1 => c,
+            2 => b.min(c),
+            _ => a.max(b).min(c).max(a.min(b)),
+        }
+    }
+
     /// A selected CLK edge at the current sample; `bit` = DATA at the sample before it.
     fn edge(&mut self, list: &mut EntryList, bit: bool) {
         let i = self.idx;
         let mut gap = false;
         if self.seen_edge {
             let interval = i - self.last_edge;
-            gap = self.period != 0 && interval > GAP_PERIODS * self.period;
-            if self.period == 0 || interval < self.period {
-                self.period = interval;
-            }
+            let period = self.period();
+            gap = period != 0 && interval > GAP_PERIODS * period;
+            self.recent = [self.recent[1], self.recent[2], interval];
+            self.intervals = (self.intervals + 1).min(3);
         }
         if gap && self.count > 0 {
             let e = Entry::new(Kind::Data, self.word_start, self.last_edge, self.value as u32, Fault::Partial);
@@ -188,7 +204,7 @@ mod tests {
 
     #[test]
     fn ram_size() {
-        assert_eq!(core::mem::size_of::<Spi>(), 32, "the lane swap flag fits the padding (36 B with the dropped overflow flag)");
+        assert_eq!(core::mem::size_of::<Spi>(), 44, "3 recent intervals (12 B) instead of the one period (4 B); Decoder bound DECODER_MAX");
     }
 
     #[test]
@@ -261,6 +277,70 @@ mod tests {
         let part = e[1];
         assert_eq!(part.end() - part.start, 2 * 2 * H as u32, "3 edges span 2 periods");
         assert!(part.end() < e[2].start);
+    }
+
+    /// A word at half period `h` samples (period 2h), rising edge, MSB first; `ring` = after the last bit's edge the clock
+    /// falls after 1 sample and rises again 1 sample later (a ringing / glitch edge 2 samples after the real one).
+    fn word_h(pairs: &mut Vec<[u16; 2]>, v: u8, h: usize, ring: bool) {
+        let bits = msb(v);
+        for (k, &b) in bits.iter().enumerate() {
+            for _ in 0..h {
+                pairs.push([pop(false), pop(b)]);
+            }
+            if ring && k == 7 {
+                pairs.push([pop(true), pop(!b)]);
+                pairs.push([pop(false), pop(b)]);
+                for _ in 0..h {
+                    pairs.push([pop(true), pop(!b)]);
+                }
+            } else {
+                for _ in 0..h {
+                    pairs.push([pop(true), pop(!b)]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn one_short_interval_does_not_fix_the_period_for_the_rest_of_the_record() {
+        // period 16; word 2 ends with a ring edge 2 samples after its 8th edge (interval 2 = period / 8): the ring is
+        // a 9th edge (a 1-bit Partial after the pause, value = the last bit 0), the words after it still decode.
+        let mut p = Vec::new();
+        for (k, v) in [0xA5u8, 0x3C, 0x81, 0x5A, 0xE7].into_iter().enumerate() {
+            idle(&mut p, 200, true);
+            word_h(&mut p, v, 8, k == 1);
+        }
+        idle(&mut p, 200, true);
+        let o = opts(SpiEdge::Rising, SpiOrder::MsbFirst);
+        let one = run(o, &p, p.len());
+        assert_eq!(
+            words(&one.0),
+            [(0xA5, Fault::None), (0x3C, Fault::None), (0, Fault::Partial), (0x81, Fault::None), (0x5A, Fault::None), (0xE7, Fault::None)]
+        );
+        for n in [1, 7] {
+            assert_eq!(run(o, &p, n), one, "chunk {n}");
+        }
+    }
+
+    #[test]
+    fn a_clock_that_slows_down_is_followed() {
+        // 3 words at period 4, then 3 words at period 40 (10 x), no pause between: the slow bits are no gaps once the
+        // period follows (the old minimum rule listed every slow bit as a Partial).
+        let mut p = Vec::new();
+        idle(&mut p, 50, true);
+        for v in [0x11, 0x22, 0x33] {
+            word_h(&mut p, v, 2, false);
+        }
+        for v in [0x44, 0x55, 0x66] {
+            word_h(&mut p, v, 20, false);
+        }
+        let (e, _) = run(opts(SpiEdge::Rising, SpiOrder::MsbFirst), &p, 100);
+        let w = words(&e);
+        assert_eq!(&w[..3], [(0x11, Fault::None), (0x22, Fault::None), (0x33, Fault::None)]);
+        // the first slow interval is a pause for the period still measured fast: its bit is one Partial, the word
+        // frame stays one bit off (no pause to realign on), and the 2 words after it close at the slow rate
+        assert_eq!(w.iter().filter(|w| w.1 == Fault::Partial).count(), 1, "{w:?}");
+        assert_eq!(w.len(), 6, "{w:?}");
     }
 
     #[test]
