@@ -256,3 +256,57 @@ fn screen_wait_ready_deadline_same_record() {
     assert_eq!(f.writes_to(CMD_TAKE), 0);
     assert!(!ro.is_held(crate::readout::Holder::Screen));
 }
+
+/// The screenshot part of the compositor (`fpga/hds307s` module `compose`, `_screenshot`): a strobe
+/// while a request is open is ignored; the open request gets ready after `busy` more reads of the
+/// ready row, and the words are those of the accepted start pixel.
+struct SlowGlass {
+    busy: u32,
+    start: u16,
+}
+
+impl fpga_model::Behaviour for SlowGlass {
+    fn write(&mut self, reg: u8, _: u16, written: &fpga_model::Written) {
+        if reg == regs::addr::SHOT_STROBE && self.busy == 0 {
+            self.start = written.or(regs::addr::SHOT_ADDR_LO, 0);
+            self.busy = 3;
+        }
+    }
+    fn read(&mut self, reg: u8, _: &fpga_model::Written) -> Option<u16> {
+        match reg {
+            regs::addr::SHOT_READY => {
+                self.busy = self.busy.saturating_sub(1);
+                Some(u16::from(self.busy == 0))
+            }
+            regs::addr::SHOT_FIFO => Some(self.start),
+            _ => None,
+        }
+    }
+}
+
+/// After a window that timed out its request is still open: the next window waits for it to end
+/// and then reads its own pixels, not those of the old request.
+#[test]
+fn a_window_after_a_timeout_reads_its_own_pixels() {
+    use crate::glass::readback::{READY_TIMEOUT_US, Waiter, Window, read_window};
+    struct NoWait;
+    impl Waiter for NoWait {
+        fn wait_us(&mut self, _: u32) {}
+        fn kick(&mut self) {}
+    }
+    let mut bus = RegFile::with(SlowGlass { busy: 0, start: 0 });
+    let mut words = Vec::new();
+    let mut read = |bus: &mut RegFile<SlowGlass>, start| {
+        words.clear();
+        let end = read_window(bus, start, &mut NoWait, |_, _, w| {
+            words.push(w);
+            true
+        });
+        (end, words.first().copied())
+    };
+    assert_eq!(read(&mut bus, 1920), (Window::Read, Some(1920)));
+    bus.rows.busy = 2 * READY_TIMEOUT_US;
+    assert_eq!(read(&mut bus, 3840), (Window::Timeout, None));
+    bus.rows.busy = 100;
+    assert_eq!(read(&mut bus, 5760), (Window::Read, Some(5760)));
+}
