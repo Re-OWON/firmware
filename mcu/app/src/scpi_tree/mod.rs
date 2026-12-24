@@ -10,7 +10,7 @@ use ::dmm::Group;
 use core::fmt::Write;
 use fpgamap::gen_settings::Field;
 use fpgamap::measure::Kind;
-use scpi::{Call, Error, Handlers, Item, Node, Response};
+use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
 use ui::menu::{SETTINGS, Setting};
 
 // ---- vocabularies (index = menu option order) ----
@@ -146,6 +146,8 @@ pub enum TreeItem {
     Measure(usize, Kind),
     /// `:DATa:WAVe:SCReen:CHn?`
     Screen(usize),
+    /// `:DECode:DATA?`
+    DecodeData,
     /// `:DMM:CONFigure:VOLTage`, `:CURRent`.
     DmmGroup(Group),
 }
@@ -154,7 +156,7 @@ impl Item<Instrument> for TreeItem {
     fn has(&self, query: bool) -> bool {
         match self {
             TreeItem::Own(own) => own.has(query),
-            TreeItem::Measure(..) | TreeItem::Screen(_) => query,
+            TreeItem::Measure(..) | TreeItem::Screen(_) | TreeItem::DecodeData => query,
             _ => true,
         }
     }
@@ -169,13 +171,18 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Offset(c) => offset_set(c, i, call),
             TreeItem::ProbeUnit(c) => probe_unit_set(c, i, call),
             TreeItem::DmmGroup(group) => dmm_conf_group_set(group, i, call),
-            TreeItem::Measure(..) | TreeItem::Screen(_) => Err(Error::UNDEFINED_HEADER),
+            TreeItem::Measure(..) | TreeItem::Screen(_) | TreeItem::DecodeData => {
+                Err(Error::UNDEFINED_HEADER)
+            }
         }
     }
 
-    fn query(&self, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
-        match *self {
-            TreeItem::Own(ref own) => own.query(i, call, out),
+    fn query(&self, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Stop> {
+        let answered = match *self {
+            TreeItem::Own(ref own) => return own.query(i, call, out),
+            // these two may suspend the message
+            TreeItem::Screen(c) => return screen_query(c, i, call, out),
+            TreeItem::DecodeData => return decode_data_query(i, call, out),
             TreeItem::Menu(s, _, vocab) => i.menu_query(s, vocab, call, out),
             TreeItem::Gen(field) => gen_query(field, i, call, out),
             TreeItem::Modulation(ref value) => modulation_value_query(value, i, call, out),
@@ -183,9 +190,9 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Offset(c) => offset_query(c, i, call, out),
             TreeItem::ProbeUnit(c) => probe_unit_query(c, i, call, out),
             TreeItem::Measure(c, kind) => meas_query(c, kind, i, call, out),
-            TreeItem::Screen(c) => screen_query(c, i, call, out),
             TreeItem::DmmGroup(group) => dmm_conf_group_query(group, i, call, out),
-        }
+        };
+        Ok(answered?)
     }
 }
 

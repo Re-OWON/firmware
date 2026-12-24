@@ -49,10 +49,6 @@ errors! {
 
 impl Error {
     pub const NONE: Error = Error(0);
-    /// Not an error: a query handler that needs data the fw produces over main-loop passes (for example a screen
-    /// read-out waiting for READY) returns it BEFORE writing anything; the engine stops at that unit
-    /// (`Run::Suspended`) and `Scpi::resume` runs the same unit again. Never queued.
-    pub const SUSPEND: Error = Error(i16::MIN);
 
     pub const fn code(&self) -> i16 {
         self.0
@@ -72,6 +68,22 @@ impl Error {
             -499..=-400 => ESR_QYE,
             _ => 0,
         }
+    }
+}
+
+/// Why a query ended without its answer (`Item::query`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    Error(Error),
+    /// The query needs data the fw produces over main-loop passes (a screen read-out waiting for
+    /// READY) or room in the transport's buffer: the engine stops at this unit (`Run::Suspended`)
+    /// and `Scpi::resume` runs the unit again.
+    Suspended,
+}
+
+impl From<Error> for Stop {
+    fn from(e: Error) -> Self {
+        Stop::Error(e)
     }
 }
 

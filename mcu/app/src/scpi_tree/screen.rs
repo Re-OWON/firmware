@@ -12,7 +12,7 @@ use fpgamap::measure::{self, Value};
 use fpgamap::num::div_round;
 use fpgamap::user;
 use fpgamap::window::SCREEN_POINTS;
-use scpi::{Call, Error, Node, Response};
+use scpi::{Call, Error, Node, Response, Stop};
 use ui::menu::Setting;
 
 // ---- waveform data (:DATa:WAVe:SCReen*) ----
@@ -153,22 +153,22 @@ pub(super) fn screen_query(
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
-) -> Result<(), Error> {
+) -> Result<(), Stop> {
     call.params.done()?;
     i.suspended = Suspended::Idle; // the resumed run: its wait ended
     match i.screen {
-        ScreenRead::Unchecked if !i.facts().screen_available => Err(Error::DATA_STALE),
+        ScreenRead::Unchecked if !i.facts().screen_available => Err(Error::DATA_STALE.into()),
         ScreenRead::Unchecked | ScreenRead::Idle => {
             i.suspended = Suspended::Asked(Need::Record { ch: c });
-            Err(Error::SUSPEND)
+            Err(Stop::Suspended)
         }
         ScreenRead::NoRecord => {
             i.screen = ScreenRead::Idle;
-            Err(Error::DATA_STALE)
+            Err(Error::DATA_STALE.into())
         }
         ScreenRead::Ready(codes) => {
             i.screen = ScreenRead::Idle; // a later CHn? of the message takes its own record
-            out.counted(|out| {
+            Ok(out.counted(|out| {
                 for part in codes.chunks(CODES_PART) {
                     let mut bytes = [0; CODES_PART];
                     for (byte, &code) in bytes.iter_mut().zip(part) {
@@ -177,7 +177,7 @@ pub(super) fn screen_query(
                     out.bytes(&bytes[..part.len()])?;
                 }
                 Ok(())
-            })
+            })?)
         }
     }
 }

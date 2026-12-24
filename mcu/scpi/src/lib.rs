@@ -19,7 +19,7 @@ use core::fmt::{self, Write};
 mod error;
 mod params;
 mod session;
-pub use error::{Error, ErrorQueue};
+pub use error::{Error, ErrorQueue, Stop};
 pub use params::{Dec, Param, Params, cmp_pow10, definite_block_len};
 pub use session::{Reply, ScpiSession, Transport};
 
@@ -105,9 +105,9 @@ pub trait Item<D: Device>: Sync {
     fn has(&self, query: bool) -> bool;
     /// Runs the command form, as a `SetFn`; called only if the node has it.
     fn set(&self, run: &mut D::Run<'_>, call: &mut Call) -> Result<(), Error>;
-    /// Runs the query form, as a `QueryFn`; called only if the node has it.
-    fn query(&self, run: &mut D::Run<'_>, call: &mut Call, out: &mut Response)
-    -> Result<(), Error>;
+    /// Runs the query form, as a `QueryFn` that may also suspend its message; called only if the
+    /// node has it.
+    fn query(&self, run: &mut D::Run<'_>, call: &mut Call, out: &mut Response) -> Result<(), Stop>;
 }
 
 /// A node with handlers of its own; neither = a branch.
@@ -125,13 +125,8 @@ impl<D: Device> Item<D> for Handlers<D> {
         self.set.ok_or(Error::UNDEFINED_HEADER)?(run, call)
     }
 
-    fn query(
-        &self,
-        run: &mut D::Run<'_>,
-        call: &mut Call,
-        out: &mut Response,
-    ) -> Result<(), Error> {
-        self.query.ok_or(Error::UNDEFINED_HEADER)?(run, call, out)
+    fn query(&self, run: &mut D::Run<'_>, call: &mut Call, out: &mut Response) -> Result<(), Stop> {
+        Ok(self.query.ok_or(Error::UNDEFINED_HEADER)?(run, call, out)?)
     }
 }
 
@@ -181,7 +176,7 @@ pub trait Common {
 /// MAV bit 4 (from the transport), ESB bit 5, RQS bit 6.
 pub struct Scpi<D: Device> {
     tree: &'static [Node<D>],
-    /// The unit a handler suspended at (`Error::SUSPEND`); the transport keeps the message and the partial response.
+    /// The unit a handler suspended at (`Stop::Suspended`); the transport keeps the message and the partial response.
     resume: Option<ResumeAt<D>>,
     pub(crate) errors: ErrorQueue,
     esr: u8,
@@ -409,12 +404,12 @@ impl<D: Device> Scpi<D> {
                 };
                 match self.unit(device, unit, &mut base, &mut responses) {
                     Ok(()) => {}
-                    Err(UnitError::Scpi(Error::SUSPEND)) => {
+                    Err(UnitError::Stop(Stop::Suspended)) => {
                         here.last_text &= !responses.wrote;
                         self.resume = Some(here);
                         return Ok(Run::Suspended);
                     }
-                    Err(UnitError::Scpi(e)) => {
+                    Err(UnitError::Stop(Stop::Error(e))) => {
                         self.push_error(e);
                         // IEEE 488.2 6.1.6.1.3: after a command error the rest of the message is not executed.
                         if e.is_command_error() {
@@ -586,7 +581,7 @@ impl<D: Device> Scpi<D> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Run {
     Complete,
-    /// A handler returned `Error::SUSPEND`: the message continues with `resume`.
+    /// A query returned `Stop::Suspended`: the message continues with `resume`.
     Suspended,
 }
 
@@ -598,13 +593,13 @@ struct ResumeAt<D: Device> {
 }
 
 enum UnitError {
-    Scpi(Error),
+    Stop(Stop),
     Out,
 }
 
-impl From<Error> for UnitError {
-    fn from(e: Error) -> Self {
-        UnitError::Scpi(e)
+impl<E: Into<Stop>> From<E> for UnitError {
+    fn from(e: E) -> Self {
+        UnitError::Stop(e.into())
     }
 }
 
