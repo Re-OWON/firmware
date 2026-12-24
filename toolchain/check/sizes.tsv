@@ -137,7 +137,7 @@ filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/console/src/lib.rs	-	894
 filelines	mcu/host/src/main.rs	-	1304
 filelines	mcu/scope-core/src/acq.rs	-	890
-filelines	mcu/scope-core/src/fft_mcu.rs	-	1783
+filelines	mcu/scope-core/src/fft_mcu.rs	-	1685
 filelines	mcu/scope-core/src/gen.rs	-	826
 filelines	mcu/scope-core/src/hold.rs	-	811
 filelines	mcu/scope-core/src/meas_stream.rs	-	881
