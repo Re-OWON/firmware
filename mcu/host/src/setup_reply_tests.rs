@@ -116,6 +116,16 @@ fn every_name_of_the_setup_text_is_read() {
     assert_eq!(with("why peak", "why inputoff").idle, Some(Idle::InputOff));
 }
 
+/// The decode job's idle reason `Idle::Rate` (the timebase is too slow for the bus rate) is a
+/// word the firmware sends in `SETUP?` (scope-core decode_job.rs `Idle::word`): the reply is read,
+/// not refused.
+#[test]
+fn why_rate_of_the_setup_text_is_read() {
+    use fpgamap::decode_job::Idle;
+    let text = format!("{} {TEXT2}", ALL_OF_SETUP.replace("why peak", "why rate"));
+    assert_eq!(setup_of_reply(&text).unwrap().idle, Some(Idle::Rate));
+}
+
 #[test]
 fn a_bad_value_of_the_setup_text_is_refused() {
     let t = format!("{ALL_OF_SETUP} {TEXT2}");
