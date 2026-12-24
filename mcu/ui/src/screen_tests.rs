@@ -1301,7 +1301,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         cursor::Active::from_menu(&o.menu.user),
                         false,
                         last_row,
-                    )
+                    );
                 });
                 // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
                 // frame (each line fills the box width)
