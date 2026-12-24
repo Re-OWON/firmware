@@ -4,7 +4,7 @@ use super::*;
 use crate::{clock, gpio, spi_flash};
 use fat::{Sector, TableGuard, Volume, SECTOR};
 
-struct Mem(Vec<u8>);
+pub(super) struct Mem(pub(super) Vec<u8>);
 impl fat::Disk for Mem {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
@@ -49,7 +49,7 @@ impl Rig {
 }
 
 /// Drive block of the data cluster of TABLE.BIN, and the FAT block.
-fn table_block(image: &[u8]) -> (u32, u32) {
+pub(super) fn table_block(image: &[u8]) -> (u32, u32) {
     let mut m = Mem(image.to_vec());
     let v = Volume::mount(&mut m).unwrap();
     let e = v.lookup(&mut m, "SYSTEM/TABLE.BIN").unwrap().unwrap();

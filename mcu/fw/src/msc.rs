@@ -562,3 +562,7 @@ impl crate::task::Task for Disk<'_> {
 #[cfg(all(test, table_guard))]
 #[path = "msc_tests.rs"]
 mod tests;
+
+#[cfg(all(test, table_guard))]
+#[path = "msc_refused_tests.rs"]
+mod refused_tests;
