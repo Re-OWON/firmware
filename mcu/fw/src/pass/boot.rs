@@ -334,7 +334,7 @@ pub(crate) fn init_diag(
             DiagState {
                 // pass times of this loop (LOOP?); a pass with save (settings or file), self-cal, SPI1 erase/write or FPGA
                 // reload = exempt
-                loop_stat: app::diag::LoopStat::new(),
+                loop_stat: console::loop_stat::LoopStat::new(),
                 loop_prev: clock.now_cycles(),
                 // slowest-pass source: shadow.poll time per pass; slowest poll + its step tag; shadow share of the
                 // slowest pass

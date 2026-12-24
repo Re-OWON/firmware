@@ -1,75 +1,13 @@
-//! Main-loop time histogram + stack high-water mark, read by `LOOP?`.
-//! Targets they check: pass p99 <= 5 ms, max <= 30 ms outside the exception set (save, self-cal,
-//! slot write); stack free >= 8192 B above the MPU guard under save + USB + SCPI.
-//! Pure logic (host tests in loop_gate_tests.rs and the inline fault_record_tests); the fw main loop feeds `record` once per pass and scans the painted stack.
+//! Main-loop diagnostics read by the console: the shadow step times and pass stages of `LOOP ..?`, the
+//! stack high-water mark (target: free >= 8192 B above the MPU guard under save + USB + SCPI) and
+//! the crash record. Pure logic (host tests in loop_gate_tests.rs, loop_runner_tests.rs and the
+//! inline fault_record_tests); the fw main loop records and scans the painted stack.
 
 use core::ops::Range;
 use fpgamap::shadow::StepTag;
 
-/// Upper bin edges in us: bin i counts passes with time < EDGES_US[i] (and >= the previous edge); the last bin = the rest.
-pub const EDGES_US: [u32; 11] =
-    [100, 250, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 100_000];
-pub const BINS: usize = EDGES_US.len() + 1;
-
 /// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills `_stack_end`..`_stack_start` with it.
 pub const PAINT: u32 = 0xCCCC_CCCC;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LoopStat {
-    pub bins: [u32; BINS],
-    /// passes in the bins (exempt passes excluded)
-    pub count: u32,
-    pub max_us: u32,
-    /// passes that contained an exception-set action (not in the bins)
-    pub exempt: u32,
-    pub exempt_max_us: u32,
-}
-
-pub fn bin_of(us: u32) -> usize {
-    EDGES_US.iter().position(|&e| us < e).unwrap_or(BINS - 1)
-}
-
-impl LoopStat {
-    pub const fn new() -> Self {
-        LoopStat { bins: [0; BINS], count: 0, max_us: 0, exempt: 0, exempt_max_us: 0 }
-    }
-
-    pub fn record(&mut self, us: u32, exempt: bool) {
-        if exempt {
-            self.exempt = self.exempt.saturating_add(1);
-            self.exempt_max_us = self.exempt_max_us.max(us);
-        } else {
-            let b = &mut self.bins[bin_of(us)];
-            *b = b.saturating_add(1);
-            self.count = self.count.saturating_add(1);
-            self.max_us = self.max_us.max(us);
-        }
-    }
-
-    /// Passes (exempt ones excluded) that took 5000 us or more since the start / LOOP CLEAR: the bins from the one holding 5000 us on
-    /// (LOOP? `over5ms`: over5ms / n <= 1 % is the same quantity as p99 <= 5000 without the bin-edge rounding).
-    pub fn over5ms(&self) -> u32 {
-        self.bins[bin_of(5_000)..].iter().fold(0u32, |a, &n| a.saturating_add(n))
-    }
-
-    /// Conservative p-th percentile (per mille, 990 = p99): the upper edge of the bin holding it, so the true value is
-    /// below the result; the last (open) bin and an empty histogram give None (no bound).
-    pub fn percentile_bound_us(&self, per_mille: u32) -> Option<u32> {
-        if self.count == 0 {
-            return None;
-        }
-        // rank = ceil(count * p / 1000): the pass that must lie at or below the bound
-        let rank = (u64::from(self.count) * u64::from(per_mille)).div_ceil(1000).max(1);
-        let mut seen = 0u64;
-        for (i, &n) in self.bins.iter().enumerate() {
-            seen += u64::from(n);
-            if seen >= rank {
-                return EDGES_US.get(i).copied();
-            }
-        }
-        None
-    }
-}
 
 /// Entries of the statistics per step tag (LOOP STEPS / NS / SUMS).
 pub const STEP_TAGS: usize = StepTag::COUNT;

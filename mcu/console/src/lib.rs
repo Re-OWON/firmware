@@ -25,7 +25,8 @@
 //!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
-//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules);
+//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules),
+//! loop_stat.rs (the main-loop time histogram);
 //! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
 //! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
@@ -56,6 +57,7 @@ macro_rules! lit {
 }
 mod args;
 mod gate;
+pub mod loop_stat;
 mod parse;
 pub mod reply;
 
@@ -247,7 +249,7 @@ pub enum LoopCmd {
     ///     FPGA reload, not binned; stack free = never-written bytes above the MPU guard; ... `ep0 zlp <n> setup <n>
     ///     out <n>` = USBD interrupt EP0 counters since boot: status ZLPs acked in the interrupt, SETUPs, OUT packets
     ///     without the SETUP flag and count != 0; usbd Ep0Counters; `over5ms <n>` = passes of 5000 us or more since
-    ///     the start / LOOP CLEAR (app LoopStat::over5ms; the loop-time gate is over5ms / n <= 1 %);
+    ///     the start / LOOP CLEAR (LoopStat::over5ms; the loop-time gate is over5ms / n <= 1 %);
     ///     `ev <u>/<o>` = FPGA events 0x0F error bits counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
     ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
     ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none

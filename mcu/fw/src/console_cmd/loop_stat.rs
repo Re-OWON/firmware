@@ -10,19 +10,13 @@ use console::{Line, LoopCmd};
 /// `LOOP?`: the pass statistics, the stack, the USBD EP0 and FPGA event counters.
 fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     let (free, total) = stack_guard::stack_free();
-    let s = &diag.loop_stat;
     // EP0 events of the USBD interrupt since boot (usbd Ep0Counters): status
     // ZLPs acked there, SETUPs, OUT packets without the SETUP flag and count != 0
     let ep0 = usb::USBD.ep0_counters();
     // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
     // appended at the end): ev <fifo underrun>/<stream overrun>
     out.say(reply::loop_status(&reply::LoopStatus {
-        count: s.count,
-        p99_us: s.percentile_bound_us(990),
-        over5ms: s.over5ms(),
-        max_us: s.max_us,
-        exempt: s.exempt,
-        exempt_max_us: s.exempt_max_us,
+        passes: &diag.loop_stat,
         stack_free: free,
         stack_total: total,
         // last complete sweep (render + upload of ui::BANDS bands), its passes, slowest band.

@@ -356,7 +356,7 @@ pub(crate) struct DiagState {
     /// Steers which shadow step still runs in a pass; private to the passes, so no console command
     /// (LOOP CLEAR) reaches it.
     pub(in crate::pass) step_costs: app::shadow_loop::StepCosts,
-    pub(crate) loop_stat: app::diag::LoopStat,
+    pub(crate) loop_stat: console::loop_stat::LoopStat,
     pub(in crate::pass) loop_prev: u32,
     pub(in crate::pass) pass_sh_us: u32,
     /// shadow step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
@@ -388,7 +388,7 @@ impl DiagState {
     /// `LOOP CLEAR`: the pass, step, stage and sweep statistics start again.
     #[cfg(feature = "debug-cmds")]
     pub(crate) fn clear_statistics(&mut self) {
-        self.loop_stat = app::diag::LoopStat::new();
+        self.loop_stat = console::loop_stat::LoopStat::new();
         self.steps = app::diag::StepStats::new();
         #[cfg(feature = "debug-deep")]
         {
