@@ -1,6 +1,6 @@
 //! `uirender --read-bar <dump.txt>`: the four bar slots of a FRAME? dump, read by glyph matching with the
 //! product's own faces at the product's own cell geometry; one JSON line
-//! `{"look":"fresh"|"stock"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],"page":"p/n"|null}`.
+//! `{"look":"fresh"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],"page":"p/n"|null}`.
 //!
 //! No guessed OCR: a run of ink that no glyph string explains rejects its line (the line is left out and its pixels count
 //! in `unexplained`), a cell whose string is not ambiguity-free (two different strings draw the same pixels at the centred
@@ -9,20 +9,18 @@
 //! What it reads from the product (nothing is copied):
 //!   fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`), `ui::softkeys::box_cols` (cell k = box k),
 //!          `ui::face::T2.s` through `PFont::chars` / `glyph_ink` (the table is never read directly), colours `ui::carbon`.
-//!   stock: `ui::softkeys` (MENU_Y0, BOX_TOP, BOX_BOTTOM, TITLE_BASELINE, VALUE_BASELINE, BOX_CHARS, box_cols) and the
-//!          6 x 12 font `ui::draw::FONT` (embedded-graphics FONT_6X12), colours `ui::stock` (BACKGROUND, LIGHT_GREY).
-//! The look is read from the dump itself (the gaps between the boxes: fresh = GROUND, stock = BLACK), so one binary reads
-//! recorded stock dumps and fresh ones.
+//! The bar is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a dump without it
+//! reads as `none`.
 
 use std::collections::{HashMap, HashSet};
 use std::{fs, path::Path};
 use ui::face::{PFont, T2};
 use ui::softkeys::{self, box_cols};
-use ui::{carbon, stock, tray, Code};
+use ui::{carbon, tray, Code};
 
 const W: usize = 320;
 const H: usize = 240;
-/// Rows the reader needs (the stock bar top is the highest of both looks' bar rows).
+/// Rows the reader needs (the first row of the menu bar).
 const FIRST_ROW: usize = softkeys::MENU_Y0 as usize;
 /// Search effort cap of one line explanation (nodes); beyond it the line is rejected, never guessed.
 const NODE_CAP: usize = 400_000;
@@ -32,7 +30,6 @@ pub type Rows = Vec<[u8; W]>;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
     Fresh,
-    Stock,
     None,
 }
 
@@ -51,7 +48,7 @@ pub struct Bar {
 }
 
 impl Bar {
-    /// The page marker "p/n": the Page cell's value (fresh) or the page box text (stock) of slot 3.
+    /// The page marker "p/n": the Page cell's valueof slot 3.
     pub fn page(&self) -> Option<String> {
         let s = self.slots.get(3)?;
         s.titles.iter().chain(s.values.iter()).find(|t| is_page(t)).cloned()
@@ -66,7 +63,6 @@ impl Bar {
             .collect();
         let look = match self.look {
             Look::Fresh => "fresh",
-            Look::Stock => "stock",
             Look::None => "none",
         };
         format!("{{\"look\":\"{look}\",\"slots\":[{}],\"page\":{}}}", slots.join(","), self.page().map_or("null".to_string(), |p| quote(&p)))
@@ -120,8 +116,8 @@ fn at(r: &Rows, x: i32, y: i32) -> Option<u8> {
     (x >= 0 && y >= 0 && (x as usize) < W && (y as usize) < H).then(|| r[y as usize][x as usize])
 }
 
-/// The look of the bar the dump shows: the gap columns between and around the boxes carry the look's bar ground (fresh:
-/// GROUND over the tray rows, stock: BLACK over the bar rows) and some box is filled as the look fills its boxes.
+/// The look of the bar the dump shows: the gap columns between and around the boxes carry GROUND over the tray rows and
+/// some box is filled as the tray fills its cells.
 pub fn detect(r: &Rows) -> Look {
     let gaps = (0..4).flat_map(|k| [box_cols(k).0 - 1, box_cols(k).1 + 1]);
     let all = |y: i32, c: Code| gaps.clone().all(|x| at(r, x, y) == Some(c.value()));
@@ -129,10 +125,6 @@ pub fn detect(r: &Rows) -> Look {
     let ty = tray::TOP + 12;
     if all(ty, carbon::GROUND) && any_box(ty, &[carbon::SURFACE, Code::WHITE]) {
         return Look::Fresh;
-    }
-    let sy = softkeys::BOX_TOP + 5;
-    if all(sy, Code::BLACK) && any_box(sy, &[stock::BACKGROUND]) {
-        return Look::Stock;
     }
     Look::None
 }
@@ -142,7 +134,6 @@ pub fn read(r: &Rows) -> Bar {
     let slots = (0..4)
         .map(|k| match look {
             Look::Fresh => fresh_slot(r, k),
-            Look::Stock => stock_slot(r, k),
             Look::None => Slot::default(),
         })
         .collect();
@@ -378,160 +369,7 @@ fn fresh_slot(r: &Rows, k: i32) -> Slot {
         }
     }
     if chevron_seen {
-        slot.values.push(">".to_string()); // the stock Sub box shows ">" on its value line: same slot shape
-    }
-    slot
-}
-
-// ------------------------------------------------------------------------------------------------------ stock: FONT_6X12
-const CELL_W: i32 = 6;
-const CELL_H: i32 = 12;
-/// FONT_6X12: glyph top = baseline - BASE_ROW (ui::draw::FONT drawn with `Text::new` at the baseline).
-const BASE_ROW: i32 = 9;
-
-struct Cell([u8; CELL_H as usize]);
-
-impl embedded_graphics::geometry::OriginDimensions for Cell {
-    fn size(&self) -> embedded_graphics::geometry::Size {
-        embedded_graphics::geometry::Size::new(CELL_W as u32, CELL_H as u32)
-    }
-}
-
-impl embedded_graphics::draw_target::DrawTarget for Cell {
-    type Color = embedded_graphics::pixelcolor::BinaryColor;
-    type Error = std::convert::Infallible;
-    fn draw_iter<I: IntoIterator<Item = embedded_graphics::Pixel<Self::Color>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
-        for embedded_graphics::Pixel(p, c) in pixels {
-            if c == embedded_graphics::pixelcolor::BinaryColor::On && (0..CELL_W).contains(&p.x) && (0..CELL_H).contains(&p.y) {
-                self.0[p.y as usize] |= 1 << (CELL_W - 1 - p.x);
-            }
-        }
-        Ok(())
-    }
-}
-
-/// ASCII glyph bitmaps of the product's bar font (row masks, bit 5 = left column); the first char of equal bitmaps wins.
-fn font_cells() -> HashMap<[u8; CELL_H as usize], char> {
-    use embedded_graphics::{mono_font::MonoTextStyle, pixelcolor::BinaryColor, prelude::*, text::Text};
-    let mut m = HashMap::new();
-    for code in 32u8..127 {
-        let mut cell = Cell([0; CELL_H as usize]);
-        let s = (code as char).to_string();
-        Text::new(&s, Point::new(0, BASE_ROW), MonoTextStyle::new(ui::draw::FONT, BinaryColor::On)).draw(&mut cell).unwrap();
-        m.entry(cell.0).or_insert(code as char);
-    }
-    m
-}
-
-fn stock_cell(r: &Rows, x: i32, top: i32, ink: u8) -> [u8; CELL_H as usize] {
-    let mut bm = [0u8; CELL_H as usize];
-    for (dy, row) in bm.iter_mut().enumerate() {
-        for dx in 0..CELL_W {
-            if at(r, x + dx, top + dy as i32) == Some(ink) {
-                *row |= 1 << (CELL_W - 1 - dx);
-            }
-        }
-    }
-    bm
-}
-
-/// One bar line of a stock box (cells of 6 px on rows baseline-9 ..= baseline+2): Ok(None) no ink, Ok(Some(text)) read,
-/// Err(()) ink no glyph string explains (the line is rejected). `cells` = the pixels the accepted line's cells cover.
-fn stock_line(r: &Rows, font: &HashMap<[u8; 12], char>, slot: i32, baseline: i32, ink: Code, covered: &mut HashSet<Px>) -> Result<Option<String>, ()> {
-    let (bx0, bx1) = box_cols(slot);
-    let (mut x0, mut x1) = (bx0, bx1);
-    let top = baseline - BASE_ROW;
-    let rows = top..top + CELL_H;
-    if ink == stock::BACKGROUND {
-        // the highlighted value: BACKGROUND text on the LIGHT_GREY block, read only inside the block
-        let grey: Vec<i32> = rows.clone().flat_map(|y| (x0..=x1).map(move |x| (x, y))).filter(|&(x, y)| at(r, x, y) == Some(stock::LIGHT_GREY.value())).map(|p| p.0).collect();
-        let (Some(&lo), Some(&hi)) = (grey.iter().min(), grey.iter().max()) else { return Ok(None) };
-        (x0, x1) = (lo, hi);
-    }
-    let inks: Vec<Px> = rows.clone().flat_map(|y| (x0..=x1).map(move |x| (x, y))).filter(|&(x, y)| at(r, x, y) == Some(ink.value())).collect();
-    if inks.is_empty() {
-        return Ok(None);
-    }
-    if inks.len() > 6 * 12 * 12 {
-        return Err(());
-    }
-    let xmin = inks.iter().map(|p| p.0).min().unwrap();
-    let xmax = inks.iter().map(|p| p.0).max().unwrap();
-    let mut found: Vec<(i32, String)> = Vec::new();
-    for start in (x0 - 2).max(xmin - 5)..=xmin {
-        let n = (xmax - start) / CELL_W + 1;
-        if !(1..=13).contains(&n) {
-            continue;
-        }
-        let mut text = String::new();
-        let mut ok = true;
-        for k in 0..n {
-            match font.get(&stock_cell(r, start + k * CELL_W, top, ink.value())) {
-                Some(c) => text.push(*c),
-                None => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if !ok || text.trim().is_empty() {
-            continue;
-        }
-        // product centring: softkeys::centred (plain) or softkeys::highlighted (block text at hx + 2)
-        let w = CELL_W * n;
-        let box_w = bx1 - bx0 + 1;
-        let centred = bx0 + (box_w - w) / 2;
-        let hl = bx0 + (box_w - (w + 4)) / 2 + 2;
-        if start == centred || start == hl {
-            found.push((start, text));
-        }
-    }
-    match found.first() {
-        None => Err(()),
-        Some((start, text)) => {
-            let n = text.chars().count() as i32;
-            for y in rows {
-                for x in *start..*start + n * CELL_W {
-                    if at(r, x, y) == Some(ink.value()) {
-                        covered.insert((x, y));
-                    }
-                }
-            }
-            Ok(Some(text.trim_end().to_string()))
-        }
-    }
-}
-
-fn stock_slot(r: &Rows, k: i32) -> Slot {
-    let font = font_cells();
-    let (tb, vb) = (softkeys::TITLE_BASELINE, softkeys::VALUE_BASELINE);
-    let mut slot = Slot::default();
-    let mut covered = HashSet::new();
-    for base in [(tb + vb) / 2, tb, vb] {
-        for ink in [Code::WHITE, stock::BACKGROUND] {
-            // a two-line box's middle window overlaps its own lines: that window is only a candidate, never a rejection
-            if let Ok(Some(t)) = stock_line(r, &font, k, base, ink, &mut covered) {
-                if base == vb { slot.values.push(t) } else { slot.titles.push(t) }
-            }
-        }
-    }
-    // WHITE ink in the box not covered by any accepted line (and BACKGROUND text on a LIGHT_GREY block likewise)
-    let (x0, x1) = box_cols(k);
-    let grey_rows: Vec<i32> = (softkeys::BOX_TOP..=softkeys::BOX_BOTTOM)
-        .filter(|&y| (x0..=x1).any(|x| at(r, x, y) == Some(stock::LIGHT_GREY.value())))
-        .collect();
-    let (gx0, gx1) = {
-        let g: Vec<i32> = grey_rows.iter().flat_map(|&y| (x0..=x1).filter(move |&x| at(r, x, y) == Some(stock::LIGHT_GREY.value()))).collect();
-        (g.iter().copied().min().unwrap_or(1), g.iter().copied().max().unwrap_or(0))
-    };
-    for y in softkeys::BOX_TOP..=softkeys::BOX_BOTTOM {
-        for x in x0..=x1 {
-            let v = at(r, x, y);
-            let loose = v == Some(Code::WHITE.value()) || (v == Some(stock::BACKGROUND.value()) && grey_rows.contains(&y) && (gx0..=gx1).contains(&x));
-            if loose && !covered.contains(&(x, y)) {
-                slot.unexplained += 1;
-            }
-        }
+        slot.values.push(">".to_string()); // the Sub cell shows ">" on its value line: same slot shape
     }
     slot
 }
@@ -598,7 +436,7 @@ mod tests {
         assert_eq!([tv(&b, 0).0, tv(&b, 1).0, tv(&b, 3).0], ["Type", "File no.", "Save"].map(String::from));
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
         assert_eq!(b.page(), None);
-        // A time option with the look's micro (fresh "μ" of the menu face, stock "u"); Edge = Holdoff alone on page 4
+        // A time option with the micro "μ" of the menu face; Edge = Holdoff alone on page 4
         let t200us = (0..fpgamap::acq::TRIG_TIMES).position(|i| fpgamap::acq::trig_time_ns(i) == 200_000).unwrap();
         let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // index 0 = Off, then every Time option
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));
