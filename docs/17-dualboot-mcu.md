@@ -12,7 +12,7 @@ package, and how a unit gets back when the app does not start. The app base is s
 | 0x08006000-0x0807CFEF | 487,408 B | app, linked at 0x08006000 |
 | 0x0807CFF0-0x0807CFFF | 16 B | app record, written by the bootloader or the SWD flash script: magic `ReOW`, image length, CRC-32, reserved |
 | 0x0807D000-0x0807D7FF | 2 KB | status page: words 0 to 3 keep the layout of the original firmware and are never written again; words 4 to 511 are the arm / disarm log (below) |
-| 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written |
+| 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written by our code (compile-time checks in the bootloader and the app); the original app and flasher do write it |
 
 RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFE7) survives a reset. The one exception
 is the restart count (0x2000FFE8-0x2000FFEF, `settings` crash_count): the bootloader and the app both write it.
@@ -143,7 +143,7 @@ interim page 0, an invalid app record, an unset flag, or a file that `open` refu
 | Window | Address range | When | Cut leaves | Repair |
 |---|---|---|---|---|
 | W1 original flasher | 0x0800C800-0x0807CFFF | flag already clear, until the app is written; install stage 1 and way back stage 3 (the vendor's app is long) | half an app, no flag | SWD |
-| W2 original rewrite | 0x0807D800-0x0807FFFF (5 pages) | end of the original flasher, same in both | identity or factory calibration lost; the scope has no copy | SWD and your own dump |
+| W2 original rewrite | 0x0807D800-0x0807FFFF (5 pages) | end of the original flasher, same in both | identity or factory calibration lost | SWD and a copy: `SYSTEM/CALIB.BIN` (our app writes it once, magic, length, CRC-32, then the 10240 bytes) or your own dump |
 | W3 page 0, interim and final | 0x08000000-0x080007FF | from the erase of page 0 until its reset vector is written; twice per direction, about 0.1 s each | no reset vector | SWD |
 | W4 FPGA slot A | SPI1 0x000000-0x0BFFFF | from the first erase to the matching CRC (docs/18) | no FPGA image; MCU code cannot repair it (an unconfigured FPGA disturbs the bus, the MCU has no PROGRAMN) | flash clip or FPGA JTAG |
 
