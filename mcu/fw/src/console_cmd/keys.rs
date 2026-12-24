@@ -128,20 +128,16 @@ pub(super) fn console_keys(
         KeyCmd::Setup2Query => {
             let st = acq.app.settings();
             let shown = files.ref_io.shown();
-            let refs =
-                core::array::from_fn(|k| shown.info(k).map(|i| [i.source, i.range, i.tb, i.probe]));
             let missing = shown.missing();
             out.say(reply::setup2(&reply::Setup2 {
-                fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| {
-                    [
-                        u16::from(f.source.option()),
-                        f.window as u16,
-                        f.size as u16,
-                        u16::from(f.zoom),
-                        f.start_bin,
-                    ]
+                fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| reply::FftView {
+                    source: u16::from(f.source.option()),
+                    window: f.window as u16,
+                    size: f.size as u16,
+                    zoom: u16::from(f.zoom),
+                    start_bin: f.start_bin,
                 }),
-                refs,
+                refs: core::array::from_fn(|k| shown.info(k)),
                 missing: missing.as_ref().map(|(slot, why)| (*slot, *why)),
                 mask: ui.readout.mask_shown.is_some(),
                 invert: [st.invert(0), st.invert(1)],
@@ -164,25 +160,7 @@ pub(super) fn console_keys(
             }));
         }
         // The detail of the held states `SETUP2?` flags (the host render of `uirender --scope` draws them from it)
-        KeyCmd::Setup3Query => {
-            let seg = ui.menu.segments();
-            let overlay = crate::pass::image::overlay_code(&ui.about, &ui.image);
-            let about = (overlay == 1).then(|| about_input(&ui.about, ui.menu.on_ms()));
-            out.say(reply::setup3(&reply::Setup3 {
-                path: ui.menu.path_code(acq.app.settings()),
-                on_ms: ui.menu.on_ms(),
-                upgrade: ui.menu.upgrade() as u8,
-                seg: (seg.count, seg.max, seg.held, seg.finished, seg.k, seg.ts_clocks),
-                about: about.as_ref().map(|a| (a.serial, a.firmware, a.image_id, a.v3, a.on_ms)),
-                image: image_note(&ui.image)
-                    .filter(|_| overlay == 2)
-                    .map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect.0, n.expect.1, n.kind)),
-                note: crate::pass::notes::shown_note(ui, acq).map(|n| (n.error, n.text)),
-                // The confirm prompt and the item-box note the menu draws
-                armed: ui.menu.armed(),
-                item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
-            }));
-        }
+        KeyCmd::Setup3Query => held_detail(out, ui, acq),
         KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
         KeyCmd::SlotClear(i) => {
             let ok = files.saver.slot_op(crate::settings_io::SlotOp::Clear(i as usize), ms);
@@ -230,6 +208,38 @@ pub(super) fn console_keys(
             ));
         }
     }
+}
+
+/// Console `SETUP3?`: the detail of the held states `SETUP2?` flags.
+fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
+    let overlay = crate::pass::image::overlay_code(&ui.about, &ui.image);
+    let about = (overlay == 1).then(|| about_input(&ui.about, ui.menu.on_ms()));
+    let image = image_note(&ui.image).filter(|_| overlay == 2);
+    out.say(reply::setup3(&reply::Setup3 {
+        path: ui.menu.path_code(acq.app.settings()),
+        on_ms: ui.menu.on_ms(),
+        upgrade: ui.menu.upgrade() as u8,
+        seg: ui.menu.segments(),
+        about: about.as_ref().map(|a| reply::AboutPanel {
+            serial: a.serial,
+            firmware: a.firmware,
+            image_id: a.image_id,
+            v3: a.v3,
+            on_ms: a.on_ms,
+        }),
+        image: image.as_ref().map(|n| reply::ImagePanel {
+            missing: n.missing,
+            ready: n.ready,
+            id: n.id,
+            map_rev: n.map_rev,
+            expect: n.expect,
+        }),
+        image_kind: image.as_ref().and_then(|n| n.kind),
+        note: crate::pass::notes::shown_note(ui, acq).map(|n| (n.error, n.text)),
+        // The confirm prompt and the item-box note the menu draws
+        armed: ui.menu.armed(),
+        item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
+    }));
 }
 
 /// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts as written).
