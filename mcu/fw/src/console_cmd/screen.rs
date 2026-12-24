@@ -6,7 +6,8 @@ use usbd_serial::SerialPort;
 use console::{Action, ScreenCmd};
 use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{BandHw, draw_screen, FrameState, Sweep, finish_sweep, held_refresh, screen_view, shot_hold_scope, sweep_finish, task_percent};
-use crate::pass::state::{AcqState, CDC_STORE, FileState, Pending, PowerState, store, time, UiState, UsbState};
+use crate::pass::state::{AcqState, CDC_STORE, FileState, Pending, PowerState, ScsiT, store, Store, time, Time, UiState, UsbBusT, UsbState};
+use crate::pass::usb_io::pass_drive_step;
 use crate::pass::timers::brightness;
 use console::reply::screen as reply;
 
@@ -40,7 +41,7 @@ pub(super) fn console_screen(
             let (words, us) = (ui::FRAME_WORDS, ui.sweep.last_us);
             reply::screen(n, name, words, us)
         }
-        ScreenCmd::Shot(pace_us) => shot_compare(pace_us, hw, acq, ui, power, files, pending),
+        ScreenCmd::Shot(pace_us) => shot_compare(pace_us, hw, acq, ui, usb, power, files, pending),
         // The screen as console lines (fpgamap::glass::frame_dump), no read-back, no
         // flash write, no FPGA register beyond the band sweep finished first; one handler invocation.
         // Screenshot(target usb|flash): the FPGA read-back of the glass -> the console
@@ -52,7 +53,7 @@ pub(super) fn console_screen(
             pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState { view: screen_view!(ui, acq, power, files), progress: task_percent(acq.app.selfcal(), files, &usb.disk), shadow: &acq.shadow };
-            let link = FrameUsb { device: &mut usb.device, toggles: &mut usb.toggles, usbtmc: &mut usb.usbtmc, serial: &mut usb.serial, scsi: &mut usb.scsi };
+            let link = held_usb!(usb, hw);
             let glass = Glass { sweep: &mut ui.sweep, frame: ui.frame, redraw: &mut ui.redraw, held_drawn: &mut ui.held_drawn, fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock, ac: &mut acq.acquire };
             match target {
                 None => frame_command(glass, &state, link, usb.cdc_tx, &mut kick),
@@ -89,7 +90,7 @@ pub(super) fn console_screen(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 fn shot_compare(
-    pace_us: u32, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, power: &PowerState, files: &mut FileState,
+    pace_us: u32, hw: &mut Hw, acq: &mut AcqState, ui: &mut UiState, usb: &mut UsbState, power: &PowerState, files: &mut FileState,
     pending: &mut Pending
 ) -> Action {
     // the compare holds the pass for a whole read-back: LOOP? exempt
@@ -97,10 +98,10 @@ fn shot_compare(
     // A key in the same pass (or the same CDC packet) requested a redraw, or a sweep is half
     // done: finish it first, so the compare never sees the old LCD content.
     finish_running_sweep(hw, acq, ui, power, files);
-    let mut kick = time!(hw).kick();
+    let mut link = held_usb!(usb, hw);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
-    let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, pace_us, &mut kick, None);
+    let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, pace_us, &mut || link.serve(), None);
     shot_reply(&r)
 }
 
@@ -423,19 +424,45 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
     pub(crate) ac: &'a mut acquire::Acquire,
 }
 
-/// The USB device and its classes (FRAME? polls them between its CDC writes).
-pub(crate) struct FrameUsb<'a, 'b, B: usb_device::bus::UsbBus> {
-    pub(crate) device: &'a mut UsbDevice<'b, B>,
-    pub(crate) toggles: &'a mut dyn usb_device::class::UsbClass<B>,
-    pub(crate) usbtmc: &'a mut dyn usb_device::class::UsbClass<B>,
-    pub(crate) serial: &'a mut SerialPort<'b, B, [u8; CDC_STORE], [u8; CDC_STORE]>,
-    pub(crate) scsi: &'a mut dyn usb_device::class::UsbClass<B>,
+/// USB for a console command that holds the pass (FRAME?, SCREENSHOT, SHOT?, the SHADOW? compare: up to seconds, repeated
+/// as fast as a script asks): the device with its classes, and the drive. Without `serve` a port reset stays unanswered
+/// and a drive READ stands still until the pass ends (MSC-READ-STALL).
+pub(crate) struct HeldUsb<'a> {
+    pub(crate) device: &'a mut UsbDevice<'static, UsbBusT>,
+    pub(crate) toggles: &'a mut usbd::ToggleReset<'static, crate::usb::UsbHw>,
+    pub(crate) usbtmc: &'a mut crate::tmc::TmcClass<'static, UsbBusT>,
+    pub(crate) serial: &'a mut SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
+    pub(crate) scsi: &'a mut ScsiT,
+    pub(crate) disk: &'a mut crate::msc::Disk<'static>,
+    pub(crate) store: Store<'a>,
+    pub(crate) time: Time<'a>,
 }
 
-impl<B: usb_device::bus::UsbBus> FrameUsb<'_, '_, B> {
+/// `HeldUsb` of one command, cut from `UsbState` and `Hw` (`$usb.cdc_tx`, `$hw.fpga`, `$hw.dma` stay free).
+macro_rules! held_usb {
+    ($usb:expr, $hw:expr) => {
+        $crate::console_cmd::screen::HeldUsb {
+            device: &mut $usb.device, toggles: &mut $usb.toggles, usbtmc: &mut $usb.usbtmc, serial: &mut $usb.serial, scsi: &mut $usb.scsi,
+            disk: &mut $usb.disk, store: $crate::pass::state::store!($hw), time: $crate::pass::state::time!($hw),
+        }
+    };
+}
+pub(super) use held_usb;
+
+impl HeldUsb<'_> {
+    /// Watchdog kick, one poll of all classes, one step of the drive command.
+    #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
-    fn send(&mut self, bytes: &[u8]) -> usize { // poll the three classes, then offer `bytes` to the CDC port (returns how many it took)
+    pub(crate) fn serve(&mut self) {
+        let mut kick = self.time.kick();
+        kick();
         self.device.poll(&mut [&mut *self.toggles, &mut *self.usbtmc, &mut *self.serial, &mut *self.scsi]);
+        pass_drive_step(self.scsi, self.disk, self.device.state(), self.store.flash, self.store.port_a, &mut kick);
+    }
+
+    #[cfg_attr(target_os = "none", optimize(size))]
+    fn send(&mut self, bytes: &[u8]) -> usize { // serve, then offer `bytes` to the CDC port (returns how many it took)
+        self.serve();
         self.serial.write(bytes).unwrap_or(0)
     }
 }
@@ -453,10 +480,10 @@ fn drain_queued(pump: &mut FramePump<'_>, cdc_tx: &mut console::TxQueue) -> bool
 /// code: the arm with its closures inline was ~0.6 KB of the fast-flash main loop.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn frame_command<B: usb_device::bus::UsbBus>(
+pub(crate) fn frame_command(
     glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    mut usb: FrameUsb<'_, '_, B>,
+    mut usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
     kick: &mut dyn FnMut(),
 ) -> Action {
@@ -488,11 +515,11 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
 /// targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn screenshot<B: usb_device::bus::UsbBus>(
+pub(crate) fn screenshot(
     target: console::ShotTarget,
     glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    usb: FrameUsb<'_, '_, B>,
+    usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
     kick: &mut dyn FnMut(),
     shot: &mut shot_io::ShotIo,
@@ -524,10 +551,10 @@ pub(crate) fn shot_reply(r: &fpgamap::glass::display::ShotCompare) -> Action {
 /// Reply = None or the abort line.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn screenshot_usb<B: usb_device::bus::UsbBus>(
+pub(crate) fn screenshot_usb(
     glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    mut usb: FrameUsb<'_, '_, B>,
+    mut usb: HeldUsb<'_>,
     cdc_tx: &mut console::TxQueue,
     kick: &mut dyn FnMut(),
 ) -> Action {
