@@ -400,12 +400,6 @@ impl Default for Render {
     }
 }
 
-/// `h_pos_ps` in samples of `acq`, rounded half away from 0 (the window shift of `Window::panned`).
-#[cfg(test)]
-fn shift_samples(acq: &Acq, h_pos_ps: i64) -> i128 {
-    shift_samples_at(acq.rate_milli_sps(), h_pos_ps)
-}
-
 /// `shift_samples` at the rate `rate_milli_sps` (= `Acq::rate_milli_sps`).
 fn shift_samples_at(rate_milli_sps: u64, h_pos_ps: i64) -> i128 {
     div_round_i128(i128::from(h_pos_ps) * i128::from(rate_milli_sps), FS)

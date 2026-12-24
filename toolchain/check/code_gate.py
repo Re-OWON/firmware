@@ -519,7 +519,43 @@ def check_fmt():
     return msgs
 
 
-FULL_CHECKS = {'fmt': check_fmt}
+def cargo_bin():
+    home = os.path.expanduser('~/.cargo/bin/cargo')
+    return home if os.path.exists(home) else 'cargo'
+
+
+def clippy_findings(cwd, args, env=None):
+    """`cargo clippy ARGS` in `cwd`: every `file:line:col: warning` / `error` line once; a failed run without such a line gives its output."""
+    r = subprocess.run([cargo_bin(), 'clippy', *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
+                       env=dict(os.environ, **(env or {})))
+    found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines() if re.match(r'\S+:\d+:\d+: (warning|error)', l)))
+    if r.returncode and not found:
+        found = ['cargo clippy failed: ' + ' '.join(args) + '\n' + (r.stdout + r.stderr)[-600:]]
+    return found
+
+
+def host_triple():
+    rustc = os.path.expanduser('~/.cargo/bin/rustc')
+    out = subprocess.run([rustc if os.path.exists(rustc) else 'rustc', '-vV'], capture_output=True, text=True,
+                         cwd=os.path.join(ROOT, 'mcu')).stdout
+    return next(l.split()[1] for l in out.splitlines() if l.startswith('host:'))
+
+
+def check_clippy():
+    """Any clippy warning fails: the host target of the workspace (tests included), the thumb target of fw and boot without
+    and with `--features rescue`, and mcu/host (its own workspace). The lint list is `[workspace.lints]` of mcu/Cargo.toml."""
+    mcu = os.path.join(ROOT, 'mcu')
+    runs = [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets', '--target', host_triple()]),
+            ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
+            ('thumb rescue', mcu, ['--workspace', '--exclude', 'fpga-model', '--features', 'rescue']),
+            ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets'])]
+    msgs = []
+    for name, cwd, args in runs:
+        msgs += [f'{name}: {m}' for m in clippy_findings(cwd, args)]
+    return msgs
+
+
+FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy}
 
 
 def run(names):

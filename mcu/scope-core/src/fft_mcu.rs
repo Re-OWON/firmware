@@ -1089,7 +1089,7 @@ impl Twiddle {
     /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
     #[cfg(test)]
     fn mul_exact(self, z: [i32; 2]) -> [i32; 2] {
-        let q15 = |v: i32| ((i64::from(v) + (1 << 15)) >> 16);
+        let q15 = |v: i32| (i64::from(v) + (1 << 15)) >> 16;
         let (c, sn) = (q15(self.c), q15(self.sn));
         let [dr, di] = [i64::from(z[0]), i64::from(z[1])];
         [shr64(dr * c + di * sn, 15) as i32, shr64(di * c - dr * sn, 15) as i32]
