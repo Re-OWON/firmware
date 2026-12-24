@@ -74,9 +74,12 @@ impl<'a, 'b> Drive<'a, 'b> {
         }
     }
 
-    /// Drop a half-done MSC transfer (msc::Disk::abort: power-off / reboot flush, the power goes anyway).
+    /// Take the block from a half-done MSC transfer (msc::Disk::flush_abort: power-off / reboot flush; the PC's command fails once).
     pub fn abort(&mut self) {
         if let Some(m) = self.msc.as_deref_mut() {
+            #[cfg(table_guard)]
+            m.flush_abort();
+            #[cfg(not(table_guard))]
             m.abort();
         }
     }

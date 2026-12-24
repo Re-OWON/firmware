@@ -40,6 +40,8 @@ struct Pc {
     tag: u32,
     /// The bootloader's rescue drive (boot/src/rescue.rs `run`): no TABLE.BIN guard, only `attached` / `unplugged` / `abort`.
     rescue: bool,
+    /// The scope flushes every pass (a low-battery power-off that does not cut the power).
+    flushing: bool,
 }
 
 impl Pc {
@@ -67,7 +69,7 @@ impl Pc {
         }
         let fw = Fw::build(peripheral, bus);
         let flash = spi_flash::host::flash(clock::host::clock());
-        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0, rescue };
+        let mut pc = Pc { fw, drive, toggles: ToggleReset::new(peripheral), disk, flash, port: gpio::host_port_a(), tag: 0, rescue, flushing: false };
         pc.bus_reset();
         pc
     }
@@ -108,6 +110,9 @@ impl Pc {
 
     /// One main-loop pass: `pass_usb_poll`, then `pass_drive_step`.
     fn pass(&mut self) {
+        if self.flushing {
+            self.flush();
+        }
         let Pc { fw, drive, toggles, disk, flash, port, rescue, .. } = self;
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [toggles, &mut *drive];
         fw.pass_with(classes, PASS_US);
@@ -130,6 +135,13 @@ impl Pc {
         if !called || state != UsbDeviceState::Configured {
             disk.abort();
         }
+    }
+
+    /// `FileState::flush_now` at the start: `Drive::abort`, then its first lend of the block, which clobbers it.
+    fn flush(&mut self) {
+        self.disk.flush_abort();
+        let lent = self.disk.lend(|block| block.fill(0xEE));
+        assert!(lent.is_some(), "the flush gets the block at once");
     }
 
     /// One OUT packet, repeated while the scope NAKs. false = never taken.
@@ -488,4 +500,83 @@ fn rescue_a_normal_copy_is_written_in_place() {
     assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
     assert_only_written(&before, 1000, &data, data.len(), "rescue copy");
     assert!(pc.disk.take_host_write() && !pc.disk.take_host_write());
+}
+
+/// The flush in a running WRITE with the unit still powered: the blocks before it are in place, the command ends FAILED once.
+#[test]
+fn a_flush_in_a_write_fails_it_with_no_block_out_of_place() {
+    for stop in STOPS {
+        let what = format!("flush after {stop} packets");
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (sent, rest) = data.split_at(stop * PACKET);
+        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
+        pc.flush();
+        assert!(pc.send_all(rest), "{what}: the rest is taken");
+        let status = pc.status();
+        if stop == 0 {
+            // no data moved yet: nothing of the command is lost, it runs on (see the test below)
+            assert_eq!(status, Some((PASSED, 0)), "{what}");
+            assert_only_written(&before, 1000, &data, data.len(), &what);
+            continue;
+        }
+        assert_only_written(&before, 1000, &data, sent.len() / SECTOR_SIZE * SECTOR_SIZE, &what);
+        assert_eq!(status, Some((FAILED, rest.len() as u32)), "{what}");
+        assert_eq!(pc.sense(), ABORTED, "{what}");
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+    }
+}
+
+/// No data moved yet: the flush takes nothing the command needs, it runs on and passes.
+#[test]
+fn a_flush_before_the_first_data_of_a_write_leaves_it_alone() {
+    let mut pc = Pc::new();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    assert!(pc.transfer(false, 1000, data.len()));
+    pc.flush();
+    assert!(pc.send_all(&data));
+    assert_eq!(pc.status(), Some((PASSED, 0)));
+    assert_only_written(&before, 1000, &data, data.len(), "flush before the data");
+}
+
+/// The flush every pass (low battery that does not cut the power): no hang, no shifted block, and an idle flush fails nothing.
+#[test]
+fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
+    for stop in STOPS {
+        let what = format!("flush every pass from {stop} packets");
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (sent, rest) = data.split_at(stop * PACKET);
+        assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
+        pc.flushing = true;
+        assert!(pc.send_all(rest), "{what}: the rest is taken");
+        let status = pc.status();
+        let written = if stop == 0 { 0 } else { sent.len() / SECTOR_SIZE * SECTOR_SIZE };
+        assert_only_written(&before, 1000, &data, written, &what);
+        assert!(matches!(status, Some((FAILED, _))), "{what}: {status:?}");
+        assert_eq!(pc.sense(), ABORTED, "{what}");
+        for _ in 0..4 {
+            assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: idle flushes fail nothing");
+        }
+        pc.flushing = false;
+        assert_eq!(pc.read_block(1000), spi_flash::host::image()[1000 * SECTOR_SIZE..][..SECTOR_SIZE].to_vec(), "{what}: a read");
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+    }
+}
+
+/// A flush with no command running does not fail the next command, a write included.
+#[test]
+fn a_flush_with_no_command_fails_nothing() {
+    let mut pc = Pc::new();
+    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    for _ in 0..5 {
+        pc.flush();
+        pc.pass();
+    }
+    assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
+    assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
+    assert_only_written(&before, 1000, &data, data.len(), "write after idle flushes");
 }
