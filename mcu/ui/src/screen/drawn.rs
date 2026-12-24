@@ -272,7 +272,6 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     if old.shown != new.shown
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
-        || old.trig_mean != new.trig_mean
         || old.fft != new.fft
         || old.refs != new.refs
         || old.user != new.user
@@ -281,6 +280,15 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     // the HOR cell's ETS tag (a rare change: fill -> lock -> timeout)
     {
         return ALL_BANDS;
+    }
+    if old.trig_mean != new.trig_mean {
+        // `main_screen::live` reads the mean only for the level marker's row (shown, so the
+        // level's pixels, are equal here); the marker is inside the bands of its old and new row
+        let (Some(a), Some(b)) = (old.trig_mean, new.trig_mean) else { return ALL_BANDS };
+        for mean in [a, b] {
+            let (y0, y1) = main_screen::level_marker_rows(mean + new.shown.trig_level_px);
+            m |= band_mask(y0, y1);
+        }
     }
     if old.running != new.running || old.held != new.held || old.triggered != new.triggered {
         // the Run / Stop / Trig'd marks are drawn by the look's top bar only (fresh top_strip:
