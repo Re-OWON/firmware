@@ -1,5 +1,6 @@
 use super::*;
 use crate::fft::{Fft, Mode};
+use crate::fft_mcu::FLOOR_CODE;
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
 const OFF: i16 = fft::ZERO_DBFS_CODE as i16;
@@ -10,12 +11,17 @@ fn fft() -> Fft {
 
 /// A trace with the dBFS codes `lines` (column, code) over a flat floor, column codes as the run gives them.
 fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
+    trace_with_peak(lines, floor, (0, FLOOR_CODE))
+}
+
+/// The same with the run's peak (bin, dBFS code).
+fn trace_with_peak(lines: &[(usize, i32)], floor: i32, peak: (u16, i16)) -> Trace {
     let mut cols = [(floor + i32::from(OFF)) as i16; COLUMNS];
     for &(c, l) in lines {
         cols[c] = (l + i32::from(OFF)) as i16;
     }
     let mut t = Trace::new();
-    t.update(&cols, Mode::Normal, 0);
+    t.update(&cols, Mode::Normal, 0, peak);
     t
 }
 
@@ -51,13 +57,12 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
 #[test]
 fn exact_bin_of_the_run_peak_replaces_the_column_centre() {
     let f = fft();
-    let mut t = trace(&[(100, -600)], -3000);
     // column 100 = bins 2731..=2757 (first_bin = ceil(c 8192 / 300)); the run's peak bin 2740 = 274.0 kHz
     let (a, b) = fft::range_milli_hz(&f, RATE);
-    t.set_peak((2740, -600));
+    let t = trace_with_peak(&[(100, -600)], -3000, (2740, -600));
     assert_eq!(build(&t, &f, RATE).row(0, a, b).unwrap().0, 274_000_000);
     // a peak bin outside that column: the centre
-    t.set_peak((5000, -600));
+    let t = trace_with_peak(&[(100, -600)], -3000, (5000, -600));
     assert_ne!(build(&t, &f, RATE).row(0, a, b).unwrap().0, 500_000_000);
 }
 
@@ -76,13 +81,40 @@ fn threshold_min_separation_and_dc_lobe() {
 }
 
 #[test]
+fn second_peak_needs_min_sep_columns_and_the_60_db_window() {
+    let f = fft();
+    let (a, b) = fft::range_milli_hz(&f, RATE);
+    // MIN_SEP - 1 columns from the strongest: no row; MIN_SEP columns: a row
+    let near = build(&trace(&[(100, -600), (100 + MIN_SEP - 1, -700)], -4000), &f, RATE);
+    assert!(near.row(1, a, b).is_none(), "{near:?}");
+    let far = build(&trace(&[(100, -600), (100 + MIN_SEP, -700)], -4000), &f, RATE);
+    assert!(far.row(1, a, b).is_some(), "{far:?}");
+    // 59 dB below the strongest: inside the window; 61 dB: outside (the floor is at code 0, so
+    // the window, not the 10 dB over the minimum, is the binding threshold)
+    let inside = build(&trace(&[(100, -300), (150, -300 - code(59.0))], -1800), &f, RATE);
+    assert!(inside.row(1, a, b).is_some(), "{inside:?}");
+    let outside = build(&trace(&[(100, -300), (150, -300 - code(61.0))], -1800), &f, RATE);
+    assert!(outside.row(1, a, b).is_none(), "{outside:?}");
+}
+
+#[test]
+fn zoomed_view_places_rows_in_the_shown_span() {
+    // zoom x4 from bin 1024: the span is 2048 bins, column 100 sits at its own centre
+    let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
+    let (a, b) = fft::range_milli_hz(&f, RATE);
+    let p = build(&trace(&[(100, -600)], -3000), &f, RATE);
+    assert_eq!(p.row(0, a, b).unwrap().0, centre(100, a, b));
+    let whole = fft::range_milli_hz(&fft(), RATE);
+    assert!(a > whole.0 && b < whole.1, "the zoomed span lies inside the whole one");
+}
+
+#[test]
 fn thd_of_second_and_third_harmonic() {
     let f = fft();
     // fundamental column 20; 2nd at 40 (-40 dB = 1 %), 3rd at 60 (-60 dB = 0.1 %): THD = sqrt(1e-4 + 1e-6) = 1.005 %
     let (c1, h2, h3) = (-500, -500 - code(40.0), -500 - code(60.0));
-    let mut t = trace(&[(20, c1), (40, h2), (60, h3)], -5000);
     // exact bin so the harmonics land at the multiples of f0 (bin 563 = column 20.6 -> column 20)
-    t.set_peak((560, c1 as i16));
+    let t = trace_with_peak(&[(20, c1), (40, h2), (60, h3)], -5000, (560, c1 as i16));
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     let f0 = fft::bin_milli_hz(560, RATE, f.points());
     let col = |m: u64| ((m - start) * 300 / (stop - start)) as usize;
@@ -90,14 +122,18 @@ fn thd_of_second_and_third_harmonic() {
     assert!(col(3 * f0).abs_diff(60) <= 1);
     let p = build(&t, &f, RATE);
     let thd = p.thd_centi().expect("thd");
-    assert!((thd as i32 - 100).abs() <= 2, "THD {thd} (0.01 %)");
+    assert!((thd as i32 - 100).abs() <= 1, "THD {thd} (0.01 %)");
 }
 
 #[test]
 fn thd_none_without_a_resolvable_or_visible_harmonic() {
     let f = fft();
-    // 2nd harmonic in the neighbour column of the fundamental (fundamental at the highest columns: no harmonic in span)
+    // fundamental at the highest columns: every harmonic lies beyond the span
     let t = trace(&[(290, -500)], -5000);
+    assert_eq!(build(&t, &f, RATE).thd_centi(), None);
+    // fundamental in a low column (column 1 = bins 28..=54, exact bin 28): its 2nd harmonic (bin
+    // 56) lies in the next column, which cannot be resolved, although above the threshold
+    let t = trace_with_peak(&[(1, -500), (2, -500 - code(30.0))], -5000, (28, -500));
     assert_eq!(build(&t, &f, RATE).thd_centi(), None);
     // a clean tone: harmonics below the threshold = no THD value
     let t = trace(&[(20, -500)], -5000);

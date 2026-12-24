@@ -1107,7 +1107,7 @@ fn linear_row_is_the_dbfs_amplitude() {
                     let x_db = f64::from(r.peak_dbfs().1) * DB_PER_CODE;
                     let mut t = Trace::new();
                     for _ in 0..runs {
-                        t.update(r.cols(), mode, 2);
+                        t.update(r.cols(), mode, 2, r.peak_dbfs());
                     }
                     let rows = t.rows(&f);
                     let mut c = 0;
@@ -1152,7 +1152,7 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
                     Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
-                t.update(r.cols(), crate::fft::Mode::Normal, 2);
+                t.update(r.cols(), crate::fft::Mode::Normal, 2, r.peak_dbfs());
                 let rows = t.rows(&f);
                 let c = (0..COLUMNS).max_by_key(|&c| (t.code(c), core::cmp::Reverse(c))).unwrap();
                 let (_, peak_dbfs) = r.peak_dbfs();
@@ -1191,7 +1191,7 @@ fn full_scale_tone_is_inside_the_default_view() {
             &pops_of(&sine(16384, 127.0, &[(301.0, 1.0)])),
         );
         let mut t = Trace::new();
-        t.update(r.cols(), crate::fft::Mode::Normal, 0);
+        t.update(r.cols(), crate::fft::Mode::Normal, 0, r.peak_dbfs());
         let code = (0..COLUMNS).map(|c| t.code(c)).max().unwrap();
         assert!(
             (code - i32::from(crate::fft::ZERO_DBFS_CODE)).abs() <= 2,

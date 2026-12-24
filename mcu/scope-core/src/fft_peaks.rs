@@ -6,7 +6,7 @@
 //! the column centre, span / 300 wide; the strongest peak takes the exact bin of the last run (`Trace::peak`) when
 //! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`), at least
 //! MIN_SEP columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB)
-//! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS) / fundamental power of the
+//! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio) of the
 //! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
 //! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it.
 
@@ -40,10 +40,11 @@ pub struct PeakTable {
     n: u8,
 }
 
-/// Centre of column `c` in the span `start_mhz..stop_mhz`.
+/// Centre of column `c` in the span `start_milli_hz..stop_milli_hz`.
 #[inline(never)] // one copy: the table rows and the FFT.CSV columns (files::fft_csv)
-pub fn centre(c: u16, start_mhz: u64, stop_mhz: u64) -> u64 {
-    start_mhz + (2 * u64::from(c) + 1) * (stop_mhz - start_mhz) / (2 * COLUMNS as u64)
+pub fn centre(c: u16, start_milli_hz: u64, stop_milli_hz: u64) -> u64 {
+    start_milli_hz
+        + (2 * u64::from(c) + 1) * (stop_milli_hz - start_milli_hz) / (2 * COLUMNS as u64)
 }
 
 impl PeakTable {
@@ -51,14 +52,14 @@ impl PeakTable {
     pub const EMPTY: PeakTable =
         PeakTable { col: [0; ROWS], tenth_db: [0; ROWS], exact0: 0, thd1: 0, n: 0 };
 
-    /// Row `n` in the shown span `start_mhz..stop_mhz`: (frequency mHz, level tenths of a dBFS); None = no such peak.
-    pub fn row(&self, n: usize, start_mhz: u64, stop_mhz: u64) -> Option<(u64, i32)> {
+    /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`: (frequency in millihertz, level tenths of a dBFS); None = no such peak.
+    pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<(u64, i32)> {
         if n >= self.n as usize {
             return None;
         }
-        let c = centre(self.col[n], start_mhz, stop_mhz);
-        let mhz = if n == 0 { c.saturating_add_signed(i64::from(self.exact0)) } else { c };
-        Some((mhz, i32::from(self.tenth_db[n])))
+        let c = centre(self.col[n], start_milli_hz, stop_milli_hz);
+        let milli_hz = if n == 0 { c.saturating_add_signed(i64::from(self.exact0)) } else { c };
+        Some((milli_hz, i32::from(self.tenth_db[n])))
     }
 
     /// Rows in use.
@@ -114,16 +115,16 @@ impl PeakTable {
     }
 }
 
-/// 2^(-f/64) in Q32 for f = 0..63 (repeated product of the Q30 root R = 2^(-1/64)).
-const POW64: [u64; 64] = pow64();
+/// 2^(-f/64) in Q30 for f = 0..63 (repeated product of the Q30 root R = 2^(-1/64)).
+const POW64: [u32; 64] = pow64();
 
-const fn pow64() -> [u64; 64] {
+const fn pow64() -> [u32; 64] {
     const R_Q30: u64 = 1_062_175_491; // round(2^30 x 2^(-1/64))
-    let mut t = [0u64; 64];
+    let mut t = [0u32; 64];
     let mut v: u64 = 1 << 30;
     let mut f = 0;
     while f < 64 {
-        t[f] = v << 2;
+        t[f] = v as u32; // <= 2^30
         v = (v * R_Q30 + (1 << 29)) >> 30;
         f += 1;
     }
@@ -133,7 +134,7 @@ const fn pow64() -> [u64; 64] {
 /// Power ratio 2^(-e/64) in Q32 of a level `e` codes below the reference (e >= 0).
 fn ratio_q32(e: i32) -> u64 {
     let e = e.max(0) as u32;
-    POW64[(e % 64) as usize].checked_shr(e / 64).unwrap_or(0)
+    (u64::from(POW64[(e % 64) as usize]) << 2).checked_shr(e / 64).unwrap_or(0)
 }
 
 /// Integer square root.
@@ -162,7 +163,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     if !t.is_valid() {
         return out;
     }
-    let (start_mhz, stop_mhz) = fft::range_milli_hz(f, rate_milli_sps);
+    let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
     let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
     let dc = dc_bins(f.window) as u64;
     // first bin of column c (fft_mcu::fold_bins first_bin): columns holding a bin of the DC lobe are no peaks
@@ -187,9 +188,9 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
             .max_by_key(|&c| (lvl(c), core::cmp::Reverse(c)));
         let Some(c) = best else { break };
         cols[n] = c;
-        let mid = centre(c as u16, start_mhz, stop_mhz);
+        let mid = centre(c as u16, start_milli_hz, stop_milli_hz);
         // the exact bin of the run's peak when it lies in the strongest peak's column
-        let mhz = match t.peak() {
+        let milli_hz = match t.peak() {
             Some((bin, _))
                 if n == 0
                     && u64::from(bin) >= start
@@ -201,29 +202,38 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         };
         out.push(
             c,
-            (mhz as i64 - mid as i64) as i32,
+            (milli_hz as i64 - mid as i64) as i32,
             fft::code_db_tenths(lvl(c).unwrap_or(0) as i16),
         );
     }
-    if let (Some((f0, _)), c0) = (out.row(0, start_mhz, stop_mhz), cols[0]) {
-        out.thd1 = thd(t, c0, f0, start_mhz, stop_mhz, floor).map_or(0, |v| v.saturating_add(1));
+    if let (Some((f0, _)), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
+        out.thd1 =
+            thd(t, c0, f0, start_milli_hz, stop_milli_hz, floor).map_or(0, |v| v.saturating_add(1));
     }
     out
 }
 
 /// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz: harmonics 2..=HARMONICS inside the span.
-fn thd(t: &Trace, c0: usize, f0: u64, start_mhz: u64, stop_mhz: u64, floor: i32) -> Option<u32> {
+fn thd(
+    t: &Trace,
+    c0: usize,
+    f0: u64,
+    start_milli_hz: u64,
+    stop_milli_hz: u64,
+    floor: i32,
+) -> Option<u32> {
     let l1 = t.dbfs_code(c0)?;
     let (mut sum, mut seen) = (0u64, false);
     for h in 2..=HARMONICS {
         let fh = f0 * h;
-        if fh >= stop_mhz {
+        if fh >= stop_milli_hz {
             break;
         }
-        if fh < start_mhz {
+        if fh < start_milli_hz {
             continue;
         }
-        let ch = ((fh - start_mhz) * COLUMNS as u64 / (stop_mhz - start_mhz)) as usize;
+        let ch =
+            ((fh - start_milli_hz) * COLUMNS as u64 / (stop_milli_hz - start_milli_hz)) as usize;
         if ch.abs_diff(c0) <= 1 {
             return None;
         }

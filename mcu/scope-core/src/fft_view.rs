@@ -41,16 +41,13 @@ const AVG_K_MAX: u8 = FRAC_BITS as u8;
 pub struct Trace {
     s: [u16; COLUMNS],
     /// The peak of the run that last updated this trace (Run::peak_dbfs: bin, dBFS code). `peak_bin` also
-    /// carries the trace state (no own bool, static RAM): NO_PEAK = no update since the restart, NO_PEAK_YET =
-    /// updated, no peak recorded yet.
+    /// carries the trace state (no own bool, static RAM): NO_PEAK = no update since the restart.
     peak_bin: u16,
     peak_code: i16,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
 const NO_PEAK: u16 = 0xFFFF;
-/// `Trace::peak_bin` of an updated trace whose run peak is not recorded yet (`set_peak` follows `update`).
-const NO_PEAK_YET: u16 = 0xFFFE;
 
 impl Trace {
     /// Empty state (the first update is a first run).
@@ -68,12 +65,6 @@ impl Trace {
         self.peak_bin = NO_PEAK;
     }
 
-    /// Record the peak (bin, dBFS code) of the run that just updated the trace (the code is FLOOR_CODE with no bin above the floor).
-    pub fn set_peak(&mut self, (bin, code): (u16, i16)) {
-        self.peak_bin = bin.min(NO_PEAK_YET - 1);
-        self.peak_code = code;
-    }
-
     /// Level of column `c` as a dBFS power code (1/64 octave, 0 = 0 dBFS); None = at or below the
     /// code floor (`update` clamps the column code at 0).
     pub fn dbfs_code(&self, c: usize) -> Option<i32> {
@@ -83,12 +74,13 @@ impl Trace {
 
     /// The peak of the last run of this trace; None before the first run after a restart.
     pub const fn peak(&self) -> Option<(u16, i16)> {
-        if self.peak_bin >= NO_PEAK_YET { None } else { Some((self.peak_bin, self.peak_code)) }
+        if self.peak_bin == NO_PEAK { None } else { Some((self.peak_bin, self.peak_code)) }
     }
 
     /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
-    /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16).
-    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8) {
+    /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16). `peak` = the run's
+    /// (bin, dBFS code) (`Run::peak_dbfs`; the code is FLOOR_CODE with no bin above the floor).
+    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8, peak: (u16, i16)) {
         let first = !self.is_valid();
         for (s, &c) in self.s.iter_mut().zip(cols) {
             let c4 = (i32::from(c).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
@@ -102,9 +94,8 @@ impl Trace {
                 Mode::Normal => c4,
             };
         }
-        if first {
-            self.peak_bin = NO_PEAK_YET;
-        }
+        self.peak_bin = peak.0.min(NO_PEAK - 1);
+        self.peak_code = peak.1;
     }
 
     /// True once an update ran since the last `restart` (a lane of a CH1+CH2 view draws only a valid trace).
@@ -275,6 +266,10 @@ pub fn view_spans_both(
 mod tests {
     use super::*;
     use crate::fft::{Source, Window};
+    use crate::fft_mcu::FLOOR_CODE;
+
+    /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
+    const NO_BIN: (u16, i16) = (0, FLOOR_CODE);
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
         Fft { window, ref_code, gain, linear, marker: true, ..Fft::default() }
@@ -335,11 +330,11 @@ mod tests {
         for k in 0..=AVG_K_MAX {
             let mut t = Trace::new();
             let mut want = 1000.0f64;
-            t.update(&cols(1000), Mode::Average, k);
+            t.update(&cols(1000), Mode::Average, k, NO_BIN);
             assert_eq!(t.code(0), 1000);
             for i in 0..40 {
                 let c = if i < 20 { 2000 } else { 1500 };
-                t.update(&cols(c), Mode::Average, k);
+                t.update(&cols(c), Mode::Average, k, NO_BIN);
                 want += (f64::from(c) - want) / 2f64.powi(i32::from(k));
                 let got = f64::from(t.s[5]) / 16.0;
                 assert!(
@@ -348,7 +343,7 @@ mod tests {
                 );
             }
             t.restart();
-            t.update(&cols(300), Mode::Average, k);
+            t.update(&cols(300), Mode::Average, k, NO_BIN);
             assert_eq!(t.code(299), 300);
         }
     }
@@ -366,8 +361,8 @@ mod tests {
         for _ in 0..32 {
             let mut c = [0i16; COLUMNS];
             c.iter_mut().for_each(|v| *v = noise());
-            avg.update(&c, Mode::Average, 3);
-            norm.update(&c, Mode::Normal, 0);
+            avg.update(&c, Mode::Average, 3, NO_BIN);
+            norm.update(&c, Mode::Normal, 0, NO_BIN);
         }
         let spread = |t: &Trace| {
             let v: Vec<f64> = (0..COLUMNS).map(|c| f64::from(t.s[c]) / 16.0).collect();
@@ -389,8 +384,8 @@ mod tests {
                 x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 *v = 1000 + ((x >> 16) % 201) as i16;
             });
-            k4.update(&c, Mode::Average, AVG_K_MAX);
-            k7.update(&c, Mode::Average, 7);
+            k4.update(&c, Mode::Average, AVG_K_MAX, NO_BIN);
+            k7.update(&c, Mode::Average, 7, NO_BIN);
         }
         assert!((0..COLUMNS).all(|c| k4.s[c] == k7.s[c]));
     }
@@ -400,10 +395,8 @@ mod tests {
     fn trace_peak_per_trace_and_restart() {
         let mut t = [Trace::new(), Trace::new()];
         assert_eq!(t[0].peak(), None);
-        t[0].update(&[5; COLUMNS], Mode::Normal, 0);
-        t[0].set_peak((100, -64));
-        t[1].update(&[5; COLUMNS], Mode::Normal, 0);
-        t[1].set_peak((0, -1000));
+        t[0].update(&[5; COLUMNS], Mode::Normal, 0, (100, -64));
+        t[1].update(&[5; COLUMNS], Mode::Normal, 0, (0, -1000));
         assert_eq!((t[0].peak(), t[1].peak()), (Some((100, -64)), Some((0, -1000))));
         t[0].restart();
         assert_eq!((t[0].peak(), t[1].peak().is_some()), (None, true));
@@ -417,8 +410,8 @@ mod tests {
         let mut t = [Trace::new(), Trace::new()];
         let mut c0 = cols(500);
         c0[10] = 900;
-        t[0].update(&c0, Mode::Normal, 0);
-        t[1].update(&cols(700), Mode::Normal, 0);
+        t[0].update(&c0, Mode::Normal, 0, NO_BIN);
+        t[1].update(&cols(700), Mode::Normal, 0, NO_BIN);
         let mut out = [[EMPTY; crate::spans::SPAN_COLS]; 2];
         let m = view_spans_both(&t, &f, [true, true], &mut out);
         assert_eq!(m, Some(10));
@@ -491,14 +484,14 @@ mod tests {
         let mut t = Trace::new();
         let mut a = cols(100);
         a[7] = 900;
-        t.update(&a, Mode::MaxHold, 0);
-        t.update(&cols(400), Mode::MaxHold, 0);
+        t.update(&a, Mode::MaxHold, 0, NO_BIN);
+        t.update(&cols(400), Mode::MaxHold, 0, NO_BIN);
         assert_eq!((t.code(7), t.code(8)), (900, 400));
-        t.update(&cols(50), Mode::Normal, 0);
+        t.update(&cols(50), Mode::Normal, 0, NO_BIN);
         assert_eq!((t.code(7), t.code(8)), (50, 50));
-        t.update(&cols(-4252), Mode::Normal, 0);
+        t.update(&cols(-4252), Mode::Normal, 0, NO_BIN);
         assert_eq!(t.code(0), 0);
-        t.update(&cols(i16::MAX), Mode::Normal, 0);
+        t.update(&cols(i16::MAX), Mode::Normal, 0, NO_BIN);
         assert_eq!(t.code(0), CODE_MAX);
     }
 
@@ -530,7 +523,7 @@ mod tests {
         cols[7] = 50;
         cols[8] = 20;
         let mut t = Trace::new();
-        t.update(&cols, Mode::Normal, 0);
+        t.update(&cols, Mode::Normal, 0, NO_BIN);
         let mut out = [EMPTY; 320];
         assert_eq!(view_spans(&t, &f, &mut out), Some(7));
         assert_eq!((out[0], out[6]), (Span { top: 0, bottom: 0 }, Span { top: 0, bottom: 0 }));
@@ -576,7 +569,7 @@ mod tests {
         }
         cols[120] = 2400;
         let mut t = Trace::new();
-        t.update(&cols, Mode::Normal, 0);
+        t.update(&cols, Mode::Normal, 0, NO_BIN);
         t
     }
 

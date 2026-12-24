@@ -615,7 +615,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0);
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
         let traces = [Trace::new(), t];
         let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap().with_lanes(
             &f,
@@ -671,7 +671,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0);
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;
