@@ -59,18 +59,19 @@ You need `STOCKBL.BIN` (step 6), the vendor's own update file `Scope.upp` from O
 
 The Re:OWON firmware is replaced by the restore program first; only then are `STOCKBL.BIN` and the vendor file checked. When
 one of them is missing or damaged, the bootloader stays as it is, but the scope has no firmware: see "Way back, the rescue
-drive appears" below. When the
-original bootloader refuses the vendor's file (wrong model, damaged), that file is deleted from the drive like every update
-file: copy your second copy again and repeat from step 3.
+drive appears" below. When the original bootloader refuses the vendor's file (wrong model, damaged), that file is deleted
+from the drive like every update file. The screen stays dark and there is no menu: connect USB, copy the vendor's `Scope.upp`
+to the drive that appears and wait 3 seconds. The scope restarts and tries again.
 
 ## When a step is refused
 
 The scope shows no message of its own in these steps. A refusal looks like this: the screen stays dark, and when you connect
-USB the PC shows a drive named "HDS307S rescue". Nothing below the installer's own area was changed. Hold the power key to
-switch the scope off.
+USB a drive appears on the PC all the same (the rescue drive; its USB device name is "HDS307S rescue"). Nothing below the
+installer's own area was changed. Hold the power key to switch the scope off.
 
-- **Install, the rescue drive appears.** Most likely there is not enough free room for `STOCKBL.BIN`. Delete files or format
-  the drive from the PC (step 1), then copy your second copy of `Scope.upp` to this drive, wait 3 seconds, and the scope
+- **Install, the rescue drive appears.** Most likely there is not enough free room for `STOCKBL.BIN`, or an
+  older `STOCKBL.BIN` is in the way: copy that one to the PC and delete it on the drive. Delete files or format the drive
+  from the PC (step 1), then copy your second copy of `Scope.upp` to this drive, wait 3 seconds, and the scope
   restarts and tries again. If the drive appears again, the scope's original bootloader is not one this installer knows:
   do not try again. Copy the vendor's own `Scope.upp` instead, as in the way back; the scope goes back to the original
   firmware.
