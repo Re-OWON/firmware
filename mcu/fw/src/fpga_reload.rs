@@ -4,8 +4,8 @@
 //! `fpgamap::image::reload` (host-tested: 0xBE = key, 1 ms, 0xBE = 0; 0x49 leaves 1 within
 //! LEAVE_MS and is 1 for STABLE reads, all within RETURN_MS). The reload address is the key's slot
 //! (key A = offset 0, key B = slot B 0x100000, `fpgamap::image::Target`); the app never reloads at
-//! boot. No MCU reset afterwards (a reset switches the unit off): every FPGA register may be at
-//! its power-up value, so the caller rewrites palette, overlay and the acquisition.
+//! boot. No MCU reset afterwards (the bootloader would restart the app): every FPGA register
+//! may be at its power-up value, so the caller rewrites palette, overlay and the acquisition.
 use crate::dma::Dma;
 use crate::ports::PortB;
 use fpgamap::image::{Reloaded, Target};

@@ -34,18 +34,17 @@ const CTRL_ENABLE: u32 = 1 << 0;
 const CTRL_PRIVDEFENA: u32 = 1 << 2;
 
 #[unsafe(no_mangle)]
-// static: debugger-read: stack watermark, read over SWD
+// Stack watermark (debugger-read over SWD).
 pub static STACK_GUARD: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "C" {
-    /// memory.x `.stack`: lowest address the stack may use = the RAM base = the guard base.
-    // static: debugger-read: linker symbol, a bound of the stack the guard reports
+    /// memory.x `.stack`: lowest address the stack may use = the RAM base = the guard base
+    /// (debugger-read bound).
     static _stack_end: u32;
-    /// memory.x `.stack`: initial stack pointer = start of the statics.
-    // static: debugger-read: linker symbol, a bound of the stack the guard reports
+    /// memory.x `.stack`: initial stack pointer = start of the statics (debugger-read bound).
     static _stack_start: u32;
-    /// memory.x: guard size in bytes (the symbol's address; power of two >= 32, linker-asserted).
-    // static: debugger-read: linker symbol, the guard size the guard reports
+    /// memory.x: guard size in bytes (the symbol's address; power of two >= 32, linker-asserted;
+    /// debugger-read).
     static _stack_guard_size: u8;
 }
 

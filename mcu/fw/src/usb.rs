@@ -3,6 +3,7 @@
 //! the D+ pull-up is switched by PB1 (push-pull out, set before USBD init, cleared after; low =
 //! connected; confirmed on the device: enumerated with this polarity).
 
+use crate::clock;
 use crate::ports::{PortB, Rcu};
 use gd32f3::gd32f303 as pac;
 use pac::interrupt;
@@ -88,9 +89,9 @@ fn enable_clock() {
     });
 }
 
-/// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us; 120 MHz core -> 240 cycles = 2 us).
+/// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us; 2 us are used).
 fn startup_delay() {
-    cortex_m::asm::delay(240);
+    cortex_m::asm::delay(2 * clock::CYCLES_PER_US);
 }
 
 /// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events into the usbd
@@ -141,7 +142,7 @@ pub fn pull_up_disconnect(gpiob: &PortB) {
 /// Hold the pull-up released 100 ms (kicking the watchdog before and after) so the host sees a disconnect.
 pub fn hold_detached(kick: &mut dyn FnMut()) {
     kick();
-    cortex_m::asm::delay(12_000_000);
+    cortex_m::asm::delay(100 * clock::CYCLES_PER_MS);
     kick();
 }
 

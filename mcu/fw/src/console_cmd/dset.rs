@@ -23,11 +23,10 @@ const fn snwtcfg0(dset: u8) -> u32 {
 const _: () = assert!(snwtcfg0(WRITE_DSET_NORMAL) == SNWTCFG0_WRITE);
 
 /// Write data setup `dset` HCLK (clamped to WRITE_DSET_MIN..=WRITE_DSET_NORMAL).
-/// Called between bus accesses only (main loop): `dma` ends a transfer still running first (the bus carries none while the
-/// timing changes; a failed transfer's error is the next transfer's concern). Returns (SNCTL0, SNWTCFG0) read back.
+/// Called between bus accesses only (main loop): the `&mut Dma` proves that no transfer runs
+/// (every transfer ends inside its call). Returns (SNCTL0, SNWTCFG0) read back.
 #[cfg_attr(target_os = "none", optimize(size))]
-fn apply(_bus: &mut impl fpgamap::Bus, dma: &mut Dma, dset: u8) -> (u32, u32) {
-    let _ = dma.finish();
+fn apply(_bus: &mut impl fpgamap::Bus, _dma: &mut Dma, dset: u8) -> (u32, u32) {
     // Safety: `_bus` is the exclusive borrow of the EXMC owner (FpgaBus), so no other code touches SNWTCFG0 now.
     let exmc = unsafe { &*pac::EXMC::ptr() };
     let dset = dset.clamp(WRITE_DSET_MIN, WRITE_DSET_NORMAL);

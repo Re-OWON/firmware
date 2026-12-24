@@ -204,8 +204,8 @@ pub fn quiesce_bootloader_state(
     });
 
     // Pending flags last: the NVIC pending latch re-sets while a peripheral still asserts its line, so the ICPR write
-    // follows the reset pulses above. The bootloader runs a 1 ms SysTick (RVR 119999) with TICKINT; a tick that came
-    // due after `__pre_init`'s cpsid stays pending in ICSR (PENDSTSET), which neither SYST CSR nor the NVIC ICPR
+    // follows the reset pulses above. A SysTick tick that came due before `__pre_init`'s cpsid (the own bootloader
+    // runs none) would stay pending in ICSR (PENDSTSET), which neither SYST CSR nor the NVIC ICPR
     // clears. The app has no SysTick handler, so the first `cpsie` (usb::enable_interrupt) took it on DefaultHandler
     // (seen on the unit: FAULT_RECORD 'IRQ?' irqn -1). PendSV: same ICSR path, no handler either.
     for word in 0..3 {

@@ -22,7 +22,7 @@ const RING: usize = 256;
 /// DMA0 ch5 (DMM RX) CHxCTL PRIO = 0b10 (high), above ch0 (FPGA deep reads, PRIO 0 = low), so a deep read
 /// with the DMM on cannot starve the receive ring (TODO).
 const RX_PRIO: u8 = 0b10;
-// static: ISR-shared: DMA0 ch5 writes the receive ring, the main loop reads it
+// ISR-shared receive ring: the DMA writes it, the main loop reads it (`poll`).
 static mut RX_RING: [u8; RING] = [0; RING];
 /// No frame this long after the entry plan's TX_MODE = entry failed (own design). Unit dmmnocc: DCV
 /// frames 5 s after the power-up, so the wait is 5 s past that.
@@ -97,7 +97,6 @@ impl DmmLink {
     pub fn power(&self) -> bool {
         self.power
     }
-    /// A plan is still running.
     /// USART1 ORERR: a received byte was lost because DMA ch5 did not read DATA within one byte time
     /// (observable). Sticky until the next open: never cleared here, because the clear sequence (STAT0 then DATA read)
     /// would take a byte from the DMA ring; `open` clears it before the ring starts.
@@ -110,6 +109,7 @@ impl DmmLink {
         dma().ch5ctl.read().prio().bits()
     }
 
+    /// A plan is still running.
     pub fn busy(&self) -> bool {
         self.step < self.plan.steps().len()
     }

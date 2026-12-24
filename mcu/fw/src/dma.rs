@@ -29,22 +29,20 @@ pub enum DmaError {
 
 pub struct Dma {
     dma: pac::DMA0,
-    /// A started transfer not yet ended by `finish` (band push).
-    busy: bool,
 }
 
 impl Dma {
     pub fn new(dma: pac::DMA0, rcu: &pac::RCU) -> Self {
         rcu.ahben.modify(|_, w| w.dma0en().set_bit());
         dma.ch0ctl.reset();
-        Dma { dma, busy: false }
+        Dma { dma }
     }
 
     /// FWHOST host double of `new` (console_cmd/host_harness.rs `Hw`): no register write; the passes that start a
     /// transfer are not built in the host test (main.rs `main_pass`).
     #[cfg(test)]
     pub(crate) fn host(dma: pac::DMA0) -> Self {
-        Dma { dma, busy: false }
+        Dma { dma }
     }
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
@@ -77,7 +75,6 @@ impl Dma {
     /// `register` must be a 2-byte aligned address that the DMA may read `buffer.len()` times without a side effect the
     /// caller does not want (a RAM word, a device register, or an unmapped address whose bus error is the point); the
     /// destination `buffer` is a valid slice. The transfer has ended when this returns.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     pub unsafe fn read_fixed16(
         &mut self,
         register: *const u16,
@@ -104,7 +101,7 @@ impl Dma {
 
     /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the fixed address `register` and runs
     /// `during` (which may poll `transfer_ended` and gets the bus the burst holds for its duration) while the DMA reads them, then waits for the end (bounded). `bytes` is
-    /// borrowed until the transfer has ended, so `during` cannot write it. A transfer still running is finished first.
+    /// borrowed until the transfer has ended, so `during` cannot write it.
     /// `during` does not run when the start fails (odd length / address, empty, a failed earlier transfer).
     pub fn push_while<B: fpgamap::Bus, R>(
         &mut self,
@@ -113,7 +110,6 @@ impl Dma {
         register: u8,
         during: impl FnOnce(&Dma, &mut B) -> R,
     ) -> Result<R, DmaError> {
-        self.finish()?;
         if bytes.as_ptr() as usize % 2 != 0 || bytes.len() % 2 != 0 {
             return Err(DmaError::Length);
         }
@@ -123,15 +119,14 @@ impl Dma {
             bytes.len() / 2,
             true,
         )?;
-        self.busy = true;
         let result = during(self, bus);
-        self.finish()?;
+        self.wait()?;
         Ok(result)
     }
 
     /// Reads `buffer.len()` halfwords from the fixed address `register` (a FIFO: every read pops) into `buffer`
     /// (incrementing) and runs `during` while the DMA fills it, then waits for the end (bounded). `buffer` is borrowed
-    /// until the transfer has ended, so `during` cannot read it. A transfer still running is finished first.
+    /// until the transfer has ended, so `during` cannot read it.
     /// `during` does not run when the start fails.
     pub fn read_while<B: fpgamap::Bus, R>(
         &mut self,
@@ -140,16 +135,14 @@ impl Dma {
         buffer: &mut [u16],
         during: impl FnOnce(&Dma, &mut B) -> R,
     ) -> Result<R, DmaError> {
-        self.finish()?;
         self.start(
             FpgaBus::address(register) as u32,
             buffer.as_mut_ptr() as u32,
             buffer.len(),
             false,
         )?;
-        self.busy = true;
         let result = during(self, bus);
-        self.finish()?;
+        self.wait()?;
         Ok(result)
     }
 
@@ -163,29 +156,19 @@ impl Dma {
         unsafe { self.read_fixed16(0x3000_0000 as *const u16, &mut sink) }
     }
 
-    /// The started transfer has ended (complete or bus error); true when none runs.
+    /// The transfer started by `push_while` / `read_while` has ended (complete or bus error); only
+    /// meaningful inside its `during`.
     pub fn transfer_ended(&self) -> bool {
         let f = self.dma.intf.read();
-        !self.busy || f.ftfif0().bit_is_set() || f.errif0().bit_is_set()
-    }
-
-    /// End the started transfer (bounded wait); Ok when none runs.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
-    pub fn finish(&mut self) -> Result<(), DmaError> {
-        if !core::mem::take(&mut self.busy) {
-            return Ok(());
-        }
-        self.wait()
+        f.ftfif0().bit_is_set() || f.errif0().bit_is_set()
     }
 
     /// PADDR = the fixed register (PNAGA 0), MADDR = the buffer (MNAGA 1); DIR 0 = PADDR -> MADDR, 1 = MADDR -> PADDR.
     fn run(&mut self, fixed: u32, memory: u32, len: usize, to_fixed: bool) -> Result<(), DmaError> {
-        self.finish()?;
         self.start(fixed, memory, len, to_fixed)?;
         self.wait()
     }
 
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     fn start(
         &mut self,
         fixed: u32,
@@ -227,7 +210,6 @@ impl Dma {
     }
 
     /// Poll the running transfer to its end (bounded), then switch the channel off.
-    #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
     fn wait(&mut self) -> Result<(), DmaError> {
         let d = &self.dma;
         let mut result = Err(DmaError::Timeout);

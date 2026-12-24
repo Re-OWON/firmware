@@ -211,7 +211,7 @@ fn main() -> ! {
     let mut power_key = power::PowerKey::new();
 
     // USB needs the 120 MHz PLL (USBD clock = PLL / 2.5). On a clock error the stub keeps running on IRC8M
-    // (power held, watchdog kicked) without USB; reported once a debug channel exists (RTT over SWD).
+    // (power held, watchdog kicked) without USB; the screen stays dark and nothing is reported.
     // On IRC8M the key hold time stretches 15x (~25 s); acceptable for this fallback.
     if clock::setup_120mhz(&dp.RCU, &dp.PMU).is_err() {
         loop {

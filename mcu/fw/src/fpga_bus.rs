@@ -74,7 +74,7 @@ impl FpgaBus {
 impl fpgamap::Bus for FpgaBus {
     #[inline(always)]
     fn write_raw(&mut self, reg: u8, value: u16) {
-        // Safety: region 0 is enabled in `new`; the address is inside the 16 MB NE0 window (reg < 256).
+        // Safety: region 0 is enabled in `new`; the address is inside the 64 MB region 0 (reg < 256).
         unsafe { core::ptr::write_volatile(Self::address(reg), value) }
     }
 
