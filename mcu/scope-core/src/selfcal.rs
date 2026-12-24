@@ -23,11 +23,13 @@ pub use correction::{
     CORR_MAX_CODES, Cell, CellAt, CellRefusal, Correction, ZERO, corr_limit_codes, corrected,
     end_codes, with_cell,
 };
+use halves::HalfSums;
 pub(crate) use halves::half_setup;
+#[cfg(any(test, feature = "debug-cmds"))]
+use halves::sat32;
 #[cfg(test)]
 use halves::{HALF_WEIGHTS, half_weight};
 pub use halves::{HalfReading, Probe, SweepPoint, SweepStep};
-use halves::{HalfSums, sat32};
 pub use measure::{Acc, Sample, Trace};
 
 /// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
@@ -47,6 +49,7 @@ const SWEEP_FIRST: i32 = -70;
 const SWEEP_STEP: i32 = 5;
 
 /// iter[1] of a sweep: the record with the probe words is due, or the one with the sum words (0 = no sweep).
+#[cfg(any(test, feature = "debug-cmds"))]
 const SWEEP_DIFF: u8 = 1;
 const SWEEP_SUM: u8 = 2;
 
@@ -256,6 +259,10 @@ enum Job {
         left_mc: [[i16; 3]; 2],
     },
     /// A probe or sweep, which gives the correction in force its halves back (`probe_back`).
+    #[cfg_attr(
+        not(any(test, feature = "debug-cmds")),
+        expect(dead_code, reason = "debug-cmds off: only the console probe and sweep build it")
+    )]
     Probe { halves_before: [HalfMatch; 2] },
 }
 
@@ -483,7 +490,11 @@ impl SelfCal {
 
     /// The trace position (pixels) of the current halves or sweep step.
     fn half_pos(&self) -> i32 {
-        sweep_pos(self.half_spot() + if self.is_sweep() { 0 } else { HALF_FIRST_IDX })
+        #[cfg(any(test, feature = "debug-cmds"))]
+        let first = if self.is_sweep() { 0 } else { HALF_FIRST_IDX };
+        #[cfg(not(any(test, feature = "debug-cmds")))]
+        let first = HALF_FIRST_IDX;
+        sweep_pos(self.half_spot() + first)
     }
 
     fn half_sums(&self) -> HalfSums {
@@ -565,6 +576,7 @@ impl SelfCal {
         sums.reading(i64::from(master.gain[c][self.range as usize])).ok_or(Fail::Range).map(Some)
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
     /// `corr` (its halves replaced by `HalfMatch::Probe`, as in the run). `probe_step` ends it after the last position.
     pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
@@ -577,16 +589,19 @@ impl SelfCal {
         p
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// A probe run (`probe`), not a Self-cal.
     pub fn is_probe(&self) -> bool {
         matches!(self.job, Job::Probe { .. })
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// A probe's channel (0-based).
     pub fn probe_channel(&self) -> u8 {
         self.half_channel() as u8
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// The correction in force before a probe: `current()` with the halves it had. None for a Self-cal.
     pub fn probe_back(&self) -> Option<Correction> {
         match self.job {
@@ -595,6 +610,7 @@ impl SelfCal {
         }
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// One step of a probe run (nothing is traced or stored): Again before the last position, the measured values
     /// after it, or the failure. Out-of-limit gain and trim are returned as measured.
     pub fn probe_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Probe {
@@ -606,6 +622,7 @@ impl SelfCal {
         }
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// A sweep (console `SCAL HALF? <ch> <range> SWEEP`): channel `ch` alone at `range`, SWEEP_POINTS positions, nothing
     /// stored. A probe (`is_probe`) whose `iter` is its state: iter[0] = the position,
     /// iter[1] = 1 while the record with the probe words (`HalfMatch::Probe`: own - other) is due, 2 while the one with
@@ -616,11 +633,13 @@ impl SelfCal {
         p
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// A sweep, not a `probe`.
     pub fn is_sweep(&self) -> bool {
         self.is_probe() && self.iter[1] != 0
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// One step of a sweep: Again after the first record of a position; after the second (or a failed record) the
     /// position's means or its failure, returned and not kept (the sweep stands at the next position then: apply
     /// `setup()` with `corrected(master, &current())`; a caller that hands the result on later keeps it itself). A flat record has no more spread than the
@@ -648,6 +667,7 @@ impl SelfCal {
         }
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// The position is done: the first record's mean is dropped and the sweep stands at the next position, with the
     /// probe words.
     fn sweep_next(&mut self) {
@@ -657,6 +677,7 @@ impl SelfCal {
         self.below[c] = None;
     }
 
+    #[cfg(any(test, feature = "debug-cmds"))]
     /// The position fails with `f` (no usable record): the next position is due.
     pub fn sweep_fail(&mut self, f: Fail) -> SweepStep {
         let idx = self.iter[0];

@@ -13,7 +13,7 @@ impl crate::task::Task for SelfCalState {
         self.active()
     }
     fn progress(&self) -> Option<u8> {
-        self.run().map(|r| r.model().percent()).or_else(|| self.gain().map(|g| g.percent()))
+        self.run().map(|r| r.model().percent()).or_else(|| self.gain_percent())
     }
     fn exempt(&self) -> bool {
         self.active()

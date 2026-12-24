@@ -792,21 +792,16 @@ mod tests {
     }
 
     /// A CAN frame's logical bits stuffed (after 5 equal line bits the opposite one) as CAN_H levels (dominant =
-    /// high), 10 recessive (low) cells before and 14 after.
+    /// high), 10 recessive (low) cells before and 14 after: the const builder of the pattern
+    /// table (`pat::stuff_line`).
     fn can_line(logical: &[bool]) -> Vec<bool> {
-        let mut line = vec![true; 10];
-        let (mut last, mut run) = (true, 0);
+        let mut bits = pat::Bits::new();
         for &b in logical {
-            if run == 5 {
-                line.push(!last);
-                (last, run) = (!last, 1);
-            }
-            line.push(b);
-            run = if b == last { run + 1 } else { 1 };
-            last = b;
+            bits = bits.push(b);
         }
-        line.extend([true; 14]);
-        line.iter().map(|&b| !b).collect()
+        let (line, _) = pat::stuff_line(pat::Bits::new().repeat(false, 10), &bits, bits.n);
+        let line = line.repeat(false, 14);
+        (0..line.n).map(|i| line.get(i)).collect()
     }
 
     /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file,
