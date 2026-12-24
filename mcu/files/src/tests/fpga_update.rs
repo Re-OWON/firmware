@@ -7,7 +7,7 @@ use crate::fpga_update::{ConfigFlash, Step, Update, WriteError, TRIES};
 use crate::package::{finish_update, Finish, FILE_NAME};
 use fat::{Sector, Volume};
 use fpgamap::crc::crc32;
-use fpgamap::image::{erase_ok, is_own_image, program_ok, BLOCK, EXPECTED, SLOT_B, SPI1_SIZE};
+use fpgamap::image::{erase_ok, is_own_image, program_ok, BLOCK, EXPECTED, HEADER_BYTES, SLOT_B, SPI1_SIZE};
 use settings::update_file::{HEADER, MAGIC, VERSION};
 
 /// Two blocks, the last page and the last sector not full.
@@ -277,6 +277,43 @@ fn a_cut_at_every_step_leaves_an_image_and_the_next_start_ends_the_update() {
     }
     // every step of slot A opens the window but at most its last one
     assert!((whole.steps / 2 - 1..=whole.steps / 2).contains(&open), "{open}");
+}
+
+/// Slot B keeps the older image of this project through the whole update: after a cut in slot A the FPGA loads it, and
+/// the start on it (its register map is not looked at) ends the update.
+#[test]
+fn a_cut_at_every_step_over_an_older_slot_b_leaves_an_image_and_the_next_start_ends_the_update() {
+    let (old, kept, new) = (image(LEN, 2, true), image(LEN + 5000, 3, true), new_image());
+    let fresh = drive_with(&package(&new, EXPECTED));
+    let mut whole = Nor::holding(&old, &kept);
+    assert_eq!(start(&mut copy(&fresh), &mut whole), Finish::Ours(Update::Written));
+    assert_eq!(whole.erases, [0, BLOCK]);
+    for cut in 0..whole.steps {
+        let mut d = copy(&fresh);
+        let mut flash = Nor { cut: Some(cut), ..Nor::holding(&old, &kept) };
+        start(&mut d, &mut flash);
+        assert!(flash.off && flash.holds(SLOT_B, &kept), "cut {cut}: slot B is the only whole image");
+        (flash.off, flash.cut) = (false, None);
+        let end = start(&mut d, &mut flash);
+        assert!(matches!(end, Finish::Ours(Update::Written | Update::Equal)), "cut {cut}: {end:?}");
+        assert!(flash.holds(0, &new) && flash.holds(SLOT_B, &kept) && file(&mut d, FILE_NAME).is_none(), "cut {cut}");
+    }
+}
+
+/// A slot B that never verifies gets no header, so the next start does not take it for the fallback and erase slot A.
+#[test]
+fn a_slot_b_that_failed_is_no_fallback_at_the_next_start() {
+    let (old, new) = (image(LEN, 9, false), new_image());
+    for at in [HEADER_BYTES as u32 + 7, new.iter().rposition(|b| *b != 0).unwrap() as u32] {
+        assert!(new[at as usize] != 0);
+        let mut d = drive_with(&package(&new, EXPECTED));
+        let mut flash = Nor { stuck: Some(SLOT_B + at), ..Nor::holding(&old, &old) };
+        for n in 0..2 {
+            assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::Failed), "start {n}");
+            assert!(!is_own_image(flash.d[SLOT_B as usize..].first_chunk().unwrap()), "start {n}: a broken slot B passes for an image");
+            assert!(flash.holds(0, &old), "start {n}: slot A was written without a fallback");
+        }
+    }
 }
 
 fn copy(d: &Ram) -> Ram {

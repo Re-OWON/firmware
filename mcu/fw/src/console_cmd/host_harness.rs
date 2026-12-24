@@ -420,6 +420,30 @@ mod tests {
         assert!(seen.iter().any(|t| t.contains("not saved")), "no failure note: {seen:?}");
     }
 
+    /// The bootloader leaves the flag armed when it refuses the update file (mcu/boot update.rs `boot`, `Refused`) or finds
+    /// none: the start after it says so once and disarms, whatever is wrong with the file. The next start is silent.
+    #[test]
+    fn fwhost_a_refused_update_is_told_once_and_disarmed() {
+        use crate::status_page::{self, Flag};
+        let refused = Some("Update refused: file wrong or damaged");
+        let cases: [(&[(&str, &[u8])], Option<&str>); 4] = [
+            (&[], Some("No update: no REOWON.UPP on the drive")),
+            (&[("REOWON.UPP", b"short")], refused),
+            (&[("REOWON.UPP", &[0x55; 5000])], refused),
+            // the header is good, the app of the file is not the one that runs
+            (&[("REOWON.UPP", include_bytes!("../../../testdata/update_file.bin"))], refused),
+        ];
+        let told = |h: &Harness| h.s.ui.note.text().filter(|t| t.contains("pdate")).map(String::from);
+        for (files, note) in cases {
+            status_page::host::load(&[u32::MAX, u32::MAX, 1]); // armed on a page without a log
+            assert_eq!(status_page::flag(), Flag::Armed);
+            let h = Harness::boot(drive_with(files));
+            assert_eq!((told(&h).as_deref(), status_page::flag()), (note, Flag::Idle));
+            let h = Harness::boot(drive_with(files));
+            assert_eq!((told(&h), status_page::flag()), (None, Flag::Idle), "the second start");
+        }
+    }
+
     /// Save > Setting > Save on a good drive: "Saving" in the item box, then "Saved to S1" once the saver wrote the slot.
     #[test]
     fn fwhost_setting_save_shows_saved_after_the_write() {
