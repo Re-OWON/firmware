@@ -343,14 +343,15 @@ fn value_text(f: &mut Frame, q: Quantity, x: i32, room: i32, base: i32, ink: Cod
 /// Columns of a CH status cell's tag box relative to the cell (cols x0+2..=x0+10; x0+9 would clip the Math tag "M").
 const CH_TAG_BOX: (i32, i32) = (2, 10);
 
-/// The HOR cell's ETS tag and colour (`MainView::ets`; None = Off: the mode tag).
-pub(crate) fn ets_tag(st: fpgamap::hold::EtsState) -> Option<(&'static str, Code)> {
+/// The HOR cell's ETS tag and colour (`MainView::ets`; None = Off: the mode tag). The colour alone
+/// tells filling from locked, so a focused cell keeps two inks.
+pub(crate) fn ets_tag(st: fpgamap::hold::EtsState, focused: bool) -> Option<(&'static str, Code)> {
     use fpgamap::hold::EtsState;
     match st {
         EtsState::Off => None,
-        EtsState::Fill => Some(("ETS", GREY2)),
-        EtsState::Lock => Some(("ETS", WHITE)),
-        EtsState::Timeout => Some(("ETS?", ORANGE)),
+        EtsState::Fill => Some(("ETS", if focused { GREY1 } else { GREY2 })),
+        EtsState::Lock => Some(("ETS", if focused { BLACK_INK } else { WHITE })),
+        EtsState::Timeout => Some(("ETS?", if focused { BLACK_INK } else { ORANGE })),
     }
 }
 
@@ -373,16 +374,17 @@ const ETS_TAG_GAP: i32 = 2;
 
 /// The HOR cell's content: "H", the timebase and one tag. The ETS tag replaces the mode tag and
 /// the low-pass icon; it may be wider than their slot and shortens the timebase slot then.
-fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), ink: impl Fn(Code) -> Code) {
+fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), focused: bool) {
+    let ink = |c| if focused { BLACK_INK } else { c };
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
     face::text(f, T2.s, "H", x0 + CELL_TEXT_X, s_base, ink(GREY2));
-    let ets = ets_tag(v.ets).map(|(tag, c)| (tag, c, ETS_TAG_END - T2.s.width(tag)));
+    let ets = ets_tag(v.ets, focused).map(|(tag, c)| (tag, c, ETS_TAG_END - T2.s.width(tag)));
     let room = ets
         .map_or(HOR_VALUE_ROOM, |(_, _, pen)| HOR_VALUE_ROOM.min(pen - ETS_TAG_GAP - HOR_VALUE_X));
     value_text(f, v.timebase, x0 + HOR_VALUE_X, room, m_base, ink(WHITE));
     match ets {
         Some((tag, c, pen)) => {
-            face::text(f, T2.s, tag, x0 + pen, s_base, ink(c));
+            face::text(f, T2.s, tag, x0 + pen, s_base, c);
         }
         None if v.acq_lp => {
             let (x, base) = (x0 + ACQ_TAG_X, y0 + ACQ_TAG_BASE_LP);
@@ -475,7 +477,7 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
     rect(f, body, if focused { IDENT[k] } else { GROUND });
     match k {
         0 | 1 => ch_cell(f, v, k, (x0, y0), focused),
-        2 => hor_cell(f, v, (x0, y0), |c| if focused { BLACK_INK } else { c }),
+        2 => hor_cell(f, v, (x0, y0), focused),
         _ => trig_cell(f, v, (x0, y0), focused),
     }
 }
