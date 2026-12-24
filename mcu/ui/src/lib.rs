@@ -68,8 +68,6 @@ pub mod stock {
     pub const LIGHT_GREY: Code = Code::palette(5); // 0xCE9B
     pub const RED: Code = Code::palette(6); // 0xF8E0
     pub const GREY: Code = Code::palette(7); // 0x4A69
-    pub const DARK_SLATE: Code = Code::palette(8); // 0x2187
-    pub const SLATE: Code = Code::palette(9); // 0x7431
     pub const ORANGE: Code = Code::palette(10); // 0xFBE4
     pub const CYAN: Code = Code::palette(11); // 0x17DE
     pub const MAGENTA: Code = Code::palette(12); // 0xB9F7

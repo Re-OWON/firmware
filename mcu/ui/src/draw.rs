@@ -2,13 +2,8 @@
 //! clip to. Every screen module draws through these; they sit below the screens.
 
 use crate::{Code, Frame};
-use embedded_graphics::mono_font::{ascii::FONT_6X12, MonoFont};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
-
-/// The ASCII FONT_6X12 whose cell rows (`CELL_H`, `CELL_BASE`) the text cells keep; the text itself is drawn in FACE_S
-/// through `text` / `slot_text` / `slot_cell`.
-pub const FONT: &MonoFont = &FONT_6X12;
 
 /// The FPGA graticule rectangle (frame lines included) = the only key area of the main screen.
 pub const KEY_AREA: Area = Area { x0: 10, x1: 311, y0: 19, y1: 220 };
@@ -54,8 +49,8 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     let _ = f.fill_solid(&r, c);
 }
 
-/// Text with its baseline on `row` in FACE_S (`face::T2.s`) (its glyph rows base - 8 ..= base + 2 lie inside the FONT_6X12 cell rows base - 9 ..= base + 2, so every
-/// line pitch and box of the views holds either face).
+/// Text with its baseline on `row` in FACE_S (`face::T2.s`); its glyph rows base - 8 ..= base + 2 lie inside the text
+/// cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
     crate::face::text(f, crate::face::T2.s, s, x, row, c);
 }
@@ -65,7 +60,7 @@ pub(crate) fn text_width(s: &str) -> i32 {
     crate::face::T2.s.width(s)
 }
 
-/// Rows of one text cell (a readout line) and its baseline below the cell's top row (FONT_6X12 `Baseline::Top`).
+/// Rows of one text cell (a readout line) and its baseline below the cell's top row.
 pub(crate) const CELL_H: i32 = 12;
 pub(crate) const CELL_BASE: i32 = 9;
 
@@ -103,10 +98,10 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c
     crate::face::text_r(f, crate::face::T2.s, s, x_end, row, c);
 }
 
-/// Per-view checks of the fresh look (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
+/// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
 /// inside each view's box and the numbers end at their slot end (the value's last ink column within the right bearing
 /// of the slot end). The note line, the decode row, the About and mismatch panels keep their own box tests
-/// (note_tests `check`, decode_view_tests, about / fpga_image tests), which run in both looks.
+/// (note_tests `check`, decode_view_tests, about / fpga_image tests).
 #[cfg(test)]
 mod fresh_view_tests {
     use super::*;
