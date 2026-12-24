@@ -650,7 +650,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {
         let row = |w: &mut dyn Write| {
-            ui::event_list::csv_entry(
+            fpgamap::decode_table::csv_entry(
                 w,
                 p.first + k as u16,
                 e,

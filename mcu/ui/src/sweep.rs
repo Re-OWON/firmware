@@ -1,5 +1,6 @@
 //! Band sweep: a requested redraw = only the requested bands drawn from the current state and uploaded in ascending
-//! order, spread over passes by a time budget (interface v3 overlay_ptr places each band alone, glass::display::begin_band).
+//! order, spread over passes by a time budget (the interface v3 overlay pointer places each band
+//! alone, glass::display::begin_band).
 //! A request during a sweep runs one more sweep of its bands after it (bands drawn earlier may show the older state until then).
 //!
 //! The sequencer only: no bus or DMA code here. Its hardware contact (palette + backlight at a sweep start, the band
@@ -40,7 +41,7 @@ pub trait BandSink {
     /// A sweep's first band: palette and backlight (registers may be at power-up after RELOAD). No push runs here.
     fn begin_sweep(&mut self, backlight: u16);
     /// Place band `band` and push its `bytes`; `during` runs once while the push runs (the next band is drawn there).
-    /// Returns after `during`; the push may still run until the next push or `settle`.
+    /// Returns after `during` has run and the push has ended.
     fn push_while(
         &mut self,
         band: usize,
@@ -105,7 +106,7 @@ pub struct Sweep<'b, E> {
     /// not measured yet (`band_us` entry 0).
     pub sweep_band_us: u32,
     /// Last measured time per band (us, saturating; 0 = not measured since boot): the band's own cost estimate
-    /// (statsband). The first band of a pass measures its draw only, a later one draw + wait for the
+    /// The first band of a pass measures its draw only, a later one draw + wait for the
     /// previous push. In the Sweep (a static), not on the stack. The costs of the page shown (`track`): a page
     /// change swaps them with that page's own (another page's costs are no estimate of this one's).
     pub band_us: [u16; BANDS],
@@ -131,7 +132,7 @@ pub struct Sweep<'b, E> {
     /// Sweeps completed with all BANDS bands since boot or LOOP CLEAR (LOOP SWEEP? 'full').
     pub full_sweeps: u32,
     /// Last complete sweep of all BANDS bands: us from its first pending pass (deferred passes included) to its end
-    /// (LOOP SWEEP? 'wall',; the sweep time `last_us` counts only the passes that drew).
+    /// (LOOP SWEEP? 'wall'); the sweep time `last_us` counts only the passes that drew.
     pub last_wall_us: u32,
     /// Failed band pushes since boot (each one = the sweep ends, every band is requested again).
     pub push_errors: u16,
@@ -210,10 +211,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
 
     /// A page change's full redraw is waiting or running: the firmware's main loop gives such a
     /// pass to the sweep alone (fw pass::shadow `pass_shadow` runs no shadow step, the scope acquisition pauses for
-    /// the redraw). Why: on the scope page every pass carries up to SHADOW_PASS_BUDGET_US (3 ms) of shadow steps
-    /// before the sweep, so a band had about 1 ms of the 4.5 ms pass target (one band a pass) and a band above that
-    /// waited up to `max_deferred` passes for a lighter pass (the light first pass after GEN, shadow loop still held,
-    /// set the lightest load); on the unit GEN -> SCOPE: wall 70-97 ms for 22 ms of band work in 18-25 passes.
+    /// the redraw). The shadow steps of a scope pass (up to SHADOW_PASS_BUDGET_US) would leave a band about 1 ms of
+    /// the pass target, and a band above that would wait up to `max_deferred` passes for a lighter pass.
     pub fn page_sweep(&self) -> bool {
         self.page_sweep != PageSweep::None
     }
@@ -231,10 +230,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// Mark the bands whose drawing changed since the last call (screen::dirty of the pass's screen values). Bands
     /// a running sweep drew before a change are marked too: the next sweep redraws them.
     pub fn track(&mut self, s: &Screen<'_>, held: bool) {
-        // The band estimates follow the page. With one table, the GEN page's costs stayed the scope
-        // page's estimates after GEN -> SCOPE: a band whose stale estimate does not fit the scope pass waited for a
-        // lighter pass (step_in_pass). Now a band waits only while one of the last LIGHT_WINDOW passes of the sweep
-        // could hold it and at most `max_deferred` passes (8 in the fw), so a changed page draws within
+        // The band estimates follow the page: another page's costs are no estimate of this one's. A band
+        // waits only while one of the last LIGHT_WINDOW passes of the sweep could hold it and at most
+        // `max_deferred` passes (8 in the fw), so a changed page draws within
         // bands x (max_deferred + 1) passes whatever the estimates say.
         let slot = page_slot(s.page);
         if slot != self.page {
@@ -256,7 +254,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.next.is_none()
     }
 
-    /// One pass's sweep under ONE pass target measured from the pass start (decode-live p99; `pass_used_us` = the
+    /// One pass's sweep under ONE pass target measured from the pass start (`pass_used_us` = the
     /// time of this pass before the call). The next band (the first of a new sweep: `requested()` plus the tracked
     /// bands, merged into `pending` so that nothing is lost; else the running sweep's next) runs only if
     /// `pass_used_us` + its estimate (its last measured time; a band never measured: the slowest band known, so an
@@ -300,10 +298,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         if self.wall_start.is_none() {
             self.wall_start = Some((io.clock)());
         }
-        let estimate = match first {
-            Some(b) if self.band_us[b] != 0 => u32::from(self.band_us[b]),
-            _ => self.band_us.iter().copied().max().map_or(0, u32::from),
-        };
+        let estimate = estimate_us(&self.band_us, first, || {
+            self.band_us.iter().copied().max().map_or(0, u32::from)
+        });
         let fits_here = pass_used_us.saturating_add(estimate) <= limit.target_us;
         let fits_recent = lightest_recent_us.saturating_add(estimate) <= limit.target_us;
         if !fits_here && fits_recent && self.deferred < limit.max_deferred {
@@ -376,10 +373,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
                 self.next = next_band(self.mask, b + 1);
                 // a further band only if it is expected to end within the budget (its cost = its own last measured
                 // time; not measured yet: the slowest band of this sweep)
-                let estimate = match self.next {
-                    Some(nb) if self.band_us[nb] != 0 => u32::from(self.band_us[nb]),
-                    _ => self.sweep_band_us,
-                };
+                let estimate = estimate_us(&self.band_us, self.next, || self.sweep_band_us);
                 go = self.next.is_some()
                     && budget_us.is_none_or(|us| {
                         (now.wrapping_sub(start) / per_us).saturating_add(estimate) <= us
@@ -533,6 +527,19 @@ impl Redraw {
     /// The sweep's request mask, taken (ALL_BANDS once per request; the test screen stays).
     pub fn take(&mut self) -> BandMask {
         if core::mem::take(&mut self.all) { ALL_BANDS } else { 0 }
+    }
+}
+
+/// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
+/// measured, or no band).
+fn estimate_us(
+    band_us: &[u16; BANDS],
+    band: Option<usize>,
+    unmeasured: impl FnOnce() -> u32,
+) -> u32 {
+    match band {
+        Some(b) if band_us[b] != 0 => u32::from(band_us[b]),
+        _ => unmeasured(),
     }
 }
 
@@ -1284,7 +1291,7 @@ mod tests {
 
     #[test]
     fn one_slow_band_gets_a_pass_of_its_own() {
-        // statsband 29 bands of 900 us, one of 7000 us (each position), budget 3000 (fw SWEEP_BUDGET_US): the
+        // 29 bands of 900 us, one of 7000 us (each position), budget 3000 (fw SWEEP_BUDGET_US): the
         // second full sweep takes <= 12 passes, every pass <= 3000 us except the slow band's, which holds it alone
         // (before the max-based estimate gave one band per pass for the whole sweep, 30 passes)
         for slow in 0..BANDS {

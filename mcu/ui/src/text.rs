@@ -1,5 +1,6 @@
 //! The text buffer and the digit writer every readout formats through.
 use core::fmt::Write;
+use fpgamap::numfmt::Cut;
 pub use fpgamap::text::{Text, Text24, Text32, fixed, write_dec};
 
 /// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the zero text.
@@ -59,6 +60,19 @@ pub fn si<W: Write>(
     w.write_str(s.prefix[(group + 4) as usize])?;
     w.write_str(unit)
 }
+
+/// `v` x 10^`base_exp` `unit` with 4 significant digits (truncated) and an SI prefix, e.g.
+/// (1_500_000, -12, "s") -> "1.500us"; 0 -> "0<unit>". `base_exp` is a multiple of 3 in -12..=0.
+pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
+    si(w, v, base_exp, unit, &ENG)
+}
+
+/// The cursor / measure readout style of `eng`: the look's micro.
+const ENG: SiStyle = SiStyle {
+    cut: Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
+    prefix: &PREFIX_READOUT,
+    zero: ZeroStyle::Bare,
+};
 
 /// Test-only count of the `si` format calls (cursor `eng`, main_screen `chrome3`/`look_eng4`, fft_label `freq`, `seg_time`) on this thread:
 /// Shows a band that hits no text row formats nothing.

@@ -11,7 +11,8 @@ fpgamap = { path = "../fpgamap" }
 embedded-graphics = "0.8.2"
 
 [features]
-# One `Screen` fixture for the host `uirender` (the tests have it without); never enabled for the firmware.
+# One `Screen` fixture and the face readers (`PFont::chars` / `glyph_ink`) for the host `uirender`
+# (the tests have them without); never enabled for the firmware.
 host-fixture = []
 
 [dev-dependencies]

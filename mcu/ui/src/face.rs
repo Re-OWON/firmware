@@ -1,12 +1,11 @@
-//! Proportional bitmap faces of the fresh look (faces = own drawing H1: S = FACE_S H1_S 8 px cap, M
-//! = FACE_M H1_M 10 px cap, XL = FACE_XL H1_XL 46 px cap) and their band blitter. The tables are
-//! generated from the files of mcu/ui/faces alone (H1_S.txt / H1_M.txt / H1_XL.txt -> BDF ->
-//! `face_tables.rs`). Format: per glyph a record (advance, bitmap offset from the pen at the
-//! baseline, size, first byte of its bits; the code point is the index in the face's dense range or
-//! the key of an extras entry) and the packed 1 bpp bits (row-major, MSB first). Text width = the
-//! sum of the glyph advances (`PFont::width`), never 6 * len. `draw::text` / `draw::slot_cell` draw
-//! FACE_S.
-
+//! Proportional bitmap faces of the fresh look (FACE_S cap 8 px, FACE_M cap 10 px, FACE_XL cap
+//! 46 px; face H1, our own drawing, licence as the project: `ui/faces/README.md`) and their band
+//! blitter. `face_tables.rs` is generated from the files of mcu/ui/faces alone. Format: per glyph a
+//! record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the
+//! code point is the index in the face's dense range or the key of an extras entry) and the packed
+//! 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`),
+//! never 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S. The colours of the Carbon set are
+//! ours too (docs/PROVENANCE.md, "the default colours and their names").
 use crate::{BAND_ROWS, Code, Frame};
 
 /// One glyph record (the generator's `Glyph { c, adv, dx, dy, w, h, off }` without `c`, compact device types): `dx` / `dy` =
@@ -62,6 +61,7 @@ impl PFont {
     }
 
     /// Every character the face has a glyph record for (host decoders match a dump against these, `read_bar`).
+    #[cfg(any(test, feature = "host-fixture"))]
     pub fn chars(&self) -> impl Iterator<Item = char> + '_ {
         let dense = self
             .glyphs
@@ -74,6 +74,7 @@ impl PFont {
 
     /// Advance and ink of `ch` exactly as `text` draws it: the pen advance, and `ink` called with (dx, dy) of every set
     /// pixel from the pen x and the baseline row. None when the face has no record of `ch` itself (no space fallback).
+    #[cfg(any(test, feature = "host-fixture"))]
     pub fn glyph_ink(&self, ch: char, mut ink: impl FnMut(i32, i32)) -> Option<i32> {
         let g = self.lookup(ch as u32)?;
         for i in 0..g.w as usize * g.h as usize {
@@ -88,6 +89,7 @@ impl PFont {
     }
 
     /// Flash bytes of the table: the bits + the dense records + the extras entries.
+    #[cfg(test)]
     pub const fn table_bytes(&self) -> usize {
         self.bits.len() + core::mem::size_of_val(self.glyphs) + core::mem::size_of_val(self.extras)
     }
@@ -123,9 +125,12 @@ pub fn text(f: &mut Frame, face: &PFont, s: &str, x: i32, base: i32, c: Code) ->
         let Some(g) = face.glyph(ch) else { continue };
         let (gx, gy, w, h) =
             (pen + i32::from(g.dx), base + i32::from(g.dy), i32::from(g.w), i32::from(g.h));
+        // columns left of the screen are skipped once; each glyph row starts at its bit offset
+        let first_col = (-gx).max(0);
         for r in gy.max(band0)..(gy + h).min(band1) {
-            for col in 0..w {
-                if face.ink(g, ((r - gy) * w + col) as usize) && gx + col >= 0 {
+            let row_bit = ((r - gy) * w) as usize;
+            for col in first_col..w {
+                if face.ink(g, row_bit + col as usize) {
                     f.set((gx + col) as usize, r as usize, c);
                 }
             }
