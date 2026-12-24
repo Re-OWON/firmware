@@ -22,9 +22,9 @@ const NOT_DID: app::command::KeyDid = app::command::KeyDid::Nothing;
 /// `app::command::KeyReply` names it for the console). System > Upgrade (confirmed) arms the FW
 /// upgrade like console `ARM` (same battery floor, same flag write): the own bootloader flashes
 /// REOWON.UPP from the drive at the next restart (HDS300 manual p21: the menu arms, the user
-/// restarts; no reboot here); a press while armed disarms. `battery_force` = `PowerState::battery_force`
-/// (the battery is read only when an arm needs it). Returns the event and a console note on the arm result (empty
-/// for every other event).
+/// restarts; no reboot here); a press while armed disarms. `battery_force` =
+/// `PowerState::battery_force` (the battery is read only when an arm needs it). Returns the event
+/// and a console note on the arm result (empty for every other event).
 fn menu_key(
     hw: &mut Hw,
     w: &mut Work<'_>,

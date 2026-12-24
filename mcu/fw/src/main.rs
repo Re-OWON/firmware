@@ -164,7 +164,8 @@ pub(crate) struct State<'a> {
 }
 
 impl State<'_> {
-    /// The drivers, the owners a key, menu, file or power step works on, and the two owners beside them.
+    /// The drivers, the owners a key, menu, file or power step works on, and the two owners
+    /// beside them.
     #[inline(always)] // part of main's loop body (main frame gate of the stack-frame check)
     pub(crate) fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
         let work = Work {

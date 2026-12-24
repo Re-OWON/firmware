@@ -80,7 +80,8 @@ impl<'a> Store<'a> {
     }
 }
 
-/// The FPGA bus, the timebase, the storage drivers and the battery of one call: disjoint borrows of `Hw` (`Hw::io`).
+/// The FPGA bus, the timebase, the storage drivers and the battery of one call: disjoint borrows
+/// of `Hw` (`Hw::io`).
 pub(crate) struct Io<'a> {
     pub(crate) fpga: &'a mut crate::Fpga,
     pub(crate) time: Time<'a>,
@@ -299,7 +300,8 @@ impl FileState {
 
 /// Power owner: battery poll, low-battery cutoff, auto power-off, slot-A flash window.
 pub(crate) struct PowerState {
-    /// What the status slot shows of the power: the last battery reading (`battery_poll`; none yet: no value).
+    /// What the status slot shows of the power: the last battery reading (`battery_poll`; none
+    /// yet: no value).
     pub(crate) input: ui::main_screen::PowerInput,
     pub(in crate::pass) power_polled_ms: u32,
     pub(in crate::pass) low_battery: app::low_battery::LowBattery,
