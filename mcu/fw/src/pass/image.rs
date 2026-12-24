@@ -1,7 +1,6 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
 use crate::pass::acq::image_loaded_start;
 use crate::pass::notes::note_show;
-use crate::pass::screen::{BandHw, show_busy_page};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
@@ -9,7 +8,6 @@ use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
-use ui::update_page::Page;
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of
 /// the bus, and the
@@ -55,18 +53,7 @@ pub(crate) fn after_reload(
     // bar of a running file save is written again on the next pass.
     ui.redraw.request();
     ui.progress_bar = crate::display::ProgressBar::new();
-    announce_phase_choice(hw, acq, ui);
-    image_loaded_start(acq, &mut files.ref_io, &mut hw.fpga, fresh)
-}
-
-/// Before a start with a pending phase choice: the page that says why the scope stands still. No
-/// start chooses a phase on an image that is not this fw's.
-#[inline(never)]
-pub(crate) fn announce_phase_choice(hw: &mut Hw, acq: &AcqState, ui: &mut UiState) {
-    if ui.image.is_match() && acq.acquire.engine.choice_pending() {
-        let io = BandHw { fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock };
-        show_busy_page(ui, io, Page::CapturePhase);
-    }
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
 }
 
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of

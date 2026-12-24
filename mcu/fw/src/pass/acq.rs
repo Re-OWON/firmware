@@ -2,6 +2,7 @@
 //! `pass_timed` (generator modulation, menu timeout, loop hold) and `pass_tasks` (Trigger Center,
 //! Self-cal, autoset, scanned phase, restart).
 use crate::pass::keys::trigger_centre_pending;
+use crate::pass::screen::{BandHw, show_busy_page};
 use crate::pass::selfcal::selfcal_end;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
@@ -43,19 +44,33 @@ pub(crate) fn loop_hold_edge(
 /// An FPGA image is loaded (boot: `fresh` = true, the power-up configuration; console RELOAD:
 /// Loaded = fresh, else the image that answered before). `fresh` = the REF layer starts empty; then
 /// the application's `Start::ImageLoaded` (measure results and a running autoset go, generator off
-/// on a fresh configuration, start with the user Setup). The one "image loaded" sequence.
+/// on a fresh configuration, start with the user Setup). A phase scan holds the main loop for
+/// seconds: its page goes on the glass first, after the generator-off writes. The one
+/// "image loaded" sequence.
 pub(crate) fn image_loaded_start(
+    hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     ref_io: &mut ref_io::RefIo,
-    fpga: &mut impl fpgamap::Bus,
     fresh: bool,
 ) -> acquire::Outcome {
+    let fpga = &mut hw.fpga;
     if fresh {
         let w = ref_io.image_loaded(fpga, acq.app.settings());
         acq.app.apply_ref_menu(w);
     }
+    acq.acquire.engine.pause_before_scan();
     let (app, mut ports) = acq.app_view(&mut *fpga);
-    app.start(app::command::Start::ImageLoaded { fresh }, &mut ports)
+    let mut sequence = app::command::Start::ImageLoaded { fresh };
+    loop {
+        let outcome = app.start(sequence, &mut ports);
+        if !matches!(outcome, acquire::Outcome::ScanDue) {
+            return outcome;
+        }
+        let io = BandHw { fpga: &mut *ports.bus, dma: &mut hw.dma, clock: hw.clock };
+        show_busy_page(ui, io, ui::update_page::Page::CapturePhase);
+        sequence = app::command::Start::Restart;
+    }
 }
 
 #[inline(never)]

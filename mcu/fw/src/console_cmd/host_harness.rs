@@ -430,8 +430,8 @@ mod tests {
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
-        // the page of the pending phase choice (palette to the last overlay word) is not in the
-        // list: one block of display writes before the start
+        // the page of the phase scan (palette to the last overlay word) is not in the list: one
+        // block of display writes after the boot head
         let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
         let first = log.iter().position(|a| a.1 == 0xC0).expect("the page's palette");
         let last = log.iter().rposition(page).expect("the page's words");
@@ -895,34 +895,52 @@ mod tests {
         assert_eq!(second(&mut h).0, None, "one report per loss");
     }
 
-    /// A start that has to choose the capture phase shows its page first; a start with a chosen
-    /// phase writes no overlay word.
+    /// The page of the capture phase comes only before a scan, after the generator-off writes and
+    /// after the check of a stored phase; a start that keeps the stored phase draws nothing.
     #[test]
-    fn fwhost_a_pending_phase_choice_is_announced_before_the_first_take() {
+    fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
         use fpgamap::image::Reloaded;
-        let overlay_before_take = |h: &mut Harness| {
+        use fpgamap::regs::addr::{CMD_TAKE, GEN_ON};
+        // (GEN_ON writes, takes) before the page, its words, takes after it; None = no page
+        let page = |h: &mut Harness| {
             let writes = h.s.hw.fpga.ungated().0.writes();
-            let start = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
-            let first = writes.iter().position(|w| w.0 == start).expect("a start");
-            writes[..first].iter().filter(|w| w.0 == OVERLAY_DATA_ADDR).count()
+            let count = |w: &[(u8, u16)], row: u8| w.iter().filter(|a| a.0 == row).count();
+            let first = writes.iter().position(|w| w.0 == OVERLAY_DATA_ADDR)?;
+            let (before, after) = writes.split_at(first);
+            assert_eq!(count(after, GEN_ON), 0, "no generator write after the page");
+            assert!(before.iter().any(|w| *w == (GEN_ON, 0)), "the output is off before the page");
+            Some((
+                count(before, CMD_TAKE) > 0,
+                count(after, OVERLAY_DATA_ADDR),
+                count(after, CMD_TAKE) > 0,
+            ))
         };
+        const WORDS: usize = BAND_WORDS * BANDS;
         let mut h = Harness::boot_bare(drive_with(&[]));
-        assert_eq!(overlay_before_take(&mut h), BAND_WORDS * BANDS, "boot");
-        assert!(!h.s.acq.acquire.engine.choice_pending());
+        assert_eq!(page(&mut h), Some((false, WORDS, true)), "nothing stored: scanned at once");
         h.passes(300);
-        for (fresh, words) in [(true, BAND_WORDS * BANDS), (false, 0)] {
+        let key = h.s.acq.acquire.engine.loaded_key().expect("a choice was made");
+        let stored = settings::CapPhase { key, phase: 12 };
+        for (fresh, stored, shown) in [
+            // the host FPGA gives no record: the check proves nothing and keeps the stored phase
+            (true, Some(stored), None),
+            (true, None, Some((false, WORDS, true))),
+            (false, None, None),
+        ] {
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
             let reloaded = if fresh { Reloaded::Loaded } else { Reloaded::NoTrigger };
             let acq = &mut *s.acq;
+            acq.acquire.set_stored_phase(stored);
             crate::pass::shadow::scan_preempt(
                 &mut s.hw.fpga,
                 &mut acq.shadow,
                 &mut acq.shadow_loop,
             );
             crate::pass::image::after_reload(s.hw, acq, s.ui, s.files, reloaded);
-            assert_eq!(overlay_before_take(&mut h), words, "fresh {fresh}");
+            assert_eq!(page(&mut h), shown, "fresh {fresh}, stored {}", stored.is_some());
+            assert!(h.s.acq.app.acq_setup().is_some(), "the acquisition runs after the page");
         }
     }
 

@@ -1,5 +1,5 @@
 //! The full pages of the work that holds the main loop: the FPGA image of the update file is
-//! written (the step, its progress, the warning), or a start chooses the capture phase.
+//! written (the step, its progress, the warning), or a start scans the capture phase.
 
 use crate::draw::{Area, outline, rect, text, text_width};
 use crate::menu::slow_str;
@@ -12,7 +12,7 @@ pub enum Page {
     WriteMain(u32),
     /// The scope is about to switch itself off.
     Done,
-    /// A start checks or scans the capture phase of the loaded configuration.
+    /// A start scans the capture phase of the loaded configuration.
     CapturePhase,
 }
 
@@ -38,7 +38,7 @@ pub fn draw(f: &mut Frame, page: Page) {
             return centred(f, slow_str!("Update done, the scope switches off"), 100, Code::WHITE);
         }
         Page::CapturePhase => {
-            return centred(f, slow_str!("Adjusting the sampling, up to 15 s"), 100, Code::WHITE);
+            return centred(f, slow_str!("Adjusting the sampling, up to 11 s"), 100, Code::WHITE);
         }
     };
     centred(f, title, 100, Code::WHITE);

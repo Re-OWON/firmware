@@ -302,7 +302,10 @@ fn phase_scan_reply(
         let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
         match outcome {
             acquire::Outcome::Started => phase_reply(out, &acq.acquire),
-            acquire::Outcome::NoCal => out.say(console::reply::selfcal::phase_err(None)),
+            // ScanDue: only the start of a loaded image pauses before the scan (pass/acq.rs)
+            acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
+                out.say(console::reply::selfcal::phase_err(None))
+            }
             acquire::Outcome::NotClean { id, map_rev } => {
                 out.say(console::reply::selfcal::phase_err(Some((id, map_rev))));
             }

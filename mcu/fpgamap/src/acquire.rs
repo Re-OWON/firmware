@@ -40,6 +40,9 @@ pub enum Outcome {
     },
     /// The calibration record did not parse (`StartPort::cal`): nothing written.
     NoCal,
+    /// The capture phase needs its scan of several seconds (`Acquire::pause_before_scan`): no user
+    /// setup written, nothing runs; the next start scans.
+    ScanDue,
     Started,
 }
 
@@ -152,7 +155,10 @@ impl Acquire {
                 return refused;
             }
         };
-        let p = self.choose_phase(bus, port, setup, &gate);
+        let p = match self.choose_phase(bus, port, setup, &gate) {
+            Ok(p) => p,
+            Err(paused) => return paused,
+        };
         if let (Some(phase), Some(key)) = (self.choice.take_scanned(), self.loaded) {
             self.scanned = Some((key, phase));
         }
@@ -176,17 +182,18 @@ impl Acquire {
         port: &P,
         setup: &Setup,
         gate: &StartGate,
-    ) -> Option<u8> {
+    ) -> Result<Option<u8>, Outcome> {
         if let Some((p, _)) = self.choice.state() {
-            return Some(p);
+            return Ok(Some(p));
         }
         let Some(mut claim) = port.readout().claim(Holder::Scan) else {
             self.choice.drop_forced_scan();
-            return None;
+            return Ok(None);
         };
         self.loaded = Some(gate.key);
         let mut env = phase::ScanEnv { cal: &gate.cal, setup, host: port.host() };
-        Some(self.choice.chosen(&mut *bus, &mut claim, &mut env, |_| port.stored(gate.key)))
+        let p = self.choice.chosen(&mut *bus, &mut claim, &mut env, |_| port.stored(gate.key));
+        p.map(Some).ok_or(Outcome::ScanDue)
     }
 
     /// A clean scan's (configuration, phase) not yet stored (once: cleared here).
@@ -194,10 +201,10 @@ impl Acquire {
         self.scanned.take()
     }
 
-    /// The next start chooses the capture phase (fresh configuration, forced scan): it can hold the
-    /// main loop for the time of a check and a scan (`phase::CHECK_VERDICT_BUDGET_POLLS`).
-    pub fn choice_pending(&self) -> bool {
-        self.choice.state().is_none()
+    /// The next start returns `Outcome::ScanDue` in place of a scan the phase of the loaded
+    /// configuration needs, so that the caller can tell the user; one-shot.
+    pub fn pause_before_scan(&mut self) {
+        self.choice.pause_before_scan();
     }
 
     /// The configuration of the last phase choice (console PHASE?); None before the first.
