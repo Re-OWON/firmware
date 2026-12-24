@@ -9,6 +9,8 @@
 //!   followed after 2 intervals. A pause between two selected edges longer than
 //!   4 clock periods (the period before that interval) restarts the word: the bits shifted in before it become a `Fault::Partial` entry (value = the bits
 //!   so far, right-aligned in the order's shift direction), the edge after the pause is bit 0 of a new word;
+//! - the first interval has no period to be judged by: when the second one shows it was a pause (longer than 4 of it: the
+//!   samples start at a word's last bit), the word restarts at the edge after it in the same way;
 //! - words follow each other with no pause needed (no CS): the 8th selected edge closes a word, the next edge opens one;
 //! - a word still open at the record's end is not listed (no pause seen).
 //!
@@ -114,6 +116,12 @@ impl Spi {
             let interval = i - self.last_edge;
             let period = self.period();
             gap = period != 0 && interval > GAP_PERIODS * period;
+            if self.intervals == 1 && period > GAP_PERIODS * interval {
+                // two bits are in: the first is the rest of a word before the pause, the second opens this word
+                let (first, second) = if self.lsb_first { (self.value & 1, self.value >> 1) } else { (self.value >> 1, self.value & 1) };
+                list.push(Entry::new(Kind::Data, self.word_start, self.word_start, first as u32, Fault::Partial));
+                (self.word_start, self.value, self.count) = (self.last_edge, second, 1);
+            }
             self.recent = [self.recent[1], self.recent[2], interval];
             self.intervals = (self.intervals + 1).min(3);
         }
@@ -221,6 +229,24 @@ mod tests {
         assert_eq!((e[0].start, e[0].end()), (5 + H as u32, 5 + H as u32 + 7 * 2 * H as u32));
         assert_eq!(e[1].start, e[0].start + 8 * 2 * H as u32);
         assert!(e.iter().all(|e| e.kind == Kind::Data));
+    }
+
+    /// The first interval of a window that starts at a word's last bit is the pause, not the clock period.
+    #[test]
+    fn window_starting_at_the_last_bit() {
+        for (order, f) in [(SpiOrder::MsbFirst, msb as fn(u8) -> Vec<bool>), (SpiOrder::LsbFirst, lsb)] {
+            for last in [false, true] {
+                let mut p = Vec::new();
+                wave(&mut p, &[last], true);
+                idle(&mut p, 100, true);
+                let second = p.len() + H;
+                wave(&mut p, &f(0xA5), true);
+                wave(&mut p, &f(0x3C), true);
+                let (e, _) = run(opts(SpiEdge::Rising, order), &p, 7);
+                assert_eq!(words(&e), [(last as u8, Fault::Partial), (0xA5, Fault::None), (0x3C, Fault::None)], "{order:?}");
+                assert_eq!((e[0].start, e[0].end(), e[1].start), (H as u32, H as u32, second as u32));
+            }
+        }
     }
 
     #[test]
