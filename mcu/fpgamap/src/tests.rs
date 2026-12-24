@@ -3037,7 +3037,7 @@ fn step_fpga(acq: &acq::Acq) -> RegFile<Take> {
     ))
 }
 
-/// The screen read-out of channel `ch` of the step record of `setup`, as start::ScreenWait does it: the 600 codes, the
+/// The screen read-out of channel `ch` of the step record of `setup`, as screen_wait::ScreenWait does it: the 600 codes, the
 /// FPGA model after it.
 fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
     let run = acquire::RecordView::RUNNING;
@@ -3633,7 +3633,7 @@ fn boot_full_list_time_and_takes() {
     assert_eq!(takes, 23, "boot_full takes");
 }
 
-/// Start::ScreenWait over the step record: the take claims the Screen buffer; no READY = still waiting; READY =
+/// screen_wait::ScreenWait over the step record: the take claims the Screen buffer; no READY = still waiting; READY =
 /// the codes of `screen_read` (claim held until `reply_done`), then NoRecord at once; the deadline, a new record
 /// generation or no shown acquisition end with NoRecord (released, CMD_RELEASE); no setup or a busy arbiter = no take.
 #[test]
@@ -3645,7 +3645,7 @@ fn screen_wait_ready_deadline_same_record() {
     let ro = crate::readout::ReadOut::new();
     let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
-    let mut w = start::ScreenWait::new();
+    let mut w = crate::screen_wait::ScreenWait::new();
     w.start(&mut f, Some(&setup), run, 1000, 0, &ro);
     assert!(ro.is_held(crate::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1001), None);

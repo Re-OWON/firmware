@@ -34,7 +34,10 @@ impl RunState {
 pub enum Outcome {
     /// Not the image of this fw's register map, or no image answers (read image id 0xBE, map_rev 0x04 of
     /// image::Loaded): nothing written.
-    NotClean(u16, u16),
+    NotClean {
+        id: u16,
+        map_rev: u16,
+    },
     /// The calibration record did not parse (`StartPort::cal`): nothing written.
     NoCal,
     Started,
@@ -49,9 +52,7 @@ pub trait StartPort {
     fn stored(&self, key: PhaseKey) -> Stored;
     /// The read-out arbiter: a pending phase choice claims it (Holder::Scan).
     fn readout(&self) -> &ReadOut;
-    /// Watchdog kick during a scan.
-    fn kick(&self);
-    /// The scan's time base and log.
+    /// The scan's watchdog kick, time base and log.
     fn host(&self) -> &dyn ScanHost;
 }
 
@@ -61,13 +62,10 @@ pub fn trig_mean<B: Bus>(bus: &mut B, ch: usize) -> i8 {
     (bus.read_signed(regs::TRIG_MEAN_CH[ch]) >> 8) as i8
 }
 
-/// `Acquire::seg_pick` before any `select_segment`.
-const NO_PICK: u8 = 0xFF;
-
 /// Acquisition owner (fw: inside `acquire::Acquire`, main loop only).
 pub struct Acquire {
     /// The front-end words of the last front_end() write (start): console `FE?`.
-    pub last_fe: Option<Fe>,
+    last_fe: Option<Fe>,
     /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed point read as its high byte = floor; one mean period = 2^22
     /// clocks): the AC trigger level reference. Read by read_trig_means() every measure period.
     trig_mean: [i32; 2],
@@ -82,9 +80,9 @@ pub struct Acquire {
     loaded: Option<PhaseKey>,
     /// A clean scan's (configuration, phase) not yet taken for the settings (take_scan).
     scanned: Option<(PhaseKey, u8)>,
-    /// The segment `select_segment` chose (SEG_SEL is write-only), `NO_PICK` after any other bump of the
+    /// The segment `select_segment` chose (SEG_SEL is write-only), None after any other bump of the
     /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
-    seg_pick: u8,
+    seg_pick: Option<u8>,
     /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with SEG_SEL at the newest of the new one.
     shot_segments: u8,
 }
@@ -100,7 +98,7 @@ impl Acquire {
             choice: Choice::new(),
             loaded: None,
             scanned: None,
-            seg_pick: NO_PICK,
+            seg_pick: None,
             shot_segments: 1,
         }
     }
@@ -108,18 +106,23 @@ impl Acquire {
     /// A new record generation; it ends the segment pick.
     fn bump_gen(&mut self) {
         self.record_gen = self.record_gen.wrapping_add(1);
-        self.seg_pick = NO_PICK;
+        self.seg_pick = None;
     }
 
-    /// The RUN/STOP state and the record generation as a copy (see `RecordView`).
-    /// The gain row (signed 12 bit, `Fe::gain` as `WriteFe::write` writes it) of each ADC group of the last start, 1024 before
+    /// The gain row (signed 12 bit, `Fe::gain` as `fe::write_fe` writes it) of each ADC group of the last start, 1024 before
     /// any: the gains in force for the record shown, which a later setting changes only by a new start.
     pub fn ets_gain(&self) -> [i16; 2] {
         self.last_fe.as_ref().map_or([1024; 2], |fe| fe.gain.map(|g| ((g << 4) as i16) >> 4))
     }
 
+    /// The RUN/STOP state and the record generation as a copy (see `RecordView`).
     pub fn record(&self) -> RecordView {
         RecordView { stopped: self.run.stopped(), gen: self.record_gen, gain: self.ets_gain() }
+    }
+
+    /// The front-end words of the last start (console `FE?`), None before the first.
+    pub fn last_fe(&self) -> Option<&Fe> {
+        self.last_fe.as_ref()
     }
 
     pub fn run_state(&self) -> RunState {
@@ -140,51 +143,50 @@ impl Acquire {
         setup: &Setup,
     ) -> Outcome {
         self.bump_gen();
-        // A forced scan (rescan_phase) is spent by this start even if it returns early: no pending scan for a later start().
-        // BUNDLE gate; on a Match the one reader has read build 0x06 and the image kind 0x05 too (the configuration key)
-        let image = image::Loaded::read(&mut *bus);
-        let (true, Some(build), Some(kind)) = (image.is_match(), image.build, image.kind) else {
-            self.choice.drop_forced_scan();
-            return Outcome::NotClean(image.id, image.map_rev);
+        let gate = match start_gate(&mut *bus, port, setup) {
+            Ok(gate) => gate,
+            Err(refused) => {
+                // A forced scan (rescan_phase) is spent by this start even if it returns early:
+                // no pending scan for a later start().
+                self.choice.drop_forced_scan();
+                return refused;
+            }
         };
-        let Some(cal) = port.cal(setup.bw_limit) else {
-            self.choice.drop_forced_scan();
-            return Outcome::NoCal;
-        };
-        let loaded = &mut self.loaded;
-        let key_of = |_: &mut B| {
-            let key = PhaseKey { image: image.id, build, kind };
-            *loaded = Some(key);
-            port.stored(key)
-        };
-        let mut kick = || port.kick();
-        // A pending choice (fresh configuration, forced scan) reads records: it claims the read-out (readout,
-        // Holder::Scan) around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted shadow run)
-        // chooses nothing, as the gate's Skip: no scan setup, no take, the phase register and the stored phase kept;
-        // the choice stays pending for a later start and a forced scan is spent (no scan pending for another path).
-        let p = match self.choice.state() {
-            Some((p, _)) => Some(p),
-            None => match port.readout().claim(Holder::Scan) {
-                Some(mut claim) => {
-                    let mut env =
-                        phase::ScanEnv { cal: &cal, setup, kick: &mut kick, host: port.host() };
-                    Some(self.choice.chosen(&mut *bus, &mut claim, &mut env, key_of))
-                }
-                None => {
-                    self.choice.drop_forced_scan();
-                    None
-                }
-            },
-        };
+        let p = self.choose_phase(bus, port, setup, &gate);
         if let (Some(phase), Some(key)) = (self.choice.take_scanned(), self.loaded) {
             self.scanned = Some((key, phase));
         }
-        self.last_fe = Some(write_start(bus, &cal, setup));
+        self.last_fe = Some(write_start(bus, &gate.cal, setup));
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
         }
         self.run = RunState::Running; // a restart runs a new acquisition: nothing for shot_release to resume
         Outcome::Started
+    }
+
+    /// The phase of the loaded configuration: the chosen one, or a new choice. A pending choice
+    /// (fresh configuration, forced scan) reads records: it claims the read-out (Holder::Scan)
+    /// around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted
+    /// shadow run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register
+    /// and the stored phase kept; the choice stays pending for a later start and a forced scan is
+    /// spent (no scan pending for another path).
+    fn choose_phase<B: Bus, P: StartPort + ?Sized>(
+        &mut self,
+        bus: &mut B,
+        port: &P,
+        setup: &Setup,
+        gate: &StartGate,
+    ) -> Option<u8> {
+        if let Some((p, _)) = self.choice.state() {
+            return Some(p);
+        }
+        let Some(mut claim) = port.readout().claim(Holder::Scan) else {
+            self.choice.drop_forced_scan();
+            return None;
+        };
+        self.loaded = Some(gate.key);
+        let mut env = phase::ScanEnv { cal: &gate.cal, setup, host: port.host() };
+        Some(self.choice.chosen(&mut *bus, &mut claim, &mut env, |_| port.stored(gate.key)))
     }
 
     /// A clean scan's (configuration, phase) not yet stored (once: cleared here).
@@ -283,7 +285,7 @@ impl Acquire {
             return false;
         }
         self.bump_gen();
-        self.seg_pick = k;
+        self.seg_pick = Some(k);
         true
     }
 
@@ -307,7 +309,7 @@ impl Acquire {
         held: impl FnOnce(&mut B) -> bool,
     ) -> (u8, u8, u64) {
         let count = crate::start::segment_count(bus);
-        let index = if self.seg_pick != NO_PICK { self.seg_pick } else { count.saturating_sub(1) };
+        let index = self.seg_pick.unwrap_or_else(|| count.saturating_sub(1));
         let time =
             if count > 0 && held(&mut *bus) { crate::start::segment_time_clocks(bus) } else { 0 };
         (count, index, time)
@@ -381,6 +383,27 @@ impl Default for Acquire {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// What the gate of a start lets through: the calibration and the configuration key.
+struct StartGate {
+    cal: Cal,
+    key: PhaseKey,
+}
+
+/// BUNDLE gate of a start: on a Match the one reader has read build 0x06 and the image kind 0x05
+/// too (the configuration key); the calibration record must parse. Err = the refusal, nothing written.
+fn start_gate<B: Bus, P: StartPort + ?Sized>(
+    bus: &mut B,
+    port: &P,
+    setup: &Setup,
+) -> Result<StartGate, Outcome> {
+    let image = image::Loaded::read(bus);
+    let (true, Some(build), Some(kind)) = (image.is_match(), image.build, image.kind) else {
+        return Err(Outcome::NotClean { id: image.id, map_rev: image.map_rev });
+    };
+    let cal = port.cal(setup.bw_limit).ok_or(Outcome::NoCal)?;
+    Ok(StartGate { cal, key: PhaseKey { image: image.id, build, kind } })
 }
 
 /// The register writes of start::start, in their own frame: inlined into start() the frame would be

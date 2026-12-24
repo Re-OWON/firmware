@@ -1,12 +1,11 @@
 //! The FPGA events register (0x0F): read once per main-loop pass, the read bits cleared (write 1
-//! clears a bit), the error events counted..
+//! clears a bit), the record-done sightings and the two error events counted.
 //!
-//! Bits 0 and 2 (record done, span swap taken) are no errors: they are read and cleared with the
-//! rest so the register stays a rolling 'since the last pass' word, and only the two error bits are
-//! counted. The clear writes back exactly the bits that were read: an event that sets a bit between
-//! the read and the write is kept for the next pass (a write of 1 to a bit that is 0 changes
-//! nothing).
-use crate::readout::{HOLDERS, ReadOut};
+//! Bits 0, 1 and 2 (record done, record ready, span swap taken) are no errors: they are read and
+//! cleared with the rest so the register stays a rolling 'since the last pass' word; only bit 0 and
+//! the two error bits are counted. The clear writes back exactly the bits that were read: an event
+//! that sets a bit between the read and the write is kept for the next pass.
+use crate::readout::{HOLDERS, Holder, ReadOut};
 use crate::{Bus, regs};
 
 /// Every defined event bit (record done .. stream overrun): the mask of the clear write.
@@ -28,9 +27,30 @@ pub const BY_SHOWN_MAX: u32 = 99;
 pub const BY_SLOTS: usize = HOLDERS.len() + 1;
 /// Slot of 'no holder held the read-out at the poll'.
 pub const BY_NONE: usize = HOLDERS.len();
-/// `LOOP?` names of the `underrun_by` slots (same order as `Holder`, then none).
-pub const BY_NAMES: [&str; BY_SLOTS] =
-    ["scr", "csv", "shot", "ref", "shd", "shl", "con", "scan", "none"];
+/// `LOOP?` names of the `underrun_by` slots (`Holder as usize`, then none).
+pub const BY_NAMES: [&str; BY_SLOTS] = {
+    let mut names = ["none"; BY_SLOTS];
+    let mut i = 0;
+    while i < HOLDERS.len() {
+        names[HOLDERS[i] as usize] = holder_name(HOLDERS[i]);
+        i += 1;
+    }
+    names
+};
+
+/// The `LOOP?` name of a holder (a new `Holder` is a compile error here).
+const fn holder_name(h: Holder) -> &'static str {
+    match h {
+        Holder::Screen => "scr",
+        Holder::Csv => "csv",
+        Holder::Shot => "shot",
+        Holder::RefSave => "ref",
+        Holder::Shadow => "shd",
+        Holder::ShadowLoop => "shl",
+        Holder::Console => "con",
+        Holder::Scan => "scan",
+    }
+}
 
 /// How many times each error event was read set since boot (`LOOP?` 'ev underrun/overrun').
 /// One count per pass that read the bit set: two events of one kind between two passes count once.

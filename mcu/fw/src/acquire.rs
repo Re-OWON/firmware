@@ -48,8 +48,6 @@ pub use fpgamap::acquire::RecordView;
 
 /// The fw side of the acquisition owner and the port of its starts (fpgamap::acquire::StartPort).
 pub(crate) struct Fw {
-    /// The clock: the phase scan's time base and its watchdog kick.
-    clock: Clock,
     /// The phase scan's host (`ScanHost`): the clock time base and the log ring.
     host: ClockScanHost,
     /// Generator zero trim in band-ref counts, on the gen-off value and the gen-on offset line
@@ -78,9 +76,6 @@ impl StartPort for Fw {
     fn readout(&self) -> &fpgamap::readout::ReadOut {
         crate::readout::get()
     }
-    fn kick(&self) {
-        self.clock.kick();
-    }
     fn host(&self) -> &dyn ScanHost {
         &self.host
     }
@@ -98,7 +93,6 @@ impl Acquire {
         Acquire {
             engine: fpgamap::acquire::Acquire::new(),
             fw: Fw {
-                clock,
                 host: ClockScanHost(clock),
                 gen_trim: 0,
                 gen_live: None,

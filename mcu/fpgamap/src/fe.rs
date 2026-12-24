@@ -1,7 +1,8 @@
 //! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported here).
 pub use scope_core::fe::*;
 
-use crate::{Bus, regs};
+use crate::Bus;
+use crate::regs::{self, Setting};
 
 /// The DMM auxiliary row: [0] DMM power, [1] pattern line.
 /// Written only on the image of this register map: the write gate of the bus (`image::Gated`).
@@ -9,44 +10,24 @@ pub fn write_dmm_aux<B: Bus>(bus: &mut B, power: bool, aux1: bool) {
     bus.set(regs::DMM_AUX, regs::dmm_aux::pack(u16::from(power), u16::from(aux1)));
 }
 
-/// The front-end rows of the register bus.
-pub trait WriteFe {
-    /// Write all front-end rows (interface v3).
-    fn write<B: Bus>(&self, bus: &mut B, bw_limit: [bool; 2]);
-}
-
-impl WriteFe for Fe {
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
-    )]
-    fn write<B: Bus>(&self, bus: &mut B, bw_limit: [bool; 2]) {
-        // each row group of both channels in turn (CH1 / lane A first): the order of the bus words is the tests' order
-        for c in 0..2 {
-            bus.set(regs::FE_CH[c], self.front_end_word(c, bw_limit[c]).word());
-        }
-        for c in 0..2 {
-            bus.set(regs::OFFSET_CH[c], self.offset[c]);
-        }
-        for c in 0..2 {
-            bus.set(regs::GAIN[c], self.gain[c] & 0xFFF);
-        }
-        for c in 0..2 {
-            bus.set(regs::ADC_OFS[c], self.adc_ofs[c] & 0xFF);
-        }
-        // thresholds on the pad code + the clamp values, from the same Fe words (v3_clamp_rows, k5_tests).
-        let k5 = self.v3_clamp_rows();
-        for c in 0..2 {
-            bus.set(regs::OVER_THR[c], k5.over_thr[c]);
-        }
-        for c in 0..2 {
-            bus.set(regs::UNDER_THR[c], k5.under_thr[c]);
-        }
-        for c in 0..2 {
-            bus.set(regs::CLAMP_VALS[c], k5.clamp_vals[c]);
-        }
-        for c in 0..2 {
-            bus.set(regs::GND_POS[c], self.gnd_pos[c] & 0xFF);
+/// Write all front-end rows (interface v3): each row group of both channels in turn (CH1 / lane A
+/// first), the order of the bus words being the tests' order. The thresholds sit on the pad code and
+/// the clamp values come from the same `Fe` words (`v3_clamp_rows`).
+pub fn write_fe<B: Bus>(fe: &Fe, bus: &mut B, bw_limit: [bool; 2]) {
+    let k5 = fe.v3_clamp_rows();
+    let groups: [([Setting; 2], [u16; 2]); 8] = [
+        (regs::FE_CH, [0, 1].map(|c| fe.front_end_word(c, bw_limit[c]).word())),
+        (regs::OFFSET_CH, fe.offset),
+        (regs::GAIN, fe.gain.map(|g| g & 0xFFF)),
+        (regs::ADC_OFS, fe.adc_ofs.map(|v| v & 0xFF)),
+        (regs::OVER_THR, k5.over_thr),
+        (regs::UNDER_THR, k5.under_thr),
+        (regs::CLAMP_VALS, k5.clamp_vals),
+        (regs::GND_POS, fe.gnd_pos.map(|v| v & 0xFF)),
+    ];
+    for (rows, values) in groups {
+        for (row, value) in rows.into_iter().zip(values) {
+            bus.set(row, value);
         }
     }
 }
@@ -67,7 +48,7 @@ mod tests {
         ];
         let fe = front_end(&cal, &ch);
         let mut bus = RegFile::default();
-        fe.write(&mut bus, [false, true]);
+        write_fe(&fe, &mut bus, [false, true]);
         assert_eq!(bus.writes().len(), 16);
         // ch1 only: both groups GND code 2, ch1 atten 1 + gain code 3, ch2 own range 4 bits.
         assert_eq!(bus.writes()[0], (regs::addr::FE_CH1, 2 | 1 << 2 | 3 << 4));

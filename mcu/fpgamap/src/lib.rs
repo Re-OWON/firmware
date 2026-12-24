@@ -23,7 +23,7 @@ pub use scope_core::{
 pub mod acq;
 pub mod acquire;
 pub mod csv;
-/// The pops of one decode take into the job (both lanes of I2C / SPI from one take).
+/// The FPGA events register: read once per pass, cleared, the error events counted.
 pub mod events;
 pub mod fe;
 pub mod gen;
@@ -32,8 +32,8 @@ pub mod image;
 pub mod lock;
 pub mod phase;
 pub mod refwave;
+pub mod screen_wait;
 pub mod shadow;
-/// Slot-A write window (S1E .. S1CRC?): the app refuses the power key and the auto power-off while it is open.
 /// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).
 #[cfg(any(test, feature = "span-port-model"))]
 pub mod span_port;

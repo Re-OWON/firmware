@@ -4,7 +4,7 @@ pub use scope_core::window::*;
 use crate::{Bus, regs};
 
 /// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog): `take`
-/// once, `ready` polled once per pass up to the fw's deadline, then `screen_points` (pops + release), or `release`
+/// once, `ready` polled once per pass up to the fw's deadline, then `screen_points_cut` (pops + release), or `release`
 /// when READY did not come.
 pub fn take<B: Bus>(bus: &mut B, _claim: &mut crate::readout::Claim<'_>) {
     bus.strobe_word(regs::CMD_TAKE, 1);

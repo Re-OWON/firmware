@@ -150,9 +150,9 @@ SECTIONS
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
     *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
       .text.*_7fpgamap6shadow*12compare_bufs*);
-    /* fpgamap::start::ScreenWait start / abort: once per SCPI CHn? query / device clear (pass::usb_io);
+    /* fpgamap::screen_wait::ScreenWait start / abort: once per SCPI CHn? query / device clear (pass::usb_io);
        its per-pass poll stays hot. Were cold by default placement in fw::instrument until they were moved here (+344 B fast) */
-    *(.text.*_7fpgamap5start*10ScreenWait5start* .text.*_7fpgamap5start*10ScreenWait5abort*);
+    *(.text.*_7fpgamap11screen_wait*10ScreenWait5start* .text.*_7fpgamap11screen_wait*10ScreenWait5abort*);
     /* fpgamap::spi1bus */
     *(.text.*_7fpgamap7spi1bus*5quiet*);
     /* fpgamap::phase (fast-flash margin): the acquisition-start clock-phase calibration (Choice traced / establish, take, centre,

@@ -86,8 +86,8 @@ fn acquire_reply(
             out.say(reply::acq(reply::AcqOutcome::Started { tb: setup.tb }));
         }
         acquire::Outcome::NoCal => out.say(reply::acq(reply::AcqOutcome::NoCal)),
-        acquire::Outcome::NotClean(id, rev) => {
-            out.say(reply::acq(reply::AcqOutcome::NotClean { id, map_rev: rev }));
+        acquire::Outcome::NotClean { id, map_rev } => {
+            out.say(reply::acq(reply::AcqOutcome::NotClean { id, map_rev }));
         }
     }
 }

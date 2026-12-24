@@ -37,20 +37,25 @@ pub fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) 
     r
 }
 
+/// Table samples one table point (gen_jump + gen_data pair) covers: `scope_core::gen::point` reads
+/// the 8 samples of its segment and the next segment's first one.
+pub const SAMPLES_PER_POINT: usize = 8;
+const _: () = assert!(POINTS * SAMPLES_PER_POINT == TABLE_LEN);
+
 /// Table points one `Upload::render` slice writes (one pass of a built-in table's upload).
 pub const RENDER_POINTS: usize = 4;
 /// Samples of one `Upload::render` slice.
-pub const RENDER_SAMPLES: usize = RENDER_POINTS * 8;
+pub const RENDER_SAMPLES: usize = RENDER_POINTS * SAMPLES_PER_POINT;
 
 /// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in
-/// RAM: only the 9-sample window `point` needs. Same words as `apply` (per point gen_jump just
+/// RAM: only the window of `SAMPLES_PER_POINT` + 1 samples `point` needs. Same words as `apply` (per point gen_jump just
 /// before gen_data), other order: pointer 0, a placeholder at point 0, points 1..1023 as their
 /// segment's last sample arrives, then (the point address wraps at 1024) the real point 0 in
 /// `finish`, which needs the last segment (samples 8184..8191, 0).
 #[derive(Clone, Copy)]
 pub struct Upload {
-    /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [8] = sample 0 (the end of the last segment).
-    win: [u16; 9],
+    /// [0..8) = samples 8(k-1)..8k-1 of the running segment, [SAMPLES_PER_POINT] = sample 0 (the end of the last segment).
+    win: [u16; SAMPLES_PER_POINT + 1],
 }
 
 impl Default for Upload {
@@ -61,7 +66,7 @@ impl Default for Upload {
 
 impl Upload {
     pub const fn new() -> Upload {
-        Upload { win: [0; 9] }
+        Upload { win: [0; SAMPLES_PER_POINT + 1] }
     }
 
     /// Output stopped (gen_on 0, as `apply`), pointer 0, the placeholder at point 0 (overwritten by `finish`).
@@ -73,11 +78,11 @@ impl Upload {
 
     /// Table sample `i` (callers feed i = 0, 1, .. TABLE_LEN - 1 in order) = `v`; at i = 8k (k >= 1) point k is written.
     pub fn sample<B: Bus>(&mut self, bus: &mut B, i: usize, v: u16) {
-        let r = i % 8;
+        let r = i % SAMPLES_PER_POINT;
         if i == 0 {
-            self.win[8] = v;
+            self.win[SAMPLES_PER_POINT] = v;
         } else if r == 0 {
-            Self::put(bus, &self.win, i / 8, v);
+            Self::put(bus, &self.win, i / SAMPLES_PER_POINT, v);
         }
         self.win[r] = v;
     }
@@ -100,11 +105,11 @@ impl Upload {
     }
 
     /// Point `k` of the window (`end` = the segment's last sample, 8k mod TABLE_LEN), gen_jump then gen_data.
-    fn put<B: Bus>(bus: &mut B, win: &[u16; 9], k: usize, end: u16) {
-        let start = (k + POINTS - 1) % POINTS * 8;
+    fn put<B: Bus>(bus: &mut B, win: &[u16; SAMPLES_PER_POINT + 1], k: usize, end: u16) {
+        let start = (k + POINTS - 1) % POINTS * SAMPLES_PER_POINT;
         let (d, j) = point(
             |x| match (x + TABLE_LEN - start) % TABLE_LEN {
-                8 => end,
+                SAMPLES_PER_POINT => end,
                 o => win[o],
             },
             k,
@@ -123,7 +128,7 @@ impl Upload {
         on: bool,
         applied: &mut Applied,
     ) -> GenRegs {
-        Self::put(bus, &self.win, 0, self.win[8]);
+        Self::put(bus, &self.win, 0, self.win[SAMPLES_PER_POINT]);
         let r = regs(cal, g);
         write_settings(bus, &r);
         applied.settings(&r);
@@ -298,33 +303,35 @@ pub fn mod_trigger<B: Bus>(bus: &mut B, m: &GenMod) -> bool {
     true
 }
 
-/// The modulation run (24 B, fw `Acquire` holds it; the modulation's only state besides the settings): the
-/// time origin of sweep / AM / FM, the applied generator rows and the MOD_* bits. The settings `m` are the App's (`GenSettings::modulation`), the
-/// carrier `live` the live output (fw `gen_live`), `loading` = a file load runs (it owns the generator rows).
+/// The modulation run (fw `Acquire` holds it; the modulation's only state besides the settings): the
+/// time origin of sweep / AM / FM, the applied generator rows and the dirty / running / armed
+/// flags. The settings `m` are the App's (`GenSettings::modulation`), the carrier `live` the live
+/// output (fw `gen_live`), `loading` = a file load runs (it owns the generator rows).
 #[derive(Default)]
 pub struct ModRun {
     /// uptime ms of the last hardware sync (`sync`): position 0 of the sweep / AM / FM period.
     t0_ms: u32,
     /// The rows as of the last apply; every writer of the gain, phase step, mode and burst rows keeps it.
     pub applied: Applied,
-    /// MOD_DIRTY | MOD_RUN | MOD_ARMED.
-    flags: u8,
+    /// A generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync:
+    /// the pass syncs.
+    dirty: bool,
+    /// Sweep / AM / FM with the output on: one step per pass.
+    running: bool,
+    /// gen_mode is not 0 or Sweep / AM / FM runs (Off then writes 0 once).
+    armed: bool,
 }
-
-const MOD_DIRTY: u8 = 2; // a generator write (set_gen / retune_gen / arb_finish) or an image load since the last sync: the pass syncs
-const MOD_RUN: u8 = 4; // Sweep / AM / FM with the output on: one step per pass
-const MOD_ARMED: u8 = 8; // gen_mode is not 0 or Sweep / AM / FM runs (Off then writes 0 once)
 
 impl ModRun {
     /// A generator write since the last sync: the pass syncs the modulation rows to the new output state.
     pub fn dirty(&mut self) {
-        self.flags |= MOD_DIRTY;
+        self.dirty = true;
     }
 
     /// Image load: every row is at its power-up value 0, the pass syncs.
     pub fn image_loaded(&mut self) {
         self.applied = Applied::default();
-        self.flags = MOD_DIRTY;
+        *self = ModRun { dirty: true, ..ModRun::default() };
     }
 
     /// Once per pass: one flag test unless a sync is due or Sweep / AM / FM runs (Off, output off and Burst
@@ -339,7 +346,7 @@ impl ModRun {
         m: &GenMod,
         ms: u32,
     ) {
-        if self.flags & (MOD_DIRTY | MOD_RUN) != 0 {
+        if self.dirty || self.running {
             self.service(bus, live, cal, loading, m, ms);
         }
     }
@@ -360,16 +367,16 @@ impl ModRun {
             return;
         }
         if !m.mode.stepped() {
-            self.flags |= MOD_DIRTY; // the mode left the stepped set without a generator write
+            self.dirty = true; // the mode left the stepped set without a generator write
         }
-        if self.flags & MOD_DIRTY != 0 {
+        if self.dirty {
             self.sync(bus, live, m, ms);
         }
-        if self.flags & MOD_RUN == 0 {
+        if !self.running {
             return;
         }
         let (Some(g), Some(cal)) = (live, cal()) else {
-            self.flags &= !MOD_RUN;
+            self.running = false;
             return;
         };
         let s = mod_step(&cal, g, m, ms, self.t0_ms);
@@ -382,22 +389,18 @@ impl ModRun {
     /// gen_mode (a rewrite starts no manual burst).
     #[inline(never)]
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
-        let mut f = self.flags & !(MOD_DIRTY | MOD_RUN);
+        self.dirty = false;
+        self.running = false;
         let live = live.filter(|_| m.mode != ModMode::Off || m.noise() != 0); // plain mode with noise still writes gen_mode
-        if (live.is_none() && f & MOD_ARMED == 0) || !crate::image::Loaded::read(bus).is_match() {
-            self.flags = f;
+        if (live.is_none() && !self.armed) || !crate::image::Loaded::read(bus).is_match() {
             return;
         }
         let word = mod_hw(bus, live, m, &mut self.applied);
-        f &= !MOD_ARMED;
-        if word != 0 || self.applied.running {
-            f |= MOD_ARMED;
-        }
+        self.armed = word != 0 || self.applied.running;
         if live.is_some() && m.mode.stepped() {
-            f |= MOD_RUN;
+            self.running = true;
             self.t0_ms = ms;
         }
-        self.flags = f;
     }
 
     /// One manual burst start (`mod_trigger`): only with the output on and Burst with the manual
@@ -414,13 +417,10 @@ impl ModRun {
         if loading {
             return false;
         }
-        if self.flags & MOD_DIRTY != 0 {
+        if self.dirty {
             self.sync(bus, live, m, ms);
         }
-        if self.flags & MOD_ARMED == 0
-            || live.is_none()
-            || !crate::image::Loaded::read(bus).is_match()
-        {
+        if !self.armed || live.is_none() || !crate::image::Loaded::read(bus).is_match() {
             return false;
         }
         mod_trigger(bus, m)
