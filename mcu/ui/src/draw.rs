@@ -23,6 +23,13 @@ impl Area {
     }
 }
 
+/// One pixel; a negative coordinate is dropped (`Frame::set` clips the rest).
+pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
+    if x >= 0 && y >= 0 {
+        f.set(x as usize, y as usize, c);
+    }
+}
+
 /// Lines and boxes go through `fill_solid` (whole bytes, clipped to the band; a per-pixel `px` made a key-area
 /// rect ~176 us of a 229 us host draw).
 pub(crate) fn hline(f: &mut Frame, x0: i32, x1: i32, y: i32, c: Code) {

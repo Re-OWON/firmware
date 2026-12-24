@@ -9,7 +9,7 @@ use crate::Code;
 use crate::Frame;
 use crate::carbon::GROUND;
 use crate::carbon::{GREY2, SURFACE};
-use crate::draw::{Area, rect};
+use crate::draw::{Area, px, rect};
 use crate::face::{self, T2};
 
 /// First row of the tray (the GROUND strip).
@@ -78,7 +78,7 @@ pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {
     }
     if it.chevron {
         for (x, y) in chevron_pixels(x1) {
-            crate::main_screen::px(f, x, y, GREY2);
+            px(f, x, y, GREY2);
         }
     }
 }

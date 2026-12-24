@@ -6,9 +6,9 @@
 //! text = the T2 faces of `crate::face`.
 
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
-use crate::draw::{Area, KEY_AREA, hline, outline, rect, vline};
+use crate::draw::{Area, KEY_AREA, hline, outline, px, rect, vline};
 use crate::face::{self, T2};
-use crate::main_screen::{Coupling, MainView, Pill, PowerShown, px};
+use crate::main_screen::{Coupling, MainView, Pill, PowerShown};
 use crate::{Code, Frame};
 use fpgamap::focus::Focus;
 
@@ -42,15 +42,6 @@ const CELLS_Y: i32 = 221;
 const MENU_CELLS_Y: i32 = 196;
 /// The fresh look draws the status cells at the menu stage while a menu is open (`screen::draw`).
 pub const MENU_CELLS: bool = true;
-
-fn fill(f: &mut Frame, x0: i32, y0: i32, x1: i32, y1: i32, c: Code) {
-    rect(f, Area { x0, x1, y0, y1 }, c);
-}
-
-/// Cell k of the bottom row: x 80k+1 ..= 80k+78 (as `softkeys::box_cols`).
-const fn cell_x(k: i32) -> (i32, i32) {
-    (80 * k + 1, 80 * k + 78)
-}
 
 /// A downward triangle: row `y0 + i` is `widths[i]` wide, centred on `cx`.
 fn down_triangle(f: &mut Frame, cx: i32, y0: i32, widths: &[i32], c: Code) {
@@ -96,7 +87,7 @@ fn edge_icon(f: &mut Frame, x: i32, y: i32, rising: bool, ink: Code) {
 /// The pill shape: x0..=x1, rows 2..=16 filled with `c`, the 4 corner pixels cut (GROUND).
 fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
     let (y0, y1) = (STATE_PILL.2, STATE_PILL.3);
-    fill(f, x0, y0, x1, y1, c);
+    rect(f, Area { x0, x1, y0, y1 }, c);
     for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
         px(f, x, y, GROUND);
     }
@@ -113,14 +104,19 @@ pub(crate) fn pill(f: &mut Frame, x0: i32, x1: i32, fill_c: Code, text: &str, in
 /// (ink centred as `pill`).
 fn outlined_pill(f: &mut Frame, x0: i32, x1: i32, c: Code, text: &str) {
     cut_corner_box(f, x0, x1, c);
-    fill(f, x0 + 1, 3, x1 - 1, 15, GROUND);
+    rect(f, Area { x0: x0 + 1, x1: x1 - 1, y0: 3, y1: 15 }, GROUND);
     face::text(f, T2.s, text, tab_tag_pen(T2.s, text, (x0, x1)), STRIP_BASE, c);
 }
 
 /// The trigger delay text ends here in every state (chip or not): last pen position + 1 (the widest "-999.9ms" starts at 239).
 pub(crate) const DELAY_END: i32 = 283;
 
-/// Top strip rows 0..=18.
+/// Last row of the top strip (rows 0..=18).
+const STRIP_ROWS: i32 = 18;
+/// First row of the trigger-time marker (a downward triangle of 5 rows).
+const TIME_MARKER_Y: i32 = 20;
+
+/// Top strip rows 0..=`STRIP_ROWS`.
 fn top_strip(f: &mut Frame, v: &MainView) {
     match v.pill {
         Pill::Trig => pill(f, STATE_PILL.0, STATE_PILL.1, GREEN, v.mode, BLACK_INK),
@@ -135,7 +131,7 @@ fn top_strip(f: &mut Frame, v: &MainView) {
     hline(f, m0, m1, 9, GREY1);
     vline(f, m0, 6, 12, GREY1);
     vline(f, m1, 6, 12, GREY1);
-    fill(f, v.window.0, 8, v.window.1, 10, WHITE);
+    rect(f, Area { x0: v.window.0, x1: v.window.1, y0: 8, y1: 10 }, WHITE);
     if v.trig_pos_shown {
         down_triangle(f, v.trig_col_bar, 3, &[7, 5, 3, 1], ORANGE);
     }
@@ -166,18 +162,18 @@ pub(crate) fn power_icons(f: &mut Frame, v: &PowerShown) {
         hline(f, 289, 291, 15, WHITE);
     }
     outline(f, Area { x0: 296, x1: 313, y0: 5, y1: 14 }, WHITE);
-    fill(f, 314, 7, 315, 12, WHITE);
+    rect(f, Area { x0: 314, x1: 315, y0: 7, y1: 12 }, WHITE);
     let bars = i32::from(v.battery_bars.min(4));
     let colour = if bars <= 1 { RED } else { GREEN };
     for b in 0..bars {
-        fill(f, 298 + 4 * b, 7, 300 + 4 * b, 12, colour);
+        rect(f, Area { x0: 298 + 4 * b, x1: 300 + 4 * b, y0: 7, y1: 12 }, colour);
     }
     if v.low_battery_off {
-        fill(f, 297, 6, 312, 13, RED);
+        rect(f, Area { x0: 297, x1: 312, y0: 6, y1: 13 }, RED);
     } else if v.low_battery_warn {
         // '!' (only below the lowest bar level, where the body holds no bars)
-        fill(f, 304, 7, 305, 10, RED);
-        fill(f, 304, 12, 305, 12, RED);
+        rect(f, Area { x0: 304, x1: 305, y0: 7, y1: 10 }, RED);
+        rect(f, Area { x0: 304, x1: 305, y0: 12, y1: 12 }, RED);
     }
     if v.external {
         for (i, y) in (6..=13).enumerate() {
@@ -221,16 +217,9 @@ struct ZeroPlace {
     arrow_rows: (i32, i32),
 }
 
-/// Zero marker places of CH1 and CH2, so that the later tab never covers the earlier one. Both
-/// shown and fewer than `ZERO_TAB_PITCH` rows apart: the two tabs stack edge to edge, the upper
-/// channel's tab (CH1 on equal rows) above, the pair centred on the two zero rows and kept in the
-/// trace area, and the pointers (col 9) split at the middle row between the two zero rows (the
-/// upper channel inks rows up to it, so each pointer stays on its own zero row; equal rows share
-/// the upper channel's pointer), the bevel col 8 never split. Else each tab sits on its zero row
-/// with the whole pointer. Stacked, not a split or side-by-side tab: only cols 0..=9 are free left
-/// of the plot (x 10: tab body 0..=7, bevel 8, pointer 9), and a half-height tab (5 rows) or a
-/// 3-column half cannot hold the 7-column, 7-row Math tag "M"; stacked, both tags keep the full
-/// tab.
+/// Zero marker places of CH1 and CH2: two tabs closer than `ZERO_TAB_PITCH` stack edge to edge (CH1 above on equal
+/// rows), centred on the two zero rows inside the trace area, and the pointers split at the middle row (equal rows
+/// give the pointer rows up to the middle to the upper tab, the rest to the lower); else each tab sits on its row.
 fn zero_places(v: &MainView) -> [ZeroPlace; 2] {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     let rows = [v.ch[0].zero_row, v.ch[1].zero_row];
@@ -263,21 +252,25 @@ pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
 const LEVEL_TAB: (i32, i32) = (312, 319);
 /// Every column the trigger level marker draws: pointer col 311 + `LEVEL_TAB` (host AC-coupling mask).
 pub const LEVEL_MARKER_COLS: (i32, i32) = (311, LEVEL_TAB.1);
-/// The trigger-state pill (x0, x1, y0, y1): `cut_corner_box` cols 2..=41 rows 2..=16 in every state (Trig GREEN fill, Wait
-/// ORANGE outline, Stop RED fill); live state the console read-backs do not carry, so the host scope check masks it.
+/// The trigger-state pill (x0, x1, y0, y1) in every state; the host scope check masks this live state.
 pub const STATE_PILL: (i32, i32, i32, i32) = (2, 41, 2, 16);
-/// The USB plug + battery icons (x0, x1, y0, y1) of `power_icons`; live power state the console read-backs do not carry,
-/// so the host GEN page check masks it.
+/// The USB plug + battery icons (x0, x1, y0, y1) of `power_icons`; the host GEN page check masks this live state.
 pub const POWER_ICONS: (i32, i32, i32, i32) = (287, 315, 4, 15);
 
-/// A channel's zero marker: tab body cols 0..=7 rows tab-5..=tab+5 (tab = `place.tab_row`, the zero row itself unless the
-/// tabs are stacked), the bevel col 8 rows tab-4..=tab+4 (cut corners, never clipped), the tag in black centred on cols
-/// 0..=8 (ink: "M" 1..=7, "2" 2..=6, "1" 3..=5, so a blank column each side), and the pointer col 9 rows row-1..=row+1
-/// (run on to the tab's bevel rows when a stacked tab sits off its row); the pointer pixels outside `place.arrow_rows` are
-/// left to the other channel. Body 0..=8 + tip col 9 mirrors the level marker's 311..=319; no pixel at col >= 10.
+/// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black, the pointer col 9
+/// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.
 fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     let tab = place.tab_row;
-    fill(f, ZERO_TAB.0, tab - ZERO_MARKER_HALF, ZERO_TAB.1, tab + ZERO_MARKER_HALF, c);
+    rect(
+        f,
+        Area {
+            x0: ZERO_TAB.0,
+            x1: ZERO_TAB.1,
+            y0: tab - ZERO_MARKER_HALF,
+            y1: tab + ZERO_MARKER_HALF,
+        },
+        c,
+    );
     vline(f, ZERO_TAB.1 + 1, tab - 4, tab + 4, c);
     let (lo, hi) = place.arrow_rows;
     let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
@@ -299,7 +292,16 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
 /// (cols 312..=318) centred in the tab.
 fn level_marker(f: &mut Frame, row: i32) {
     vline(f, 311, row - 4, row + 4, ORANGE);
-    fill(f, LEVEL_TAB.0, row - LEVEL_MARKER_HALF, LEVEL_TAB.1, row + LEVEL_MARKER_HALF, ORANGE);
+    rect(
+        f,
+        Area {
+            x0: LEVEL_TAB.0,
+            x1: LEVEL_TAB.1,
+            y0: row - LEVEL_MARKER_HALF,
+            y1: row + LEVEL_MARKER_HALF,
+        },
+        ORANGE,
+    );
     face::text(f, T2.s, "T", tab_tag_pen(T2.s, "T", LEVEL_TAB), row + 4, BLACK_INK);
 }
 
@@ -378,7 +380,7 @@ const ETS_TAG_GAP: i32 = 2;
 /// the low-pass icon; it may be wider than their slot and shortens the timebase slot then.
 fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), ink: impl Fn(Code) -> Code) {
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
-    face::text(f, T2.s, "H", x0 + 3, s_base, ink(GREY2));
+    face::text(f, T2.s, "H", x0 + CELL_TEXT_X, s_base, ink(GREY2));
     let ets = ets_tag(v.ets).map(|(tag, c)| (tag, c, ETS_TAG_END - T2.s.width(tag)));
     let room = ets
         .map_or(HOR_VALUE_ROOM, |(_, _, pen)| HOR_VALUE_ROOM.min(pen - ETS_TAG_GAP - HOR_VALUE_X));
@@ -406,58 +408,80 @@ fn low_pass_icon(f: &mut Frame, x: i32, y: i32, c: Code) {
     hline(f, x + 9, x + 13, y + 3, c);
 }
 
+/// Rows of a status cell relative to its first row: the identity bar 0..=1, the body 2..=18.
+const CELL_BODY_END: i32 = 18;
+/// Left pen column of the first text of a cell ("H", the CH tag, "OFF"), relative to the cell.
+const CELL_TEXT_X: i32 = 3;
+/// Rows of the GROUND box behind a focused cell's tag or edge icon, relative to the cell.
+const TAG_BOX_ROWS: (i32, i32) = (4, 16);
+/// Row of the coupling icon and the (x, y) of the edge icon, relative to the cell.
+const COUPLING_ICON_Y: i32 = 8;
+const EDGE_ICON_AT: (i32, i32) = (3, 5);
+
+/// The GROUND box of a focused cell's tag column (cols `CH_TAG_BOX`).
+fn tag_box(f: &mut Frame, (x0, y0): (i32, i32)) {
+    let area = Area {
+        x0: x0 + CH_TAG_BOX.0,
+        x1: x0 + CH_TAG_BOX.1,
+        y0: y0 + TAG_BOX_ROWS.0,
+        y1: y0 + TAG_BOX_ROWS.1,
+    };
+    rect(f, area, GROUND);
+}
+
+/// A CH cell: the tag in the identity colour (on its own GROUND box when focused, the value stays black),
+/// the scale and the coupling icon; an OFF channel shows "CHn OFF" only.
+fn ch_cell(f: &mut Frame, v: &MainView, k: usize, at: (i32, i32), focused: bool) {
+    let (x0, y0) = at;
+    let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
+    let ink = if focused { BLACK_INK } else { WHITE };
+    let ch = &v.ch[k];
+    if !ch.on {
+        let w = face::text(f, T2.s, ch.tag, x0 + CELL_TEXT_X, s_base, GREY1);
+        face::text(f, T2.s, " OFF", x0 + CELL_TEXT_X + w, s_base, GREY1);
+        return;
+    }
+    if focused {
+        tag_box(f, at);
+    }
+    let pen = x0 + tab_tag_pen(T2.s, ch.tag, CH_TAG_BOX);
+    face::text(f, T2.s, ch.tag, pen, s_base, IDENT[k]);
+    value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink);
+    coupling_icon(f, x0 + TRIG_ICON_X, y0 + COUPLING_ICON_Y, ch.coupling, ink);
+}
+
+/// The TRIG cell: the edge icon in the source's identity colour (on a GROUND box when focused),
+/// the level and the coupling icon.
+fn trig_cell(f: &mut Frame, v: &MainView, at: (i32, i32), focused: bool) {
+    let (x0, y0) = at;
+    let ink = if focused { BLACK_INK } else { WHITE };
+    if focused {
+        tag_box(f, at);
+    }
+    let (ex, ey) = EDGE_ICON_AT;
+    edge_icon(f, x0 + ex, y0 + ey, v.rising, IDENT[v.trig_source.min(1)]);
+    let (lo, hi) = LEVEL_SLOT;
+    value_text(f, v.trig_level, x0 + lo, hi - lo + 1, y0 + CELL_BASE_M, ink);
+    coupling_icon(f, x0 + TRIG_ICON_X, y0 + COUPLING_ICON_Y, v.trig_coupling, ink);
+}
+
 /// Bottom status cell k at row `y0`: identity bar y0..=y0+1, body y0+2..=y0+18.
 fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
-    let (x0, x1) = cell_x(k as i32);
-    let ident = IDENT[k];
+    let (x0, x1) = crate::softkeys::box_cols(k as i32);
     let off = k < 2 && !v.ch[k].on;
     let focused = match k {
         0 | 1 => v.selected() == Some(k),
         2 => v.focus == Focus::Horizontal,
         _ => v.focus == Focus::Trigger,
     };
-    fill(f, x0, y0, x1, y0 + 1, if off { LINE } else { ident });
-    fill(f, x0, y0 + 2, x1, y0 + 18, if focused { ident } else { GROUND });
-    let ink = |normal: Code| if focused { BLACK_INK } else { normal };
-    let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
+    let bar = Area { x0, x1, y0, y1: y0 + 1 };
+    rect(f, bar, if off { LINE } else { IDENT[k] });
+    let body = Area { x0, x1, y0: y0 + 2, y1: y0 + CELL_BODY_END };
+    rect(f, body, if focused { IDENT[k] } else { GROUND });
     match k {
-        0 | 1 => {
-            let ch = &v.ch[k];
-            if off {
-                let w = face::text(f, T2.s, ch.tag, x0 + 3, s_base, GREY1);
-                face::text(f, T2.s, " OFF", x0 + 3 + w, s_base, GREY1);
-                return;
-            }
-            // the tag sits on its own GROUND box (cols x0+2..=x0+10, rows y0+4..=y0+16) in the identity colour, also in the
-            // focused cell, whose value stays black; the ink is centred on the box columns
-            if focused {
-                fill(f, x0 + CH_TAG_BOX.0, y0 + 4, x0 + CH_TAG_BOX.1, y0 + 16, GROUND);
-            }
-            let (box0, box1) = CH_TAG_BOX;
-            face::text(
-                f,
-                T2.s,
-                ch.tag,
-                x0 + tab_tag_pen(T2.s, ch.tag, (box0, box1)),
-                s_base,
-                ident,
-            );
-            // slot x0+12..=x0+63 before the coupling icon
-            value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink(WHITE));
-            coupling_icon(f, x0 + 64, y0 + 8, ch.coupling, ink(WHITE));
-        }
-        2 => hor_cell(f, v, (x0, y0), ink),
-        _ => {
-            let src = v.trig_source;
-            // the source is the edge icon colour (CH1 / CH2), on its own GROUND box in the focused cell like the CH tags
-            if focused {
-                fill(f, x0 + CH_TAG_BOX.0, y0 + 4, x0 + CH_TAG_BOX.1, y0 + 16, GROUND);
-            }
-            edge_icon(f, x0 + 3, y0 + 5, v.rising, IDENT[src]);
-            let (lo, hi) = LEVEL_SLOT;
-            value_text(f, v.trig_level, x0 + lo, hi - lo + 1, m_base, ink(WHITE));
-            coupling_icon(f, x0 + TRIG_ICON_X, y0 + 8, v.trig_coupling, ink(WHITE));
-        }
+        0 | 1 => ch_cell(f, v, k, (x0, y0), focused),
+        2 => hor_cell(f, v, (x0, y0), |c| if focused { BLACK_INK } else { c }),
+        _ => trig_cell(f, v, (x0, y0), focused),
     }
 }
 
@@ -465,16 +489,22 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
-    top_strip(f, v);
+    if f.rows_hit(0, STRIP_ROWS) {
+        top_strip(f, v);
+    }
     let places = zero_places(v);
     for (i, ch) in v.ch.iter().enumerate() {
-        if ch.on {
+        let (first, last) = (places[i].tab_row, ch.zero_row);
+        let reach = ZERO_MARKER_HALF + 1;
+        if ch.on && f.rows_hit(first.min(last) - reach, first.max(last) + reach) {
             zero_marker(f, ch.zero_row, places[i], ch.tag, IDENT[i]);
         }
     }
-    level_marker(f, v.trig_level_row);
-    if v.trig_pos_shown {
-        down_triangle(f, v.trig_time_col, 20, &[9, 7, 5, 3, 1], ORANGE);
+    if f.rows_hit(v.trig_level_row - LEVEL_MARKER_HALF, v.trig_level_row + LEVEL_MARKER_HALF) {
+        level_marker(f, v.trig_level_row);
+    }
+    if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
+        down_triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {
         for k in 0..4 {
@@ -489,7 +519,11 @@ pub fn menu_cells(f: &mut Frame, v: &MainView) {
     if !f.rows_hit(MENU_CELLS_Y, MENU_CELLS_Y + 18) {
         return;
     }
-    fill(f, 0, MENU_CELLS_Y, crate::WIDTH as i32 - 1, MENU_CELLS_Y + 18, GROUND);
+    rect(
+        f,
+        Area { x0: 0, x1: crate::WIDTH as i32 - 1, y0: MENU_CELLS_Y, y1: MENU_CELLS_Y + 18 },
+        GROUND,
+    );
     for k in 0..4 {
         status_cell(f, v, k, MENU_CELLS_Y);
     }
