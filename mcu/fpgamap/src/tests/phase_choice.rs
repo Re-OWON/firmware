@@ -130,6 +130,26 @@ fn choice_scan_fallback() {
     assert_eq!(c.check_result(), Some("clean"));
 }
 
+/// A scan that sees no bad phase at all has not seen the edges of the capture window: it names no
+/// centre, so the stored phase stays and nothing is handed over to be stored.
+#[test]
+fn a_scan_with_64_clean_phases_keeps_the_stored_phase() {
+    let mut no_zone = eye(0, 0);
+    no_zone.zone_a = false;
+    no_zone.zone_b = 100..=100;
+    let mut c = Choice::new();
+    c.rescan();
+    let (p, _, _) = establish(&mut c, &mut no_zone, Stored::Match(12));
+    assert_eq!((p, c.state(), c.take_scanned()), (12, Some((12, phase::How::Stored)), None));
+    // nothing stored: the fallback phase, not stored as a measured one
+    let mut c = Choice::new();
+    let (p, _, _) = establish(&mut c, &mut no_zone, Stored::NoneStored);
+    assert_eq!(
+        (p, c.state(), c.take_scanned()),
+        (phase::FALLBACK, Some((phase::FALLBACK, phase::How::Fallback)), None)
+    );
+}
+
 #[test]
 fn choice_waits_kick_the_watchdog_and_stay_in_budget() {
     // READY never comes: every record waits SCAN_RECORD_POLLS; a kick every SCAN_KICK_POLLS polls

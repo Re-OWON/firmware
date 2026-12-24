@@ -34,7 +34,7 @@ fn phase_search_unit_eye() {
         order.push(p);
         bad(p)
     });
-    assert_eq!(got, Some(16));
+    assert_eq!(got, phase::Scan::Centre(16));
     assert_eq!(order, (0..phase::PERIOD).collect::<Vec<_>>());
 }
 
@@ -44,9 +44,12 @@ fn phase_search_takes_the_run_after_lane_a_when_it_is_the_shorter() {
     // the shorter is the
     // pairing window (unit: lane a 60..0, lane b near 32; the longest-run rule took the other
     // window: stored 46)
-    assert_eq!(phase::search(zones(a_zone(0), |p| p == 28)), Some(14));
+    assert_eq!(phase::search(zones(a_zone(0), |p| p == 28)), phase::Scan::Centre(14));
     // ... and the same with the zone of lane b widened to 3 phases
-    assert_eq!(phase::search(zones(a_zone(0), |p| (27..=29).contains(&p))), Some(13));
+    assert_eq!(
+        phase::search(zones(a_zone(0), |p| (27..=29).contains(&p))),
+        phase::Scan::Centre(13)
+    );
 }
 
 #[test]
@@ -57,7 +60,7 @@ fn phase_search_zones_at_every_offset() {
         let sh = |z: u8| (z + k) % phase::PERIOD;
         for (b_at, want) in [(28u8, 14u8), (32, 16), (36, 18)] {
             let got = phase::search(zones(a_zone(k), |p| p == sh(b_at)));
-            assert_eq!(got, Some(sh(want)), "offset {k}, lane b at {b_at}");
+            assert_eq!(got, phase::Scan::Centre(sh(want)), "offset {k}, lane b at {b_at}");
         }
     }
 }
@@ -67,19 +70,23 @@ fn phase_search_names_a_lane_from_one_zone() {
     for k in 0..phase::PERIOD {
         let sh = |z: u8| (z + k) % phase::PERIOD;
         // only lane a's zone visible: the run after it (1..59 = 59 steps), centre 30
-        assert_eq!(phase::search(zones(a_zone(k), |_| false)), Some(sh(30)), "a only, offset {k}");
+        assert_eq!(
+            phase::search(zones(a_zone(k), |_| false)),
+            phase::Scan::Centre(sh(30)),
+            "a only, offset {k}"
+        );
         // only lane b's zone visible (at 20, 1 phase wide): the run that ends at it (21..19
         // wrapped, 63 steps), the
         // run is the only one; centre = start 21 + 31
         assert_eq!(
             phase::search(zones(|_| false, |p| p == sh(20))),
-            Some(sh(52)),
+            phase::Scan::Centre(sh(52)),
             "b only, offset {k}"
         );
     }
     // lane b only with two zones: the longer run that ends at a zone of lane b (zones 10 and 40:
     // runs 11..39, 41..9)
-    assert_eq!(phase::search(zones(|_| false, |p| p == 10 || p == 40)), Some(57));
+    assert_eq!(phase::search(zones(|_| false, |p| p == 10 || p == 40)), phase::Scan::Centre(57));
 }
 
 /// A phase bad on both lanes next to a zone of one lane: the run named by the lane's zone is taken
@@ -120,7 +127,7 @@ fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
         for k in 0..phase::PERIOD {
             // the scene rotated forward by k: phase p shows the unshifted phase p - k
             let got = phase::search(|p| scene((p + phase::PERIOD - k) % phase::PERIOD));
-            assert_eq!(got, Some((14 + k) % phase::PERIOD), "{name}, offset {k}");
+            assert_eq!(got, phase::Scan::Centre((14 + k) % phase::PERIOD), "{name}, offset {k}");
         }
     }
 }
@@ -128,19 +135,19 @@ fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
 #[test]
 fn phase_search_without_a_named_lane_takes_the_longest_run() {
     // every bad phase bad on both lanes, or none bad: today's rule
-    assert_eq!(phase::search(|p| [p == 32; 2]), Some(0)); // run 33..31 wraps through 0
-    assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), Some(47)); // run 21..9 (53 long)
-    assert_eq!(phase::search(|p| [p >= 60 || p == 0 || p == 32; 2]), Some(16));
-    assert_eq!(phase::search(|p| [!(p == 5); 2]), Some(5));
-    assert_eq!(phase::search(|p| [!(p == 63 || p == 0 || p == 1); 2]), Some(0));
+    assert_eq!(phase::search(|p| [p == 32; 2]), phase::Scan::Centre(0)); // run 33..31 wraps through 0
+    assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), phase::Scan::Centre(47)); // run 21..9 (53 long)
+    assert_eq!(phase::search(|p| [p >= 60 || p == 0 || p == 32; 2]), phase::Scan::Centre(16));
+    assert_eq!(phase::search(|p| [!(p == 5); 2]), phase::Scan::Centre(5));
+    assert_eq!(phase::search(|p| [!(p == 63 || p == 0 || p == 1); 2]), phase::Scan::Centre(0));
     // lane a's zone shares its phases with lane b's: no phase of lane a alone, none of lane b alone
-    assert_eq!(phase::search(|p| [matches!(p, 60..=63 | 0 | 32); 2]), Some(16));
+    assert_eq!(phase::search(|p| [matches!(p, 60..=63 | 0 | 32); 2]), phase::Scan::Centre(16));
 }
 
 #[test]
 fn phase_search_all_or_none_clean() {
-    assert_eq!(phase::search(|_| [true; 2]), None);
-    assert_eq!(phase::search(|_| [false; 2]), Some(phase::FALLBACK));
+    assert_eq!(phase::search(|_| [true; 2]), phase::Scan::NoClean);
+    assert_eq!(phase::search(|_| [false; 2]), phase::Scan::AllClean);
 }
 
 #[test]
