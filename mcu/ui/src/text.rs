@@ -22,17 +22,11 @@ impl<const N: usize> Text<N> {
 }
 
 impl<const N: usize> Write for Text<N> {
-    // Inline (always: entry_text call sites outlined `#[inline]` write_char): the formatting helpers (`eng`, `write_dec`, the stats texts) call these per character; out of line they
-    // were slow-flash symbols (the `core::fmt` trait path is matched by the cold section of fw/memory.x).
+    // Always inline, down to one `append` call: as symbols of their own the trait functions would be placed in slow flash
+    // (their `core::fmt` path matches the cold section of fw/memory.x), and the readouts write per character.
     #[inline(always)]
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.len + s.len();
-        if end > self.buf.len() {
-            return Err(core::fmt::Error);
-        }
-        self.buf[self.len..end].copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
+        append(&mut self.buf, &mut self.len, s)
     }
 
     /// As the default `write_char` (one `write_str` of the UTF-8 bytes), spelled out so it inlines with `write_str`.
@@ -40,6 +34,16 @@ impl<const N: usize> Write for Text<N> {
     fn write_char(&mut self, c: char) -> core::fmt::Result {
         self.write_str(c.encode_utf8(&mut [0; 4]))
     }
+}
+
+/// `Text::write_str` for every buffer size: one copy of the code, not one per call site.
+#[inline(never)]
+fn append(buf: &mut [u8], len: &mut usize, s: &str) -> core::fmt::Result {
+    let end = *len + s.len();
+    let free = buf.get_mut(*len..end).ok_or(core::fmt::Error)?;
+    free.copy_from_slice(s.as_bytes());
+    *len = end;
+    Ok(())
 }
 
 /// `v` in decimal, left-padded with zeros to at least `width` digits; digits by `write_char`, no `core::fmt::write`
