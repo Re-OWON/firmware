@@ -1,5 +1,6 @@
-//! The host take of the record read-out by docs/47 sections 5 to 7 (contract, not the driver):
-//! request, grant, window placement, the FIFO of window words, release, re-window. Rows: docs/46
+//! The host take of the record read-out by the record contract (not the driver):
+//! request, grant, window placement, the FIFO of window words, release, re-window. Rows of the
+//! register map
 //! 0x50-0x5E (win_offset, zip_m1, win_words, cmd_take, cmd_release, take_len, cmd_rewindow,
 //! take_start, take_ref, record_fifo), event bit 1 record_ready.
 use crate::{Behaviour, Written};
@@ -7,8 +8,7 @@ use regs::addr;
 use std::vec::Vec;
 
 /// Record format (`iface.FMT_*`): DUAL one sample of each channel per element, SINGLE two
-/// consecutive samples of one channel, PEAK minimum and maximum of each channel (docs/47 section
-/// 2).
+/// consecutive samples of one channel, PEAK minimum and maximum of each channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fmt {
     Dual,
@@ -28,7 +28,7 @@ impl Fmt {
     }
 }
 
-/// One record in its ring (docs/47 section 3): the ring's bytes and the four values the MCU reads
+/// One record in its ring: the ring's bytes and the four values the MCU reads
 /// of it (`start`, `length`, `ref`, `triggered`) plus the trigger `lane`. Ring `2^-n` of the 64 KiB
 /// store: `65536 >> n` bytes.
 #[derive(Clone, Debug)]
@@ -75,7 +75,7 @@ impl Record {
     /// A record of the samples `ch` per channel in time order (SINGLE: `ch[0]` only; PEAK: minimum,
     /// maximum, minimum, ...), written from ring element `start` on. `trigger` = (element number in
     /// the record, lane) when the trigger element was written. `ref` is then `start + element`;
-    /// else the position after the newest element (docs/47 section 3, table of cases). The elements
+    /// else the position after the newest element. The elements
     /// fit the ring.
     pub fn new(fmt: Fmt, n: u8, start: usize, ch: [&[i8]; 2], trigger: Option<(usize, u8)>) -> Record {
         let per = fmt.per_elem();
@@ -248,8 +248,8 @@ impl Take {
     /// TAKE_READY rises with this many words in the FIFO, or with the whole window if that is
     /// shorter.
     const READY_WORDS: usize = 1000;
-    /// What a pop of the empty FIFO reads: no word of the record. HYPOTHESIS: the FPGA shows some
-    /// old word there; a bus read of the empty FIFO on the instrument would prove it.
+    /// What a pop of the empty FIFO reads: no word of the record.
+    /// HYPOTHESIS: the FPGA shows some old word there; a bus read of the empty FIFO would show it.
     const NO_WORD: u16 = u16::from_le_bytes([Record::FILL as u8; 2]);
 
     /// Run mode without records: a NEXT take waits for `finish`.
@@ -530,7 +530,7 @@ mod tests {
     }
 }
 
-/// Tests with values worked out by hand from docs/47 (section numbers in each doc line).
+/// Tests with values worked out by hand from the record contract.
 #[cfg(test)]
 mod contract {
     use super::*;
@@ -793,10 +793,10 @@ mod contract {
     }
 }
 
-/// `Take` against the executable model of the record contract, fpga/verify/model/record_model.py.
-/// The vector file is written by (in the tree root, with an Amaranth Python):
-/// `PYTHONPATH=fpga python3 fpga/verify/model/take_vectors.py mcu/testdata/take_vectors.txt`
-/// The head of that script explains the lines.
+/// `Take` against the executable model of the record contract (fpga/verify/model, `record_model`).
+/// The vector file mcu/testdata/take_vectors.txt is written by the take-vector generator beside
+/// that model (run in the tree root with an Amaranth Python); the generator's head explains the
+/// lines.
 #[cfg(test)]
 mod replay {
     use super::*;

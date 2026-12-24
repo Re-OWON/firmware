@@ -1,11 +1,12 @@
-//! Bit-true clock model of the trigger (fpga/hds307s/trigger.py), register for register: the six stages (samples, zones,
-//! qualifier, wait, merge, event), the settle time of a settings write, the restart of the qualifier, the consumed
-//! timeout and the holdoff. A port of the RTL, MCU-side model (not independent evidence for the RTL); the test replays
-//! the vectors of fpga/verify/trigger/ref_model.py (generated, 15 MB, not published) and must give exactly its events.
-//! Scope: level mode absolute and sweep normal (the force input = the registered 0x30 strobe); the running means, the
-//! auto tick, the wait status and the serial type (6: no event here, the pattern engine is not part of this model) are
-//! not modelled. Every `clock` = one posedge: all next values from the register values before it and the inputs of
-//! that clock.
+//! Bit-true clock model of the trigger (fpga/hds307s, trigger module), register for register: the
+//! six stages (samples, zones, qualifier, wait, merge, event), the settle time of a settings write,
+//! the restart of the qualifier, the consumed timeout and the holdoff. A port of the RTL, MCU-side
+//! model (not independent evidence for the RTL); the test replays the vectors of the reference
+//! model in fpga/verify/trigger (generated, 15 MB, not published) and must give exactly its events.
+//! Scope: level mode absolute and sweep normal (the force input = the registered 0x30 strobe); the
+//! running means, the auto tick, the wait status and the serial type (6: no event here, the pattern
+//! engine is not part of this model) are not modelled. Every `clock` = one posedge: all next values
+//! from the register values before it and the inputs of that clock.
 
 /// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock `b + LATENCY - 1` names
 /// beat `b`.
@@ -122,7 +123,7 @@ impl Decoded {
     }
 }
 
-/// The register state (names as in trigger.py).
+/// The register state (names as in the FPGA trigger module).
 #[derive(Clone, Debug)]
 pub struct TrigModel {
     /// Clocks since power-up (the beat idx = t mod 2^IDX_BITS).
@@ -181,7 +182,8 @@ impl Default for TrigModel {
 }
 
 impl TrigModel {
-    /// Power-up state (init values of trigger.py: every register 0, both counters expired).
+    /// Power-up state (init values of the FPGA trigger module: every register 0, both counters
+    /// expired).
     pub fn new() -> Self {
         TrigModel {
             t: 0, restarts: [false; 4], level_hi: 0, level_lo: 0, sum_hi: 0, sum_lo: 0, thr_hi: 0, thr_lo: 0,
@@ -351,7 +353,8 @@ mod tests {
                    got.get(n).map(|g| g.0).or(want.get(n).map(|w| w.0)));
         assert!(want.len() > 400);
         println!("replay: {vectors} vectors / {} events, {} different", got.len(), got.iter().zip(&want).filter(|(g, w)| (g.0, g.1, g.2, g.3) != **w).count());
-        // ref_model.py gen_directed tmo: real events at these vector-relative clocks (the event clock of beat b is b + EV)
+        // Reference model, directed timeout vectors: real events at these vector-relative clocks
+        // (the event clock of beat b is b + EV)
         let ev = u64::from(LATENCY - 1);
         let real_at = |v: usize| got.iter().filter(|g| g.4 == v && !g.3).map(|g| g.5).collect::<Vec<_>>();
         assert_eq!(real_at(91), [34 + ev], "tmo_late_arm: once, at the first armed clock");
