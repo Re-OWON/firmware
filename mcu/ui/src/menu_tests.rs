@@ -214,8 +214,6 @@ fn retired_settings_keep_their_slots_and_clamp() {
     }
 }
 
-// the stock key policy: F1..F4 with no menu do nothing (fresh twin: keys_open_switch_close_fresh)
-
 #[test]
 fn submenu_confirm_and_upgrade_entry() {
     let mut m = Menu::new();
@@ -2433,10 +2431,10 @@ fn decode_off_uart_off_round_trip_by_keys() {
 
 // -- (fresh look): F1..F4 focus with no menu, the peek list ---------------------------------------------------
 
-/// Fresh twin of `keys_open_switch_close`: the first closed-menu F press moves the focus to its status cell (F3 = HOR;
-/// F1 at power-up would open CH1 at once, its cell has the focus), then the stock sequence.
+/// The first closed-menu F press moves the focus to its status cell (F3 = HOR; F1 at power-up would open CH1 at once,
+/// its cell has the focus); then a menu key opens its menu, another switches, the same closes, F4 turns the pages.
 #[test]
-fn keys_open_switch_close_fresh() {
+fn keys_open_switch_close() {
     use fpgamap::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "closed: F3 = focus on the HOR cell");

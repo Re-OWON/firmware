@@ -727,3 +727,24 @@ fn hor_cell_shows_the_ets_state() {
     assert!(colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2]);
     assert_eq!((ets_tag(EtsState::Fill).unwrap().0, ets_tag(EtsState::Timeout).unwrap().0), ("ETS", "ETS?"));
 }
+
+/// `live()` prints the sample rate and the Math scale with the look's kilo glyph ("k"); the no-prefix group has no space.
+#[test]
+fn live_chrome_uses_the_looks_kilo_glyph() {
+    use crate::main_screen::{live, LiveText, TextBlocks};
+    let mut inp = marker_input([0, 0], 0, 25);
+    let mut t = LiveText::new();
+    inp.rate_milli_sps = 250_000_000;
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "250kSa/s");
+    inp.rate_milli_sps = 1_250_000_000;
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "1.25MSa/s");
+    inp.rate_milli_sps = 250_000;
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "250Sa/s");
+    // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+    let mut m = crate::text::Text24::new();
+    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000), false).unwrap();
+    assert_eq!(m.as_str(), "10.0kV^2");
+    let mut m = crate::text::Text24::new();
+    crate::main_screen::math_scale_text(&mut m, fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000), true).unwrap();
+    assert_eq!(m.as_str(), "10.0kA^2");
+}
