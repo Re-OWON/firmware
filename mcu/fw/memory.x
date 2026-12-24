@@ -322,11 +322,11 @@ SECTIONS
     *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma3run);
     /* per-pass / per-take fns that ran from
        the unlisted .text above 0x08040000: Saver::poll, ReadoutShown::readout (+ closures), readout_view counter / trend,
-       pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick / tasks_steps (acq),
+       pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick (measure), tasks_steps (acq),
        trigger_centre_pending (keys), files Logger::poll, usbd_serial SerialPort::write (its read is inlined into the callers) */
     *(.text.*11settings_io*5Saver4poll* .text.*3app12readout_view*12ReadoutShown7readout* .text.*3app12readout_view5trend*
       .text.*3app12readout_view7counter* .text.*4pass6shadow11decode_want* .text.*4pass6shadow10loop_start*
-      .text.*4pass6timers11timers_poll* .text.*4pass3acq9bode_tick* .text.*4pass3acq9mask_tick* .text.*4pass3acq11tasks_steps*
+      .text.*4pass6timers11timers_poll* .text.*4pass7measure9bode_tick* .text.*4pass7measure9mask_tick* .text.*4pass3acq11tasks_steps*
       .text.*4pass4keys22trigger_centre_pending* .text.*6logger*6Logger4poll* .text.*11usbd_serial11serial_port*E5writeCs*);
     /* USB bus driver (usbd crate) and its interrupt entry */
     /* (opt-level z): machine-outlined helpers of hot code (LLVM OUTLINED_FUNCTION_N, shared code sequences) */

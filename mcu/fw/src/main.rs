@@ -28,7 +28,7 @@
 //!  2. `pass_keys` (pass/keys.rs): key scan -> key events -> `menu_key` (menu, DMM / GEN screens,
 //!     acquisition setup), DMM link;
 //!  3. `pass_timed` (pass/acq.rs): menu timeout, the shadow-loop hold on the DMM / GEN screen;
-//!  4. `pass_measure` (pass/acq.rs): the measure tick (readout, counter, top-bar state);
+//!  4. `pass_measure` (pass/measure.rs): the measure tick (readout, counter, top-bar state);
 //!  5. `pass_events` (pass/diag.rs): the FPGA events register once per pass;
 //!  6. `pass_tasks` (pass/acq.rs): Trigger Center wait, Self-cal and autoset passes, storing a
 //!     scanned capture phase, a pending reboot (`Pending::reboot_at`, set by console REBOOT in an
@@ -97,12 +97,13 @@ mod usb;
 use console_cmd::console_dispatch;
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
-use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};
+use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::diag::pass_events;
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
 use pass::keys::{pass_keys, pass_menu_act};
+use pass::measure::pass_measure;
 use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;

@@ -8,6 +8,7 @@ pub(crate) mod files;
 pub(crate) mod fpga_update;
 pub(crate) mod image;
 pub(crate) mod keys;
+pub(crate) mod measure;
 pub(crate) mod modes;
 pub(crate) mod notes;
 pub(crate) mod power;
