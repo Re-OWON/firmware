@@ -126,7 +126,7 @@ impl Dma {
     #[cfg(feature = "debug-deep")]
     pub fn read_register(
         &mut self,
-        _bus: &mut impl fpgamap::Bus,
+        _bus: &mut crate::Fpga,
         reg: u8,
         buffer: &mut [u16],
     ) -> Result<(), DmaError> {
@@ -138,7 +138,7 @@ impl Dma {
     #[cfg(feature = "debug-deep")]
     pub fn write_register(
         &mut self,
-        _bus: &mut impl fpgamap::Bus,
+        _bus: &mut crate::Fpga,
         buffer: &[u16],
         reg: u8,
     ) -> Result<(), DmaError> {
