@@ -62,14 +62,14 @@ macro_rules! task_list {
 }
 
 // List order = progress priority (Self-cal, then the CSV save; the others show no bar). A task's trait defaults (idle,
-// no bar, not exempt) keep it out of a query it has no part in: a screenshot save is exempt only (no bar; not busy); the drive, the data log and the ARB load are busy only.
+// no bar, not exempt) keep it out of a query it has no part in: a screenshot save is exempt only (no bar; not busy), as the arbiter's `Held`; the drive, the data log and the ARB load are busy only.
 task_list!(
     selfcal: SelfCalState,
     csv: files::csv::CsvIo,
     decode_csv: files::decode_csv::DecodeCsvIo,
     bode_csv: files::bode_csv::BodeCsvIo,
     fft_csv: files::fft_csv::FftCsvIo,
-    shot: files::shot::ShotIo,
+    held: Held,
     disk: msc::Disk<'static>,
     log: files::logger::Logger,
     arb: files::arb::ArbLoad,
@@ -88,23 +88,17 @@ pub(crate) fn list<'a>(
         decode_csv: &files.decode_csv,
         bode_csv: &files.bode_csv,
         fft_csv: &files.fft_csv,
-        shot: &files.shot,
+        held: &Held,
         disk,
         log: &files.log,
         arb: &files.arb,
     }
 }
 
-/// A CSV save holds the read-out arbiter: auto-off waits, its passes are left out of the LOOP? maximum, the bar shows `percent`.
+/// A CSV save shows its bar (its read-out claim is the arbiter's: `Held`).
 impl Task for files::csv::CsvIo {
-    fn busy(&self) -> bool {
-        crate::readout::csv_held()
-    }
     fn progress(&self) -> Option<u8> {
         self.percent()
-    }
-    fn exempt(&self) -> bool {
-        crate::readout::csv_held()
     }
 }
 
@@ -122,10 +116,16 @@ impl<H> Task for files::export::Export<H> {
     }
 }
 
-/// A screenshot save holds the read-out arbiter: its passes are left out of the LOOP? maximum (no bar, auto-off not held).
-impl Task for files::shot::ShotIo {
+/// What the read-out arbiter holds: a CSV save keeps the auto power-off off and its passes are left out of the LOOP?
+/// maximum; a screenshot save leaves its passes out of the maximum only (no bar, auto-off not held).
+pub(crate) struct Held;
+
+impl Task for Held {
+    fn busy(&self) -> bool {
+        crate::readout::csv_held()
+    }
     fn exempt(&self) -> bool {
-        crate::readout::shot_held()
+        crate::readout::csv_held() || crate::readout::shot_held()
     }
 }
 
