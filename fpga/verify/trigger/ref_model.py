@@ -604,7 +604,7 @@ def ser_spi_pauses():
     cfg, rest = ser_cfg(8, mode=2), [(L, L)] * 40
     # a word cut after 7 bits: the first edge after the pause is not its 8th sample
     p = rest + pulses(0, 2, 1, 1) + rest + pulses(0x4D, 7, 1, 1) + rest
-    v.append(ser_row(0, "spi_cut7", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + pulses(0x86, 8, 1, 1) + rest, 0), []))
+    v.append(ser_row(0, "spi_cut7", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + pulses(0x06, 8, 1, 1) + rest, 0), []))
     # the clock becomes 10 times slower: the second slow edge is a pause too, then the new period holds
     p = rest + pulses(0, 4, 1, 1) + rest
     v.append(ser_row(0, "spi_slower_clock", ser_settings(0, 0, 0x9A, 0xFF, cfg), ser_clocks(p + pulses(0x9A, 9, 10, 10) + rest, 0), [len(p) + 10 + 8 * 20]))
