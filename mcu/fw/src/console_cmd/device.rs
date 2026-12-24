@@ -241,7 +241,7 @@ pub(super) fn hang_due(
     t: Pass,
 ) {
     let Some(at) = pending.hang_at else { return };
-    if t.now.wrapping_sub(at) >= 0x8000_0000 {
+    if !app::timers::reached(t.now, at) {
         return; // not due yet
     }
     pending.hang_at = None;
@@ -309,8 +309,8 @@ pub(crate) fn console_gen(
             phase: r.phase,
         },
         Ok(None) => GenOutcome::Off,
-        Err(0) => GenOutcome::NoMaster,
-        Err(id) => GenOutcome::NotClean { id },
+        Err(app::command::GenError::NoCalibration) => GenOutcome::NoMaster,
+        Err(app::command::GenError::OtherImage { id }) => GenOutcome::NotClean { id },
     }));
 }
 

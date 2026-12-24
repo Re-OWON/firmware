@@ -23,7 +23,7 @@ mod generator;
 mod ports;
 mod scope_key;
 
-pub use ports::{FftView, Ports};
+pub use ports::{FftView, GenError, Ports};
 pub use scope_key::{AfterMenu, KeyDid, KeyReply};
 
 /// The DMM link follows a mode change: the fw's DMM service consumes the request.
@@ -109,7 +109,7 @@ pub enum Command<'a> {
     /// selection by a generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change (`drive_changed`).
     GenArbRevert,
     /// The console's generator write failed (reason id): the output is off on the screen too (`gen_result`).
-    GenRefused(u16),
+    GenRefused(GenError),
     /// Self-cal starts (inputs idle): a running autoset ends, the generator output goes off. The steps are `Start::SelfCalStep`.
     SelfCalStart,
     /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup; a running
@@ -160,7 +160,7 @@ pub struct App {
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
     /// The last `Command::GenConsole` write: the registers (None = off) or the reason id of the refusal.
-    pub(crate) gen_console: Result<Option<fpgamap::gen::GenRegs>, u16>,
+    pub(crate) gen_console: Result<Option<fpgamap::gen::GenRegs>, GenError>,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
     pub(crate) arb_prev: u8,
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
@@ -476,8 +476,8 @@ impl App {
                 self.gen_type_revert();
                 Ok(true)
             }
-            Command::GenRefused(id) => {
-                let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id));
+            Command::GenRefused(why) => {
+                let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
                 Ok(true)
             }
             Command::GenOff => {

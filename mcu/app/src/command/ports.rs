@@ -6,6 +6,15 @@ use fpgamap::fft::Fft;
 use fpgamap::gen::Gen;
 use fpgamap::start::Setup;
 
+/// Why a generator write was refused (nothing was written).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GenError {
+    /// no generator calibration / no usable master record
+    NoCalibration,
+    /// the loaded image is not the one of this firmware's register map; `id` = its image id
+    OtherImage { id: u16 },
+}
+
 /// The shadow loop's FFT view as the application sees it (fw: shadow::Shadow).
 pub trait FftView {
     /// The view config (None = no view set yet).
@@ -59,10 +68,10 @@ pub trait Ports: FftView {
     /// The generator calibration's open-circuit limit (None = no calibration).
     fn gen_cal(&self) -> Option<fpgamap::gen::GenCal>;
     /// Generator output: Some = configure and switch on, None = off. Ok carries the written
-    /// registers (None = off); Err = the reason id (gen_result).
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, u16>;
+    /// registers (None = off); Err = the reason (`gen_result`).
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, GenError>;
     /// Generator output on the same table: new frequency / level only.
-    fn retune_gen(&mut self, g: &Gen) -> Result<(), u16>;
+    fn retune_gen(&mut self, g: &Gen) -> Result<(), GenError>;
     /// An arbitrary-wave file load runs (fw: files::arb `Link::running`). `GenSettings` edits that
     /// only write settings are refused meanwhile (`fpgamap::gen_settings::load_gate`).
     fn arb_loading(&self) -> bool {

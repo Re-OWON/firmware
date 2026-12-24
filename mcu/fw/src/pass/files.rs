@@ -190,18 +190,23 @@ fn render_step(
     if files.arb.render_poll(fpga, &g) != files::arb::ArbPass::Ready {
         return;
     }
-    if let Err(id) = acq.acquire.arb_finish(fpga, &mut files.arb, &g, true) {
+    if let Err(why) = acq.acquire.arb_finish(fpga, &mut files.arb, &g, true) {
         files.arb.abort();
-        render_failed(acq, fpga, ui, id);
+        render_failed(acq, fpga, ui, why);
     }
 }
 
-/// A built-in table's render could not finish (`arb_finish` refused with `id`): the output goes off in the
+/// A built-in table's render could not finish (`arb_finish` refused for `why`): the output goes off in the
 /// engine and on the screen, the GEN screen shows the note of a failed generator write (`App::gen_render_failed`).
 #[inline(never)]
-fn render_failed(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiState, id: u16) {
+fn render_failed(
+    acq: &mut AcqState,
+    fpga: &mut impl fpgamap::Bus,
+    ui: &mut UiState,
+    why: app::command::GenError,
+) {
     let (app, mut ports) = app_view!(acq, &mut *fpga);
-    app.gen_render_failed(id, &mut ports);
+    app.gen_render_failed(why, &mut ports);
     ui.redraw.request();
 }
 

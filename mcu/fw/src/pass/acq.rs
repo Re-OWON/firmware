@@ -292,7 +292,7 @@ pub(crate) fn pass_tasks(
         tasks_store_phase(acq, files, scanned, ms);
     }
     if let Some(at) = pending.reboot_at {
-        if now.wrapping_sub(at) < 0x8000_0000 {
+        if app::timers::reached(now, at) {
             tasks_reboot(time, store, gpiob, disk, files, pending.rescue_drive);
         }
     }

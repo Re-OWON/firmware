@@ -579,10 +579,10 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     fn set_gen(
         &mut self,
         g: Option<&fpgamap::gen::Gen>,
-    ) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+    ) -> Result<Option<fpgamap::gen::GenRegs>, app::command::GenError> {
         self.ac.set_gen(&mut *self.bus, g)
     }
-    fn retune_gen(&mut self, g: &fpgamap::gen::Gen) -> Result<(), u16> {
+    fn retune_gen(&mut self, g: &fpgamap::gen::Gen) -> Result<(), app::command::GenError> {
         self.ac.retune_gen(&mut *self.bus, g).map(|_| ())
     }
     fn arb_loading(&self) -> bool {

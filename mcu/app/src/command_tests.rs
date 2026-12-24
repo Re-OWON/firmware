@@ -53,8 +53,8 @@ struct ArbModel {
     loading: bool,
     sets: Vec<Option<Gen>>,
     retunes: usize,
-    /// fw Acquire::set_gen answers Err(id) (not this map's image / no master record: 0)
-    refuse: Option<u16>,
+    /// `set_gen` answers this refusal
+    refuse: Option<GenError>,
 }
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
@@ -128,7 +128,7 @@ impl Ports for Engine {
     fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
         None
     }
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, u16> {
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, GenError> {
         self.arb.sets.push(g.copied());
         self.bus.write_raw(GEN_ON, 0);
         if let Some(id) = self.arb.refuse {
@@ -142,7 +142,7 @@ impl Ports for Engine {
             phase: g.f_uhz,
         }))
     }
-    fn retune_gen(&mut self, _g: &Gen) -> Result<(), u16> {
+    fn retune_gen(&mut self, _g: &Gen) -> Result<(), GenError> {
         self.arb.retunes += 1;
         self.bus.write_raw(GEN_ON, 1);
         Ok(())
@@ -1241,8 +1241,8 @@ fn gen_console_take_and_refusal_go_through_the_app() {
     let g = u.app.gen_settings().gen();
     assert!(u.app.apply(Command::GenTake(Some(g)), &mut u.engine).acted);
     assert!(u.app.gen_settings().on);
-    // fw console_gen: the write failed (no generator calibration, id 0) -> off with the note
-    assert!(u.app.apply(Command::GenRefused(0), &mut u.engine).acted);
+    // fw console_gen: the write failed (no generator calibration) -> off with the note
+    assert!(u.app.apply(Command::GenRefused(GenError::NoCalibration), &mut u.engine).acted);
     assert_eq!((u.app.gen_settings().on, u.app.gen_ui().note), (false, "No gen cal"));
     assert!(u.app.apply(Command::GenTake(None), &mut u.engine).acted);
     assert!(!u.app.gen_settings().on);
@@ -1258,7 +1258,10 @@ fn gen_console_take_and_refusal_go_through_the_app() {
 /// ended and the output silently stayed off.
 #[test]
 fn gen_render_failed_turns_the_output_off_with_the_note() {
-    for (id, note) in [(0u16, "No gen cal"), (0xBE, "Not clean image")] {
+    for (id, note) in [
+        (GenError::NoCalibration, "No gen cal"),
+        (GenError::OtherImage { id: 0xBE }, "Not clean image"),
+    ] {
         let mut u = Unit::boot();
         let g = u.app.gen_settings().gen();
         assert!(u.app.apply(Command::GenTake(Some(g)), &mut u.engine).acted);
@@ -1908,13 +1911,13 @@ fn gen_console_command_equals_the_old_direct_path() {
             None => assert_eq!(n.engine.arb.sets, [None]),
         }
     }
-    // refused write (no gen cal, id 0): the output is off on the screen; the reason is the result
+    // refused write (no gen cal): the output is off on the screen; the reason is the result
     let mut r = Unit::boot();
-    r.engine.arb.refuse = Some(0);
+    r.engine.arb.refuse = Some(GenError::NoCalibration);
     assert!(r.app.apply(Command::GenConsole(Some(g)), &mut r.engine).acted);
     assert_eq!(
         (r.app.gen_console_result(), r.app.gen_settings().on, r.app.gen_ui().note),
-        (Err(0), false, "No gen cal")
+        (Err(GenError::NoCalibration), false, "No gen cal")
     );
     // a file load runs and the setting changes the same shape: refused, nothing written
     let mut b = Unit::boot();

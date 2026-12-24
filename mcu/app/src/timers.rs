@@ -58,11 +58,11 @@ fn option(table: &[Option<u32>; 4], index: u8) -> Option<u32> {
     table[(index as usize).min(table.len() - 1)]
 }
 
-/// `now_ms` is at or past `due_ms` on the wrapping ms counter; a due time counts as ahead for up
-/// to 2^31 ms.
+/// `now` is at or past `due`, both of the same wrapping 32-bit counter (uptime ms or CPU cycles);
+/// a due time counts as ahead for up to 2^31 of its units.
 #[inline]
-pub const fn reached(now_ms: u32, due_ms: u32) -> bool {
-    now_ms.wrapping_sub(due_ms) < 0x8000_0000
+pub const fn reached(now: u32, due: u32) -> bool {
+    now.wrapping_sub(due) < 0x8000_0000
 }
 
 fn passed(now_ms: u32, since_ms: u32, limit: Option<u32>) -> bool {

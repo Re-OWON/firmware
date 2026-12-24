@@ -2,6 +2,7 @@
 //! record with the generator zero trim (GENZ), the generator on / off / retune writes behind the image gate, and the
 //! self-cal correction applied on top of the master (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
 use super::{Acquire, Fw, scope_check};
+use app::command::GenError;
 use fpgamap::fe::{Cal, MASTER_ADDR, MASTER_LEN};
 use fpgamap::gen;
 use fpgamap::selfcal::Correction;
@@ -99,21 +100,21 @@ impl Acquire {
         gen_cal(self.fw.gen_trim)
     }
 
-    /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values incl. the GENZ
-    /// trim). Err = not this map's image (its id, 0xBE) or no usable master record (0).
+    /// Generator on with `g` (table upload + settings), or off (`None`: the gen-off band values
+    /// incl. the GENZ trim). Err = not this map's image or no usable master record.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn set_gen(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         g: Option<&gen::Gen>,
-    ) -> Result<Option<gen::GenRegs>, u16> {
+    ) -> Result<Option<gen::GenRegs>, GenError> {
         self.fw.modrun.dirty(); // the pass syncs the modulation rows to the new output state
         let mut bus = fpga;
         scope_check(&mut bus)?;
         // A file slot is never rendered here (`gen::apply` builds built-in tables only): the pass loads the file
         // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
         if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
-            let regs = gen::regs(&self.gen_cal().ok_or(0u16)?, g);
+            let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
             self.fw.arb.request(g.shape.file_slot().unwrap_or(1));
             return Ok(Some(regs));
         }
@@ -123,13 +124,13 @@ impl Acquire {
             // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
             // `render_poll` slices, then `arb_finish` = the end of `gen::apply`), not written in one blocking call
             Some(g) => {
-                let regs = gen::regs(&self.gen_cal().ok_or(0u16)?, g);
+                let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
                 self.fw.arb.render();
                 Ok(Some(regs))
             }
             None => {
                 gen::stop(&mut bus); // the output stops even without a master record
-                gen::off(&mut bus, &self.master().ok_or(0u16)?.gen_off);
+                gen::off(&mut bus, &self.master().ok_or(GenError::NoCalibration)?.gen_off);
                 Ok(None)
             }
         }
@@ -140,7 +141,7 @@ impl Acquire {
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         g: &gen::Gen,
-    ) -> Result<gen::GenRegs, u16> {
+    ) -> Result<gen::GenRegs, GenError> {
         self.fw.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
         let mut bus = fpga;
         scope_check(&mut bus)?;
@@ -150,7 +151,7 @@ impl Acquire {
             Some(live) => gen::Gen { shape: live.shape, ..*g },
             None => *g,
         });
-        let cal = self.gen_cal().ok_or(0u16)?;
+        let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
         Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.modrun.applied))
     }
 
@@ -164,12 +165,14 @@ impl Acquire {
         job: &mut files::arb::ArbLoad,
         g: &gen::Gen,
         on: bool,
-    ) -> Result<gen::GenRegs, u16> {
+    ) -> Result<gen::GenRegs, GenError> {
         self.fw.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
-        let cal = self.gen_cal().ok_or(0u16)?;
-        let r = job.finish(&mut bus, &cal, g, on, &mut self.fw.modrun.applied).ok_or(0u16)?;
+        let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
+        let r = job
+            .finish(&mut bus, &cal, g, on, &mut self.fw.modrun.applied)
+            .ok_or(GenError::NoCalibration)?;
         self.fw.gen_live = Some(*g);
         Ok(r)
     }
