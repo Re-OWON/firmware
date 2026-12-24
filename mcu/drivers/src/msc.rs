@@ -431,7 +431,9 @@ impl<'b> Disk<'b> {
             ScsiCommand::RequestSense { alloc_len, .. } => {
                 let data = sense_data(self.sense);
                 let len = data.len().min(alloc_len as usize);
-                cmd.try_write_data_all(&data[..len])?;
+                if let Err(error) = cmd.try_write_data_all(&data[..len]) {
+                    return self.unfit(cmd, error);
+                }
                 self.sense = SENSE_NONE;
                 cmd.pass(len as u32);
                 Ok(())
@@ -493,7 +495,9 @@ impl<'b> Disk<'b> {
             ScsiCommand::RequestSense { alloc_len, .. } => {
                 let data = sense_data(SENSE_NO_MEDIUM);
                 let len = data.len().min(alloc_len as usize);
-                cmd.try_write_data_all(&data[..len])?;
+                if let Err(error) = cmd.try_write_data_all(&data[..len]) {
+                    return self.unfit(cmd, error);
+                }
                 cmd.pass(len as u32);
                 Ok(())
             }
@@ -510,8 +514,33 @@ impl<'b> Disk<'b> {
         alloc_len: usize,
     ) -> CmdResult {
         let len = data.len().min(alloc_len);
-        cmd.try_write_data_all(&data[..len])?;
+        if let Err(error) = cmd.try_write_data_all(&data[..len]) {
+            return self.unfit(cmd, error);
+        }
         self.pass(cmd, len as u32)
+    }
+
+    /// The data for the host does not fit the length or the direction it announced: the command
+    /// ends with an error, so the host goes on and the drive is free.
+    #[cfg(feature = "table-guard")]
+    fn unfit<B: UsbBus>(
+        &mut self,
+        cmd: ScsiCmd<'_, '_, B>,
+        _: TransportError<BulkOnlyError>,
+    ) -> CmdResult {
+        self.fail(cmd, SENSE_INVALID_FIELD)
+    }
+
+    /// The bootloader's rescue drive gives no answer then (its image stays as it is): the host's
+    /// reset ends the command.
+    #[cfg(not(feature = "table-guard"))]
+    #[inline(always)]
+    fn unfit<B: UsbBus>(
+        &mut self,
+        _: ScsiCmd<'_, '_, B>,
+        error: TransportError<BulkOnlyError>,
+    ) -> CmdResult {
+        Err(error)
     }
 
     /// READ(10/16): one block per call from flash to the host.
@@ -540,7 +569,10 @@ impl<'b> Disk<'b> {
                 self.cached = Some(block);
             }
             let offset = (self.done % BLOCK_SIZE) as usize;
-            let count = cmd.write_data(&self.block[offset..])?;
+            let count = match cmd.write_data(&self.block[offset..]) {
+                Ok(count) => count,
+                Err(error) => return self.unfit(cmd, error),
+            };
             self.done += count as u32;
         }
         if self.done >= total {

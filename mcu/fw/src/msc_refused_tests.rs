@@ -25,6 +25,7 @@ const FAILED: u8 = 1;
 const STALE: (u8, u8) = (0x06, 0x28);
 const PROTECTED: (u8, u8) = (0x07, 0x27);
 const ABORTED: (u8, u8) = (0x0B, 0x00);
+const INVALID_FIELD: (u8, u8) = (0x05, 0x24);
 /// SET_CONFIGURATION(1)
 const SET_CONFIGURATION: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
 const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
@@ -660,4 +661,36 @@ fn a_flush_with_no_command_fails_nothing() {
     assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
     assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
     assert_only_written(&before, 1000, &data, data.len(), "write after idle flushes");
+}
+
+/// Commands whose USB data length or direction does not fit: (command, what the PC announces, IN).
+/// Each ends with a failed status and INVALID FIELD, and the drive is free for the scope's saves.
+#[test]
+fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
+    let read = [0x28, 0, 0, 0, 0, 40, 0, 0, 2, 0];
+    let cases: [(&str, &[u8], usize, bool); 8] = [
+        ("INQUIRY, too short", &[0x12, 0, 0, 0, 36, 0], 5, true),
+        ("INQUIRY, no data", &[0x12, 0, 0, 0, 36, 0], 0, true),
+        ("REQUEST SENSE, too short", &[0x03, 0, 0, 0, 18, 0], 8, true),
+        ("READ CAPACITY, too short", &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 4, true),
+        ("READ, one of two blocks", &read, SECTOR_SIZE, true),
+        ("READ, no data", &read, 0, true),
+        ("READ, data to the scope", &read, 2 * SECTOR_SIZE, false),
+        ("INQUIRY, data to the scope", &[0x12, 0, 0, 0, 36, 0], 36, false),
+    ];
+    for (what, cdb, length, direction_in) in cases {
+        let mut pc = Pc::new();
+        assert!(pc.block(cdb, length, direction_in), "{what}");
+        if direction_in {
+            for _ in 0..length.div_ceil(PACKET) {
+                assert!(pc.receive().is_some(), "{what}: data");
+            }
+        } else {
+            assert!(pc.send_all(&vec![0; length]), "{what}: data");
+        }
+        assert!(matches!(pc.status(), Some((FAILED, _))), "{what}");
+        assert!(!pc.disk.busy(), "{what}: the drive is free");
+        assert_eq!(pc.sense(), INVALID_FIELD, "{what}");
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
+    }
 }
