@@ -329,11 +329,7 @@ impl App {
     }
 
     /// `Command::GenTake`: the screen state takes the console's setting; a file load that runs refuses a settings edit.
-    fn gen_take<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        next: Option<Gen>,
-    ) -> Result<bool, scpi::Error> {
+    fn gen_take<P: Ports>(&mut self, ports: &mut P, next: Option<Gen>) -> Result<(), scpi::Error> {
         if let Some(c) = ports.gen_cal() {
             self.gen.set_cal(&c); // the screen limits are the record's, also outside the GEN mode
         }
@@ -346,7 +342,99 @@ impl App {
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
         self.note_type(&before, false);
-        Ok(true)
+        Ok(())
+    }
+
+    /// `Command::GenConsole`: `gen_take`, then the write with what the screen holds.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
+    fn gen_console_write<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        next: Option<Gen>,
+    ) -> Result<(), scpi::Error> {
+        self.gen_take(ports, next)?;
+        let mut shown = self.gen.gen();
+        if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
+            shown.shape = bits; // the screen state holds a sine for it; the output plays the pattern
+        }
+        self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
+        if let Err(id) = self.gen_console {
+            // the output is off on the screen too
+            let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id));
+        }
+        Ok(())
+    }
+
+    /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
+    /// refused edit or a failed write.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
+    fn gen_change<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        next: GenSettings,
+    ) -> Result<(), scpi::Error> {
+        let before = self.gen;
+        if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
+            return Err(scpi::Error::SETTINGS_CONFLICT); // a file load runs: settings-only writes wait
+        }
+        self.gen = next;
+        // a changed mode / sweep stop / FM deviation moves the amplitude limit
+        self.gen.reclamp_levels();
+        self.note_type(&before, false);
+        self.gen_ui.clamp_sel(&self.gen);
+        let result = gen_write(ports, &before, &self.gen);
+        match gen_result(&mut self.gen, &mut self.gen_ui, result) {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+
+    /// `Command::GenKey`: one key on the GEN screen, with its generator write; the screen note is
+    /// the report of a refused one. true = a GEN key.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a key press
+    fn gen_screen_key<P: Ports>(&mut self, ports: &mut P, key: Key) -> bool {
+        use ui::gen_screen::GenEvent;
+        let before = self.gen;
+        if self.gen.type_pair() != self.arb_prev {
+            // the Type changed since the failed file selection's revert
+            self.gen_ui.type_from_end();
+        }
+        let result = match self.gen_ui.key(&mut self.gen, key) {
+            GenEvent::Ignored => return false,
+            GenEvent::Redraw => Ok(()),
+            GenEvent::Changed | GenEvent::Output(_) => {
+                if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
+                    self.gen = before; // a file load runs: nothing written, the note says so
+                    self.gen_ui.note = "Busy";
+                    return true;
+                }
+                self.note_type(&before, true);
+                gen_write(ports, &before, &self.gen)
+            }
+        };
+        let _ = gen_result(&mut self.gen, &mut self.gen_ui, result);
+        true
+    }
+
+    /// `Command::GenArbRevert`: the Type goes back to the one before the failed file selection.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
+    fn gen_type_revert(&mut self) {
+        let failed = self.gen.type_pair();
+        if failed != self.arb_prev && self.arb_by_key {
+            // the next Type key steps on from the failed slot (no trap); a revert of a revert (the
+            // landing fails on its replay: failed = arb_prev) keeps the user's first failed slot
+            self.gen_ui.type_failed(self.gen.arb());
+        }
+        let mut to = type_fallback(self.arb_prev, failed);
+        if to < TYPE_PAIR_ARB0 {
+            // a shape without a Type row: its remembered Type value (a failed file slot) would be
+            // the next F1's landing on Arb (the same failure again); the next F1 lands on built-in
+            // 0. Arb is the last kind: every pair below its first is another shape
+            to -= to % TYPE_COUNT as u8;
+        }
+        self.gen.set_type_pair(to);
+        self.arb_prev = to; // a second failure lands on built-in 0
+        self.gen_ui.clamp_sel(&self.gen);
     }
 
     /// The (kind, Type) the last change left (a file selection that fails goes back to it); `by_key` = a generator key made
@@ -633,16 +721,7 @@ impl App {
                 self.autoset_begin(ports, ms);
                 Ok(true)
             }
-            Command::AutosetEndKey { changed } => {
-                // back to the user's setup unless the key already restarted with it
-                let cancelled = self.autoset.take().is_some()
-                    && !changed
-                    && self.acq_setup.is_some_and(|a| a != self.user);
-                if cancelled {
-                    self.restart_user(ports);
-                }
-                Ok(cancelled)
-            }
+            Command::AutosetEndKey { changed } => Ok(self.autoset_end_key(ports, changed)),
             Command::AutosetEndRemote { setup } => {
                 let ended = self.autoset.take().is_some() && !setup;
                 if ended {
@@ -665,72 +744,12 @@ impl App {
                     controls::centre_pending_after_remote(self.centre.pending, event);
                 Ok(false)
             }
-            Command::Gen(next) => {
-                let before = self.gen;
-                if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
-                    return Err(scpi::Error::SETTINGS_CONFLICT); // a file load runs: settings-only writes wait
-                }
-                self.gen = next;
-                self.gen.reclamp_levels(); // a changed mode / sweep stop / FM deviation moves the amplitude limit
-                self.note_type(&before, false);
-                self.gen_ui.clamp_sel(&self.gen);
-                let result = gen_write(ports, &before, &self.gen);
-                match gen_result(&mut self.gen, &mut self.gen_ui, result) {
-                    Some(e) => Err(e),
-                    None => Ok(true),
-                }
-            }
-            Command::GenKey(key) => {
-                use ui::gen_screen::GenEvent;
-                let before = self.gen;
-                if self.gen.type_pair() != self.arb_prev {
-                    self.gen_ui.type_from_end(); // the Type changed since the failed file selection's revert
-                }
-                let result = match self.gen_ui.key(&mut self.gen, key) {
-                    GenEvent::Ignored => return Ok(false),
-                    GenEvent::Redraw => Ok(()),
-                    GenEvent::Changed | GenEvent::Output(_) => {
-                        if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                            self.gen = before; // a file load runs: nothing written, the note says so
-                            self.gen_ui.note = "Busy";
-                            return Ok(true);
-                        }
-                        self.note_type(&before, true);
-                        gen_write(ports, &before, &self.gen)
-                    }
-                };
-                let _ = gen_result(&mut self.gen, &mut self.gen_ui, result); // a key: the screen note is the report
-                Ok(true)
-            }
-            Command::GenTake(next) => self.gen_take(ports, next),
-            Command::GenConsole(next) => {
-                self.gen_take(ports, next)?;
-                let mut shown = self.gen.gen();
-                if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
-                    shown.shape = bits; // the screen state holds a sine for it; the output plays the pattern
-                }
-                self.gen_console = ports.set_gen(next.as_ref().map(|_| &shown));
-                if let Err(id) = self.gen_console {
-                    let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(id)); // the output is off on the screen too
-                }
-                Ok(true)
-            }
+            Command::Gen(next) => self.gen_change(ports, next).map(|()| true),
+            Command::GenKey(key) => Ok(self.gen_screen_key(ports, key)),
+            Command::GenTake(next) => self.gen_take(ports, next).map(|()| true),
+            Command::GenConsole(next) => self.gen_console_write(ports, next).map(|()| true),
             Command::GenArbRevert => {
-                let failed = self.gen.type_pair();
-                if failed != self.arb_prev && self.arb_by_key {
-                    // the next Type key steps on from the failed slot (no trap); a revert of a revert (the landing
-                    // fails on its replay: failed = arb_prev) keeps the user's first failed slot
-                    self.gen_ui.type_failed(self.gen.arb());
-                }
-                let mut to = type_fallback(self.arb_prev, failed);
-                if to < TYPE_PAIR_ARB0 {
-                    // a shape without a Type row: its remembered Type value (a failed file slot) would be the next F1's
-                    // landing on Arb (the same failure again); the next F1 lands on built-in 0
-                    to -= to % TYPE_COUNT as u8; // Arb is the last kind: every pair below its first is another shape
-                }
-                self.gen.set_type_pair(to);
-                self.arb_prev = to; // a second failure lands on built-in 0
-                self.gen_ui.clamp_sel(&self.gen);
+                self.gen_type_revert();
                 Ok(true)
             }
             Command::GenRefused(id) => {
@@ -748,16 +767,32 @@ impl App {
                 self.bode_end(ports); // a running frequency sweep ends (the output is off already)
                 acted
             }
-            Command::Recall(s) => {
-                self.user = s;
-                self.settings.follow_setup(&s);
-                let running = self.acq_setup.is_some();
-                if running {
-                    let _ = self.start(Start::Restart, ports);
-                }
-                Ok(running)
-            }
+            Command::Recall(s) => Ok(self.recall(ports, s)),
         }
+    }
+
+    /// `Command::AutosetEndKey`: back to the user's Setup, unless the key already restarted with it
+    /// or it is the shown one. true = it restarted.
+    fn autoset_end_key<P: Ports>(&mut self, ports: &mut P, changed: bool) -> bool {
+        let cancelled = self.autoset.take().is_some()
+            && !changed
+            && self.acq_setup.is_some_and(|a| a != self.user);
+        if cancelled {
+            self.restart_user(ports);
+        }
+        cancelled
+    }
+
+    /// `Command::Recall`: true = an acquisition was running and restarted with `s`.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
+    fn recall<P: Ports>(&mut self, ports: &mut P, s: Setup) -> bool {
+        self.user = s;
+        self.settings.follow_setup(&s);
+        let running = self.acq_setup.is_some();
+        if running {
+            let _ = self.start(Start::Restart, ports);
+        }
+        running
     }
 
     /// Carry out one start sequence (`Start`); the engine's outcome for the caller's reply.
