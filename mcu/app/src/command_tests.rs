@@ -2221,7 +2221,9 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
         (GainAnswer::GenOff, |u| u.app.gen.on = false),
         (GainAnswer::GenNotSine, |u| u.app.gen.set_kind(Kind::Square)),
         (GainAnswer::GenModulated, |u| u.app.gen.set_mod_mode(fpgamap::gen_settings::ModMode::Am)),
-        (GainAnswer::GenFreq, |u| u.app.gen.set(Field::Freq, 1_000_000_000_000)),
+        (GainAnswer::GenFreq, |u| {
+            u.app.gen.set(Field::Freq, 1_000_000_000_000);
+        }),
         (GainAnswer::NoCal, |u| u.engine.master = false),
         (GainAnswer::Busy, |u| {
             let _ = u.app.apply(Command::Autoset { ms: 0 }, &mut u.engine);
@@ -2275,8 +2277,12 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     // the generator changes after good records: no ratio from two different signals
     let changes: [fn(&mut Unit); 3] = [
         |u| u.app.gen.on = false,
-        |u| u.app.gen.set(Field::Ampl, 700),
-        |u| u.app.gen.set(Field::Freq, 5_000_000),
+        |u| {
+            u.app.gen.set(Field::Ampl, 700);
+        },
+        |u| {
+            u.app.gen.set(Field::Freq, 5_000_000);
+        },
     ];
     for change in changes {
         let (mut u, stored) = start();

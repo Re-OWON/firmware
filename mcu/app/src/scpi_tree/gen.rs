@@ -49,7 +49,9 @@ fn gen_set(i: &mut Remote, call: &mut Call, field: Field) -> Result<(), Error> {
     let (unit, exp) = gen_scale(field);
     let v = call.params.scaled(&[unit])?;
     call.params.done()?;
-    i.edit_gen(|g| g.set(field, v.ratio(1, -exp, 1, GEN_CAP)))
+    i.edit_gen(|g| {
+        g.set(field, v.ratio(1, -exp, 1, GEN_CAP));
+    })
 }
 
 /// Shared query body of every `gen_node!` instance (the stub passes the field). The count is
@@ -101,7 +103,9 @@ fn symmetry_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 fn symmetry_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pct = call.params.number_unit("%")?;
     call.params.done()?;
-    i.edit_gen(|g| g.set(Field::Symmetry, pct.ratio(1, 1, 1, 1_000_000_000)))
+    i.edit_gen(|g| {
+        g.set(Field::Symmetry, pct.ratio(1, 1, 1, 1_000_000_000));
+    })
 }
 
 /// Permille ('500.000').
@@ -114,7 +118,9 @@ fn duty_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
 fn duty_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let pm = call.params.number()?;
     call.params.done()?;
-    i.edit_gen(|g| g.set(Field::Duty, pm.ratio(1, 0, 1, 1_000_000_000)))
+    i.edit_gen(|g| {
+        g.set(Field::Duty, pm.ratio(1, 0, 1, 1_000_000_000));
+    })
 }
 
 fn load_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {

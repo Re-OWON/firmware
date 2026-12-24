@@ -22,11 +22,15 @@ pub const DAC_HZ: u64 = 125_000_000;
 pub const BAND_PWM_PERIOD: u16 = 12500;
 /// Source impedance of the output (ohm).
 pub const SOURCE_OHM: u32 = 50;
+/// Period (ns) x frequency (uHz) of every wave: 1e9 ns x 1e6 uHz = 1e15.
+pub const NS_X_UHZ: u64 = 1_000_000_000_000_000;
 /// Frequency limits (uHz): 0.1 Hz .. 30 MHz (sine; other shapes lower, `Shape::max_uhz`).
 pub const MIN_UHZ: u64 = 100_000;
 pub const MAX_UHZ: u64 = 30_000_000_000_000;
 
-// Record offsets (TABLE.BIN layout; the internal master copy starts at 0x1F0, fe::MASTER_SHIFT).
+// Record offsets. TABLE.BIN is the generator calibration file of the original firmware's file
+// format, which a host exchanges with the unit; the internal master copy starts at 0x1F0
+// (fe::MASTER_SHIFT).
 const OFS_FLAT_MODE: usize = 0x26E;
 const OFS_FLAT_CORR: usize = 0x3DC;
 const OFS_BANDS: usize = 0x65A;
@@ -491,7 +495,7 @@ pub fn sample(shape: Shape, f_uhz: u64, i: usize) -> u16 {
     Sampler::new(shape, f_uhz).at(i)
 }
 
-/// The samples of one (shape, f): the per-table constants (the Pulse edge lengths and fall start, two u128 divides)
+/// The samples of one (shape, f): the per-table constants (the Pulse edge lengths and fall start)
 /// computed once by `new`, then `at(i)` per sample (the GEN preview takes 300 of one setting per band).
 #[derive(Clone, Copy, Debug)]
 pub struct Sampler {
@@ -505,8 +509,11 @@ pub struct Sampler {
 /// Length of an edge of `ns` in table samples (t x f x TABLE_LEN), at most half the table.
 #[inline(never)]
 fn edge_samples(ns: u32, f_uhz: u64) -> u32 {
-    let n = TABLE_LEN as u128;
-    (u128::from(ns) * u128::from(f_uhz) * n / 1_000_000_000_000_000).min(n / 2) as u32
+    // ns x f x TABLE_LEN / 1e15 = ns x f / (4 x 5^15); a product past u64 is far beyond the cut
+    const DEN: u64 = 4 * PHASE_DEN5;
+    const _: () = assert!(DEN * TABLE_LEN as u64 == NS_X_UHZ);
+    const CUT: u32 = TABLE_LEN as u32 / 2;
+    u64::from(ns).checked_mul(f_uhz).map_or(CUT, |x| (x / DEN).min(u64::from(CUT)) as u32)
 }
 
 impl Sampler {
@@ -527,10 +534,6 @@ impl Sampler {
 
     /// Table sample i (wraps at TABLE_LEN).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    #[expect(
-        clippy::manual_checked_ops,
-        reason = "the zero length returns the full-scale value, the other case a ramp step; the branch is the domain rule, not a failed division"
-    )]
     pub fn at(&self, i: usize) -> u16 {
         let n = TABLE_LEN as u32;
         let i = (i % TABLE_LEN) as u32;
@@ -553,22 +556,18 @@ impl Sampler {
             }
             Shape::Ramp { symmetry } => {
                 let r = share(symmetry);
+                // i < r makes r > 0; the else branch has r < n (r == n leaves no i past it)
                 let v = if i < r {
-                    u64::from(i) * u64::from(FULL) / u64::from(r)
+                    i * u32::from(FULL) / r
                 } else {
-                    u64::from(n - i) * u64::from(FULL) / u64::from(n - r)
+                    (n - i) * u32::from(FULL) / (n - r)
                 };
-                v.min(u64::from(FULL)) as u16
+                v.min(u32::from(FULL)) as u16
             }
             Shape::Pulse { .. } => {
                 let (er, ef, fall_start) = (self.rise, self.fall, self.fall_start);
-                let ramp = |k: u32, len: u32| {
-                    if len == 0 {
-                        u32::from(FULL)
-                    } else {
-                        (k * u32::from(FULL) / len).min(u32::from(FULL))
-                    }
-                };
+                // only called with k < len (the branch below tests it), so len > 0
+                let ramp = |k: u32, len: u32| (k * u32::from(FULL) / len).min(u32::from(FULL));
                 (if i < er {
                     ramp(i, er)
                 } else if i < fall_start {
@@ -599,6 +598,11 @@ impl Sampler {
 fn share(permille: u16) -> u32 {
     u32::from(permille.min(1000)) * TABLE_LEN as u32 / 1000
 }
+
+/// ln(`FULL`) and ln(20) in f32, the values `libm::logf` gives (test `ln_constants_match_libm`):
+/// the curves take them per sample.
+const LN_FULL: f32 = 9.7039995;
+const LN_20: f32 = 2.9957323;
 
 /// Built-in arbitrary shapes in menu order: formulas in f32, fitted to tables recorded on the
 /// device (host test `arb_formulas_match_recorded_tables`).
@@ -658,6 +662,11 @@ impl Arb {
         Arb::X2,
     ];
 
+    /// Position in `ALL` (the declaration order).
+    pub fn index(self) -> u8 {
+        self as u8
+    }
+
     /// Menu label.
     pub fn name(self) -> &'static str {
         match self {
@@ -710,12 +719,11 @@ impl Arb {
                 (v - SINC_MIN) / (1.0 - SINC_MIN)
             }
             Arb::ExpFall => Arb::ExpRise.level(1.0 - x),
-            Arb::ExpRise => {
-                (libm::expf(x * libm::logf(f32::from(FULL))) - 1.0) / f32::from(FULL - 1)
-            }
+            Arb::ExpRise => (libm::expf(x * LN_FULL) - 1.0) / f32::from(FULL - 1),
             Arb::Gauss => libm::expf(-12.5 * (x - 0.5) * (x - 0.5)),
             Arb::HSine => (1.0 - wave_math::cos(2.0 * PI * x)) / 2.0,
-            Arb::Log | Arb::Ln => libm::logf(1.0 + 19.0 * x) / libm::logf(20.0),
+            // The menu lists the curve twice (Log and ln): both play log(1 + 19 x) / log(20).
+            Arb::Log | Arb::Ln => libm::logf(1.0 + 19.0 * x) / LN_20,
             Arb::Lorentz => {
                 let u = (x - 0.5) / 0.02;
                 1.0 / (1.0 + u * u)
@@ -1200,10 +1208,19 @@ pub(crate) mod tests {
         assert!(Arb::BesselY.level(0.0).abs() < 1e-6);
     }
 
+    /// `Arb::index` is the position in `Arb::ALL`.
+    #[test]
+    fn arb_index_is_the_position_in_all() {
+        for (i, a) in Arb::ALL.iter().enumerate() {
+            assert_eq!(usize::from(a.index()), i);
+        }
+    }
+
     /// The 16 arbitrary shapes at 9 to 17 table samples each, against values worked out apart from the code under test:
     /// the closed formulas of the `Arb` doc comments evaluated in double precision by a separate script (Bessel J1 / Y1 by
-    /// their power series, the normalizing extrema searched numerically), never the output of `sample`, never a vendor
-    /// table. A pair is (table sample i of 8192, DAC code 0..=16383 = floor(level x 16383 + 1/2)). The code runs the
+    /// their power series, the normalizing extrema searched numerically), never the output of
+    /// `sample`, never a recorded table. A pair is (table sample i of 8192, DAC code 0..=16383 =
+    /// floor(level x 16383 + 1/2)). The code runs the
     /// level in f32, so the pairs agree within 1 code (about 0.006 % of full scale). The staircases are tested on both
     /// sides of each step (i = 1023 / 1024 ...).
     #[test]
@@ -1289,6 +1306,28 @@ pub(crate) mod tests {
             let worst = d.iter().cloned().fold(0.0, f64::max);
             std::println!("{:8} {file:16} rms {rms:.2} % worst {worst:.1} %", arb.name());
             assert!(rms <= rms_max, "{} rms {rms:.2} %", arb.name());
+        }
+    }
+
+    /// The log curves take ln(FULL) and ln(20) as constants: they equal what `libm::logf` gives.
+    #[test]
+    fn ln_constants_match_libm() {
+        assert_eq!(LN_FULL.to_bits(), libm::logf(f32::from(FULL)).to_bits());
+        assert_eq!(LN_20.to_bits(), libm::logf(20.0).to_bits());
+    }
+
+    /// The pulse edge length in table samples equals the wide-integer formula for edges and
+    /// frequencies across the range, including products beyond u64.
+    #[test]
+    fn edge_samples_match_u128() {
+        let wide = |ns: u32, f: u64| {
+            let n = TABLE_LEN as u128;
+            (u128::from(ns) * u128::from(f) * n / 1_000_000_000_000_000).min(n / 2) as u32
+        };
+        for ns in [0, 1, 5, 8, 1000, 123_456, 1_000_000, 1_000_000_000, u32::MAX] {
+            for f in [0, 1, 100_000, 999_999, 1_000_000_000, 5_000_000_000_000, MAX_UHZ, u64::MAX] {
+                assert_eq!(edge_samples(ns, f), wide(ns, f), "ns={ns} f={f}");
+            }
         }
     }
 
