@@ -18,7 +18,7 @@ use fpgamap::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
 use fpgamap::glass::readback::READY_TIMEOUT_US;
-use fpgamap::glass::shot::{Poll, Shot, FILE_BYTES};
+use fpgamap::glass::shot::{Poll, Shot, FILE_BYTES, FILE_CLUSTERS};
 
 /// Which step of a cluster failed.
 enum ClusterError {
@@ -74,6 +74,24 @@ impl ShotIo {
     /// Nothing runs and nothing is left to do (a failed new file waits to be removed: `poll` must still be called).
     pub fn idle(&self) -> bool {
         matches!(self.phase, Phase::Idle)
+    }
+
+    /// The picture file while it is not whole: a new one from its creation to its last cluster (or its removal), an
+    /// older one of that name from the first cluster written over it.
+    pub(crate) fn unfinished(&self) -> Option<(fat::Partial, &'static str)> {
+        let o = match &self.phase {
+            Phase::Open(o) if (!o.created as u32..FILE_CLUSTERS).contains(&self.shot.clusters_written()) => o,
+            Phase::Remove(o) => o,
+            _ => return None,
+        };
+        Some((fat::Partial { volume: o.volume, entry: o.entry, old: 0 }, o.name))
+    }
+
+    /// `FileSave::cut` of the screenshot: the power drops or the scope restarts.
+    pub fn cut(&self, drive: &mut impl Lend) {
+        if let Some((file, name)) = self.unfinished() {
+            crate::remove_unfinished(drive, &file, name);
+        }
     }
 
     /// Save -> File -> Save with Type = Image; `number` = File no. setting (0 = image1). false = not taken (one runs

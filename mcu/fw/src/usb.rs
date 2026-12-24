@@ -140,12 +140,18 @@ pub fn detach(gpiob: &PortB, kick: &mut dyn FnMut()) {
     hold_detached(kick);
 }
 
+/// Host double of `reboot`: the harness catches the panic (console_cmd/save_cut_tests.rs).
+#[cfg(test)]
+pub fn reboot(_: &PortB, _: &mut dyn FnMut(), _: bool) -> ! {
+    panic!("restart")
+}
+
 /// Detach, then reset the chip (console REBOOT after the reply went out); `rescue`: by the
 /// watchdog, into the bootloader's USB drive.
+#[cfg(not(test))]
 pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut(), rescue: bool) -> ! {
     detach(gpiob, kick);
     // under a debugger there is no watchdog to count: a plain restart
-    #[cfg(not(test))] // host: no watchdog
     if rescue && !crate::fault::debugger_used() {
         crate::fault::restart_into_rescue();
     }

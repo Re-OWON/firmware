@@ -106,6 +106,11 @@ impl Shot {
         self.state = State::Idle;
     }
 
+    /// File clusters written since `start`.
+    pub fn clusters_written(&self) -> u32 {
+        self.next
+    }
+
     /// The cluster from the last `Poll::Cluster` was written.
     pub fn written(&mut self) {
         if self.state == State::Clusters {

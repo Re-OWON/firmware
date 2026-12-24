@@ -288,6 +288,11 @@ impl CsvIo {
         self.save.idle()
     }
 
+    /// The save's skeleton (`FileSave::cut` before a power-off or restart).
+    pub fn file_save(&self) -> &FileSave {
+        &self.save
+    }
+
     pub fn poll<B: Bus, D: Lend>(
         &mut self,
         fpga: &mut B,

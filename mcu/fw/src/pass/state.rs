@@ -219,14 +219,30 @@ pub(crate) struct FileState {
     pub(crate) arb: files::arb::ArbLoad,
     /// The running screenshot came from the Shot key (`shot_mark` / `shot_advance`: File no. advances on Saved).
     pub(in crate::pass) shot_from_key: bool,
+    /// The ms of the last pass that switched the power off (`pass_power`); `POWER_OFF_MS` long no file step runs.
+    pub(in crate::pass) power_off_ms: Option<u32>,
 }
 
+/// How long after a power-off pass the file steps rest: the power is gone well before (renewed each pass while the key is held).
+pub(in crate::pass) const POWER_OFF_MS: u32 = 1_000;
+
 impl FileState {
-    /// A pending settings change is written now: the power drops (power key, auto / low-battery power-off) or the MCU
-    /// resets next (console REBOOT), RAM is lost. A half-done MSC transfer would hold the buffer and skip the write: the
-    /// power goes anyway, so the transfer is dropped. The one "flush before power loss".
+    /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the MCU resets next (console
+    /// REBOOT, System > Unsafe drive), RAM is lost. The one "flush before power loss", bounded (each step one lend, no
+    /// wait). A half-done MSC transfer would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
+    /// - a running data log: rows flushed, file cut to its length;
+    /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished instead: a whole-record CSV or a
+    ///   screenshot still needs many passes of FPGA read-out, a removal a few sector writes;
+    /// - a pending settings change: written.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // cold
     pub(crate) fn flush_now(&mut self, drive: &mut crate::drive::Drive) {
         drive.abort();
+        self.log.finish(drive, 0);
+        for save in [self.csv.file_save(), self.decode_csv.file_save(), self.bode_csv.file_save(), self.fft_csv.file_save()] {
+            save.cut(drive);
+        }
+        self.shot.cut(drive);
         self.saver.poll(0, true, drive);
     }
 }
@@ -240,7 +256,7 @@ pub(crate) struct PowerState {
     pub(in crate::pass) low_battery: app::low_battery::LowBattery,
     pub(crate) battery_force: Option<u32>,
     pub(in crate::pass) low_battery_off_at: Option<u32>,
-    pub(in crate::pass) auto_off_due: bool,
+    pub(crate) auto_off_due: bool,
     pub(crate) slot_a_window: app::flashwin::SlotAWindow,
 }
 

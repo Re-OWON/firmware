@@ -293,7 +293,7 @@ fn tasks_store_phase(acq: &mut AcqState, files: &mut FileState, scanned: setting
     acq.acquire.set_stored_phase(stored);
 }
 
-/// A due reboot (console REBOOT): a pending settings change is written before the reset (RAM is lost).
+/// A due restart (console REBOOT, System > Unsafe drive): every file is ended before the reset (`FileState::flush_now`).
 #[inline(never)]
 fn tasks_reboot(time: Time<'_>, store: Store<'_>, gpiob: &crate::ports::PortB, disk: &mut msc::Disk<'static>, files: &mut FileState, rescue: bool) {
     let mut kick = time.kick();

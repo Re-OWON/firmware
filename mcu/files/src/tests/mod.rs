@@ -28,6 +28,7 @@ mod logger;
 mod package;
 mod refs;
 mod save;
+mod save_cut;
 mod shot;
 
 

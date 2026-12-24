@@ -117,7 +117,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
         ms += 50;
     }
     assert_eq!(rows, 4, "ticks at 0, 1, 2, 3 s");
-    let end = l.finish(&mut d, || ms);
+    let end = l.finish(&mut d, ms);
     let t = text(file(&mut d, "LOG1.CSV").unwrap());
     assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
     assert_eq!(t, std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.000,\r\n1.000,50.000,\r\n2.000,50.000,\r\n3.000,50.000,\r\n"));
@@ -171,9 +171,9 @@ fn file_full_ends_the_log_with_note_log_full() {
     assert!(bytes.ends_with(b"\r\n"));
 }
 
-/// The three power-off paths (power key, auto-off, low battery) all call `Logger::finish` (fw pass/power.rs): the
+/// Every power-off and restart calls `Logger::finish` (fw pass/state.rs `flush_now`): the
 /// rows waiting are flushed and the file cut, with the log started a moment ago (rows only in RAM) and with a refused
-/// lend (ends after the deadline: "Log stopped", no hang).
+/// lend (no hang).
 #[test]
 fn finish_before_power_off_flushes_and_cuts_the_file() {
     for _path in ["power key", "auto power-off", "low battery"] {
@@ -182,7 +182,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
         l.start("LOG4.CSV", 0, Source::Dmm, 0).unwrap();
         l.poll(&mut d, 0);
         l.push_row(&dmm_row(1_000, None, Variant::default()), 1_000);
-        let end = l.finish(&mut d, || 2_000);
+        let end = l.finish(&mut d, 2_000);
         let t = text(file(&mut d, "LOG4.CSV").unwrap());
         assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n1.000,,,\r\n");
         assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
@@ -192,14 +192,11 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
     l.start("LOG5.CSV", 0, Source::Dmm, 0).unwrap();
     l.poll(&mut d, 0);
     d.refuse = true;
-    let mut t = 0;
-    let end = l.finish(&mut d, || {
-        t += 500;
-        t
-    });
-    assert!(matches!(end, Some((FileResult::LogStopped, _))), "{end:?}");
+    assert_eq!(l.finish(&mut d, 500), None, "refused: back at once, no wait");
+    d.refuse = false;
+    assert!(matches!(l.finish(&mut d, 600), Some((FileResult::Saved, _))));
     assert!(!l.active());
-    assert_eq!(l.finish(&mut d, || 0), None, "no log: nothing to do");
+    assert_eq!(l.finish(&mut d, 0), None, "no log: nothing to do");
 }
 
 /// A stop before the file is created (Starting): nothing ran, no file, no row due; a new start logs again, and a
@@ -221,7 +218,7 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     assert!(l.logging() && !l.due(1_000));
     assert!(l.stop());
     assert!(l.active() && !l.logging() && !l.due(9_000), "stopping: no rows");
-    let end = l.finish(&mut d, || 2_000);
+    let end = l.finish(&mut d, 2_000);
     let t = text(file(&mut d, "LOG6.CSV").unwrap());
     assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n0.000,,,\r\n");
     assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));

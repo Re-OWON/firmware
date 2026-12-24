@@ -48,19 +48,11 @@ pub(crate) fn pass_power(
     let key_or_auto_off = power_key.poll(store.port_a, now) | power.auto_off_due;
     // the window is only asked when a power-off is due (cold path); the low-battery power-off is never refused
     if low_battery_due || (key_or_auto_off && !power.slot_a_window.power_off_blocked(time.uptime.ms() as u32)) {
-        // A running data log is stopped first (rows flushed, file cut to length; bounded by the lend deadline).
-        if files.log.active() {
-            let (uptime, clock) = (time.uptime, time.clock);
-            let mut drive = store.drive(&mut kick, disk);
-            drive.abort();
-            files.log.finish(&mut drive, || {
-                uptime.update(clock.now_cycles());
-                uptime.ms() as u32
-            });
-        }
-        // a pending settings change is written before the power drops (FileState::flush_now).
+        // the log, a running save and the settings are ended before the power drops
         files.flush_now(&mut store.drive(&mut kick, disk));
         store.port_a.release_power_hold();
+        // the unit runs on while the key is held: no file step until the power is gone (pass_files)
+        files.power_off_ms = Some(time.uptime.ms() as u32);
     }
     time.uptime.update(now);
     let ms = time.uptime.ms() as u32;

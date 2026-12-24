@@ -197,6 +197,18 @@ pub enum Pass {
     End { note: FileResult, len: u32 },
 }
 
+/// Before the power drops or the scope restarts (`FileSave::cut`, `shot::ShotIo::cut`): remove the unfinished file `file` of a
+/// running save (and a replaced file's old chain). One lend, no retry: the caller dropped the PC's transfer, so a refusal
+/// now would not end by waiting. The save's own state stays: if the scope runs on after all (power key still held), its
+/// next step finds the file gone and ends it as a write error.
+/// Power gone at once (battery pulled): nothing of this runs. The file then has its full length, with old drive contents
+/// after the part written so far (a screenshot over an older one: the older picture there; a log: after its last flushed row).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold
+pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &fat::Partial, name: &str) {
+    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector, name)); // an error: FAT consistent (lost clusters at worst)
+}
+
 /// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned by a save kind.
 pub struct FileSave {
     step: Step,
@@ -277,17 +289,31 @@ impl FileSave {
         }
     }
 
+    /// The file of this save while it is not finished (from Free / Write on, also one waiting for its removal).
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // cold
+    pub(crate) fn unfinished(&self) -> Option<fat::Partial> {
+        let (volume, entry, old) = match self.step {
+            Step::Free { volume, entry, old } => (volume, entry, old),
+            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => (volume, entry, 0),
+            Step::Remove { file, .. } => return Some(file),
+            Step::Idle | Step::Source | Step::Open => return None,
+        };
+        Some(fat::Partial { volume, entry, old })
+    }
+
+    /// The power drops or the scope restarts: no unfinished file stays (`remove_unfinished`).
+    pub fn cut<D: Lend>(&self, drive: &mut D) {
+        if let Some(file) = self.unfinished() {
+            remove_unfinished(drive, &file, self.name);
+        }
+    }
+
     /// Early end as `note` (the kind's record changed, save deadline): a file of this save (from Free / Write on)
     /// -> Remove, true (the kind releases its source; the outcome comes from a later `poll`); no file yet = false
     /// (the kind ends at once).
     pub fn abandon(&mut self, note: FileResult) -> bool {
-        let file = match self.step {
-            Step::Free { volume, entry, old } => fat::Partial { volume, entry, old },
-            Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
-                fat::Partial { volume, entry, old: 0 }
-            }
-            _ => return false,
-        };
+        let Some(file) = self.unfinished() else { return false };
         self.deadline.granted();
         self.step = Step::Remove { file, note };
         true
