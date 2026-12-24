@@ -11,9 +11,6 @@ fpgamap = { path = "../fpgamap" }
 embedded-graphics = "0.8.2"
 
 [features]
-# The stock-look chrome + palette instead of the default fresh look (the stock UI stays buildable in parallel);
-# forwarded by fw, app and uirender, selects fpgamap::glass::UI_PALETTE.
-ui-stock = ["fpgamap/ui-stock"]
 # One `Screen` fixture for the host `uirender` (the tests have it without); never enabled for the firmware.
 host-fixture = []
 

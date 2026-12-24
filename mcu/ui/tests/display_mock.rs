@@ -220,7 +220,7 @@ fn ref_info_lines() {
     ref_info_line(&mut t, 0, &info).unwrap();
     // the look's chrome formats: stock "1.00 V" / "500us", fresh "1.00V" / "500μs"
     let (one_volt, hundred_volt, micro_tb) =
-        if cfg!(feature = "ui-stock") { ("1.00 V", "100 V", "500us") } else { ("1.00V", "100V", "500μs") };
+        ("1.00V", "100V", "500μs");
     assert_eq!(t.as_str(), std::format!("R1 CH1 {one_volt} {micro_tb}"));
     let mut t = ui::text::Text24::new();
     ref_info_line(&mut t, 3, &Info { source: 1, range: 13, tb: 34, probe: 1 }).unwrap();
@@ -267,10 +267,7 @@ fn ref_info_lines() {
     // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21 glyphs
     let ink: std::vec::Vec<usize> = (0..WIDTH).filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::stock::MAGENTA)).collect();
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
-    #[cfg(feature = "ui-stock")]
-    let (lo, hi) = (6 * 20, 6 * 21);
     // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right bearing
-    #[cfg(not(feature = "ui-stock"))]
     let (lo, hi) = {
         let pen = ui::face::T2.s.width("R2: No waveform saved") as usize;
         (pen - 6, pen)

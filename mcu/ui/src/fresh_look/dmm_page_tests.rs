@@ -99,6 +99,8 @@ fn invented_rel_chip() {
     let _ = d.frame(&DCV);
     assert_ne!(img(&d).get(230, 40), CH1);
     assert!(matches!(key(&mut d, Key::Trigger), DmmEvent::Run(_)));
+    let _ = d.frame(&DCV);
+    assert_ne!(img(&d).get(230, 40), CH1, "a Trigger press alone draws no chip: the frame flag decides");
     let _ = d.frame(&pl(3, 2, 0, 0x10, 0x01, 0x20, 0x40));
     let f = img(&d);
     assert_eq!(f.get(230, 40), CH1, "REL chip x 228..267 rows 34..48");

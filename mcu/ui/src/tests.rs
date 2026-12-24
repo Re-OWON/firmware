@@ -156,12 +156,6 @@ fn fill_solid_equals_pixel_by_pixel_fill() {
     }
 }
 
-/// CRC-32 of the golden frames (the one `crc32` of scope-core).
-#[cfg_attr(not(feature = "ui-stock"), allow(dead_code))] // its golden-frame users pin stock pixels (stock_look/menu_bar_tests.rs)
-pub(crate) fn frame_crc(bytes: &[u8]) -> u32 {
-    fpgamap::crc::crc32(0, bytes)
-}
-
 
 /// A band keeps only its BAND_ROWS rows (writes outside dropped, reads outside = key), begin() clears and moves it,
 /// rows_hit is the band overlap test.
@@ -238,13 +232,13 @@ fn live_zero_level_and_offset_follow_the_look() {
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
-    let (level, delay) = if cfg!(feature = "ui-stock") { ("0.00pV", "0.000ps") } else { ("0.00V", "0.000s") };
+    let (level, delay) = ("0.00V", "0.000s");
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!((v.trig_level, v.trig_delay), (level, delay));
     let mut t = LiveText::new();
     let nonzero = LiveInput { trig_level_px: 25, h_pos_ps: 1_000_000_000, ..inp };
     let v = live(&nonzero, &mut t, TextBlocks::ALL);
-    let one_volt = if cfg!(feature = "ui-stock") { "1.00 V" } else { "1.00V" };
+    let one_volt = "1.00V";
     assert_eq!((v.trig_level, v.trig_delay), (one_volt, "1.000ms"));
     let mut s = crate::text::Text24::new();
     chrome3(&mut s, 0, -6, "V").unwrap();
@@ -313,11 +307,9 @@ fn live_view_follows_the_setup() {
     };
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // Stock reference bar + delay at the centred window (STOCK_REFERENCE: 4K, 3000 samples on screen).
-    // the zero T offset: the stock look keeps the engine zero, the fresh look prints the no-prefix group (CHROME_ZERO)
-    let zero_delay = if cfg!(feature = "ui-stock") { "0.000ps" } else { "0.000s" };
-    // the look's unit rule (fresh:, no gap, micro = U+03BC)
-    let stock = cfg!(feature = "ui-stock");
-    let (ten_volt, tb_500us) = if stock { ("10.0 V", "500us") } else { ("10.0V", "500μs") };
+    // the zero T offset prints the no-prefix group (CHROME_ZERO); the unit rule: no gap, micro = U+03BC
+    let zero_delay = "0.000s";
+    let (ten_volt, tb_500us) = ("10.0V", "500μs");
     assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay));
     assert_eq!((v.ch[0].zero_row, v.ch[1].zero_row), (119, 69));
     assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, "500mV"));
@@ -363,7 +355,7 @@ fn live_view_follows_the_setup() {
     inp.h_pos_ps = 40_000_000;
     inp.record = (4000, 479, 3000);
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), (if stock { "40.00us" } else { "40.00μs" }, crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
+    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), ("40.00μs", crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
     // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)
@@ -375,7 +367,7 @@ fn live_view_follows_the_setup() {
     assert!(!v.trig_pos_shown);
     inp.roll = false;
     inp.h_pos_ps = -2_500_000_000_000;
-    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_delay, if stock { "-2.500 s" } else { "-2.500s" });
+    assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_delay, "-2.500s");
 }
 
 #[test]

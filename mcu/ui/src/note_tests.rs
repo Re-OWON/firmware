@@ -23,15 +23,9 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
 /// rectangle (the `BAND` rows, centred, at most MAX_CHARS wide), the text ink has the tone's colour (`tone_ink`), the
 /// fresh look frames the box with LINE (stock: no frame), and the band is part of the trace area (so nothing outside it,
 /// bars included, is touched).
-/// The unit gap and the Ohm text of the GEN limit notes per look (fresh: touching, the omega; stock: a space, "Ohm").
-#[cfg(not(feature = "ui-stock"))]
+/// The unit gap and the Ohm text of the GEN limit notes (touching, the omega).
 const GAP: &str = "";
-#[cfg(feature = "ui-stock")]
-const GAP: &str = " ";
-#[cfg(not(feature = "ui-stock"))]
 const OHM: &str = "\u{3a9}";
-#[cfg(feature = "ui-stock")]
-const OHM: &str = "Ohm";
 
 fn check(note: &Note, want: &str, tone: Tone) {
     assert_eq!(note.text(), Some(want));
@@ -64,12 +58,12 @@ fn check(note: &Note, want: &str, tone: Tone) {
             .filter(|&(x, y)| with.get(x as usize, y as usize) == ink)
             .count();
         assert!(inked > 20, "{name}: {want} has no {ink:?} ink ({inked})");
-        // fresh: the border is the LINE frame; inside it (stock: the whole box) the PANEL fill (+ ink): no other colour
+        // the border is the LINE frame; inside it the PANEL fill (+ ink): no other colour
         for x in area.x0..=area.x1 {
             for y in BAND.y0..=BAND.y1 {
                 let c = with.get(x as usize, y as usize);
                 let on_border = x == area.x0 || x == area.x1 || y == BAND.y0 || y == BAND.y1;
-                if FRAMED && on_border {
+                if on_border {
                     assert_eq!(c, crate::carbon::LINE, "{name}: {want} frame pixel {x},{y}");
                 } else {
                     assert!(c == stock::PANEL || c == ink, "{name}: {want} pixel {x},{y} = {c:?}");
@@ -86,9 +80,6 @@ fn tone_ink(tone: Tone) -> Code {
         Tone::Error => stock::RED,
     }
 }
-
-/// The fresh note box has a 1-px LINE frame; the stock one none (its text cell may ink its edge rows).
-const FRAMED: bool = cfg!(not(feature = "ui-stock"));
 
 /// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not saved, write
 /// error, Self-cal fail); a refused key or a limit is a white hint that lasts as long as an error (ERROR_MS); Self-cal

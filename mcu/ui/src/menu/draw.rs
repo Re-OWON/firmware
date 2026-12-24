@@ -1,30 +1,21 @@
 //! The bar view (`MenuView`) and the drawing of the bar, the Type list and the confirm panels.
 use super::*;
 
-// The bar of one look (one cfg line each): stock = the soft-key boxes, fresh = tray B + the menu tab.
-#[cfg(feature = "ui-stock")]
-#[path = "../stock_look/menu_bar.rs"]
-pub(crate) mod bar;
-#[cfg(not(feature = "ui-stock"))]
+// The bar: tray B + the menu tab.
 #[path = "../fresh_look/menu_bar.rs"]
 pub(crate) mod bar;
 
-/// First row the open menu owns (stock: the soft-key bar; fresh: the menu tab above the status cells and the tray); the
+/// First row the open menu owns (the menu tab above the status cells and the tray); the
 /// screen's menu rows, the measure readout's bottom and the panels' clearance read it.
 pub const BAR_TOP: i32 = bar::TOP;
-/// Text budget of one bar item in pixels of the look's item face (stock: `softkeys::BOX_CHARS` x 6 px; fresh: the T2 S
-/// face inside a tray cell).
+/// Text budget of one bar item in pixels of the T2 S face inside a tray cell.
 pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
-/// Step 4: a Choice press shows the item's options over its cell for `PEEK_MS` (fresh look; stock false).
-pub(super) const PEEK_LIST: bool = bar::PEEK_LIST;
-/// Step 3: F1..F4 with no menu open act on the status cells (fresh look; stock false).
-pub(super) const F_KEY_FOCUS: bool = bar::F_KEY_FOCUS;
-/// The peek window of the look (first shown entry, shown entries, column top row) for `n` entries with `current`
+/// The peek window (first shown entry, shown entries, column top row) for `n` entries with `current`
 /// shown (the slot-fit test reads the product's rule).
-#[cfg(all(test, not(feature = "ui-stock")))]
+#[cfg(test)]
 pub(crate) use bar::peek_window;
-/// The tab's page dot x and box end of the look (the tab test reads the product's geometry).
-#[cfg(all(test, not(feature = "ui-stock")))]
+/// The tab's page dot x and box end (the tab test reads the product's geometry).
+#[cfg(test)]
 pub(crate) use bar::{tab_box_x1, tab_dot_x, TAB_TEXT, TAB_X0};
 
 /// One item box of the bar as drawn (R3): what `draw` puts in the box, resolved from the item and the settings.
@@ -68,7 +59,6 @@ struct ListView {
 /// The peek list (step 4): the Choice / Field slot, its entries (the item's options; FileNumber: the file names)
 /// and the shown one.
 #[derive(Clone, Copy)]
-#[cfg_attr(feature = "ui-stock", allow(dead_code))] // read by the fresh peek only (the stock look has none)
 pub(crate) struct PeekView {
     slot: u8,
     current: u8,
@@ -77,7 +67,6 @@ pub(crate) struct PeekView {
 
 /// The open menu's name and page position (the fresh tab: name, channel colour, one dot per reachable page).
 #[derive(Clone, Copy)]
-#[cfg_attr(feature = "ui-stock", allow(dead_code))] // read by the fresh tab only (the stock bar has none)
 pub(crate) struct TabView {
     name: &'static str,
     /// Some(c) = the CH1 / CH2 menu (the tab text in that channel's colour).
@@ -130,7 +119,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                     options
                 };
                 let v = v.min(entries.len() - 1);
-                if PEEK_LIST && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
+                if matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
                     peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
                 }
                 SlotView::Highlighted { title, value: entries[v] }
@@ -161,7 +150,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 };
                 // The peek list of a Field (Menu::field_peek arms it only with two or more options): its
                 // options, the shown one current (a note replaces the slot's value text only, not the list)
-                if PEEK_LIST && options.len() >= 2 && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
+                if options.len() >= 2 && matches!(m.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot) {
                     peek = Some(PeekView { slot: slot as u8, current: (v as usize).min(options.len() - 1) as u8, entries: options });
                 }
                 let lane1 = matches!(item, Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff));
@@ -217,7 +206,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
 
 impl MenuView {
     /// Host tests: the peek list shown (slot, current entry, entries).
-    #[cfg(all(test, not(feature = "ui-stock")))]
+    #[cfg(test)]
     pub(crate) fn peek_shown(&self) -> Option<(u8, u8, &'static [&'static str])> {
         self.peek.map(|p| (p.slot, p.current, p.entries))
     }
@@ -334,7 +323,7 @@ pub fn reference(f: &mut Frame) {
 
 /// The confirm panel and the measure checklist in FACE_S (fresh look): ink inside their boxes, the key
 /// line's ": confirm" right after the key name (no 6-px column assumption).
-#[cfg(all(test, not(feature = "ui-stock")))]
+#[cfg(test)]
 mod fresh_panel_tests {
     extern crate std;
     use super::*;

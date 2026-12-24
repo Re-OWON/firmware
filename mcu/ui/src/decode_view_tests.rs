@@ -188,7 +188,7 @@ fn render_per_format_boxes_text_and_errors() {
         // text: white inside the good boxes, red inside the error boxes, no white in an error box
         assert!(count(&img, inside(&es[0]), Code::WHITE) > 8, "fmt {fmt}: text of 0x41");
         // 0x0A = "." in Ascii: FONT_6X12's dot has 4 pixels, FACE_S's 1
-        let dot_ink = if cfg!(feature = "ui-stock") { 2 } else { 0 };
+        let dot_ink = 0;
         assert!(count(&img, inside(&es[1]), Code::WHITE) > dot_ink, "fmt {fmt}: text of 0x0A");
         assert!(count(&img, inside(&es[2]), stock::RED) > 8 && count(&img, inside(&es[3]), stock::RED) > 8, "fmt {fmt}: red text");
         assert_eq!(count(&img, inside(&es[2]), Code::WHITE) + count(&img, inside(&es[3]), Code::WHITE), 0, "fmt {fmt}: error box has no white");

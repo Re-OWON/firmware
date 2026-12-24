@@ -542,7 +542,7 @@ fn dirty_covers_every_changed_band_on_status_flips() {
                 // the plain screen: exactly the top bar rows, and the flips are visible there (not a vacuous pass)
                 assert_eq!(dirty, rows(screen::TOP_BAR_ROWS), "{what}");
                 // fresh look: Run vs Stop-less Running (held off) draws the same top strip; the held flips show it
-                let invisible_in_fresh = what.starts_with("running") && !what.contains("held") && !cfg!(feature = "ui-stock");
+                let invisible_in_fresh = what.starts_with("running") && !what.contains("held") ;
                 assert!(invisible_in_fresh || differ != 0, "{what}: the flip must change some band");
                 assert_eq!(differ & !dirty, 0, "{what}");
             }
@@ -745,7 +745,6 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 
 /// The screen test corpus of plain / held / voltage cursors focused / time cursors / FFT label / FFT + cursors + REF
 /// info lines / REF "missing" line only. Each entry is (name, band hashes).
-#[cfg_attr(not(feature = "ui-stock"), allow(dead_code))]
 pub(crate) fn corpus_hashes() -> std::vec::Vec<(&'static str, [u64; BANDS])> {
     use fpgamap::fft::Fft;
     use fpgamap::refwave::Info;
@@ -982,7 +981,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
                 // frame (stock: each line is as wide as its text; fresh: each line fills the box width)
                 let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale).iter().enumerate().flat_map(|(i, l)| {
-                    let w = if cfg!(feature = "ui-stock") { crate::draw::text_width(l.as_str()) } else { area.x1 - area.x0 + 1 };
+                    let w = area.x1 - area.x0 + 1;
                     (0..12).flat_map(move |dy| (0..w).map(move |dx| ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)))
                 }).collect();
                 let painted = cells.iter().filter(|&&(x, y)| [stock::PANEL, cursor::colour(kind)].contains(&img.get(x, y))).count();
@@ -1118,26 +1117,6 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
 /// The GEN page rendered band by band (screen::draw, the fw's per-band call) hashes as the pre-change render; the
 /// FNV-1a values were taken from the unclipped drawing (master ca8d32688).
 /// Stock look only (stock pixels; the fresh look: fresh_look/gen_page_tests.rs band_draw_equals_full_draw).
-#[cfg(feature = "ui-stock")]
-#[test]
-fn gen_page_band_images_are_unchanged_by_the_band_clip() {
-    let fnv = |img: &Image| img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| (a ^ x as u64).wrapping_mul(0x0100_0000_01b3));
-    let got: std::vec::Vec<(&str, u64)> = gen_corpus().iter().map(|(n, o)| (*n, fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false))))).collect();
-    assert_eq!(got.as_slice(), GEN_GOLD.as_slice());
-}
-#[cfg(feature = "ui-stock")]
-const GEN_GOLD: [(&str, u64); 10] = [
-    ("sine", 0xc8a3f3af32f6fff6),
-    ("square", 0xd2ea92c8c87ad11b),
-    ("ramp", 0x551f6e330b17c03f),
-    ("pulse", 0x8d6c83ba0c4f7618),
-    ("pulse_scrolled", 0x89e26bf671e0bf0f),
-    ("arb_builtin", 0x19ab3ea5c7eb5f0f),
-    ("arb_loaded", 0x3c61c07e88333f37),
-    ("arb_not_loaded", 0xa173109848d4cd2d),
-    ("menu_save", 0x35b6ef4a5b998762),
-    ("menu_system", 0xf01759314e5ee21b),
-];
 
 /// A band outside the preview box (rows 22..=101) takes 0 preview samples (gen::Sampler::at / table columns,
 /// counted); a band inside (the fixture's cache is empty) fills one period (`gen::PREVIEW_COLS`), a loaded file ARB
@@ -1199,7 +1178,7 @@ fn gen_preview_cache_takes_no_sample_per_band() {
         bands(&o, name);
         // the cached curve renders as the sampled one (gold)
         let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
-        // (against the sampled render of this look; ui-stock pins that one to GEN_GOLD)
+        // (against the sampled render)
         let keep = o.fx.gen_preview;
         o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
         let gold = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
@@ -1244,26 +1223,25 @@ fn gen_preview_cache_takes_no_sample_per_band() {
 /// `BAND-COUNT <case> <n>/<BANDS>` lines, `n` = `screen::dirty(old, new).count_ones()`. Each UI merge quotes the lines of
 /// both looks; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
 ///
-/// Run (both looks; main quotes the lines at each UI merge):
+/// Run (main quotes the lines at each UI merge):
 ///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count
-///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock -- --nocapture band_count
 ///
 /// HYPOTHESIS: "status-only" = a change of a state the user reads off one widget (trigger state, Run/Stop marker, power
 /// symbol, menu-bar minute, note line, measure / counter value), not a change of a setting or of the waveform area.
 #[test]
 fn band_count_status_only_scope() {
-    // (case, ceiling fresh look, ceiling ui-stock look): today's measured count is the ceiling
-    const CEILING: [(&str, u32, u32); 10] = [
-        ("trigger_trigd_to_auto", 3, 3),
-        ("trigger_auto_to_trigd", 3, 3),
-        ("run_stop_held_marker", 3, 3),
-        ("run_to_stop", 3, 3),
-        ("battery_bars", 3, 3),
-        ("usb_power", 3, 3),
-        ("menu_bar_minute_tick_menu_open", 7, 4),
-        ("note_set", 3, 3),
-        ("note_cleared", 3, 3),
-        ("counter_value", 3, 3),
+    // (case, ceiling): today's measured count is the ceiling
+    const CEILING: [(&str, u32); 10] = [
+        ("trigger_trigd_to_auto", 3),
+        ("trigger_auto_to_trigd", 3),
+        ("run_stop_held_marker", 3),
+        ("run_to_stop", 3),
+        ("battery_bars", 3),
+        ("usb_power", 3),
+        ("menu_bar_minute_tick_menu_open", 7),
+        ("note_set", 3),
+        ("note_cleared", 3),
+        ("counter_value", 3),
     ];
     let mut o = own();
     let mut counts: [u32; CEILING.len()] = [0; CEILING.len()];
@@ -1305,8 +1283,7 @@ fn band_count_status_only_scope() {
     let v = plain(&o);
     counts[9] = screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v })).count_ones();
 
-    for ((case, fresh, stock), n) in CEILING.iter().zip(counts) {
-        let ceiling = if cfg!(feature = "ui-stock") { stock } else { fresh };
+    for ((case, ceiling), n) in CEILING.iter().zip(counts) {
         std::println!("BAND-COUNT {case} {n}/{BANDS}");
         assert!(n <= *ceiling, "{case}: {n} bands changed, ceiling {ceiling}");
     }

@@ -908,15 +908,9 @@ mod reference_view_tests {
         let texts = [v.trig_delay, v.trig_level, v.sample_rate, v.ch[0].scale, v.ch[1].scale, v.timebase];
         let mut tb = crate::text::Text24::new();
         timebase_text(&mut tb, "500us").unwrap();
-        if cfg!(feature = "ui-stock") {
-            let s = &STOCK_REFERENCE;
-            assert_eq!(texts, [s.trig_delay, s.trig_level, s.sample_rate, s.ch[0].scale, s.ch[1].scale, s.timebase]);
-            assert_eq!(tb.as_str(), "500us");
-        } else {
-            // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)
-            assert_eq!(texts, ["0.000s", "0.00V", "250kSa/s", "1.00V", "1.00V", "1.0ms"]);
-            assert_eq!(tb.as_str(), "500μs");
-        }
+        // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)
+        assert_eq!(texts, ["0.000s", "0.00V", "250kSa/s", "1.00V", "1.00V", "1.0ms"]);
+        assert_eq!(tb.as_str(), "500μs");
     }
 }
 

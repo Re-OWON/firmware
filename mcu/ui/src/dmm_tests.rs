@@ -5,9 +5,8 @@ use crate::dmm_screen::*;
 use crate::menu::Key;
 use dmm::{Func, Input, Link, Session, Target, Variant};
 
-// Drawing tests of one look (file-gated): stock pixels / fresh pixels + the states the fresh mock lacks.
-#[cfg(feature = "ui-stock")] #[path = "stock_look/dmm_draw_tests.rs"] mod stock_draw;
-#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/dmm_page_tests.rs"] mod fresh_page;
+// Drawing tests of the page: pixels + the states the mock lacks.
+#[path = "fresh_look/dmm_page_tests.rs"] mod fresh_page;
 
 /// Payload b1..b7 (dmm tests' layout): code/range nibbles, count big endian, b4..b7.
 fn pl(code: u8, range: u8, count: u16, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8; 7] {
@@ -86,7 +85,7 @@ fn value_unit_range_text() {
 }
 
 #[test]
-fn ohm_text_per_look() {
+fn ohm_unit_is_the_omega_glyph() {
     let mut d = running();
     let mut ohm = 0;
     for code in 0..=15u8 {
@@ -94,14 +93,8 @@ fn ohm_text_per_look() {
             let _ = d.frame(&pl(code, 6, 1, 0, unit_bits, 0, unit_bits));
             let Some(r) = d.shown() else { continue };
             let (unit, range) = (unit_text(&r), range_text(&r, Variant::default()));
-            if cfg!(feature = "ui-stock") {
-                assert!(unit.as_str().is_ascii());
-                assert!(range.as_str().is_ascii());
-                ohm += usize::from(unit.as_str().contains("Ohm"));
-            } else {
-                assert!(!unit.as_str().contains("Ohm") && !range.as_str().contains("Ohm"));
-                ohm += usize::from(unit.as_str().contains('Ω'));
-            }
+            assert!(!unit.as_str().contains("Ohm") && !range.as_str().contains("Ohm"));
+            ohm += usize::from(unit.as_str().contains('Ω'));
         }
     }
     assert!(ohm > 0, "no ohm unit decoded");

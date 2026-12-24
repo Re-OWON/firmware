@@ -45,11 +45,7 @@ pub const CARBON_PALETTE: [u16; 14] = [
     STOCK_PALETTE[11], STOCK_PALETTE[12], STOCK_PALETTE[13],
 ];
 
-/// The palette of the UI build: the boot write (`display::write_palette`) and the code -> colour map use this one name;
-/// feature `ui-stock` (set by ui/ui-stock) = the stock palette, default = Carbon.
-#[cfg(feature = "ui-stock")]
-pub const UI_PALETTE: [u16; 14] = STOCK_PALETTE;
-#[cfg(not(feature = "ui-stock"))]
+/// The palette of the UI build: the boot write (`display::write_palette`) and the code -> colour map use this one name.
 pub const UI_PALETTE: [u16; 14] = CARBON_PALETTE;
 
 /// Frame codes of the CH1 / CH2 trace colour (palette 2 / 3 = yellow 0xFF20 / light blue 0x6E3E).

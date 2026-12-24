@@ -578,7 +578,7 @@ mod tests {
     }
 
     fn want() -> Look {
-        if cfg!(feature = "ui-stock") { Look::Stock } else { Look::Fresh }
+        Look::Fresh
     }
 
     /// (title, value) of slot k, "" when the line is absent; the chevron / page value of the looks are not compared here.
@@ -602,14 +602,13 @@ mod tests {
         let t200us = (0..fpgamap::acq::TRIG_TIMES).position(|i| fpgamap::acq::trig_time_ns(i) == 200_000).unwrap();
         let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // index 0 = Off, then every Time option
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));
-        assert_eq!(tv(&b, 0), ("Holdoff".to_string(), if cfg!(feature = "ui-stock") { "200 us" } else { "200μs" }.to_string()));
+        assert_eq!(tv(&b, 0), ("Holdoff".to_string(), "200μs".to_string()));
         assert_eq!(b.page().as_deref(), Some("4/4"));
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
     }
 
     /// A selected tray cell with title and value (the DMM page's soft key F1: WHITE fill, one BLACK ink class for both lines) reads back as two
     /// lines: the lines split at the empty row TOP+12 (the mean of the two baselines cut the value's cap rows, Volt / DC read as unexplained).
-    #[cfg(not(feature = "ui-stock"))]
     #[test]
     fn selected_two_line_cell_reads_back() {
         let img = crate::render(|b| {
@@ -650,8 +649,8 @@ mod tests {
     #[test]
     fn unexplained_ink_rejects_the_line() {
         let mut r = menu_rows(&[Key::Trigger]);
-        let ink = if cfg!(feature = "ui-stock") { Code::WHITE.value() } else { carbon::GREY2.value() };
-        let base = if cfg!(feature = "ui-stock") { softkeys::TITLE_BASELINE } else { tray::TITLE_BASE };
+        let ink = carbon::GREY2.value();
+        let base = tray::TITLE_BASE;
         // a 3 x 3 block on the title line of slot 0: no glyph of either face draws a filled block
         for (dx, dy) in [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (0, 2), (1, 2), (2, 2)] {
             r[(base - 4 + dy) as usize][(box_cols(0).0 + 2 + dx) as usize] = ink;

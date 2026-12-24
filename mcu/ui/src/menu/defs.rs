@@ -595,15 +595,9 @@ pub static BODE: MenuDef = MenuDef {
     ],
 };
 
-/// The Start / Stop options (fpgamap::bode::START_HZ / STOP_HZ): no gap in the fresh look, a space in the stock look.
-#[cfg(not(feature = "ui-stock"))]
+/// The Start / Stop options (fpgamap::bode::START_HZ / STOP_HZ): no gap.
 const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
-#[cfg(feature = "ui-stock")]
-const BODE_START_TEXT: [&str; 5] = ["10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz"];
-#[cfg(not(feature = "ui-stock"))]
 const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
-#[cfg(feature = "ui-stock")]
-const BODE_STOP_TEXT: [&str; 6] = ["1 kHz", "10 kHz", "100 kHz", "1 MHz", "10 MHz", "25 MHz"];
 const _: () = assert!(BODE_START_TEXT.len() == fpgamap::bode::START_HZ.len() && BODE_STOP_TEXT.len() == fpgamap::bode::STOP_HZ.len());
 pub const BODE_GO: Item = Item::Action { title: "Go", label: "", act: Act::BodeGo, confirm: false };
 pub const BODE_STOP: Item = Item::Action { title: "Stop", label: "", act: Act::BodeStop, confirm: false };
@@ -1048,11 +1042,8 @@ pub const HOR_ON_FAIL: Item = Item::Field { title: "On fail", item: Field::OnFai
 
 /// The Save > File items of Type Log csv (`shown_page_for`).
 pub const LOG_INTERVAL: Item = Item::Choice { title: "Interval", setting: Setting::LogInterval, options: &LOG_INTERVAL_TEXT };
-/// The Interval options of Log csv: number + unit with no gap in the fresh look, a space in the stock look (`note::UNIT_GAP`).
-#[cfg(not(feature = "ui-stock"))]
+/// The Interval options of Log csv: number + unit, no gap (`note::UNIT_GAP`).
 const LOG_INTERVAL_TEXT: [&str; 3] = ["1s", "10s", "60s"];
-#[cfg(feature = "ui-stock")]
-const LOG_INTERVAL_TEXT: [&str; 3] = ["1 s", "10 s", "60 s"];
 pub const LOG_START: Item = Item::Action { title: "Start", label: "", act: Act::LogStart, confirm: false };
 pub const LOG_STOP: Item = Item::Action { title: "Stop", label: "", act: Act::LogStop, confirm: false };
 

@@ -101,7 +101,6 @@ pub struct Look {
 
 /// The approved look T2 (user's choice; faces = own drawing H1): S = FACE_S H1_S, M = FACE_M H1_M, XL = FACE_XL H1_XL. Not in the stock-look
 /// firmware (no face table symbol there); the host `uirender` (feature host-fixture) and the tests have it in both looks.
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 pub const T2: Look = Look { s: &crate::face_tables::FACE_S, m: &crate::face_tables::FACE_M, xl: &crate::face_tables::FACE_XL };
 
 /// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are

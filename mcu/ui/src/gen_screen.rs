@@ -22,11 +22,9 @@ pub use fpgamap::gen_settings::{Field, GenSettings, Kind, AMPL_MIN_MV, DEFAULT_M
 use fpgamap::gen_settings::{type_name, GenMod, ModMode, FIELDS, NOISE_MAX};
 use fpgamap::num::div_round_u;
 
-// The page drawing of one look (one cfg line each): default = fresh, `ui-stock` = today's look. A child
-// module, so its symbols stay under `gen_screen::` (fw memory.x cold block, hot_calls.py ALLOW); pub(crate) for the
-// look's test files (row geometry).
-#[cfg(feature = "ui-stock")] #[path = "stock_look/gen_page.rs"] pub(crate) mod page;
-#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/gen_page.rs"] pub(crate) mod page;
+// The page drawing: a child module, so its symbols stay under `gen_screen::` (fw memory.x cold block, hot_calls.py
+// ALLOW); pub(crate) for the test files (row geometry).
+#[path = "fresh_look/gen_page.rs"] pub(crate) mod page;
 pub use page::{draw_cached, PREVIEW};
 use page::row_rows;
 
@@ -869,8 +867,7 @@ pub struct GenView {
     /// Soft key 1 label (the shape name) and 2 (the selected field's alternate, if any).
     wave: &'static str,
     alternate: Option<&'static str>,
-    /// The top bar's power symbol (fresh look; the stock GEN page draws none).
-    #[cfg_attr(feature = "ui-stock", allow(dead_code))]
+    /// The top bar's power symbol .
     power: PowerShown,
 }
 

@@ -6,12 +6,9 @@
 //! tray rows costs the row test only. Compiled in both looks (lib.rs: the host bar reader reads its geometry); only the fresh screens draw it.
 
 use crate::carbon::GROUND;
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 use crate::carbon::{GREY2, SURFACE};
 use crate::draw::{rect, Area};
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 use crate::face::{self, T2};
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 use crate::Code;
 use crate::Frame;
 
@@ -40,7 +37,6 @@ pub fn chevron_pixels(x1: i32) -> [(i32, i32); 8] {
     p
 }
 
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 /// One tray cell. An empty cell (no title, no value) is the SURFACE box alone.
 #[derive(Clone, Copy)]
 pub struct Item<'a> {
@@ -57,7 +53,6 @@ pub fn ground(f: &mut Frame) {
     }
 }
 
-#[cfg(any(not(feature = "ui-stock"), feature = "host-fixture", test))]
 /// Cell `k` (0..=3): box rows TOP+1..=TOP+23, title baseline TOP+10, value baseline TOP+21 (a title without a value:
 /// `TITLE_ONLY_BASE`, value ink), chevron centred on row TOP+12 at x1-8.
 pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {

@@ -3,14 +3,10 @@
 
 use crate::{Code, Frame};
 use embedded_graphics::mono_font::{ascii::FONT_6X12, MonoFont};
-#[cfg(feature = "ui-stock")]
-use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
-#[cfg(feature = "ui-stock")]
-use embedded_graphics::text::Text;
 
-/// The text face of the stock look (ASCII FONT_6X12; 6X10 has plus-shaped "." and ":"); the fresh look draws FACE_S
+/// The ASCII FONT_6X12 whose cell rows (`CELL_H`, `CELL_BASE`) the text cells keep; the text itself is drawn in FACE_S
 /// through `text` / `slot_text` / `slot_cell`.
 pub const FONT: &MonoFont = &FONT_6X12;
 
@@ -58,98 +54,60 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     let _ = f.fill_solid(&r, c);
 }
 
-/// Text with its baseline on `row` in the look's text face: stock FONT_6X12; fresh FACE_S (`face::T2.s`) at the same
-/// baseline (its glyph rows base - 8 ..= base + 2 lie inside the FONT_6X12 cell rows base - 9 ..= base + 2, so every
+/// Text with its baseline on `row` in FACE_S (`face::T2.s`) (its glyph rows base - 8 ..= base + 2 lie inside the FONT_6X12 cell rows base - 9 ..= base + 2, so every
 /// line pitch and box of the views holds either face).
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
-    #[cfg(feature = "ui-stock")]
-    f.text(&Text::new(s, Point::new(x, row), MonoTextStyle::new(FONT, c)));
-    #[cfg(not(feature = "ui-stock"))]
     crate::face::text(f, crate::face::T2.s, s, x, row, c);
 }
 
-/// Pen advance of `s` in the look's text face (stock: 6 px per character; fresh: the sum of the FACE_S advances).
+/// Pen advance of `s` in the text face: the sum of the FACE_S advances.
 pub(crate) fn text_width(s: &str) -> i32 {
-    #[cfg(feature = "ui-stock")]
-    return 6 * s.len() as i32;
-    #[cfg(not(feature = "ui-stock"))]
-    return crate::face::T2.s.width(s);
+    crate::face::T2.s.width(s)
 }
 
 /// Rows of one text cell (a readout line) and its baseline below the cell's top row (FONT_6X12 `Baseline::Top`).
 pub(crate) const CELL_H: i32 = 12;
-#[cfg_attr(feature = "ui-stock", allow(dead_code))] // the stock cell draws with `Baseline::Top`
 pub(crate) const CELL_BASE: i32 = 9;
 
-/// Opaque text cell with its top row on `top`: the text over `fill` (stock: FONT_6X12 with background, the cell =
-/// the text width x CELL_H; fresh: the same cell filled, then FACE_S at `top + CELL_BASE`).
+/// Opaque text cell with its top row on `top`: the cell (text width x CELL_H) filled, then FACE_S at `top + CELL_BASE`.
 pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fill: Code) {
     slot_cell(f, s, x, x + text_width(s), top, ink, fill);
 }
 
-/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`. Stock: the text at `x` (fixed pitch:
-/// the columns of stacked lines line up by themselves). Fresh (proportional face): the value ends at `x_end` (numbers
+/// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the value ends at `x_end` (numbers
 /// right-aligned to the slot end): the label up to and with the first ':' at `x`, the rest right-aligned; a text
 /// without ':' is right-aligned whole. A slot narrower than the text grows to the text width.
 pub(crate) fn slot_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
-    #[cfg(feature = "ui-stock")]
-    {
-        let _ = x_end;
-        text(f, s, x, row, c);
-    }
-    #[cfg(not(feature = "ui-stock"))]
-    {
-        let x_end = x_end.max(x + text_width(s));
-        let (label, value) = match s.find(':') {
-            Some(i) => s.split_at(i + 1),
-            None => ("", s),
-        };
-        text(f, label, x, row, c);
-        crate::face::text_r(f, crate::face::T2.s, value, x_end, row, c);
-    }
+    let x_end = x_end.max(x + text_width(s));
+    let (label, value) = match s.find(':') {
+        Some(i) => s.split_at(i + 1),
+        None => ("", s),
+    };
+    text(f, label, x, row, c);
+    crate::face::text_r(f, crate::face::T2.s, value, x_end, row, c);
 }
 
-/// `slot_text` as an opaque cell with its top row on `top` (stock: FONT_6X12 with background at `x`, as
-/// `MonoTextStyleBuilder` + `Baseline::Top`; fresh: the slot `x .. x_end` x CELL_H filled with `fill`, then the text).
+/// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled with `fill`, then the text.
 pub(crate) fn slot_cell(f: &mut Frame, s: &str, x: i32, x_end: i32, top: i32, ink: Code, fill: Code) {
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
     }
-    #[cfg(feature = "ui-stock")]
-    {
-        use embedded_graphics::mono_font::MonoTextStyleBuilder;
-        use embedded_graphics::text::Baseline;
-        let _ = x_end;
-        let style = MonoTextStyleBuilder::new().font(FONT).text_color(ink).background_color(fill).build();
-        f.text(&Text::with_baseline(s, Point::new(x, top), style, Baseline::Top));
-    }
-    #[cfg(not(feature = "ui-stock"))]
-    {
-        let x_end = x_end.max(x + text_width(s));
-        rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
-        slot_text(f, s, x, x_end, top + CELL_BASE, ink);
-    }
+    let x_end = x_end.max(x + text_width(s));
+    rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
+    slot_text(f, s, x, x_end, top + CELL_BASE, ink);
 }
 
-/// A value text whose stock place is `x` (fixed pitch: the column after its label); fresh: right-aligned to `x_end`.
+/// A value text right-aligned to `x_end` (`x` is the column after its label).
 pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
-    #[cfg(feature = "ui-stock")]
-    {
-        let _ = x_end;
-        text(f, s, x, row, c);
-    }
-    #[cfg(not(feature = "ui-stock"))]
-    {
-        let _ = x;
-        crate::face::text_r(f, crate::face::T2.s, s, x_end, row, c);
-    }
+    let _ = x;
+    crate::face::text_r(f, crate::face::T2.s, s, x_end, row, c);
 }
 
 /// Per-view checks of the fresh look (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
 /// inside each view's box and the numbers end at their slot end (the value's last ink column within the right bearing
 /// of the slot end). The note line, the decode row, the About and mismatch panels keep their own box tests
 /// (note_tests `check`, decode_view_tests, about / fpga_image tests), which run in both looks.
-#[cfg(all(test, not(feature = "ui-stock")))]
+#[cfg(test)]
 mod fresh_view_tests {
     use super::*;
     use crate::{stock, Image};

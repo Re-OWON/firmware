@@ -152,7 +152,6 @@ Host tests (on a PC):
 
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu --workspace --exclude hds307s-fw)   # all crates but the firmware
     (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p hds307s-fw)                      # the firmware's boot and loop
-    (cd mcu && cargo test --target x86_64-unknown-linux-gnu -p ui --features ui-stock)          # the second colour set
     (cd mcu/host && cargo test)                                                                 # the PC renderer (own workspace)
 
 They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` on the PC, and no instrument.
