@@ -10,6 +10,7 @@ use crate::pass::timers::key_acts;
 use crate::{Hw, acquire};
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
+use fpgamap::channel::ChannelId;
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
 #[inline(never)]
@@ -98,15 +99,15 @@ fn acquire_reply(
 
 /// `MEAS <ch>`: the measurement report of the shown record.
 fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
-    let ch = ch as usize;
-    match (acq.app.acq_setup(), acq.app.meas_last()[ch & 1]) {
+    let ch = ChannelId::of(ch & 1 == 1);
+    match (acq.app.acq_setup(), acq.app.meas_last()[ch.index()]) {
         (Some(setup), Some(u)) => out.say(reply::meas_report(|out| {
             fpgamap::measure::report(
                 out,
                 ch,
                 &u,
                 setup,
-                u64::from(acq.app.settings().probe_factor(ch)),
+                u64::from(acq.app.settings().probe_factor(ch.index())),
             )
         })),
         (Some(_), None) => out.say(reply::meas_channel_off()),

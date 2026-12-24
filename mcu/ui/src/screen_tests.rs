@@ -433,7 +433,7 @@ fn dirty_measure_values_mark_the_readout_rows() {
     o.menu.user.set_show(1); // statsband the rows of the lines shown (two types = two lines)
     o.menu.user.set_measures(0b11);
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
-    o.meas.0 = 1; // the other channel's values = '-'
+    o.meas.0 = fpgamap::measure::Source::CH2; // the other channel's values = '-'
     let want = rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2));
     assert_eq!(screen::dirty(&a, &drawn(&view(&o, Page::Scope, Overlay::None))), want);
 }
@@ -748,7 +748,7 @@ fn dirty_other_pages_ignore_scope_values() {
     for page in [Page::Dmm, Page::Gen, Page::Test(0)] {
         let a = drawn(&view(&o, page, Overlay::None));
         o.shown.trig_level_px += 1;
-        o.meas.0 ^= 1;
+        o.meas.0 = fpgamap::measure::Source::CH2;
         assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), 0, "{page:?}");
     }
 }
@@ -842,7 +842,7 @@ fn math_measure_source_follows_the_math_item() {
     let s = Setup::default();
     m.user.set(menu::Setting::Ch1Probe, 1); // 10X on CH1: the Math unit carries it, the readout applies none
     m.user.set(menu::Setting::MeasureSource, 2);
-    assert_eq!(m.user.measure_source(), fpgamap::measure::SOURCE_MATH);
+    assert_eq!(m.user.measure_source(), fpgamap::measure::Source::Math);
     assert!(
         !m.user.measure_math() && m.user.math_unit(&s).is_none(),
         "Math item Off: nothing measured"
@@ -859,7 +859,7 @@ fn math_measure_source_follows_the_math_item() {
     m.user.set(menu::Setting::MeasureSource, 0);
     assert_eq!(
         (m.user.measure_source(), m.user.measure_probe()),
-        (0, 10),
+        (fpgamap::measure::Source::CH1, 10),
         "CH1 keeps its own probe factor"
     );
     // the readout of the Math source does not show the values stored for CH1 (source index 0)
@@ -867,18 +867,22 @@ fn math_measure_source_follows_the_math_item() {
     o.menu.user.set(menu::Setting::MeasureSource, 2);
     o.menu.user.set_show(1); // a type is shown (nothing shown = nothing marked)
     o.menu.user.set_measures(0b1);
-    o.meas =
-        (0, [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT]);
+    o.meas = (
+        fpgamap::measure::Source::CH1,
+        [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT],
+    );
     let v = view(&o, Page::Scope, Overlay::None);
-    let other =
-        (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let other = (
+        fpgamap::measure::Source::CH1,
+        [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT],
+    );
     let w = Screen { meas_values: &other, ..v };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
         0,
         "values of another source are not drawn: '-' either way"
     );
-    let math = (fpgamap::measure::SOURCE_MATH, other.1);
+    let math = (fpgamap::measure::Source::Math, other.1);
     let x = Screen { meas_values: &math, ..v };
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
@@ -954,8 +958,10 @@ fn dirty_stats_marks_only_the_shown_lines() {
     // a value change of the On readout (Show = On) marks one line per type
     o.menu.user.set_show(1);
     let on0 = drawn(&view(&o, Page::Scope, Overlay::None));
-    let other =
-        (0, [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT]);
+    let other = (
+        fpgamap::measure::Source::CH1,
+        [Some(fpgamap::measure::Value::MilliHz(2_000_000)); fpgamap::measure::Kind::COUNT],
+    );
     let w = Screen { meas_values: &other, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(
         screen::dirty(&on0, &drawn(&w)),

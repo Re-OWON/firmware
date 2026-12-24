@@ -201,8 +201,12 @@ mod fresh_view_tests {
         vals[3] = None;
         let mut st = fpgamap::measure::Stats::new();
         st.push(&vals);
-        let v =
-            MeasureView { mask: 1 << 0 | 1 << 3 | 1 << 5, ch: 1, values: Some(&vals), probe: 1 };
+        let v = MeasureView {
+            mask: 1 << 0 | 1 << 3 | 1 << 5,
+            ch: fpgamap::measure::Source::CH2,
+            values: Some(&vals),
+            probe: 1,
+        };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
         let img = crate::tests::image(|f| mv::draw(f, &v, 200));

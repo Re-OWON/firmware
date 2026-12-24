@@ -55,7 +55,10 @@ const MEAN: u16 = mask(&[Kind::Mean]);
 
 /// A readout whose stored values are all a marker, so a refreshed kind shows.
 fn shown() -> ReadoutShown {
-    ReadoutShown { meas_values: (0, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() }
+    ReadoutShown {
+        meas_values: (Source::CH1, [Some(Value::Uv(7)); Kind::COUNT]),
+        ..ReadoutShown::new()
+    }
 }
 
 #[test]
@@ -64,13 +67,25 @@ fn math_source_needs_item_both_channels_and_levels() {
     let (t, none) = (math_take(10), math_take(0));
     let on = setup(true, true);
     let math_on = settings(MAX, 2, 1);
-    let got = source_update(2, &math_on, &on, &ml, Some(&t)).expect("math take read");
+    let got = source_update(Source::Math, &math_on, &on, &ml, Some(&t)).expect("math take read");
     assert_eq!((got.levels, got.run_mean, got.stats), (levels(10), None, StatsRaw::default()));
-    assert_eq!(source_update(2, &settings(MAX, 2, 0), &on, &ml, Some(&t)), None, "Math item Off");
-    assert_eq!(source_update(2, &math_on, &setup(true, false), &ml, Some(&t)), None, "CH2 off");
-    assert_eq!(source_update(2, &math_on, &setup(false, true), &ml, Some(&t)), None, "CH1 off");
-    assert_eq!(source_update(2, &math_on, &on, &ml, None), None, "no Math run yet");
-    assert_eq!(source_update(2, &math_on, &on, &ml, Some(&none)), None, "no levels");
+    assert_eq!(
+        source_update(Source::Math, &settings(MAX, 2, 0), &on, &ml, Some(&t)),
+        None,
+        "Math item Off"
+    );
+    assert_eq!(
+        source_update(Source::Math, &math_on, &setup(true, false), &ml, Some(&t)),
+        None,
+        "CH2 off"
+    );
+    assert_eq!(
+        source_update(Source::Math, &math_on, &setup(false, true), &ml, Some(&t)),
+        None,
+        "CH1 off"
+    );
+    assert_eq!(source_update(Source::Math, &math_on, &on, &ml, None), None, "no Math run yet");
+    assert_eq!(source_update(Source::Math, &math_on, &on, &ml, Some(&none)), None, "no levels");
 }
 
 #[test]
@@ -79,9 +94,13 @@ fn channel_source_reads_its_meas_last_while_on() {
     let t = math_take(30);
     let s = setup(true, false);
     let st = settings(MAX, 0, 1);
-    assert_eq!(source_update(0, &st, &s, &ml, Some(&t)), ml[0], "CH1 on, Math take ignored");
-    assert_eq!(source_update(1, &st, &s, &ml, Some(&t)), None, "CH2 off");
-    assert_eq!(source_update(0, &st, &s, &[None, None], None), None, "nothing measured");
+    assert_eq!(
+        source_update(Source::CH1, &st, &s, &ml, Some(&t)),
+        ml[0],
+        "CH1 on, Math take ignored"
+    );
+    assert_eq!(source_update(Source::CH2, &st, &s, &ml, Some(&t)), None, "CH2 off");
+    assert_eq!(source_update(Source::CH1, &st, &s, &[None, None], None), None, "nothing measured");
 }
 
 #[test]
@@ -98,7 +117,7 @@ fn stats_push_only_on_fresh_with_all_kinds() {
         let k = kind.index();
         assert_eq!(
             sh.meas_stats.kind(k).count,
-            u32::from(measure::source_value(0, ml[0].as_ref(), &s, None, kind).is_some()),
+            u32::from(measure::source_value(Source::CH1, ml[0].as_ref(), &s, None, kind).is_some()),
             "kind {k}"
         );
     }
@@ -126,7 +145,11 @@ fn math_source_values_follow_the_math_item() {
         0,
         "Math item Off: every value '-'"
     );
-    assert_eq!((with.meas_values.0, without.meas_values.0), (2, 2), "the Source stays Math");
+    assert_eq!(
+        (with.meas_values.0, without.meas_values.0),
+        (Source::Math, Source::Math),
+        "the Source stays Math"
+    );
     assert_eq!(without.meas_values.1[Kind::Max.index()], None);
     assert!(with.meas_values.1[Kind::Max.index()].is_some());
 }
@@ -169,11 +192,11 @@ fn chosen_kinds_only_are_stored() {
     let st = settings(MAX | MEAN, 0, 0);
     let mut sh = shown();
     sh.readout(&st, &ml, None, &s, 500, false);
-    assert_eq!(sh.meas_values.0, 0);
+    assert_eq!(sh.meas_values.0, Source::CH1);
     for kind in Kind::ALL {
         let k = kind.index();
         let want = if (MAX | MEAN) & 1 << k != 0 {
-            measure::source_value(0, ml[0].as_ref(), &s, None, kind)
+            measure::source_value(Source::CH1, ml[0].as_ref(), &s, None, kind)
         } else {
             Some(Value::Uv(7))
         };
@@ -199,7 +222,7 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
     sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
     assert_eq!(
         sh.meas_values.1[Kind::Mean.index()],
-        measure::source_value(0, ml[0].as_ref(), &s, None, Kind::Mean),
+        measure::source_value(Source::CH1, ml[0].as_ref(), &s, None, Kind::Mean),
         "logged kind"
     );
     assert_eq!(
@@ -210,7 +233,7 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
     sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
-        measure::source_value(0, update(20, 0).as_ref(), &s, None, Kind::Max),
+        measure::source_value(Source::CH1, update(20, 0).as_ref(), &s, None, Kind::Max),
         "readout Off"
     );
     assert_eq!(
@@ -227,7 +250,7 @@ fn a_source_change_drops_the_values_of_the_old_source() {
     sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
     assert!(sh.meas_values.1[Kind::Max.index()].is_some());
     sh.readout(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
-    assert_eq!(sh.meas_values.0, 1);
+    assert_eq!(sh.meas_values.0, Source::CH2);
     assert_eq!(
         sh.meas_values.1[Kind::Max.index()],
         None,

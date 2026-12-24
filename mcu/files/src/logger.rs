@@ -8,7 +8,7 @@ use core::fmt::Write as _;
 use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
-use fpgamap::measure::{Kind, TYPE_NAMES, Value, chosen};
+use fpgamap::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
 use fpgamap::user::{tag_factor, tag_unit};
 
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
@@ -40,7 +40,7 @@ fn type_unit(k: Kind, probe: u16) -> &'static str {
 pub enum LogSource {
     /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `probe` = its probe tag at
     /// the start (`UserSettings::measure_probe`: the header's level unit).
-    Scope { mask: u16, ch: u8, probe: u16 },
+    Scope { mask: u16, ch: Source, probe: u16 },
     /// The DMM reading.
     Dmm,
 }

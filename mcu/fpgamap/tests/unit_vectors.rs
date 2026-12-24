@@ -371,13 +371,13 @@ fn gen_measure_vs_truth() {
             if rising >= 3 && samples_per_period >= 4.0 {
                 judged_f += 1;
                 let true_ps = 1e12 / f_hz as f64;
-                match measure::value(&u, &setup, 0, Kind::Period) {
+                match measure::value(&u, &setup, fpgamap::channel::ChannelId::Ch1, Kind::Period) {
                     Some(Value::Ps(p)) if (p as f64 - true_ps).abs() <= step_ps => {}
                     v => fails.push(format!("{name} T {v:?} truth {true_ps} ps step {step_ps}")),
                 }
                 // f within the frequency change of a 1-step period error
                 let tol_mhz = 1000.0 * (f_hz as f64 - 1e12 / (true_ps + step_ps));
-                match measure::value(&u, &setup, 0, Kind::Freq) {
+                match measure::value(&u, &setup, fpgamap::channel::ChannelId::Ch1, Kind::Freq) {
                     Some(Value::MilliHz(m))
                         if (m as f64 - 1000.0 * f_hz as f64).abs() <= tol_mhz => {}
                     v => fails.push(format!("{name} f {v:?} truth {f_hz} Hz")),

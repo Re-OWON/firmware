@@ -646,7 +646,7 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
             Mode::Dmm => Some(LogSource::Dmm),
             Mode::Osc => Some(LogSource::Scope {
                 mask: u.measures_shown(),
-                ch: u.measure_source() as u8,
+                ch: u.measure_source(),
                 probe: u.measure_probe(),
             }),
             _ => None,

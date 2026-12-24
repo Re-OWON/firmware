@@ -11,6 +11,7 @@ use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{AcqChoices, MenuChoices, RuntimeChoices};
 use crate::hold::HoldMode;
+use crate::measure;
 use crate::serial_rows::ReadWrite;
 use crate::spans::LaneOwner;
 use crate::start::Setup;
@@ -292,18 +293,19 @@ impl UserSettings {
         self.values[s as usize]
     }
 
-    /// The Measure Source as the readout indexes it: 0 / 1 = CH1 / CH2, 2 (`measure::SOURCE_MATH`) = Math, also
-    /// while the Math item is Off (nothing is measured then: the readout shows '-').
-    pub fn measure_source(&self) -> usize {
-        (self.get(Setting::MeasureSource) as usize).min(crate::measure::SOURCE_MATH)
+    /// The Measure Source; Math also while the Math item is Off (nothing is measured then: the
+    /// readout shows '-').
+    pub fn measure_source(&self) -> measure::Source {
+        ChannelId::from_index(self.get(Setting::MeasureSource) as usize)
+            .map_or(measure::Source::Math, measure::Source::Channel)
     }
 
     /// The probe factor the readout applies to the Source's levels (tagged, `probe_tag`): the channel's menu factor; 1 for Math
     /// (its unit is at the probe tip already, `math_unit`).
     pub fn measure_probe(&self) -> u16 {
         match self.measure_source() {
-            crate::measure::SOURCE_MATH => 1,
-            c => self.probe_tag(c),
+            measure::Source::Math => 1,
+            measure::Source::Channel(ch) => self.probe_tag(ch.index()),
         }
     }
 

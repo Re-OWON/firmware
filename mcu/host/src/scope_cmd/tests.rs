@@ -206,7 +206,16 @@ fn setup_reply_round_trip() {
             u.trend(),
             u.seg_choice()
         ),
-        (291, Some(fpgamap::decode_job::Idle::Peak), 2, 2053, 2, 1, true, 3)
+        (
+            291,
+            Some(fpgamap::decode_job::Idle::Peak),
+            2,
+            2053,
+            fpgamap::measure::Source::Math,
+            1,
+            true,
+            3
+        )
     );
     assert_eq!(
         (u.get(Setting::CursorType), u.get(Setting::CursorActive), o.cursors.rows, o.cursors.cols),

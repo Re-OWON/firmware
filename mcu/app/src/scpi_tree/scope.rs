@@ -8,6 +8,7 @@ use super::{
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Kind, Value};
 use fpgamap::user;
@@ -419,9 +420,10 @@ pub(super) fn meas_query(
         true => {
             i.meas().and_then(|m| measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind))
         }
-        false => {
-            i.meas().and_then(|m| m[c].as_ref()).and_then(|u| measure::value(u, &setup, c, kind))
-        }
+        false => i
+            .meas()
+            .and_then(|m| m[c].as_ref())
+            .and_then(|u| measure::value(u, &setup, ChannelId::of(c == 1), kind)),
     };
     match v {
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(i.probe(c) as i64), -6, 4)?,

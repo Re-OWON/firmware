@@ -4,7 +4,7 @@
 use fpgamap::{
     fe::Channel,
     hold::{Hold, trend_scaled},
-    measure::{self, Kind, Stats, StatsRaw, Update, Value},
+    measure::{self, Kind, Source, Stats, StatsRaw, Update, Value},
     shadow::MeasShadow,
     start::Setup,
 };
@@ -13,7 +13,7 @@ use ui::menu::UserSettings;
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
 /// The readout's stored values: (Source, one value per kind; None = no value).
-pub type Values = (usize, [Option<Value>; Kind::COUNT]);
+pub type Values = (Source, [Option<Value>; Kind::COUNT]);
 
 /// No counter value for this long after a change of the channel's front end: the FPGA edge levels
 /// follow the new signal after at most 16 ticks and the last pair with a false event is replaced 4
@@ -104,7 +104,7 @@ impl ReadoutShown {
         counter_shown: (0, 0, None),
         counter_hold: CounterHold::NEW,
         mask_shown: None,
-        meas_values: (0, [None; Kind::COUNT]),
+        meas_values: (Source::CH1, [None; Kind::COUNT]),
         meas_stats: Stats::new(),
         log_mask: 0,
     };
@@ -169,14 +169,14 @@ impl Default for ReadoutShown {
 /// Source Math reads `math_take` (ground 0, the Math item's unit) while the Math item is on and both channels
 /// are; a channel reads its `meas_last` while it is on; else None ('-' for every value).
 fn source_update(
-    src: usize,
+    src: Source,
     s: &UserSettings,
     setup: &Setup,
     meas_last: &[Option<Update>; 2],
     math_take: Option<&MeasShadow>,
 ) -> Option<Update> {
-    if src != measure::SOURCE_MATH {
-        return meas_last[src].filter(|_| setup.ch[src].on);
+    if let Source::Channel(ch) = src {
+        return meas_last[ch.index()].filter(|_| setup.ch[ch.index()].on);
     }
     math_take
         .filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on)
