@@ -1,15 +1,15 @@
 //! Bus probe replies: `REG`, `DSET`, `DMA?`.
 use super::raw;
-use crate::Action;
+use crate::{Line, ReplyText};
 
 /// `REG <r> <v>` (read: the value read; write: the value written) as the record `%REG <r> <v>`.
-pub fn reg(reg: u8, value: u16) -> Action {
-    raw::words("REG", &[u32::from(reg), u32::from(value)])
+pub fn reg(reg: u8, value: u16) -> impl ReplyText {
+    move |out: &mut Line| raw::put_words(out, "REG", &[u32::from(reg), u32::from(value)])
 }
 
 /// `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (the EXMC write timing read back) as the record `%DSET <d> <ctl> <wt>`.
-pub fn dset(d: u8, ctl: u32, wt: u32) -> Action {
-    raw::words("DSET", &[u32::from(d), ctl, wt])
+pub fn dset(d: u8, ctl: u32, wt: u32) -> impl ReplyText {
+    move |out: &mut Line| raw::put_words(out, "DSET", &[u32::from(d), ctl, wt])
 }
 
 /// The results of the `XR?` bus read test.
@@ -29,23 +29,26 @@ pub struct ReadTest {
 
 /// `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>[ first <i> <hex4>]` as the record `%XR <n> <wrong> <be> <b06> <us> <ctl> <wt>
 /// <has first> <i> <got>`.
-pub fn xr(t: &ReadTest) -> Action {
-    let (i, got) = t.first.unwrap_or((0, 0));
-    raw::words(
-        "XR",
-        &[
-            t.n,
-            t.wrong,
-            u32::from(t.be),
-            u32::from(t.b06),
-            t.us,
-            t.ctl,
-            t.wt,
-            u32::from(t.first.is_some()),
-            i,
-            u32::from(got),
-        ],
-    )
+pub fn xr(t: &ReadTest) -> impl ReplyText + '_ {
+    move |out: &mut Line| {
+        let (i, got) = t.first.unwrap_or((0, 0));
+        raw::put_words(
+            out,
+            "XR",
+            &[
+                t.n,
+                t.wrong,
+                u32::from(t.be),
+                u32::from(t.b06),
+                t.us,
+                t.ctl,
+                t.wt,
+                u32::from(t.first.is_some()),
+                i,
+                u32::from(got),
+            ],
+        );
+    }
 }
 
 /// The results of the `DMA?` probe (fw console_cmd/probe.rs): every `*_ok` = the transfer returned Ok.
@@ -76,35 +79,38 @@ pub struct DmaProbe {
 /// The record `%DMA <ones> <first> <r49 ok> <canary> <fixed src> <src ok> <fixed dst> <dst ok>
 /// <fpga_w ok> <v92 ok> <cycles> <v92 first> <v92 last> <changes> <gray> <has kind> <kind> <row92:
 /// 0 none, 1 absent, 2 present>` (the host decoder prints the text form).
-pub fn dma(p: &DmaProbe) -> Action {
-    let row92 = match p.row_92 {
-        None => 0,
-        Some(false) => 1,
-        Some(true) => 2,
-    };
-    raw::words(
-        "DMA",
-        &[
-            p.ones as u32,
-            u32::from(p.first),
-            u32::from(p.r49_ok),
-            u32::from(p.canary),
-            u32::from(p.fixed_src),
-            u32::from(p.src_ok),
-            u32::from(p.fixed_dst),
-            u32::from(p.dst_ok),
-            u32::from(p.fpga_w_ok),
-            u32::from(p.v92_ok),
-            p.cycles_92,
-            u32::from(p.v92_first),
-            u32::from(p.v92_last),
-            p.changes as u32,
-            u32::from(p.gray),
-            u32::from(p.kind.is_some()),
-            u32::from(p.kind.unwrap_or(0)),
-            row92,
-        ],
-    )
+pub fn dma(p: &DmaProbe) -> impl ReplyText + '_ {
+    move |out: &mut Line| {
+        let row92 = match p.row_92 {
+            None => 0,
+            Some(false) => 1,
+            Some(true) => 2,
+        };
+        raw::put_words(
+            out,
+            "DMA",
+            &[
+                p.ones as u32,
+                u32::from(p.first),
+                u32::from(p.r49_ok),
+                u32::from(p.canary),
+                u32::from(p.fixed_src),
+                u32::from(p.src_ok),
+                u32::from(p.fixed_dst),
+                u32::from(p.dst_ok),
+                u32::from(p.fpga_w_ok),
+                u32::from(p.v92_ok),
+                p.cycles_92,
+                u32::from(p.v92_first),
+                u32::from(p.v92_last),
+                p.changes as u32,
+                u32::from(p.gray),
+                u32::from(p.kind.is_some()),
+                u32::from(p.kind.unwrap_or(0)),
+                row92,
+            ],
+        );
+    }
 }
 
 #[cfg(test)]

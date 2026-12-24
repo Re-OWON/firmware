@@ -68,7 +68,6 @@ pub use gate::{
     holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused,
     shadow_readback_claim,
 };
-pub use parse::reply_lit;
 use parse::*;
 pub use tx::{ScpiReply, TxQueue};
 
@@ -90,16 +89,12 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
 /// the domain, one handler per domain: fw console_cmd/).
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the enum is the parsed line, built and matched once per console line on the stack; boxing needs an allocator (no_std, none) and the size difference is the data of the large domain command"
-)]
-pub enum Action {
+pub enum Action<'a> {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
     /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init` (mass storage
     ///     blocks since start; SPI0 flash init result)
-    Reply(Line),
+    Reply(Reply<'a>),
     /// Device, power and generator commands (fw console_cmd/device.rs).
     Device(DeviceCmd),
     /// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
@@ -752,6 +747,11 @@ impl Line {
             d.write(b);
         }
     }
+    /// Writes the reply `r` at the end of the line.
+    #[inline(always)] // the code of a reply stays under its own `console::reply` name (cold: memory.x)
+    pub fn say(&mut self, r: impl ReplyText) {
+        r.write(self);
+    }
     /// Appends bytes (the `Write` rules: a write past LINE_CAP ends the line with CUT_TAIL, later writes refused).
     pub(crate) fn put(&mut self, s: &[u8]) -> core::fmt::Result {
         if self.cut {
@@ -792,8 +792,9 @@ impl Console {
         Console { line: [0; LINE_MAX], len: 0, overflow: false, last_len: 0 }
     }
 
-    /// Feed one received byte; a complete line returns the action. `stat` fills the `STAT?` reply.
-    pub fn feed(&mut self, byte: u8, stat: &dyn Fn(&mut Line)) -> Action {
+    /// Feed one received byte; a complete line returns the action. `stat` writes the `STAT?` reply
+    /// (called when the reply is written).
+    pub fn feed<'a>(&mut self, byte: u8, stat: &'a dyn Fn(&mut Line)) -> Action<'a> {
         if byte != b'\r' && byte != b'\n' {
             if self.len < LINE_MAX {
                 self.line[self.len] = byte;
@@ -843,32 +844,70 @@ impl Default for Console {
 /// The `FFT?` reply: `FFT off`, or `FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->` printed
 /// by ui::fft_label::FftLabel::query, the same values the screen label and range text show.
 /// `label` = `FftLabel::new(fft, Acq::rate_milli_sps, shown_peak(..))` (bin, dBFS code; no view = no peak).
-pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> Action {
-    Action::reply_with(|out| {
+pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyText + '_ {
+    reply::line(move |out| {
         let _ = match label {
             Some(l) => l.query(out),
             None => out.write_str("FFT off"),
         };
-        let _ = out.write_str("\r\n");
     })
 }
 
-pub fn reply(text: &str) -> Action {
-    Action::reply_with(|out| {
-        let _ = write!(out, "{text}\r\n");
-    })
+/// The reply line `text` (the text, then "\r\n").
+pub fn reply(text: &str) -> Reply<'_> {
+    reply_lit(text.as_bytes())
 }
 
-impl Action {
-    /// A reply line written in place by `fill` (the reply builders write into the caller's `Action` slot, an
-    /// empty `Line` with no zero-fill; no `Line` built aside and moved in).
+/// `reply` for a `lit!` byte literal.
+pub fn reply_lit(text: &[u8]) -> Reply<'_> {
+    Reply::Text(text)
+}
+
+/// A reply not written yet: the values it prints, no text. A reply builder returns one, only the
+/// owner of the `Line` writes it (`Line::say`), so no line is passed or copied by value.
+pub trait ReplyText {
+    fn write(self, out: &mut Line);
+}
+
+impl<F: FnOnce(&mut Line)> ReplyText for F {
     #[inline(always)]
-    pub(crate) fn reply_with(fill: impl FnOnce(&mut Line)) -> Action {
-        let mut a = Action::Reply(Line::new());
-        if let Action::Reply(l) = &mut a {
-            fill(l);
+    fn write(self, out: &mut Line) {
+        self(out);
+    }
+}
+
+/// The reply of a line the parser answers itself, or of a fixed text.
+#[derive(Clone, Copy)]
+pub enum Reply<'a> {
+    /// This text, then "\r\n".
+    Text(&'a [u8]),
+    /// `ID?`
+    Id,
+    /// `STAT?`: the `stat` writer given to `Console::feed`.
+    Stat(&'a dyn Fn(&mut Line)),
+}
+
+impl ReplyText for Reply<'_> {
+    #[inline(never)]
+    fn write(self, out: &mut Line) {
+        let _ = match self {
+            Reply::Text(text) => out.put(text),
+            Reply::Id => {
+                out.put(lit!(b"ID Re:OWON HDS307S ")).and_then(|()| out.write_str(VERSION))
+            }
+            Reply::Stat(stat) => return stat(out),
         }
-        a
+        .and_then(|()| out.put(lit!(b"\r\n")));
+    }
+}
+
+#[cfg(test)]
+impl Reply<'_> {
+    /// The bytes sent.
+    pub(crate) fn as_bytes(&self) -> reply::std::vec::Vec<u8> {
+        let mut l = Line::new();
+        l.say(*self);
+        l.as_bytes().to_vec()
     }
 }
 

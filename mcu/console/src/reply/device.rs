@@ -1,6 +1,6 @@
 //! Device replies: `FLAG?`, `DMM?`, `DMMUI?`, `UP?`, `CRASH?`, `HANG`, `GENZ`, `BL`, `KEY?`, `BAT`, `BAT FORCE`.
 use super::{line, raw};
-use crate::{Action, Line};
+use crate::{Line, ReplyText};
 use core::fmt::Write;
 
 /// The SPI flash part of `STAT?` (fw hw.flash: the chip id, a wrong id, or the init failure).
@@ -70,9 +70,9 @@ pub fn stat(out: &mut Line, s: &Stat) {
     let _ = out.write_str("\r\n");
 }
 
-/// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page words, hex) as the record `%FLAG <word 2> <word 0> <word 3>`.
-pub fn flag(word2: u32, word0: u32, word3: u32) -> Action {
-    raw::words("FLAG", &[word2, word0, word3])
+/// `FLAG <word 2> CRC <word 0> GATE <word 3>` (status page put_words, hex) as the record `%FLAG <word 2> <word 0> <word 3>`.
+pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
+    move |out: &mut Line| raw::put_words(out, "FLAG", &[word2, word0, word3])
 }
 
 /// `GEN MOD?`: `GEN MOD <OFF|SWEEP|AM|FM|BURST>` then the settings of the active mode (Off: none):
@@ -80,9 +80,9 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> Action {
 /// Hz>`, BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` +
 /// SWEEP `<stop> <time> <log 0|1>`, AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period
 /// us> <manual 0|1>` (the host decoder prints the text form).
-pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
+pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
     use fpgamap::gen_settings::ModMode;
-    raw::rec("GENMOD", |r| {
+    raw::rec("GENMOD", move |r| {
         r.ws(&[m.mode as u32]);
         match m.mode {
             ModMode::Off => {}
@@ -104,9 +104,9 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
 /// `GEN BITS<p>` sets it back). Sent as the record `%GEN <shape kind 0 SIN 1 SQU 2 RAMP 3 PULS 4
 /// ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ> <sym or duty>
 /// <rise ns> <fall ns>` (the host decoder prints the text form).
-pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> Action {
+pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> impl ReplyText + '_ {
     use fpgamap::gen::{Arb, Load, Shape};
-    raw::rec("GEN", |r| {
+    raw::rec("GEN", move |r| {
         let (kind, n, a, rise, fall) = match g.shape {
             Shape::Sine => (0, 0, 0, 0, 0),
             Shape::Square { .. } => (1, 0, 0, 0, 0),
@@ -158,8 +158,8 @@ pub struct DmmLink {
 /// kept raw frame (newest first).
 /// Sent as the record `%DMM <open> <power> <link> <busy> <bytes> <frames> <answers> <ms> <rxprio> <rxovr> <tx>` then per kept raw frame
 /// `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
-pub fn dmm(d: &DmmLink, raw: &[(u32, &[u8])]) -> Action {
-    raw::rec("DMM", |r| {
+pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + 'a {
+    raw::rec("DMM", move |r| {
         r.ws(&[u32::from(d.open), u32::from(d.power)]);
         r.tok(d.link);
         r.ws(&[
@@ -183,8 +183,8 @@ pub fn dmm(d: &DmmLink, raw: &[(u32, &[u8])]) -> Action {
 
 /// `DMMUI hold <0|1> note "<text>"`: the DMM screen's hold flag and note line (dmm Session hold / note; empty = no note). A `"` or `\` in the note is
 /// written as `\"` / `\\`, so the host parser finds the closing quote.
-pub fn dmm_ui(hold: bool, note: &str) -> Action {
-    line(|out| {
+pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "DMMUI hold {} note \"", u32::from(hold));
         for c in note.chars() {
             if c == '"' || c == '\\' {
@@ -197,8 +197,8 @@ pub fn dmm_ui(hold: bool, note: &str) -> Action {
 }
 
 /// `UP ms <n> reset <cause>` (cause: RCU_RSTSCK word, `resetcause::write_cause`).
-pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> Action {
-    line(|out| {
+pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "UP ms {ms} reset ");
         let _ = crate::resetcause::write_cause(out, reset_flags);
         let _ = write!(out, " dbg {}", u32::from(debugger_seen));
@@ -206,13 +206,13 @@ pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> Action {
 }
 
 /// `CRASH none`: no valid crash record.
-pub fn crash_none() -> Action {
+pub fn crash_none() -> impl ReplyText {
     crate::reply_lit(crate::lit!(b"CRASH none"))
 }
 
 /// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call.
-pub fn crash_panic(calls: &[u32]) -> Action {
-    line(|out| {
+pub fn crash_panic(calls: &[u32]) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = out.write_str("CRASH panic");
         for call in calls.iter().filter(|&&call| call != 0) {
             let _ = write!(out, " {call:#010x}");
@@ -221,8 +221,14 @@ pub fn crash_panic(calls: &[u32]) -> Action {
 }
 
 /// `CRASH <kind> [irq <n>] pc <hex> lr <hex> cfsr <hex>`: a fault record (`irq` only for `IRQ?`).
-pub fn crash_fault(kind: &str, irq: Option<i32>, pc: u32, lr: u32, cfsr: u32) -> Action {
-    line(|out| {
+pub fn crash_fault(
+    kind: &str,
+    irq: Option<i32>,
+    pc: u32,
+    lr: u32,
+    cfsr: u32,
+) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "CRASH {kind} ");
         if let Some(n) = irq {
             let _ = write!(out, "irq {n} ");
@@ -233,7 +239,7 @@ pub fn crash_fault(kind: &str, irq: Option<i32>, pc: u32, lr: u32, cfsr: u32) ->
 
 /// `HANG` refusal by the debugger state (`attached` = DHCSR C_DEBUGEN, `used` = DBGMCU_CR FWDGT_HOLD); `None` = the
 /// hang may run. Asked at the command and again when the spin starts (fw console_cmd/device.rs).
-pub fn hang_refusal(attached: bool, used: bool) -> Option<Action> {
+pub fn hang_refusal(attached: bool, used: bool) -> Option<impl ReplyText> {
     if attached {
         Some(crate::reply_lit(crate::lit!(b"ERR HANG debugger attached (C_DEBUGEN)")))
     } else if used {
@@ -244,61 +250,67 @@ pub fn hang_refusal(attached: bool, used: bool) -> Option<Action> {
 }
 
 /// `HANG no kick <HANG_MS> ms`: the hang is accepted (sent before the spin starts).
-pub fn hang_started() -> Action {
-    line(|out| {
+pub fn hang_started() -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "HANG no kick {} ms", crate::HANG_MS);
     })
 }
 
 /// `HANG SURVIVED`: the spin ran its whole bound without a watchdog reset (FWDGT not running).
-pub fn hang_survived() -> Action {
+pub fn hang_survived() -> impl ReplyText {
     crate::reply_lit(crate::lit!(b"HANG SURVIVED"))
 }
 
 /// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or `GENZ <counts> no master`; the record
 /// `%GENZ <counts> <has ref> <ref>`.
-pub fn gen_trim(counts: i16, reference: Option<u16>) -> Action {
-    raw::words(
-        "GENZ",
-        &[
-            i32::from(counts) as u32,
-            u32::from(reference.is_some()),
-            u32::from(reference.unwrap_or(0)),
-        ],
-    )
+pub fn gen_trim(counts: i16, reference: Option<u16>) -> impl ReplyText {
+    move |out: &mut Line| {
+        raw::put_words(
+            out,
+            "GENZ",
+            &[
+                i32::from(counts) as u32,
+                u32::from(reference.is_some()),
+                u32::from(reference.unwrap_or(0)),
+            ],
+        );
+    }
 }
 
 /// `BL <duty>` (the duty set).
-pub fn backlight(duty: u16) -> Action {
-    line(|out| {
+pub fn backlight(duty: u16) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "BL {}", u32::from(duty));
     })
 }
 
 /// `SLEEPTEST <delay s>` (the test is armed).
-pub fn sleeptest(delay_s: u16) -> Action {
-    line(|out| {
+pub fn sleeptest(delay_s: u16) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "SLEEPTEST {}", u32::from(delay_s));
     })
 }
 
 /// `KEY word <hex3> code <n|?> presses <n> last <n>` as the record `%KEYW <word> <has code> <code> <presses> <last>`.
-pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> Action {
-    raw::words(
-        "KEYW",
-        &[
-            u32::from(word),
-            u32::from(code.is_some()),
-            u32::from(code.unwrap_or(0)),
-            presses,
-            u32::from(last_code),
-        ],
-    )
+pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> impl ReplyText {
+    move |out: &mut Line| {
+        raw::put_words(
+            out,
+            "KEYW",
+            &[
+                u32::from(word),
+                u32::from(code.is_some()),
+                u32::from(code.unwrap_or(0)),
+                presses,
+                u32::from(last_code),
+            ],
+        );
+    }
 }
 
 /// `BAT FORCE <mV>` (0 = the ADC again).
-pub fn battery_force(forced_mv: Option<u32>) -> Action {
-    line(|out| {
+pub fn battery_force(forced_mv: Option<u32>) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "BAT FORCE {}", forced_mv.unwrap_or(0));
     })
 }
@@ -316,8 +328,8 @@ pub struct Battery {
 
 /// `BAT mV <mV> raw <n> vref <n> (<min>..<max>) vdda <mV> ext <0|1>` or `BAT err <error>`: the record `%BAT 1 <mV> <raw> <vref> <min> <max>
 /// <vdda> <ext>` or `%BAT 0 <error: text>`.
-pub fn battery(r: Result<Battery, &'static str>) -> Action {
-    raw::rec("BAT", |o| match r {
+pub fn battery<'a>(r: Result<Battery, &'static str>) -> impl ReplyText + 'a {
+    raw::rec("BAT", move |o| match r {
         Ok(r) => o.ws(&[
             1,
             r.mv,
@@ -432,10 +444,15 @@ mod tests {
     fn crash_record_to_line() {
         use app::diag::*;
         let st = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
-        let reply = |w: &[u32; FAULT_RECORD_WORDS]| match crash_of(w) {
-            Crash::None => crash_none(),
-            Crash::Panic { calls } => crash_panic(&calls),
-            Crash::Fault { kind, pc, lr, cfsr, irq } => crash_fault(kind, irq, pc, lr, cfsr),
+        let reply = |w: &[u32; FAULT_RECORD_WORDS]| {
+            let crash = crash_of(w);
+            move |out: &mut Line| match crash {
+                Crash::None => out.say(crash_none()),
+                Crash::Panic { calls } => out.say(crash_panic(&calls)),
+                Crash::Fault { kind, pc, lr, cfsr, irq } => {
+                    out.say(crash_fault(kind, irq, pc, lr, cfsr));
+                }
+            }
         };
         let calls = [0x0801_0000, 0x0802_0000, 0x0803_0000, 0x0804_0000, 0x0805_0000];
         assert_eq!(

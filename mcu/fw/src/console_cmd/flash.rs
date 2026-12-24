@@ -1,13 +1,14 @@
 //! Console domain handler: SPI0 / SPI1 flash and FPGA reload (cold: memory.x slow block by module pattern).
+use crate::console_cmd::Answer;
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::acq::image_loaded_start;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{image_features, load_image};
 use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
-use crate::pass::state::{AcqState, FileState, Pending, PowerState, UiState, UsbState, time};
+use crate::pass::state::{AcqState, FileState, PowerState, UiState, UsbState, time};
 use crate::{Hw, acquire, fpga_reload, gpio, msc, spi_flash, spi1_flash};
-use console::{Action, FlashCmd};
+use console::{FlashCmd, Line};
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of the bus, and the
 /// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops every write but those of
@@ -81,6 +82,7 @@ pub(crate) fn reload_image(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_flash(
+    answer: Answer<'_>,
     cmd: FlashCmd,
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -88,18 +90,18 @@ pub(super) fn console_flash(
     usb: &mut UsbState,
     files: &mut FileState,
     power: &mut PowerState,
-    pending: &mut Pending,
-) -> Action {
+) {
+    let Answer { out, pending } = answer;
     let mut kick = time!(hw).kick();
     match cmd {
         #[cfg(feature = "debug-cmds")]
         // Read-only 128 B of the USB drive flash (host fsck copy over the console)
         FlashCmd::SectorRead { sector, page } => {
-            sread_reply(&mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page)
+            sread_reply(out, &mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page);
         }
-        FlashCmd::Spi1Id => console::reply::flash::s1id(hw.spi1.read_id(&hw.gpiob)),
+        FlashCmd::Spi1Id => out.say(console::reply::flash::s1id(hw.spi1.read_id(&hw.gpiob))),
         FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => {
-            console::reply_lit(console::lit!(b"ERR len > 400000"))
+            out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
         FlashCmd::Spi1Crc(address, len) => {
             let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
@@ -109,7 +111,7 @@ pub(super) fn console_flash(
                 hw.spi1.read(&hw.gpiob, 0, &mut head);
                 fpgamap::image::header_erased(&head)
             });
-            console::reply::flash::s1crc(crc)
+            out.say(console::reply::flash::s1crc(crc));
         }
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
@@ -119,7 +121,7 @@ pub(super) fn console_flash(
                     .mv(),
             );
             match floor {
-                Err(low) => low_battery_reply("S1E ", low),
+                Err(low) => low_battery_reply(out, "S1E ", low),
                 // recovery refused (`bus busy`) unless 0x49 == 1 x20 or the floating bus is quiet
                 Ok(()) => {
                     let r = hw.spi1.erase_block(
@@ -137,7 +139,7 @@ pub(super) fn console_flash(
                     ) {
                         power.slot_a_window.erase(address, hw.uptime.ms() as u32);
                     }
-                    spi1_result_reply("S1E", r)
+                    spi1_result_reply(out, "S1E", r);
                 }
             }
         }
@@ -160,7 +162,7 @@ pub(super) fn console_flash(
             if r.is_ok() {
                 power.slot_a_window.program(hw.uptime.ms() as u32); // recovery activity keeps the open window alive
             }
-            spi1_result_reply("S1W", r)
+            spi1_result_reply(out, "S1W", r);
         }
         FlashCmd::Reload(slot_b) => 'reload: {
             pending.loop_exempt = true;
@@ -172,12 +174,12 @@ pub(super) fn console_flash(
                 acq.acquire.engine.record(),
                 &mut hw.fpga,
             ) {
-                break 'reload console::reply(why);
+                break 'reload out.say(console::reply(why));
             }
             let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
             drop(kick); // reload_image kicks for itself
             let (reloaded, outcome) = reload_image(hw, acq, ui, files, target);
-            console::reply::screen::reload(match reloaded {
+            out.say(console::reply::screen::reload(match reloaded {
                 fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),
                 fpgamap::image::Reloaded::Dead => Err("no image answers"),
                 fpgamap::image::Reloaded::Loaded => Ok((
@@ -191,10 +193,10 @@ pub(super) fn console_flash(
                         }
                     },
                 )),
-            })
+            }));
         }
         #[cfg(not(feature = "debug-cmds"))]
-        _ => Action::None, // the debug set (debug-cmds): never parsed in this build (console/Cargo.toml)
+        _ => {} // the debug set (debug-cmds): never parsed in this build (console/Cargo.toml)
     }
 }
 
@@ -202,22 +204,24 @@ pub(super) fn console_flash(
 // Cold (console path): own section.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn spi1_result_reply(cmd: &str, r: Result<(), spi1_flash::Spi1Error>) -> Action {
+pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), spi1_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
     match r {
-        Ok(()) => spi1_result(cmd, Spi1Result::Ok),
-        Err(spi1_flash::Spi1Error::BusBusy(b)) => spi1_result(cmd, Spi1Result::BusBusy(&b)),
+        Ok(()) => out.say(spi1_result(cmd, Spi1Result::Ok)),
+        Err(spi1_flash::Spi1Error::BusBusy(b)) => {
+            out.say(spi1_result(cmd, Spi1Result::BusBusy(&b)));
+        }
         Err(spi1_flash::Spi1Error::Refused) => {
-            spi1_result(cmd, Spi1Result::Failed("Refused", None))
+            out.say(spi1_result(cmd, Spi1Result::Failed("Refused", None)));
         }
         Err(spi1_flash::Spi1Error::NoChip(id)) => {
-            spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id)))
+            out.say(spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id))));
         }
         Err(spi1_flash::Spi1Error::WriteEnable) => {
-            spi1_result(cmd, Spi1Result::Failed("WriteEnable", None))
+            out.say(spi1_result(cmd, Spi1Result::Failed("WriteEnable", None)));
         }
         Err(spi1_flash::Spi1Error::Timeout) => {
-            spi1_result(cmd, Spi1Result::Failed("Timeout", None))
+            out.say(spi1_result(cmd, Spi1Result::Failed("Timeout", None)));
         }
     }
 }
@@ -231,25 +235,31 @@ const _: () = assert!(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn sread_reply(
+    out: &mut Line,
     disk: &mut msc::Disk,
     flash: Option<&spi_flash::SpiFlash>,
     port: &gpio::PortA,
     sector: u16,
     page: u8,
-) -> Action {
+) {
     use console::reply::flash::{Sread, sread};
     let address = u32::from(sector) * spi_flash::SECTOR_SIZE as u32
         + u32::from(page) * console::SREAD_PAGE as u32;
     match flash {
-        None => sread(Sread::NoFlash),
+        None => out.say(sread(Sread::NoFlash)),
         Some(flash) => match disk.lend(|block| {
             let data = &mut block[..console::SREAD_PAGE];
             flash.read(port, address, data).map(|()| {
-                sread(Sread::Page { sector, page, data, crc: fpgamap::crc::crc32(0, data) })
+                out.say(sread(Sread::Page {
+                    sector,
+                    page,
+                    data,
+                    crc: fpgamap::crc::crc32(0, data),
+                }));
             })
         }) {
-            None => sread(Sread::DriveBusy),
-            Some(Err(_)) => sread(Sread::ReadFailed),
+            None => out.say(sread(Sread::DriveBusy)),
+            Some(Err(_)) => out.say(sread(Sread::ReadFailed)),
             Some(Ok(r)) => r,
         },
     }
@@ -260,9 +270,9 @@ pub(crate) fn sread_reply(
 // Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn low_battery_reply(prefix: &str, low: app::low_battery::Low) -> Action {
+pub(crate) fn low_battery_reply(out: &mut Line, prefix: &str, low: app::low_battery::Low) {
     use console::reply::flash::LowBattery;
-    console::reply::flash::low_battery(
+    out.say(console::reply::flash::low_battery(
         prefix,
         match low {
             app::low_battery::Low::Below(mv) => {
@@ -270,5 +280,5 @@ pub(crate) fn low_battery_reply(prefix: &str, low: app::low_battery::Low) -> Act
             }
             app::low_battery::Low::NoReading => LowBattery::NoReading,
         },
-    )
+    ));
 }

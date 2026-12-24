@@ -1,8 +1,8 @@
 //! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`,
 //! `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in
 //! the host decoder, pinned by its selftest). Each doc names the record and the host text.
-use super::raw::{rec, words};
-use crate::Action;
+use super::raw::{put_words, rec};
+use crate::{Line, ReplyText};
 
 /// A signed field as its record word (sign-extended).
 fn sw(v: impl Into<i32>) -> u32 {
@@ -10,8 +10,8 @@ fn sw(v: impl Into<i32>) -> u32 {
 }
 
 /// `%SCALCLR <has store>` (host text `SCAL cleared` + ` (no store)` when no settings store exists).
-pub fn cleared(has_store: bool) -> Action {
-    words("SCALCLR", &[u32::from(has_store)])
+pub fn cleared(has_store: bool) -> impl ReplyText {
+    move |out: &mut Line| put_words(out, "SCALCLR", &[u32::from(has_store)])
 }
 
 /// The position of a Self-cal model: range, point (0 / 1), iterations per channel.
@@ -58,14 +58,14 @@ pub struct Step {
 /// with a last run, then ` busy=<0|1> prog=<done>/<total>` (busy 1 = a Self-cal run is in flight; prog = the run's steps done of
 /// its total, idle: the last run's, `0/<total>` before any run; always printed, so a cut trace never loses it), then the trace steps ` |r<r>p<p>i<a>,<b> <mean|-> <mean|-> <before>><after>,<before>><after>`.
 /// The line is cut at LINE_CAP like every reply (a long trace loses its tail).
-pub fn query(
+pub fn query<'a>(
     run: Option<(u8, Pos)>,
-    note: &str,
+    note: &'a str,
     stored: bool,
-    end: Option<&End>,
+    end: Option<&'a End>,
     prog: (u16, u16),
-    steps: impl Iterator<Item = Step>,
-) -> Action {
+    steps: impl Iterator<Item = Step> + 'a,
+) -> impl ReplyText + 'a {
     let pw = |p: &Pos| {
         u32::from(p.range)
             | u32::from(p.point) << 8
@@ -81,7 +81,7 @@ pub fn query(
         flags |= u32::from(e.fail_ch.unwrap_or(0)) << 16;
     }
     let (pct, rpos) = run.map_or((0, 0), |(pct, p)| (u32::from(pct), pw(&p)));
-    rec("SCAL", |r| {
+    rec("SCAL", move |r| {
         r.ws(&[flags | pct << 8, rpos, u32::from(prog.0) | u32::from(prog.1) << 16]);
         r.text(note);
         if let Some(e) = end {
@@ -112,8 +112,8 @@ pub fn query(
 
 /// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of one channel over the ranges
 /// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
-pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> Action {
-    rec("SCALC", |r| {
+pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> impl ReplyText + '_ {
+    rec("SCALC", move |r| {
         r.ws(&[u32::from(ch), u32::from(end)]);
         for code in codes {
             r.w(sw(*code));
@@ -140,22 +140,23 @@ pub enum SetOutcome {
 /// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
 /// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>); host text `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was>
 /// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
-pub fn set(o: SetOutcome) -> Action {
-    match o {
-        SetOutcome::Applied { ch, range, end, code, was } => words(
+pub fn set(o: SetOutcome) -> impl ReplyText {
+    move |out: &mut Line| match o {
+        SetOutcome::Applied { ch, range, end, code, was } => put_words(
+            out,
             "SCALSET",
             &[0, u32::from(ch), u32::from(range), u32::from(end), sw(code), sw(was)],
         ),
-        SetOutcome::Running => words("SCALSET", &[1]),
-        SetOutcome::NoCal => words("SCALSET", &[2]),
+        SetOutcome::Running => put_words(out, "SCALSET", &[1]),
+        SetOutcome::NoCal => put_words(out, "SCALSET", &[2]),
         SetOutcome::NoSuchCell { min, max } => {
-            words("SCALSET", &[3, u32::from(min), u32::from(max)])
+            put_words(out, "SCALSET", &[3, u32::from(min), u32::from(max)]);
         }
         SetOutcome::NoSpan { range, end } => {
-            words("SCALSET", &[4, u32::from(range), u32::from(end)])
+            put_words(out, "SCALSET", &[4, u32::from(range), u32::from(end)]);
         }
         SetOutcome::Code { range, end, code, limit } => {
-            words("SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)])
+            put_words(out, "SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)]);
         }
     }
 }
@@ -166,22 +167,30 @@ pub fn set(o: SetOutcome) -> Action {
 pub fn half(
     ch: u8,
     range: u8,
-    out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>,
-) -> Action {
-    use scope_core::selfcal::Fail;
-    let (ch, range) = (u32::from(ch), u32::from(range));
-    match out {
-        None => words("SCALHALF", &[0, ch, range]),
-        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.centre_mc), sw(h.gain), sw(h.trim)]),
-        Some(Err(f)) => {
-            let why = match f {
-                Fail::NoData => 0,
-                Fail::Signal => 1,
-                Fail::Clipped => 2,
-                Fail::Range => 3,
-                Fail::NoConverge => 4,
-            };
-            words("SCALHALF", &[2, ch, range, why])
+    outcome: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>,
+) -> impl ReplyText {
+    move |out: &mut Line| {
+        use scope_core::selfcal::Fail;
+        let (ch, range) = (u32::from(ch), u32::from(range));
+        match outcome {
+            None => put_words(out, "SCALHALF", &[0, ch, range]),
+            Some(Ok(h)) => {
+                put_words(
+                    out,
+                    "SCALHALF",
+                    &[1, ch, range, sw(h.centre_mc), sw(h.gain), sw(h.trim)],
+                );
+            }
+            Some(Err(f)) => {
+                let why = match f {
+                    Fail::NoData => 0,
+                    Fail::Signal => 1,
+                    Fail::Clipped => 2,
+                    Fail::Range => 3,
+                    Fail::NoConverge => 4,
+                };
+                put_words(out, "SCALHALF", &[2, ch, range, why]);
+            }
         }
     }
 }
@@ -193,32 +202,35 @@ pub fn half(
 /// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
 pub fn trim(
     ch: u8,
-    out: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>,
-) -> Action {
-    use scope_core::selfcal::Fail;
-    let ch = u32::from(ch);
-    match out {
-        None => words("SCALTRIM", &[0, ch]),
-        Some(Ok((trim, was, in_force, has_store))) => words(
-            "SCALTRIM",
-            &[
-                1,
-                ch,
-                sw(i32::from(trim)),
-                sw(i32::from(was)),
-                u32::from(in_force),
-                u32::from(has_store),
-            ],
-        ),
-        Some(Err(f)) => {
-            let why = match f {
-                Fail::NoData => 0,
-                Fail::Signal => 1,
-                Fail::Clipped => 2,
-                Fail::Range => 3,
-                Fail::NoConverge => 4,
-            };
-            words("SCALTRIM", &[2, ch, why])
+    outcome: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>,
+) -> impl ReplyText {
+    move |out: &mut Line| {
+        use scope_core::selfcal::Fail;
+        let ch = u32::from(ch);
+        match outcome {
+            None => put_words(out, "SCALTRIM", &[0, ch]),
+            Some(Ok((trim, was, in_force, has_store))) => put_words(
+                out,
+                "SCALTRIM",
+                &[
+                    1,
+                    ch,
+                    sw(i32::from(trim)),
+                    sw(i32::from(was)),
+                    u32::from(in_force),
+                    u32::from(has_store),
+                ],
+            ),
+            Some(Err(f)) => {
+                let why = match f {
+                    Fail::NoData => 0,
+                    Fail::Signal => 1,
+                    Fail::Clipped => 2,
+                    Fail::Range => 3,
+                    Fail::NoConverge => 4,
+                };
+                put_words(out, "SCALTRIM", &[2, ch, why]);
+            }
         }
     }
 }
@@ -247,34 +259,37 @@ pub enum Gain {
 /// signal, 1 amplitude, 2 clipped, 3 not a sine, 4 implausible, 5 gen changed, 6 no acq). Host text `SCAL GAIN ch <ch+1>
 /// run` | `.. ratio <x.xxxxx> gain <n> amp <mc> stored, in force` | `.. stored, Self-cal needed`, each + ` (no store)`
 /// when no settings store exists | `.. fail <reason>`.
-pub fn gain(ch: u8, state: Gain) -> Action {
-    use scope_core::half_gain::GainFail;
-    let ch = u32::from(ch);
-    let why = match state {
-        Gain::Run => return words("SCALGAIN", &[0, ch]),
-        Gain::Done { h, in_force, has_store } => {
-            return words(
-                "SCALGAIN",
-                &[
-                    1,
-                    ch,
-                    sw(h.gain),
-                    sw(h.ratio_e5),
-                    sw(h.amp_mc),
-                    u32::from(in_force),
-                    u32::from(has_store),
-                ],
-            );
-        }
-        Gain::Failed(GainFail::NoSignal) => 0,
-        Gain::Failed(GainFail::Amplitude) => 1,
-        Gain::Failed(GainFail::Clipped) => 2,
-        Gain::Failed(GainFail::NotSine) => 3,
-        Gain::Failed(GainFail::Implausible) => 4,
-        Gain::GenChanged => 5,
-        Gain::NoAcq => 6,
-    };
-    words("SCALGAIN", &[2, ch, why])
+pub fn gain(ch: u8, state: Gain) -> impl ReplyText {
+    move |out: &mut Line| {
+        use scope_core::half_gain::GainFail;
+        let ch = u32::from(ch);
+        let why = match state {
+            Gain::Run => return put_words(out, "SCALGAIN", &[0, ch]),
+            Gain::Done { h, in_force, has_store } => {
+                return put_words(
+                    out,
+                    "SCALGAIN",
+                    &[
+                        1,
+                        ch,
+                        sw(h.gain),
+                        sw(h.ratio_e5),
+                        sw(h.amp_mc),
+                        u32::from(in_force),
+                        u32::from(has_store),
+                    ],
+                );
+            }
+            Gain::Failed(GainFail::NoSignal) => 0,
+            Gain::Failed(GainFail::Amplitude) => 1,
+            Gain::Failed(GainFail::Clipped) => 2,
+            Gain::Failed(GainFail::NotSine) => 3,
+            Gain::Failed(GainFail::Implausible) => 4,
+            Gain::GenChanged => 5,
+            Gain::NoAcq => 6,
+        };
+        put_words(out, "SCALGAIN", &[2, ch, why]);
+    }
 }
 
 /// `%SCALSWEEP <kind> <ch> <range> ...` of a halves sweep (ch 0-based, range as asked): kind 0 = `run` (no position ready),
@@ -289,24 +304,28 @@ pub fn gain(ch: u8, state: Gain) -> Action {
 pub fn sweep(
     ch: u8,
     range: u8,
-    out: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>,
-) -> Action {
-    use scope_core::selfcal::Fail;
-    let (ch, range) = (u32::from(ch), u32::from(range));
-    match out {
-        None => words("SCALSWEEP", &[0, ch, range]),
-        Some(Ok((idx, even_mc, odd_mc))) => {
-            words("SCALSWEEP", &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)])
-        }
-        Some(Err((idx, f))) => {
-            let why = match f {
-                Fail::NoData => 0,
-                Fail::Signal => 1,
-                Fail::Clipped => 2,
-                Fail::Range => 3,
-                Fail::NoConverge => 4,
-            };
-            words("SCALSWEEP", &[2, ch, range, u32::from(idx), why])
+    outcome: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>,
+) -> impl ReplyText {
+    move |out: &mut Line| {
+        use scope_core::selfcal::Fail;
+        let (ch, range) = (u32::from(ch), u32::from(range));
+        match outcome {
+            None => put_words(out, "SCALSWEEP", &[0, ch, range]),
+            Some(Ok((idx, even_mc, odd_mc))) => put_words(
+                out,
+                "SCALSWEEP",
+                &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)],
+            ),
+            Some(Err((idx, f))) => {
+                let why = match f {
+                    Fail::NoData => 0,
+                    Fail::Signal => 1,
+                    Fail::Clipped => 2,
+                    Fail::Range => 3,
+                    Fail::NoConverge => 4,
+                };
+                put_words(out, "SCALSWEEP", &[2, ch, range, u32::from(idx), why]);
+            }
         }
     }
 }
@@ -314,9 +333,10 @@ pub fn sweep(
 /// `%FE <cpl 1> <cpl 2> <atten ..> <gcode ..> <ofs ..> <gain A> <B> <adc_ofs ..> <clamp_hi ..> <clamp_lo ..> <gnd ..>` or `%FE`
 /// (no write yet); host text `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
 /// clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal Fe words: per channel cpl / atten / gcode / ofs, per ADC group the rest), or `FE ERR no write yet`.
-pub fn fe(f: Option<&scope_core::fe::Fe>) -> Action {
-    match f {
-        Some(f) => words(
+pub fn fe(f: Option<&scope_core::fe::Fe>) -> impl ReplyText + '_ {
+    move |out: &mut Line| match f {
+        Some(f) => put_words(
+            out,
             "FE",
             &[
                 u32::from(f.coupling_code[0]),
@@ -339,7 +359,7 @@ pub fn fe(f: Option<&scope_core::fe::Fe>) -> Action {
                 u32::from(f.gnd_pos[1]),
             ],
         ),
-        None => words("FE", &[]),
+        None => put_words(out, "FE", &[]),
     }
 }
 
@@ -373,8 +393,8 @@ pub struct Phase<'a> {
 /// (raw record; how / check / stored string tokens): flags bit 0 known, 1 check, 2 key, 3 trace, 4 noready, 5 budget, 6 void
 /// known, 7 centrebudget. Host text `PHASE <p> <how>[ check <c>][ key <image>/<build>/<kind> stored <u>][ att <n> settle <n>[ noready]
 /// [ budget] void <p|-> ms <ms> trim <a>/<b> steps <n>[ centrebudget]]` or `PHASE none` before the first one.
-pub fn phase(p: Option<&Phase>) -> Action {
-    rec("PHASE", |r| {
+pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
+    rec("PHASE", move |r| {
         let Some(p) = p else {
             r.w(0);
             return;
@@ -415,10 +435,10 @@ pub fn phase(p: Option<&Phase>) -> Action {
 
 /// `%PHERR` or `%PHERR <id> <rev>` (host text `PHASE ERR calibration record` (`id` None) or `PHASE ERR image id <hex4>
 /// map_rev <n>`): a `PHASE SCAN` restart refused.
-pub fn phase_err(not_clean: Option<(u16, u16)>) -> Action {
-    match not_clean {
-        None => words("PHERR", &[]),
-        Some((id, rev)) => words("PHERR", &[u32::from(id), u32::from(rev)]),
+pub fn phase_err(not_clean: Option<(u16, u16)>) -> impl ReplyText {
+    move |out: &mut Line| match not_clean {
+        None => put_words(out, "PHERR", &[]),
+        Some((id, rev)) => put_words(out, "PHERR", &[u32::from(id), u32::from(rev)]),
     }
 }
 
@@ -433,8 +453,13 @@ pub struct PlogEntry {
 
 /// `%PLOG <page> <count> <first> [<phase | glitch << 8> <a | b << 16> <ms>] ...` (raw record; host text
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<a>/<b>@<ms> ...`, 12 records per page).
-pub fn plog(page: u8, count: u32, first: u32, entries: impl Iterator<Item = PlogEntry>) -> Action {
-    rec("PLOG", |r| {
+pub fn plog<'a>(
+    page: u8,
+    count: u32,
+    first: u32,
+    entries: impl Iterator<Item = PlogEntry> + 'a,
+) -> impl ReplyText + 'a {
+    rec("PLOG", move |r| {
         r.ws(&[u32::from(page), count, first]);
         for e in entries {
             r.ws(&[
@@ -449,19 +474,13 @@ pub fn plog(page: u8, count: u32, first: u32, entries: impl Iterator<Item = Plog
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Action;
     use crate::reply::text;
 
     /// The record fits a line (not cut).
-    fn fits(a: Action) {
-        match a {
-            Action::Reply(l) => assert!(
-                !l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP,
-                "{} B",
-                l.as_bytes().len()
-            ),
-            _ => panic!("not a reply"),
-        }
+    fn fits(r: impl ReplyText) {
+        let mut l = Line::new();
+        l.say(r);
+        assert!(!l.is_cut() && l.as_bytes().len() <= crate::LINE_CAP, "{} B", l.as_bytes().len());
     }
 
     // The host text of each record below: the host decoder's selftest (same raw literals).

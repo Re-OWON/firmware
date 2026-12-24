@@ -1,7 +1,7 @@
 //! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
-use super::raw::{rec, words};
-use crate::Action;
+use super::raw::{put_words, rec};
+use crate::{Line, ReplyText};
 
 /// The values of the `LOOP?` line (fw: LoopStat, UiState sweep, DiagState, usbd Ep0Counters, FPGA events).
 pub struct LoopStatus<'a> {
@@ -41,8 +41,8 @@ pub struct LoopStatus<'a> {
 /// <us|open> max .. stack free <f> of <t> sweep us .. passes .. bands .. band max .. push errors ..
 /// last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev
 /// u/o by <holder>:<n> ..|by -`.
-pub fn loop_status(v: &LoopStatus) -> Action {
-    rec("LOOP", |r| {
+pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
+    rec("LOOP", move |r| {
         r.tok(v.last_push_error);
         r.ws(&[
             u32::from(v.p99_us.is_some()),
@@ -75,8 +75,8 @@ pub fn loop_status(v: &LoopStatus) -> Action {
 /// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` / `BINS <passes per bin>` /
 /// `BANDS <us per band>`).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn numbers<T: Copy + Into<u32>>(label: &str, values: &[T]) -> Action {
-    rec(label, |r| {
+pub fn numbers<'a, T: Copy + Into<u32>>(label: &'a str, values: &'a [T]) -> impl ReplyText + 'a {
+    rec(label, move |r| {
         for n in values {
             r.w(Into::<u32>::into(*n));
         }
@@ -85,32 +85,35 @@ pub fn numbers<T: Copy + Into<u32>>(label: &str, values: &[T]) -> Action {
 
 /// `%EV <n>` (raw record; host text `EV rec <n>`): the record-done sightings of the events register poll
 /// (`EventCounts::record_done`, u32 wrapping).
-pub fn events_rec(n: u32) -> Action {
-    words("EV", &[n])
+pub fn events_rec(n: u32) -> impl ReplyText {
+    move |out: &mut Line| put_words(out, "EV", &[n])
 }
 
 /// `%READY <first us lo> <hi> <n> <max> <rewin us lo> <hi> <n> <max>` (raw record; host text
 /// `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>`): per take kind (first, re-window) = (summed us, waits, max us).
-pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> Action {
-    words(
-        "READY",
-        &[
-            first.0 as u32,
-            (first.0 >> 32) as u32,
-            first.1,
-            first.2,
-            rewin.0 as u32,
-            (rewin.0 >> 32) as u32,
-            rewin.1,
-            rewin.2,
-        ],
-    )
+pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> impl ReplyText {
+    move |out: &mut Line| {
+        put_words(
+            out,
+            "READY",
+            &[
+                first.0 as u32,
+                (first.0 >> 32) as u32,
+                first.1,
+                first.2,
+                rewin.0 as u32,
+                (rewin.0 >> 32) as u32,
+                rewin.1,
+                rewin.2,
+            ],
+        );
+    }
 }
 
 /// `%SUMS <rd lo> <hi> <cons lo> <hi> <ms per step tag> ...` (raw record; host text `SUMS <ms per step tag> | rd <ms> cons <ms>`):
 /// `sum_us` in us (sent in ms, capped at u32::MAX), `rd` / `cons` already in ms.
-pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> Action {
-    rec("SUMS", |r| {
+pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
+    rec("SUMS", move |r| {
         r.ws(&[rd_ms as u32, (rd_ms >> 32) as u32, cons_ms as u32, (cons_ms >> 32) as u32]);
         for us in sum_us {
             r.w((us / 1000).min(u64::from(u32::MAX)) as u32);
@@ -121,8 +124,8 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> Action {
 /// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in the host decoder
 /// `STAGE_NAMES`): per main-loop pass stage (app::diag::Stage order) the summed us + calls since LOOP CLEAR.
 #[cfg_attr(target_os = "none", optimize(size))]
-pub fn stages(us_n: &[(u32, u32)]) -> Action {
-    rec("STAGES", |r| {
+pub fn stages(us_n: &[(u32, u32)]) -> impl ReplyText + '_ {
+    rec("STAGES", move |r| {
         for &(us, n) in us_n {
             r.ws(&[us, n]);
         }
@@ -143,22 +146,25 @@ pub fn sweep(
     band_us: u32,
     text: (u32, u32, u32),
     deferred_full_wall: (u32, u32, u32),
-) -> Action {
-    words(
-        "SWEEP",
-        &[
-            maxsw_us,
-            slowest_us,
-            u32::from(band),
-            band_us,
-            text.0,
-            text.1,
-            text.2,
-            deferred_full_wall.0,
-            deferred_full_wall.1,
-            deferred_full_wall.2,
-        ],
-    )
+) -> impl ReplyText {
+    move |out: &mut Line| {
+        put_words(
+            out,
+            "SWEEP",
+            &[
+                maxsw_us,
+                slowest_us,
+                u32::from(band),
+                band_us,
+                text.0,
+                text.1,
+                text.2,
+                deferred_full_wall.0,
+                deferred_full_wall.1,
+                deferred_full_wall.2,
+            ],
+        );
+    }
 }
 
 #[cfg(test)]
