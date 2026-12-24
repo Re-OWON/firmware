@@ -3983,3 +3983,32 @@ fn write_restore_renders_when_asked() {
     });
     crate::tests::write_ppm(&img, &std::format!("{dir}/nostore_note.ppm"));
 }
+
+/// UIA-76: a protocol set from the console while the Decode menu (or its Setup) is open: the menu
+/// follows to the Input item and the Setup of the new protocol; Off gives the Off menu.
+#[test]
+fn console_protocol_change_reaches_the_open_decode_menu() {
+    use fpgamap::decode_menu::{Protocol, with_protocol};
+    let mut m = field_menu(&[Key::Measure, Key::F4, Key::F1]);
+    m.key(Key::F1, 10); // Decode: UART
+    assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
+    assert!(!m.tick(20));
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeI2c, "I2C: its Inputs item");
+    // the Setup of SPI replaces the open UART Setup
+    let mut m = field_menu(&[Key::Measure, Key::F4, Key::F1]);
+    m.key(Key::F1, 10);
+    m.key(Key::F3, 20); // Setup >
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSetup);
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::Spi));
+    m.tick(30);
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSpi, "the old Setup is gone");
+    m.key(Key::F3, 40);
+    assert_eq!(m.current().unwrap().0.id, MenuId::DecodeSetupSpi, "its Setup opens");
+    // a path without a Decode menu is untouched
+    let mut m = field_menu(&[Key::Measure]);
+    let before = m.current().map(|c| c.0.id);
+    m.user.set_decode(with_protocol(m.user.decode(), Protocol::Can));
+    m.tick(50);
+    assert_eq!(m.current().map(|c| c.0.id), before);
+}

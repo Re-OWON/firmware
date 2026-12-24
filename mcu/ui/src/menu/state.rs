@@ -647,8 +647,28 @@ impl Menu {
         self.focus = self.focus.after(ev);
     }
 
+    /// The decode menu in the open path is the one of the protocol in use (a protocol change from
+    /// the console, SCPI, while the Decode menu or its Setup is open): the new protocol's Input
+    /// item and Setup, on page 0, as after the Decode item's own press.
+    fn follow_decode(&mut self, u: &UserSettings) {
+        let want = decode_def(u.decode());
+        let Some(i) = self.path.iter().position(|p| {
+            p.is_some_and(|(d, _)| {
+                core::ptr::eq(d, &DECODE_OFF) || DECODE_MENUS.iter().any(|&m| core::ptr::eq(d, m))
+            })
+        }) else {
+            return;
+        };
+        if self.path[i].is_some_and(|(d, _)| !core::ptr::eq(d, want)) {
+            self.path[i] = Some((want, 0));
+            self.path[i + 1..].fill(None); // the Setup of the old protocol goes
+            self.disarm();
+        }
+    }
+
     /// Menu time: closes the bar `Setting::MenuTime` after the last key. True = closed now (redraw).
     pub fn tick(&mut self, u: &UserSettings, now_ms: u32) -> bool {
+        self.follow_decode(u);
         // Same clamp as draw (last option for an index past the options).
         let limit = MENU_TIME_MS[(u.get(Setting::MenuTime) as usize).min(MENU_TIME_MS.len() - 1)];
         if self.is_open() && now_ms.wrapping_sub(self.last_key_ms) >= limit {
