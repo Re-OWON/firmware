@@ -27,6 +27,9 @@ pub enum FileResult {
     NoData,
     /// Decode export: no done event list or no entry in it.
     NoList,
+    /// Decode export: the file is saved with the entries the event list can page to; the record has
+    /// more.
+    ListCut,
     ChannelOff,
     /// The log ended because its file ran full (its rows are saved).
     LogFull,
@@ -51,6 +54,7 @@ impl FileResult {
             FileResult::BadFile => crate::slow_str!("Bad file"),
             FileResult::NoData => crate::slow_str!("No data"),
             FileResult::NoList => crate::slow_str!("No list"),
+            FileResult::ListCut => crate::slow_str!("List cut"),
             FileResult::ChannelOff => crate::slow_str!("CH off"),
             FileResult::LogFull => crate::slow_str!("Log full"),
             FileResult::LogStopped => crate::slow_str!("Log stopped"),

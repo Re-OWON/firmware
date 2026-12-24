@@ -214,7 +214,7 @@ fn ref_save_to_a_slot_and_load_back() {
     u.set(Setting::RefSlot, 2);
     let setup = Setup::default();
     let run = run_of(&setup);
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     assert!(io.save_waiting());
     // a run in flight: the save waits
     let busy = Run { active: true, ..run_of(&setup) };
@@ -241,7 +241,7 @@ fn ref_save_no_drive_busy_no_wave() {
     let (mut d, mut f) = (ram(), ref_fpga());
     d.present = false;
     let mut io = ref_io(&mut d);
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     assert_eq!(
         io.poll_save(&run, Some(&setup), &u, 0, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::Missing(Missing::NoDrive))
@@ -251,7 +251,7 @@ fn ref_save_no_drive_busy_no_wave() {
     let mut io = ref_io(&mut d);
     let image = d.d.clone();
     d.refuse = true;
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     assert_eq!(io.poll_save(&run, Some(&setup), &u, 999, &mut d, &mut f).map(|e| e.note), None);
     assert_eq!(
         io.poll_save(&run, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note),
@@ -263,19 +263,37 @@ fn ref_save_no_drive_busy_no_wave() {
     // the finished run is of another setup / the source channel is off: "No wave"
     let mut other = setup;
     other.ch[0].on = false;
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     assert_eq!(
         io.poll_save(&run, Some(&other), &u, 0, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::NoWave)
     );
     // a run in flight past SAVE_WAIT_MS: "No wave"
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     let busy = Run { active: true, ..run_of(&setup) };
     assert_eq!(
         io.poll_save(&busy, Some(&setup), &u, 1000, &mut d, &mut f).map(|e| e.note),
         Some(RefSaved::NoWave)
     );
     assert_eq!(slot_words(&mut d, 0), None);
+}
+
+/// The RefSave claim is taken by someone else: the save is refused with a word for the
+/// user and nothing waits.
+#[test]
+fn ref_save_without_the_read_out_claim_is_refused() {
+    let mut d = ram();
+    let mut io = ref_io(&mut d);
+    let arbiter = readout();
+    let other = arbiter.claim(fpgamap::readout::Holder::RefSave).expect("free");
+    let u = UserSettings::new();
+    let taken = io.request_save(&u, 0, arbiter);
+    assert!(!io.save_waiting(), "no save waits without the claim");
+    assert!(!taken, "the caller shows a note");
+    drop(other);
+    assert!(io.request_save(&u, 0, arbiter));
+    assert!(io.request_save(&u, 1, arbiter), "a second press keeps the claim");
+    assert!(io.save_waiting());
 }
 
 /// C27-5: a refused lend at ms = u32::MAX, u32::MAX - 1 and 0 (the stored ms + 1 is 0 / MAX / 1) ends after
@@ -336,7 +354,7 @@ fn unmountable_drive_is_not_called_no_drive() {
         panic!("the save goes on")
     };
     let o = save.outcome(note, 20, crate::SaveTail::Bytes(len));
-    assert_eq!(super::save_fields(&o), "WAVE1.CSV Drive not usable ms 20 bytes 1");
+    assert_eq!(super::save_fields(&o), "WAVE1.CSV Drive not usable ms 20 bytes 0");
 
     let mut log = crate::log::LogWriter::new();
     log.start("LOG1.CSV").unwrap();

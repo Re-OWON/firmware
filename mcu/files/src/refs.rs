@@ -167,7 +167,7 @@ struct PendingSave {
     slot: u8,
     since_ms: u32,
     /// The RefSave claim of the read-out arbiter: the shadow loop starts no run while it holds.
-    _claim: Option<Claim<'static>>,
+    claim: Claim<'static>,
 }
 
 /// The writer of the shown REF state: every ref_shown::RefShown change that writes the FPGA REF layer
@@ -433,14 +433,19 @@ impl RefIo {
     }
 
     /// Save -> Reference pressed (the low-battery and host-writing guards passed, main.rs): the save of the Target
-    /// slot waits for the newest finished shadow run (`poll_save`).
+    /// slot waits for the newest finished shadow run (`poll_save`). false = refused (the
+    /// read-out is taken), nothing waits.
     #[unsafe(link_section = ".text.slow.ref_request_save")]
     #[inline(never)]
-    pub fn request_save(&mut self, u: &UserSettings, ms: u32, readout: &'static ReadOut) {
+    #[must_use]
+    pub fn request_save(&mut self, u: &UserSettings, ms: u32, readout: &'static ReadOut) -> bool {
         let slot = (u.get(Setting::RefSlot) as usize).min(SLOTS - 1) as u8;
-        let claim =
-            self.save.take().and_then(|p| p._claim).or_else(|| readout.claim(Holder::RefSave));
-        self.save = Some(PendingSave { slot, since_ms: ms, _claim: claim });
+        let held = self.save.take().map(|p| p.claim);
+        let Some(claim) = held.or_else(|| readout.claim(Holder::RefSave)) else {
+            return false;
+        };
+        self.save = Some(PendingSave { slot, since_ms: ms, claim });
+        true
     }
 
     /// A Save waits: the shadow loop starts no new run (the finished run's spans must stay).

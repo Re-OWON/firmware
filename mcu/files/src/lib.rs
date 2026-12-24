@@ -245,8 +245,8 @@ pub enum Pass {
     /// The lend deadline passed with a partly written file: the kind releases its source now; the file is removed in a
     /// later granted lend (`Pass::End` then).
     Abandoned,
-    /// The save ended (FileSave idle): the note and the SAVE line's length; the kind releases its source and builds
-    /// the outcome (`FileSave::outcome`).
+    /// The save ended (FileSave idle): the note and the SAVE line's length (0: not saved); the
+    /// kind releases its source and builds the outcome (`FileSave::outcome`).
     End { note: FileResult, len: u32 },
 }
 
@@ -567,8 +567,11 @@ impl FileSave {
         self.ended(if r.is_ok() { FileResult::Saved } else { FileResult::WriteError }, len)
     }
 
+    /// The save is over: `len` is the file's length, 0 when it was not saved.
+    #[inline(never)] // cold, one copy for its call sites
     fn ended(&mut self, note: FileResult, len: u32) -> Pass {
         self.step = Step::Idle;
+        let len = if note == FileResult::Saved { len } else { 0 };
         Pass::End { note, len }
     }
 

@@ -7,7 +7,9 @@ use fpgamap::acq::Depth;
 use fpgamap::decode_job::{DecodeJob, Key};
 use fpgamap::decode_list::MAX_ENTRIES;
 use fpgamap::decode_menu::{DEFAULT, DecodeItem};
+use fpgamap::decode_table;
 use fpgamap::window::{Mode, Window};
+use std::format;
 use std::string::ToString;
 
 const RATE: u32 = 1_000_000;
@@ -189,4 +191,59 @@ fn a_changed_record_ends_the_export() {
     assert_eq!((o.note, o.name), (FileResult::NoData, NAME));
     assert!(file(&mut d, NAME).is_none(), "partial file removed");
     assert!(io.idle());
+}
+
+/// A page that does not come within the page wait while the record is still the listed one ends the
+/// export "Busy" (try again), not "No data"; the partly written file is removed.
+#[test]
+fn an_overdue_page_ends_the_export_busy() {
+    let (rec, _) = uart_64k();
+    let setup = Setup::default();
+    let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&j, options(), Some(&setup), 0).is_none());
+    // no read of the record any more: page 0 is there, page 1 never comes
+    let wait = crate::decode_csv::PAGE_WAIT_MS;
+    let ends: Vec<_> =
+        (0..2 * wait).step_by(100).filter_map(|t| io.poll(&mut d, &mut j, t)).collect();
+    assert_eq!(ends.iter().map(|o| o.note).collect::<Vec<_>>(), [FileResult::Busy]);
+    assert!(file(&mut d, NAME).is_none(), "partial file removed");
+}
+
+/// A list longer than the pages reach (I2C with edges on SDA while SCL rests high: each one is a
+/// Start or a Stop) is saved up to the last page, and the result says that it is cut.
+#[test]
+fn a_list_past_the_last_page_is_saved_as_cut() {
+    use crate::decode_csv::MAX_LISTED;
+    let i2c = DecodeItem::Decode.put(DEFAULT, 2);
+    let rec: Vec<[u16; 2]> =
+        (0..32_768).map(|i| [lvl(!(16..32).contains(&i)), lvl(i & 1 == 0)]).collect();
+    let key = Key::new(5, i2c, Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE)
+        .listing(Depth::K32);
+    let feed = |j: &mut DecodeJob| {
+        while let Some(t) = j.run_take(Some(key), 0) {
+            j.run_begin(0, t, 0);
+            j.feed_pairs(&rec[t.first as usize..(t.first + t.len) as usize]);
+            j.run_end(0, 0);
+        }
+    };
+    let mut j = DecodeJob::new();
+    feed(&mut j);
+    let total = j.page().expect("listed").total;
+    assert!(total > MAX_LISTED, "{total} entries");
+    let (mut d, mut io) = (ram(), DecodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&j, i2c, Some(&Setup::default()), 0).is_none());
+    let mut ms = 0;
+    let o = loop {
+        ms += 1;
+        assert!(ms < 4000, "the export did not end");
+        if let Some(o) = io.poll(&mut d, &mut j, ms) {
+            break o;
+        }
+        feed(&mut j);
+    };
+    let bytes = decode_table::CSV_HEADER.len() + usize::from(MAX_LISTED) * ROW;
+    assert_eq!(super::save_fields(&o), format!("DECODE.CSV List cut ms {ms} bytes {bytes}"));
+    assert_eq!(file(&mut d, NAME).unwrap().len(), bytes);
 }

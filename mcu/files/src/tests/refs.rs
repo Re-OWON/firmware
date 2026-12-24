@@ -58,7 +58,7 @@ fn saved(d: &mut Ram, f: &mut RefBus, u: &mut UserSettings, slot: u8) -> RefIo {
     let mut io = ref_io(d);
     u.set(Setting::RefSlot, slot);
     let setup = Setup::default();
-    io.request_save(u, 0, readout());
+    assert!(io.request_save(u, 0, readout()));
     let end = io.poll_save(&run_of(&setup), Some(&setup), u, 10, d, f).expect("the save ended");
     assert_eq!(end.note, RefSaved::Shown);
     end.menu.expect("the saved slot is shown").apply(u);
@@ -180,7 +180,7 @@ fn ref_key_event_off_hides_the_slot_on_reloads_it_and_a_target_key_touches_no_dr
 fn ref_image_loaded_clears_the_shown_slots_and_drops_a_pending_save() {
     let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
     let mut io = saved(&mut d, &mut f, &mut u, 2);
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     assert!(io.save_waiting());
     let shows = f.writes_to(REF_SHOW);
     io.image_loaded(&mut f, &u).apply(&mut u);
@@ -301,7 +301,7 @@ fn assert_no_store_names(d: &mut Ram, writes_before_open: u32, text: &str, cause
     );
     assert_eq!(f.writes_to(REF_SHOW), 0);
     let setup = Setup::default();
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     let end =
         io.poll_save(&run_of(&setup), Some(&setup), &u, 10, d, &mut f).expect("the save ended");
     assert_eq!((end.note.text(), end.menu.is_none()), (text, true), "the Save item box");
@@ -405,7 +405,7 @@ fn ref_lost_slot_is_named_and_a_save_into_it_shows_it_again() {
     let (mut io, mut u, mut f) = display_on_names(&mut d, 0, Missing::Lost, "Waveform lost");
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 lost R2 - R3 - R4 -");
     let setup = Setup::default();
-    io.request_save(&u, 0, readout());
+    assert!(io.request_save(&u, 0, readout()));
     let end = io
         .poll_save(&run_of(&setup), Some(&setup), &u, 10, &mut d, &mut f)
         .expect("the save ended");

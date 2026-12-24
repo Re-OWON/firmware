@@ -431,6 +431,7 @@ fn file_result_words() {
         (FileResult::BadFile, "Bad file"),
         (FileResult::NoData, "No data"),
         (FileResult::NoList, "No list"),
+        (FileResult::ListCut, "List cut"),
         (FileResult::ChannelOff, "CH off"),
         (FileResult::LogFull, "Log full"),
         (FileResult::LogStopped, "Log stopped"),
@@ -447,6 +448,15 @@ fn file_result_words() {
             x1 - x0 + 1
         );
     }
+}
+
+/// The export of a decode list longer than its pages reach: saved, and
+/// the note says that it is cut.
+#[test]
+fn file_list_cut() {
+    let mut n = Note::new();
+    assert!(n.file_result(0, FileResult::ListCut, "DECODE.CSV"));
+    check(&n, "Saved DECODE.CSV, list cut", Tone::Hint);
 }
 
 /// Gen > Type ARB<n> without ARB<n>.CSV.

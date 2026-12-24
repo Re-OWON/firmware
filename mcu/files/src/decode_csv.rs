@@ -213,7 +213,8 @@ impl DecodeCsvIo {
                 (self.head.at, self.head.at_ms) = (c, ms);
             }
             end = if ms.wrapping_sub(self.head.at_ms) > PAGE_WAIT_MS {
-                Some(FileResult::NoData)
+                // the listed record is still there: the page was late, a retry can work
+                Some(if job.lists() { FileResult::Busy } else { FileResult::NoData })
             } else {
                 match self.page_for(job, c) {
                     Page::Ready => None,
@@ -223,8 +224,13 @@ impl DecodeCsvIo {
             };
         }
         let st = &mut self.head;
+        let cut = st.request.listed < st.request.total;
         let mut text = Text { job, head: &st.request, carry: &mut st.carry };
-        step(&mut self.save, drive, ms, end, &mut text)
+        let mut o = step(&mut self.save, drive, ms, end, &mut text)?;
+        if cut && o.note == FileResult::Saved {
+            o.note = FileResult::ListCut;
+        }
+        Some(o)
     }
 
     /// The job's page for cluster `c`: asked (a different page re-decodes), `Ready` when it is the done one of this record.

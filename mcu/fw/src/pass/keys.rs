@@ -325,7 +325,9 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
         // 8.x-REF waits for the newest finished shadow run (`files_body`: RefIo::poll_save)
-        files.ref_io.request_save(acq.app.settings(), ms, acq.acquire.readout());
+        if !files.ref_io.request_save(acq.app.settings(), ms, acq.acquire.readout()) {
+            ui.menu.set_note(a, "Busy");
+        }
     } else if a == ui::menu::Act::FftExport {
         fft_export(acq, ui, usb, files, ms);
     } else if a == ui::menu::Act::SaveFile {
