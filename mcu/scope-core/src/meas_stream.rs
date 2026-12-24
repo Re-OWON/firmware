@@ -1688,4 +1688,71 @@ mod tests {
         assert_eq!(timed, 2 * sets.len(), "sets with >= 2 rising edges");
         assert_eq!(h, GOLDEN, "golden hash {h:#x}");
     }
+
+    /// The tone bin of `levels` over a sine of `amp` codes: 10 cycles of 100 samples, 1000 pops in chunks of 300.
+    fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin> {
+        let pops: Vec<u16> = (0..1000).map(|n| (amp * (2.0 * PI * n as f64 / 100.0).sin()).round() as i8 as i16 as u16).collect();
+        let mut l = Levels::with_tone(cfg);
+        for c in pops.chunks(300) {
+            l.add(c);
+        }
+        l.finish().unwrap().tone
+    }
+
+    /// A tone in the pops is binned (one bin per lane, at the asked step), so the gain of a lane at half the amplitude
+    /// reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
+    #[test]
+    fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
+        use crate::tone::{gain_mdb, Cfg};
+        let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000); // 1 MSa/s, 10 kHz = 100 samples per cycle
+        let cfg = Cfg::of(f_uhz, rate_milli_sps, 1000);
+        assert!(cfg.is_some());
+        let (full, half) = (tone_bin(cfg, 80.0).expect("bin of the full sine"), tone_bin(cfg, 40.0).expect("bin of the half sine"));
+        assert_eq!(full.step.get(), cfg.unwrap().step);
+        let db = gain_mdb(Some(full), Some(half), [1, 1]).expect("both bins") as f64 / 1000.0;
+        assert!((db - 20.0 * 0.5f64.log10()).abs() <= 0.1, "gain {db} dB");
+        assert_eq!(tone_bin(None, 80.0), None, "no tone asked, no bin");
+    }
+
+    /// Codes of a square half with its level spread over three codes: 10 % one below, 80 % the level, 10 % one above.
+    fn spread(level: i8, n: usize) -> impl Iterator<Item = u16> {
+        (0..n).map(move |k| (level + if k < n / 10 { -1 } else if k >= n - n / 10 { 1 } else { 0 }) as i16 as u16)
+    }
+
+    /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the levels, not the extremes.
+    #[test]
+    fn a_noisy_small_square_keeps_its_levels_as_top_and_base() {
+        let mut l = Levels::default();
+        let pops: Vec<u16> = spread(6, 1000).chain(spread(-7, 1000)).collect();
+        for c in pops.chunks(500) {
+            l.add(c);
+        }
+        let r = l.finish().unwrap();
+        assert_eq!((r.max, r.min), (7, -8));
+        assert_eq!((r.top, r.base), (6, -7));
+    }
+
+    /// A half whose samples spread over eight codes with a bump at the mode is no plateau (the mode +- 2 codes hold
+    /// 430 of 730 samples, 3 440 against the 5 840 the density asks): top and base stay the extremes.
+    #[test]
+    fn a_half_with_a_bump_but_no_dense_plateau_keeps_its_extremes() {
+        let counts = [100u32, 100, 100, 100, 100, 130, 140, 60]; // codes 0..=7, mirrored below zero as -1..=-8
+        let mut l = Levels::default();
+        for (k, &c) in counts.iter().enumerate() {
+            let (up, down) = (k as i16 as u16, (-(k as i16) - 1) as u16);
+            l.add(&std::vec![up; c as usize]);
+            l.add(&std::vec![down; c as usize]);
+        }
+        let r = l.finish().unwrap();
+        assert_eq!((r.max, r.min), (7, -8));
+        assert_eq!((r.top, r.base), (7, -8));
+    }
+
+    /// High 512 and low 256 steps: duty 2/3 = 666.67 permille, rounded to 667 (not cut to 666).
+    #[test]
+    fn duty_rounds_to_the_nearest_permille() {
+        let sums = |steps: i64| Sums { sum: steps * SUB as i64, count: 1 };
+        let t = TimingResult { high: sums(512), low: sums(256), ..TimingResult::default() };
+        assert_eq!(t.duty_permille(), Some(667));
+    }
 }

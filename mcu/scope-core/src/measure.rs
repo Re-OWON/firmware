@@ -412,11 +412,6 @@ impl Stats {
         self.shown_stamp = self.stamp;
     }
 
-    /// The Source channel the statistics belong to (None before the first `track`).
-    pub fn channel(&self) -> Option<usize> {
-        self.key.map(|k| k.1 as usize)
-    }
-
     /// Reset all statistics (Clear all).
     pub fn clear(&mut self) {
         self.kinds = [KindStats::EMPTY; Kind::COUNT];
@@ -908,5 +903,54 @@ mod tests {
         assert_eq!(at(&weak, [1, 1], Kind::Phase), None, "tone below the minimum amplitude");
         setup.ch[1].on = false;
         assert_eq!(pair_value(&meas, &setup, [1, 1], Kind::Gain), None, "CH2 off");
+    }
+
+    /// The delay of a quarter period at the slowest tone: 10 Hz at 250 Sa/s, CH2 90 degrees ahead = -1 / (4 x 10 Hz)
+    /// = -25 ms. The tone is rebuilt from the bin's phase step and the rate, which at a low rate needs both parts of
+    /// the rate split (the part above bit 20 and the part below).
+    #[test]
+    fn pair_delay_at_a_low_rate_is_a_quarter_period() {
+        let mut setup = crate::start::Setup::default();
+        setup.ch[0].on = true;
+        setup.ch[1].on = true;
+        let tb = (0..crate::acq::TIMEBASES as u8)
+            .find(|&tb| crate::start::Setup { tb, ..setup }.acq().rate_milli_sps() == 250_000)
+            .expect("a timebase of 250 Sa/s");
+        setup.tb = tb;
+        let step = core::num::NonZeroU32::new(crate::bode::step_of(10_000_000, 250_000) as u32).unwrap();
+        let upd = |re, im| {
+            let mut l = levels(-10, 10, 8, -8, 1000, 0, 0);
+            l.tone = Some(crate::tone::Bin { re, im, step });
+            Some(Update { levels: l, timing: None, run_mean: None, stats: StatsRaw::default() })
+        };
+        let meas = [upd(16384, 0), upd(0, 16384)];
+        let Some(Value::SignedPs(d)) = pair_value(&meas, &setup, [1, 1], Kind::Delay) else { panic!() };
+        let want = -25_000_000_000i64;
+        assert!((d - want).abs() <= want.abs() / 2000, "{d} ps, want {want} +-0.05 %");
+    }
+
+    /// The console report scales each channel with its own V/div: the same codes (mean 10 codes) read 0.4 V on CH1 at
+    /// 1 V/div and 0.8 V on CH2 at 2 V/div, the RMS likewise.
+    #[test]
+    fn report_scales_each_channel_with_its_own_range() {
+        struct Buf(std::string::String);
+        impl core::fmt::Write for Buf {
+            fn write_str(&mut self, s: &str) -> core::fmt::Result {
+                self.0.push_str(s);
+                Ok(())
+            }
+        }
+        let mut setup = crate::start::Setup::default();
+        setup.ch[0].range = 10; // 1 V/div
+        setup.ch[1].range = 11; // 2 V/div
+        let u = Update { levels: levels(-50, 75, 50, -25, 1000, 10_000, 400_000), timing: None, run_mean: None, stats: StatsRaw::default() };
+        let field = |ch: usize, key: &str| -> i64 {
+            let mut b = Buf(std::string::String::new());
+            report(&mut b, ch, &u, &setup, 1).unwrap();
+            let text = b.0.split(' ').find_map(|f| f.strip_prefix(key)).unwrap_or_else(|| panic!("no {key} in {}", b.0)).to_owned();
+            text.parse().unwrap()
+        };
+        assert_eq!((field(0, "m="), field(1, "m=")), (400_000, 800_000));
+        assert_eq!((field(0, "r="), field(1, "r=")), (800_000, 1_600_000));
     }
 }

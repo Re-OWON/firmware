@@ -273,6 +273,82 @@ fn measurement_nodes() {
     assert!(b.err().starts_with("-"));
 }
 
+/// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a number of its own
+/// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
+/// the level items of CH1, the same time items, and the pair items follow both channels' scale.
+#[test]
+fn measurement_items_answer_in_si_units() {
+    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
+    use fpgamap::measure::{StatsRaw, Update};
+    use fpgamap::tone::Bin;
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for c in 0..2 {
+        setup.ch[c].on = true;
+        setup.ch[c].pos = 0;
+        setup.ch[c].range = 10; // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
+    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(10_000_000_000, setup.acq().rate_milli_sps())).unwrap();
+    // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
+    let mut levels = LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 10_000, sq: 400_000, tone: None };
+    // period 40 steps, high 13, low 27, rise 4, fall 6, three rising edges
+    let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
+    let t = TimingResult {
+        rising: 3,
+        first_rise: 0,
+        last_rise: 2 * 40 * 256,
+        high: sums(13),
+        low: sums(27),
+        rise: sums(4),
+        fall: sums(6),
+    };
+    let upd = |levels| Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() });
+    // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
+    let bin = |re, im| Some(Bin { re, im, step });
+    let num = |b: &mut Bench, q: &str| -> f64 { b.run(q).parse::<f64>().unwrap_or_else(|_| panic!("{q} is no number")) };
+    let near = |b: &mut Bench, q: &str, want: f64, tol: f64| {
+        let got = num(b, q);
+        assert!((got - want).abs() <= tol * want.abs().max(1e-12) + 1e-12, "{q} = {got}, want {want}");
+    };
+    let scenes: [(usize, f64, f64); 2] = [(0, 1.0, 13.98), (1, 20.0, 20.0)]; // channel, level factor, GAIN in dB
+    b.run(":CH1:PROBe 1X;:CH2:PROBe 10X");
+    levels.tone = bin(16384, 0);
+    let l1 = levels;
+    levels.tone = bin(0, 8192);
+    let l2 = levels;
+    for (c, k, gain_db) in scenes {
+        let mut s = setup;
+        s.ch[1].range = if c == 1 { 11 } else { 10 }; // 2 V/div at the BNC
+        b.app.acq_setup = Some(s);
+        b.app.meas_last = [upd(l1), upd(l2)];
+        let n = c + 1;
+        let q = |item: &str| std::format!(":MEAS:CH{n}:{item}?");
+        // the levels of the channel: codes x 40 mV x V/div factor x probe (CH2: 2 V/div x 10X = 20)
+        near(&mut b, &q("MAX"), 3.0 * k, 1e-4);
+        near(&mut b, &q("MIN"), -2.0 * k, 1e-4);
+        near(&mut b, &q("PKPK"), 5.0 * k, 1e-4);
+        near(&mut b, &q("VAMP"), 3.0 * k, 1e-4);
+        near(&mut b, &q("AVERage"), 0.4 * k, 1e-4);
+        near(&mut b, &q("RMS"), 0.8 * k, 1e-4);
+        // the times: steps / rate; the frequency: rate / period steps
+        near(&mut b, &q("FREQuency"), rate / 40.0, 1e-4);
+        near(&mut b, &q("PERiod"), 40.0 / rate, 1e-4);
+        near(&mut b, &q("PWIDth"), 13.0 / rate, 1e-4);
+        near(&mut b, &q("NWIDth"), 27.0 / rate, 1e-4);
+        near(&mut b, &q("RTime"), 4.0 / rate, 1e-4);
+        near(&mut b, &q("FTime"), 6.0 / rate, 1e-4);
+        // the pair items: CH2 against CH1, 20 log10 (0.5 x 10 X x its V/div in 1 V steps) dB, +90 deg, a quarter of the 100 us period early
+        near(&mut b, &q("GAIN"), gain_db, 0.1 / gain_db.abs());
+        near(&mut b, &q("PHASe"), 90.0, 0.02);
+        near(&mut b, &q("DELay"), -25e-6, 0.04);
+        // duty in percent: 13 / 40 steps = 32.5 % (the mean widths round to a permille: 325)
+        near(&mut b, &q("PDUTy"), 32.5, 1e-3);
+    }
+    b.no_error();
+}
+
 /// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
 /// read like the other items; no bin / no timing = 9.9e37.
 #[test]
@@ -369,6 +445,19 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC?"), "STairUD");
     b.run(":FUNC LORENTZ");
     assert_eq!(b.run(":FUNC?"), "LORentz");
+    // all 32 words: each reads back itself from a start word 13 places away, DC (the last) included
+    const WORDS: [&str; 32] = [
+        "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
+        "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2", "FILE1", "FILE2", "FILE3", "FILE4", "FILE5",
+        "FILE6", "FILE7", "FILE8", "UART", "LIN", "CAN", "DC",
+    ];
+    for (n, word) in WORDS.into_iter().enumerate() {
+        b.run(&format!(":FUNC {}", WORDS[(n + 13) % 32]));
+        b.run(&format!(":FUNC {word}"));
+        assert_eq!(b.run(":FUNC?"), word, "start {}", WORDS[(n + 13) % 32]);
+        assert_eq!(b.app.gen.kind == Kind::Dc, word == "DC", "{word}");
+    }
+    b.no_error();
     b.run(":FUNC SIN;:FUNC:FREQ 2kHz");
     assert_eq!(b.run(":FUNC:FREQ?"), "2.000000e+03");
     assert_eq!(b.run(":FUNC:PER?"), "5.000000e-04");
@@ -1232,6 +1321,17 @@ fn serial_trigger_follows_the_staged_protocol() {
     assert_eq!(b.app.user().trig_qual, b.app.settings.choices().trig_qual);
     b.run(":DEC:TYPE UART;:TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
+    // LIN IDs are 0..63: 63 is taken, 64 is refused and the value stays
+    b.run(":DEC:TYPE LIN");
+    b.no_error();
+    b.run(":TRIG:SER:DATA 63");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "63");
+    b.run(":TRIG:SER:DATA 64");
+    assert_eq!(b.err(), "-222,\"Data out of range\"");
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "63");
+    b.run(":DEC:TYPE UART");
+    b.no_error();
     // the protocol or the rate alone, no trigger command: the Setup follows
     b.run(":TRIG:SER:DATA 85");
     for m in [":DEC:TYPE CAN", ":DEC:TYPE UART", ":DEC:BAUD 19200"] {
@@ -1835,6 +1935,40 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.no_error();
 }
 
+/// The reply of `msg` through a reply buffer of `cap` bytes, as the fw sends it: the chunks that left while the query
+/// was suspended (fw usb_resume_read), joined, and how many left.
+fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
+    let mut out = Sink::with_cap(cap);
+    let mut sent: Vec<u8> = Vec::new();
+    let mut chunks = 0;
+    let mut r = b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
+    // a row of 32 B or more in a 1024 B buffer: at most one row per round, 64 rows per page
+    for _ in 0..200 {
+        match r {
+            Err(_) => panic!("{msg} in {cap} B: the reply overflowed the buffer (-400)"),
+            Ok(Run::Complete) => break,
+            Ok(Run::Suspended) => {}
+        }
+        let read = if b.i.decode_wait.take().is_some() {
+            // fw usb_resume_read: the job re-decoded the page the table moved to
+            b.facts.decode = b.fake_decode.take().expect("a page change re-decodes");
+            b.i.decode_resumed = true;
+            ScreenRead::Idle
+        } else {
+            // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
+            assert!(core::mem::take(&mut b.i.decode_drain), "{msg}: a suspension waits for a page or the drain");
+            assert!(!out.0.is_empty() && out.0.len() <= cap);
+            sent.append(&mut out.0);
+            chunks += 1;
+            ScreenRead::Idle
+        };
+        r = b.engine.resume(&mut Remote::resumed(&mut b.i, &b.app, &b.facts, read), msg.as_bytes(), &mut out);
+    }
+    assert!(matches!(r, Ok(Run::Complete)), "{msg} in {cap} B: still suspended");
+    sent.append(&mut out.0);
+    (String::from_utf8(sent).unwrap(), chunks)
+}
+
 /// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
 /// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc OUTPUT_SIZE, console
 /// TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply. Every page 0..4 now arrives whole in
@@ -1880,34 +2014,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
             b.fake_decode = Some(leak(j));
         }
         let msg = format!(":DEC:DATA? {page}");
-        let mut out = Sink::with_cap(CAP);
-        let mut sent: Vec<u8> = Vec::new();
-        let mut chunks = 0;
-        let mut r = b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
-        for _ in 0..16 {
-            match r {
-                Err(_) => panic!("page {page}: the reply overflowed the {CAP} B buffer (-400)"),
-                Ok(Run::Complete) => break,
-                Ok(Run::Suspended) => {}
-            }
-            let read = if b.i.decode_wait.take().is_some() {
-                // fw usb_resume_read: the job re-decoded the page the table moved to
-                b.facts.decode = b.fake_decode.take().expect("a page change re-decodes");
-                b.i.decode_resumed = true;
-                ScreenRead::Idle
-            } else {
-                // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
-                assert!(core::mem::take(&mut b.i.decode_drain), "page {page}: a suspension waits for a page or the drain");
-                assert!(!out.0.is_empty() && out.0.len() <= CAP);
-                sent.append(&mut out.0);
-                chunks += 1;
-                ScreenRead::Idle
-            };
-            r = b.engine.resume(&mut Remote::resumed(&mut b.i, &b.app, &b.facts, read), msg.as_bytes(), &mut out);
-        }
-        assert!(matches!(r, Ok(Run::Complete)), "page {page}: still suspended");
-        sent.append(&mut out.0);
-        let reply = String::from_utf8(sent).unwrap();
+        let (reply, chunks) = stream_page(&mut b, &msg, CAP);
         b.no_error();
         let want = if page < 4 { 64 } else { 261 - 4 * 64 };
         assert_eq!(reply.matches("\r\n").count(), want, "page {page}: {reply:?}");
@@ -1927,6 +2034,33 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     assert_eq!(rows_seen, 261);
     assert_eq!(b.i.decode_next, None);
+    // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
+    // joined chunks equal the reply of an unbounded buffer
+    let held = |b: &mut Bench, page: u8| {
+        let mut j = DecodeJob::new();
+        decoded(&mut j, key, &rec);
+        if page > 0 {
+            assert!(j.set_page(page));
+            decoded(&mut j, key, &rec);
+        }
+        b.facts.decode = leak(j);
+    };
+    let mut pages = Vec::new();
+    for page in 0..=4u8 {
+        held(&mut b, page);
+        pages.push(stream_page(&mut b, &format!(":DEC:DATA? {page}"), usize::MAX).0);
+    }
+    let longest = pages.iter().flat_map(|p| p.trim_end_matches('\n').split_terminator("\r\n")).map(|r| r.len() + 2).max().unwrap();
+    for cap in longest + 1..=longest + 64 {
+        for (page, want) in pages.iter().enumerate() {
+            held(&mut b, page as u8);
+            let (got, chunks) = stream_page(&mut b, &format!(":DEC:DATA? {page}"), cap);
+            assert_eq!(&got, want, "page {page} in {cap} B");
+            // a page of 64 rows (about 1.9 KB) takes many drains at about 30 B of buffer
+            assert!(page == 4 || chunks >= 2, "page {page} in {cap} B: {chunks} drains");
+        }
+    }
+    b.no_error();
 }
 
 /// Square came back as Sine on the unit: the saved generator form restores the shape set over
