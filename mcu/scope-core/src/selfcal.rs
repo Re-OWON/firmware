@@ -125,14 +125,15 @@ pub const MID_CELL: u8 = 4;
 const CELLS: u8 = 5;
 /// Range of the halves steps: the one the difference of the halves was recorded at; its attenuator relay is as in the last
 /// range (no relay settle).
-pub(crate) const HALF_RANGE: u8 = 10;
+pub const HALF_RANGE: u8 = 10;
 /// Timebase of the halves steps: 1 us/div, one channel = 250 MSa/s, both halves alternate in the record.
 const HALF_TB: u8 = 7;
 /// Trigger level (code) of the halves steps: above both alternating levels, so the records are forced ones.
 const HALF_TRIG_CODE: i32 = 100;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
 pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
-const HALF_TRIM_MAX: i64 = 16;
+/// (`SCAL TRIM` applies the same limit to a probe's reading.)
+pub const HALF_TRIM_MAX: i64 = 16;
 /// The point of the centre cell: measured at pos 0 with the 20 MHz limit off.
 pub const MID_POINT: u8 = 2;
 /// The point of the 20 MHz limit cell: measured at pos 0 with the limit on, after the centre cell, so none of the

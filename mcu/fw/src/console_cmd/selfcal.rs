@@ -121,6 +121,21 @@ pub(super) fn console_selfcal(
                 GainAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL GAIN: no acq")),
             }
         }
+        SelfcalCmd::HalfTrim { ch } => {
+            use app::selfcal::{HalfAnswer, HALF_RANGE};
+            let in_force = acq.acquire.correction();
+            let answer = {
+                let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+                app.half_probe(&mut ports, ms, ch, HALF_RANGE, &in_force)
+            };
+            match answer {
+                HalfAnswer::Run => console::reply::selfcal::trim(ch, None),
+                HalfAnswer::Done(h) => console::reply::selfcal::trim(ch, Some(h.trim().map(|t| store_trim(hw, acq, files, ms, ch, t)))),
+                HalfAnswer::Busy => console::reply_lit(console::lit!(b"ERR SCAL TRIM: Self-cal, probe or autoset running")),
+                HalfAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL TRIM: no cal")),
+                HalfAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL TRIM: no acq")),
+            }
+        }
         SelfcalCmd::HalfProbe { ch, range } => {
             use app::selfcal::HalfAnswer;
             let in_force = acq.acquire.correction();
@@ -166,6 +181,24 @@ pub(super) fn console_selfcal(
         #[cfg(not(feature = "debug-deep"))]
         _ => Action::None, // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
     }
+}
+
+/// `SCAL TRIM` result `trim` of channel `ch`: stored into the settings (`Saved::set_half_trim`), the stored correction in force
+/// at once as after `SCAL GAIN`; returns (trim, the one in force before, stored, has a settings store). Out of line: main's frame.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+fn store_trim(hw: &mut Hw, acq: &mut AcqState, files: &mut FileState, ms: u32, ch: u8, trim: i16) -> (i16, i16, bool, bool) {
+    let was = acq.acquire.correction().halves[ch as usize].trim;
+    let mut stored = false;
+    files.saver.update(ms, |s| stored = s.set_half_trim(ch as usize, trim));
+    if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {
+        acq.acquire.set_correction(c);
+        if acq.app.acq_setup().is_some() {
+            let (app, mut ports) = app_view!(acq, &mut hw.fpga);
+            let _ = app.start(app::command::Start::Restart, &mut ports);
+        }
+    }
+    (trim, was, stored, files.saver.has_store())
 }
 
 /// `PHASE <p> <how>[ check <clean|glitch|unproven>] [att <n> settle <records>[ noready][ budget] void <phase|-> ms <ms>

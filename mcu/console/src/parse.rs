@@ -261,6 +261,8 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-cmds")]
         SCAL_GAIN => Action::Selfcal(SelfcalCmd::HalfGain { ch: n as u8 - 1 }),
         #[cfg(feature = "debug-cmds")]
+        SCAL_TRIM => Action::Selfcal(SelfcalCmd::HalfTrim { ch: n as u8 - 1 }),
+        #[cfg(feature = "debug-cmds")]
         SCAL_HALF => {
             let mut w = Words::strict(arg);
             match (w.next().and_then(channel), w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32)) {

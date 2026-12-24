@@ -7,6 +7,7 @@ use crate::command::{App, Command, Ports, Start};
 use fpgamap::gen::Gen;
 use fpgamap::gen_settings::Kind;
 use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
+pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 use fpgamap::selfcal::{Acc, Correction, Fail, HalfReading, Probe, Progress, Sample, SelfCal, SweepPoint, SweepStep, SWEEP_POINTS, ZERO};
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
@@ -69,6 +70,18 @@ pub struct HalfResult {
     pub ch: u8,
     pub range: u8,
     pub out: Result<HalfReading, Fail>,
+}
+
+impl HalfResult {
+    /// The offset trim (codes) of the halves this probe measured, for `SCAL TRIM`: the one the Self-cal stores at HALF_RANGE,
+    /// so with the same limit (`HALF_TRIM_MAX`, else `Fail::Range`); the failure of the probe as it is.
+    pub fn trim(&self) -> Result<i16, Fail> {
+        let r = self.out?;
+        if i64::from(r.trim).abs() > HALF_TRIM_MAX {
+            return Err(Fail::Range);
+        }
+        Ok(r.trim as i16)
+    }
 }
 
 /// The answer to `App::half_probe`.

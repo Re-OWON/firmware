@@ -784,6 +784,32 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
     }
 }
 
+/// The console `SCAL TRIM`: the probe at HALF_RANGE is the sweep of the Self-cal; `HalfResult::trim` gives the trim to store (-2
+/// from planted halves whose stored trim is -3), a reading beyond the Self-cal's limit or a failed sweep gives none.
+#[test]
+fn half_trim_is_the_probe_at_the_selfcal_range() {
+    use crate::selfcal::{HalfAnswer, HALF_RANGE};
+    use fpgamap::fe::HalfMatch;
+    use fpgamap::selfcal::Fail;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.halves = [HalfMatch { gain: 16000, trim: -3 }, HalfMatch { gain: 16500, trim: -3 }];
+    for (centre_mc, want) in [(2000, Ok(-2)), (40_000, Err(Fail::Range))] {
+        let mut u = with_autoset();
+        u.app.autoset = None;
+        u.engine.cal.gain = [[963; 16], [951; 16]];
+        u.engine.correction = stored;
+        assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, HALF_RANGE, &stored), HalfAnswer::Run);
+        for _ in 0..fpgamap::selfcal::HALF_SPOTS {
+            let due = u.app.selfcal().run().unwrap().due_ms();
+            probe_feed(&mut u, -centre_mc / 2); // (own - other) / 2 = -centre / 2
+            assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+        }
+        assert_eq!(u.engine.correction, stored, "nothing stored by the probe itself");
+        let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored) else { panic!("no result") };
+        assert_eq!(h.trim(), want);
+    }
+}
+
 #[test]
 fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     use crate::selfcal::{SweepAnswer, SweepEvent};
