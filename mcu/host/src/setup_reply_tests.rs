@@ -1,8 +1,7 @@
-//! `SETUP2?` / `SETUP3?` replies with a value of its own in every field, as record and as text, read
-//! back into the state `--scope` draws; every keyword and refusal of the text form. The console
-//! crate's test `setup_records_with_distinct_values` writes the bytes of the records.
-use crate::raw_record::text_of_record;
-use crate::{ScopeState, Ui3, setup_of_reply};
+//! `SETUP2?` / `SETUP3?` replies with a value of its own in every field, as record and as text,
+//! read back into the state `--scope` draws; every keyword and refusal of the text form. The
+//! console crate's test `setup_records_with_distinct_values` writes the bytes of the records.
+use crate::scope_reply::{ScopeState, Ui3, scope_state};
 use ui::menu::{Setting, UpgradeState};
 
 const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 ";
@@ -11,9 +10,18 @@ const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1
 const TEXT2: &str = "SETUP2 fft on 2 1 3 4 341 r1 0 9 15 1 r2 1 5 16 0 r3 1 7 17 1 r4 0 6 18 0 miss 3 BadFile mask 1 inv 0 1 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 37 4100 pk 1234 -57 1 ln1 10 -3 ln2 700 -99 cf 1 5000000000";
 const TEXT3: &str = r#"SETUP3 mp 4 1 2 0 255 3 on 4295032296 up 1 sg 8 16 1 5 2 8590058048 ab 12345 product 4660 7 9 12884901988 im 0 81 85 3 4661 6 4 nt 1 "Saved \"x\"" ar 2 bx 11 "Run\\ning""#;
 
+/// The state of one text operand.
+pub fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
+    scope_state(&[text])
+}
+
+/// The detail of the `SETUP3` text `raw`.
+pub fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
+    setup_of_reply(&format!("{SETUP}{TEXT2} {raw}")).map(|s| s.ui3.unwrap())
+}
+
 fn state_of(records: &[&str]) -> ScopeState {
-    let text: Vec<String> = records.iter().map(|r| text_of_record(r).unwrap()).collect();
-    setup_of_reply(&format!("{SETUP}{}", text.join(" "))).unwrap()
+    scope_state(&[&[SETUP], records].concat()).unwrap()
 }
 
 #[test]
@@ -192,7 +200,7 @@ fn a_bad_value_of_the_setup3_text_is_refused() {
         ("up 1", "zz 1", "zz"),
         ("sg 8", "sg x", "sg"),
         ("im 0", "im x", "im"),
-        ("nt 1", "nx 1", "nt"),
+        (r#"nt 1 "Saved \"x\"" "#, "", "nt"),
         ("ar 2", "ar x", "ar"),
         ("ar 2 ", "", "ar"),
         ("bx 11", "bx 99", "bx"),
