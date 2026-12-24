@@ -6,6 +6,9 @@ members = ["app", "boot", "console", "dmm", "fat", "files", "filereply", "fpga-m
 
 # usb-device 0.3.3 keeps a string-descriptor list of 16 languages (~480 B RAM); the fw uses 1. Vendored copy,
 # diff vs upstream = capacity 16 -> 1 (device.rs Config + the language-id buffer 32 -> 2 B, device_builder.rs docs).
+# The copy wins over a newer registry release without a message: usbd/tests/descriptors.rs
+# (vendored_usb_device_is_the_registry_version) fails when the registry version in Cargo.lock or the crates.io index cache
+# differs from the copy's.
 [patch.crates-io]
 usb-device = { path = "vendor/usb-device" }
 

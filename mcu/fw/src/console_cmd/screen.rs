@@ -52,7 +52,7 @@ pub(super) fn console_screen(
             pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState { view: screen_view!(ui, acq, power, files), progress: task_percent(acq.app.selfcal(), files, &usb.disk), shadow: &acq.shadow };
-            let link = FrameUsb { device: &mut usb.device, usbtmc: &mut usb.usbtmc, serial: &mut usb.serial, scsi: &mut usb.scsi };
+            let link = FrameUsb { device: &mut usb.device, toggles: &mut usb.toggles, usbtmc: &mut usb.usbtmc, serial: &mut usb.serial, scsi: &mut usb.scsi };
             let glass = Glass { sweep: &mut ui.sweep, frame: ui.frame, redraw: &mut ui.redraw, held_drawn: &mut ui.held_drawn, fpga: &mut hw.fpga, dma: &mut hw.dma, clock: hw.clock, ac: &mut acq.acquire };
             match target {
                 None => frame_command(glass, &state, link, usb.cdc_tx, &mut kick),
@@ -426,6 +426,7 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
 /// The USB device and its classes (FRAME? polls them between its CDC writes).
 pub(crate) struct FrameUsb<'a, 'b, B: usb_device::bus::UsbBus> {
     pub(crate) device: &'a mut UsbDevice<'b, B>,
+    pub(crate) toggles: &'a mut dyn usb_device::class::UsbClass<B>,
     pub(crate) usbtmc: &'a mut dyn usb_device::class::UsbClass<B>,
     pub(crate) serial: &'a mut SerialPort<'b, B, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: &'a mut dyn usb_device::class::UsbClass<B>,
@@ -434,7 +435,7 @@ pub(crate) struct FrameUsb<'a, 'b, B: usb_device::bus::UsbBus> {
 impl<B: usb_device::bus::UsbBus> FrameUsb<'_, '_, B> {
     #[cfg_attr(target_os = "none", optimize(size))]
     fn send(&mut self, bytes: &[u8]) -> usize { // poll the three classes, then offer `bytes` to the CDC port (returns how many it took)
-        self.device.poll(&mut [&mut *self.usbtmc, &mut *self.serial, &mut *self.scsi]);
+        self.device.poll(&mut [&mut *self.toggles, &mut *self.usbtmc, &mut *self.serial, &mut *self.scsi]);
         self.serial.write(bytes).unwrap_or(0)
     }
 }

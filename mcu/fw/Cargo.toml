@@ -22,7 +22,9 @@ usbd = { path = "../usbd" }   # own GD32F303 USBD bus driver (from stm32-usbd 0.
 # an overflow there is not stalled by usb-device 0.3.3 (accept_in returns early) = host -110 timeouts.
 usb-device = { version = "0.3.3", features = ["control-buffer-256"] }
 usbd-serial = "0.2.2"
-usbd-storage = { version = "3.0.0", features = ["scsi", "bbb"] }
+# 4.0.0: handles the Bulk-Only Mass Storage Reset (host-to-device, `control_out`; 3.0.0 had it in `control_in`, never called
+# for it) and no longer panics on a short command block (parse_cb); the API is unchanged for us.
+usbd-storage = { version = "4.0.0", features = ["scsi", "bbb"] }
 scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 

@@ -6,7 +6,7 @@ use crate::pass::state::{AcqState, FileState, Store, Time, UiState, UsbState};
 
 #[inline(never)]
 pub(crate) fn pass_usb_poll(usb: &mut UsbState) {
-    let polled = usb.device.poll(&mut [&mut usb.usbtmc, &mut usb.serial, &mut usb.scsi]);
+    let polled = usb.device.poll(&mut [&mut usb.toggles, &mut usb.usbtmc, &mut usb.serial, &mut usb.scsi]);
     if polled && usb.cdc_pos == usb.cdc_len && usb.scpi.owner() != Some(scpi::Transport::Cdc) {
         if let Ok(count) = usb.serial.read(&mut usb.buffer) {
             (usb.cdc_pos, usb.cdc_len) = (0, count);

@@ -32,6 +32,7 @@
 
 mod bus;
 pub mod registers;
+mod toggle;
 
 // Single core: the latches are shared between the interrupt entry and main-loop code; atomic read-modify-writes
 // (ldrex/strex) keep each update whole, exception entry/exit orders the interrupt entry against the main loop, and the
@@ -43,6 +44,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8};
 use registers::*;
 
 pub use bus::UsbBus;
+pub use toggle::ToggleReset;
 
 /// Register and packet-RAM access of one USBD block.
 pub trait Hardware: Sync {
@@ -263,17 +265,16 @@ impl<H: Hardware> Peripheral<H> {
         }
     }
 
-    /// Data toggle of one direction of an endpoint back to DATA0 (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT);
-    /// stm32-usbd does not do it). Writing the current DTOG value as the toggle mask flips it to 0.
-    pub fn reset_data_toggle(&self, ep: usb_device::endpoint::EndpointAddress) {
-        let toggle = match ep.direction() {
-            usb_device::UsbDirection::In => EP_TOGGLE_TX,
-            usb_device::UsbDirection::Out => EP_TOGGLE_RX,
-        };
-        let offset = endpoint_register(ep.index());
+    /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints `endpoints` back to DATA0
+    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION; stm32-usbd does neither; called by
+    /// [`ToggleReset`]). Writing the current DTOG value as the toggle mask flips it to 0.
+    pub fn reset_data_toggles(&self, endpoints: core::ops::Range<usize>, toggles: u16) {
         critical_section::with(|_| {
-            let epr = self.hardware.read_register(offset);
-            self.hardware.write_register(offset, epr_unchanged(epr) | (epr & toggle));
+            for index in endpoints {
+                let offset = endpoint_register(index);
+                let epr = self.hardware.read_register(offset);
+                self.hardware.write_register(offset, epr_unchanged(epr) | (epr & toggles));
+            }
         });
     }
 

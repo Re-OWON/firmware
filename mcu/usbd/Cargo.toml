@@ -13,3 +13,5 @@ usb-device = "0.3.3"
 [dev-dependencies]
 # host tests: a std critical section (the fw gets its own from cortex-m critical-section-single-core)
 critical-section = { version = "1", features = ["std"] }
+# the storage-reset test: the drive class of the app and of the rescue, on the register model
+usbd-storage = { version = "4.0.0", features = ["scsi", "bbb"] }

@@ -1,7 +1,10 @@
 //! Host-side model of the GD32F303 USBD (STM32F103 USBFS register semantics) and of a host driving it, for the usbd
 //! crate's tests. Models only what the driver uses: endpoint registers (CTR write-0-to-clear, DTOG/STAT toggle on a
 //! written 1, SETUP read-only), CNTR, ISTR (flags write-0-to-clear, CTR derived from the endpoint CTR bits), DADDR,
-//! BTABLE = 0 and the 512 B packet RAM. No data toggles, no address filter, no timing below one host transaction.
+//! BTABLE = 0 and the 512 B packet RAM. Data toggles on endpoints 1-7 (device DTOG bit against the host's expected
+//! PID, both flip on an accepted packet; a mismatch is ACKed and the packet dropped as a repeat, `Handshake::Discarded`;
+//! USB 2.0 8.5.2 / 8.6.4); EP0 is not checked (its SETUP and stages set the toggle). No address filter, no timing below
+//! one host transaction.
 //!
 //! What the hardware does with an EP0 SETUP that arrives while EP0 is not ready for it.
 //! The three models: `Discard` = the SETUP gets no handshake and is not
@@ -62,6 +65,9 @@ pub enum Handshake {
     Ack,
     Nak,
     Stall,
+    /// ACKed but dropped as a repeat: the DATA PID did not match the receiver's toggle (OUT: the device dropped the
+    /// packet and kept its toggle; IN: the host dropped it, the device toggled on the ACK)
+    Discarded,
     /// no handshake (endpoint disabled, device not enabled, or a discarded SETUP)
     None,
     Data(Vec<u8>),
@@ -71,6 +77,9 @@ struct State {
     /// registers by offset / 4 (0x00..=0x50)
     registers: [u16; 21],
     packet_ram: [u16; 256],
+    /// the host's DATA PID for the next packet (OUT) / expected from the device (IN), false = DATA0, by endpoint
+    host_out_data1: [bool; ENDPOINT_COUNT],
+    host_in_data1: [bool; ENDPOINT_COUNT],
 }
 
 pub struct UsbdModel {
@@ -136,7 +145,7 @@ impl State {
 impl UsbdModel {
     pub fn new(variant: Variant) -> Self {
         UsbdModel {
-            state: Mutex::new(State { registers: [0; 21], packet_ram: [0; 256] }),
+            state: Mutex::new(State { registers: [0; 21], packet_ram: [0; 256], host_out_data1: [false; ENDPOINT_COUNT], host_in_data1: [false; ENDPOINT_COUNT] }),
             variant,
             setup_during_copy: Mutex::new(None),
         }
@@ -168,6 +177,31 @@ impl UsbdModel {
         }
         s.registers[reg(DEVICE_ADDRESS)] = 0;
         s.registers[reg(INTERRUPT_FLAGS)] |= FLAG_RESET;
+        s.host_out_data1 = [false; ENDPOINT_COUNT];
+        s.host_in_data1 = [false; ENDPOINT_COUNT];
+    }
+
+    /// The host side of CLEAR_FEATURE(ENDPOINT_HALT) (USB 2.0 9.4.5): its toggle for `ep` goes to DATA0.
+    pub fn host_clear_halt(&self, ep: usize, direction_in: bool) {
+        let mut s = self.state.lock().unwrap();
+        if direction_in {
+            s.host_in_data1[ep] = false;
+        } else {
+            s.host_out_data1[ep] = false;
+        }
+    }
+
+    /// The host side of SET_CONFIGURATION (USB 2.0 9.1.1.5): every toggle goes to DATA0.
+    pub fn host_set_configuration(&self) {
+        let mut s = self.state.lock().unwrap();
+        s.host_out_data1 = [false; ENDPOINT_COUNT];
+        s.host_in_data1 = [false; ENDPOINT_COUNT];
+    }
+
+    /// Data toggle bits of an endpoint register: (DTOG_RX, DTOG_TX) = true for DATA1.
+    pub fn device_toggles(&self, ep: usize) -> (bool, bool) {
+        let epr = self.endpoint_register(ep);
+        (epr & EP_TOGGLE_RX != 0, epr & EP_TOGGLE_TX != 0)
     }
 
     /// SETUP transaction to endpoint `ep` (8 data bytes).
@@ -222,6 +256,15 @@ impl UsbdModel {
             EndpointStatus::Stall => Handshake::Stall,
             EndpointStatus::Nak => Handshake::Nak,
             EndpointStatus::Valid => {
+                if ep != 0 {
+                    let device_data1 = s.epr(ep) & EP_TOGGLE_RX != 0;
+                    if device_data1 != s.host_out_data1[ep] {
+                        return Handshake::Discarded; // ACK, nothing stored, DTOG_RX unchanged, still VALID
+                    }
+                    s.host_out_data1[ep] = !device_data1;
+                    let epr = s.epr(ep);
+                    s.set_epr(ep, epr ^ EP_TOGGLE_RX);
+                }
                 s.store_rx(ep, data);
                 let epr = s.epr(ep);
                 s.set_epr(ep, (epr | EP_TRANSFER_RX) & !EP_SETUP);
@@ -251,6 +294,15 @@ impl UsbdModel {
                 let epr = s.epr(ep);
                 s.set_epr(ep, epr | EP_TRANSFER_TX);
                 s.set_status_tx(ep, EndpointStatus::Nak);
+                if ep != 0 {
+                    let device_data1 = epr & EP_TOGGLE_TX != 0;
+                    let epr = s.epr(ep);
+                    s.set_epr(ep, epr ^ EP_TOGGLE_TX); // the host's ACK toggles it, whether the host kept the data or not
+                    if device_data1 != s.host_in_data1[ep] {
+                        return Handshake::Discarded;
+                    }
+                    s.host_in_data1[ep] = !device_data1;
+                }
                 Handshake::Data(data)
             }
         }
