@@ -1,6 +1,5 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
 use crate::pass::acq::image_loaded_start;
-use crate::pass::notes::note_show;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
@@ -8,6 +7,7 @@ use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
+use ui::note::Message;
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of
 /// the bus, and the
@@ -194,10 +194,10 @@ pub(crate) fn lock_poll(
             let (reloaded, _) = reload_image(hw, acq, ui, files, Target::A);
             // no reload: the next poll reports; no image: the image panel
             if reloaded == Reloaded::Loaded {
-                note_show(&mut ui.note, |n| n.fpga_restarted(ms, generator_on));
+                ui.note.show(ms, Message::FpgaRestarted { generator_was_on: generator_on });
             }
         }
-        LockAction::Report => note_show(&mut ui.note, |n| n.fpga_clock_fault(ms)),
+        LockAction::Report => _ = ui.note.show(ms, Message::FpgaClockFault),
     }
 }
 

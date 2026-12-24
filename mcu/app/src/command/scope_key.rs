@@ -9,7 +9,7 @@ use core::fmt;
 use fpgamap::fft::Fft;
 use fpgamap::focus::Focus;
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
-use ui::note::Note;
+use ui::note::{Message, Note};
 
 /// What a scope-mode key did beyond the menu (`App::key_after_menu`): RUN/STOP toggled the
 /// acquisition, AUTO started the autoset passes. Arrows and chords (acting on the focus) are not
@@ -108,7 +108,7 @@ impl App {
             CentreChord::Centred(changed) => changed,
             CentreChord::Wait => false,
             CentreChord::NoSignal => {
-                note.no_signal(ms);
+                note.show(ms, Message::NoSignal);
                 false
             }
         }
@@ -134,7 +134,7 @@ impl App {
                 restarted = true;
             }
             CentreTick::NoSignal => {
-                note.no_signal(ms);
+                note.show(ms, Message::NoSignal);
             }
             CentreTick::Centred(false) | CentreTick::Idle => {}
         }
@@ -174,7 +174,7 @@ impl App {
         let redraw =
             menu_redraw || moved || fft_moved || changed || did != KeyDid::Nothing || autoset_ended;
         if self.take_stop_note() {
-            note.stopped_applies_at_run(ms);
+            note.show(ms, Message::AppliesAtRun);
         }
         AfterMenu { redraw, did }
     }

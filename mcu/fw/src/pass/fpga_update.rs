@@ -147,7 +147,7 @@ pub(crate) fn report(
     ui: &mut UiState,
     power: &mut PowerState,
 ) {
-    use ui::note::FpgaUpdate;
+    use ui::note::{FpgaUpdate, Message};
     let why = match done {
         Finish::Absent if armed => FpgaUpdate::NoFile,
         Finish::Kept if armed => FpgaUpdate::Refused,
@@ -163,5 +163,5 @@ pub(crate) fn report(
             if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }
     };
-    ui.note.fpga_update(hw.uptime.ms32(), why);
+    ui.note.show(hw.uptime.ms32(), Message::FpgaUpdate(why));
 }

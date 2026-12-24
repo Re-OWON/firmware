@@ -1,9 +1,10 @@
 //! Main-loop pass of the files owner.
 use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
-use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
+use crate::pass::notes::{file_result_note, note_expire, shot_advance};
 use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
 use files::refs::RefIo;
+use ui::note::{FileResult, Message};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -49,13 +50,12 @@ fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
         return;
     };
     ui.menu.clear_note(ui::menu::Act::SaveSetting);
-    note_show(&mut ui.note, |n| {
-        if written {
-            n.setting_saved(ms, slot);
-        } else {
-            n.file_result(ms, ui::note::FileResult::WriteError, "");
-        }
-    });
+    let message = if written {
+        Message::SettingSaved(slot)
+    } else {
+        Message::File(FileResult::WriteError, "")
+    };
+    ui.note.show(ms, message);
     ui.redraw.request();
 }
 

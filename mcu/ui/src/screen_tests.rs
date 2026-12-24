@@ -406,7 +406,7 @@ fn dirty_note_marks_the_note_band_on_every_page() {
     for page in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)] {
         o.note = note::Note::default();
         let a = drawn(&view(&o, page, Overlay::None));
-        o.note.no_signal(0);
+        o.note.show(0, crate::note::Message::NoSignal);
         assert_eq!(
             screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))),
             band_mask(note::BAND.y0, note::BAND.y1),
@@ -626,7 +626,7 @@ fn status_contexts() -> std::vec::Vec<(&'static str, Own)> {
     assert!(menu_open.menu.is_open());
     out.push(("menu open", menu_open));
     let mut noted = own();
-    noted.note.no_signal(0);
+    noted.note.show(0, crate::note::Message::NoSignal);
     out.push(("note shown", noted));
     let mut all = own();
     all.menu.user.set_show(3); // measure All
@@ -1779,7 +1779,7 @@ fn band_count_status_only_scope() {
     // note line set / cleared
     let mut o = own();
     let before = drawn(&plain(&o));
-    o.note.no_signal(0);
+    o.note.show(0, crate::note::Message::NoSignal);
     let with_note = drawn(&plain(&o));
     counts[7] = screen::dirty(&before, &with_note).count_ones();
     counts[8] = screen::dirty(&with_note, &before).count_ones();
