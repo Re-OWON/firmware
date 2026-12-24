@@ -56,10 +56,10 @@ pub struct Menu {
     /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
     /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
     focus: fpgamap::focus::FocusState,
-    /// The Type list popup (`Item::Checklist`) is open over its box; the highlighted entry is `Setting::MeasureType`.
+    /// The Type list popup (`Item::Checklist`) is open over its box.
     pub(super) list_open: bool,
-    /// A confirm panel was cancelled by a key the menu hands back (`Ignored`): the caller redraws (`panel_cancelled`).
-    cancelled: bool,
+    /// The highlighted entry of that popup (`MEASURE_LIST` index); it stays while the popup is closed.
+    pub(super) type_at: u8,
     /// What the menu shows but does not own (`set_inputs`).
     pub(super) inputs: MenuInputs,
 }
@@ -89,14 +89,6 @@ const CELLS: [(Key, &MenuDef, fpgamap::focus::Focus); 4] = {
     ]
 };
 
-/// The F keys by soft-key slot.
-const F_KEYS: [Key; 4] = [Key::F1, Key::F2, Key::F3, Key::F4];
-
-/// The soft-key slot (0..=3) of an F key, None = another key.
-fn f_slot(key: Key) -> Option<u8> {
-    F_KEYS.iter().position(|k| *k == key).map(|slot| slot as u8)
-}
-
 // RAM guard (fw stack-frame check): the menu is in the UI state and copied into screen::Drawn, twice
 // in the frame of its update.
 #[cfg(target_pointer_width = "32")]
@@ -113,8 +105,7 @@ pub enum MenuChange {
 }
 
 impl Menu {
-    /// Compare what `draw` (and the widgets reading the menu) show against `old`; key times and the cancel flag are
-    /// not drawn.
+    /// Compare what `draw` (and the widgets reading the menu) show against `old`; key times are not drawn.
     /// The model the menu shows is compared by the caller (ui::screen::dirty: `UserSettings`, the FFT view).
     pub fn drawn_change(&self, old: &Menu) -> MenuChange {
         if self.path != old.path
@@ -123,6 +114,7 @@ impl Menu {
             || self.channel != old.channel
             || self.focus != old.focus
             || self.list_open != old.list_open
+            || self.type_at != old.type_at
             || self.inputs.seg != old.inputs.seg
         {
             return MenuChange::All;
@@ -150,7 +142,7 @@ impl Menu {
             channel: 0,
             focus: fpgamap::focus::FocusState::POWER_UP,
             list_open: false,
-            cancelled: false,
+            type_at: 0,
             inputs: MenuInputs::POWER_UP,
         }
     }
@@ -176,7 +168,7 @@ impl Menu {
     /// default): derived here, at read time, so every set path is covered, the arrows go to the focus before.
     pub fn focus(&self, u: &UserSettings) -> fpgamap::focus::Focus {
         let f = self.focus.focus();
-        if f == fpgamap::focus::Focus::Cursor && u.get(Setting::CursorType) == 0 {
+        if f == fpgamap::focus::Focus::Cursor && !u.cursor_type_on() {
             self.focus.before()
         } else {
             f
@@ -185,8 +177,15 @@ impl Menu {
 
     /// The focus a host render draws (uirender --scope with the console `FOCUS?` reply); the fw sets it only
     /// through keys and `fft_switched`.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_focus(&mut self, f: fpgamap::focus::Focus) {
         self.focus = fpgamap::focus::FocusState::of(f);
+    }
+
+    /// The highlighted entry of the Type list popup.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn type_highlight(&self) -> u8 {
+        self.type_at
     }
 
     /// An FFT on/off from outside the menu (console FFT view, SCPI): the focus follows the On/Off.
@@ -226,7 +225,7 @@ impl Menu {
         key: Key,
         now_ms: u32,
         gen_screen: bool,
-    ) -> Event {
+    ) -> KeyResult {
         match key {
             Key::Save if gen_screen => {
                 self.last_key_ms = now_ms;
@@ -236,14 +235,14 @@ impl Menu {
                 if !same {
                     self.path = open_top(&SAVE_GEN);
                 }
-                Event::Redraw
+                Event::Redraw.into()
             }
             Key::System | Key::F1 | Key::F2 | Key::F3 | Key::F4 | Key::Return
                 if self.is_open() || key == Key::System =>
             {
                 self.key(u, fft, key, now_ms)
             }
-            _ => Event::Ignored,
+            _ => Event::Ignored.into(),
         }
     }
 
@@ -268,6 +267,7 @@ impl Menu {
 
     /// The menu `path_code` describes, reached the way the keys reach it (top key, then the Sub slot's F key) on a copy of the settings `u`; None = a code
     /// no menu has. `list` = the Type list popup is open.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_path_code(
         code: [u8; 6],
         u: &UserSettings,
@@ -287,7 +287,7 @@ impl Menu {
             }
             m.path[l] = Some((def, code[2 * l + 1]));
             if l + 1 < DEPTH && code[2 * l + 2] != PATH_END {
-                let key = F_KEYS.get(code[2 * l + 2] as usize).copied()?;
+                let key = Key::F_KEYS.get(code[2 * l + 2] as usize).copied()?;
                 m.key(&mut scratch, fft, key, 0);
                 m.path[l + 1]?;
             } else {
@@ -366,12 +366,6 @@ impl Menu {
         matches!(self.armed.take(), Some(Armed::Confirm(..)))
     }
 
-    /// True once after a key cancelled a confirm panel and was handed back (`Ignored`): the key may change nothing
-    /// visible, the panel still has to go.
-    pub fn panel_cancelled(&mut self) -> bool {
-        core::mem::take(&mut self.cancelled)
-    }
-
     fn level(&self) -> usize {
         self.path.iter().flatten().count()
     }
@@ -385,46 +379,47 @@ impl Menu {
         fft: fpgamap::fft::MenuOptions,
         key: Key,
         now_ms: u32,
-    ) -> Event {
+    ) -> KeyResult {
         self.last_key_ms = now_ms;
         self.note = None;
-        let Some(key) = self.cell_key(u, self.channel_key(key)) else { return Event::Redraw };
+        let Some(key) = self.cell_key(u, self.channel_key(key)) else {
+            return Event::Redraw.into();
+        };
         if let Some(&(_, def)) = TOP.iter().find(|(k, _)| *k == key) {
             self.top_key(def);
-            return Event::Redraw;
+            return Event::Redraw.into();
         }
         // The decode event list (List On) takes the arrows, menu open or closed (not while the Type popup or a peek list
         // has them): the fw moves its selection / jumps (menu_act_run)
         let peek_up =
             matches!(self.armed, Some(Armed::Peek(_, at)) if now_ms.wrapping_sub(at) < PEEK_MS);
         if let Some(a) = list_act(u, key).filter(|_| !self.list_open && !peek_up) {
-            self.cancelled |= self.disarm();
-            return Event::Do(a);
+            self.disarm();
+            return Event::Do(a).into();
         }
-        let Some((def, page)) = self.current() else { return Event::Ignored };
+        let Some((def, page)) = self.current() else {
+            return Event::Ignored.into();
+        };
         if self.list_open {
             if let Some(event) = self.list_key(u, key, def, page) {
-                return event;
+                return event.into();
             }
         }
         if let Some(event) = self.peek_key(u, fft, key, now_ms) {
-            return event;
+            return event.into();
         }
-        match (f_slot(key), key) {
-            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms),
+        match (key.f_slot(), key) {
+            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms).into(),
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if !self.disarm() {
                     let l = self.level();
                     self.path[l - 1] = None;
                 }
-                Event::Redraw
+                Event::Redraw.into()
             }
             // Every other key cancels the confirm and then does its job (the caller's: Auto, Run/Stop, arrows).
-            (None, _) => {
-                self.cancelled |= self.disarm();
-                Event::Ignored
-            }
+            (None, _) => KeyResult { event: Event::Ignored, redraw: self.disarm() },
         }
     }
 
@@ -448,7 +443,7 @@ impl Menu {
     /// key is returned as it is.
     #[inline(always)]
     fn cell_key(&mut self, u: &UserSettings, key: Key) -> Option<Key> {
-        let Some(slot) = f_slot(key).filter(|_| self.path[0].is_none()) else { return Some(key) };
+        let Some(slot) = key.f_slot().filter(|_| self.path[0].is_none()) else { return Some(key) };
         let (top, def, cell) = CELLS[slot as usize];
         if self.focus(u) == cell {
             return Some(top);

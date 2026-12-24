@@ -161,8 +161,11 @@ const _: () = assert!(
 /// Most measurement types shown at once (the measure strip's rows, ui::measure_view).
 pub const SHOWN_MAX: u32 = 6;
 
+/// The option values read by name (see `options.rs`).
+mod options;
 /// The pure functions of the stored value bytes (see `values.rs`).
 mod values;
+pub use options::FileKind;
 pub use values::{
     LENGTH_32K, LENGTH_64K, choices, coerce_length, length_64k_allowed, put_choices, saved_form,
     serial_value,

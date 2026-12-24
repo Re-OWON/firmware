@@ -195,8 +195,7 @@ fn every_setting_reachable_once_and_defaults_in_range() {
         for page in def.pages {
             for item in page {
                 match *item {
-                    Item::Choice { setting, options, .. }
-                    | Item::Checklist { setting, options, .. } => {
+                    Item::Choice { setting, options, .. } => {
                         add(&mut shown, setting, options.len());
                     }
                     // Show = Off / On / Stats / All; the saved part is MeasureOn (0 / 1)
@@ -253,7 +252,6 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
         Counter, // fw main.rs
         MeasureOn,
         MeasureSource,
-        MeasureType, // menu measures, fw main.rs
         CursorType,
         CursorActive, // ui cursor, fw main.rs
         TriggerSource,
@@ -297,10 +295,7 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
     each_menu(&mut |def| {
         for page in def.pages {
             for item in page {
-                if let Item::Choice { setting, .. }
-                | Item::Radio { setting, .. }
-                | Item::Checklist { setting, .. } = *item
-                {
+                if let Item::Choice { setting, .. } | Item::Radio { setting, .. } = *item {
                     if !shown.contains(&setting) {
                         shown.push(setting);
                     }
@@ -1366,12 +1361,7 @@ fn shown_items(
         for page in 0..def.pages.len() as u8 {
             let mut path = std::vec![top];
             path.extend((0..page).map(|_| Key::F4));
-            // The TRIG page 5 packs by the decode protocol (CAN: three nibbles), so it comes from `shown_page_for`
-            let page_items = if core::ptr::eq(def, &raw const TRIGGER) {
-                shown_page_for(def, page, &menu_of(values, proto).user)
-            } else {
-                shown_page(def, page, values)
-            };
+            let page_items = shown_page_for(def, page, &menu_of(values, proto).user);
             for (slot, item) in page_items.into_iter().enumerate() {
                 items.push((path.clone(), slot, item));
                 if let Item::Sub { menu, .. } = item {
@@ -1461,11 +1451,10 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     shown.push(setting);
                     checked += 1;
                 }
-                Item::Checklist { setting, .. } => {
+                Item::Checklist { .. } => {
                     // The press opens the list popup (no value change); the first check then changes Measure On
                     assert_eq!(ev, Event::Redraw);
                     assert!(m.list_open());
-                    shown.push(setting);
                     checked += 1;
                 }
                 Item::Field { title, item: Field::Fft(item), .. } => {
@@ -3648,6 +3637,16 @@ fn value_max_of_a_radio_setting() {
     v[Setting::CursorActive as usize] = 9;
     m.user.set_values(&v, &value_max());
     assert!(m.values()[Setting::CursorActive as usize] <= 2);
+}
+
+/// Measure > Auto > Show is a Field over the stored On / Off byte: a damaged record loads as On, not as 255.
+#[test]
+fn a_damaged_measure_on_byte_loads_as_on() {
+    let mut m = Menu::new();
+    let mut v = m.values();
+    v[Setting::MeasureOn as usize] = 255;
+    m.set_values(&v);
+    assert_eq!(m.get(Setting::MeasureOn), 1);
 }
 
 /// System page 2: a confirm prompt for Factory (key F1) is up; the F key of Self-cal (key F2) arms Self-cal instead (at once and

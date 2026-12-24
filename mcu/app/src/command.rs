@@ -15,7 +15,7 @@ use fpgamap::measure::Update;
 use fpgamap::start::Setup;
 use generator::gen_result;
 use ui::gen_screen::GenUi;
-use ui::menu::{Event, Key, Menu, UserSettings};
+use ui::menu::{Key, KeyResult, Menu, UserSettings};
 use ui::refs::RefMenuWrite;
 
 mod generator;
@@ -254,7 +254,7 @@ impl App {
         fft: fpgamap::fft::MenuOptions,
         key: Key,
         ms: u32,
-    ) -> Event {
+    ) -> KeyResult {
         menu.key(&mut self.settings, fft, key, ms)
     }
 
@@ -266,7 +266,7 @@ impl App {
         key: Key,
         ms: u32,
         gen_screen: bool,
-    ) -> Event {
+    ) -> KeyResult {
         menu.overlay_key(&mut self.settings, fft, key, ms, gen_screen)
     }
 

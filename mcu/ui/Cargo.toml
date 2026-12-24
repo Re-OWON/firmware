@@ -14,6 +14,8 @@ embedded-graphics = "0.8.2"
 # One `Screen` fixture and the face readers (`PFont::chars` / `glyph_ink`) for the host `uirender`
 # (the tests have them without); never enabled for the firmware.
 host-fixture = []
+# `Menu` states set directly (focus, a menu by its path code): the host renderer and tests of other crates
+test-support = []
 
 [dev-dependencies]
 recorded = { path = "../testdata/recorded" }

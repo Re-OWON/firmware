@@ -234,10 +234,10 @@ impl Unit {
             crate::key_route::KeyStep::AboutClose => {
                 (Event::Redraw, crate::command::KeyDid::Nothing)
             }
-            crate::key_route::KeyStep::Menu { event, overlay: true } => {
-                (event, crate::command::KeyDid::Nothing)
+            crate::key_route::KeyStep::Menu { result, overlay: true } => {
+                (result.event, crate::command::KeyDid::Nothing)
             }
-            crate::key_route::KeyStep::Menu { event, overlay: false } => {
+            crate::key_route::KeyStep::Menu { result, overlay: false } => {
                 let press = crate::keyrep::Press { key, repeat: 0 };
                 let after = u.app.key_after_menu(
                     &mut u.engine,
@@ -245,10 +245,10 @@ impl Unit {
                     &mut u.cursors,
                     &mut u.note,
                     press,
-                    event,
+                    result,
                     ms,
                 );
-                (event, after.did)
+                (result.event, after.did)
             }
         }
     }
@@ -559,7 +559,7 @@ fn fft_on_keys() -> Vec<Key> {
                 m.key(&mut user, opts, Key::Measure, 0);
                 for k in [a, b, c] {
                     seq.push(k);
-                    if let Event::Fft(item) = m.key(&mut user, opts, k, 0) {
+                    if let Event::Fft(item) = m.key(&mut user, opts, k, 0).event {
                         opts = item.put(opts, (item.get(opts) + 1) % item.options());
                         if MenuItem::OnOff.get(opts) == 1 {
                             return seq;
