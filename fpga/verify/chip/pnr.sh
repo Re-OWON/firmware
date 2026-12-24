@@ -98,7 +98,7 @@ python3 toolchain/nextpnr_eg4/chk_chipdb.py toolchain/ext/nextpnr-eg4/snap/$DBN/
 # Carry chains: the yosys fork's synth_anlogic -eg4 maps every adder and compare onto them (eg4_synthopt); without them
 # every adder would be a LUT4 ripple (31 LUT levels, ~45 MHz).
 SEEDS=${*:-1 2 3 4 5 6}       # 6 seeds: enough spread for an A/B compare of flow options
-echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=${PNR_FORK:-fd34o}"
+echo "PNR image: HDS_IMAGE=$HDS_IMAGE HDS_BUILD=$HDS_BUILD, map native, PNR_FORK=$PNR_FORK"
 # carry chains as LSLICE ripples (l, default) or MSLICE (m, kept as an A/B reference). Stock LSLICE ripples use one INIT
 # template only; an image with free-form LSLICE ripples was dead on the scope although its decoded netlist simulated
 # correctly. l therefore legalizes to the stock/TD template + a whitelist of TD-seen ripple configurations (RIPLS_SEEN,
