@@ -5,7 +5,7 @@ use crate::clock::Clock;
 use crate::gpio::PortA;
 use crate::spi_flash::{FlashError, SpiFlash, SECTOR_SIZE};
 use boot::install::{install, Payload};
-use boot::{layout::STOCK_APP_BASE, Chip};
+use boot::{layout::ORIGINAL_APP_BASE, Chip};
 
 /// `IMAGE` and its `CRC`, written by build.rs.
 mod payload {
@@ -40,7 +40,7 @@ impl fat::Disk for Drive<'_> {
 /// Returns only when the installation stopped; the reset after a good one starts our bootloader.
 pub fn run(chip: &mut Hardware, flash: Option<&SpiFlash>, port: &PortA, clock: Clock, block: &mut [u8; SECTOR_SIZE]) {
     // the installer's own vector table: what the interim page 0 must hold to start it again
-    let program = [chip.word(STOCK_APP_BASE), chip.word(STOCK_APP_BASE + 4)];
+    let program = [chip.word(ORIGINAL_APP_BASE), chip.word(ORIGINAL_APP_BASE + 4)];
     let payload = Payload { image: &payload::IMAGE, crc: payload::CRC };
     if install(chip, &mut Drive { flash, port, clock }, payload, program, block).is_ok() {
         cortex_m::peripheral::SCB::sys_reset();

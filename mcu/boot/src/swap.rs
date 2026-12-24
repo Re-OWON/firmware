@@ -8,7 +8,7 @@
 //! The unit does not start after a power cut in one of two spans: from an erase of page 0 until its reset vector is
 //! written, once for the interim and once for the final content.
 
-use crate::layout::{FLASH_BASE, PAGE, STOCK_BOOTLOADER_END};
+use crate::layout::{FLASH_BASE, PAGE, ORIGINAL_BOOTLOADER_END};
 use crate::{u32_at, Chip, FlashFault};
 
 const PAGE_WORDS: u32 = PAGE / 4;
@@ -22,7 +22,7 @@ pub fn begun(chip: &impl Chip, program: [u32; 2]) -> bool {
 
 /// True when a reset starts a bootloader: not a program above it, not an erased page 0.
 pub fn bootloader_starts(chip: &impl Chip) -> bool {
-    (FLASH_BASE..STOCK_BOOTLOADER_END).contains(&chip.word(FLASH_BASE + 4))
+    (FLASH_BASE..ORIGINAL_BOOTLOADER_END).contains(&chip.word(FLASH_BASE + 4))
 }
 
 /// Write `pages` pages from `FLASH_BASE` on. `program` = the vector words of the caller, `read` fills a buffer of one

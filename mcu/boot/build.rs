@@ -1,5 +1,5 @@
 //! Writes the link script (the workspace config passes `-Tlink.x`; this crate has no cortex-m-rt, so the file is its own)
-//! and refuses any build input that is not project source: the bootloader is built without stock bootloader bytes.
+//! and refuses any build input that is not project source: the bootloader is built without original bootloader bytes.
 use std::{env, fs, path::{Path, PathBuf}};
 
 /// The reset stub: own source in src/, the only file besides the payload that the image reads by name.
@@ -48,15 +48,16 @@ fn write_payload(path: &Path, out: &Path) {
     fs::write(out.join("payload.rs"), text).unwrap();
 }
 
-/// The restorer: the first two vectors at our app base, the program in the erased gap behind the stock bootloader, and
-/// what does not fit there in the app region of the stock bootloader, with the vectors that one looks for. The pages in
+/// The restorer: the first two vectors at our app base, the program in the erased gap behind the original bootloader, and
+/// what does not fit there in the app region of the original bootloader, with the vectors that one looks for. The pages in
 /// between are the ones it overwrites.
 fn restorer_script(script: &str) -> String {
-    const STOCK_APP: &str = "  STOCK_APP : ORIGIN = 0x0800C800, LENGTH = 0x10000"; // STOCK_APP_BASE
-    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{STOCK_APP}");
+    const ORIGINAL_APP: &str =
+        "  ORIGINAL_APP : ORIGIN = 0x0800C800, LENGTH = 0x10000"; // ORIGINAL_APP_BASE
+    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{ORIGINAL_APP}");
     let placed = "\
 .app_vectors ORIGIN(APP) : { KEEP(*(.app_vectors)) } > APP
-  .stock_app ORIGIN(STOCK_APP) : { KEEP(*(.stock_app_vectors)) *(.text.*usb* .text.*rescue* .text.*3msc*) } > STOCK_APP";
+  .original_app ORIGIN(ORIGINAL_APP) : { KEEP(*(.original_app_vectors)) *(.text.*usb* .text.*rescue* .text.*3msc*) } > ORIGINAL_APP";
     let mut text = script.to_owned();
     for (from, to) in [(BOOTLOADER_LENGTH, "LENGTH = 0x4000"), ("/*@REGIONS@*/", &regions), ("/*@PLACED_FIRST@*/", placed)] {
         assert!(text.contains(from), "link.x: {from}");
@@ -78,13 +79,13 @@ fn main() {
     let (origin, reset) = if env::var_os("CARGO_FEATURE_INSTALL").is_some() {
         println!("cargo:rerun-if-env-changed={PAYLOAD}");
         write_payload(&PathBuf::from(env::var_os(PAYLOAD).unwrap_or_else(|| panic!("feature install needs {PAYLOAD}"))), &out);
-        // room for the payload; the stock bootloader takes much more
+        // room for the payload; the original bootloader takes much more
         assert!(script.contains(BOOTLOADER_LENGTH));
         script = script.replace(BOOTLOADER_LENGTH, "LENGTH = 0x10000");
-        ("0x0800C800", "program_entry") // STOCK_APP_BASE
+        ("0x0800C800", "program_entry") // ORIGINAL_APP_BASE
     } else if env::var_os("CARGO_FEATURE_RESTORE").is_some() {
         script = restorer_script(&script);
-        ("0x08008800", "program_entry") // STOCK_BOOTLOADER_END
+        ("0x08008800", "program_entry") // ORIGINAL_BOOTLOADER_END
     } else {
         ("0x08000000", "reset_hold")
     };

@@ -1,11 +1,11 @@
-//! The installer: the stock bootloader starts it as its app, and it puts our bootloader in the place of the stock one.
+//! The installer: the original bootloader starts it as its app, and it puts our bootloader in the place of the original one.
 //!
-//! Order: check itself and the bootloader, save the bootloader to the drive (`stock_backup`), replace it (`swap`). A power
-//! cut before the replacement starts the stock bootloader and then this program from the top; one during it starts
+//! Order: check itself and the bootloader, save the bootloader to the drive (`original_backup`), replace it (`swap`). A power
+//! cut before the replacement starts the original bootloader and then this program from the top; one during it starts
 //! this program, which goes on with the replacement. Nothing below its own address is written before every check passed.
 
 use crate::layout::{APP_BASE, FLASH_BASE, PAGE};
-use crate::stock_backup::{self, Fault};
+use crate::original_backup::{self, Fault};
 use crate::{crc, swap, Chip};
 use fat::{Disk, Sector};
 
@@ -38,7 +38,7 @@ pub fn install<D: Disk>(chip: &mut impl Chip, disk: &mut D, payload: Payload, pr
         return Err(Stopped::Payload);
     }
     if !swap::begun(chip, program) {
-        if !stock_backup::known(crc::of_flash(chip, FLASH_BASE, stock_backup::CODE)) {
+        if !original_backup::known(crc::of_flash(chip, FLASH_BASE, original_backup::CODE)) {
             return Err(Stopped::UnknownBootloader);
         }
         save(chip, disk, buf).map_err(Stopped::Backup)?;
@@ -63,8 +63,8 @@ fn crc_of(chip: &mut impl Chip, bytes: &[u8]) -> u32 {
 fn save<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> Result<(), Fault> {
     // a directory or FAT write that a power cut interrupted is ended first; without a volume `open` reports it
     let _ = fat::recover(disk, buf);
-    match stock_backup::open(chip, disk, buf) {
-        Err(Fault::Missing | Fault::Damaged) => stock_backup::write(chip, disk, buf).map(|_| ()),
+    match original_backup::open(chip, disk, buf) {
+        Err(Fault::Missing | Fault::Damaged) => original_backup::write(chip, disk, buf).map(|_| ()),
         kept => kept.map(|_| ()),
     }
 }

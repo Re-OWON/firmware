@@ -1,4 +1,4 @@
-//! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the 0xA0-0xA5 read-back,
+//! The read-out arbiter: who may read the FPGA's record FIFOs (CMD_TAKE .. CMD_RELEASE) or the 0x60-0x64 read-back,
 //! and the one window-code buffer those readers share. Before, every reader asked the others'
 //! `active()` flags in its own ad-hoc condition; now a reader `claim`s a `Holder` and the take sequences
 //! (`window::take`, `window::take_record`, `start::take_record`, `csv::RecordExport::take`, `take::write_step`,
