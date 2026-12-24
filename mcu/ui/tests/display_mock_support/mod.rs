@@ -91,7 +91,7 @@ impl Behaviour for Screen {
         self.scan(written);
         match reg {
             SHOT_READY => Some(match self.since_start() {
-                None => 0,
+                None => 1, // no request yet: idle (`shot_ready` of the compositor)
                 Some(_) => u16::from(self.filled),
             }),
             SHOT_FIFO => Some(self.fifo.pop_front().unwrap_or(0)),
@@ -108,7 +108,8 @@ impl Behaviour for Screen {
                 self.overlay[p] = w;
                 self.ovl_ptr = if p == FRAME_WORDS - 1 { 0 } else { p + 1 };
             }
-            (SHOT_STROBE, 1) => {
+            // a strobe while a request is open is ignored
+            (SHOT_STROBE, 1) if self.start.is_none() || self.filled => {
                 self.filled = false;
                 self.fifo.clear();
                 self.start = Some(self.now);

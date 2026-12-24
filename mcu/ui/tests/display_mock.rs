@@ -1,7 +1,8 @@
 //! Host tests of `display` against a register mock of the FPGA overlay + read-back.
 //! Mock model (interface v3, register 0x03): 0x03 = word address of the next 0x01 word, each 0x01 word + 1 (19199 -> 0);
-//! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; 0x64 reads 0 from the strobe on (as the compositor's
-//! shot_ready does); the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
+//! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; 0x64 reads 1 while no request
+//! is open and 0 from the strobe on (as the compositor's shot_ready does); a strobe while a request is
+//! open is ignored; the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
 //! (an empty FIFO) and consumes nothing. Time advances only through the test's `MockTime`.
 extern crate std;
 mod display_mock_support;
