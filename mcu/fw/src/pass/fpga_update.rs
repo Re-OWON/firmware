@@ -8,7 +8,7 @@ use crate::spi1_flash::Spi1Error;
 use crate::{clock, msc, status_page, Hw};
 use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
 use files::package::{finish_update, Finish};
-use fpgamap::image::{read_ready, BLOCK, SLOT_A_END};
+use fpgamap::image::read_ready;
 use ui::update_page::Page;
 
 /// The page stays this long before the power hold is released, and the power has as long to go.
@@ -127,8 +127,10 @@ pub(crate) fn finish(hw: &mut Hw, ui: &mut UiState, disk: &mut msc::Disk<'static
     (done, armed)
 }
 
-/// The note of `finish`. With slot A open the power key and the auto power-off are refused as after
-/// a console erase (`app::flashwin`): the running FPGA is the way to repair the slot.
+/// The note of `finish`. With slot A open the power key and the auto power-off are refused, without
+/// a time limit, until the console tool has repaired the slot or an update at a later start has
+/// (`app::flashwin`): the running FPGA is the way to repair it. The low-battery switch-off is not
+/// refused.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn report((done, armed): (Finish, bool), ui: &mut UiState, power: &mut PowerState, ms: u32) {
@@ -143,9 +145,7 @@ pub(crate) fn report((done, armed): (Finish, bool), ui: &mut UiState, power: &mu
         Finish::Ours(Update::BatteryLow) => FpgaUpdate::BatteryLow,
         Finish::Ours(Update::Failed) => FpgaUpdate::NotWritten,
         Finish::Ours(Update::SlotAOpen) => {
-            for block in (0..SLOT_A_END).step_by(BLOCK as usize) {
-                power.slot_a_window.erase(block, ms);
-            }
+            power.slot_a_window.image_missing();
             FpgaUpdate::Broken
         }
     };

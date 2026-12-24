@@ -15,6 +15,9 @@
 //!   aborted tool run must not lock the power key forever). The window itself stays open: the
 //!   image is still incomplete (`incomplete`), so the automatic FPGA reload stays off until the
 //!   covering S1CRC?;
+//! - a slot A that an update left without an image (`image_missing`) opens the window without that timeout: no tool is
+//!   at work that could have died, and the running FPGA is the last image. It stays open until a tool has repaired the
+//!   slot, also across idle times of that tool;
 //! - erases outside slot A (slot B, the gap 0C0000..0FFFFF) never open it: the image at 0 stays
 //!   intact there.
 //! Not covered on purpose: the low-battery power-off (a collapsing supply ends the write anyway)
@@ -36,11 +39,20 @@ pub struct SlotAWindow {
     last_ms: u32,
     /// The open window was idle for TIMEOUT_MS: the power-off is allowed. Kept, because the ms clock wraps.
     idle: bool,
+    /// Opened by `image_missing`: no idle limit.
+    held: bool,
 }
 
 impl SlotAWindow {
     pub const fn new() -> Self {
-        SlotAWindow { erased: 0, last_ms: 0, idle: false }
+        SlotAWindow { erased: 0, last_ms: 0, idle: false, held: false }
+    }
+
+    /// The start found slot A without an image, or its update left it so. Only the block of the header is marked: how
+    /// long the image was is not known, and the tool's S1E mark the blocks it writes.
+    pub fn image_missing(&mut self) {
+        self.erased |= 1;
+        self.held = true;
     }
 
     /// An S1E of `address` reached the flash (not refused before the bus access).
@@ -78,6 +90,7 @@ impl SlotAWindow {
         }
         if covered {
             self.erased = 0;
+            self.held = false;
         }
     }
 
@@ -87,14 +100,14 @@ impl SlotAWindow {
         self.erased != 0
     }
 
-    /// True while the app must refuse the power key and the auto power-off: the window is open and not idle.
+    /// True while the app must refuse the power key and the auto power-off: the window is open, and held or not idle.
     // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn power_off_blocked(&mut self, now_ms: u32) -> bool {
         if now_ms.wrapping_sub(self.last_ms) >= TIMEOUT_MS {
             self.idle = true;
         }
-        self.erased != 0 && !self.idle
+        self.erased != 0 && (self.held || !self.idle)
     }
 }
 
@@ -148,5 +161,24 @@ mod tests {
         assert!(!w.incomplete());
         w.erase(0x04_0000, u32::MAX - 5);
         assert!(w.power_off_blocked(10));
+    }
+
+    #[test]
+    fn a_missing_image_refuses_power_off_without_a_time_limit() {
+        let mut w = SlotAWindow::new();
+        w.image_missing();
+        for ms in [0, TIMEOUT_MS, 3 * TIMEOUT_MS, u32::MAX, 5] {
+            assert!(w.power_off_blocked(ms) && w.incomplete(), "{ms}");
+        }
+        // a repair that stops half-way does not bring the limit back
+        w.erase(0, 1_000);
+        w.erase(0x01_0000, 2_000);
+        w.program(3_000);
+        assert!(w.power_off_blocked(3_000 + TIMEOUT_MS));
+        // the whole repair of an image of 10 blocks closes it; the next window of the tool has its limit again
+        w.crc(0, 0x0A_0000);
+        assert!(!w.power_off_blocked(3_000 + TIMEOUT_MS) && !w.incomplete());
+        w.erase(0, 10_000);
+        assert!(!w.power_off_blocked(10_000 + TIMEOUT_MS));
     }
 }
