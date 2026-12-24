@@ -35,15 +35,15 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 
 | fact | where |
 |---|---|
-| clock set-up for 120 MHz: PLL and regulator order. HYPOTHESIS: the crystal is 12 MHz | `fw/src/clock.rs`, `setup_120mhz` and header |
+| clock set-up for 120 MHz: PLL and regulator order. HYPOTHESIS: the crystal is 12 MHz | `drivers/src/clock.rs`, `setup_120mhz` and header |
 | battery divider and reference channel of the ADC, external-power sense on PB0. The scale factor is our calibration | `fw/src/adc.rs`, header |
 | PB0 as the source of the charging bolt. HYPOTHESIS: PB0 is a status output of the charger | `ui/src/main_screen.rs`, `PowerInput.external` |
 | FPGA bus: pin masks, bus mode word (our access timing differs), register 0x49 = "design is up". HYPOTHESIS: PB12 to PB15 must be released before the bus pins are set | `fw/src/fpga_bus.rs`, header, `GPIOD_EXMC_PINS`, `GPIOE_EXMC_PINS`, `SNCTL0_SRAM16_EXT` |
-| power key on PA0, power hold on PA1 | `fw/src/gpio.rs`, header |
+| power key on PA0, power hold on PA1 | `drivers/src/gpio.rs`, header |
 | power-off order: battery monitor, save the settings, release the power hold | `app/src/low_battery.rs` |
 | battery level of the measurement warning, 3.5 V | `ui/src/power_floor.rs`, `MEASUREMENT_WARN_MV` |
 | key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/src/lib.rs`, `KEY?` |
-| flash chips: their id codes, SPI pins, speeds and pin states | `fw/src/spi_flash.rs` and `spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
+| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/spi_flash.rs` and `fw/src/spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
 | FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
 
@@ -119,7 +119,7 @@ We keep these forms so that PC programs made for the original can go on working,
 | USB vendor id 0x5345; the product id differs from the original one | `fw/src/main.rs`, `USB_VID_PID` |
 | CSV files: header labels, line ends, column names, time units, two decimals | `fpgamap/src/csv.rs`, `LABELS` |
 | file names `WAVE<n>.CSV` and `IMAGE<n>.BMP`, n = 1 to 8 | `files/src/csv.rs`, `files/src/shot.rs` |
-| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `fw/src/msc.rs` |
+| layout of the user drive, also when a PC reads it as a disk | `fat/src/lib.rs`, `fat/src/journal.rs`, `fat/src/tests.rs`; `testdata/drive.rs`; `drivers/src/msc.rs` |
 | calibration file `TABLE.BIN`: its layout is read; the menu action Restore writes it again (default settings of the original firmware, this scope's calibration) | `scope-core/src/fe.rs` and `gen.rs`, `parse`; `settings/src/table.rs`; `settings/src/lib.rs`, `settings/src/tests.rs` |
 | state after "Default Setting" | `fw/src/settings_io.rs`, `defaults` |
 | texts on the screen: reference line, measurement names and values | `ui/src/main_screen.rs`, `ref_info_line`; `ui/src/measure_view.rs`, `line`, `TYPE_NAMES` |
