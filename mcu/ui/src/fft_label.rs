@@ -109,7 +109,7 @@ pub struct FftLabel {
 /// The label's peak (bin, dBFS power code) of the last finished shadow FFT run (fw shadow::Shadow::fft_peak: the run's
 /// fft_mcu::Run::peak_dbfs and whether its `view` is Some). Only a run of the shown
 /// FFT view counts: a run without a view (a K16 take, another window / source / N) has bins of another N, which the
-/// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the FPGA-unit Spectrum::peak_code. No
+/// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the column code Spectrum::peak_code. No
 /// run / no view = (0, FLOOR_CODE): FftLabel::new gives no peak ("Pk -", `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<((u16, i16), bool)>) -> (u16, i16) {
     match run {
@@ -794,7 +794,7 @@ mod tests {
                 .collect();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
                 let mut arena = Box::new([[0i16; 2]; M]);
-                let mut r = Run::view(size, win, Fold::default(), true);
+                let mut r = Run::view(size, win, Fold::default());
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
@@ -846,7 +846,7 @@ mod tests {
                 })
                 .collect();
             let mut arena = Box::new([[0i16; 2]; M]);
-            let mut r = Run::view(size, Window::FlatTop, Fold::default(), true);
+            let mut r = Run::view(size, Window::FlatTop, Fold::default());
             for read in 0..size.reads() {
                 for (i, chunk) in pops.chunks(2048).enumerate() {
                     r.load(read, i * 2048, chunk, &mut arena);

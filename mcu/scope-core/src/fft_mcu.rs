@@ -1310,7 +1310,7 @@ fn pair_rows(
 /// Result of one shadow FFT: what the view draws and the peak read-out shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spectrum {
-    /// Power code (1/64 octave; 0 = 0 dBFS, or FPGA units with `Run::view`) per view column.
+    /// Power code (1/64 octave; `ZERO_DBFS_CODE` = 0 dBFS) per view column.
     pub cols: [i16; COLUMNS],
     /// Strongest bin of the displayed span outside the DC main lobe (lowest bin on a tie) and its power code; bin 0 /
     /// FLOOR_CODE when every such bin is empty.
@@ -1318,13 +1318,9 @@ pub struct Spectrum {
     pub peak_code: i16,
 }
 
-/// View units: the Q16 log2 level offset of a `Run::view(.., fpga = true)` code over its dBFS code, the same constant
-/// `ZERO_DBFS_CODE` for every window (1 code = 2^10 in the Q16 log2 level); the one offset the fold adds to the columns
-/// and the peak and Run::peak_dbfs removes again (the FFT label / `FFT?` level).
-#[inline(always)]
-fn fpga_offset_q16() -> i64 {
-    i64::from(crate::fft::ZERO_DBFS_CODE) << 10
-}
+/// `ZERO_DBFS_CODE` as a Q16 log2 level (1 code = 2^10): the fold adds it to the columns and the
+/// peak, `Run::peak_dbfs` removes it again.
+const ZERO_DBFS_Q16: i64 = (crate::fft::ZERO_DBFS_CODE as i64) << 10;
 
 /// One shadow FFT run on one held record: `load` the pops of each read, then `compute(read, 0..FFT_COMPUTE_STEPS)`.
 #[cfg_attr(test, derive(Clone))]
@@ -1353,17 +1349,11 @@ pub struct Run {
     /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K bins into
     /// one view bin (maximum power), so the columns and the peak bin are the view's N / 2 bins; 0 = N is the take's.
     fold_shift: u8,
-    /// View units: dBFS code + `ZERO_DBFS_CODE`.
-    fpga: bool,
-    /// The Q16 level offset the last fold added to the codes (fpga_offset_q16 with `fpga`, else 0); spectrum() removes
-    /// it for Run::peak_dbfs.
-    /// i32 (|offset| < 2^23): the byte `fold_shift` took stays inside the Run's alignment (no RAM growth).
-    fpga_offset: i32,
 }
 
 impl Run {
-    /// The view run: `fold` span; `fpga` = codes in FPGA units (the FPGA's code with the exponent removed).
-    pub fn view(size: FftSize, win: Window, fold: Fold, fpga: bool) -> Self {
+    /// The view run over the span `fold`.
+    pub fn view(size: FftSize, win: Window, fold: Fold) -> Self {
         Run {
             size,
             win,
@@ -1377,14 +1367,12 @@ impl Run {
             peak: None,
             fold,
             fold_shift: 0,
-            fpga,
-            fpga_offset: 0,
         }
     }
 
     /// Show the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
-    /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The FPGA level offset
-    /// stays the 8K one (its coherent gain sum_w / N is the same at every N). No effect on a 16K take.
+    /// v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count view bins. The level
+    /// stays the 8K one (the coherent gain sum_w / N is the same at every N). No effect on a 16K take.
     pub fn with_size_shift(mut self, shift: u8) -> Self {
         if self.size == FftSize::K8 {
             self.fold_shift = shift.min(3);
@@ -1449,21 +1437,14 @@ impl Run {
         Spectrum { cols: self.cols, peak_bin, peak_code }
     }
 
-    /// The peak (bin, power code in dBFS, 0 = 0 dBFS) also of a `Run::view(.., fpga = true)` run: Spectrum::peak_bin /
-    /// peak_code without the FPGA-unit offset the fold added (fpga_offset_q16); (0, FLOOR_CODE) when every bin is empty.
-    /// What the FFT label and `FFT?` show; Spectrum stays unchanged (SHADOWF? codes).
+    /// The peak (bin, power code in dBFS, 0 = 0 dBFS): Spectrum::peak_bin / peak_code without
+    /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?` show.
     #[inline(never)]
     pub fn peak_dbfs(&self) -> (u16, i16) {
         match self.peak {
-            Some((bin, level)) => (bin, code_of(level - i64::from(self.fpga_offset))),
+            Some((bin, level)) => (bin, code_of(level - ZERO_DBFS_Q16)),
             None => (0, FLOOR_CODE),
         }
-    }
-
-    /// The level offset of a `view(.., fpga = true)` run's column codes over their dBFS codes, in codes (the rounded
-    /// `fpga_offset`): dBFS code = column code - this; what the peak table (fft_peaks) removes from the trace.
-    pub fn fpga_code_offset(&self) -> i16 {
-        ((self.fpga_offset + 512) >> 10) as i16
     }
 
     fn pre(&mut self, read: u8, arena: &mut [[i16; 2]; M]) {
@@ -1692,9 +1673,7 @@ impl Run {
         let (start, log2_span) = self.fold.span(log2_b - shift);
         let dc = dc_bins(self.win);
         let log2_sum_w = i64::from(log2_q16(self.sum_w.max(1) as u64));
-        let k_fpga = if self.fpga { fpga_offset_q16() } else { 0 };
-        self.fpga_offset = k_fpga as i32;
-        let base = ((2 * i64::from(self.exp) + off) << 16) - 2 * log2_sum_w + k_fpga;
+        let base = ((2 * i64::from(self.exp) + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(i64::from(log2_q16(p)) + base) };
         // the column codes in i32 (`flush`): |log2| < 2^22, so an offset beyond +-2^29 clamps the code as +-2^29 does
         let base_code = base.clamp(-(1 << 29), 1 << 29) as i32 + 512;
@@ -1757,7 +1736,7 @@ impl Run {
     /// bits b - 1..0 still open the level is t..t + 2^b - 1, and the loop ends as soon as that range cannot change
     /// the result: all of it rounds to one code (no carry out of the code's 10 fraction bits) or to no more than the
     /// column already holds (a 16K column gets four folds). Cycle proxy: the full 16 squarings per column were 47 % of
-    /// post; in FPGA units the offset is a multiple of one code, so seven bits decide every column. Equal to the full computation for every e and base (test flush_equals_full_log2).
+    /// post; the offset is a multiple of one code, so seven bits decide every column. Equal to the full computation for every e and base (test flush_equals_full_log2).
     #[inline(always)]
     fn flush(&mut self, col: usize, e: u32, base: i32) {
         if e == 0 {
