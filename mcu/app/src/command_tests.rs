@@ -952,7 +952,9 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     // the model on the same master and averaged samples decides the end
     let mut model = fpgamap::selfcal::SelfCal::new();
     let want = match model.step(&u.engine.cal, [None; 2]) {
-        fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::NoData, ch) => ("No data", ch),
+        fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::NoData, ch) => {
+            (ui::selfcal_note::SelfCalNote::Failed(fpgamap::selfcal::Fail::NoData), ch)
+        }
         p => panic!("zero master, no samples: {p:?}"),
     };
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), Some((want.0, false)));
@@ -980,7 +982,10 @@ fn selfcal_without_master_ends_no_cal() {
     for _ in 0..fpgamap::selfcal::AVG_UPDATES {
         u.app.selfcal_measured(due);
     }
-    assert_eq!(u.app.selfcal_step(&mut u.engine, due), Some(("No cal", false)));
+    assert_eq!(
+        u.app.selfcal_step(&mut u.engine, due),
+        Some((ui::selfcal_note::SelfCalNote::NoCalibration, false))
+    );
     assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch), Some(None));
 }
 

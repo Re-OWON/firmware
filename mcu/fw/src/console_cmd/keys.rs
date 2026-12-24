@@ -146,7 +146,7 @@ pub(super) fn console_keys(
                     list: ui.menu.list_open(),
                     seg: ui::measure_view::seg_line(ui.menu.segments()).is_some(),
                     overlay: crate::pass::image::overlay_code(&ui.about, &ui.image),
-                    selfcal: ui::menu::selfcal_running(&ui.menu),
+                    selfcal: ui.menu.selfcal_running(),
                     note: crate::pass::notes::shown_note(ui, acq).is_some(),
                 },
                 // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested), the counter before its trigger-source filter)

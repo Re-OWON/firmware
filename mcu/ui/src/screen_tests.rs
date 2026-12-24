@@ -94,7 +94,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         main_screen::menu_cells(frame, &live);
     }
     menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft_cfg)));
-    menu::selfcal_panel(frame, menu::selfcal_running(menu));
+    menu::selfcal_panel(frame, menu.selfcal_running());
     match v.overlay {
         Overlay::About(a) => about::draw(frame, &a),
         Overlay::Image(n) => fpga_image::draw(frame, &n),

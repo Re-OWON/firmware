@@ -367,10 +367,16 @@ fn menu_act_run(
             app.selfcal_begin(&mut ports, ms)
         };
         if started {
-            ui.menu.set_note(a, "Running");
+            ui.menu.set_selfcal_running();
         } else {
             // the first step did not start -> the stored correction back in RAM (not ZERO)
-            selfcal_end(ui, "No acq", &files.saver.saved.selfcal, acq, fpga);
+            selfcal_end(
+                ui,
+                ui::selfcal_note::SelfCalNote::NoAcquisition,
+                &files.saver.saved.selfcal,
+                acq,
+                fpga,
+            );
         }
         ui.redraw.request();
     } else if a == ui::menu::Act::Unsafe {

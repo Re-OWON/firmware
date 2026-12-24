@@ -1,6 +1,42 @@
 //! What the menu and the note line say about a Self-cal run.
 use crate::menu::{Act, Menu};
 use crate::note::Note;
+use fpgamap::selfcal::Fail;
+
+/// A Self-cal run as the user and the console are told of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SelfCalNote {
+    Running,
+    /// The new correction is in force and stored.
+    Done,
+    /// The new correction is in force until power-off: there is no store.
+    Unsaved,
+    Failed(Fail),
+    /// The scope has no factory calibration record to start from.
+    NoCalibration,
+    /// An acquisition of the run did not start.
+    NoAcquisition,
+    Cancelled,
+}
+
+impl SelfCalNote {
+    /// The word of the console SCAL line; host scripts read it.
+    pub const fn tag(self) -> &'static str {
+        match self {
+            SelfCalNote::Running => "Running",
+            SelfCalNote::Done => "Done",
+            SelfCalNote::Unsaved => "Unsaved",
+            SelfCalNote::Failed(Fail::Signal) => "Fail sig",
+            SelfCalNote::Failed(Fail::Clipped) => "Fail clip",
+            SelfCalNote::Failed(Fail::Range) => "Fail rng",
+            SelfCalNote::Failed(Fail::NoConverge) => "Fail conv",
+            SelfCalNote::Failed(Fail::NoData) => "No data",
+            SelfCalNote::NoCalibration => "No cal",
+            SelfCalNote::NoAcquisition => "No acq",
+            SelfCalNote::Cancelled => "Cancel",
+        }
+    }
+}
 
 /// The `note=` field of the console SCAL line: the item box while it holds a Self-cal note, else
 /// the tag of the note line, "-" with neither.
@@ -16,30 +52,38 @@ mod tests {
 
     /// The start of a run as the firmware shows it.
     fn start(menu: &mut Menu) {
-        menu.set_note(Act::SelfCal, "Running");
+        menu.set_selfcal_running();
     }
 
-    /// The end of a run as the firmware shows it: the item box is freed, the note line has the result.
-    fn end(menu: &mut Menu, line: &mut Note, tag: &'static str) -> bool {
+    /// The end of a run as the firmware shows it: item box free, result on the note line.
+    fn end(menu: &mut Menu, line: &mut Note, end: SelfCalNote) -> bool {
         menu.clear_note(Act::SelfCal);
-        line.selfcal_result(0, tag)
+        line.selfcal_result(0, end)
     }
 
     /// Host scripts read these words: they stay as they are, byte for byte.
     #[test]
     fn console_tag_of_every_state() {
         let ends = [
-            ("Done", "Done", Some("Done")),
-            ("Fail sig", "Fail sig", Some("Inputs not idle - disconnect them")),
-            ("Fail clip", "Fail clip", Some("Inputs not idle - disconnect them")),
-            ("Fail rng", "Fail rng", Some("Offset out of range")),
-            ("Fail conv", "Fail conv", Some("Did not converge")),
-            ("No data", "No data", Some("No acquisition - retry")),
-            ("No cal", "No cal", Some("No acquisition - retry")),
-            ("No acq", "No acq", Some("No acquisition - retry")),
-            ("Cancel", "Cancel", Some("Cancelled")),
+            (SelfCalNote::Done, "Done", Some("Done")),
+            (
+                SelfCalNote::Failed(Fail::Signal),
+                "Fail sig",
+                Some("Inputs not idle - disconnect them"),
+            ),
+            (
+                SelfCalNote::Failed(Fail::Clipped),
+                "Fail clip",
+                Some("Inputs not idle - disconnect them"),
+            ),
+            (SelfCalNote::Failed(Fail::Range), "Fail rng", Some("Offset out of range")),
+            (SelfCalNote::Failed(Fail::NoConverge), "Fail conv", Some("Did not converge")),
+            (SelfCalNote::Failed(Fail::NoData), "No data", Some("No acquisition - retry")),
+            (SelfCalNote::NoCalibration, "No cal", Some("No acquisition - retry")),
+            (SelfCalNote::NoAcquisition, "No acq", Some("No acquisition - retry")),
+            (SelfCalNote::Cancelled, "Cancel", Some("Cancelled")),
             // a result that no store keeps has no words on the note line
-            ("Unsaved", "-", None),
+            (SelfCalNote::Unsaved, "-", None),
         ];
         for (state, tag, words) in ends {
             let (mut menu, mut line) = (Menu::new(), Note::new());

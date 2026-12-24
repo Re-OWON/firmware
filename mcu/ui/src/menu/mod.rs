@@ -24,6 +24,7 @@ pub use fpgamap::key::Key;
 mod defs;
 mod draw;
 mod inputs;
+mod item_note;
 mod state;
 
 pub use defs::*;
