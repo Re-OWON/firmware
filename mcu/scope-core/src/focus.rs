@@ -42,14 +42,15 @@ pub enum FocusEvent {
     CursorMenuOpened { type_on: bool },
     /// Cursor Type set; `type_on` = the new Type != None.
     CursorTypeSet { type_on: bool },
-    /// Measure > FFT menu opened while FFT is On (no FFT menu exists yet: not wired).
+    /// Measure > FFT menu opened (`ui::menu` press); only while the FFT view is On it takes the focus.
     FftMenuOpened { fft_on: bool },
     /// FFT switched On (true) / Off (false).
     FftSwitched(bool),
 }
 
-/// The stored focus (one byte next to `Menu::channel`): low nibble = the focus, high nibble = the focus before CURSOR / FFT
-/// (the one to return to). Codes 0 CH1, 1 CH2, 2 HOR, 3 TRIG, 4 CURSOR, 5 FFT. Not saved in the settings (power-up CH1).
+/// The stored focus (one byte next to `Menu::channel`, test `focus_state_is_one_byte`): the focus and the focus before
+/// CURSOR / FFT (the one to return to) as two codes, packed and unpacked only by `pack`, `now_code` and `before_code`.
+/// Codes 0 CH1, 1 CH2, 2 HOR, 3 TRIG, 4 CURSOR, 5 FFT. Not saved in the settings (power-up CH1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusState(u8);
 
@@ -66,6 +67,19 @@ impl FocusState {
             Focus::Cursor => Self::CURSOR,
             Focus::Fft => Self::FFT,
         }
+    }
+
+    /// The byte of the two codes: `now` in the low nibble, `before` in the high one.
+    const fn pack(now: u8, before: u8) -> FocusState {
+        FocusState(now | (before << 4))
+    }
+
+    const fn now_code(self) -> u8 {
+        self.0 & 15
+    }
+
+    const fn before_code(self) -> u8 {
+        self.0 >> 4
     }
 
     const fn decode(c: u8) -> Focus {
@@ -86,12 +100,12 @@ impl FocusState {
     }
 
     pub const fn focus(self) -> Focus {
-        Self::decode(self.0 & 15)
+        Self::decode(self.now_code())
     }
 
     /// The focus before CURSOR / FFT (the high nibble): where the arrows go when CURSOR has nothing to move.
     pub const fn before(self) -> Focus {
-        Self::decode((self.0 >> 4) & 7)
+        Self::decode(self.before_code())
     }
 
     pub const fn raw(self) -> u8 {
@@ -100,29 +114,29 @@ impl FocusState {
 
     /// Entering CURSOR / FFT: the focus before = the one it is entered from (kept when already there).
     const fn enter(self, to: u8) -> FocusState {
-        if self.0 & 15 == to { self } else { FocusState(to | ((self.0 & 15) << 4)) }
+        if self.now_code() == to { self } else { Self::pack(to, self.now_code()) }
     }
 
     /// Leaving CURSOR / FFT back to the focus before (that one has no "before" of its own then: CH1); unchanged when the
     /// focus is not `from`.
     const fn leave(self, from: u8) -> FocusState {
-        if self.0 & 15 == from { FocusState((self.0 >> 4) & 7) } else { self }
+        if self.now_code() == from { Self::pack(self.before_code(), 0) } else { self }
     }
 
     /// FFT is off: a stored "FFT before CURSOR" would bring the focus back to a stale FFT (CH1 instead).
     const fn forget_fft_before(self) -> FocusState {
-        if (self.0 >> 4) & 7 == Self::FFT { FocusState(self.0 & 15) } else { self }
+        if self.before_code() == Self::FFT { Self::pack(self.now_code(), 0) } else { self }
     }
 
     /// The focus after `event`. A key row keeps the stored "before".
     // Cold (one call per key press that opens a menu): out of the fast-flash hot patterns.
     #[inline(never)]
     pub const fn after(self, event: FocusEvent) -> FocusState {
-        let before = self.0 & 0xF0;
+        let before = self.before_code();
         match event {
-            FocusEvent::ChannelKey(c) => FocusState(Self::code(Focus::Channel(c)) | before),
-            FocusEvent::HorKey => FocusState(2 | before),
-            FocusEvent::TrigKey => FocusState(3 | before),
+            FocusEvent::ChannelKey(c) => Self::pack(Self::code(Focus::Channel(c)), before),
+            FocusEvent::HorKey => Self::pack(Self::code(Focus::Horizontal), before),
+            FocusEvent::TrigKey => Self::pack(Self::code(Focus::Trigger), before),
             FocusEvent::CursorMenuOpened { type_on } => {
                 if type_on {
                     self.enter(Self::CURSOR)
@@ -178,10 +192,11 @@ pub struct MenuChoices {
     pub mode: crate::acq::AcqMode,
     /// HOR page 3 Low-pass (Setting AcqLowPass): k 0..=4, 0 = Off (`Setup::lp`).
     pub lp: u8,
-    /// FFT view on (fw: the FFT view config; the menu has none, ui::menu::choices gives false).
+    /// FFT view on (the shadow's FFT view config: `controls::choices_under` sets it,
+    /// `UserSettings::choices` gives false).
     pub fft_on: bool,
-    /// The FFT view's take size (`take::fft_take_size` of its N, fft::Fft::points); read only with `fft_on` (ui::menu::choices
-    /// gives K8).
+    /// The FFT view's take size (`take::fft_take_size` of its N, fft::Fft::points); read only with
+    /// `fft_on` (`UserSettings::choices` gives K8).
     pub fft_size: FftSize,
     /// HOR page 3 Segments (`Setup::segments`, log2 of the count; UserSettings::seg_choice, runtime only:
     /// `choices` of the saved values gives 0).
