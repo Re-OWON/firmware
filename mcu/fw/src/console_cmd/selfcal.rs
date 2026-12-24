@@ -47,7 +47,7 @@ pub(super) fn console_selfcal(
         #[cfg(feature = "debug-deep")]
         SelfcalCmd::HalfProbe { ch, range } => half_probe_reply(out, hw, acq, ms, ch, range),
         SelfcalCmd::FeQuery => {
-            out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()));
+            out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe()));
         }
         SelfcalCmd::PhaseQuery => phase_reply(out, &acq.acquire),
         SelfcalCmd::PhaseLog(page) => phase_log_reply(out, &acq.acquire, page),
@@ -292,8 +292,8 @@ fn phase_scan_reply(
         match outcome {
             acquire::Outcome::Started => phase_reply(out, &acq.acquire),
             acquire::Outcome::NoCal => out.say(console::reply::selfcal::phase_err(None)),
-            acquire::Outcome::NotClean(id, rev) => {
-                out.say(console::reply::selfcal::phase_err(Some((id, rev))));
+            acquire::Outcome::NotClean { id, map_rev } => {
+                out.say(console::reply::selfcal::phase_err(Some((id, map_rev))));
             }
         }
     }

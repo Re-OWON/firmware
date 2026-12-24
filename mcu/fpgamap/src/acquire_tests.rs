@@ -37,6 +37,7 @@ impl TakeWrites for Fpga {
 struct NoHost;
 impl ScanHost for NoHost {
     fn poll(&self) {}
+    fn kick(&self) {}
     fn stamp(&self) -> u32 {
         0
     }
@@ -61,7 +62,6 @@ impl StartPort for Port {
     fn readout(&self) -> &ReadOut {
         &self.readout
     }
-    fn kick(&self) {}
     fn host(&self) -> &dyn ScanHost {
         &NoHost
     }
@@ -122,7 +122,10 @@ fn acquire_start_refuses_a_foreign_image_and_no_cal() {
     let mut p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     bus.answer(regs::addr::IMAGE_ID, 0x1234);
-    assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NotClean(0x1234, 0)));
+    assert!(matches!(
+        a.start(&mut bus, &p, &Setup::default()),
+        Outcome::NotClean { id: 0x1234, map_rev: 0 }
+    ));
     bus.answer(regs::addr::IMAGE_ID, regs::IMAGE_ID_V3);
     // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no trace, and no panic
     p.cal = crate::fe::Cal::parse_master(&[0xFF; crate::fe::MASTER_LEN]);

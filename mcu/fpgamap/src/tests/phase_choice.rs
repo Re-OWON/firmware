@@ -14,11 +14,15 @@ use crate::test_record::TABLE;
 #[derive(Default)]
 struct Host {
     polls: Cell<u32>,
+    kicks: Cell<u32>,
     log: RefCell<Vec<(u32, u32, u32)>>,
 }
 impl phase::ScanHost for Host {
     fn poll(&self) {
         self.polls.set(self.polls.get() + 1);
+    }
+    fn kick(&self) {
+        self.kicks.set(self.kicks.get() + 1);
     }
     fn stamp(&self) -> u32 {
         self.polls.get()
@@ -38,11 +42,9 @@ fn cal() -> Cal {
 /// establish on `eye`: (phase, kicks, host).
 fn establish(choice: &mut Choice, eye: &mut Eye, stored: Stored) -> (u8, u32, Host) {
     let host = Host::default();
-    let mut kicks = 0u32;
-    let mut env =
-        ScanEnv { cal: &cal(), setup: &Setup::default(), kick: &mut || kicks += 1, host: &host };
+    let mut env = ScanEnv { cal: &cal(), setup: &Setup::default(), host: &host };
     let p = choice.establish(eye, &mut test_claim(Scan), &mut env, stored);
-    (p, kicks, host)
+    (p, host.kicks.get(), host)
 }
 
 #[test]
@@ -153,8 +155,7 @@ fn choice_chosen_establishes_once_per_configuration() {
     let mut e = eye(0, 0);
     let mut lookups = 0;
     let pick = |c: &mut Choice, e: &mut Eye, lookups: &mut u32| {
-        let mut env =
-            ScanEnv { cal: &cal(), setup: &Setup::default(), kick: &mut || {}, host: &host };
+        let mut env = ScanEnv { cal: &cal(), setup: &Setup::default(), host: &host };
         c.chosen(e, &mut test_claim(Scan), &mut env, |_| {
             *lookups += 1;
             Stored::Mismatch
@@ -226,8 +227,7 @@ fn choice_register_writes_match_the_pre_move_fw() {
             (a.ready_after, b.ready_after) = (ready_after, ready_after);
             let after = &mut a;
             let host = Host::default();
-            let mut env =
-                ScanEnv { cal: &cal(), setup: &Setup::default(), kick: &mut || {}, host: &host };
+            let mut env = ScanEnv { cal: &cal(), setup: &Setup::default(), host: &host };
             Choice::new().establish(after, &mut test_claim(Scan), &mut env, stored);
             let before = &mut b;
             reference(before, stored);

@@ -20,6 +20,9 @@ impl phase::ScanHost for ClockScanHost {
     fn poll(&self) {
         self.0.wait_us(10);
     }
+    fn kick(&self) {
+        self.0.kick();
+    }
     fn stamp(&self) -> u32 {
         self.0.now_cycles()
     }

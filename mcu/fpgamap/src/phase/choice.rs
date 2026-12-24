@@ -16,11 +16,10 @@ use crate::readout::Claim;
 use crate::start::Setup;
 
 /// What a choice needs besides the bus and the claim: the calibration, the user setup (the scan setup derives from it),
-/// the watchdog kick (every SCAN_KICK_POLLS waits) and the host's time base and scan log.
+/// the host's watchdog kick (every SCAN_KICK_POLLS waits), time base and scan log.
 pub struct ScanEnv<'a> {
     pub cal: &'a Cal,
     pub setup: &'a Setup,
-    pub kick: &'a mut dyn FnMut(),
     pub host: &'a dyn ScanHost,
 }
 
@@ -73,6 +72,8 @@ pub use scope_core::phase::Stored;
 pub trait ScanHost {
     /// One poll wait (fw: 10 us by the DWT; a slow-flash asm::delay took ~30 us), so the poll counts are time.
     fn poll(&self);
+    /// Watchdog kick, every SCAN_KICK_POLLS polls of a scan.
+    fn kick(&self);
     /// A time stamp for `ms_since` (fw: DWT cycles, wrapping).
     fn stamp(&self) -> u32;
     /// ms since the stamp `t0` (fw: no DWT wrap inside one scan, <= ~15 s of 35.8 s).
@@ -315,7 +316,6 @@ impl Choice {
         job: Job,
     ) -> Verdict {
         let (cal, setup, host) = (env.cal, env.setup, env.host);
-        let kick = &mut *env.kick;
         let scan = scan_setup(setup);
         write_scan_setup(bus, cal, &scan);
         let mut polls = 0u32;
@@ -323,7 +323,7 @@ impl Choice {
             host.poll();
             polls = polls.wrapping_add(1);
             if polls.is_multiple_of(SCAN_KICK_POLLS) {
-                kick();
+                host.kick();
             }
         };
         let mut trace = Trace::default();
