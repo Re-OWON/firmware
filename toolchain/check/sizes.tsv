@@ -11,7 +11,6 @@ params	fpga/verify/model/selftest.py	__init__	9
 params	fpga/verify/trigger/ref_model.py	bound_vec	8
 params	fpga/verify/trigger/ref_model.py	literal	10
 params	fpga/verify/trigger/ref_model.py	pair	8
-params	mcu/app/src/shadow_loop.rs	compute_again	8
 params	mcu/files/src/tests/csv_record.rs	held	8
 params	mcu/fpga-model/src/trigger.rs	from_rows	8
 params	mcu/fpgamap/src/glass/display.rs	capture_compare	8
