@@ -22,7 +22,7 @@
 
 //! `usb-device` bus driver for the GD32F303 USBD (the STM32F103 USBFS register block; packet RAM 512 B, one 16-bit
 //! half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint registers). Derived from stm32-usbd
-//! 0.8.0, own crate for row.
+//! 0.8.0, kept as our own crate.
 //!
 //! Register and packet-RAM access goes through the [`Hardware`] trait: [`Mmio`] on the chip, a hardware model in the
 //! host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
@@ -129,7 +129,7 @@ pub(crate) const EVENT_RESET: u8 = 1 << 0;
 pub(crate) const EVENT_SUSPEND: u8 = 1 << 1;
 pub(crate) const EVENT_WAKEUP: u8 = 1 << 2;
 
-/// EP0 traffic counters of the interrupt entry since boot (console `LOOP?`, row).
+/// EP0 traffic counters of the interrupt entry since boot (console `LOOP?`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ep0Counters {
     /// status ZLPs acknowledged and re-armed in the interrupt entry
@@ -137,7 +137,7 @@ pub struct Ep0Counters {
     /// SETUP packets latched
     pub setups: u32,
     /// CTR_RX without the SETUP flag and with a count != 0: control data-stage OUT packets (e.g. CDC SET_LINE_CODING)
-    /// and the variant-S case (a SETUP stored over a pending OUT packet, measured on a unit)
+    /// and the case of a SETUP stored over a pending OUT packet without its SETUP flag (measured on a unit)
     pub out_without_setup: u32,
 }
 
@@ -189,8 +189,8 @@ impl<H: Hardware> Peripheral<H> {
     /// USBD_LP interrupt entry (registers + atomics only; no usb-device object). Clears every pending flag it handles
     /// so the interrupt line drops, and latches the event for `poll()`:
     /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that follows within the
-    ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored unflagged,
-    ///   variant S, measured on a unit);
+    ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored without its SETUP
+    ///   flag, measured on a unit);
     /// - EP0 SETUP: CTR_RX cleared, latched (replaces a ZLP latch); STAT_RX stays NAK until `read()`;
     /// - other OUT packets: CTR_RX cleared, latched, not re-armed (the packet waits for `read()`);
     /// - IN complete: CTR_TX cleared, latched;
@@ -281,9 +281,8 @@ impl<H: Hardware> Peripheral<H> {
     /// A packet waits in the IN endpoint `ep`'s buffer (STAT_TX == VALID: loaded, not yet collected by the host; the
     /// peripheral sets NAK when the host ACKs it).
     pub fn in_packet_waiting(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
-        let epr = critical_section::with(|_| {
-            self.hardware.read_register(registers::endpoint_register(ep.index()))
-        });
-        registers::status_tx(epr) == registers::EndpointStatus::Valid
+        // one register read: atomic by itself
+        let epr = self.hardware.read_register(endpoint_register(ep.index()));
+        status_tx(epr) == EndpointStatus::Valid
     }
 }

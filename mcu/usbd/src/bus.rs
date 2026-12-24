@@ -31,7 +31,6 @@ pub struct UsbBus<H: 'static> {
     endpoints: [Endpoint; ENDPOINT_COUNT],
     /// next free packet RAM byte (the descriptor table takes the first 8 B per endpoint)
     next_free_packet_ram: usize,
-    max_endpoint: usize,
 }
 
 /// COUNTx_RX buffer-size bits for an OUT buffer of at least `size` bytes: (rounded size, BL_SIZE/NUM_BLOCK bits).
@@ -64,7 +63,6 @@ impl<H: Hardware> UsbBus<H> {
             peripheral,
             endpoints: [Endpoint::default(); ENDPOINT_COUNT],
             next_free_packet_ram: ENDPOINT_COUNT * 8,
-            max_endpoint: 0,
         })
     }
 
@@ -145,15 +143,16 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             if index >= ENDPOINT_COUNT {
                 break;
             }
-            match self.endpoints[index].ep_type {
-                None => self.endpoints[index].ep_type = Some(ep_type),
-                Some(t) if t != ep_type => continue,
-                _ => {}
+            // an endpoint number carries one type for both directions; it is claimed only when a buffer was
+            // allocated, so a failed allocation leaves the number free
+            if self.endpoints[index].ep_type.is_some_and(|t| t != ep_type) {
+                continue;
             }
             match ep_dir {
                 UsbDirection::Out if self.endpoints[index].out_buffer.is_none() => {
                     let (size, size_bits) = rx_buffer_size(usize::from(max_packet_size))?;
                     let buffer = self.allocate_buffer(size)?;
+                    self.endpoints[index].ep_type = Some(ep_type);
                     self.endpoints[index].out_buffer = Some(buffer);
                     self.hw().write_packet_ram(descriptor_address_rx(index), buffer.address as u16);
                     self.hw().write_packet_ram(descriptor_count_rx(index), size_bits);
@@ -162,6 +161,7 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 UsbDirection::In if self.endpoints[index].in_buffer.is_none() => {
                     let buffer =
                         self.allocate_buffer((usize::from(max_packet_size) + 1) & !0x01)?;
+                    self.endpoints[index].ep_type = Some(ep_type);
                     self.endpoints[index].in_buffer = Some(buffer);
                     self.hw().write_packet_ram(descriptor_address_tx(index), buffer.address as u16);
                     self.hw().write_packet_ram(descriptor_count_tx(index), 0);
@@ -177,11 +177,6 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
     }
 
     fn enable(&mut self) {
-        self.max_endpoint = self
-            .endpoints
-            .iter()
-            .rposition(|ep| ep.out_buffer.is_some() || ep.in_buffer.is_some())
-            .unwrap_or(0);
         critical_section::with(|_| {
             let hw = self.hw();
             hw.write_register(CONTROL, hw.read_register(CONTROL) & !CONTROL_POWER_DOWN);
@@ -337,6 +332,8 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         status == EndpointStatus::Stall
     }
 
+    /// usb-device calls this after the bus SUSPEND event: FSUSP stops the peripheral clock until a wake-up
+    /// (`on_interrupt` clears FSUSP on WAKEUP, `resume` on a remote wake-up).
     fn suspend(&self) {
         critical_section::with(|_| {
             let hw = self.hw();
