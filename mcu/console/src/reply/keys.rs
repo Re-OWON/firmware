@@ -364,7 +364,7 @@ pub fn setup<'a>(s: &'a Setup, running: bool, more: &'a SetupMore) -> impl Reply
         u32::from(s.tb),
         u32::from(running),
         s.sweep as u32,
-        u32::from(s.trig_source),
+        s.trig_source as u32,
         s.trig_level_px as u32,
         u32::from(c1.on),
         u32::from(c1.range),
@@ -548,7 +548,7 @@ mod tests {
         let user = Setup {
             tb: 15,
             sweep: Sweep::Auto,
-            trig_source: 0,
+            trig_source: fpgamap::channel::ChannelId::Ch1,
             trig_level_px: -33,
             ch: [chan(true, Coupling::Ac, 9, -12), chan(false, Coupling::Dc, 0, 0)],
             depth: Depth::K8,
@@ -582,7 +582,7 @@ mod tests {
         let worst = Setup {
             tb: u8::MAX,
             sweep: Sweep::Normal,
-            trig_source: u8::MAX - 1,
+            trig_source: fpgamap::channel::ChannelId::Ch2,
             trig_level_px: i32::MIN,
             ch: [chan(true, Coupling::Gnd, u8::MAX, i32::MIN); 2],
             depth: Depth::S16K,
@@ -613,7 +613,7 @@ mod tests {
         // the enum fields are their variant index (Sweep Normal 1, Depth S16K 3, Slope Falling 1, AcqMode HiRes 2, Coupling Gnd 2)
         assert_eq!(
             text(setup(&worst, true, &wm)),
-            "%SETUP inputoff ff 1 1 fe -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
+            "%SETUP inputoff ff 1 1 1 -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
         );
     }
 

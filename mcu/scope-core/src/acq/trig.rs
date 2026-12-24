@@ -2,6 +2,7 @@
 //! trigger word and the times / levels the trigger registers take.
 
 use super::{DecodeOptions, Sweep, TRIG_HYST, one_two_five};
+use crate::channel::ChannelId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slope {
@@ -31,7 +32,7 @@ impl Slope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trig {
     /// 0 = CH1, 1 = CH2.
-    pub source: u8,
+    pub source: ChannelId,
     pub slope: Slope,
     pub sweep: Sweep,
     /// Level relative to the running mean (TRIG_LEVEL_MODE 1) instead of absolute.
@@ -113,7 +114,7 @@ pub struct TrigQual {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct SerialWord(pub [u8; 8]);
 
-pub use crate::serial_rows::SerialValue;
+pub use crate::serial_rows::{ReadWrite, SerialValue};
 
 const SW_EXT: u32 = 29;
 const SW_DATA_ON: u32 = 30;
@@ -140,13 +141,11 @@ impl SerialWord {
             Some(b) => 1 << SW_DATA_ON | (b as u64) << SW_DATA,
             None => 0,
         };
-        let rw: u64 = match v.rw {
-            None => 0,
-            Some(false) => 1,
-            Some(true) => 2,
-        };
         Self(
-            ((v.id as u64 & 0x1FFF_FFFF) | (v.ext as u64) << SW_EXT | data | rw << SW_RW)
+            ((v.id as u64 & 0x1FFF_FFFF)
+                | (v.ext as u64) << SW_EXT
+                | data
+                | (v.rw as u64) << SW_RW)
                 .to_le_bytes(),
         )
     }
@@ -158,9 +157,9 @@ impl SerialWord {
             ext: w >> SW_EXT & 1 != 0,
             data: if w >> SW_DATA_ON & 1 != 0 { Some((w >> SW_DATA) as u8) } else { None },
             rw: match w >> SW_RW & 3 {
-                0 => None,
-                1 => Some(false),
-                _ => Some(true),
+                0 => ReadWrite::Either,
+                1 => ReadWrite::Write,
+                _ => ReadWrite::Read,
             },
         }
     }
@@ -275,7 +274,7 @@ impl Trig {
                 Slope::Falling => (l + TRIG_HYST, l),
             }
         };
-        let ch2 = self.source & 1 == 1;
+        let ch2 = self.source == ChannelId::Ch2;
         TrigRegs {
             source: u16::from(ch2),
             slope: u16::from(self.slope == Slope::Falling),

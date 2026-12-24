@@ -6,10 +6,12 @@
 //! view config has one owner, the shadow (fpgamap::shadow, R3).
 
 use crate::acq::{Slope, Sweep};
+use crate::channel::ChannelId;
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::MenuChoices;
 use crate::hold::HoldMode;
+use crate::serial_rows::ReadWrite;
 use crate::spans::LaneOwner;
 use crate::start::Setup;
 
@@ -705,10 +707,10 @@ impl UserSettings {
                 ext,
                 data,
                 rw: match get(Setting::TriggerRw) {
-                    _ if p != P::I2c => None,
-                    1 => Some(false),
-                    2 => Some(true),
-                    _ => None,
+                    _ if p != P::I2c => ReadWrite::Either,
+                    1 => ReadWrite::Write,
+                    2 => ReadWrite::Read,
+                    _ => ReadWrite::Either,
                 },
             };
             c.trig_qual = c.trig_qual.with_serial(v, decode);
@@ -723,8 +725,14 @@ impl UserSettings {
 
     /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the trigger rows): an autoset
     /// chose them; the Setup is then derived from these values again (`put_choices`).
-    pub fn set_trigger(&mut self, trig_source: u8, slope: Slope, sweep: Sweep, trig_ac: bool) {
-        self.set(Setting::TriggerSource, trig_source & 1);
+    pub fn set_trigger(
+        &mut self,
+        trig_source: ChannelId,
+        slope: Slope,
+        sweep: Sweep,
+        trig_ac: bool,
+    ) {
+        self.set(Setting::TriggerSource, trig_source as u8);
         self.set(Setting::TriggerSlope, u8::from(slope == Slope::Falling));
         self.set(
             Setting::TriggerMode,

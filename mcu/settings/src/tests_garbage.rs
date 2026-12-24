@@ -46,7 +46,7 @@ fn random_setup(rng: &mut garbage::Lcg) -> Setup {
     }
     s.tb = rng.below(TIMEBASES as u32) as u8;
     s.depth = *rng.pick(&[Depth::K4, Depth::K8, Depth::K32]);
-    s.trig_source = rng.below(2) as u8;
+    s.trig_source = scope_core::channel::ChannelId::of(rng.below(2) == 1);
     s.slope = *rng.pick(&[Slope::Rising, Slope::Falling]);
     s.sweep = *rng.pick(&[Sweep::Auto, Sweep::Normal, Sweep::Single]);
     s.trig_level_px = i32::from(rng.u16() as i16);
@@ -161,7 +161,7 @@ fn in_range(s: &Setup) {
         assert!((-POS_SPAN..=POS_SPAN).contains(&c.pos), "pos {}", c.pos);
     }
     assert!((s.tb as usize) < TIMEBASES);
-    assert!(s.trig_source <= 1);
+    assert!(s.trig_source as u8 <= 1);
     assert!(
         (s.trig_qual.time as usize) < TRIG_TIMES
             && (s.trig_qual.band as usize) < TRIG_BANDS

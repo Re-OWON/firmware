@@ -4,6 +4,7 @@
 
 use crate::screen::{self, LabelInputs, Overlay, Page, RunMarks, Screen};
 use crate::*;
+use fpgamap::channel::ChannelId;
 use fpgamap::start::Setup;
 extern crate std;
 use std::boxed::Box;
@@ -88,7 +89,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu));
     if user.get(menu::Setting::Counter) == 1 {
-        measure_view::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
+        measure_view::draw_counter(frame, shown.trig_source.index(), v.counter_freq);
     }
     decode_view::draw(
         frame,
@@ -292,7 +293,7 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
         [7, 9],
     );
     assert!(!none.running && none.status != main_screen::Status::Stop);
-    assert_eq!(run.trig_mean_px, [7, 9][(s.trig_source & 1) as usize]);
+    assert_eq!(run.trig_mean_px, [7, 9][s.trig_source.index()]);
 }
 
 /// With the Serial trigger the level marker / readout (trig_source, mean) name the engine's lane (I2C: the data
@@ -305,7 +306,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = 0;
-    s.trig_source = 0;
+    s.trig_source = ChannelId::Ch1;
     let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual =
@@ -318,7 +319,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     s.trig_qual.kind = TrigKind::Edge;
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
-    s.trig_source = 1;
+    s.trig_source = ChannelId::Ch2;
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (1, 9));
 }
@@ -1883,7 +1884,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     // not read by the label: no rebuild through the memo (only the fresh `of` of the closure builds)
     let mut other = base;
     other.ch[0].pos += 7;
-    other.trig_source ^= 1;
+    other.trig_source = other.trig_source.other();
     assert_eq!(
         (key(&mut memo, &other).0, calls()),
         (k0, 1),
@@ -1909,12 +1910,12 @@ fn memo_compares_the_setup_fields_the_label_reads() {
 
 #[test]
 fn counter_shows_only_the_running_trigger_source() {
-    let mut s = Setup { trig_source: 1, ..Setup::default() };
+    let mut s = Setup { trig_source: ChannelId::Ch2, ..Setup::default() };
     let measured = |channel| (0, channel, Some(1_000_000));
     assert_eq!(screen::counter_freq(&measured(1), Some(&s)), Some(1_000_000));
     assert_eq!(screen::counter_freq(&measured(0), Some(&s)), None, "the other channel's value");
     assert_eq!(screen::counter_freq(&measured(1), None), None, "nothing runs");
-    s.trig_source = 0;
+    s.trig_source = ChannelId::Ch1;
     assert_eq!(screen::counter_freq(&measured(0), Some(&s)), Some(1_000_000));
 }
 

@@ -2413,7 +2413,12 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(label(&m), "1/5", "CAN Ext Data On");
     assert_eq!(
         m.user.choices().trig_qual.serial_value(),
-        SerialValue { id: 0x1234_510A, ext: true, data: Some(0x5A), rw: None }
+        SerialValue {
+            id: 0x1234_510A,
+            ext: true,
+            data: Some(0x5A),
+            rw: fpgamap::acq::ReadWrite::Either
+        }
     );
     proto(&mut m, Protocol::I2c);
     m.set(Setting::TriggerRw, 2);
@@ -2421,7 +2426,7 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[1], TRIG_RW);
     assert_eq!(
         m.user.choices().trig_qual.serial_value(),
-        SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: Some(true) },
+        SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: fpgamap::acq::ReadWrite::Read },
         "7-bit address"
     );
     proto(&mut m, Protocol::Can);

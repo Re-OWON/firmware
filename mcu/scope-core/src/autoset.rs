@@ -9,6 +9,7 @@
 
 use crate::acq::Sweep;
 use crate::acq::{Slope, TIMEBASES, tb_ns};
+use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::start::Setup;
 
@@ -151,16 +152,18 @@ impl Autoset {
             })
         };
         let src = match (rank(0), rank(1)) {
-            (Some(a), Some(b)) if b > a => 1,
-            (None, Some(_)) => 1,
-            (Some(_), _) => 0,
+            (Some(a), Some(b)) if b > a => ChannelId::Ch2,
+            (None, Some(_)) => ChannelId::Ch2,
+            (Some(_), _) => ChannelId::Ch1,
             // no signal: the user's source, unless only the other channel is on
             (None, None) => {
-                let user = s.trig_source.min(1) as usize;
-                if s.ch[user].on || !s.ch[user ^ 1].on { user } else { user ^ 1 }
+                let user = s.trig_source;
+                let other = user.other();
+                if s.ch[user.index()].on || !s.ch[other.index()].on { user } else { other }
             }
         };
-        n.trig_source = src as u8;
+        n.trig_source = src;
+        let src = src.index();
         n.slope = Slope::Rising;
         n.sweep = Sweep::Auto;
         n.trig_ac = false;
@@ -459,7 +462,7 @@ mod tests {
         };
         assert_eq!(
             (f.trig_source, f.slope, f.sweep, f.trig_level_px, f.h_pos_ps),
-            (0, Slope::Rising, Sweep::Auto, 0, 0)
+            (ChannelId::Ch1, Slope::Rising, Sweep::Auto, 0, 0)
         );
         assert_eq!(f, n2);
     }
@@ -547,7 +550,7 @@ mod tests {
             a.step(&s, [Some(flat), Some(sine(100, 0, Some(1_000_000_000)))]);
         assert_eq!(
             (f.ch[0].range, f.ch[0].pos, f.trig_source),
-            (s.ch[0].range, 1, 1),
+            (s.ch[0].range, 1, ChannelId::Ch2),
             "flat CH1: range kept, mean centred"
         );
     }
@@ -558,7 +561,7 @@ mod tests {
         let s = Setup::default();
         let r = a.step(&s, [Some(sine(20, 0, None)), Some(sine(100, 0, Some(1_000_000)))]);
         let (Step::Again(n) | Step::Done(n)) = r;
-        assert_eq!(n.trig_source, 1);
+        assert_eq!(n.trig_source, ChannelId::Ch2);
         assert_eq!(
             n.ch[0].range,
             s.ch[0].range - 2,
@@ -570,15 +573,17 @@ mod tests {
     fn a_trigger_source_that_is_off_does_not_stop_the_search() {
         // CH1 on, CH2 off but the trigger source: a slow square looks flat at 10 us/div, and AUTO triggers on CH1.
         let mut a = Autoset::new();
-        let mut s = Setup { tb: 9, trig_source: 1, ..Setup::default() };
+        let mut s = Setup { tb: 9, trig_source: ChannelId::Ch2, ..Setup::default() };
         s.ch[1].on = false;
         let Step::Again(n) = a.step(&s, [Some(sine(0, -5_000, None)), None]) else {
             panic!("flat CH1 ends without a search")
         };
-        assert_eq!((n.trig_source, n.tb), (0, 12));
-        let (Step::Again(n) | Step::Done(n)) = Autoset::new()
-            .step(&Setup { trig_source: 1, ..Setup::default() }, [Some(sine(0, 0, None)); 2]);
-        assert_eq!(n.trig_source, 1, "both on and flat: the user's source stays");
+        assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, 12));
+        let (Step::Again(n) | Step::Done(n)) = Autoset::new().step(
+            &Setup { trig_source: ChannelId::Ch2, ..Setup::default() },
+            [Some(sine(0, 0, None)); 2],
+        );
+        assert_eq!(n.trig_source, ChannelId::Ch2, "both on and flat: the user's source stays");
     }
 
     /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`: the

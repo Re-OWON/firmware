@@ -61,7 +61,7 @@ pub(crate) fn pass_measure(
         .app
         .settings()
         .trigger_ac()
-        .then(|| acq.acquire.engine.trig_means()[(setup.trig_source & 1) as usize]);
+        .then(|| acq.acquire.engine.trig_means()[setup.trig_source.index()]);
     if trig_mean != ui.readout.trig_mean_shown {
         // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is
         // harmless.

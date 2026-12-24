@@ -134,7 +134,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope normal sweep, falling, source CH2");
     c.fx.shown.sweep = Sweep::Normal;
     c.fx.shown.slope = Slope::Falling;
-    c.fx.shown.trig_source = 1;
+    c.fx.shown.trig_source = fpgamap::channel::ChannelId::Ch2;
     out.push(c);
     let mut c = Case::new("scope peak detect, slow timebase");
     c.fx.shown.mode = AcqMode::Peak;

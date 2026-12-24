@@ -157,7 +157,17 @@ fn setup_reply_round_trip() {
     assert!(running);
     assert_eq!(
         (s.tb, s.sweep, s.trig_source, s.trig_level_px, s.depth, s.h_pos_ps, s.slope, s.xy, s.mode),
-        (15, Sweep::Auto, 0, -33, Depth::K8, -2_500_000, Slope::Falling, false, AcqMode::Peak)
+        (
+            15,
+            Sweep::Auto,
+            fpgamap::channel::ChannelId::Ch1,
+            -33,
+            Depth::K8,
+            -2_500_000,
+            Slope::Falling,
+            false,
+            AcqMode::Peak
+        )
     );
     assert_eq!(
         (s.ch[0].on, s.ch[0].range, s.ch[0].pos, s.ch[0].coupling),

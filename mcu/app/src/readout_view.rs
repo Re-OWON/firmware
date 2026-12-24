@@ -216,7 +216,7 @@ pub fn counter(
     meas_last: &[Option<Update>; 2],
     ms: u32,
 ) {
-    let src = setup.trig_source as usize & 1;
+    let src = setup.trig_source.index();
     if s.counter_on() && hold.held(src) {
         *shown = (ms.wrapping_sub(MEAS_SHOW_MS), src, None);
     } else if s.counter_on() && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {

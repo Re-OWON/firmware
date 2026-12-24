@@ -179,8 +179,7 @@ pub struct MenuChoices {
     /// CH page 2 Invert On per channel (UserSettings::invert, runtime only; ui::menu::choices gives Off).
     pub invert: [bool; 2],
     pub depth: Depth,
-    /// 0 = CH1, 1 = CH2.
-    pub trig_source: u8,
+    pub trig_source: ChannelId,
     pub slope: Slope,
     pub sweep: Sweep,
     /// Trigger menu Coupling AC.

@@ -94,8 +94,19 @@ pub struct SerialValue {
     pub ext: bool,
     /// CAN: data byte 1; UART: byte 2; I2C: the first data byte. None = not compared.
     pub data: Option<u8>,
-    /// I2C: the R/W bit (true = read); None = either.
-    pub rw: Option<bool>,
+    /// I2C: the R/W bit.
+    pub rw: ReadWrite,
+}
+
+/// The I2C transfer direction a serial trigger matches; as a number the R/W bits of `SerialWord`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ReadWrite {
+    /// The R/W bit is not compared.
+    #[default]
+    Either = 0,
+    Write = 1,
+    Read = 2,
 }
 
 /// The programmed values of one serial trigger.
@@ -262,7 +273,11 @@ pub fn serial_rows(o: DecodeOptions, value: u16) -> SerialRows {
     let i2c = menu::protocol(o) == menu::Protocol::I2c;
     let v = SerialValue {
         id: if i2c { u32::from(value) >> 1 & 0x7F } else { u32::from(value) },
-        rw: if i2c { Some(value & 1 != 0) } else { None },
+        rw: match value & 1 {
+            _ if !i2c => ReadWrite::Either,
+            0 => ReadWrite::Write,
+            _ => ReadWrite::Read,
+        },
         ext: false,
         data: None,
     };
@@ -335,7 +350,9 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             )
         }
         menu::Protocol::I2c => {
-            let mut f = Frame::NEW.msb(v.id, 7, true).bit(v.rw == Some(true), v.rw.is_some());
+            let mut f = Frame::NEW
+                .msb(v.id, 7, true)
+                .bit(v.rw == ReadWrite::Read, v.rw != ReadWrite::Either);
             if let Some(b) = v.data {
                 f = f.bit(false, false).msb(u32::from(b), 8, true); // ACK, data MSB first
             }
@@ -496,7 +513,12 @@ mod tests {
         assert_eq!(r.cfg, 7 | 2 << 6 | 1 << 8 | 8 << 9);
     }
 
-    fn val(id: u32, ext: bool, data: Option<u8>, rw: Option<bool>) -> SerialValue {
+    fn val(id: u32, ext: bool, data: Option<u8>, read: Option<bool>) -> SerialValue {
+        let rw = match read {
+            None => ReadWrite::Either,
+            Some(false) => ReadWrite::Write,
+            Some(true) => ReadWrite::Read,
+        };
         SerialValue { id, ext, data, rw }
     }
 

@@ -940,8 +940,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         if let Some(b2) = two {
             // the two-byte rows in place of the one-byte rows (the type word follows them in
             // TrigRegs::write)
-            let r =
-                trigger_rows(uart, SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: None });
+            let r = trigger_rows(
+                uart,
+                SerialValue {
+                    id: 0xA7,
+                    ext: false,
+                    data: Some(b2),
+                    rw: crate::acq::ReadWrite::Either,
+                },
+            );
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
             let mut rv = Rec::default();
             crate::acq::write_serial(&mut rv, &r);
@@ -1208,7 +1215,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         "ser_i2c",
         "i2c",
         proto(dm::Protocol::I2c),
-        SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: Some(false) },
+        SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: crate::acq::ReadWrite::Write },
         "a6 5a",
         "a4+5a a6+5b a6+5a",
         128,

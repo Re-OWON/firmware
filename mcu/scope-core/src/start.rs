@@ -7,6 +7,7 @@
 
 pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
+use crate::channel::ChannelId;
 
 use crate::fe::{Channel, Coupling};
 
@@ -28,8 +29,7 @@ pub struct Setup {
     /// Timebase index (acq::TB_LABEL).
     pub tb: u8,
     pub depth: Depth,
-    /// 0 = CH1, 1 = CH2.
-    pub trig_source: u8,
+    pub trig_source: ChannelId,
     pub slope: Slope,
     pub sweep: Sweep,
     /// Trigger level in pixels above the source channel's GND marker (25 per division).
@@ -145,7 +145,7 @@ impl Default for Setup {
             bw_limit: [false; 2],
             tb: 15,
             depth: Depth::K4,
-            trig_source: 0,
+            trig_source: ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Auto,
             trig_level_px: 0,
@@ -229,14 +229,14 @@ impl Setup {
         if self.trig_qual.kind == TrigKind::Serial {
             usize::from(crate::serial_rows::source_ch2(self.trig_qual.serial_opts()))
         } else {
-            (self.trig_source & 1) as usize
+            self.trig_source.index()
         }
     }
 
     pub fn trig(&self) -> Trig {
         let src = self.trig_channel();
         Trig {
-            source: src as u8,
+            source: ChannelId::of(src == 1),
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
@@ -446,7 +446,7 @@ mod tests {
         let mut s = Setup::default();
         s.ch[0].pos = 25;
         s.ch[1].pos = 0;
-        s.trig_source = 0;
+        s.trig_source = ChannelId::Ch1;
         s.trig_level_px = 12;
         s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
             .with_serial(SerialValue::default(), o);
@@ -462,12 +462,12 @@ mod tests {
         let s = serial_setup(i2c);
         assert_eq!(s.trig_channel(), 1);
         let t = s.trig();
-        assert_eq!((t.source, t.level), (1, acq::trig_level(0, 12)));
+        assert_eq!((t.source, t.level), (ChannelId::Ch2, acq::trig_level(0, 12)));
         assert_eq!(t.level, acq::trig_level(s.ch[1].pos, 12));
         // lanes swapped (SDA1 SCL2): the data lane is CH1
         let s = serial_setup(dm::with_lanes_swapped(i2c, true));
         assert_eq!(s.trig_channel(), 0);
-        assert_eq!((s.trig().source, s.trig().level), (0, acq::trig_level(25, 12)));
+        assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch1, acq::trig_level(25, 12)));
         // SPI follows the same swap bit
         let spi = dm::with_protocol(dm::DEFAULT, Protocol::Spi);
         assert_eq!(serial_setup(spi).trig_channel(), 1);
@@ -493,9 +493,9 @@ mod tests {
         let mut s = serial_setup(dm::with_protocol(dm::DEFAULT, Protocol::I2c));
         s.trig_qual.kind = TrigKind::Edge;
         assert_eq!(s.trig_channel(), 0);
-        assert_eq!((s.trig().source, s.trig().level), (0, acq::trig_level(25, 12)));
-        s.trig_source = 1;
-        assert_eq!((s.trig().source, s.trig().level), (1, acq::trig_level(0, 12)));
+        assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch1, acq::trig_level(25, 12)));
+        s.trig_source = ChannelId::Ch2;
+        assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch2, acq::trig_level(0, 12)));
         s.trig_qual.kind = TrigKind::Pulse;
         assert_eq!(s.trig_channel(), 1);
     }

@@ -5,6 +5,7 @@ use super::{
     ACQ_HIRES, ACQ_LP_MAX, MEASURE_SOURCE_MATH, SETTINGS, Setting, UserSettings, decode_of,
     put_decode,
 };
+use crate::channel::ChannelId;
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::focus::{MenuChoices, coerce_depth, fft_depth};
 use crate::start::Setup;
@@ -56,7 +57,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             LENGTH_64K => Depth::K64, // one channel only (deep-depth review; coerce_length)
             _ => Depth::K4,
         },
-        trig_source: get(S::TriggerSource) & 1,
+        trig_source: ChannelId::of(get(S::TriggerSource) & 1 == 1),
         slope: if get(S::TriggerSlope) == SLOPE_FALLING { Slope::Falling } else { Slope::Rising },
         sweep: match get(S::TriggerMode) {
             MODE_NORMAL => crate::acq::Sweep::Normal,
@@ -212,7 +213,7 @@ pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
         // the menu layers coerce their value first; a guard for any other path
         coerce_depth(m.on, m.depth, m.mode.is_peak())
     };
-    s.trig_source = m.trig_source & 1;
+    s.trig_source = m.trig_source;
     s.slope = m.slope;
     s.sweep = m.sweep;
     s.trig_ac = m.trig_ac;

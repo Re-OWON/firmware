@@ -265,7 +265,7 @@ fn draw_scope(
     // measurement, only while an acquisition runs)
     let (counter_ch, counter_hz) = state.counter;
     s.counter_freq =
-        counter_hz.filter(|_| counter_ch == state.setup.trig_source as usize & 1 && state.running);
+        counter_hz.filter(|_| counter_ch == state.setup.trig_source.index() && state.running);
     render(|b| draw(b, &s, false))
 }
 

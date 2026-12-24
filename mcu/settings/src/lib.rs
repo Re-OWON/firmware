@@ -57,6 +57,7 @@ use scope_core::acq::{Depth, Slope, TIMEBASES};
 use scope_core::acq::{
     SerialValue, SerialWord, TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, TrigQual,
 };
+use scope_core::channel::ChannelId;
 use scope_core::crc::crc32;
 use scope_core::fe::{Channel, Coupling, POS_SPAN, RANGE_MAX, RANGE_MIN};
 pub use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
@@ -340,7 +341,7 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
         Depth::K32 => 2,
         Depth::K64 => 3,
     };
-    out[at::TRIG_SOURCE] = s.trig_source;
+    out[at::TRIG_SOURCE] = s.trig_source as u8;
     out[at::SLOPE] = match s.slope {
         Slope::Rising => 0,
         Slope::Falling => 1,
@@ -391,7 +392,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
             Channel { on: flag(o[at::ON])?, coupling, range: o[at::RANGE], pos, invert: false };
         s.bw_limit[i] = flag(o[at::BW_LIMIT])?;
     }
-    if b[at::TB] as usize >= TIMEBASES || b[at::TRIG_SOURCE] > 1 {
+    if b[at::TB] as usize >= TIMEBASES {
         return None;
     }
     s.tb = b[at::TB];
@@ -404,7 +405,7 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
         3 => scope_core::focus::coerce_depth([s.ch[0].on, s.ch[1].on], Depth::K64, false),
         _ => return None,
     };
-    s.trig_source = b[at::TRIG_SOURCE];
+    s.trig_source = ChannelId::from_index(usize::from(b[at::TRIG_SOURCE]))?;
     s.slope = match b[at::SLOPE] {
         0 => Slope::Rising,
         1 => Slope::Falling,

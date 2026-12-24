@@ -1096,7 +1096,7 @@ mod tests {
                 (true, 1),
                 "250 MSa/s"
             );
-            let c = s.trig_source as usize;
+            let c = s.trig_source.index();
             let mut m = [None; 2];
             m[c] = Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
             match sc.step(master, m) {
@@ -1290,7 +1290,7 @@ mod tests {
         for n in 0..HALF_SPOTS {
             let s = sc.setup();
             assert_eq!(
-                (s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
+                (s.trig_source as u8, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
                 (ch, range, false)
             );
             assert_eq!(s.ch[ch as usize].pos, -60 + 5 * i32::from(n));
@@ -1365,7 +1365,7 @@ mod tests {
             for rec in 0..2 {
                 let s = sc.setup();
                 assert_eq!(
-                    (s.trig_source, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
+                    (s.trig_source as u8, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
                     (ch, range, false)
                 );
                 assert_eq!(s.ch[ch as usize].pos, -70 + 5 * i32::from(idx));

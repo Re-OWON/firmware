@@ -5,6 +5,7 @@ use crate::raw_record;
 use console::reply::fields::{BadWord, Fields, Rows, Source, of_record};
 use console::reply::keys::{ImagePanel, Setup2, Setup3};
 use fpgamap::acq::{Depth, Slope, Sweep};
+use fpgamap::channel::ChannelId;
 use fpgamap::decode_job::Idle;
 use fpgamap::fe::Coupling;
 use fpgamap::fft::{Fft, Size, Source as FftSource, Window};
@@ -332,9 +333,6 @@ impl ScopeState {
                 return Err(key.to_string());
             }
         }
-        if state.setup.trig_source > 1 {
-            return Err("trig".into());
-        }
         if !words.iter().any(|w| w == "running") {
             return Err("running".into());
         }
@@ -399,7 +397,10 @@ fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord>
     match key {
         "tb" => s.tb = v.num()?,
         "sweep" => s.sweep = v.named(Sweep::from_name)?,
-        "trig" => s.trig_source = v.num::<u8>()?.wrapping_sub(1),
+        "trig" => {
+            let c = v.num::<usize>()?.checked_sub(1).and_then(ChannelId::from_index);
+            s.trig_source = c.ok_or(BadWord { field: "", value: 0 })?;
+        }
         "lv" => s.trig_level_px = v.num()?,
         "ch1" | "ch2" => {
             let c = &mut s.ch[usize::from(key == "ch2")];

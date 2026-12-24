@@ -325,7 +325,7 @@ fn trend_restart_range_and_gating() {
 fn counter_reads_trigger_source_every_500_ms_while_on() {
     let ml = [update(10, 3), update(10, 7)];
     let mut s = setup(true, true);
-    s.trig_source = 1;
+    s.trig_source = fpgamap::channel::ChannelId::Ch2;
     let mut on = UserSettings::new();
     on.set(Setting::Counter, 1);
     let f1 = measure::counter_milli_hz(&ml[1].unwrap().stats);
@@ -340,7 +340,7 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     s.ch[1].on = false;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1000);
     assert_eq!(shown, (1000, 1, None), "trigger source channel off");
-    s.trig_source = 0;
+    s.trig_source = fpgamap::channel::ChannelId::Ch1;
     s.ch[0].on = true;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1500);
     assert_eq!(shown, (1500, 0, measure::counter_milli_hz(&ml[0].unwrap().stats)));

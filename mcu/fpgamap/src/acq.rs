@@ -359,7 +359,7 @@ mod tests {
     fn trig_write_order() {
         let mut bus = RegFile::default();
         Trig {
-            source: 1,
+            source: crate::channel::ChannelId::Ch2,
             slope: Slope::Rising,
             sweep: Sweep::Auto,
             relative: false,
@@ -396,7 +396,7 @@ mod tests {
             ..TrigQual::EDGE
         };
         Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Falling,
             sweep: Sweep::Normal,
             relative: false,
@@ -434,7 +434,7 @@ mod tests {
             TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(sv(0xA7), uart);
         let mut bus = Rec::default();
         Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -453,12 +453,16 @@ mod tests {
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
         let qual = qual.with_serial(
-            crate::serial_rows::SerialValue { id: 0x28, rw: Some(false), ..Default::default() },
+            crate::serial_rows::SerialValue {
+                id: 0x28,
+                rw: crate::acq::ReadWrite::Write,
+                ..Default::default()
+            },
             i2c,
         );
         let mut bus = Rec::default();
         Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -476,7 +480,7 @@ mod tests {
         // every other type writes none of the serial rows
         let mut bus = Rec::default();
         Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -492,7 +496,7 @@ mod tests {
             id: 0x0F83_E0F5,
             ext: true,
             data: Some(0x5A),
-            rw: None,
+            rw: crate::acq::ReadWrite::Either,
         };
         let r = crate::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
@@ -523,7 +527,7 @@ mod tests {
         let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, can);
         let mut bus = Rec::default();
         Trig {
-            source: 0,
+            source: crate::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
@@ -553,7 +557,7 @@ mod tests {
             };
             let mut bus = RegFile::default();
             Trig {
-                source: 0,
+                source: crate::channel::ChannelId::Ch1,
                 slope: Slope::Rising,
                 sweep: Sweep::Normal,
                 relative: false,

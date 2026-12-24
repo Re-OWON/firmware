@@ -139,7 +139,7 @@ fn trigger_nodes() {
     );
     b.run(":TRIG:EDG FALL;:TRIG:SING:EDG:SOUR CH2;:TRIG:SWE SING;COUP AC");
     assert_eq!(b.run(":TRIG:SINGle:EDGe?;:TRIG:SOUR?;SWE?;COUP?"), "FALL;CH2;SINGle;AC");
-    assert_eq!(b.app.user.trig_source, 1);
+    assert_eq!(b.app.user.trig_source as u8, 1);
     assert!(b.app.user.trig_ac);
     assert_eq!(b.app.user.sweep, fpgamap::acq::Sweep::Single);
     b.run(":TRIG:SOUR CH1;COUP DC");

@@ -91,7 +91,8 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     assert!(trig_centre(&mut s, -101, -50, NO_MEANS));
     assert_eq!(s.trig_level_px, -76 - 25);
     // AC: from the running mean of the source (CH2 here)
-    let mut s = Setup { trig_source: 1, trig_ac: true, ..Setup::default() };
+    let mut s =
+        Setup { trig_source: fpgamap::channel::ChannelId::Ch2, trig_ac: true, ..Setup::default() };
     assert!(trig_centre(&mut s, -20, 40, [0, 4]));
     assert_eq!(s.trig_level_px, 10 - 4);
     // the clamp keeps the level on screen
@@ -407,7 +408,7 @@ fn menu_choices_reach_the_setup() {
     m.coupling[0] = Coupling::Ac;
     m.bw_limit[1] = true;
     m.depth = Depth::K8;
-    m.trig_source = 1;
+    m.trig_source = fpgamap::channel::ChannelId::Ch2;
     m.slope = Slope::Falling;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(menu_of(&s), m);
@@ -650,7 +651,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     assert!(apply_menu(&mut d, &m, [50, 0]));
     assert_eq!(50 + d.trig_level_px, LEVEL_SPAN_PX);
     assert_eq!(level_ref(&d, [50, -7]), 50);
-    d.trig_source = 1;
+    d.trig_source = fpgamap::channel::ChannelId::Ch2;
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
@@ -663,7 +664,7 @@ fn serial_level_reference_is_the_engine_lane() {
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;
-    s.trig_source = 0;
+    s.trig_source = fpgamap::channel::ChannelId::Ch1;
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
         .with_serial(Default::default(), dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
@@ -703,7 +704,7 @@ fn serial_level_reference_is_the_engine_lane() {
 )]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
-    s.trig_source = 1;
+    s.trig_source = fpgamap::channel::ChannelId::Ch2;
     s.ch[1].pos = 50;
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.trig_level_px, STEP_PX);
