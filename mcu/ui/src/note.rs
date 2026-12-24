@@ -429,7 +429,7 @@ impl Note {
                     Span::Timed,
                     "",
                     format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at {o}{UNIT_GAP}{OHM_TEXT}"),
-                )
+                );
             }
             None => self.put(
                 now_ms,

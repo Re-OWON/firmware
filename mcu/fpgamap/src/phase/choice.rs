@@ -331,7 +331,7 @@ impl Choice {
         let mut run = Some(run);
         let mut result = None;
         self.traced_dyn(bus, env, &mut |bus, wait, cx| {
-            result = Some((run.take().unwrap())(bus, wait, cx))
+            result = Some((run.take().unwrap())(bus, wait, cx));
         });
         result.unwrap()
     }

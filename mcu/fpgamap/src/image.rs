@@ -232,7 +232,7 @@ impl<B: Bus> Gated<B> {
     #[inline(never)]
     fn write_matching(&mut self, reg: u8, value: u16) {
         if self.matching {
-            self.bus.write_raw(reg, value)
+            self.bus.write_raw(reg, value);
         }
     }
 }
@@ -242,9 +242,9 @@ impl<B: Bus> Bus for Gated<B> {
     #[inline(always)]
     fn write_raw(&mut self, reg: u8, value: u16) {
         if written_on_any_image(reg) {
-            self.bus.write_raw(reg, value)
+            self.bus.write_raw(reg, value);
         } else {
-            self.write_matching(reg, value)
+            self.write_matching(reg, value);
         }
     }
 
@@ -252,7 +252,7 @@ impl<B: Bus> Bus for Gated<B> {
     #[inline(always)]
     fn push_all(&mut self, row: crate::regs::Stream, words: impl Iterator<Item = u16>) {
         if written_on_any_image(row.addr()) || self.matching {
-            self.bus.push_all(row, words)
+            self.bus.push_all(row, words);
         }
     }
 

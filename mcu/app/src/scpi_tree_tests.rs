@@ -1442,7 +1442,7 @@ fn serial_trigger_nodes_round_trip() {
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
     use fpgamap::decode_menu::{Protocol, with_protocol};
     let set_proto = |b: &mut Bench, p: Protocol| {
-        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p))
+        b.app.settings.set_decode(with_protocol(b.app.settings.decode(), p));
     };
     set_proto(&mut b, Protocol::I2c);
     b.run(":TRIG:SER:DATA 127");
@@ -2191,13 +2191,11 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     let rec: Vec<u16> = (0..32768u64)
         .map(|s| {
-            i16::from(
-                (if *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true) {
-                    50i8
-                } else {
-                    -50
-                }),
-            ) as u16
+            i16::from(if *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true) {
+                50i8
+            } else {
+                -50
+            }) as u16
         })
         .collect();
     let on = DecodeItem::OnOff.put(DEFAULT, 1);

@@ -401,7 +401,7 @@ mod fresh_panel_tests {
     #[test]
     fn confirm_panel_text_inside_and_key_line_joined() {
         let img = crate::tests::image(|f| {
-            panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting })
+            panel_draw(f, &PanelView { slot: 0, act: Act::DefaultSetting });
         });
         let p = PANEL_AREA;
         let inner = Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 };

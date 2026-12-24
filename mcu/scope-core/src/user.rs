@@ -1101,7 +1101,7 @@ mod exclusion_tests {
     #[test]
     fn ets_never_stays_with_a_hold_mode() {
         random_changes(20_000, |u, _, at| {
-            assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold())
+            assert!(!u.ets() || u.hold() == 0, "{at}: ETS with Hold {}", u.hold());
         });
     }
 

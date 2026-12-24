@@ -58,7 +58,7 @@ const EDITS: [(&str, Edit); 8] = [
         (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F);
     }),
     ("a file in the last entry", |d, _| {
-        d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ")
+        d[SECTOR - 32..SECTOR - 20].copy_from_slice(b"PC      TXT ");
     }),
     ("the FAT only", |_, fat| (fat[0xA80], fat[0xA81]) = (0xFF, 0x0F)),
 ];

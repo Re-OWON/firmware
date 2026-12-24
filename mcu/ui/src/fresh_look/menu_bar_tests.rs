@@ -49,14 +49,14 @@ fn tray_b_open_close_changes_bands_23_to_29() {
     let closed_drawn =
         screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     let closed = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     m.key(Key::Trigger, 20);
     assert!(m.menu.is_open());
     let open_drawn =
         screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     let open = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     let want = band_mask(184, 239);
     assert_eq!(want, 0x7F << 23, "bands 23..29");
@@ -77,12 +77,12 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     let mut m = Menu::default();
     m.key(Key::Trigger, 0);
     let plain = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     m.set(Setting::CursorType, 1); // Volt(CH1)
     fx.cursors.rows = [200, 205];
     let with = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     for y in 196..=214usize {
         for x in 0..crate::WIDTH {
@@ -93,7 +93,7 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     let mut m2 = Menu::default();
     m2.set(Setting::CursorType, 1);
     let closed = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m2.menu, &m2.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m2.menu, &m2.user, Overlay::None), false);
     });
     assert!(
         (0..crate::WIDTH).any(|x| closed.get(x, 200) != plain.get(x, 200)),
@@ -394,7 +394,7 @@ fn peek_list_changes_bands_148_to_183() {
     let a_drawn =
         screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     let a = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     for t in [10, 20, 30] {
         m.key(Key::F2, t);
@@ -403,7 +403,7 @@ fn peek_list_changes_bands_148_to_183() {
     let b_drawn =
         screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     let b = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     let want = band_mask(148, 183);
     assert_eq!(changed_bands(&a, &b), want, "peek: changed bands");
@@ -414,7 +414,7 @@ fn peek_list_changes_bands_148_to_183() {
     let c_drawn =
         screen::Drawn::of(&fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     let c = render(|f| {
-        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false)
+        screen::draw(f, &fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None), false);
     });
     assert_eq!(changed_bands(&a, &c), 0, "expired = the frame before");
     let d = screen::dirty(&b_drawn, &c_drawn);

@@ -24,7 +24,7 @@ fn encode<const N: usize>(
     seq: u32,
     out: &mut Sector,
 ) {
-    super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out)
+    super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out);
 }
 
 fn decode<const N: usize>(b: &Sector) -> Option<(u32, Saved<N>)> {

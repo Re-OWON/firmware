@@ -36,7 +36,7 @@ impl Rig {
         self.ui.key(&mut self.s, key)
     }
     pub(crate) fn take(&mut self, g: Option<&Gen>) {
-        self.ui.take(&mut self.s, g)
+        self.ui.take(&mut self.s, g);
     }
     pub(crate) fn value_text(&self, f: Field) -> (crate::text::Text24, Option<usize>) {
         self.ui.value_text(&self.s, f)
@@ -57,10 +57,10 @@ impl Rig {
         self.ui.freq_limit_refused(&self.s)
     }
     pub(crate) fn sel_for_test(&mut self, i: u8) {
-        self.ui.sel_for_test(i)
+        self.ui.sel_for_test(i);
     }
     pub(crate) fn draw(&self, f: &mut crate::Frame) {
-        draw(f, &view(&self.s, &self.ui))
+        draw(f, &view(&self.s, &self.ui));
     }
 }
 

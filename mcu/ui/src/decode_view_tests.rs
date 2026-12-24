@@ -98,7 +98,7 @@ fn menu_path_has_the_clause_items() {
     for item in def.pages[0].iter() {
         match item {
             crate::menu::Item::Field { title, options, .. } => {
-                seen.push((*title, options.to_vec()))
+                seen.push((*title, options.to_vec()));
             }
             crate::menu::Item::Sub { title, .. } => seen.push((*title, std::vec![])),
             crate::menu::Item::Next => {}

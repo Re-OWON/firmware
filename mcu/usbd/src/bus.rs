@@ -77,7 +77,7 @@ impl<H: Hardware> UsbBus<H> {
     }
 
     fn write_epr(&self, index: usize, value: u16) {
-        self.hw().write_register(endpoint_register(index), value)
+        self.hw().write_register(endpoint_register(index), value);
     }
 
     fn set_status_rx(&self, index: usize, status: EndpointStatus) {

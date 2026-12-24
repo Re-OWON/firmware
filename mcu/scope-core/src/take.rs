@@ -1523,16 +1523,16 @@ mod tests {
         while p.current() != Step::Done {
             match p.current() {
                 Step::Take { purpose, read, .. } => {
-                    v.push((purpose, [Read::First, Read::Second][read as usize], Vec::new()))
+                    v.push((purpose, [Read::First, Read::Second][read as usize], Vec::new()));
                 }
                 Step::Pop { lanes, first: 0, .. } => {
-                    v.last_mut().unwrap().2.extend(lanes.into_iter().flatten())
+                    v.last_mut().unwrap().2.extend(lanes.into_iter().flatten());
                 }
                 Step::Replay { lane, first: 0, .. } => {
                     if v.last().is_none_or(|t| t.1 != Read::Replay) {
                         v.push((Purpose::Measure, Read::Replay, Vec::new()));
                     }
-                    v.last_mut().unwrap().2.push(lane)
+                    v.last_mut().unwrap().2.push(lane);
                 }
                 _ => {}
             }
@@ -2235,9 +2235,9 @@ mod tests {
                     Step::Take { rewindow, .. } => {
                         assert_eq!(rewindow, claimed, "{c:?}");
                         if rewindow {
-                            rewindows += 1
+                            rewindows += 1;
                         } else {
-                            takes += 1
+                            takes += 1;
                         }
                         claimed = true;
                     }
@@ -2334,7 +2334,7 @@ mod tests {
                     lp: 0,
                 },
                 1000,
-            )
+            );
         }
         fn cut(p: &mut Plan) {
             let acq = Acq {
@@ -2346,7 +2346,7 @@ mod tests {
                 seg_choice: 0,
                 lp: 0,
             };
-            p.set_cut(&acq, cut_part(&acq, 1000, 0))
+            p.set_cut(&acq, cut_part(&acq, 1000, 0));
         }
         [("whole", whole), ("roll", roll), ("cut", cut)]
     }

@@ -189,10 +189,10 @@ mod tests {
                 assert_eq!(phase(k, r), ph as usize, "r {r} k {k}");
                 if err + rem >= u32::from(r) {
                     ph += q + 1;
-                    err = err + rem - u32::from(r)
+                    err = err + rem - u32::from(r);
                 } else {
                     ph += q;
-                    err += rem
+                    err += rem;
                 }
             }
         }

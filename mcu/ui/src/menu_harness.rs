@@ -80,7 +80,7 @@ impl Menu {
     }
 
     pub(crate) fn set(&mut self, s: Setting, v: u8) {
-        self.user.set(s, v)
+        self.user.set(s, v);
     }
 
     pub(crate) fn values(&self) -> [u8; SETTINGS] {
@@ -89,7 +89,7 @@ impl Menu {
 
     /// Loaded / recalled values (menu::load_values, as the fw recall and SCPI apply do).
     pub(crate) fn set_values(&mut self, values: &[u8; SETTINGS]) {
-        menu::load_values(&mut self.user, values)
+        menu::load_values(&mut self.user, values);
     }
 
     pub(crate) fn values_for_test(&self, i: usize) -> u8 {
@@ -105,11 +105,11 @@ impl Menu {
     }
 
     pub(crate) fn set_measures(&mut self, mask: u16) {
-        self.user.set_measures(mask)
+        self.user.set_measures(mask);
     }
 
     pub(crate) fn advance_file_number(&mut self) {
-        menu::advance_file_number(&mut self.user)
+        menu::advance_file_number(&mut self.user);
     }
 
     pub(crate) fn decode(&self) -> fpgamap::decode_menu::DecodeOptions {

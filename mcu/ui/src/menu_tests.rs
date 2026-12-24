@@ -1402,7 +1402,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Action { act, .. } => {
-                    assert!(act_has_fw_handler(act), "{act:?} has no fw handler")
+                    assert!(act_has_fw_handler(act), "{act:?} has no fw handler");
                 }
                 _ => {}
             }
@@ -3400,9 +3400,9 @@ fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
             assert_eq!(f.focus(), t.focus(), "{fk:?} fft={fft}: same as {top:?}");
             // leaving CURSOR / FFT afterwards changes nothing (the focus is not CURSOR / FFT any more)
             if fft {
-                f.fft_switched(false)
+                f.fft_switched(false);
             } else {
-                f.set(Setting::CursorType, 0)
+                f.set(Setting::CursorType, 0);
             }
             assert_eq!(f.focus(), cell, "{fk:?} fft={fft}: kept after leave");
         }

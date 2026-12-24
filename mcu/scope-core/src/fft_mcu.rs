@@ -253,7 +253,7 @@ fn apply_window_rect(x: &mut [i16]) -> i64 {
             // (the same mask and shift on either half: no byte order in it). A safe form from the two halves is
             // compiled back to halfword loads and stores (cycle proxy: 10 instead of 6 cycles per sample pair).
             unsafe {
-                word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7)
+                word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7);
             }
         };
         (scale(0), scale(1), scale(2), scale(3));
@@ -1398,7 +1398,7 @@ impl Run {
             }
             // read 0: the folded record of the even bins (`fold2_add`), its weights = the 16K sum_w
             FftSize::K16 if read == 0 => {
-                self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win)
+                self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win);
             }
             FftSize::K16 => {
                 dif4_add(read, first, pops, arena, self.win);
@@ -1418,7 +1418,7 @@ impl Run {
                 if !self.aligned {
                     self.align_columns(); // a step order the take plan never runs: defined, the spectrum is garbage
                 }
-                self.pass2(step as usize - 3, self.size == FftSize::K8 || read == 0, arena)
+                self.pass2(step as usize - 3, self.size == FftSize::K8 || read == 0, arena);
             }
             _ => self.post(read, arena),
         }

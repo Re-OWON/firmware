@@ -609,7 +609,7 @@ fn the_screens_keep_their_pixels() {
         match table::GOLDEN.iter().find(|(g, _)| g == n) {
             None => fails.push(format!("{n}: not in the table (got {h:#010X})")),
             Some((_, w)) if w != h => {
-                fails.push(format!("{n}: {h:#010X}, the table has {w:#010X}"))
+                fails.push(format!("{n}: {h:#010X}, the table has {w:#010X}"));
             }
             _ => {}
         }

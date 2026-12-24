@@ -153,7 +153,7 @@ pub struct TextStats {
 
 impl fpgamap::glass::BandFrame for Frame {
     fn begin(&mut self, band: usize) {
-        Frame::begin(self, band)
+        Frame::begin(self, band);
     }
 
     fn band(&self) -> usize {

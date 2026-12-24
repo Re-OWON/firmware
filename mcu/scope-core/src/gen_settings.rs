@@ -371,10 +371,10 @@ impl GenSettings {
                 self.set(Field::Fall, i64::from(fall_ns));
             }
             Shape::Arb(a) => {
-                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64)
+                self.set(Field::Type, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as i64);
             }
             Shape::File(n) => {
-                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1)
+                self.set(Field::Type, i64::from(FILE_FIRST) + i64::from(n.clamp(1, 8)) - 1);
             }
             // the frequency is the caller's (the Type row's selection sets table_hz, a console GEN keeps its own)
             Shape::Bits(p) => {
@@ -703,11 +703,11 @@ impl GenSettings {
             }
             Field::Rise => {
                 self.rise_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
             }
             Field::Fall => {
                 self.fall_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32
+                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
             }
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;

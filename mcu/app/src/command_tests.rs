@@ -1889,7 +1889,7 @@ fn gen_console_command_equals_the_old_direct_path() {
         assert_eq!(*n.app.gen_settings(), *o.app.gen_settings());
         match next {
             Some(Gen { shape: Shape::Bits(_), .. }) => {
-                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)))
+                assert_eq!(n.engine.arb.sets[0].map(|g| g.shape), Some(Shape::Bits(3)));
             }
             Some(_) => assert_eq!(n.engine.arb.sets, [Some(n.app.gen_settings().gen())]),
             None => assert_eq!(n.engine.arb.sets, [None]),

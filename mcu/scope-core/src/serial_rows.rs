@@ -545,7 +545,7 @@ mod tests {
                             assert!(n == 64 || r.mask >> n == 0, "{p:?}: mask above N");
                             match (mode, framing) {
                                 (MODE_ASYNC, FRAMING_PLAIN) => {
-                                    assert!((9..=11).contains(&n) && k == 1 && !r.rising)
+                                    assert!((9..=11).contains(&n) && k == 1 && !r.rising);
                                 }
                                 (MODE_ASYNC, FRAMING_CAN) => assert!(
                                     p == P::Can && [19, 27, 33, 47].contains(&n) && r.rising
@@ -557,10 +557,10 @@ mod tests {
                                         && !r.rising
                                 ),
                                 (MODE_I2C, FRAMING_PLAIN) => {
-                                    assert!([8, 17].contains(&n) && r.period == 0)
+                                    assert!([8, 17].contains(&n) && r.period == 0);
                                 }
                                 (MODE_SPI, FRAMING_PLAIN) => {
-                                    assert!(n == 8 && k == 8 && r.period == 125)
+                                    assert!(n == 8 && k == 8 && r.period == 125);
                                 }
                                 _ => panic!("{p:?}: mode {mode} framing {framing}"),
                             }

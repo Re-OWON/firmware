@@ -851,7 +851,7 @@ mod tests {
                 |n| announced.set(Some(n)),
                 |c| {
                     assert!(announced.get().is_some(), "the count comes before the first code");
-                    codes.push(c)
+                    codes.push(c);
                 },
             );
             (announced.get().expect("count announced"), codes)
@@ -882,7 +882,7 @@ mod tests {
                 match take_len {
                     0 => assert_eq!(count, 0),
                     0xFFFF if depth != Depth::K64 => {
-                        assert_eq!(count, crate::window::SCREEN_POINTS)
+                        assert_eq!(count, crate::window::SCREEN_POINTS);
                     }
                     _ => {}
                 }

@@ -393,7 +393,7 @@ impl RefIo {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| {
-                    shown.show(&mut *fpga, slot, info, refwave::words(buf))
+                    shown.show(&mut *fpga, slot, info, refwave::words(buf));
                 }) {
                     Ok(Ok(())) => Ok(()),
                     Ok(Err(stale)) => Err(Missing::from(stale)),

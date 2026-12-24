@@ -355,7 +355,7 @@ fn screen_points_resample_the_record() {
         assert!(window::ready(&mut b));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
         window::screen_points_cut(&mut b, 1, false, &win, (0, n as u32), points, 0, 0, |c| {
-            got.push(c)
+            got.push(c);
         });
         assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
@@ -468,7 +468,7 @@ impl Behaviour for EyeScene {
             crate::regs::addr::CAP_PHASE => self.target = value,
             regs::addr::OFFSET_CH2 => self.ofs_b = Some(value),
             crate::regs::addr::CMD_CAP_PHASE => {
-                self.phase = (0..phase::PERIOD).find(|&p| phase::encode(p) == self.target).unwrap()
+                self.phase = (0..phase::PERIOD).find(|&p| phase::encode(p) == self.target).unwrap();
             }
             crate::regs::addr::CMD_RELEASE => {
                 self.records += 1;
@@ -1255,7 +1255,7 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
     struct All(Vec<u8>, Option<[u16; 3]>);
     impl Bus for All {
         fn write_raw(&mut self, reg: u8, _: u16) {
-            self.0.push(reg)
+            self.0.push(reg);
         }
         fn read_raw(&mut self, reg: u8) -> u16 {
             let [ready, id, rev] = self.1.unwrap_or([0; 3]);
@@ -1928,7 +1928,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .collect()
     };
     let poll = |b: &mut RegFile<(Answers, Otherwise)>| {
-        crate::events::EventCounts::new().poll(b, &crate::readout::ReadOut::new())
+        crate::events::EventCounts::new().poll(b, &crate::readout::ReadOut::new());
     };
     // row_status_events: STATUS 0x0E [1] done_any / [2] trig_wait (window::ready reads the whole word), events 0x0F
     // [0] record done (poll 1 after the take), [3] fifo underrun (poll 2 = none before, poll 3 after one pop past the

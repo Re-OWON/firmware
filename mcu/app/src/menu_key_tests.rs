@@ -42,7 +42,7 @@ impl Menu {
     }
 
     fn set(&mut self, s: Setting, v: u8) {
-        self.user.set(s, v)
+        self.user.set(s, v);
     }
 
     fn values(&self) -> [u8; SETTINGS] {
@@ -50,7 +50,7 @@ impl Menu {
     }
 
     fn set_values(&mut self, values: &[u8; SETTINGS]) {
-        load_values(&mut self.user, values)
+        load_values(&mut self.user, values);
     }
 
     fn focus(&self) -> crate::controls::Focus {

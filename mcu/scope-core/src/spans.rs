@@ -236,7 +236,7 @@ impl<'a> ColumnSpans<'a> {
 
     /// Next window point (sample code as popped). Points beyond `npts` are ignored (the RTL's points_left).
     pub fn push(&mut self, code: i8) {
-        self.push_inline(code)
+        self.push_inline(code);
     }
 
     /// `push` inlined into the caller (fpgamap spans::display_math draws 2-3 lanes per popped index;

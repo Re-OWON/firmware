@@ -173,7 +173,7 @@ fn other_pages_draw_their_own_screen() {
             f,
             &gen_screen::view(&o.gen, &o.gen_ui)
                 .with_power(crate::main_screen::PowerShown::of(gv.power)),
-        )
+        );
     });
     assert!(gen.as_bytes() == render(|f| screen::draw(f, &gv, false)).as_bytes());
     let dv = view(&o, Page::Dmm, Overlay::None);
@@ -181,7 +181,7 @@ fn other_pages_draw_their_own_screen() {
         dmm_screen::draw(
             f,
             &dmm_screen::view(&o.dmm_ui).with_power(crate::main_screen::PowerShown::of(dv.power)),
-        )
+        );
     });
     assert!(dmm.as_bytes() == render(|f| screen::draw(f, &dv, false)).as_bytes());
     let test = render(|f| (screens::ALL[0].1)(f));
@@ -728,7 +728,7 @@ fn held_decode_entries_draw_boxes_at_their_span_columns() {
     let dec =
         screen::Decoded { entries: &es, per_px_q8: 4 * 256, stamp: 1, idle: None, page: None };
     let with = render(|f| {
-        screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true)
+        screen::draw(f, &Screen { decode: dec, ..view(&o, Page::Scope, Overlay::None) }, true);
     });
     let without = render(|f| screen::draw(f, &view(&o, Page::Scope, Overlay::None), true));
     let px = |img: &Image, x: i32, y: i32| img.get(x as usize, y as usize);

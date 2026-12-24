@@ -1029,7 +1029,7 @@ fn interpolated_filter_uses_only_samples_of_the_record() {
     let lane = Lane { pos: 0, vdiv_uv: 100_000 };
     for cutoff in [0, 4] {
         every_border([true, true], |b| {
-            math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff))
+            math_border(b, Math::new(Op::Lpf1, lane, lane).with_cutoff(cutoff));
         });
     }
 }

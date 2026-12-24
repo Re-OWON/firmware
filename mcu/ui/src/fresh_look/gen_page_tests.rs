@@ -803,7 +803,7 @@ fn open_menu_draws_no_gen_row_under_the_tab() {
                             b,
                             &fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None),
                             false,
-                        )
+                        );
                     })
                 };
                 let closed = shot(&m);

@@ -301,7 +301,7 @@ fn take<B: Bus>(
     let mut used = 0u32;
     let r = measure(bus, p.claim, &p.window, p.per_record.min(p.left), || {
         used += 1;
-        wait()
+        wait();
     });
     p.left -= used.min(p.left);
     if r.is_none() && p.left == 0 {

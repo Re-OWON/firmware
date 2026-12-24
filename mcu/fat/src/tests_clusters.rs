@@ -227,7 +227,7 @@ fn any_cluster_and_fat_size_is_mounted_or_refused() {
                             assert!(v.cluster_addr(v.clusters as u16 + 1) >= v.data);
                         }
                         Err(e) => {
-                            assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}")
+                            assert!(matches!(e, Error::Unsupported | Error::NoVolume), "{e:?}");
                         }
                     }
                 }

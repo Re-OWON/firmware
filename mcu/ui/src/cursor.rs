@@ -326,9 +326,9 @@ pub fn draw_stacked(
         } else {
             for q in (lo..=hi).filter(|&q| q & 3 < 2) {
                 if time {
-                    f.set(p as usize, q as usize, code)
+                    f.set(p as usize, q as usize, code);
                 } else {
-                    f.set(q as usize, p as usize, code)
+                    f.set(q as usize, p as usize, code);
                 }
             }
         }
@@ -777,7 +777,7 @@ pub(crate) mod tests {
                     }
                     for active in [0u8, 1, 2] {
                         let img = crate::tests::image(|b| {
-                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None)
+                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None);
                         });
                         for (i, p) in c.rows.into_iter().enumerate() {
                             let look = line_look(&img, Kind::Volt(0), p);

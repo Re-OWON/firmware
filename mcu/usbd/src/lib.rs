@@ -101,11 +101,11 @@ impl Hardware for Mmio {
     }
 
     fn enable_clock(&self) {
-        (self.enable_clock)()
+        (self.enable_clock)();
     }
 
     fn startup_delay(&self) {
-        (self.startup_delay)()
+        (self.startup_delay)();
     }
 }
 

@@ -523,7 +523,7 @@ fn fresh_chrome_unit_rule() {
     }
     // "Auto" in the TRIG pill (GREEN fill, cols 2..=41): blank pill columns left and right of the ink are equal (8 / 8 with the H1 S face)
     let img = image(|b| {
-        draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW })
+        draw(b, &MainView { pill: Pill::Trig, mode: "Auto", ..crate::main_screen::REFERENCE_VIEW });
     });
     let ink: std::vec::Vec<i32> = (2..=41)
         .filter(|&x| (3..=15).any(|y| img.get(x as usize, y as usize) != carbon::GREEN))
@@ -577,7 +577,7 @@ fn power_icons_rect_covers_every_power_state() {
                     power: PowerShown { external, battery_bars, low_battery_warn, ..base.power },
                     ..base
                 },
-            )
+            );
         })
     };
     let imgs = [at(false, 0, false), at(true, 4, false), at(true, 2, false), at(false, 1, true)];

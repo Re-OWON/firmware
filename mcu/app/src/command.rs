@@ -56,7 +56,7 @@ impl FftView for fpgamap::shadow::Shadow<'_> {
         self.fft_view_cfg()
     }
     fn set_fft_view(&mut self, view: &Fft) {
-        fpgamap::shadow::Shadow::set_fft_view(self, view)
+        fpgamap::shadow::Shadow::set_fft_view(self, view);
     }
     fn depth(&self) -> Option<Depth> {
         fpgamap::shadow::Shadow::depth(self)

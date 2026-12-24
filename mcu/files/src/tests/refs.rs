@@ -215,7 +215,7 @@ fn ref_fields(q: RefQuery) -> std::string::String {
                     i.tb,
                     i.probe,
                     i.crc
-                )
+                );
             }
             Err(Stale::Empty) => s += &std::format!(" R{} -", n + 1),
             Err(Stale::OtherFormat) => s += &std::format!(" R{} format", n + 1),

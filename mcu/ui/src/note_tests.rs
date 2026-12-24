@@ -20,13 +20,13 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
                 crate::gen_screen::draw(
                     f,
                     &crate::gen_screen::view(&crate::gen_screen::GenSettings::new(), &GenUi::new()),
-                )
+                );
             }),
         ),
         (
             "dmm",
             std::boxed::Box::new(|f: &mut Frame| {
-                crate::dmm_screen::draw(f, &crate::dmm_screen::view(&dmm::Session::new()))
+                crate::dmm_screen::draw(f, &crate::dmm_screen::view(&dmm::Session::new()));
             }),
         ),
     ]

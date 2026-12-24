@@ -371,7 +371,7 @@ pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
             l if l == lit!(b"N") && mode == XwMode::Plain => mode = XwMode::Neighbours,
             l if l == lit!(b"D") && mode == XwMode::Plain => mode = XwMode::Dma,
             w if mode == XwMode::Plain && seed.is_none() => {
-                seed = Some(dec(w).filter(|&s| s <= 99_999)?)
+                seed = Some(dec(w).filter(|&s| s <= 99_999)?);
             }
             _ => return None,
         }

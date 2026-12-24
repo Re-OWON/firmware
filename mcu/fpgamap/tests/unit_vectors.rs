@@ -541,7 +541,7 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                             u8::from_str_radix(std::str::from_utf8(h).unwrap(), 16).unwrap() as i8
                         )
                     })
-                    .collect()
+                    .collect();
             }
             Some("FE") => cur.as_mut().unwrap().fe = line.into(),
             _ => {}

@@ -1214,7 +1214,7 @@ mod tests {
                         let base = take_window(&win);
                         match win.mode {
                             Mode::Zip(_) if acq.peak_active() => {
-                                assert_eq!((read, lead), (win, 0), "{acq:?}")
+                                assert_eq!((read, lead), (win, 0), "{acq:?}");
                             }
                             Mode::Zip(_) => {
                                 assert_eq!(read.mode, Mode::Pass, "{acq:?}");

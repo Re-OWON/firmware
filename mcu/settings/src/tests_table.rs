@@ -217,7 +217,7 @@ fn every_difference_ends_equal() {
             *f = sealed({
                 f[MASTER_SHIFT + 100] ^= 0x80;
                 f.clone()
-            })
+            });
         }),
         ("check value, first byte", |f| f[CHECK] ^= 1),
         ("check value, last byte", |f| f[SIZE - 1] ^= 0x80),

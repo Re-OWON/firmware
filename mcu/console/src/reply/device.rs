@@ -90,7 +90,7 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> Action {
             ModMode::Am => r.ws(&[u32::from(m.depth), u32::from(m.rate_dhz())]),
             ModMode::Fm => r.ws(&[m.f2_hz, u32::from(m.rate_dhz())]),
             ModMode::Burst => {
-                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())])
+                r.ws(&[u32::from(m.count), m.burst_period_us(), u32::from(m.manual())]);
             }
         }
     })
