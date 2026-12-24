@@ -643,7 +643,7 @@ impl<'b> Disk<'b> {
                     Ok(true) => self.blocks_skipped += 1,
                     Ok(false) => {
                         // write_sector reads the sector back (FlashError::Verify on a mismatch).
-                        if flash.write_sector(port, address, &self.block[..], kick).is_err() {
+                        if flash.write_sector(port, address, self.block, kick).is_err() {
                             return self.fail(cmd, SENSE_WRITE_ERROR);
                         }
                         self.blocks_written += 1;
@@ -686,7 +686,7 @@ impl<'b> Disk<'b> {
                 }
                 // before the write: a failed one has erased the sector
                 self.blocks_written += 1;
-                if flash.write_sector(port, address, &self.block[..], kick).is_err() {
+                if flash.write_sector(port, address, self.block, kick).is_err() {
                     return Err(SENSE_WRITE_ERROR);
                 }
             }
