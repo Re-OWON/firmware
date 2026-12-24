@@ -3,7 +3,8 @@
 use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-deep")]
 use crate::display;
-use crate::pass::battery::{BatterySource, set_update_flag};
+use crate::pass::battery::BatterySource;
+use crate::pass::menu_effects::set_update_flag;
 use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };

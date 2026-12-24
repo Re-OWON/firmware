@@ -15,7 +15,8 @@
 //! HYPOTHESIS: a deep frame makes the entry stacking run below RAM; lockup until the FWDGT reset,
 //! no record (a crash-reset test with a deep frame would show it wrong); the statics stay intact
 //! either way.
-//! The guard base is the linker symbol `_stack_end` (the crash-reset stack test of the SWD host scripts: SP =
+//! The guard base is the linker symbol `_stack_end` (the crash-reset stack test of the SWD host
+//! scripts: SP =
 //! `_stack_end` + `_stack_guard_size` (0x400) = the guard top, the next push faults).
 
 const RASR_ENABLE: u32 = 1;
@@ -98,7 +99,8 @@ pub fn stack_free() -> (u32, u32) {
     ((app::diag::painted_words(words) * 4) as u32, top - low)
 }
 
-/// FWHOST host double: the host test has no stack guard (no memory.x), so the old "guard not enabled yet" answer.
+/// FWHOST host double: the host test has no stack guard (no memory.x), so the old "guard not
+/// enabled yet" answer.
 #[cfg(test)]
 pub fn stack_free() -> (u32, u32) {
     (0, 0)

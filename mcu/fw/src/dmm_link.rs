@@ -33,7 +33,8 @@ pub const RAW_KEEP: usize = 4;
 /// Output push-pull 2 MHz (MD 0b10, CTL 0b00).
 const NIBBLE_OUT_2MHZ: u32 = 0b0010;
 
-/// What `DMM?` reports beyond the link state: counters and the last raw frames. Only the debug console reads it.
+/// What `DMM?` reports beyond the link state: counters and the last raw frames. Only the debug
+/// console reads it.
 #[cfg(feature = "debug-cmds")]
 pub struct DmmDiag {
     pub frames: u32,
@@ -70,9 +71,6 @@ impl DmmDiag {
     }
 }
 
-/// The newest frame payload not yet taken by the screen: the bytes and their count.
-type Pending = ([u8; dmm::PAYLOAD_MAX], usize);
-
 pub struct DmmLink {
     usart: pac::USART1,
     open: bool,
@@ -87,8 +85,11 @@ pub struct DmmLink {
     rd: usize,
     /// Entry plan sent TX_MODE at this ms and no frame yet.
     start_wait: Option<u32>,
-    /// The newest frame since the last `take_newest` (the screen consumes the newest frame, not every frame).
-    pending: Option<Pending>,
+    /// The newest frame since the last `take_newest` (the screen consumes the newest frame, not
+    /// every frame).
+    newest: [u8; dmm::PAYLOAD_MAX],
+    /// Length of `newest` while the screen has not taken it.
+    pending_len: Option<usize>,
     #[cfg(feature = "debug-cmds")]
     pub diag: DmmDiag,
     /// ms of the last `take_newest`.
@@ -114,7 +115,8 @@ impl DmmLink {
             reader: Reader::new(),
             rd: 0,
             start_wait: None,
-            pending: None,
+            newest: [0; dmm::PAYLOAD_MAX],
+            pending_len: None,
             #[cfg(feature = "debug-cmds")]
             diag: DmmDiag::new(),
             consumed_ms: 0,
@@ -290,7 +292,7 @@ impl DmmLink {
 
     /// Forgets the frames seen so far (a new DMM entry) so the first new frame is taken at once.
     pub fn skip_frames(&mut self, ms: u32) {
-        self.pending = None;
+        self.pending_len = None;
         self.consumed_ms = ms.wrapping_sub(u32::from(dmm::POLL_MS));
     }
 
@@ -300,9 +302,9 @@ impl DmmLink {
         if ms.wrapping_sub(self.consumed_ms) < u32::from(dmm::POLL_MS) {
             return None;
         }
-        let frame = self.pending.take()?;
+        let n = self.pending_len.take()?;
         self.consumed_ms = ms;
-        Some(frame)
+        Some((self.newest, n))
     }
 
     /// Console `DMMPWR`: DMM power line now; false = link closed.
@@ -383,9 +385,8 @@ impl DmmLink {
     /// A frame arrived: it replaces the pending one; the debug record keeps the last `RAW_KEEP`.
     fn keep_newest(&mut self, p: &[u8], ms: u32) {
         let n = p.len().min(dmm::PAYLOAD_MAX);
-        let mut frame = [0; dmm::PAYLOAD_MAX];
-        frame[..n].copy_from_slice(&p[..n]);
-        self.pending = Some((frame, n));
+        self.newest[..n].copy_from_slice(&p[..n]);
+        self.pending_len = Some(n);
         #[cfg(feature = "debug-cmds")]
         self.diag.keep_raw(p, ms);
         #[cfg(not(feature = "debug-cmds"))]

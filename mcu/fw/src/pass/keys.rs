@@ -1,7 +1,7 @@
 //! Key and menu helpers: menu_key, generator keys, FFT view, trigger centre, chords, focus.
-use crate::pass::battery::{MenuEffects, menu_effects};
+use crate::pass::dmm::dmm_service;
 use crate::pass::image::about_close;
-use crate::pass::modes::dmm_service;
+use crate::pass::menu_effects::{MenuEffects, menu_effects};
 use crate::pass::notes::{file_result_note, note_show, shot_mark};
 use crate::pass::screen::{FrameState, Glass, screen_view, screenshot_flash, task_percent};
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel, selfcal_end, table_state_set};

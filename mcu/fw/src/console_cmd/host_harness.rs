@@ -13,7 +13,7 @@
 //! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::{
-    Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power, shadow, spi_flash,
+    Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime,
 };
 use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
@@ -110,7 +110,7 @@ fn host_hw(clock: clock::Clock) -> Hw {
     let dp = unsafe { gd32f3::gd32f303::Peripherals::steal() };
     Hw {
         port_a: gpio::host_port_a(),
-        power_key: power::PowerKey::new(),
+        power_key: power_key::PowerKey::new(),
         fpga: fpga(),
         dmm: dmm_link::DmmLink::new(dp.USART1),
         battery: Err(adc::AdcError::Conversion),

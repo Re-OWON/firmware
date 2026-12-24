@@ -125,7 +125,8 @@ impl files::Lend for Drive<'_, '_> {
         self.flash.is_some()
     }
 
-    /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped (msc::Disk::lend).
+    /// Run `f` with the Drive (as the fat::Disk) and the lent MSC block; the read cache is dropped
+    /// (msc::Disk::lend).
     fn lend<R>(&mut self, f: impl FnOnce(&mut Self, &mut Sector) -> R) -> Result<R, NotLent> {
         if self.flash.is_none() {
             return Err(NotLent::NoDrive);
@@ -140,7 +141,8 @@ impl files::Lend for Drive<'_, '_> {
         r.ok_or(NotLent::Busy)
     }
 
-    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
+    /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host
+    /// once.
     fn medium_changed(&mut self) {
         match self.msc.as_deref_mut() {
             Some(m) => m.medium_changed(),
