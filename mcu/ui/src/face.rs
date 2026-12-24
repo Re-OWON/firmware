@@ -3,7 +3,7 @@
 //! blitter. The tables are generated from the files of mcu/ui/faces alone (by `mcu/ui/faces/fontgen.py`: H1_S.txt / H1_M.txt / H1_XL.txt -> BDF -> `face_tables.rs`). Format:
 //! per glyph a record (advance, bitmap offset from the pen at the baseline, size, first byte of its bits; the code point
 //! is the index in the face's dense range or the key of an extras entry) and the packed 1 bpp bits (row-major, MSB first). Text width = the sum of the glyph advances (`PFont::width`), never
-//! 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S in the fresh look and FONT_6X12 in the stock look.
+//! 6 * len. `draw::text` / `draw::slot_cell` draw FACE_S.
 
 use crate::{Code, Frame, BAND_ROWS};
 
@@ -99,8 +99,7 @@ pub struct Look {
     pub xl: &'static PFont,
 }
 
-/// The approved look T2 (user's choice; faces = own drawing H1): S = FACE_S H1_S, M = FACE_M H1_M, XL = FACE_XL H1_XL. Not in the stock-look
-/// firmware (no face table symbol there); the host `uirender` (feature host-fixture) and the tests have it in both looks.
+/// The approved look T2 (user's choice; faces = own drawing H1): S = FACE_S H1_S, M = FACE_M H1_M, XL = FACE_XL H1_XL.
 pub const T2: Look = Look { s: &crate::face_tables::FACE_S, m: &crate::face_tables::FACE_M, xl: &crate::face_tables::FACE_XL };
 
 /// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are

@@ -440,7 +440,7 @@ impl Menu {
         }
     }
 
-    /// Host tests: the slot whose peek list is up (never one in the stock look).
+    /// Host tests: the slot whose peek list is up (`None` while no peek is open).
     #[cfg(test)]
     pub(crate) fn peek_slot(&self) -> Option<u8> {
         match self.armed {

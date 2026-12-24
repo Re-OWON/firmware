@@ -28,7 +28,7 @@ pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
 /// The pen column of every readout line (the panel starts at the key area left edge + 2, the text 1 px in).
 pub(crate) const READOUT_X: i32 = KEY_AREA.x0 + 3;
-/// Slot width of one readout line (On / All panels): 14 stock characters; the fresh look ends the value here.
+/// Slot width of one readout line (On / All panels): the value ends here.
 pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
 /// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in the S face's "V" ends
 /// its pen on V's blank right bearing, so >= 4 blank ink columns separate two cells).
@@ -685,7 +685,7 @@ mod tests {
         assert_eq!(stat_text("max", 5, Some(200_000), 10).as_str(), "max:2.000V", "probe factor at display");
     }
 
-    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; on the fresh look the slot fill reaches the last column (stock: text only, so the ink ends inside).
+    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; the slot fill reaches the last column.
     #[test]
     fn panel_cols_cover_every_show_panel() {
         let mut st = fpgamap::measure::Stats::new();

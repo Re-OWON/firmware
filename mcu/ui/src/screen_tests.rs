@@ -1085,10 +1085,6 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     out
 }
 
-/// The GEN page rendered band by band (screen::draw, the fw's per-band call) hashes as the pre-change render; the
-/// FNV-1a values were taken from the unclipped drawing (master ca8d32688).
-/// Stock look only (stock pixels; the fresh look: fresh_look/gen_page_tests.rs band_draw_equals_full_draw).
-
 /// A band outside the preview box (rows 22..=101) takes 0 preview samples (gen::Sampler::at / table columns,
 /// counted); a band inside (the fixture's cache is empty) fills one period (`gen::PREVIEW_COLS`), a loaded file ARB
 /// reads the box's 300 table columns, a file ARB without its table none (the note).
@@ -1191,8 +1187,7 @@ fn gen_preview_cache_takes_no_sample_per_band() {
 }
 
 /// (fresh-batch review): the changed-band count of each status-only update on the scope screen, as
-/// `BAND-COUNT <case> <n>/<BANDS>` lines, `n` = `screen::dirty(old, new).count_ones()`. Each UI merge quotes the lines of
-/// both looks; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
+/// `BAND-COUNT <case> <n>/<BANDS>` lines, `n` = `screen::dirty(old, new).count_ones()`. Each UI merge quotes the lines; a rise over the ceiling table below fails the test (lowering a ceiling is the improvement to commit).
 ///
 /// Run (main quotes the lines at each UI merge):
 ///   cd mcu && ~/.cargo/bin/cargo test --target x86_64-unknown-linux-gnu -p ui -- --nocapture band_count

@@ -73,7 +73,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
     }
 }
 
-/// The ink of each tone: white information and hint, red failure; the same in both looks.
+/// The ink of each tone: white information and hint, red failure.
 fn tone_ink(tone: Tone) -> Code {
     match tone {
         Tone::Info | Tone::Hint => Code::WHITE,

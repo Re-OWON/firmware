@@ -19,7 +19,7 @@ research below names them "C1".
 
 - Faces per role: S = FACE_S for tray, menu, notes, labels; M = FACE_M for the DMM function name and unit; XL = FACE_XL for the large DMM digits (rows of the table above) - `face::T2` (`.s` / `.m` / `.xl`), `fresh_look/dmm_page.rs`.
 - Ink roles: primary text WHITE, secondary text (key hints, About labels, tray titles) grey - `look::TEXT_DIM` (= `carbon::GREY2`); selected fill WHITE with BLACK ink - `look::SELECT_FILL`, `look::SELECT_INK`.
-- Number and unit touch, no space: "2.500Vpp", "50Ω" (stock look keeps "2.500 Vpp", "50 Ohm") - `note::UNIT_GAP` (fresh ""), `note::OHM_TEXT`, `gen_page::LOAD_UNIT` (Ω U+03A9).
+- Number and unit touch, no space: "2.500Vpp", "50Ω" - `note::UNIT_GAP` (""), `note::OHM_TEXT`, `gen_page::LOAD_UNIT` (Ω U+03A9).
 - Micro prefix is "μ" on screen, ASCII "u" only in off-screen text (files, console) - `text::PREFIX_READOUT` <- `main_chrome::CHROME_PREFIX[2]`, `text::PREFIX_LOWER`.
 - Delta in cursor labels is "Δ" ("ΔT:", "1/ΔT:"), line labels "A:" / "B:" - `cursor::DELTA_T`, `cursor::INV_DELTA_T`, `cursor::LINE_LABELS`.
 - Menu tab: ALL CAPS (the title is upper-cased when drawn) - `fresh_look/menu_bar.rs` (`to_ascii_uppercase`); menu titles themselves are Title case ("Switch", "Coupling").

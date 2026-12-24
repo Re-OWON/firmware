@@ -75,9 +75,9 @@ pub struct SiStyle {
 pub enum ZeroStyle {
     /// "0<unit>" (cursor, FFT readouts).
     Bare,
-    /// The engine's zero in the lowest prefix group ("0.00pV", "0.000ps": the stock chrome shots).
+    /// The engine's zero in the lowest prefix group ("0.00pV", "0.000ps").
     Engine,
-    /// The engine's digits in the no-prefix group, written with the table's no-prefix entry (the fresh chrome: "0.00V",
+    /// The engine's digits in the no-prefix group, written with the table's no-prefix entry (the chrome: "0.00V",
     /// "0.000s", as "1.00V").
     NoPrefix,
 }
@@ -85,11 +85,9 @@ pub enum ZeroStyle {
 /// Lower-case prefixes, "" for none (cursor, measure, FFT, segment texts).
 pub const PREFIX_LOWER: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
 /// The prefixes of the readouts on the screen (cursor, measure, segment texts, GEN values): `PREFIX_LOWER` with the
-/// look's micro (`main_chrome::CHROME_PREFIX`: stock "u", fresh "μ"). Text that leaves the screen (the log CSV) keeps
+/// look's micro (`main_chrome::CHROME_PREFIX`: "μ"). Text that leaves the screen (the log CSV) keeps
 /// `PREFIX_LOWER`.
 pub const PREFIX_READOUT: [&str; 8] = ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
-/// The stock chrome prefixes: " " for none, upper-case K ("1.00 V", "250KSa/s").
-pub const PREFIX_STOCK: [&str; 8] = ["p", "n", "u", "m", " ", "K", "M", "G"];
 
 /// `v` x 10^`base_exp` `unit` with an SI prefix, digits by `fpgamap::numfmt::si_split` (the one digit engine of the
 /// screen texts and the SCPI replies); no `core::fmt::write` (statsband2).
@@ -125,7 +123,7 @@ pub fn fixed<W: Write>(w: &mut W, neg: bool, a: u64, decimals: u32) -> core::fmt
     write_dec(w, a % p, decimals as usize)
 }
 
-/// Test-only count of the `si` format calls (cursor `eng`, main_screen `eng3`/`eng4`, fft_label `freq`, `seg_time`) on this thread:
+/// Test-only count of the `si` format calls (cursor `eng`, main_screen `chrome3`/`look_eng4`, fft_label `freq`, `seg_time`) on this thread:
 /// Shows a band that hits no text row formats nothing.
 #[cfg(test)]
 pub(crate) mod eng_count {

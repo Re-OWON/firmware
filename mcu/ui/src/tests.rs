@@ -193,31 +193,31 @@ fn band_keeps_only_its_rows() {
     assert_eq!(BANDS * BAND_ROWS, HEIGHT);
 }
 
-/// The stock chrome number format (3 significant digits, space = no prefix, upper-case K).
+/// The chrome number format: 3 significant digits truncated, no space, lower-case k, the look's micro.
 #[test]
-fn eng3_matches_the_stock_chrome_texts() {
+fn chrome3_texts() {
     use crate::text::Text24;
-    use crate::main_screen::eng3;
+    use crate::main_screen::chrome3;
     let s = |v: i64, e: i32, u: &str| {
         let mut t = Text24::new();
-        eng3(&mut t, v, e, u).unwrap();
+        chrome3(&mut t, v, e, u).unwrap();
         std::string::String::from(t.as_str())
     };
-    assert_eq!(s(1_000_000, -6, "V"), "1.00 V");
+    assert_eq!(s(1_000_000, -6, "V"), "1.00V");
     assert_eq!(s(100_000, -6, "V"), "100mV");
-    assert_eq!(s(10_000_000, -6, "V"), "10.0 V");
-    assert_eq!(s(100_000_000, -6, "V"), "100 V");
-    assert_eq!(s(250_000_000, -3, "Sa/s"), "250KSa/s");
+    assert_eq!(s(10_000_000, -6, "V"), "10.0V");
+    assert_eq!(s(100_000_000, -6, "V"), "100V");
+    assert_eq!(s(250_000_000, -3, "Sa/s"), "250kSa/s");
     assert_eq!(s(1_000_000_000_000, -3, "Sa/s"), "1.00GSa/s");
     assert_eq!(s(250, -3, "Sa/s"), "250mSa/s");
-    assert_eq!(s(0, -6, "V"), "0.00pV");
-    assert_eq!(s(-1_234_567, -6, "V"), "-1.23 V");
+    assert_eq!(s(0, -6, "V"), "0.00V");
+    assert_eq!(s(-1_234_567, -6, "V"), "-1.23V");
     assert_eq!(s(5_000, -6, "V"), "5.00mV");
 }
 
 /// Live markers (device shot: GND trace at the centre, static markers at +-2 div): markers follow the position.
-/// The zero trigger level and zero T offset of `live()` print the look's zero (fresh: no-prefix group
-/// "0.00V" / "0.000s"; stock: the engine's "0.00pV" / "0.000ps"); a non-zero value is unchanged.
+/// The zero trigger level and zero T offset of `live()` print the look's zero (no-prefix group
+/// "0.00V" / "0.000s"); a non-zero value is unchanged.
 #[test]
 fn live_zero_level_and_offset_follow_the_look() {
     use crate::main_screen::{chrome3, live, Coupling, LiveChannel, LiveInput, LiveText, PowerInput};
@@ -371,18 +371,17 @@ fn live_view_follows_the_setup() {
 }
 
 #[test]
-fn eng4_digits() {
-    let mut s = crate::text::Text24::new();
-    crate::main_screen::eng4(&mut s, 1_234_567, -12, "s").unwrap();
-    assert_eq!(s.as_str(), "1.234us");
-    let mut s = crate::text::Text24::new();
-    crate::main_screen::eng4(&mut s, -999_999, -12, "s").unwrap();
-    assert_eq!(s.as_str(), "-999.9ns");
-    // slow timebases: whole seconds, never "1.972Ks"
-    for (ps, text) in [(1_972_000_000_000_000i64, "1972 s"), (-19_725_000_000_000_000, "-19720 s"), (999_900_000_000_000, "999.9 s")] {
+fn look_eng4_digits() {
+    let e = |ps: i64| {
         let mut s = crate::text::Text24::new();
-        crate::main_screen::eng4(&mut s, ps, -12, "s").unwrap();
-        assert_eq!(s.as_str(), text);
+        crate::main_screen::look_eng4(&mut s, ps, -12, "s").unwrap();
+        std::string::String::from(s.as_str())
+    };
+    assert_eq!(e(1_234_567), "1.234μs");
+    assert_eq!(e(-999_999), "-999.9ns");
+    // slow timebases: whole seconds, never "1.972ks"
+    for (ps, text) in [(1_972_000_000_000_000i64, "1972s"), (-19_725_000_000_000_000, "-19720s"), (999_900_000_000_000, "999.9s")] {
+        assert_eq!(e(ps), text);
     }
 }
 

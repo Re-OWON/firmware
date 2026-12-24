@@ -733,10 +733,9 @@ const fn put_str(t: &mut Txt, s: &[u8]) {
     t.1 += s.len();
 }
 
-/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); the stock look has a space
-/// between number and unit ("20 ns"), the fresh look none (`note::UNIT_GAP`). The micro prefix is the look's own
-/// (`main_chrome::CHROME_PREFIX`, as in the header readouts): "500μs" fresh (U+03BC, a glyph of the menu face), "500 us"
-/// stock (its fonts are ASCII).
+/// "20ns" .. "500ms", "1s", "20s" of a time in ns (the 1-2-5 table is whole in its unit); no space between number and
+/// unit (`note::UNIT_GAP`). The micro prefix is `main_chrome::CHROME_PREFIX`, as in the header readouts: "500μs"
+/// (U+03BC, a glyph of the menu face).
 const fn time_txt(ns: u64) -> Txt {
     const MICRO: &[u8] = crate::main_chrome::CHROME_PREFIX[2].as_bytes();
     let (div, prefix): (u64, &[u8]) = if ns < 1_000 {
@@ -756,8 +755,8 @@ const fn time_txt(ns: u64) -> Txt {
     t
 }
 
-/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div" is a unit, so the
-/// stock look has the space ("0.5 div"), the fresh look none (`note::UNIT_GAP`).
+/// "0.5div", "1div", "2div", "4div": band index b is 2^b half divisions (`acq::band_codes`); "div" is a unit, so it
+/// follows the number without a space (`note::UNIT_GAP`).
 const fn band_txt(b: usize) -> Txt {
     let mut t = ([0u8; 8], 0);
     if b == 0 {
