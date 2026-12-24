@@ -2,7 +2,7 @@
 //! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
 //! byte equal.
 
-use crate::screen::{self, Overlay, Page, RunMarks, Screen};
+use crate::screen::{self, LabelInputs, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use fpgamap::start::Setup;
 extern crate std;
@@ -54,8 +54,8 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let cursor_kind = cursor::Kind::from_menu(user);
     let (range_top, ref_top) =
         screen::left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
-    let label =
-        screen::fft_label_table(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table);
+    let label = LabelInputs::new(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
+        .and_then(|i| screen::fft_label_of(&i));
     fft_label::draw(frame, label.as_ref(), range_top);
     let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
     fft_label::draw_math(
@@ -966,8 +966,8 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 /// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
-    let label =
-        screen::fft_label_table(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table);
+    let label = LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
+        .and_then(|i| screen::fft_label_of(&i));
     if label.is_some() {
         let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
         rows.push((range_top, range_top + main_screen::RANGE_H - 1));
@@ -1672,7 +1672,7 @@ fn band_count_status_only_scope() {
     }
 }
 
-/// The one page rule (fw with_screen + shown_note): a test screen in range beats every mode; none or out
+/// The one page rule (fw screen_view! + shown_note): a test screen in range beats every mode; none or out
 /// of range = the mode's live page.
 #[test]
 fn page_test_screen_beats_mode() {
@@ -1692,7 +1692,7 @@ fn page_test_screen_beats_mode() {
     }
 }
 
-/// The one overlay rule (fw with_screen + the SETUP2? / SETUP3? code): About beats the image panel (the
+/// The one overlay rule (fw screen_view! + the SETUP2? / SETUP3? code): About beats the image panel (the
 /// panel is not asked then), the image panel beats none; codes 0 / 1 / 2.
 #[test]
 fn overlay_about_beats_image() {
@@ -1864,6 +1864,43 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     on.ch[1].on = !tb.ch[1].on;
     let (k3, fresh3) = key(&mut memo, &on);
     assert_eq!((calls(), k3), (2, fresh3), "a changed channel on rebuilds");
+}
+
+#[test]
+fn counter_shows_only_the_running_trigger_source() {
+    let mut s = Setup { trig_source: 1, ..Setup::default() };
+    let measured = |channel| (0, channel, Some(1_000_000));
+    assert_eq!(screen::counter_freq(&measured(1), Some(&s)), Some(1_000_000));
+    assert_eq!(screen::counter_freq(&measured(0), Some(&s)), None, "the other channel's value");
+    assert_eq!(screen::counter_freq(&measured(1), None), None, "nothing runs");
+    s.trig_source = 0;
+    assert_eq!(screen::counter_freq(&measured(0), Some(&s)), Some(1_000_000));
+}
+
+/// The turn of a CH1+CH2 view changes with every take and is not shown: it builds no label. A lane
+/// peak, which the label shows, does.
+#[test]
+fn memo_ignores_the_turn_of_a_two_channel_view() {
+    use fpgamap::fft::{Fft, Source};
+    let o = own();
+    let at = |next_ch2, lanes| Screen {
+        fft_cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
+        fft_lanes: lanes,
+        ..view(&o, Page::Scope, Overlay::None)
+    };
+    let lanes = [Some((100, 3000)), Some((200, 2000))];
+    let mut memo = screen::FftMemo::new();
+    let mut key = |v: &Screen| {
+        screen::fft_label_calls::take();
+        let k = screen::Drawn::first(&mut memo, v, false).fft_key();
+        (k, screen::fft_label_calls::take())
+    };
+    let first = key(&at(false, lanes));
+    assert_eq!(first.1, 1);
+    assert_eq!(key(&at(true, lanes)), (first.0, 0), "the turn alone builds no label");
+    let moved = key(&at(true, [lanes[0], Some((300, 2000))]));
+    assert_eq!(moved.1, 1, "a moved CH2 peak builds the label");
+    assert_ne!(moved.0, first.0);
 }
 
 /// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports

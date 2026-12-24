@@ -40,7 +40,18 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
     })
 }
 
-/// The panel `screen::with_screen` draws over the scope page (the About page beats the image panel), as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
+/// The panel over the page (`ui::screen::Screen::overlay`): the About page beats the image panel.
+#[inline(never)] // every pass; one body for every `screen_view!`
+pub(crate) fn pass_overlay(
+    about: &About,
+    image: &fpgamap::image::Loaded,
+    menu: &ui::menu::Menu,
+) -> ui::screen::Overlay<'static> {
+    ui::screen::overlay_kind(about.open, || image_note(image))
+        .overlay(|| about_input(about, menu.on_ms()))
+}
+
+/// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
 // Cold (console): own section.
 #[inline(never)]
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {

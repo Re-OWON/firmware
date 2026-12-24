@@ -133,7 +133,7 @@ pub(super) fn console_keys(
                 invert: [st.invert(0), st.invert(1)],
                 hold: st.hold(),
                 refresh: st.get(fpgamap::user::Setting::Refresh),
-                // The same predicates `ui::screen::draw` / `with_screen` use (About beats the image panel)
+                // The same predicates `pass::image::pass_overlay` uses (About beats the image panel)
                 held: reply::Held {
                     menu: ui.menu.is_open(),
                     list: ui.menu.list_open(),

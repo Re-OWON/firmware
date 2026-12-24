@@ -615,7 +615,7 @@ pub(crate) fn frame_command(
     let Glass { frame, redraw, held_drawn, clock, .. } = glass;
     let held = *held_drawn;
     let mut draw = |f: &mut ui::Frame| draw_screen(f, &s.view, held);
-    let end = (s.progress, s.view.refs.mask(), s.shadow.shown_all_valid());
+    let end = (s.progress, s.view.screen.refs.mask(), s.shadow.shown_all_valid());
     let mut send = |bytes: &[u8]| usb.send(bytes);
     let r = frame_dump(
         frame,
@@ -701,7 +701,7 @@ pub(crate) fn screenshot_usb(
 ) {
     finish_sweep(&mut glass, s);
     let Glass { fpga, clock, ac, .. } = glass;
-    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
+    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup()); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
     // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
     // inside, so the one shot_release below always runs.
     let r = {

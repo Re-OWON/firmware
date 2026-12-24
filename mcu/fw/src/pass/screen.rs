@@ -1,9 +1,7 @@
 //! Screen: draw_screen, Sweep, the shot-to-flash save, live input (the FRAME? / SCREENSHOT console handlers live in console_cmd::screen).
 use crate::clock::Clock;
-use crate::pass::image::{about_input, image_note};
-use crate::pass::keys::focus;
 use crate::pass::selfcal::SelfCalState;
-use crate::pass::state::{About, AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
+use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
 use crate::pass::timers::brightness;
 use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
 
@@ -52,103 +50,80 @@ pub(crate) struct FrameState<'a> {
     pub(crate) shadow: &'a shadow::Shadow,
 }
 
-/// Everything `draw_screen` draws from (borrowed field by field from the owners, see `screen_view!`).
+/// This pass's screen (`screen_view!`) with the two facts beside the picture that a finished sweep or
+/// a screenshot needs.
 #[derive(Clone, Copy)]
 pub(crate) struct ScreenView<'a> {
-    pub(crate) menu: &'a ui::menu::Menu,
-    /// the user's choices (App::settings): option values, measures, decode
-    pub(crate) settings: &'a ui::menu::UserSettings,
-    pub(crate) cursors: &'a ui::cursor::Cursors,
-    pub(crate) user: &'a fpgamap::start::Setup,
-    pub(crate) setup: Option<&'a fpgamap::start::Setup>,
+    pub(crate) screen: ui::screen::Screen<'a>,
+    /// The operating mode; `Screen::page` is a test screen's while one shows.
     pub(crate) mode: Mode,
-    pub(crate) gen: &'a ui::gen_screen::GenSettings,
-    pub(crate) gen_ui: &'a ui::gen_screen::GenUi,
-    pub(crate) arb_table: &'a fpgamap::gen::TablePreview,
-    /// The GEN preview curve (UiState::gen_preview, updated by `pass_draw` before the sweep)
-    pub(crate) gen_preview: &'a ui::gen_screen::PreviewCache,
-    pub(crate) dmm_ui: &'a dmm::Session,
-    pub(crate) about: About,
-    pub(crate) counter_shown: (u32, usize, Option<u64>),
-    /// The Mask readout (tested, failed) while Hold = Mask (UiState::readout)
-    pub(crate) mask_shown: Option<(u32, u32)>,
-    pub(crate) meas_values:
-        &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
-    pub(crate) meas_stats: &'a fpgamap::measure::Stats,
-    /// the `SCREEN n` test screen shown instead of the live screen
-    pub(crate) test_screen: Option<usize>,
-    /// `PowerState::input`
-    pub(crate) power: ui::main_screen::PowerInput,
     pub(crate) lamp: crate::pass::timers::Lamp,
-    /// FPGA trigger wait state (Acquire::triggered) and the trigger means (Acquire::trig_means)
-    pub(crate) triggered: bool,
-    pub(crate) trig_means: app::controls::Means,
-    /// Acquisition ETS state (Shadow::ets_state): the HOR cell's tag
-    pub(crate) ets: fpgamap::hold::EtsState,
-    /// FFT view config and last finished FFT peak (Shadow::fft_view_cfg, Shadow::fft_peak): the FFT label
-    pub(crate) fft_cfg: Option<fpgamap::fft::Fft>,
-    pub(crate) fft_peak: Option<((u16, i16), bool)>,
-    pub(crate) fft_lanes: [Option<(u16, i16)>; 2],
-    pub(crate) fft_table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
-    /// the shown REF state (RefIo::shown)
-    pub(crate) refs: ui::refs::RefShown,
-    /// the last FPGA image load (UiState::image): the mismatch / missing panel
-    pub(crate) image: fpgamap::image::Loaded,
-    /// the note line (UiState::note), drawn last
-    pub(crate) note: &'a ui::note::Note,
-    /// The held record's decode list (AcqState::decode)
-    pub(crate) decode: ui::screen::Decoded<'a>,
 }
 
-/// A `ScreenView` of the owners (field by field: the sweep and the held flag of `UiState` stay free to borrow mutably).
+impl<'a> ScreenView<'a> {
+    /// The running acquisition's setup (None = nothing started).
+    pub(crate) fn setup(&self) -> Option<&'a fpgamap::start::Setup> {
+        self.screen.running.then_some(self.screen.shown)
+    }
+}
+
+/// The `ScreenView` of the owners, the one place where the fw fills `ui::screen::Screen`. A macro: it
+/// borrows field by field, so the sweep and the held flag of `UiState` stay free to borrow mutably.
 macro_rules! screen_view {
-    ($ui:expr, $acq:expr, $power:expr, $files:expr) => {
+    ($ui:expr, $acq:expr, $power:expr, $files:expr) => {{
+        let running = $acq.app.acq_setup().as_ref();
+        // the running setup (autoset / Self-cal steps included), else the user's setup the keys change
+        // (not the defaults while no acquisition runs)
+        let shown = running.unwrap_or($acq.app.user());
+        let settings = $acq.app.settings();
+        let mode = $acq.app.mode();
+        let fft_cfg = $acq.shadow.fft_view_cfg();
+        let test_screen = $ui.redraw.test_screen().map(usize::from);
         $crate::pass::screen::ScreenView {
-            menu: &$ui.menu,
-            settings: $acq.app.settings(),
-            cursors: &$ui.cursors,
-            user: &$acq.app.user(),
-            setup: $acq.app.acq_setup().as_ref(),
-            mode: $acq.app.mode(),
-            gen: $acq.app.gen_settings(),
-            gen_ui: $acq.app.gen_ui(),
-            arb_table: $files.arb.preview(),
-            gen_preview: &$ui.gen_preview,
-            dmm_ui: &$ui.dmm_ui,
-            about: $ui.about,
-            counter_shown: $ui.readout.counter_shown,
-            mask_shown: $ui.readout.mask_shown,
-            meas_values: &$ui.readout.meas_values,
-            meas_stats: &$ui.readout.meas_stats,
-            test_screen: $ui.redraw.test_screen().map(usize::from),
-            power: $power.input,
-            lamp: $ui.lamp,
-            triggered: $acq.acquire.engine.triggered(),
-            trig_means: $acq.acquire.engine.trig_means(),
-            ets: $acq.shadow.ets_state(),
-            fft_cfg: $acq.shadow.fft_view_cfg(),
-            fft_peak: $acq.shadow.fft_peak(),
-            fft_lanes: $acq.shadow.fft_lane_peaks(),
-            fft_table: ui::screen::fft_table(
-                $acq.app.acq_setup().as_ref().unwrap_or(&$acq.app.user()),
-                $acq.shadow.fft_view_cfg(),
-                $acq.shadow.fft_traces(),
-            ),
-            refs: *$files.ref_io.shown(),
-            image: $ui.image,
-            note: &$ui.note,
-            decode: {
-                let (entries, per_px_q8) = $acq.decode.entries();
-                ui::screen::Decoded {
-                    entries,
-                    per_px_q8,
-                    stamp: $acq.decode.stamp(),
-                    idle: $acq.decode.idle(),
-                    page: $acq.decode.page(),
-                }
+            screen: ui::screen::Screen {
+                page: ui::screen::page(test_screen, mode),
+                menu: &$ui.menu,
+                user: settings,
+                cursors: &$ui.cursors,
+                shown,
+                running: running.is_some(),
+                cursor_focus: $crate::pass::keys::focus(&$ui.menu, settings)
+                    == app::controls::Focus::Cursor,
+                gen: $acq.app.gen_settings(),
+                gen_ui: $acq.app.gen_ui(),
+                arb_table: $files.arb.preview(),
+                gen_preview: &$ui.gen_preview,
+                dmm_ui: &$ui.dmm_ui,
+                counter_freq: ui::screen::counter_freq(&$ui.readout.counter_shown, running),
+                mask: $ui.readout.mask_shown.map(|(tested, failed)| (failed, tested)),
+                meas_values: &$ui.readout.meas_values,
+                meas_stats: &$ui.readout.meas_stats,
+                power: $power.input,
+                triggered: $acq.acquire.engine.triggered(),
+                trig_means: $acq.acquire.engine.trig_means(),
+                ets: $acq.shadow.ets_state(),
+                fft_cfg,
+                fft_peak: $acq.shadow.fft_peak(),
+                fft_lanes: $acq.shadow.fft_lane_peaks(),
+                fft_table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                refs: *$files.ref_io.shown(),
+                overlay: $crate::pass::image::pass_overlay(&$ui.about, &$ui.image, &$ui.menu),
+                note: &$ui.note,
+                decode: {
+                    let (entries, per_px_q8) = $acq.decode.entries();
+                    ui::screen::Decoded {
+                        entries,
+                        per_px_q8,
+                        stamp: $acq.decode.stamp(),
+                        idle: $acq.decode.idle(),
+                        page: $acq.decode.page(),
+                    }
+                },
             },
+            mode,
+            lamp: $ui.lamp,
         }
-    };
+    }};
 }
 pub(crate) use screen_view;
 
@@ -180,11 +155,11 @@ pub(crate) fn screenshot_flash(
     shot: &mut shot_io::ShotIo,
 ) -> Option<u8> {
     finish_sweep(g, s);
-    let number = s.view.settings.get(ui::menu::Setting::FileNumber);
+    let number = s.view.screen.user.get(ui::menu::Setting::FileNumber);
     if !shot.request(number, crate::readout::get()) {
         return None;
     }
-    shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup); // one record over the whole read-back
+    shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup()); // one record over the whole read-back
     Some(number)
 }
 
@@ -225,7 +200,7 @@ pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpg
 #[inline(never)]
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) {
     if g.sweep.idle() {
-        *g.held_drawn = held_now(&g.ac.engine, s.view.setup, g.fpga);
+        *g.held_drawn = held_now(&g.ac.engine, s.view.setup(), g.fpga);
     }
     let held = *g.held_drawn;
     sweep_finish(
@@ -234,59 +209,15 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         g.frame,
         &mut |f| draw_screen(f, &s.view, held),
         BandHw { fpga: g.fpga, dma: g.dma, clock: g.clock },
-        brightness(s.view.settings, s.view.lamp),
+        brightness(s.view.screen.user, s.view.lamp),
     );
 }
 
 pub(crate) use ui::screen::fft_label; // the console FFT? reply shares the screen's label values
 
-/// Main screen (live values; the reference view for what is not modelled) + the menu bar into the
-/// overlay band (UiState::frame); the pass's flush uploads it. The fw only fills
-/// `ui::screen::Screen`; `ui::screen::draw` composes it (z-order there).
-fn with_screen<R>(v: &ScreenView<'_>, f: impl FnOnce(&ui::screen::Screen<'_>) -> R) -> R {
-    // The chrome shows the running setup (autoset / Self-cal steps included), else the user's setup the keys change
-    // (not the defaults while no acquisition runs).
-    let shown = v.setup.unwrap_or(v.user);
-    let page = ui::screen::page(v.test_screen, v.mode);
-    let (_, counter_ch, counter_f) = v.counter_shown;
-    let src = shown.trig_source as usize & 1;
-    let overlay = ui::screen::overlay_kind(v.about.open, || image_note(&v.image))
-        .overlay(|| about_input(&v.about, v.menu.on_ms()));
-    f(&ui::screen::Screen {
-        page,
-        menu: v.menu,
-        user: v.settings,
-        cursors: v.cursors,
-        shown,
-        running: v.setup.is_some(),
-        cursor_focus: focus(v.menu, v.settings) == app::controls::Focus::Cursor,
-        gen: v.gen,
-        gen_ui: v.gen_ui,
-        arb_table: v.arb_table,
-        gen_preview: v.gen_preview,
-        dmm_ui: v.dmm_ui,
-        counter_freq: counter_f.filter(|_| counter_ch == src && v.setup.is_some()),
-        mask: v.mask_shown.map(|(tested, failed)| (failed, tested)),
-        meas_values: v.meas_values,
-        meas_stats: v.meas_stats,
-        power: v.power,
-        triggered: v.triggered,
-        trig_means: v.trig_means,
-        ets: v.ets,
-        fft_cfg: v.fft_cfg,
-        fft_peak: v.fft_peak,
-        fft_lanes: v.fft_lanes,
-        fft_table: v.fft_table,
-        refs: v.refs,
-        overlay,
-        note: v.note,
-        decode: v.decode,
-    })
-}
-
 /// The whole screen into `frame` (one band of the sweep).
 pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool) {
-    with_screen(v, |s| ui::screen::draw(frame, s, held));
+    ui::screen::draw(frame, &v.screen, held);
 }
 
 /// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3), on the draw
@@ -358,7 +289,7 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
 /// Mark the bands whose drawing changed since the last call (ui::sweep::Sweep::track over the pass's screen values).
 #[inline(never)] // its own stack frame (two Drawn)
 pub(crate) fn sweep_track(sweep: &mut Sweep, v: &ScreenView<'_>, held: bool) {
-    with_screen(v, |s| sweep.track(s, held));
+    sweep.track(&v.screen, held);
 }
 
 /// The hardware a sweep call works with: the pass's bus and DMA (the `BandPush` sink) and the cycle clock.

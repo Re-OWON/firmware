@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OverlayDrawn {
     None,
-    About { text: u32, image_id: u16, v3: Option<(u16, u16)>, on_min: u64 },
+    About { text: u32, image_id: u16, v3: Option<(u16, u16)>, on_min: u32 },
     Image(fpga_image::ImageNote),
 }
 
@@ -37,8 +37,8 @@ pub struct Drawn {
     dmm_ui: dmm::Session,
     /// Change key of the DMM Min / Max / Average statistics (`dmm_stats_key`).
     dmm_stats: u64,
-    /// (counter source, its value) while Counter is on.
-    counter: Option<(usize, Option<u64>)>,
+    /// The counter's value while Counter is on (its channel is the trigger source, in `shown`).
+    counter: Option<Option<u64>>,
     /// The Mask readout's (failed, tested).
     mask: Option<(u32, u32)>,
     /// Change key of the measure readout's values (None = the other channel's, drawn as '-').
@@ -103,96 +103,20 @@ fn fnv(h: u32, s: &str) -> u32 {
 }
 
 /// The last pass's label inputs and the key they gave, kept beside the kept `Drawn`
-/// (`Drawn::update`): building the label (`fft_label`: soft u64 divisions, ui is opt-level z) took
-/// ~40 % of an update's instructions in an FFT view at 100 us/div (unit measurement), while the
-/// inputs repeat pass after pass. Equal inputs (exact compare, the shown tenths of dB included)
-/// give the same key, so the key is taken from here; a changed input rebuilds it. The inputs the
-/// label reads are packed once into plain words (`memo_inputs`, the peak table's included),
-/// compared and copied as one array (flash: no derived compare chains of the Option / enum inputs).
-/// No FFT config = no label = key None, nothing kept.
+/// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) took ~40 % of an
+/// update's instructions in an FFT view at 100 us/div (unit measurement), while the inputs repeat
+/// pass after pass. Equal inputs give the same key, so the key is taken from here; a changed input
+/// rebuilds it. FFT off or never set = no label = key None, nothing kept.
 pub struct FftMemo(Option<MemoState>);
 
-/// What `FftMemo` keeps once a label key was asked for (None until then: a `Sweep` starts with one
-/// tag store, not 80 zero bytes).
+/// What `FftMemo` keeps once a label was built.
 struct MemoState {
-    /// `memo_inputs` of the last built key; all zero = nothing built yet (a packing has
-    /// `MEMO_VALID` set).
-    inputs: [u32; MEMO_WORDS],
-    key: Option<u64>,
-}
-
-/// Words of `memo_inputs`: 7 of the label's own inputs, then the peak table's.
-const MEMO_WORDS: usize = 7 + fpgamap::fft_peaks::PeakTable::WORDS;
-/// Set in every packing (word 1): a fresh memo (all zero) never equals one.
-const MEMO_VALID: u32 = 1 << 4;
-
-/// Every input `fft_label_of` reads, packed into words (equal words = equal inputs: each value in
-/// full width or, an enum / bool, in bits no other value shares). Read by the label (`fft_label`,
-/// `fft_label::FftLabel::new` / `set_lanes` / `set_table`, `dbv_label`) and so packed:
-/// - shown `Setup`: the sample rate (`Setup::acq().rate_milli_sps()` = `Acq::rate_index` of the
-///   time base, the record depth and the channels on, so those raw fields), the channels on (lanes)
-///   and their ranges (dBV level offset);
-/// - view config: on, window, the source's kind (CH1 / CH2 / Math / CH1+CH2; not the CH1+CH2 turn),
-///   size (N), zoom and start bin (span), dBV (marker, mode, averaging, linear, reference, gain and
-///   Peaks are not read: the table is its own input);
-/// - the shown peak (`fft_label::shown_peak`: all the label takes of the run's peak), the lane
-///   peaks (presence kept: the label tests it), the probe factors (dBV level offset), the table's
-///   lane (0 = no table; the lane is 0 or 1, `fft_table`) and the table (`PeakTable::words`; zero
-///   without one).
-// one body of plain loads and stores into `out` (inlined into `FftMemo::key`, opt-level z spills
-// the loads)
-#[inline(never)]
-fn memo_inputs(
-    v: &Screen<'_>,
-    cfg: &fpgamap::fft::Fft,
-    probe: [u16; 2],
-    out: &mut [u32; MEMO_WORDS],
-) {
-    use fpgamap::fft::Source;
-    let (s, b) = (v.shown, |x: bool| u32::from(x));
-    let source = match cfg.source {
-        Source::Ch1 => 0,
-        Source::Ch2 => 1,
-        Source::Math => 2,
-        Source::Both { .. } => 3,
-    };
-    let pair = |bin: u16, code: i16| u32::from(bin) | u32::from(code as u16) << 16;
-    let lane = |l: Option<(u16, i16)>| l.map_or(0, |(bin, code)| pair(bin, code));
-    let (peak_bin, peak_code) = fft_label::shown_peak(v.fft_peak);
-    let table = match &v.fft_table {
-        Some((lane, t)) => {
-            if let Some(w) = out.last_chunk_mut() {
-                *w = t.words();
-            }
-            1 + *lane as u32
-        }
-        None => 0,
-    };
-    out[0] = u32::from(s.tb)
-        | (s.depth as u32) << 8
-        | u32::from(s.ch[0].range) << 16
-        | u32::from(s.ch[1].range) << 24;
-    out[1] = b(s.ch[0].on)
-        | b(s.ch[1].on) << 1
-        | b(cfg.on) << 2
-        | b(cfg.dbv) << 3
-        | MEMO_VALID
-        | (cfg.window as u32) << 8
-        | source << 12
-        | (cfg.size as u32) << 16
-        | u32::from(cfg.zoom) << 24;
-    out[2] = u32::from(cfg.start_bin)
-        | table << 16
-        | b(v.fft_lanes[0].is_some()) << 24
-        | b(v.fft_lanes[1].is_some()) << 25;
-    out[3] = pair(peak_bin, peak_code);
-    out[4] = lane(v.fft_lanes[0]);
-    out[5] = lane(v.fft_lanes[1]);
-    out[6] = u32::from(probe[0]) | u32::from(probe[1]) << 16;
+    inputs: LabelInputs,
+    key: u64,
 }
 
 impl FftMemo {
-    /// Nothing valid yet: the first `key` builds the label (const: no runtime init code in the
+    /// Nothing kept yet: the first `key` builds the label (const: no runtime init code in the
     /// sweep).
     pub const fn new() -> Self {
         FftMemo(None)
@@ -205,16 +129,13 @@ impl FftMemo {
     // `Drawn::update`'s new Drawn
     #[inline(never)]
     fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
-        let probe = probes(v.user);
-        let mut inputs = [0; MEMO_WORDS];
-        memo_inputs(v, v.fft_cfg.as_ref()?, probe, &mut inputs);
-        let m = self.0.get_or_insert(MemoState { inputs: [0; MEMO_WORDS], key: None });
-        if inputs != m.inputs {
-            m.inputs = inputs;
-            m.key = fft_label_of(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probe, v.fft_table)
-                .map(|l| l.key());
+        let inputs = LabelInputs::of(v)?;
+        if let Some(m) = self.0.as_ref().filter(|m| m.inputs == inputs) {
+            return Some(m.key);
         }
-        m.key
+        let key = fft_label_of(&inputs)?.key();
+        self.0 = Some(MemoState { inputs, key });
+        Some(key)
     }
 }
 
@@ -242,7 +163,6 @@ impl Drawn {
     fn build(v: &Screen<'_>, held: bool, fft: Option<u64>) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
-        let trig_src = v.shown.trig_source as usize & 1;
         Drawn {
             page: v.page,
             menu: menu.clone(),
@@ -257,7 +177,7 @@ impl Drawn {
             gen_ui: *v.gen_ui,
             dmm_ui: v.dmm_ui.without_stats(),
             dmm_stats: dmm_stats_key(&v.dmm_ui.stats),
-            counter: (user.get(menu::Setting::Counter) == 1).then_some((trig_src, v.counter_freq)),
+            counter: (user.get(menu::Setting::Counter) == 1).then_some(v.counter_freq),
             mask: v.mask,
             meas: (v.meas_values.0 == src).then(|| meas_key(&v.meas_values.1)),
             stamp: v.meas_stats.shown_stamp(),
@@ -279,7 +199,7 @@ impl Drawn {
                     text: fnv(fnv(fnv(0x811C_9DC5, a.model), a.serial), a.firmware),
                     image_id: a.image_id,
                     v3: a.v3,
-                    on_min: a.on_ms / 60_000,
+                    on_min: (a.on_ms / 60_000) as u32,
                 },
                 Overlay::Image(n) => OverlayDrawn::Image(n),
             },
