@@ -3,7 +3,7 @@ extern crate std;
 use crate::dmm_screen::page;
 use crate::dmm_screen::*;
 use crate::menu::Key;
-use dmm::{Func, Input, Link, Session, Target, Variant};
+use dmm::{Func, Input, Link, RangeGoal, Session, Target, Variant};
 
 // Drawing tests of the page: pixels + the states the mock lacks.
 #[path = "fresh_look/dmm_page_tests.rs"]
@@ -344,4 +344,54 @@ fn stats_keys_and_texts() {
     let mut off = Session::new();
     assert_eq!(key(&mut off, Key::Return), DmmEvent::Ignored);
     assert_eq!(key(&mut off, Key::Down), DmmEvent::Ignored);
+}
+
+/// UIB-34: a key without a function on the DMM screen (arrows) leaves the note and the SCPI range
+/// goal alone.
+#[test]
+fn keys_without_a_dmm_function_keep_the_note_and_the_range_goal() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let goal = RangeGoal { index: 3, presses: 2, wait: 1 };
+    d.set_range_goal(Some(goal));
+    d.set_note(dmm::Note::RangeNotReached);
+    for k in [Key::Up, Key::Left, Key::Right] {
+        assert_eq!(key(&mut d, k), DmmEvent::Ignored, "{k:?}");
+        assert_eq!(
+            (d.range_goal(), d.note()),
+            (Some(goal), Some(dmm::Note::RangeNotReached)),
+            "{k:?}"
+        );
+    }
+    // a DMM key still ends both
+    let _ = key(&mut d, Key::Auto);
+    assert_eq!((d.range_goal(), d.note()), (None, None));
+}
+
+/// UIB-36: the REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it
+/// allows.
+#[test]
+fn rel_refusal_text_names_ac_and_hold() {
+    let t = note_text(Some(dmm::Note::RelRefused));
+    assert!(t.contains("AC") && t.contains("held"), "{t}");
+    assert!(!t.contains("DC") && !t.contains("resistance"), "{t}");
+}
+
+/// UIB-37: with the display held, the statistics of another quantity (SCPI CONFigure) carry the
+/// unit of that quantity,
+/// not the unit of the held reading.
+#[test]
+fn stats_of_a_new_quantity_while_held_use_its_unit() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = key(&mut d, Key::Return);
+    let _ = key(&mut d, Key::RunStop);
+    let _ = d.frame(&pl(1, 1, 500, 0x03, 0x02, 0, 0));
+    assert_eq!(d.shown().unwrap().count, 1234, "the display is held");
+    let t = stats_texts(&view(&d)).unwrap();
+    assert!(
+        t[0].as_str().ends_with(" mV") && t[2].as_str().starts_with("Avg "),
+        "{:?}",
+        t[0].as_str()
+    );
 }

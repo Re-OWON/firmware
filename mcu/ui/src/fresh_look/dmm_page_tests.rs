@@ -270,7 +270,7 @@ fn slot_fit_list() {
     // the scope-key notes (note.rs).
     let notes = [
         ("No range steps on this input", "screen"),
-        ("REL: DC and resistance only, not held", "screen"),
+        (crate::dmm_screen::note_text(Some(dmm::Note::RelRefused)), "screen"),
         ("Range not reached", "session"),
         (crate::dmm_screen::note_text(Some(dmm::Note::StartFailed)), "session"),
         ("Logging", "log"),

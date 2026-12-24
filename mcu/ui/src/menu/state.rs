@@ -4,6 +4,8 @@ use super::*;
 use fpgamap::chan_math::LaneOwner;
 
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
+// One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
+const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
 
 /// A confirming second press counts only this long after the first (key bounce / a nervous double tap
 /// must not turn one press into arm + confirm; the keypad debounce is ~9 ms).
@@ -32,6 +34,10 @@ fn open_top(def: &'static MenuDef) -> [Option<(&'static MenuDef, u8)>; DEPTH] {
 fn opened_by(menu: &'static MenuDef, u: &UserSettings) -> &'static MenuDef {
     if menu.id == MenuId::MeasureDecode { decode_def(u.decode()) } else { menu }
 }
+
+/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1
+/// to `TOP.len()`).
+const OVERLAY_SAVE_GEN: u8 = TOP.len() as u8 + 1;
 
 /// `Menu::path_code`: the slot of the last open level.
 pub const PATH_END: u8 = 0xFF;
@@ -251,7 +257,10 @@ impl Menu {
     pub fn path_code(&self, u: &UserSettings) -> [u8; 6] {
         let mut out = [0, 0, PATH_END, 0, PATH_END, 0];
         let Some((top, _)) = self.path[0] else { return out };
-        out[0] = TOP.iter().position(|(_, d)| d.id == top.id).map_or(0, |i| i as u8 + 1);
+        // the TOP menus count from 1; the GEN screen's Save overlay (not in TOP) is the one after
+        // them
+        out[0] =
+            TOP.iter().position(|(_, d)| d.id == top.id).map_or(OVERLAY_SAVE_GEN, |i| i as u8 + 1);
         for l in 0..DEPTH {
             let Some((def, page)) = self.path[l] else { break };
             out[2 * l + 1] = page;
@@ -279,7 +288,11 @@ impl Menu {
             return Some(m);
         }
         let mut scratch = *u;
-        m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
+        if code[0] == OVERLAY_SAVE_GEN {
+            m.path = open_top(&SAVE_GEN);
+        } else {
+            m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
+        }
         for l in 0..DEPTH {
             let (def, _) = m.path[l]?;
             if code[2 * l + 1] as usize >= def.pages.len() {
@@ -380,7 +393,7 @@ impl Menu {
         key: Key,
         now_ms: u32,
     ) -> KeyResult {
-        self.last_key_ms = now_ms;
+        let prev_key_ms = core::mem::replace(&mut self.last_key_ms, now_ms);
         self.note = None;
         let Some(key) = self.cell_key(u, self.channel_key(key)) else {
             return Event::Redraw.into();
@@ -409,7 +422,9 @@ impl Menu {
             return event.into();
         }
         match (key.f_slot(), key) {
-            (Some(slot), _) => self.slot_press(u, fft, (def, page), slot, now_ms).into(),
+            (Some(slot), _) => {
+                self.slot_press(u, fft, (def, page), slot, (prev_key_ms, now_ms)).into()
+            }
             (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if !self.disarm() {
@@ -537,7 +552,7 @@ impl Menu {
                 }
             }
             Field::Show => {
-                let next = step(u.show(), 4);
+                let next = step(u.show(), defs::SHOW_TEXT.len() as u8);
                 u.set_show(next);
                 Event::Set(Setting::MeasureOn, u8::from(next != 0))
             }

@@ -103,6 +103,25 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
     }
 }
 
+/// UIA-46: no menu item opens a submenu whose items are all empty (the Decode Setup of I2C, DMX,
+/// 1-Wire and NEC had an
+/// arrow and four empty boxes).
+#[test]
+fn no_submenu_is_all_empty() {
+    each_menu(&mut |def| {
+        for item in def.pages.iter().flatten() {
+            if let Item::Sub { menu, title } = item {
+                assert!(
+                    menu.pages.iter().flatten().any(|i| !matches!(i, Item::Empty)),
+                    "{} > {title} opens {} with nothing in it",
+                    def.name,
+                    menu.name
+                );
+            }
+        }
+    });
+}
+
 /// The draw-time items of `shown_page_for` as test-only one-page menus, slot as shown: "On fail" in F1 (Hold = Mask, HOR
 /// page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
 static SWAPPED_IN: [MenuDef; 2] = [
@@ -1098,6 +1117,26 @@ fn arm(m: &mut Menu, fx: &mut CountingFx, t: u32) -> (Event, Option<UpgradeResul
     press_fx(m, fx, Key::F3, t + CONFIRM_MIN_MS)
 }
 
+/// UIA-70: the press after the confirm, inside `CONFIRM_MIN_MS` (a bounce or a double tap), leaves
+/// the Upgrade armed;
+/// the one after the window switches it off.
+#[test]
+fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
+    let mut m = Menu::new();
+    open_upgrade_page(&mut m, 0);
+    let mut fx = CountingFx::new(Ok(()));
+    let t = 100 + CONFIRM_MIN_MS;
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), Some(UpgradeResult::Armed)));
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
+    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
+    assert_eq!(m.upgrade(), UpgradeState::Armed);
+    // the window runs from the last key: a press after it disarms
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
+    );
+}
+
 /// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
 /// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
 #[test]
@@ -1193,7 +1232,7 @@ fn upgrade_presses_write_the_flag_once_or_not_at_all() {
     assert_eq!((fx.arm_calls, m.upgrade()), (1, UpgradeState::Armed));
     fx.write_error = Some(FlagError::Verify);
     assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, 4_000).1,
+        press_fx(&mut m, &mut fx, Key::F3, 4_500).1,
         Some(UpgradeResult::Failed(FlagError::Verify))
     );
     assert_eq!((fx.disarm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));
@@ -2748,6 +2787,21 @@ fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     assert!(overlay_is(&m, &SAVE_GEN), "Save replaces the System overlay");
 }
 
+/// UIA-67: the Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` no
+/// longer says "closed"
+/// and the code rebuilds the overlay.
+#[test]
+fn gen_save_overlay_has_a_path_code() {
+    use crate::menu::{Menu as M, TOP};
+    let mut m = Menu::new();
+    assert_eq!(m.overlay_key(Key::Save, 0, true), Event::Redraw);
+    let code = m.menu.path_code(&m.user);
+    assert_eq!(code, [TOP.len() as u8 + 1, 0, PATH_END, 0, PATH_END, 0], "not closed (0)");
+    let back = M::from_path_code(code, &m.user, 0, false).unwrap();
+    assert!(back.is_open() && core::ptr::eq(back.current().unwrap().0, &raw const SAVE_GEN));
+    assert_eq!(back.path_code(&m.user), code);
+}
+
 /// Every menu state reached by the Sub / Next keys from each top key is read back by `path_code` and rebuilt by `from_path_code`
 /// into a menu that draws the same bar (the host render of `uirender --scope` takes the code from the `SETUP3?` reply).
 #[test]
@@ -2975,7 +3029,12 @@ fn decode_off_uart_off_round_trip_by_keys() {
     for _ in 0..Protocol::DECODE.len() {
         press(&mut m, &[Key::F1]);
         seen.push(protocol_of(&m));
-        assert_eq!(open_titles(&m).len(), 3, "on menu");
+        // Decode, Input, and Setup when the protocol has something to set up
+        let setup = !matches!(
+            protocol_of(&m),
+            Protocol::I2c | Protocol::Dmx | Protocol::OneWire | Protocol::Nec
+        );
+        assert_eq!(open_titles(&m).len(), 2 + usize::from(setup), "on menu");
     }
     assert_eq!(seen, Protocol::DECODE);
     press(&mut m, &[Key::F1]);

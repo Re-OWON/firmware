@@ -451,7 +451,14 @@ fn per_protocol_menus_input_and_setup_items() {
         (name, (0..4).map(|i| titles(&m, i)).collect::<std::vec::Vec<_>>())
     };
     assert_eq!(setup(1).0, "UART setup");
-    assert_eq!(setup(2), ("I2C setup", std::vec![("", std::vec![]); 4]));
+    // I2C, DMX, 1-Wire and NEC have nothing to set up: an empty Setup slot, F3 does nothing
+    // (UIA-46)
+    for p in [2, 6, 7, 8] {
+        let mut m = menu_for(p);
+        assert_eq!(titles(&m, 2), ("", std::vec![]), "protocol {p}: no Setup item");
+        press(&mut m, &[Key::F3]);
+        assert_eq!(m.current().unwrap().0.name, "Decode", "protocol {p}: F3 stays in the menu");
+    }
     let spi = setup(3);
     assert_eq!(spi.0, "SPI setup");
     assert_eq!(spi.1[0], ("Clock edge", std::vec!["Rising", "Falling"]));

@@ -4,7 +4,7 @@ use super::*;
 
 impl Menu {
     /// An F key press on `slot` of the open page `at` (menu, page): what the item over the key
-    /// does.
+    /// does. `(prev_ms, now_ms)` = the time of the key before and of this one.
     #[inline(always)]
     pub(super) fn slot_press(
         &mut self,
@@ -12,7 +12,7 @@ impl Menu {
         fft: fpgamap::fft::MenuOptions,
         at: (&'static MenuDef, u8),
         slot: u8,
-        now_ms: u32,
+        (prev_ms, now_ms): (u32, u32),
     ) -> Event {
         // a confirm prompt waits for this press; a peek list closes (a Choice press below opens it
         // again)
@@ -47,9 +47,14 @@ impl Menu {
                 event
             }
             // Armed: one press disarms, no confirm (the safe direction; arming keeps the confirm
-            // below).
+            // below). A press right after the key that armed it (bounce, double tap) changes
+            // nothing.
             Item::Action { act: Act::Upgrade, .. } if self.upgrade() == UpgradeState::Armed => {
-                Event::Do(Act::UpgradeDisarm)
+                if now_ms.wrapping_sub(prev_ms) < CONFIRM_MIN_MS {
+                    Event::Ignored
+                } else {
+                    Event::Do(Act::UpgradeDisarm)
+                }
             }
             // Go: the run bit, and the Trend lane for the plot (as a Trend press: Math / the FFT
             // view off)
