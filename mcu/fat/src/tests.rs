@@ -335,6 +335,69 @@ fn remove_frees_a_host_file_with_its_long_name() {
     fsck_clean("remove_recreate", &m.d[0x3F000..]);
 }
 
+/// `remove` with a path (`settings::table::keep` replaces SYSTEM/TABLE.BIN of another size): a host-written file with a
+/// long name in the sub directory goes with its long-name entries, fsck-clean, and nothing around it changes.
+#[test]
+fn remove_in_a_sub_directory_with_a_long_name() {
+    let mut m = drive();
+    let p = tmp("remove_sub", &m.d[0x3F000..]);
+    let src = std::env::temp_dir().join(format!("fat_test_{}_sub.csv", std::process::id()));
+    std::fs::write(&src, vec![b'y'; 6_000]).unwrap();
+    let out = Command::new("mcopy").arg("-i").arg(&p).arg(&src).arg("::SYSTEM/waveform1.csv").output().expect("mtools missing");
+    assert!(out.status.success(), "mcopy: {}", String::from_utf8_lossy(&out.stderr));
+    let img = std::fs::read(&p).unwrap();
+    std::fs::remove_file(&p).unwrap();
+    std::fs::remove_file(&src).unwrap();
+    m.d.truncate(0x3F000);
+    m.d.extend_from_slice(&img);
+    let v = Volume::mount(&mut m).unwrap();
+    let dir = v.lookup(&mut m, "SYSTEM").unwrap().unwrap().cluster as usize;
+    let lfn = |m: &Mem| {
+        let at = v.data as usize + (dir - 2) * SECTOR;
+        (0..SECTOR / 32).filter(|i| m.d[at + i * 32] != 0xE5 && m.d[at + i * 32 + 11] == 0x0F).count()
+    };
+    assert!(lfn(&m) >= 1, "mtools wrote a long-name entry in the sub directory");
+    let table = mtype("remove_sub_table", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
+    let mut buf = [0u8; SECTOR];
+    v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV").unwrap();
+    assert_eq!(lfn(&m), 0, "long-name entries deleted with the file");
+    assert_eq!(v.lookup(&mut m, "SYSTEM/WAVEFO~1.CSV"), Ok(None));
+    assert_eq!(mtype("remove_sub_after", &m.d[0x3F000..], "SYSTEM/TABLE.BIN"), table, "the neighbour is untouched");
+    fsck_clean("remove_sub", &m.d[0x3F000..]);
+    assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV"), Err(Error::NotFound));
+    assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM"), Err(Error::Exists), "a directory is not removed");
+}
+
+/// A file in the first entry of a second directory cluster: the walk back over long-name entries stops at the cluster
+/// start. The 32 bytes in front of it (the end of the previous sector, here the data of TABLE.BIN) look like a long-name
+/// entry and must not be marked deleted.
+#[test]
+fn remove_stops_at_the_start_of_a_directory_cluster() {
+    let mut m = drive();
+    // FAT12: SYSTEM = clusters 2, 4; the new file's data = cluster 5 (the entry of cluster n is at byte n * 3 / 2)
+    m.d[0x40003..0x40009].copy_from_slice(&[0x04, 0xF0, 0xFF, 0xFF, 0xFF, 0xFF]);
+    let mut e = [0u8; 32];
+    e[..11].copy_from_slice(b"LATER   TXT");
+    e[11] = 0x20;
+    e[26] = 5;
+    e[28..].copy_from_slice(&100u32.to_le_bytes());
+    m.d[0x47000..0x47020].copy_from_slice(&e);
+    for at in (0x45060..0x46000).step_by(32) {
+        m.d[at] = 0xE5; // the first cluster of SYSTEM is full: no entry of 0 ends the directory
+    }
+    m.d[0x46FE0] = 0x41; // looks like the last long-name entry of a name
+    m.d[0x46FEB] = 0x0F;
+    let tail = m.d[0x46FE0..0x47000].to_vec();
+    let v = Volume::mount(&mut m).unwrap();
+    assert_eq!(v.lookup(&mut m, "SYSTEM/LATER.TXT").unwrap().map(|e| (e.at, e.cluster)), Some((0x47000, 5)));
+    let mut buf = [0u8; SECTOR];
+    v.remove(&mut m, &mut buf, "SYSTEM/LATER.TXT").unwrap();
+    assert_eq!(m.d[0x47000], 0xE5);
+    assert_eq!(m.d[0x46FE0..0x47000], tail[..], "the data in front is not an entry of the file");
+    assert_eq!(v.lookup(&mut m, "SYSTEM/LATER.TXT"), Ok(None));
+    assert_eq!(m.d[0x40007..0x40009], [0x0F, 0x00], "cluster 4 stays the end of SYSTEM, cluster 5 is free");
+}
+
 #[test]
 fn replace_len_reuses_the_chain_or_keeps_the_old_file_until_the_new_chain_is_in() {
     // CSV export replace: same cluster count = entry + chain reused (one directory-sector write, no FAT write); another
