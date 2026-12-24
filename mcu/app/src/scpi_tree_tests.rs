@@ -273,6 +273,82 @@ fn measurement_nodes() {
     assert!(b.err().starts_with("-"));
 }
 
+/// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a number of its own
+/// formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds. CH2 at 2 V/div and 10X reads 20 times
+/// the level items of CH1, the same time items, and the pair items follow both channels' scale.
+#[test]
+fn measurement_items_answer_in_si_units() {
+    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
+    use fpgamap::measure::{StatsRaw, Update};
+    use fpgamap::tone::Bin;
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for c in 0..2 {
+        setup.ch[c].on = true;
+        setup.ch[c].pos = 0;
+        setup.ch[c].range = 10; // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    let rate = setup.acq().rate_milli_sps() as f64 / 1000.0; // Sa/s
+    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(10_000_000_000, setup.acq().rate_milli_sps())).unwrap();
+    // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
+    let mut levels = LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 10_000, sq: 400_000, tone: None };
+    // period 40 steps, high 13, low 27, rise 4, fall 6, three rising edges
+    let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
+    let t = TimingResult {
+        rising: 3,
+        first_rise: 0,
+        last_rise: 2 * 40 * 256,
+        high: sums(13),
+        low: sums(27),
+        rise: sums(4),
+        fall: sums(6),
+    };
+    let upd = |levels| Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() });
+    // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
+    let bin = |re, im| Some(Bin { re, im, step });
+    let num = |b: &mut Bench, q: &str| -> f64 { b.run(q).parse::<f64>().unwrap_or_else(|_| panic!("{q} is no number")) };
+    let near = |b: &mut Bench, q: &str, want: f64, tol: f64| {
+        let got = num(b, q);
+        assert!((got - want).abs() <= tol * want.abs().max(1e-12) + 1e-12, "{q} = {got}, want {want}");
+    };
+    let scenes: [(usize, f64, f64); 2] = [(0, 1.0, 13.98), (1, 20.0, 20.0)]; // channel, level factor, GAIN in dB
+    b.run(":CH1:PROBe 1X;:CH2:PROBe 10X");
+    levels.tone = bin(16384, 0);
+    let l1 = levels;
+    levels.tone = bin(0, 8192);
+    let l2 = levels;
+    for (c, k, gain_db) in scenes {
+        let mut s = setup;
+        s.ch[1].range = if c == 1 { 11 } else { 10 }; // 2 V/div at the BNC
+        b.app.acq_setup = Some(s);
+        b.app.meas_last = [upd(l1), upd(l2)];
+        let n = c + 1;
+        let q = |item: &str| std::format!(":MEAS:CH{n}:{item}?");
+        // the levels of the channel: codes x 40 mV x V/div factor x probe (CH2: 2 V/div x 10X = 20)
+        near(&mut b, &q("MAX"), 3.0 * k, 1e-4);
+        near(&mut b, &q("MIN"), -2.0 * k, 1e-4);
+        near(&mut b, &q("PKPK"), 5.0 * k, 1e-4);
+        near(&mut b, &q("VAMP"), 3.0 * k, 1e-4);
+        near(&mut b, &q("AVERage"), 0.4 * k, 1e-4);
+        near(&mut b, &q("RMS"), 0.8 * k, 1e-4);
+        // the times: steps / rate; the frequency: rate / period steps
+        near(&mut b, &q("FREQuency"), rate / 40.0, 1e-4);
+        near(&mut b, &q("PERiod"), 40.0 / rate, 1e-4);
+        near(&mut b, &q("PWIDth"), 13.0 / rate, 1e-4);
+        near(&mut b, &q("NWIDth"), 27.0 / rate, 1e-4);
+        near(&mut b, &q("RTime"), 4.0 / rate, 1e-4);
+        near(&mut b, &q("FTime"), 6.0 / rate, 1e-4);
+        // the pair items: CH2 against CH1, 20 log10 (0.5 x 10 X x its V/div in 1 V steps) dB, +90 deg, a quarter of the 100 us period early
+        near(&mut b, &q("GAIN"), gain_db, 0.1 / gain_db.abs());
+        near(&mut b, &q("PHASe"), 90.0, 0.02);
+        near(&mut b, &q("DELay"), -25e-6, 0.04);
+        // duty in percent: 13 / 40 steps = 32.5 % (the mean widths round to a permille: 325)
+        near(&mut b, &q("PDUTy"), 32.5, 1e-3);
+    }
+    b.no_error();
+}
+
 /// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
 /// read like the other items; no bin / no timing = 9.9e37.
 #[test]
