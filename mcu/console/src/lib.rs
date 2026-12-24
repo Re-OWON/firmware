@@ -677,10 +677,9 @@ pub enum ScpiCmd {
 }
 
 /// Reply line capacity incl. "\r\n", the one place that states it. The longest reply is `LOOP?`
-/// with every field at its
-/// maximum and the `ev` field: 327 B (tests.rs `replies_fit_a_line`); a larger `Line` pushes the
-/// stack frames of its users over the 1 KB frame gate of the build checks. A longer reply is
-/// split into several queries.
+/// with every field at its maximum (reply/loop_stat.rs `loop_status_record_and_worst_case`); a
+/// larger `Line` pushes the stack frames of its users over the 1 KB frame gate of the build
+/// checks. A longer reply is split into several queries.
 pub const LINE_CAP: usize = 336;
 
 /// RDUMP? page size (codes) and the last page of the deepest record (64K single, deep-depth).
