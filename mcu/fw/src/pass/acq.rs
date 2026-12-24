@@ -236,7 +236,7 @@ pub(crate) fn pass_tasks(
     }
     if let Some(at) = pending.reboot_at {
         if now.wrapping_sub(at) < 0x8000_0000 {
-            tasks_reboot(time, store, gpiob, disk, files);
+            tasks_reboot(time, store, gpiob, disk, files, pending.rescue_drive);
         }
     }
 }
@@ -295,8 +295,8 @@ fn tasks_store_phase(acq: &mut AcqState, files: &mut FileState, scanned: setting
 
 /// A due reboot (console REBOOT): a pending settings change is written before the reset (RAM is lost).
 #[inline(never)]
-fn tasks_reboot(time: Time<'_>, store: Store<'_>, gpiob: &crate::ports::PortB, disk: &mut msc::Disk<'static>, files: &mut FileState) {
+fn tasks_reboot(time: Time<'_>, store: Store<'_>, gpiob: &crate::ports::PortB, disk: &mut msc::Disk<'static>, files: &mut FileState, rescue: bool) {
     let mut kick = time.kick();
     files.flush_now(&mut store.drive(&mut kick, disk));
-    crate::usb::reboot(gpiob, &mut kick);
+    crate::usb::reboot(gpiob, &mut kick, rescue);
 }

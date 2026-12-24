@@ -420,6 +420,9 @@ pub(crate) struct Pending {
     pub(crate) loop_exempt: bool,
     /// DWT cycle count of a due reset (console REBOOT): `console_dispatch` -> `pass_tasks` (settings flushed, then reset).
     pub(crate) reboot_at: Option<u32>,
+    /// The due reset goes into the bootloader's USB drive (System > Unsafe drive), not a plain
+    /// restart.
+    pub(crate) rescue_drive: bool,
     /// DWT cycle count of a due no-kick hang (console `HANG`): `console_device` -> `console_dispatch` of a later pass
     /// (console_cmd/device.rs `hang_due`: the reply is sent first).
     pub(crate) hang_at: Option<u32>,

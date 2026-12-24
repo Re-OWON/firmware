@@ -87,6 +87,9 @@ acts! {
     BodeExport,
     /// Measure > FFT page 3 Export: the held view's columns and peak table to FFT.CSV.
     FftExport,
+    /// System > System > Unsafe drive: restart into the bootloader's USB drive (the one the
+    /// System key at power-on starts), where the host has the whole drive and no app writes.
+    Unsafe,
 }
 
 impl Act {
@@ -129,7 +132,8 @@ impl Act {
             | Act::ListDown
             | Act::ListPageUp
             | Act::ListPageDown
-            | Act::ListJump => false,
+            | Act::ListJump
+            | Act::Unsafe => false,
         }
     }
 
@@ -897,14 +901,14 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
     name: "System",
-    // One page: Shutdown, About, Upgrade, no Next. Feature decision (memory
+    // One page: Shutdown, About, Upgrade, Unsafe drive, no Next. Feature decision (memory
     // feature-decisions): no CJK, English only; the one-option Language item is not shown, its `Setting` slot
     // stays (`RETIRED`).
     pages: &[[
         Item::Choice { title: "Shutdown", setting: Setting::ShutdownTime, options: &["10min", "30min", "60min", "Unlimited"] },
         Item::Action { title: "About", label: "", act: Act::About, confirm: false },
         Item::Action { title: "Upgrade", label: "", act: Act::Upgrade, confirm: true },
-        Item::Empty,
+        Item::Action { title: "Unsafe", label: "drive", act: Act::Unsafe, confirm: true },
     ]],
 };
 

@@ -1346,7 +1346,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
     assert!(!panel_up(&m), "only the Self-cal note");
 }
 
-/// System > System is one page, Shutdown F1 / About F2 / Upgrade F3, no page key.
+/// System > System is one page, Shutdown F1 / About F2 / Upgrade F3 / Unsafe drive F4, no page key.
 #[test]
 fn d2_system_system_is_one_page_without_next() {
     assert_eq!(SYSTEM_SYSTEM.pages.len(), 1, "one page");
@@ -1357,13 +1357,23 @@ fn d2_system_system_is_one_page_without_next() {
             _ => "-",
         })
         .collect();
-    assert_eq!(titles, ["Shutdown", "About", "Upgrade", "-"]);
+    assert_eq!(titles, ["Shutdown", "About", "Upgrade", "Unsafe"]);
     assert!(!SYSTEM_SYSTEM.pages[0].contains(&Item::Next), "no Next");
     let mut m = Menu::new();
     m.key(Key::System, 0);
     m.key(Key::F2, 10);
-    assert_eq!(m.key(Key::F4, 20), Event::Ignored, "F4 has no page to switch to");
     assert_eq!(m.key(Key::F2, 30), Event::Do(Act::About), "System, F2, F2 = About");
+}
+
+/// The unsafe drive item restarts the unit, so it asks twice and writes nothing itself.
+#[test]
+fn the_unsafe_drive_item_needs_the_second_press() {
+    let mut m = Menu::new();
+    m.key(Key::System, 0);
+    m.key(Key::F2, 10);
+    assert_eq!(m.key(Key::F4, 20), Event::Redraw, "the first press only asks");
+    assert_eq!(m.key(Key::F4, 20 + CONFIRM_MIN_MS), Event::Do(Act::Unsafe), "the second press carries it out");
+    assert!(!Act::Unsafe.writes_drive());
 }
 
 /// The Trigger Auto/Normal/Single item is titled "Type".

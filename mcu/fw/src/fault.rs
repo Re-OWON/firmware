@@ -17,6 +17,8 @@ use app::diag::{
 };
 use cortex_m_rt::{exception, ExceptionFrame};
 #[cfg(not(test))]
+use gd32f3::gd32f303 as pac;
+#[cfg(not(test))]
 use settings::crash_count;
 
 const DHCSR: *const u32 = 0xE000_EDF0 as *const u32;
@@ -87,6 +89,25 @@ fn fault_status() -> FaultStatus {
 pub(crate) fn clear_restart_count() {
     // SAFETY: aligned RAM outside every linker section (memory.x), used by the bootloader and here.
     unsafe { write_volatile(crash_count::ADDRESS as *mut [u32; 2], crash_count::words(0)) };
+}
+
+/// Restart into the bootloader's USB drive: the count of restarts in a row is set one below the
+/// rescue threshold and the watchdog is made to expire at once, so the bootloader counts this
+/// start as the threshold one. Its rescue sets the count to 0 and clears the reset flags before
+/// it serves the drive, so the start after the user left the drive is a normal one, not a crash.
+#[cfg(not(test))] // host: no preserved RAM, no watchdog
+pub(crate) fn restart_into_rescue() -> ! {
+    // SAFETY: as in `clear_restart_count`; FWDGT: documented key sequence, then no more reloads.
+    unsafe {
+        write_volatile(crash_count::ADDRESS as *mut [u32; 2], crash_count::words(crash_count::RESCUE_AT - 1));
+        let fwdgt = &*pac::FWDGT::ptr();
+        fwdgt.ctl.write(|w| w.cmd().bits(0x5555));
+        fwdgt.rld.write(|w| w.bits(0));
+        // the new reload value must have reached the 40 kHz domain before the reload key
+        while fwdgt.stat.read().bits() & 3 != 0 {}
+        fwdgt.ctl.write(|w| w.cmd().bits(FWDGT_KEY_RELOAD as u16));
+    }
+    loop {}
 }
 
 /// End of every crash path; see the module comment.

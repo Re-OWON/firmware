@@ -113,8 +113,14 @@ pub fn detach(gpiob: &PortB, kick: &mut dyn FnMut()) {
     hold_detached(kick);
 }
 
-/// Detach, then reset the chip (console REBOOT after the reply went out).
-pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut()) -> ! {
+/// Detach, then reset the chip (console REBOOT after the reply went out); `rescue`: by the
+/// watchdog, into the bootloader's USB drive.
+pub fn reboot(gpiob: &PortB, kick: &mut dyn FnMut(), rescue: bool) -> ! {
     detach(gpiob, kick);
+    // under a debugger there is no watchdog to count: a plain restart
+    #[cfg(not(test))] // host: no watchdog
+    if rescue && !crate::fault::debugger_used() {
+        crate::fault::restart_into_rescue();
+    }
     cortex_m::peripheral::SCB::sys_reset();
 }

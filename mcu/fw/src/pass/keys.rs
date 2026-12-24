@@ -322,6 +322,13 @@ fn menu_act_run(
             selfcal_end(ui, "No acq", &files.saver.saved.selfcal, acq, fpga);
         }
         ui.redraw.request();
+    } else if a == ui::menu::Act::Unsafe {
+        if usb.disk.busy() {
+            ui.menu.set_note(a, "Busy");
+        } else {
+            pending.rescue_drive = true;
+            pending.reboot_at = Some(time.clock.now_cycles());
+        }
     } else if matches!(a, ui::menu::Act::LogStart | ui::menu::Act::LogStop) {
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
