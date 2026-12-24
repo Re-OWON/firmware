@@ -1,12 +1,15 @@
-//! The console grammar as one keyword table: every command line form in first-match order, packed at compile
-//! time into the one named static `GRAMMAR` (its rodata section carries `console::parse`, so mcu/fw/memory.x places it
-//! in the cold block with the other console literals; the `Row` list itself is a `const` and never reaches the image).
-//! The interpreter is `parse::parse_line`; what a row's command does is its arm in `parse::build` (by `code`).
-//! Order = the former domain parser order (Device, Device debug, Probe, Loop, Screen, Scpi, Keys, Selfcal, Shadow,
-//! Record, Flash, Pages); a row under `#[cfg]` is in the grammar of that build only (console/Cargo.toml features).
+//! The console grammar as one keyword table: every command line form in first-match order, packed
+//! at compile time into the one named static `GRAMMAR` (its rodata section carries
+//! `console::parse`, so mcu/fw/memory.x places it in the cold block with the other console
+//! literals; the `Row` list itself is a `const` and never reaches the image). The interpreter is
+//! `parse::parse_line`; what a row's command does is its arm in `parse::build` (by `code`). Order =
+//! first match wins, by domain (Device, Device debug, Probe, Loop, Screen, Scpi, Keys, Selfcal,
+//! Shadow, Record, Flash, Pages); a row under `#[cfg]` is in the grammar of that build only
+//! (console/Cargo.toml features).
 //!
-//! Packed row: `kind, code, key length, key bytes`; a non-EXACT row adds `error length, error bytes` (the reply
-//! `<error>\r\n` of a refused argument); a DEC row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
+//! Packed row: `kind, code, key length, key bytes`; a non-EXACT row adds `error length, error
+//! bytes` (the reply `<error>\r\n` of a refused argument); a DEC row adds the inclusive range `lo`
+//! (u16 LE), `hi` (24 bit LE).
 
 /// The line equals the key.
 pub(crate) const EXACT: u8 = 0;

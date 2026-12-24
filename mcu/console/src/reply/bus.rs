@@ -59,8 +59,9 @@ pub struct DmaProbe {
     pub row_92: Option<bool>,
 }
 
-/// The record `%DMA <ones> <first> <r49 ok> <canary> <fixed src> <src ok> <fixed dst> <dst ok> <fpga_w ok> <v92 ok> <cycles> <v92 first> <v92 last>
-/// <changes> <gray> <has kind> <kind> <row92: 0 none, 1 absent, 2 present>` (the host decoder prints the former text).
+/// The record `%DMA <ones> <first> <r49 ok> <canary> <fixed src> <src ok> <fixed dst> <dst ok>
+/// <fpga_w ok> <v92 ok> <cycles> <v92 first> <v92 last> <changes> <gray> <has kind> <kind> <row92:
+/// 0 none, 1 absent, 2 present>` (the host decoder prints the text form).
 pub fn dma(p: &DmaProbe) -> Action {
     let row92 = match p.row_92 { None => 0, Some(false) => 1, Some(true) => 2 };
     raw::words("DMA", &[p.ones as u32, u32::from(p.first), u32::from(p.r49_ok), u32::from(p.canary), u32::from(p.fixed_src), u32::from(p.src_ok),

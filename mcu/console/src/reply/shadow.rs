@@ -113,15 +113,18 @@ pub struct DecodeStatus<'a> {
     pub age: Option<u32>,
 }
 
-/// The record `%DECODE <on> <held> <done> <n> <err> <baud> <input> <proto name> <state> <why> <fed> <span> <takes> <live> <age set> <age>` then the
-/// entries (UART: one word per byte, <= 16; other protocols: kind | fault << 8 and value per entry, <= 8; the host
-/// (the host decoder) prints the former text:
-/// The tail `live <n> age <ms|->` (live decodes finished, ms since the last) follows `takes`.
-/// `DECODE on|off held <0|1> done <0|1> n <n> err <n> baud <b> input CH1|CH2 first <hex bytes, up to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at <fed>/<span> takes <n> nready <n> busy <n>`
-/// for UART (the unit scripts' b6_block regex). Another protocol adds `proto I2C|SPI|CAN|LIN` after the
-/// input and writes `first` as up to 8 space-separated kind tokens (`decode_menu::entry_token`: tag + hex value, "!" =
-/// the entry has a fault), e.g. `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the input is
-/// `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err` count all entries / faulty ones.
+/// The record `%DECODE <on> <held> <done> <n> <err> <baud> <input> <proto name> <state> <why> <fed>
+/// <span> <takes> <live> <age set> <age>` then the entries (UART: one word per byte, <= 16; other
+/// protocols: kind | fault << 8 and value per entry, <= 8; the host (the host decoder) prints the
+/// text: The tail `live <n> age <ms|->` (live decodes finished, ms since the last) follows `takes`.
+/// `DECODE on|off held <0|1> done <0|1> n <n> err <n> baud <b> input CH1|CH2 first <hex bytes, up
+/// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
+/// <fed>/<span> takes <n> nready <n> busy <n>` for UART (the unit scripts' b6_block regex). Another
+/// protocol adds `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8
+/// space-separated kind tokens (`decode_menu::entry_token`: tag + hex value, "!" = the entry has a
+/// fault), e.g. `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the
+/// input is `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err`
+/// count all entries / faulty ones.
 pub fn decode_status(s: &DecodeStatus) -> Action {
     use fpgamap::decode_menu::Protocol;
     raw::rec("DECODE", |r| {
@@ -351,8 +354,9 @@ mod tests {
         assert_eq!(w, "%DECODE 1 1 1 -1 -1 -1 CH2 UART decode inputoff -1 -1 -1 -1 1 -1 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff\r\n");
     }
 
-    /// The UART record: the former text (the unit scripts' regex shape: `DECODE (on|off) held ([01]) done ([01]) n (\d+)
-    /// err (\d+) baud (\d+) input (CH[12]) first (-|[0-9A-F]+)(?: state... takes (\d+))?`) is rebuilt by the host decoder from these tokens.
+    /// The UART record: the text (the unit scripts' regex shape: `DECODE (on|off) held ([01]) done
+    /// ([01]) n (\d+) err (\d+) baud (\d+) input (CH[12]) first (-|[0-9A-F]+)(?: state... takes
+    /// (\d+))?`) is rebuilt by the host decoder from these tokens.
     #[test]
     fn uart_record_tokens() {
         let f = uart(&[0x41, 0xBE]);

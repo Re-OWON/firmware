@@ -15,7 +15,7 @@ pub enum Slot {
     Empty,
     /// A record of another layout version (`R<n> format`).
     Format,
-    /// A saved record that no longer decodes (`R<n> lost`).
+    /// A saved record that does not decode (`R<n> lost`).
     Lost,
     /// A valid record.
     Saved(SlotFields),

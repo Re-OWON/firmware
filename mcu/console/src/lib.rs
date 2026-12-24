@@ -1,28 +1,37 @@
 #![no_std]
-//! Debug / rescue console on the CDC-ACM (USB serial) port: one ASCII command per line (CR or LF), one reply line each.
-//! This crate only parses commands into `Action`s and formats reply lines (`Line`); the fw performs the actions: `console_dispatch`
-//! (fw/src/console_cmd/mod.rs, one match over the `Action` domain, one handler per domain; the reply text is built here). Host tests (cwd `mcu/`): `cargo test -p console --target x86_64-unknown-linux-gnu`.
-//! "Shadow" below = the MCU's own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace
-//! render, measure engine or FFT; fpgamap/src/shadow/, fpgamap/src/take.rs, design: docs/30-take-plan.md).
-//! Grammar: every command is documented once, on its variant of `Action` / the domain enums below (argument forms, reply
-//! formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
-//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI? DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
+//! Debug / rescue console on the CDC ACM (USB serial) port: one ASCII command per line (CR or LF),
+//! one reply line each. This crate only parses commands into `Action`s and formats reply lines
+//! (`Line`); the fw performs the actions: `console_dispatch` (fw/src/console_cmd/mod.rs, one match
+//! over the `Action` domain, one handler per domain; the reply text is built here). Host tests (cwd
+//! `mcu/`): `cargo test -p console --target x86_64-unknown-linux-gnu`. "Shadow" below = the MCU's
+//! own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace render,
+//! measure engine or FFT; fpgamap/src/shadow/ and fpgamap/src/take.rs hold it). Grammar: every
+//! command is documented once, on its variant of `Action` / the domain enums below (argument forms,
+//! reply formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain
+//! (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
+//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI?
+//!       DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
 //!   Probe   FPGA? DMA? DSET XR REG? REG
-//!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP CLEAR
+//!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP
+//!       CLEAR
 //!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
 //!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
-//!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN SCAL TRIM FE? PHASE? PHASE PHASE SCAN PHASE LOG?
-//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD <us> SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
+//!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN SCAL TRIM FE? PHASE? PHASE PHASE SCAN
+//!   PHASE LOG?
+//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW
+//!       DEFER SHADOW SPREAD <us> SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
 //!   Record  RTAKE? RDUMP?
 //!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
 //!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
 //!   Scpi    SCPI
-//! Modules: parse.rs (the grammar interpreter `parse_line` + `build`, one arm per command) and parse/table.rs (the keyword table), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs (`TxQueue` / `ScpiReply`, the CDC
-//! transmit queue, kept in this crate on purpose); `Console` and the command types stay here.
-//! Feature debug-cmds (default on; the rule and the rescue set every build keeps: console/Cargo.toml): off = only the
-//! rescue set parses, every other line is `ERR unknown command` (the command types stay; no parser makes them).
-//! Feature debug-deep (default on; implies debug-cmds; the list and the rule: console/Cargo.toml): the words no host tool or
-//! script names; off = an `ERR` line.
+//! Modules: parse.rs (the grammar interpreter `parse_line` + `build`, one arm per command) and
+//! parse/table.rs (the keyword table), args.rs (number and argument parsing), gate.rs (busy / hold
+//! rules), tx.rs (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
+//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
+//! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
+//! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
+//! (default on; implies debug-cmds; the list and the rule: console/Cargo.toml): the words no host
+//! tool or script names; off = an `ERR` line.
 #![cfg_attr(not(feature = "debug-cmds"), allow(dead_code))]
 
 use scope_core::fft::{Fft, Mode, Source, Window};
@@ -394,9 +403,10 @@ pub enum KeyCmd {
     Fft(bool),
     /// `FFT?`: main replies with `fft_query_reply` of the current FFT settings, sample rate and peak.
     FftQuery,
-    /// `FFT 1 <RECT|HANN|FLAT> <src 1|2|3=Math> <size code 0..3 = 8192 >> code, 4 = 16K> <zoom 0..3> <start 0..8191> <N|A|M> <avg k 0..7> <linear 0|1>
-    /// <marker 0|1> <ref 0..4095> <gain 0..131071>`: FFT view on with these settings (every fpgamap::fft::Fft field;
-    /// FFT view test rows, ../docs/30-take-plan §6).
+    /// `FFT 1 <RECT|HANN|FLAT> <src 1|2|3=Math> <size code 0..3 = 8192 >> code, 4 = 16K> <zoom
+    /// 0..3> <start 0..8191> <N|A|M> <avg k 0..7> <linear 0|1> <marker 0|1> <ref 0..4095> <gain
+    /// 0..131071>`: FFT view on with these settings (every fpgamap::fft::Fft field; the FFT view
+    /// tests).
     FftView(Fft),
     /// `SETUP?`: the user setup and whether it is the running one: tb, per channel on/range/pos, trigger source/level,
     /// sweep (checks autoset on the device).
@@ -532,11 +542,12 @@ pub enum ShadowCmd {
     ///     further one in its pass when it fits, app::shadow_loop::compute_again, default; 0 = one per pass; without
     ///     a value it reads it)
     ShadowChain(Option<bool>),
-    /// `SHADOW DEPTH <0|8192|16384>`: shadow record depth override (../docs/30-take-plan §2 step 4; 0 = the menu's depth), the
+    /// `SHADOW DEPTH <0|8192|16384>`: shadow record depth override (0 = the menu's depth), the
     /// acquisition restarts with it (fw shadow::set_depth, menu_choices).
     ///
-    /// `SHADOW DEPTH <0|8192|16384>` -> `SHADOW DEPTH <samples> started <0|1>` (record depth override for the FFT
-    ///     test rows and test rows T1-T2 of ../docs/30-take-plan §5, 0 = the menu's; restarts the acquisition;
+    /// `SHADOW DEPTH <0|8192|16384>` -> `SHADOW DEPTH <samples> started <0|1>` (record depth
+    /// override for the FFT
+    ///     and record-take tests, 0 = the menu's; restarts the acquisition;
     ///     results below belong to one record generation)
     ShadowDepth(u16),
     /// `SHADOW?`: state of the last shadow run; finished = composite read-back vs own spans (fpgamap::glass::trace_compare).
@@ -561,12 +572,13 @@ pub enum ShadowCmd {
 
 /// Held-record re-takes and dumps (fw console_cmd/record.rs).
 pub enum RecordCmd {
-    /// `RTAKE? <1|2|12> <reps>`: plain record takes of test rows T1-T3 (fw shadow::record_takes): lanes A/B, 1..=4 takes.
+    /// `RTAKE? <1|2|12> <reps>`: plain record takes for the take tests (fw shadow::record_takes):
+    /// lanes A/B, 1..=4 takes.
     ///
-    /// `RTAKE? <1|2|12> <reps 1..4>` -> `RTAKE depth <d> reps <r> us <longest take> [L<ch> n <n> crc <hex> same <k>
-    ///     min <c> max <c> jumps <j>]...` (test rows T1-T3 of ../docs/30-take-plan §5: plain takes of the whole held
-    ///     record, lanes drained in turn; same = takes with take 0's CRC + count; blocking, loop-exempt) | `ERR RTAKE
-    ///     <why>`
+    /// `RTAKE? <1|2|12> <reps 1..4>` -> `RTAKE depth <d> reps <r> us <longest take> [L<ch> n <n>
+    /// crc <hex> same <k>
+    ///     min <c> max <c> jumps <j>]...` (plain takes of the whole held record, lanes drained in
+    ///     turn; same = takes with take 0's CRC + count; blocking, loop-exempt) | `ERR RTAKE <why>`
     RecordTakes { lanes: [bool; 2], reps: u8 },
     /// `RDUMP? <1|2> H | R <p> | D <p>` (vectors for host tests): a re-take of the held record per query. H = depth,
     /// display window, CRC of the record take (R, full depth from the record start) and of the display take (D, the
@@ -583,12 +595,13 @@ pub enum RecordCmd {
 
 /// Span / seen / raw / FFT pages of the shown shadow run (fw console_cmd/pages.rs).
 pub enum PageCmd {
-    /// `SHADOWF? [p]` -> `SHADOWF -` (no finished FFT run of this record; the summary is the newest finished FFT run,
-    ///     also while a loop run is Running) or `SHADOWF gen <g> n <N> src <ch> win <w> peak <bin> <code> view start
-    ///     <s> zoom <z> mode <m> k <k> lin <l> ref <r> gain <g> fstart <clamped start> marker <col|-> | view -`; with
-    ///     p (0..=9; of the shown finished run only): `SHADOWF <p> <30 column codes 30p..30p+29>`; codes in the
-    ///     docs/45 power-code units (../docs/30-take-plan §6 'Level map'); with a view, SHADOWS? CH2 = the FFT trace
-    ///     spans
+    /// `SHADOWF? [p]` -> `SHADOWF -` (no finished FFT run of this record; the summary is the newest
+    /// finished FFT run,
+    ///     also while a loop run is Running) or `SHADOWF gen <g> n <N> src <ch> win <w> peak <bin>
+    ///     <code> view start <s> zoom <z> mode <m> k <k> lin <l> ref <r> gain <g> fstart <clamped
+    ///     start> marker <col|-> | view -`; with p (0..=9; of the shown finished run only):
+    ///     `SHADOWF <p> <30 column codes 30p..30p+29>`; codes in power-code units (1 code = 1/64
+    ///     octave of power); with a view, SHADOWS? CH2 = the FFT trace spans
     ShadowFft(Option<u8>),
     /// `SHADOWR? <p>` -> `SHADOWR -` (no finished RAW run of this record) or `SHADOWR gen <g> <p> <hex>` (FFT input
     ///     codes 128p..128p+127 of the last RAW run, p 0..=63 (8K) / 0..=127 (16K), two hex digits per i8 code; input
@@ -606,10 +619,12 @@ pub enum PageCmd {
 
 /// Flash chips and the FPGA image: SREAD?, SPI1, RELOAD (fw console_cmd/flash.rs).
 pub enum FlashCmd {
-    /// `SREAD? <sector 0..2047> <page 0..31>` -> `SREAD s <sector> p <page> n 128 <256 hex> crc <8 hex>` (READ-ONLY:
-    ///     128 B of the SPI0 flash = the USB drive, bytes sector * 4096 + page * 128 ..; crc = CRC-32 (zlib) of those
-    ///     128 B, at the END so a cut line fails it; `ERR SREAD ..` while a drive transfer runs or the drive is off;
-    ///     host d9_deep copies the partition with it: MBR sector 0 first)
+    /// `SREAD? <sector 0..2047> <page 0..31>` -> `SREAD s <sector> p <page> n 128 <256 hex> crc <8
+    /// hex>` (read only:
+    ///     128 B of the SPI0 flash = the USB drive, bytes sector * 4096 + page * 128 ..; crc =
+    ///     CRC-32 (zlib) of those 128 B, at the END so a cut line fails it; `ERR SREAD ..` while a
+    ///     drive transfer runs or the drive is off; host d9_deep copies the partition with it: MBR
+    ///     sector 0 first)
     SectorRead { sector: u16, page: u8 },
     /// `S1ID?`: JEDEC ID of the FPGA configuration flash (SPI1).
     Spi1Id,
@@ -627,20 +642,23 @@ pub enum FlashCmd {
     /// `S1W <addr> <hex bytes>`: program 1..S1W_MAX bytes inside one page (slot A or slot B, fpgamap::image::program_ok);
     /// data = `Console::payload()`.
     Spi1Write(u32),
-    /// `RELOAD` / `RELOAD A` (false): reload the FPGA through the loaded image's trigger (the bundle image: offset 0);
-    /// `RELOAD B` (true): the slot B key (for A/B tests). BUNDLE, docs/18-fpga-multiboot.md.
+    /// `RELOAD` / `RELOAD A` (false): reload the FPGA through the loaded image's trigger (the
+    /// bundle image: offset 0); `RELOAD B` (true): the slot B key (for A/B tests). BUNDLE: see the
+    /// FPGA multiboot notes in docs/.
     ///
     /// `RELOAD [A|B]` -> `RELOAD <A|B> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n>
-    ///     <match|mismatch|missing> ACQ started|refused|ERR calibration record` | `RELOAD failed no trigger` (the
-    ///     loaded image ignored the key: nothing reloaded) | `RELOAD failed no image answers` (FPGA dead until a
-    ///     power cycle; console, mass storage and S1* stay) | `ERR RELOAD read-out busy` | `ERR RELOAD busy` (as
-    ///     above; a refusal writes no register). BUNDLE RELOAD = the loaded image's own trigger (the bundle image
-    ///     reloads offset 0); RELOAD B = the slot B key (for A/B tests; no image implements it yet -> `RELOAD
-    ///     failed no trigger`). Bounded: the reply comes within fpgamap::image::RETURN_MS (4 s). RELOAD under STOP
-    ///     runs: the FPGA reload ends the held record and the acquisition restarts running. Aborts a shadow run
-    ///     first. Gate table (app/src/scangate.rs `scan_gate`; fw/src/pass/shadow.rs `scan_gate_now`; reasons
-    ///     in the order read-out, shot, held; the shadow loop is no input): PHASE SCAN refuses on screen_wait|csv,
-    ///     shot, held; RELOAD on screen_wait|csv, shot; the Self-cal Done rescan skips on screen_wait|csv|shot
+    ///     <match|mismatch|missing> ACQ started|refused|ERR calibration record` | `RELOAD failed no
+    ///     trigger` (the loaded image ignored the key: nothing reloaded) | `RELOAD failed no image
+    ///     answers` (FPGA dead until a power cycle; console, mass storage and S1* stay) | `ERR
+    ///     RELOAD read-out busy` | `ERR RELOAD busy` (as above; a refusal writes no register).
+    ///     BUNDLE RELOAD = the loaded image's own trigger (the bundle image reloads offset 0);
+    ///     RELOAD B = the slot B key (for A/B tests; no image implements it yet -> `RELOAD failed
+    ///     no trigger`). Bounded: the reply comes within fpgamap::image::RETURN_MS (4 s). RELOAD
+    ///     under STOP runs: the FPGA reload ends the held record and the acquisition restarts
+    ///     running. Aborts a shadow run first. Gate table (app/src/scangate.rs `scan_gate`;
+    ///     fw/src/pass/shadow.rs `scan_gate_now`; reasons in the order read-out, shot, held; the
+    ///     shadow loop is no input): PHASE SCAN refuses on screen_wait|csv, shot, held; RELOAD on
+    ///     screen_wait|csv, shot; the Self-cal Done rescan skips on screen_wait|csv|shot
     ///     (correction stored, stored phase kept) and goes over a held record
     Reload(bool),
 }
@@ -654,9 +672,9 @@ pub enum ScpiCmd {
     Line,
 }
 
-/// Reply line capacity incl. "\r\n". 336: the LOOP? worst case (every field u32::MAX, with the 'ev' field) is 327 B; a
-/// larger Line pushes pass_menu_act and others over the 1024 B frame gate of stack_frames.sh. MEAS? worst case 128 B.
-/// Worst cases: tests.rs `replies_fit_a_line`.
+/// Reply line capacity incl. "\r\n". 336: the LOOP? worst case (every field u32::MAX, with the 'ev'
+/// field) is 327 B; a larger Line pushes pass_menu_act and others over the 1024 B stack-frame gate
+/// of the build checks. MEAS? worst case 128 B. Worst cases: tests.rs `replies_fit_a_line`.
 pub const LINE_CAP: usize = 336;
 
 /// RDUMP? page size (codes) and the last page of the deepest record (64K single, deep-depth).
@@ -685,9 +703,10 @@ pub enum Dump {
 /// host never waits for a "\r\n" that did not fit (SCAL? idle with a long trace, 320 B and no line end).
 pub const CUT_TAIL: &[u8] = b"~\r\n";
 
-/// One reply line (fixed capacity, no allocation). Content up to LINE_CAP; a write past it ends the line with
-/// CUT_TAIL (over the last content bytes if needed) and every later write is refused. The array stays LINE_CAP: a
-/// 323 B array grew the main loop by 1.7 KB of Line moves (fast-flash budget, stack_frames.sh).
+/// One reply line (fixed capacity, no allocation). Content up to LINE_CAP; a write past it ends the
+/// line with CUT_TAIL (over the last content bytes if needed) and every later write is refused. The
+/// array stays LINE_CAP: a 323 B array grew the main loop by 1.7 KB of Line moves (fast-flash
+/// budget, stack-frame gate).
 pub struct Line {
     /// Written up to `len` (no zero-fill: a reply line is built per command, its unwritten tail is never read).
     bytes: [core::mem::MaybeUninit<u8>; LINE_CAP],
