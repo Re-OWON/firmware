@@ -5,17 +5,21 @@ use crate::shadow;
 use console::reply::pages as reply;
 use console::{Line, PageCmd};
 
+const _: () = assert!(reply::SPAN_PAGE_COLS * 30 == fpgamap::spans::SPAN_COLS);
+const _: () = assert!(reply::FFT_PAGE_COLS * 10 == fpgamap::fft_mcu::COLUMNS);
+
 /// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
 /// FFT result (SHADOWF?).
 #[inline(never)]
 pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
-    // the 10 plot columns of a page: lane A top / bottom, lane B top / bottom
-    let page_cols = |sp: &[&[fpgamap::spans::Span]; 2], page: u8| -> [reply::SpanCols; 10] {
-        core::array::from_fn(|i| {
-            let c = page as usize * 10 + i;
-            (sp[0][c].top, sp[0][c].bottom, sp[1][c].top, sp[1][c].bottom)
-        })
-    };
+    // the plot columns of a page: lane A top / bottom, lane B top / bottom
+    let page_cols =
+        |sp: &[&[fpgamap::spans::Span]; 2], page: u8| -> [reply::SpanCols; reply::SPAN_PAGE_COLS] {
+            core::array::from_fn(|i| {
+                let c = usize::from(page) * reply::SPAN_PAGE_COLS + i;
+                (sp[0][c].top, sp[0][c].bottom, sp[1][c].top, sp[1][c].bottom)
+            })
+        };
     match cmd {
         PageCmd::ShadowSpans(page) => {
             // B3: only the finished run of the shown record
@@ -108,7 +112,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
     }));
 }
 
-/// One page of 30 display columns of the shown run's FFT; `-` = no finished FFT run of the shown record. Own frame:
+/// One page of `FFT_PAGE_COLS` display columns of the shown run's FFT; `-` = no finished FFT run of the shown record. Own frame:
 /// the FFT shadow (640 B) stays in the handler's.
 #[inline(never)]
 fn fft_page_reply(out: &mut Line, fft: Option<&shadow::FftShadow>, page: u8) {
@@ -116,7 +120,12 @@ fn fft_page_reply(out: &mut Line, fft: Option<&shadow::FftShadow>, page: u8) {
         None => out.say(reply::none("SHADOWF")),
         Some(f) => out.say(reply::fft_columns(
             page,
-            f.spectrum.cols.iter().skip(page as usize * 30).take(30).copied(),
+            f.spectrum
+                .cols
+                .iter()
+                .skip(usize::from(page) * reply::FFT_PAGE_COLS)
+                .take(reply::FFT_PAGE_COLS)
+                .copied(),
         )),
     }
 }

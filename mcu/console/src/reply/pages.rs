@@ -6,6 +6,11 @@ use core::fmt::Write;
 /// One plot column of the span pages: lane A top / bottom, lane B top / bottom.
 pub type SpanCols = (i8, i8, i8, i8);
 
+/// Plot columns of one `SHADOWS?` / `SHADOWC?` page (the grammar bound 0..29 in `parse/table.rs`).
+pub const SPAN_PAGE_COLS: usize = 10;
+/// Display columns of one `SHADOWF? <p>` page (the grammar bound 0..9 in `parse/table.rs`).
+pub const FFT_PAGE_COLS: usize = 30;
+
 /// `<label> -` (no finished run of the shown record), label `SHADOWS` / `SHADOWC` / `SHADOWR` / `SHADOWF`.
 pub fn none(label: &str) -> impl ReplyText + '_ {
     line(move |out| {

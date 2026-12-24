@@ -1,8 +1,9 @@
 //! Console-only write-timing measurement (`DSET <d>`, the bus write test): the one place that leaves the write timing
 //! of the boot init (fpga_bus.rs `SNWTCFG0_WRITE`, data phase 10 HCLK). `WriteDset` holds the exclusive `&mut FpgaBus`
-//! (+ `&mut Dma`) while another timing is active and restores the normal one on drop, so no bus access can run at another
-//! timing except through it. `WriteDset::new(d)`: d = 6..=10 HCLK; reads keep their timing. No faster write setting is
-//! adopted (full-sweep DSET 10 26755 us vs DSET 6 26736 us = 0.07 %). Every flash / image-load path restores the normal timing too.
+//! (+ `&mut Dma`) while another timing is active and restores the normal one on drop; `hold` (`DSET <d>`) leaves
+//! the timing in force across console commands until `DSET 0` or a flash / image-load path restores it.
+//! `d` = 6..=10 HCLK; reads keep their timing. No faster write setting is
+//! adopted (full-sweep DSET 10 26755 us vs DSET 6 26736 us = 0.07 %).
 use crate::dma::Dma;
 use crate::fpga_bus::SNWTCFG0_WRITE;
 use gd32f3::gd32f303 as pac;

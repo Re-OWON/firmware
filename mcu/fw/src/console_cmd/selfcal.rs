@@ -407,7 +407,7 @@ pub(crate) fn selfcal_end_reply(
 /// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
 /// correction's path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns
 /// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
-/// only): own section, out of the fast-flash hot text.
+/// only; placed by the module pattern of fw/memory.x).
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,

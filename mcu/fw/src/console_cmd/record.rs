@@ -40,6 +40,34 @@ pub(super) fn console_claim(
     })
 }
 
+/// The Console claim for a read-out of the held record (`label` = RTAKE / RDUMP). None = the
+/// reply line is written: read-out busy, no acquisition, or the record not held.
+fn held_record(
+    out: &mut Line,
+    label: &'static str,
+    fpga: &mut crate::Fpga,
+    acq: &mut AcqState,
+) -> Option<fpgamap::readout::Claim<'static>> {
+    let held = acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(fpga, s));
+    let claim = match console_claim(fpga, acq) {
+        Ok(c) => c,
+        Err(h) => {
+            let busy = format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]);
+            out.say(reply::err(label, &busy));
+            return None;
+        }
+    };
+    if acq.app.acq_setup().is_none() {
+        out.say(reply::err(label, &"no acquisition"));
+        None
+    } else if !held {
+        out.say(reply::err(label, &"record not held"));
+        None
+    } else {
+        Some(claim)
+    }
+}
+
 /// RTAKE?: the held record re-taken `reps` times per lane.
 #[inline(never)]
 fn record_takes(
@@ -51,20 +79,11 @@ fn record_takes(
     pending: &mut Pending,
 ) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    let held =
-        acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
-    let mut claim = match console_claim(&mut hw.fpga, acq) {
-        Ok(c) => c,
-        Err(h) => {
-            return out.say(reply::err(
-                "RTAKE",
-                &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
-            ));
-        }
+    let Some(mut claim) = held_record(out, "RTAKE", &mut hw.fpga, acq) else {
+        return;
     };
     match acq.app.acq_setup().as_ref() {
-        None => out.say(reply::err("RTAKE", &"no acquisition")),
-        Some(_) if !held => out.say(reply::err("RTAKE", &"record not held")),
+        None => {} // held_record answered
         Some(s) => {
             pending.loop_exempt = true;
             match retake_record(&mut hw.fpga, s, lanes, reps, hw.clock, &mut kick, &mut claim) {
@@ -102,20 +121,11 @@ fn record_dump(
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     // host test vectors from the held record (a re-take per query; re-takes are identical);
     // the host joins the pages, CRC == the H reply (conservation)
-    let held =
-        acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
-    let mut claim = match console_claim(&mut hw.fpga, acq) {
-        Ok(c) => c,
-        Err(h) => {
-            return out.say(reply::err(
-                "RDUMP",
-                &format_args!("read-out busy {}", fpgamap::events::BY_NAMES[h as usize]),
-            ));
-        }
+    let Some(mut claim) = held_record(out, "RDUMP", &mut hw.fpga, acq) else {
+        return;
     };
     match acq.app.acq_setup().as_ref() {
-        None => out.say(reply::err("RDUMP", &"no acquisition")),
-        Some(_) if !held => out.say(reply::err("RDUMP", &"record not held")),
+        None => {} // held_record answered
         Some(s) => {
             pending.loop_exempt = true;
             match what {
@@ -159,7 +169,7 @@ fn record_dump(
                         s,
                         lane,
                         display,
-                        p,
+                        Some(p),
                         hw.clock,
                         &mut kick,
                         acq.acquire.engine.record(),
@@ -194,8 +204,8 @@ fn rdump_header(
     claim: &mut fpgamap::readout::Claim<'_>,
 ) -> Result<reply::DumpHeader<'static>, &'static str> {
     match (
-        dump_take(fpga, s, lane, false, 0, clock, kick, rec, &mut *claim),
-        dump_take(fpga, s, lane, true, 0, clock, kick, rec, &mut *claim),
+        dump_take(fpga, s, lane, false, None, clock, kick, rec, &mut *claim),
+        dump_take(fpga, s, lane, true, None, clock, kick, rec, &mut *claim),
     ) {
         (Ok(r), Ok(d)) => {
             let (mode, k) = match d.shown.mode {
@@ -314,13 +324,13 @@ pub(super) struct RecordDump {
 
 /// A take of the held record on one lane: `display` = the display window (Window::at, the shadow's display pops),
 /// else the record window (full depth from the record start). Keeps codes
-/// DUMP_PAGE * page.. of it.
+/// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's).
 fn dump_take(
     fpga: &mut impl Bus,
     setup: &Setup,
     lane: u8,
     display: bool,
-    page: u16,
+    page: Option<u16>,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     rec: RecordView,
@@ -342,12 +352,12 @@ fn dump_take(
         got: 0,
     };
     if result.is_ok() {
-        let first = page as usize * console::DUMP_PAGE;
+        let first = page.map(|p| usize::from(p) * console::DUMP_PAGE);
         let ch = lane as usize & 1;
         let mut st = TakeStats::new();
         drain_points(bus, setup.place().single, points, |lanes| {
             let i = st.n as usize;
-            if i >= first && i < first + console::DUMP_PAGE {
+            if let Some(first) = first.filter(|f| (*f..*f + console::DUMP_PAGE).contains(&i)) {
                 out.page[i - first] = lanes[ch];
                 out.got += 1;
             }
