@@ -476,11 +476,11 @@ pub fn calibrate_logged<B: Bus>(bus: &mut B, claim: &mut Claim, budget: u32, mut
 /// that moved between FPGA builds is no proof; 8 steps = 1 ns of the ~31-step clean window).
 pub const CHECK_MARGIN: u8 = 8;
 
-/// Records the centring may take, at most: CENTRE_SETTLE records before each of its CENTRE_STEPS + 1 judged records
-/// (the last judges the last trim step). The caller sizes `CheckBudget::centre` from it.
-pub const CENTRE_RECORDS_MAX: u32 = (CENTRE_STEPS + 1) * CENTRE_SETTLE;
+/// Records the centring may take, at most: CENTRE_SETTLE records before each of its CENTRE_STEPS judged records
+/// (the trim of the last round is written and not judged). The caller sizes `CheckBudget::centre` from it.
+pub const CENTRE_RECORDS_MAX: u32 = CENTRE_STEPS * CENTRE_SETTLE;
 
-/// Poll budgets of `check_logged`, one per stage, so the centring (cold power-on: 3-4 trim steps of CENTRE_SETTLE + 1
+/// Poll budgets of `check_logged`, one per stage, so the centring (cold power-on: 3-4 trim steps of CENTRE_SETTLE
 /// records each, unit) cannot use up the polls the verdict needs. `centre` bounds `centre`; `verdict` bounds the
 /// settle wait and the judged phases. Worst case = centre + verdict polls (watchdog bound).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
