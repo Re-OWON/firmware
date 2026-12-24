@@ -384,7 +384,8 @@ pub fn samples_of(text: &[u8], mut sink: impl FnMut(usize, u16)) -> Result<(), F
 /// `ArbLoad::start`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Start {
-    /// The load runs (the generator output is off until it ends).
+    /// The load runs. The generator plays on while the values are counted; its output is off from
+    /// the first table write to the end.
     Started,
     /// A load already runs: nothing changed.
     Busy,
@@ -399,7 +400,8 @@ pub enum ArbPass {
     Pending,
     /// Points 1..1023 written: the caller ends it with `finish` (point 0, settings, output on) or `abort`.
     Ready,
-    /// The load failed (the job is idle): the note; the caller plays the previous shape / output state again.
+    /// The load failed (the job is idle): the note; the caller plays the previous shape / output
+    /// state again when `ArbLoad::table_lost`.
     Failed(FileResult),
 }
 
@@ -429,6 +431,7 @@ pub struct ArbLoad {
     at: u16,
     step: Step,
     slot: u8,
+    table_lost: bool,
 }
 
 impl Default for ArbLoad {
@@ -455,11 +458,13 @@ impl ArbLoad {
             at: 0,
             step: Step::Idle,
             slot: 0,
+            table_lost: false,
         }
     }
 
-    /// The table of the last finished load (slot 0 = none), for the GEN screen's file preview. A new `start` clears it
-    /// (`*self = ArbLoad::new()`).
+    /// The table of the last finished load (slot 0 = none), for the GEN screen's file preview. A
+    /// new load clears it with
+    /// its first table write.
     pub fn preview(&self) -> &TablePreview {
         &self.preview
     }
@@ -507,8 +512,16 @@ impl ArbLoad {
         ARB_FILE_NAMES[usize::from(self.slot.clamp(1, 8) - 1)]
     }
 
-    /// Load ARB<slot>.CSV (slot 1..8): Started = the generator output stopped, the file read from the next poll on.
-    pub fn start<D: Lend, B: Bus>(&mut self, drive: &mut D, bus: &mut B, slot: u8) -> Start {
+    /// The generator table does not hold what it held before the request (a failed load then needs
+    /// a replay).
+    pub fn table_lost(&self) -> bool {
+        self.table_lost
+    }
+
+    /// Load ARB<slot>.CSV (slot 1..8): Started = the file is read from the next poll on, the
+    /// generator untouched until
+    /// the file is known to be good. `table_lost`: the table was already lost before this request.
+    pub fn start<D: Lend>(&mut self, drive: &mut D, slot: u8, table_lost: bool) -> Start {
         if self.active() {
             return Start::Busy;
         }
@@ -523,12 +536,11 @@ impl ArbLoad {
             Ok(Some(Ok(_))) => return Start::Missing,
             _ => None, // refused, no volume, read error: the polls decide
         };
-        *self = ArbLoad::new();
-        (self.slot, self.step) = (slot, Step::Count);
+        let preview = core::mem::replace(&mut self.preview, TablePreview::new());
+        *self = ArbLoad { preview, slot, step: Step::Count, table_lost, ..ArbLoad::new() };
         if let Some(e) = entry {
             (self.cluster, self.size) = (e.cluster.max(1), e.size);
         }
-        fpgamap::gen::stop(bus);
         Start::Started
     }
 
@@ -596,6 +608,8 @@ impl ArbLoad {
                     self.count.scaling().ok_or(FileResult::BadFile)?;
                     (self.parser, self.feed, self.at, self.step) =
                         (Parser::new(), Feed::default(), 0, Step::Feed);
+                    self.table_lost = true;
+                    fpgamap::gen::stop(bus);
                     self.upload.start(bus);
                     self.preview.clear();
                 }

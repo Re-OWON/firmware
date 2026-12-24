@@ -258,10 +258,11 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         return;
     }
     let Some(slot) = take.slot else { return };
-    match arb_start(hw.io(), usb, files, slot) {
+    let table_lost = take.abort || take.stale;
+    match arb_start(hw.io(), usb, files, slot, table_lost) {
         Start::Started => {}
         Start::Missing => {
-            arb_revert(acq, &mut hw.fpga, take.abort || take.stale);
+            arb_revert(acq, &mut hw.fpga, table_lost);
             file_result_note(
                 ui,
                 ms,
@@ -319,10 +320,17 @@ pub(crate) fn arb_reload_end(
 }
 
 /// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into the generator table. Started = the
-/// output is off until the load ends (`arb_step`); Busy = a load already runs; Missing = no such file (or no drive /
+/// load runs (`arb_step`; the output is off from its first table write to its end); Busy = a load
+/// already runs; Missing = no such file (or no drive /
 /// not this map's image): nothing happens, no note (the caller shows "No file").
 #[inline(never)]
-fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) -> files::arb::Start {
+fn arb_start(
+    io: Io<'_>,
+    usb: &mut UsbState,
+    files: &mut FileState,
+    slot: u8,
+    table_lost: bool,
+) -> files::arb::Start {
     if files.arb.active() {
         return files::arb::Start::Busy;
     }
@@ -332,13 +340,15 @@ fn arb_start(io: Io<'_>, usb: &mut UsbState, files: &mut FileState, slot: u8) ->
     }
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
-    files.arb.start(&mut drive, fpga, slot)
+    files.arb.start(&mut drive, slot, table_lost)
 }
 
 /// One pass of a running arbitrary-wave file load (one cluster). Ready = the table plays with the current GEN
 /// settings (the output state before the selection is kept: off stays off); every failure ("Bad file",
-/// "Busy", no master record) = the selection goes back (`arb_revert`: the previous shape with its output state again) and
-/// the note (as the file saves: `file_result_note`).
+/// "Busy", no master record) = the selection goes back (`arb_revert`: the previous shape with its
+/// output state; a load
+/// that failed before its first table write never stopped it) and the note (as the file saves:
+/// `file_result_note`).
 #[inline(never)]
 fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     use files::{FileResult, arb::ArbPass};
@@ -363,7 +373,7 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         ArbPass::Failed(note) => note,
     };
-    arb_revert(acq, fpga, true);
+    arb_revert(acq, fpga, files.arb.table_lost());
     file_result_note(ui, ms, note, files.arb.name());
     ui.redraw.request();
 }
