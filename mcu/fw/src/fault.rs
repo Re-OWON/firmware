@@ -49,13 +49,6 @@ pub(crate) fn debugger_used() -> bool {
 const FWDGT_CTL: *mut u32 = 0x4000_3000 as *mut u32;
 const FWDGT_KEY_RELOAD: u32 = 0xAAAA;
 
-/// SCB interrupt control and state register (PENDSTSET bit 26, PENDSVSET bit 28, VECTPENDING; the
-/// active vector in a crash record).
-pub(crate) fn scb_icsr() -> u32 {
-    // SAFETY: `SCB::PTR` is the system control block; ICSR is an always-readable register.
-    unsafe { (*cortex_m::peripheral::SCB::PTR).icsr.read() }
-}
-
 /// kind, stacked pc, stacked lr, stacked xpsr, CFSR, HFSR, ICSR (active vector), MMFAR, frame SP (words 7, 8 appended; the
 /// order of words 0-6 is unchanged). Words 1-3 are 0 when CFSR MSTKERR/STKERR says the entry could not stack the frame
 /// (app::diag::frame_record); the frame SP is the exception frame address (SP at entry minus the frame; for IRQ? and PANC
