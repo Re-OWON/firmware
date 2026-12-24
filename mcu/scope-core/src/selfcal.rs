@@ -105,7 +105,7 @@ const HALF_TB: u8 = 7;
 /// Trigger level (code) of the halves steps: above both alternating levels, so the records are forced ones.
 const HALF_TRIG_CODE: i32 = 100;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
-const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
+pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
 const HALF_TRIM_MAX: i64 = 16;
 /// The point of the centre cell: measured at pos 0 with the 20 MHz limit off.
 pub const MID_POINT: u8 = 2;
@@ -136,6 +136,21 @@ fn point_pos(point: u8) -> i32 {
         p if (p - POINTS) % 2 == 0 => -HALF_POS,
         _ => HALF_POS,
     }
+}
+
+/// The acquisition the ADC halves are measured with: channel `c` alone at `range` and trace position `pos`, 20 MHz limit
+/// off, records forced by the Auto timeout (no level reaches HALF_TRIG_CODE).
+pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
+    let mut s = Setup::default();
+    s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
+    s.ch[1 - c].on = false;
+    s.bw_limit = [false; 2];
+    s.sweep = Sweep::Auto;
+    s.h_pos_ps = 0;
+    s.trig_source = c as u8;
+    s.trig_level_px = HALF_TRIG_CODE - pos;
+    s.tb = HALF_TB;
+    s
 }
 
 impl core::ops::Index<usize> for Correction {
@@ -586,13 +601,7 @@ impl SelfCal {
         // idle noise must not fire edges that restart the FPGA auto timeout (settle_ms assumes forced records after it).
         s.trig_level_px = if self.point == 0 { TRIG_AWAY_PX } else { -TRIG_AWAY_PX };
         if self.point >= POINTS {
-            let c = self.half_channel();
-            let pos = if self.is_sweep() { sweep_pos(self.iter[0]) } else { pos };
-            s.ch = [Channel { pos, ..s.ch[0] }, Channel { pos, ..s.ch[1] }];
-            s.ch[1 - c].on = false;
-            s.trig_source = c as u8;
-            s.trig_level_px = HALF_TRIG_CODE - pos;
-            s.tb = HALF_TB;
+            return half_setup(self.half_channel(), self.range, if self.is_sweep() { sweep_pos(self.iter[0]) } else { pos });
         }
         s
     }

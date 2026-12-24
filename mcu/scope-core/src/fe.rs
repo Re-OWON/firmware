@@ -133,6 +133,9 @@ impl HalfMatch {
     pub const ONE: i32 = 1 << 14;
     const PROBE_GAIN: i16 = i16::MIN;
     const SUM_GAIN: i16 = i16::MIN + 1;
+    const SKEW_GAIN: i16 = i16::MIN + 2;
+    /// Gain word (1/1024, negated) of the other group with `SKEW`: below 1.0 by more than any accepted mismatch.
+    pub const SKEW_WORD: i32 = 922;
     pub const NOT_MEASURED: HalfMatch = HalfMatch { gain: 0, trim: 0 };
     /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the difference of the two pads, in
     /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift enters it.
@@ -140,6 +143,9 @@ impl HalfMatch {
     /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads (with `PROBE` taken at the
     /// same level the means of each half follow: own = sum + difference, other = sum - difference; `SelfCal::sweep`).
     pub const SUM: HalfMatch = HalfMatch { gain: Self::SUM_GAIN, trim: 0 };
+    /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9 other, which has one sign for
+    /// every accepted mismatch, so it tells which half is the larger one (`PROBE` gives |own - other| only; `half_gain`).
+    pub const SKEW: HalfMatch = HalfMatch { gain: Self::SKEW_GAIN, trim: 0 };
 }
 
 /// Front-end calibration (from the settings/calibration record).
@@ -363,6 +369,10 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             fe.gain[s] = 0x400;
             fe.gain[1 - s] = 0x400;
         }
+        Some(s) if cal.halves[s] == HalfMatch::SKEW => {
+            fe.gain[s] = 0x400;
+            fe.gain[1 - s] = (-HalfMatch::SKEW_WORD) as u16;
+        }
         Some(s) if cal.halves[s] != HalfMatch::NOT_MEASURED => {
             let (g, m) = (cal.gain[s][range(s)] as i32, cal.halves[s]);
             let other = (g * m.gain as i32 + HalfMatch::ONE / 2) >> 14;
@@ -578,7 +588,7 @@ mod tests {
     #[test]
     fn probe_and_sum_words() {
         let mut cal = Cal::parse(TABLE).unwrap();
-        for (halves, other) in [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400)] {
+        for (halves, other) in [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400), (HalfMatch::SKEW, -922)] {
             cal.halves = [halves; 2];
             for s in 0..2 {
                 let ch = |c: usize| Channel { on: c == s, coupling: Coupling::Dc, range: 10, pos: 10, invert: false };
