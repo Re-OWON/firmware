@@ -107,8 +107,8 @@ use pass::power::pass_power;
 use pass::screen::pass_draw;
 use pass::shadow::pass_shadow;
 use pass::state::{
-    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Store, Time, UiState,
-    UsbState, Work, take_owners,
+    AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Time, UiState, UsbState,
+    Work, take_owners,
 };
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
@@ -419,16 +419,8 @@ pub(crate) fn main_pass(s: &mut State) {
     }
     #[cfg(not(test))] // host: no double (USB device)
     {
-        pass_usb_resume(
-            &mut s.hw.fpga,
-            Time::new(s.hw.clock, &s.hw.uptime),
-            Store::new(&s.hw.flash, &s.hw.port_a),
-            s.acq,
-            s.ui,
-            s.usb,
-            s.files,
-            t.ms,
-        );
+        let (hw, mut work, ..) = s.split();
+        pass_usb_resume(hw, &mut work, t.ms);
         lap!(UsbResume);
     }
     #[cfg(not(test))] // host: no double (DMA)

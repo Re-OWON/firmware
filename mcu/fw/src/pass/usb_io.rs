@@ -1,7 +1,7 @@
 //! Main-loop pass of the usb_io owner.
-use crate::instrument;
 use crate::pass::scpi_link::{scpi_after, scpi_sync};
-use crate::pass::state::{AcqState, FileState, ScsiT, Store, Time, UiState, UsbState};
+use crate::pass::state::{AcqState, FileState, ScsiT, Store, UiState, UsbState, Work};
+use crate::{Hw, instrument};
 use app::scpi_tree::{DecodeReply, Need, ScreenRead};
 use usb_device::prelude::UsbDeviceState;
 
@@ -83,35 +83,21 @@ fn decode_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) {
 
 /// The USB service pass after the shadow steps: the suspended screen read-out resumes, CDC transmit, mass storage.
 #[inline(never)]
-pub(crate) fn pass_usb_resume(
-    fpga: &mut impl fpgamap::Bus,
-    time: Time<'_>,
-    store: Store<'_>,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    files: &mut FileState,
-    ms: u32,
-) {
-    let mut kick = time.kick();
+pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, ms: u32) {
+    let Work { acq, ui, usb, files, .. } = w;
     if usb.scpi.busy() {
-        usb_resume_read(fpga, acq, ui, usb, files, ms);
+        usb_resume_read(&mut hw.fpga, acq, ui, usb, files, ms);
     } else {
-        usb.screen_wait.abort(fpga); // the message was dropped (device clear)
+        usb.screen_wait.abort(&mut hw.fpga); // the message was dropped (device clear)
     }
     if !usb.cdc_tx.pending().is_empty() {
         if let Ok(n) = usb.serial.write(usb.cdc_tx.pending()) {
             usb.cdc_tx.consumed(n);
         }
     }
-    pass_drive_step(
-        &mut usb.scsi,
-        &mut usb.disk,
-        usb.device.state(),
-        store.flash,
-        store.port_a,
-        &mut kick,
-    );
+    let Store { flash, port_a } = hw.store();
+    let mut kick = hw.time().kick();
+    pass_drive_step(&mut usb.scsi, &mut usb.disk, usb.device.state(), flash, port_a, &mut kick);
 }
 
 /// One step of the running mass-storage command (at most one block of the flash). It must follow every `device.poll`:

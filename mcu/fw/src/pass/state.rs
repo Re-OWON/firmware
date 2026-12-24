@@ -50,7 +50,7 @@ impl<'a> Time<'a> {
 }
 
 /// The storage drivers a file access needs (`drive::Drive::new`): the flash (None = it failed its ID check) and port A
-/// (drive lines). Built by `main` per call from `Hw::flash` / `Hw::port_a`.
+/// (drive lines). Built per call by `Hw::store`.
 #[derive(Clone, Copy)]
 pub(crate) struct Store<'a> {
     pub(crate) flash: Option<&'a spi_flash::SpiFlash>,
