@@ -631,6 +631,19 @@ fn cap_phase_block_saved_loaded_and_kept() {
     assert_eq!((get_ph(&b), get_gz(&b)), (None, Some(7)));
 }
 
+/// A stored phase past the last one of the period reads as an absent block (never wrapped to another phase); the
+/// last valid one stays.
+#[test]
+fn stored_phase_of_the_period_or_more_is_absent() {
+    for (phase, want) in [(0, true), (PHASE_PERIOD - 1, true), (PHASE_PERIOD, false), (70, false), (255, false)] {
+        let mut s = saved(1);
+        s.phase = Some(CapPhase { key: KEY, phase });
+        let mut b = [0u8; SECTOR];
+        encode(&s, &SlotOp::Keep, false, 7, &mut b);
+        assert_eq!(get_ph(&b).is_some(), want, "phase {phase}");
+    }
+}
+
 /// The loaded configuration of the tests (image id 0xBE, build 0x06, image kind 0x05).
 const KEY: PhaseKey = PhaseKey { image: 0x53C3, build: 0x1A2B, kind: 1 };
 

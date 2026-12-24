@@ -690,12 +690,18 @@ pub fn get_gn(b: &Sector) -> Option<GenSaved> {
         .then(|| blk[4..GN_PAYLOAD].try_into().unwrap())
 }
 
-/// The stored capture phase block of a copy (None: absent, torn, foreign or format 1 / 2, see PH_AT).
+/// The capture phases the sampling clock has: a stored phase of this value or more cannot come from a scan (the
+/// same number as `fpgamap::phase::PERIOD`; this crate does not depend on fpgamap).
+pub const PHASE_PERIOD: u8 = 64;
+
+/// The stored capture phase block of a copy (None: absent, torn, foreign, format 1 / 2 (see PH_AT) or a phase of
+/// `PHASE_PERIOD` or more).
 pub fn get_ph(b: &Sector) -> Option<CapPhase> {
     let blk = &b[PH_AT..PH_AT + PH_LEN];
     let u = |i: usize| u16::from_le_bytes([blk[i], blk[i + 1]]);
     (blk[0..4] == PH_MAGIC && u32::from_le_bytes(blk[PH_PAYLOAD..].try_into().unwrap()) == crc32(0, &blk[..PH_PAYLOAD]))
         .then(|| CapPhase { key: PhaseKey { image: u(4), build: u(6), kind: u(8) }, phase: blk[10] })
+        .filter(|p| p.phase < PHASE_PERIOD)
 }
 
 /// The generator zero trim block of a copy (None: absent, torn or foreign).
@@ -1020,6 +1026,9 @@ impl Store {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests_garbage;
 
 #[cfg(test)]
 #[path = "../../testdata/drive.rs"]
