@@ -668,8 +668,9 @@ fn compute_again_conditions() {
 
 #[test]
 fn run_end_of_outcome() {
-    use fpgamap::shadow::Outcome;
-    assert_eq!(RunEnd::of(&Outcome::Failed("e")), RunEnd::Failed("e"));
+    use fpgamap::shadow::{Fail, Outcome};
+    let failed = Outcome::Failed(Fail::Preempted);
+    assert_eq!(RunEnd::of(&failed), RunEnd::Failed("preempted"));
     assert_eq!(RunEnd::of(&Outcome::Waiting), RunEnd::Waiting);
     assert_eq!(RunEnd::of(&Outcome::Idle), RunEnd::Other);
     assert_eq!(RunEnd::of(&Outcome::Running), RunEnd::Other);
