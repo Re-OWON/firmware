@@ -1089,6 +1089,10 @@ impl FftPacer {
 }
 
 #[cfg(test)]
+#[path = "take_walk_tests.rs"]
+mod walk_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use Lane::{Ch1, Ch2, DecodePairs};
@@ -2196,7 +2200,7 @@ mod tests {
     }
 
     /// The configs of every plan the tests walk exhaustively (those Plan::new accepts).
-    fn every_plan() -> Vec<Config> {
+    pub(super) fn every_plan() -> Vec<Config> {
         let mut v = Vec::new();
         for depth in [4000, 8000, 8192, 16384, 32768, 65536] {
             for ch_on in [[true, true], [true, false], [false, true]] {
@@ -2329,7 +2333,7 @@ mod tests {
         clippy::type_complexity,
         reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
     )]
-    fn ready_setters() -> [(&'static str, fn(&mut Plan)); 3] {
+    pub(super) fn ready_setters() -> [(&'static str, fn(&mut Plan)); 3] {
         use crate::acq::Depth;
         fn whole(_: &mut Plan) {}
         fn roll(p: &mut Plan) {
