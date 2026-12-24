@@ -96,7 +96,8 @@ impl App {
             KeyRoute::Dmm => {
                 // The Save key starts / stops the DMM data log (fw menu_act_run -> log_act)
                 if key == Key::Save {
-                    *ui.act = Some(Act::LogStart);
+                    // a stop writes no file of its own: save_refusal does not hold it back at a low battery
+                    *ui.act = Some(if self.settings().log_running() { Act::LogStop } else { Act::LogStart });
                     return KeyStep::Done(Event::Redraw);
                 }
                 let event = ui::dmm_screen::key(ui.dmm, key);
