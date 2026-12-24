@@ -5,7 +5,7 @@
 //! - `read()` checks the length before consuming: a too-small buffer gets BufferOverflow and the
 //!   packet stays;
 //! - an EP0 SETUP stored during the copy of the previous SETUP: `read()` returns WouldBlock, the
-//!   newer SETUP is delivered next. (Under the `RxPendingOrNak` trigger of the unverified
+//!   newer SETUP is delivered next; the same for the copy of a control data packet. (Under the `RxPendingOrNak` trigger of the unverified
 //!   assumption in model/mod.rs, such a SETUP would be stored unflagged and not detected; it needs
 //!   a host abort within one 8-byte copy.)
 
@@ -13,7 +13,7 @@ mod model;
 
 use model::fw::{DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, PASS_US, allocator};
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
-use usb_device::class::UsbClass;
+use usb_device::class::{ControlOut, UsbClass};
 use usb_device::endpoint::EndpointAddress;
 use usb_device::{UsbError, endpoint::EndpointOut};
 
@@ -85,6 +85,43 @@ fn read_checks_length_before_consuming() {
     let mut buf = [0u8; 64];
     assert_eq!(class.ep.read(&mut buf), Ok(64), "packet kept after the failed read");
     assert_eq!(buf.to_vec(), packet(7));
+}
+
+/// A class that notes the control writes it gets.
+#[derive(Default)]
+struct ControlWrites(Vec<Vec<u8>>);
+
+impl UsbClass<Bus> for ControlWrites {
+    fn control_out(&mut self, xfer: ControlOut<Bus>) {
+        self.0.push(xfer.data().to_vec());
+        let _ = xfer.accept();
+    }
+}
+
+#[test]
+fn setup_stored_during_control_data_copy() {
+    // a class request with 7 data bytes (the length of CDC SET_LINE_CODING)
+    let control_write = [0x21, 0x20, 0, 0, 0, 0, 7, 0];
+    for aborted in [false, true] {
+        let mut fw = Fw::boot(VERIFIED_HARDWARE);
+        fw.bus_reset();
+        let mut class = ControlWrites::default();
+        assert_eq!(fw.host_setup(control_write), Handshake::Ack);
+        fw.pass_with(&mut [&mut class], PASS_US);
+        if aborted {
+            fw.model().setup_during_next_copy(GET_DEVICE_DESCRIPTOR);
+        }
+        assert_eq!(fw.host_out(0, &[1, 2, 3, 4, 5, 6, 7]), Handshake::Ack);
+        fw.pass_with(&mut [&mut class], PASS_US);
+        if !aborted {
+            assert_eq!(class.0, [[1, 2, 3, 4, 5, 6, 7]]);
+            continue;
+        }
+        assert!(class.0.is_empty(), "mixed bytes reached the class: {:?}", class.0);
+        fw.interrupt(); // the newer SETUP's CTR_RX, after the critical section
+        let data = fw.finish_control_in(GET_DEVICE_DESCRIPTOR, true, DEVICE_DESCRIPTOR_LENGTH);
+        assert!(model::fw::is_device_descriptor(&data), "the newer SETUP is answered: {data:?}");
+    }
 }
 
 #[test]

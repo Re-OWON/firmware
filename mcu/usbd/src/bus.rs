@@ -295,13 +295,13 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
             if count > buf.len() {
                 return Err(UsbError::BufferOverflow);
             }
-            let setup = latches.setup_received.load(Relaxed) & bit != 0;
             self.copy_from_packet_ram(buffer.address, &mut buf[..count]);
             latches.out_received.fetch_and(!bit, Relaxed);
             latches.setup_received.fetch_and(!bit, Relaxed);
-            if setup && self.epr(index) & EP_TRANSFER_RX != 0 {
-                // a newer SETUP was stored during the copy (a SETUP is accepted while STAT_RX is NAK): this copy may
-                // be torn; the interrupt entry latches the newer one once this critical section ends
+            if self.epr(index) & EP_TRANSFER_RX != 0 {
+                // a SETUP was stored during the copy (it is accepted while STAT_RX is NAK), of a SETUP
+                // or of a control data packet: this copy may be torn; the interrupt entry latches the
+                // SETUP once this critical section ends
                 return Err(UsbError::WouldBlock);
             }
             self.set_status_rx(index, EndpointStatus::Valid);
