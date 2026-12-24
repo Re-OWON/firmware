@@ -8,6 +8,7 @@
 //! palette registers 0xC0..0xCC (RGB565, written at boot from `UI_PALETTE`).
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 use embedded_graphics::pixelcolor::PixelColor;
 use embedded_graphics::pixelcolor::raw::RawU4;

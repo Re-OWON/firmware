@@ -8,6 +8,7 @@
 //! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
 //! the attributes.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
 //   0..4 magic "NSET", 4..6 format version (LE), 6..8 menu value count M, 8..12 seq (LE), 12 slot

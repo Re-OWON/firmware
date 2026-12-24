@@ -10,6 +10,7 @@
 //! fpgamap; the model and the pure analysis (no bus access, no row address; register values and the
 //! generated field packers only) in scope-core.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // the generated table (it names the row kinds defined below), re-exported at the crate root
 mod table {

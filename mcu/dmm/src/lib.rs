@@ -7,6 +7,7 @@
 //! are "f " + payload + "\r\n"; a pattern change resets the chip to the first function of the new
 //! input group.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;

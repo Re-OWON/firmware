@@ -6,6 +6,7 @@
 //! follows the SCPI reference of the original firmware.
 //! Host tests (cwd `mcu/`): `cargo test -p usbtmc --target x86_64-unknown-linux-gnu`.
 #![no_std]
+#![forbid(unsafe_code)]
 
 #[cfg(test)]
 extern crate std;

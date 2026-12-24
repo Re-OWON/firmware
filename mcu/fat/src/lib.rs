@@ -6,6 +6,7 @@
 //! --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
 //! from mtools). Geometry, scope and power-loss notes: below the attributes.
 #![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
 
 // Geometry of the device's drive, kept as the original firmware formats it so a host sees the same
 // volume (4096-byte sectors, read from SPI0 flash dumps): MBR, partition 0 at LBA 63 (0x3F000, LBA
