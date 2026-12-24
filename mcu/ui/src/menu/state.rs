@@ -754,14 +754,15 @@ impl Menu {
                 Event::Set(Setting::MeasureOn, (next != 0) as u8)
             }
             Field::Decode(item) => {
-                // the fw reads `decode()` when it draws / decodes: a redraw is all the event says
+                // the drawing and the decoder read `decode()` themselves; a serial trigger holds the options in its Setup
+                let serial_trigger = u.get(Setting::TriggerType) == TrigKind::Serial as u8;
                 u.set_decode(item.put(u.decode(), step(item.get(u.decode()), item.options_in(u.decode()))));
                 if item == DecodeItem::OnOff {
                     // another protocol = another Input item and Setup
                     let l = self.level();
                     self.path[l - 1] = Some((decode_def(u.decode()), 0));
                 }
-                Event::Redraw
+                if serial_trigger { Event::Reapply } else { Event::Redraw }
             }
         }
     }
@@ -897,11 +898,15 @@ impl Menu {
     fn choice_step(&mut self, u: &mut UserSettings, setting: Setting, n: usize, slot: u8, back: bool, now_ms: u32) -> Event {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
-        // 64K only with exactly one channel on and Acquisition Sample (deep-depth): the step skips a refused entry in the travel direction.
+        // 64K only with exactly one channel on and Acquisition Sample, Mode Serial only when it can run: the step skips a refused entry in the travel direction.
         // HYPOTHESIS: a refused entry stays in the peek list (shown) (no mock shows a refused entry)
         for _ in 0..n {
             v = (v + step) % n;
-            let off = setting == Setting::RecordLength && v as u8 == LENGTH_64K && !length_64k_allowed(&u.values());
+            let off = match setting {
+                Setting::RecordLength => v as u8 == LENGTH_64K && !length_64k_allowed(&u.values()),
+                Setting::TriggerType => v as u8 == TrigKind::Serial as u8 && !u.serial_allowed(),
+                _ => false,
+            };
             if !off {
                 break;
             }
