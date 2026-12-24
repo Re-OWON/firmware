@@ -41,6 +41,13 @@ impl SweepEvent {
     }
 }
 
+/// Why a probe or a sweep did not start.
+enum NoStart {
+    Busy,
+    NoCal,
+    NoAcq,
+}
+
 /// The answer to `App::half_sweep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SweepAnswer {
@@ -296,21 +303,36 @@ impl App {
                 return HalfAnswer::Done(h);
             }
         }
+        match self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force) {
+            Ok(()) => HalfAnswer::Run,
+            Err(NoStart::Busy) => HalfAnswer::Busy,
+            Err(NoStart::NoCal) => HalfAnswer::NoCal,
+            Err(NoStart::NoAcq) => HalfAnswer::NoAcq,
+        }
+    }
+
+    /// Start a probe or a sweep (`model` = its constructor) of (channel, range) on the correction in force. The model is
+    /// built in this frame only, not in the callers'.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn probe_start<P: Ports>(
+        &mut self, ports: &mut P, ms: u32, model: fn(&Correction, u8, u8) -> SelfCal, of: (u8, u8), in_force: &Correction,
+    ) -> Result<(), NoStart> {
         if self.autoset.is_some() {
-            return HalfAnswer::Busy;
+            return Err(NoStart::Busy);
         }
         if ports.cal_master().is_none() {
-            return HalfAnswer::NoCal;
+            return Err(NoStart::NoCal);
         }
         let mut run = SelfCalRun::new();
-        run.model = SelfCal::probe(in_force, ch, range);
+        run.model = model(in_force, of.0, of.1);
         self.selfcal = SelfCalState::Run(run);
         if self.selfcal_apply(ports, ms) {
-            return HalfAnswer::Run;
+            return Ok(());
         }
         self.selfcal = SelfCalState::Idle;
         ports.set_correction(in_force);
-        HalfAnswer::NoAcq
+        Err(NoStart::NoAcq)
     }
 
     /// A probe's step on the averaged samples: the next position, or the end with its result kept in `half`.
@@ -375,21 +397,12 @@ impl App {
             let _ = self.start(Start::SelfCalEnd, ports);
             return if ev.idx() + 1 < SWEEP_POINTS { SweepAnswer::NoAcq } else { SweepAnswer::Event(ev) };
         }
-        if self.autoset.is_some() {
-            return SweepAnswer::Busy;
+        match self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force) {
+            Ok(()) => SweepAnswer::Run,
+            Err(NoStart::Busy) => SweepAnswer::Busy,
+            Err(NoStart::NoCal) => SweepAnswer::NoCal,
+            Err(NoStart::NoAcq) => SweepAnswer::NoAcq,
         }
-        if ports.cal_master().is_none() {
-            return SweepAnswer::NoCal;
-        }
-        let mut run = SelfCalRun::new();
-        run.model = SelfCal::sweep(in_force, ch, range);
-        self.selfcal = SelfCalState::Run(run);
-        if self.selfcal_apply(ports, ms) {
-            return SweepAnswer::Run;
-        }
-        self.selfcal = SelfCalState::Idle;
-        ports.set_correction(in_force);
-        SweepAnswer::NoAcq
     }
 
     /// A sweep's step on the averaged samples: the next record of the position, or the position's result kept in the
