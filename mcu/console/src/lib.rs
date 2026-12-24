@@ -405,7 +405,7 @@ pub enum SelfcalCmd {
     /// `SCAL CLEAR`: drop the stored Self-cal correction (back to the factory master).
     SelfCalClear,
     /// `SCAL?`: Self-cal state (run step / idle, menu note, last end with its step and measures, stored or not,
-    /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 30; idle = the last run's);
+    /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 90; idle = the last run's);
     /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
     /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
     /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
@@ -415,7 +415,7 @@ pub enum SelfcalCmd {
     /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
     SelfCalSet { ch: u8, range: u8, end: u8, code: i16 },
     /// `SCAL HALF? <1|2> <range 4..13>` (ch 0-based): measure-only probe of the ADC halves of that channel at that range
-    /// (the two halves steps of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
+    /// (the halves step of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
     /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused
     /// while a Self-cal, another probe or an autoset runs.
     HalfProbe { ch: u8, range: u8 },

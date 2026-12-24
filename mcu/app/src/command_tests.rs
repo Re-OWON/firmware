@@ -758,13 +758,14 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             // the same arguments again = still running; others, a Self-cal start key or a restart = refused / cancelled
             assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
             assert_eq!(u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored), HalfAnswer::Busy);
-            let due = u.app.selfcal().run().unwrap().due_ms();
-            probe_feed(&mut u, -3000);
-            assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
-            assert!(u.app.selfcal().run().is_some(), "the second position follows");
-            let due = u.app.selfcal().run().unwrap().due_ms();
-            probe_feed(&mut u, -1000);
-            assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+            for spot in 0..fpgamap::selfcal::HALF_SPOTS as i32 {
+                assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
+                let pos = u.app.acq_setup().unwrap().ch[ch as usize].pos;
+                assert_eq!(pos, -60 + 5 * spot);
+                let due = u.app.selfcal().run().unwrap().due_ms();
+                probe_feed(&mut u, -1500 - 5 * pos); // (own - other) / 2: other - own = 3 codes + 1 % of the position
+                assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+            }
             // ended: nothing stored, no Self-cal end, the correction in force and the user's acquisition back
             assert_eq!((u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()), (stored, true, true));
             assert_eq!(*u.app.acq_setup(), Some(user));
@@ -772,8 +773,8 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored) else { panic!("no result") };
             assert_eq!((h.ch, h.range), (ch, range));
             let r = h.out.expect("measured");
-            assert_eq!((r.d0, r.d1, r.trim), (-3000, -1000, -4));
-            assert!(r.gain > HalfMatch::ONE, "d1 - d0 > 0 -> other half gains more: {r:?}");
+            assert_eq!((r.centre_mc, r.trim), (3000, -3));
+            assert!((r.gain - HalfMatch::ONE * 990 / 1000).abs() < 20, "the other half is 1 % larger: {r:?}");
             assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
             // the first answer consumed it: the same query measures again and never repeats the old result
             assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), HalfAnswer::Run);

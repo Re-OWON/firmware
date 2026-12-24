@@ -126,14 +126,14 @@ pub fn set(o: SetOutcome) -> Action {
 }
 
 /// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
-/// measured: `<d0> <d1> <gain> <trim>` (signed), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
-/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. d0 <i> d1 <i> gain <n> trim <n>` | `.. fail <reason>`.
+/// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
+/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
 pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>) -> Action {
     use scope_core::selfcal::Fail;
     let (ch, range) = (u32::from(ch), u32::from(range));
     match out {
         None => words("SCALHALF", &[0, ch, range]),
-        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.d0), sw(h.d1), sw(h.gain), sw(h.trim)]),
+        Some(Ok(h)) => words("SCALHALF", &[1, ch, range, sw(h.centre_mc), sw(h.gain), sw(h.trim)]),
         Some(Err(f)) => {
             let why = match f {
                 Fail::NoData => 0,
@@ -326,8 +326,8 @@ mod tests {
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
         use scope_core::selfcal::{Fail, HalfReading};
         assert_eq!(text(half(0, 10, None)), "%SCALHALF 0 0 a\r\n");
-        let h = HalfReading { d0: -3000, d1: 1234, gain: 16675, trim: -2 };
-        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d -bb8 4d2 4123 -2\r\n");
+        let h = HalfReading { centre_mc: 2370, gain: 16675, trim: -2 };
+        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
         assert_eq!(text(half(1, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
         assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
         assert_eq!(text(sweep(1, 10, Some(Ok((28, 1234, -3000))))), "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n");

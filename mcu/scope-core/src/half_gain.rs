@@ -20,14 +20,14 @@
 use crate::fe::HalfMatch;
 use crate::measure::Update;
 use crate::num::div_round;
-use crate::selfcal::{half_setup, Sample, HALF_GAIN_MAX};
+use crate::selfcal::{half_setup, Sample, HALF_GAIN_MAX, HALF_RANGE};
 use crate::start::Setup;
 
 /// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC codes are not hit at the
 /// same phases in every period.
 pub const TONE_UHZ: u64 = 1_003_000_000_000;
 /// The range the ratio is measured at (that of the Self-cal steps of the halves).
-pub const RANGE: u8 = 10;
+pub const RANGE: u8 = HALF_RANGE;
 /// Records of each kind.
 const RECORDS: u8 = 8;
 /// The kinds in run order: S first, it shows a missing or wrong signal.
