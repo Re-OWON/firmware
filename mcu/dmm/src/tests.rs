@@ -103,7 +103,7 @@ fn decode_voltage() {
     let r = decode(&pl(1, 0, 500, 0x03, 0x02, 0, 0x40)).unwrap();
     assert_eq!((r.func, r.input, r.unit), (Some(Func::Acv), Some(Input::MilliV), Unit::MilliV));
     assert_eq!((r.exp, r.negative, r.auto, r.rel), (1, true, false, true));
-    // DC wins when both bits are set (stock order)
+    // DC wins when both bits are set
     assert_eq!(decode(&pl(3, 0, 0, 0, 0x03, 0, 0)).unwrap().func, Some(Func::Dcv));
     // neither: no function
     assert_eq!(decode(&pl(3, 0, 0, 0, 0, 0, 0)).unwrap().func, None);
@@ -134,8 +134,8 @@ fn decode_res_group() {
     assert_eq!(d(0, 0, 0x10), (Func::Ohm, Unit::Ohm));
     assert_eq!(d(0, 0, 0x11), (Func::Ohm, Unit::KOhm));
     assert_eq!(d(0, 0, 0x14), (Func::Ohm, Unit::MOhm));
-    // stock nesting: kOhm/MOhm bits only with b7 bit4|bit3, uV/mV bits only in the diode block
-    // (a bare kOhm/MOhm bit sets nothing; c3: range 0 -> Ohm from the range)
+    // kOhm/MOhm bits only with b7 bit4|bit3, uV/mV bits only in the diode block (a bare kOhm/MOhm
+    // bit sets nothing; c3: range 0 -> Ohm from the range)
     assert_eq!(d(0, 0, 0x01), (Func::Ohm, Unit::Ohm));
     assert_eq!(d(0, 0, 0x04), (Func::Ohm, Unit::Ohm));
     assert_eq!(d(0x02, 0, 0x10), (Func::Ohm, Unit::Ohm));
@@ -266,7 +266,7 @@ fn overload_limits() {
     assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload(v));
     // range 0 open-lead frame of this chip (count 0, captured on the device): not OL (HYPOTHESIS, check with a resistor on the device)
     assert!(!decode(&[0xB0, 0, 0, 0, 0, 0x20, 0]).unwrap().overload(v));
-    // range 6: the stock 110 MOhm limit
+    // range 6: the 110 MOhm limit
     let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload(v);
     assert!(t(11001) && !t(11000));
     // cap range 7
@@ -413,8 +413,8 @@ fn plan_same_input_no_pattern() {
 }
 
 #[test]
-fn mode_plan_is_stock_mode_key() {
-    // the stock mode entry = power on, 500 ms, 0xEE, pattern 0; no power-off, no 0xCC (start).
+fn mode_plan_is_mode_key() {
+    // the mode entry = power on, 500 ms, 0xEE, pattern 0; no power-off, no 0xCC (start).
     assert_eq!(
         mode_plan().steps(),
         &[
@@ -445,7 +445,7 @@ fn key_plans_and_refusals() {
 }
 
 #[test]
-fn fkeys_stock_ux() {
+fn fkeys_menu() {
     let st = |func, input| Some(State { func, input });
     let t = |func, low| Some(Target { func, low });
     assert_eq!(fkey_target(1, st(Func::Dcv, Input::MilliV)), t(Func::Acv, true));

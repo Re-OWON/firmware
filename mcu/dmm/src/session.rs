@@ -6,15 +6,16 @@
 
 use crate::{Plan, Reading, State, Stats, Target, Variant};
 
-/// Chip link after the DMM mode entry (`crate::mode_plan`, the stock mode entry). The stock entry has no answer
-/// handshake (it clears the pending-start flag; 0xBB / 0xEE count only after the 0xCC start), so the first frame is the only sign of life; what the meter shows is `Meter`.
+/// Chip link after the DMM mode entry (`crate::mode_plan`). The entry has no answer handshake (0xBB
+/// / 0xEE answer only the 0xCC start), so the first frame is the only sign of life; what the meter
+/// shows is `Meter`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Link {
     /// Not in DMM mode.
     Off,
     /// Entry plan running / no frame yet.
     Starting,
-    /// No frame in time after the entry plan (own design: the stock shows nothing). A later frame recovers.
+    /// No frame in time after the entry plan. A later frame recovers.
     Failed,
     /// Frames arrive.
     Running,
@@ -76,9 +77,9 @@ struct Resume {
     range: Option<u8>,
 }
 
-/// A manual range reached by RANGE presses, closed loop on the frames (own design: the stock press counts per range
-/// are unknown, the stock DMM reference HYPOTHESIS): press while the frame shows auto range or another range index, then wait
-/// `wait` frames for the chip to show the result; give up after `presses`.
+/// A manual range reached by RANGE presses, closed loop on the frames (own design; the chip's press
+/// counts per range are unknown): press while the frame shows auto range or another range index,
+/// then wait `wait` frames for the chip to show the result; give up after `presses`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RangeGoal {
     /// Range name index (Reading::range_index).
@@ -150,8 +151,8 @@ impl Session {
         self.last.and_then(|r| r.state())
     }
 
-    /// Entering DMM mode: the stock mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC. Drops a queued
-    /// plan and a running leave.
+    /// Entering DMM mode: the mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC.
+    /// Drops a queued plan and a running leave.
     pub fn enter(&mut self) -> Plan {
         *self = Session { variant: self.variant, link: Link::Starting, ..Session::new() };
         crate::mode_plan()
@@ -186,8 +187,8 @@ impl Session {
         if moved { Some(plan) } else { self.goal_step(r) }
     }
 
-    /// Leaving DMM mode: the same stock mode key plan; the chip stays powered. Drops a queued plan; the fw reports
-    /// whether the link took the plan (`leave_running`).
+    /// Leaving DMM mode: the same mode key plan; the chip stays powered. Drops a queued plan; the
+    /// fw reports whether the link took the plan (`leave_running`).
     pub fn leave(&mut self) -> Plan {
         self.link = Link::Off;
         self.plan = None;
