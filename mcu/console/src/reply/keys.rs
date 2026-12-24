@@ -294,7 +294,7 @@ pub struct Held {
     pub menu: bool,
     /// The Type list popup is open (`Menu::list_open`).
     pub list: bool,
-    /// The segment readout "Seg k/N" / "k/N +t" is drawn (`measure_view::seg_line`).
+    /// The segment readout "Seg k/N" / "k/N +t" is drawn (`readouts::seg_line`).
     pub seg: bool,
     /// The panel over the lower right: 0 none, 1 About, 2 FPGA image mismatch.
     pub overlay: u8,

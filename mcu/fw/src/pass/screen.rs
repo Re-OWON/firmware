@@ -234,8 +234,8 @@ pub(crate) fn seg_sync(
     fpga: &mut impl fpgamap::Bus,
     held: bool,
 ) {
-    // the count / capacity math (ui::measure_view::seg_plan); None = no work
-    let Some(plan) = ui::measure_view::seg_plan(menu, app.user(), *app.acq_setup()) else { return };
+    // the count / capacity math (ui::menu::seg_plan); None = no work
+    let Some(plan) = ui::menu::seg_plan(menu, app.user(), *app.acq_setup()) else { return };
     let rows = if plan.started { engine.segment_view_held(fpga, |_| held) } else { (0, 0, 0) };
     let segments = plan.shown(held, rows);
     menu.set_inputs(menu.inputs().with_segments(segments));

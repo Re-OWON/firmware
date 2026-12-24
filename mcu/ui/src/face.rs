@@ -188,62 +188,69 @@ mod tests {
             assert_eq!(FACE_XL.glyph(c).unwrap() as *const Glyph, sp, "{c:?}");
         }
     }
-    /// One glyph of a BDF text: (code, advance, ink pixels from the pen at the baseline). The device record's `dx` / `dy` =
-    /// BBX xoff / -(yoff + h), so the ink compares without the table's own packing (the generator reads the same files).
+    /// The glyphs of a glyph text file (mcu/ui/faces/*.txt): (code, advance, ink pixels from the pen at the
+    /// baseline; the '<' row is y = -1). The generator reads the same files; this reads them again on its own.
     #[expect(
         clippy::type_complexity,
         reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
     )]
-    fn bdf_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
+    fn txt_glyphs(text: &str) -> Vec<(u32, i32, Vec<(i32, i32)>)> {
         let mut out = Vec::new();
-        let (mut enc, mut adv, mut bbx, mut rows, mut in_bitmap) =
-            (0u32, 0i32, [0i32; 4], Vec::<&str>::new(), false);
-        for line in text.lines() {
-            let w: Vec<&str> = line.split_whitespace().collect();
-            match w.first().copied() {
-                Some("STARTCHAR") => (rows, in_bitmap) = (Vec::new(), false),
-                Some("ENCODING") => enc = w[1].parse::<i64>().unwrap().max(0) as u32,
-                Some("DWIDTH") => adv = w[1].parse().unwrap(),
-                Some("BBX") => bbx = [1, 2, 3, 4].map(|i| w[i].parse().unwrap()),
-                Some("BITMAP") => in_bitmap = true,
-                Some("ENDCHAR") => {
-                    let [bw, bh, xo, yo] = bbx;
-                    let mut ink = Vec::new();
-                    for (r, row) in rows.iter().enumerate() {
-                        let v = u64::from_str_radix(row, 16).unwrap();
-                        for x in 0..bw {
-                            if (v >> (4 * row.len() as i32 - 1 - x)) & 1 != 0 {
-                                ink.push((xo + x, -(yo + bh) + r as i32));
-                            }
+        let flush = |out: &mut Vec<_>, cur: &mut Option<(u32, i32, Vec<&str>)>| {
+            if let Some((code, adv, rows)) = cur.take() {
+                let base = rows.iter().position(|r| r.ends_with('<')).unwrap() as i32;
+                let mut ink = Vec::new();
+                for (r, row) in rows.iter().enumerate() {
+                    for (x, c) in row.trim_end_matches('<').trim_end().chars().enumerate() {
+                        if c == '#' {
+                            ink.push((x as i32, r as i32 - base - 1));
                         }
                     }
-                    out.push((enc, adv, ink));
-                    in_bitmap = false;
                 }
-                Some(row) if in_bitmap => rows.push(row),
-                _ => {}
+                out.push((code, adv, ink));
+            }
+        };
+        let mut cur: Option<(u32, i32, Vec<&str>)> = None;
+        for line in text.lines() {
+            let s = line.trim();
+            if s == "#" || (s.starts_with("# ") && s != "# <") || s.starts_with("FACE ") {
+                continue;
+            }
+            if s.is_empty() {
+                flush(&mut out, &mut cur);
+            } else if let Some(head) = s.strip_prefix("U+") {
+                flush(&mut out, &mut cur);
+                let w: Vec<&str> = head.split_whitespace().collect();
+                cur = Some((
+                    u32::from_str_radix(w[0], 16).unwrap(),
+                    w[2].parse().unwrap(),
+                    Vec::new(),
+                ));
+            } else if let Some((_, _, rows)) = cur.as_mut() {
+                rows.push(s);
             }
         }
+        flush(&mut out, &mut cur);
         out
     }
 
-    /// The generated tables are exactly the BDF files of mcu/ui/faces (the generator reads only these files).
+    /// The generated tables are exactly the glyph text files of mcu/ui/faces.
     #[test]
-    fn tables_equal_the_bdf_sources() {
+    fn tables_equal_the_glyph_text_files() {
         let faces = [
-            (&FACE_S, include_str!("../faces/H1_S.bdf"), 100),
-            (&FACE_M, include_str!("../faces/H1_M.bdf"), 100),
-            (&FACE_XL, include_str!("../faces/H1_XL.bdf"), 15),
+            (&FACE_S, include_str!("../faces/H1_S.txt"), 100),
+            (&FACE_M, include_str!("../faces/H1_M.txt"), 100),
+            (&FACE_XL, include_str!("../faces/H1_XL.txt"), 15),
         ];
         for (face, text, n) in faces {
-            let bdf = bdf_glyphs(text);
+            let bdf = txt_glyphs(text);
             let codes: Vec<char> = face.chars().collect();
             assert_eq!(codes.len(), n);
             for ch in codes {
                 let (_, adv, ink) = bdf
                     .iter()
                     .find(|g| g.0 == ch as u32)
-                    .unwrap_or_else(|| panic!("{ch:?} not in its BDF"));
+                    .unwrap_or_else(|| panic!("{ch:?} not in its glyph text"));
                 let mut got = Vec::new();
                 assert_eq!(
                     face.glyph_ink(ch, |x, y| got.push((x, y))),

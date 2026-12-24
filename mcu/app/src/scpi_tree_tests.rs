@@ -4,7 +4,7 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use crate::command::{App, Command};
+use crate::command::App;
 use crate::scpi_tree::{
     DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts,
 };

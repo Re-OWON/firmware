@@ -49,7 +49,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("scope image panel other id", 0x2D673425),
     ("test screen key", 0x2062FA5F),
     ("test screen palette", 0x4F3D0A7C),
-    ("test screen skeleton", 0xFBDCDC75),
+    ("test screen reserved", 0x2062FA5F),
     ("test screen main", 0xBD9A02B1),
     ("test screen menu", 0x79F3AEFB),
     ("test screen cursor_t", 0xFE37B337),

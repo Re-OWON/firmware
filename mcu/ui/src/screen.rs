@@ -5,7 +5,7 @@
 use crate::Frame;
 use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
-    main_screen, measure_view, menu, note, refs, screens,
+    main_screen, measure_view, menu, note, readouts, refs, screens,
 };
 use fpgamap::start::Setup;
 
@@ -346,13 +346,13 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 );
             }
             if let Some((failed, tested)) = v.mask {
-                measure_view::draw_mask(frame, failed, tested);
+                readouts::draw_mask(frame, failed, tested);
             }
             // "Seg k/N" while filling, "k/N +t" while held (nothing with one segment)
-            measure_view::draw_seg(frame, menu.segments());
+            readouts::draw_seg(frame, menu.segments());
             if counter_on(user) {
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
-                measure_view::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
+                readouts::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
             }
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open

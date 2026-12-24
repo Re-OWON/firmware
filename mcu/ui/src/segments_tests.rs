@@ -1,9 +1,9 @@
-//! HOR page 3 "Segments" / "Segment" items and the "Seg k/N" / "k/N +t" readout (menu + measure_view).
+//! HOR page 3 "Segments" / "Segment" items and the "Seg k/N" / "k/N +t" readout (menu + readouts).
 
 extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{Menu, bar_view};
-use crate::{Code, measure_view, palette};
+use crate::{Code, palette, readouts};
 
 /// (count, held, finished, k, ts) with the capacity 16
 fn sg(count: u8, held: bool, finished: u8, k: u8, ts_clocks: u64) -> SegShown {
@@ -112,7 +112,7 @@ fn segment_inputs_report_change_and_round_trips() {
 fn render(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
-        measure_view::draw_seg(b, m.menu.segments());
+        readouts::draw_seg(b, m.menu.segments());
         crate::menu::draw(b, &bar_view(m));
     })
 }
@@ -135,14 +135,14 @@ fn filling_and_held_render() {
     m.user.set_seg_choice(3);
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, false, 2, 0, 0)));
     let filling = render(&m);
-    assert!(ink_in(&filling, measure_view::SEG_ROWS, palette::GREEN) > 20, "Seg 3/8 drawn");
+    assert!(ink_in(&filling, readouts::SEG_ROWS, palette::GREEN) > 20, "Seg 3/8 drawn");
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, true, 8, 1, 125_000)));
     let held = render(&m);
-    assert!(ink_in(&held, measure_view::SEG_ROWS, palette::GREEN) > 40, "k/N +t drawn");
+    assert!(ink_in(&held, readouts::SEG_ROWS, palette::GREEN) > 40, "k/N +t drawn");
     assert!(filling.as_bytes() != held.as_bytes());
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(1, false, 0, 0, 0)));
     let off = render(&m);
-    assert_eq!(ink_in(&off, measure_view::SEG_ROWS, palette::GREEN), 0, "no segments, no readout");
+    assert_eq!(ink_in(&off, readouts::SEG_ROWS, palette::GREEN), 0, "no segments, no readout");
     if let Ok(dir) = std::env::var("HDS_RENDER_DIR") {
         crate::tests::write_ppm(&filling, &std::format!("{dir}/seg_filling.ppm"));
         crate::tests::write_ppm(&held, &std::format!("{dir}/seg_held.ppm"));
@@ -202,13 +202,13 @@ fn segment_state_round_trips_at_the_field_limits() {
     assert_eq!(m.segments(), sg(1, false, 0, 0, 0));
 }
 
-/// The segment count / capacity math of fw seg_sync (`measure_view::seg_plan`): not segmented (no
+/// The segment count / capacity math of fw seg_sync (`menu::seg_plan`): not segmented (no
 /// work unless page 3 shows or a count was shown), segmented (count, started only while running), HOR page 3 (the
 /// capacity at the largest choice).
 #[test]
 fn seg_plan_counts_and_capacity() {
+    use crate::menu::{SegPlan, seg_plan};
     use fpgamap::start::Setup;
-    use measure_view::{SegPlan, seg_plan};
     let off = Setup { seg_lp: 0, ..Setup::default() };
     let on = Setup { seg_lp: 2, ..Setup::default() };
     // not segmented, page 3 not shown, nothing shown before: no work

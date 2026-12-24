@@ -1,12 +1,14 @@
 //! Test screens drawn identically by the host renderer (mcu/host) and the firmware (console `SCREEN <n>`), so
 //! a unit photo compares 1:1 with the PNG.
-use crate::{Code, Frame, palette};
-use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10, ascii::FONT_7X14};
+use crate::{Code, Frame};
+use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_6X10};
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
-/// (name, draw) in `SCREEN <n>` order.
+/// (name, draw) in `SCREEN <n>` order. Number 2 was the `skeleton` layout, deleted (UIB-106): the
+/// numbers of the
+/// screens behind it stay what scripts and docs say, so it is held by an all-key screen.
 #[expect(
     clippy::type_complexity,
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
@@ -14,7 +16,7 @@ use embedded_graphics::text::Text;
 pub const ALL: [(&str, fn(&mut Frame)); 7] = [
     ("key", key),
     ("palette", palette),
-    ("skeleton", skeleton),
+    ("reserved", key),
     ("main", crate::main_screen::reference),
     ("menu", crate::menu::reference),
     ("cursor_t", cursor_time),
@@ -48,28 +50,6 @@ pub fn palette(f: &mut Frame) {
         let light = matches!(c, 1 | 5 | 8 | 14);
         let style = MonoTextStyle::new(&FONT_6X10, if light { Code::BLACK } else { Code::WHITE });
         text(f, NUMBERS[c as usize], x + 6, y + 14, style);
-    }
-}
-
-/// The `skeleton` menu cell fill: the product soft-key cell surface (`fresh_look::tray`),
-/// so the TEXT_DIM labels read as on the product cells.
-const SKELETON_CELL: Code = crate::carbon::SURFACE;
-
-/// A skeleton layout: top status bar, right menu column, bottom channel bar; the trace area = key.
-pub fn skeleton(f: &mut Frame) {
-    f.clear(Code::KEY);
-    fill(f, 0, 0, 320, 18, palette::PANEL);
-    fill(f, 262, 18, 58, 202, palette::BACKGROUND);
-    fill(f, 0, 220, 320, 20, palette::PANEL);
-    let big = |c| MonoTextStyle::new(&FONT_7X14, c);
-    text(f, "RUN  AUTO  500us", 4, 13, big(Code::WHITE));
-    text(f, "CH1 1.00V", 4, 234, big(palette::CH1));
-    text(f, "CH2 1.00V", 90, 234, big(palette::CH2));
-    text(f, "T 0.00V", 200, 234, big(palette::ORANGE));
-    for (i, item) in ["Coupling", "Probe", "BW limit", "Invert", "Unit"].iter().enumerate() {
-        let y = 22 + 40 * i as i32;
-        fill(f, 264, y, 54, 36, SKELETON_CELL);
-        text(f, item, 266, y + 14, MonoTextStyle::new(&FONT_6X10, crate::look::TEXT_DIM));
     }
 }
 

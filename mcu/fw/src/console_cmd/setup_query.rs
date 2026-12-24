@@ -28,7 +28,7 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
         held: reply::Held {
             menu: ui.menu.is_open(),
             list: ui.menu.list_open(),
-            seg: ui::measure_view::seg_line(ui.menu.segments()).is_some(),
+            seg: ui::readouts::seg_line(ui.menu.segments()).is_some(),
             overlay: crate::pass::image::overlay_code(&ui.about, &ui.image),
             selfcal: ui.menu.selfcal_running(),
             note: crate::pass::notes::shown_note(ui, acq).is_some(),

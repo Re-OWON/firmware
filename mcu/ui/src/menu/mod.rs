@@ -28,9 +28,11 @@ mod defs;
 mod draw;
 mod inputs;
 mod item_note;
+mod seg_plan;
 mod state;
 
 pub use defs::*;
 pub use draw::*;
 pub use inputs::*;
+pub use seg_plan::*;
 pub use state::*;

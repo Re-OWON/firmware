@@ -29,27 +29,28 @@ pub enum UpgradeResult {
 /// `menu_key`.
 pub trait Effects {
     fn about_open(&mut self);
-    /// The battery reading every flash floor uses in mV (None = no reading).
-    fn battery_mv(&mut self) -> Option<u32>;
+    /// The flash-write battery floor on the reading every flash floor uses (`BAT FORCE` applied):
+    /// Ok = above the floor (`app::low_battery::FLASH_MIN_READING_MV`).
+    fn flash_floor(&mut self) -> Result<(), crate::power_floor::Low>;
     /// Set (true) or clear the bootloader's update flag.
     fn set_update_flag(&mut self, armed: bool) -> Result<(), FlagError>;
 }
 
 /// Carry out `event` (the result of `Menu::key`) through `fx`; None = not an Upgrade event.
-/// Upgrade (confirmed): refused below the flash floor (`power_floor::flash_floor`, also when
+/// Upgrade (confirmed): refused below the flash floor (`Effects::flash_floor`, also when
 /// unreadable), else one flag write. Disarm: one flag write, never refused on the battery (it only
 /// makes the next boot safer).
 /// A written flag sets the Upgrade state at once (Armed / Idle: the box follows the flag without
 /// the fw's poll); a failed write leaves the state and notes "ERR".
 pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> Option<UpgradeResult> {
-    use crate::power_floor::{Low, flash_floor};
+    use crate::power_floor::Low;
     let armed = match event {
         Event::Do(Act::About) => {
             fx.about_open();
             return None;
         }
         Event::Do(Act::Upgrade) => {
-            if let Err(low) = flash_floor(fx.battery_mv()) {
+            if let Err(low) = fx.flash_floor() {
                 let note = if low == Low::NoReading { "Bat ?" } else { "Low bat" };
                 menu.set_note(Act::Upgrade, note);
                 return Some(UpgradeResult::LowBattery);
