@@ -490,6 +490,20 @@ impl FitM {
     }
 }
 
+/// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the top
+/// band's noise scale that of the sample record (369 uV per code) as far as the gain word holds it.
+fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
+    let top = fpgamap::gen::Band {
+        word: 0,
+        lo_mv: 501,
+        lo_gain: 0,
+        hi_mv: oc as u16,
+        hi_gain: (4000 * oc / 369).min(0xFFFF) as u16,
+    };
+    fpgamap::gen::GenCal { bands: [top; 5], n_bands: 2, flat_mode: 1, flat: [0; 7], line: [0; 4] }
+        .flat_limit()
+}
+
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
 /// x 120..299 before the scroll marks, title x 108..286 before the power icons, tray cell 78, note x 102..284; the title and
 /// the note share the top-bar span x 108..284). Every row of every shape (modulation off) and of every modulation mode (Sine
@@ -515,26 +529,6 @@ fn slot_fit_list() {
     const BIG: i64 = 1 << 50;
     // The gap between the title and the right-aligned note: one T2.s space.
     let gap = T2.s.width(" ");
-    // A record without flatness: the amplitude limit `oc` at every frequency, the top band's
-    // noise scale that of the
-    // sample record (369 uV per code) as far as the gain word holds it.
-    let flat_limit = |oc: u32| {
-        let top = fpgamap::gen::Band {
-            word: 0,
-            lo_mv: 501,
-            lo_gain: 0,
-            hi_mv: oc as u16,
-            hi_gain: (4000 * oc / 369).min(0xFFFF) as u16,
-        };
-        fpgamap::gen::GenCal {
-            bands: [top; 5],
-            n_bands: 2,
-            flat_mode: 1,
-            flat: [0; 7],
-            line: [0; 4],
-        }
-        .flat_limit()
-    };
     let base = |k: Kind, mode: ModMode, oc: u32| {
         let mut g = Rig::new();
         g.ui.set_kind(&mut g.s, k);

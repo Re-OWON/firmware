@@ -47,6 +47,8 @@ pub mod fft;
 pub mod fft_mcu;
 /// Generator output model (shape tables, register values, calibration record; the bus sequences are `fpgamap::gen`).
 pub mod gen;
+/// Generator shape kinds and settings fields with their labels.
+pub mod gen_field;
 /// Generator modulation (sweep / AM / FM / burst settings and their pure maths; the bus writes are `fpgamap::gen`).
 pub mod gen_mod;
 /// Generator settings model (shape / frequency / levels at the load; the modulation is `gen_mod`).
