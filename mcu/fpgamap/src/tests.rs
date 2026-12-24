@@ -1615,7 +1615,149 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let ser_uart_miss = ser("ser_uart_miss", None, &[&[0xA6], &[0x27], &[0x26]], false);
     let ser_uart2 = ser("ser_uart2", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5A]], true);
     let ser_uart2_miss = ser("ser_uart2_miss", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5B]], false);
+    // Functions no other list switches on (the expected values: docs/32 section 2, docs/33 section 2.2, docs/46 rows
+    // 0x23, 0x48, 0x87).
+    // acq_hires / acq_lowpass (truth HIRES / LOWPASS): K4 DUAL raw record windows on '# ramp sh 0' (one code per clock,
+    // the sawtooth wraps every 256 clocks), so the mean of the last 2^k clocks and the two boxcars differ from the plain
+    // sample in every code. HiRes: an odd interval of 2^4 clocks or more (the elements walk over all ramp phases).
+    // Low-pass k 4: reload 0, falling edge = the smeared wrap: trigger and record both see the filtered samples.
+    let acq_list = |s: Setup, want: &str| -> Vec<String> {
+        let t = s.acq().trig_sample();
+        let pass = Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 };
+        let v = ops(&s, &[pass, pass]);
+        assert!(v.iter().any(|l| l == want), "{want}: {:?}", v.iter().filter(|l| l.starts_with("W 23")).collect::<Vec<_>>());
+        v
+    };
+    let dual_tb = |s: Setup, fits: &dyn Fn(u32) -> bool| -> Setup {
+        (0..TIMEBASES as u8).map(|tb| Setup { tb, ..s })
+            .find(|s| Fmt::of(&s.acq()) == Fmt::Dual && !s.roll() && fits(s.acq().regs().sample_div))
+            .expect("a DUAL time base")
+    };
+    let hires = dual_tb(Setup { mode: crate::start::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) }, &|i| i % 2 == 1 && (16..256).contains(&i));
+    let k_hires = hires.acq().regs().sample_div.ilog2();
+    let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
+    let mut lp = k4(falling);
+    lp.set_lp(4);
+    let acq_lowpass = acq_list(dual_tb(lp, &|i| i <= 1), "W 23 0080");
+    // row_gen_noise (truth GENNOISE): plain playback of the staircase with noise level 6 (gen::mod_hw, mode Off): the
+    // noise of +-255 codes stays inside half a level step
+    let mut m_noise = crate::gen_settings::GenMod::new();
+    m_noise.set_noise(6);
+    let mut gn = upload();
+    gn.extend(calls(&mut |b| {
+        assert_eq!(crate::gen::mod_hw(b, Some(&g), &m_noise, &mut crate::gen::Applied::default()), 6 << 2);
+    }));
+    gn.push("D 2".into());
+    gn.push("S 2560 8".into());
+    // ser_can / ser_i2c / ser_spi (truth SERBUS): the frames in the generator table, 'A loop'. One looped DAC feeds both
+    // ADC inputs, so I2C / SPI carry two lines on three levels: low = both lines 0, mid = the clock line 1, top = both 1.
+    // The clock line's two level rows are therefore written 80 codes below the data line's (the firmware writes the same
+    // level to both); every other row is the firmware's own start(). Data line = CH2, clock = CH1 (menu default).
+    // Each table cycle holds two near misses, then the wanted message. Headers: '# ser bus B cell T want ..', T = clocks
+    // per table cell; '# ser stim ..' = the messages of the table.
+    #[derive(Clone, Copy, PartialEq)]
+    enum L { Low, Mid, Top }
+    let bus = |name: &'static str, proto: &str, opts: dm::DecodeOptions, v: SerialValue, want: &str, stim: &str, cell: u32,
+               cells: Vec<L>, cfg: u16| -> (&'static str, Vec<String>) {
+        let n = cells.len();
+        assert!(n.is_power_of_two() && n <= 256, "{name}: {n} cells");
+        let two_lines = proto != "can";
+        let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial(v, opts);
+        let level = if two_lines { 40 } else { 0 };
+        let set = |tb: u8| {
+            let s = Setup { tb, trig_qual: qual, sweep: Sweep::Normal, ..k4(base) };
+            Setup { trig_level_px: level - s.ch[usize::from(two_lines)].pos as i32, ..s }
+        };
+        let s = (0..TIMEBASES as u8).map(set)
+            .filter(|s| {
+                let a = s.acq();
+                let spc = a.rate_milli_sps() as f64 / 125e9;
+                Fmt::of(&a) == Fmt::Dual && spc * cell as f64 >= 4.0 && a.trig_sample() as f64 > 1.1 * (n as u32 * cell) as f64 * spc
+            })
+            .max_by_key(|s| s.acq().rate_milli_sps())
+            .unwrap_or_else(|| panic!("{name}: no time base"));
+        let mut st = Rec::default();
+        start(&mut st, &cal, &s);
+        let mut w = st.writes();
+        assert!(w.contains(&(crate::regs::addr::SER_CFG, cfg)), "{name}: ser_cfg");
+        if two_lines {
+            for (r, x) in w.iter_mut().filter(|(r, _)| [0x35, 0x36].contains(r)) {
+                assert_eq!(*x, if *r == 0x35 { 40 } else { 28 }, "{name}: level row {r:#x}");
+                *x = (*x as i16 - 80) as u16;
+            }
+        }
+        let g = crate::gen::Gen { f_uhz: 125_000_000_000_000 / (n as u64 * cell as u64), ..g };
+        let mut v = vec![format!("# ser bus {proto} cell {cell} want {want}"), format!("# ser stim {stim}")];
+        v.extend(calls(&mut |b| {
+            let mut u = crate::gen::Upload::new();
+            u.start(b);
+            for i in 0..crate::gen::TABLE_LEN {
+                u.sample(b, i, match cells[i * n / crate::gen::TABLE_LEN] { L::Low => lo, L::Mid => 8192, L::Top => hi });
+            }
+            u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
+        }));
+        v.extend(["D 2".to_string(), "A loop".to_string()]);
+        v.extend(w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
+        v.extend(take(&s, &Window { mode: Mode::Pass, win_start: 0, win_len: s.acq().depth.samples() as u16 }));
+        (name, v)
+    };
+    let bits = |x: u32, n: u32| (0..n).rev().map(move |k| x >> k & 1 != 0);
+    // CAN 2.0A data frame, 1 byte, 1 Mbit/s, CAN_H levels (dominant 0 = top): the ID 41f and the RTR .. DLC field each hold
+    // a stuff bit
+    let can_frame = |id: u32, byte: u32| -> Vec<L> {
+        let mut f: Vec<bool> = vec![false];
+        f.extend(bits(id, 11).chain(bits(1, 7)).chain(bits(byte, 8)));
+        let crc = f.iter().fold(0u32, |c, &b| (c << 1 ^ if (c >> 14 & 1 != 0) != b { 0x4599 } else { 0 }) & 0x7FFF);
+        f.extend(bits(crc, 15));
+        let (mut out, mut run) = (Vec::<bool>::new(), 0);
+        for b in f {
+            run = if out.last() == Some(&b) { run + 1 } else { 1 };
+            out.push(b);
+            if run == 5 {
+                out.push(!b);
+                run = 1;
+            }
+        }
+        out.extend([true, false, true]);       // CRC delimiter, ACK, ACK delimiter
+        out.extend([true; 7]);                 // end of frame
+        out.iter().map(|&b| if b { L::Low } else { L::Top }).collect()
+    };
+    let table = |msgs: Vec<Vec<L>>, idle: L, gap: usize, n: usize| -> Vec<L> {
+        let mut v = Vec::new();
+        for m in msgs {
+            v.extend(vec![idle; gap]);
+            v.extend(m);
+        }
+        assert!(v.len() + 4 <= n, "{} of {n} cells", v.len());
+        v.resize(n, idle);
+        v
+    };
+    let proto = |p| dm::with_protocol(dm::DEFAULT, p);
+    let can = (0..8).map(|k| DecodeItem::Baud.put(proto(dm::Protocol::Can), k)).find(|&o| dm::can_bit_rate(o) == 1_000_000).expect("1 Mbit/s");
+    let ser_can = bus("ser_can", "can", can, SerialValue { id: 0x41F, data: Some(0x55), ..Default::default() }, "41f 55",
+        "41e+55 41f+54 41f+55", bit_period(1_000_000),
+        table(vec![can_frame(0x41E, 0x55), can_frame(0x41F, 0x54), can_frame(0x41F, 0x55)], L::Low, 10, 256), 0x201A);
+    // one bit = clock 0, then clock 1 with the data bit
+    let bit = |b: bool| [L::Low, if b { L::Top } else { L::Mid }];
+    let i2c_frame = |bytes: [u32; 2]| -> Vec<L> {
+        let mut v = vec![L::Mid];              // START: data falls, the clock stays 1
+        for b in bytes {
+            v.extend(bits(b, 8).chain([false]).flat_map(bit));   // MSB first, ACK 0
+        }
+        v.extend([L::Low, L::Mid]);            // STOP: the data line rises (to the idle top) with the clock 1
+        v
+    };
+    let ser_i2c = bus("ser_i2c", "i2c", proto(dm::Protocol::I2c), SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: Some(false) },
+        "a6 5a", "a4+5a a6+5b a6+5a", 128, table([[0xA4, 0x5A], [0xA6, 0x5B], [0xA6, 0x5A]].map(i2c_frame).into(), L::Top, 12, 256), 0x0050);
+    let ser_spi = bus("ser_spi", "spi", proto(dm::Protocol::Spi), SerialValue { id: 0xA7, ..Default::default() }, "a7", "a6 27 a7", 128,
+        table([0xA6, 0x27, 0xA7].map(|b| bits(b, 8).flat_map(bit).collect()).into(), L::Low, 14, 128), 0x1087);
     vec![
+        ("acq_hires", acq_hires),
+        ("acq_lowpass", acq_lowpass),
+        ("row_gen_noise", gn),
+        ser_can,
+        ser_i2c,
+        ser_spi,
         ("boot", ops(&base, &[disp(&base), disp(&base)])),
         ("single", ops(&single, &[disp(&single), disp(&single)])),
         ("zip", ops(&zip, &[disp(&zip), disp(&zip)])),
@@ -1739,7 +1881,7 @@ fn v3stim_lists() {
                            // process-cut flat input (no trigger edge), only the force completes the record
                            "row_cmd_force" => "# ramp on 0\n",
                            // One code per core clock; s1 b = a + 1 = the merged stream one sample earlier
-                           "lane_single_s0" => "# ramp sh 0\n",
+                           "lane_single_s0" | "acq_hires" | "acq_lowpass" => "# ramp sh 0\n",
                            "lane_single_s1" => "# ramp sh 0\n# ramp bofs 1\n",
                            _ => "" };
         let text = format!("# v3stim {name} (v3 map, fpgamap tests.rs v3stim_scenarios; V3STIM_WRITE=1 rewrites)\n{ramp}{}\n",
@@ -2282,7 +2424,35 @@ mod ui_lists {
         s.capture(&bare);
         let (ops, frames) = s.finish();
         let shot = ("ui_shot", ops, frames);
-        vec![full, trace, shot, boot_full()]
+        vec![full, trace, shot, boot_full(), xy()]
+    }
+
+    /// ui_xy (truth UIFRAME, XYDOTS): the screen, start() with the XY view on (K4 DUAL, one record longer than a ramp
+    /// period), the empty span frame the fw shows in XY, two display frames, a capture. '# ramp bofs 64': CH2 = CH1 + 64
+    /// codes, so exchanged axes show. The expected frame file holds the screen without the dots; truth.py adds them (docs/38
+    /// section 1) from the list's own rows.
+    fn xy() -> UiList {
+        use crate::start::{start, Setup};
+        let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
+        let setup = (0..crate::acq::TIMEBASES as u8)
+            .map(|tb| Setup { tb, xy: true, depth: crate::acq::Depth::K4, ..Setup::default() })
+            .find(|s| !s.acq().regs().interleave && (150..=2048).contains(&s.acq().regs().sample_div))
+            .expect("a record of more than one ramp period");
+        let mut s = Sess::new();
+        s.op("# ramp bofs 64");
+        s.boot_screen();
+        start(&mut s.bus, &cal, &setup);
+        assert!(s.log.borrow().iter().any(|l| l == "W d0 0001"), "xy_on");
+        let mut fu = FrameUpload::new();
+        fu.start();
+        fu.cur_with_lane2().expect("no frame owed");
+        fu.finished(false);
+        fu.pass(&mut s.bus, true);
+        s.op("D 45000");
+        let empty = [[EMPTY; SPAN_COLS]; 2];
+        s.capture(&compose::Layers { spans: &empty, refs: compose::NO_REFS, lane2: None });
+        let (ops, frames) = s.finish();
+        ("ui_xy", ops, frames)
     }
 
     /// Capture phase the fw's boot scan ends on in the host harness (host_harness `Harness::boot_bare` log: the last two
