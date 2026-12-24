@@ -12,6 +12,14 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{boxed::Box, vec, vec::Vec};
 
+/// The read-back models answer at once: nothing waits, nothing needs a kick.
+struct NoWait;
+
+impl fpgamap::glass::readback::Waiter for NoWait {
+    fn wait_us(&mut self, _: u32) {}
+    fn kick(&mut self) {}
+}
+
 mod arb;
 mod bode_csv;
 mod calib;

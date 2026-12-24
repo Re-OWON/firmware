@@ -4,13 +4,13 @@ extern crate std;
 use fpga_model::{Behaviour, Written};
 use fpgamap::Bus as _;
 use fpgamap::glass::display::*;
+use fpgamap::glass::readback::Waiter;
 use fpgamap::glass::shot_compare::*;
 use fpgamap::regs::addr::{
     BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO,
     SHOT_READY, SHOT_STROBE,
 };
 use std::boxed::Box;
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::string::String;
 use std::vec::Vec;
@@ -134,20 +134,33 @@ pub fn key_pixels(f: &Image) -> u32 {
     (0..PIXELS).filter(|p| code_rgb565(f.get(p % WIDTH, p / WIDTH)).is_none()).count() as u32
 }
 
+/// The mock's clock as the read-back's waiter: a wait advances its time, the kicks are counted.
+pub struct MockTime<'a> {
+    pub mock: &'a Mock,
+    pub kicks: u32,
+}
+
+impl<'a> MockTime<'a> {
+    pub fn new(mock: &'a Mock) -> Self {
+        MockTime { mock, kicks: 0 }
+    }
+}
+
+impl Waiter for MockTime<'_> {
+    fn wait_us(&mut self, us: u32) {
+        self.mock.borrow_mut().wait(us);
+    }
+    fn kick(&mut self) {
+        self.kicks += 1;
+    }
+}
+
 /// Capture compare with the expected overlay redrawn band by band from `draw` (as the firmware does).
 pub fn shot(m: &Mock, draw: fn(&mut Frame)) -> (ShotCompare, u32) {
-    let kicks = Cell::new(0);
+    let mut time = MockTime::new(m);
     let mut band = Box::new(Frame::new());
-    let r = capture_compare(
-        &mut { m },
-        &mut *band,
-        &mut |b| draw(b),
-        |us| m.borrow_mut().wait(us),
-        0,
-        &mut || kicks.set(kicks.get() + 1),
-        None,
-    );
-    (r, kicks.get())
+    let r = capture_compare(&mut { m }, &mut *band, &mut |b| draw(b), &mut time, 0, None);
+    (r, time.kicks)
 }
 
 /// One usb screenshot over the mock: the bytes the sink took (it takes the first `take` bytes, then refuses), the
@@ -156,12 +169,20 @@ pub fn stream_shot(
     m: &Mock,
     take: usize,
 ) -> (Vec<u8>, Result<(), (usize, fpgamap::glass::shot_stream::Abort)>, u32) {
-    struct Host {
+    struct Host<'a> {
         bytes: Vec<u8>,
         take: usize,
-        kicks: u32,
+        time: MockTime<'a>,
     }
-    impl fpgamap::glass::shot_stream::Port for Host {
+    impl Waiter for Host<'_> {
+        fn wait_us(&mut self, us: u32) {
+            self.time.wait_us(us);
+        }
+        fn kick(&mut self) {
+            self.time.kick();
+        }
+    }
+    impl fpgamap::glass::shot_stream::Port for Host<'_> {
         fn send(&mut self, b: &[u8]) -> bool {
             assert!(!b.is_empty() && b.len() <= fpgamap::glass::shot_stream::CHUNK);
             if self.bytes.len() + b.len() > self.take {
@@ -170,14 +191,10 @@ pub fn stream_shot(
             self.bytes.extend_from_slice(b);
             true
         }
-        fn kick(&mut self) {
-            self.kicks += 1;
-        }
     }
-    let mut host = Host { bytes: Vec::new(), take, kicks: 0 };
-    let r =
-        fpgamap::glass::shot_stream::capture(&mut { m }, &|us| m.borrow_mut().wait(us), &mut host);
-    (host.bytes, r, host.kicks)
+    let mut host = Host { bytes: Vec::new(), take, time: MockTime::new(m) };
+    let r = fpgamap::glass::shot_stream::capture(&mut { m }, &mut host);
+    (host.bytes, r, host.time.kicks)
 }
 
 /// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back shows it.

@@ -52,6 +52,16 @@ impl<'a> Time<'a> {
     }
 }
 
+impl fpgamap::glass::readback::Waiter for Time<'_> {
+    fn wait_us(&mut self, us: u32) {
+        self.clock.wait_us(us);
+    }
+
+    fn kick(&mut self) {
+        Time::kick(*self)();
+    }
+}
+
 /// The storage drivers a file access needs (`drive::Drive::new`): the flash (None = it failed its ID check) and port A
 /// (drive lines). Built per call by `Hw::store`.
 #[derive(Clone, Copy)]

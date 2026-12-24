@@ -2,7 +2,7 @@
 //! Mock model (interface v3, register 0x03): 0x03 = word address of the next 0x01 word, each 0x01 word + 1 (19199 -> 0);
 //! 0x60 = 1 starts a capture of 1,920 composite pixels from 0x61/0x62; 0x64 reads 0 from the strobe on (as the compositor's
 //! shot_ready does); the scan fills the FIFO at `fill_us`; 0x63 before the fill reads 0x0000
-//! (an empty FIFO) and consumes nothing. Time advances only through the test's `wait_us` closure.
+//! (an empty FIFO) and consumes nothing. Time advances only through the test's `MockTime`.
 extern crate std;
 mod display_mock_support;
 #[path = "../../testdata/record.rs"]
@@ -133,7 +133,7 @@ fn never_ready_stops_with_one_timeout() {
     let (r, kicks) = shot(&m, ui::main_screen::reference);
     assert_eq!((u32::from(!r.complete), r.matched, r.mismatched, kicks), (1, 0, 0, 1));
     let mut out = [0u16; 16];
-    assert!(!read_pixels(&mut &m, 0, &mut out, |us| m.borrow_mut().wait(us)));
+    assert!(!read_pixels(&mut &m, 0, &mut out, &mut MockTime::new(&m)));
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn read_pixels_returns_the_window_from_start() {
     let m = mock(&f);
     let mut out = [0u16; 16];
     let start = 230 * WIDTH + 140;
-    assert!(read_pixels(&mut &m, start as u32, &mut out, |us| m.borrow_mut().wait(us)));
+    assert!(read_pixels(&mut &m, start as u32, &mut out, &mut MockTime::new(&m)));
     assert_eq!(&out[..], &m.borrow().composite[start..start + 16]);
 }
 
@@ -171,7 +171,7 @@ fn run_shot(
                     skipped = None; // not written (MSC busy): must come again
                     continue;
                 }
-                s.fill(&mut { m }, n, &mut sector, |us| m.borrow_mut().wait(us))?;
+                s.fill(&mut { m }, n, &mut sector, &mut MockTime::new(m))?;
                 assert_eq!(file.len(), n as usize * SECTOR, "clusters strictly in order");
                 file.extend_from_slice(&sector);
                 s.written();

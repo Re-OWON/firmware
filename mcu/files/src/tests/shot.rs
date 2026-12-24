@@ -74,7 +74,7 @@ fn bmp() -> Vec<u8> {
     let mut out = Vec::new();
     for n in 0..FILE_BYTES.div_ceil(SECTOR) {
         let mut s = [0u8; fat::SECTOR];
-        shot.fill(&mut b, n, &mut s, |_| {}).unwrap();
+        shot.fill(&mut b, n, &mut s, &mut NoWait).unwrap();
         out.extend_from_slice(&s);
     }
     out.truncate(FILE_BYTES as usize);
@@ -89,7 +89,7 @@ fn run_shot(
     step_ms: u32,
 ) -> (Outcome, u32) {
     for _ in 0..10_000 {
-        if let Some(o) = io.poll(b, ms, |_| {}, d) {
+        if let Some(o) = io.poll(b, ms, &mut NoWait, d) {
             assert!(!io.active());
             return (o, ms);
         }
@@ -134,7 +134,7 @@ fn shot_lend_refused_mid_file_is_busy_with_the_capture_aborted_and_the_drive_fsc
     // the first granted lend removes the file: no full-size file over stale clusters
     d.grants = None;
     let changed = d.changed;
-    assert!(io.poll(&mut b, ms, |_| {}, &mut d).is_none());
+    assert!(io.poll(&mut b, ms, &mut NoWait, &mut d).is_none());
     assert!(io.idle() && file(&mut d, "IMAGE3.BMP").is_none(), "the failed new file is removed");
     assert_eq!(d.changed, changed + 1, "UNIT ATTENTION for the removal");
     fsck_clean("after the removal", &d);
@@ -173,7 +173,7 @@ fn shot_read_back_timeout_is_error_and_leaves_a_fsck_clean_drive() {
 /// Polls until the failed file's removal is done.
 fn settle(io: &mut ShotIo, b: &mut GlassBus, d: &mut Ram) {
     for _ in 0..10 {
-        assert!(io.poll(b, 0, |_| {}, d).is_none());
+        assert!(io.poll(b, 0, &mut NoWait, d).is_none());
         if io.idle() {
             return;
         }

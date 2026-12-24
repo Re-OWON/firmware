@@ -26,8 +26,8 @@ pub(super) fn bus_write_test_cmd(
         // A running sweep ends first (as SHOT?), so the test frames start at band 0 and the
         // redraw afterwards restores the screen from band 0.
         finish_running_sweep(hw, acq, ui, power, files);
-        let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-        let r = bus_write_test(hw.clock, &mut hw.fpga, &mut hw.dma, ui.frame, t, &mut kick);
+        let time = Time::new(hw.clock, &hw.uptime);
+        let r = bus_write_test(time, &mut hw.fpga, &mut hw.dma, ui.frame, t);
         ui.redraw.request();
         let p = &r.pairs;
         out.say(reply::xw(&reply::XwReport {
@@ -141,13 +141,13 @@ fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
 // Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns
 // (see fw/memory.x).
 pub(crate) fn bus_write_test(
-    clock: crate::clock::Clock,
+    mut time: Time<'_>,
     fpga: &mut impl fpgamap::Bus,
     dma: &mut dma::Dma,
     frame: &mut ui::Frame,
     t: &console::BusWriteTest,
-    kick: &mut impl FnMut(),
 ) -> BusWriteResult {
+    let clock = time.clock;
     let mut r = BusWriteResult {
         regs: (0, 0),
         words: 0,
@@ -213,16 +213,8 @@ pub(crate) fn bus_write_test(
             }
             r.upload_cycles = r.upload_cycles.wrapping_add(clock.now_cycles().wrapping_sub(t0));
         }
-        let c = shot_compare::capture_compare(
-            &mut *fpga,
-            frame,
-            &mut draw,
-            |us| clock.wait_us(us),
-            0,
-            &mut *kick,
-            None,
-        );
-        kick();
+        let c = shot_compare::capture_compare(&mut *fpga, frame, &mut draw, &mut time, 0, None);
+        time.kick()();
         if c.mismatched != 0 || !c.complete {
             r.bad_frames += 1;
             if r.first.is_none() {
