@@ -42,16 +42,7 @@ pub(crate) fn pass_usb_service(
             out,
         )
     });
-    scpi_after(
-        &mut usb.scpi,
-        &mut usb.instrument,
-        ui,
-        acq,
-        &files.saver.saved.selfcal,
-        &mut files.ref_io,
-        ms,
-        fpga,
-    );
+    scpi_after(usb, ui, acq, files, ms, fpga);
     decode_start(usb, ui, ms);
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
@@ -214,16 +205,7 @@ fn usb_resume_read(
             });
         }
         usb.screen_wait.reply_done(); // the reply read the codes: the Screen claim's buffer is free
-        scpi_after(
-            &mut usb.scpi,
-            &mut usb.instrument,
-            ui,
-            acq,
-            &files.saver.saved.selfcal,
-            &mut files.ref_io,
-            ms,
-            fpga,
-        );
+        scpi_after(usb, ui, acq, files, ms, fpga);
         decode_start(usb, ui, ms);
         if let Some(ch) = usb.instrument.screen_request.take() {
             usb.screen_wait.start(

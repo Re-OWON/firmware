@@ -41,16 +41,7 @@ pub(super) fn console_scpi(
                 usb.console.scpi_message(),
                 &mut usb.cdc_tx.scpi_reply(),
             );
-            scpi_after(
-                &mut usb.scpi,
-                &mut usb.instrument,
-                ui,
-                acq,
-                &files.saver.saved.selfcal,
-                &mut files.ref_io,
-                ms,
-                &mut hw.fpga,
-            );
+            scpi_after(usb, ui, acq, files, ms, &mut hw.fpga);
         }
     }
 }

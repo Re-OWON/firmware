@@ -1,7 +1,7 @@
 //! SCPI link: `scpi_sync` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
 use crate::pass::selfcal::key_cancels_selfcal;
-use crate::pass::state::{AcqState, UiState};
-use crate::{acquire, instrument, ref_io, shadow};
+use crate::pass::state::{AcqState, FileState, UiState, UsbState};
+use crate::{acquire, instrument, shadow};
 
 /// The fw-only facts of the message about to execute / resume (scpi_apply follows each execute, so no op is pending
 /// here), borrowed by the run's `Remote` next to the App: the App state (menu values, user Setup,
@@ -72,20 +72,18 @@ pub(crate) fn scpi_sync<'a>(
 /// After each execute / resume of a message: apply its ops (`scpi_apply`) and queue the error the apply reports.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn scpi_after(
-    session: &mut scpi::ScpiSession<instrument::Instrument>,
-    i: &mut instrument::Instrument,
+    usb: &mut UsbState,
     ui: &mut UiState,
     acq: &mut AcqState,
-    stored: &Option<fpgamap::selfcal::Correction>,
-    ref_io: &mut ref_io::RefIo,
+    files: &mut FileState,
     ms: u32,
     fpga: &mut impl fpgamap::Bus,
 ) {
-    if let Some(e) = scpi_apply(i, ui, acq, stored, ref_io, ms, fpga) {
-        session.push_error(e);
+    if let Some(e) = scpi_apply(&mut usb.instrument, ui, acq, files, ms, fpga) {
+        usb.scpi.push_error(e);
     }
     // a remote Gain / Phase / Delay query (no pair type chosen in the Measure menu) still needs the tone bin (App::tone_uhz)
-    acq.app.set_pair_asked(i.pair_asked);
+    acq.app.set_pair_asked(usb.instrument.pair_asked);
 }
 
 /// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::scpi_apply):
@@ -95,21 +93,20 @@ pub(crate) fn scpi_apply(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
     acq: &mut AcqState,
-    stored: &Option<fpgamap::selfcal::Correction>,
-    ref_io: &mut ref_io::RefIo,
+    files: &mut FileState,
     ms: u32,
     fpga: &mut impl fpgamap::Bus,
 ) -> Option<scpi::Error> {
     if !i.has_pending() {
         return None;
     }
-    key_cancels_selfcal(acq, ui, stored, fpga);
+    key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, fpga);
     let mode_before = acq.app.mode();
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
     let done = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         // 8.x-REF Display = what is shown
-        app::scpi_link::scpi_apply(app, &mut ports, i, |u| ref_io.sync_menu(u), ms)
+        app::scpi_link::scpi_apply(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
     };
     let mut failed = done.failed;
     if acq.app.mode() != mode_before {
