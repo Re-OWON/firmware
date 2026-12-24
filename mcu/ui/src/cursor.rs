@@ -247,7 +247,7 @@ pub(crate) fn readout_top(c: &Cursors, kind: Kind, h: i32) -> i32 {
 }
 
 /// First and last row of the readout box at its top-left place (`readout_top`, `readout_lines`): from the kind alone, no
-/// value formatted; the box dodging to the top right (`readout_dodges`) keeps these rows. None for no cursors. The REF info
+/// value formatted; the box beside the left place (`readout_place`) keeps these rows. None for no cursors. The REF info
 /// lines and the FFT range text stack below / around these rows (main_screen::left_stack).
 pub fn readout_rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
     let h = 12 * readout_lines(kind);
@@ -257,25 +257,33 @@ pub fn readout_rows(c: &Cursors, kind: Kind) -> Option<(i32, i32)> {
     })
 }
 
-/// First row of a readout box dodged to the top right under the label block ending on `label_last_row`
+/// First row of a readout box beside the left place under the label block ending on `label_last_row`
 /// (fft_label::last_row; None = no label block: no such place): the row right below the block, so the dodged box never covers a label line.
 fn right_top_below(label_last_row: Option<i32>) -> Option<i32> {
     label_last_row.map(|last| last + 1)
 }
 
-/// Rows / columns the readout box covers at the top left or the top right of the trace area (voltage lines: moved down
+/// Where the readout box stands along the top of the trace area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Left,
+    Right,
+    Centre,
+}
+
+/// Rows / columns the readout box covers at `place` (voltage lines: moved down
 /// clear of the lines, `readout_top`). `label_last_row` (fft_label::last_row: the FFT or Math label block at the top
-/// right is shown and ends on that row; None = no label block) puts a box at the top right right below the block
+/// right is shown and ends on that row; None = no label block) puts a box beside the left place right below the block
 /// instead of at the top of the trace area. The top-left place is the same with or without a label (the range text and
 /// the REF lines stack below it, main_screen::left_stack).
 pub fn readout_area(
     c: &Cursors,
     kind: Kind,
     s: &Scale,
-    right: bool,
+    place: Place,
     label_last_row: Option<i32>,
 ) -> Option<Area> {
-    readout_box(c, kind, &readouts(c, kind, s), right, label_last_row)
+    readout_box(c, kind, &readouts(c, kind, s), place, label_last_row)
 }
 
 /// `readout_area` of the already formatted `lines` (`readouts`).
@@ -283,15 +291,19 @@ fn readout_box(
     c: &Cursors,
     kind: Kind,
     lines: &[Text24; 4],
-    right: bool,
+    place: Place,
     label_last_row: Option<i32>,
 ) -> Option<Area> {
     let n = lines.iter().filter(|l| !l.as_str().is_empty()).count() as i32;
     let w = lines.iter().map(|l| crate::draw::text_width(l.as_str())).max().unwrap_or(0);
     (n > 0).then(|| {
-        let x0 = if right { COL_MAX - 1 - w } else { COL_MIN + 2 };
+        let x0 = match place {
+            Place::Left => COL_MIN + 2,
+            Place::Right => COL_MAX - 1 - w,
+            Place::Centre => (COL_MIN + COL_MAX - w) / 2,
+        };
         let y0 = right_top_below(label_last_row)
-            .filter(|_| right)
+            .filter(|_| place != Place::Left)
             .unwrap_or_else(|| readout_top(c, kind, 12 * n));
         Area { x0, x1: x0 + w - 1, y0, y1: y0 + 12 * n - 1 }
     })
@@ -306,27 +318,36 @@ pub fn readout_lines(kind: Kind) -> i32 {
     }
 }
 
-/// The readout box moves to the top right while an active time line is inside the columns
-/// of its top-left place, so the box never hides the line being moved. Voltage lines are full width: the box moves down
+/// The place of the readout box: the first of top left, top right and top centre with no active time
+/// line in its columns, so the box never hides a line being moved. Voltage lines are full width: the box moves down
 /// instead (`readout_top`), never sideways.
-pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> bool {
-    dodges(c, kind, &readouts(c, kind, s), active)
+pub fn readout_place(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> Place {
+    place_of(c, kind, &readouts(c, kind, s), active)
 }
 
-/// `readout_dodges` of the already formatted `lines` (`readouts`).
-fn dodges(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: Active) -> bool {
-    let Some(a) = readout_box(c, kind, lines, false, None) else { return false };
-    kind == Kind::Time
-        && (0..2).filter(|&i| active.has(i)).any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
+/// `readout_place` of the already formatted `lines` (`readouts`).
+fn place_of(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: Active) -> Place {
+    let clear = |place: Place| {
+        readout_box(c, kind, lines, place, None).is_none_or(|a| {
+            !(0..2).any(|i| active.has(i) && (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
+        })
+    };
+    if kind != Kind::Time || clear(Place::Left) {
+        Place::Left
+    } else if clear(Place::Right) {
+        Place::Right
+    } else {
+        Place::Centre
+    }
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
 /// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
-/// an active line is inside its rows / columns, top right.
+/// an active line is inside its columns, top right or centre (`readout_place`).
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block shown at the top
-/// right (fft_label::last_row; None = no label block): a readout box dodged to the top right sits right below that
+/// right (fft_label::last_row; None = no label block): a readout box beside the left place sits right below that
 /// block.
 pub fn draw_stacked(
     f: &mut Frame,
@@ -368,7 +389,7 @@ pub fn draw_stacked(
     // The readout box rows follow from the kind alone (the texts only set its width): no row of this band, no format.
     let box_rows = 12 * readout_lines(kind);
     let box_top = readout_top(c, kind, box_rows);
-    // the box may sit under the label block instead (dodged to the top right, time lines only): that decision needs the
+    // the box may sit under the label block instead (beside the left place, time lines only): that decision needs the
     // texts, so the band guard takes both places
     let below_label = right_top_below(label_last_row).filter(|_| kind == Kind::Time);
     if !f.rows_hit(box_top, box_top + box_rows - 1)
@@ -379,8 +400,8 @@ pub fn draw_stacked(
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
     let lines = readouts(c, kind, s);
-    let right = dodges(c, kind, &lines, active);
-    let Some(area) = readout_box(c, kind, &lines, right, label_last_row) else { return };
+    let place = place_of(c, kind, &lines, active);
+    let Some(area) = readout_box(c, kind, &lines, place, label_last_row) else { return };
     if focused {
         rect(f, area, fill);
     }
@@ -469,7 +490,7 @@ pub(crate) mod tests {
             },
         );
         for kind in [CH1_V, CH2_V, Kind::Time] {
-            let a = readout_area(&c, kind, &sc, false, None).unwrap();
+            let a = readout_area(&c, kind, &sc, Place::Left, None).unwrap();
             let h = 12 * readout_lines(kind);
             assert_eq!((a.y0, a.y1), (readout_top(&c, kind, h), readout_top(&c, kind, h) + h - 1));
         }
@@ -748,9 +769,34 @@ pub(crate) mod tests {
         }
     }
 
+    /// Both lines active, one under the left place and one under the right place: the box stands
+    /// between them and covers neither line, with and without a label block at the top right.
+    #[test]
+    fn readout_box_covers_neither_of_two_active_time_lines() {
+        let mut c = Cursors::default();
+        c.cols = [COL_MIN + 30, COL_MAX - 30];
+        for (cols, label) in [([30, 30], None), ([30, 30], Some(56)), ([5, 60], None)] {
+            c.cols = [COL_MIN + cols[0], COL_MAX - cols[1]];
+            let img = crate::tests::image(|b| {
+                draw_stacked(b, &c, Kind::Time, &scale(), Active::Both, false, label)
+            });
+            for col in c.cols {
+                // the first rows hold the end labels, which stand beside the line
+                let hidden = (ROW_MIN..=ROW_MAX)
+                    .filter(|&y| img.get(col as usize, y as usize) != colour(Kind::Time));
+                assert_eq!(
+                    hidden.count(),
+                    0,
+                    "cols {:?}: hidden rows of the line at {col}",
+                    c.cols
+                );
+            }
+        }
+    }
+
     /// The readout background (PANEL) fills the box area, top left or top right.
-    fn box_at(img: &crate::Image, c: &Cursors, kind: Kind, right: bool) -> bool {
-        let a = readout_area(c, kind, &scale(), right, None).unwrap();
+    fn box_at(img: &crate::Image, c: &Cursors, kind: Kind, place: Place) -> bool {
+        let a = readout_area(c, kind, &scale(), place, None).unwrap();
         let n = (a.y0..=a.y1)
             .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
             .filter(|&(x, y)| img.get(x as usize, y as usize) == palette::PANEL)
@@ -762,38 +808,38 @@ pub(crate) mod tests {
     fn readout_box_moves_top_right_while_the_active_time_line_is_inside_its_columns() {
         let c = Cursors::default();
         assert!(
-            box_at(&render(&c, CH1_V, Active::A), &c, CH1_V, false),
+            box_at(&render(&c, CH1_V, Active::A), &c, CH1_V, Place::Left),
             "lines clear of the box: top left"
         );
         // voltage lines are full width: the box never moves sideways, whatever the line row
         for row in [ROW_MIN, ROW_MIN + 20, ROW_CENTRE, ROW_MAX] {
             let mut v = Cursors::default();
             v.rows[0] = row;
-            assert!(!readout_dodges(&v, CH1_V, &scale(), Active::A), "row {row}");
+            assert!(readout_place(&v, CH1_V, &scale(), Active::A) == Place::Left, "row {row}");
         }
         // time line inside the box columns
         let mut t = Cursors::default();
         t.cols[1] = COL_MIN + 30;
-        assert!(readout_dodges(&t, Kind::Time, &scale(), Active::B));
-        assert!(box_at(&render(&t, Kind::Time, Active::B), &t, Kind::Time, true));
-        assert!(!readout_dodges(&t, Kind::Time, &scale(), Active::A));
+        assert!(readout_place(&t, Kind::Time, &scale(), Active::B) == Place::Right);
+        assert!(box_at(&render(&t, Kind::Time, Active::B), &t, Kind::Time, Place::Right));
+        assert!(readout_place(&t, Kind::Time, &scale(), Active::A) == Place::Left);
         // AB: either line counts
-        assert!(readout_dodges(&t, Kind::Time, &scale(), Active::Both));
+        assert!(readout_place(&t, Kind::Time, &scale(), Active::Both) == Place::Right);
         // a line on the box's first or last column hides under it: dodge; two columns beside the box: no (the box width
         // follows the line values, so the area is taken per position)
         for col in COL_MIN..=COL_MAX {
             t.cols[1] = col;
-            let a = readout_area(&t, Kind::Time, &scale(), false, None).unwrap();
+            let a = readout_area(&t, Kind::Time, &scale(), Place::Left, None).unwrap();
             if (a.x0..=a.x1).contains(&col) {
                 assert!(
-                    readout_dodges(&t, Kind::Time, &scale(), Active::B),
+                    readout_place(&t, Kind::Time, &scale(), Active::B) == Place::Right,
                     "line on col {col} inside the box {}..={}",
                     a.x0,
                     a.x1
                 );
             } else if col < a.x0 - 1 || col > a.x1 + 1 {
                 assert!(
-                    !readout_dodges(&t, Kind::Time, &scale(), Active::B),
+                    readout_place(&t, Kind::Time, &scale(), Active::B) == Place::Left,
                     "line on col {col} beside the box {}..={}",
                     a.x0,
                     a.x1
@@ -815,7 +861,7 @@ pub(crate) mod tests {
                     if same {
                         c.rows[1 - which] = row;
                     }
-                    let a = readout_area(&c, CH1_V, &scale(), false, None).unwrap();
+                    let a = readout_area(&c, CH1_V, &scale(), Place::Left, None).unwrap();
                     assert!(a.y0 >= ROW_MIN && a.y1 <= ROW_MAX, "{a:?} inside the trace area");
                     for p in c.rows {
                         assert!(
@@ -850,7 +896,7 @@ pub(crate) mod tests {
     #[test]
     fn focused_readout_box_is_light_grey_with_black_text() {
         let c = Cursors::default();
-        let a = readout_area(&c, CH1_V, &scale(), false, None).unwrap();
+        let a = readout_area(&c, CH1_V, &scale(), Place::Left, None).unwrap();
         let count = |img: &crate::Image, code: Code| {
             (a.y0..=a.y1)
                 .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
@@ -891,7 +937,7 @@ pub(crate) mod tests {
         let d = Cursors::default();
         assert_eq!((d.cols, d.rows), ([110, 210], [69, 169]));
         assert_eq!(READOUT_TOP, 22);
-        assert_eq!(readout_area(&d, Kind::Time, &scale(), false, None).unwrap().y0, 22);
+        assert_eq!(readout_area(&d, Kind::Time, &scale(), Place::Left, None).unwrap().y0, 22);
         // lines pushed to every end of the range: no pixel on the frame lines, the line on the end pixel
         let mut c = Cursors::default();
         while c.key_repeat(Kind::Time, Active::A, Key::Left, 0) {}
@@ -993,8 +1039,8 @@ pub(crate) mod tests {
         let c = Cursors::default();
         for kind in [CH1_V, CH2_V, Kind::Time] {
             let (l, r) = (
-                readout_area(&c, kind, &scale(), false, None).unwrap(),
-                readout_area(&c, kind, &scale(), true, None).unwrap(),
+                readout_area(&c, kind, &scale(), Place::Left, None).unwrap(),
+                readout_area(&c, kind, &scale(), Place::Right, None).unwrap(),
             );
             assert_eq!((l.x0, r.x1), (13, 308), "{kind:?}: frames at cols 10 and 311");
             let widest = readouts(&c, kind, &scale())
