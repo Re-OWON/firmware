@@ -75,8 +75,8 @@ pub(crate) fn timers_poll(
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
     let UiState { timers, menu, lamp, remote_use, sleeptest, .. } = ui;
-    menu.set_on_ms(uptime_ms); // the Turned-on item / About minute redraw: ui::screen::dirty
-    upgrade_sync(menu);
+    // a new Turned-on / About minute or flag redraws through ui::screen::dirty
+    menu.set_inputs(menu.inputs().with_on_ms(uptime_ms).with_upgrade(upgrade_state()));
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto dim Off) and the test is
     // activity (no auto power-off); the key abort path ends it
     let test = sleeptest.active();
@@ -126,17 +126,15 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
     }
 }
 
-/// The Upgrade box state from the bootloader's update flag as the status page record holds it (settings upgrade_record); the bar
-/// rows are redrawn when it changed on the open Upgrade page. The state has three writers: ui::menu::effects on a
-/// written flag (the key press), this sync after a console ARM/DISARM, and this sync in the timers poll (every
-/// POWER_POLL_MS: an arm from an earlier boot, a flag changed elsewhere).
-// Cold (key / console / 2 s poll): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+/// The bootloader's update flag as the status page record holds it, for `MenuInputs::upgrade`. That
+/// input has three writers: ui::menu::effects on a written flag (the key press), a console ARM /
+/// DISARM, and the timers poll (an arm from an earlier boot, a flag changed elsewhere).
+// Cold (console / 2 s poll): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub(crate) fn upgrade_sync(menu: &mut ui::menu::Menu) {
-    let upgrade = match status_page::flag() {
+pub(crate) fn upgrade_state() -> ui::menu::UpgradeState {
+    match status_page::flag() {
         status_page::Flag::Idle => ui::menu::UpgradeState::Idle,
         status_page::Flag::Armed => ui::menu::UpgradeState::Armed,
         status_page::Flag::Unknown => ui::menu::UpgradeState::Error,
-    };
-    menu.set_upgrade(upgrade); // the bar's redraw: ui::screen::dirty
+    }
 }

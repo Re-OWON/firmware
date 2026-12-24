@@ -23,8 +23,10 @@ pub use fpgamap::key::Key;
 
 mod defs;
 mod draw;
+mod inputs;
 mod state;
 
 pub use defs::*;
 pub use draw::*;
+pub use inputs::*;
 pub use state::*;

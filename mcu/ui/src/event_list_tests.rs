@@ -186,7 +186,7 @@ fn arrows_move_the_table_with_list_on() {
     assert!(!m.is_open());
     assert_eq!(press(&mut m, &[Key::Down]), Event::Do(Act::ListDown));
     // the cursor itself is the owner's (fw list_act): the menu keeps what it is given
-    m.menu.set_list_cursor(Cursor { sel: 300 });
+    m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 300 }));
     assert_eq!(m.menu.list_cursor().sel, 300);
     assert_eq!(m.menu.list_cursor().page() as usize, 300 / fpgamap::decode_list::MAX_ENTRIES);
 }
@@ -204,7 +204,7 @@ fn table_only_over_a_held_record() {
         &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return],
     );
     assert!(on.user.decode_list() && !on.is_open());
-    on.menu.set_list_cursor(Cursor { sel: 3 });
+    on.menu.set_inputs(on.menu.inputs().with_list_cursor(Cursor { sel: 3 }));
     let mut off = Menu::new();
     press(&mut off, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::Return, Key::Return]);
     assert!(!off.user.decode_list() && decode_menu::is_on(off.user.decode()) && !off.is_open());

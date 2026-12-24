@@ -65,7 +65,7 @@ acts! {
     /// `Setup::segments` and re-applies (it takes effect at the next record start).
     Segments,
     /// HOR page 3 "Segment" pressed while held: select the next segment (+1, wrapping at the count shown by
-    /// `Menu::segments` finished); the fw routes it to `Acquire::select_segment` and calls `Menu::set_segments` again.
+    /// `Menu::segments` finished); the fw routes it to `Acquire::select_segment` and sets `MenuInputs::segments` again.
     SegmentNext,
     /// Measure > Bode "Go": the menu set `UserSettings::bode_running` and took the Trend lane; the app starts
     /// the sweep on its next measure tick (app::bode). No fw action.
@@ -146,7 +146,7 @@ impl Act {
     }
 }
 
-/// What the Upgrade item shows: the bootloader's update flag (status page word 2) through `Menu::set_upgrade`, from
+/// What the Upgrade item shows: the bootloader's update flag (status page word 2) in `MenuInputs::upgrade`, from
 /// three writers: `effects` on a written flag, the fw after a console ARM/DISARM, and the fw's poll (an arm from an
 /// earlier boot, a flag changed elsewhere).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -201,7 +201,7 @@ pub enum Field {
     /// Mask (`shown_page_for`).
     OnFail,
     /// HOR page 3 Segments: Off / 2 / 4 / 8 / 16 (`UserSettings::seg_choice`, not saved), shown clamped to
-    /// the effective count (`Menu::set_segments`).
+    /// the effective count (`MenuInputs::segments`).
     Segments,
     /// HOR page 3 Segment: "k/N", a press selects the next one, only while a segmented record is held.
     Segment,
@@ -265,7 +265,7 @@ pub enum Item {
     },
 }
 
-/// Read-only values a menu shows (`Item::Info`); the fw keeps them current (`Menu::set_on_ms`).
+/// Read-only values a menu shows (`Item::Info`); the fw keeps them current (`MenuInputs::on_ms`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Info {
     /// Time since power-on, "00h:00m" (manual p20 System > Display 'Turned on').

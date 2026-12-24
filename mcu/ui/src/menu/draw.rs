@@ -192,7 +192,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             Item::Action { title, label, act, .. } => {
                 // Upgrade box precedence: the confirm prompt, then a note (arm result), then the flag state; Idle
                 // shows nothing (the plain centred title).
-                let state = match (act, m.upgrade) {
+                let state = match (act, m.upgrade()) {
                     (Act::Upgrade, UpgradeState::Armed) => Some("Armed"),
                     (Act::Upgrade, UpgradeState::Error) => Some("ERR"),
                     _ => None,
@@ -208,7 +208,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             Item::Next => SlotView::Page { label: label_of((pages, at)) },
             Item::Info { title, info: Info::TurnedOn } => {
                 let mut t = crate::text::Text24::new();
-                let _ = crate::about::turned_on(&mut t, m.on_ms);
+                let _ = crate::about::turned_on(&mut t, m.on_ms());
                 SlotView::Clock { title, value: t }
             }
         };

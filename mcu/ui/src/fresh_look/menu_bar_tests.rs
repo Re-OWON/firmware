@@ -108,16 +108,16 @@ fn upgrade_cell_shows_state() {
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let idle = bar(&m);
-    m.set_upgrade(UpgradeState::Armed);
+    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Armed));
     let armed = bar(&m);
-    m.set_upgrade(UpgradeState::Error);
+    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Error));
     let error = bar(&m);
     m.key(Key::F3, 100);
     let again = bar(&m);
     m.key(Key::Return, 200);
     m.set_note(Act::Upgrade, "Low bat");
     let noted = bar(&m);
-    m.set_upgrade(UpgradeState::Idle);
+    m.menu.set_inputs(m.menu.inputs().with_upgrade(UpgradeState::Idle));
     assert_eq!(bar(&m).as_bytes(), noted.as_bytes(), "a note wins over the state");
     let (x0, x1) = crate::softkeys::box_cols(2);
     let in_cell2 = |x: usize, y: usize| {
