@@ -629,6 +629,10 @@ impl<'b> Disk<'b> {
                 }
                 Err(error) => return Err(error),
             };
+            // the host announced less data than its blocks need: the cut block is not written
+            if count == 0 && cmd.host_data_complete() {
+                return self.fail(cmd, SENSE_INVALID_FIELD);
+            }
             self.done += count as u32;
             if count > 0 && self.done.is_multiple_of(BLOCK_SIZE) {
                 let address = (lba + self.done / BLOCK_SIZE - 1) * BLOCK_SIZE;

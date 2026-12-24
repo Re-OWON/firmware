@@ -695,6 +695,28 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
     }
 }
 
+/// A WRITE of two blocks whose PC announces fewer bytes to USB: whole packets, a short last packet,
+/// one byte short. It ends with a failed status when the announced bytes are in; the whole blocks
+/// are written, a cut block is not.
+#[test]
+fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
+    let block = SECTOR_SIZE;
+    for announced in [PACKET, 100, block - 1, block, block + PACKET, block + 100, 2 * block - 1] {
+        let what = format!("two blocks, {announced} bytes announced");
+        let mut pc = Pc::new();
+        let (before, data) = (spi_flash::host::image(), numbered(2));
+        assert!(pc.block(&[0x2A, 0, 0, 0, 0x03, 0xE8, 0, 0, 2, 0], announced, false), "{what}");
+        assert!(pc.send_all(&data[..announced]), "{what}: the data is taken");
+        assert_eq!(pc.status(), Some((FAILED, 0)), "{what}");
+        assert!(!pc.disk.busy(), "{what}: the drive is free");
+        assert_only_written(&before, 1000, &data, announced / block * block, &what);
+        assert_eq!(pc.sense(), INVALID_FIELD, "{what}");
+        assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
+        assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: a whole write");
+        assert_only_written(&before, 1000, &data, data.len(), &what);
+    }
+}
+
 /// VERIFY(10) with BYTCHK = 1 asks for a compare with data it sends: refused, never "equal"
 /// without a look. Without data it passes.
 #[test]

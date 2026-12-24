@@ -227,6 +227,18 @@ where
             .unwrap_or(0))
     }
 
+    /// Whether the host has sent all data it announced for this OUT command. Bytes may still wait
+    /// in the IO buffer: when [read_data] gives 0 too, no data of this command is left.
+    ///
+    /// [read_data]: crate::transport::bbb::BulkOnly::read_data
+    pub fn host_data_complete(&self) -> bool {
+        self.left_to_transfer == 0
+            && matches!(
+                self.state,
+                State::DataTransferFromHost | State::DataTransferFromHostStatusAwait
+            )
+    }
+
     /// Writes data into the IO buffer returning the number of bytes actually written
     ///
     /// # Arguments
@@ -988,6 +1000,7 @@ mod tests {
             let (csw, _) = run(ps, 16, Host::DataOut, |b| {
                 let n = b.read_data(&mut [0u8; 32]).unwrap(); // only what the host sent
                 assert_eq!(n, 16); // device wanted to receive more than the host sends
+                assert!(b.host_data_complete(), "ps={ps}"); // and no more will come
                 b.set_status(CommandStatus::PhaseError, 0);
             });
             assert_eq!(csw.status, 0x02, "ps={ps}");

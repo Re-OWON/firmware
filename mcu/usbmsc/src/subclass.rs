@@ -51,6 +51,11 @@ impl<'a, 'alloc, Bus: UsbBus + 'alloc, Buf: BorrowMut<[u8]>>
         self.class.transport.read_data(dst)
     }
 
+    /// [crate::transport::bbb::BulkOnly::host_data_complete]
+    pub fn host_data_complete(&self) -> bool {
+        self.class.transport.host_data_complete()
+    }
+
     /// [crate::transport::bbb::BulkOnly::write_data]
     pub fn write_data(&mut self, src: &[u8]) -> Result<usize, TransportError<BulkOnlyError>> {
         self.class.transport.write_data(src)

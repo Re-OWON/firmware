@@ -11,6 +11,8 @@ Changes to usbd-storage 4.0.0 (diff `src/subclass/scsi.rs`, `src/transport/bbb.r
   (`handle_data_transfer_from_host_ending`). Upstream sends it on the next poll, but usb-device polls a class only on a bus event
   and the host is silent until it has the status: it hangs until its command timeout (WRITE-REFUSE-HANG; tests:
   `mcu/fw/src/msc_refused_tests.rs`; the rescue's class: `mcu/boot/src/tests_rescue_usb.rs`).
+- `host_data_complete`: the PC has sent all data it announced. A WRITE that announces less data than its blocks need ends with
+  an error instead of waiting for the rest (`mcu/drivers/src/msc.rs` `write_phase`).
 - Deleted, because no build compiled it: the UFI subclass, the `ufi` and `extended_addressing` features (READ_16 / WRITE_16), the
   `defmt` feature and the logging macros (`fmt.rs`; they expanded to nothing). The parse arms, the layers and the API are unchanged.
 
