@@ -85,12 +85,14 @@ pub struct Acquire {
     /// The segment `select_segment` chose (SEG_SEL is write-only), `NO_PICK` after any other bump of the
     /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
     seg_pick: u8,
+    /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with SEG_SEL at the newest of the new one.
+    shot_segments: u8,
 }
 
 impl Acquire {
     pub const fn new() -> Self {
         Acquire { last_fe: None, trig_mean: [0; 2], triggered: false, record_gen: 0, run: RunState::Running, choice: Choice::new(),
-                  loaded: None, scanned: None, seg_pick: NO_PICK }
+                  loaded: None, scanned: None, seg_pick: NO_PICK, shot_segments: 1 }
     }
 
     /// A new record generation; it ends the segment pick.
@@ -287,13 +289,13 @@ impl Acquire {
     pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &mut Setup) -> bool {
         // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
         let stop = !(self.run.stopped() || self.held(&mut *bus, setup));
+        let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
         self.bump_gen();
         if stop {
             crate::start::stop(&mut *bus, setup);
         } else {
             crate::start::resume_setup(&mut *bus, setup);
         }
-        let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
         self.run = match (stop, shot) {
             (true, _) => RunState::Stopped { shot },
             (false, true) => RunState::ShotHold,
@@ -316,6 +318,7 @@ impl Acquire {
         if let Some(s) = setup {
             if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {
                 crate::start::stop(&mut *bus, s);
+                self.shot_segments = s.acq().segments() as u8;
                 self.run = RunState::ShotHold;
                 self.bump_gen();
             }
@@ -327,7 +330,7 @@ impl Acquire {
     pub fn shot_release<B: Bus>(&mut self, bus: &mut B) {
         match self.run {
             RunState::ShotHold => {
-                crate::start::resume(bus);
+                crate::start::resume_segments(bus, self.shot_segments as u32);
                 self.run = RunState::Running;
                 self.bump_gen();
             }

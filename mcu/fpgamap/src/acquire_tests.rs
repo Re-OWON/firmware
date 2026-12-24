@@ -330,3 +330,25 @@ fn segment_view_follows_the_pick_and_the_generation() {
     bus.answer(regs::addr::SEG_COUNT, 1);
     assert_eq!(a.segment_view(&mut bus, &setup).1, 0, "a new sequence: the newest finished");
 }
+
+/// FIX-RUNSTATE FPGAMAP-1: a screenshot in a running 16-segment sequence: the stop shows the newest finished
+/// segment (SEG_SEL = SEG_COUNT - 1); the release restarts the sequence, so SEG_SEL goes back to the newest of the
+/// new one (segments - 1, as `start` and `resume_setup`) before CMD_ARM; `segment_view` and the held sequence agree.
+#[test]
+fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
+    let setup = Setup { sweep: crate::acq::Sweep::Normal, seg_lp: 4, ..Setup::default() };
+    let newest = setup.acq().segments() as u16 - 1; // 8 on this default record (4K SINGLE gives 16: same path)
+    assert!(newest >= 7);
+    assert!(crate::start::shot_stops(&setup));
+    let (mut a, mut bus) = (Acquire::new(), fpga());
+    bus.answer(regs::addr::SEG_COUNT, 5);
+    a.shot_hold(&mut bus, Some(&setup));
+    let hold = bus.take();
+    assert!(hold.contains(&(regs::addr::SEG_SEL, 4)), "{hold:?}");
+    a.shot_release(&mut bus);
+    let release = bus.take();
+    let sel = release.iter().position(|w| *w == (regs::addr::SEG_SEL, newest)).expect("SEG_SEL = newest of the new sequence");
+    let arm = release.iter().position(|w| w.0 == regs::addr::CMD_ARM).expect("CMD_ARM");
+    assert!(sel < arm, "{release:?}");
+    assert_eq!(a.run_state(), RunState::Running);
+}
