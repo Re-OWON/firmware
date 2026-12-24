@@ -931,7 +931,7 @@ mod tests {
     /// agrees except at the indices 25..=28 (1 kSa/s .. 125 Sa/s): there the f32 rate is slightly
     /// above nominal and the quotient one too small.
     #[test]
-    fn dividers_vs_stock() {
+    fn rate_dividers_are_exact_integer_quotients() {
         for a in all_acq() {
             let i = a.rate_index() as usize;
             assert!(i >= 2 && RATE_DIV[i] != 0, "{a:?} index {i}");

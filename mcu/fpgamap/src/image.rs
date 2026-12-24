@@ -19,7 +19,7 @@ pub const SLOT_B: u32 = crate::regs::RELOAD_SLOT_B;
 pub const SLOT_B_END: u32 = SPI1_SIZE;
 pub const LEAVE_MS: u32 = 200;
 pub const RETURN_MS: u32 = 4000;
-/// Consecutive ready reads before the image counts as up (the count the image-switch patch of the stock firmware used).
+/// Consecutive ready reads before the image counts as up.
 pub const STABLE: u32 = 20;
 
 /// The slot a reload asks for.
@@ -515,7 +515,8 @@ mod tests {
             bus.push_all(crate::regs::SPAN_DATA, 0..3);
             assert_eq!(bus.ungated().writes().len(), 4 * usize::from(want == ImageState::Match), "block gate, kind {kind:#x}");
         }
-        // another map revision: Mismatch, build read, kind not; the stock image: only 0x49 and 0xBE read
+        // another map revision: Mismatch, build read, kind not; the original firmware's image: only
+        // 0x49 and 0xBE read
         let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1, 1);
         let got = Loaded::read(&mut other_rev);
         assert_eq!((got.state(), got.build, got.kind), (ImageState::Mismatch, Some(0x1a2b), None));

@@ -7,9 +7,10 @@
 
 pub const PAGE: u32 = 2048;
 pub const FLASH_BASE: u32 = 0x0800_0000;
-/// End of the pages the stock bootloader fills; erased flash from here to `STOCK_APP_BASE`. The restorer runs here.
+/// End of the pages the original bootloader fills; erased flash from here to `STOCK_APP_BASE`. The
+/// restorer runs here.
 pub const STOCK_BOOTLOADER_END: u32 = 0x0800_8800;
-/// First address of the app region of the stock bootloader; the installer runs here.
+/// First address of the app region of the original bootloader; the installer runs here.
 pub const STOCK_APP_BASE: u32 = 0x0800_C800;
 /// First address of the app = first address after the bootloader (chosen from the measured sizes above).
 pub const APP_BASE: u32 = 0x0800_6000;
@@ -37,7 +38,8 @@ pub const fn installer_writable(address: u32) -> bool {
     (address >= FLASH_BASE && address < APP_BASE) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }
 
-/// The pages the restorer may erase or program: those of the stock bootloader, all below its own code, and the status page.
+/// The pages the restorer may erase or program: those of the original bootloader, all below its own
+/// code, and the status page.
 pub const fn restorer_writable(address: u32) -> bool {
     (address >= FLASH_BASE && address < STOCK_BOOTLOADER_END) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }

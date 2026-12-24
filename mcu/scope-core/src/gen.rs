@@ -550,7 +550,7 @@ fn share(permille: u16) -> u32 {
 }
 
 /// Built-in arbitrary shapes in menu order: formulas in f32, fitted to tables recorded on the
-/// device (host test `arb_vs_stock`).
+/// device (host test `arb_formulas_match_recorded_tables`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arb {
     /// sin(90 x) growing as e^(4 (x - 1)) around mid-scale.
@@ -1032,7 +1032,7 @@ pub(crate) mod tests {
     /// of full scale is within the limit of each shape.
     #[recorded("testdata/awgu/")]
     #[test]
-    fn arb_vs_stock() {
+    fn arb_formulas_match_recorded_tables() {
         let files = [
             ("02_arb_ampalt", Arb::AmpAlt, 1.0), ("03_arb_attalt", Arb::AttAlt, 1.0), ("14_arb_stairdn", Arb::StairDn, 1.0),
             ("15_arb_stairud", Arb::StairUd, 1.0), ("16_arb_stairup", Arb::StairUp, 1.0), ("04_arb_besselj", Arb::BesselJ, 1.0),
@@ -1048,12 +1048,12 @@ pub(crate) mod tests {
         for (file, arb, rms_max) in files {
             let path = std::format!("{}/../testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-            let stock: std::vec::Vec<f64> =
+            let recorded_table: std::vec::Vec<f64> =
                 text.lines().filter(|l| !l.is_empty() && !l.starts_with("//")).map(|l| f64::from(u16::from_str_radix(l, 16).unwrap())).collect();
-            assert_eq!(stock.len(), TABLE_LEN, "{file}");
+            assert_eq!(recorded_table.len(), TABLE_LEN, "{file}");
             let own: std::vec::Vec<f64> = (0..TABLE_LEN).map(|i| f64::from(sample(Shape::Arb(arb), 1_000_000, i))).collect();
             assert!(own.iter().all(|&v| v <= f64::from(FULL)));
-            let (a, b) = (norm(&stock), norm(&own));
+            let (a, b) = (norm(&recorded_table), norm(&own));
             let d: std::vec::Vec<f64> = a.iter().zip(&b).map(|(x, y)| (x - y).abs() * 100.0).collect();
             let rms = (d.iter().map(|v| v * v).sum::<f64>() / d.len() as f64).sqrt();
             let worst = d.iter().cloned().fold(0.0, f64::max);

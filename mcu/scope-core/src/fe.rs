@@ -57,9 +57,9 @@ pub const RANGE_BITS: [RangeBits; 15] = [
 /// Input coupling; `from_setting` takes the value of the channel setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Coupling {
-    /// setting 0 (HYPOTHESIS name: DC, the power-up default).
+    /// setting 0: DC, the power-up default.
     Dc,
-    /// setting 1 (HYPOTHESIS name: AC).
+    /// setting 1: AC.
     Ac,
     /// setting 2: input grounded (gain forced 0x400 with both channels on).
     Gnd,

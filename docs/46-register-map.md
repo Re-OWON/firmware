@@ -192,7 +192,7 @@ none (its 10-bit pointer = the table size). [5] to [15] read 0.
 | 0x8D | cmd_gen_restart | S | table restart: the next gen_data word is point 0 |
 | 0x8E | gen_data | T | point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only plays this table: the MCU uploads every waveform shape as 1024 points plus jump information; before the first upload the output is the mid code |
 | 0xA0 | ch_enable | W | [0] CH1, [1] CH2 |
-| 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2; setting names DC/AC/Ground by menu order, docs/28: HYPOTHESIS until checked on a unit), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
+| 0xA1/0xA2 | fe_ch1, fe_ch2 | W | [1:0] coupling (2 = GND, 1 = DC, 0 = AC: the stock firmware maps channel setting 0/1/2 to code 1/0/2; setting names DC/AC/Ground by menu order, docs/28; DC and AC confirmed on the unit by the read-back of `:CH1:COUPling?` and the measured offset), [2] attenuator relay, [3] bandwidth limit, [6:4] gain code (which relay belongs to which channel: HYPOTHESIS, docs/09); packed because the firmware always writes a channel's front end at once and all fields apply immediately (docs/40) |
 | 0xA3/0xA4 | offset_ch1, offset_ch2 | W | offset DAC PWM high count |
 | 0xA5 | dmm_aux | W | [0] DMM power, [1] DMM pattern line (the stock DMM reference) |
 | 0xA6 | buzzer | W | [0] 2 kHz tone |

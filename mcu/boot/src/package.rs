@@ -16,7 +16,8 @@ pub enum Refused {
     /// No readable volume or no such file.
     NoFile,
     Read,
-    /// Not an update file (the stock container is none), a newer version, or a damaged header.
+    /// Not an update file (the original firmware's container is none), a newer version, or a
+    /// damaged header.
     Header(HeaderError),
     /// Linked for another base than `APP_BASE`.
     LoadAddress,
