@@ -11,6 +11,9 @@ use gd32f3::gd32f303 as pac;
 
 pub const STATUS_PAGE: u32 = 0x0807_D000;
 pub use settings::upgrade_record::{PAGE_BYTES, PAGE_WORDS};
+/// CAL-LOCK D3: this module's one page ends at or below the master calibration record (fpgamap fe.rs MASTER_ADDR = the start of the
+/// calibration pages, tied to mcu/boot layout.rs CALIBRATION and flashmap.py by flashmap_test.py); no write of this module can reach them.
+const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= fpgamap::fe::MASTER_ADDR as usize);
 use settings::upgrade_record::Plan;
 pub use settings::upgrade_record::Flag;
 
