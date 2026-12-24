@@ -38,6 +38,11 @@ impl Crc {
         self.state = Some(state);
     }
 
+    /// The CRC of the bytes fed so far, a multiple of 4; more may follow.
+    pub fn so_far(&self, chip: &mut impl Chip) -> u32 {
+        !chip.crc_state().reverse_bits()
+    }
+
     pub fn finish(self, chip: &mut impl Chip) -> u32 {
         !self.state.unwrap_or_else(|| chip.crc_state().reverse_bits())
     }

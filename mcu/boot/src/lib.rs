@@ -6,12 +6,15 @@
 pub mod crc;
 pub mod layout;
 pub mod package;
+pub mod stock_backup;
 pub mod update;
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_garbage;
+#[cfg(test)]
+mod tests_install;
 
 /// Internal flash and helpers of the chip. `erase` / `program` get only addresses `layout::writable` allows (the
 /// implementation checks it again).

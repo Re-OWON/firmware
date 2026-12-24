@@ -6,6 +6,9 @@
 //!   variant R (`rescue`)   21612 B  -> 0x08006000
 
 pub const PAGE: u32 = 2048;
+pub const FLASH_BASE: u32 = 0x0800_0000;
+/// First address of the app region of the stock bootloader; the installer runs here.
+pub const STOCK_APP_BASE: u32 = 0x0800_C800;
 /// First address of the app = first address after the bootloader (chosen from the measured sizes above).
 #[cfg(not(feature = "trial"))]
 pub const APP_BASE: u32 = 0x0800_6000;
