@@ -1097,14 +1097,22 @@ impl Effects for CountingFx {
     }
 }
 
+/// `Menu::key` then `effects`, as the fw `menu_key` does: the event and the console text.
+fn press_fx(m: &mut Menu, fx: &mut CountingFx, key: Key, t: u32) -> (Event, &'static str) {
+    let event = m.key(key, t);
+    (event, effects(m, event, fx))
+}
+
+/// The two F3 presses of the Upgrade box at `t` and `t + CONFIRM_MIN_MS`: the prompt, then the arm.
+fn arm(m: &mut Menu, fx: &mut CountingFx, t: u32) -> (Event, &'static str) {
+    assert_eq!(press_fx(m, fx, Key::F3, t), (Event::Redraw, ""));
+    press_fx(m, fx, Key::F3, t + CONFIRM_MIN_MS)
+}
+
 /// Box-lag review the Upgrade box follows the flag on the press that wrote it (no fw poll, no hand
 /// `set_inputs` between the presses). Reference pictures: a fresh menu with the state / note set by hand.
 #[test]
-fn upgrade_box_follows_the_written_flag() {
-    fn press(m: &mut Menu, fx: &mut CountingFx, key: Key, t: u32) -> (Event, &'static str) {
-        let event = m.key(key, t);
-        (event, effects(m, event, fx))
-    }
+fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     let reference = |state: UpgradeState, note: Option<&'static str>| {
         let mut r = Menu::new();
         open_upgrade_page(&mut r, 0);
@@ -1121,11 +1129,7 @@ fn upgrade_box_follows_the_written_flag() {
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Some(4000));
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100), (Event::Redraw, ""));
-    assert_eq!(
-        press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS),
-        (Event::Do(Act::Upgrade), " ARMED")
-    );
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), " ARMED"));
     assert!(fx.flag);
     assert_eq!(m.upgrade(), UpgradeState::Armed);
     assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(a) box 'Armed' right after the arm press");
@@ -1135,7 +1139,7 @@ fn upgrade_box_follows_the_written_flag() {
     assert_eq!(bar(&m).as_bytes(), armed.as_bytes(), "(c) re-entered page shows 'Armed'");
     // (b) the next single press disarms: one arm write in all, the box plain
     assert_eq!(
-        press(&mut m, &mut fx, Key::F3, 101_000),
+        press_fx(&mut m, &mut fx, Key::F3, 101_000),
         (Event::Do(Act::UpgradeDisarm), " DISARMED")
     );
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 1, false));
@@ -1146,11 +1150,7 @@ fn upgrade_box_follows_the_written_flag() {
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Some(4000));
     fx.write_error = Some(" ERR verify");
-    press(&mut m, &mut fx, Key::F3, 100);
-    assert_eq!(
-        press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS),
-        (Event::Do(Act::Upgrade), " ERR verify")
-    );
+    assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), " ERR verify"));
     assert_eq!((fx.arm_calls, fx.flag, m.upgrade()), (1, false, UpgradeState::Idle));
     assert_eq!(m.note(Act::Upgrade), Some("ERR"));
     assert_eq!(
@@ -1159,23 +1159,15 @@ fn upgrade_box_follows_the_written_flag() {
         "(d) box 'ERR'"
     );
     assert_ne!(bar(&m).as_bytes(), plain.as_bytes());
-}
-
-/// Upgrade-review (N11 "fw arm-call count"): `Menu::key` then `effects`, as the fw `menu_key` does.
-#[test]
-fn effects_call_counts() {
-    fn press(m: &mut Menu, fx: &mut CountingFx, key: Key, t: u32) -> &'static str {
-        let event = m.key(key, t);
-        effects(m, event, fx)
-    }
+    // Upgrade-review (N11 "fw arm-call count"): `Menu::key` then `effects`, as the fw `menu_key` does.
     // confirmed arm at the floor: exactly one write; the first and a too-soon press: none
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Some(crate::power_floor::FLASH_MIN_READING_MV));
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100), "");
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS - 1), "");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100).1, "");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS - 1).1, "");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 0), "prompt and bounce: no write");
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS), " ARMED");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS).1, " ARMED");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (1, 0));
     assert_eq!(m.note(Act::Upgrade), None);
     assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state");
@@ -1184,40 +1176,32 @@ fn effects_call_counts() {
         let mut idle = Menu::new();
         open_upgrade_page(&mut idle, 0);
         let mut fx = CountingFx::new(battery);
-        press(&mut idle, &mut fx, Key::F3, 1_000);
-        assert_eq!(press(&mut idle, &mut fx, Key::F3, 1_000 + CONFIRM_MIN_MS), " ERR low battery");
+        assert_eq!(arm(&mut idle, &mut fx, 1_000).1, " ERR low battery");
         assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 0), "{battery:?}: refused");
         assert_eq!(idle.note(Act::Upgrade), Some(note));
         assert_eq!(idle.upgrade(), UpgradeState::Idle, "{battery:?}: refused, state kept");
     }
     // armed (by the flow above): one press disarms, whatever the battery
     let mut fx = CountingFx::new(Some(3000));
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 2_000), " DISARMED");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 2_000).1, " DISARMED");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 1));
     assert_eq!(m.upgrade(), UpgradeState::Idle, "the written flag clears the state");
-    // a failed write: its text for the console, "ERR" in the box, the state untouched
+    // (the failed arm write: its text, "ERR" in the box, the state untouched: case (d) above)
+    // armed (write ok), then the disarm write fails
     let mut fx = CountingFx::new(Some(4000));
+    assert_eq!(arm(&mut m, &mut fx, 3_500).1, " ARMED");
+    assert_eq!((fx.arm_calls, m.upgrade()), (1, UpgradeState::Armed));
     fx.write_error = Some(" ERR verify");
-    press(&mut m, &mut fx, Key::F3, 3_000);
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 3_000 + CONFIRM_MIN_MS), " ERR verify");
-    assert_eq!((fx.arm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));
-    assert_eq!(m.upgrade(), UpgradeState::Idle);
-    // armed by the flow (write ok), then the disarm write fails
-    fx.write_error = None;
-    press(&mut m, &mut fx, Key::F3, 3_500);
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 3_500 + CONFIRM_MIN_MS), " ARMED");
-    assert_eq!((fx.arm_calls, m.upgrade()), (2, UpgradeState::Armed));
-    fx.write_error = Some(" ERR verify");
-    assert_eq!(press(&mut m, &mut fx, Key::F3, 4_000), " ERR verify");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 4_000).1, " ERR verify");
     assert_eq!((fx.disarm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));
     assert_eq!(m.upgrade(), UpgradeState::Armed, "failed disarm: state untouched");
     // About: one about_open, no flag call
     let mut fx = CountingFx::new(Some(4000));
-    assert_eq!(press(&mut m, &mut fx, Key::F2, 5_000), "");
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F2, 5_000).1, "");
     assert_eq!((fx.about_calls, fx.arm_calls, fx.disarm_calls), (1, 0, 0));
     // any other event: nothing
     for key in [Key::F4, Key::Return, Key::Up, Key::Ch1, Key::F1] {
-        press(&mut m, &mut fx, key, 6_000);
+        press_fx(&mut m, &mut fx, key, 6_000);
     }
     assert_eq!(
         (fx.about_calls, fx.arm_calls, fx.disarm_calls),
@@ -1367,6 +1351,59 @@ fn act_has_fw_handler(a: Act) -> bool {
     }
 }
 
+/// The menu of `values` with the decode protocol `proto` (Mode Serial shows all three nibbles).
+/// The TRIG > Serial pages follow the protocol and the image (`serial_page`).
+fn menu_of(values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol) -> Menu {
+    let mut m = Menu::new();
+    m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), proto));
+    m.set_values(values);
+    m
+}
+
+/// Every (path of F keys from the top key, slot, shown item) of the state `values` / `proto`: the
+/// pages of the top menus and of their sub-menus, as the keys reach them.
+fn shown_items(
+    values: &[u8; SETTINGS],
+    proto: fpgamap::decode_menu::Protocol,
+) -> std::vec::Vec<(std::vec::Vec<Key>, usize, Item)> {
+    use std::vec::Vec;
+    let f = [Key::F1, Key::F2, Key::F3, Key::F4];
+    let mut items: Vec<(Vec<Key>, usize, Item)> = Vec::new();
+    for (top, def) in TOP {
+        for page in 0..def.pages.len() as u8 {
+            let mut path = std::vec![top];
+            path.extend((0..page).map(|_| Key::F4));
+            // The TRIG page 5 packs by the decode protocol (CAN: three nibbles), so it comes from `shown_page_for`
+            let page_items = if core::ptr::eq(def, &raw const TRIGGER) {
+                shown_page_for(def, page, &menu_of(values, proto).user)
+            } else {
+                shown_page(def, page, values)
+            };
+            for (slot, item) in page_items.into_iter().enumerate() {
+                items.push((path.clone(), slot, item));
+                if let Item::Sub { menu, .. } = item {
+                    for sp in 0..menu.pages.len() as u8 {
+                        // F4 skips the pages with nothing to show (`page_reachable`): the press count is the reachable pages before `sp`
+                        let u = menu_of(values, proto).user;
+                        if !page_reachable(menu, sp, &u) {
+                            continue;
+                        }
+                        let mut sub = path.clone();
+                        sub.push(f[slot]);
+                        sub.extend(
+                            (0..sp).filter(|p| page_reachable(menu, *p, &u)).map(|_| Key::F4),
+                        );
+                        for (s2, i2) in shown_page_for(menu, sp, &u).into_iter().enumerate() {
+                            items.push((sub.clone(), s2, i2));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    items
+}
+
 /// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
 /// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
@@ -1378,14 +1415,6 @@ fn act_has_fw_handler(a: Act) -> bool {
 fn every_shown_item_changes_a_console_readable_setting() {
     use std::vec::Vec;
     let f = [Key::F1, Key::F2, Key::F3, Key::F4];
-    // The menu of `values` with the CAN decode protocol (Mode Serial shows all three nibbles).
-    // The TRIG > Serial pages follow the protocol and the image (`serial_page`): `proto` is the decode protocol of the state.
-    let user_of = |values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol| {
-        let mut m = Menu::new();
-        m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), proto));
-        m.set_values(values);
-        m
-    };
     use fpgamap::decode_menu::Protocol as Pr;
     let mut states: Vec<([u8; SETTINGS], Pr)> = Vec::new();
     for (cursor, file, trig) in
@@ -1408,42 +1437,9 @@ fn every_shown_item_changes_a_console_readable_setting() {
     let mut shown: Vec<Setting> = Vec::new();
     let mut checked = 0;
     for (values, proto) in states {
-        // every (path of F keys from the top key, slot, shown item) of this state
-        let mut items: Vec<(Vec<Key>, usize, Item)> = Vec::new();
-        for (top, def) in TOP {
-            for page in 0..def.pages.len() as u8 {
-                let mut path = std::vec![top];
-                path.extend((0..page).map(|_| Key::F4));
-                // The TRIG page 5 packs by the decode protocol (CAN: three nibbles), so it comes from `shown_page_for`
-                let page_items = if core::ptr::eq(def, &raw const TRIGGER) {
-                    shown_page_for(def, page, &user_of(&values, proto).user)
-                } else {
-                    shown_page(def, page, &values)
-                };
-                for (slot, item) in page_items.into_iter().enumerate() {
-                    items.push((path.clone(), slot, item));
-                    if let Item::Sub { menu, .. } = item {
-                        for sp in 0..menu.pages.len() as u8 {
-                            // F4 skips the pages with nothing to show (`page_reachable`): the press count is the reachable pages before `sp`
-                            let u = user_of(&values, proto).user;
-                            if !page_reachable(menu, sp, &u) {
-                                continue;
-                            }
-                            let mut sub = path.clone();
-                            sub.push(f[slot]);
-                            sub.extend(
-                                (0..sp).filter(|p| page_reachable(menu, *p, &u)).map(|_| Key::F4),
-                            );
-                            for (s2, i2) in shown_page_for(menu, sp, &u).into_iter().enumerate() {
-                                items.push((sub.clone(), s2, i2));
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let items = shown_items(&values, proto);
         for (path, slot, item) in items {
-            let mut m = user_of(&values, proto);
+            let mut m = menu_of(&values, proto);
             let mut t = 0;
             for k in &path {
                 t += 1000;
