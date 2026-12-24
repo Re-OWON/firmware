@@ -753,6 +753,18 @@ fn newest<T>(slot: &mut Option<(u32, T)>, seq: u32, v: T) {
     }
 }
 
+/// A stored correction with what its own copy says it was measured on.
+type CalBlock = (Correction, Option<CalOn>);
+
+/// `newest` for the self-cal block of the copy in `b`. Own frame: the decoded correction is not held in `Store::scan`'s.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // cold as its caller
+fn newest_cal(slot: &mut Option<(u32, CalBlock)>, seq: u32, b: &Sector, master: u32) {
+    if let Some(c) = get_cal(b, master) {
+        newest(slot, seq, (c, get_cal_on(b)));
+    }
+}
+
 /// `a` is newer than `b` (wrapping sequence numbers).
 fn newer(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) > 0
@@ -867,7 +879,7 @@ impl Store {
         // The newest self-cal block by header seq, valid settings or not (another VERSION keeps the
         // calibration), with what that same copy says it was measured on; with no valid record the seq still continues
         // from the highest header so the next save is newest.
-        let mut cal: Option<(u32, (Correction, Option<CalOn>))> = None;
+        let mut cal: Option<(u32, CalBlock)> = None;
         let mut gz: Option<(u32, i16)> = None;
         let mut hg: Option<(u32, [i16; 2])> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
@@ -879,7 +891,7 @@ impl Store {
             if buf[0..4] == MAGIC {
                 let seq = u32::from_le_bytes(buf[8..12].try_into().unwrap());
                 newest(&mut raw, seq, i);
-                if let Some(c) = get_cal(buf, self.master) { newest(&mut cal, seq, (c, get_cal_on(buf))); }
+                newest_cal(&mut cal, seq, buf, self.master);
                 if let Some(g) = get_gz(buf) { newest(&mut gz, seq, g); }
                 if let Some(g) = get_hg(buf) { newest(&mut hg, seq, g); }
                 if let Some(p) = get_ph(buf) { newest(&mut ph, seq, p); }
@@ -898,7 +910,10 @@ impl Store {
             }
         }
         if let Some(o) = out {
-            (o.selfcal, o.selfcal_on) = cal.map_or((None, None), |(_, (c, on))| (Some(c), on));
+            (o.selfcal, o.selfcal_on) = (None, None);
+            if let Some((_, (c, on))) = &cal {
+                (o.selfcal, o.selfcal_on) = (Some(*c), *on);
+            }
             o.gen_zero = gz.map(|(_, g)| g);
             o.half_gain = hg.map_or([0; 2], |(_, g)| g);
             o.phase = ph.map(|(_, p)| p);
