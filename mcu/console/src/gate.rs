@@ -39,11 +39,7 @@ pub fn image_refusal<'a>(
     image: &'a fpgamap::image::Loaded,
 ) -> Option<impl ReplyText + 'a> {
     let word = cmd.image_word().filter(|_| !image.is_match())?;
-    Some(crate::reply::screen::wrong_image(
-        word,
-        fpgamap::image::EXPECTED,
-        (image.id, image.map_rev),
-    ))
+    Some(crate::reply::screen::wrong_image(word, fpgamap::image::EXPECTED, image.id_rev()))
 }
 
 /// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
@@ -82,7 +78,7 @@ pub fn shadow_readback_claim<'a>(
     readout: &'a fpgamap::readout::ReadOut,
     image: &fpgamap::image::Loaded,
 ) -> Result<fpgamap::readout::Claim<'a>, impl ReplyText> {
-    let wrong = (!image.is_match()).then_some((image.id, image.map_rev));
+    let wrong = (!image.is_match()).then_some(image.id_rev());
     let refusal = move |out: &mut Line| match wrong {
         Some(read) => {
             out.say(crate::reply::screen::wrong_image("SHADOW?", fpgamap::image::EXPECTED, read));

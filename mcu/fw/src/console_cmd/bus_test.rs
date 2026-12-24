@@ -21,7 +21,7 @@ pub(super) fn bus_write_test_cmd(
 ) {
     let image = fpgamap::image::Loaded::read(&mut hw.fpga);
     if !image.is_match() {
-        out.say(reply::wrong_image("XW", fpgamap::image::EXPECTED, (image.id, image.map_rev)));
+        out.say(reply::wrong_image("XW", fpgamap::image::EXPECTED, image.id_rev()));
     } else {
         // A running sweep ends first (as SHOT?), so the test frames start at band 0 and the
         // redraw afterwards restores the screen from band 0.

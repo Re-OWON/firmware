@@ -1389,7 +1389,7 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         regs::image_kind,
     };
     let mut c = Console::new();
-    let image = |ready, id, map_rev, kind| Loaded { ready, id, map_rev, build: None, kind };
+    let image = |ready, id, map_rev, kind| Loaded::judge(ready, id, Some((map_rev, 0)), kind);
     let shot = |c: &mut Console, text: &[u8]| match line(c, text, b'\n') {
         Action::Screen(cmd) => cmd,
         _ => panic!("{text:?} is no screen command"),
@@ -1494,13 +1494,12 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         drop(save);
     }
     // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
-    let image = fpgamap::image::Loaded {
-        ready: 1,
-        id: fpgamap::image::EXPECTED.0,
-        map_rev: fpgamap::image::EXPECTED.1,
-        build: None,
-        kind: Some(fpgamap::regs::image_kind::PRODUCT),
-    };
+    let image = fpgamap::image::Loaded::judge(
+        1,
+        fpgamap::image::EXPECTED.0,
+        Some((fpgamap::image::EXPECTED.1, 0)),
+        Some(fpgamap::regs::image_kind::PRODUCT),
+    );
     use reply_text as text;
     assert!(
         text(shadow_readback_claim(&ro, &fpgamap::image::Loaded::NONE).err().unwrap())
