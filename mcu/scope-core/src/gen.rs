@@ -462,15 +462,21 @@ pub struct Sampler {
     fall_start: u32,
 }
 
+/// Length of an edge of `ns` in table samples (t x f x TABLE_LEN), at most half the table.
+#[inline(never)]
+fn edge_samples(ns: u32, f_uhz: u64) -> u32 {
+    let n = TABLE_LEN as u128;
+    (u128::from(ns) * u128::from(f_uhz) * n / 1_000_000_000_000_000).min(n / 2) as u32
+}
+
 impl Sampler {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn new(shape: Shape, f_uhz: u64) -> Sampler {
         let n = TABLE_LEN as u32;
         let (rise, fall, fall_start) = match shape {
             Shape::Pulse { duty, rise_ns, fall_ns } => {
-                // Edge length in samples: t x f x n; the 50 % points are `width` apart (rise starts at 0).
-                let edge = |ns: u32| ((u128::from(ns) * u128::from(f_uhz) * u128::from(n)) / 1_000_000_000_000_000).min(u128::from(n / 2)) as u32;
-                let (er, ef) = (edge(rise_ns), edge(fall_ns));
+                // The 50 % points are `width` apart (rise starts at 0).
+                let (er, ef) = (edge_samples(rise_ns, f_uhz), edge_samples(fall_ns, f_uhz));
                 let width = share(duty);
                 (er, ef, (width + er / 2).saturating_sub(ef / 2).max(er).min(n - ef))
             }
