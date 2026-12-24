@@ -5,14 +5,16 @@
 //! pass/selfcal.rs.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
+#[cfg(feature = "debug-cmds")]
 use fpgamap::gen::Gen;
+#[cfg(feature = "debug-cmds")]
 use fpgamap::gen_settings::Kind;
+#[cfg(feature = "debug-cmds")]
 use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
-use fpgamap::selfcal::{
-    Acc, Correction, Fail, HalfReading, Probe, Progress, SWEEP_POINTS, Sample, SelfCal, SweepPoint,
-    SweepStep, ZERO,
-};
+use fpgamap::selfcal::{Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
 pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
+#[cfg(feature = "debug-cmds")]
+use fpgamap::selfcal::{HalfReading, Probe, SWEEP_POINTS, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
 
 /// A running Self-cal: the model, the ms from which measure updates count and their average.
@@ -22,11 +24,13 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
+    #[cfg(feature = "debug-cmds")]
     /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one
     /// is then due. `Again` = none (the step type itself: no conversion in the cold step).
     pub(crate) sweep_done: SweepStep,
 }
 
+#[cfg(feature = "debug-cmds")]
 /// One position of a halves sweep as the console gets it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SweepEvent {
@@ -36,6 +40,7 @@ pub enum SweepEvent {
     Failed(u8, Fail),
 }
 
+#[cfg(feature = "debug-cmds")]
 impl SweepEvent {
     fn of(s: SweepStep) -> Option<SweepEvent> {
         match s {
@@ -53,6 +58,7 @@ impl SweepEvent {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 /// Why a probe or a sweep did not start.
 enum NoStart {
     Busy,
@@ -60,6 +66,7 @@ enum NoStart {
     NoAcq,
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The answer to `App::half_sweep`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SweepAnswer {
@@ -72,6 +79,7 @@ pub enum SweepAnswer {
     NoAcq,
 }
 
+#[cfg(feature = "debug-cmds")]
 /// A finished halves probe: its channel (0-based), range and the measured values or the failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HalfResult {
@@ -80,6 +88,7 @@ pub struct HalfResult {
     pub out: Result<HalfReading, Fail>,
 }
 
+#[cfg(feature = "debug-cmds")]
 impl HalfResult {
     /// The offset trim (codes) of the halves this probe measured, for `SCAL TRIM`: the one the Self-cal stores at HALF_RANGE,
     /// so with the same limit (`HALF_TRIM_MAX`, else `Fail::Range`); the failure of the probe as it is.
@@ -92,6 +101,7 @@ impl HalfResult {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The answer to `App::half_probe`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HalfAnswer {
@@ -107,6 +117,7 @@ pub enum HalfAnswer {
     NoAcq,
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The running gain measurement of the ADC halves from the generator's sine (`App::half_gain`): not a Self-cal.
 pub struct GainMeas {
     run: GainRun,
@@ -120,6 +131,7 @@ pub struct GainMeas {
     gen: Gen,
 }
 
+#[cfg(feature = "debug-cmds")]
 impl GainMeas {
     /// Records done, percent.
     pub fn percent(&self) -> u8 {
@@ -127,6 +139,7 @@ impl GainMeas {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 /// Why a gain measurement gave no ratio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GainStop {
@@ -138,6 +151,7 @@ pub enum GainStop {
     NoAcq,
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The answer to `App::half_gain`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GainAnswer {
@@ -168,6 +182,7 @@ impl SelfCalRun {
             due_ms: 0,
             acc: Acc::default(),
             last_m: [None; 2],
+            #[cfg(feature = "debug-cmds")]
             sweep_done: SweepStep::Again,
         }
     }
@@ -179,10 +194,12 @@ impl SelfCalRun {
     pub fn due_ms(&self) -> u32 {
         self.due_ms
     }
+    #[cfg(feature = "debug-cmds")]
     /// A probe's (channel 0-based, range): a halves probe (`App::half_probe`) is not a Self-cal.
     fn probe_of(&self) -> Option<(u8, u8)> {
         self.model.is_probe().then(|| (self.model.probe_channel(), self.model.position().0))
     }
+    #[cfg(feature = "debug-cmds")]
     /// The correction in force before a probe (its halves back), None for a Self-cal.
     fn probe_back(&self) -> Option<Correction> {
         self.model.probe_back()
@@ -198,10 +215,13 @@ pub enum SelfCalState {
     Idle,
     Run(SelfCalRun),
     Ended(SelfCalSnap),
+    #[cfg(feature = "debug-cmds")]
     /// The last finished halves probe (`App::half_probe`): in the slot of the last end, which it replaces.
     Half(HalfResult),
+    #[cfg(feature = "debug-cmds")]
     /// The gain measurement of the ADC halves runs (`App::half_gain`).
     Gain(GainMeas),
+    #[cfg(feature = "debug-cmds")]
     /// Its channel (0-based) and result, until the console has read it.
     GainEnd(u8, Result<HalfGain, GainStop>),
 }
@@ -219,6 +239,7 @@ impl SelfCalState {
             _ => None,
         }
     }
+    #[cfg(feature = "debug-cmds")]
     /// The running gain measurement of the ADC halves.
     pub fn gain(&self) -> Option<&GainMeas> {
         match self {
@@ -226,16 +247,42 @@ impl SelfCalState {
             _ => None,
         }
     }
+    /// A gain measurement of the ADC halves runs (`App::half_gain`).
+    #[cfg(feature = "debug-cmds")]
+    pub fn gain_running(&self) -> bool {
+        self.gain().is_some()
+    }
+    /// No gain measurement without the debug commands.
+    #[cfg(not(feature = "debug-cmds"))]
+    pub fn gain_running(&self) -> bool {
+        false
+    }
+    /// The percent done of a running gain measurement.
+    #[cfg(feature = "debug-cmds")]
+    pub fn gain_percent(&self) -> Option<u8> {
+        self.gain().map(GainMeas::percent)
+    }
+    /// No gain measurement without the debug commands.
+    #[cfg(not(feature = "debug-cmds"))]
+    pub fn gain_percent(&self) -> Option<u8> {
+        None
+    }
     /// A Self-cal, a probe or a gain measurement owns the acquisition.
     pub fn active(&self) -> bool {
-        self.run().is_some() || self.gain().is_some()
+        self.run().is_some() || self.gain_running()
     }
     /// The correction in force before a probe or a gain measurement, None for a Self-cal.
+    #[cfg(feature = "debug-cmds")]
     fn back(&self) -> Option<Correction> {
         match self {
             SelfCalState::Gain(g) => Some(g.back),
             _ => self.run().and_then(SelfCalRun::probe_back),
         }
+    }
+    /// No probe or gain measurement without the debug commands: every run is a Self-cal.
+    #[cfg(not(feature = "debug-cmds"))]
+    fn back(&self) -> Option<Correction> {
+        None
     }
     /// How the last run ended (None while running or before any run).
     pub fn last(&self) -> Option<&SelfCalSnap> {
@@ -338,6 +385,7 @@ impl App {
             SelfCalState::Run(r) if settled(r.due_ms) => {
                 r.acc.push([0, 1].map(|c| meas[c].map(|u| Sample::from(&u))));
             }
+            #[cfg(feature = "debug-cmds")]
             SelfCalState::Gain(g) if settled(g.due_ms) && g.step == GainStep::More => {
                 g.step = g.run.push(meas[g.run.channel() as usize].as_ref());
             }
@@ -352,17 +400,23 @@ impl App {
         ports: &mut P,
         ms: u32,
     ) -> Option<(SelfCalNote, bool)> {
-        if self.selfcal.gain().is_some() {
-            self.gain_step(ports, ms);
-            return None;
+        #[cfg(feature = "debug-cmds")]
+        {
+            if self.selfcal.gain().is_some() {
+                self.gain_step(ports, ms);
+                return None;
+            }
         }
         let r = self.selfcal.run_mut()?;
         if !r.acc.full() {
             return None;
         }
-        if r.model.is_probe() {
-            self.half_step(ports, ms);
-            return None;
+        #[cfg(feature = "debug-cmds")]
+        {
+            if r.model.is_probe() {
+                self.half_step(ports, ms);
+                return None;
+            }
         }
         let (note, done, fail_ch) = match judge(r, ports) {
             End::Next => {
@@ -389,6 +443,7 @@ impl App {
         self.start(Start::SelfCalEnd, ports)
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// A probe, sweep or gain measurement ended (its slot is set): the correction in force before
     /// it back (`back`, None = left as it is), then the user's acquisition restarts.
     fn probe_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
@@ -420,17 +475,21 @@ impl App {
         if !self.selfcal.active() {
             return false;
         }
-        if let Some(back) = self.selfcal.back() {
-            // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
-            self.selfcal = SelfCalState::Idle;
-            self.probe_end(ports, Some(back));
-            return true;
+        #[cfg(feature = "debug-cmds")]
+        {
+            if let Some(back) = self.selfcal.back() {
+                // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
+                self.selfcal = SelfCalState::Idle;
+                self.probe_end(ports, Some(back));
+                return true;
+            }
         }
         self.selfcal.end(None);
         let _ = self.selfcal_end(ports, stored);
         true
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Run`, a finished one its
     /// result once, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
     /// halves step of that channel at that range (HALF_SPOTS positions), nothing stored. It ends with `in_force` and the user's
@@ -466,6 +525,7 @@ impl App {
         }
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// Start a probe or a sweep (`model` = its constructor) of (channel, range) on the correction in force. The model is
     /// built in this frame only, not in the callers'.
     #[inline(never)]
@@ -495,6 +555,7 @@ impl App {
         Err(NoStart::NoAcq)
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// A probe's step on the averaged samples: the next position, or the end with its result in
     /// `SelfCalState::Half`.
     #[inline(never)]
@@ -529,6 +590,7 @@ impl App {
         self.probe_end(ports, back);
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
     /// channel (`fpgamap::half_gain`). The first call starts it, the same call returns `Run` until it ends, then the result
     /// once. The generator is checked and never changed: anything but that sine is refused. It ends with `in_force` and the
@@ -578,6 +640,7 @@ impl App {
         GainAnswer::NoAcq
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// The generator output if it is the sine a gain measurement needs, else the refusal.
     fn gain_source(&self) -> Result<Gen, GainAnswer> {
         let g = &self.gen;
@@ -594,6 +657,7 @@ impl App {
         }
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// The words of the records due now in force and the acquisition started; updates count after `wait` ms. false = it
     /// did not start.
     #[inline(never)]
@@ -611,6 +675,7 @@ impl App {
         self.acq_setup.is_some()
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// One pass of a gain measurement: the next kind of record, or the end with its result kept.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -641,6 +706,7 @@ impl App {
         self.probe_end(ports, Some(back));
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the next position is
     /// measured, then that position once (its index, the means of the even and of the odd samples or the failure); the
     /// following position is measured after that reply. So nothing is kept beyond one position, and the sweep waits for
@@ -684,6 +750,7 @@ impl App {
         }
     }
 
+    #[cfg(feature = "debug-cmds")]
     /// A sweep's step on the averaged samples: the next record of the position, or the position's result kept in the
     /// model until the console reads it.
     #[inline(never)]

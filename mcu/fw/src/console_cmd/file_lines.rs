@@ -4,6 +4,10 @@
 /// What `file_reply` formats: a finished / refused file save (CSV, screenshot) or the `REF?` data.
 pub(crate) enum FileReply<'a> {
     Save(&'a files::Outcome),
+    #[cfg_attr(
+        not(any(test, feature = "debug-cmds")),
+        expect(dead_code, reason = "debug-cmds off: only the console REF? builds it")
+    )]
     Ref(&'a files::refs::RefQuery),
 }
 

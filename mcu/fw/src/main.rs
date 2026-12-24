@@ -181,7 +181,9 @@ mod usbd_model;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
-use fpgamap::glass::{display, shot_compare};
+use fpgamap::glass::display;
+#[cfg(feature = "debug-cmds")]
+use fpgamap::glass::shot_compare;
 use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::files::pass_files;

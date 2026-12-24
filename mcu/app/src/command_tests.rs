@@ -1023,6 +1023,7 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The halves probe of the console `SCAL HALF?`: `AVG_UPDATES` equal samples as the settled updates of the running step.
 fn probe_feed(u: &mut Unit, mean_mc: i32) {
     use fpgamap::selfcal::{AVG_UPDATES, Sample};
@@ -1033,6 +1034,7 @@ fn probe_feed(u: &mut Unit, mean_mc: i32) {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_stores_nothing_and_restores_the_setup() {
     use crate::selfcal::HalfAnswer;
@@ -1102,6 +1104,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The console `SCAL TRIM`: the probe at HALF_RANGE is the sweep of the Self-cal; `HalfResult::trim` gives the trim to store (-2
 /// from planted halves whose stored trim is -3), a reading beyond the Self-cal's limit or a failed sweep gives none.
 #[test]
@@ -1131,6 +1134,7 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     use crate::selfcal::{SweepAnswer, SweepEvent};
@@ -1205,6 +1209,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     assert_eq!((u.engine.correction, u.app.selfcal().run().is_none()), (stored, true));
 }
 
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_cancel_and_busy() {
     use crate::selfcal::HalfAnswer;
@@ -2089,6 +2094,7 @@ fn gen_type_failed_slot_ends_on_a_drive_change() {
     assert_eq!(u.app.gen_settings().arb(), 18, "ARB3: past the missing ARB2");
 }
 
+#[cfg(feature = "debug-cmds")]
 /// The generator as `SCAL GAIN` asks for it, on a unit with a stored correction in force.
 fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
     use fpgamap::fe::HalfMatch;
@@ -2104,6 +2110,7 @@ fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
     (u, stored)
 }
 
+#[cfg(feature = "debug-cmds")]
 /// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
 fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
     use fpgamap::meas_stream::LevelResult;
@@ -2132,6 +2139,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
     u.app.selfcal_measured(ms);
 }
 
+#[cfg(feature = "debug-cmds")]
 /// Feeds a running gain measurement with the bins of the ratio `k` = other / own to its end, from `ms` on.
 fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, mut ms: u32) {
     use fpgamap::fe::HalfMatch;
@@ -2161,6 +2169,7 @@ fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, m
     assert!(!u.app.selfcal().active());
 }
 
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn half_gain_measures_the_ratio_and_puts_everything_back() {
     use crate::selfcal::GainAnswer;
@@ -2219,6 +2228,7 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
     clippy::type_complexity,
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
 )]
+#[cfg(feature = "debug-cmds")]
 fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     use crate::selfcal::GainAnswer;
     use fpgamap::gen_settings::{Field, Kind};
@@ -2257,6 +2267,7 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     use crate::selfcal::{GainAnswer, GainStop};

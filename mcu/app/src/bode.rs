@@ -23,7 +23,7 @@ impl App {
             && (pair_asked
                 || self.settings.measures() & PAIR_KINDS != 0
                 || self.bode.active()
-                || self.selfcal.gain().is_some()))
+                || self.selfcal.gain_running()))
         .then(|| self.gen.f_uhz())
     }
 

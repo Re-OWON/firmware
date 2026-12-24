@@ -41,6 +41,7 @@ pub(super) fn console_selfcal(
                 selfcal_set_cell(out, cell, code, acq, &mut hw.fpga); // a running acquisition restarts: a running autoset ends
             }
         }
+        #[cfg(feature = "debug-deep")]
         SelfcalCmd::HalfSweep { ch, range } => half_sweep_reply(out, hw, acq, ms, ch, range),
         SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, files, ms, ch),
         SelfcalCmd::HalfTrim { ch } => half_trim_reply(out, hw, acq, files, ms, ch),
@@ -141,6 +142,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
 }
 
 /// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
+#[cfg(feature = "debug-deep")]
 fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::{SweepAnswer, SweepEvent};
     let in_force = acq.acquire.correction();
@@ -167,6 +169,7 @@ fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// Why `SCAL HALF?` (sweep or probe) answers `ERR` instead of a run.
+#[cfg(feature = "debug-deep")]
 enum HalfRefusal {
     Busy,
     NoCal,
@@ -174,6 +177,7 @@ enum HalfRefusal {
 }
 
 /// The one place of the `ERR SCAL HALF?: ..` texts, shared by the sweep and the probe.
+#[cfg(feature = "debug-deep")]
 fn half_refusal(out: &mut Line, why: HalfRefusal) {
     out.say(reply_lit(match why {
         HalfRefusal::Busy => lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running"),
