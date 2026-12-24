@@ -28,36 +28,22 @@ pub(crate) fn shadow_fft_args(
     )
 }
 
-/// NB fft the shadow loop's FFT take = its mode's (`SHADOW LOOP FFT..`, wins), else the take of an on FFT view
-/// (`FFT 1`, fpgamap::fft::view_take; None while the view's source channel is off); loop off = None. Called at the
-/// pass start (loop_fft_switch) and again at the loop start site, out of line: the take held inline across the pass
-/// made main ~2.7-2.9 KB larger in trial builds (fast-flash margin 16-272 B).
+/// The shadow loop's FFT take, window and RAW flag: its mode's (`SHADOW LOOP FFT ..`, wins), else
+/// the take of an on FFT view (`FFT 1`, fpgamap::fft::view_take; None while the view's source
+/// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
+/// pass flipped the channel of a CH1+CH2 view (`fpgamap::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(
-    mode: fpgamap::shadow_args::ShadowLoop,
-    setup: Option<&fpgamap::start::Setup>,
-    view: Option<fpgamap::fft::Fft>,
+    acq: &AcqState,
 ) -> Option<(fpgamap::take::FftTake, fpgamap::fft::Window, bool)> {
-    match mode {
+    match acq.shadow_loop.mode {
         fpgamap::shadow_args::ShadowLoop::On(f) => f.map(shadow_fft_args).or_else(|| {
-            fpgamap::fft::view_take(view, setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]))
+            let setup = acq.app.acq_setup().as_ref();
+            let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);
+            fpgamap::fft::view_take(acq.shadow.fft_view_cfg(), on)
         }),
         fpgamap::shadow_args::ShadowLoop::Off => None,
     }
-}
-
-/// NB fft once per pass, (had the loop an FFT take at the last pass, has it one now) (loop_fft_take); the caller
-/// restarts the pacing on an off -> on edge (FftPacer::take_switched), so the first run after `FFT 1` carries the take.
-/// The pacer stays outside: a `&mut` of it passed out of line made main ~2.1 KB larger in a trial build.
-#[inline(never)]
-pub(crate) fn loop_fft_switch(
-    take_on: &mut bool,
-    mode: fpgamap::shadow_args::ShadowLoop,
-    setup: Option<&fpgamap::start::Setup>,
-    view: Option<fpgamap::fft::Fft>,
-) -> (bool, bool) {
-    let on = loop_fft_take(mode, setup, view).is_some();
-    (core::mem::replace(take_on, on), on)
 }
 
 /// Edge of the shadow loop hold (app::loophold): it begins = the measurements of the last scope
@@ -77,10 +63,10 @@ pub(crate) fn loop_hold_edge(
     }
 }
 
-/// An FPGA image is loaded (boot: `fresh` = true, the power-up configuration; console RELOAD: Loaded = fresh, else the
-/// image that answered before): the REF layer starts empty (8.x-REF) and the application's `Start::ImageLoaded`
-/// (measure results and a running autoset go, generator off on a fresh configuration, start with the user Setup). The one
-/// "image loaded" sequence.
+/// An FPGA image is loaded (boot: `fresh` = true, the power-up configuration; console RELOAD:
+/// Loaded = fresh, else the image that answered before). `fresh` = the REF layer starts empty; then
+/// the application's `Start::ImageLoaded` (measure results and a running autoset go, generator off
+/// on a fresh configuration, start with the user Setup). The one "image loaded" sequence.
 pub(crate) fn image_loaded_start(
     acq: &mut AcqState,
     ref_io: &mut ref_io::RefIo,

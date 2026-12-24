@@ -142,20 +142,58 @@ pub(crate) struct AcqState {
     pub(crate) shadow_loop: app::shadow_loop::LoopRunner,
     /// The shadow loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
     pub(in crate::pass) loop_hold: app::loophold::LoopHold,
-    /// Deferred FFT compute: run-step time (us) after which a deferred FFT compute step runs; besides, a step runs in
-    /// every pass whose run does not step (no run, or its FFT pops wait for the pending compute: compute overlap) and
-    /// in a READY wait (app::shadow_loop::compute_in_wait); default 4500, console `SHADOW SPREAD <us>` (>= 3000).
+    /// `ShadowTuning::defer_spread_us`, set by the console (`SHADOW SPREAD <us>`)
+    #[cfg(feature = "debug-cmds")]
     pub(crate) defer_spread_us: u32,
-    /// SHADOW DEFER (A/B switch): 0 = loop runs compute the 8K FFT in their plan; 1 = deferred (shadow::Shadow::start
-    /// `defer`), a compute step every pass while the pacer wants the next FFT; 2 = deferred, every pass only when the
-    /// FFT is overdue (default). In both deferred modes the next run starts over the pending compute and its FFT pops
-    /// wait for it (fpgamap Shadow::fft_pop_waits).
+    /// `ShadowTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)
+    #[cfg(feature = "debug-cmds")]
     pub(crate) shadow_defer: u8,
-    /// SHADOW CHAIN (A/B switch): true = a plan compute step chains one further one in its pass when it
-    /// fits (app::shadow_loop::compute_again; default); false = one plan compute step per pass.
+    /// `ShadowTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)
+    #[cfg(feature = "debug-cmds")]
     pub(crate) compute_chain: bool,
-    /// NB fft the shadow loop had an FFT take at the last pass (FftPacer::take_switched edge).
+    /// The shadow loop had an FFT take at the last pass (FftPacer::take_switched edge).
     pub(in crate::pass) loop_fft_take_on: bool,
+}
+
+/// How the shadow loop spreads its compute steps over the passes. The console's debug commands
+/// change it; a build without them has `DEFAULT` alone.
+#[derive(Clone, Copy)]
+pub(crate) struct ShadowTuning {
+    /// Run-step time after which a deferred FFT compute step runs inside a stepping run; besides, a
+    /// step runs in every pass whose run does not step and in a READY wait
+    /// (app::shadow_loop::compute_in_wait).
+    pub(crate) defer_spread_us: u32,
+    /// 0 = loop runs compute the 8K FFT in their plan; 1 = deferred (shadow::Shadow::start `defer`),
+    /// a compute step every pass while the pacer wants the next FFT; 2 = deferred, every pass only
+    /// when the FFT is overdue. In both deferred modes the next run starts over the pending compute
+    /// and its FFT pops wait for it (fpgamap Shadow::fft_pop_waits).
+    pub(crate) defer_mode: u8,
+    /// A plan compute step chains one further one in its pass when it fits
+    /// (app::shadow_loop::compute_again); false = one plan compute step per pass.
+    pub(crate) compute_chain: bool,
+}
+
+impl ShadowTuning {
+    pub(crate) const DEFAULT: ShadowTuning =
+        ShadowTuning { defer_spread_us: 4_500, defer_mode: 2, compute_chain: true };
+}
+
+impl AcqState {
+    #[cfg(feature = "debug-cmds")]
+    #[inline]
+    pub(in crate::pass) fn shadow_tuning(&self) -> ShadowTuning {
+        ShadowTuning {
+            defer_spread_us: self.defer_spread_us,
+            defer_mode: self.shadow_defer,
+            compute_chain: self.compute_chain,
+        }
+    }
+    #[cfg(not(feature = "debug-cmds"))]
+    #[inline]
+    #[expect(clippy::unused_self, reason = "same call as with the debug commands")]
+    pub(in crate::pass) fn shadow_tuning(&self) -> ShadowTuning {
+        ShadowTuning::DEFAULT
+    }
 }
 
 pub(crate) use app::scpi_tree::Mode;
@@ -346,17 +384,8 @@ impl DiagState {
     }
 }
 
-// AcqState size bound: below 4096 B + size_of UserSettings + 465 B. The user's choices
-// (App::settings) are part of AcqState, hence the UserSettings term; the 465 B are the measured
-// excess of the rest over 4096 B (464 B, +1 for the strict `<`), made of the larger members with
-// their alignment padding: the Setup copies (56 B each, with the trigger qualifier, serial value
-// and decode options), GenMod / ModRun / the generator rows of the last apply (GenMod 20 B, ModRun
-// 24 B), the last console GEN write and front-end write (console read-backs), the shadow
-// measure-renew times (8 B), the sub-sample alignment and window placement of the shadow run
-// (Run::align_skip, Run::at 8 B), the stepped Math display read (Run::disp, 56 B), the Bode tone
-// bin (LevelResult copies, 40 B each, Shadow::tone_uhz) and the Self-cal correction copies
-// (Correction::halves, ::mid, SelfCal::job) and the second Math filter state
-// (MathResume::acc, LpfState 16 B). A new member raises the constant by its size plus padding.
+// AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
+// (App::settings) and at most 464 B more. A new member raises the constant by its size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
 const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 465);
 #[cfg(not(test))]
@@ -370,13 +399,9 @@ const _: () = assert!(
 
 /// The six owner slots + the decode job in one static (each installed once by `boot::init_*`; `size_of::<Owners>()` is the buffer-size
 /// reason of the static below).
-/// Repr(C) fixes the slot order (acq at offset 0). LLVM folds the OWNERS address into the hot
-/// passes, so a field within 4095 B of it is one `ldr rX, [base, #imm12]` while one further out costs an extra
-/// `movw` + register offset per access. Under the default repr, rustc orders the slots by size and alignment, so the
-/// 150 B UiState change (PreviewCache u16 -> u8) re-laid OWNERS out and cost +712 B fast code (pass_draw, pass_keys,
-/// Drawn::update). With acq first the shadow loop's AcqState fields are in that window: fast margin 8472 B (u16 cache,
-/// default repr: 7544 B; u8 cache, default repr: 6832 B). usb last (its 424 B shrink moved files/power/diag/decode
-/// and cost 8 B fast; last: fast 8504 B dirty-tree build vs 8472 B).
+/// Repr(C) fixes the slot order: a field within 4095 B of the OWNERS address is one load with an
+/// immediate offset, one further out costs an extra `movw` per access, so `acq` (the shadow loop's
+/// state) comes first and a size change of another owner does not move it.
 #[repr(C)]
 pub(crate) struct Owners {
     pub(crate) acq: MaybeUninit<AcqState>,

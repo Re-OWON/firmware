@@ -422,7 +422,7 @@ pub(crate) fn main_pass(s: &mut State) {
     #[cfg(not(test))] // host: no double (DMA)
     {
         let page_sweep = s.ui.sweep.page_sweep() && !s.files.shot.active();
-        pass_shadow(s.hw.clock, &mut s.hw.fpga, &mut s.hw.dma, s.acq, s.diag, t.ms, page_sweep);
+        pass_shadow(s.hw, s.acq, s.diag, t.ms, page_sweep);
         lap!(Shadow);
     }
     #[cfg(not(test))] // host: no double (USB device)
