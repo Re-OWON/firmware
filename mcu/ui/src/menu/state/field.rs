@@ -92,7 +92,7 @@ impl Menu {
     pub(super) fn decode_step(&mut self, u: &mut UserSettings, item: DecodeItem, to: u8) -> Event {
         let serial_trigger = u.get(Setting::TriggerType) == TrigKind::Serial as u8;
         u.set_decode(item.put(u.decode(), to));
-        if item == DecodeItem::OnOff {
+        if item == DecodeItem::Decode {
             // another protocol = another Input item and Setup
             let l = self.level();
             self.path[l - 1] = Some((decode_def(u.decode()), 0));

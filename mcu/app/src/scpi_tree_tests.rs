@@ -2065,7 +2065,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     use fpgamap::decode_job::{DecodeJob, Key};
     use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::window::{Mode as WMode, Window};
-    let on = DecodeItem::OnOff.put(DEFAULT, 1);
+    let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
     let mut b = Bench::new();
     b.app.settings.set_decode(on);
@@ -2170,7 +2170,7 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     let old = DecodeReply::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
-    let on = fpgamap::decode_menu::DecodeItem::OnOff.put(fpgamap::decode_menu::DEFAULT, 1);
+    let on = fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1);
     let new = DecodeReply::Suspended(Need::Page { page: 1, list: false });
     for (msg, screen, reply) in
         [(":DATa:WAVe:SCReen:CH2?", Some(1), DecodeReply::Idle), (":DEC:DATA? 1", None, new)]
@@ -2213,7 +2213,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
             i16::from(if level { 50i8 } else { -50 }) as u16
         })
         .collect();
-    let on = DecodeItem::OnOff.put(DEFAULT, 1);
+    let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
     let key = Key::new(3, on, win, RATE).listing(fpgamap::acq::Depth::K32);
     let mut b = Bench::new();
@@ -2346,10 +2346,10 @@ fn decode_set_type_baud_input_roundtrip() {
     assert_eq!(b.take_changes(), change::DECODE);
     // the word the menu's three fields produce, from the same default
     let menu =
-        DecodeItem::Input.put(DecodeItem::Baud.put(DecodeItem::OnOff.put(dm::DEFAULT, 1), 7), 1);
+        DecodeItem::Input.put(DecodeItem::Baud.put(DecodeItem::Decode.put(dm::DEFAULT, 1), 7), 1);
     assert_eq!(b.app.settings.decode(), menu);
     assert_eq!(
-        (DecodeItem::OnOff.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)),
+        (DecodeItem::Decode.get(menu), DecodeItem::Baud.get(menu), DecodeItem::Input.get(menu)),
         (1, 7, 1)
     );
     assert!(dm::is_on(menu) && dm::input_ch2(menu) && dm::baud(menu) == 115_200);

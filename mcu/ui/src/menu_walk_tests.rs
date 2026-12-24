@@ -20,9 +20,9 @@ fn users() -> Vec<UserSettings> {
         u.set(Setting::TriggerType, kind);
         users.push(u);
     }
-    for protocol in 1..DecodeItem::OnOff.options_in(new().decode()) {
+    for protocol in 1..DecodeItem::Decode.options_in(new().decode()) {
         let mut u = new();
-        u.set_decode(DecodeItem::OnOff.put(u.decode(), protocol));
+        u.set_decode(DecodeItem::Decode.put(u.decode(), protocol));
         users.push(u);
     }
     for kind in 1..=3 {
@@ -77,7 +77,7 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                         Event::Redraw
                     }
                     Item::Field { item, .. } => {
-                        if item == Field::Decode(DecodeItem::OnOff) {
+                        if item == Field::Decode(DecodeItem::Decode) {
                             open = (decode_def(m.decode()).id, 0);
                         }
                         assert_ne!(event, Event::Ignored, "{at}");

@@ -37,7 +37,7 @@ fn end_wait(i: &mut Instrument, met: bool) {
 /// 70 entries: page 0 has 64 rows, page 1 has 6. The list is on, the record is held.
 fn bench() -> Bench {
     let mut b = Bench::new();
-    b.app.settings.set_decode(DecodeItem::OnOff.put(DEFAULT, 1));
+    b.app.settings.set_decode(DecodeItem::Decode.put(DEFAULT, 1));
     b.app.settings.set_decode_list(true);
     b.facts.stopped = true;
     b.facts.decode = job(0);
@@ -49,7 +49,7 @@ fn job(page: u8) -> &'static DecodeJob {
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768);
     let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
-    let key = Key::new(2, DecodeItem::OnOff.put(DEFAULT, 1), win, DEC_RATE).listing(Depth::K32);
+    let key = Key::new(2, DecodeItem::Decode.put(DEFAULT, 1), win, DEC_RATE).listing(Depth::K32);
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     if page > 0 {

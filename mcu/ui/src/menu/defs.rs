@@ -509,7 +509,7 @@ macro_rules! decode_menu_pages {
             [
                 Item::Field {
                     title: "Decode",
-                    item: Field::Decode(DecodeItem::OnOff),
+                    item: Field::Decode(DecodeItem::Decode),
                     options: &[
                         "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
                     ],
@@ -623,7 +623,7 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
     pages: &[[
         Item::Field {
             title: "Decode",
-            item: Field::Decode(DecodeItem::OnOff),
+            item: Field::Decode(DecodeItem::Decode),
             options: &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"],
         },
         Item::Field {
@@ -639,7 +639,7 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
 /// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved off + LIN value), else the
 /// menu of the protocol in use.
 pub fn decode_def(o: fpgamap::decode_menu::DecodeOptions) -> &'static MenuDef {
-    if fpgamap::decode_menu::DecodeItem::OnOff.get(o) == 0 {
+    if fpgamap::decode_menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
     } else {
         DECODE_MENUS[fpgamap::decode_menu::protocol(o) as usize]

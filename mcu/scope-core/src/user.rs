@@ -829,7 +829,7 @@ mod tests {
             let want = if runs { TrigKind::Serial } else { TrigKind::Edge };
             let mut u = UserSettings::new();
             u.set(Setting::TriggerType, TrigKind::Serial as u8);
-            u.set_decode(DecodeItem::OnOff.put(u.decode(), n as u8 + 1));
+            u.set_decode(DecodeItem::Decode.put(u.decode(), n as u8 + 1));
             assert_eq!(kind(&u), want, "{p:?} chosen in Mode Serial");
             u.set(Setting::TriggerType, TrigKind::Serial as u8);
             assert_eq!(
@@ -838,7 +838,7 @@ mod tests {
                 "Mode Serial chosen with {p:?}"
             );
             // decode off: the trigger's Protocol item shows UART for them, and that is what runs
-            u.set_decode(DecodeItem::OnOff.put(u.decode(), 0));
+            u.set_decode(DecodeItem::Decode.put(u.decode(), 0));
             u.set(Setting::TriggerType, TrigKind::Serial as u8);
             assert_eq!(kind(&u), TrigKind::Serial, "decode off, last {p:?}");
         }
@@ -992,7 +992,7 @@ mod exclusion_tests {
             .position(|&p| p == decode_menu::Protocol::I2c)
             .unwrap();
         let mut u = UserSettings::new();
-        u.set_decode(decode_menu::DecodeItem::OnOff.put(u.decode(), i2c as u8 + 1));
+        u.set_decode(decode_menu::DecodeItem::Decode.put(u.decode(), i2c as u8 + 1));
         u.set(Setting::Ch2Switch, 1);
         u.set(Setting::TriggerType, serial);
         assert_eq!(u.get(Setting::TriggerType), 0, "CH2 is not acquired");

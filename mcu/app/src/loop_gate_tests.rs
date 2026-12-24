@@ -199,7 +199,7 @@ fn decode_want_follows_the_real_loop_hold() {
     use fpgamap::decode_job::{Idle, want};
     use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::start::Setup;
-    let on = DecodeItem::OnOff.put(DEFAULT, 1);
+    let on = DecodeItem::Decode.put(DEFAULT, 1);
     let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;
     let mut hold = LoopHold::new();

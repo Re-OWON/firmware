@@ -193,7 +193,7 @@ fn every_path_keeps_the_exclusions() {
             assert!(
                 !serial || s.serial_allowed(),
                 "{at}: Mode Serial with decode {}",
-                DecodeItem::OnOff.get(s.decode())
+                DecodeItem::Decode.get(s.decode())
             );
         });
     }
