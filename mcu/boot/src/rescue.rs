@@ -1,6 +1,7 @@
-//! Rescue mode (variant R): the user drive as USB mass storage, no app needed. The host copies REOWON.UPP onto it; once
-//! the drive has been quiet for a moment and holds a good package, the package is flashed and the unit restarts. The
-//! copy itself is the only write to the drive.
+//! Rescue mode (variant R): the user drive as USB mass storage, no app needed. The host copies
+//! REOWON.UPP onto it; once the drive has been quiet for a moment and holds a good package that is
+//! new (`update::host_brought_package`), the package is flashed and the unit restarts. The copy
+//! itself is the only write to the drive.
 
 use crate::chip::Hardware;
 use crate::clock::{Clock, SYSCLK_HZ};
@@ -40,6 +41,9 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
     rcu.apb2en.modify(|_, w| w.pben().set_bit());
     port_b.set_pins(1 << PULL_UP);
     port_b.set_pin_config(PULL_UP, CFG_OUTPUT_PUSH_PULL_50MHZ);
+
+    // Before the host gets the drive: a package left on it is not one the host brings.
+    let mut seen = flash.as_ref().and_then(|flash| package::check(&mut chip, &mut ReadOnly(Drive { flash, port: port_a }), block).ok());
 
     let mut transport = [0u8; 512];
     let bus = usbd::UsbBus::new(&USBD);
@@ -84,7 +88,7 @@ pub fn run(mut chip: Hardware, flash: Option<SpiFlash>, port_a: &PortA, port_b: 
         }
         let flashed = disk.lend(|block| {
             let mut source = ReadOnly(Drive { flash, port: port_a });
-            if package::check(&mut chip, &mut source, block).is_err() {
+            if !update::host_brought_package(&mut chip, &mut source, &mut seen, block) {
                 return false;
             }
             port_b.set_pins(1 << PULL_UP);

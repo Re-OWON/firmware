@@ -61,6 +61,20 @@ pub fn update(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, buf: &mut 
     Ok(())
 }
 
+/// Rescue, after the host has written to the drive: true = flash the package on it.
+///
+/// A host also writes when it only mounts the drive, so a package that was there before or is
+/// installed already is left alone; without a valid app any good package is taken. `seen` is the
+/// good package of the last look; the first look is before the host gets the drive.
+pub fn host_brought_package(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, seen: &mut Option<Package>, buf: &mut [u8]) -> bool {
+    let before = core::mem::replace(seen, package::check(chip, disk, buf).ok());
+    let Some(package) = *seen else { return false };
+    match valid_app(chip) {
+        Some(app) => before != *seen && app != (package.len, package.crc),
+        None => true,
+    }
+}
+
 fn write(chip: &mut impl Chip, disk: &mut ReadOnly<impl Source>, package: &Package, buf: &mut [u8]) -> Result<(), FlashFault> {
     let buf = &mut buf[..PAGE as usize];
     chip.erase(RECORD_PAGE)?;
