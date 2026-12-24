@@ -160,6 +160,43 @@ fn phase_search_names_a_lane_from_one_zone() {
     assert_eq!(phase::search(zones(|_| false, |p| p == 10 || p == 40)), Some(57));
 }
 
+/// A phase bad on both lanes next to a zone of one lane: the run named by the lane's zone is taken at every offset,
+/// not the longer run 29..59 (31 steps; the other pairing window of CH1 and CH2, 8 ns apart).
+#[test]
+fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
+    // (lane a bad, lane b bad) per phase of the unshifted scene; every other phase is clean
+    let scenes: [(&str, fn(u8) -> [bool; 2]); 4] = [
+        ("a alone 60..0, both at 28", |p| match p {
+            60..=63 | 0 => [true, false],
+            28 => [true, true],
+            _ => [false; 2],
+        }),
+        ("both 60..0, b alone at 28", |p| match p {
+            60..=63 | 0 => [true, true],
+            28 => [false, true],
+            _ => [false; 2],
+        }),
+        ("a alone 60..63, both at 0, b alone at 28", |p| match p {
+            60..=63 => [true, false],
+            0 => [true, true],
+            28 => [false, true],
+            _ => [false; 2],
+        }),
+        ("both 60..0, both at 28, b alone at 29", |p| match p {
+            60..=63 | 0 | 28 => [true, true],
+            29 => [false, true],
+            _ => [false; 2],
+        }),
+    ];
+    for (name, scene) in scenes {
+        for k in 0..phase::PERIOD {
+            // the scene rotated forward by k: phase p shows the unshifted phase p - k
+            let got = phase::search(|p| scene((p + phase::PERIOD - k) % phase::PERIOD));
+            assert_eq!(got, Some((14 + k) % phase::PERIOD), "{name}, offset {k}");
+        }
+    }
+}
+
 #[test]
 fn phase_search_without_a_named_lane_takes_the_longest_run() {
     // every bad phase bad on both lanes, or none bad: today's rule
