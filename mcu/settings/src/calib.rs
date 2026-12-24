@@ -4,7 +4,7 @@
 //! `keep` writes the file at boot when it is absent or damaged; with a broken cluster chain the file is removed and made
 //! anew, once. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
 //! now holds other bytes: that is the case the copy exists for. Nothing here writes the internal flash.
-use super::{Error, crc32, fixed_file};
+use super::{DIR, Error, crc32, fixed_file};
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::fe::{Cal, MASTER_LEN};
 
@@ -77,7 +77,7 @@ pub fn keep<D: Disk>(
                 let part = &flash[at - HEAD..LEN.min(at - HEAD + SECTOR)];
                 buf[..part.len()].copy_from_slice(part);
             }
-            match vol.write_cluster(disk, PATH, &entry, index, buf) {
+            match vol.write_block(disk, DIR, &entry, index, buf) {
                 // A broken cluster chain: the file is removed and made anew in the next round, once.
                 Err(fat::Error::Changed) if !anew => {
                     anew = true;

@@ -3,7 +3,7 @@
 
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
-    COPIES, CalOn, CapPhase, Error, MAGIC, NAME, PATH, Saved, SlotOp, State, VERSION, check,
+    COPIES, CalOn, CapPhase, DIR, Error, MAGIC, NAME, PATH, Saved, SlotOp, State, VERSION, check,
     decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
@@ -194,7 +194,7 @@ impl Store {
     }
 
     /// Write `s` as the next record into the older copy. Ok(false) = equal to the newest record,
-    /// nothing written. Every write re-checks the file on the drive (fat::Volume::write_cluster:
+    /// nothing written. Every write re-checks the file on the drive (fat::Volume::write_block:
     /// volume, path, entry, chain); after a host change the file is found again and both headers
     /// re-read, so the record continues from the highest seq on the drive (a restored file with a
     /// higher seq must not win over this newer save).
@@ -215,7 +215,7 @@ impl Store {
         if self.last == Some(crc) {
             return Ok(false);
         }
-        match self.vol.write_cluster(disk, PATH, &self.entry, self.next, buf) {
+        match self.vol.write_block(disk, DIR, &self.entry, self.next, buf) {
             Err(fat::Error::Changed) => {
                 // The host changed the drive over USB: find the file again (never create it while
                 // USB runs).
@@ -234,7 +234,7 @@ impl Store {
                 if self.last == Some(crc) {
                     return Ok(false);
                 }
-                self.vol.write_cluster(disk, PATH, &self.entry, self.next, buf)?;
+                self.vol.write_block(disk, DIR, &self.entry, self.next, buf)?;
             }
             r => r?,
         }

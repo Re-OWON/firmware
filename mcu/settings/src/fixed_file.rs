@@ -50,7 +50,7 @@ pub(crate) fn open<D: Disk>(
             let e = vol.create_len(disk, buf, DIR, name, len)?;
             buf.fill(create as u8);
             for i in 0..len.div_ceil(SECTOR as u32) {
-                vol.write_cluster(disk, path, &e, i, buf)?;
+                vol.write_block(disk, DIR, &e, i, buf)?;
             }
             e
         }
