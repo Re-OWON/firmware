@@ -74,7 +74,7 @@ pub fn view<'a>(
         page,
         slow,
         trig_sample,
-        rate_milli_sps: page.map_or(1, |p| u64::from(p.sample_rate) * 1000),
+        rate_milli_sps: page.map_or(1, |p| p.rate_milli_sps),
     })
 }
 

@@ -3,6 +3,7 @@
 //! The table is `pixel_golden_table.rs`; a changed picture fails by state name.
 
 extern crate std;
+use crate::BandFrame;
 use crate::menu::{Key, Setting};
 use crate::menu_harness::{Menu, every_menu_page};
 use crate::screen::{self, Overlay, Page, Screen};

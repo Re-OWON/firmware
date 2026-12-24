@@ -2,6 +2,7 @@
 use crate::clock::Clock;
 use crate::console_cmd::Answer;
 use crate::pass::screen::screenshot_flash;
+use ui::BandFrame;
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,

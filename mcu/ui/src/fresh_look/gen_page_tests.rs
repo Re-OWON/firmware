@@ -3,6 +3,7 @@
 //! "No table loaded" note), the 6-row window with the digit underline, band draw = full draw, and the record-only
 //! slot-fit list.
 use super::*;
+use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
 use crate::face::{self, T2};
 use crate::gen_screen::page::{

@@ -70,4 +70,5 @@ ui	fpga-model	dev
 ui	fpgamap	dep
 ui	fpgamap	dev
 ui	testdata/recorded	dev
+ui	ui	dev
 usbd	vendor/usbd-storage-prevent	dev

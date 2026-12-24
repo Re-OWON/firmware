@@ -22,10 +22,13 @@ pub use fpgamap::glass::{
 use embedded_graphics::{prelude::*, primitives::Rectangle};
 
 mod frame;
+#[cfg(any(test, feature = "host-fixture"))]
 mod image;
 pub mod palette;
 
+pub use fpgamap::glass::BandFrame;
 pub use frame::{Frame, TextStats};
+#[cfg(any(test, feature = "host-fixture"))]
 pub use image::Image;
 pub use palette::{Code, carbon, code_rgb, code_rgb565, look, rgb565_to_888};
 

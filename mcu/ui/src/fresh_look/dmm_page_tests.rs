@@ -1,6 +1,7 @@
 //! Fresh-look DMM page drawing tests (default build only): the mock r1_5 geometry (`dmm_screen::page`
 //! consts) and the states the mock lacks, each named `invented_*` (REL chip, meter state texts, note line, OL in RED).
 use super::*;
+use crate::BandFrame;
 use crate::Code;
 use crate::carbon::{CH1, GREEN, GREY2, GROUND, RED};
 use crate::dmm_screen::page::{

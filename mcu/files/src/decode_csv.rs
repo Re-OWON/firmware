@@ -42,7 +42,7 @@ struct Head {
     /// Entries exported (the list's total, at most `MAX_LISTED`) and the total the job counted.
     listed: u16,
     total: u16,
-    sample_rate: u32,
+    rate_milli_sps: u64,
     /// Record sample of entry sample 0 (decode_job::Page::offset).
     offset: u32,
     /// The trigger's record sample (acq::AcqDerived::trig_sample): time zero.
@@ -86,7 +86,7 @@ fn entry_line(out: &mut [u8], number: u16, e: &Entry, h: &Head) {
         h.offset,
         h.format,
         h.trig_sample,
-        h.sample_rate,
+        h.rate_milli_sps,
     )
     .is_ok()
     {
@@ -138,7 +138,7 @@ impl DecodeCsvIo {
         let head = Head {
             listed: 0,
             total: 0,
-            sample_rate: 0,
+            rate_milli_sps: 0,
             offset: 0,
             trig_sample: 0,
             format: Format::Hex,
@@ -164,7 +164,7 @@ impl DecodeCsvIo {
                     self.head.request = Head {
                         listed: p.total.min(MAX_LISTED),
                         total: p.total,
-                        sample_rate: p.sample_rate,
+                        rate_milli_sps: p.rate_milli_sps,
                         offset: p.offset,
                         trig_sample: setup.acq().trig_sample(),
                         format: decode_menu::format(options),
@@ -224,12 +224,11 @@ impl DecodeCsvIo {
         }
         match job.page() {
             Some(p) if p.first as usize == c as usize * MAX_ENTRIES => {
-                if (p.total, p.sample_rate, p.offset) == (head.total, head.sample_rate, head.offset)
-                {
-                    Page::Ready
-                } else {
-                    Page::Changed
-                }
+                let (a, b) = (
+                    (p.total, p.rate_milli_sps, p.offset),
+                    (head.total, head.rate_milli_sps, head.offset),
+                );
+                if a == b { Page::Ready } else { Page::Changed }
             }
             _ => Page::Wait,
         }

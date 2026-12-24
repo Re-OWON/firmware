@@ -168,8 +168,11 @@ pub(crate) fn init_ui(
     frame_back: &'static mut ui::Frame,
 ) -> &'static mut UiState {
     // Both band buffers time their Frame::text calls on the DWT cycle counter (LOOP SWEEP? text)
-    frame.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
-    frame_back.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
+    #[cfg(feature = "debug-cmds")]
+    {
+        frame.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
+        frame_back.set_text_clock(cortex_m::peripheral::DWT::cycle_count);
+    }
     // SAFETY: see install!
     unsafe {
         let ui = install!(

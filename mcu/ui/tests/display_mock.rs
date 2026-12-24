@@ -15,7 +15,7 @@ use fpgamap::regs::addr::{BACKLIGHT, OVERLAY_DATA, OVERLAY_PTR, PALETTE_0, SHOT_
 use std::boxed::Box;
 use std::string::String;
 use std::vec::Vec;
-use ui::{BAND_WORDS, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, screens};
+use ui::{BAND_WORDS, BandFrame, FRAME_WORDS, Frame, HEIGHT, Image, UI_PALETTE, WIDTH, screens};
 
 /// Band upload: a sweep = per band overlay_ptr (0x03) = band x BAND_WORDS, then its BAND_WORDS data words, nothing
 /// else (no register 0x02 write); the FPGA overlay ends equal to the full-screen image.

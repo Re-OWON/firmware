@@ -14,10 +14,16 @@ embedded-graphics = "0.8.2"
 # One `Screen` fixture and the face readers (`PFont::chars` / `glyph_ink`) for the host `uirender`
 # (the tests have them without); never enabled for the firmware.
 host-fixture = []
+# The per-band text counters of `Frame` (cycles, calls, glyphs) that `LOOP SWEEP?` reads; the tests
+# have them without. hds307s-fw forwards its own debug-cmds.
+debug-cmds = []
 # `Menu` states set directly (focus, a menu by its path code): the host renderer and tests of other crates
 test-support = []
 
 [dev-dependencies]
+# the integration tests (tests/) draw into `Image`, a `host-fixture` item (`cfg(test)` is the
+# crate's own tests only)
+ui = { path = ".", features = ["host-fixture"] }
 recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 # the span port model for the compose test of the uploaded trace

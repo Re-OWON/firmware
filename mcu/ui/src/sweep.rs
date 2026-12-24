@@ -8,6 +8,7 @@
 //! counter function; the redraw request mask is a function polled at a sweep start. All generic (monomorphised, no dyn
 //! besides the draw callback, which the firmware passed as `dyn` before the split too).
 
+use crate::BandFrame;
 use crate::screen::{Drawn, Page, Screen};
 use crate::{ALL_BANDS, BANDS, BandMask, Frame, next_band};
 
