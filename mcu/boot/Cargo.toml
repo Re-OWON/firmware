@@ -31,10 +31,10 @@ fat = { path = "../fat", features = ["test-support"] }
 [features]
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
 rescue = ["dep:usbd", "dep:usb-device", "dep:usbd-storage"]
-# The installer: an app of the stock bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
+# The installer: an app of the original bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
 # the place of that bootloader. Built and packed as Scope.upp by toolchain/package/installer.py.
 install = ["swap"]
-# The restorer: an app of our bootloader that puts the stock one back. Packed as RESTORE.UPP by the same script.
+# The restorer: an app of our bootloader that puts the original one back. Packed as RESTORE.UPP by the same script.
 restore = ["swap"]
 # A program above the bootloader that replaces it; not used alone.
 swap = ["rescue"]

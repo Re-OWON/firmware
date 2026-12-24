@@ -96,7 +96,7 @@ registers put back, SysTick dead: no pulse; the pulse width is not emulated). No
 ## The original bootloader
 
 What our installer and restorer (`mcu/boot/src/install.rs`, `restore.rs`) rely on. The bounds of its pages are constants
-in `mcu/boot/src/layout.rs`; its update file is described in `mcu/boot/src/stock_package.rs`.
+in `mcu/boot/src/layout.rs`; its update file is described in `mcu/boot/src/vendor_package.rs`.
 
 - Its application starts above ours, at a fixed address. The pages between its code and that address are erased.
 - It installs `1:/Scope.upp` only when the update flag of the status page is set. It clears the flag before it looks at
@@ -108,7 +108,7 @@ in `mcu/boot/src/layout.rs`; its update file is described in `mcu/boot/src/stock
 ## Install and way back
 
 For the user: [INSTALL.md](INSTALL.md). Here the order of the flash operations and the windows in which a power cut needs a
-repair tool. Source: `mcu/boot/src/install.rs`, `restore.rs`, `swap.rs`, `stock_backup.rs`, `stock_package.rs`.
+repair tool. Source: `mcu/boot/src/install.rs`, `restore.rs`, `swap.rs`, `original_backup.rs`, `vendor_package.rs`.
 
 Install. The release `Scope.upp` is a file in the format of the original firmware whose app is the installer (variant R of
 our bootloader as payload, linked at 0x0800C800). The original bootloader flashes it. Each stage in order:
@@ -153,7 +153,7 @@ restorer writes them back.
 
 Abort path. Every refusal of the installer and the restorer leaves the flash below its own start as it was and attaches
 the USB rescue drive (`rescue.rs`, built in the swap variants). The host copies a vendor `Scope.upp` there; after 3 s of
-quiet the program arms the original bootloader's flag (`stock_package::update`) and resets, and the original bootloader
+quiet the program arms the original bootloader's flag (`vendor_package::update`) and resets, and the original bootloader
 installs that file: the unit is back on the original firmware, or the installer runs again. The original bootloader deletes
 a file that it refuses, so the user keeps a second copy. The drive needs 14 free clusters in a row (53,268 B at 4 KB) for
 the backup; INSTALL.md says it as delete files or format.

@@ -127,9 +127,9 @@ impl PowerKey {
 /// original bootloader.
 #[cfg(feature = "restore")]
 fn restore(chip: &mut Hardware, drive: Drive, block: &mut [u8; SECTOR_SIZE]) {
-    use boot::{layout::STOCK_BOOTLOADER_END, Chip};
+    use boot::{layout::ORIGINAL_BOOTLOADER_END, Chip};
     // the restorer's own vector table: what the interim page 0 must hold to start it again
-    let program = [chip.word(STOCK_BOOTLOADER_END), chip.word(STOCK_BOOTLOADER_END + 4)];
+    let program = [chip.word(ORIGINAL_BOOTLOADER_END), chip.word(ORIGINAL_BOOTLOADER_END + 4)];
     if boot::restore::restore(chip, &mut boot::ReadOnly(drive), program, block).is_ok() {
         cortex_m::peripheral::SCB::sys_reset();
     }

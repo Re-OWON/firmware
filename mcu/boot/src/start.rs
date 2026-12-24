@@ -10,7 +10,7 @@ use core::arch::global_asm;
 #[cfg(not(feature = "swap"))]
 global_asm!(include_str!("reset_stub.S"), options(raw));
 
-// The installer and the restorer are entered by a bootloader, the stock one with its 1 ms SysTick interrupt running and
+// The installer and the restorer are entered by a bootloader, the original one with its 1 ms SysTick interrupt running and
 // PRIMASK 0, or by a reset through the interim page 0. All get the core state of a reset: a pending interrupt would end in `fault`.
 #[cfg(feature = "swap")]
 global_asm!(
@@ -41,13 +41,13 @@ global_asm!(
     ".ltorg",
 );
 
-// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base, the stock one at its own.
+// Where the two bootloaders look for the first two vectors of the restorer: ours at the app base, the original one at its own.
 #[cfg(feature = "restore")]
 global_asm!(
     ".section .app_vectors,\"a\"",
     ".word _boot_stack_top",
     ".word _boot_reset",
-    ".section .stock_app_vectors,\"a\"",
+    ".section .original_app_vectors,\"a\"",
     ".word _boot_stack_top",
     ".word _boot_reset",
 );

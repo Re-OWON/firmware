@@ -231,11 +231,11 @@ fn reads_reowon_upp_only_never_scope_upp() {
     let mut model = unit(&image(3000, 1));
     model.arm(true);
     // Scope.upp alone, a good package: not taken, no byte of its data read
-    let only_stock = Drive::new(drive(&[("SCOPE.UPP", file(&new))]));
-    assert!(start(&mut model, &only_stock));
+    let only_vendor_file = Drive::new(drive(&[("SCOPE.UPP", file(&new))]));
+    assert!(start(&mut model, &only_vendor_file));
     assert!(model.ops.is_empty());
-    let data = Volume::mount(&mut MemDisk::new(only_stock.data.to_vec())).unwrap().data;
-    assert!(only_stock.reads.borrow().iter().all(|read| read.end <= data));
+    let data = Volume::mount(&mut MemDisk::new(only_vendor_file.data.to_vec())).unwrap().data;
+    assert!(only_vendor_file.reads.borrow().iter().all(|read| read.end <= data));
     // both files: only the clusters of REOWON.UPP are read
     let both = Drive::new(drive(&[("SCOPE.UPP", file(&image(9000, 3))), ("REOWON.UPP", file(&new))]));
     assert!(start(&mut model, &both));
@@ -290,7 +290,7 @@ fn refuses_a_file_cut_at_any_boundary_and_one_with_bytes_added() {
 }
 
 #[test]
-fn refuses_a_newer_header_version_and_the_stock_container() {
+fn refuses_a_newer_header_version_and_the_vendor_container() {
     for version in [2, u32::MAX] {
         assert_refused(edited(file(&image(9000, 2)), &[(8, version)]), Refused::Header(HeaderError::NewerVersion));
     }
@@ -361,12 +361,12 @@ fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
 fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vectors_pass() {
     // An image linked at the app base of the original bootloader and long enough: its reset vector
     // lies inside APP_BASE..APP_BASE + len, so only the load address tells that it would crash.
-    const STOCK_BASE: u32 = APP_BASE + 0x6800; // = layout.rs STOCK_APP_BASE
+    const ORIGINAL_BASE: u32 = APP_BASE + 0x6800; // = layout.rs ORIGINAL_APP_BASE
     let len = 0x7000;
     let mut app = image(len, 2);
-    app[4..8].copy_from_slice(&(STOCK_BASE + 0x145).to_le_bytes());
+    app[4..8].copy_from_slice(&(ORIGINAL_BASE + 0x145).to_le_bytes());
     assert_eq!(check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32), Ok(()), "the vector check alone accepts this image");
-    for load in [STOCK_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
+    for load in [ORIGINAL_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
         assert_refused(edited(file(&app), &[(0x20, load)]), Refused::LoadAddress);
     }
     // the same bytes with APP_BASE in the header are flashed
@@ -548,8 +548,8 @@ fn preserved_ram_and_bkp_data_unchanged_at_the_jump_when_save_is_not_held() {
     let not_held = &code[code.find("\nreset_hold:").unwrap()..code.find("\nsave_held:").unwrap()];
     assert!(not_held.contains("b.w   boot_start") && !not_held.contains("SYST") && !not_held.contains("GPIOB"));
     assert!(!not_held.contains("cpsid") && !not_held.contains("GLITCH"), "the not-held branch waits or pulses");
-    // no address of the stock bootloader (0x0800xxxx, its reset or FWDGT code) and no other stub
-    assert!(!code.contains("0x0800") && !code.contains("STOCK") && !code.contains("0xE000EDF0"), "stock address in the stub");
+    // no address of the original bootloader (0x0800xxxx, its reset or FWDGT code) and no other stub
+    assert!(!code.contains("0x0800") && !code.contains("ORIGINAL") && !code.contains("0xE000EDF0"), "original address in the stub");
     // and nothing after it names the backup registers or their write enable
     for (name, text) in sources() {
         assert!(!text.to_lowercase().contains("bkp"), "{name}");
