@@ -49,3 +49,5 @@ mod menu_key_tests;
 mod scpi_tree_tests;
 #[cfg(test)]
 mod settings_rules_tests;
+#[cfg(test)]
+mod step_costs_tests;

@@ -1,6 +1,6 @@
 //! Main-loop time histogram + stack high-water mark, read by `LOOP?`.
-//! Targets they check: pass p99 <= 10 ms, max <= 30 ms outside the exception set (save, self-cal, slot write);
-//! stack free >= 8192 B above the MPU guard under save + USB + SCPI (end-of-run b7_mcu `LOOP?`).
+//! Targets they check: pass p99 <= 5 ms, max <= 30 ms outside the exception set (save, self-cal,
+//! slot write); stack free >= 8192 B above the MPU guard under save + USB + SCPI.
 //! Pure logic (host tests in loop_gate_tests.rs and the inline fault_record_tests); the fw main loop feeds `record` once per pass and scans the painted stack.
 
 use core::ops::Range;
@@ -75,6 +75,7 @@ pub const STEP_TAGS: usize = 21;
 
 /// Shadow step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span upload), read by
 /// `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS` (count), `LOOP SUMS` (sum).
+/// Display only: the scheduler decides with its own estimate (shadow_loop::StepCosts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepStats {
     pub max_us: u32,
@@ -105,16 +106,6 @@ impl StepStats {
         self.step_n[t] = self.step_n[t].wrapping_add(1);
         self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
         self.step_us[t] = self.step_us[t].max(us);
-    }
-
-    /// Mean step time of `tag` since LOOP CLEAR (0 before its first step): the expected cost of its next step
-    /// (shadow_loop::step_again, the pass fit).
-    #[inline]
-    pub fn mean_us(&self, tag: u8) -> u32 {
-        let t = (tag as usize).min(STEP_TAGS - 1);
-        self.step_sum_us[t]
-            .checked_div(u64::from(self.step_n[t]))
-            .map_or(0, |m| m.min(u64::from(u32::MAX)) as u32)
     }
 }
 

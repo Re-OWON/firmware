@@ -673,6 +673,13 @@ fn step_stats_record() {
     assert_eq!(s.step_sum_us[5], u64::MAX);
 }
 
+impl StepStats {
+    /// The mean a host computes from `LOOP SUMS?` / `LOOP NS?`.
+    fn mean_us(&self, tag: usize) -> u32 {
+        (self.step_sum_us[tag] / u64::from(self.step_n[tag])) as u32
+    }
+}
+
 /// loop-rate side finding: the per-tag sum passes u32::MAX (~71 min of tag 9) and the mean stays exact
 #[test]
 fn step_mean_past_u32_sum() {
