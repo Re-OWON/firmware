@@ -29,24 +29,25 @@ impl RefMenuWrite {
 pub enum Missing {
     /// The slot was never saved: no record magic (erased, zeroed or foreign cluster).
     Empty,
-    /// A record of another layout version: save the slot again.
-    OtherFormat,
-    /// A record that no longer decodes (CRC, field or word damaged): save the slot again.
-    Lost,
     /// No flash drive.
     NoDrive,
-    /// The volume cannot be mounted or read at boot (not a FAT volume the fw handles, an I/O error).
-    DriveError,
-    /// No room to create SYSTEM/NREF.BIN at boot.
-    DriveFull,
-    /// SYSTEM/NREF.BIN exists with another size or as a directory; it is never written or deleted.
-    BadFile,
     /// The host holds the drive buffer (an MSC transfer runs).
     UsbBusy,
     /// Flash read error or the file changed under us.
     ReadError,
     /// The loaded FPGA image is not this fw's map (no REF layer registers).
     NoLayer,
+    // The wire code of a variant is its position (`SETUP2` missing field): new variants only at the end.
+    /// A record of another layout version: save the slot again.
+    OtherFormat,
+    /// A record that no longer decodes (CRC, field or word damaged): save the slot again.
+    Lost,
+    /// The volume cannot be mounted or read at boot (not a FAT volume the fw handles, an I/O error).
+    DriveError,
+    /// No room to create SYSTEM/NREF.BIN at boot.
+    DriveFull,
+    /// SYSTEM/NREF.BIN exists with another size or as a directory; it is never written or deleted.
+    BadFile,
 }
 
 impl From<fpgamap::refwave::Stale> for Missing {

@@ -522,6 +522,12 @@ mod tests {
                        held: Held { menu: true, list: true, seg: true, overlay: u8::MAX, selfcal: true, note: true },
                        mask_counts: Some((u32::MAX, u32::MAX)), fft_peak: Some(((u16::MAX, i16::MIN), true)), fft_lanes: [Some((u16::MAX, i16::MIN)); 2], counter: (u32::MAX as usize, Some(u64::MAX)) };
         assert_eq!(text(setup2(&w)), "%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n");
+        // the wire code of a Missing is its position: the first five keep their values, new causes follow
+        let all = [Missing::Empty, Missing::NoDrive, Missing::UsbBusy, Missing::ReadError, Missing::NoLayer, Missing::OtherFormat,
+                   Missing::Lost, Missing::DriveError, Missing::DriveFull, Missing::BadFile];
+        for (i, m) in all.into_iter().enumerate() {
+            assert_eq!(m as usize, i, "{m:?}");
+        }
     }
 
     fn n_setup() -> Setup3<'static> {
