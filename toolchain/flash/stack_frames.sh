@@ -18,7 +18,7 @@ ELF=${ELF:-mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
 if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" \) -newer "$ELF" -print -quit)" ]; then
   echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
 LIMIT=1024
-ALLOWED='__cortex_m_rt_main|hds307s_fw::pass::boot::new_app'  # new_app: boot only, once, before the pass loop (stack nearly empty); 1308 B under app opt-level z
+ALLOWED='__cortex_m_rt_main'
 MAINMAX=2048
 MARGIN=4096 # per-band draw code moved hot; was 8192
 STACKMIN=14272  # = 65280 - 49972 (statics budget) - 1024 guard
