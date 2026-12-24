@@ -32,8 +32,10 @@ pub const PREFIX_LOWER: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
 pub const PREFIX_READOUT: [&str; 8] =
     ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
 
-/// The number of `si` (sign, digits, point; "0" for a bare zero) written to `w`, apart from the prefix and the unit.
-/// Returns the prefix that goes between the number and the unit ("" when the value has none); digits by
+/// The number of `si` (sign, digits, point; "0" for a bare zero) written to `w`, apart from the
+/// prefix and the unit.
+/// Returns the prefix that goes between the number and the unit ("" when the value has none);
+/// digits by
 /// `fpgamap::numfmt::si_split`.
 pub fn si_number<W: Write>(
     w: &mut W,
@@ -60,7 +62,8 @@ pub fn si_number<W: Write>(
     Ok(s.prefix[(group + 4) as usize])
 }
 
-/// `v` x 10^`base_exp` `unit` with an SI prefix: `si_number`, the prefix, the unit; no `core::fmt::write`
+/// `v` x 10^`base_exp` `unit` with an SI prefix: `si_number`, the prefix, the unit; no
+/// `core::fmt::write`
 /// (statsband2).
 pub fn si<W: Write>(
     w: &mut W,

@@ -99,7 +99,8 @@ fn focus_fills_exactly_its_cell() {
 
 /// Slot fit: the widest text of every formatted slot of the fresh chrome
 /// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
-/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_text`, two tiers: M number + S unit, whole
+/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_text`, two tiers: M
+/// number + S unit, whole
 /// S text; the unit is smaller than the number). Every
 /// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
@@ -122,7 +123,8 @@ fn slot_fit_records_overflows() {
         /// Pen start and last column of the slot (columns relative to the cell for the status cells, as the chrome draws them).
         lo: i32,
         hi: i32,
-        /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that split overflows).
+        /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
+        /// split overflows).
         split: bool,
         shapes: BTreeMap<String, (i32, String)>,
     }
@@ -151,7 +153,8 @@ fn slot_fit_records_overflows() {
             true,
         ),
     ];
-    // `number` and `unit` as the formatter made them; a slot without the split holds the joined text
+    // `number` and `unit` as the formatter made them; a slot without the split holds the joined
+    // text
     let mut put = |k: usize, number: &str, unit: &str| {
         let s = &mut slots[k];
         let text = std::format!("{number}{unit}");
@@ -172,7 +175,7 @@ fn slot_fit_records_overflows() {
             text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
         let e = s.shapes.entry(shape).or_insert((-1, String::new()));
         if w > e.0 {
-            *e = (w, text.into());
+            *e = (w, text);
         }
     };
     let e3 = |v: i64, exp: i32, unit: &str| {

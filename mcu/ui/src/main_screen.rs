@@ -30,7 +30,8 @@ pub const TEXT_SLOTS: [(&str, Area); 11] = [
 /// The channel coupling the box icon shows (the front-end setting itself; no second enum).
 pub use fpgamap::fe::Coupling;
 
-/// A status-cell value as the formatter made it: the number (sign, digits, point) and the SI prefix + unit apart.
+/// A status-cell value as the formatter made it: the number (sign, digits, point) and the SI prefix
+/// + unit apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Quantity<'a> {
     pub number: &'a str,
@@ -447,6 +448,12 @@ impl QuantityBuf {
     }
 }
 
+impl Default for QuantityBuf {
+    fn default() -> Self {
+        QuantityBuf::new()
+    }
+}
+
 /// Text storage of a live view (the view borrows it).
 pub struct LiveText {
     timebase: QuantityBuf,
@@ -490,7 +497,8 @@ pub(crate) fn look_eng4(
 }
 
 /// `v` x 10^`base_exp` `unit` truncated to `digits` with the look's prefix table and zero text (`main_chrome::CHROME_PREFIX`,
-/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0). Returns the length of the number
+/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0). Returns the length of the
+/// number
 /// part (the text before the prefix).
 fn chrome(
     w: &mut crate::text::Text24,
@@ -532,7 +540,8 @@ pub(crate) fn chrome_quantity(
     Ok(())
 }
 
-/// `timebase_text` into a status-cell value: the number is the digits and point the label starts with.
+/// `timebase_text` into a status-cell value: the number is the digits and point the label starts
+/// with.
 pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::Result {
     // the micro swap leaves the number's bytes as they are
     q.split =
