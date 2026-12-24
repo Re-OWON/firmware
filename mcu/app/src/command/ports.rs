@@ -1,0 +1,75 @@
+//! What the application needs from the firmware: the acquisition engine, the generator and the
+//! shadow loop's FFT view, as traits the fw implements over its bus.
+use crate::controls::Means;
+use fpgamap::acq::Depth;
+use fpgamap::fft::Fft;
+use fpgamap::gen::Gen;
+use fpgamap::start::Setup;
+
+/// The shadow loop's FFT view as the application sees it (fw: shadow::Shadow).
+pub trait FftView {
+    /// The view config (None = no view set yet).
+    fn fft_view(&self) -> Option<Fft>;
+    /// A new view config (a start change restarts the trace).
+    fn set_fft_view(&mut self, view: &Fft);
+    /// The record depth override (console SHADOW DEPTH), None = the menu's.
+    fn depth(&self) -> Option<Depth>;
+}
+
+/// The fw's shadow holds the view config and the depth override (its impl is
+/// here, beside the trait: orphan rule).
+impl FftView for fpgamap::shadow::Shadow<'_> {
+    fn fft_view(&self) -> Option<Fft> {
+        self.fft_view_cfg()
+    }
+    fn set_fft_view(&mut self, view: &Fft) {
+        fpgamap::shadow::Shadow::set_fft_view(self, view);
+    }
+    fn depth(&self) -> Option<Depth> {
+        fpgamap::shadow::Shadow::depth(self)
+    }
+}
+
+/// The acquisition engine and the shadow loop as the application sees them (fw: acquire::Acquire
+/// over `&FpgaBus` + shadow::Shadow); the FFT view is the `FftView` supertrait.
+pub trait Ports: FftView {
+    /// The engine's start result (fw: acquire::Outcome; replies name its variants).
+    type Outcome;
+    /// Write `setup` and start the acquisition (fw: Acquire::start). Called by `start_shown` only.
+    fn start(&mut self, setup: &Setup) -> Self::Outcome;
+    /// The outcome is a started acquisition.
+    fn started(outcome: &Self::Outcome) -> bool;
+    /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan);
+    /// None = running, the caller restarts.
+    fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup>;
+    /// Force a trigger on the started acquisition (fw: the register write of `fpgamap::start`, on
+    /// the port's bus).
+    fn force(&mut self);
+    /// The running means of the trigger sources (AC trigger level reference).
+    fn trig_means(&self) -> Means;
+    /// The shown record is held (stopped or a finished Single).
+    fn held(&mut self, shown: &Setup) -> bool;
+    /// RUN/STOP on a started acquisition (running -> stopped, held -> running); `shown` follows a
+    /// resume's split.
+    fn run_stop(&mut self, shown: &mut Setup);
+    /// Show segment `k` of the held segmented record `shown` (fw: `Acquire::select_segment` with a
+    /// Console claim that preempts the shadow loop run). False = nothing written (not held, not
+    /// segmented, `k` not finished).
+    fn select_segment(&mut self, shown: &Setup, k: u8) -> bool;
+    /// The generator calibration's open-circuit limit (None = no calibration).
+    fn gen_cal(&self) -> Option<fpgamap::gen::GenCal>;
+    /// Generator output: Some = configure and switch on, None = off. Ok carries the written
+    /// registers (None = off); Err = the reason id (gen_result).
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, u16>;
+    /// Generator output on the same table: new frequency / level only.
+    fn retune_gen(&mut self, g: &Gen) -> Result<(), u16>;
+    /// An arbitrary-wave file load runs (fw: files::arb `Link::running`). `GenSettings` edits that
+    /// only write settings are refused meanwhile (`fpgamap::gen_settings::load_gate`).
+    fn arb_loading(&self) -> bool {
+        false
+    }
+    /// The calibration master record (None = it does not parse): the Self-cal model's reference.
+    fn cal_master(&self) -> Option<fpgamap::fe::Cal>;
+    /// The Self-cal correction in force (the next start applies it on top of the master).
+    fn set_correction(&mut self, c: &fpgamap::selfcal::Correction);
+}

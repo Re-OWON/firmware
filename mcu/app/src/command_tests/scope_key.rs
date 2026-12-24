@@ -1,0 +1,279 @@
+//! `App::key_after_menu` branch by branch: what one scope-mode key changes and what it reports,
+//! for the events the menu hands over (`Event::Do`, an FFT item) and for the keys it ignores in
+//! each focus.
+use super::*;
+use crate::command::{AfterMenu, KeyDid};
+use crate::controls::Focus;
+use crate::keyrep::Press;
+use fpgamap::fft::Source;
+use fpgamap::regs::addr::SEQUENCE;
+use ui::cursor::Cursors;
+use ui::menu::{Act, Setting};
+
+const REDRAW: AfterMenu = AfterMenu { redraw: true, did: KeyDid::Nothing };
+const NOTHING: AfterMenu = AfterMenu { redraw: false, did: KeyDid::Nothing };
+
+/// The second stage alone: `key` with the menu's `event`, `repeat` steps into a hold.
+fn after(u: &mut Unit, key: Key, repeat: u16, event: Event) -> AfterMenu {
+    let press = Press { key, repeat };
+    let (e, m, c, n) = (&mut u.engine, &mut u.menu, &mut u.cursors, &mut u.note);
+    u.app.key_after_menu(e, m, c, n, press, event, 1000)
+}
+
+/// A booted unit in `focus`.
+fn focused(focus: Focus) -> Unit {
+    let mut u = Unit::boot();
+    u.menu.set_focus(focus);
+    u
+}
+
+/// The acquisition starts since the boot.
+fn starts(u: &Unit) -> usize {
+    u.engine.bus.writes_to(SEQUENCE)
+}
+
+/// The Cursor focus with cursor `kind` (1 = CH1 voltage, 3 = time) and active line `active`.
+fn cursor_unit(kind: u8, active: u8) -> Unit {
+    let mut u = focused(Focus::Cursor);
+    u.app.settings.set(Setting::CursorType, kind);
+    u.app.settings.set(Setting::CursorActive, active);
+    u
+}
+
+#[test]
+fn arrows_in_the_cursor_focus_move_the_lines_and_not_the_setup() {
+    let mut u = cursor_unit(1, 0);
+    let (user, was) = (u.app.user, u.cursors);
+    assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.cursors.rows, [was.rows[0] - 1, was.rows[1]]);
+    // a voltage cursor has no Left / Right: nothing moves, also not the horizontal position
+    assert_eq!(after(&mut u, Key::Left, 0, Event::Ignored), NOTHING);
+    assert_eq!((u.app.user, u.cursors.cols), (user, was.cols));
+    assert_eq!(starts(&u), 0);
+}
+
+#[test]
+fn a_key_the_menu_took_does_not_move_the_lines() {
+    let mut u = cursor_unit(1, 0);
+    let was = u.cursors;
+    assert_eq!(after(&mut u, Key::Up, 0, Event::Redraw), REDRAW);
+    assert_eq!(u.cursors, was);
+}
+
+#[test]
+fn chords_in_the_cursor_focus_centre_the_active_line_or_the_trigger_time() {
+    let mut u = cursor_unit(3, 1);
+    let was = u.cursors;
+    let centre = (was.cols[0] + was.cols[1]) / 2;
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.cursors, Cursors { cols: [was.cols[0], centre], ..was });
+    assert_eq!(starts(&u), 0);
+    // Left+Right keeps its scope meaning: the horizontal position to 0, a restart
+    u.app.user.h_pos_ps = 5_000_000;
+    assert_eq!(after(&mut u, Key::LeftRight, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.app.user.h_pos_ps, 0);
+    assert!(starts(&u) > 0);
+}
+
+#[test]
+fn arrows_and_chords_in_the_channel_focus_move_the_position() {
+    let mut u = focused(Focus::Channel(0));
+    let was = u.app.user.ch[0].pos;
+    assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
+    assert!(u.app.user.ch[0].pos > was);
+    assert_eq!(u.app.acq_setup, Some(u.app.user), "restarted with the change");
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.app.user.ch[0].pos, 0);
+    // already centred: nothing changes, nothing restarts
+    u.engine.bus.clear_log();
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
+    assert_eq!(starts(&u), 0);
+}
+
+#[test]
+fn a_held_arrow_moves_further_than_a_press() {
+    let moved = |repeat| {
+        let mut u = focused(Focus::Channel(0));
+        let was = u.app.user.ch[0].pos;
+        let _ = after(&mut u, Key::Down, repeat, Event::Ignored);
+        was - u.app.user.ch[0].pos
+    };
+    assert!(moved(0) > 0);
+    assert!(moved(200) > moved(0));
+}
+
+#[test]
+fn the_trigger_chord_without_a_record_waits_and_changes_nothing() {
+    let mut u = focused(Focus::Trigger);
+    let user = u.app.user;
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
+    assert!(u.app.centre().pending);
+    assert_eq!((u.app.user, starts(&u)), (user, 0));
+}
+
+#[test]
+fn keys_in_the_fft_focus_change_the_view_and_not_the_acquisition() {
+    let mut u = focused(Focus::Fft);
+    let view = Fft { on: true, ..Default::default() };
+    u.engine.set_fft_view(&view);
+    let user = u.app.user;
+    assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
+    assert_ne!(u.engine.view, Some(view));
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), REDRAW);
+    assert_eq!(u.engine.view, Some(view), "the reference level back to its default");
+    assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
+    assert_eq!(after(&mut u, Key::LeftRight, 0, Event::Ignored), NOTHING, "start is 0 already");
+    assert_eq!((u.app.user, starts(&u)), (user, 0));
+}
+
+#[test]
+fn fft_items_step_forward_and_back_and_the_menu_choices_follow() {
+    let mut u = Unit::boot();
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Fft(MenuItem::OnOff)), REDRAW);
+    let on = u.engine.view.unwrap();
+    assert!(on.on);
+    assert!(starts(&u) > 0, "the record depth follows the FFT size");
+    let _ = after(&mut u, Key::F2, 0, Event::Fft(MenuItem::Window));
+    assert_ne!(u.engine.view.unwrap().window, on.window);
+    let _ = after(&mut u, Key::Up, 0, Event::FftBack(MenuItem::Window));
+    assert_eq!(u.engine.view, Some(on));
+}
+
+#[test]
+fn math_off_takes_the_math_source_of_the_fft_with_it() {
+    let mut u = Unit::boot();
+    u.engine.set_fft_view(&Fft { on: true, source: Source::Math, ..Default::default() });
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Reapply), REDRAW);
+    assert_eq!(u.engine.view.unwrap().source, Source::Ch1);
+}
+
+#[test]
+fn hor_center_item_restarts_only_when_the_position_changes() {
+    let mut u = Unit::boot();
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::HorCenter)), REDRAW);
+    assert_eq!(starts(&u), 0);
+    u.app.user.h_pos_ps = -7_000_000;
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::HorCenter)), REDRAW);
+    assert_eq!(u.app.user.h_pos_ps, 0);
+    assert_eq!(u.app.acq_setup, Some(u.app.user));
+    assert!(starts(&u) > 0);
+}
+
+#[test]
+fn trigger_center_item_uses_the_last_record() {
+    let mut u = held_with_record(-20, 80);
+    let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::TriggerCenter)), REDRAW);
+    assert_eq!(u.app.user.trig_level_px, 30 - shown_pos);
+}
+
+#[test]
+fn force_item_forces_once_and_restarts_nothing() {
+    let mut u = Unit::boot();
+    let mut direct = RegFile::default();
+    fpgamap::start::force(&mut direct);
+    assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::Force)), REDRAW);
+    assert_eq!(u.engine.bus.writes(), direct.writes());
+}
+
+#[test]
+fn segment_next_without_finished_segments_shows_none() {
+    let mut u = Unit::boot();
+    assert_eq!(after(&mut u, Key::F2, 0, Event::Do(Act::SegmentNext)), REDRAW);
+    assert!(u.engine.picked.is_empty());
+}
+
+#[test]
+fn auto_and_run_stop_act_only_when_the_menu_ignored_them() {
+    let mut u = Unit::boot();
+    assert_eq!(after(&mut u, Key::Auto, 0, Event::Redraw), REDRAW);
+    assert!(u.app.autoset().is_none());
+    assert_eq!(after(&mut u, Key::RunStop, 0, Event::Redraw), REDRAW);
+    assert!(!u.engine.stopped);
+    assert_eq!(
+        after(&mut u, Key::Auto, 0, Event::Ignored),
+        AfterMenu { redraw: true, did: KeyDid::Autoset }
+    );
+    assert_eq!(u.app.autoset().unwrap().due_ms, {
+        let mut other = Unit::boot();
+        let _ = other.app.apply(Command::Autoset { ms: 1000 }, &mut other.engine);
+        other.app.autoset().unwrap().due_ms
+    });
+    // RUN/STOP ends the autoset (user Setup back) and stops in the same key
+    assert_eq!(
+        after(&mut u, Key::RunStop, 0, Event::Ignored),
+        AfterMenu { redraw: true, did: KeyDid::RunStop }
+    );
+    assert!(u.app.autoset().is_none() && u.engine.stopped);
+    assert_eq!(u.app.acq_setup, Some(u.app.user));
+}
+
+#[test]
+fn auto_and_run_stop_without_an_acquisition_do_nothing() {
+    let mut u = Unit::boot();
+    u.app.acq_setup = None;
+    assert_eq!(after(&mut u, Key::Auto, 0, Event::Ignored), NOTHING);
+    assert_eq!(after(&mut u, Key::RunStop, 0, Event::Ignored), NOTHING);
+    assert!(u.app.autoset().is_none() && !u.engine.stopped);
+}
+
+#[test]
+fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
+    let one_start = {
+        let mut u = focused(Focus::Channel(0));
+        let _ = after(&mut u, Key::Up, 0, Event::Ignored);
+        starts(&u)
+    };
+    let mut u = with_autoset();
+    u.menu.set_focus(Focus::Channel(0));
+    assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
+    assert!(u.app.autoset().is_none());
+    assert_eq!(starts(&u), one_start);
+    // a key that changes nothing ends it too: back to the user Setup (here not the one autoset
+    // starts with), a redraw
+    let mut u = Unit::boot();
+    u.app.user.h_pos_ps = 5_000_000;
+    let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
+    assert_ne!(u.app.acq_setup, Some(u.app.user));
+    assert_eq!(after(&mut u, Key::F4, 0, Event::Ignored), REDRAW);
+    assert!(u.app.autoset().is_none());
+    assert_eq!(u.app.acq_setup, Some(u.app.user));
+}
+
+#[test]
+fn a_key_that_only_cancels_a_confirm_panel_redraws_once() {
+    let mut u = Unit::boot();
+    u.key(Key::System);
+    u.key(Key::F3);
+    assert!(u.menu.armed().is_some(), "the confirm prompt is open");
+    // a voltage cursor ignores Left: the key changes nothing of its own
+    u.app.settings.set(Setting::CursorType, 1);
+    u.menu.set_focus(Focus::Cursor);
+    let press = |u: &mut Unit| {
+        let event = u.app.menu_key(&mut u.menu, Default::default(), Key::Left, 1000);
+        assert_eq!(event, Event::Ignored);
+        after(u, Key::Left, 0, event)
+    };
+    assert_eq!(press(&mut u), REDRAW);
+    assert_eq!(press(&mut u), NOTHING);
+}
+
+/// A change made while the record is held waits for RUN and says so on the note line.
+#[test]
+fn the_stop_note_is_shown_once_for_the_key_that_deferred_a_change() {
+    let mut u = Unit::boot();
+    u.key(Key::RunStop);
+    let mut expected = ui::note::Note::new();
+    assert!(u.note == expected);
+    u.app.user.trig_level_px += 1;
+    u.menu.set_focus(Focus::Trigger);
+    let _ = after(&mut u, Key::Up, 0, Event::Ignored);
+    assert!(!u.app.take_stop_note(), "taken by the key");
+    expected.stopped_applies_at_run(1000);
+    assert!(u.note == expected);
+    // a note left by another path does not show at the next key
+    let mut u = Unit::boot();
+    u.app.stop_note = true;
+    let _ = after(&mut u, Key::F4, 0, Event::Ignored);
+    assert!(u.note == ui::note::Note::new());
+}

@@ -2341,4 +2341,5 @@ fn plain_cal() -> Cal {
     Cal::parse(&r).unwrap()
 }
 
+mod scope_key;
 mod scpi_garbage;
