@@ -10,9 +10,24 @@
 //! HYPOTHESIS: the divider ratio and the 3 % are the board's; a unit reading against a meter
 //! proves both.
 
-pub use ui::power_floor::{
-    FLASH_MIN_READING_MV, Low, MEASUREMENT_WARN_MV, flash_floor, measurement_warning,
-};
+pub use ui::power_floor::{Low, MEASUREMENT_WARN_MV, measurement_warning};
+
+/// Lowest battery READING (mV, as `BAT?` shows it) at which the app writes flash on the user's behalf: Save -> File,
+/// Upgrade arm (menu + console `ARM`) and the slot-B erase `S1E`. = the true 3.4 V flash rule x
+/// [`READING_HIGH_PERMILLE`] (3502, rounded to 3500). One constant on purpose: a change goes here only (the host
+/// flash scripts keep a copy of this value and check it against this line in their self-test).
+pub const FLASH_MIN_READING_MV: u32 = 3500;
+
+/// The flash-write battery floor: one reading against [`FLASH_MIN_READING_MV`]. No external-power exemption (a weak
+/// USB port can still drain the cell, see the module doc). A caller that must not block on a missing reading (Save ->
+/// File) maps `NoReading` to allowed itself.
+pub fn flash_floor(reading_mv: Option<u32>) -> Result<(), Low> {
+    match reading_mv {
+        None => Err(Low::NoReading),
+        Some(mv) if mv < FLASH_MIN_READING_MV => Err(Low::Below(mv)),
+        Some(_) => Ok(()),
+    }
+}
 
 /// Why a file save is refused (the note shown; battery first).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,6 +1,7 @@
 //! Host tests of the soft-key menu (ui/src/menu/).
 extern crate std;
 use crate::menu::*;
+use crate::power_floor::Low;
 use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
 use crate::menu_harness::{Menu, bar_view};
@@ -1043,7 +1044,7 @@ fn armed_upgrade_press_disarms_without_confirm() {
 
 /// Counting `Effects` for the menu-effects tests.
 struct CountingFx {
-    battery: Option<u32>,
+    floor: Result<(), crate::power_floor::Low>,
     write_error: Option<&'static str>,
     /// The update flag as written (what the fw's poll would read back); a failed write leaves it.
     flag: bool,
@@ -1053,9 +1054,9 @@ struct CountingFx {
 }
 
 impl CountingFx {
-    fn new(battery: Option<u32>) -> Self {
+    fn new(floor: Result<(), crate::power_floor::Low>) -> Self {
         CountingFx {
-            battery,
+            floor,
             write_error: None,
             flag: false,
             arm_calls: 0,
@@ -1069,8 +1070,8 @@ impl Effects for CountingFx {
     fn about_open(&mut self) {
         self.about_calls += 1;
     }
-    fn battery_mv(&mut self) -> Option<u32> {
-        self.battery
+    fn flash_floor(&mut self) -> Result<(), crate::power_floor::Low> {
+        self.floor
     }
     fn set_update_flag(&mut self, armed: bool) -> Result<(), &'static str> {
         if armed {
@@ -1116,7 +1117,7 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     // (a) two confirmed presses: Armed, the box says "Armed"
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Some(4000));
+    let mut fx = CountingFx::new(Ok(()));
     assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), " ARMED"));
     assert!(fx.flag);
     assert_eq!(m.upgrade(), UpgradeState::Armed);
@@ -1136,7 +1137,7 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     // (d) a failed arm write: state Idle, the box shows "ERR"
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Some(4000));
+    let mut fx = CountingFx::new(Ok(()));
     fx.write_error = Some(" ERR verify");
     assert_eq!(arm(&mut m, &mut fx, 100), (Event::Do(Act::Upgrade), " ERR verify"));
     assert_eq!((fx.arm_calls, fx.flag, m.upgrade()), (1, false, UpgradeState::Idle));
@@ -1148,10 +1149,10 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     );
     assert_ne!(bar(&m).as_bytes(), plain.as_bytes());
     // Upgrade-review (N11 "fw arm-call count"): `Menu::key` then `effects`, as the fw `menu_key` does.
-    // confirmed arm at the floor: exactly one write; the first and a too-soon press: none
+    // confirmed arm above the floor (the floor value is `app::low_battery`'s): exactly one write; the first and a too-soon press: none
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
-    let mut fx = CountingFx::new(Some(crate::power_floor::FLASH_MIN_READING_MV));
+    let mut fx = CountingFx::new(Ok(()));
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100).1, "");
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 100 + CONFIRM_MIN_MS - 1).1, "");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 0), "prompt and bounce: no write");
@@ -1160,7 +1161,7 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     assert_eq!(m.note(Act::Upgrade), None);
     assert_eq!(m.upgrade(), UpgradeState::Armed, "the written flag sets the state");
     // below the floor and unreadable: no write, a note in the box (a menu of its own: `m` is armed now)
-    for (battery, note) in [(Some(3499), "Low bat"), (None, "Bat ?")] {
+    for (battery, note) in [(Err(Low::Below(3499)), "Low bat"), (Err(Low::NoReading), "Bat ?")] {
         let mut idle = Menu::new();
         open_upgrade_page(&mut idle, 0);
         let mut fx = CountingFx::new(battery);
@@ -1170,13 +1171,13 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
         assert_eq!(idle.upgrade(), UpgradeState::Idle, "{battery:?}: refused, state kept");
     }
     // armed (by the flow above): one press disarms, whatever the battery
-    let mut fx = CountingFx::new(Some(3000));
+    let mut fx = CountingFx::new(Err(Low::Below(3000)));
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, 2_000).1, " DISARMED");
     assert_eq!((fx.arm_calls, fx.disarm_calls), (0, 1));
     assert_eq!(m.upgrade(), UpgradeState::Idle, "the written flag clears the state");
     // (the failed arm write: its text, "ERR" in the box, the state untouched: case (d) above)
     // armed (write ok), then the disarm write fails
-    let mut fx = CountingFx::new(Some(4000));
+    let mut fx = CountingFx::new(Ok(()));
     assert_eq!(arm(&mut m, &mut fx, 3_500).1, " ARMED");
     assert_eq!((fx.arm_calls, m.upgrade()), (1, UpgradeState::Armed));
     fx.write_error = Some(" ERR verify");
@@ -1184,7 +1185,7 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     assert_eq!((fx.disarm_calls, m.note(Act::Upgrade)), (1, Some("ERR")));
     assert_eq!(m.upgrade(), UpgradeState::Armed, "failed disarm: state untouched");
     // About: one about_open, no flag call
-    let mut fx = CountingFx::new(Some(4000));
+    let mut fx = CountingFx::new(Ok(()));
     assert_eq!(press_fx(&mut m, &mut fx, Key::F2, 5_000).1, "");
     assert_eq!((fx.about_calls, fx.arm_calls, fx.disarm_calls), (1, 0, 0));
     // any other event: nothing

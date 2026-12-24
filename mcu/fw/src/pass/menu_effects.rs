@@ -60,8 +60,8 @@ impl<B: fpgamap::Bus> ui::menu::Effects for MenuEffects<'_, '_, B> {
     fn about_open(&mut self) {
         about_open(self.fpga, self.about, self.redraw);
     }
-    fn battery_mv(&mut self) -> Option<u32> {
-        self.battery.mv()
+    fn flash_floor(&mut self) -> Result<(), ui::power_floor::Low> {
+        app::low_battery::flash_floor(self.battery.mv())
     }
     fn set_update_flag(&mut self, armed: bool) -> Result<(), &'static str> {
         set_update_flag(self.disk, armed, self.kick)

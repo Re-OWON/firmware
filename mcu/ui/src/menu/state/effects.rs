@@ -6,21 +6,21 @@ use super::*;
 /// `menu_key`.
 pub trait Effects {
     fn about_open(&mut self);
-    /// The battery reading every flash floor uses (mV as `BAT?` shows it, `BAT FORCE` applied; None
-    /// = no reading).
-    fn battery_mv(&mut self) -> Option<u32>;
+    /// The flash-write battery floor on the reading every flash floor uses (`BAT FORCE` applied): Ok =
+    /// above the floor; the floor is `app::low_battery::FLASH_MIN_READING_MV`.
+    fn flash_floor(&mut self) -> Result<(), crate::power_floor::Low>;
     /// Set (true) or clear the bootloader's update flag; Err = the reply text with a leading space.
     fn set_update_flag(&mut self, armed: bool) -> Result<(), &'static str>;
 }
 
 /// Carry out `event` (the result of `Menu::key`) through `fx`. Returns the console note the `KEY`
 /// reply appends (leading space; empty for every event without an effect). Upgrade (confirmed):
-/// refused below the flash floor (`power_floor::flash_floor`, also when unreadable), else one flag
+/// refused below the flash floor (`Effects::flash_floor`, also when unreadable), else one flag
 /// write. Disarm: one flag write, never refused on the battery (it only makes the next boot safer).
 /// A written flag sets the Upgrade state at once (Armed / Idle: the box follows the flag without
 /// the fw's poll); a failed write leaves the state and notes "ERR".
 pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static str {
-    use crate::power_floor::{Low, flash_floor};
+    use crate::power_floor::Low;
     let written = |menu: &mut Menu,
                    result: Result<(), &'static str>,
                    state: UpgradeState,
@@ -39,7 +39,7 @@ pub fn effects(menu: &mut Menu, event: Event, fx: &mut impl Effects) -> &'static
             fx.about_open();
             ""
         }
-        Event::Do(Act::Upgrade) => match flash_floor(fx.battery_mv()) {
+        Event::Do(Act::Upgrade) => match fx.flash_floor() {
             Err(low) => {
                 menu.set_note(
                     Act::Upgrade,
