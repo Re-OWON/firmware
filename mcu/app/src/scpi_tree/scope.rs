@@ -671,7 +671,7 @@ fn decode_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
                 p.offset,
                 format,
                 trig,
-                p.sample_rate,
+                p.rate_milli_sps,
             )
         };
         let mut len = ByteCount(0);

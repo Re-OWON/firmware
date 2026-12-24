@@ -1,6 +1,7 @@
 //! Tests of fpgamap::glass::frame_dump over the ui screens (the dump of the band renderer, host collector vs `Image::render`).
 
 extern crate std;
+use crate::BandFrame;
 use crate::{Code, Frame, HEIGHT, WIDTH};
 use fpgamap::glass::frame_dump::*;
 use fpgamap::spans::{EMPTY, SPAN_COLS, Span};

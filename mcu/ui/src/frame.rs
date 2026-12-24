@@ -16,14 +16,16 @@ pub struct Frame {
     pub(crate) bytes: [u8; BAND_BYTES],
     y0: usize,
     /// Cycle counter the fw sets once at boot (`set_text_clock`); None on the host (no text
-    /// timing).
+    /// timing). Only with `debug-cmds` (the console's `LOOP SWEEP?` reads it).
+    #[cfg(any(test, feature = "debug-cmds"))]
     text_clock: Option<fn() -> u32>,
+    #[cfg(any(test, feature = "debug-cmds"))]
     text: TextStats,
 }
 
 /// What `Frame::text` spent in one band: cycles of the calls that passed the row reject (clock
 /// ticks of `Frame::set_text_clock`, 0 without a clock), the drawn calls and the glyphs of their
-/// strings. Reset by `Frame::begin`.
+/// strings. Reset by `Frame::begin`. All zero without the `debug-cmds` feature (nothing counted).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextStats {
     pub cycles: u32,
@@ -31,17 +33,28 @@ pub struct TextStats {
     pub glyphs: u32,
 }
 
+/// The band renderer of the display logic: the one owner of `begin`, `band` and `words` (callers
+/// import `ui::BandFrame`).
 impl fpgamap::glass::BandFrame for Frame {
+    /// Start band `band` (< BANDS): rows BAND_ROWS * band.., all key.
     fn begin(&mut self, band: usize) {
-        Frame::begin(self, band);
+        self.y0 = band.min(BANDS - 1) * BAND_ROWS;
+        self.bytes.fill(0);
+        #[cfg(any(test, feature = "debug-cmds"))]
+        {
+            self.text = TextStats { cycles: 0, calls: 0, glyphs: 0 };
+        }
     }
 
     fn band(&self) -> usize {
-        Frame::band(self)
+        self.y0 / BAND_ROWS
     }
 
+    /// This band's register-0x01 words in upload order (word b * BAND_WORDS + i of the frame
+    /// upload). Little-endian halfwords of `as_bytes`, so a 16-bit DMA read of `as_bytes` sends the
+    /// same words.
     fn words(&self) -> impl Iterator<Item = u16> + '_ {
-        Frame::words(self)
+        words(&self.bytes)
     }
 
     fn code(&self, x: usize, y: usize) -> u8 {
@@ -55,31 +68,26 @@ impl Frame {
         Frame {
             bytes: [0; BAND_BYTES],
             y0: 0,
+            #[cfg(any(test, feature = "debug-cmds"))]
             text_clock: None,
+            #[cfg(any(test, feature = "debug-cmds"))]
             text: TextStats { cycles: 0, calls: 0, glyphs: 0 },
         }
     }
 
-    /// Start band `band` (< BANDS): rows BAND_ROWS * band.., all key.
-    pub fn begin(&mut self, band: usize) {
-        self.y0 = band.min(BANDS - 1) * BAND_ROWS;
-        self.bytes.fill(0);
-        self.text = TextStats { cycles: 0, calls: 0, glyphs: 0 };
-    }
-
     /// The clock `text` times its drawn calls with (the fw's cycle counter; a plain fn, ui does not
     /// know the fw).
+    #[cfg(any(test, feature = "debug-cmds"))]
     pub fn set_text_clock(&mut self, clock: fn() -> u32) {
         self.text_clock = Some(clock);
     }
 
     /// The text work of the band drawn since `begin`.
     pub fn text_stats(&self) -> TextStats {
-        self.text
-    }
-
-    pub fn band(&self) -> usize {
-        self.y0 / BAND_ROWS
+        #[cfg(any(test, feature = "debug-cmds"))]
+        return self.text;
+        #[cfg(not(any(test, feature = "debug-cmds")))]
+        TextStats::default()
     }
 
     /// First screen row this band holds.
@@ -121,13 +129,6 @@ impl Frame {
         &self.bytes
     }
 
-    /// This band's register-0x01 words in upload order (word b * BAND_WORDS + i of the frame
-    /// upload). Little-endian halfwords of `as_bytes`, so a 16-bit DMA read of `as_bytes` sends the
-    /// same words.
-    pub fn words(&self) -> impl Iterator<Item = u16> + '_ {
-        words(&self.bytes)
-    }
-
     /// All UI text goes through here (the band renderer draws every screen [`BANDS`] times). A line
     /// whose bounding box misses this band costs nothing (row-range reject); a line that overlaps
     /// it draws of each glyph only the rows inside the band (`band_text::BandGlyphs`: the glyph's
@@ -146,6 +147,7 @@ impl Frame {
         if !self.rows_hit(bb.top_left.y, br.y) {
             return;
         }
+        #[cfg(any(test, feature = "debug-cmds"))]
         let t0 = self.text_clock.map(|clock| clock());
         let band_top = self.y0 as i32;
         let clipped = embedded_graphics::text::Text {
@@ -159,10 +161,13 @@ impl Frame {
             text_style: t.text_style,
         };
         let _ = clipped.draw(self);
-        self.text.calls = self.text.calls.saturating_add(1);
-        self.text.glyphs = self.text.glyphs.saturating_add(t.text.chars().count() as u32);
-        if let (Some(clock), Some(t0)) = (self.text_clock, t0) {
-            self.text.cycles = self.text.cycles.saturating_add(clock().wrapping_sub(t0));
+        #[cfg(any(test, feature = "debug-cmds"))]
+        {
+            self.text.calls = self.text.calls.saturating_add(1);
+            self.text.glyphs = self.text.glyphs.saturating_add(t.text.chars().count() as u32);
+            if let (Some(clock), Some(t0)) = (self.text_clock, t0) {
+                self.text.cycles = self.text.cycles.saturating_add(clock().wrapping_sub(t0));
+            }
         }
     }
 }

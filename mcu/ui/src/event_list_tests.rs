@@ -39,7 +39,7 @@ fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
 }
 
 fn page(es: &[Entry], total: u16) -> Page<'_> {
-    Page { first: 0, entries: es, total, sample_rate: RATE, offset: 0 }
+    Page { first: 0, entries: es, total, rate_milli_sps: u64::from(RATE) * 1000, offset: 0 }
 }
 
 fn render(v: &ListView<'_>) -> std::boxed::Box<crate::Image> {

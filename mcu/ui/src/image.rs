@@ -1,4 +1,5 @@
 //! `Image`: the whole 320 x 240 screen for host tests and host renders (not used by the firmware).
+use crate::BandFrame;
 use crate::frame::{nib_get, nib_set, words};
 use crate::palette::Code;
 use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, HEIGHT, WIDTH};

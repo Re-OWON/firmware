@@ -14,6 +14,9 @@ embedded-graphics = "0.8.2"
 # One `Screen` fixture and the face readers (`PFont::chars` / `glyph_ink`) for the host `uirender`
 # (the tests have them without); never enabled for the firmware.
 host-fixture = []
+# The per-band text counters of `Frame` (cycles, calls, glyphs) that `LOOP SWEEP?` reads; the tests
+# have them without. hds307s-fw forwards its own debug-cmds.
+debug-cmds = []
 
 [dev-dependencies]
 recorded = { path = "../testdata/recorded" }
