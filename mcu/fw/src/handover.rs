@@ -6,7 +6,7 @@
 //! stopped; not started under a debugger). The app relies on none of this: it stops and resets
 //! whatever may be left.
 
-use core::ptr::{addr_of_mut, read_volatile, write_volatile};
+use core::ptr::{addr_of_mut, write_volatile};
 use gd32f3::gd32f303 as pac;
 
 /// SCB vector table offset register.
@@ -48,7 +48,7 @@ pub fn quiesce_bootloader_state(
     // What the bootloader left pending, for the debugger (HANDOVER_PENDING): ICSR before any clear.
     // SAFETY: a read of the always-readable SCB ICSR and a plain volatile store into a static only this function writes; main has not started yet.
     unsafe {
-        write_volatile(addr_of_mut!(HANDOVER_PENDING[0]), read_volatile(crate::fault::SCB_ICSR));
+        write_volatile(addr_of_mut!(HANDOVER_PENDING[0]), crate::fault::scb_icsr());
     };
     // SysTick off and every NVIC line disabled (GD32F303: 68 lines); the pending flags are cleared at the end.
     cp.SYST.disable_counter();

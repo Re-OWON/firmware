@@ -117,7 +117,7 @@ pub fn enable_interrupt() {
 }
 
 const PULL_UP_PIN: u32 = 1;
-const PULL_UP_PIN_MASK: u32 = 1 << PULL_UP_PIN;
+const PULL_UP_PIN_MASK: u16 = 1 << PULL_UP_PIN;
 /// Configuration nibble MD = 0b11 (output 50 MHz), CTL = 0b00 (push-pull).
 const PULL_UP_CONFIG: u32 = 0b0011;
 

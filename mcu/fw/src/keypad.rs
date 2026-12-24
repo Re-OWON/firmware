@@ -82,8 +82,8 @@ impl Keypad {
     }
 
     fn rows_input(gpioc: &PortC, gpioe: &PortE) {
-        let c: u32 = GPIOC_ROWS.iter().map(|p| 1 << p).sum();
-        let e: u32 = GPIOE_ROWS.iter().map(|p| 1 << p).sum();
+        let c: u16 = GPIOC_ROWS.iter().map(|p| 1 << p).sum();
+        let e: u16 = GPIOE_ROWS.iter().map(|p| 1 << p).sum();
         gpioc.set_pins(c);
         gpioe.set_pins(e);
         for &p in &GPIOC_ROWS {
@@ -95,8 +95,8 @@ impl Keypad {
     }
 
     fn rows_low(gpioc: &PortC, gpioe: &PortE) {
-        let c: u32 = GPIOC_ROWS.iter().map(|p| 1 << p).sum();
-        let e: u32 = GPIOE_ROWS.iter().map(|p| 1 << p).sum();
+        let c: u16 = GPIOC_ROWS.iter().map(|p| 1 << p).sum();
+        let e: u16 = GPIOE_ROWS.iter().map(|p| 1 << p).sum();
         gpioc.clear_pins(c);
         gpioe.clear_pins(e);
         for &p in &GPIOC_ROWS {
@@ -109,7 +109,7 @@ impl Keypad {
 
     /// Columns open-drain; `low` = driven low, else released (OCTL = 1).
     fn columns_output(gpioc: &PortC, low: bool) {
-        let c: u32 = GPIOC_COLUMNS.iter().map(|p| 1 << p).sum();
+        let c: u16 = GPIOC_COLUMNS.iter().map(|p| 1 << p).sum();
         if low {
             gpioc.clear_pins(c);
         } else {
@@ -121,7 +121,7 @@ impl Keypad {
     }
 
     fn columns_input(gpioc: &PortC) {
-        let c: u32 = GPIOC_COLUMNS.iter().map(|p| 1 << p).sum();
+        let c: u16 = GPIOC_COLUMNS.iter().map(|p| 1 << p).sum();
         gpioc.set_pins(c);
         for &p in &GPIOC_COLUMNS {
             gpioc.set_pin_config(p, CFG_INPUT_PULL);

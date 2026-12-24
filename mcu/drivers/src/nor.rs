@@ -13,6 +13,8 @@ const CMD_READ: u8 = 0x03;
 const CMD_READ_STATUS: u8 = 0x05;
 const CMD_WRITE_ENABLE: u8 = 0x06;
 const CMD_PAGE_PROGRAM: u8 = 0x02;
+/// Page program size of both chips (the program must not cross a page end).
+pub const PAGE_BYTES: usize = 256;
 const STATUS_WIP: u8 = 1 << 0;
 const STATUS_WEL: u8 = 1 << 1;
 /// CS high >= 100 ns between commands (tSHSL class): 16 cycles = 133 ns at 120 MHz.
@@ -83,8 +85,8 @@ impl<C: Fn(bool)> Nor<'_, C> {
         self.wait_idle(kick)
     }
 
-    /// Write enable, page program `data` at `address` (inside one erased page), wait until the chip
-    /// is idle.
+    /// Write enable, page program `data` at `address` (inside one erased page: the data must end
+    /// within the page of `address`, else the chip wraps inside it), wait until the chip is idle.
     #[inline]
     pub fn program(
         &self,
@@ -92,6 +94,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         data: &[u8],
         kick: &mut dyn FnMut(),
     ) -> Result<(), NorError> {
+        debug_assert!(data.len() <= PAGE_BYTES - address as usize % PAGE_BYTES);
         self.write_enable()?;
         self.select();
         self.command_with_address(CMD_PAGE_PROGRAM, address);

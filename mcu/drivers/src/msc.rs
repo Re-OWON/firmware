@@ -34,8 +34,10 @@ const SENSE_NONE: Sense = Sense { key: 0x00, asc: 0x00 };
 const SENSE_INVALID_OPCODE: Sense = Sense { key: 0x05, asc: 0x20 };
 const SENSE_INVALID_FIELD: Sense = Sense { key: 0x05, asc: 0x24 };
 pub const SENSE_LBA_OUT_OF_RANGE: Sense = Sense { key: 0x05, asc: 0x21 };
-const SENSE_READ_ERROR: Sense = Sense { key: 0x03, asc: 0x11 };
-const SENSE_WRITE_ERROR: Sense = Sense { key: 0x03, asc: 0x0C };
+/// Sense key MEDIUM ERROR: the read and the write error below carry it; `errors` counts it.
+const KEY_MEDIUM_ERROR: u8 = 0x03;
+const SENSE_READ_ERROR: Sense = Sense { key: KEY_MEDIUM_ERROR, asc: 0x11 };
+const SENSE_WRITE_ERROR: Sense = Sense { key: KEY_MEDIUM_ERROR, asc: 0x0C };
 /// DATA PROTECT, WRITE PROTECTED: the PC's write would damage SYSTEM/TABLE.BIN, or an earlier one
 /// did (`TableGuard`).
 #[cfg(feature = "table-guard")]
@@ -680,7 +682,7 @@ impl<'b> Disk<'b> {
         self.done = 0;
         self.cached = None;
         self.sense = sense;
-        if sense.key == SENSE_READ_ERROR.key {
+        if sense.key == KEY_MEDIUM_ERROR {
             self.errors += 1;
         }
         cmd.fail(done);

@@ -231,7 +231,9 @@ fn main() -> ! {
         ports::PortD::new(dp.GPIOD),
         ports::PortE::new(dp.GPIOE),
     );
-    let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiob, &gpiod, &gpioe));
+    let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiod, &gpioe, || {
+        spi1_flash::release_pins(&gpiob);
+    }));
     let dmm = dmm_link::DmmLink::new(dp.USART1);
     let battery = adc::BatteryAdc::new(dp.ADC0, &dp.RCU, &gpiob, &gpioc);
     let uptime = uptime::Uptime::new(clock.now_cycles());

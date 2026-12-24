@@ -21,10 +21,9 @@ use settings::upgrade_record::Plan;
 
 const FMC_UNLOCK_KEY_1: u32 = 0x4567_0123;
 const FMC_UNLOCK_KEY_2: u32 = 0xCDEF_89AB;
-/// 500 ms at 120 MHz (DWT cycles): far above the GD32F303 page erase maximum and the word program
-/// maximum. HYPOTHESIS: the page erase maximum is ~100 ms (datasheet class); an erase measured
-/// above it would show it wrong.
-const BUSY_TIMEOUT_CYCLES: u32 = 60_000_000;
+/// 500 ms in DWT cycles, above the page erase and word program maxima.
+/// HYPOTHESIS: the page erase maximum is about 100 ms; the data sheet figure would prove it.
+const BUSY_TIMEOUT_CYCLES: u32 = crate::clock::SYSCLK_HZ / 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusError {
@@ -32,6 +31,8 @@ pub enum StatusError {
     UnknownFlag(u32),
     /// FMC reported a program or write-protect error.
     Program,
+    /// The FMC stayed locked after both unlock keys; nothing was written.
+    Locked,
     /// The page read back differs from the RAM copy after the write (after one retry).
     Verify,
     /// STAT0 BUSY still set after `BUSY_TIMEOUT_CYCLES` (FMC stuck; LK was set again before returning).
@@ -61,8 +62,10 @@ pub fn word(index: usize) -> u32 {
 /// Word `index` of the status page (direct flash read).
 #[cfg(not(test))]
 pub fn word(index: usize) -> u32 {
-    assert!(index < PAGE_WORDS);
-    // SAFETY: STATUS_PAGE is a mapped, aligned flash page of PAGE_WORDS words; `index` is asserted in range; read-only volatile load.
+    if index >= PAGE_WORDS {
+        return u32::MAX; // outside the page: reads as erased
+    }
+    // SAFETY: STATUS_PAGE is a mapped, aligned flash page of PAGE_WORDS words; `index` is checked above; read-only volatile load.
     unsafe { core::ptr::read_volatile((STATUS_PAGE as *const u32).add(index)) }
 }
 
@@ -151,7 +154,7 @@ fn open(fmc: &pac::fmc::RegisterBlock, kick: &mut dyn FnMut()) -> Result<(), Sta
     unlock(fmc);
     // a failed unlock leaves LK set; never touch the flash then.
     if fmc.ctl0.read().lk().bit_is_set() {
-        return Err(StatusError::Program);
+        return Err(StatusError::Locked);
     }
     clear_flags(fmc);
     Ok(())

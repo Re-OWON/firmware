@@ -24,23 +24,24 @@ macro_rules! general_port {
 
             /// Drive the pins of `mask` (bit n = pin n) high: BOP, atomic.
             #[inline(always)]
-            pub fn set_pins(&self, mask: u32) {
+            pub fn set_pins(&self, mask: u16) {
                 // SAFETY: BOP is write-1-to-act, every 32-bit word is valid; only the pins in
-                // `mask` change.
-                self.regs.bop.write(|w| unsafe { w.bits(mask) });
+                // `mask` change (the high half of BOP would clear pins, so the mask is 16 bit).
+                self.regs.bop.write(|w| unsafe { w.bits(u32::from(mask)) });
             }
 
             /// Drive the pins of `mask` low: BC, atomic.
             #[inline(always)]
-            pub fn clear_pins(&self, mask: u32) {
+            pub fn clear_pins(&self, mask: u16) {
                 // SAFETY: BC is write-1-to-act, every 32-bit word is valid; only the pins in `mask`
                 // change.
-                self.regs.bc.write(|w| unsafe { w.bits(mask) });
+                self.regs.bc.write(|w| unsafe { w.bits(u32::from(mask)) });
             }
 
             /// Drive one pin 0..15 high (BOP) or low (BC).
             #[inline]
-            pub fn set_level(&self, pin: u32, high: bool) {
+            pub fn set_level(&self, pin: u8, high: bool) {
+                debug_assert!(pin < 16);
                 if high { self.set_pins(1 << pin) } else { self.clear_pins(1 << pin) }
             }
 

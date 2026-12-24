@@ -50,7 +50,7 @@ pub(crate) fn set_update_flag(
         Some(Err(status_page::StatusError::UnknownFlag(_))) => {
             Err(" ERR flag word not 0/1/erased, nothing written")
         }
-        Some(Err(status_page::StatusError::Program)) => {
+        Some(Err(status_page::StatusError::Program | status_page::StatusError::Locked)) => {
             Err(" ERR program (USB drive off until a write succeeds)")
         }
         Some(Err(status_page::StatusError::Verify)) => {

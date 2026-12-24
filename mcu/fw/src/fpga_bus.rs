@@ -7,7 +7,7 @@
 //! high for the address setup time between reads (the FPGA filters the strobes and needs both); a
 //! read or write takes 15 HCLK.
 
-use crate::ports::{PortB, PortD, PortE};
+use crate::ports::{PortD, PortE};
 use gd32f3::gd32f303 as pac;
 
 const EXMC_REGION0: u32 = 0x6000_0000;
@@ -33,16 +33,18 @@ pub struct FpgaBus {
 }
 
 impl FpgaBus {
+    /// `release_flash_pins` runs once the GPIOB clock is on and before the EXMC pins are
+    /// configured: PB12..PB15 (the SPI1 flash bus) must float, the FPGA drives them.
     pub fn new(
         exmc: pac::EXMC,
         rcu: &pac::RCU,
-        gpiob: &PortB,
         gpiod: &PortD,
         gpioe: &PortE,
+        release_flash_pins: impl FnOnce(),
     ) -> Self {
         rcu.apb2en.modify(|_, w| w.pben().set_bit().pden().set_bit().peen().set_bit());
         rcu.ahben.modify(|_, w| w.exmcen().set_bit());
-        crate::spi1_flash::release_pins(gpiob); // PB12..PB15 floating inputs first
+        release_flash_pins();
         gpiod.set_pins_config(GPIOD_EXMC_PINS, CFG_AF_PP_50MHZ);
         gpioe.set_pins_config(GPIOE_EXMC_PINS, CFG_AF_PP_50MHZ);
         // Timing first, then the control word that enables the region.
