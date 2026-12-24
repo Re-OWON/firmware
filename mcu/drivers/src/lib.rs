@@ -10,6 +10,8 @@ extern crate std;
 
 pub mod clock;
 pub mod gpio;
+#[cfg(feature = "mass-storage")]
+pub mod msc;
 pub mod nor;
 pub mod ports;
 pub mod spi_flash;

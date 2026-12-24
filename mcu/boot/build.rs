@@ -14,7 +14,7 @@ const PAYLOAD: &str = "REOWON_BOOTLOADER";
 const DRIVERS: &str = "../drivers";
 const BOOTLOADER_LENGTH: &str = "LENGTH = 0x5800";
 
-/// Every file-reading macro and `#[path]` of src/ must name an allowed file.
+/// Every file-reading macro of the sources in `dir` must name an allowed file; `#[path]` is refused.
 fn check_inputs(dir: &Path) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -38,9 +38,7 @@ fn check_inputs(dir: &Path) {
                     at()
                 );
             }
-            if code.contains("#[path") {
-                assert!(code.contains("\"../../fw/src/"), "{}: module outside mcu/fw/src", at());
-            }
+            assert!(!code.contains("#[path"), "{}: module outside its crate", at());
         }
     }
 }
@@ -97,8 +95,6 @@ fn restorer_script(script: &str) -> String {
 }
 
 fn main() {
-    // fw/src/msc.rs holds the app's SYSTEM/TABLE.BIN guard behind this cfg; the bootloader never sets it.
-    println!("cargo:rustc-check-cfg=cfg(table_guard)");
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=link.x");
     println!("cargo:rerun-if-changed={RESET_STUB}");

@@ -130,7 +130,11 @@ name = "drivers"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
+ "fat",
  "gd32f3",
+ "sessionguard",
+ "usb-device",
+ "usbd-storage-prevent",
 ]
 
 [[package]]

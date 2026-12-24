@@ -76,7 +76,10 @@ mod fpga_reload;
 mod handover;
 mod instrument;
 mod keypad;
-mod msc;
+#[cfg(test)]
+mod msc_refused_tests;
+#[cfg(test)]
+mod msc_tests;
 mod pass;
 mod power;
 mod readout;
@@ -90,7 +93,7 @@ mod tmc;
 mod uptime;
 mod usb;
 use console_cmd::console_dispatch;
-use drivers::{clock, gpio, nor, ports, spi_flash};
+use drivers::{clock, gpio, msc, nor, ports, spi_flash};
 use files::{csv as csv_io, refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 use pass::acq::{image_loaded_start, pass_measure, pass_tasks, pass_timed};

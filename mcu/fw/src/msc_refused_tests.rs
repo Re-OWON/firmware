@@ -1,12 +1,16 @@
 //! A refused PC WRITE and a USB suspend over the whole path: `Disk::handle`, the mass-storage transport and the USBD driver on its register
 //! model (usbd/tests/model). The PC of these tests sends nothing else: a class is polled only on a bus event (`UsbDevice::poll`),
 //! so a status the transport does not send by itself never comes and Linux resets the device after its 30 s command time.
-use super::*;
-use crate::{clock, gpio, spi_flash};
+use crate::clock;
+use crate::gpio::{self, PortA};
+use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
+use crate::msc_tests as tests;
+use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
 use usbd::ToggleReset;
+use usbd_storage::subclass::scsi::Scsi;
 
 // allow: dead-code: the model's other users are the tests of crate usbd
 #[allow(dead_code)]
@@ -54,7 +58,7 @@ impl Pc {
     }
 
     /// The rescue drive of the bootloader: the same Disk, driven by the calls `rescue::run` makes (the boot crate's host
-    /// build has no msc.rs, `#[cfg(target_os = "none")]`; the cfg `table_guard` is not set there, these calls do not need it).
+    /// build has no drivers, `#[cfg(target_os = "none")]`; the feature `table-guard` is not set there, these calls do not need it).
     fn rescue() -> Pc {
         Pc::build(true)
     }
@@ -120,8 +124,7 @@ impl Pc {
 
     /// The scope saves a file while the PC has the drive mounted.
     fn scope_saves_a_file(&mut self) {
-        self.disk.mount.guard.host_io();
-        self.disk.mount.guard.fw_meta_write();
+        self.disk.firmware_saves();
     }
 
     /// One main-loop pass: `pass_usb_poll`, then `pass_drive_step`.

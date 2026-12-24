@@ -25,6 +25,13 @@ pub(crate) trait Task {
     }
 }
 
+/// The auto power-off waits for a running READ/WRITE.
+impl Task for msc::Disk<'_> {
+    fn busy(&self) -> bool {
+        msc::Disk::busy(self)
+    }
+}
+
 /// The one task list: `$field: $ty` per task, in progress priority order. It defines `Tasks` (a borrow of each task) and
 /// its three queries, each over every task of the list (static dispatch: a task's trait defaults fold away).
 macro_rules! task_list {

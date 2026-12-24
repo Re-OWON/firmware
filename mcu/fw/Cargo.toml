@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 console = { path = "../console", default-features = false }   # debug-cmds: hds307s-fw decides (console/Cargo.toml)
 dmm = { path = "../dmm" }
-drivers = { path = "../drivers" }   # the chip drivers shared with the own bootloader
+drivers = { path = "../drivers", features = ["table-guard"] }   # the chip drivers shared with the own bootloader
 fat = { path = "../fat" }
 files = { path = "../files" }   # the file-save step machines (CSV), host-tested
 filereply = { path = "../filereply" }   # files -> console line mapping, host-tested
