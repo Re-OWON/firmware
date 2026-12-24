@@ -3,7 +3,7 @@
 
 /// How a file action ended: a save, an export, a data log, a Gen > Type ARB<n> load. The one type
 /// between the crate that does it (files) and what shows it; the texts are here only:
-/// `Note::file_result` (note line), `word` (menu item box, DMM note line, console `SAVE` line).
+/// `Message::File` (note line), `word` (menu item box, DMM note line, console `SAVE` line).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileResult {
     Saved,
