@@ -2,11 +2,12 @@
 //! Trigger Center wait and the console's FFT view, which acts as a menu change.
 use super::{App, Command, Ports};
 use crate::controls::{
-    self, Chord, Focus, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store, fft_key,
+    self, Chord, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store, fft_key,
     fft_math_guard, focus, source_extremes, trigger_center,
 };
 use core::fmt;
 use fpgamap::fft::Fft;
+use fpgamap::focus::Focus;
 use ui::menu::{Act, Event, Key, Menu};
 use ui::note::Note;
 
@@ -43,13 +44,13 @@ struct ScopeKey {
 pub struct KeyReply(pub Event, pub KeyDid);
 
 impl KeyReply {
-    /// `RunStop` / `Autoset` when the menu ignored the key and the app acted on it, else `` (the
+    /// `RunStop` / `Autoset` when the menu ignored the key and the app acted on it, else None (the
     /// console prints the menu event then).
-    pub const fn done(&self) -> &'static str {
+    pub const fn done(&self) -> Option<&'static str> {
         match (self.0, self.1) {
-            (Event::Ignored, KeyDid::RunStop) => "RunStop",
-            (Event::Ignored, KeyDid::Autoset) => "Autoset",
-            _ => "",
+            (Event::Ignored, KeyDid::RunStop) => Some("RunStop"),
+            (Event::Ignored, KeyDid::Autoset) => Some("Autoset"),
+            _ => None,
         }
     }
 }
@@ -57,8 +58,8 @@ impl KeyReply {
 impl fmt::Debug for KeyReply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.done() {
-            "" => fmt::Debug::fmt(&self.0, f),
-            done => f.write_str(done),
+            None => fmt::Debug::fmt(&self.0, f),
+            Some(done) => f.write_str(done),
         }
     }
 }

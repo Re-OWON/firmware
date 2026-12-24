@@ -73,8 +73,6 @@ macro_rules! gen_node {
     ($kw:expr, $field:ident) => {
         node!(
             $kw,
-            // Cold (SCPI messages only): placed by fw/memory.x in the slow region, out of the fast-flash hot patterns (see fw/memory.x;
-            // the hot margin after the PEAK code)
             Some({
                 fn set(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
                     gen_set(i, call, Field::$field)

@@ -88,7 +88,7 @@ macro_rules! screen_view {
                 shown,
                 running: running.is_some(),
                 cursor_focus: $crate::pass::keys::focus(&$ui.menu, settings)
-                    == app::controls::Focus::Cursor,
+                    == fpgamap::focus::Focus::Cursor,
                 gen: $acq.app.gen_settings(),
                 gen_ui: $acq.app.gen_ui(),
                 arb_table: $files.arb.preview(),

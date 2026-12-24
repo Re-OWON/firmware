@@ -53,7 +53,7 @@ impl Menu {
         load_values(&mut self.user, values);
     }
 
-    fn focus(&self) -> crate::controls::Focus {
+    fn focus(&self) -> fpgamap::focus::Focus {
         self.menu.focus(&self.user)
     }
 }
@@ -93,7 +93,8 @@ fn second_channel_at_64k_stores_32k() {
 /// `main.rs focus(menu)` derived Trigger only while the Trigger menu was open, so Up after Return moved the channel.
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
-    use crate::controls::{Arrow, NO_MEANS, arrow};
+    use crate::controls::{NO_MEANS, arrow};
+    use fpgamap::focus::Arrow;
     let mut m = Menu::new();
     let mut s = fpgamap::start::Setup::default();
     m.key(Key::Trigger, 0);
@@ -109,7 +110,8 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
 /// the stored focus is CURSOR: the arrows go to the focus before, not nowhere.
 #[test]
 fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it() {
-    use crate::controls::{Arrow, Focus, NO_MEANS, arrow};
+    use crate::controls::{NO_MEANS, arrow};
+    use fpgamap::focus::{Arrow, Focus};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     m.key(Key::Measure, 10);

@@ -222,7 +222,12 @@ fn key_reply(
     let press = app::keyrep::Press { key, repeat: 0 };
     let (event, note, exempt, did) = key_press(hw, w, press, acts, power.battery_force, ms);
     w.pending.loop_exempt |= exempt;
-    out.say(reply::key(key_name(key), event, app::command::KeyReply(event, did).done(), note));
+    out.say(reply::key(
+        key_name(key),
+        event,
+        app::command::KeyReply(event, did).done().unwrap_or(""),
+        note,
+    ));
 }
 
 /// Console `SETUP3?`: the detail of the held states `SETUP2?` flags.

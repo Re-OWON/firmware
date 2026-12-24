@@ -81,7 +81,6 @@ impl SlotAWindow {
     }
 
     /// An S1E of `address` reached the flash (not refused before the bus access).
-    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn erase(&mut self, address: u32, now_ms: u32) {
         if address < SLOT_A_END {
@@ -91,7 +90,6 @@ impl SlotAWindow {
     }
 
     /// An S1W reached the flash: while the window is open it counts as activity.
-    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn program(&mut self, now_ms: u32) {
         if self.erased != 0 {
@@ -101,7 +99,6 @@ impl SlotAWindow {
 
     /// An `S1CRC? <address> <len>` was answered: it closes the window when its range covers every erased block and
     /// slot A has a header again. `header_erased` reads the flash; asked only when the rest holds.
-    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn crc(&mut self, address: u32, len: u32, header_erased: impl FnOnce() -> bool) {
         let end = u64::from(address) + u64::from(len);
@@ -125,7 +122,6 @@ impl SlotAWindow {
     }
 
     /// True while the app must refuse the power key and the auto power-off: the window is open, and held or not idle.
-    // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn power_off_blocked(&mut self, now_ms: u32) -> bool {
         if self.last_activity_ms.is_some_and(|t| now_ms.wrapping_sub(t) >= TIMEOUT_MS) {
