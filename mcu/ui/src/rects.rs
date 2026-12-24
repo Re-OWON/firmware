@@ -55,17 +55,14 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("note.base_pad", &[crate::note::BASELINE, crate::note::PAD]);
     // the FFT label's Pk lines (line 2 + the CH2 line 3 of the both-spectra block): first row (line 2 top, one 12-row line below
     // ROW_TOP) .. last row of Block::FftBoth (uic_unit FFT live mask, the fft button's flip rows below it)
-    emit(
-        "fft_label.PK_ROWS",
-        &[crate::fft_label::ROW_TOP + 12, crate::fft_label::Block::FftBoth.last_row()],
-    );
+    emit("fft_label.PK_ROWS", &[crate::fft_label::PK_ROWS.0, crate::fft_label::PK_ROWS.1]);
     fresh(emit);
 }
 
 fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     use crate::WIDTH;
     use crate::dmm_screen::page as dmm;
-    use crate::main_chrome::STRIP_BASE;
+    use crate::main_chrome::{STRIP_BASE, STRIP_ROWS};
     use crate::menu::bar as bar_look;
     let (b, tray) = (crate::menu::BAR_TOP, crate::tray::TOP);
     emit("geom.fresh", &[b, tray]);
@@ -75,11 +72,11 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     // DMM page: the reading follows the live meter between the DMM? read-back and the screenshot (value digits to the unit's left
     // neighbour column, rows READING_ROWS; the 8 is the value box's left edge), the range / state text on the top strip
     // (RANGE_END right end, STATE_LEFT = the left edge of the state text on the name's pen, rows the strip's cap above STRIP_BASE .. its descender)
-    emit("dmm_page.reading", &[8, dmm::UNIT_X - 1, dmm::READING_ROWS.0, dmm::READING_ROWS.1]);
     emit(
-        "dmm_page.range_state",
-        &[dmm::STATE_LEFT, dmm::RANGE_END.0, STRIP_BASE - 11, STRIP_BASE + 3],
+        "dmm_page.reading",
+        &[dmm::READING_COLS.0, dmm::READING_COLS.1, dmm::READING_ROWS.0, dmm::READING_ROWS.1],
     );
+    emit("dmm_page.range_state", &[dmm::STATE_LEFT, dmm::RANGE_END.0, STRIP_ROWS.0, STRIP_ROWS.1]);
     emit(
         "dmm_page.hold_chip",
         &[dmm::HOLD_COLS.0, dmm::HOLD_COLS.1, dmm::CHIP_ROWS.0, dmm::CHIP_ROWS.1],

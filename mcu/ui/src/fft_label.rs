@@ -21,6 +21,9 @@ use fpgamap::fft_peaks::{self, PeakTable};
 /// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
 pub const ROW_BOTTOM: i32 = 56;
+/// The rows (first, last) of the `Pk` lines: line 2 and the CH2 line 3 of `Block::FftBoth`.
+#[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
+pub const PK_ROWS: (i32, i32) = (ROW_TOP + CELL_H, Block::FftBoth.last_row());
 const RIGHT: i32 = KEY_AREA.x1 - 3;
 /// Baseline of text line `line` of the label block (0 = the title), `CELL_H` rows apart
 /// (`draw::text`: glyph rows baseline - 8 ..= baseline + 2).

@@ -30,6 +30,9 @@ pub const CHROME_ZERO: crate::text::ZeroStyle = crate::text::ZeroStyle::NoPrefix
 /// Baseline of every text of the top strip rows 2..=16 (state pill, sample rate, record length, trigger delay; the DMM
 /// page state and range texts, the GEN page output note): the S face's cap height sits centred on the pill rows.
 pub(crate) const STRIP_BASE: i32 = 13;
+/// The rows (y0, y1) a text on `STRIP_BASE` can ink: the S face's cap to its descender.
+#[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
+pub(crate) const STRIP_ROWS: (i32, i32) = (STRIP_BASE - 11, STRIP_BASE + 3);
 
 const WHITE: Code = Code::WHITE;
 const BLACK_INK: Code = Code::BLACK;
