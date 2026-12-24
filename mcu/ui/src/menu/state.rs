@@ -341,6 +341,11 @@ impl Menu {
         }
     }
 
+    /// The peek list is up over `slot`.
+    pub(super) fn peeks(&self, slot: usize) -> bool {
+        matches!(self.armed, Some(Armed::Peek(s, _)) if usize::from(s) == slot)
+    }
+
     /// Host tests: the slot whose peek list is up (`None` while no peek is open).
     #[cfg(test)]
     pub(crate) fn peek_slot(&self) -> Option<u8> {
