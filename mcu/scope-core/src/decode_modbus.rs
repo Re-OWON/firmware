@@ -3,7 +3,10 @@
 //! API"): `new` once the input lane's threshold is known, then `feed_pops`.
 //!
 //! The bytes are the UART's (`decode_uart::ByteSampler`, shared) at the Baud and Parity items, 8 data bits, 1 stop bit.
-//! A frame is the bytes between two silences of at least `SILENCE_BITS_X2` / 2 (38.5 = 3.5 characters of 11 bits) on the line:
+//! A frame is the bytes between two silences of at least max(`SILENCE_BITS_X2` / 2 bit times (38.5 = 3.5 characters of
+//! 11 bits), `SILENCE_MIN_US`) on the line (the line standard fixes t3.5 at 1.75 ms and t1.5 at 750 us above 19200 Bd;
+//! the 750 us floor keeps a frame whole through the gap the standard allows inside it, and a quick reply 1 ms after a
+//! request still starts a new frame):
 //! station address, function code, data, CRC-16 (poly 0xA001, init 0xFFFF, low byte first). The frame has no length
 //! field the decoder could use: every byte is listed as data, and when the silence ends the frame its last two bytes are
 //! folded into the one `Check` entry (the list's `pop`): the CRC shows when its silence has been seen. A running CRC over
@@ -22,6 +25,10 @@ use crate::meas_stream::Sample;
 
 /// Silence that separates two frames, in bit times x 2 (3.5 characters of 11 bits = 38.5 bits).
 pub const SILENCE_BITS_X2: u64 = 77;
+
+/// Floor of the frame-end silence, us: the standard's t1.5 (inter-character gap limit above 19200 Bd; below it 38.5
+/// bit times are longer anyway, 4 ms at 9600 Bd).
+pub const SILENCE_MIN_US: u64 = 750;
 
 /// CRC-16/MODBUS of `bytes` on top of `crc` (init 0xFFFF).
 pub const fn crc16(mut crc: u16, bytes: &[u8]) -> u16 {
@@ -53,6 +60,8 @@ enum St {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modbus {
     s: ByteSampler,
+    /// Samples of silence that end a frame (max of 38.5 bit times and `SILENCE_MIN_US`), computed once in `new`.
+    silence_samples: u32,
     /// Last sample of the last byte (or sample 0): the silence counts from here while the line is idle.
     quiet_from: u32,
     /// CRC of every byte of the frame so far (address through the last byte): 0 once the received CRC is in.
@@ -70,12 +79,16 @@ impl Modbus {
     /// The decoder for a record at `sample_rate` samples/s: `baud` and `parity` of the Decode menu; Err = not decodable.
     pub fn new(baud: u32, parity: Parity, sample_rate: u32, th: Threshold) -> Result<Modbus, CfgError> {
         let cfg = Config { baud, bits: Bits::Eight, parity, sample_rate };
-        Ok(Modbus { s: ByteSampler::new(cfg, th)?, ..Modbus::empty() })
+        let s = ByteSampler::new(cfg, th)?;
+        // samples x 256 >= period_q8 x 77 / 2 (whole division as before), rounded up to whole samples
+        let bits = (s.period_q8() as u64 * SILENCE_BITS_X2 / 2).div_ceil(256);
+        let floor = (sample_rate as u64 * SILENCE_MIN_US).div_ceil(1_000_000);
+        Ok(Modbus { s, silence_samples: bits.max(floor).min(u32::MAX as u64) as u32, ..Modbus::empty() })
     }
 
     /// A decoder with no config (a static's initial value: decode_job::DecodeJob::new; `new` replaces it).
     pub const fn empty() -> Modbus {
-        Modbus { s: ByteSampler::empty(), quiet_from: 0, crc: 0xFFFF, n: 0, st: St::Wait, last: 0, last_fault: Fault::None }
+        Modbus { s: ByteSampler::empty(), silence_samples: 0, quiet_from: 0, crc: 0xFFFF, n: 0, st: St::Wait, last: 0, last_fault: Fault::None }
     }
 
     /// Samples fed so far.
@@ -96,7 +109,7 @@ impl Modbus {
                 self.byte(list, f);
             } else if !self.s.in_frame()
                 && self.st != St::Ready
-                && (idx.saturating_sub(self.quiet_from) as u64) << 8 >= self.s.period_q8() as u64 * SILENCE_BITS_X2 / 2
+                && idx.saturating_sub(self.quiet_from) >= self.silence_samples
             {
                 self.silence(list);
             }
@@ -197,10 +210,15 @@ mod tests {
     }
 
     fn run(bits: &[bool], chunk: usize) -> Vec<Entry> {
+        run_at(BAUD, bits, chunk)
+    }
+
+    /// `run` at `baud`, SPB samples per bit.
+    fn run_at(baud: u32, bits: &[bool], chunk: usize) -> Vec<Entry> {
         let p = pops(bits);
         let mut r = Range::new();
         r.add_pops(&p);
-        let mut d = Modbus::new(BAUD, Parity::Even, RATE, r.threshold().unwrap()).unwrap();
+        let mut d = Modbus::new(baud, Parity::Even, baud * SPB as u32, r.threshold().unwrap()).unwrap();
         let mut l = EntryList::new();
         for c in p.chunks(chunk) {
             d.feed_pops(&mut l, c);
@@ -307,6 +325,34 @@ mod tests {
         let e = run(&bits, 64);
         assert_eq!(e.iter().filter(|e| e.kind == Kind::Device).map(|e| e.value).collect::<Vec<_>>(), vec![2, 3]);
         assert!(e.iter().filter(|e| e.kind == Kind::Check).all(|e| e.fault == Fault::None));
+    }
+
+    /// Two frames `gap_bits` idle bits apart (the second one is followed by a long silence): the Device entries.
+    fn devices(baud: u32, gap_bits: usize) -> Vec<u32> {
+        let mut bits = vec![true; 400];
+        frame(&mut bits, &[0x02, 0x04, 0x00, 0x08], gap_bits);
+        frame(&mut bits, &[0x03, 0x01], 400);
+        let e = run_at(baud, &bits, 64);
+        e.iter().filter(|e| e.kind == Kind::Device).map(|e| e.value).collect()
+    }
+
+    #[test]
+    fn frame_end_silence_is_38_5_bits_but_at_least_750_us() {
+        // 115200 Bd: 1 bit = 8.68 us, 38.5 bits = 334 us < 750 us. 700 us = 80.6 bits stays inside the frame (the
+        // standard's t1.5 = 750 us may lie between two bytes), 1.75 ms = 201.6 bits ends it.
+        assert_eq!(devices(115_200, 80), vec![2], "700 us: one frame (the second frame's bytes belong to it)");
+        assert_eq!(devices(115_200, 202), vec![2, 3], "1.75 ms: two frames");
+        // 9600 Bd: 38.5 bits = 4.01 ms (the floor is not reached): the old limit
+        assert_eq!(devices(9600, 36), vec![2]);
+        assert_eq!(devices(9600, 40), vec![2, 3]);
+    }
+
+    #[test]
+    fn silence_samples_computed_once() {
+        let th = Threshold { lo2: -20, hi2: 20 };
+        let m = |baud: u32, rate: u32| Modbus::new(baud, Parity::Even, rate, th).unwrap().silence_samples;
+        assert_eq!(m(115_200, 921_600), 692, "750 us at 921.6 kSa/s = 691.2, rounded up");
+        assert_eq!(m(9600, 76_800), 308, "38.5 bits x 8 samples");
     }
 
     #[test]
