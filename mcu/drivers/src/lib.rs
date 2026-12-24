@@ -17,5 +17,7 @@ pub mod host;
 #[cfg(feature = "mass-storage")]
 pub mod msc;
 pub mod nor;
+#[cfg(feature = "test-support")]
+pub mod nor_host;
 pub mod ports;
 pub mod spi_flash;

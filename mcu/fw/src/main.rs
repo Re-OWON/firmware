@@ -136,6 +136,8 @@ mod shadow;
     )
 )]
 mod spi1_flash;
+#[cfg(test)]
+mod spi_flash_tests;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")

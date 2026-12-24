@@ -1,6 +1,6 @@
 //! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
-//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = erase +
-//! program + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
+//! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = the
+//! erase and programs the sector needs + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
 //! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
 //! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
 use crate::gpio::PortA;
@@ -11,6 +11,21 @@ use files::Lend as _;
 
 /// Why `lend` did not run the closure (files::NotLent).
 pub use files::NotLent;
+
+/// Why a file access failed at the drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriveError {
+    /// No flash passed its ID check at start.
+    Absent,
+    Flash(FlashError),
+}
+
+impl From<FlashError> for DriveError {
+    #[inline]
+    fn from(error: FlashError) -> Self {
+        Self::Flash(error)
+    }
+}
 
 pub struct Drive<'a, 'b> {
     flash: Option<&'a SpiFlash>,
@@ -153,21 +168,21 @@ impl files::Lend for Drive<'_, '_> {
 }
 
 impl fat::Disk for Drive<'_, '_> {
-    type Error = FlashError;
-    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    type Error = DriveError;
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         // Every fat walk is bounded; a long legal one (65536-entry directory) must not trip the watchdog.
         (self.kick)();
-        f.read(self.port, addr, buf)
+        Ok(f.read(self.port, addr, buf)?)
     }
-    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         self.note_write(addr);
-        // write_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
-        f.write_sector(self.port, addr, data, self.kick)
+        // update_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
+        Ok(f.update_sector(self.port, addr, data, self.kick)?)
     }
-    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, FlashError> {
-        let f = self.flash.ok_or(FlashError::NoDrive)?;
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, DriveError> {
+        let f = self.flash.ok_or(DriveError::Absent)?;
         if !data.is_empty() {
             self.note_write(addr);
             f.program(self.port, addr, data, self.kick)?;
