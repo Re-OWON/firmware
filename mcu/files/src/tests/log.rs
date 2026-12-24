@@ -3,7 +3,7 @@
 //! drive's write sequence recorded, the image rebuilt from each prefix of it); the file read back with mtools.
 extern crate std;
 use super::{Ram, ram};
-use crate::log::{LOG_CLUSTERS, LogPass, LogWriter, PENDING, Push};
+use crate::log::{LOG_BLOCKS, LogPass, LogWriter, PENDING, Push};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, SECTOR};
 use fat::{Sector, Volume};
 use std::process::Command;
@@ -150,7 +150,7 @@ fn log_start_flush_stop_fsck_clean() {
     let run = largest_run(&mut d.ram);
     let mut w = LogWriter::new();
     let cap = start(&mut w, &mut d);
-    assert_eq!(cap, run.min(LOG_CLUSTERS) * SECTOR);
+    assert_eq!(cap, run.min(LOG_BLOCKS) * SECTOR);
     // start: FAT, then the directory entry (full length)
     let v = Volume::mount(&mut d.ram).unwrap();
     assert_eq!(d.writes.len(), 2);

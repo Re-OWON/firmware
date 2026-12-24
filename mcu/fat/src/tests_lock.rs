@@ -143,3 +143,46 @@ fn other_places_are_normal() {
     c.d.truncate(v.root as usize);
     assert_eq!(v.free_chain(&mut c, &mut buf, 5), Err(Error::Protected));
 }
+
+/// The PC wrote the entry of TABLE.BIN but not the FAT: the file's cluster is marked free (the
+/// first free one).
+fn table_marked_free() -> (Mem, Volume, Entry) {
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+    fat12_set(&mut m.d[v.fat as usize..][..SECTOR], t.cluster, 0);
+    (m, v, t)
+}
+
+#[test]
+fn a_new_file_never_gets_the_cluster_of_the_table() {
+    type Make = fn(&Volume, &mut Mem, &mut Sector) -> Result<Entry, Error<()>>;
+    let makes: [(&str, Make); 5] = [
+        ("create_len", |v, m, b| v.create_len(m, b, "", "NEW.BIN", 9000)),
+        ("replace_len", |v, m, b| v.replace_len(m, b, "NEW.BIN", 9000).map(|r| r.0)),
+        ("open_len", |v, m, b| v.open_len(m, b, "NEW.BIN", 9000).map(|r| r.0)),
+        ("create_log", |v, m, b| v.create_log(m, b, "", "NEW.BIN", u32::MAX)),
+        ("mkdir", |v, m, b| v.mkdir(m, b, "", "NEW.BIN")),
+    ];
+    for (what, make) in makes {
+        let (mut m, v, t) = table_marked_free();
+        let mut buf = [0; SECTOR];
+        let mut table = [0; SECTOR];
+        v.read(&mut m, &t, 0, &mut table).unwrap();
+        let e = make(&v, &mut m, &mut buf).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        let mut c = e.cluster;
+        while v.valid_cluster(c) {
+            assert_ne!(c, t.cluster, "{what}");
+            c = v.fat_next(&mut m, c).unwrap();
+        }
+        for i in 0..e.size.div_ceil(SECTOR as u32) {
+            assert_eq!(v.write_cluster(&mut m, "NEW.BIN", &e, i, &data()), Ok(()), "{what}");
+        }
+        let mut now = [0; SECTOR];
+        assert_eq!(v.lookup(&mut m, TABLE_PATH), Ok(Some(t)), "{what}");
+        v.read(&mut m, &t, 0, &mut now).unwrap();
+        assert!(now == table, "{what}: the bytes of the table");
+        // The same FAT write gave the table its cluster back, so the PC sees it in use too.
+        assert_eq!(v.check_file(&mut m, TABLE_PATH, &t), Ok(()), "{what}");
+    }
+}
