@@ -6,7 +6,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
-use drivers::{clock, gpio};
+use drivers::{clock, gpio, nor};
 
 #[cfg(target_os = "none")]
 mod chip;
@@ -16,10 +16,6 @@ mod installer;
 #[path = "../../fw/src/msc.rs"]
 #[allow(dead_code)]
 mod msc;
-#[cfg(target_os = "none")]
-#[path = "../../fw/src/nor.rs"]
-#[allow(dead_code)]
-mod nor;
 #[cfg(target_os = "none")]
 #[path = "../../fw/src/ports.rs"]
 #[allow(dead_code)]
