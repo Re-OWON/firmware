@@ -4,7 +4,8 @@ v3/<name>.lst (what the replay ran) with made-up takes: the take maker derives t
 zip_m1 / triggered from the list's own rows by the contract of docs/47 section 7 (take_rows of truth.py: pre + trigger +
 post in the ring of the format), the lanes are synthetic cosim ramps. Cases: WORDS (lane one short, underrun), EXTENT
 (post + 1, pre - 1, triggered 0), MONO, ORDER, TRIG, SCALE, RATE, APPLY, MERGE, ROLL, TRIGPOS / CENTRE, SEG*, LANE / LANESEQ,
-TQPOS / TQHOLD, the row_* lists (TAKESHORT ...), GEN*, SPAN, UIFRAME / UISHOT, SERHIT / SERMISS, REGMAP. Last line:
+TQPOS / TQHOLD, the row_* lists (TAKESHORT ...), GEN*, SPAN, UIFRAME / UISHOT, SERHIT / SERMISS,
+HIRES / LOWPASS, GENNOISE, SERBUS, XYDOTS, REGMAP. Last line:
 SELFTEST PASS|FAIL [(row, input, ok) ...]; the table of every case above it.
 Usage: python3 -I fpga/verify/v3stim/truth_selftest.py   (or truth.py --selftest)"""
 import contextlib
@@ -543,22 +544,23 @@ def gen_rows_cases():
     return all(out) and all(dmg)
 
 
+def lcd_words(colour_at, offset):
+    """a synthetic LCD capture of the compositor pins: pin word layout cosim_top.v lcd_q; frame 375 clocks x 264 lines, hsync hpos
+    1..4, vsync lines 1..4, picture hpos 52..371 x lines 17..256, sync active low (compose.py H_TOTAL / V_TOTAL / H_START /
+    V_START); the capture starts mid frame (offset) and holds two frame periods + 1 (replay.py 'L 198000')"""
+    out = []
+    for i in range(198000):
+        k = (i + offset) % (375 * 264)
+        line, hpos = divmod(k, 375)
+        de = 17 <= line <= 256 and 52 <= hpos <= 371
+        rgb = colour_at(line - 17, hpos - 52) if de else 0
+        out.append(rgb | (0 if 1 <= hpos <= 4 else 1) << 16 | (0 if 1 <= line <= 4 else 1) << 17 | de << 18)
+    return out
+
+
 def span_ui_rows_cases():
     """SPAN (row_span3: the two events polls), UIFRAME / UISHOT (an expected frame file, the same frame as LCD pins and as
     the 0x63 shot pops: every row PASS; one pixel flipped in the pins: UIFRAME FAIL naming it; one in the pops: UISHOT FAIL)"""
-    def lcd_words(colour_at, offset):
-        # a synthetic LCD capture of the compositor pins: pin word layout cosim_top.v lcd_q; frame 375 clocks x 264 lines,
-        # hsync hpos 1..4, vsync lines 1..4, picture hpos 52..371 x lines 17..256, sync active low (compose.py H_TOTAL /
-        # V_TOTAL / H_START / V_START); the capture starts mid frame (offset) and holds two frame periods + 1 (replay.py 'L 198000')
-        out = []
-        for i in range(198000):
-            k = (i + offset) % (375 * 264)
-            line, hpos = divmod(k, 375)
-            de = 17 <= line <= 256 and 52 <= hpos <= 371
-            rgb = colour_at(line - 17, hpos - 52) if de else 0
-            out.append(rgb | (0 if 1 <= hpos <= 4 else 1) << 16 | (0 if 1 <= line <= 4 else 1) << 17 | de << 18)
-        return out
-
     def span3(ev):
         dd = new_dir("span3")
         write_pkl(dd, "row_span3", "# v3stim row_span3 selftest\n", [], stim={},
@@ -652,6 +654,155 @@ def ser_rows_cases():
     return all(out)
 
 
+def acq_rows_cases():
+    """HIRES / LOWPASS: a clock-by-clock front end (docs/32 section 2 written as a stream, not truth.acq_model): pad code = clock mod 256 -
+    128 through fe_code, two running boxcars, the mean of the last 2^k clocks at each element end; the trigger = the first clock after
+    `warm` at which the raw stream crosses the level in the slope direction; the record is cut around that element"""
+    def case(name, k_hires=None, k_lp=None, stages=2, late=0, start=77, lane_b_late=0):
+        text = lst(name)
+        w = list_rows(text)
+        r = take_rows(text)[0]
+        size = 1 << (r[0x23] >> 5 & 7 if k_lp is None else k_lp)
+        mean = 1 << (r[0x23] >> 1 & 15 if k_hires is None else k_hires)
+        clocks, near = r[0x20] + 1, trigger_index(r)
+        hi, lo, falling = s8(w[0x35]), s8(w[0x36]), w[0x32]
+        lanes_, trig = [], None
+        warm = 520 * clocks
+        for g in "ab":
+            x = [fe_code(w, g, (start + c) % 256 - 128) for c in range(warm + 600 * clocks + 1200)]
+            if size > 1:
+                shift = size.bit_length() - 1
+                x = [(4 * sum(x[max(0, c - size + 1):c + 1]) + 2 * size) >> shift for c in range(len(x))]
+                if stages == 2:
+                    x = [sum(x[max(0, c - size + 1):c + 1]) >> (shift + 2) for c in range(len(x))]
+                else:
+                    x = [v >> 2 for v in x]
+            if trig is None:
+                trig = next(c for c in range(warm, len(x)) if (x[c - 1] > lo >= x[c] if falling else x[c - 1] < hi <= x[c]))
+            first = trig // clocks - near + late + (lane_b_late if g == "b" else 0)
+            ends = [(first + i) * clocks + clocks - 1 for i in range(1000)]
+            lanes_.append([(sum(x[e - mean + 1:e + 1]) + mean // 2) // mean for e in ends])
+        return lists_case("acq", {name: (text, [lanes_], dict(stim=dict(sh=0, bofs=0)))})[0]
+    out = [good("HIRES", "mean of the last 16 clocks", case("acq_hires")),
+           good("HIRES", "another ramp phase", case("acq_hires", start=200)),
+           damaged("HIRES", "plain samples (k ignored)", case("acq_hires", k_hires=0)),
+           damaged("HIRES", "mean of 8 clocks", case("acq_hires", k_hires=3)),
+           damaged("HIRES", "window one element late", case("acq_hires", late=1)),
+           damaged("HIRES", "lane b one element late", case("acq_hires", lane_b_late=1)),
+           good("LOWPASS", "two boxcars of 16", case("acq_lowpass")),
+           damaged("LOWPASS", "filter off", case("acq_lowpass", k_lp=0)),
+           damaged("LOWPASS", "one boxcar", case("acq_lowpass", stages=1)),
+           damaged("LOWPASS", "k 3", case("acq_lowpass", k_lp=3)),
+           damaged("LOWPASS", "window one sample late", case("acq_lowpass", late=1))]
+    return all(out)
+
+
+def noise_rows_cases():
+    """GENNOISE: the list's staircase (one level per 16 DAC clocks) + noise words from Python's generator: 4 random bytes summed, - 510, >>
+    (7 - level) (docs/46 row 0x87)"""
+    import random
+
+    def case(level=6, hold=1, level_fix=None, cut=0):
+        text = lst("row_gen_noise")
+        pts, bl = gen_list(text)
+        r, rnd = bl[0]["rows"], random.Random(5)
+        step = r[0x84] | r[0x85] << 16 | r[0x86] << 32
+        raw, noise = [], 0
+        for i in range(bl[0]["n"] - cut):
+            if i % hold == 0:
+                noise = (sum(rnd.randrange(256) for _ in range(4)) - 510) >> (7 - level) if level else 0
+            v = pts[(i + 5) * step % (1 << 40) >> 30]
+            raw.append(gen_raw(gen_stage(level_fix(v) if level_fix else v, r[0x88], 0) + noise))
+        dd = new_dir("noise")
+        write_pkl(dd, "row_gen_noise", text, [], stim={}, samples=[dict(gap_ns=8.0, raw=raw)])
+        return run_dir(dd)[0]
+    return all([good("GENNOISE", "level 6", case()), damaged("GENNOISE", "no noise", case(level=0)),
+                damaged("GENNOISE", "level 5", case(level=5)), damaged("GENNOISE", "level 7", case(level=7)),
+                damaged("GENNOISE", "a word held for 2 clocks", case(hold=2)),
+                damaged("GENNOISE", "one level 200 codes off", case(level_fix=lambda v: v + 200 if v == 0x1388 else v)),
+                damaged("GENNOISE", "one DAC sample missing", case(cut=1))])
+
+
+def bus_rows_cases():
+    """SERBUS: the lanes = the list's own generator table (gen_list) through the docs/42 output stage, the loop back (code >> 6) - 128
+    (replay.py 'A loop') and fe_code, one sample per interval; the trigger instant is placed by hand from the cell numbers of
+    the table (tests.rs table(): the cell of the last sample of a message)"""
+    def case(name, move=0, flat=False, text_fix=None):
+        text = text_fix(lst(name)) if text_fix else lst(name)
+        w, (pts, bl) = list_rows(text), gen_list(text + "\nS 1 8\n")
+        r = bl[0]["rows"]
+        step = r[0x84] | r[0x85] << 16 | r[0x86] << 32
+        period = (1 << 40) / step                     # clocks per table cycle
+        n_cells = {"ser_can": 256, "ser_i2c": 256, "ser_spi": 128}[name]
+        cell = period / n_cells
+        lv = [pts[1024 // n_cells * c + 1] for c in range(n_cells)]
+        # cell where the wanted message starts = after the last idle gap: counted back from the list's own table
+        gap = {"ser_can": 10, "ser_i2c": 12, "ser_spi": 14}[name]
+        idle = lv[0]
+        runs = [c for c in range(gap, n_cells) if all(x == idle for x in lv[c - gap:c]) and lv[c] != idle]
+        s = runs[2]
+        if name == "ser_can":                         # 27 bits and the stuff bits (after 5 equal cells) of the cells themselves
+            c, run, taken = s, 0, 0
+            while True:
+                stuffed = run == 5
+                run = run + 1 if c > s and lv[c] == lv[c - 1] else 1
+                taken += not stuffed
+                if taken == 27:
+                    break
+                c += 1
+            clock = (c + 0.5) * cell
+        else:                                         # edge k of a message: tests.rs bit() = clock 0, then clock 1 (I2C: after the START cell s; SPI: s = the first clock 1)
+            clock = (s + (2 + 2 * 16 if name == "ser_i2c" else 2 * 7)) * cell
+        i_clk, near = (w[0x20] | w[0x21] << 16) + 1, trigger_index(take_rows(text)[0])
+        ends = [(i - near + move) * i_clk + clock + 0.4 * i_clk for i in range(4000)]     # last beat of each element
+        code = [gen_stage(idle if flat else pts[int(e % period / period * 1024)], r[0x88], 0) for e in ends]
+        ln = [[fe_code(w, g, (c >> 6) - 128) for c in code] for g in "ab"]
+        return lists_case("bus", {name: (text, [ln], {})})[0]
+    out = []
+    for name in ("ser_can", "ser_i2c", "ser_spi"):
+        out.append(good("SERBUS", name + " wanted message at the trigger", case(name)))
+        out.append(damaged("SERBUS", name + " trigger 5 samples late", case(name, move=5)))
+        out.append(damaged("SERBUS", name + " trigger on a near miss",
+                           case(name, move={"ser_can": -430, "ser_i2c": -430, "ser_spi": -480}[name])))
+        out.append(damaged("SERBUS", name + " pattern bit 1 wrong", case(name, text_fix=lambda t: "\n".join(
+            "W 40 %04x" % (int(x.split()[2], 16) ^ 2) if x.startswith("W 40 ") else x for x in t.splitlines()))))
+        out.append(damaged("SERBUS", name + " flat line", case(name, flat=True)))
+    return all(out)
+
+
+def xy_rows_cases():
+    """XYDOTS and the UIFRAME of ui_xy: the checked-in expected picture with the dots of a sampled record (elements walk along
+    the ramp, docs/38 section 1 on each) as LCD pins"""
+    text, saved = lst("ui_xy"), truth.EXP_DIR
+    truth.EXP_DIR = os.path.join(HERE, "v3")
+    w, key = list_rows(text), overlay_codes(text)
+
+    def case(bofs=64, swap=False, down=False, dots=True, flip=None):
+        px = read_expected("ui_xy", 0)
+        for i in range(w[0x16] + 1 + w[0x18] if dots else 0):
+            c = i * (w[0x20] + 1) >> 11
+            y = [fe_code(w, "a", c % 256 - 128), fe_code(w, "b", (c + bofs) % 256 - 128)]        # scale 1024 = 1.0, off and pos 0
+            y1, y2 = y[::-1] if swap else y
+            if min(y) >= -100 and max(y) <= 99:
+                col, line = 61 + (100 + y1) // 2 * 2, 19 + (100 + y2 if down else 99 - y2)
+                for x in (col, col + 1):
+                    if key[line * 320 + x] == 0:
+                        px[line][x] = 0xA3DF
+        if flip:
+            px[flip[1]][flip[0]] ^= 0x0020
+        dd = new_dir("xy")
+        write_pkl(dd, "ui_xy", text, [], stim=dict(sh=11, bofs=64),
+                  lcd=[dict(clocks=198000, words=lcd_words(lambda r, c: px[r][c], 41000), after_writes=3)])
+        return run_dir(dd)[0]
+    r = case()
+    out = [good("XYDOTS", "every code pair a dot", r), good("UIFRAME", "ui_xy picture + dots", r),
+           damaged("XYDOTS", "axes exchanged", case(swap=True)), damaged("XYDOTS", "Y down", case(down=True)),
+           damaged("XYDOTS", "no dots", case(dots=False)), damaged("XYDOTS", "CH2 = CH1", case(bofs=0)),
+           damaged("UIFRAME", "ui_xy one pixel outside the dots", case(flip=(5, 5)))]
+    truth.EXP_DIR = saved
+    return all(out)
+
+
 def regmap_cases():
     # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
     ok = regmap_check() == []
@@ -665,7 +816,8 @@ def selftest(tmp):
     TMP[0] = tmp
     del TABLE[:]
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), seg_rows_cases(), lane_rows_cases(),
-              tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), regmap_cases()])
+              tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
+              noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases()])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
     bad = [(r, label) for r, label, o in TABLE if not o]
