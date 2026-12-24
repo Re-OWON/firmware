@@ -5,7 +5,7 @@
 //! `TARGET_DIV` divisions (a clipped one goes 2 ranges up and is measured again), with the mean at
 //! the screen centre. The trigger goes to the mean of the channel with edges, else the tallest.
 //! The timebase shows at least `MIN_PERIODS` periods; without a period the search goes slower.
-//! Done when a pass changes nothing or after `MAX_PASSES`.
+//! Done when a pass changes nothing or after `MAX_PASSES` (without a period then `TB_DEFAULT`).
 
 use crate::acq::Sweep;
 use crate::acq::{Slope, TIMEBASES, tb_ns};
@@ -201,7 +201,16 @@ impl Autoset {
                 n.tb = tb;
             }
         }
-        if again && self.pass < MAX_PASSES { Step::Again(n) } else { Step::Done(n) }
+        if again {
+            if self.pass < MAX_PASSES {
+                return Step::Again(n);
+            }
+            // no pass left: a search stands at a timebase that shows nothing
+            if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
+                n.tb = TB_DEFAULT;
+            }
+        }
+        Step::Done(n)
     }
 }
 
@@ -699,6 +708,24 @@ mod tests {
                 n.tb
             );
         }
+    }
+
+    /// Five clipped passes from the smallest range and the fit leave the search no passes to reach its end: the
+    /// timebase is then the one of no period, not where the search stood.
+    #[test]
+    fn passes_used_up_without_a_period_end_at_the_default_timebase() {
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[1].on = false;
+        (s.ch[0].range, s.tb) = (RANGE_MIN, 0);
+        let end = loop {
+            let m = ChMeas { period_ps: None, ..adc_view(&s, 0, 40_000_000, 0) };
+            match a.step(&s, [Some(m), None]) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => break n,
+            }
+        };
+        assert_eq!((a.pass, end.tb), (MAX_PASSES, TB_DEFAULT));
     }
 
     #[test]
