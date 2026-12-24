@@ -352,18 +352,58 @@ fn a_directory_or_a_protected_file_of_another_size_stays_differs() {
     }
 }
 
-/// The right size, but the FAT does not hold the cluster: `write_cluster` refuses it, as it does for CALIB.BIN.
+/// The made-up drive with two more files and these FAT entries (cluster, next) on top.
+fn with_fat(entries: &[(u16, u16)]) -> MemDisk {
+    let mut d = with_other_files(drive());
+    for &(c, next) in entries {
+        let at = 0x40000 + usize::from(c) * 3 / 2;
+        let old = u16::from_le_bytes([d.d[at], d.d[at + 1]]);
+        let new = if c % 2 == 1 { old & 0xF | next << 4 } else { old & 0xF000 | next };
+        d.d[at..at + 2].copy_from_slice(&new.to_le_bytes());
+    }
+    d
+}
+
+/// A FAT that does not give the file exactly one cluster of its own: the restore gives it a new one and frees nothing.
+/// Cluster 3 is the file's, clusters from 1000 on are free.
 #[test]
-fn a_broken_cluster_chain_stays_differs() {
-    let (mut d, flash) = (drive(), area());
-    assert_eq!(query(&mut d, &flash), State::Differs);
-    let mut d = with_other_files(d); // first: a new file would get the cluster that is free below, and the lock refuses its data
-    d.d[0x40004] &= 0x0F; // the FAT12 entry of cluster 3 (TABLE.BIN) is 0 = free
-    d.d[0x40005] = 0;
-    let (other, image) = (others(&mut d), d.d.clone());
-    assert_ne!(restore(&mut d, &flash), State::Equal);
-    assert_eq!(others(&mut d), other);
-    assert_eq!(d.d, image);
+fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
+    const END: u16 = 0xFFF;
+    let flash = area();
+    let cases: [(&str, &[(u16, u16)]); 6] = [
+        ("marked free", &[(3, 0)]),
+        ("bad mark", &[(3, 0xFF7)]),
+        ("two clusters", &[(3, 1000), (1000, END)]),
+        ("a cycle", &[(3, 1000), (1000, 3)]),
+        ("another chain ends in it", &[(1000, 3)]),
+        ("another chain goes through it", &[(1000, 3), (3, 1001), (1001, END)]),
+    ];
+    for (what, entries) in cases {
+        for size in [TABLE_BYTES, 5000] {
+            let mut d = with_fat(entries);
+            let v = Volume::mount(&mut d).unwrap();
+            let at = v.lookup(&mut d, PATH).unwrap().unwrap().at as usize;
+            d.d[at + 28..at + 32].copy_from_slice(&size.to_le_bytes());
+            let (other, before) = (others(&mut d), d.d.clone());
+            assert_eq!(query(&mut d, &flash), State::Differs, "{what}, {size} bytes");
+            assert_eq!(restore(&mut d, &flash), State::Equal, "{what}, {size} bytes");
+            assert!(is_restored(&file(&mut d, PATH).unwrap(), &flash), "{what}, {size} bytes");
+            let e = v.lookup(&mut d, PATH).unwrap().unwrap();
+            v.check_file(&mut d, PATH, &e).unwrap();
+            assert_eq!(others(&mut d), other, "{what}, {size} bytes");
+            // Every link of the old chain and every byte of its clusters is as before.
+            for &(c, next) in entries.iter().filter(|e| e.1 != 0) {
+                let pair = 0x40000 + usize::from(c) * 3 / 2;
+                let now = u16::from_le_bytes([d.d[pair], d.d[pair + 1]]) >> (c % 2 * 4) & 0xFFF;
+                assert_eq!(now, next, "{what}, {size} bytes: cluster {c}");
+                let data = 0x45000 + (usize::from(c) - 2) * SECTOR;
+                assert!(d.d[data..data + SECTOR] == before[data..data + SECTOR], "{what}: {c}");
+            }
+            let writes = d.writes.len();
+            assert_eq!(restore(&mut d, &flash), State::Equal);
+            assert_eq!(d.writes.len(), writes, "{what}, {size} bytes: the chain is good now");
+        }
+    }
 }
 
 /// A restore that finds the file and the calibration unsound writes nothing: an erased or torn master is never copied.
@@ -486,6 +526,8 @@ fn a_power_cut_at_every_operation_of_the_restore() {
         ("smaller", with_other_files(of_size(100)), 5),
         ("two clusters", with_other_files(of_size(5000)), 5),
         ("long name", with_other_files(long), 5),
+        ("cluster marked free", with_fat(&[(3, 0)]), 5),
+        ("shared chain", with_fat(&[(1000, 3), (3, 1001), (1001, 0xFFF)]), 5),
     ];
     for (name, d, least) in cases {
         cut_everywhere(name, d.d, &flash, least);

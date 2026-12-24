@@ -712,3 +712,66 @@ fn a_new_volume_label_passes() {
         }
     }
 }
+
+/// A fault of the FAT that was there when the PC attached: the PC copies files and may repair the fault, but it cannot
+/// make a new one, and the file's bytes stay.
+#[test]
+fn a_fat_fault_from_before_does_not_stop_the_pc() {
+    for d in drives() {
+        let (table, system) = (cluster_of(&d, "SYSTEM/TABLE.BIN"), cluster_of(&d, "SYSTEM"));
+        let v = Volume::mount(&mut Mem::new(d.clone())).unwrap();
+        let data = v.cluster_addr(table) / SECTOR as u32;
+        let free: Vec<u16> = (3..v.clusters as u16)
+            .filter(|&c| fat12_get(&d[0x40000..0x41000], c) == 0)
+            .take(3)
+            .collect();
+        let faults = [
+            ("marked free", vec![(table, 0)]),
+            ("two clusters", vec![(table, free[0]), (free[0], FAT12_EOC)]),
+            ("a chain leads to the file", vec![(free[0], table)]),
+            ("a chain leads to SYSTEM", vec![(free[0], system)]),
+        ];
+        for (what, fault) in faults {
+            let edit = |d: &[u8], entries: &[(u16, u16)]| {
+                let mut d = d.to_vec();
+                for &(c, next) in entries {
+                    fat12_set(&mut d[0x40000..0x41000], c, next);
+                }
+                d
+            };
+            let d = edit(&d, &fault);
+            let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+            let verdict = |after: Vec<u8>| judge(&guard, &d, FAT_BLOCK, &after);
+            assert_eq!(verdict(edit(&d, &[(free[1], FAT12_EOC)])), Pass, "{what}: a new file");
+            assert_eq!(
+                verdict(edit(&d, &[(table, FAT12_EOC), (free[0], 0)])),
+                Pass,
+                "{what}: repair"
+            );
+            assert_eq!(verdict(edit(&d, &[(table, free[2])])), Refused, "{what}: another chain");
+            assert_eq!(verdict(edit(&d, &[(free[2], table)])), Refused, "{what}: another link");
+            assert_eq!(verdict(edit(&d, &[(system, 0)])), Refused, "{what}: SYSTEM freed");
+            assert_eq!(judge(&guard, &d, data, &vec![0; d.len()]), Refused, "{what}");
+        }
+    }
+}
+
+/// The first byte of block 0 tells `mount` whether a boot sector or a partition table is there: a change hides the volume.
+#[test]
+fn block_0_stays_the_kind_of_sector_it_is() {
+    let parted = drive();
+    let whole_drive = [&parted[VOL..], &vec![0xFF; VOL]].concat();
+    for (d, is_boot_sector) in [(parted, false), (whole_drive, true)] {
+        let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+        for first in 0..=255u8 {
+            let mut after = d.clone();
+            after[0] = first;
+            let same_kind = matches!(first, 0xEB | 0xE9) == is_boot_sector;
+            let want = if same_kind { Pass } else { Refused };
+            assert_eq!(judge(&guard, &d, 0, &after), want, "first byte {first:#x}");
+            if want == Pass {
+                assert!(TableGuard::find(&mut Mem::new(after)) == Some(guard));
+            }
+        }
+    }
+}
