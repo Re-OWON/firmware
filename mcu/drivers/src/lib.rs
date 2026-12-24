@@ -12,3 +12,4 @@ pub mod clock;
 pub mod gpio;
 pub mod nor;
 pub mod ports;
+pub mod spi_flash;

@@ -6,7 +6,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
-use drivers::{clock, gpio, nor, ports};
+use drivers::{clock, gpio, nor, ports, spi_flash};
 
 #[cfg(target_os = "none")]
 mod chip;
@@ -20,10 +20,6 @@ mod msc;
 mod rescue;
 #[cfg(target_os = "none")]
 mod run;
-#[cfg(target_os = "none")]
-#[path = "../../fw/src/spi_flash.rs"]
-#[allow(dead_code)]
-mod spi_flash;
 #[cfg(target_os = "none")]
 mod start;
 /// The app's task trait, as far as msc.rs implements it.
