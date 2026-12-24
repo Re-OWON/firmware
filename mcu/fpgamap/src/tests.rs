@@ -60,23 +60,22 @@ fn front_end_fields_match_slices() {
 
 #[test]
 fn slices_disjoint_and_in_word() {
-    for &(reg, lo, w) in W_SLICES {
+    let mask = |&(_, lo, w): &(u8, u8, u8)| (((1u32 << w) - 1) << lo) as u16;
+    for (i, slice) in W_SLICES.iter().enumerate() {
+        let (reg, lo, w) = *slice;
         assert!(w >= 1 && u32::from(lo) + u32::from(w) <= 16, "0x{reg:02X}");
-        let m = (((1u32 << w) - 1) << lo) as u16;
-        let others = W_SLICES
-            .iter()
-            .filter(|s| s.0 == reg && s.1 != lo)
-            .map(|&(_, l, ww)| (((1u32 << ww) - 1) << l) as u16);
-        for o in others {
-            assert_eq!(m & o, 0, "0x{reg:02X} slices overlap");
+        for (j, other) in W_SLICES.iter().enumerate() {
+            if j != i && other.0 == reg {
+                assert_eq!(mask(slice) & mask(other), 0, "0x{reg:02X} slices overlap");
+            }
         }
     }
 }
 
-/// The rows the acquisition start writes / polls (recorder, trigger, fectl windows) are distinct addresses, and every
-/// word of a wide value is a settings row with a write slice.
+/// The rows the acquisition start writes / polls (recorder, trigger, fectl windows) are distinct
+/// addresses.
 #[test]
-fn start_rows_unique_and_wide_values_are_settings() {
+fn start_rows_are_unique() {
     let rows = [
         CMD_ARM,
         RUN,
@@ -112,11 +111,21 @@ fn start_rows_unique_and_wide_values_are_settings() {
     for (i, a) in rows.iter().enumerate() {
         assert!(!rows[..i].contains(a), "0x{a:02X} twice");
     }
+}
+
+/// Every word of a wide value is a settings row with a write slice.
+#[test]
+fn wide_values_are_settings_rows() {
     for g in WIDE_ROWS {
         for a in g.iter() {
             assert!(W_SLICES.iter().any(|s| s.0 == *a), "word 0x{a:02X} has no write slice");
         }
     }
+}
+
+/// The SWEEP row takes the enum's number as it is: Single = 2.
+#[test]
+fn sweep_single_is_row_value_two() {
     assert_eq!(Sweep::Single as u16, 2);
 }
 
@@ -285,6 +294,11 @@ fn phase_glitch_limit() {
     assert_eq!(phase::glitches([0x0000, 0xfffe, 0x0c0c, 0xf4f4]), 0);
     assert_eq!(phase::glitches([0x0d00, 0x00f3, 0x8000]), 3);
     assert_eq!(phase::glitches([0xff88, 0x0076, 0x2c00, 0xffff]), 3);
+    // the same limits by name: `LIMIT` and -`LIMIT` are inside, one more either way is a glitch
+    let word = |low: i8, high: i8| u16::from(low as u8) | u16::from(high as u8) << 8;
+    let limit = phase::LIMIT;
+    assert_eq!(phase::glitches([word(limit, -limit), word(-limit, limit)]), 0);
+    assert_eq!(phase::glitches([word(limit + 1, 0), word(0, -limit - 1), word(i8::MIN, 0)]), 3);
 }
 
 /// STATUS reads TAKE_READY from poll `ready_after + 1` on (polls counted from the start); every FIFO word holds the sample
@@ -299,6 +313,17 @@ fn fifo(
         Words::new(move |_| u16::from(a as u8) | u16::from(b as u8) << 8),
         Otherwise(0xDEAD),
     ))
+}
+
+/// The scan context of the phase tests: the default scan window, `polls` polls per record, `ofs` =
+/// the offsets to centre with, `log` gets every record.
+fn scan_ctx<'a>(
+    polls: u32,
+    trace: &'a mut phase::Trace,
+    ofs: Option<&'a phase::Offsets>,
+    log: &'a mut dyn FnMut(u8, &phase::Record),
+) -> phase::ScanCtx<'a> {
+    phase::ScanCtx { window: scan_window().0, polls, trace, log, ofs }
 }
 
 /// The scan window of the records (`phase::measure`): the display window of the scan setup, placed by its setup.
@@ -549,13 +574,8 @@ fn calibrate_traced<B: Bus>(
     wait: impl FnMut(),
     trace: &mut phase::Trace,
 ) -> phase::Scan {
-    let cx = phase::ScanCtx {
-        window: phase::ScanWindow::of(&phase::scan_setup(&Default::default())),
-        polls,
-        trace,
-        log: &mut |_, _| {},
-        ofs: None,
-    };
+    let mut no_log = |_: u8, _: &phase::Record| {};
+    let cx = scan_ctx(polls, trace, None, &mut no_log);
     phase::calibrate(bus, claim, budget, wait, cx)
 }
 
@@ -564,7 +584,7 @@ fn phase_calibrate_settled() {
     // clean runs 2..29 (28) and 35..59 (25): centre 15
     let mut e = eye(0, 0);
     assert_eq!(calibrate_short(&mut e, &mut test_claim(Scan), 10, || {}), phase::Scan::Centre(15));
-    // settle (3 records) + 2 per phase
+    // settle (`SETTLED_RUN` records) + 2 per phase
     assert_eq!(e.records, phase::SETTLED_RUN + 2 * u32::from(phase::PERIOD));
 }
 
@@ -608,13 +628,7 @@ fn phase_check_judges_a_stored_phase() {
             &mut test_claim(Scan),
             phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX },
             || {},
-            phase::ScanCtx {
-                window: scan_window().0,
-                polls: 10,
-                trace: t,
-                log: &mut |_, _| {},
-                ofs: None,
-            },
+            scan_ctx(10, t, None, &mut |_, _| {}),
             p,
         )
     };
@@ -658,13 +672,7 @@ fn phase_check_lane_stuck_negative_is_unproven() {
         &mut test_claim(Scan),
         phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX },
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: None,
-        },
+        scan_ctx(10, &mut t, None, &mut |_, _| {}),
         12,
     );
     assert_eq!(verdict, phase::Check::Unproven);
@@ -683,13 +691,7 @@ fn phase_check_void_phase_wraps_past_the_period() {
         &mut test_claim(Scan),
         phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX },
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: None,
-        },
+        scan_ctx(10, &mut t, None, &mut |_, _| {}),
         60,
     );
     assert_eq!(verdict, phase::Check::Unproven);
@@ -732,7 +734,7 @@ fn phase_calibrate_trace_names_the_failing_stage() {
             centre_steps: 0
         }
     );
-    // never flips: both attempts time out in the settle wait
+    // never flips: the settle wait times out after `SETTLE_RECORDS`, one attempt (`attempts: 1`)
     let mut e = eye(0, u32::MAX);
     assert_eq!(
         calibrate_traced(&mut e, &mut test_claim(Scan), 10, u32::MAX, || {}, &mut t),
@@ -828,13 +830,7 @@ fn phase_calibrate_low_duty_lane_is_judged_over_records() {
         &mut test_claim(Scan),
         u32::MAX,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |p, r| log.push((p, r.negative)),
-            ofs: None,
-        },
+        scan_ctx(10, &mut t, None, &mut |p, r| log.push((p, r.negative))),
     );
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.settle_records, t.void_phase), (1, phase::SETTLED_RUN, None));
@@ -865,13 +861,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
         &mut test_claim(Scan),
         u32::MAX,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(10, &mut t, Some(&ofs), &mut |_, _| {}),
     );
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0));
@@ -887,13 +877,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
             &mut test_claim(Scan),
             u32::MAX,
             || {},
-            phase::ScanCtx {
-                window: scan_window().0,
-                polls: 10,
-                trace: &mut t,
-                log: &mut |_, _| {},
-                ofs: None
-            }
+            scan_ctx(10, &mut t, None, &mut |_, _| {})
         ),
         phase::Scan::Unsettled
     );
@@ -906,15 +890,15 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
         &mut test_claim(Scan),
         u32::MAX,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(10, &mut t, Some(&ofs), &mut |_, _| {}),
     );
-    assert!(t.trim_milli[1] >= 500, "{t:?} {scan:?}");
+    // the centre is the one of the clean runs, CH1 stays untrimmed, CH2's trim moves up until its
+    // DAC (1010 on) reads the flip
+    assert_eq!(scan, phase::Scan::Centre(15), "{t:?}");
+    assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0), "{t:?}");
+    assert!(t.trim_milli[1] >= 500 && t.centre_steps >= 1, "{t:?} {scan:?}");
+    let d = ofs.trimmed(1, t.trim_milli[1]);
+    assert!(d >= 1010, "dac {d}");
 }
 
 /// Overshoot of the centring: DAC 1000 reads all positive, 990 all negative, 995 half and half. The first step (-500
@@ -936,13 +920,7 @@ fn phase_centre_halves_the_step_after_an_overshoot() {
         &mut test_claim(Scan),
         u32::MAX,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(10, &mut t, Some(&ofs), &mut |_, _| {}),
     );
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.trim_milli, t.centre_steps), ([0, -250], 2), "{t:?}");
@@ -960,13 +938,7 @@ fn phase_calibrate_logs_every_record_with_its_phase() {
         &mut test_claim(Scan),
         u32::MAX,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 10,
-            trace: &mut t,
-            log: &mut |p, r| log.push((p, r.negative)),
-            ofs: None,
-        },
+        scan_ctx(10, &mut t, None, &mut |p, r| log.push((p, r.negative))),
     );
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!(log.len() as u32, e.records);
@@ -1008,13 +980,7 @@ fn phase_check_cold_centring_keeps_the_verdict_budget() {
         &mut test_claim(Scan),
         budget,
         || waits += 1,
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 20,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(20, &mut t, Some(&ofs), &mut |_, _| {}),
         12,
     );
     assert_eq!(c, phase::Check::Clean, "{t:?}");
@@ -1041,13 +1007,7 @@ fn phase_check_out_of_budget_stays_unproven() {
         &mut test_claim(Scan),
         budget,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 20,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(20, &mut t, Some(&ofs), &mut |_, _| {}),
         12,
     );
     assert_eq!(c, phase::Check::Unproven, "{t:?}");
@@ -1063,13 +1023,7 @@ fn phase_check_out_of_budget_stays_unproven() {
         &mut test_claim(Scan),
         budget,
         || {},
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 20,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(20, &mut t, Some(&ofs), &mut |_, _| {}),
         12,
     );
     assert_eq!(c, phase::Check::Unproven, "{t:?}");
@@ -1085,13 +1039,7 @@ fn phase_check_out_of_budget_stays_unproven() {
         &mut test_claim(Scan),
         budget,
         || waits += 1,
-        phase::ScanCtx {
-            window: scan_window().0,
-            polls: 20,
-            trace: &mut t,
-            log: &mut |_, _| {},
-            ofs: Some(&ofs),
-        },
+        scan_ctx(20, &mut t, Some(&ofs), &mut |_, _| {}),
         12,
     );
     assert_eq!(c, phase::Check::Unproven, "{t:?}");
@@ -1196,10 +1144,13 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
     assert_eq!(phase::scan_setup(&user).bw_limit, [true, false]);
 }
 
+/// IMAGE_ID of the factory image (the FPGA image the unit is delivered with).
+const FACTORY_ID: u16 = 0x5307;
+
 /// Scope features only on the image of the map the fw is built from: 0xBE = 0x53C4 (interface v3
 /// with the owner map) AND map_rev (0x04, [15:8] major, [7:0] minor) = the generated MAP_REV_V3;
 /// every other image (the map before it 0x53C3 with map_rev 4-12, older layouts 0x53C2 / 0x53C1,
-/// the original FPGA's image 0x5307, its bit 13/14-swapped read, bus idle/float values) or another
+/// the factory image `FACTORY_ID`, its bit 13/14-swapped read, bus idle/float values) or another
 /// map revision is refused (image::Loaded::state Mismatch).
 /// Loaded::read reads 0x04 only on the v3 image ID.
 #[test]
@@ -1228,7 +1179,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     for other in [0, 12, rev + 1, rev - 1, rev + 0x100, rev - 0x100, 0xFFFF] {
         assert_eq!(state(id, other), image::ImageState::Mismatch, "map_rev {other:#06x}");
     }
-    for other in [0x53C2u16, 0x53C1, 0x5307, 0x3307, 0x33C4, 0x0000, 0xFFFF] {
+    for other in [0x53C2u16, 0x53C1, FACTORY_ID, 0x3307, 0x33C4, 0x0000, 0xFFFF] {
         assert_eq!(state(other, rev), image::ImageState::Mismatch, "{other:#06x}");
     }
     let mut v3 = fpga(id, rev);
@@ -1245,7 +1196,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
             ]
         )
     );
-    for foreign in [0x53C3, 0x5307] {
+    for foreign in [0x53C3, FACTORY_ID] {
         let mut old = fpga(foreign, 7);
         assert_eq!(image::Loaded::read(&mut old).map_rev, 0, "map_rev not read on a foreign image");
         assert_eq!(old.ops(), [('r', FPGA_READY), ('r', IMAGE_ID)]);
@@ -1340,7 +1291,7 @@ fn a_running_job_writes_nothing_to_another_map() {
     type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
     let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = start::Setup::default();
-    let jobs: [(&str, &dyn Fn(&mut Fpga)); 12] = [
+    let jobs: [(&str, &dyn Fn(&mut Fpga)); 14] = [
         ("ref upload", &|b| {
             refwave::upload(b, 0, 0, [0x8080u16; 300]);
         }),
@@ -1353,15 +1304,14 @@ fn a_running_job_writes_nothing_to_another_map() {
         }),
         ("stop", &|b| start::stop(b, &setup)),
         ("force", &|b| start::force(b)),
+        ("take", &|b| window::take(b, &mut test_claim(Scan))),
         ("release", &|b| window::release(b)),
         ("rewindow", &|b| window::rewindow(b)),
         ("generator stop", &|b| gen::stop(b)),
         ("dmm aux", &|b| fe::write_dmm_aux(b, true, true)),
         ("phase", &|b| phase::apply(b, 3)),
-        ("progress and sleep", &|b| {
-            glass::display::progress(b, Some(5));
-            b.set(regs::SLEEP, 1);
-        }),
+        ("progress", &|b| glass::display::progress(b, Some(5))),
+        ("sleep", &|b| b.set(regs::SLEEP, 1)),
     ];
     for (name, job) in jobs {
         for (id, rev) in OTHER_MAPS {
