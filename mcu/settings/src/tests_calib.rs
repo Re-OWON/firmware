@@ -238,3 +238,96 @@ fn boot_reads_a_valid_copy_once() {
     assert_eq!(boot(&mut c, &area()), Ok(State::Equal));
     assert!(c.ops == 0 && c.read.0 < 12_000 && c.read.1 < 30, "{} operations, read {:?}", c.ops, c.read);
 }
+
+/// FAT12 entry `c` of the (first) FAT of the drive image.
+fn fat_entry(d: &[u8], fat: u32, c: u16) -> u16 {
+    let at = (fat + c as u32 * 3 / 2) as usize;
+    let word = u16::from_le_bytes([d[at], d[at + 1]]);
+    if c & 1 == 1 { word >> 4 } else { word & 0xFFF }
+}
+
+fn set_fat_entry(d: &mut [u8], fat: u32, c: u16, value: u16) {
+    let at = (fat + c as u32 * 3 / 2) as usize;
+    let word = u16::from_le_bytes([d[at], d[at + 1]]);
+    let word = if c & 1 == 1 { (word & 0x000F) | (value << 4) } else { (word & 0xF000) | value };
+    d[at..at + 2].copy_from_slice(&word.to_le_bytes());
+}
+
+/// Make the FAT chain of SYSTEM/CALIB.BIN too short: it ends after its second cluster and the third is free, in every
+/// FAT copy. The file reads as damaged and no block of it can be written.
+fn break_chain(d: &mut MemDisk) {
+    let v = Volume::mount(d).unwrap();
+    let e = v.lookup(d, CALIB).unwrap().unwrap();
+    let second = fat_entry(&d.d, v.fat, e.cluster);
+    let third = fat_entry(&d.d, v.fat, second);
+    assert!(third < 0xFF8 && fat_entry(&d.d, v.fat, third) >= 0xFF8, "three clusters");
+    for copy in 0..v.fats as u32 {
+        let fat = v.fat + copy * (v.root - v.fat) / v.fats as u32;
+        set_fat_entry(&mut d.d, fat, second, 0xFFF);
+        set_fat_entry(&mut d.d, fat, third, 0);
+    }
+}
+
+/// A broken cluster chain (FR-28, too short): the file is made anew from the calibration area in the same boot call, whole, and
+/// the FAT has no fault afterwards.
+#[test]
+fn broken_chain_is_made_anew() {
+    let (mut d, a) = (drive(), area());
+    boot(&mut d, &a).unwrap();
+    break_chain(&mut d);
+    assert_eq!(query(&mut d, &a), Ok(State::Damaged));
+    let n = d.writes.len();
+    assert_eq!(boot(&mut d, &[0xFF; LEN]), Ok(State::Damaged), "an erased master repairs nothing");
+    assert_eq!(d.writes.len(), n);
+    assert_eq!(boot(&mut d, &a), Ok(State::Equal));
+    let f = file(&mut d, CALIB).unwrap();
+    assert_eq!((f.len(), f[..4].to_vec(), f[8..12].to_vec()), (10252, b"CALB".to_vec(), crc32(0, &a).to_le_bytes().to_vec()));
+    assert_eq!(f[12..], a);
+    assert_eq!((query(&mut d, &a), boot(&mut d, &a)), (Ok(State::Equal), Ok(State::Equal)));
+    let base = Volume::mount(&mut d).unwrap().base as usize;
+    super::tests::fsck_clean("calib_chain", &d.d[base..]);
+}
+
+/// The FAT as the second try sees it: every link to the next cluster is an end mark, so a file of more than one
+/// cluster has a broken chain, the made-anew file too. Only the 2-byte entry reads of the chain walk are changed.
+struct EndMarks(MemDisk);
+
+impl Disk for EndMarks {
+    type Error = ();
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        self.0.read(addr, buf)?;
+        let v = Volume::mount(&mut self.0).unwrap();
+        if buf.len() == 2 && (v.fat..v.root).contains(&addr) {
+            let o = addr - v.fat; // entry c = 2k at 3k, c = 2k + 1 at 3k + 1
+            let (c, word) = (2 * (o / 3) + o % 3, u16::from_le_bytes([buf[0], buf[1]]));
+            let next = if o % 3 == 1 { word >> 4 } else { word & 0xFFF };
+            if next == c as u16 + 1 {
+                let word = if o % 3 == 1 { word | 0xFF0 } else { word | 0xFFF };
+                buf.copy_from_slice(&word.to_le_bytes());
+            }
+        }
+        Ok(())
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
+        self.0.write_sector(addr, data)
+    }
+}
+
+/// A second failure after the new file is made: the error is returned after one remove and one create; no other file changes.
+#[test]
+fn second_failure_is_returned_once() {
+    let (mut d, a, mut buf) = (drive(), area(), [0; SECTOR]);
+    boot(&mut d, &a).unwrap();
+    let others = file(&mut d, "SYSTEM/TABLE.BIN");
+    d.writes.clear();
+    // the same two steps by hand: the log of one remove and one create
+    let mut by_hand = EndMarks(d.copy_image());
+    by_hand.0.d.copy_from_slice(&d.d);
+    let v = Volume::mount(&mut by_hand).unwrap();
+    v.remove(&mut by_hand, &mut buf, CALIB).unwrap();
+    assert!(fixed_file::open(&mut by_hand, &mut buf, CALIB, "CALIB.BIN", 10252, fixed_file::Create::Zeros).is_err());
+    let mut e = EndMarks(d);
+    assert_eq!(boot(&mut e, &a), Err(Error::Fat(fat::Error::Changed)));
+    assert_eq!(e.0.writes, by_hand.0.writes, "one remove, one create, no third write");
+    assert_eq!(file(&mut e.0, "SYSTEM/TABLE.BIN"), others);
+}

@@ -60,7 +60,7 @@ fn tmp(name: &str, bytes: &[u8]) -> std::path::PathBuf {
     p
 }
 
-fn fsck_clean(name: &str, vol: &[u8]) {
+pub(super) fn fsck_clean(name: &str, vol: &[u8]) {
     let p = tmp(name, vol);
     let out = Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat missing");
     std::fs::remove_file(&p).unwrap();

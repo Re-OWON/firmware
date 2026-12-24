@@ -1,7 +1,8 @@
 //! The saved copy of this unit's factory calibration: SYSTEM/CALIB.BIN on the user drive, for the owner to copy to a PC.
 //! Layout, little endian: magic "CALB", length of the data (u32), CRC-32 of the data, then the data = the internal flash
 //! from `fe::MASTER_ADDR` to its end, unchanged.
-//! `keep` writes the file at boot when it is absent or damaged. A valid copy is never written again, also when the flash
+//! `keep` writes the file at boot when it is absent or damaged; with a broken cluster chain the file is removed and made
+//! anew, once. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
 //! now holds other bytes: that is the case the copy exists for. Nothing here writes the internal flash.
 use super::{crc32, fixed_file, Error};
 use fat::{Disk, Entry, Sector, Volume, SECTOR};
@@ -38,33 +39,44 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one console query
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> Result<State, Error<D::Error>> {
     let write = write && sound(flash);
-    let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, FILE_LEN, fixed_file::Create::zeros(write)) {
-        Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
-        opened => opened?,
-    };
-    let state = match compare(&vol, disk, buf, &entry, flash) {
-        Err(fat::Error::Disk(e)) => return Err(Error::Fat(fat::Error::Disk(e))),
-        compared => compared.unwrap_or(State::Damaged),
-    };
-    if state != State::Damaged || !write {
-        return Ok(state);
-    }
-    // The cluster with the header last: the data behind a new header is whole.
-    for index in (0..FILE_LEN.div_ceil(SECTOR as u32)).rev() {
-        let at = index as usize * SECTOR;
-        buf.fill(0);
-        if index == 0 {
-            buf[..4].copy_from_slice(&MAGIC);
-            buf[4..8].copy_from_slice(&(LEN as u32).to_le_bytes());
-            buf[8..HEAD].copy_from_slice(&crc32(0, flash).to_le_bytes());
-            buf[HEAD..].copy_from_slice(&flash[..SECTOR - HEAD]);
-        } else {
-            let part = &flash[at - HEAD..LEN.min(at - HEAD + SECTOR)];
-            buf[..part.len()].copy_from_slice(part);
+    let mut anew = false;
+    'again: loop {
+        let (vol, entry) = match fixed_file::open(disk, buf, PATH, NAME, FILE_LEN, fixed_file::Create::zeros(write)) {
+            Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
+            opened => opened?,
+        };
+        let state = match compare(&vol, disk, buf, &entry, flash) {
+            Err(fat::Error::Disk(e)) => return Err(Error::Fat(fat::Error::Disk(e))),
+            compared => compared.unwrap_or(State::Damaged),
+        };
+        if state != State::Damaged || !write {
+            return Ok(state);
         }
-        vol.write_cluster(disk, PATH, &entry, index, buf)?;
+        // The cluster with the header last: the data behind a new header is whole.
+        for index in (0..FILE_LEN.div_ceil(SECTOR as u32)).rev() {
+            let at = index as usize * SECTOR;
+            buf.fill(0);
+            if index == 0 {
+                buf[..4].copy_from_slice(&MAGIC);
+                buf[4..8].copy_from_slice(&(LEN as u32).to_le_bytes());
+                buf[8..HEAD].copy_from_slice(&crc32(0, flash).to_le_bytes());
+                buf[HEAD..].copy_from_slice(&flash[..SECTOR - HEAD]);
+            } else {
+                let part = &flash[at - HEAD..LEN.min(at - HEAD + SECTOR)];
+                buf[..part.len()].copy_from_slice(part);
+            }
+            match vol.write_cluster(disk, PATH, &entry, index, buf) {
+                // A broken cluster chain: the file is removed and made anew in the next round, once.
+                Err(fat::Error::Changed) if !anew => {
+                    anew = true;
+                    vol.remove(disk, buf, PATH)?;
+                    continue 'again;
+                }
+                written => written?,
+            }
+        }
+        return Ok(State::Equal);
     }
-    Ok(State::Equal)
 }
 
 fn compare<D: Disk>(vol: &Volume, disk: &mut D, buf: &mut Sector, entry: &Entry, flash: &[u8; LEN]) -> Result<State, fat::Error<D::Error>> {
