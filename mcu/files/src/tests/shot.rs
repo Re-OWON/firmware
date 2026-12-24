@@ -28,6 +28,11 @@ fn glass(ready: Ready) -> GlassBus {
     fpga_model::RegFile::with(Glass { ready, start: 0, popped: 0, reads: 0, strobes: 0 })
 }
 
+/// A glass read-back without a fault.
+pub(super) fn ready_glass() -> impl fpgamap::Bus {
+    glass(Ready::Normal)
+}
+
 fn pixel(p: usize) -> u16 {
     (p as u32).wrapping_mul(40503) as u16 ^ (p >> 7) as u16
 }

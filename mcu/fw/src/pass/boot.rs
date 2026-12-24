@@ -51,6 +51,7 @@ pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static 
             log: files::logger::Logger::new(),
             arb: files::arb::ArbLoad::new(),
             shot_from_key: false,
+            power_off_ms: None,
         })
     }
 }

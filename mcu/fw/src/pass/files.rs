@@ -1,7 +1,7 @@
 //! Main-loop pass of the files owner.
 use crate::pass::keys::{log_mode, log_note};
 use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
-use crate::pass::state::{AcqState, app_view, FileState, Pending, Store, Time, UiState, UsbState};
+use crate::pass::state::{AcqState, app_view, FileState, Pending, Store, Time, UiState, UsbState, POWER_OFF_MS};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -75,6 +75,9 @@ fn files_body(
     pending: &mut Pending,
     ms: u32,
 ) {
+    if files.power_off_ms.is_some_and(|at| ms.wrapping_sub(at) < POWER_OFF_MS) {
+        return; // the power goes: a file opened now would stay unfinished
+    }
     arb_requests(fpga, time, store, acq, ui, usb, files, ms);
     let mut kick = time.kick();
     let clock = time.clock;

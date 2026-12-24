@@ -19,6 +19,8 @@ mod keys;
 #[cfg(test)]
 pub(crate) mod host_harness;
 #[cfg(test)]
+mod save_cut_tests;
+#[cfg(test)]
 mod settings_note_tests;
 #[cfg(feature = "debug-cmds")]
 mod selfcal;

@@ -24,6 +24,11 @@ impl<H> Export<H> {
         self.save.idle()
     }
 
+    /// The save's skeleton (`FileSave::cut` before a power-off or restart).
+    pub fn file_save(&self) -> &FileSave {
+        &self.save
+    }
+
     /// Progress bar percent of the export; None when idle.
     #[inline(always)]
     pub fn percent(&self) -> Option<u8> {

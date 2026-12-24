@@ -248,18 +248,10 @@ impl Logger {
         self.writer.stop()
     }
 
-    /// Before a power-off (power key, auto-off, low battery): stop the log and poll it to its end (rows flushed, file
-    /// cut to length); `now` reads the ms clock (a refused lend ends the log after `LEND_DEADLINE_MS`). None: no log ran.
-    pub fn finish<D: Lend>(&mut self, drive: &mut D, mut now: impl FnMut() -> u32) -> Option<(FileResult, u32)> {
-        if !self.stop() {
-            return None;
-        }
-        for _ in 0..1_000_000 {
-            if let Some(end) = self.poll(drive, now()) {
-                return Some(end);
-            }
-        }
-        None
+    /// Before a power-off or a restart: stop the log and end its file in one step (rows flushed, file cut to length).
+    /// None: no log ran, or the drive refused (no retry: the caller has dropped the PC's transfer, waiting would not help).
+    pub fn finish<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
+        if self.stop() { self.poll(drive, ms) } else { None }
     }
 
     /// One pass: a writer step only when it has work (file to create, stop to finish, or the flush policy: rows
