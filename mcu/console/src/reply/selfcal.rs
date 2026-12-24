@@ -147,6 +147,32 @@ pub fn half(ch: u8, range: u8, out: Option<Result<scope_core::selfcal::HalfReadi
     }
 }
 
+/// `%SCALTRIM <kind> <ch> ...` of `SCAL TRIM` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored `<trim> <was> <in force>
+/// <has store>` (offset trim in codes, the one in force before it, as `SCAL? <ch> AD`; in force 0 = no Self-cal with a match of
+/// the halves is stored, so nothing was), kind 2 = failed `<reason>` (as `half`: 0 NoData, 1 Signal, 2 Clipped, 3 Range = more
+/// than the Self-cal's limit, 4 NoConverge), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
+/// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
+pub fn trim(ch: u8, out: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>) -> Action {
+    use scope_core::selfcal::Fail;
+    let ch = u32::from(ch);
+    match out {
+        None => words("SCALTRIM", &[0, ch]),
+        Some(Ok((trim, was, in_force, has_store))) => {
+            words("SCALTRIM", &[1, ch, sw(i32::from(trim)), sw(i32::from(was)), u32::from(in_force), u32::from(has_store)])
+        }
+        Some(Err(f)) => {
+            let why = match f {
+                Fail::NoData => 0,
+                Fail::Signal => 1,
+                Fail::Clipped => 2,
+                Fail::Range => 3,
+                Fail::NoConverge => 4,
+            };
+            words("SCALTRIM", &[2, ch, why])
+        }
+    }
+}
+
 /// The state of `SCAL GAIN` (`gain`).
 #[derive(Clone, Copy, Debug)]
 pub enum Gain {
@@ -375,6 +401,10 @@ mod tests {
         assert_eq!(text(gain(1, Gain::Done { h, in_force: false, has_store: false })), "%SCALGAIN 1 1 3ede 18da8 101d0 0 0\r\n");
         assert_eq!(text(gain(1, Gain::Failed(GainFail::NotSine))), "%SCALGAIN 2 1 3\r\n");
         assert_eq!(text(gain(0, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
+        assert_eq!(text(trim(1, None)), "%SCALTRIM 0 1\r\n");
+        assert_eq!(text(trim(1, Some(Ok((-2, -3, true, true))))), "%SCALTRIM 1 1 -2 -3 1 1\r\n");
+        assert_eq!(text(trim(0, Some(Ok((5, 1, false, false))))), "%SCALTRIM 1 0 5 1 0 0\r\n");
+        assert_eq!(text(trim(1, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
         assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
         assert_eq!(text(sweep(1, 10, Some(Ok((28, 1234, -3000))))), "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n");
         assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");
