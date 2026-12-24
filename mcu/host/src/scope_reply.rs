@@ -272,12 +272,8 @@ impl ScopeState {
         if let Some(f) = &r.fft {
             self.fft = Some(fft_of(f).ok_or("fft")?);
         }
-        self.refs.info = r.refs;
-        for (k, _) in r.refs.iter().enumerate().filter(|(_, slot)| slot.is_some()) {
-            self.refs.mask |= 1 << k; // the unit's shown state (no REF words are drawn here)
-        }
-        let slots = fpgamap::refwave::SLOTS as u8;
-        self.refs.missing = r.missing.map(|(slot, why)| (slot % slots, why));
+        // the unit's shown state (no REF words are drawn here)
+        self.refs = RefShown::reported(r.refs, r.missing);
         self.mask = r.mask;
         for (c, invert) in r.invert.iter().enumerate() {
             self.user.set_invert(c, *invert == 1);

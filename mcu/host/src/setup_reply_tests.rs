@@ -36,9 +36,10 @@ fn setup2_state(s: ScopeState) {
     let f = s.fft.unwrap();
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
     assert_eq!((f.size as u16, f.zoom, f.start_bin), (3, 4, 0x155));
-    let refs = s.refs.info.map(|i| i.map(|i| [i.source, i.range, i.tb, i.probe]));
+    let shown: [_; 4] = std::array::from_fn(|k| s.refs.info(k));
+    let refs = shown.map(|i| i.map(|i| [i.source, i.range, i.tb, i.probe]));
     assert_eq!(refs, [[0, 9, 15, 1], [1, 5, 16, 0], [1, 7, 17, 1], [0, 6, 18, 0]].map(Some));
-    assert_eq!(s.refs.missing, Some((3, ui::refs::Missing::BadFile)));
+    assert_eq!(s.refs.missing(), Some((3, ui::refs::Missing::BadFile)));
     assert!(s.mask);
     assert_eq!([s.user.invert(0), s.user.invert(1)].map(u8::from), [0, 1]);
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
@@ -196,7 +197,7 @@ fn a_bad_value_of_the_setup2_text_is_refused() {
     use ui::refs::Missing;
     for m in Missing::ALL {
         let s = setup_of_reply(&t.replace("BadFile", m.name())).unwrap();
-        assert_eq!(s.refs.missing, Some((3, m)));
+        assert_eq!(s.refs.missing(), Some((3, m)));
     }
 }
 
