@@ -117,7 +117,7 @@ impl Acquire {
             self.fw.arb.request(g.shape.file_slot().unwrap_or(1));
             return Ok(Some(regs));
         }
-        self.fw.arb.rendered(); // a running load or render ends (the pass aborts it)
+        self.fw.arb.output_off(); // a running load or render ends (the pass aborts it)
         self.fw.gen_live = g.copied();
         match g {
             // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
