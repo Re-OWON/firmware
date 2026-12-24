@@ -44,6 +44,7 @@ fn establish(choice: &mut Choice, eye: &mut Eye, stored: Stored) -> (u8, u32, Ho
     let host = Host::default();
     let mut env = ScanEnv { cal: &cal(), setup: &Setup::default(), host: &host };
     let p = choice.establish(eye, &mut test_claim(Scan), &mut env, stored);
+    let p = p.expect("no pause asked for");
     (p, host.kicks.get(), host)
 }
 
@@ -181,17 +182,21 @@ fn choice_chosen_establishes_once_per_configuration() {
             Stored::Mismatch
         })
     };
-    assert_eq!(pick(&mut c, &mut e, &mut lookups), 15);
+    assert_eq!(pick(&mut c, &mut e, &mut lookups), Some(15));
     let records = e.records;
     assert_eq!(
         (pick(&mut c, &mut e, &mut lookups), e.records, lookups),
-        (15, records, 1),
+        (Some(15), records, 1),
         "chosen: no bus access"
     );
     c.set(&mut e, 64 + 7);
     assert_eq!(c.state(), Some((7, phase::How::Set)));
     c.forget();
-    assert_eq!((pick(&mut c, &mut e, &mut lookups), lookups), (15, 2), "RELOAD: chosen again");
+    assert_eq!(
+        (pick(&mut c, &mut e, &mut lookups), lookups),
+        (Some(15), 2),
+        "RELOAD: chosen again"
+    );
 }
 
 /// The pre-move fw sequence (acquire.rs @ ead224219, Acquire::establish / calibrate / check / traced l.411-588):
@@ -281,4 +286,32 @@ fn choice_wraps_a_stored_phase_beyond_the_period() {
     let mut c = Choice::new();
     let (p, _, _) = establish(&mut c, &mut eye(0, 0), Stored::Match(phase::PERIOD + 12));
     assert_eq!((p, c.state()), (12, Some((12, phase::How::Stored))));
+}
+
+/// A paused choice stops before the scan, after the check of a stored phase; the next one scans
+/// without a second check and keeps the check's result. A stored phase that passes never pauses.
+#[test]
+fn choice_pauses_once_before_a_scan_it_needs() {
+    let cal = cal();
+    let run = |c: &mut Choice, stored| {
+        let host = Host::default();
+        let mut env = ScanEnv { cal: &cal, setup: &Setup::default(), host: &host };
+        c.establish(&mut eye(0, 0), &mut test_claim(Scan), &mut env, stored)
+    };
+    for (stored, checked) in [(Stored::NoneStored, None), (Stored::Match(0), Some("glitch"))] {
+        let mut c = Choice::new();
+        c.pause_before_scan();
+        assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, checked));
+        assert_eq!((run(&mut c, stored), c.check_result()), (Some(15), checked));
+        assert_eq!(c.take_scanned(), Some(15));
+    }
+    let mut c = Choice::new();
+    c.pause_before_scan();
+    assert_eq!(run(&mut c, Stored::Match(12)), Some(12));
+    c.forget();
+    assert_eq!(
+        run(&mut c, Stored::NoneStored),
+        Some(15),
+        "the pause was for the first choice only"
+    );
 }

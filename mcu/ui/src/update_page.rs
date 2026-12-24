@@ -1,5 +1,5 @@
-//! The page shown while the app writes the FPGA image of the update file: the step, its progress,
-//! and the warning.
+//! The full pages of the work that holds the main loop: the FPGA image of the update file is
+//! written (the step, its progress, the warning), or a start scans the capture phase.
 
 use crate::draw::{Area, outline, rect, text, text_width};
 use crate::menu::slow_str;
@@ -12,6 +12,8 @@ pub enum Page {
     WriteMain(u32),
     /// The scope is about to switch itself off.
     Done,
+    /// A start scans the capture phase of the loaded configuration.
+    CapturePhase,
 }
 
 const BAR: Area = Area { x0: 60, x1: 259, y0: 118, y1: 129 };
@@ -34,6 +36,9 @@ pub fn draw(f: &mut Frame, page: Page) {
         Page::WriteMain(percent) => (slow_str!("Writing the FPGA image, part 2 of 2"), percent),
         Page::Done => {
             return centred(f, slow_str!("Update done, the scope switches off"), 100, Code::WHITE);
+        }
+        Page::CapturePhase => {
+            return centred(f, slow_str!("Adjusting the sampling, up to 11 s"), 100, Code::WHITE);
         }
     };
     centred(f, title, 100, Code::WHITE);
@@ -65,6 +70,9 @@ mod tests {
             (0..WIDTH).filter(|&x| f.get(x, 124) == palette::GREEN).count()
         };
         assert_eq!([0, 50, 100, 200].map(|p| green(Page::WriteMain(p))), [0, 98, 196, 196]);
-        assert_eq!([Page::CheckFile(50), Page::WriteSpare(50), Page::Done].map(green), [98, 98, 0]);
+        assert_eq!(
+            [Page::CheckFile(50), Page::WriteSpare(50), Page::Done, Page::CapturePhase].map(green),
+            [98, 98, 0, 0]
+        );
     }
 }

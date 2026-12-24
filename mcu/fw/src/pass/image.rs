@@ -17,14 +17,14 @@ use fpgamap::lock::{LockAction, read_lock_lost};
 /// its own check.
 #[inline(never)]
 pub(crate) fn after_reload(
-    fpga: &mut crate::Fpga,
-    dmm: &mut crate::dmm_link::DmmLink,
+    hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     reloaded: fpgamap::image::Reloaded,
-    ms: u32,
 ) -> acquire::Outcome {
+    let ms = hw.uptime.ms() as u32;
+    let Hw { fpga, dmm, .. } = &mut *hw;
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
         load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
@@ -53,7 +53,7 @@ pub(crate) fn after_reload(
     // bar of a running file save is written again on the next pass.
     ui.redraw.request();
     ui.progress_bar = crate::display::ProgressBar::new();
-    image_loaded_start(acq, &mut files.ref_io, fpga, fresh)
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
 }
 
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
@@ -87,8 +87,7 @@ pub(crate) fn reload_image(
         target,
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );
-    let outcome =
-        after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
+    let outcome = after_reload(hw, acq, ui, files, reloaded);
     (reloaded, outcome)
 }
 

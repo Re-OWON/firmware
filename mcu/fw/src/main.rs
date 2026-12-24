@@ -466,7 +466,7 @@ pub(crate) fn boot<'a>(
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
-    image_loaded_start(acq, &mut files.ref_io, &mut hw.fpga, true); // acq_setup was None
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, true); // acq_setup was None
     // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only on the first key/menu
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();

@@ -541,34 +541,44 @@ mod ets_tests;
 mod tests {
     use super::*;
 
-    /// `FrameUpload::init` (the fw's in-place boot write) gives the values of `new()`.
+    /// `FrameUpload::init` (the fw's in-place boot write) gives the values of `new()`, from a
+    /// 0xAA-filled slot (stale .bss). The exhaustive destructuring stops compiling when a field is
+    /// added.
     #[test]
     fn init_matches_new() {
         let mut slot = core::mem::MaybeUninit::<FrameUpload>::uninit();
+        // SAFETY: a byte fill of the slot's own memory; `init` then writes every field.
+        unsafe { core::ptr::write_bytes(slot.as_mut_ptr().cast::<u8>(), 0xAA, size_of_val(&slot)) };
         let b = FrameUpload::new();
         // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is sound.
         let a = unsafe {
             FrameUpload::init(slot.as_mut_ptr());
             slot.assume_init_ref()
         };
-        assert!(
-            a.bufs == b.bufs
-                && a.cur == b.cur
-                && a.claimed == b.claimed
-                && a.shown == b.shown
-                && a.shown_ok == b.shown_ok
+        let FrameUpload {
+            bufs,
+            cur,
+            claimed,
+            shown,
+            shown_ok,
+            owed,
+            owed_draw,
+            had_setup,
+            clear_owed,
+            dropped,
+            lane2,
+            lane2_claimed,
+            lane2_shown_ok,
+        } = a;
+        assert!(*bufs == b.bufs && *lane2 == b.lane2, "the span buffers");
+        assert_eq!((*cur, *claimed, *shown, *shown_ok), (b.cur, b.claimed, b.shown, b.shown_ok));
+        assert_eq!(
+            (*owed, *owed_draw, *had_setup, *clear_owed),
+            (b.owed, b.owed_draw, b.had_setup, b.clear_owed)
         );
-        assert!(
-            a.owed == b.owed
-                && a.owed_draw == b.owed_draw
-                && a.had_setup == b.had_setup
-                && a.clear_owed == b.clear_owed
-        );
-        assert_eq!(a.dropped, b.dropped);
-        assert!(
-            a.lane2 == b.lane2
-                && a.lane2_claimed == b.lane2_claimed
-                && a.lane2_shown_ok == b.lane2_shown_ok
+        assert_eq!(
+            (*dropped, *lane2_claimed, *lane2_shown_ok),
+            (b.dropped, b.lane2_claimed, b.lane2_shown_ok)
         );
     }
 

@@ -105,14 +105,25 @@ pub struct Choice {
     key_use: KeyUse,
     /// The last stored-phase check of this configuration.
     checked: Option<Check>,
-    /// The next establish scans even with a stored phase (Self-cal, PHASE SCAN); one-shot.
-    force_scan: bool,
+    /// The rule of the next establish; one-shot.
+    next: NextChoice,
     /// A clean scan's phase not yet taken by the caller (take_scanned).
     scanned: Option<u8>,
     /// The last scan or check; None before one ran.
     last_scan: Option<LastScan>,
     /// Records the last scan logged (ScanHost::log).
     log_count: u32,
+}
+
+/// When the next establish scans.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NextChoice {
+    /// Without a stored phase of the key, or when its check glitches.
+    ScanIfNeeded,
+    /// As ScanIfNeeded, but it hands back once before that scan (`Choice::pause_before_scan`).
+    PauseBeforeScan,
+    /// Even with a stored phase: Self-cal, PHASE SCAN, after the pause.
+    Scan,
 }
 
 /// What `Choice::traced` runs on the scan setup.
@@ -146,7 +157,7 @@ impl Choice {
             chosen: None,
             key_use: KeyUse::None,
             checked: None,
-            force_scan: false,
+            next: NextChoice::ScanIfNeeded,
             scanned: None,
             last_scan: None,
             log_count: 0,
@@ -194,17 +205,25 @@ impl Choice {
     /// A new configuration is loaded (RELOAD): the next establish chooses again.
     pub fn forget(&mut self) {
         self.chosen = None;
+        self.checked = None;
     }
 
     /// The next establish scans (forget + one-shot force): a clean result replaces the stored phase.
     pub fn rescan(&mut self) {
         self.forget();
-        self.force_scan = true;
+        self.next = NextChoice::Scan;
     }
 
-    /// A start refused before the choice spends a forced scan: no pending scan for a later start.
+    /// The next establish hands back (None, nothing chosen) before a scan that is not forced; the
+    /// one after it scans. The caller tells the user in between.
+    pub fn pause_before_scan(&mut self) {
+        self.next = NextChoice::PauseBeforeScan;
+    }
+
+    /// A start refused before the choice spends a forced scan and the pause: neither is left for a
+    /// later start.
     pub fn drop_forced_scan(&mut self) {
-        self.force_scan = false;
+        self.next = NextChoice::ScanIfNeeded;
     }
 
     /// Console PHASE n: apply `p` now and keep it until the next configuration.
@@ -219,16 +238,17 @@ impl Choice {
         self.scanned.take()
     }
 
-    /// The phase of the loaded configuration: the chosen one, or `establish` when none is.
+    /// The phase of the loaded configuration: the chosen one, or `establish` when none is. None =
+    /// paused before the scan (`pause_before_scan`).
     pub fn chosen<B: Bus>(
         &mut self,
         bus: &mut B,
         claim: &mut Claim,
         env: &mut ScanEnv,
         stored: impl FnOnce(&mut B) -> Stored,
-    ) -> u8 {
+    ) -> Option<u8> {
         match self.chosen {
-            Some((p, _)) => p,
+            Some((p, _)) => Some(p),
             None => {
                 let s = stored(bus);
                 self.establish(bus, claim, env, s)
@@ -245,9 +265,8 @@ impl Choice {
         claim: &mut Claim,
         env: &mut ScanEnv,
         stored: Stored,
-    ) -> u8 {
-        let force = core::mem::take(&mut self.force_scan);
-        self.checked = None;
+    ) -> Option<u8> {
+        let rule = core::mem::replace(&mut self.next, NextChoice::ScanIfNeeded);
         // Only a stored phase of this key is used (a mismatch scans, nothing kept)
         let (key_use, keep) = match stored {
             Stored::Match(p) => (KeyUse::Match, Some(p % PERIOD)),
@@ -256,16 +275,19 @@ impl Choice {
         };
         self.key_use = key_use;
         // a forced scan (Self-cal Done, PHASE SCAN) that finds no clean run keeps the stored phase too
-        let Some(p) = keep.filter(|_| !force) else {
-            return self.calibrate(bus, claim, env, keep);
-        };
-        let check = self.check(bus, claim, env, p);
-        self.checked = Some(check);
-        if check == Check::Glitch {
-            return self.calibrate(bus, claim, env, Some(p));
+        if let Some(p) = keep.filter(|_| rule != NextChoice::Scan) {
+            let check = self.check(bus, claim, env, p);
+            self.checked = Some(check);
+            if check != Check::Glitch {
+                self.chosen = Some((p, How::Stored));
+                return Some(p);
+            }
         }
-        self.chosen = Some((p, How::Stored));
-        p
+        if rule == NextChoice::PauseBeforeScan {
+            self.next = NextChoice::Scan; // the check is done: the next establish scans at once
+            return None;
+        }
+        Some(self.calibrate(bus, claim, env, keep))
     }
 
     /// Scan every phase with the scan setup (calibrate) and keep the centre of the clean run (FALLBACK if no

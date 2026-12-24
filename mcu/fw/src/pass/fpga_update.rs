@@ -36,21 +36,12 @@ impl Board<'_> {
         if self.shown.replace(page) == Some(page) {
             return;
         }
-        let mut redraw = ui::sweep::Redraw::default();
-        redraw.request();
         let io = crate::pass::screen::BandHw {
             fpga: &mut *self.fpga,
             dma: &mut *self.dma,
             clock: self.clock,
         };
-        crate::pass::screen::sweep_finish(
-            &mut self.ui.sweep,
-            &mut redraw,
-            self.ui.frame,
-            &mut |f| ui::update_page::draw(f, page),
-            io,
-            crate::display::BACKLIGHT_MAX / 2,
-        );
+        crate::pass::screen::show_busy_page(self.ui, io, page);
         (self.kick)();
     }
 
