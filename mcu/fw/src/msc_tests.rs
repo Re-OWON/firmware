@@ -177,3 +177,58 @@ fn session_rearms_only_after_the_bus_left_configured() {
     assert!(!r.disk.pc_writes_stopped());
     assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
 }
+
+/// A calibration area whose master is the one in the test drive's TABLE.BIN (the drive's file has a wrong check value, so a
+/// restore writes it).
+fn calibration() -> [u8; settings::calib::LEN] {
+    let mut a = [0x5A; settings::calib::LEN];
+    let master = &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..][..fpgamap::fe::MASTER_LEN];
+    a[..master.len()].copy_from_slice(master);
+    a
+}
+
+fn table_state(image: Vec<u8>, flash: &[u8; settings::calib::LEN]) -> settings::table::State {
+    settings::table::keep(&mut Mem(image), &mut [0; SECTOR], flash, false)
+}
+
+#[test]
+fn restore_table_reports_the_changed_drive_and_finds_the_guard_again() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let cal = calibration();
+    assert_eq!(table_state(image.clone(), &cal), settings::table::State::Differs);
+    assert!(!r.disk.unit_attention && !r.disk.replug_due());
+    let state = crate::drive::restore_table(Some(&r.flash), &r.port, &mut || {}, &mut r.disk, &cal);
+    assert_eq!(state, Ok(settings::table::State::Equal));
+    assert_eq!(table_state(r.flash(), &cal), settings::table::State::Equal, "the drive in the flash holds the file");
+    assert!(r.disk.unit_attention, "the PC hears UNIT ATTENTION before its next command");
+    assert!(r.disk.replug_due() && !r.disk.pc_writes_stopped());
+    // before the PC's next command the session finds the guard of the new file and arms it
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(!r.disk.replug_due());
+    let (data, _) = table_block(&r.flash());
+    let mut bad = block_of(&r.flash(), data);
+    bad[0x200] ^= 1;
+    assert_eq!(r.pc_write(data, &bad), Some((0x07, 0x27)), "the new TABLE.BIN is guarded");
+}
+
+#[test]
+fn restore_table_keeps_the_latch_set_by_a_refusal() {
+    let image = crate::test_drive::drive();
+    let mut r = Rig::new(image.clone());
+    let (data, _) = table_block(&image);
+    let mut bad = block_of(&image, data);
+    bad[7] ^= 1;
+    assert!(r.pc_write(data, &bad).is_some());
+    assert!(r.disk.pc_writes_stopped());
+    let state = crate::drive::restore_table(Some(&r.flash), &r.port, &mut || {}, &mut r.disk, &calibration());
+    assert_eq!(state, Ok(settings::table::State::Equal));
+    assert!(r.disk.unit_attention, "the PC hears UNIT ATTENTION");
+    assert!(r.disk.pc_writes_stopped() && !r.disk.replug_due(), "arming now would clear the latch in the middle of a session");
+    let (data, _) = table_block(&r.flash());
+    assert!(r.pc_write(data, &bad).is_some(), "every PC write still fails");
+    // the next attach arms the guard again
+    r.disk.unplugged();
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    assert!(!r.disk.pc_writes_stopped());
+}
