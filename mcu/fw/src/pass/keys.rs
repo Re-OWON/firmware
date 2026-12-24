@@ -533,18 +533,28 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'
     }
 }
 
-/// Save > File F4 (Start / Stop), and the Save key in DMM mode (Act::LogStart toggles): a running log is
-/// stopped (its end note comes from `pass_files`), else a log starts into LOG<File no.>.CSV at the Interval; an existing
-/// file is kept ("Exists": the log never overwrites).
+/// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while one runs): the act
+/// does what it says. Stop ends a running log (its end note comes from `pass_files`), Start starts a log into
+/// LOG<File no.>.CSV at the Interval; an existing file is kept ("Exists": the log never overwrites). A Start while a log
+/// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use files::logger::{Source, LOG_FILE_NAMES};
     use app::scpi_tree::Mode;
     let mode = acq.app.mode();
-    let note: &'static str = if files.log.active() {
-        files.log.stop();
-        "Stopping"
+    let running = files.log.active();
+    let note: &'static str = if a == ui::menu::Act::LogStop {
+        if running {
+            files.log.stop();
+            "Stopping"
+        } else {
+            acq.app.set_log_running(false);
+            "No log here"
+        }
+    } else if running {
+        acq.app.set_log_running(true);
+        "Logging"
     } else {
         let u = acq.app.settings();
         let src = match mode {

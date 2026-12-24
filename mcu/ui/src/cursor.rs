@@ -27,6 +27,9 @@ pub const COL_MIN: i32 = KEY_AREA.x0 + 1;
 pub const COL_MAX: i32 = KEY_AREA.x1 - 1;
 pub const ROW_MIN: i32 = KEY_AREA.y0 + 1;
 pub const ROW_MAX: i32 = KEY_AREA.y1 - 1;
+/// Screen column of the trigger at horizontal position 0: trace column 150 (fpgamap::window; plot column c = screen
+/// column COL_MIN + c). The trigger marker (main_screen `trig_col`) and the time cursors' zero both start here.
+pub const TRIG_COL: i32 = COL_MIN + 150;
 const COL_CENTRE: i32 = (COL_MIN + COL_MAX) / 2;
 const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
 
@@ -53,8 +56,8 @@ impl Kind {
 pub struct Scale {
     /// Timebase in ps per division.
     pub tb_ps: u64,
-    /// Column of the trigger time (t = 0).
-    pub trig_col: i32,
+    /// Screen column of the trigger time (t = 0), not clamped: far off the screen at a large horizontal position.
+    pub trig_col: i64,
     /// V/div in uV and the screen row of the zero level per channel.
     pub vdiv_uv: [u64; 2],
     pub zero_row: [i32; 2],
@@ -129,7 +132,7 @@ impl Cursors {
         let px = PX_PER_DIV as i64;
         match kind {
             Kind::None => None,
-            Kind::Time => Some(self.cols.map(|c| (c - s.trig_col) as i64 * s.tb_ps as i64 / px)),
+            Kind::Time => Some(self.cols.map(|c| (c as i64 - s.trig_col).saturating_mul(s.tb_ps as i64) / px)),
             Kind::Volt(ch) => Some(self.rows.map(|r| (s.zero_row[ch & 1] - r) as i64 * s.vdiv_uv[ch & 1] as i64 / px)),
         }
     }
@@ -427,7 +430,7 @@ pub(crate) mod tests {
     #[test]
     fn volt_readouts_of_a_current_probe_are_amperes() {
         let c = Cursors::default();
-        let scale = Scale { tb_ps: 1, trig_col: COL_CENTRE, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false, true] };
+        let scale = Scale { tb_ps: 1, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false, true] };
         let v = readouts(&c, Kind::Volt(1), &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
         let delta = if cfg!(feature = "ui-stock") { "dA:-2.000A" } else { "\u{394}A:-2.000A" };
@@ -440,7 +443,7 @@ pub(crate) mod tests {
     #[test]
     fn readouts_from_the_scale() {
         let c = Cursors::default();
-        let scale = Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] };
+        let scale = Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] };
         let r = readouts(&c, Kind::Time, &scale);
         let r: std::vec::Vec<&str> = r.iter().map(|t| t.as_str()).collect();
         let time = if cfg!(feature = "ui-stock") {
@@ -487,7 +490,7 @@ pub(crate) mod tests {
     // ---- active solid / inactive dashed, "A"/"B" ends, the readout box dodges ----
 
     fn scale() -> Scale {
-        Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] }
+        Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] }
     }
 
     fn render(c: &Cursors, kind: Kind, active: u8) -> std::boxed::Box<crate::Image> {

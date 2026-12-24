@@ -318,7 +318,7 @@ fn live_view_follows_the_setup() {
     // the look's unit rule (fresh:, no gap, micro = U+03BC)
     let stock = cfg!(feature = "ui-stock");
     let (ten_volt, tb_500us) = if stock { ("10.0 V", "500us") } else { ("10.0V", "500μs") };
-    assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), 160, zero_delay));
+    assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay));
     assert_eq!((v.ch[0].zero_row, v.ch[1].zero_row), (119, 69));
     assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, "500mV"));
     assert_eq!((v.timebase, v.mode), (tb_500us, "Auto"));
@@ -363,7 +363,7 @@ fn live_view_follows_the_setup() {
     inp.h_pos_ps = 40_000_000;
     inp.record = (4000, 479, 3000);
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), (if stock { "40.00us" } else { "40.00μs" }, 162, bar(2000), (bar(479), bar(3479))));
+    assert_eq!((v.trig_delay, v.trig_time_col, v.trig_col_bar, v.window), (if stock { "40.00us" } else { "40.00μs" }, crate::cursor::TRIG_COL + 2, bar(2000), (bar(479), bar(3479))));
     inp.h_pos_ps = -2_500_000_000_000; // far left: marker kept on screen
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).trig_time_col, crate::cursor::COL_MIN + 4);
     // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)

@@ -150,9 +150,48 @@ fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
     let s = Setup::default();
     let sc = screen::cursor_scale(&m.user, &s);
     assert_eq!(sc.vdiv_uv, [screen::tip_vdiv_uv(&m.user, &s, 0), screen::tip_vdiv_uv(&m.user, &s, 1)]);
-    assert_eq!(sc.trig_col, cursor::COL_MIN + 150);
+    assert_eq!(sc.trig_col, i64::from(cursor::COL_MIN + 150));
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
     assert_eq!(sc.zero_row, [centre - s.ch[0].pos, centre - s.ch[1].pos]);
+}
+
+/// CURSOR-TRIG-ZERO: a time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
+/// next column reads one pixel of time, the largest positions at the fastest timebase do not overflow.
+#[test]
+fn time_cursor_on_the_trigger_marker_reads_zero() {
+    fn cursor_scale_at(m: &crate::menu_harness::Menu, s: &Setup, h: i64) -> cursor::Scale {
+        screen::cursor_scale(&m.user, &Setup { h_pos_ps: h, ..*s })
+    }
+    let m = crate::menu_harness::Menu::default();
+    let px = cursor::PX_PER_DIV as i64;
+    for tb in 0..fpgamap::acq::TB_LABEL.len() {
+        let mut s = Setup::default();
+        s.tb = tb as _;
+        let tb_ps = screen::cursor_scale(&m.user, &s).tb_ps as i64;
+        for h in [0, tb_ps / 3, -tb_ps * 2, tb_ps * 5, -tb_ps * 4 - tb_ps / 2, i64::MAX, i64::MIN] {
+            s.h_pos_ps = h;
+            let sc = screen::cursor_scale(&m.user, &s);
+            let col = crate::main_screen::trig_time_col(h, sc.tb_ps);
+            let on_screen = col > cursor::COL_MIN + 4 && col < cursor::COL_MAX - 4;
+            let c = cursor::Cursors { rows: [0, 0], cols: [col, col + 1] };
+            let v = c.values(cursor::Kind::Time, &sc).unwrap();
+            if on_screen {
+                assert_eq!(v, [0, tb_ps / px], "tb {tb} h {h}");
+            }
+            // lines at the screen edges: the time from the trigger also with the trigger off the screen (no clamp),
+            // within one column of the exact (c - TRIG_COL) px - h; the distance of the lines does not depend on h
+            let c = cursor::Cursors { rows: [0, 0], cols: [cursor::COL_MIN, cursor::COL_MAX] };
+            let v = c.values(cursor::Kind::Time, &sc).unwrap();
+            let d0 = c.values(cursor::Kind::Time, &cursor_scale_at(&m, &s, 0)).unwrap();
+            if h.unsigned_abs() < 1 << 50 {
+                for i in 0..2 {
+                    let exact = (c.cols[i] - cursor::TRIG_COL) as i64 * tb_ps / px - h;
+                    assert!((v[i] - exact).abs() <= tb_ps / px + 1, "tb {tb} h {h} line {i}: {} vs {exact}", v[i]);
+                }
+                assert!(((v[1] - v[0]) - (d0[1] - d0[0])).abs() <= 1, "tb {tb} h {h}");
+            }
+        }
+    }
 }
 
 #[test]

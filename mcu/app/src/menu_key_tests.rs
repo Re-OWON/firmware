@@ -195,6 +195,17 @@ mod route {
     }
 
     #[test]
+    fn dmm_save_stops_a_running_log() {
+        let mut u = on(Mode::Dmm);
+        u.app.set_log_running(true);
+        assert_eq!(step(&mut u, Key::Save, false), KeyStep::Done(Event::Redraw));
+        assert_eq!(u.act, Some(Act::LogStop), "a running log: the Save key stops it (a stop is no drive write)");
+        u.app.set_log_running(false);
+        assert_eq!(step(&mut u, Key::Save, false), KeyStep::Done(Event::Redraw));
+        assert_eq!(u.act, Some(Act::LogStart));
+    }
+
+    #[test]
     fn dmm_save_starts_the_log() {
         let mut u = on(Mode::Dmm);
         assert_eq!(step(&mut u, Key::Save, false), KeyStep::Done(Event::Redraw));

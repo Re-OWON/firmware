@@ -550,10 +550,11 @@ fn marker_row(px: i32, half: i32) -> i32 {
     ((ROW_MIN + ROW_MAX) / 2 - px).clamp(ROW_MIN + half, ROW_MAX - half)
 }
 
-/// Column of the trigger-time marker: 160 = T:0, `PX_PER_DIV` columns per division, rounded half away from zero, kept
-/// on screen (HYPOTHESIS as marker_row). No 128-bit arithmetic: round(|h| * px / tb) = q * px + (r * px + tb / 2) / tb
+/// Screen column of the trigger time, not clamped: `cursor::TRIG_COL` = T:0, `PX_PER_DIV` columns per division, rounded half
+/// away from zero (saturating at the i64 range). The time cursors count from it (`cursor::Scale::trig_col`).
+/// No 128-bit arithmetic: round(|h| * px / tb) = q * px + (r * px + tb / 2) / tb
 /// with h = q * tb + r, the second term by `PX_PER_DIV` additions of r (each below tb) so nothing overflows u64.
-pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
+pub fn trig_col(h_pos_ps: i64, tb_ps: u64) -> i64 {
     let px = crate::cursor::PX_PER_DIV as u64;
     let tb = tb_ps.max(1);
     let h = h_pos_ps.unsigned_abs();
@@ -568,8 +569,13 @@ pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
             rem = sum;
         }
     }
-    let h_px = whole.saturating_mul(px).saturating_add(rounded).min(1000) as i32;
-    (160 + if h_pos_ps < 0 { -h_px } else { h_px }).clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
+    let h_px = whole.saturating_mul(px).saturating_add(rounded).min(i64::MAX as u64) as i64;
+    i64::from(crate::cursor::TRIG_COL).saturating_add(if h_pos_ps < 0 { -h_px } else { h_px })
+}
+
+/// Column of the trigger-time marker: `trig_col` kept on screen (HYPOTHESIS as marker_row).
+pub fn trig_time_col(h_pos_ps: i64, tb_ps: u64) -> i32 {
+    trig_col(h_pos_ps, tb_ps).clamp(i64::from(crate::cursor::COL_MIN + 4), i64::from(crate::cursor::COL_MAX - 4)) as i32
 }
 
 /// Rows the top bar texts (M: box, trigger delay) can reach, and the bottom bar texts (scales, rate, trigger label and
@@ -867,7 +873,7 @@ mod eng_tests {
         let tb = tb_ps.max(1) as i128;
         let h = h_pos_ps as i128 * crate::cursor::PX_PER_DIV as i128;
         let h_px = if h >= 0 { (h + tb / 2) / tb } else { -((-h + tb / 2) / tb) };
-        (160 + h_px.clamp(-1000, 1000) as i32).clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
+        (crate::cursor::TRIG_COL + h_px.clamp(-1000, 1000) as i32).clamp(crate::cursor::COL_MIN + 4, crate::cursor::COL_MAX - 4)
     }
 
     #[test]

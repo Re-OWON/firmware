@@ -267,6 +267,18 @@ mod tests {
         assert_eq!(save_refusal(true, || Some(4000), Some(u32::MAX - 10), 5, 3000), Some(SaveRefusal::HostWriting));
     }
 
+    /// The log acts through the fw guard (`save_refusal(a.writes_drive(), ..)`): a start is refused at a low battery and
+    /// right after a host write, a stop (it only ends the log) always passes.
+    #[test]
+    fn log_stop_passes_the_save_guard_a_start_does_not() {
+        use ui::menu::Act;
+        for (mv, host) in [(Some(3499), None), (Some(4000), Some(1000)), (Some(3499), Some(1000))] {
+            let guard = |a: Act| save_refusal(a.writes_drive(), || mv, host, 1001, 3000);
+            assert_eq!(guard(Act::LogStop), None, "stop at {mv:?} / {host:?}");
+            assert!(guard(Act::LogStart).is_some(), "start at {mv:?} / {host:?}");
+        }
+    }
+
     #[test]
     fn save_refusal_allowed_cases() {
         assert_eq!(save_refusal(true, || Some(3500), None, 0, 3000), None);
