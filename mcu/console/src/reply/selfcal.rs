@@ -6,6 +6,7 @@
 //! the record and the host text.
 use super::raw::{put_words, rec};
 use crate::{Line, ReplyText};
+use scope_core::selfcal::{Cell, Point};
 
 /// A signed field as its record word (sign-extended).
 fn sw(v: impl Into<i32>) -> u32 {
@@ -21,7 +22,7 @@ pub fn cleared(has_store: bool) -> impl ReplyText {
 #[derive(Clone, Copy)]
 pub struct Pos {
     pub range: u8,
-    pub point: u8,
+    pub point: Point,
     pub iter: [u8; 2],
 }
 
@@ -46,7 +47,7 @@ pub struct End {
 /// One step of the model's trace (fpgamap::selfcal::Trace; mean_mc `i32::MIN` = no result).
 pub struct Step {
     pub range: u8,
-    pub point: u8,
+    pub point: Point,
     pub iter: [u8; 2],
     pub mean_mc: [i32; 2],
     pub before: [i16; 2],
@@ -71,7 +72,7 @@ pub fn query<'a>(
 ) -> impl ReplyText + 'a {
     let pw = |p: &Pos| {
         u32::from(p.range)
-            | u32::from(p.point) << 8
+            | u32::from(p.point.number()) << 8
             | u32::from(p.iter[0]) << 16
             | u32::from(p.iter[1]) << 24
     };
@@ -99,7 +100,7 @@ pub fn query<'a>(
         for t in steps {
             r.ws(&[
                 u32::from(t.range)
-                    | u32::from(t.point) << 8
+                    | u32::from(t.point.number()) << 8
                     | u32::from(t.iter[0]) << 16
                     | u32::from(t.iter[1]) << 24,
                 t.mean_mc[0] as u32,
@@ -115,9 +116,9 @@ pub fn query<'a>(
 
 /// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of one channel over the ranges
 /// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
-pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> impl ReplyText + '_ {
+pub fn end_codes(ch: u8, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
     rec("SCALC", move |r| {
-        r.ws(&[u32::from(ch), u32::from(end)]);
+        r.ws(&[u32::from(ch), u32::from(end.number())]);
         for code in codes {
             r.w(sw(*code));
         }
@@ -127,7 +128,7 @@ pub fn end_codes(ch: u8, end: u8, codes: &[i16]) -> impl ReplyText + '_ {
 /// How a `SCAL SET` ended (fw selfcal_set_cell; `end` 0 = LO, `ch` 0-based).
 pub enum SetOutcome {
     /// Applied: the cell, the new code and the one it had.
-    Applied { ch: u8, range: u8, end: u8, code: i16, was: i16 },
+    Applied { ch: u8, range: u8, end: Cell, code: i16, was: i16 },
     /// A Self-cal run is active.
     Running,
     /// No master calibration record.
@@ -135,9 +136,9 @@ pub enum SetOutcome {
     /// Range outside `min..=max`.
     NoSuchCell { min: u8, max: u8 },
     /// The cell has no DAC span.
-    NoSpan { range: u8, end: u8 },
+    NoSpan { range: u8, end: Cell },
     /// Code outside `-limit..limit`.
-    Code { range: u8, end: u8, code: i16, limit: i16 },
+    Code { range: u8, end: Cell, code: i16, limit: i16 },
 }
 
 /// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
@@ -148,7 +149,7 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
         SetOutcome::Applied { ch, range, end, code, was } => put_words(
             out,
             "SCALSET",
-            &[0, u32::from(ch), u32::from(range), u32::from(end), sw(code), sw(was)],
+            &[0, u32::from(ch), u32::from(range), u32::from(end.number()), sw(code), sw(was)],
         ),
         SetOutcome::Running => put_words(out, "SCALSET", &[1]),
         SetOutcome::NoCal => put_words(out, "SCALSET", &[2]),
@@ -156,10 +157,14 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
             put_words(out, "SCALSET", &[3, u32::from(min), u32::from(max)]);
         }
         SetOutcome::NoSpan { range, end } => {
-            put_words(out, "SCALSET", &[4, u32::from(range), u32::from(end)]);
+            put_words(out, "SCALSET", &[4, u32::from(range), u32::from(end.number())]);
         }
         SetOutcome::Code { range, end, code, limit } => {
-            put_words(out, "SCALSET", &[5, u32::from(range), u32::from(end), sw(code), sw(limit)]);
+            put_words(
+                out,
+                "SCALSET",
+                &[5, u32::from(range), u32::from(end.number()), sw(code), sw(limit)],
+            );
         }
     }
 }
@@ -493,13 +498,13 @@ mod tests {
         assert_eq!(text(cleared(false)), "%SCALCLR 0\r\n");
         let step = |r| Step {
             range: r,
-            point: 1,
+            point: Point::Hi,
             iter: [3, 2],
             mean_mc: [-120, i32::MIN],
             before: [5, -6],
             after: [7, -8],
         };
-        let pos = Pos { range: 9, point: 1, iter: [2, 3] };
+        let pos = Pos { range: 9, point: Point::Hi, iter: [2, 3] };
         assert_eq!(
             text(query(Some((42, pos)), "Cancel", true, None, (14, 30), [step(9)].into_iter())),
             "%SCAL 2a03 3020109 1e000e 6 Cancel 2030109 -78 -80000000 5 7 -6 -8\r\n"
@@ -520,7 +525,7 @@ mod tests {
         );
         // a note with a space and a recorded step (the host decoder's CASES)
         let fail = End {
-            pos: Pos { range: 4, point: 0, iter: [1, 1] },
+            pos: Pos { range: 4, point: Point::Lo, iter: [1, 1] },
             fail_ch: Some(0),
             corr: [5, 4],
             m: [
@@ -530,7 +535,7 @@ mod tests {
         };
         let rec_step = Step {
             range: 4,
-            point: 0,
+            point: Point::Lo,
             iter: [0, 0],
             mean_mc: [-75273, -75068],
             before: [0, 0],
@@ -543,7 +548,7 @@ mod tests {
         // the trace holds 8 steps (fpgamap::selfcal::TRACE_LEN): a run in flight with 8 converging steps fits LINE_CAP
         let real = |r| Step {
             range: r,
-            point: 1,
+            point: Point::Hi,
             iter: [3, 3],
             mean_mc: [-50, 50],
             before: [-10, 10],
@@ -553,7 +558,7 @@ mod tests {
         // 8 steps of 4-digit means / 3-digit corrections: the record fits
         let big = |r| Step {
             range: r,
-            point: 1,
+            point: Point::Hi,
             iter: [9, 9],
             mean_mc: [-1234, 1234],
             before: [-100, 100],
@@ -564,7 +569,7 @@ mod tests {
         let wm =
             Some(EndMeas { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
         let we = End {
-            pos: Pos { range: 13, point: 1, iter: [u8::MAX; 2] },
+            pos: Pos { range: 13, point: Point::Hi, iter: [u8::MAX; 2] },
             fail_ch: Some(1),
             corr: [i16::MIN; 2],
             m: [wm, wm],
@@ -575,12 +580,15 @@ mod tests {
     #[test]
     fn scal_end_set_records() {
         let codes = [-1i16, 0, 5, 1000, -1000, 7, 8, 9, 10, 11];
-        assert_eq!(text(end_codes(0, 0, &codes)), "%SCALC 0 0 -1 0 5 3e8 -3e8 7 8 9 a b\r\n");
-        assert_eq!(text(end_codes(1, 1, &[1, 2])), "%SCALC 1 1 1 2\r\n");
-        assert_eq!(text(end_codes(0, 2, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
-        fits(end_codes(1, 1, &[i16::MIN; 16]));
         assert_eq!(
-            text(set(SetOutcome::Applied { ch: 0, range: 7, end: 1, code: -30, was: 4 })),
+            text(end_codes(0, Cell::Lo, &codes)),
+            "%SCALC 0 0 -1 0 5 3e8 -3e8 7 8 9 a b\r\n"
+        );
+        assert_eq!(text(end_codes(1, Cell::Hi, &[1, 2])), "%SCALC 1 1 1 2\r\n");
+        assert_eq!(text(end_codes(0, Cell::Bw, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
+        fits(end_codes(1, Cell::Hi, &[i16::MIN; 16]));
+        assert_eq!(
+            text(set(SetOutcome::Applied { ch: 0, range: 7, end: Cell::Hi, code: -30, was: 4 })),
             "%SCALSET 0 0 7 1 -1e 4\r\n"
         );
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
@@ -614,12 +622,17 @@ mod tests {
         assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
-        assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: 0 })), "%SCALSET 4 5 0\r\n");
+        assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: Cell::Lo })), "%SCALSET 4 5 0\r\n");
         assert_eq!(
-            text(set(SetOutcome::Code { range: 5, end: 0, code: 999, limit: 500 })),
+            text(set(SetOutcome::Code { range: 5, end: Cell::Lo, code: 999, limit: 500 })),
             "%SCALSET 5 5 0 3e7 1f4\r\n"
         );
-        fits(set(SetOutcome::Code { range: u8::MAX, end: 1, code: i16::MIN, limit: i16::MIN }));
+        fits(set(SetOutcome::Code {
+            range: u8::MAX,
+            end: Cell::Hi,
+            code: i16::MIN,
+            limit: i16::MIN,
+        }));
     }
 
     #[test]

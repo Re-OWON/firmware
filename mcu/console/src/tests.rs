@@ -4,6 +4,8 @@ use super::*;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::take::DeferMode;
 use scope_core::fft::{Mode, Source, Window};
+#[cfg(feature = "debug-cmds")]
+use scope_core::selfcal::Cell;
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {
@@ -253,11 +255,11 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, 0))))
+            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, Cell::Lo))))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL? 2 hi", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, 1))))
+            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, Cell::Hi))))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
@@ -325,42 +327,47 @@ fn every_command_maps_to_its_action() {
         // The 20 MHz limit cell (selfcal::BW_CELL = 2)
         assert!(matches!(
             line(&mut c, b"SCAL? 1 BW", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, 2))))
+            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, Cell::Bw))))
         ));
         // The ADC halves (selfcal::HALF_CELL = 3): query only
         assert!(matches!(
             line(&mut c, b"SCAL? 2 AD", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, 3))))
+            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, Cell::Half))))
         ));
         assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 bw -3", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: 2, code: -3 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: Cell::Bw, code: -3 })
         ));
         // SCAL SET <1|2> <range> <LO|HI> <code>
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI -4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: -4 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: -4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI 4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: 4 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI +4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: 4 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 lo 0", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: 0, code: 0 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: Cell::Lo, code: 0 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 15 LO -4096", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 15, end: 0, code: -4096 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet {
+                ch: 1,
+                range: 15,
+                end: Cell::Lo,
+                code: -4096
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1  9  HI  -0", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: 1, code: 0 })
+            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 0 })
         ));
         for bad in [
             &b"SCAL SET"[..],

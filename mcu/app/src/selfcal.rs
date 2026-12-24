@@ -22,6 +22,9 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
+    /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one
+    /// is then due.
+    pub(crate) sweep_done: Option<SweepEvent>,
 }
 
 /// One position of a halves sweep as the console gets it.
@@ -160,7 +163,13 @@ pub enum GainAnswer {
 
 impl SelfCalRun {
     fn new() -> SelfCalRun {
-        SelfCalRun { model: SelfCal::new(), due_ms: 0, acc: Acc::default(), last_m: [None; 2] }
+        SelfCalRun {
+            model: SelfCal::new(),
+            due_ms: 0,
+            acc: Acc::default(),
+            last_m: [None; 2],
+            sweep_done: None,
+        }
     }
     /// The model (position, correction reached so far, step trace).
     pub fn model(&self) -> &SelfCal {
@@ -650,7 +659,7 @@ impl App {
             if !r.model.is_sweep() || r.probe_of() != Some((ch, range)) {
                 return SweepAnswer::Busy;
             }
-            let Some(ev) = r.model.sweep_take().and_then(SweepEvent::of) else {
+            let Some(ev) = r.sweep_done.take() else {
                 return SweepAnswer::Run;
             };
             if ev.idx() + 1 < SWEEP_POINTS && self.selfcal_apply(ports, ms) {
@@ -681,21 +690,20 @@ impl App {
         let Some(r) = self.selfcal.run_mut() else {
             return;
         };
-        if r.model.sweep_pending() {
+        if r.sweep_done.is_some() {
             return;
         }
         r.last_m = r.acc.result();
-        let again = match ports.cal_master() {
-            None => {
-                r.model.sweep_fail(Fail::NoData);
-                false
-            }
-            Some(master) => r.model.sweep_step(&master, r.last_m) == SweepStep::Again,
+        let step = match ports.cal_master() {
+            None => r.model.sweep_fail(Fail::NoData),
+            Some(master) => r.model.sweep_step(&master, r.last_m),
         };
+        r.sweep_done = SweepEvent::of(step);
+        let again = r.sweep_done.is_none();
         // no acquisition: the position fails, the console's next call goes on or ends the sweep
         if again && !self.selfcal_apply(ports, ms) {
             if let Some(r) = self.selfcal.run_mut() {
-                r.model.sweep_fail(Fail::NoData);
+                r.sweep_done = SweepEvent::of(r.model.sweep_fail(Fail::NoData));
             }
         }
     }

@@ -228,8 +228,8 @@ impl<const M: usize> Saved<M> {
     /// is no stored correction, or it has no match of the halves (gain 0), so nothing changed.
     pub fn set_half_trim(&mut self, ch: usize, trim: i16) -> bool {
         match self.selfcal.as_mut() {
-            Some(c) if c.halves[ch].gain != 0 => {
-                c.halves[ch].trim = trim;
+            Some(c) if c.halves[ch].gain() != 0 => {
+                c.halves[ch] = c.halves[ch].with_trim(trim);
                 true
             }
             _ => false,
@@ -249,9 +249,9 @@ impl<const M: usize> Saved<M> {
 
 /// `gain` (0 = none) into the measured match of the halves of channel `ch`; false = nothing changed hands.
 fn put_half_gain(c: &mut Correction, ch: usize, gain: i16) -> bool {
-    let put = gain != 0 && c.halves[ch].gain != 0;
+    let put = gain != 0 && c.halves[ch].gain() != 0;
     if put {
-        c.halves[ch].gain = gain;
+        c.halves[ch] = c.halves[ch].with_gain(gain);
     }
     put
 }

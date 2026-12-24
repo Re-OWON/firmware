@@ -435,11 +435,11 @@ pub enum SelfcalCmd {
     /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
     /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
     /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
-    SelfCalQuery(Option<(u8, u8)>),
+    SelfCalQuery(Option<(u8, scope_core::selfcal::Cell)>),
     /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code>`: that cell of the correction in force set to `code` (DAC codes,
     /// signed), RAM only: never stored, lost at power-off, reboot, a Self-cal run or `SCAL CLEAR` (the mean per code at one end point). The fw refuses it during a run, outside the Self-cal ranges and beyond
     /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
-    SelfCalSet { ch: u8, range: u8, end: u8, code: i16 },
+    SelfCalSet { ch: u8, range: u8, end: scope_core::selfcal::Cell, code: i16 },
     /// `SCAL HALF? <1|2> <range 4..13>` (ch 0-based): measure-only probe of the ADC halves of that channel at that range
     /// (the halves step of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
     /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused

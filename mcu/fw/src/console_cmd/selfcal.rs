@@ -34,7 +34,7 @@ pub(super) fn console_selfcal(
         }
         SelfcalCmd::SelfCalSet { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
-            let cell = fpgamap::selfcal::Cell { ch, range, end };
+            let cell = fpgamap::selfcal::CellAt { ch, range, cell: end };
             if acq.app.selfcal().active() {
                 out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
             } else {
@@ -101,7 +101,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
         (None, Some(l)) => {
             let p = pos(&l.model);
             let c = l.model.current();
-            let (rg, pt) = (p.range as usize, fpgamap::selfcal::point_cell(p.point));
+            let (rg, pt) = (p.range as usize, p.point.cell());
             let m = l.m.map(|m| {
                 m.map(|m| EndMeas {
                     mean_milli_code: m.mean_milli_code,
@@ -323,7 +323,7 @@ fn store_trim(
     ch: u8,
     trim: i16,
 ) -> (i16, i16, bool, bool) {
-    let was = acq.acquire.correction().halves[ch as usize].trim;
+    let was = acq.acquire.correction().halves[ch as usize].trim();
     let mut stored = false;
     files.saver.update(ms, |s| stored = s.set_half_trim(ch as usize, trim));
     if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {
@@ -405,7 +405,7 @@ pub(crate) fn selfcal_end_reply(
     running: Option<&fpgamap::selfcal::Correction>,
     ac: &acquire::Acquire,
     ch: u8,
-    end: u8,
+    end: fpgamap::selfcal::Cell,
 ) {
     let corr = running.copied().unwrap_or_else(|| ac.correction());
     out.say(console::reply::selfcal::end_codes(
@@ -423,7 +423,7 @@ pub(crate) fn selfcal_end_reply(
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,
-    cell: fpgamap::selfcal::Cell,
+    cell: fpgamap::selfcal::CellAt,
     code: i16,
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
@@ -438,7 +438,7 @@ pub(crate) fn selfcal_set_cell(
     match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
             // with_cell took the cell (ch 0..=1, range in RANGE_MIN..=RANGE_MAX): no mask
-            let was = in_force.cell(cell.ch as usize, cell.range as usize, cell.end);
+            let was = in_force.cell(cell.ch as usize, cell.range as usize, cell.cell);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
                 let (app, mut ports) = acq.app_view(&mut *fpga);
@@ -447,7 +447,7 @@ pub(crate) fn selfcal_set_cell(
             out.say(set(SetOutcome::Applied {
                 ch: cell.ch,
                 range: cell.range,
-                end: cell.end,
+                end: cell.cell,
                 code,
                 was,
             }));
@@ -457,10 +457,10 @@ pub(crate) fn selfcal_set_cell(
             max: fpgamap::fe::RANGE_MAX,
         })),
         Err(CellRefusal::NoSpan) => {
-            out.say(set(SetOutcome::NoSpan { range: cell.range, end: cell.end }));
+            out.say(set(SetOutcome::NoSpan { range: cell.range, end: cell.cell }));
         }
         Err(CellRefusal::Code { limit }) => {
-            out.say(set(SetOutcome::Code { range: cell.range, end: cell.end, code, limit }));
+            out.say(set(SetOutcome::Code { range: cell.range, end: cell.cell, code, limit }));
         }
     }
 }

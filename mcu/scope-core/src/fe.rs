@@ -130,33 +130,91 @@ pub struct Channel {
 
 /// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B) and the other one. This
 /// is what the other group gets so that both read the same code, measured on the unit (Self-cal, `selfcal`).
+/// The stored form is the word pair gain / trim (`stored`, `from_stored`; the settings record keeps
+/// it as before): gain 0
+/// with trim 0 = not measured, and three gain words that no measurement gives mark the Self-cal's
+/// own settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HalfMatch {
-    /// Gain word of the other group relative to the channel's own word, 1/16384 (`HalfMatch::ONE` = the same gain).
-    /// 0 = not measured (the master record's `gain_skew`, `adc_ofs_lo/hi` apply), `HalfMatch::PROBE_GAIN` = the setting
+pub enum HalfMatch {
+    /// Not measured (the master record's `gain_skew`, `adc_ofs_lo/hi` apply).
+    NotMeasured,
+    /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the
+    /// difference of the two pads, in
+    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift
+    /// enters it. The setting
     /// Self-cal measures with.
-    pub gain: i16,
-    /// ADC offset of the other group (codes, added before its gain).
-    pub trim: i16,
+    Probe,
+    /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads
+    /// (with `Probe` taken at the
+    /// same level the means of each half follow: own = sum + difference, other = sum - difference;
+    /// `SelfCal::sweep`).
+    Sum,
+    /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9
+    /// other, which has one sign for
+    /// every accepted mismatch, so it tells which half is the larger one (`Probe` gives |own -
+    /// other| only; `half_gain`).
+    Skew,
+    /// A measured match.
+    Measured {
+        /// Gain word of the other group relative to the channel's own word, 1/16384
+        /// (`HalfMatch::ONE` = the same gain).
+        gain: i16,
+        /// ADC offset of the other group (codes, added before its gain).
+        trim: i16,
+    },
 }
 
 impl HalfMatch {
     pub const ONE: i32 = 1 << 14;
+    /// Stored gain words of `Probe`, `Sum` and `Skew` (trim 0).
     const PROBE_GAIN: i16 = i16::MIN;
     const SUM_GAIN: i16 = i16::MIN + 1;
     const SKEW_GAIN: i16 = i16::MIN + 2;
-    /// Gain word (1/1024, negated) of the other group with `SKEW`: below 1.0 by more than any accepted mismatch.
+    /// Gain word (1/1024, negated) of the other group with `Skew`: below 1.0 by more than any
+    /// accepted mismatch.
     pub const SKEW_WORD: i32 = 922;
-    pub const NOT_MEASURED: HalfMatch = HalfMatch { gain: 0, trim: 0 };
-    /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the difference of the two pads, in
-    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift enters it.
-    pub const PROBE: HalfMatch = HalfMatch { gain: Self::PROBE_GAIN, trim: 0 };
-    /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads (with `PROBE` taken at the
-    /// same level the means of each half follow: own = sum + difference, other = sum - difference; `SelfCal::sweep`).
-    pub const SUM: HalfMatch = HalfMatch { gain: Self::SUM_GAIN, trim: 0 };
-    /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9 other, which has one sign for
-    /// every accepted mismatch, so it tells which half is the larger one (`PROBE` gives |own - other| only; `half_gain`).
-    pub const SKEW: HalfMatch = HalfMatch { gain: Self::SKEW_GAIN, trim: 0 };
+
+    /// The match of a stored gain / trim pair (the settings record).
+    pub const fn from_stored([gain, trim]: [i16; 2]) -> HalfMatch {
+        match (gain, trim) {
+            (0, 0) => HalfMatch::NotMeasured,
+            (Self::PROBE_GAIN, 0) => HalfMatch::Probe,
+            (Self::SUM_GAIN, 0) => HalfMatch::Sum,
+            (Self::SKEW_GAIN, 0) => HalfMatch::Skew,
+            _ => HalfMatch::Measured { gain, trim },
+        }
+    }
+
+    /// The stored gain / trim pair.
+    pub const fn stored(self) -> [i16; 2] {
+        match self {
+            HalfMatch::NotMeasured => [0, 0],
+            HalfMatch::Probe => [Self::PROBE_GAIN, 0],
+            HalfMatch::Sum => [Self::SUM_GAIN, 0],
+            HalfMatch::Skew => [Self::SKEW_GAIN, 0],
+            HalfMatch::Measured { gain, trim } => [gain, trim],
+        }
+    }
+
+    /// The stored gain word.
+    pub const fn gain(self) -> i16 {
+        self.stored()[0]
+    }
+
+    /// The stored trim word.
+    pub const fn trim(self) -> i16 {
+        self.stored()[1]
+    }
+
+    /// The same match with the stored gain word `gain`.
+    pub const fn with_gain(self, gain: i16) -> HalfMatch {
+        HalfMatch::from_stored([gain, self.trim()])
+    }
+
+    /// The same match with the stored trim word `trim`.
+    pub const fn with_trim(self, trim: i16) -> HalfMatch {
+        HalfMatch::from_stored([self.gain(), trim])
+    }
 }
 
 /// Front-end calibration (from the settings/calibration record).
@@ -241,8 +299,8 @@ pub const MASTER_SHIFT: usize = 0x1F0;
 impl Cal {
     /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
     /// either order).
-    pub fn dac_span(&self, ch: usize, r: usize) -> i64 {
-        i64::from(self.dac_hi[ch][r]) - i64::from(self.dac_lo[ch][r])
+    pub fn dac_span(&self, ch: usize, r: usize) -> i32 {
+        i32::from(self.dac_hi[ch][r]) - i32::from(self.dac_lo[ch][r])
     }
 
     /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
@@ -296,7 +354,7 @@ impl Cal {
             adc_ofs_lo: u(OFS_ADC_LO) as i16,
             adc_ofs_hi: u(OFS_ADC_HI) as i16,
             gain_skew: u(OFS_SKEW) as i16,
-            halves: [HalfMatch::NOT_MEASURED; 2],
+            halves: [HalfMatch::NotMeasured; 2],
             mid: [[0; RANGES]; 2],
             gen_off: GenOff {
                 band_word: if has_ls { u(OFS_GEN_BAND1) } else { GenOff::DEFAULT_BAND_WORD },
@@ -395,7 +453,7 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.atten[c] = RANGE_BITS[r].atten;
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
         let lo = i32::from(cal.dac_lo[c][r]);
-        let span = cal.dac_span(c, r) as i32;
+        let span = cal.dac_span(c, r);
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
         let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][r - RANGE_MIN as usize]);
@@ -410,27 +468,27 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         fe.gnd_pos[c] = screen_pos(src) as u16;
     }
     match solo {
-        Some(s) if cal.halves[s] == HalfMatch::PROBE => {
+        Some(s) if cal.halves[s] == HalfMatch::Probe => {
             fe.gain[s] = 0x400;
             fe.gain[1 - s] = (-0x400_i32) as u16;
         }
-        Some(s) if cal.halves[s] == HalfMatch::SUM => {
+        Some(s) if cal.halves[s] == HalfMatch::Sum => {
             fe.gain[s] = 0x400;
             fe.gain[1 - s] = 0x400;
         }
-        Some(s) if cal.halves[s] == HalfMatch::SKEW => {
+        Some(s) if cal.halves[s] == HalfMatch::Skew => {
             fe.gain[s] = 0x400;
             fe.gain[1 - s] = (-HalfMatch::SKEW_WORD) as u16;
         }
-        Some(s) if cal.halves[s] != HalfMatch::NOT_MEASURED => {
+        Some(s) if cal.halves[s] != HalfMatch::NotMeasured => {
             let (g, m) = (i32::from(cal.gain[s][range(s)]), cal.halves[s]);
-            let other = (g * i32::from(m.gain) + HalfMatch::ONE / 2) >> 14;
+            let other = (g * i32::from(m.gain()) + HalfMatch::ONE / 2) >> 14;
             fe.gain[s] = g as u16;
             fe.gain[1 - s] = other as u16;
-            fe.adc_ofs[1 - s] = m.trim as u16;
+            fe.adc_ofs[1 - s] = m.trim() as u16;
             // Symmetric clamps, the ADC trim inside them. Both groups end at the same code after their gains (a clipped
             // signal shows no zigzag): the group with the larger gain is clamped earlier.
-            let mag = 0x7F - i32::from(m.trim).abs();
+            let mag = 0x7F - i32::from(m.trim()).abs();
             let low = g.min(other);
             for c in 0..2 {
                 let gain = i32::from(fe.gain[c]).max(1);
@@ -538,8 +596,10 @@ mod tests {
             let cal = Cal::parse(rec).unwrap();
             for r in RANGE_MIN..=RANGE_MAX {
                 for c in 0..2 {
-                    let (lo, span) =
-                        (i64::from(cal.dac_lo[c][r as usize]), cal.dac_span(c, r as usize));
+                    let (lo, span) = (
+                        i64::from(cal.dac_lo[c][r as usize]),
+                        i64::from(cal.dac_span(c, r as usize)),
+                    );
                     let word = |pos: i32, invert: bool| {
                         let mut ch = [Channel {
                             on: false,
@@ -718,7 +778,7 @@ mod tests {
         let mut cal = Cal::parse(TABLE).unwrap();
         (cal.adc_ofs_lo, cal.adc_ofs_hi, cal.gain_skew) = (-3, 9, 5);
         (cal.gain[0][10], cal.gain[1][10]) = (768, 640);
-        cal.halves = [HalfMatch { gain: 16089, trim: 2 }, HalfMatch { gain: 16679, trim: -3 }];
+        cal.halves = [HalfMatch::from_stored([16089, 2]), HalfMatch::from_stored([16679, -3])];
         let w = |v: [i16; 2]| [v[0] as u16, v[1] as u16];
         for pos in [-75, 0, 75] {
             for invert in [false, true] {
@@ -763,8 +823,28 @@ mod tests {
             pos: 20,
             invert: false,
         });
-        let plain = Cal { halves: [HalfMatch::NOT_MEASURED; 2], ..cal.clone() };
+        let plain = Cal { halves: [HalfMatch::NotMeasured; 2], ..cal.clone() };
         assert_eq!(front_end(&cal, &both), front_end(&plain, &both));
+    }
+
+    /// The stored gain / trim pair is the form of every match: the three Self-cal settings and the
+    /// not-measured one keep
+    /// their words, a measured pair (also one with a zero gain or a sentinel gain and a trim) comes
+    /// back as it went in.
+    #[test]
+    fn half_match_stored_form_round_trips() {
+        for (m, words) in [
+            (HalfMatch::NotMeasured, [0, 0]),
+            (HalfMatch::Probe, [i16::MIN, 0]),
+            (HalfMatch::Sum, [i16::MIN + 1, 0]),
+            (HalfMatch::Skew, [i16::MIN + 2, 0]),
+            (HalfMatch::Measured { gain: 16089, trim: -3 }, [16089, -3]),
+            (HalfMatch::Measured { gain: 0, trim: 4 }, [0, 4]),
+            (HalfMatch::Measured { gain: i16::MIN, trim: 1 }, [i16::MIN, 1]),
+        ] {
+            assert_eq!((m.stored(), HalfMatch::from_stored(words)), (words, m));
+            assert_eq!((m.gain(), m.trim()), (words[0], words[1]));
+        }
     }
 
     /// The sweep's sum words: both groups +1.0 (0x400), the probe words' other group -1.0, whichever channel is on alone.
@@ -772,7 +852,7 @@ mod tests {
     fn probe_and_sum_words() {
         let mut cal = Cal::parse(TABLE).unwrap();
         for (halves, other) in
-            [(HalfMatch::PROBE, -0x400_i32), (HalfMatch::SUM, 0x400), (HalfMatch::SKEW, -922)]
+            [(HalfMatch::Probe, -0x400_i32), (HalfMatch::Sum, 0x400), (HalfMatch::Skew, -922)]
         {
             cal.halves = [halves; 2];
             for s in 0..2 {
