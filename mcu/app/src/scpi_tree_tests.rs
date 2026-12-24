@@ -1372,6 +1372,27 @@ fn gen_mod_burst_count_is_cut_to_the_period_register() {
     assert!(per >= f64::from(n), "PER {per} holds {n} cycles of 1 s");
 }
 
+/// `:FUNC <built-in Arb>` after a serial test frame was the Type: the frequency stays, the frame's bit rate is not applied.
+#[test]
+fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
+    let mut b = Bench::new();
+    let serial = "CAN";
+    b.run(&format!(":FUNC {serial}"));
+    b.fold();
+    assert_eq!(b.run(":FUNC?"), serial);
+    b.run(":FUNC SINE");
+    b.fold();
+    b.run(":FUNC:FREQ 1234");
+    b.fold();
+    let f = b.run(":FUNC:FREQ?");
+    let builtin = "AMPalt";
+    b.run(&format!(":FUNC {builtin}"));
+    b.fold();
+    assert_eq!(b.run(":FUNC?"), builtin);
+    assert_eq!(b.run(":FUNC:FREQ?"), f);
+    b.no_error();
+}
+
 #[test]
 fn gen_mod_burst_and_trigger() {
     let mut b = Bench::new();
