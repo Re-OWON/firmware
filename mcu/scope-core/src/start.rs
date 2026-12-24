@@ -301,7 +301,7 @@ impl Partial {
     /// without a trigger alignment: the window at the end of the pan range of a whole record has points after the last
     /// sample. The display lanes (fpgamap spans) and the CSV window rows (fpgamap csv `WindowRows::mask`) leave them
     /// empty.
-    #[inline(always)]
+    #[inline(never)]
     pub fn mask(self, acq: &Acq, win: &Window) -> (u32, u32) {
         if let crate::window::Mode::Interp(ratio) = win.mode {
             return self.mask_at(acq, win, crate::trig_align::nominal_skip(win, ratio));
@@ -315,7 +315,7 @@ impl Partial {
 
     /// `mask` of an INTERP window whose trace starts after `skip` outputs (`Window::interp_mask`; `skip` of the trigger
     /// alignment).
-    #[inline(always)]
+    #[inline(never)]
     pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
         let (lo, hi) = self.samples(acq);
         win.interp_mask((lo as i32, hi as i32), skip)
