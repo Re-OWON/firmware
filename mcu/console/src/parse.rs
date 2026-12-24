@@ -9,7 +9,7 @@ mod table;
 use table::*;
 
 /// The word after the arguments of `SCAL HALF?` that asks for the sweep.
-#[cfg(feature = "debug-cmds")]
+#[cfg(feature = "debug-deep")]
 const SWEEP_WORD: &[u8] = b"SWEEP";
 
 /// What `build` made of a matched row.
@@ -104,7 +104,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
                 _ => return Step::Refuse,
             }
         }
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         BAT_FORCE_OFF => Action::Device(DeviceCmd::BatteryForce(None)),
         #[cfg(feature = "debug-cmds")]
         BAT_FORCE => Action::Device(DeviceCmd::BatteryForce(Some(n))),
@@ -140,7 +140,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
             Some(g) => Action::Device(DeviceCmd::Gen(Some(g))),
             None => return Step::Refuse,
         },
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         DMA => Action::Probe(ProbeCmd::DmaRead),
         #[cfg(feature = "debug-cmds")]
         REG_Q => Action::Probe(ProbeCmd::RegRead(n as u8)),
@@ -154,21 +154,21 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         }
         #[cfg(feature = "debug-cmds")]
         LOOP_STAT => Action::Loop(LoopCmd::LoopStat),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         LOOP_BINS => Action::Loop(LoopCmd::LoopBins),
         #[cfg(feature = "debug-cmds")]
         LOOP_STEPS => Action::Loop(LoopCmd::LoopSteps),
         #[cfg(feature = "debug-cmds")]
         LOOP_NS => Action::Loop(LoopCmd::LoopNs),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         LOOP_SUMS => Action::Loop(LoopCmd::LoopSums),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         LOOP_STAGES => Action::Loop(LoopCmd::LoopStages),
         #[cfg(feature = "debug-cmds")]
         LOOP_SWEEP => Action::Loop(LoopCmd::LoopSweep),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         LOOP_EV => Action::Loop(LoopCmd::LoopEv),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         LOOP_READY => Action::Loop(LoopCmd::LoopReady),
         #[cfg(feature = "debug-cmds")]
         LOOP_CLEAR => Action::Loop(LoopCmd::LoopClear),
@@ -262,7 +262,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         SCAL_GAIN => Action::Selfcal(SelfcalCmd::HalfGain { ch: n as u8 - 1 }),
         #[cfg(feature = "debug-cmds")]
         SCAL_TRIM => Action::Selfcal(SelfcalCmd::HalfTrim { ch: n as u8 - 1 }),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         SCAL_HALF => {
             let mut w = Words::strict(arg);
             match (w.next().and_then(channel), w.num(scope_core::fe::RANGE_MIN as u32, scope_core::fe::RANGE_MAX as u32)) {
@@ -292,7 +292,7 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         SHADOW_LOOP_0 => Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::Off)),
         #[cfg(feature = "debug-cmds")]
         SHADOW_LOOP_1 => Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(None))),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         SHADOW_LOOP_END => Action::Shadow(ShadowCmd::ShadowLoopEnd),
         #[cfg(feature = "debug-cmds")]
         SHADOW_LOOP_Q => Action::Shadow(ShadowCmd::ShadowLoopQuery),
@@ -300,9 +300,9 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         DECODE => Action::Shadow(ShadowCmd::DecodeQuery),
         #[cfg(feature = "debug-cmds")]
         MASK => Action::Shadow(ShadowCmd::MaskQuery),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         ETS => Action::Shadow(ShadowCmd::EtsQuery),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         SHADOW_LOOP_FFT => match shadow_fft(arg) {
             Some(f) if !f.raw => Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(f)))),
             _ => return Step::Refuse,
@@ -380,23 +380,23 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         GEN_TRIG => Action::Device(DeviceCmd::GenTrig),
         #[cfg(feature = "debug-deep")]
         BL => Action::Device(DeviceCmd::Backlight(n as u16)),
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         SLEEPTEST => Action::Device(DeviceCmd::SleepTest(n as u16)),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DSET if n == 0 || n >= 6 => Action::Probe(ProbeCmd::WriteDset(n as u8)),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DSET => return Step::Refuse,
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         XR => Action::Probe(ProbeCmd::BusReadTest(n)),
         #[cfg(feature = "debug-deep")]
         LOOP_BANDS => Action::Loop(LoopCmd::LoopBands),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         SCREENSHOT_FLASH => Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)),
         #[cfg(feature = "debug-deep")]
         SHOT_PACE => Action::Screen(ScreenCmd::Shot(n)),
         #[cfg(feature = "debug-deep")]
         SCAL_CLEAR => Action::Selfcal(SelfcalCmd::SelfCalClear),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         PHASE_LOG => Action::Selfcal(SelfcalCmd::PhaseLog(n as u8)),
         #[cfg(feature = "debug-deep")]
         SHADOW_DEFER => match arg {

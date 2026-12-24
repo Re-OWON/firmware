@@ -23,8 +23,7 @@ pub use generator::{gen_cal, master_settings_crc};
 mod scan_host;
 
 use scan_host::ClockScanHost;
-#[cfg(feature = "debug-deep")]
-pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages (debug-deep)
+pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 
 pub use fpgamap::phase::{How, KeyUse};
 

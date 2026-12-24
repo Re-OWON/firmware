@@ -48,12 +48,14 @@ impl Dma {
     }
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
+    #[cfg(feature = "debug-deep")]
     pub fn read_register(&mut self, _bus: &mut impl fpgamap::Bus, reg: u8, buffer: &mut [u16]) -> Result<(), DmaError> {
         // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that tolerates a read.
         unsafe { self.read_fixed16(FpgaBus::address(reg), buffer) }
     }
 
     /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
+    #[cfg(feature = "debug-deep")]
     pub fn write_register(&mut self, _bus: &mut impl fpgamap::Bus, buffer: &[u16], reg: u8) -> Result<(), DmaError> {
         // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that takes 16-bit writes.
         unsafe { self.write_fixed16(buffer, FpgaBus::address(reg)) }
@@ -77,6 +79,7 @@ impl Dma {
     /// `buffer` staying there: a RAM halfword that nothing else uses meanwhile, or a device register that accepts them.
     /// Any other address (live RAM, the stack, peripheral state) is overwritten by the transfer. The transfer has ended
     /// when this returns.
+    #[cfg(feature = "debug-deep")]
     pub unsafe fn write_fixed16(&mut self, buffer: &[u16], register: *mut u16) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
     }

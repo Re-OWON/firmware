@@ -4,7 +4,6 @@ use crate::{Hw, acquire, clock, console_cmd, display, dma, shot_io};
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use console::{Action, ScreenCmd};
-#[cfg(feature = "debug-deep")]
 use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{BandHw, draw_screen, FrameState, Sweep, finish_sweep, held_refresh, screen_view, shot_hold_scope, sweep_finish, task_percent};
 use crate::pass::state::{AcqState, CDC_STORE, FileState, Pending, PowerState, store, time, UiState, UsbState};
@@ -485,7 +484,6 @@ impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
 /// targets refused while a flash save runs (console::screenshot_busy: it owns 0x60-0x65 and holds the upload).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // shot: only the SCREENSHOT FLASH target (debug-deep) saves
 pub(crate) fn screenshot<B: usb_device::bus::UsbBus>(
     target: console::ShotTarget,
     glass: Glass<'_, impl fpgamap::Bus>,
@@ -500,13 +498,10 @@ pub(crate) fn screenshot<B: usb_device::bus::UsbBus>(
     }
     match target {
         console::ShotTarget::Usb => screenshot_usb(glass, s, usb, cdc_tx, kick),
-        #[cfg(feature = "debug-deep")]
         console::ShotTarget::Flash => {
             let Glass { sweep, frame, redraw, held_drawn, fpga, dma, clock, ac } = glass;
             screenshot_flash(sweep, frame, redraw, held_drawn, ac, s, fpga, dma, clock, shot).unwrap_or_else(console::screenshot_refused)
         }
-        #[cfg(not(feature = "debug-deep"))]
-        console::ShotTarget::Flash => Action::None, // SCREENSHOT FLASH: the deep tail, never parsed in this build (console/Cargo.toml debug-deep)
     }
 }
 

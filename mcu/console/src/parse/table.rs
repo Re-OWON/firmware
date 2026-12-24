@@ -77,7 +77,7 @@ const ROWS: &[Row] = &[
     exact(b"DISARM", DISARM),
     exact(b"REBOOT", REBOOT),
     // Device (debug set)
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"BAT FORCE OFF", BAT_FORCE_OFF),
     #[cfg(feature = "debug-cmds")]
     dec(b"BAT FORCE ", BAT_FORCE, 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF"),
@@ -110,41 +110,41 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     #[cfg(feature = "debug-deep")]
     dec(b"BL ", BL, 0, 1000, b"ERR duty 0..1000"),
     // The sleep-current test for an inline USB meter (app::sleeptest)
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     dec(b"SLEEPTEST ", SLEEPTEST, 0, 600, b"ERR SLEEPTEST <delay s 0..600>"),
     // Probe
     exact(b"FPGA?", FPGA),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"DMA?", DMA),
     #[cfg(feature = "debug-cmds")]
     dec(b"REG? ", REG_Q, 0, 255, b"ERR register 0..255"),
     #[cfg(feature = "debug-cmds")]
     rest(b"REG ", REG, b"ERR REG <0..255> <0..65535>"),
     // DSET takes 0 or 6..=10 (`build` refuses 1..=5)
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     dec(b"DSET ", DSET, 0, 10, b"ERR DSET <0|6..10>"),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     dec(b"XR ", XR, 1, crate::XR_MAX_READS, b"ERR XR <1..250000>"),
     // Loop
     #[cfg(feature = "debug-cmds")]
     exact(b"LOOP?", LOOP_STAT),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"LOOP BINS?", LOOP_BINS),
     #[cfg(feature = "debug-cmds")]
     exact(b"LOOP STEPS?", LOOP_STEPS),
     #[cfg(feature = "debug-cmds")]
     exact(b"LOOP NS?", LOOP_NS),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"LOOP SUMS?", LOOP_SUMS),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"LOOP STAGES?", LOOP_STAGES),
     #[cfg(feature = "debug-cmds")]
     exact(b"LOOP SWEEP?", LOOP_SWEEP),
     #[cfg(feature = "debug-deep")]
     exact(b"LOOP BANDS?", LOOP_BANDS),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"LOOP EV?", LOOP_EV),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"LOOP READY?", LOOP_READY),
     #[cfg(feature = "debug-cmds")]
     exact(b"LOOP CLEAR", LOOP_CLEAR),
@@ -167,12 +167,10 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     exact(b"FRAME?", FRAME),
     #[cfg(feature = "debug-cmds")]
     exact(b"SCREENSHOT", SCREENSHOT),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     exact(b"SCREENSHOT FLASH", SCREENSHOT_FLASH),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     err(b"SCREENSHOT", b"ERR SCREENSHOT [FLASH]"),
-    #[cfg(all(feature = "debug-cmds", not(feature = "debug-deep")))]
-    err(b"SCREENSHOT", b"ERR SCREENSHOT takes no argument"),
     #[cfg(feature = "debug-cmds")]
     err(b"FRAME?", b"ERR FRAME? takes no argument"),
     #[cfg(feature = "debug-cmds")]
@@ -220,7 +218,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     rest(b"SCAL? ", SCAL_Q_CELL, b"ERR SCAL? <1|2> <LO|HI|BW|AD|MI>"),
     #[cfg(feature = "debug-cmds")]
     rest(b"SCAL SET ", SCAL_SET, b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>"),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     rest(b"SCAL HALF? ", SCAL_HALF, b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
     #[cfg(feature = "debug-cmds")]
     dec(b"SCAL GAIN ", SCAL_GAIN, 1, 2, b"ERR SCAL GAIN <1|2>"),
@@ -232,7 +230,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     exact(b"PHASE?", PHASE_Q),
     #[cfg(feature = "debug-cmds")]
     exact(b"PHASE SCAN", PHASE_SCAN),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     dec(b"PHASE LOG? ", PHASE_LOG, 0, 21, b"ERR page 0..21"),
     #[cfg(feature = "debug-cmds")]
     dec(b"PHASE ", PHASE, 0, 63, b"ERR PHASE <0..63>|SCAN"),
@@ -254,7 +252,7 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     exact(b"SHADOW LOOP 0", SHADOW_LOOP_0),
     #[cfg(feature = "debug-cmds")]
     exact(b"SHADOW LOOP 1", SHADOW_LOOP_1),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"SHADOW LOOP END", SHADOW_LOOP_END),
     #[cfg(feature = "debug-cmds")]
     exact(b"SHADOW LOOP?", SHADOW_LOOP_Q),
@@ -262,9 +260,9 @@ GEN MOD FM <dev Hz> <rate 0.1Hz> | GEN MOD BURST <cycles> <period us|MANUAL> | G
     exact(b"DECODE?", DECODE),
     #[cfg(feature = "debug-cmds")]
     exact(b"MASK?", MASK),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     exact(b"ETS?", ETS),
-    #[cfg(feature = "debug-cmds")]
+    #[cfg(feature = "debug-deep")]
     rest(b"SHADOW LOOP FFT ", SHADOW_LOOP_FFT, b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>"),
     #[cfg(feature = "debug-cmds")]
     rest(b"SHADOW FFT ", SHADOW_FFT, b"ERR SHADOW FFT <8|16> <1|2> <RECT|HANN|FLAT> [RAW]"),

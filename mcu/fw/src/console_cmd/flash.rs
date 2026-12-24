@@ -133,8 +133,8 @@ pub(super) fn console_flash(
                 })),
             })
         }
-        #[cfg(not(feature = "debug-deep"))]
-        _ => Action::None, // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
+        #[cfg(not(feature = "debug-cmds"))]
+        _ => Action::None, // the debug set (debug-cmds): never parsed in this build (console/Cargo.toml)
     }
 }
 

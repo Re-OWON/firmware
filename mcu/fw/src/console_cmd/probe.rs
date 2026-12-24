@@ -1,7 +1,6 @@
 //! Console domain handler: bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (cold: memory.x slow block by module pattern).
 use crate::{Hw};
 use console::{Action, ProbeCmd};
-#[cfg(feature = "debug-deep")]
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState, UsbState};
 use fpgamap::Bus as _;
@@ -10,7 +9,7 @@ use console::reply::bus as reply;
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // pending: only XR (debug-deep) marks its pass
+#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // usb: only DMA? (debug-deep) lends the sector buffer
 pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut UsbState, pending: &mut Pending) -> Action {
     match cmd {
         ProbeCmd::FpgaRead => {
@@ -21,7 +20,7 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             console::reply::screen::fpga(fpgamap::regs::addr::FPGA_READY, loaded.ready, &image_loaded(&loaded), hw.fpga.ungated().write_timing(),
                                          ui.image.kind.map(u32::from))
         }
-        #[cfg(feature = "debug-cmds")]
+        #[cfg(feature = "debug-deep")]
         ProbeCmd::DmaRead => {
             // 64 DMA reads of the design-up register 0x49 between two
             // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
@@ -84,7 +83,6 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             reply::reg(reg, value)
         }
         // Row dset: the write data setup now (0 = the boot init value), read back
-        #[cfg(feature = "debug-deep")]
         ProbeCmd::WriteDset(d) => {
             // the timing stays in force after the reply (console measurement): no guard here, the next DSET 0 / flash restores
             let (ctl, wt) = if d == 0 {
@@ -95,7 +93,6 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             };
             reply::dset(d, ctl, wt)
         }
-        #[cfg(feature = "debug-deep")]
         // Row busread: n CPU reads alternating 0xBE / 0x06 (a test command: loop-exempt pass)
         a @ ProbeCmd::BusReadTest(n) => {
             pending.loop_exempt |= console::holds_pass(&Action::Probe(a));
@@ -112,7 +109,6 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
 /// [first <i> <got>]` (i = read index of the first wrong read).
 // Cold (test path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))]
-#[cfg(feature = "debug-deep")]
 pub(crate) fn bus_read_test(clock: crate::clock::Clock, fpga: &mut impl fpgamap::Bus, write_timing: (u32, u32), n: u32) -> console::Action {
     let regs = [fpgamap::regs::IMAGE_ID, fpgamap::regs::BUILD];
     let expected = [fpga.read_row(regs[0]), fpga.read_row(regs[1])];
