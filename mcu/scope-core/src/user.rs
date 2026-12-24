@@ -585,6 +585,8 @@ impl UserSettings {
         self.decode
     }
 
+    /// Not inlined: fw/memory.x places it in the slow flash by name.
+    #[inline(never)]
     pub fn set_decode(&mut self, d: DecodeOptions) {
         self.decode = d;
         coerce_serial(self);
