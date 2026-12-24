@@ -748,4 +748,46 @@ mod tests {
             }
         }
     }
+
+    /// The decode read of both channels is a lane of its own: with a Math op on, neither its plan step nor `pop_each`
+    /// takes it for the Math stream.
+    #[test]
+    fn a_pop_of_decode_pairs_is_not_read_as_math() {
+        use crate::take::{Config, DecodeTake};
+        use crate::window::{Mode, Window};
+        let mut setup = Setup::default();
+        (setup.ch[0].on, setup.ch[1].on) = (true, true);
+        let math = crate::chan_math::of_setup(1, &setup, [1; 2]);
+        assert!(math.is_some());
+        let decode = Some(DecodeTake { first: 0, len: 256, lane: Lane::DecodePairs, live: false });
+        let mut plan = Plan::new(Config {
+            display: Window { mode: Mode::Pass, win_start: 0, win_len: 300 },
+            depth: 8192,
+            ch_on: [true, true],
+            measure: true,
+            measure_math: true,
+            fft: None,
+            defer_compute: false,
+            arena_busy: false,
+            decode,
+            meas_age: None,
+        })
+        .unwrap();
+        let mut steps = Vec::new();
+        while plan.current() != Step::Done {
+            if let Step::Pop { purpose, lanes, .. } = plan.current() {
+                steps.push((purpose, lanes));
+            }
+            plan.done();
+        }
+        let lanes_of = |purpose| steps.iter().find(|s| s.0 == purpose).expect("a pop step").1;
+        let (pairs, stream) = (lanes_of(Purpose::Decode), lanes_of(Purpose::Measure));
+        let codes = |lanes| {
+            let mut out = Vec::new();
+            pop_each(&mut Fifo(0), || 0, false, lanes, math, 256, |_, _, points| out.extend_from_slice(points)).unwrap();
+            out
+        };
+        assert!(codes(pairs) != codes(stream), "the pairs come out as Math codes");
+        assert_ne!(pairs, stream, "one lane for two reads");
+    }
 }
