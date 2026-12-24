@@ -542,6 +542,8 @@ impl App {
                 // The Segments choice has one value: a remote `:ACQuire:SEGMents` shows on HOR page 3 and the
                 // next menu apply (`menu_choices`) keeps it
                 self.settings.set_seg_choice(s.segments());
+                // the menu's Invert choice follows the Setup (a `*RST` clears both)
+                (0..2).for_each(|c| self.settings.set_invert(c, s.ch[c].invert));
                 self.restart_with(ports);
                 Ok(true)
             }
