@@ -336,7 +336,7 @@ fn unmountable_drive_is_not_called_no_drive() {
         panic!("the save goes on")
     };
     let o = save.outcome(note, 20, crate::SaveTail::Bytes(len));
-    assert_eq!(super::save_fields(&o), "WAVE1.CSV Drive not usable ms 20 bytes 1");
+    assert_eq!(super::save_fields(&o), "WAVE1.CSV Drive not usable ms 20 bytes 0");
 
     let mut log = crate::log::LogWriter::new();
     log.start("LOG1.CSV").unwrap();

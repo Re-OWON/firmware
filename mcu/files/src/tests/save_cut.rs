@@ -64,7 +64,7 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
                 removed += 1;
                 let end = save.poll(&mut d, 100, &mut text);
                 assert!(
-                    matches!(end, Pass::End { note: FileResult::WriteError, .. }),
+                    matches!(end, Pass::End { note: FileResult::WriteError, len: 0 }),
                     "step {steps}: {end:?}"
                 );
                 assert!(file(&mut d, "WAVE1.CSV").is_none());
