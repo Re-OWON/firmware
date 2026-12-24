@@ -362,16 +362,12 @@ fn crash_reply(out: &mut Line) {
 /// `CRASH?`: the crash record decoded (app::diag::crash_of). The record is read, not erased.
 #[cfg(not(test))]
 fn crash_reply(out: &mut Line) {
-    use app::diag::{Crash, FAULT_RECORD_WORDS, crash_of};
+    use app::diag::{Crash, FaultRecord, crash_of};
     use core::ptr::{addr_of, read_volatile};
-    let mut words = [0u32; FAULT_RECORD_WORDS];
-    let rec = addr_of!(crate::fault::FAULT_RECORD) as *const u32;
-    for (i, w) in words.iter_mut().enumerate() {
-        // SAFETY: FAULT_RECORD is FAULT_RECORD_WORDS aligned words; volatile because its content
-        // survives a reset, unknown to the compiler.
-        *w = unsafe { read_volatile(rec.add(i)) };
-    }
-    match crash_of(&words) {
+    let record = addr_of!(crate::fault::FAULT_RECORD) as *const FaultRecord;
+    // SAFETY: an aligned static; every word pattern is a FaultRecord. Volatile because its content
+    // survives a reset, unknown to the compiler.
+    match crash_of(&unsafe { read_volatile(record) }) {
         Crash::None => out.say(reply::crash_none()),
         Crash::Panic { calls } => out.say(reply::crash_panic(&calls)),
         Crash::Fault { kind, pc, lr, cfsr, irq } => {
