@@ -359,10 +359,11 @@ fn crash_reply(out: &mut Line) {
     out.say(reply::crash_none()) // FWHOST: no preserved RAM on the host
 }
 
-/// `CRASH?`: the crash record decoded (app::diag::crash_of). The record is read, not erased.
+/// `CRASH?`: the crash record decoded (app::crash_record::crash_of). The record is read, not
+/// erased.
 #[cfg(not(test))]
 fn crash_reply(out: &mut Line) {
-    use app::diag::{Crash, FaultRecord, crash_of};
+    use app::crash_record::{Crash, FaultRecord, crash_of};
     use core::ptr::{addr_of, read_volatile};
     let record = addr_of!(crate::fault::FAULT_RECORD) as *const FaultRecord;
     // SAFETY: an aligned static; every word pattern is a FaultRecord. Volatile because its content

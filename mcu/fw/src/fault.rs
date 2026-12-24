@@ -12,7 +12,7 @@
 //! The crash is recorded in `FAULT_RECORD` (.preserved RAM 0x2000FF00, memory.x: not touched by the bootloader, survives
 //! a system reset, lost at power-off; the debugger reads it by its symbol address).
 
-use app::diag::{
+use app::crash_record::{
     FaultRecord, FaultStatus, KIND_HARDFAULT, KIND_UNHANDLED_IRQ, frame_record, panic_calls,
     panic_record, plain_record,
 };
@@ -50,7 +50,7 @@ pub(crate) fn debugger_used() -> bool {
 const FWDGT_CTL: *mut u32 = 0x4000_3000 as *mut u32;
 const FWDGT_KEY_RELOAD: u32 = 0xAAAA;
 
-/// The last crash (`app::diag::FaultRecord` says what its words hold), printed by `CRASH?`.
+/// The last crash (`app::crash_record::FaultRecord` says what its words hold), printed by `CRASH?`.
 #[unsafe(link_section = ".preserved.FAULT_RECORD")]
 #[unsafe(no_mangle)]
 // The fault dump (debugger-read over SWD after a reset). It lives in a NOLOAD section that no

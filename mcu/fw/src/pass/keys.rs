@@ -277,7 +277,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
     let a = if shot_key { ui::menu::Act::SaveFile } else { a };
     // a power-off during a FAT/root erase+program loses the volume -> no act that writes the drive below the flash
     // floor (app::low_battery::flash_floor, BAT FORCE applied). Unlike arm / S1E an unreadable ADC does not block a save.
-    let refusal = app::low_battery::save_refusal(
+    let refusal = app::save_guard::save_refusal(
         a.writes_drive(),
         || hw.battery_source(power.battery_force).mv(),
         usb.host_write_ms,
@@ -287,8 +287,8 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
     if let Some(why) = refusal {
         // the note line texts; the item box keeps only state
         note_show(&mut ui.note, |n| match why {
-            app::low_battery::SaveRefusal::BatteryLow => n.battery_low(ms),
-            app::low_battery::SaveRefusal::HostWriting => n.usb_host_writing(ms),
+            app::save_guard::SaveRefusal::BatteryLow => n.battery_low(ms),
+            app::save_guard::SaveRefusal::HostWriting => n.usb_host_writing(ms),
         });
     } else if a == ui::menu::Act::SelfCal {
         // Self-cal (HDS300 manual 'Automatic Correction', inputs idle): from no correction, step by step.

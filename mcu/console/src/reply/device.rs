@@ -444,7 +444,7 @@ mod tests {
     /// Record -> reply line per kind, as the fw handler does it (`crash_reply`).
     #[test]
     fn crash_record_to_line() {
-        use app::diag::*;
+        use app::crash_record::*;
         let st = FaultStatus { cfsr: 0x82, hfsr: 0x4000_0000, icsr: 3, mmfar: 0x2000_0100 };
         let reply = |r: &FaultRecord| {
             let crash = crash_of(r);
