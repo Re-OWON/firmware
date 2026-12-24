@@ -287,8 +287,7 @@ fn check_screen(dir: &Path, name: &str, want: &Image, got: &Image) -> bool {
                 rgb = [255, 0, 255];
                 n += 1;
                 bb = (bb.0.min(x), bb.1.min(y), bb.2.max(x), bb.3.max(y));
-                lines
-                    .push(format!("FRESH-CHECK {name} pixel x {x} y {y} want {:?} got {:?}", w, g));
+                lines.push(format!("FRESH-CHECK {name} pixel x {x} y {y} want {w:?} got {g:?}"));
             }
             data.extend_from_slice(&rgb);
         }
@@ -986,14 +985,16 @@ struct ScopeState {
     ui3: Option<Ui3>,
 }
 
+/// (serial, firmware, image id, v3 (map_rev, build), turned-on ms) of the `SETUP3?` About panel.
+type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
+
 /// The `SETUP3?` reply (console reply/keys.rs setup3) as numbers and text; `serial` / `firmware` are owned here, drawn as `ui::about::About`.
 struct Ui3 {
     path: [u8; 6],
     on_ms: u64,
     upgrade: ui::menu::UpgradeState,
     seg: ui::menu::SegShown,
-    /// (serial, firmware, image id, v3 (map_rev, build), turned-on ms).
-    about: Option<(String, String, u16, Option<(u16, u16)>, u64)>,
+    about: Option<AboutNote>,
     image: Option<ui::fpga_image::ImageNote>,
     /// (error tone, text).
     note: Option<(bool, String)>,
@@ -1063,7 +1064,7 @@ fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
                 };
                 i += 7;
             }
-            "ab" if w.get(i + 1) == Some(&"-") => i += 2,
+            "ab" | "im" if w.get(i + 1) == Some(&"-") => i += 2,
             "ab" => {
                 let (v3, used) = if w.get(i + 4) == Some(&"-") {
                     (None, 1)
@@ -1079,7 +1080,6 @@ fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
                 ));
                 i += 4 + used + 1;
             }
-            "im" if w.get(i + 1) == Some(&"-") => i += 2,
             "im" => {
                 // the image kind read ends the field: `-` = not read; a reply of an older fw ends after the expected map_rev
                 let (kind, used) = match w.get(i + 7) {
@@ -1128,7 +1128,7 @@ fn setup3_of_reply(raw: &str) -> Result<Ui3, String> {
         match (key, val) {
             ("ar", "-") | ("bx", "-") => {
                 seen = (seen.0 || key == "ar", seen.1 || key == "bx");
-                rest = after.trim()
+                rest = after.trim();
             }
             ("ar", n) => {
                 armed = Some(n.parse::<u8>().map_err(|_| bad("ar"))?);
@@ -1206,7 +1206,7 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
             "trig" => s.trig_source = val.parse::<u8>().map_err(|_| bad(key))?.wrapping_sub(1),
             "lv" => s.trig_level_px = val.parse().map_err(|_| bad(key))?,
             "ch1" | "ch2" => {
-                let c = &mut s.ch[(key == "ch2") as usize];
+                let c = &mut s.ch[usize::from(key == "ch2")];
                 c.on = val == "on";
                 let (r, p) = (
                     w.get(i).and_then(|r| r.strip_prefix('r')),
@@ -1220,7 +1220,7 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 s.depth = Depth::ALL
                     .into_iter()
                     .find(|d| format!("{d:?}") == val)
-                    .ok_or_else(|| bad(key))?
+                    .ok_or_else(|| bad(key))?;
             }
             "hpos" => s.h_pos_ps = val.parse().map_err(|_| bad(key))?,
             "slope" => {
@@ -1235,12 +1235,13 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 s.mode = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes]
                     .into_iter()
                     .find(|m| format!("{m:?}") == val)
-                    .ok_or_else(|| bad(key))?
+                    .ok_or_else(|| bad(key))?;
             }
-            "tac" => user.set(Setting::TriggerCoupling, (val == "1") as u8),
+            "tac" => user.set(Setting::TriggerCoupling, u8::from(val == "1")),
             "math" => user.set_math(val.parse().map_err(|_| bad(key))?),
             "cpl1" | "cpl2" => {
-                s.ch[(key == "cpl2") as usize].coupling = coupling(val).ok_or_else(|| bad(key))?
+                s.ch[usize::from(key == "cpl2")].coupling =
+                    coupling(val).ok_or_else(|| bad(key))?;
             }
             "probe1" | "probe2" => {
                 let p = match val {
@@ -1266,7 +1267,7 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
             "show" => user.set_show(val.parse().map_err(|_| bad(key))?),
             "meas" => user.set_measures(val.parse().map_err(|_| bad(key))?),
             "msrc" => user.set(Setting::MeasureSource, val.parse().map_err(|_| bad(key))?),
-            "cnt" => user.set(Setting::Counter, (val == "1") as u8),
+            "cnt" => user.set(Setting::Counter, u8::from(val == "1")),
             "cur" => {
                 // `cur <type> <active> <rowA> <rowB> <colA> <colB>`
                 let n: Vec<Option<i32>> =
@@ -1319,7 +1320,7 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 });
                 i += 7;
             }
-            "r1" | "r2" | "r3" | "r4" if tail.get(i + 1) == Some(&"-") => i += 2,
+            "r1" | "r2" | "r3" | "r4" | "miss" if tail.get(i + 1) == Some(&"-") => i += 2,
             "r1" | "r2" | "r3" | "r4" => {
                 let info = fpgamap::refwave::Info {
                     source: num(i + 1)? as u8,
@@ -1331,7 +1332,6 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 (refs.mask, refs.info[slot]) = (refs.mask | 1 << slot, Some(info));
                 i += 5;
             }
-            "miss" if tail.get(i + 1) == Some(&"-") => i += 2,
             "miss" => {
                 use ui::refs::Missing;
                 let why = [
@@ -1359,9 +1359,9 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 i += 2;
             }
             "inv" => {
-                for c in 0..2 {
+                for (c, ch) in s.ch.iter_mut().enumerate() {
                     user.set_invert(c, num(i + 1 + c)? == 1);
-                    s.ch[c].invert = num(i + 1 + c)? == 1;
+                    ch.invert = num(i + 1 + c)? == 1;
                 }
                 i += 3;
             }
@@ -1571,9 +1571,7 @@ fn scope_render(
     for (setting, v) in sets {
         user.set(*setting, *v);
     }
-    let mut fx = ui::fixture::Fixture::default();
-    fx.shown = setup;
-    fx.cursors = cursors;
+    let fx = ui::fixture::Fixture { shown: setup, cursors, ..Default::default() };
     // The held states drawn from the `SETUP3?` detail through the ui crate's own draw code (Menu::from_path_code replays the keys that open
     // the path; the About / image panels, the Self-cal note of the Upgrade-box and the note line are the fw's inputs of `ui::screen::draw`); a state whose detail
     // the SETUP3 reply itself lacks (its field is `-`) stays in `held`
