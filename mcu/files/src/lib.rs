@@ -11,7 +11,7 @@
 //! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place, the shot drives the clusters);
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
 //! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points streamed to the FPGA);
-//! - `package::retire`: the app deletes 1:/REOWON.UPP once it runs on that package's image;
+//! - `package::finish_update`: the app on the image of 1:/REOWON.UPP writes its FPGA part and deletes the file;
 //! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On / REF? reads.
 //!
 //! Kept on purpose: files depends on ui (the logger and refs import the value formatters and menu / reference types from ui; no second crate for them).
@@ -39,6 +39,7 @@ pub mod csv;
 pub mod export;
 pub mod decode_csv;
 pub mod fft_csv;
+pub mod fpga_update;
 pub mod log;
 pub mod logger;
 pub mod package;
