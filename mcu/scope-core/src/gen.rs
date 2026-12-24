@@ -1028,9 +1028,47 @@ pub(crate) mod tests {
         assert!(Arb::BesselY.level(0.0).abs() < 1e-6);
     }
 
+    /// The 16 arbitrary shapes at 9 to 17 table samples each, against values worked out apart from the code under test:
+    /// the closed formulas of the `Arb` doc comments evaluated in double precision by a separate script (Bessel J1 / Y1 by
+    /// their power series, the normalizing extrema searched numerically), never the output of `sample`, never a vendor
+    /// table. A pair is (table sample i of 8192, DAC code 0..=16383 = floor(level x 16383 + 1/2)). The code runs the
+    /// level in f32, so the pairs agree within 1 code (about 0.006 % of full scale). The staircases are tested on both
+    /// sides of each step (i = 1023 / 1024 ...).
+    #[test]
+    fn arb_shapes_at_known_points() {
+        #[rustfmt::skip]
+        let points: [(Arb, &[(usize, u16)]); 16] = [
+        (Arb::AmpAlt, &[(0, 8192), (512, 8074), (1024, 7952), (1536, 7899), (2048, 7993), (2560, 8269), (3072, 8677), (3584, 9050), (4096, 9135), (4608, 8692), (5120, 7654), (5632, 6273), (6144, 5181), (6656, 5238), (7168, 7155), (7680, 10955), (8191, 15551)]),
+        (Arb::AttAlt, &[(0, 15515), (512, 10955), (1024, 7155), (1536, 5238), (2048, 5181), (2560, 6273), (3072, 7654), (3584, 8692), (4096, 9135), (4608, 9050), (5120, 8677), (5632, 8269), (6144, 7993), (6656, 7899), (7168, 7952), (7680, 8074), (8191, 8193)]),
+        (Arb::StairDn, &[(0, 16383), (1023, 16383), (1024, 14043), (2047, 14043), (2048, 11702), (4095, 9362), (4096, 7021), (6143, 4681), (6144, 2340), (7167, 2340), (7168, 0), (8191, 0)]),
+        (Arb::StairUd, &[(0, 0), (511, 0), (512, 2340), (1023, 2340), (1024, 4681), (3583, 14043), (3584, 16383), (4095, 16383), (4096, 16383), (4607, 16383), (4608, 14043), (7679, 2340), (7680, 0), (8191, 0)]),
+        (Arb::StairUp, &[(0, 0), (1023, 0), (1024, 2340), (2047, 2340), (2048, 4681), (4095, 7021), (4096, 9362), (6143, 11702), (6144, 14043), (7167, 14043), (7168, 16383), (8191, 16383)]),
+        (Arb::BesselJ, &[(0, 6111), (100, 7867), (300, 11172), (600, 14908), (900, 16377), (1500, 12096), (2500, 327), (3500, 6028), (4500, 10441), (5500, 2990), (6500, 4869), (7500, 9732), (8191, 6418)]),
+        (Arb::BesselY, &[(0, 0), (1, 112), (50, 3928), (200, 8321), (500, 11340), (800, 13295), (1100, 14887), (1500, 16185), (2500, 14643), (4000, 13819), (5500, 14891), (7000, 13660), (8191, 15273)]),
+        (Arb::Sinc, &[(0, 2924), (2000, 3205), (3000, 2209), (3900, 3526), (4000, 12019), (4096, 16383), (4300, 2977), (4500, 2737), (4800, 1701), (5000, 3859), (5400, 3539), (6000, 2554), (7000, 3085), (8191, 2921)]),
+        (Arb::ExpFall, &[(0, 16383), (512, 8932), (1024, 4870), (1536, 2655), (2048, 1447), (2560, 789), (3072, 430), (3584, 234), (4096, 127), (4608, 69), (5120, 37), (5632, 20), (6144, 10), (6656, 5), (7168, 2), (7680, 1), (8191, 0)]),
+        (Arb::ExpRise, &[(0, 0), (512, 1), (1024, 2), (1536, 5), (2048, 10), (2560, 20), (3072, 37), (3584, 69), (4096, 127), (4608, 234), (5120, 430), (5632, 789), (6144, 1447), (6656, 2655), (7168, 4870), (7680, 8932), (8191, 16364)]),
+        (Arb::Gauss, &[(0, 720), (1024, 2825), (2048, 7501), (3072, 13476), (3584, 15602), (4096, 16383), (4608, 15602), (5120, 13476), (6144, 7501), (7168, 2825), (8191, 721)]),
+        (Arb::HSine, &[(0, 0), (512, 624), (1024, 2399), (2048, 8191), (3072, 13984), (4096, 16383), (5120, 13984), (6144, 8192), (7168, 2399), (7680, 624), (8191, 0)]),
+        (Arb::Log, &[(0, 0), (1, 13), (64, 757), (256, 2549), (512, 4281), (1024, 6652), (2048, 9566), (3072, 11457), (4096, 12859), (5120, 13974), (6144, 14900), (7168, 15692), (8191, 16382)]),
+        (Arb::Lorentz, &[(0, 26), (2048, 104), (3584, 1522), (3900, 6739), (4000, 12196), (4050, 15186), (4096, 16383), (4150, 14778), (4200, 11678), (4300, 6424), (4600, 1566), (5000, 521), (6144, 104), (8191, 26)]),
+        (Arb::Ln, &[(0, 0), (1, 13), (64, 757), (256, 2549), (512, 4281), (1024, 6652), (2048, 9566), (3072, 11457), (4096, 12859), (5120, 13974), (6144, 14900), (7168, 15692), (8191, 16382)]),
+        (Arb::X2, &[(0, 16383), (512, 12543), (1024, 9215), (2048, 4096), (3072, 1024), (3840, 64), (4096, 0), (4352, 64), (5120, 1024), (6144, 4096), (7168, 9215), (8191, 16375)]),
+        ];
+        for (arb, pairs) in points {
+            // Besselj: the code's J1_MIN (-0.34627) lies 0.00014 below the true minimum of J1 (-0.346126), which moves
+            // the codes near the low end by up to 3 (BESSELJ-MIN in TODO_later.md)
+            let tol = if arb == Arb::BesselJ { 3 } else { 1 };
+            for &(i, code) in pairs {
+                let got = sample(Shape::Arb(arb), 1_000_000, i);
+                assert!(got.abs_diff(code) <= tol, "{} sample {i}: {got}, worked out {code} (DAC codes, tolerance {tol})", arb.name());
+            }
+        }
+    }
+
     /// The formulas against the recorded tables, both min-max normalized: the RMS difference in %
     /// of full scale is within the limit of each shape.
-    #[recorded("testdata/awgu/")]
+    #[recorded("../../work/testdata/awgu/")]
     #[test]
     fn arb_formulas_match_recorded_tables() {
         let files = [
@@ -1046,7 +1084,7 @@ pub(crate) mod tests {
             t.iter().map(|v| (v - lo) / (hi - lo)).collect::<std::vec::Vec<f64>>()
         };
         for (file, arb, rms_max) in files {
-            let path = std::format!("{}/../testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
+            let path = std::format!("{}/../../../work/testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
             let recorded_table: std::vec::Vec<f64> =
                 text.lines().filter(|l| !l.is_empty() && !l.starts_with("//")).map(|l| f64::from(u16::from_str_radix(l, 16).unwrap())).collect();

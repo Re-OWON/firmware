@@ -210,12 +210,17 @@ with `--slot B --unfreeze-b`.
 | `recorded/` | the attribute `#[recorded("FILE")]` for tests on the files below | all crates |
 | not published: | | |
 | `TABLE.BIN` | the calibration record of the authors' instrument (user drive) | recorded tests of `scope-core`, `fpgamap` |
-| `calib_master.bin` | the same, internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs`, `fpgamap/tests/unit_vectors.rs` |
 | `reported.bin` | dump of the user drive | no test any more |
 | `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
-| `awgu/tab_*_arb_*.hex` | arbitrary-waveform tables of the original firmware | `scope-core/src/gen.rs` `arb_formulas_match_recorded_tables` |
 | `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
 | `trigger_vectors.txt` | trigger vectors of the reference model (15 MB) | `fpga-model` |
+
+Two more files of the authors' instrument are kept outside `hds307s/`, in `work/testdata/` of the authors' repository (tracked there, never
+published): `calib_master.bin` (the calibration record again, internal flash from 0x0807D000: status record, calibration master at +0x800;
+read by `scope-core/src/fe.rs` and `fpgamap/tests/unit_vectors.rs`) and `awgu/tab_*_arb_*.hex`
+(the 16 arbitrary-waveform tables of the original firmware; read by `scope-core/src/gen.rs` `arb_formulas_match_recorded_tables`). The tests
+that read them name them in `#[recorded(..)]` (`../../work/testdata/..` from `mcu/`). The published tree tests the same 16 shapes against
+values worked out from the formulas (`gen.rs` `arb_shapes_at_known_points`, script `testdata/arb_points.py`).
 
 Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
 Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from test generators of the authors' toolchain (own design, not published; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted).

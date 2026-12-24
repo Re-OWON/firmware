@@ -557,10 +557,10 @@ mod tests {
 
 
     /// The instrument's two copies of its record agree.
-    #[recorded("testdata/calib_master.bin", "testdata/TABLE.BIN")]
+    #[recorded("../../work/testdata/calib_master.bin", "testdata/TABLE.BIN")]
     #[test]
     fn master_record_gives_the_same_cal() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/calib_master.bin");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../work/testdata/calib_master.bin");
         let master = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         // calib_master.bin starts with a status record; the master follows at +0x800.
         let rec = &master[0x800..0x800 + MASTER_LEN];

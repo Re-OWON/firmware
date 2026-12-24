@@ -46,7 +46,7 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 - The scripts that connect the yosys, nextpnr and prjeagle forks into one flow, the script that makes the chip data from your
   vendor tool, and the packaging and flashing tools. A bitstream cannot be built from this tree: the design is published, the yosys, nextpnr and prjeagle forks are not.
 - Data of the instrument: images, dumps and recordings. Host tests that read them (`mcu/testdata/TABLE.BIN`,
-  `calib_master.bin`, `awgu/`, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
+  `work/testdata/calib_master.bin`, `work/testdata/awgu/`, recorded vectors) build here and are ignored (`ignored, needs FILE, not published`).
   `reported.bin` is read by no test.
 
 ## Guard
