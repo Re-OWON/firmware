@@ -58,6 +58,8 @@ All CRCs are the zlib one. Magic and version stay in place in every later versio
 erase and each with its own reason: another magic (also the original update file), a newer version, a damaged
 header, another load address than the app base, an app length that does not fit, a file that is too short or too long, a
 wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It never reads the FPGA part.
+The CRCs only catch a damaged file: a package carries no signature, and the bootloader installs any file that
+passes the checks above.
 
 ## Brick analysis (own bootloader)
 
