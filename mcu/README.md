@@ -159,7 +159,7 @@ They need `python3`, `dosfstools` (`mkfs.fat`, `fsck.fat`), `mtools` and `git` o
 
 In the published tree `boot` does not build: `boot/build.rs` reads the reset stub `toolchain/flash/blpatch/bl_patch.S`, which
 `toolchain/publish/paths.txt` does not list. The workspace commands above (`--workspace`) stop on it there; add
-`--exclude boot` (not tried) or name the crates with `-p`.
+`--exclude hds307s-boot` (not tried) or name the crates with `-p`.
 
 Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry

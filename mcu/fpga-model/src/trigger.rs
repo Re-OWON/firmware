@@ -1,7 +1,7 @@
 //! Bit-true clock model of the trigger (fpga/hds307s/trigger.py), register for register: the six stages (samples, zones,
 //! qualifier, wait, merge, event), the settle time of a settings write, the restart of the qualifier, the consumed
 //! timeout and the holdoff. A port of the RTL, MCU-side model (not independent evidence for the RTL); the test replays
-//! the vectors of fpga/verify/trigger/ref_model.py (generated, 12 MB, not published) and must give exactly its events.
+//! the vectors of fpga/verify/trigger/ref_model.py (generated, 15 MB, not published) and must give exactly its events.
 //! Scope: level mode absolute and sweep normal (the force input = the registered 0x30 strobe); the running means, the
 //! auto tick, the wait status and the serial type (6: no event here, the pattern engine is not part of this model) are
 //! not modelled. Every `clock` = one posedge: all next values from the register values before it and the inputs of
@@ -307,7 +307,7 @@ mod tests {
 
     /// Replay every vector of the reference model in order from power-up; the events must equal its `E`
     /// lines (count, clock, idx, lane, forced). The failure names the first differing clock.
-    /// The file (12 MB) is made by the reference model; the command stands in mcu/README.md, "Build, test".
+    /// The file (15 MB) is made by the reference model; the command stands in mcu/README.md, "Build, test".
     #[recorded::recorded("testdata/trigger_vectors.txt")]
     #[test]
     fn replays_the_reference_vectors() {

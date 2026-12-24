@@ -14,7 +14,7 @@ first stages of the 16K FFT). Host tests (cwd `mcu`):
 ## 1. Facts the plan rests on
 | Fact | Source |
 |---|---|
-| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(len + 1, 1000) prefilled) | docs/47 section 7 |
+| One host take at a time: CMD_TAKE (0x58) -> READY (0x5C) -> pops FIFO_A/B (0x5E/0x5F) -> CMD_RELEASE (0x59); a take streams any count (WIN_LEN up to the depth; READY = min(`win_words`, 1000) words in the FIFO) | docs/47 section 7 |
 | CSV whole-record export (`mcu/files/src/csv.rs` `CsvIo` + `fpgamap::csv::RecordExport`): a host-take user, the whole record in ONE read: one CMD_TAKE with `record_window(depth)`, `part_window` + one CMD_REWINDOW only when the written part starts after the first sample (lo > 0), pops per cluster (<= `PASS_POPS`), one CMD_RELEASE on every exit, no window written back | `files/src/csv.rs` module comment |
 | A run-mode take marks the newest DONE record as read and answers only a later one; CMD_REWINDOW (0x5B) re-reads the claimed record through the window rows as now written (no take, no mark) | docs/47 section 7, `slot_manager.py` |
 | In hold a plain take = DONE_ELSE_FILLING = the held record; a 2nd take of a held deep record keeps the same window | docs/47 section 7 |
@@ -119,7 +119,7 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
 - **DECODE?** (console): the existing fields, then `takes <n> live <n> age <ms|->` (`takes` = decode reads ended (`DecodeJob::takes`), `live` = finished
   live decodes, wrapping, `age` = ms since the last live finish).
 - Gates: `size_of::<DecodeJob>() <= 900`, feed functions in `.text.slow`, host test of the step list (with `Some`
-  decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Restore), held lists = the two-phase lists, 16 ms
+  decode: + 1 Take + 1 WaitReady + ceil(len/512) Pops, still ends Release, Done), held lists = the two-phase lists, 16 ms
   runs -> 1 decode per 6-7 runs, 200 ms runs -> every run, FFT-carrying runs -> 0; unit rows of the decode check script (not published).
   History: the first plan (a decode fed from the Measure take's pops) was not built; the
   decode read above replaced it.
@@ -130,15 +130,13 @@ The Pop steps carry step tag `DECODE_TAG` 20 (`STEP_TAGS` 21 entries, LOOP STEPS
 | Pop chunk 2048 | 0.3 ms DMA + consumer ~25 cycles/sample = 0.4 ms at 120 MHz | <= 1 ms |
 | FFT radix-2 stage (2048 butterflies, i16 + block exponent) | ~30 cycles each = 0.5 ms | <= 1 ms |
 | Decode read (8192 samples, RUN) | DMA 0.14 us/pop + feed 1-2.4 us/sample (Timing-like) = 8-20 ms per read, 512-pop steps ~1.2 ms | <= 1 ms; one read per 100 ms; not yet measured on the unit |
-| 16K run total | 4 x (2.3 ms pops + 14 compute steps) ~ 4 x 9 ms | spread over ~4 x 22 passes |
+| 16K run total | 2 reads x (2.3 ms pops + 8 compute steps) | spread over the passes of both reads |
 All steps stay far below p99 10 ms; a run spreads over passes (refresh unaffected: the band renderer runs between).
 Multi-step passes: `main.rs` runs further plan steps in one pass while the shadow time of the pass is < SHADOW_PASS_BUDGET_US (2 ms); a Compute step only first in a pass (before: one step per pass = ~18 Pop passes per run).
 
-## 4. Shared window registers
-On an image with the FPGA trace render / measure (older register layout only), steps 3-4 rewrite the shared window
-registers: FPGA frames drawn before the restore show the record window and the FPGA measure re-latches it; display and
-measure checks read before step 3. Interface-v3 images have neither block. The shadow runs are behind a cargo feature /
-console command.
+## 4. Window registers
+The FPGA has no trace render or measure block that reads the window registers (interface v3). Each read writes its own
+window, so nothing is restored after a run.
 
 ## 4a. Held deep record cut by a stop request
 A deep record (`Acq::deep`) stopped before it was full holds only part of the window: `window::cut_samples` = the written
