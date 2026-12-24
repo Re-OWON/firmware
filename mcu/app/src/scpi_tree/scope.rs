@@ -95,10 +95,8 @@ pub(super) fn offset_query(
 pub(super) fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
-    i.edit_user(|u| {
-        u.ch[c].pos =
-            div.ratio(Scale { num: PX_PER_DIV as u64, ..Scale::ONE }, POS_SPAN as u64) as i32
-    })
+    let px = Scale { num: PX_PER_DIV as u64, ..Scale::ONE };
+    i.edit_user(|u| u.ch[c].pos = div.ratio(px, POS_SPAN as u64) as i32)
 }
 
 static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] =

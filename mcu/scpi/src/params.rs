@@ -99,7 +99,8 @@ impl Dec {
         Dec { neg: v < 0, mant: v.unsigned_abs(), exp: 0 }
     }
 
-    /// `cmp`: exact numeric order (-0 = 0). Inherent, so that the fw links it with the other cold code.
+    /// `cmp`: exact numeric order (-0 = 0). Inherent, so that the fw links it with the other cold
+    /// code.
     fn order(&self, o: &Dec) -> Ordering {
         let sign = |d: &Dec| {
             if d.mant == 0 {
