@@ -1,7 +1,7 @@
 [package]
 name = "drivers"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive, USB mass storage. No main, no state."
 

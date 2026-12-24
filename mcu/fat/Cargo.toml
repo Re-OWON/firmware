@@ -1,7 +1,7 @@
 [package]
 name = "fat"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 publish = false
 description = "Minimal FAT12 file layer for the HDS307S SPI0 user drive: mount, 8.3 path lookup, read, contiguous create, mkdir, checked in-place cluster rewrite. no_std. Host tests: cargo test -p fat --target x86_64-unknown-linux-gnu"
 
