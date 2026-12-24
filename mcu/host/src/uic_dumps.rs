@@ -199,14 +199,14 @@ pub fn run(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
-    /// `--uic-dumps` writes the 10 scene dumps (each with the FRAME rows and an end line) and the index with one line per scene.
+    /// `--uic-dumps` writes a dump per scene (each with the FRAME rows and an end line) and the index with one line per scene.
     #[test]
     fn uic_dumps_write_all_scenes_and_the_index() {
         let dir = std::env::temp_dir().join(format!("uic_dumps_test_{}", std::process::id()));
         super::run(&dir);
         let index = std::fs::read_to_string(dir.join("uic_scenes.txt")).unwrap();
         let lines: Vec<&str> = index.lines().collect();
-        assert_eq!(lines.len(), 10, "{index}");
+        assert_eq!(lines.len(), super::scenes().len(), "{index}");
         for l in &lines {
             let name = l.split('\t').next().unwrap();
             let dump = std::fs::read_to_string(dir.join(format!("uic_{name}.txt"))).unwrap();
