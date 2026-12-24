@@ -35,6 +35,9 @@ fn opened_by(menu: &'static MenuDef, u: &UserSettings) -> &'static MenuDef {
     if menu.id == MenuId::MeasureDecode { decode_def(u.decode()) } else { menu }
 }
 
+/// `Menu::path_code`: the first word for the Save overlay of the GEN screen (the TOP menus are 1 to `TOP.len()`).
+const OVERLAY_SAVE_GEN: u8 = TOP.len() as u8 + 1;
+
 /// `Menu::path_code`: the slot of the last open level.
 pub const PATH_END: u8 = 0xFF;
 
@@ -253,7 +256,9 @@ impl Menu {
     pub fn path_code(&self, u: &UserSettings) -> [u8; 6] {
         let mut out = [0, 0, PATH_END, 0, PATH_END, 0];
         let Some((top, _)) = self.path[0] else { return out };
-        out[0] = TOP.iter().position(|(_, d)| d.id == top.id).map_or(0, |i| i as u8 + 1);
+        // the TOP menus count from 1; the GEN screen's Save overlay (not in TOP) is the one after them
+        out[0] =
+            TOP.iter().position(|(_, d)| d.id == top.id).map_or(OVERLAY_SAVE_GEN, |i| i as u8 + 1);
         for l in 0..DEPTH {
             let Some((def, page)) = self.path[l] else { break };
             out[2 * l + 1] = page;
@@ -281,7 +286,11 @@ impl Menu {
             return Some(m);
         }
         let mut scratch = *u;
-        m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
+        if code[0] == OVERLAY_SAVE_GEN {
+            m.path = open_top(&SAVE_GEN);
+        } else {
+            m.key(&mut scratch, fft, TOP.get(code[0] as usize - 1)?.0, 0);
+        }
         for l in 0..DEPTH {
             let (def, _) = m.path[l]?;
             if code[2 * l + 1] as usize >= def.pages.len() {

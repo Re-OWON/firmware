@@ -2789,6 +2789,20 @@ fn gen_save_overlay_shows_file_number_and_screenshot_only() {
     assert!(overlay_is(&m, &SAVE_GEN), "Save replaces the System overlay");
 }
 
+/// UIA-67: the Save overlay of the GEN screen (not in `TOP`) has its own path code; `SETUP3?` no longer says "closed"
+/// and the code rebuilds the overlay.
+#[test]
+fn gen_save_overlay_has_a_path_code() {
+    use crate::menu::{Menu as M, TOP};
+    let mut m = Menu::new();
+    assert_eq!(m.overlay_key(Key::Save, 0, true), Event::Redraw);
+    let code = m.menu.path_code(&m.user);
+    assert_eq!(code, [TOP.len() as u8 + 1, 0, PATH_END, 0, PATH_END, 0], "not closed (0)");
+    let back = M::from_path_code(code, &m.user, 0, false).unwrap();
+    assert!(back.is_open() && core::ptr::eq(back.current().unwrap().0, &raw const SAVE_GEN));
+    assert_eq!(back.path_code(&m.user), code);
+}
+
 /// Every menu state reached by the Sub / Next keys from each top key is read back by `path_code` and rebuilt by `from_path_code`
 /// into a menu that draws the same bar (the host render of `uirender --scope` takes the code from the `SETUP3?` reply).
 #[test]
