@@ -36,6 +36,19 @@
 //! half the difference own - other there. The difference is a staircase, no line, so the positions are weighted by the
 //! time a sine of 62 codes spends at them (HALF_WEIGHTS): the weighted mean is the ADC trim, the weighted slope the gain.
 //! Both are stored per channel (`Correction::halves`) and replace the record's skew and trims (`fe::front_end`).
+//! Records of one unit: work/main/logs/halfsweep_run_1224.log (staircase), halfsig2_1224_0217.log (signal). The noise of a
+//! sample is 0.30 codes (mean) to 0.36 (rms): the spread at one phase over 16 periods of a sine, the generator's included.
+//! That slope is only the fallback for the gain: against a full-height sine at 1.003 MHz it was 0.5 % (CH1) and 1.1 %
+//! (CH2) off on one unit. `half_gain` (console SCAL GAIN) measures the ratio with that sine from the unit's generator; once stored it replaces the slope in every later run
+//! (`settings::Saved::set_selfcal`) and Self-cal gives the trim alone. The slope is kept as the fallback because it is the unit's
+//! own; without any gain the halves would differ by 2 %.
+//! What one gain and one trim leave, measured on one unit:
+//! - The difference is about flat between the jumps near -32 and +30 codes, so a signal inside +-28 codes needs no gain
+//!   and is over-corrected: by up to 2 %, 0.5 codes at its peaks.
+//! - The ratio rises with the frequency (CH1 | CH2): 100 kHz 1.0165 | 1.0146, 300 kHz 1.0171 | 1.0160, 1.003 MHz
+//!   1.0212 | 1.0200, 3.003 MHz 1.0280 | 1.0257. It is matched at 1.003 MHz only.
+//! - One channel alone reads 0.2 to 1.2 codes above the same channel with both on (range 9, AC, positions -50 to +50 px).
+//!   The amount changes with the position, so no constant corrects it.
 //! HYPOTHESIS (one range measured): the match is the same on every range (it arises behind the PGA).
 //! Not covered: the channels' own gain words, and the time difference of the halves (no register trims it).
 
