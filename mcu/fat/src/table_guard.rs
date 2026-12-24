@@ -122,7 +122,7 @@ impl Volume {
     /// write and returns `Error::Protected`. The entry is identified by that cluster: a file of 0
     /// bytes has none and nothing to keep. A volume without the file (no SYSTEM, the file in another
     /// directory) is not protected; the file is found by name now, whatever the PC did to the drive.
-    /// Only an `Unlocked` disk passes.
+    /// Only a disk that answers `table_open` with true passes.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
         if disk.table_open() {
@@ -145,33 +145,5 @@ impl Volume {
             c = self.fat_next(disk, c).unwrap_or(table.cluster);
         }
         false
-    }
-}
-
-/// The one way past the lock: a disk handed to `Volume` through this wrapper may change
-/// `SYSTEM/TABLE.BIN`. Only the restore of the factory table uses it; every other caller passes its
-/// plain disk, so no other code path reaches the file by accident.
-pub struct Unlocked<'a, D: Disk>(&'a mut D);
-
-impl<'a, D: Disk> Unlocked<'a, D> {
-    /// The named entry point of the exemption (the restore of TABLE.BIN).
-    pub fn for_table_restore(disk: &'a mut D) -> Self {
-        Unlocked(disk)
-    }
-}
-
-impl<D: Disk> Disk for Unlocked<'_, D> {
-    type Error = D::Error;
-    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), D::Error> {
-        self.0.read(addr, buf)
-    }
-    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), D::Error> {
-        self.0.write_sector(addr, data)
-    }
-    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, D::Error> {
-        self.0.program(addr, data)
-    }
-    fn table_open(&self) -> bool {
-        true
     }
 }

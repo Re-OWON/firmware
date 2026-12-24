@@ -128,3 +128,28 @@ fn other_places_are_normal() {
     c.d.truncate(v.root as usize);
     assert_eq!(v.free_chain(&mut c, &mut buf, 5), Err(Error::Protected));
 }
+
+/// A disk that lets the restore through, as the drive of the firmware does while it restores the file.
+struct Unlocked<'a, D: Disk>(&'a mut D);
+
+impl<'a, D: Disk> Unlocked<'a, D> {
+    fn for_table_restore(disk: &'a mut D) -> Self {
+        Unlocked(disk)
+    }
+}
+
+impl<D: Disk> Disk for Unlocked<'_, D> {
+    type Error = D::Error;
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), D::Error> {
+        self.0.read(addr, buf)
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), D::Error> {
+        self.0.write_sector(addr, data)
+    }
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, D::Error> {
+        self.0.program(addr, data)
+    }
+    fn table_open(&self) -> bool {
+        true
+    }
+}

@@ -56,7 +56,7 @@ mod crc;
 mod journal;
 mod table_guard;
 pub use journal::recover;
-pub use table_guard::{TableGuard, Unlocked, Verdict, TABLE_BYTES};
+pub use table_guard::{TableGuard, Verdict, TABLE_BYTES};
 
 pub const SECTOR: usize = 4096;
 pub type Sector = [u8; SECTOR];
@@ -87,7 +87,7 @@ pub trait Disk {
     fn program(&mut self, _addr: u32, _data: &[u8]) -> Result<bool, Self::Error> {
         Ok(false)
     }
-    /// True only on the `Unlocked` wrapper: the changing functions of `Volume` may then change `SYSTEM/TABLE.BIN`.
+    /// True only while the restore of `SYSTEM/TABLE.BIN` runs: the changing functions of `Volume` may then change that file.
     fn table_open(&self) -> bool {
         false
     }
