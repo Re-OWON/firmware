@@ -86,10 +86,8 @@ impl ReadBack {
         readout: &'a ReadOut,
     ) -> Result<Option<Claim<'a>>, Refusal> {
         match self {
-            // They only upload bands: no image check.
-            ReadBack::Screen | ReadBack::Frame => {}
-            // Its handler reads the image from the FPGA again and checks that one.
-            ReadBack::BusWriteTest => {}
+            // The first two only upload bands; the handler of XW reads the image from the FPGA again and checks that one.
+            ReadBack::Screen | ReadBack::Frame | ReadBack::BusWriteTest => {}
             ReadBack::Shot
             | ReadBack::Pixels
             | ReadBack::Screenshot(_)
