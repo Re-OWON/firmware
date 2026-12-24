@@ -37,7 +37,8 @@ section "Install and way back".
 5. **Switch on.** The new firmware starts. One note on the screen, `Settings format changed - factory settings`, is normal
    once.
 6. **Keep the backup.** Connect the scope to the PC. On the drive you find `STOCKBL.BIN` (about 52 KB). Copy it to the PC and
-   keep it with the vendor's update file: the way back needs it. `Scope.upp` and `REOWON.UPP` are gone from the drive.
+   keep it with the vendor's update file: the way back needs it. Copy `SYSTEM/CALIB.BIN` to the PC too: it is a copy of this
+   scope's factory calibration, for a repair. `Scope.upp` and `REOWON.UPP` are gone from the drive.
 
 How you see that it worked: System key, System, About shows the new firmware version (not the original one), `STOCKBL.BIN` is on
 the drive, and the scope runs as before with the new menus.
@@ -46,15 +47,21 @@ the drive, and the scope runs as before with the new menus.
 
 You need `STOCKBL.BIN` (step 6), the vendor's own update file `Scope.upp` from OWON, and `RESTORE.UPP`.
 
-1. Connect the charger. Copy to the scope's drive: `STOCKBL.BIN`, the vendor's `Scope.upp`, and `RESTORE.UPP` **renamed to
+1. Copy everything you want to keep from the scope's drive to the PC (recordings, screenshots, settings), and the file
+   `SYSTEM/CALIB.BIN` in any case: it is a copy of this scope's factory calibration. The original firmware formats the
+   drive when it starts for the first time.
+2. Connect the charger. Copy to the scope's drive: `STOCKBL.BIN`, the vendor's `Scope.upp`, and `RESTORE.UPP` **renamed to
    `REOWON.UPP`**. Keep a second copy of all three on the PC.
-2. System key, System, Upgrade, confirm, switch off and on.
-3. Wait with the screen dark. The scope writes the original bootloader back and restarts. The original bootloader then
-   installs the vendor's file (original firmware and FPGA image) and the scope starts as it was.
+3. System key, System, Upgrade, confirm, switch off and on.
+4. Wait with the screen dark. The scope writes the original bootloader back and restarts. The original bootloader then
+   installs the vendor's file (original firmware and FPGA image) and the scope starts with an
+   empty drive.
 
-The scope checks `STOCKBL.BIN` and the vendor file first and changes nothing when one of them is missing or damaged. When the
+The Re:OWON firmware is replaced by the restore program first; only then are `STOCKBL.BIN` and the vendor file checked. When
+one of them is missing or damaged, the bootloader stays as it is, but the scope has no firmware: see "Way back, the rescue
+drive appears" below. When the
 original bootloader refuses the vendor's file (wrong model, damaged), that file is deleted from the drive like every update
-file: copy your second copy again and repeat from step 2.
+file: copy your second copy again and repeat from step 3.
 
 ## When a step is refused
 
@@ -68,14 +75,16 @@ switch the scope off.
   do not try again. Copy the vendor's own `Scope.upp` instead, as in the way back; the scope goes back to the original
   firmware.
 - **Install, no `Scope.upp` is installed at all** (the scope starts as before with the original firmware): the original
-  firmware refused the file. Copy your second copy and arm again.
+  firmware refused the file. It may also have formatted the drive: copy both files, `Scope.upp` and `REOWON.UPP`, again and
+  arm again.
 - **After the restart the rescue drive appears and the screen stays dark.** The new firmware was not installed:
   `REOWON.UPP` is missing or refused. Copy a good `REOWON.UPP` to the drive and wait 3 seconds.
 - **FPGA page ends with an error note** (the firmware runs, the FPGA image is not written): leave the charger in and switch
   on again. The firmware tries again with the file that is still on the drive. If the battery was low it writes only when it
   is above 3.4 V.
 - **Way back, the rescue drive appears.** `STOCKBL.BIN` or the vendor's `Scope.upp` is missing or damaged. Copy the right
-  files to the drive and wait 3 seconds.
+  files to the drive and wait 3 seconds. Without them, copy the firmware's own `REOWON.UPP` (the one of the install) to the
+  drive instead: the scope goes back to Re:OWON.
 
 ## Power cuts
 
@@ -87,7 +96,8 @@ start and needs a repair tool (an SWD probe, or for the last one a flash clip on
    before it starts, so a cut leaves half a program and no second try. Every vendor update has this moment. SWD probe.
 2. **The same original bootloader, at its end, rewrites the scope's identity and calibration** (the last few pages of
    the internal memory). Every vendor update has this too. A cut here can erase the serial number and the factory
-   calibration of the scope, and the scope has no copy. SWD probe, and a calibration copy that only you can have made.
+   calibration of the scope. SWD probe, and a copy of the calibration: Re:OWON keeps one on the drive as
+   `SYSTEM/CALIB.BIN`, but the original firmware formats the drive, so copy that file to the PC (step 6 and the way back).
 3. **The bootloader swap**, twice per direction, about a tenth of a second each: the moment the first page of the bootloader is
    rewritten. SWD probe.
 4. **The write of the new FPGA image** (page "part 2 of 2", about a minute). A cut here leaves a scope with no FPGA image.
