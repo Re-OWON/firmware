@@ -19,6 +19,9 @@ pub(crate) fn pass_files(
     ms: u32,
 ) {
     files.saver.note(acq.app.saved_state(), acq.app.gen_settings(), ms);
+    if usb.disk.take_host_write() {
+        acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again, also while idle
+    }
     let in_mask = acq.shadow.hold().mode() == fpgamap::hold::HoldMode::Mask;
     let band_shown = files.ref_io.shown().band() != ui::refs::Band::None;
     let idle = !acq.acquire.arb_link().pending()
@@ -55,9 +58,6 @@ fn files_body(
     ms: u32,
 ) {
     arb_requests(fpga, time, store, acq, ui, usb, files, ms);
-    if usb.disk.take_host_write() {
-        acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again
-    }
     let mut kick = time.kick();
     let clock = time.clock;
     if files.ref_io.save_waiting() {

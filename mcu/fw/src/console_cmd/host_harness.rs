@@ -233,36 +233,36 @@ impl Harness {
 /// FILE1). Content = the staircase test file of the files crate's ARB tests.
 const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
 
-/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2 to the
-/// GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until ARB0, then 27 F2 presses with
-/// GEN? after each. Returns the 27 shapes.
-pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
-    fn shape(h: &mut Harness) -> String {
-        // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind 4 = built-in ARB<n>,
-        // 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the walk tests Arb-kind shapes)
-        let r = h.line("GEN?");
-        let mut f = r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
-        let mut hex = || f.next().and_then(|v| u32::from_str_radix(v, 16).ok()).unwrap_or_else(|| panic!("GEN? reply {r:?}"));
-        let (kind, n) = (hex(), hex());
-        match kind {
-            4 => format!("ARB{n}"),
-            5 => format!("FILE{n}"),
-            6 => format!("BITS{n}"),
-            k => format!("KIND{k}"),
-        }
+/// The playing shape of `GEN?` as `ARB<n>`, `FILE<n>` or `BITS<n>`.
+fn gen_shape(h: &mut Harness) -> String {
+    // GEN? = record `%GEN <kind> <n> <on> ..` (console reply/device.rs gen_query, hex fields): kind 4 = built-in ARB<n>,
+    // 5 = FILE<n>, 6 = BITS<n>; the other kinds are named by kind only (the walk tests Arb-kind shapes)
+    let r = h.line("GEN?");
+    let mut f = r.strip_prefix("%GEN ").unwrap_or_else(|| panic!("GEN? reply {r:?}")).split_whitespace();
+    let mut hex = || f.next().and_then(|v| u32::from_str_radix(v, 16).ok()).unwrap_or_else(|| panic!("GEN? reply {r:?}"));
+    let (kind, n) = (hex(), hex());
+    match kind {
+        4 => format!("ARB{n}"),
+        5 => format!("FILE{n}"),
+        6 => format!("BITS{n}"),
+        k => format!("KIND{k}"),
     }
+}
+
+/// GEN on, the GEN screen, the Type row selected and stepped (F2) to ARB0.
+fn type_row_at_arb0(h: &mut Harness) {
     let on = h.line("GEN SIN 100 2000 0");
     assert!(on.starts_with("GEN on"), "{on}");
     h.line("KEY MODE");
     h.line("KEY MODE");
     let arb = |s: &str| s.starts_with("ARB") || s.starts_with("FILE") || s.starts_with("BITS");
     for _ in 0..8 {
-        if arb(&shape(h)) {
+        if arb(&gen_shape(h)) {
             break;
         }
         h.line("KEY F1");
     }
-    assert!(arb(&shape(h)), "F1 did not reach an Arb-kind shape");
+    assert!(arb(&gen_shape(h)), "F1 did not reach an Arb-kind shape");
     for _ in 0..12 {
         let r = h.line("GENUI?");
         let sel: i32 = r.split_whitespace().nth(2).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("GENUI? {r:?}"));
@@ -272,15 +272,22 @@ pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
         h.line(if sel < 3 { "KEY F4" } else { "KEY F3" });
     }
     for _ in 0..40 {
-        if shape(h) == "ARB0" {
+        if gen_shape(h) == "ARB0" {
             break;
         }
         h.line("KEY F2");
     }
-    assert_eq!(shape(h), "ARB0", "F2 did not reach ARB0");
+    assert_eq!(gen_shape(h), "ARB0", "F2 did not reach ARB0");
+}
+
+/// The typekey walk of the unit's ETS / generator script (`row_typekey`): GEN SIN on, KEY MODE x2 to the
+/// GEN screen, F1 until an Arb-kind shape, F4 / F3 until GENUI? sel 3 (Type row), F2 until ARB0, then 27 F2 presses with
+/// GEN? after each. Returns the 27 shapes.
+pub(crate) fn typekey_walk(h: &mut Harness) -> Vec<String> {
+    type_row_at_arb0(h);
     (0..27).map(|_| {
         h.line("KEY F2");
-        shape(h)
+        gen_shape(h)
     }).collect()
 }
 
@@ -362,6 +369,30 @@ mod tests {
         let want: Vec<String> = (1..=15).map(|n| format!("ARB{n}")).chain(["FILE1", "BITS0", "BITS1", "BITS3", "ARB0"].map(String::from)).collect();
         assert_eq!(steps, want, "Type walk (consecutive repeats folded): {walk:?}");
         assert_eq!(walk.iter().filter(|s| *s == "FILE1").count(), 8, "FILE1 = slot 1 + the 7 missing slots: {walk:?}");
+    }
+
+    /// A file copied onto the drive over USB while the main loop has no file work: the next Type key steps from the shown slot
+    /// again and loads the new file (slot 2 failed before the copy; the failed slot would otherwise steer the next key past it).
+    #[test]
+    fn fwhost_copied_arb_file_is_read_by_the_next_type_key_while_idle() {
+        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        type_row_at_arb0(&mut h);
+        for _ in 0..40 {
+            if gen_shape(&mut h) == "FILE1" {
+                break;
+            }
+            h.line("KEY F2");
+        }
+        assert_eq!(gen_shape(&mut h), "FILE1", "slot 1 is on the drive");
+        h.line("KEY F2");
+        h.passes(200);
+        assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
+        spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
+        h.s.usb.disk.blocks_written += 1;
+        h.passes(200);
+        h.line("KEY F2");
+        h.passes(200);
+        assert_eq!(gen_shape(&mut h), "FILE2", "the next Type key reads the copied ARB2.CSV");
     }
 
     /// After a reload to an image of another map (the old image ID, an older major map revision) the main loop writes only
