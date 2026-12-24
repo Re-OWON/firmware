@@ -345,7 +345,7 @@ mod tests {
     use crate::decode_patterns::{self as pat, PATTERNS};
 
     fn opts(p: menu::Protocol) -> DecodeOptions {
-        DecodeItem::OnOff.put(menu::DEFAULT, 1 + p as u8)
+        DecodeItem::Decode.put(menu::DEFAULT, 1 + p as u8)
     }
 
     /// Pattern bit N-1-j must equal level(start + j) and the mask covers all N samples.

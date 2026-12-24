@@ -37,7 +37,7 @@ fn uart_64k() -> (Vec<u16>, usize) {
 }
 
 fn options() -> fpgamap::decode_menu::DecodeOptions {
-    DecodeItem::Baud.put(DecodeItem::OnOff.put(DEFAULT, 1), 7)
+    DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7)
 }
 
 fn key() -> Key {

@@ -684,7 +684,7 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 
 use fpgamap::decode_menu::DecodeItem;
 
-/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::OnOff`: Off, then `Protocol::DECODE`).
+/// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then `Protocol::DECODE`).
 const DECODE_TYPE: &[&str] =
     &["OFF", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "ONEWire", "NEC", "MODBus"];
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
@@ -702,16 +702,16 @@ fn decode_rates(o: fpgamap::decode_menu::DecodeOptions) -> &'static [u32] {
     }
 }
 
-/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus`: `DecodeItem::OnOff.put` on the options word the menu edits
+/// `:DECode:TYPE OFF|UART|I2C|SPI|CAN|LIN|DMX|ONEWire|NEC|MODBus`: `DecodeItem::Decode.put` on the options word the menu edits
 /// (a protocol switches the decode on, OFF off; the fw reads the word when it draws / decodes).
 fn decode_type_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let v = call.params.choice(DECODE_TYPE)?;
     call.params.done()?;
-    i.decode_put(DecodeItem::OnOff, v)
+    i.decode_put(DecodeItem::Decode, v)
 }
 fn decode_type_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(DECODE_TYPE[DecodeItem::OnOff.get(i.decode_opts()) as usize])?;
+    out.write_str(DECODE_TYPE[DecodeItem::Decode.get(i.decode_opts()) as usize])?;
     Ok(())
 }
 

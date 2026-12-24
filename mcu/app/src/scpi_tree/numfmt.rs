@@ -78,7 +78,8 @@ pub(crate) fn eng_sig(
     if v == 0 {
         return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);
     }
-    let cut = fpgamap::numfmt::Cut { digits: keep as u8, round: true, full_int: 0, lo: -5, hi: 3 };
+    let cut =
+        fpgamap::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
     let n = fpgamap::numfmt::si_split(v, exp10, cut);
     let prefix = ["f", "p", "n", "u", "m", none, "k", "M", "G"][(n.group + 5) as usize];
     fpgamap::csv::fixed(

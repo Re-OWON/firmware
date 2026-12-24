@@ -2634,7 +2634,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         m.key(Key::F1, 20);
         assert_eq!(protocol(m.user.decode()), want);
         assert!(!is_on(m.user.decode()), "Decode still Off");
-        assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0);
+        assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0);
         assert!(
             core::ptr::eq(decode_def(m.user.decode()), decode_def(fpgamap::decode_menu::DEFAULT)),
             "Off menu"
@@ -2644,11 +2644,11 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     let Item::Field { options, .. } = TRIG_PROTOCOL else { panic!("Protocol is a field") };
     assert_eq!(options, Protocol::ALL.map(Protocol::name));
     // decode On: the Decode menu follows the protocol
-    m.user.set_decode(DecodeItem::OnOff.put(m.user.decode(), 1));
+    m.user.set_decode(DecodeItem::Decode.put(m.user.decode(), 1));
     m.key(Key::F1, 30);
     assert_eq!(protocol(m.user.decode()), Protocol::I2c);
     assert!(is_on(m.user.decode()), "Decode still On");
-    assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 2);
+    assert_eq!(DecodeItem::Decode.get(m.user.decode()), 2);
     assert!(core::ptr::eq(decode_def(m.user.decode()), DECODE_MENUS[1]));
 }
 
@@ -2782,7 +2782,7 @@ fn path_code_round_trips_every_menu_path() {
     let mut seen = std::vec::Vec::new();
     // decode Off (default) and On (the on Decode menus have the Setup third level; Off has none)
     let mut u_on = u;
-    u_on.set_decode(fpgamap::decode_menu::DecodeItem::OnOff.put(u.decode(), 1));
+    u_on.set_decode(fpgamap::decode_menu::DecodeItem::Decode.put(u.decode(), 1));
     for u in [&u, &u_on] {
         // one `seen` per setting: the same path code draws differently with decode Off and On
         let mut seen_u = std::vec::Vec::new();
@@ -2856,12 +2856,12 @@ fn open_titles(m: &Menu) -> std::vec::Vec<&'static str> {
 fn decode_off_menu_shows_the_decode_and_format_items_only() {
     use fpgamap::decode_menu::{DecodeItem, Protocol, with_protocol};
     let mut m = Menu::new();
-    assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0, "default: Off");
+    assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0, "default: Off");
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(open_titles(&m), ["Decode", "Format"], "Off");
     // an old value: off + LIN (the protocol bits kept by Off) loads and shows the same Off menu
     m.user.set_decode(with_protocol(m.user.decode(), Protocol::Lin));
-    assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0);
+    assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0);
     assert_eq!(
         protocol_of(&m),
         Protocol::Lin,
@@ -2874,7 +2874,7 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
     assert_eq!(open_titles(&m), ["Decode", "Format"], "old off + LIN value: Off menu");
     // F1 from Off picks UART (the option after Off), the UART menu shows
     press(&mut m, &[Key::F1]);
-    assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 1, "UART");
+    assert_eq!(DecodeItem::Decode.get(m.user.decode()), 1, "UART");
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
 }
 
@@ -2885,11 +2885,14 @@ fn decode_off_format_change_is_kept_after_on() {
     use fpgamap::decode_menu::{DecodeItem, Format, Protocol, format};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
-    assert_eq!((DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())), (0, Format::Hex));
+    assert_eq!(
+        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
+        (0, Format::Hex)
+    );
     let proto = protocol_of(&m);
     press(&mut m, &[Key::F2]);
     assert_eq!(
-        (DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())),
+        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
         (0, Format::Ascii),
         "Off, ASCII"
     );
@@ -2899,7 +2902,7 @@ fn decode_off_format_change_is_kept_after_on() {
     assert_eq!(format(m.user.decode()), Format::Dec);
     press(&mut m, &[Key::F1]);
     assert_eq!(
-        (DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m), format(m.user.decode())),
+        (DecodeItem::Decode.get(m.user.decode()), protocol_of(&m), format(m.user.decode())),
         (1, Protocol::Uart, Format::Dec),
         "On keeps Dec"
     );
@@ -2908,7 +2911,10 @@ fn decode_off_format_change_is_kept_after_on() {
     for _ in 0..Protocol::DECODE.len() {
         press(&mut m, &[Key::F1]);
     }
-    assert_eq!((DecodeItem::OnOff.get(m.user.decode()), format(m.user.decode())), (0, Format::Dec));
+    assert_eq!(
+        (DecodeItem::Decode.get(m.user.decode()), format(m.user.decode())),
+        (0, Format::Dec)
+    );
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
 }
 
@@ -2935,7 +2941,7 @@ fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
     assert_eq!(protocol_of(&m), Protocol::Uart, "the baud steps never change the protocol");
     // Modbus (the UART field plus the view bit) has the same list
     let mut m = Menu::new();
-    m.user.set_decode(with_protocol(DecodeItem::OnOff.put(m.user.decode(), 1), Protocol::Modbus));
+    m.user.set_decode(with_protocol(DecodeItem::Decode.put(m.user.decode(), 1), Protocol::Modbus));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
     press(&mut m, &[Key::F3]);
@@ -2945,7 +2951,7 @@ fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
     assert_eq!((protocol_of(&m), baud(m.user.decode())), (Protocol::Modbus, 1_000_000));
     // LIN: 8 bauds
     let mut m = Menu::new();
-    m.user.set_decode(with_protocol(DecodeItem::OnOff.put(m.user.decode(), 1), Protocol::Lin));
+    m.user.set_decode(with_protocol(DecodeItem::Decode.put(m.user.decode(), 1), Protocol::Lin));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(open_titles(&m), ["Decode", "Input", "Setup"]);
     press(&mut m, &[Key::F3]);
@@ -2977,11 +2983,11 @@ fn decode_off_uart_off_round_trip_by_keys() {
     }
     assert_eq!(seen, Protocol::DECODE);
     press(&mut m, &[Key::F1]);
-    assert_eq!(DecodeItem::OnOff.get(m.user.decode()), 0, "Off again");
+    assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0, "Off again");
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
     press(&mut m, &[Key::F1]);
     assert_eq!(
-        (DecodeItem::OnOff.get(m.user.decode()), protocol_of(&m)),
+        (DecodeItem::Decode.get(m.user.decode()), protocol_of(&m)),
         (1, Protocol::Uart),
         "Off -> UART"
     );
@@ -3379,13 +3385,13 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.key(F1, 10);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));
     assert_eq!(m.key(Up, 20), Event::Redraw);
-    assert_eq!(fpgamap::decode_menu::DecodeItem::OnOff.get(m.decode()), 0);
+    assert_eq!(fpgamap::decode_menu::DecodeItem::Decode.get(m.decode()), 0);
     assert_eq!(m.current().unwrap().0.name, "Decode");
     assert_eq!(m.peek_slot(), Some(0));
     assert_eq!(bar_view(&m).peek_shown().map(|p| (p.0, p.1)), Some((0, 0)));
     assert_eq!(m.key(Up, 30), Event::Redraw, "Up Off -> last protocol");
     assert_eq!(
-        (fpgamap::decode_menu::DecodeItem::OnOff.get(m.decode()) as usize, m.peek_slot()),
+        (fpgamap::decode_menu::DecodeItem::Decode.get(m.decode()) as usize, m.peek_slot()),
         (fpgamap::decode_menu::Protocol::DECODE.len(), Some(0))
     );
     // Hold Up wraps Normal -> Mask in one step; Show Up Off -> All
@@ -3679,7 +3685,7 @@ fn a_second_confirm_item_rearms() {
 fn type_popup_takes_the_keys() {
     let mut m = Menu::new();
     m.user
-        .set_decode(fpgamap::decode_menu::DecodeItem::OnOff.put(fpgamap::decode_menu::DEFAULT, 1));
+        .set_decode(fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1));
     m.user.set_decode_list(true);
     assert_eq!(
         m.key(Key::Down, 0),
