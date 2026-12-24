@@ -128,7 +128,7 @@ fn pass_measure_update(
         let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
         // a Math run measured the Math stream: no channel result (its readout:
         // app::readout_view::readout)
-        let take = latest.as_ref().filter(|l| !l.ch[0].math).map(|l| &l.ch[ch]);
+        let take = latest.as_ref().filter(|l| !l.is_math()).map(|l| &l.ch[ch]);
         acq.app.set_meas(
             ch,
             take.filter(|_| setup.ch[ch].on)
