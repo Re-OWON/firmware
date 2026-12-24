@@ -16,10 +16,14 @@ const CAL_END: usize = MASTER_SHIFT + MASTER_LEN;
 /// Place of the check value.
 const CHECK: usize = TABLE_BYTES as usize - 4;
 
+/// Two bytes in the calibration part that the original firmware writes in normal use, no calibration: 0x272 is set when a
+/// menu page is drawn, 0x308 keeps the language over a settings reset.
+const NOT_CAL: [usize; 2] = [0x272, 0x308];
+
 /// What SYSTEM/TABLE.BIN holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
-    /// This unit's calibration and a right check value.
+    /// This unit's calibration (`NOT_CAL` left out) and a right check value.
     Equal,
     /// Anything else under the name.
     Differs,
@@ -53,8 +57,11 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
         // original firmware as settings.
         match fixed_file::open(disk, buf, PATH, NAME, TABLE_BYTES, if write { Create::Ones } else { Create::No }) {
             Ok((vol, entry)) => {
-                let read = vol.read(disk, &entry, 0, buf).is_ok();
-                if read && buf[MASTER_SHIFT..CAL_END].first_chunk::<MASTER_LEN>() == flash.first_chunk() && seal(buf) {
+                let sealed = vol.read(disk, &entry, 0, buf).is_ok() && seal(buf);
+                for at in NOT_CAL {
+                    buf[at] = flash[at - MASTER_SHIFT];
+                }
+                if sealed && buf[MASTER_SHIFT..CAL_END].first_chunk::<MASTER_LEN>() == flash.first_chunk() {
                     return State::Equal;
                 }
                 if !write {

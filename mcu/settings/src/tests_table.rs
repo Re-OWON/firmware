@@ -220,6 +220,26 @@ fn every_difference_ends_equal() {
     }
 }
 
+/// The two bytes of the calibration part that the original firmware writes in normal use are no difference: the file stays.
+/// Their neighbours are.
+#[test]
+fn bytes_of_normal_use_do_not_differ() {
+    let (mut d, flash) = (without_file(), area());
+    restore(&mut d, &flash);
+    let good = file(&mut d, PATH).unwrap();
+    let mut state = |at: &[usize]| {
+        let mut f = good.clone();
+        at.iter().for_each(|&i| f[i] ^= 1);
+        put_file(&mut d, &sealed(f));
+        d.writes.clear();
+        (query(&mut d, &flash), d.writes.len())
+    };
+    assert_eq!(state(&[0x272, 0x308]), (State::Equal, 0));
+    for at in [0x271, 0x273, 0x307, 0x309] {
+        assert_eq!(state(&[at]), (State::Differs, 0), "{at:#x}");
+    }
+}
+
 /// Its own settings, a right check value and this unit's calibration: it is what the original firmware saves, kept.
 #[test]
 fn settings_of_the_original_firmware_with_a_right_check_value_are_kept() {
