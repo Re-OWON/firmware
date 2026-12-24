@@ -640,6 +640,9 @@ impl GenSettings {
             Field::Offset => {
                 let p = self.peak_mv();
                 let c = self.hi_mv + self.lo_mv;
+                // Past 3 * peak + 1 mV the shift already sits on its limit (the centre is within +-2 * peak): the cut keeps
+                // `2 * v` far from i64 overflow and gives the same result.
+                let v = v.clamp(-(4 * p + 4), 4 * p + 4);
                 // The centre that shows v: with an odd amplitude it is odd, half a mV beyond v (v = 0 keeps its side).
                 let side = if v != 0 { v.signum() } else if c < 0 { -1 } else { 1 };
                 let d = ((2 * v + (c & 1) * side - c) / 2).min(p - self.hi_mv).max(-p - self.lo_mv);
@@ -649,7 +652,9 @@ impl GenSettings {
             Field::Symmetry => self.symmetry = v.clamp(0, 1000) as u16,
             Field::Duty => self.duty = v.clamp(1, 999) as u16,
             Field::Width => {
-                let duty = div_round_u(v.max(0) as u64 * 1000, self.period_ns);
+                // A width of one period or more is the largest duty; the cut keeps `* 1000` inside u64.
+                let width_ns = (v.max(0) as u64).min(self.period_ns);
+                let duty = div_round_u(width_ns * 1000, self.period_ns);
                 self.duty = duty.clamp(1, 999) as u16;
             }
             Field::Rise => self.rise_ns = v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32,
@@ -1319,6 +1324,72 @@ mod tests {
                 s.set(Field::Ampl, ampl);
                 s.set(Field::Offset, sign * 1_000_000);
                 assert_eq!(s.get(Field::Offset), sign * s.offset_room(), "ampl {ampl} limit {sign}");
+            }
+        }
+    }
+
+    const ALL_FIELDS: [Field; FIELDS] = [
+        Field::Freq,
+        Field::Period,
+        Field::Ampl,
+        Field::High,
+        Field::Offset,
+        Field::Low,
+        Field::Symmetry,
+        Field::Width,
+        Field::Duty,
+        Field::Rise,
+        Field::Fall,
+        Field::Type,
+        Field::Ohm,
+        Field::HighZ,
+    ];
+
+    fn snapshot(s: &GenSettings) -> [i64; FIELDS] {
+        ALL_FIELDS.map(|f| s.get(f))
+    }
+
+    /// A value far past a field's limit gives the limit, i64::MIN and i64::MAX included (Type wraps instead of clamping).
+    #[test]
+    fn huge_values_clamp_to_the_limit_in_every_field() {
+        let past = 1i64 << 50; // far past every limit, far from i64 overflow
+        for kind in [Kind::Sine, Kind::Pulse, Kind::Dc] {
+            for f in ALL_FIELDS.into_iter().filter(|&f| f != Field::Type) {
+                for (huge, reference) in [(i64::MAX, past), (i64::MIN, -past), (i64::MAX - 1, past), (i64::MIN + 1, -past)] {
+                    let mut base = GenSettings::new();
+                    base.set_kind(kind);
+                    base.set(Field::Ampl, 1001); // odd: the centre carries a half mV
+                    let (mut a, mut b) = (base, base);
+                    a.set(f, huge);
+                    b.set(f, reference);
+                    assert_eq!(snapshot(&a), snapshot(&b), "{kind:?} {f:?} {huge}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn width_past_the_period_is_the_largest_duty() {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Pulse);
+        for w in [i64::MAX, 273_848_469_157_800, s.get(Field::Period) * 2, s.get(Field::Period)] {
+            s.set(Field::Width, w);
+            assert_eq!(s.get(Field::Duty), 999, "width {w}");
+        }
+        s.set(Field::Width, i64::MIN);
+        assert_eq!(s.get(Field::Duty), 1);
+    }
+
+    #[test]
+    fn offset_past_the_room_is_the_room() {
+        for ampl in [1000, 1001] {
+            for v in [i64::MAX, 1e100 as i64, i64::MAX / 2, i64::MAX / 4 + 1] {
+                for sign in [-1, 1] {
+                    let mut s = GenSettings::new();
+                    s.set(Field::Ampl, ampl);
+                    s.set(Field::Offset, sign * v);
+                    assert_eq!(s.get(Field::Offset), sign * s.offset_room(), "ampl {ampl} v {sign}*{v}");
+                }
             }
         }
     }

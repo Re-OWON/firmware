@@ -236,8 +236,6 @@ const ROUNDS: u32 = 10 * garbage::ROUNDS;
 fn real_tree_survives_random_messages() {
     let mut all = Vec::new();
     paths(&TREE, &mut Vec::new(), &mut all);
-    // known product bugs (`gen_value_overflows`): the random run leaves these generator keywords out to cover the rest
-    all.retain(|p| !(p[0] == "FUNCtion" && ["WIDTh", "OFFSet"].contains(p.last().unwrap())));
     let mut words: Vec<&'static str> = all.iter().map(|p| *p.last().unwrap()).collect();
     words.sort_unstable();
     words.dedup();
@@ -273,15 +271,21 @@ fn real_tree_survives_random_messages() {
     assert_eq!(u.scpi(":CH1:PROBe 1X;:CH1:PROBe?"), "1X");
 }
 
-/// A huge generator value: `Field::Width` and `Field::Offset` of scope-core gen_settings multiply the clamped i64 by
-/// 1000 / 2 without a bound (round-seeds 0x742b3405 and 0xe7d0134d of `real_tree_survives_random_messages`, messages
-/// `:func:WIDT 273848469157800` and `:FUNCtion:OFFSet 1e100`). Debug builds panic (attempt to multiply with overflow);
-/// the release profile has overflow checks off and wraps, so the duty / offset come out wrong.
+/// A huge generator value clamps: a pulse width of more than a period is the largest duty, an offset past the room is the
+/// largest offset (round-seeds 0x742b3405 and 0xe7d0134d of `real_tree_survives_random_messages`, messages
+/// `:func:WIDT 273848469157800` and `:FUNCtion:OFFSet 1e100`).
 #[test]
-#[ignore = "product bug: gen_settings.rs Field::Width and Field::Offset overflow on a huge value"]
 fn gen_value_overflows() {
-    for msg in [":FUNCtion:WIDTh 273848469157800", ":FUNCtion:OFFSet 1e100"] {
-        let mut u = Unit::boot();
-        let _ = u.scpi(msg);
-    }
+    let mut u = Unit::boot();
+    let _ = u.scpi(":FUNCtion PULS");
+    let _ = u.scpi(":FUNCtion:WIDTh 273848469157800");
+    assert_eq!(u.scpi(":FUNCtion:DTYCycle?"), "999.000");
+    let _ = u.scpi(":FUNCtion:OFFSet 1e100");
+    // the offset sits at the room the amplitude leaves: the high level is at the peak, the same as a value just past it
+    let (high, offset) = (u.scpi(":FUNCtion:HIGHt?"), u.scpi(":FUNCtion:OFFSet?"));
+    let _ = u.scpi(":FUNCtion:OFFSet 5");
+    assert_eq!((u.scpi(":FUNCtion:HIGHt?"), u.scpi(":FUNCtion:OFFSet?")), (high, offset));
+    let _ = u.scpi(":FUNCtion:OFFSet -1e100");
+    assert_eq!(u.scpi(":FUNCtion:AMPLitude?"), "1.000000e+00");
+    assert_eq!(u.scpi(":FUNCtion:HIGHt?"), "-2.500000e-01");
 }
