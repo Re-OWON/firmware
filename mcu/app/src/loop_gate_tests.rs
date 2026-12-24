@@ -69,7 +69,7 @@ fn loop_holds_on_dmm_and_gen_unless_selfcal_runs() {
         (false, true, false, true),   // GEN
         (false, true, true, false),   // GEN, remote Self-cal
     ] {
-        assert_eq!(holds(dmm, gen, cal), want, "dmm {dmm} gen {gen} selfcal {cal}");
+        assert_eq!(holds(dmm || gen, cal), want, "dmm {dmm} gen {gen} selfcal {cal}");
     }
 }
 
@@ -90,7 +90,7 @@ fn loop_hold_edges_follow_the_screen() {
     ];
     for ((dmm, gen, cal), step, held) in passes {
         assert_eq!(
-            (h.step(dmm, gen, cal), h.held()),
+            (h.step(dmm || gen, cal), h.held()),
             (step, held),
             "dmm {dmm} gen {gen} selfcal {cal}"
         );
@@ -203,17 +203,17 @@ fn decode_want_follows_the_real_loop_hold() {
     let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;
     let mut hold = LoopHold::new();
-    hold.step(false, false, false); // scope screen
+    hold.step(false, false); // scope screen
     assert!(
         want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true).is_ok(),
         "scope screen: decode runs"
     );
-    hold.step(true, false, false); // DMM screen
+    hold.step(true, false); // DMM screen
     assert_eq!(
         want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
         Err(Idle::LoopHold)
     );
-    hold.step(false, true, false); // GEN screen
+    hold.step(true, false); // GEN screen
     assert_eq!(
         want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
         Err(Idle::LoopHold)

@@ -16,7 +16,6 @@ fn ended(ms: u32, end: RunEnd) -> LoopInputs {
         active: false,
         end,
         fft_take_on: false,
-        compute_pending: false,
         held: false,
         #[cfg(feature = "debug-cmds")]
         console_kept: false,
@@ -31,7 +30,6 @@ fn running(ms: u32) -> LoopInputs {
         active: true,
         end: RunEnd::Other,
         fft_take_on: false,
-        compute_pending: false,
         held: false,
         #[cfg(feature = "debug-cmds")]
         console_kept: false,
@@ -243,7 +241,6 @@ fn every_run_of_an_fft_view_carries_the_take() {
             active: run.is_some(),
             end: if stepped && run.is_none() { RunEnd::Spans } else { RunEnd::Other },
             fft_take_on: true,
-            compute_pending: left > 0,
             held: false,
             #[cfg(feature = "debug-cmds")]
             console_kept: false,
@@ -276,7 +273,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
 #[test]
 fn compute_pending_does_not_hold_the_start() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
-    let pending = LoopInputs { compute_pending: true, ..running(0) };
+    let pending = running(0);
     assert_eq!(l.tick(pending), LoopAction::Start { may_keep: false });
     assert_eq!(
         l.tick(LoopInputs { fft_take_on: true, ..pending }),
@@ -687,9 +684,9 @@ fn step_stats_record() {
     // a tag above the table counts in the last slot (tag 20, the decode read), the max keeps its own tag
     s.record(25, 10);
     assert_eq!((s.max_us, s.max_tag), (400, 20));
-    assert_eq!((s.step_n[3], s.step_sum_us[3], s.step_us[3]), (2, 150, 100));
+    assert_eq!((s.step_n[3], s.step_sum_us[3], s.step_max_us[3]), (2, 150, 100));
     assert_eq!(
-        (s.step_n[STEP_TAGS - 1], s.step_sum_us[STEP_TAGS - 1], s.step_us[STEP_TAGS - 1]),
+        (s.step_n[STEP_TAGS - 1], s.step_sum_us[STEP_TAGS - 1], s.step_max_us[STEP_TAGS - 1]),
         (2, 410, 400)
     );
     // equal time does not move the max tag
@@ -842,7 +839,6 @@ mod console_shadow {
             active: sh.active(),
             end: RunEnd::of(&sh.outcome),
             fft_take_on: false,
-            compute_pending: false,
             held: false,
             console_kept,
         };

@@ -60,7 +60,7 @@ pub(super) fn console_loop(
 ) {
     match cmd {
         LoopCmd::Stat => loop_status_reply(out, ui, diag),
-        LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_us)),
+        LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_max_us)),
         LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
         #[cfg(feature = "debug-deep")]
         LoopCmd::Sums => {

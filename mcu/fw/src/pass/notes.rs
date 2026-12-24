@@ -2,10 +2,10 @@
 use crate::pass::state::{AcqState, UiState};
 use ui::screen::Page;
 
-/// Change the note slot and redraw its band; a key press clears it (moved to the app with the key route).
+/// Change the note slot (the band redraws by ui::screen::dirty); a key press clears it (moved to the app with the key route).
 pub(crate) use app::key_route::{note_key_clears, note_show};
 
-/// The time of a timed note passed: redraw the band.
+/// The time of a timed note passed: the band redraws by ui::screen::dirty.
 pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {
     note.expire(ms);
 }

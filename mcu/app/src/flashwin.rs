@@ -59,17 +59,16 @@ pub const TIMEOUT_MS: u32 = 10 * 60_000;
 pub struct SlotAWindow {
     /// Bit n = slot-A block n erased since the last close; the window is open while any bit is set.
     erased: u16,
-    /// Time of the last S1E / S1W of the open window.
-    last_ms: u32,
-    /// The open window was idle for TIMEOUT_MS: the power-off is allowed. Kept, because the ms clock wraps.
-    idle: bool,
+    /// Time of the last S1E / S1W of the open window; None = it was idle for TIMEOUT_MS (the power-off is allowed;
+    /// kept as None, because the ms clock wraps) or it is not open.
+    last_activity_ms: Option<u32>,
     /// Opened by `image_missing`: no idle limit.
     held: bool,
 }
 
 impl SlotAWindow {
     pub const fn new() -> Self {
-        SlotAWindow { erased: 0, last_ms: 0, idle: false, held: false }
+        SlotAWindow { erased: 0, last_activity_ms: None, held: false }
     }
 
     /// The start found slot A without an image, or its update left it so. Only the block of the header is marked: how
@@ -78,7 +77,7 @@ impl SlotAWindow {
     pub fn image_missing(&mut self, last_runs: bool) {
         self.erased |= 1;
         self.held = last_runs;
-        self.idle = true;
+        self.last_activity_ms = None;
     }
 
     /// An S1E of `address` reached the flash (not refused before the bus access).
@@ -87,8 +86,7 @@ impl SlotAWindow {
     pub fn erase(&mut self, address: u32, now_ms: u32) {
         if address < SLOT_A_END {
             self.erased |= 1 << (address / BLOCK);
-            self.last_ms = now_ms;
-            self.idle = false;
+            self.last_activity_ms = Some(now_ms);
         }
     }
 
@@ -97,8 +95,7 @@ impl SlotAWindow {
     #[inline(never)]
     pub fn program(&mut self, now_ms: u32) {
         if self.erased != 0 {
-            self.last_ms = now_ms;
-            self.idle = false;
+            self.last_activity_ms = Some(now_ms);
         }
     }
 
@@ -131,10 +128,10 @@ impl SlotAWindow {
     // Cold (console S1* / power-off paths only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn power_off_blocked(&mut self, now_ms: u32) -> bool {
-        if now_ms.wrapping_sub(self.last_ms) >= TIMEOUT_MS {
-            self.idle = true;
+        if self.last_activity_ms.is_some_and(|t| now_ms.wrapping_sub(t) >= TIMEOUT_MS) {
+            self.last_activity_ms = None;
         }
-        self.erased != 0 && (self.held || !self.idle)
+        self.erased != 0 && (self.held || self.last_activity_ms.is_some())
     }
 }
 

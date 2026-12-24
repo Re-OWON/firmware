@@ -9,7 +9,6 @@
 //! `step_mult(repeat)` is the held-key acceleration of the consumers (cursor lines, ...).
 
 use crate::timers::reached;
-use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use ui::menu::Key;
 
 /// First repeat after this hold time.
@@ -122,13 +121,12 @@ pub const CONSOLE_HOLD_MAX_MS: u32 = 10_000;
 
 /// A key held by the console (`KEY <name> HOLD <ms>`): while active it replaces the scanned keypad value as the
 /// `Held` input of the per-pass `Repeater::update` (same path as a physically held key); after `until_ms` it gives
-/// one `Idle` pass (the release), then hands back to the scan. Atomics so the fw keeps it in a `static` (the console
-/// arm and the per-pass update share it without a borrow through the main loop).
+/// one `Idle` pass (the release), then hands back to the scan.
 #[derive(Debug)]
 pub struct ConsoleHold {
     /// Index into `Key::ALL` + 1; 0 = not active.
-    key: AtomicU8,
-    until_ms: AtomicU32,
+    key: u8,
+    until_ms: u32,
 }
 
 impl Default for ConsoleHold {
@@ -139,28 +137,28 @@ impl Default for ConsoleHold {
 
 impl ConsoleHold {
     pub const fn new() -> ConsoleHold {
-        ConsoleHold { key: AtomicU8::new(0), until_ms: AtomicU32::new(0) }
+        ConsoleHold { key: 0, until_ms: 0 }
     }
 
     /// Hold `key` from `now_ms` for `ms` (1..=CONSOLE_HOLD_MAX_MS, else refused with false).
-    pub fn start(&self, key: Key, ms: u32, now_ms: u32) -> bool {
+    pub fn start(&mut self, key: Key, ms: u32, now_ms: u32) -> bool {
         let Some(i) = Key::ALL.iter().position(|k| *k == key) else { return false };
         if ms == 0 || ms > CONSOLE_HOLD_MAX_MS {
             return false;
         }
-        self.until_ms.store(now_ms.wrapping_add(ms), Ordering::Relaxed);
-        self.key.store(i as u8 + 1, Ordering::Relaxed);
+        self.until_ms = now_ms.wrapping_add(ms);
+        self.key = i as u8 + 1;
         true
     }
 
     /// The `Held` value to feed `Repeater::update` at `now_ms` given the scanned one.
-    pub fn held(&self, scanned: Held, now_ms: u32) -> Held {
-        let k = self.key.load(Ordering::Relaxed);
+    pub fn held(&mut self, scanned: Held, now_ms: u32) -> Held {
+        let k = self.key;
         if k == 0 {
             return scanned;
         }
-        if reached(now_ms, self.until_ms.load(Ordering::Relaxed)) {
-            self.key.store(0, Ordering::Relaxed);
+        if reached(now_ms, self.until_ms) {
+            self.key = 0;
             Held::Idle
         } else {
             Held::Key(Key::ALL[k as usize - 1])
@@ -265,7 +263,7 @@ mod tests {
 
     /// Drive a Repeater like the fw main loop (polls every 3 ms, scan idle) with a console hold; returns the events.
     fn hold_events(key: Key, ms: u32, until: u32) -> Vec<(u32, Press)> {
-        let (mut r, h) = (Repeater::new(), ConsoleHold::new());
+        let (mut r, mut h) = (Repeater::new(), ConsoleHold::new());
         assert!(h.start(key, ms, 0));
         (0..until)
             .step_by(3)
@@ -294,7 +292,7 @@ mod tests {
 
     #[test]
     fn hold_releases_and_a_new_press_works_again() {
-        let (mut r, h) = (Repeater::new(), ConsoleHold::new());
+        let (mut r, mut h) = (Repeater::new(), ConsoleHold::new());
         assert!(h.start(Key::Left, 100, 1000));
         assert_eq!(
             r.update(h.held(Held::Idle, 1000), 1000),
@@ -313,7 +311,7 @@ mod tests {
 
     #[test]
     fn hold_refuses_zero_and_over_10_s() {
-        let h = ConsoleHold::new();
+        let mut h = ConsoleHold::new();
         assert!(!h.start(Key::Up, 0, 0));
         assert!(!h.start(Key::Up, 10_001, 0));
         assert_eq!(h.held(Held::Idle, 5), Held::Idle);

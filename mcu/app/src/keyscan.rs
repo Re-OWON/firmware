@@ -93,7 +93,7 @@ fn menu_key(code: u8) -> Option<Key> {
 #[inline(never)]
 pub fn held(
     code: Option<u8>,
-    hold: &crate::keyrep::ConsoleHold,
+    hold: &mut crate::keyrep::ConsoleHold,
     now_ms: u32,
 ) -> crate::keyrep::Held {
     use crate::keyrep::Held;
@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn every_scan_word_gives_its_number_and_key() {
         use crate::keyrep::{ConsoleHold, Held};
-        let hold = ConsoleHold::new();
+        let mut hold = ConsoleHold::new();
         let mut known = 0;
         for word in 0..=u16::MAX {
             let (number, held_as) = match word {
@@ -233,7 +233,7 @@ mod tests {
                 _ => (None, Held::Unknown),
             };
             assert_eq!(decode(word), number, "word {word:#x}");
-            assert_eq!(held(decode(word), &hold, 0), held_as, "word {word:#x}");
+            assert_eq!(held(decode(word), &mut hold, 0), held_as, "word {word:#x}");
             known += u32::from(number.is_some());
         }
         assert_eq!(known, 21);

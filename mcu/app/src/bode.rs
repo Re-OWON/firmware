@@ -45,8 +45,11 @@ impl App {
     /// a fresh update maybe finishes a point (Some = plot it).
     #[inline]
     pub fn bode_tick<P: Ports>(&mut self, ports: &mut P, fresh: bool) -> Option<Point> {
-        // hot check (every measure tick): no run bit, no sweep, no plot = nothing to do
-        if !self.settings.bode_running() && !self.bode.active() && !self.bode.plot() {
+        // hot check (every tick): no run bit, no sweep, no plot to release (Trend off): nothing
+        if !self.settings.bode_running()
+            && !self.bode.active()
+            && !(self.bode.plot() && !self.settings.trend())
+        {
             return None;
         }
         self.bode_tick_cold(ports, fresh)

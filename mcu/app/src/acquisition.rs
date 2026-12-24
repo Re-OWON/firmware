@@ -81,31 +81,6 @@ impl App {
     }
 }
 
-/// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
-pub struct AutosetRun {
-    pub model: fpgamap::autoset::Autoset,
-    pub due_ms: u32,
-    /// Measure updates since the pass's start (a stalled loop must not feed update 1 to step()).
-    pub updates: u8,
-}
-
-/// Measure updates a pass waits for besides the settle time (old-setup record, old-range thresholds, clean).
-pub const AUTOSET_UPDATES: u8 = 3;
-
-impl App {
-    /// Start the autoset passes from the user's setup (fw main loop: autoset_pass). AUTO key and SCPI `:AUToset`, scope mode
-    /// with a started acquisition.
-    pub fn autoset_begin<P: Ports>(&mut self, ac: &mut P, ms: u32) {
-        let s = fpgamap::autoset::Autoset::begin(&self.user);
-        self.restart(ac, s);
-        self.autoset = self.acq_setup.is_some().then(|| AutosetRun {
-            model: fpgamap::autoset::Autoset::new(),
-            due_ms: ms.wrapping_add(fpgamap::autoset::fresh_ms(&s)),
-            updates: 0,
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

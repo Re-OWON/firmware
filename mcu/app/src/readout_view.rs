@@ -109,7 +109,7 @@ impl ReadoutShown {
         log_mask: 0,
     };
 
-    pub fn new() -> ReadoutShown {
+    pub(crate) fn new() -> ReadoutShown {
         ReadoutShown::NEW
     }
 
@@ -136,8 +136,9 @@ impl ReadoutShown {
             true => measure::pair_value(meas_last, setup, probe, kind),
             false => measure::source_value(src, u.as_ref(), setup, unit, kind),
         };
-        if fresh {
-            self.meas_stats.push(&Kind::ALL.map(value));
+        let fresh_values = fresh.then(|| Kind::ALL.map(value));
+        if let Some(values) = &fresh_values {
+            self.meas_stats.push(values);
         }
         let shown = s.measures_shown();
         let keep = shown | self.log_mask;
@@ -148,10 +149,12 @@ impl ReadoutShown {
                 if self.meas_values.0 != src {
                     self.meas_values = (src, [None; Kind::COUNT]);
                 }
-                Kind::ALL
-                    .iter()
-                    .filter(|k| keep & 1 << k.index() != 0)
-                    .for_each(|&k| self.meas_values.1[k.index()] = value(k));
+                Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| {
+                    self.meas_values.1[k.index()] = match &fresh_values {
+                        Some(values) => values[k.index()],
+                        None => value(k),
+                    }
+                });
             }
         }
     }

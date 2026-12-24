@@ -40,7 +40,7 @@ acts! {
     CallSetting,
     SaveReference,
     SaveFile,
-    /// The Shot key (`app::key_route::key_route`): the Save -> File -> Image save with the File Type setting ignored
+    /// The Shot key (`app::key_route::route_of`): the Save -> File -> Image save with the File Type setting ignored
     /// (manual: the Shot key saves the screen as a BMP on every screen).
     SaveImage,
     DefaultSetting,

@@ -36,7 +36,7 @@ fn menu_key(
     let Io { fpga, time, battery, .. } = hw.io();
     let mut kick_hw = time.kick();
     let kick: &mut dyn FnMut() = &mut kick_hw;
-    // app::key_route::App::key_route (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
+    // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
     let step = {
         let mut k = KeyUi {
             menu: &mut ui.menu,
@@ -47,7 +47,7 @@ fn menu_key(
             about_open: ui.about.open,
         };
         let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.key_route(&mut ports, &mut k, press.key, ms)
+        app.key(&mut ports, &mut k, press.key, ms)
     };
     let (event, overlay_key) = match step {
         KeyStep::Done(event) => return (event, "", NOT_DID),
@@ -207,7 +207,7 @@ pub(crate) fn pass_keys(hw: &mut Hw, w: &mut Work<'_>, battery_force: Option<u32
     let Pass { now, ms } = t;
     hw.keys.poll(&hw.gpioc, &hw.gpioe, now, ms);
     let Work { acq, ui, .. } = &mut *w;
-    let held = app::keyscan::held(hw.keys.code, &ui.console_hold, ms);
+    let held = app::keyscan::held(hw.keys.code, &mut ui.console_hold, ms);
     // timers: a press while the backlight is dark only wakes it (it and its repeats do not act).
     let press = ui
         .key_events
