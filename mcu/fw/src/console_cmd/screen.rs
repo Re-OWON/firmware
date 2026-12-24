@@ -13,6 +13,7 @@ use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare, shot_io};
 use console::reply::screen as reply;
 use console::{Action, Line, ScreenCmd, lit, reply_lit};
+use fpgamap::glass::lines::CutDump;
 use ui::BandFrame;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
@@ -231,7 +232,7 @@ impl FramePump<'_> {
 /// shown REF mask, S lines complete = Shadow::shown_all_valid; its rows and sum are set here). Nothing else of the main loop runs
 /// in between. A stall ends it with Err(row) (row = the F row in flight, 0 = while the queued
 /// replies drain, 240 = during the S / end lines): the caller replies `FRAME abort <row>`
-/// (frame_reply).
+/// (cut_reply).
 // Cold (console only): own section, out of the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn frame_dump(
@@ -388,7 +389,9 @@ pub(crate) fn frame_command(
         kick,
     );
     redraw.request();
-    frame_reply(out, r);
+    if let Err(row) = r {
+        cut_reply(out, CutDump::Frame { row });
+    }
 }
 
 impl fpgamap::glass::shot_stream::Port for FramePump<'_> {
@@ -462,30 +465,18 @@ pub(crate) fn screenshot_usb(
         }
     };
     ac.engine.shot_release(fpga);
-    screenshot_reply(out, r);
+    if let Err((row, why)) = r {
+        cut_reply(out, CutDump::Shot { row, why });
+    }
 }
 
-/// The SCREENSHOT abort reply, on its own line after a cut row (separate: the reply line stays off the capture's
-/// stack frame).
+/// The abort reply of a cut dump, on its own line after a cut row (separate: the reply line stays
+/// off the stack frames of the dumps, `frame_dump` is live under every band draw).
 #[inline(never)]
-pub(crate) fn screenshot_reply(
-    out: &mut Line,
-    r: Result<(), (usize, fpgamap::glass::shot_stream::Abort)>,
-) {
-    let Err((row, why)) = r else { return };
-    let mut b = [0u8; fpgamap::glass::frame_dump::END_MAX];
-    let n = fpgamap::glass::shot_stream::abort_line(row, why, &mut b);
-    out.say(console::reply::screen::abort_tail(&b[..n]));
-}
-
-/// The FRAME? abort reply (`row` from frame_dump), on its own line after a cut row (separate: the reply line stays
-/// off frame_dump's stack frame, which is live under every band draw).
-#[inline(never)]
-pub(crate) fn frame_reply(out: &mut Line, r: Result<(), usize>) {
-    let Err(row) = r else { return };
-    let mut b = [0u8; fpgamap::glass::frame_dump::END_MAX];
-    let n = fpgamap::glass::frame_dump::abort_line(row, &mut b);
-    out.say(console::reply::screen::abort_tail(&b[..n]));
+pub(crate) fn cut_reply(out: &mut Line, cut: CutDump) {
+    let mut b = [0u8; fpgamap::glass::lines::END_MAX];
+    let n = cut.abort_line(&mut b);
+    out.say(reply::abort_tail(&b[..n]));
 }
 
 /// Console `NOTE?`: `NOTE <tag or -> <text or ->` of the note the page now up draws (read-only; `notes::shown_note`: the

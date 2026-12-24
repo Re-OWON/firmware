@@ -37,7 +37,8 @@ pub fn calib<'a>((state, why): (&'a str, &'a str)) -> impl ReplyText + 'a {
     })
 }
 
-/// The abort line of a cut FRAME? / SCREENSHOT dump (`fpgamap::glass::frame_dump::abort_line` text), on its own line.
+/// The abort line of a cut FRAME? / SCREENSHOT dump (the text of
+/// `fpgamap::glass::lines::CutDump::abort_line`), on its own line.
 pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
     line_bare(move |out| {
         let _ = write!(out, "\r\n{}", core::str::from_utf8(text).unwrap_or(""));

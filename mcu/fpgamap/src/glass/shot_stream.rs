@@ -13,7 +13,7 @@
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;
-use crate::glass::lines::{self, END_MAX, HEX, Out, dec3};
+use crate::glass::lines::{END_MAX, HEX, Out, dec3};
 #[cfg(any(test, feature = "host-collect"))]
 mod collect;
 use crate::glass::readback::{SETTLE_MS, WINDOW_PIXELS, WINDOWS, Window, read_window};
@@ -41,7 +41,7 @@ pub enum Abort {
 }
 
 impl Abort {
-    fn name(self) -> &'static [u8] {
+    pub(crate) fn name(self) -> &'static [u8] {
         match self {
             Abort::Host => b"host",
             Abort::Ready => b"ready",
@@ -156,11 +156,6 @@ pub fn end_line(end: &End, out: &mut [u8; END_MAX]) -> usize {
     o.finish()
 }
 
-/// Format the abort line (`row` = the P row being sent) into `out`; returns its length.
-pub fn abort_line(row: usize, why: Abort, out: &mut [u8; END_MAX]) -> usize {
-    lines::abort_line(b"SHOT", row, Some(why.name()), out)
-}
-
 /// Where the usb stream goes (fw: the CDC console writer).
 pub trait Port {
     /// Send `bytes` (all of them); false = the host took no bytes for too long (the stream ends).
@@ -170,7 +165,7 @@ pub trait Port {
 }
 
 /// The usb screenshot: SETTLE_MS, the 40 windows encoded straight into `port` (a kick per window), the
-/// end line. Err = (the P row in flight, why); the caller sends the abort line.
+/// end line. Err = (the P row in flight, why); the caller sends the abort line (`lines::CutDump`).
 pub fn capture(
     bus: &mut impl Bus,
     wait_us: &dyn Fn(u32),

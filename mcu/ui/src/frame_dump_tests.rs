@@ -4,6 +4,7 @@ extern crate std;
 use crate::BandFrame;
 use crate::{Code, Frame, HEIGHT, WIDTH};
 use fpgamap::glass::frame_dump::*;
+use fpgamap::glass::lines::CutDump;
 use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
 use std::string::String;
 use std::vec::Vec;
@@ -281,7 +282,7 @@ fn end_line_and_sum() {
     assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0 lanes 1 x"), None);
     assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0 lanes 2"), None);
     assert_eq!(parse_end(b"FRAME end rows 240 sum 0 progress - refs 0"), None);
-    let n = abort_line(17, &mut e);
+    let n = CutDump::Frame { row: 17 }.abort_line(&mut e);
     assert_eq!(&e[..n], b"FRAME abort 17\r\n");
     assert_eq!(parse_abort(&e[..n]), Some(17));
 

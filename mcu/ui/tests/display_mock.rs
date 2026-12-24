@@ -584,7 +584,7 @@ fn shot_stream_round_trip() {
 /// line an Abort; foreign reply lines before the stream are skipped.
 #[test]
 fn shot_stream_end_abort_and_sum() {
-    use fpgamap::glass::frame_dump::END_MAX;
+    use fpgamap::glass::lines::{CutDump, END_MAX};
     use fpgamap::glass::shot_stream::*;
     let mut b = [0u8; END_MAX];
     let n = end_line(&End { rows: 240, sum: 0x12ab }, &mut b);
@@ -595,7 +595,7 @@ fn shot_stream_end_abort_and_sum() {
         (17, Abort::Host, &b"SHOT abort 17 host\r\n"[..]),
         (0, Abort::Ready, b"SHOT abort 0 ready\r\n"),
     ] {
-        let n = abort_line(row, why, &mut b);
+        let n = CutDump::Shot { row, why }.abort_line(&mut b);
         assert_eq!(&b[..n], text);
         assert_eq!(parse_abort(&b[..n]), Some((row as u32, why)));
     }
