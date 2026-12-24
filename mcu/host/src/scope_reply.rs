@@ -39,7 +39,7 @@ pub struct ScopeState {
 }
 
 /// (serial, firmware, image id, v3 (map_rev, build), turned-on ms) of the About panel.
-type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
+pub type AboutNote = (String, String, u16, Option<(u16, u16)>, u64);
 
 /// The `SETUP3?` reply in the types of the ui crate, its texts owned.
 pub struct Ui3 {

@@ -104,7 +104,6 @@ fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
 fnlines	mcu/fw/src/main.rs	main_pass	151
 fnlines	mcu/fw/src/pass/files.rs	files_body	107
 fnlines	mcu/fw/src/pass/shadow.rs	pass_shadow	137
-fnlines	mcu/host/src/main.rs	scope_render	229
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
 fnlines	mcu/scope-core/src/decode_can.rs	bit	137
 fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
