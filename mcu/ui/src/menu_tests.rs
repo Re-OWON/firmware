@@ -1682,7 +1682,9 @@ fn shot_save_advances_the_file_number_and_wraps_8_to_1() {
 fn screen_with_run_panel(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         draw(b, &bar_view(m));
-        selfcal_panel(b, m.selfcal_running());
+        if m.selfcal_running() {
+            selfcal_panel(b);
+        }
     })
 }
 

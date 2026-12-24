@@ -837,7 +837,7 @@ fn mod_row_follows_load_and_scrolls_the_window() {
     assert_eq!(g.ui.row(&g.s), Row::Spacing);
     assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 5, (true, true)));
     is(&g, 3, "Mod", "Sweep");
-    is(&g, 4, "Stop", &rowv(&g, 4).1);
+    is(&g, 4, "Stop", "10.000kHz");
     is(&g, 5, "Spacing", "Lin");
     // A shape change to a shorter menu keeps the cursor on a row (the index: Spacing's, now Noise) (Arb: 5 + Mod + 2 + Noise = 9 rows).
     g.key(Key::F1);
@@ -853,11 +853,11 @@ fn mod_row_cycles_the_modes_and_shows_the_rows_of_each() {
     assert_eq!((vw(&g).n_rows(), vw(&g).sel()), (6, 4));
     is(&g, 4, "Mod", "Off");
     assert_eq!(vw(&g).alternate(), None);
-    for (m, name, n) in [
-        (ModMode::Sweep, "Sweep", 6),
-        (ModMode::Am, "AM", 6),
-        (ModMode::Fm, "FM", 6),
-        (ModMode::Burst, "Burst", 6),
+    for (m, name, n, labels) in [
+        (ModMode::Sweep, "Sweep", 6, "Frequency Amplitude Offset Load Mod Stop"),
+        (ModMode::Am, "AM", 6, "Frequency Amplitude Offset Load Mod Depth"),
+        (ModMode::Fm, "FM", 6, "Frequency Amplitude Offset Load Mod Deviation"),
+        (ModMode::Burst, "Burst", 6, "Frequency Amplitude Offset Load Mod Cycles"),
     ] {
         assert_eq!(g.key(Key::Up), GenEvent::Changed);
         assert_eq!(g.modulation.mode, m);
@@ -866,6 +866,8 @@ fn mod_row_cycles_the_modes_and_shows_the_rows_of_each() {
         assert_eq!(vw(&g).n_rows(), n);
         let sel = vw(&g).sel();
         assert_eq!(rowv(&g, sel), ("Mod".into(), name.into()));
+        let shown: std::vec::Vec<_> = (0..n).map(|i| rowv(&g, i).0).collect();
+        assert_eq!(shown.join(" "), labels, "{name}");
     }
     assert_eq!(g.key(Key::Up), GenEvent::Changed);
     assert_eq!(g.modulation.mode, ModMode::Off);

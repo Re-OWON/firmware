@@ -14,15 +14,21 @@ pub const RETIRED: [(Setting, u8); 1] = [
 macro_rules! acts {
     ($( $(#[$m:meta])* $v:ident, )*) => {
         /// Actions the menu cannot carry out itself.
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq)]
         #[repr(u8)]
         pub enum Act { $( $(#[$m])* $v, )* }
+
+        impl core::fmt::Debug for Act {
+            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str(self.name())
+            }
+        }
 
         impl Act {
             /// Every act in declaration order (`code` is the index).
             pub const ALL: &'static [Act] = &[$(Act::$v),*];
 
-            /// The variant name (the text `derive(Debug)` printed; the console `KEY` reply).
+            /// The variant name (the `Debug` text; the console `KEY` reply).
             pub const fn name(self) -> &'static str {
                 match self { $(Act::$v => stringify!($v),)* }
             }

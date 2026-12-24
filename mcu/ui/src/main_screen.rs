@@ -7,7 +7,7 @@
 //! Values arrive preformatted.
 
 use crate::draw::{Area, KEY_AREA};
-use crate::{Code, Frame, palette};
+use crate::{Frame, palette};
 use embedded_graphics::prelude::*;
 use fpgamap::focus::Focus;
 
@@ -152,12 +152,6 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
 };
 
 const TAG_DIGIT: [&str; 2] = ["1", "2"];
-
-pub(crate) fn px(f: &mut Frame, x: i32, y: i32, c: Code) {
-    if x >= 0 && y >= 0 {
-        f.set(x as usize, y as usize, c);
-    }
-}
 
 // The chrome drawing (boxes, icons, markers, `draw`) is the look module `crate::main_chrome`.
 pub use crate::main_chrome::{

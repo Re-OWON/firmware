@@ -23,10 +23,8 @@ pub(crate) use bar::{TAB_TEXT, TAB_X0, tab_box_x1, tab_dot_x};
 enum SlotView {
     /// No box.
     Empty,
-    /// Title on the upper line, the value highlighted on the lower one.
-    Highlighted { title: &'static str, value: &'static str },
-    /// Title on the upper line, a plain centred text on the lower one (">" of a submenu, an action's label).
-    Plain { title: &'static str, value: &'static str },
+    /// Title on the upper line, the value text on the lower one (a choice, a note, an action's label, ">").
+    Value { title: &'static str, value: &'static str },
     /// The title alone, centred between the two lines.
     TitleOnly { title: &'static str },
     /// A submenu or the Measure Type list: the title + the "open" mark (a chevron).
@@ -35,10 +33,8 @@ enum SlotView {
     Radio { title: &'static str, selected: bool },
     /// The page label ("1/2") centred between the two lines.
     Page { label: &'static str },
-    /// A Field with a computed value (the Segment item's "k/N").
-    HighlightedText { title: &'static str, value: crate::text::Text24 },
-    /// Title + the "turned on" time text.
-    Clock { title: &'static str, value: crate::text::Text24 },
+    /// Title + a computed text (the Segment item's "k/N", the "turned on" time).
+    Computed { title: &'static str, value: crate::text::Text24 },
 }
 
 /// The armed key's confirm panel: the armed slot and the action it would run.
@@ -117,7 +113,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 if m.peeks(slot) {
                     peek = Some(PeekView { slot: slot as u8, current: v as u8, entries });
                 }
-                SlotView::Highlighted { title, value: entries[v] }
+                SlotView::Value { title, value: entries[v] }
             }
             Item::Field { title, item: Field::Segment, .. } => segment_slot(m, title),
             Item::Field { title, item, options } => {
@@ -128,10 +124,10 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                     peek = Some(PeekView { slot: slot as u8, current: v as u8, entries: options });
                 }
                 let value = field_note(m, item).unwrap_or(options[v]);
-                SlotView::Highlighted { title, value }
+                SlotView::Value { title, value }
             }
             Item::Checklist { title, .. } => match m.note(Act::MeasureTypes) {
-                Some(note) => SlotView::Highlighted { title, value: note },
+                Some(note) => SlotView::Value { title, value: note },
                 None => SlotView::Sub { title },
             },
             Item::Radio { title, setting, value } => {
@@ -144,9 +140,9 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                     m.note(act).or(upgrade_state(m, act))
                 };
                 match value {
-                    Some(value) => SlotView::Highlighted { title, value },
+                    Some(value) => SlotView::Value { title, value },
                     None if label.is_empty() => SlotView::TitleOnly { title },
-                    None => SlotView::Plain { title, value: label },
+                    None => SlotView::Value { title, value: label },
                 }
             }
             Item::Sub { title, .. } => SlotView::Sub { title },
@@ -154,7 +150,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             Item::Info { title, info: Info::TurnedOn } => {
                 let mut t = crate::text::Text24::new();
                 let _ = crate::about::turned_on(&mut t, m.on_ms());
-                SlotView::Clock { title, value: t }
+                SlotView::Computed { title, value: t }
             }
         };
     }
@@ -216,9 +212,9 @@ fn field_note(m: &Menu, item: Field) -> Option<&'static str> {
 fn segment_slot(m: &Menu, title: &'static str) -> SlotView {
     let seg = m.segments();
     if seg.held && seg.finished > 1 {
-        SlotView::HighlightedText { title, value: crate::measure_view::seg_of(seg.k, seg.finished) }
+        SlotView::Computed { title, value: crate::measure_view::seg_of(seg.k, seg.finished) }
     } else {
-        SlotView::Highlighted { title, value: "-" }
+        SlotView::Value { title, value: "-" }
     }
 }
 
@@ -339,14 +335,11 @@ pub(crate) fn panel_text(act: Act) -> &'static str {
     }
 }
 
-/// The Self-cal run panel ("Self-cal running - any key cancels"): up while the item box holds the
-/// "Running" note (the fw sets it at the run's start; its end and cancel paths clear it, `selfcal_note`).
+/// The Self-cal run panel: the caller draws it while `Menu::selfcal_running` (the item box holds the
+/// "Running" note, set at the run's start, cleared by its end and cancel paths, `selfcal_note`).
 // Cold (a Self-cal runs): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
-pub fn selfcal_panel(f: &mut Frame, running: bool) {
-    if !running {
-        return;
-    }
+pub fn selfcal_panel(f: &mut Frame) {
     panel_frame(f, slow_str!("Self-cal"));
     text(
         f,

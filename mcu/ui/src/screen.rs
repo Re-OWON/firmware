@@ -348,7 +348,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             draw_decode(frame, v, held);
             draw_menu_cells(frame, v, held); // the fresh status cells above the menu tray (after cursors, readouts)
             draw_menu(frame, v);
-            menu::selfcal_panel(frame, menu.selfcal_running()); // the running Self-cal's panel (any key cancels)
+            menu.selfcal_running().then(|| menu::selfcal_panel(frame)); // the running Self-cal's panel (any key cancels)
         }
     }
     // About / the image-mismatch panel over every live page: the next key closes it on every page (key_route)
