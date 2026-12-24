@@ -342,8 +342,8 @@ mod tests {
         assert!(genui_of_reply("FOCUS CH1").is_err());
         use fpgamap::focus::Focus;
         for (n, f) in [
-            ("CH1", Focus::Channel(0)),
-            ("CH2", Focus::Channel(1)),
+            ("CH1", Focus::Channel(fpgamap::channel::ChannelId::Ch1)),
+            ("CH2", Focus::Channel(fpgamap::channel::ChannelId::Ch2)),
             ("HOR", Focus::Horizontal),
             ("TRIG", Focus::Trigger),
             ("CURSOR", Focus::Cursor),

@@ -8,7 +8,7 @@ use fpgamap::{
     shadow::MeasShadow,
     start::Setup,
 };
-use ui::menu::{Setting, UserSettings};
+use ui::menu::UserSettings;
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
@@ -59,7 +59,7 @@ impl CounterHold {
     }
 
     pub fn held(&self, ch: usize) -> bool {
-        self.hold_ms[ch & 1] != 0
+        self.hold_ms[ch] != 0
     }
 
     /// The reading of channel `ch` as the firmware may use it: 0 / 0 (no value) during a hold.
@@ -67,7 +67,7 @@ impl CounterHold {
         if self.held(ch) {
             return StatsRaw::default();
         }
-        self.period_ms[ch & 1] = raw.ticks.checked_div(raw.events).unwrap_or(0)
+        self.period_ms[ch] = raw.ticks.checked_div(raw.events).unwrap_or(0)
             / (measure::COUNTER_CLOCK_HZ / 1000) as u32;
         raw
     }
@@ -217,9 +217,9 @@ pub fn counter(
     ms: u32,
 ) {
     let src = setup.trig_source as usize & 1;
-    if s.get(Setting::Counter) == 1 && hold.held(src) {
+    if s.counter_on() && hold.held(src) {
         *shown = (ms.wrapping_sub(MEAS_SHOW_MS), src, None);
-    } else if s.get(Setting::Counter) == 1 && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
+    } else if s.counter_on() && ms.wrapping_sub(shown.0) >= MEAS_SHOW_MS {
         *shown = (
             ms,
             src,

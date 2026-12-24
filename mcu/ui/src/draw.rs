@@ -275,9 +275,9 @@ mod fresh_view_tests {
         );
         for focused in [false, true] {
             let img = crate::tests::image(|f| {
-                cursor::draw_stacked(f, &c, Kind::Time, &sc, 2, focused, None);
+                cursor::draw_stacked(f, &c, Kind::Time, &sc, cursor::Active::Both, focused, None);
             });
-            let right = cursor::readout_dodges(&c, Kind::Time, &sc, 2);
+            let right = cursor::readout_dodges(&c, Kind::Time, &sc, cursor::Active::Both);
             let a = cursor::readout_area(&c, Kind::Time, &sc, right, None).unwrap();
             for y in a.y0..=a.y1 {
                 assert!(

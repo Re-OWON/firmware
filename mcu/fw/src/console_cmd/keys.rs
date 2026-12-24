@@ -1,6 +1,6 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use super::setup_query;
-use crate::pass::keys::{fft_view_apply, key_name, key_press};
+use crate::pass::keys::{fft_view_apply, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{
@@ -28,13 +28,13 @@ pub(super) fn console_keys(
         // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
         KeyCmd::KeyHold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
-            out.say(reply::key_hold(key_name(key), hold_ms, ok));
+            out.say(reply::key_hold(key.name(), hold_ms, ok));
         }
         KeyCmd::Key(key) => {
             let cancelled =
                 selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
             if cancelled {
-                out.say(reply::key_cancel(key_name(key)));
+                out.say(reply::key_cancel(key.name()));
             } else {
                 key_reply(out, hw, w, power, key, ms);
             }
@@ -143,7 +143,7 @@ fn key_reply(
     let (event, note, exempt, did) = key_press(hw, w, press, acts, power.battery_force, ms);
     w.pending.loop_exempt |= exempt;
     out.say(reply::key(
-        key_name(key),
+        key.name(),
         event,
         app::command::KeyReply(event, did).done().unwrap_or(""),
         note,

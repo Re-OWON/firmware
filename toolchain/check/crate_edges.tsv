@@ -8,6 +8,7 @@ app	scpi	dep
 app	scpi	dev
 app	settings	dep
 app	ui	dep
+app	ui	dev
 boot	drivers	dep
 boot	fat	dep
 boot	fat	dev

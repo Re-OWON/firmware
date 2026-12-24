@@ -4,6 +4,7 @@
 //! connected; confirmed on the device: enumerated with this polarity).
 
 use crate::clock;
+use crate::gpio::PinMode;
 use crate::ports::{PortB, Rcu};
 use gd32f3::gd32f303 as pac;
 use pac::interrupt;
@@ -96,17 +97,14 @@ pub fn enable_interrupt() {
     }
 }
 
-const PULL_UP_PIN: u32 = 1;
+const PULL_UP_PIN: u8 = 1;
 const PULL_UP_PIN_MASK: u16 = 1 << PULL_UP_PIN;
-/// Configuration nibble MD = 0b11 (output 50 MHz), CTL = 0b00 (push-pull).
-const PULL_UP_CONFIG: u32 = 0b0011;
 
 /// PB1 = D+ pull-up switch. Set the level before configuring the pin so it never glitches.
-/// PB1 = GPIOB CTL0 bits 7:4, MD = 0b11 (output 50 MHz), CTL = 0b00 (push-pull).
 pub fn pull_up_init_disconnected(rcu: &Rcu, gpiob: &PortB) {
     rcu.enable_gpiob();
     gpiob.set_pins(PULL_UP_PIN_MASK);
-    gpiob.set_pin_config(PULL_UP_PIN, PULL_UP_CONFIG);
+    gpiob.set_mode(PULL_UP_PIN, PinMode::OutputPushPull50MHz);
 }
 
 /// Pull-up on: the host sees the device attach.

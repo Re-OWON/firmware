@@ -1,5 +1,4 @@
-//! `boot::Chip` on the GD32F303: FMC page erase / word program (the sequence of the app's status_page.rs), CRC unit,
-//! watchdog.
+//! `boot::Chip` on the GD32F303: page erase / word program of the internal flash, CRC unit, watchdog.
 
 use crate::clock::Clock;
 #[cfg(feature = "install")]
@@ -9,12 +8,8 @@ use boot::layout::restorer_writable as writable;
 #[cfg(not(feature = "swap"))]
 use boot::layout::writable;
 use boot::{Chip, FlashFault};
+use drivers::fmc::{BUSY_TIMEOUT_CYCLES, Fmc};
 use gd32f3::gd32f303 as pac;
-
-/// Flash busy timeout: 500 ms at 120 MHz, far above the page erase maximum.
-/// HYPOTHESIS: the page erase maximum is ~100 ms; an erase measured above that would show it wrong.
-const BUSY_TIMEOUT_CYCLES: u32 = 60_000_000;
-const UNLOCK: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
 
 pub struct Hardware {
     fmc: pac::FMC,
@@ -29,31 +24,21 @@ impl Hardware {
     }
 
     fn unlock(&self) {
-        if self.fmc.ctl0.read().lk().bit_is_set() {
-            for key in UNLOCK {
-                // SAFETY: the documented key sequence.
-                self.fmc.key.write(|w| unsafe { w.key().bits(key) });
-            }
-        }
-        self.clear_flags();
-    }
-
-    /// END / PGERR / WPERR are write-1-to-clear.
-    fn clear_flags(&self) {
-        self.fmc.stat0.write(|w| w.end().set_bit().pgerr().set_bit().wperr().set_bit());
+        let fmc = Fmc(&self.fmc);
+        fmc.unlock();
+        fmc.clear_flags();
     }
 
     /// Wait for the operation, lock again, report its result.
     fn finish(&self) -> Result<(), FlashFault> {
+        let fmc = Fmc(&self.fmc);
         let start = self.clock.now_cycles();
-        let mut stat = self.fmc.stat0.read();
-        while stat.busy().bit_is_set()
-            && self.clock.now_cycles().wrapping_sub(start) < BUSY_TIMEOUT_CYCLES
-        {
-            stat = self.fmc.stat0.read();
+        let mut status = fmc.status();
+        while status.busy() && self.clock.now_cycles().wrapping_sub(start) < BUSY_TIMEOUT_CYCLES {
+            status = fmc.status();
         }
-        self.fmc.ctl0.modify(|_, w| w.per().clear_bit().pg().clear_bit().lk().set_bit());
-        if stat.busy().bit_is_set() || stat.pgerr().bit_is_set() || stat.wperr().bit_is_set() {
+        fmc.close();
+        if status.busy() || status.failed() {
             return Err(FlashFault);
         }
         Ok(())
@@ -72,10 +57,7 @@ impl Chip for Hardware {
         }
         self.kick();
         self.unlock();
-        self.fmc.ctl0.modify(|_, w| w.per().set_bit());
-        // SAFETY: a page address inside the range checked above.
-        self.fmc.addr0.write(|w| unsafe { w.addr().bits(page) });
-        self.fmc.ctl0.modify(|_, w| w.start().set_bit());
+        Fmc(&self.fmc).start_erase(page);
         self.finish()
     }
 
@@ -84,9 +66,10 @@ impl Chip for Hardware {
             return Err(FlashFault);
         }
         self.unlock();
-        self.fmc.ctl0.modify(|_, w| w.pg().set_bit());
+        let fmc = Fmc(&self.fmc);
+        fmc.begin_program();
         // SAFETY: an aligned word inside the range checked above, FMC in program mode.
-        unsafe { core::ptr::write_volatile(address as *mut u32, word) };
+        unsafe { fmc.program(address, word) };
         self.finish()
     }
 

@@ -19,6 +19,8 @@ pub(crate) struct Menu {
     pub(crate) user: UserSettings,
     /// The FFT view the shadow view config holds (the power-up view until the console or an item press sets one).
     pub(crate) fft: Fft,
+    /// An ignored key asked for a redraw (`KeyResult`): it cancelled a confirm panel.
+    pub(crate) cancelled: bool,
 }
 
 impl Default for Menu {
@@ -43,13 +45,20 @@ impl core::ops::DerefMut for Menu {
 impl Menu {
     /// The power-on menu, the power-on choices and the power-up FFT view (Fft::DEFAULT).
     pub(crate) fn new() -> Self {
-        Menu { menu: menu::Menu::new(), user: UserSettings::new(), fft: Fft::DEFAULT }
+        Menu {
+            menu: menu::Menu::new(),
+            user: UserSettings::new(),
+            fft: Fft::DEFAULT,
+            cancelled: false,
+        }
     }
 
     /// A key as the instrument runs it: the menu key on the choices + FFT options; an `Event::Fft(item)` moves the
     /// view's item to its next option (app::controls::fft_item_store).
     pub(crate) fn key(&mut self, key: Key, now_ms: u32) -> Event {
-        let e = self.menu.key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms);
+        let r = self.menu.key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms);
+        let e = r.event;
+        self.cancelled |= r.redraw && e == Event::Ignored;
         if let Event::Fft(item) | Event::FftBack(item) = e {
             let math_on = self.user.math() != 0;
             self.fft = item.pressed(self.fft, matches!(e, Event::FftBack(_)), math_on); // fft_item_store
@@ -63,13 +72,14 @@ impl Menu {
     /// A key on the DMM / GEN screen (`menu::Menu::overlay_key`, fw `menu_key` route
     /// `app::key_route::KeyRoute::Overlay`).
     pub(crate) fn overlay_key(&mut self, key: Key, now_ms: u32, gen_screen: bool) -> Event {
-        self.menu.overlay_key(
-            &mut self.user,
-            MenuItem::options_of(&self.fft),
-            key,
-            now_ms,
-            gen_screen,
-        )
+        self.menu
+            .overlay_key(&mut self.user, MenuItem::options_of(&self.fft), key, now_ms, gen_screen)
+            .event
+    }
+
+    /// True once after a key that cancelled a confirm panel and was handed back.
+    pub(crate) fn panel_cancelled(&mut self) -> bool {
+        core::mem::take(&mut self.cancelled)
     }
 
     pub(crate) fn tick(&mut self, now_ms: u32) -> bool {
@@ -81,7 +91,8 @@ impl Menu {
     }
 
     pub(crate) fn get(&self, s: Setting) -> u8 {
-        self.user.get(s)
+        // The popup's highlight is the menu's, not a stored choice.
+        if s == Setting::MeasureType { self.menu.type_highlight() } else { self.user.get(s) }
     }
 
     pub(crate) fn set(&mut self, s: Setting, v: u8) {

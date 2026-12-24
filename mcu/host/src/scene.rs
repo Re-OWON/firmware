@@ -4,6 +4,7 @@
 //! constructors of `Scene` take one each, `scenes` is the table every writer and the
 //! `--fresh-check` read.
 use crate::{render, uic_dumps};
+use fpgamap::channel::ChannelId;
 use fpgamap::focus::Focus;
 use ui::main_screen::{MainView, Pill};
 use ui::screen::Screen;
@@ -153,7 +154,7 @@ fn fresh() -> Vec<Scene> {
     let mut out = vec![
         Scene::main(
             "scope_trig_ch1_focus",
-            &scope_view(Pill::Trig, "Trig", Focus::Channel(0), true),
+            &scope_view(Pill::Trig, "Trig", Focus::Channel(ChannelId::Ch1), true),
         ),
         Scene::main(
             "scope_stop_trigger_focus",
@@ -189,8 +190,10 @@ fn fresh() -> Vec<Scene> {
     ] {
         m.key(&mut u, 0, key, t);
     }
-    let ch1 =
-        MainView { menu_open: true, ..scope_view(Pill::Trig, "Trig", Focus::Channel(0), true) };
+    let ch1 = MainView {
+        menu_open: true,
+        ..scope_view(Pill::Trig, "Trig", Focus::Channel(ChannelId::Ch1), true)
+    };
     out.push(Scene::main_menu("menu_ch1_coupling_peek_list", &ch1, &m, &u));
     out
 }
@@ -209,7 +212,8 @@ fn hor_tag() -> Vec<Scene> {
         for (focused, fs_name) in [(false, "unfocused"), (true, "focused")] {
             for lp in [false, true] {
                 for (m, mn) in modes {
-                    let focus = if focused { Focus::Horizontal } else { Focus::Channel(0) };
+                    let focus =
+                        if focused { Focus::Horizontal } else { Focus::Channel(ChannelId::Ch1) };
                     let view = MainView {
                         acq_tag: acq_tag(m),
                         acq_lp: lp,

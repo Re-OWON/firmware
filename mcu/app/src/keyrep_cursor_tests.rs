@@ -9,7 +9,7 @@ fn hold_until(c: &mut Cursors, kind: Kind, key: Key, px: i32) -> u32 {
     let mut r = Repeater::new();
     for t in (0..10_000u32).step_by(3) {
         if let Some(p) = r.update(Held::Key(key), t) {
-            c.key_repeat(kind, 0, p.key, p.repeat);
+            c.key_repeat(kind, ui::cursor::Active::A, p.key, p.repeat);
         }
         if (c.cols[0] + c.rows[0] - start).abs() >= px {
             return t;
@@ -23,7 +23,7 @@ fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
     // The voltage lines span the 199 rows inside the frame (the whole 8 div screen); time lines have 12 div.
     for (kind, key, from, px) in [
         (Kind::Time, Key::Right, COL_MIN, 8 * PX_PER_DIV),
-        (Kind::Volt(0), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN),
+        (Kind::Volt(fpgamap::channel::ChannelId::Ch1), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN),
     ] {
         let mut c = Cursors::default();
         c.cols[0] = from;
@@ -48,12 +48,17 @@ fn one_press_is_one_pixel() {
         let t = i * 1000;
         let p = r.update(Held::Key(Key::Down), t).unwrap();
         assert_eq!(p.repeat, 0);
-        assert!(c.key_repeat(Kind::Volt(0), 0, p.key, p.repeat));
+        assert!(c.key_repeat(
+            Kind::Volt(fpgamap::channel::ChannelId::Ch1),
+            ui::cursor::Active::A,
+            p.key,
+            p.repeat
+        ));
         assert_eq!(r.update(Held::Key(Key::Down), t + 400), None);
         assert_eq!(r.update(Held::Idle, t + 450), None);
     }
     assert_eq!(c.rows[0], r0 + 5);
-    assert!(c.key_repeat(Kind::Time, 0, Key::Right, 0));
+    assert!(c.key_repeat(Kind::Time, ui::cursor::Active::A, Key::Right, 0));
     assert_eq!(c.cols[0], c0 + 1);
 }
 
@@ -66,7 +71,7 @@ fn release_resets_the_rate() {
     for t in (0..2500u32).step_by(3) {
         if let Some(p) = r.update(Held::Key(Key::Right), t) {
             last = p.repeat;
-            c.key_repeat(Kind::Time, 0, p.key, p.repeat);
+            c.key_repeat(Kind::Time, ui::cursor::Active::A, p.key, p.repeat);
         }
     }
     assert!(fpgamap::focus::step_mult(last) == 25);
@@ -74,10 +79,10 @@ fn release_resets_the_rate() {
     // the next press moves 1 px, the first repeats (500 ms later) again 1 px each
     let before = c.cols[0];
     let p = r.update(Held::Key(Key::Right), 2600).unwrap();
-    assert!(c.key_repeat(Kind::Time, 0, p.key, p.repeat));
+    assert!(c.key_repeat(Kind::Time, ui::cursor::Active::A, p.key, p.repeat));
     assert_eq!(c.cols[0], before + 1);
     let p = r.update(Held::Key(Key::Right), 3100).unwrap();
     assert_eq!(p.repeat, 1);
-    assert!(c.key_repeat(Kind::Time, 0, p.key, p.repeat));
+    assert!(c.key_repeat(Kind::Time, ui::cursor::Active::A, p.key, p.repeat));
     assert_eq!(c.cols[0], before + 2);
 }

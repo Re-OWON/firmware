@@ -114,7 +114,7 @@ impl Menu {
             self.path[l] = Some((menu, 0));
         }
         if menu.id == MenuId::Cursor {
-            let type_on = u.get(Setting::CursorType) != 0;
+            let type_on = u.cursor_type_on();
             self.focus = self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
         }
         if menu.id == MenuId::MeasureFft {

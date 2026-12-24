@@ -86,7 +86,7 @@ fn cursor_screen(f: &mut Frame, kind: crate::cursor::Kind) {
         zero_row: [centre.1; 2],
         amp: [false; 2],
     };
-    draw_stacked(f, &Cursors::default(), kind, &scale, 2, false, None);
+    draw_stacked(f, &Cursors::default(), kind, &scale, Active::Both, false, None);
 }
 
 pub fn cursor_time(f: &mut Frame) {
@@ -94,5 +94,5 @@ pub fn cursor_time(f: &mut Frame) {
 }
 
 pub fn cursor_volt(f: &mut Frame) {
-    cursor_screen(f, crate::cursor::Kind::Volt(0));
+    cursor_screen(f, crate::cursor::Kind::Volt(fpgamap::channel::ChannelId::Ch1));
 }
