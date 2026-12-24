@@ -10,8 +10,6 @@
 pub const SUB: i64 = 256;
 /// Read 0: sample codes, level histogram, sums and thresholds (see `levels.rs`).
 mod levels;
-#[cfg(test)]
-use levels::isqrt;
 pub use levels::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -596,20 +594,6 @@ impl Timing {
 mod tests {
     use super::*;
     use core::f64::consts::PI;
-
-    #[test]
-    fn isqrt_is_floor_sqrt() {
-        for v in (0..70_000u64).chain([
-            u64::MAX,
-            u64::MAX - 1,
-            1 << 62,
-            (1 << 62) - 1,
-            4_294_967_295u64.pow(2),
-            4_294_967_295u64.pow(2) - 1,
-        ]) {
-            assert_eq!(isqrt(v), v.isqrt(), "v={v}");
-        }
-    }
 
     const N: usize = 8000;
 

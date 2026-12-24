@@ -107,32 +107,12 @@ impl LevelResult {
         }
         let g = i64::from(gnd);
         let s2 = self.sq as i64 - 2 * g * self.sum + i64::from(self.n) * g * g;
-        isqrt((s2.max(0) as u64 * 1_000_000) / u64::from(self.n)) as u32
+        crate::num::isqrt((s2.max(0) as u64 * 1_000_000) / u64::from(self.n)) as u32
     }
 
     pub fn pkpk(&self) -> u8 {
         (i16::from(self.max) - i16::from(self.min)) as u8
     }
-}
-
-/// Floor square root, digit by digit (exact for all u64; no float, no table: `u64::isqrt` and
-/// libm::sqrt each pull a 256 B table into the hot region).
-pub(super) fn isqrt(mut v: u64) -> u64 {
-    let mut root = 0u64;
-    let mut bit = 1u64 << 62;
-    while bit > v {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if v >= root + bit {
-            v -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
 }
 
 impl Levels {

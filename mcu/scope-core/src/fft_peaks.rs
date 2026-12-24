@@ -13,6 +13,7 @@
 use crate::fft::{self, Fft};
 use crate::fft_mcu::{COLUMNS, dc_bins};
 use crate::fft_view::Trace;
+use crate::num::isqrt;
 
 /// Rows of the table.
 pub const ROWS: usize = 5;
@@ -137,23 +138,13 @@ fn ratio_q32(e: i32) -> u64 {
     (u64::from(POW64[(e % 64) as usize]) << 2).checked_shr(e / 64).unwrap_or(0)
 }
 
-/// Integer square root.
-fn isqrt(n: u64) -> u64 {
-    let (mut x, mut b) = (0u64, 1u64 << 62);
-    let mut n = n;
-    while b > n {
-        b >>= 2;
+/// The first column whose first bin (fft_mcu::fold_bins: `start + ceil(c * span / COLUMNS)`) is
+/// at or above bin `dc`, the end of the DC lobe; one u32 division, no scan.
+fn first_peak_column(start: u32, span: u32, dc: u32) -> usize {
+    match dc.saturating_sub(start) {
+        0 => 0,
+        k => ((k - 1) * COLUMNS as u32 / span.max(1) + 1) as usize,
     }
-    while b != 0 {
-        if n >= x + b {
-            n -= x + b;
-            x = (x >> 1) + b;
-        } else {
-            x >>= 1;
-        }
-        b >>= 2;
-    }
-    x
 }
 
 /// The table of trace `t` at view `f` and sample rate `rate_milli_sps`; every row None for a trace without a run.
@@ -166,17 +157,17 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
     let (start, span) = (u64::from(fft::shown_start_bin(f)), u64::from(fft::span_bins(f)));
     let dc = dc_bins(f.window) as u64;
-    // first bin of column c (fft_mcu::fold_bins first_bin): columns holding a bin of the DC lobe are no peaks
-    let first_bin = |c: usize| start + (c as u64 * span).div_ceil(COLUMNS as u64);
+    // columns holding a bin of the DC lobe (below `first_col`) are no peaks
+    let first_col = first_peak_column(start as u32, span as u32, dc as u32);
     let lvl = |c: usize| t.dbfs_code(c);
     let min_code = (0..COLUMNS).map(|c| t.code(c)).min().unwrap_or(0);
-    let top = (0..COLUMNS).filter(|&c| first_bin(c) >= dc).filter_map(lvl).max();
+    let top = (first_col..COLUMNS).filter_map(lvl).max();
     let Some(top) = top else { return out };
     // the threshold in dBFS codes
     let floor = (top - WINDOW_CODES).max(min_code - i32::from(fft::ZERO_DBFS_CODE) + NOISE_CODES);
     let is_max = |c: usize| {
         let Some(v) = lvl(c) else { return false };
-        first_bin(c) >= dc
+        c >= first_col
             && v >= floor
             && (c == 0 || lvl(c - 1).is_none_or(|l| v > l))
             && (c + 1 == COLUMNS || lvl(c + 1).is_none_or(|l| v >= l))
