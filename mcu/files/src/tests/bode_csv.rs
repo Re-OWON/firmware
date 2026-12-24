@@ -1,7 +1,8 @@
 //! Host tests of the Bode points export (bode_csv::BodeCsvIo): a 50-point sweep driven through `Sweep::measured` and
 //! pushed into the Trend ring as the fw's bode_tick does (fw pass/acq.rs), one gap point; the file against the points.
 use super::*;
-use crate::bode_csv::{BodeCsvIo, NAME, ROW};
+use crate::bode_csv::{BodeCsvIo, NAME};
+use crate::export::SHORT_ROW;
 use fpgamap::bode::{self, Step, Sweep, TREND_KIND};
 use fpgamap::hold::Hold;
 
@@ -57,11 +58,11 @@ fn export_writes_one_line_per_point_and_an_empty_gain_for_a_gap() {
     let o = export(&mut io, &mut d, &sw, &hold, 110);
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     let f = file(&mut d, NAME).unwrap();
-    assert_eq!(f.len(), 51 * ROW);
+    assert_eq!(f.len(), 51 * SHORT_ROW);
     let text = std::str::from_utf8(&f).unwrap();
     let lines: Vec<&str> = text.split_inclusive("\r\n").collect();
     assert_eq!(lines.len(), 51);
-    assert!(lines.iter().all(|l| l.len() == ROW), "fixed width, CRLF ended");
+    assert!(lines.iter().all(|l| l.len() == SHORT_ROW), "fixed width, CRLF ended");
     assert_eq!(lines[0].trim_end(), "Frequency_Hz,Gain_dB");
     let rows: Vec<(f64, &str)> = lines[1..]
         .iter()
@@ -138,11 +139,11 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert!(io.request(&sw, &hold, 0).is_none());
     assert_eq!(io.request(&sw, &hold, 1).unwrap().note, FileResult::Busy);
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 5).note, FileResult::Saved);
-    assert_eq!(file(&mut d, NAME).unwrap().len(), 21 * ROW);
+    assert_eq!(file(&mut d, NAME).unwrap().len(), 21 * SHORT_ROW);
     let (sw, hold) = swept(3, None);
     assert!(io.request(&sw, &hold, 100).is_none());
     assert_eq!(export(&mut io, &mut d, &sw, &hold, 110).note, FileResult::Saved);
-    assert_eq!(file(&mut d, NAME).unwrap().len(), 301 * ROW);
+    assert_eq!(file(&mut d, NAME).unwrap().len(), 301 * SHORT_ROW);
     assert!(
         std::str::from_utf8(&file(&mut d, NAME).unwrap())
             .unwrap()

@@ -54,7 +54,7 @@ struct Head {
 pub type DecodeCsvIo = Export<State>;
 
 pub struct State {
-    head: Head,
+    request: Head,
     /// The line of the first entry of the next cluster (formatted with the previous page).
     carry: [u8; ROW],
     /// The cluster `poll` waits for and since when (the page wait).
@@ -143,7 +143,7 @@ impl DecodeCsvIo {
             trig_sample: 0,
             format: Format::Hex,
         };
-        Export::with_head(NAME, State { head, carry: [0; ROW], at: 0, at_ms: 0 })
+        Export::with_head(NAME, State { request: head, carry: [0; ROW], at: 0, at_ms: 0 })
     }
 
     /// Start the export of the list `job` shows (its page is done) in the Format of `options`; `setup` = the shown
@@ -161,7 +161,7 @@ impl DecodeCsvIo {
         } else if let Some(setup) = setup {
             match job.page().filter(|p| p.total > 0) {
                 Some(p) => {
-                    self.head.head = Head {
+                    self.head.request = Head {
                         listed: p.total.min(MAX_LISTED),
                         total: p.total,
                         sample_rate: p.sample_rate,
@@ -208,13 +208,13 @@ impl DecodeCsvIo {
             };
         }
         let st = &mut self.head;
-        let mut text = Text { job, head: &st.head, carry: &mut st.carry };
+        let mut text = Text { job, head: &st.request, carry: &mut st.carry };
         step(&mut self.save, drive, ms, end, &mut text)
     }
 
     /// The job's page for cluster `c`: asked (a different page re-decodes), `Ready` when it is the done one of this record.
     fn page_for(&self, job: &mut DecodeJob, c: u32) -> Page {
-        let head = &self.head.head;
+        let head = &self.head.request;
         // the last cluster of a full list holds only the carried line
         if c as usize * MAX_ENTRIES >= head.listed as usize {
             return Page::Ready;

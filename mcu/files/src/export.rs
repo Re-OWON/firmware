@@ -7,6 +7,10 @@ use crate::{FileResult, FileSave, Lend, Outcome, Pass, SECTOR, SaveTail, Source}
 use core::fmt::{self, Write};
 use fat::Sector;
 
+/// Line length of the bode and fft files (decode has its own, longer row).
+pub const SHORT_ROW: usize = 32;
+const _: () = assert!((SECTOR as usize).is_multiple_of(SHORT_ROW));
+
 /// An export: the save skeleton (its start time is the save deadline's) and the kind's `head`.
 pub struct Export<H> {
     pub(crate) save: FileSave,

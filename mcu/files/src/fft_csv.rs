@@ -2,7 +2,7 @@
 //!
 //! The text is made from what the screen shows and nothing else (no FFT run, no read-out claim): the 300 view columns of
 //! the shown trace(s) (`fft_view::Trace`, the column codes the plot draws) and the peak table (`fft_peaks::build` of the
-//! same trace, the five peaks of the label). Layout (every line exactly `ROW` bytes, left-padded with spaces which a
+//! same trace, the five peaks of the label). Layout (every line exactly `SHORT_ROW` bytes, left-padded with spaces which a
 //! reader's number parse trims, CRLF ended: the length is known at the open, as DECODE.CSV):
 //!
 //! ```text
@@ -19,28 +19,43 @@
 //! names the unit. A trace that changes while the file is written (a new FFT run on a live
 //! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
 //! never changes.
-use crate::export::{Export, Line, Rows, step};
-use crate::{FileResult, Lend, Outcome, SECTOR};
+use crate::export::{Export, Line, Rows, SHORT_ROW, step};
+use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
 use fpgamap::csv::fixed;
-use fpgamap::fft::{self, Fft};
+use fpgamap::fft::{self, Fft, Source};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_peaks::{self, PeakTable};
 use fpgamap::fft_view::Trace;
 
 /// The export file.
 pub const NAME: &str = "FFT.CSV";
-/// Bytes of every line of the file.
-pub const ROW: usize = 32;
-const _: () = assert!((SECTOR as usize).is_multiple_of(ROW));
+
+/// The channel a spectrum column is named after.
+#[derive(Clone, Copy)]
+enum Channel {
+    Ch1,
+    Ch2,
+    Math,
+}
+
+impl Channel {
+    const fn name(self) -> &'static str {
+        match self {
+            Channel::Ch1 => "CH1",
+            Channel::Ch2 => "CH2",
+            Channel::Math => "Math",
+        }
+    }
+}
 
 /// What the lines are made from: copied from the view at the request, the columns checked against every pass.
 #[derive(Clone, Copy)]
 pub struct Head {
-    /// The shown spectra's trace indices (`lanes` of them are used) and the view's Source option (the header names).
+    /// The shown spectra's trace indices (`lanes` of them are used) and their channel names.
     lane: [u8; 2],
     lanes: u8,
-    source: u8,
+    channel: [Channel; 2],
     /// Shown span in mHz.
     start_mhz: u64,
     stop_mhz: u64,
@@ -88,7 +103,13 @@ impl Head {
         let mut head = Head {
             lane,
             lanes: lanes as u8,
-            source: f.source.option(),
+            channel: [0, 1].map(|k| match f.source {
+                Source::Ch2 => Channel::Ch2,
+                Source::Math => Channel::Math,
+                // CH1+CH2: each lane is its own channel's spectrum
+                Source::Both { .. } if lane[k] == 1 => Channel::Ch2,
+                Source::Ch1 | Source::Both { .. } => Channel::Ch1,
+            }),
             start_mhz,
             stop_mhz,
             table,
@@ -100,8 +121,9 @@ impl Head {
         if f.dbv && !f.source.is_math() {
             // the lane's channel as the header names it
             head.dbv = true;
-            head.off = [0, 1]
-                .map(|k| off[if head.source > 2 { head.lane[k] } else { head.source } as usize]);
+            // dBV is never set on Math (guard above), so the column is CH1 or CH2
+            head.off =
+                head.channel.map(|c| if matches!(c, Channel::Ch2) { off[1] } else { off[0] });
         }
         head.sum = checksum(traces, &head);
         Some(head)
@@ -134,20 +156,18 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
     s
 }
 
-/// Line `r` of the file as its `ROW` bytes (`fixed` = fpgamap::csv::fixed: mHz as Hz with 3 decimals, tenths of a dB with 1).
+/// Line `r` of the file as its `SHORT_ROW` bytes (`fixed` = fpgamap::csv::fixed: mHz as Hz
+/// with 3 decimals, tenths of a dB with 1).
 fn line(out: &mut [u8], r: usize, h: &Head, traces: &[Trace; 2]) {
-    let mut l = Line::new(ROW);
+    let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
     let unit = if h.dbv { "dBV" } else { "dBFS" };
     let _ = (|| -> fmt::Result {
         if r == 0 {
             l.write_str("Hz")?;
-            for &i in lanes {
-                // CH1+CH2 (option 3) names the lane's channel, else the view's source
+            for c in &h.channel[..lanes.len()] {
                 l.write_str(",")?;
-                l.write_str(
-                    ["CH1", "CH2", "Math"][if h.source > 2 { i } else { h.source }.min(2) as usize],
-                )?;
+                l.write_str(c.name())?;
                 l.write_str(" ")?;
                 l.write_str(unit)?;
             }
@@ -179,7 +199,7 @@ impl FftCsvIo {
         let head = Head {
             lane: [0; 2],
             lanes: 0,
-            source: 0,
+            channel: [Channel::Ch1; 2],
             start_mhz: 0,
             stop_mhz: 0,
             table: PeakTable::EMPTY,
@@ -235,7 +255,7 @@ impl FftCsvIo {
         });
         let head = &self.head;
         let line = &mut |r: usize, dst: &mut [u8]| line(dst, r, head, traces);
-        let mut text = Rows { row: ROW, lines: head.lines(), line };
+        let mut text = Rows { row: SHORT_ROW, lines: head.lines(), line };
         step(&mut self.save, drive, ms, end, &mut text)
     }
 }

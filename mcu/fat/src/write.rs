@@ -108,7 +108,8 @@ impl Volume {
     /// Open file `name` in the root for an in-place rewrite of exactly `len` bytes, creating it
     /// when missing (`lookup` answers Ok(None) for a missing name). An existing entry is reused
     /// only as a plain file (no directory, read-only, hidden, system or volume bit) of exactly
-    /// `len` bytes; anything else under the name = Exists (never overwritten). Returns (entry,
+    /// `len` bytes; another plain file under the name = Exists, any other entry =
+    /// NotAPlainFile (never overwritten). Returns (entry,
     /// created).
     pub fn open_len<D: Disk>(
         &self,
@@ -119,7 +120,8 @@ impl Volume {
     ) -> Result<(Entry, bool), Error<D::Error>> {
         match self.lookup(disk, name) {
             Ok(Some(e)) if e.is_plain() && e.size == len => Ok((e, false)),
-            Ok(Some(_)) => Err(Error::Exists),
+            Ok(Some(e)) if e.is_plain() => Err(Error::Exists),
+            Ok(Some(_)) => Err(Error::NotAPlainFile),
             // missing (an empty name = BadName)
             Ok(None) => self.create_len(disk, buf, "", name, len).map(|e| (e, true)),
             Err(e) => Err(e),
@@ -127,7 +129,8 @@ impl Volume {
     }
 
     /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file
-    /// (`Entry::is_plain`, else Exists). Its entry and the long-name entries right before it are
+    /// (`Entry::is_plain`, else NotAPlainFile). Its entry and the long-name entries right before
+    /// it are
     /// marked deleted first (directory sector), then its chain is freed (FAT, bounded walk): power
     /// loss in between leaves lost clusters only (fsck), never a cross-link.
     pub fn remove<D: Disk>(
@@ -138,7 +141,7 @@ impl Volume {
     ) -> Result<(), Error<D::Error>> {
         let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
         if !e.is_plain() {
-            return Err(Error::Exists);
+            return Err(Error::NotAPlainFile);
         }
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
@@ -223,7 +226,8 @@ impl Volume {
 
     /// Replace root file `name` by a file of `len` bytes whose content the caller then writes
     /// cluster by cluster (used by the CSV export). Missing name = create. An existing plain file
-    /// (`Entry::is_plain`, else Exists) whose well-formed chain already has the clusters for `len`
+    /// (`Entry::is_plain`, else NotAPlainFile) whose well-formed chain already has the clusters
+    /// for `len`
     /// bytes keeps entry + chain, only the size changes (one directory-sector write). Otherwise a
     /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), then the
     /// entry is pointed at it; the old chain is NOT freed here: the returned `old` (first cluster,
@@ -241,7 +245,7 @@ impl Volume {
             return self.create_len(disk, buf, "", name, len).map(|e| (e, 0));
         };
         if !old.is_plain() {
-            return Err(Error::Exists);
+            return Err(Error::NotAPlainFile);
         }
         if self.locked(disk, old.cluster) {
             return Err(Error::Protected);

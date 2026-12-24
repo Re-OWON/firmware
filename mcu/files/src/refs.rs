@@ -29,6 +29,7 @@ use settings::nref::RefStore;
 
 use crate::Lend;
 use fpgamap::Bus;
+use fpgamap::image::scope_image;
 use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::shadow::{Outcome, Shadow};
 use fpgamap::spans::{SPAN_COLS, Span};
@@ -117,11 +118,6 @@ impl ShadowRun for Shadow<'_> {
     }
 }
 
-/// The loaded image is the one of this fw's register map (fw acquire::scope_image: fpgamap::image::Loaded::is_match).
-fn scope_image<B: Bus>(fpga: &mut B) -> bool {
-    fpgamap::image::Loaded::read(fpga).is_match()
-}
-
 /// Longest wait of a Save for the shadow run in flight (a run takes ~40 ms) or a host transfer holding the drive buffer.
 const SAVE_WAIT_MS: u32 = 1000;
 
@@ -205,8 +201,8 @@ fn fpga_mask(s: &RefShown) -> u8 {
 }
 
 /// The user's mask after a write of `slot` that returned the FPGA's `written`: the band's bit is not the user's,
-/// except a write of R4 itself (the user's R4 replaces the band).
-fn user_mask(s: &mut RefShown, written: u8, slot: usize) -> u8 {
+/// except a write of R4 itself (the user's R4 replaces the band: `s.band` becomes `Replaced`).
+fn mask_after_write(s: &mut RefShown, written: u8, slot: usize) -> u8 {
     if slot == BAND_SLOT {
         if s.band == Band::On {
             s.band = Band::Replaced;
@@ -227,7 +223,7 @@ impl ShownWrite for RefShown {
     ) {
         let slot = slot % SLOTS;
         let written = refwave::upload(bus, fpga_mask(self), slot, words);
-        self.mask = user_mask(self, written, slot);
+        self.mask = mask_after_write(self, written, slot);
         self.info[slot] = Some(info);
         self.missing = None;
     }
@@ -252,7 +248,7 @@ impl ShownWrite for RefShown {
     fn hide<B: Bus>(&mut self, bus: &mut B, slot: usize) {
         let slot = slot % SLOTS;
         let written = refwave::hide(bus, fpga_mask(self), slot);
-        self.mask = user_mask(self, written, slot);
+        self.mask = mask_after_write(self, written, slot);
         self.info[slot] = None;
         self.missing = None;
     }

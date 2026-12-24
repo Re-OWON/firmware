@@ -109,7 +109,11 @@ pub enum Error<E> {
     NotFound,
     NotADirectory,
     BadName,
+    /// The name is taken (create, mkdir) or a plain file of another length is there (`open_len`).
     Exists,
+    /// The entry is a directory, read-only, hidden, system or volume entry: never removed
+    /// or replaced.
+    NotAPlainFile,
     NoDirSpace,
     NoSpace,
     /// The entry or its chain changed since it was looked up (host write over USB): nothing written.

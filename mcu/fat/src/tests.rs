@@ -339,7 +339,7 @@ fn open_len_creates_a_missing_file_then_reuses_it() {
     let o = (ro.at - sector) as usize;
     s[o + 11] = 0x21;
     m.write_sector(sector, &s).unwrap();
-    assert_eq!(v.open_len(&mut m, &mut buf, "IMAGE2.BMP", 153_666), Err(Error::Exists));
+    assert_eq!(v.open_len(&mut m, &mut buf, "IMAGE2.BMP", 153_666), Err(Error::NotAPlainFile));
     assert_eq!(v.open_len(&mut m, &mut buf, "", 10), Err(Error::BadName));
     fsck_clean("open_len", &m.d[0x3F000..]);
 }
@@ -431,7 +431,7 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV"), Err(Error::NotFound));
     assert_eq!(
         v.remove(&mut m, &mut buf, "SYSTEM"),
-        Err(Error::Exists),
+        Err(Error::NotAPlainFile),
         "a directory is not removed"
     );
 }
@@ -509,7 +509,10 @@ fn replace_len_reuses_the_chain_or_keeps_the_old_file_until_the_new_chain_is_in(
     fsck_clean("replace_full", &m.d[0x3F000..]);
     // A directory under the name is never replaced.
     v.mkdir(&mut m, &mut buf, "", "WAVE2.CSV").unwrap();
-    assert_eq!(v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 100).map(|_| ()), Err(Error::Exists));
+    assert_eq!(
+        v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 100).map(|_| ()),
+        Err(Error::NotAPlainFile)
+    );
 }
 
 /// (free clusters, longest contiguous free run) of the volume's FAT.

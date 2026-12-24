@@ -31,11 +31,7 @@ fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), GenError> {
     if image.is_match() { Ok(()) } else { Err(GenError::OtherImage { id: image.id }) }
 }
 
-/// The loaded image is the one of this fw's register map (scope_check), for writes outside the acquisition.
-#[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
-pub fn scope_image(fpga: &mut impl fpgamap::Bus) -> bool {
-    scope_check(&mut *fpga).is_ok()
-}
+pub use fpgamap::image::scope_image;
 
 pub use fpgamap::acquire::Outcome;
 

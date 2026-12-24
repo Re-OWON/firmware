@@ -8,7 +8,9 @@
 //!   pass / cut the file to its real length / remove a partly written file, each a lend refused at
 //!   most `LEND_DEADLINE_MS`; every end = `Pass::End` -> `Outcome`;
 //! - `csv::CsvIo`: Save -> File -> Wave csv on the skeleton;
-//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place, the shot drives the clusters);
+//! - `shot::ShotIo`: Save -> File -> Image (IMAGE<n>.BMP rewritten in place); not on the
+//!   skeleton: its own phases (request / open / remove), because the capture fills every
+//!   cluster and holds the Shot claim;
 //! - `log::LogWriter`: a data log, rows appended to one root file (create / flush / stop, power-loss order);
 //! - `arb::ArbLoad`: Gen > Type ARB<n>: ARB<n>.CSV read twice (count, then the table points streamed to the FPGA);
 //! - `package::finish_update`: the app on the image of 1:/REOWON.UPP writes its FPGA part and deletes the file;
@@ -127,7 +129,7 @@ impl Default for LendDeadline {
 /// How a save ends on a FAT error while its file is opened or created (Exists: also another file that is never replaced).
 pub(crate) fn open_error<E>(e: fat::Error<E>) -> FileResult {
     match e {
-        fat::Error::Exists => FileResult::Exists,
+        fat::Error::Exists | fat::Error::NotAPlainFile => FileResult::Exists,
         fat::Error::NoSpace | fat::Error::NoDirSpace => FileResult::Full,
         _ => FileResult::WriteError,
     }
@@ -264,12 +266,17 @@ impl FileSave {
     }
 
     /// The kind's read-in steps run (`reading`) until `open`.
-    pub fn source(&mut self) {
+    pub(crate) fn source(&mut self) {
+        debug_assert!(self.idle(), "the read-in starts from a request");
         self.step = Step::Source;
     }
 
     /// Data in: the file is opened in the next pass.
-    pub fn open(&mut self) {
+    pub(crate) fn open(&mut self) {
+        debug_assert!(
+            matches!(self.step, Step::Idle | Step::Source),
+            "data in once, before the file is open"
+        );
         self.step = Step::Open;
     }
 
