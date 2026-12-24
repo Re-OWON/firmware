@@ -13,7 +13,6 @@ use table::*;
 
 /// One complete console line (not empty) -> its action: the first table row that takes the line,
 /// else `ERR unknown command`.
-#[inline(never)]
 pub(crate) fn parse_line<'a>(line: &[u8], stat: &'a dyn Fn(&mut Line)) -> Action<'a> {
     let g: &'static [u8] = &GRAMMAR;
     let mut at = 0;

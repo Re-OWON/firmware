@@ -1,6 +1,8 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Mode, Source, Window};
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {
@@ -11,6 +13,14 @@ fn cause(word: u32) -> std::string::String {
 
 /// A `GEN` shape as one number per word (SIN 0, SQU 1, RAMP 2, PULS 3, ARB0.. 4.., BITS0.. 20..,
 /// FILE1.. 32..), then symmetry, duty, rise and fall, the default where the shape has none.
+/// The load of a `GEN` setting in ohm, 0 = High Z (the number the command line carries).
+fn load_ohm(g: &fpgamap::gen::Gen) -> u16 {
+    match g.load {
+        fpgamap::gen::Load::HighZ => 0,
+        fpgamap::gen::Load::Ohm(r) => r,
+    }
+}
+
 fn shape_row(s: fpgamap::gen::Shape) -> (u8, u16, u16, u32, u32) {
     use fpgamap::gen::{Arb, Shape};
     match s {
@@ -108,11 +118,11 @@ fn every_command_maps_to_its_action() {
                 "{other:?} parsed as HANG"
             );
         }
-        assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::LoopStat)));
+        assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::Stat)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP BINS?", end), Action::Loop(LoopCmd::LoopBins)));
-        assert!(matches!(line(&mut c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::LoopSteps)));
-        assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::LoopNs)));
+        assert!(matches!(line(&mut c, b"LOOP BINS?", end), Action::Loop(LoopCmd::Bins)));
+        assert!(matches!(line(&mut c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::Steps)));
+        assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 H", end),
             Action::Record(RecordCmd::RecordDump { lane: 0, what: Dump::Header })
@@ -182,17 +192,17 @@ fn every_command_maps_to_its_action() {
             );
         }
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::LoopSums)));
+        assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP STAGES?", end), Action::Loop(LoopCmd::LoopStages)));
-        assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::LoopSweep)));
+        assert!(matches!(line(&mut c, b"LOOP STAGES?", end), Action::Loop(LoopCmd::Stages)));
+        assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::LoopBands)));
+        assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP EV?", end), Action::Loop(LoopCmd::LoopEv)));
+        assert!(matches!(line(&mut c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"LOOP READY?", end), Action::Loop(LoopCmd::LoopReady)));
-        assert!(matches!(line(&mut c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::LoopClear)));
+        assert!(matches!(line(&mut c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
+        assert!(matches!(line(&mut c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
         assert!(matches!(line(&mut c, b"ARM", end), Action::Device(DeviceCmd::Arm(true))));
         assert!(matches!(line(&mut c, b"DISARM", end), Action::Device(DeviceCmd::Arm(false))));
         assert!(matches!(line(&mut c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
@@ -733,9 +743,9 @@ fn every_command_maps_to_its_action() {
             Action::Device(DeviceCmd::Gen(Some(g))) => Some((
                 shape_row(g.shape).0,
                 (g.f_uhz / 1_000_000) as u32,
-                g.mvpp,
+                g.ampl_mv,
                 g.offset_mv,
-                g.load_ohm,
+                load_ohm(&g),
             )),
             _ => None,
         };
@@ -779,7 +789,7 @@ fn every_command_maps_to_its_action() {
                 shape_row(g.shape).3,
                 shape_row(g.shape).4,
                 g.offset_mv,
-                g.load_ohm,
+                load_ohm(&g),
             )),
             _ => None,
         };

@@ -2,6 +2,8 @@
 //! argument parsers of GEN / GEN MOD, SHADOW FFT, XW, FFT 1 and SCAL SET with their argument types.
 
 use super::*;
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Mode, Source, Window};
 
 pub(crate) fn nibble(d: u8) -> u8 {
     match d {
@@ -23,11 +25,13 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
 /// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
 /// words (two spaces = an empty word, which no number or name takes: `GEN`, `GEN MOD`, `SHADOWM?`); `loose` skips
 /// them. One non-generic reader for every multi-word argument (each `split` closure was its own iterator copy).
+#[cfg(feature = "debug-cmds")]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
     skip_empty: bool,
 }
 
+#[cfg(feature = "debug-cmds")]
 impl<'a> Words<'a> {
     pub(crate) fn strict(s: &'a [u8]) -> Self {
         Words { rest: Some(s), skip_empty: false }
@@ -36,7 +40,6 @@ impl<'a> Words<'a> {
         Words { rest: Some(s), skip_empty: true }
     }
     /// The next word as a decimal number in `lo..=hi`.
-    #[inline(never)]
     pub(crate) fn num(&mut self, lo: u32, hi: u32) -> Option<u32> {
         dec(self.next()?).filter(|v| (lo..=hi).contains(v))
     }
@@ -50,9 +53,9 @@ impl<'a> Words<'a> {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
 impl<'a> Iterator for Words<'a> {
     type Item = &'a [u8];
-    #[inline(never)]
     fn next(&mut self) -> Option<&'a [u8]> {
         loop {
             let s = self.rest?;
@@ -69,47 +72,17 @@ impl<'a> Iterator for Words<'a> {
 }
 
 /// Two hex numbers separated by one space.
-#[inline(never)]
 pub(crate) fn two_hex(s: &[u8]) -> Option<(u32, u32)> {
     let i = s.iter().position(|&b| b == b' ')?;
     Some((hex(&s[..i])?, hex(&s[i + 1..])?))
 }
 
-/// Console generator setting (fw maps it to fpgamap::gen::Gen; amplitude / offset at the load).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GenArgs {
-    /// `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
-    /// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test
-    /// pattern p (`scope_core::decode_patterns::PATTERNS`; not in the usage text).
-    pub shape: fpgamap::gen::Shape,
-    /// Frequency in micro-Hz (`<Hz>` takes up to 6 decimals: `1.5`, `0.000001` is below the 1 Hz minimum), 1..=30 MHz.
-    pub f_uhz: u64,
-    pub mvpp: u32,
-    pub offset_mv: i32,
-    /// Load in ohm, 0 = High Z.
-    pub load_ohm: u16,
-}
-
-impl GenArgs {
-    /// The generator setting the console command sets (the fw `console_gen` and `uirender --gen`
-    /// both map through this).
-    pub fn gen(&self) -> fpgamap::gen::Gen {
-        use fpgamap::gen::{Gen, Load};
-        Gen {
-            shape: self.shape,
-            f_uhz: self.f_uhz,
-            ampl_mv: self.mvpp,
-            offset_mv: self.offset_mv,
-            load: if self.load_ohm == 0 { Load::HighZ } else { Load::Ohm(self.load_ohm) },
-        }
-    }
-}
-
 /// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the period.
+#[cfg(feature = "debug-cmds")]
 pub const GEN_EDGE_NS_MAX: u32 = 1_000_000_000;
 
 /// `<Hz>`: whole Hz with an optional fraction of 1..=6 digits (`1`, `1.5`, `0.000001`) in micro-Hz.
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
     let (int, frac) = match s.iter().position(|&b| b == b'.') {
         Some(i) => (&s[..i], &s[i + 1..]),
@@ -186,7 +159,7 @@ impl GenModCmd {
     }
 }
 
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
     use fpgamap::gen_settings as gs;
     let mut a = Words::strict(s);
@@ -227,9 +200,13 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
     a.end().then_some(cmd)
 }
 
-#[inline(never)]
-pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
-    use fpgamap::gen::{Arb, Shape};
+/// `GEN`: `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
+/// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test pattern p
+/// (`scope_core::decode_patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
+/// (`<Hz>` takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
+#[cfg(feature = "debug-cmds")]
+pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
+    use fpgamap::gen::{Arb, Gen, Load, Shape};
     let mut a = Words::strict(s);
     let mut shape = match a.next()? {
         l if l == lit!(b"SIN") => Shape::Sine,
@@ -283,17 +260,20 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
             return None;
         }
     }
-    Some(GenArgs {
+    Some(Gen {
         shape,
         f_uhz,
-        mvpp,
+        ampl_mv: mvpp,
         offset_mv: offset_mv.unwrap_or(0),
-        load_ohm: load_ohm.unwrap_or(50),
+        load: match load_ohm.unwrap_or(50) {
+            0 => Load::HighZ,
+            r => Load::Ohm(r),
+        },
     })
 }
 
 /// `<8|16> <1|2> <RECT|HANN|FLAT> [RAW]`.
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn shadow_fft(s: &[u8]) -> Option<ShadowFft> {
     let mut it = Words::loose(s);
     let k16 = match it.next()? {
@@ -335,7 +315,7 @@ pub enum XwMode {
 /// 2 s HEARTBEAT stall limit.
 pub const XW_MAX_FRAMES: u32 = 2;
 
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
     let mut it = Words::loose(s);
     let dset = dec(it.next()?)?;
@@ -360,17 +340,19 @@ pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
 }
 
 /// The correction cell names of `selfcal_cell` (a named static: cold rodata, see `lit!`).
+#[cfg(feature = "debug-cmds")]
 static SELFCAL_CELLS: [[u8; 2]; 5] = [*b"LO", *b"HI", *b"BW", *b"AD", *b"MI"];
 
 /// A correction cell name: LO = 0, HI = 1, BW = 2 (selfcal::BW_CELL, the 20 MHz limit cell), AD = 3
 /// (selfcal::HALF_CELL, the match of the ADC halves; query only), MI = 4 (selfcal::MID_CELL, the centre), any case.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn selfcal_cell(name: &[u8]) -> Option<u8> {
     SELFCAL_CELLS.iter().position(|n| name.eq_ignore_ascii_case(n)).map(|i| i as u8)
 }
 
 /// `SCAL SET` arguments: `<1|2> <range 0..15> <LO|HI|BW|MI> <code>`, code signed (-4096..4096; the legal limit per cell is
 /// the fw's check).
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     let mut it = Words::loose(s);
     let ch = channel(it.next()?)?;
@@ -382,7 +364,7 @@ pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
 
 /// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2
 /// (CH1 takes the first turn), size code 0..4 (4 = 16K), zoom, start bin 0..8191, mode N / A / M, avg_k, linear, marker, ref_code, gain.
-#[inline(never)]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     let mut it = Words::loose(s);
     let window = window(it.next()?)?;
@@ -434,6 +416,7 @@ pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd> {
 }
 
 /// `REG` arguments `<register 0..255> <value 0..65535>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
     let mut w = Words::strict(s);
     let register = w.num(0, 255)? as u8;
@@ -442,6 +425,7 @@ pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
 }
 
 /// Why `key_press` takes no key.
+#[cfg(feature = "debug-cmds")]
 pub(crate) enum KeyError {
     /// No key name before the ` HOLD ` or the line end.
     Name,
@@ -450,6 +434,7 @@ pub(crate) enum KeyError {
 }
 
 /// `KEY` arguments `<name>` or `<name> HOLD <1..10000 ms>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
     let mut w = Words::strict(s);
     let name = w.next().unwrap_or_default();
@@ -465,6 +450,7 @@ pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
 }
 
 /// `SCAL?` arguments `<1|2> <cell>` as (channel, cell).
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn selfcal_query(s: &[u8]) -> Option<(u8, u8)> {
     let mut w = Words::strict(s);
     Some((channel(w.next()?)?, selfcal_cell(w.tail()?)?))
@@ -487,6 +473,7 @@ pub(crate) fn half_gain_probe(s: &[u8]) -> Option<SelfcalCmd> {
 }
 
 /// `SHADOWM?` arguments `<1|2>` or `<1|2> stats <0|1>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
     let mut w = Words::strict(s);
     let ch = channel(w.next()?)?;
@@ -499,6 +486,7 @@ pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
 }
 
 /// `RDUMP?` arguments `<1|2> H|W|R <page>|D <page>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn record_dump(s: &[u8]) -> Option<RecordCmd> {
     let mut it = Words::loose(s);
     let lane = channel(it.next()?)?;
@@ -513,6 +501,7 @@ pub(crate) fn record_dump(s: &[u8]) -> Option<RecordCmd> {
 }
 
 /// `RTAKE?` arguments `<1|2|12> <1..4>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
     let mut it = Words::loose(s);
     let lanes = match it.next()? {
@@ -526,6 +515,7 @@ pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
 }
 
 /// `SREAD?` arguments `<sector> <page>`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd> {
     let mut it = Words::loose(s);
     let sector = it.num(0, SREAD_SECTORS - 1)? as u16;
@@ -547,6 +537,7 @@ pub(crate) fn dec(s: &[u8]) -> Option<u32> {
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn signed(s: &[u8], max: u32) -> Option<i32> {
     let (neg, digits) = match s {
         [b'-', d @ ..] => (true, d),
@@ -558,6 +549,7 @@ pub(crate) fn signed(s: &[u8], max: u32) -> Option<i32> {
 }
 
 /// Channel argument `1` | `2` -> index 0 | 1.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn channel(w: &[u8]) -> Option<u8> {
     match w {
         l if l == lit!(b"1") => Some(0),
@@ -567,6 +559,7 @@ pub(crate) fn channel(w: &[u8]) -> Option<u8> {
 }
 
 /// Window argument `RECT` | `HANN` | `FLAT`.
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn window(w: &[u8]) -> Option<Window> {
     match w {
         l if l == lit!(b"RECT") => Some(Window::Rect),
@@ -577,26 +570,27 @@ pub(crate) fn window(w: &[u8]) -> Option<Window> {
 }
 
 #[cfg(test)]
+#[cfg(feature = "debug-cmds")]
 mod gen_tests {
-    use super::{GenArgs, gen_args};
+    use super::gen_args;
     use fpgamap::gen::{Arb, Gen, Load, Shape};
 
-    fn args(line: &[u8]) -> GenArgs {
+    fn args(line: &[u8]) -> Gen {
         gen_args(line).unwrap()
     }
 
-    /// The one mapping the fw `console_gen` and `uirender --gen` share, per shape, keyword field and load.
+    /// The setting the fw `console_gen` and `uirender --gen` share, per shape, keyword field and load.
     #[test]
     fn gen_maps_each_shape_and_keyword() {
-        let shape = |line: &[u8]| args(line).gen().shape;
+        let shape = |line: &[u8]| args(line).shape;
         assert_eq!(shape(lit!(b"SIN 1.5 2000")), Shape::Sine);
         assert_eq!(shape(lit!(b"SQU 1.5 2000")), Shape::Square { duty: 500 }); // SQU has no duty argument
         assert_eq!(
-            args(lit!(b"RAMP 1.5 2000 -300 50 SYM=250")).gen().shape,
+            args(lit!(b"RAMP 1.5 2000 -300 50 SYM=250")).shape,
             Shape::Ramp { symmetry: 250 }
         );
         assert_eq!(
-            args(lit!(b"PULS 1.5 2000 -300 50 DUTY=100 RISE=40 FALL=70")).gen().shape,
+            args(lit!(b"PULS 1.5 2000 -300 50 DUTY=100 RISE=40 FALL=70")).shape,
             Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 }
         );
         assert_eq!(shape(lit!(b"ARB0 1.5 2000")), Shape::Arb(Arb::ALL[0]));
@@ -604,7 +598,7 @@ mod gen_tests {
         assert_eq!(shape(lit!(b"BITS0 1.5 2000")), Shape::Bits(0));
         assert_eq!(shape(lit!(b"FILE1 1.5 2000")), Shape::File(1));
         assert_eq!(shape(lit!(b"FILE8 1.5 2000")), Shape::File(8));
-        let g = args(lit!(b"SIN 1.5 2000 -300 50")).gen();
+        let g = args(lit!(b"SIN 1.5 2000 -300 50"));
         assert_eq!(
             g,
             Gen {
@@ -616,7 +610,7 @@ mod gen_tests {
             }
         );
         assert_eq!(
-            GenArgs { load_ohm: 0, ..args(lit!(b"SIN 1.5 2000 -300 50")) }.gen().load,
+            Gen { load: Load::HighZ, ..args(lit!(b"SIN 1.5 2000 -300 50")) }.load,
             Load::HighZ
         );
     }

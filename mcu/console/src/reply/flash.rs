@@ -87,9 +87,7 @@ pub fn sread(r: Sread<'_>) -> impl ReplyText + '_ {
                     u32::from(page),
                     data.len()
                 );
-                for b in data.iter() {
-                    let _ = write!(out, "{b:02x}");
-                }
+                let _ = out.put_hex(data.iter().copied());
                 write!(out, " crc {crc:08x}")
             }
         };

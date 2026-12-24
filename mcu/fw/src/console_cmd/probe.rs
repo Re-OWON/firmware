@@ -169,8 +169,8 @@ pub(crate) fn bus_read_test(
     out.say(console::reply::bus::xr(&console::reply::bus::ReadTest {
         n,
         wrong,
-        be: expected[0],
-        b06: expected[1],
+        first_image_id: expected[0],
+        first_build: expected[1],
         us: clock.us_since(t0),
         ctl,
         wt,

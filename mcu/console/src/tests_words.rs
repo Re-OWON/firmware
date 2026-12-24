@@ -6,7 +6,10 @@ use super::*;
 use Action::{Device, Flash, Probe};
 #[cfg(feature = "debug-cmds")]
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
-use fpgamap::gen::Shape;
+#[cfg(feature = "debug-cmds")]
+use fpgamap::gen::{Gen, Load, Shape};
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Mode, Source, Window};
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action) -> bool);
@@ -76,11 +79,12 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"GEN MOD BURST 3 MANUAL" => Device(DeviceCmd::GenMod(Some(GenModCmd::Burst {
         cycles: 3, period_us: None,
     }))),
-    b"GEN SIN 1000.5 2000 -100 HZ" => Device(DeviceCmd::Gen(Some(GenArgs {
-        shape: Shape::Sine, f_uhz: 1_000_500_000, mvpp: 2000, offset_mv: -100, load_ohm: 0, ..
+    b"GEN SIN 1000.5 2000 -100 HZ" => Device(DeviceCmd::Gen(Some(Gen {
+        shape: Shape::Sine, f_uhz: 1_000_500_000, ampl_mv: 2000, offset_mv: -100, load: Load::HighZ,
     }))),
-    b"GEN PULS 1000 2000 DUTY=250 RISE=10 FALL=20" => Device(DeviceCmd::Gen(Some(GenArgs {
-        shape: Shape::Pulse { duty: 250, rise_ns: 10, fall_ns: 20 }, offset_mv: 0, load_ohm: 50, ..
+    b"GEN PULS 1000 2000 DUTY=250 RISE=10 FALL=20" => Device(DeviceCmd::Gen(Some(Gen {
+        shape: Shape::Pulse { duty: 250, rise_ns: 10, fall_ns: 20 },
+        f_uhz: 1_000_000_000, ampl_mv: 2000, offset_mv: 0, load: Load::Ohm(50),
     }))),
     #[cfg(feature = "debug-deep")]
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
@@ -97,23 +101,23 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
 
 #[cfg(feature = "debug-cmds")]
 const LOOP_AND_SCREEN: &[Taken] = taken! {
-    b"LOOP?" => Loop(LoopCmd::LoopStat),
+    b"LOOP?" => Loop(LoopCmd::Stat),
     #[cfg(feature = "debug-deep")]
-    b"LOOP BINS?" => Loop(LoopCmd::LoopBins),
-    b"LOOP STEPS?" => Loop(LoopCmd::LoopSteps),
-    b"LOOP NS?" => Loop(LoopCmd::LoopNs),
+    b"LOOP BINS?" => Loop(LoopCmd::Bins),
+    b"LOOP STEPS?" => Loop(LoopCmd::Steps),
+    b"LOOP NS?" => Loop(LoopCmd::Ns),
     #[cfg(feature = "debug-deep")]
-    b"LOOP SUMS?" => Loop(LoopCmd::LoopSums),
+    b"LOOP SUMS?" => Loop(LoopCmd::Sums),
     #[cfg(feature = "debug-deep")]
-    b"LOOP STAGES?" => Loop(LoopCmd::LoopStages),
-    b"LOOP SWEEP?" => Loop(LoopCmd::LoopSweep),
+    b"LOOP STAGES?" => Loop(LoopCmd::Stages),
+    b"LOOP SWEEP?" => Loop(LoopCmd::Sweep),
     #[cfg(feature = "debug-deep")]
-    b"LOOP BANDS?" => Loop(LoopCmd::LoopBands),
+    b"LOOP BANDS?" => Loop(LoopCmd::Bands),
     #[cfg(feature = "debug-deep")]
-    b"LOOP EV?" => Loop(LoopCmd::LoopEv),
+    b"LOOP EV?" => Loop(LoopCmd::Ev),
     #[cfg(feature = "debug-deep")]
-    b"LOOP READY?" => Loop(LoopCmd::LoopReady),
-    b"LOOP CLEAR" => Loop(LoopCmd::LoopClear),
+    b"LOOP READY?" => Loop(LoopCmd::Ready),
+    b"LOOP CLEAR" => Loop(LoopCmd::Clear),
     b"XE" => Screen(ScreenCmd::PushFault),
     b"SCREEN 0" => Screen(ScreenCmd::Screen(0)),
     b"SCREEN 2" => Screen(ScreenCmd::Screen(2)),

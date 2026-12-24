@@ -14,11 +14,12 @@ pub fn dset(d: u8, ctl: u32, wt: u32) -> impl ReplyText {
 
 /// The results of the `XR?` bus read test.
 pub struct ReadTest {
-    /// Reads done (alternating the registers IMAGE_ID / BUILD), reads that differed from the first, and those two first values.
+    /// Reads done (alternating the registers IMAGE_ID / BUILD), reads that differed from the first,
+    /// and the first value read of each register.
     pub n: u32,
     pub wrong: u32,
-    pub be: u16,
-    pub b06: u16,
+    pub first_image_id: u16,
+    pub first_build: u16,
     /// Duration in us and the EXMC read / write timing words.
     pub us: u32,
     pub ctl: u32,
@@ -38,8 +39,8 @@ pub fn xr(t: &ReadTest) -> impl ReplyText + '_ {
             &[
                 t.n,
                 t.wrong,
-                u32::from(t.be),
-                u32::from(t.b06),
+                u32::from(t.first_image_id),
+                u32::from(t.first_build),
                 t.us,
                 t.ctl,
                 t.wt,
@@ -131,8 +132,8 @@ mod tests {
         let t = ReadTest {
             n: 100,
             wrong: 0,
-            be: 0x1234,
-            b06: 0xabcd,
+            first_image_id: 0x1234,
+            first_build: 0xabcd,
             us: 55,
             ctl: 0x0123_4567,
             wt: 0xdead_beef,
@@ -145,8 +146,8 @@ mod tests {
         text(xr(&ReadTest {
             n: m,
             wrong: m,
-            be: u16::MAX,
-            b06: u16::MAX,
+            first_image_id: u16::MAX,
+            first_build: u16::MAX,
             us: m,
             ctl: m,
             wt: m,

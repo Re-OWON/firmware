@@ -9,7 +9,7 @@ use ui::{HEIGHT, WIDTH, code_rgb565};
 /// the fw console parser itself
 /// (`console::Console`, every form of its `GEN` command: fractional Hz, `BITS<p>`, `SYM=` / `DUTY=`
 /// / `RISE=` / `FALL=`, same
-/// ranges and refusals) and its `GenArgs::gen` mapping (the one the fw console_gen uses).
+/// ranges and refusals) and its `console::args::gen_args` result (the one the fw console_gen uses).
 /// `Ok(None)` = `GEN OFF`.
 fn gen_of_args(args: &str) -> Result<Option<fpgamap::gen::Gen>, String> {
     use console::{Action, Console, DeviceCmd};
@@ -19,7 +19,7 @@ fn gen_of_args(args: &str) -> Result<Option<fpgamap::gen::Gen>, String> {
         let _ = c.feed(b, &stat);
     }
     match c.feed(b'\n', &stat) {
-        Action::Device(DeviceCmd::Gen(g)) => Ok(g.map(|g| g.gen())),
+        Action::Device(DeviceCmd::Gen(g)) => Ok(g),
         _ => Err(format!(
             "GEN={args}: the console refuses it (GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS<p>> \
                 <Hz> <mVpp> [<offset mV> [<ohm>|HZ]] [SYM=|DUTY=|RISE=|FALL=..] | OFF)"
@@ -384,7 +384,7 @@ mod tests {
 
     /// `uirender --gen` `GEN=<args>` yields what the fw console parser yields (the same
     /// `console::Console` line parse and
-    /// `GenArgs::gen` mapping the fw console_gen uses): fractional Hz, the shape keywords, the
+    /// `gen_args` result the fw console_gen uses): fractional Hz, the shape keywords, the
     /// defaults and the refusals.
     #[test]
     fn gen_console_args_are_the_console_parser() {

@@ -59,12 +59,8 @@ pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> impl Re
     })
 }
 
-/// `ERR XW needs the fpga image <id> map_rev <n>, read <id> map_rev <n>`.
-pub fn xw_wrong_image(need: (u16, u16), read: (u16, u16)) -> impl ReplyText {
-    wrong_image("XW", need, read)
-}
-
 /// The p99 / over-5-ms pair read of an `XW D` run (the loop-time gate).
+#[derive(Default)]
 pub struct XwPairs {
     pub count: u32,
     pub zero: u32,
@@ -110,12 +106,10 @@ pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
             r.shift_next,
             r.upload_cycles,
         ]);
+        let no_pairs = XwPairs::default();
         let (push, p) = match &r.dma {
             Some((push, p)) => (Some(push), p),
-            None => (
-                None,
-                &XwPairs { count: 0, zero: 0, q_min: 0, q_max: 0, ticks_min: 0, ticks_max: 0 },
-            ),
+            None => (None, &no_pairs),
         };
         o.ws(&[
             u32::from(push.is_some()),
@@ -240,7 +234,7 @@ mod tests {
         assert_eq!(text(abort_tail(b"FRAME ERR row 3")), "\r\nFRAME ERR row 3");
         assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
         assert_eq!(
-            text(xw_wrong_image((0x30e1, 4), (0xffff, 0))),
+            text(wrong_image("XW", (0x30e1, 4), (0xffff, 0))),
             "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
         );
         assert_eq!(

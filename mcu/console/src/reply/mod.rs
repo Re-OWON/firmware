@@ -26,23 +26,12 @@ pub(crate) extern crate std;
 use crate::{Line, ReplyText};
 use core::fmt::Write;
 
-/// A value or, when it is None, the fixed text `.1` (`-` for an absent field, `?` / `open` where a reply says so);
-/// Display and LowerHex forward the format spec (`{:04x}`) to the value.
-pub(crate) struct Dash<T>(pub Option<T>, pub &'static str);
-
-macro_rules! dash_fmt {
-    ($($tr:ident),+) => {$(
-        impl<T: core::fmt::$tr> core::fmt::$tr for Dash<T> {
-            fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-                match &self.0 {
-                    Some(v) => v.fmt(f),
-                    None => f.write_str(self.1),
-                }
-            }
-        }
-    )+};
+impl Line {
+    /// Writes each byte as two lower-case hex digits (a dump line); `Err` when the line is cut.
+    pub(crate) fn put_hex(&mut self, bytes: impl IntoIterator<Item = u8>) -> core::fmt::Result {
+        bytes.into_iter().try_for_each(|b| write!(self, "{b:02x}"))
+    }
 }
-dash_fmt!(Display, LowerHex);
 
 /// The reply written by `f` and ended with the line end `\r\n` (the formatters write no line end themselves); a write
 /// that does not fit leaves the line cut (`Line::is_cut`), as the handlers always did.

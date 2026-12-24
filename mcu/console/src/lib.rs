@@ -27,14 +27,12 @@
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
 //! form), args.rs (number and argument parsing), gate.rs (busy / hold rules), tx.rs
 //! (`TxQueue` / `ScpiReply`, the CDC transmit queue, kept in this crate on purpose);
-//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
-//! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
-//! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
-//! (default on; implies debug-cmds; the list and the rule: console/Cargo.toml): the words no host
-//! tool or script names; off = an `ERR` line.
-#![cfg_attr(not(feature = "debug-cmds"), allow(dead_code))]
+//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the rescue
+//! set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other line is
+//! `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep (default
+//! on; implies debug-cmds; list and rule: console/Cargo.toml): words no host tool or script names.
 
-use scope_core::fft::{Fft, Mode, Source, Window};
+use scope_core::fft::Fft;
 use scope_core::shadow_args::{ShadowFft, ShadowLoop};
 
 use core::fmt::Write;
@@ -63,7 +61,7 @@ pub mod reply;
 mod tx;
 
 use args::*;
-pub use args::{BusWriteTest, GenArgs, GenModCmd, XW_MAX_FRAMES, XwMode};
+pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
 pub use gate::{
     holds_pass, image_refusal, readback_claim, screenshot_busy, screenshot_refused,
     shadow_readback_claim,
@@ -199,7 +197,7 @@ pub enum DeviceCmd {
     /// Generator on with a setting (None = off): a test stimulus written to the FPGA generator only. The instrument's
     /// generator setting (GEN menu, SCPI :FUNCtion*, saved setup) stays as it was, so :FUNCtion? answers the menu setting,
     /// and the next menu/SCPI generator change drives the output again.
-    Gen(Option<GenArgs>),
+    Gen(Option<fpgamap::gen::Gen>),
     /// `GEN?`: the generator state as the GEN screen holds it (what the last GEN, menu key or SCPI set; the fw answers
     /// `reply::device::gen_query`): `GEN shape <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS0..4> out <on|off> hz <Hz> mvpp <mV> offset <mV>
     /// load <ohm|HZ>` plus the shape parameters the screen holds: ` sym <permille>` (RAMP) or ` duty <permille> rise <ns> fall <ns>`
@@ -261,27 +259,27 @@ pub enum LoopCmd {
     ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
     ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none
     ///     seen; each up to 99; holders that coexist each count))
-    LoopStat,
+    Stat,
     /// `LOOP BINS?` -> `BINS <12 x n>` (pass counts below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms, rest;
     ///     a line of its own, split from LOOP? to stay within LINE_CAP)
-    LoopBins,
+    Bins,
     /// `LOOP STEPS?`: slowest shadow poll per step tag (shadow.rs step_tag), for the per-pass time budget
     ///
     /// `LOOP STEPS?` -> `STEPS <20 x us>` (slowest shadow poll per step tag, fw shadow.rs step_tag; 18 = deferred FFT
     ///     compute, 19 = trace span upload); LOOP NS? -> `NS <20 x n>` (passes per tag since LOOP CLEAR; split from
     ///     LOOP STEPS?, whose worst case 451 B exceeds LINE_CAP)
-    LoopSteps,
+    Steps,
     /// `LOOP NS?`: shadow passes per step tag since LOOP CLEAR (split from LOOP STEPS?: 20 + 20 u32 = 451 B > LINE_CAP)
-    LoopNs,
+    Ns,
     /// `LOOP SUMS?` -> `SUMS <20 x ms> | rd <ms> cons <ms>` (shadow step time summed per step tag since LOOP CLEAR;
     ///     rd / cons = Measure pops: FIFO read time vs Levels/Timing consumer time; split from LOOP STEPS? for the
     ///     LINE_CAP)
-    LoopSums,
+    Sums,
     /// `LOOP STAGES?` -> `STAGES <name> <us>/<n> ...` (host text; raw record `%STAGES <us> <n>` per stage): the main-loop
     ///     pass split by stage (fw main.rs `main_pass`, app::diag::Stage order: power keys timed meas events tasks upoll
     ///     cons usvc shadow ures menu files draw), summed us (capped at u32::MAX) + calls since LOOP CLEAR; worst
     ///     case 14 x 2 x 8 hex digits = 261 B < LINE_CAP
-    LoopStages,
+    Stages,
     /// `LOOP SWEEP?` -> `SWEEP maxsw <us> slowest <us> band <i> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`
     ///     (deferred = total passes that waited with a band pending, all bands and sweeps (the cap of 8 in a row is per
     ///     band: up to 30 x 8 a sweep), full = sweeps completed with all 30 bands, wall = first
@@ -289,27 +287,27 @@ pub enum LoopCmd {
     ///     glyphs = the drawn `Frame::text` work of the slowest band,; maxsw = sweep time of the slowest
     ///     pass, the one LOOP? 'max' and 'maxsh' describe; slowest = the slowest sweep time of any pass; both since
     ///     LOOP CLEAR, which also resets LOOP? 'band max'; split from LOOP?: at its line cap)
-    LoopSweep,
+    Sweep,
     /// `LOOP BANDS?`: the cost of each of the 30 bands in the last sweep that drew it (LOOP SWEEP? names only the slowest)
     ///
     /// `LOOP BANDS?` -> `BANDS <30 x us>` (band 0 first; per band the draw time + the wait for the previous push of its
     ///     last drawn pass, ui Sweep::band_us of the shown page, clamped to 1..65535; 0 = not drawn yet since boot or
     ///     since the page was shown; a band the last sweep did not redraw keeps its older cost; LOOP CLEAR does not reset it)
-    LoopBands,
+    Bands,
     /// `LOOP EV?`: the record-done sightings of the events register poll
     ///
     /// `LOOP EV?` -> `EV rec <n>` (n = passes since boot that read events bit 0 'record done' set, u32 wrapping;
     ///     the main-loop poll clears that bit within one pass, so the host judges 'a record finished' by n rising
     ///     between two reads, never by bit 0 of `REG? 15`; LOOP CLEAR keeps it; own query: the `LOOP?` line is full)
-    LoopEv,
+    Ev,
     /// `LOOP READY?`: the READY wait of the shadow run takes, the run's first take apart from its re-windows
     ///
     /// `LOOP READY?` -> `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>` (per take kind: the summed wait
     ///     in us from the take write (CMD_TAKE = first, CMD_REWINDOW = later takes of the same run) to the READY seen,
     ///     the number of waits and the longest; a timed-out wait is not counted; mean = sum / n; LOOP CLEAR resets them)
-    LoopReady,
+    Ready,
     /// `LOOP CLEAR` -> `LOOP CLEARED` (histogram only; the stack high-water stays: the paint is set once at reset)
-    LoopClear,
+    Clear,
 }
 
 /// Screen: test screens, screenshots, read-back compares, bus write test, note / focus / REF queries (fw console_cmd/screen.rs).
@@ -677,10 +675,8 @@ pub enum FlashCmd {
     Reload(bool),
 }
 
-/// A console SCPI line (fw console_cmd/scpi.rs).
+/// A console SCPI line (fw console_cmd/scpi.rs): `SCPI <msg>`, the message is `Console::scpi_message()`.
 pub enum ScpiCmd {
-    /// `SCPI <msg>`: the message is `Console::scpi_message()`.
-    ///
     /// `SCPI <m>` -> program message <m> through the SCPI engine (instrument.rs, shared with USBTMC); the reply is
     ///     the SCPI response message ('\n' terminated), nothing when <m> has no query (errors: `SCPI :SYST:ERR?`)
     Line,
