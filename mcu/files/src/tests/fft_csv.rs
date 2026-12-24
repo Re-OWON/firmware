@@ -3,7 +3,7 @@
 use super::*;
 use crate::export::SHORT_ROW;
 use crate::fft_csv::{FftCsvIo, NAME};
-use fpgamap::fft::{Fft, Source as FftSource};
+use fpgamap::fft::{Fft, Source as FftSource, Unit};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_view::Trace;
 use std::println;
@@ -168,7 +168,7 @@ fn dbv_unit_writes_dbv_levels() {
         lines(&mut d)
     };
     let fs = export(both, [112, 52], [true, true]);
-    let v = export(Fft { dbv: true, ..both }, [112, 52], [true, true]);
+    let v = export(Fft { unit: Unit::DbV, ..both }, [112, 52], [true, true]);
     assert_eq!(fs.len(), v.len());
     assert_eq!(fs[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
     assert_eq!(v[0].trim(), "Hz,CH1 dBV,CH2 dBV");
@@ -192,6 +192,10 @@ fn dbv_unit_writes_dbv_levels() {
         (fs[COLUMNS + 2].trim().split(',').collect(), v[COLUMNS + 2].trim().split(',').collect());
     assert!((num(pv[2]) - num(pa[2]) - 11.2).abs() < 0.11, "the peak row is the first lane's");
     // Math has no volt scale: dBFS
-    let m = export(Fft { dbv: true, source: FftSource::Math, ..view() }, [112, 52], [true, false]);
+    let m = export(
+        Fft { unit: Unit::DbV, source: FftSource::Math, ..view() },
+        [112, 52],
+        [true, false],
+    );
     assert_eq!(m[0].trim(), "Hz,Math dBFS");
 }

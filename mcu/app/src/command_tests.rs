@@ -1325,7 +1325,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     assert!(
         v.on && v.zoom == 1
             && v.mode == fpgamap::fft::Mode::Average
-            && v.linear
+            && v.unit == fpgamap::fft::Unit::Linear
             && v.window == fpgamap::fft::Window::Rect,
         "{v:?}"
     );
@@ -1343,7 +1343,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     }
     let v = menu.view.unwrap();
     assert!(
-        !v.linear && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain),
+        !v.unit.is_linear() && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain),
         "{v:?}"
     );
 }

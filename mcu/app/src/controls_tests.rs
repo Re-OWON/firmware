@@ -1066,13 +1066,14 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
     use fpgamap::fft::Window as Win;
     use fpgamap::fft_view::row;
     for win in [Win::Rect, Win::Hann, Win::FlatTop] {
-        let mut f = Fft { on: true, window: win, ..Fft::default() }.with_unit(true);
+        let mut f =
+            Fft { on: true, window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear);
         assert!(fft_arrow(&mut f, Arrow::Up, 0));
         assert!(fft_ref_to_default(&mut f));
         assert_eq!(f.ref_code, f.default_ref(), "{win:?}");
         assert_eq!(
             f.ref_code,
-            Fft { window: win, ..Fft::default() }.with_unit(true).ref_code,
+            Fft { window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear).ref_code,
             "{win:?}: the with_unit default"
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");

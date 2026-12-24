@@ -3,7 +3,7 @@ extern crate std;
 use super::*;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
-use scope_core::fft::{Mode, Source, Window};
+use scope_core::fft::{Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::selfcal::Cell;
 use std::vec::Vec;
@@ -417,12 +417,11 @@ fn every_command_maps_to_its_action() {
             start_bin: 4095,
             mode: Mode::Average,
             avg_k: 7,
-            linear: false,
+            unit: Unit::Db,
             marker: true,
             ref_code: 3000,
             gain: 131071,
             peaks: false,
-            dbv: false,
         };
         assert!(
             matches!(line(&mut c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end), Action::Keys(KeyCmd::FftView(g)) if g == v)
@@ -440,7 +439,7 @@ fn every_command_maps_to_its_action() {
                 window: Window::Rect,
                 source: Source::Ch1,
                 mode: Mode::MaxHold,
-                linear: true,
+                unit: Unit::Linear,
                 marker: false,
                 gain: 0,
                 ..

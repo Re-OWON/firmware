@@ -3,7 +3,7 @@
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
-use scope_core::fft::{Mode, Source, Window};
+use scope_core::fft::{Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 
@@ -402,12 +402,11 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
         marker,
         mode,
         avg_k,
-        linear,
+        unit: if linear { Unit::Linear } else { Unit::Db },
         start_bin: start,
         ref_code,
         gain,
         peaks: false,
-        dbv: false,
     })
 }
 

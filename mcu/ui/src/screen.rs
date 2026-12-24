@@ -7,6 +7,7 @@ use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
+use fpgamap::fft::Unit;
 use fpgamap::start::Setup;
 
 mod drawn;
@@ -514,7 +515,7 @@ fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak.0, i.peak.1)?;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
-    if i.view.dbv {
+    if i.view.unit == Unit::DbV {
         dbv_label(&mut l, i);
     }
     Some(l)

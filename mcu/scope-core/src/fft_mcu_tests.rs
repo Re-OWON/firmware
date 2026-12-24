@@ -1084,18 +1084,18 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
     }
 }
 
-/// In the linear unit at its default reference (`Fft::with_unit(true)`) a tone of X dBFS
+/// In the linear unit at its default reference (`Fft::with_unit(Unit::Linear)`) a tone of X dBFS
 /// (Run::peak_dbfs = the FFT label / `FFT?` level) draws its top at 199 x 10^(X / 20) rows above the bottom, within 2 rows:
 /// every window and size, zoom x1 Normal and zoom x2 Average (5 runs, k = 2). Bin-centred tones: the scalloping of an
 /// off-bin tone is in both the label and the column (same peak bin power), so the rule holds there too. The zoom x2
 /// peak column code equals the zoom x1 one (the fold is a per-column maximum of the same bin powers).
 #[test]
 fn linear_row_is_the_dbfs_amplitude() {
-    use crate::fft::{Fft, Mode};
+    use crate::fft::{Fft, Mode, Unit};
     use crate::fft_view::Trace;
     for size in SIZES {
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
-            let f = Fft { on: true, window: win, ..Fft::default() }.with_unit(true);
+            let f = Fft { on: true, window: win, ..Fft::default() }.with_unit(Unit::Linear);
             for amp in [127.0, 90.0, 45.0, 20.0, 8.0, 3.0] {
                 let pops = pops_of(&sine(size.n() as usize, amp, &[(301.0, 1.0)]));
                 let mut top_code = None;
@@ -1141,7 +1141,7 @@ fn linear_row_is_the_dbfs_amplitude() {
 /// Every size, amplitudes -0.1 .. -28 dBFS.
 #[test]
 fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
-    use crate::fft::Fft;
+    use crate::fft::{Fft, Unit};
     use crate::fft_view::Trace;
     for size in SIZES {
         for amp in [127.0, 90.0, 45.0, 20.0, 8.0] {
@@ -1149,7 +1149,7 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
             let mut seen = std::vec::Vec::new();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
                 let f =
-                    Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
+                    Fft { on: true, window: win, unit: Unit::Db, ref_code: 1000, ..Fft::default() };
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
                 t.update(r.cols(), crate::fft::Mode::Normal, 2, r.peak_dbfs());

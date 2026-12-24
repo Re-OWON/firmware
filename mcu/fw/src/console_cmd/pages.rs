@@ -102,7 +102,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
             zoom: c.zoom,
             mode: c.mode as u8,
             avg_k: c.avg_k,
-            linear: c.linear,
+            linear: c.unit.is_linear(),
             ref_code: c.ref_code,
             gain: c.gain,
             shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }

@@ -74,6 +74,26 @@ pub enum Mode {
     MaxHold = 2,
 }
 
+/// The level unit of a view, in menu order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unit {
+    /// dB, read in dBFS.
+    #[default]
+    Db = 0,
+    /// Linear magnitude.
+    Linear = 1,
+    /// Drawn as `Db`, read in dBV: dBFS + the full-scale level of the channel's V/div and probe
+    /// (the FFT label and CSV).
+    DbV = 2,
+}
+
+impl Unit {
+    /// The columns draw as a linear magnitude, else as dB.
+    pub const fn is_linear(self) -> bool {
+        matches!(self, Unit::Linear)
+    }
+}
+
 /// The input of an FFT view (menu Source item, options in menu order CH1, CH2, Math, CH1+CH2): one
 /// value instead of three flags, so Math and CH1+CH2 cannot both be set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,8 +180,8 @@ pub struct Fft {
     pub mode: Mode,
     /// Average weight k: alpha = 2^-k (0 = 1); the trace clamps it to 0..=`fft_view::FRAC_BITS`.
     pub avg_k: u8,
-    /// true = linear magnitude, false = dB (power code).
-    pub linear: bool,
+    /// A change between dB and dBV is no trace restart.
+    pub unit: Unit,
     /// First bin of the 300-column span (13 bit, below N / 2; shown clamped to N / 2 - span).
     pub start_bin: u16,
     /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the top row (fft_view::row).
@@ -171,9 +191,6 @@ pub struct Fft {
     /// The label shows the peak table (top 5 peaks + THD, fft_peaks) instead of the single peak line; a display
     /// choice of the menu (Peaks), no trace restart.
     pub peaks: bool,
-    /// dB unit read in dBV (fft_label: dBFS + the full-scale level of the channel's V/div and probe); a display choice like
-    /// `peaks` (no trace restart, `linear` false).
-    pub dbv: bool,
 }
 
 impl Fft {
@@ -187,12 +204,11 @@ impl Fft {
         marker: false,
         mode: Mode::Normal,
         avg_k: 0,
-        linear: false,
+        unit: Unit::Db,
         start_bin: 0,
         ref_code: DB_REF,
         gain: GAIN_20DB_DIV,
         peaks: false,
-        dbv: false,
     };
 }
 
@@ -324,7 +340,7 @@ impl MenuItem {
             }
             MenuItem::Mode => f.mode as u8, // the discriminants are the menu order (test `mode_menu_is_discriminant_order`)
             MenuItem::Zoom => f.zoom,
-            MenuItem::Unit => f.linear as u8 + 2 * f.dbv as u8,
+            MenuItem::Unit => f.unit as u8, // as `Mode`
             MenuItem::Peaks => f.peaks as u8,
         }
     }
@@ -336,7 +352,11 @@ impl MenuItem {
         let o = MenuItem::options_of(&v);
         let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
         let f = self.with_option(v, next);
-        if self == MenuItem::Unit && f.linear != v.linear { f.with_unit(f.linear) } else { f }
+        if self == MenuItem::Unit && f.unit.is_linear() != v.unit.is_linear() {
+            f.with_unit(f.unit)
+        } else {
+            f
+        }
     }
 
     /// `f` with the item's field set to option `option` (clamped to the last option); every other field is kept (Window in
@@ -362,7 +382,7 @@ impl MenuItem {
                 f.avg_k = if o == 1 { 3 } else { 0 };
             }
             MenuItem::Zoom => f.zoom = o,
-            MenuItem::Unit => (f.linear, f.dbv) = (o == 1, o == 2),
+            MenuItem::Unit => f.unit = [Unit::Db, Unit::Linear, Unit::DbV][o as usize],
             MenuItem::Peaks => f.peaks = o == 1,
         }
         f
@@ -383,19 +403,19 @@ impl Fft {
     /// (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above the bottom in every
     /// window (test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
-        if !self.linear {
+        if !self.unit.is_linear() {
             return Fft::DEFAULT.ref_code;
         }
         ZERO_DBFS_CODE
     }
 
-    /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference
+    /// `self` switched to `unit` with that unit's default reference
     /// (`default_ref`) and gain: the dB reference is near the code floor, so a linear view keeping
     /// it clips the whole trace to the top row.
-    pub const fn with_unit(mut self, linear: bool) -> Fft {
-        self.linear = linear;
+    pub const fn with_unit(mut self, unit: Unit) -> Fft {
+        self.unit = unit;
         self.ref_code = self.default_ref();
-        self.gain = if linear { GAIN_LINEAR_FULL } else { Fft::DEFAULT.gain };
+        self.gain = if unit.is_linear() { GAIN_LINEAR_FULL } else { Fft::DEFAULT.gain };
         self
     }
 
@@ -618,7 +638,7 @@ mod tests {
             }
         }
         let f = MenuItem::Window.with_option(base, 2);
-        assert_eq!((f.window, f.on, f.zoom, f.linear), (Window::FlatTop, false, 0, false));
+        assert_eq!((f.window, f.on, f.zoom, f.unit), (Window::FlatTop, false, 0, Unit::Db));
         assert_eq!(MenuItem::Zoom.with_option(base, 9).zoom, 3, "clamped to x8");
         assert_eq!(MenuItem::Mode.with_option(base, 2).mode, Mode::MaxHold);
         assert_eq!(MenuItem::OnOff.option_of(&base), 0, "default: Off, Hann");
@@ -630,7 +650,7 @@ mod tests {
             window: Window::FlatTop,
             mode: Mode::MaxHold,
             zoom: 3,
-            linear: true,
+            unit: Unit::Linear,
             size: Size::K16,
             ..base
         };
@@ -715,6 +735,14 @@ mod tests {
     }
 
     #[test]
+    fn unit_menu_is_discriminant_order() {
+        for (k, u) in [Unit::Db, Unit::Linear, Unit::DbV].into_iter().enumerate() {
+            let f = MenuItem::Unit.with_option(Fft::DEFAULT, k as u8);
+            assert_eq!((f.unit, MenuItem::Unit.option_of(&f) as usize, u as usize), (u, k, k));
+        }
+    }
+
+    #[test]
     fn window_menu_round_trips_through_the_one_table() {
         for (k, w) in WINDOW_MENU.into_iter().enumerate() {
             let f = MenuItem::Window.with_option(Fft::DEFAULT, k as u8);
@@ -732,14 +760,14 @@ mod tests {
                 "{win:?} dB: 0 dBFS (1792) at row 99"
             );
         }
-        let lin = |window| Fft { window, ..db }.with_unit(true);
+        let lin = |window| Fft { window, ..db }.with_unit(Unit::Linear);
         assert_eq!(
             (lin(Window::Rect).ref_code, lin(Window::Hann).ref_code, lin(Window::FlatTop).ref_code),
             (1792, 1792, 1792)
         );
         assert_eq!(ZERO_DBFS_CODE, 1792);
         assert_eq!(lin(Window::Hann).gain, GAIN_LINEAR_FULL);
-        assert_eq!(lin(Window::Hann).with_unit(false), Fft { linear: false, ..db });
+        assert_eq!(lin(Window::Hann).with_unit(Unit::Db), Fft { unit: Unit::Db, ..db });
         let up = Fft { ref_code: 1792 + 21, ..lin(Window::Hann) };
         assert_eq!(
             MenuItem::Window.with_option(up, 1).ref_code,
