@@ -1,5 +1,5 @@
-//! A halt (STALL) and the packet buffers are kept apart: reading or writing does not end a halt, and
-//! the end of a halt does not give a buffer with an unread packet back to the host.
+//! A halt (STALL) and the packet buffers are kept apart: reading or writing does not end a halt,
+//! and the end of a halt does not give a buffer with an unread packet back to the host.
 
 mod model;
 

@@ -5,7 +5,8 @@
 //! - `read()` checks the length before consuming: a too-small buffer gets BufferOverflow and the
 //!   packet stays;
 //! - an EP0 SETUP stored during the copy of the previous SETUP: `read()` returns WouldBlock, the
-//!   newer SETUP is delivered next; the same for the copy of a control data packet. (Under the `RxPendingOrNak` trigger of the unverified
+//!   newer SETUP is delivered next; the same for the copy of a control data packet.
+//!   (Under the `RxPendingOrNak` trigger of the unverified
 //!   assumption in model/mod.rs, such a SETUP would be stored unflagged and not detected; it needs
 //!   a host abort within one 8-byte copy.)
 

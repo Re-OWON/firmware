@@ -7,9 +7,8 @@ use usb_device::endpoint::{EndpointAddress, EndpointType};
 use usb_device::{Result, UsbDirection, UsbError};
 
 use crate::registers::*;
-use core::sync::atomic::Ordering::Relaxed;
 
-use crate::{EVENT_RESET, EVENT_SUSPEND, EVENT_WAKEUP, Hardware, PACKET_RAM_SIZE, Peripheral};
+use crate::{Hardware, Latches, PACKET_RAM_SIZE, Peripheral};
 
 /// One packet buffer in packet RAM (USB-local byte address, size in bytes).
 #[derive(Clone, Copy)]
@@ -89,11 +88,58 @@ impl<H: Hardware> UsbBus<H> {
     }
 
     /// The OUT buffer of the endpoint holds a packet, latched or not yet seen by the interrupt entry.
-    fn packet_unread(&self, index: usize) -> bool {
-        let latches = &self.peripheral.latches;
-        let latched = u32::from(latches.out_received.load(Relaxed)) & (1 << index) != 0;
-        let status_packet = index == 0 && latches.ep0_zlp_rearmed.load(Relaxed);
+    fn packet_unread(&self, index: usize, latches: &Latches) -> bool {
+        let latched = u32::from(latches.out_received) & (1 << index) != 0;
+        let status_packet = index == 0 && latches.ep0_zlp_rearmed;
         self.epr(index) & EP_TRANSFER_RX != 0 || latched && !status_packet
+    }
+
+    /// `read` of one endpoint. A latched packet belongs to the main loop until the endpoint is armed
+    /// again; only on EP0 a SETUP may overwrite it, so the caller holds interrupts off there.
+    fn read_packet(&self, index: usize, buffer: Buffer, buf: &mut [u8]) -> Result<usize> {
+        let bit = 1u8 << index;
+        let status_packet = self.peripheral.update(|latches| {
+            if latches.out_received & bit == 0 {
+                return Err(UsbError::WouldBlock);
+            }
+            // status ZLP, acknowledged and re-armed by the interrupt entry (COUNT0_RX may already
+            // belong to a newer packet)
+            let status_packet = index == 0 && latches.ep0_zlp_rearmed;
+            if status_packet {
+                latches.ep0_zlp_rearmed = false;
+                latches.out_received &= !bit;
+            }
+            Ok(status_packet)
+        })?;
+        if status_packet {
+            return Ok(0);
+        }
+        // length first: on overflow nothing is consumed (latch kept, endpoint not re-armed)
+        let count =
+            usize::from(self.hw().read_packet_ram(descriptor_count_rx(index)) & COUNT_RX_RECEIVED);
+        if count > buf.len() {
+            return Err(UsbError::BufferOverflow);
+        }
+        self.copy_from_packet_ram(buffer.address, &mut buf[..count]);
+        self.peripheral.update(|latches| {
+            // before the endpoint is armed: the next packet sets the latch again
+            latches.out_received &= !bit;
+            if index == 0 {
+                latches.setup_received = false;
+            }
+            let epr = self.epr(index);
+            if epr & EP_TRANSFER_RX != 0 {
+                // a SETUP was stored during the copy (it is accepted while STAT_RX is NAK), of a
+                // SETUP or of a control data packet: this copy may be torn; the interrupt entry
+                // latches the SETUP once the critical section ends
+                return Err(UsbError::WouldBlock);
+            }
+            // a halt set since the packet came in stays: its end arms the endpoint
+            if status_rx(epr) == EndpointStatus::Nak {
+                self.write_epr(index, epr_set_status_rx(epr, EndpointStatus::Valid));
+            }
+            Ok(count)
+        })
     }
 
     fn allocate_buffer(&mut self, size: usize) -> Result<Buffer> {
@@ -201,16 +247,15 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
     }
 
     fn reset(&self) {
-        critical_section::with(|_| {
+        self.peripheral.update(|latches| {
             let hw = self.hw();
             hw.write_register(INTERRUPT_FLAGS, 0);
             hw.write_register(DEVICE_ADDRESS, DEVICE_ENABLE);
             // packets latched before the bus reset are void
-            let latches = &self.peripheral.latches;
-            latches.out_received.store(0, Relaxed);
-            latches.setup_received.store(0, Relaxed);
-            latches.in_complete.store(0, Relaxed);
-            latches.ep0_zlp_rearmed.store(false, Relaxed);
+            latches.out_received = 0;
+            latches.in_complete = 0;
+            latches.setup_received = false;
+            latches.ep0_zlp_rearmed = false;
             for index in 0..ENDPOINT_COUNT {
                 self.configure_endpoint(index);
             }
@@ -230,26 +275,25 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
     /// data. OUT/SETUP bits stay set until `read()` consumes the packet (as CTR_RX did in
     /// stm32-usbd); IN-complete bits are reported once.
     fn poll(&self) -> PollResult {
-        let latches = &self.peripheral.latches;
-        let events = latches.events.load(Relaxed);
-        for (event, result) in [
-            (EVENT_WAKEUP, PollResult::Resume),
-            (EVENT_RESET, PollResult::Reset),
-            (EVENT_SUSPEND, PollResult::Suspend),
-        ] {
-            if events & event != 0 {
-                latches.events.fetch_and(!event, Relaxed);
-                return result;
+        self.peripheral.update(|latches| {
+            for (event, result) in [
+                (&mut latches.wakeup, PollResult::Resume),
+                (&mut latches.reset, PollResult::Reset),
+                (&mut latches.suspend, PollResult::Suspend),
+            ] {
+                if core::mem::take(event) {
+                    return result;
+                }
             }
-        }
-        let ep_in_complete = u16::from(latches.in_complete.swap(0, Relaxed));
-        let ep_out = u16::from(latches.out_received.load(Relaxed));
-        let ep_setup = u16::from(latches.setup_received.load(Relaxed));
-        if ep_out | ep_in_complete == 0 {
-            PollResult::None
-        } else {
-            PollResult::Data { ep_out, ep_in_complete, ep_setup }
-        }
+            let ep_in_complete = u16::from(core::mem::take(&mut latches.in_complete));
+            let ep_out = u16::from(latches.out_received);
+            let ep_setup = u16::from(latches.setup_received); // EP0 = bit 0
+            if ep_out | ep_in_complete == 0 {
+                PollResult::None
+            } else {
+                PollResult::Data { ep_out, ep_in_complete, ep_setup }
+            }
+        })
     }
 
     fn write(&self, ep_addr: EndpointAddress, buf: &[u8]) -> Result<usize> {
@@ -259,22 +303,22 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         else {
             return Err(UsbError::InvalidEndpoint);
         };
-        critical_section::with(|_| {
-            if buf.len() > buffer.capacity {
-                return Err(UsbError::BufferOverflow);
-            }
-            match status_tx(self.epr(index)) {
-                EndpointStatus::Nak => {}
-                // EP0: usb-device halts it to refuse a request and writes again only for the next
-                // SETUP, which ends that halt (USB 2.0 8.5.3.4)
-                EndpointStatus::Stall if index == 0 => {}
-                _ => return Err(UsbError::WouldBlock),
-            }
-            self.copy_to_packet_ram(buffer.address, buf);
-            self.hw().write_packet_ram(descriptor_count_tx(index), buf.len() as u16);
-            self.set_status_tx(index, EndpointStatus::Valid);
-            Ok(buf.len())
-        })
+        if buf.len() > buffer.capacity {
+            return Err(UsbError::BufferOverflow);
+        }
+        match status_tx(self.epr(index)) {
+            EndpointStatus::Nak => {}
+            // EP0: usb-device halts it to refuse a request and writes again only for the next SETUP,
+            // which ends that halt (USB 2.0 8.5.3.4)
+            EndpointStatus::Stall if index == 0 => {}
+            _ => return Err(UsbError::WouldBlock),
+        }
+        // Interrupts stay on: the interrupt entry touches no IN buffer, and the write that sets
+        // STAT_TX leaves the fields it changes (CTR, STAT_RX) as they are.
+        self.copy_to_packet_ram(buffer.address, buf);
+        self.hw().write_packet_ram(descriptor_count_tx(index), buf.len() as u16);
+        self.set_status_tx(index, EndpointStatus::Valid);
+        Ok(buf.len())
     }
 
     fn read(&self, ep_addr: EndpointAddress, buf: &mut [u8]) -> Result<usize> {
@@ -284,45 +328,15 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         else {
             return Err(UsbError::InvalidEndpoint);
         };
-        let latches = &self.peripheral.latches;
-        let bit = 1u8 << index;
-        critical_section::with(|_| {
-            if latches.out_received.load(Relaxed) & bit == 0 {
-                return Err(UsbError::WouldBlock);
-            }
-            if index == 0 && latches.ep0_zlp_rearmed.load(Relaxed) {
-                // status ZLP, acknowledged and re-armed by the interrupt entry (COUNT0_RX may already belong to a
-                // newer packet)
-                latches.ep0_zlp_rearmed.store(false, Relaxed);
-                latches.out_received.fetch_and(!bit, Relaxed);
-                return Ok(0);
-            }
-            // length first: on overflow nothing is consumed (latch kept, endpoint not re-armed)
-            let count = usize::from(
-                self.hw().read_packet_ram(descriptor_count_rx(index)) & COUNT_RX_RECEIVED,
-            );
-            if count > buf.len() {
-                return Err(UsbError::BufferOverflow);
-            }
-            self.copy_from_packet_ram(buffer.address, &mut buf[..count]);
-            latches.out_received.fetch_and(!bit, Relaxed);
-            latches.setup_received.fetch_and(!bit, Relaxed);
-            if self.epr(index) & EP_TRANSFER_RX != 0 {
-                // a SETUP was stored during the copy (it is accepted while STAT_RX is NAK), of a SETUP
-                // or of a control data packet: this copy may be torn; the interrupt entry latches the
-                // SETUP once this critical section ends
-                return Err(UsbError::WouldBlock);
-            }
-            // a halt set since the packet came in stays: its end arms the endpoint
-            if status_rx(self.epr(index)) == EndpointStatus::Nak {
-                self.set_status_rx(index, EndpointStatus::Valid);
-            }
-            Ok(count)
-        })
+        if index == 0 {
+            critical_section::with(|_| self.read_packet(index, buffer, buf))
+        } else {
+            self.read_packet(index, buffer, buf)
+        }
     }
 
     fn set_stalled(&self, ep_addr: EndpointAddress, stalled: bool) {
-        critical_section::with(|_| {
+        self.peripheral.update(|latches| {
             if self.is_stalled(ep_addr) == stalled {
                 return;
             }
@@ -332,7 +346,7 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
                 (true, UsbDirection::Out) => self.set_status_rx(index, EndpointStatus::Stall),
                 (false, UsbDirection::In) => self.set_status_tx(index, EndpointStatus::Nak),
                 // an unread packet keeps its buffer: `read` arms the endpoint
-                (false, UsbDirection::Out) if self.packet_unread(index) => {
+                (false, UsbDirection::Out) if self.packet_unread(index, latches) => {
                     self.set_status_rx(index, EndpointStatus::Nak);
                 }
                 (false, UsbDirection::Out) => self.set_status_rx(index, EndpointStatus::Valid),

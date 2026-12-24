@@ -24,8 +24,8 @@
 //! half-word per 32-bit word = stm32-usbd `MemoryAccess::Word16x1`; 8 endpoint registers). Derived from stm32-usbd
 //! 0.8.0, kept as our own crate.
 //!
-//! Register and packet-RAM access goes through the [`Hardware`] trait: [`ChipHardware`] on the chip, a hardware model in the
-//! host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
+//! Register and packet-RAM access goes through the [`Hardware`] trait: [`ChipHardware`] on the chip, a hardware
+//! model in the host tests (`tests/`). [`Peripheral`] is the one static object per USBD block, shared by the interrupt entry and
 //! the [`UsbBus`] (`usb-device` side).
 
 #![no_std]
@@ -35,12 +35,9 @@ mod mmio;
 pub mod registers;
 mod toggle;
 
-// Single core: the latches are shared between the interrupt entry and main-loop code; atomic read-modify-writes
-// (ldrex/strex) keep each update whole, exception entry/exit orders the interrupt entry against the main loop, and the
-// main-loop accesses that must not interleave with it run in critical sections (compiler + PRIMASK barriers).
-// Relaxed is enough; SeqCst only added barriers (28 dmb in the interrupt entry).
-use core::sync::atomic::Ordering::Relaxed;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32};
+use core::cell::Cell;
+
+use critical_section::Mutex;
 
 use registers::*;
 
@@ -70,25 +67,25 @@ pub trait RegisterModel: Hardware {}
 /// Packet RAM size in bytes (USB-local address space).
 pub const PACKET_RAM_SIZE: usize = 512;
 
-/// Transfer and bus events captured by the interrupt entry, consumed by the bus (`poll()`, `read()`, `reset()`).
+/// Transfer and bus events captured by the interrupt entry, consumed by the bus (`poll()`, `read()`,
+/// `reset()`). Both sides change them inside a critical section only (`Peripheral::update`).
 /// Endpoint masks: bit n = endpoint n.
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Latches {
     /// OUT/SETUP packet received and its CTR_RX cleared; for endpoints other than a re-armed EP0 status ZLP the
     /// packet waits in packet RAM (STAT_RX NAK) until `read()` copies it and re-arms
-    pub out_received: AtomicU8,
-    /// the latched EP0 packet is a SETUP
-    pub setup_received: AtomicU8,
+    pub out_received: u8,
     /// IN packet collected by the host (CTR_TX cleared)
-    pub in_complete: AtomicU8,
+    pub in_complete: u8,
+    /// the latched EP0 packet is a SETUP
+    pub setup_received: bool,
     /// the latched EP0 packet is a status ZLP the interrupt entry already acknowledged and re-armed (STAT_RX VALID)
-    pub ep0_zlp_rearmed: AtomicBool,
-    /// EVENT_* bits
-    pub events: AtomicU8,
+    pub ep0_zlp_rearmed: bool,
+    pub reset: bool,
+    /// newer than a latched `reset` or `wakeup`
+    pub suspend: bool,
+    pub wakeup: bool,
 }
-
-pub(crate) const EVENT_RESET: u8 = 1 << 0;
-pub(crate) const EVENT_SUSPEND: u8 = 1 << 1;
-pub(crate) const EVENT_WAKEUP: u8 = 1 << 2;
 
 /// EP0 traffic counters of the interrupt entry since boot (console `LOOP?`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,18 +99,12 @@ pub struct Ep0Counters {
     pub out_without_setup: u32,
 }
 
-struct Counters {
-    zlp_acks: AtomicU32,
-    setups: AtomicU32,
-    out_without_setup: AtomicU32,
-}
-
 /// One USBD block: its hardware access and the latches, shared by the interrupt entry and the bus (the fw keeps it in
 /// a static).
 pub struct Peripheral<H> {
     hardware: H,
-    pub(crate) latches: Latches,
-    counters: Counters,
+    latches: Mutex<Cell<Latches>>,
+    ep0_counters: Mutex<Cell<Ep0Counters>>,
 }
 
 impl Peripheral<ChipHardware> {
@@ -127,18 +118,20 @@ impl<H: Hardware> Peripheral<H> {
     pub const fn new(hardware: H) -> Self {
         Peripheral {
             hardware,
-            latches: Latches {
-                out_received: AtomicU8::new(0),
-                setup_received: AtomicU8::new(0),
-                in_complete: AtomicU8::new(0),
-                ep0_zlp_rearmed: AtomicBool::new(false),
-                events: AtomicU8::new(0),
-            },
-            counters: Counters {
-                zlp_acks: AtomicU32::new(0),
-                setups: AtomicU32::new(0),
-                out_without_setup: AtomicU32::new(0),
-            },
+            latches: Mutex::new(Cell::new(Latches {
+                out_received: 0,
+                in_complete: 0,
+                setup_received: false,
+                ep0_zlp_rearmed: false,
+                reset: false,
+                suspend: false,
+                wakeup: false,
+            })),
+            ep0_counters: Mutex::new(Cell::new(Ep0Counters {
+                zlp_acks: 0,
+                setups: 0,
+                out_without_setup: 0,
+            })),
         }
     }
 
@@ -155,15 +148,22 @@ impl<H: Hardware> Peripheral<H> {
     }
 
     pub fn ep0_counters(&self) -> Ep0Counters {
-        Ep0Counters {
-            zlp_acks: self.counters.zlp_acks.load(Relaxed),
-            setups: self.counters.setups.load(Relaxed),
-            out_without_setup: self.counters.out_without_setup.load(Relaxed),
-        }
+        critical_section::with(|cs| self.ep0_counters.borrow(cs).get())
     }
 
-    /// USBD_LP interrupt entry (registers + atomics only; no usb-device object). Clears every pending flag it handles
-    /// so the interrupt line drops, and latches the event for `poll()`:
+    /// The one way to the latches: `change` runs with interrupts off.
+    pub(crate) fn update<R>(&self, change: impl FnOnce(&mut Latches) -> R) -> R {
+        critical_section::with(|cs| {
+            let cell = self.latches.borrow(cs);
+            let mut latches = cell.get();
+            let result = change(&mut latches);
+            cell.set(latches);
+            result
+        })
+    }
+
+    /// USBD_LP interrupt entry (registers + latches only; no usb-device object). Clears every
+    /// pending flag it handles so the interrupt line drops, and latches the event for `poll()`:
     /// - EP0 status ZLP: CTR_RX cleared and EP0 re-armed (STAT_RX VALID) at once, so a SETUP that follows within the
     ///   main loop's pass finds CTR_RX clear (a SETUP over a pending CTR_RX is stored without
     ///   its SETUP flag, measured on a unit);
@@ -174,24 +174,28 @@ impl<H: Hardware> Peripheral<H> {
     ///   datasheet). RESET and WAKEUP end a suspend that no poll has seen, so a latched suspend is
     ///   always the newest event; it keeps a latched reset, which the bus still has to answer.
     pub fn on_interrupt(&self) {
+        self.update(|latches| self.capture(latches));
+    }
+
+    fn capture(&self, latches: &mut Latches) {
         let hw = &self.hardware;
         let flags = hw.read_register(INTERRUPT_FLAGS);
         // Suspend first: of a suspend and a wakeup or reset in one entry the live bus wins. A live
         // bus taken for suspended stops the peripheral, the other mistake only leaves it running.
         if flags & FLAG_SUSPEND != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_SUSPEND));
-            self.latches.events.fetch_or(EVENT_SUSPEND, Relaxed);
+            latches.suspend = true;
         }
         if flags & FLAG_WAKEUP != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_WAKEUP));
             hw.write_register(CONTROL, hw.read_register(CONTROL) & !CONTROL_FORCE_SUSPEND);
-            self.latches.events.fetch_and(!EVENT_SUSPEND, Relaxed);
-            self.latches.events.fetch_or(EVENT_WAKEUP, Relaxed);
+            latches.suspend = false;
+            latches.wakeup = true;
         }
         if flags & FLAG_RESET != 0 {
             hw.write_register(INTERRUPT_FLAGS, clear_flag(FLAG_RESET));
-            self.latches.events.fetch_and(!EVENT_SUSPEND, Relaxed);
-            self.latches.events.fetch_or(EVENT_RESET, Relaxed);
+            latches.suspend = false;
+            latches.reset = true;
         }
         // one endpoint per step, the one ISTR EP_ID names (hardware priority order); every step clears that endpoint's
         // CTR flags, so the bound is never reached unless the hardware re-flags endpoints faster than this loop runs
@@ -200,41 +204,39 @@ impl<H: Hardware> Peripheral<H> {
             if flags & FLAG_TRANSFER == 0 {
                 break;
             }
-            self.capture_endpoint(usize::from(flags & FLAG_ENDPOINT_ID));
+            self.capture_endpoint(usize::from(flags & FLAG_ENDPOINT_ID), latches);
             flags = hw.read_register(INTERRUPT_FLAGS);
         }
     }
 
-    fn capture_endpoint(&self, index: usize) {
+    fn capture_endpoint(&self, index: usize, latches: &mut Latches) {
         let hw = &self.hardware;
         let register = endpoint_register(index);
         let bit = 1u8 << index;
         let epr = hw.read_register(register);
         if epr & EP_TRANSFER_RX != 0 {
             hw.write_register(register, epr_clear_transfer_rx(epr));
-            let latches = &self.latches;
             if index != 0 {
-                latches.out_received.fetch_or(bit, Relaxed);
+                latches.out_received |= bit;
             } else if epr & EP_SETUP != 0 {
-                latches.ep0_zlp_rearmed.store(false, Relaxed);
-                latches.setup_received.fetch_or(1, Relaxed);
-                latches.out_received.fetch_or(1, Relaxed);
-                self.counters.setups.fetch_add(1, Relaxed);
+                latches.ep0_zlp_rearmed = false;
+                latches.setup_received = true;
+                latches.out_received |= 1;
+                self.count(|counters| &mut counters.setups);
             } else {
                 let count = hw.read_packet_ram(descriptor_count_rx(0)) & COUNT_RX_RECEIVED;
-                let setup_waiting = latches.setup_received.load(Relaxed) & 1 != 0;
-                if count == 0 && !setup_waiting {
+                if count == 0 && !latches.setup_received {
                     // status ZLP: acknowledge and re-arm now (the main loop may not poll for milliseconds)
                     let epr = hw.read_register(register);
                     hw.write_register(register, epr_set_status_rx(epr, EndpointStatus::Valid));
-                    latches.ep0_zlp_rearmed.store(true, Relaxed);
-                    latches.out_received.fetch_or(1, Relaxed);
-                    self.counters.zlp_acks.fetch_add(1, Relaxed);
+                    latches.ep0_zlp_rearmed = true;
+                    latches.out_received |= 1;
+                    self.count(|counters| &mut counters.zlp_acks);
                 } else if count != 0 {
                     // data-stage packet: waits for read() (STAT_RX stays NAK)
-                    latches.ep0_zlp_rearmed.store(false, Relaxed);
-                    latches.out_received.fetch_or(1, Relaxed);
-                    self.counters.out_without_setup.fetch_add(1, Relaxed);
+                    latches.ep0_zlp_rearmed = false;
+                    latches.out_received |= 1;
+                    self.count(|counters| &mut counters.out_without_setup);
                 }
                 // (a ZLP while a SETUP latch waits cannot arrive: STAT_RX is NAK after the SETUP until read(); if it
                 // did, the SETUP latch is kept and the ZLP dropped)
@@ -243,8 +245,19 @@ impl<H: Hardware> Peripheral<H> {
         if epr & EP_TRANSFER_TX != 0 {
             let epr = hw.read_register(register);
             hw.write_register(register, epr_clear_transfer_tx(epr));
-            self.latches.in_complete.fetch_or(bit, Relaxed);
+            latches.in_complete |= bit;
         }
+    }
+
+    /// One more of the EP0 events `which`; the counter wraps.
+    fn count(&self, which: impl FnOnce(&mut Ep0Counters) -> &mut u32) {
+        critical_section::with(|cs| {
+            let cell = self.ep0_counters.borrow(cs);
+            let mut counters = cell.get();
+            let counter = which(&mut counters);
+            *counter = counter.wrapping_add(1);
+            cell.set(counters);
+        });
     }
 
     /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints `endpoints` back to DATA0
