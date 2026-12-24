@@ -91,7 +91,7 @@ fn pops_low_byte_only() {
     }
 }
 
-/// The Q31 product is within 1 code of the former exact Q15 product per component.
+/// The Q31 product is within 1 code of the reference exact Q15 product per component.
 #[test]
 fn q31_mul_within_one_of_exact() {
     // every twiddle index x random z up to the headroom bound + the edges; W^0 and
@@ -172,9 +172,10 @@ fn fused_row_equals_generic() {
     }
 }
 
-/// row_load with the per-column load shifts == the former per-element form (d = kmax - k_m: left by FRAC - d for
-/// d <= FRAC, else rounded right by d - FRAC), random full-range arenas and column shifts, spreads below and above
-/// FRAC; and `row_stages` == row_load + fused_stages_row on the same rows (both of its paths).
+/// row_load with the per-column load shifts == the reference per-element form (d = kmax - k_m: left
+/// by FRAC - d for d <= FRAC, else rounded right by d - FRAC), random full-range arenas and column
+/// shifts, spreads below and above FRAC; and `row_stages` == row_load + fused_stages_row on the
+/// same rows (both of its paths).
 #[test]
 fn row_load_equals_per_element_shift() {
     let mut next = rng(0xabcd_ef01_2345_6789);
@@ -213,9 +214,9 @@ fn row_load_equals_per_element_shift() {
     }
 }
 
-/// The former post: one pass over all bins with the column / DC-lobe tests per bin. 16K read 0: the bins 2k of the
-/// folded 8K real path; read 1 also folds the bins 4k + 3 from its outputs 4095 - k (conjugate symmetry of the real
-/// record), a second ascending pass.
+/// The reference post: one pass over all bins with the column / DC-lobe tests per bin. 16K read 0:
+/// the bins 2k of the folded 8K real path; read 1 also folds the bins 4k + 3 from its outputs 4095
+/// - k (conjugate symmetry of the real record), a second ascending pass.
 fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
     // (off, log2_b) of the level base: the arena scale of the read
     let (scale, bins, bin_of): ((i64, u32), usize, fn(usize, u8) -> usize) = match (run.size, read) {
@@ -231,7 +232,7 @@ fn post_per_bin(run: &mut Run, read: u8, arena: &[[i16; 2]; M]) {
     }
 }
 
-/// The former flush: the column's code from the full 16-bit log2 of the decoded power.
+/// The reference flush: the column's code from the full 16-bit log2 of the decoded power.
 fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<i64>) {
     if let Some(l) = level(p) {
         let c = &mut run.cols[col];
@@ -239,9 +240,10 @@ fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<
     }
 }
 
-/// `Run::flush` (log2 fraction bits only until the column's code is decided) == the former flush for random
-/// pseudo-floats (every exponent, mantissas with low bits a real pf_enc never sets for small powers too), level
-/// offsets (also beyond the i32 clamp of `fold_bins`) and column values around the new code.
+/// `Run::flush` (log2 fraction bits only until the column's code is decided) == the reference flush
+/// for random pseudo-floats (every exponent, mantissas with low bits a real pf_enc never sets for
+/// small powers too), level offsets (also beyond the i32 clamp of `fold_bins`) and column values
+/// around the new code.
 #[test]
 fn flush_equals_full_log2() {
     let mut next = rng(0xf1a5);
@@ -354,8 +356,9 @@ fn post_per_bin_bins(run: &mut Run, arena: &[[i16; 2]; M], bins: &[(usize, usize
     }
 }
 
-/// The per-column post == the former per-bin post: columns and peak of random records over random folds (start, zoom
-/// including clamped ones), both sizes, all windows, every read (the reads accumulate into one run).
+/// The per-column post == the reference per-bin post: columns and peak of random records over
+/// random folds (start, zoom including clamped ones), both sizes, all windows, every read (the
+/// reads accumulate into one run).
 #[test]
 fn post_equals_per_bin_post() {
     let mut next = rng(0x0f0f_1234_9999_aaaa);
@@ -389,7 +392,7 @@ fn post_equals_per_bin_post() {
     }
 }
 
-/// The former pair_powers (general cos_q / sin_q).
+/// The reference pair_powers (general cos_q / sin_q).
 fn pair_powers_old(z: [i32; 2], zm: [i32; 2], k: usize) -> (u64, u64) {
     let ([zr, zi], [mr, mi]) = (z, zm);
     let (er, ei, or, oi) = (zr + mr, zi - mi, zi + mi, mr - zr);
@@ -405,8 +408,9 @@ fn pair_powers_old(z: [i32; 2], zm: [i32; 2], k: usize) -> (u64, u64) {
     (power(er + tr, ei + ti), power(er - tr, ei - ti))
 }
 
-/// |X| of `pair_pf` (i32, pseudo-float of |X|^2) against the former exact pair power |2X|^2 (64-bit products, one
-/// rounding): |2 sqrt(new) - sqrt(old)| <= PAIR_LSB scratch LSB (of 2X) for both bins of the pair.
+/// |X| of `pair_pf` (i32, pseudo-float of |X|^2) against the reference exact pair power |2X|^2
+/// (64-bit products, one rounding): |2 sqrt(new) - sqrt(old)| <= PAIR_LSB scratch LSB (of 2X) for
+/// both bins of the pair.
 fn assert_pair_close(z: [i32; 2], zm: [i32; 2], k: usize) {
     let (n, nc) = pair_pf(z, zm, Twiddle::below_half(2 * k));
     let (o, oc) = pair_powers_old(z, zm, k);
@@ -420,8 +424,9 @@ fn assert_pair_close(z: [i32; 2], zm: [i32; 2], k: usize) {
 /// product (two roundings, on X: <= 2 on 2X) and the halved O's error through the product; as a vector length.
 const PAIR_LSB: f64 = 8.0;
 
-/// i32 pair power within PAIR_LSB scratch LSB of the former exact one: 10^5 random (z, zm, k) over the whole
-/// scratch bound |component| <= 46341 2^14 (pass 2 full-i16 input), every k with edge values.
+/// i32 pair power within PAIR_LSB scratch LSB of the reference exact one: 10^5 random (z, zm, k)
+/// over the whole scratch bound |component| <= 46341 2^14 (pass 2 full-i16 input), every k with
+/// edge values.
 #[test]
 fn pair_pf_within_lsbs_of_exact() {
     let mut next = rng(0x2468_ace0_1357_9bdf);
@@ -756,7 +761,7 @@ fn pops_of(codes: &[i8]) -> Vec<u16> {
     codes.iter().map(|&c| c as u8 as u16).collect()
 }
 
-/// Fold (../docs/30-take-plan §6, FPGA formula docs/45 §5): zoomed / shifted views incl. the start clamp (start past
+/// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past
 /// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak = the f64
 /// strongest bin of the span outside the DC lobe (within floor_tol).
 /// SHADOWF? fstart: start clamped to B - span (span = B >> zoom, >= 512 bins).
@@ -811,7 +816,7 @@ fn fold_columns_and_peak() {
 fn peak_skips_dc_lobe() {
     for size in SIZES {
         let n = size.n() as usize;
-        // first bin past the lobe from the spec (docs/45 §2), not from dc_bins
+        // first bin past the lobe from the spec, not from dc_bins
         for (win, k) in [(Window::Rect, 1usize), (Window::Hann, 2), (Window::FlatTop, 5)] {
             let codes: Vec<i8> = (0..n)
                 .map(|i| (60.0 + 30.0 * (i as f64 * core::f64::consts::TAU * k as f64 / n as f64).sin()).round() as i8)
@@ -1015,7 +1020,7 @@ fn full_scale_tone_is_inside_the_default_view() {
     }
 }
 
-/// The unrolled i32 FlatTop weight == the former i64 loop, every n of every size (bit-exact speed fix).
+/// The unrolled i32 FlatTop weight == the reference i64 loop, every n of every size (bit-exact).
 #[test]
 fn flattop_i32_matches_i64() {
     for n_len in [4usize, 64, 8192, 16384] {
@@ -1053,7 +1058,7 @@ fn rng(mut x: u64) -> impl FnMut() -> u64 {
     }
 }
 
-/// The former u64 log2_q16 (u64 x u64 squaring).
+/// The reference u64 log2_q16 (u64 x u64 squaring).
 fn log2_q16_u64(p: u64) -> i32 {
     let msb = 63 - p.leading_zeros();
     let mut m = if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) };
@@ -1087,7 +1092,7 @@ fn log2_q16_equals_u64_form() {
     }
 }
 
-/// pf_enc by normalising shift == the former msb / branch form, random u64 of every bit length.
+/// pf_enc by normalising shift == the reference msb / branch form, random u64 of every bit length.
 #[test]
 fn pf_enc_equals_branch_form() {
     let old = |p: u64| {
@@ -1111,7 +1116,7 @@ fn pf_enc_equals_branch_form() {
     assert_eq!(pf_enc(0), 0);
 }
 
-/// The former pass 2 pair: one power per bin of both rows (8K: its own product set per bin).
+/// The reference pass 2 pair: one power per bin of both rows (8K: its own product set per bin).
 fn pass2_pair_per_bin(run: &Run, g: &[[i32; 2]; GROUP], b: usize, bc: usize, real: bool, arena: &mut [[i16; 2]; M]) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let mut gc = [[0i32; 2]; GROUP];
@@ -1149,7 +1154,7 @@ fn pass2_pair_per_bin(run: &Run, g: &[[i32; 2]; GROUP], b: usize, bc: usize, rea
 }
 
 /// Pair powers vs per-bin powers: the stored pseudo-floats of the pass-2 pair equal (16K) / are within PAIR_LSB scratch
-/// LSB of (8K, `pair_pf`) the former per-bin ones on
+/// LSB of (8K, `pair_pf`) the reference per-bin ones on
 /// 200 random conjugate row pairs of random full-range i16 arenas (r = 0 and 32 are the single-row cases), both sizes.
 #[test]
 fn pair_power_equals_per_bin_power() {
@@ -1175,7 +1180,8 @@ fn pair_power_equals_per_bin_power() {
             pass2_pair_per_bin(&run, &g, b, bc, real, &mut old);
             match size {
                 FftSize::K16 => assert!(new == old, "{size:?} r {r}"),
-                // 8K: the i32 pair power |X|^2 against the former per-bin |2X|^2, the slots of both rows
+                // 8K: the i32 pair power |X|^2 against the reference per-bin |2X|^2, the slots of
+                // both rows
                 FftSize::K8 => {
                     for row in [b, bc] {
                         for m in 0..GROUP {
@@ -1208,7 +1214,7 @@ fn rotate_packed_equals_plain() {
     }
 }
 
-/// The former per-sample dif4_add.
+/// The reference per-sample dif4_add.
 fn dif4_add_per_sample(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> i64 {
     let m_len = y.len();
     let mut sum_w = 0i64;
@@ -1296,7 +1302,7 @@ fn pre_twiddles_equal_cos_sin() {
     }
 }
 
-/// The former apply_window (edge test per sample, i64 sum).
+/// The reference apply_window (edge test per sample, i64 sum).
 fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let n_len = x.len();
     let mut sum = 0i64;
@@ -1312,8 +1318,8 @@ fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     sum
 }
 
-/// Apply_window (pair walk, i32 sum) == the former per-sample form, every window, N = 4..16384, codes
-/// over the full i8 range (the 8K arena holds codes).
+/// Apply_window (pair walk, i32 sum) == the reference per-sample form, every window, N = 4..16384,
+/// codes over the full i8 range (the 8K arena holds codes).
 #[test]
 fn apply_window_equals_old() {
     let mut next = rng(0x5eed_f00d_1234_5678);
@@ -1340,9 +1346,9 @@ fn apply_window_equals_old() {
     }
 }
 
-/// Flattop_weights (table walks, two terms per loop) == weight(FlatTop, n, N) for every n of N = 8..
-/// 16384 in random blocks (block starts on and off the quadrant cuts), and apply_window_flattop == the former
-/// per-sample apply_window.
+/// Flattop_weights (table walks, two terms per loop) == weight(FlatTop, n, N) for every n of N =
+/// 8.. 16384 in random blocks (block starts on and off the quadrant cuts), and apply_window_flattop
+/// == the reference per-sample apply_window.
 #[test]
 fn flattop_weights_equal_weight() {
     let mut next = rng(0xf1a7_70b0_0000_0003);
@@ -1411,7 +1417,8 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                 let pops: Vec<u16> = codes.iter().map(|&c| c as i16 as u16).collect();
                 let fold = Fold::default();
                 let mut arena = Box::new([[0i16; 2]; M]);
-                // the odd cases recorded the FPGA-unit codes of the former per-window offset (RECORDED_ZERO_DBFS): run
+                // the odd cases recorded the FPGA-unit codes of the per-window offset
+                // (RECORDED_ZERO_DBFS): run
                 // the dBFS twin and add that offset (the view's own constant offset is fpga_units_offset's test)
                 let mut r = Run::view(size, win, fold, false);
                 for read in 0..size.reads() {
@@ -1512,12 +1519,12 @@ pub(crate) fn assert_s2_f64(key: &str, got: &Spectrum, offset: i32, want: &str, 
     (d_peak, d_col)
 }
 
-/// Precision rule S2 guard of the FFT numerics (the FFT need not be bit-exact, only correct = the peak bin + 10
-/// codes): every golden case against the golden spectra vector (`tests/vectors/`, not published), the spectra the bit-exact arithmetic
-/// of the former hash test golden_bit_exact (GOLDEN 0x85e4c449709514cb over the arena after every step + the spectrum,
-/// master 1b0f7041a; it passed in the commit that recorded the vector) gave on the same cases. The hash itself cannot
-/// hold once a step rounds differently, so the cases are judged on the spectrum; the vector is never regenerated
-/// from a later arithmetic.
+/// Precision guard of the FFT numerics (the FFT need not be bit-exact, only correct = the peak bin
+/// + 10 codes): every golden case against the golden spectra vector (`tests/vectors/`, not
+/// published), the spectra that the bit-exact arithmetic gave on the same cases (a hash over the
+/// arena after every step + the spectrum matched it when the vector was recorded). The hash itself
+/// cannot hold once a step rounds differently, so the cases are judged on the spectrum; the vector
+/// is never regenerated from a later arithmetic.
 #[recorded::recorded("scope-core/tests/vectors/fft_golden_spectra.txt")]
 #[test]
 fn golden_within_s2() {
@@ -1555,10 +1562,12 @@ fn s2_f64_k8_floor() {
     eprintln!("s2_f64_k8_floor: worst K8 column {worst} codes off f64");
 }
 
-/// FFT-SHIFT-HINT: `Run::compute` is a safe pub fn: any step order (pass 2 before pass 1 is done, pass 1 halves twice or swapped,
-/// steps repeated) stays defined behaviour (the debug build checks `assert_unchecked`, shift amounts and i32 overflow).
-/// The results are garbage there; the fw order's are the other tests'. Not covered (garbage in, no undefined behaviour, but a debug
-/// overflow panic): a pass 2 quarter twice, or the post step before every pass 2 quarter ran (power slots read as points).
+/// `Run::compute` is a safe pub fn: any step order (pass 2 before pass 1 is done, pass 1 halves
+/// twice or swapped, steps repeated) stays defined behaviour (the debug build checks
+/// `assert_unchecked`, shift amounts and i32 overflow). The results are garbage there; the fw
+/// order's are the other tests'. Not covered (garbage in, no undefined behaviour, but a debug
+/// overflow panic): a pass 2 quarter twice, or the post step before every pass 2 quarter ran (power
+/// slots read as points).
 #[test]
 fn compute_any_step_order_is_defined() {
     let codes = sine(8192, 120.0, &[(333.0, 1.0), (1200.0, 0.7)]);

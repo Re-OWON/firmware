@@ -1,5 +1,5 @@
 //! Read-out interpolation on the MCU (interface v3 has no FPGA read-out interpolation; the MCU does it).
-//! Bit-exact model of the fpga Resampler MODE_INTERP (fpga/hds307s/resample.py): `ratio` outputs per input,
+//! Bit-exact model of the FPGA resampler's interpolation mode: `ratio` outputs per input,
 //! 8-tap Lanczos-4 polyphase, 16 phases, coefficients normalised to 2^14 per phase.
 //! - Window w[0] oldest .. w[7] newest; the outputs of a window lie between w[3] and w[4]: output k at w[3] + phase/16.
 //!   A run over inputs x[0..n] gives (n - 7) * ratio outputs; output j of input m (m >= 7) = x[m - 4] + k / ratio
@@ -15,8 +15,9 @@ pub const PHASES: u32 = 16;
 /// Coefficient fraction bits.
 pub const COEF_FRAC: u32 = 14;
 
-/// Lanczos-4 coefficients per phase (resample.py lanczos_table(), tap t at distance (t - 3) - phase / 16; every row
-/// sums to 2^14). Generated from that function, checked against it by the host vectors (interp_vec.txt).
+/// Lanczos-4 coefficients per phase (tap t at distance (t - 3) - phase / 16; every row sums to
+/// 2^14). Generated from the Lanczos table, checked against it by the host vectors
+/// (interp_vec.txt).
 pub const COEF: [[i16; TAPS]; PHASES as usize] = [
     [0, 0, 0, 16384, 0, 0, 0, 0],
     [-93, 304, -850, 16271, 990, -345, 111, -4],

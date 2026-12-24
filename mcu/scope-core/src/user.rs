@@ -1,4 +1,5 @@
-//! The user's saved choices (R3): the menu option values (`Setting` index -> option index), the chosen automatic
+//! The user's saved choices: the menu option values (`Setting` index -> option index), the chosen
+//! automatic
 //! measurement types and the Measure > Decode options, in one `UserSettings` the instrument owns; the menu (ui::menu)
 //! borrows it for a key or a draw. The saved-settings record holds the values and the measures mask (settings::State),
 //! the acquisition `Setup`'s menu fields are derived from it (`put_choices`). The FFT view options are not here: the FFT
@@ -65,12 +66,14 @@ pub enum Setting {
     Brightness,
     BacklightTime,
     MenuTime,
-    /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Took the record slot of the retired
-    /// Language setting (always 0 = English there): old records read as 1 s, the record layout is unchanged.
+    /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Uses the record slot of a
+    /// removed Language setting (always 0 = English there): old records read as 1 s, the record
+    /// layout is unchanged.
     LogInterval,
     ShutdownTime,
-    /// Utility > Display > Auto dim (Off / 15 s / 30 s / 60 s without a key, on battery only). Took the record slot of the
-    /// retired USB mode (never settable: always 0 = Off in old records), so the record layout is unchanged.
+    /// Utility > Display > Auto dim (Off / 15 s / 30 s / 60 s without a key, on battery only). Uses
+    /// the record slot of a removed USB mode (never settable: always 0 = Off in old records), so
+    /// the record layout is unchanged.
     AutoDim,
     ///  (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2 timeout, 3 runt,
     /// 4 slope, 5 window (acq::TrigKind).
@@ -257,7 +260,7 @@ fn coerce_serial(u: &mut UserSettings) -> bool {
 /// The setting values as the saved-settings record holds them (current state and S1..S8): the runtime-only settings
 /// at 0. Reference > Display mirrors what the FPGA REF layer shows now (refs::RefShown, every slot Off at boot), so a
 /// stored 1 would only make every Display toggle / Save -> Reference and the boot after a Display-On session queue an
-/// NSETUP.BIN write (8.x-REF block review N1). The index stays in the record (menu value count M and the format version
+/// NSETUP.BIN write . The index stays in the record (menu value count M and the format version
 /// unchanged), so records written with Display On still load; the loader replaces the value anyway (sync_menu).
 /// Measure Source Math (`MEASURE_SOURCE_MATH`) is saved as CH1, like the Math item it needs (runtime only):
 /// the record layout and the format version stay. Decode options that were not stored are the power-on ones.
@@ -433,7 +436,8 @@ impl UserSettings {
     }
 
     /// Set one value (a menu key, SCPI, loaded settings); the draw clamps an index past the options to the last option.
-    /// A 64K record length the channels / acquisition no longer allow becomes 32K (`coerce_length`).
+    /// A 64K record length that the channels / acquisition do not allow becomes 32K
+    /// (`coerce_length`).
     pub fn set(&mut self, s: Setting, v: u8) {
         self.values[s as usize] = v;
         self.normalize();

@@ -17,7 +17,7 @@ use crate::fft_mcu::{cos_q, sin_q, QN};
 
 /// Fewest whole periods a bin is computed over.
 pub const MIN_CYCLES: u64 = 2;
-/// Largest phase step: 0.4 cycles per sample (Q32).
+/// Largest phase step: 0.4 cycles per sample (Q32 format).
 pub const MAX_STEP: u64 = (4u64 << 32) / 10;
 /// Smallest squared bin magnitude a ratio is formed from: a tone of 1/4 code amplitude (|X| = A 32768 / 2 = 4096), below
 /// which the 8-bit quantisation and noise dominate.
@@ -155,7 +155,7 @@ pub fn gain_mdb(ch1: Option<Bin>, ch2: Option<Bin>, scale: [u64; 2]) -> Option<i
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn phase_mdeg(ch1: Option<Bin>, ch2: Option<Bin>) -> Option<i32> {
     let (a, b) = pair(ch1, ch2)?;
-    // X2 conj(X1) in f32 (the products of two i64 sums overflow i64)
+    // conj of X1 times X2 in f32 (the products of two i64 sums overflow i64)
     let (ar, ai, br, bi) = (a.re as f32, a.im as f32, b.re as f32, b.im as f32);
     let (re, im) = (br * ar + bi * ai, bi * ar - br * ai);
     let mdeg = libm::roundf(libm::atan2f(im, re) * (180_000.0 / core::f32::consts::PI)) as i32;

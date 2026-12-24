@@ -1,6 +1,6 @@
-//! Decode job (every protocol; one path for RUN and hold): the
-//! decoder fed from the shadow runs' decode reads (take::Purpose::Decode, fpgamap::shadow `DecodeSink`). Pure state
-//! (host-tested below). Design text ../docs/30-take-plan 2b (the read, the pacing, the RUN limits).
+//! Decode job (every protocol; one path for RUN and hold): the decoder fed from the shadow runs'
+//! decode reads (take::Purpose::Decode, fpgamap::shadow `DecodeSink`). Pure state (host-tested
+//! below). The read, the pacing and the RUN limits are described below.
 //!
 //! `want` gives the job key while the decode is on (RUN too: a `live` key); the fw passes `run_take`'s read to the
 //! loop's next shadow run (fpgamap Shadow::start_decoding). A key change (other record generation, decode setting except
@@ -296,8 +296,8 @@ pub enum Decoder {
 /// a pre-roll that does not reach an idle gap drops the leading rows (`Key::starts_inside`).
 pub const LIVE_PREROLL: u32 = 1024;
 
-/// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs like
-/// Timing per sample, 8192 samples x 1-2.4 us; ../docs/30-take-plan).
+/// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs
+/// like Timing per sample, 8192 samples x 1-2.4 us).
 pub const LIVE_PERIOD_MS: u32 = 100;
 
 /// RAM bound of `Decoder` (now 32 B: the UART's state, the tag in a niche): a decoder state may take up to

@@ -1,13 +1,14 @@
-//! FFT view on the MCU (docs/30-take-plan §6; spec = the FPGA view of docs/45: y path + trace state,
-//! spans + peak marker; §11-§13): the 300 column codes of `fft_mcu::Run::view(.., fpga =
-//! true)` -> per-column trace state (normal / average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the
-//! column spans of the composite FFT trace + the peak marker tick.
+//! FFT view on the MCU (the FPGA view's model: y path + trace state, spans + peak marker): the 300
+//! column codes of `fft_mcu::Run::view(.., fpga = true)` -> per-column trace state (normal /
+//! average / max hold, Q6) -> plot rows y (-100..99, dB or linear) -> the column spans of the
+//! composite FFT trace + the peak marker tick.
 
 use crate::fft::{Fft, Mode};
 use crate::fft_mcu::COLUMNS;
 use crate::spans::{Span, EMPTY};
 
-/// Power code bits of the FPGA core (docs/45: CODE = 12 for 18-bit data): column codes are clamped to 0..CODE_MAX.
+/// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
+/// 0..CODE_MAX.
 pub const CODE_MAX: i32 = (1 << 12) - 1;
 /// Peak marker tick height above the peak column's top (1/3 div).
 pub const MARK_ROWS: i32 = 8;
@@ -59,8 +60,8 @@ impl Trace {
         Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, offset: 0 }
     }
 
-    /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start changed, after a skip.
-    /// A marker or linear toggle does not restart (../docs/30-take-plan §6 'Trace mode').
+    /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start
+    /// changed, after a skip. A marker or linear toggle does not restart.
     pub fn restart(&mut self) {
         self.peak_bin = NO_PEAK;
     }
@@ -161,8 +162,8 @@ pub fn spans(y: &[i8; COLUMNS]) -> [(i8, i8); COLUMNS] {
     out
 }
 
-/// Peak marker (docs/45 §6): the column of the largest y (first wins) and its tick span (min(top + 8, 99), bottom),
-/// replacing that column's span; None with the marker off.
+/// Peak marker: the column of the largest y (first wins) and its tick span (min(top + 8, 99),
+/// bottom), replacing that column's span; None with the marker off.
 pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
     if !f.marker {
         return None;
@@ -172,8 +173,9 @@ pub fn marker(y: &[i8; COLUMNS], spans: &[(i8, i8); COLUMNS], f: &Fft) -> Option
     Some((c, ((top as i32 + MARK_ROWS).min(99) as i8, bottom)))
 }
 
-/// True when `b` restarts the trace state vs `a` (../docs/30-take-plan §6 'Trace mode'): settings bits 0-7 / 9-14 (on, window,
-/// source, size, zoom, mode, average k) or the start bin changed; marker (bit 8), linear (bit 15), ref and gain do not.
+/// True when `b` restarts the trace state vs `a`: settings bits 0-7 / 9-14 (on, window, source,
+/// size, zoom, mode, average k) or the start bin changed; marker (bit 8), linear (bit 15), ref and
+/// gain do not.
 pub fn restarts(a: &Fft, b: &Fft) -> bool {
     // with CH1+CH2 the channel bit is the alternating turn, not a setting (`Source::setting`)
     let key = |f: &Fft| (f.on, f.window, f.source.setting(), f.size, f.zoom.min(3),
@@ -181,9 +183,9 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
     key(a) != key(b)
 }
 
-/// The composite's CH2 spans while the FFT is on (docs/45 §5: the FFT replaces the CH2 trace): plot columns
-/// 0..300 = `spans` of the trace rows with the marker tick in its column, columns past the plot EMPTY. Returns the
-/// marker column.
+/// The composite's CH2 spans while the FFT is on (the FFT replaces the CH2 trace): plot columns
+/// 0..300 = `spans` of the trace rows with the marker tick in its column, columns past the plot
+/// EMPTY. Returns the marker column.
 pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
     let y = trace.rows(f);
     let s = spans(&y);
@@ -209,9 +211,11 @@ pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     }
 }
 
-/// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs of one key draw the same record the
-/// same way. The peak table and dBV (label only) and the CH1+CH2 turn are not in it. Never 0 (`hold::Feed::fft`: 0 = no FFT).
-/// HYPOTHESIS: a 31-bit collision between two successive views (a missed hold restart) does not happen in practice.
+/// A key of everything that shapes the trace drawn with `drawn_cfg(captured, current)`: two configs
+/// of one key draw the same record the same way. The peak table and dBV (label only) and the
+/// CH1+CH2 turn are not in it. Never 0 (`hold::Feed::fft`: 0 = no FFT).
+/// HYPOTHESIS: no 31-bit collision between two successive views; a trace that fails to restart
+/// after a setting change (a missed hold restart) would show it wrong.
 #[inline(never)] // two callers in fast flash, once per finished frame: size over speed
 #[cfg_attr(target_os = "none", optimize(size))]
 pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {

@@ -3,11 +3,11 @@
 //! pattern, mask, cfg, bit period and slope. Pure table work on `decode_menu` + the `decode_patterns` const fns;
 //! no bus access (the writes are the trigger setup's).
 //!
-//! Row layout (the rows are in regmap_v3 and generated into `regs`): 0x40-0x43 `ser_pattern` and 0x44-0x47 `ser_mask`
-//! (64 bits each, low word first), 0x48 `ser_cfg` ([5:0] N - 1, [7:6] mode 0 async / 1 I2C / 2 SPI, [8] SPI clock edge
-//! (1 = falling), [12:9] idle count K, [14:13] framing 0 plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the
-//! bit period in 8 ns clocks, 0x3F [2:0] = 6 = serial; N = 2 .. 64. The combinations written here are the table in docs/33
-//! section 2.2.
+//! Row layout (the rows are in regmap_v3 and generated into `regs`): 0x40-0x43 `ser_pattern` and
+//! 0x44-0x47 `ser_mask` (64 bits each, low word first), 0x48 `ser_cfg` ([5:0] N - 1, [7:6] mode 0
+//! async / 1 I2C / 2 SPI, [8] SPI clock edge (1 = falling), [12:9] idle count K, [14:13] framing 0
+//! plain / 1 CAN / 2 UART byte pair), `trig_time` (0x39 / 0x3A) = the bit period in 8 ns clocks,
+//! 0x3F [2:0] = 6 = serial; N = 2 .. 64. The combinations written here are the ones listed below.
 //!
 //! Bit order: the samples are taken in time order after the start edge; the first sample lands at pattern bit
 //! N - 1, the last at bit 0 (so an MSB-first byte compares as the byte itself). Unused high bits and masked bits:
@@ -45,7 +45,8 @@ use crate::decode_menu::{self as menu, DecodeOptions};
 use crate::decode_patterns::lin_pid;
 use crate::decode_uart::{Bits, Parity};
 
-// The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG` (regmap_v3, docs/46).
+// The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG`
+// (regmap_v3).
 /// `trig_type` value of the serial trigger (reg 0x3F [2:0]).
 pub const TRIG_TYPE_SERIAL: u8 = 6;
 /// The FPGA clock the bit period is counted in (8 ns).
@@ -65,7 +66,7 @@ pub const FRAMING_PLAIN: u16 = 0;
 pub const FRAMING_CAN: u16 = 1;
 /// `ser_cfg` [14:13]: two UART bytes of N / 2 bits with any gap, compared at every byte end.
 pub const FRAMING_UART_PAIR: u16 = 2;
-/// The shortest bit period the engine takes, in 8 ns clocks (trigser.py MIN_PERIOD).
+/// The shortest bit period the engine takes, in 8 ns clocks (the engine's minimum period).
 pub const MIN_PERIOD: u32 = 16;
 // no bit rate of the menus gives a shorter bit period (I2C writes no period, SPI the clock-rest unit: at least 4 clocks)
 const _: () = {
@@ -263,7 +264,8 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let c = menu::config(o, 0);
             byte(v.id as u8, if c.bits == Bits::Eight { 8 } else { 7 }, c.parity, c.baud)
         }
-        // HYPOTHESIS: a DMX512 slot matches like a UART byte at 250 kbit/s, 8N1 (the 2nd stop bit is idle high)
+        // HYPOTHESIS: a DMX512 slot = a UART byte at 250 kbit/s, 8N1; a missed slot shows it wrong
+        // (the 2nd stop bit is idle high)
         menu::Protocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode_dmx::BAUD),
         menu::Protocol::Lin => byte(lin_pid(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o)),
         menu::Protocol::Can => {
@@ -431,8 +433,8 @@ mod tests {
         assert_eq!((r.samples(), r.mask >> 8 & 0x7F, r.pattern), (47, 0x40, r.mask & !(3 << 33)));
     }
 
-    /// Every row set the menus can write is one of the combinations of docs/33 section 2.2, and no bit period is shorter
-    /// than the engine takes.
+    /// Every row set the menus can write is one of the combinations of the module header, and no
+    /// bit period is shorter than the engine takes.
     #[test]
     fn written_combinations() {
         use menu::Protocol as P;
@@ -508,14 +510,16 @@ mod tests {
     const LEAD: usize = 200;
     const TAIL: usize = 60;
 
-    /// The expected engine hits of a one-lane vector, a sample-level scan of docs/33 section 2.2 (no counter
-    /// model): a start = an edge in the slope direction in a beat with no frame running (before this beat) and the line
-    /// unchanged for more than (T >> 1) + (K - 1) T beats (K bit cells seen at their centres; the vector start counts as
-    /// a change); samples at start + (T >> 1) + i T (the state after that beat). CAN: after 5 equal samples the next
-    /// one is a stuff bit, skipped; a stuff bit equal to the run drops the frame; every start edge restarts the grid at
-    /// T >> 1. UART pair: after each byte of N / 2 samples the frame waits for the next edge in the slope direction (no
-    /// idle check), which restarts the grid. Hit at the N-th sample iff the masked samples equal the pattern; the frame
-    /// ends there, a UART pair goes on and compares the latest N samples at every byte end.
+    /// The expected engine hits of a one-lane vector, a sample-level scan of the rules of the
+    /// module header (no counter model): a start = an edge in the slope direction in a beat with no
+    /// frame running (before this beat) and the line unchanged for more than (T >> 1) + (K - 1) T
+    /// beats (K bit cells seen at their centres; the vector start counts as a change); samples at
+    /// start + (T >> 1) + i T (the state after that beat). CAN: after 5 equal samples the next one
+    /// is a stuff bit, skipped; a stuff bit equal to the run drops the frame; every start edge
+    /// restarts the grid at T >> 1. UART pair: after each byte of N / 2 samples the frame waits for
+    /// the next edge in the slope direction (no idle check), which restarts the grid. Hit at the
+    /// N-th sample iff the masked samples equal the pattern; the frame ends there, a UART pair goes
+    /// on and compares the latest N samples at every byte end.
     fn async_hits(r: &SerialRows, slots: &[Vec<bool>], idle0: bool) -> Vec<usize> {
         let (n, h) = (r.samples() as usize, T >> 1);
         let framing = regs::ser_cfg::FRAMING.get(r.cfg);
@@ -635,7 +639,7 @@ mod tests {
         line.iter().map(|&b| !b).collect()
     }
 
-    /// The type 6 stimulus of the FPGA trigger reference tb (fpga/verify/trigger/ref_model.py reads the file,
+    /// The type 6 stimulus of the FPGA trigger reference testbench (which reads the file,
     /// replays it on its counter-exact engine model and the RTL, and requires these hits). One-byte cases: the rows
     /// of `serial_rows` (UART each test byte + 0x5A, LIN ID 0x2A + 0x2B) on the PATTERNS lines
     /// at 20 x (1 -+ 2 %) clocks per bit. The others (`trigger_rows`): CAN std ID / std + data byte on the

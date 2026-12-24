@@ -1,31 +1,40 @@
-//! Sub-sample trigger alignment: at the fastest timebases (INTERP windows, >= MIN_RATIO columns per sample) the
-//! trigger fires on a whole sample (the v3 trigger compares per 8 ns clock, two slot samples: fpga trigger.py stage 1),
-//! so the edge's true crossing lies up to a sample or two before the trigger sample and the drawn trace jitters by up to
-//! `ratio` columns from record to record. The record already holds the samples around the crossing (the display's
-//! INTERP source take reads them: `Window::interp_source`, SPARE samples beyond the window on each side), so the MCU
-//! finds where the drawn edge crosses the trigger level (`crossing_out`: a line fit through the drawn columns around the
-//! bracket of samples at the level, the edge as the eye sees it, not one step of the 16-phase staircase; the columns as
-//! the trace style draws them: vectors = one column right of join, measured on the unit) and starts the
-//! interpolated trace that many outputs later (`interp::Shift::with_skip`): the drawn edge lands on the trigger column
-//! (column 150) within half a column (the skip is whole outputs). Host tests (fpgamap spans.rs, the drawn edge measured
-//! like the unit check, a line fit; mean within 1.0 column of 150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP
-//! settings, vectors and join): `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean 149.96-150.04,
-//! spread <= 1.08) and `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` (the unit's recorded
-//! 5 ns/div edge; mean 149.99-150.20, spread <= 1.01), `d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column`
-//! (the recorded edge; ratio 40 vectors mean 150.18, was 151.18).
-//! The unit bound (the unit script's alignment judge, tighter than those host tolerances on the mean): spread <= 1.25 and mean within 0.5 column of 150 (whole-output skip =
-//! 1.0 column uniform + 0.25 fit and noise allowance; 1 column = 0.2 ns at 5 ns/div). Sub-output shift rejected: 16-phase
-//! staircase = 2.5 columns at ratio 40, residual +-100 ps, impact none.
-//! ETS consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap windowed sinc on
-//! the raw samples (within 0.6 column; the drawn skip moves up to +-2.6 columns with the phase at 0.4 cycle per sample)
-//! and the ETS bins take that placement mod the ratio; the drawn skip above stays the Sample / unlocked path.
-//! - Search: the crossing of the trigger slope nearest the trigger sample, positions within +-SPARE samples (the shift
-//!   the spare samples allow). None (no edge there: AUTO free run, the trigger panned outside the window, a non-edge
-//!   trigger type) = the nominal start, the window exactly as before.
-//! - Every lane is drawn with the trigger lane's skip (CH1 / CH2 keep their relative timing): the take plan pops the
-//!   trigger lane first (`take::Plan::set_display_first`).
-//! - The FPGA needs no trigger-fraction register (F2) for the centred trigger; a trigger panned more than SPARE samples
-//!   outside the window is not aligned (its samples are not read): F2 or an extra take would cover that case.
+//! Sub-sample trigger alignment: at the fastest timebases (INTERP windows, >= MIN_RATIO columns per
+//! sample) the trigger fires on a whole sample (the trigger compares per 8 ns clock, two slot
+//! samples), so the edge's true crossing lies up to a sample or two before the trigger sample and
+//! the drawn trace jitters by up to `ratio` columns from record to record. The record already holds
+//! the samples around the crossing (the display's INTERP source take reads them:
+//! `Window::interp_source`, SPARE samples beyond the window on each side), so the MCU finds where
+//! the drawn edge crosses the trigger level (`crossing_out`: a line fit through the drawn columns
+//! around the bracket of samples at the level, the edge as the eye sees it, not one step of the
+//! 16-phase staircase; the columns as the trace style draws them: vectors = one column right of
+//! join) and starts the interpolated trace that many outputs later (`interp::Shift::with_skip`):
+//! the drawn edge lands on the trigger column (column 150) within half a column (the skip is whole
+//! outputs).
+//! Host tests (fpgamap spans.rs, the drawn edge measured with a line fit; mean within 1.0 column of
+//! 150, spread <= 1.1 over 24 sub-sample phases, 77 INTERP settings, vectors and join):
+//! `drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting` (a 2.5-sample ramp; mean
+//! 149.96-150.04, spread <= 1.08),
+//! `recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting` (a recorded 5 ns/div
+//! edge; mean 149.99-150.20, spread <= 1.01) and
+//! `d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column` (the recorded edge; ratio 40
+//! vectors mean 150.18).
+//! On the unit the bound is tighter than those host tolerances on the mean: spread <= 1.25 and mean
+//! within 0.5 column of 150 (whole-output skip = 1.0 column uniform + 0.25 fit and noise allowance;
+//! 1 column = 0.2 ns at 5 ns/div). A sub-output shift is not done: the 16-phase staircase is 2.5
+//! columns at ratio 40, a residual of +-100 ps.
+//! ETS consumes this alignment: `ets_place` places each eligible record's crossing by a 16-tap
+//! windowed sinc on the raw samples (within 0.6 column; the drawn skip moves up to +-2.6 columns
+//! with the phase at 0.4 cycle per sample) and the ETS bins take that placement mod the ratio; the
+//! drawn skip above stays the Sample / unlocked path.
+//! - Search: the crossing of the trigger slope nearest the trigger sample, positions within +-SPARE
+//!   samples (the shift the spare samples allow). None (no edge there: AUTO free run, the trigger
+//!   panned outside the window, a non-edge trigger type) = the nominal start, the window exactly as
+//!   without alignment.
+//! - Every lane is drawn with the trigger lane's skip (CH1 / CH2 keep their relative timing): the
+//!   take plan pops the trigger lane first (`take::Plan::set_display_first`).
+//! - The FPGA needs no trigger-fraction register for the centred trigger; a trigger panned more
+//!   than SPARE samples outside the window is not aligned (its samples are not read): a
+//!   trigger-fraction register or an extra take would cover that case.
 
 use crate::acq::{Acq, Trig, TrigKind, Slope};
 use crate::window::Window;
@@ -49,9 +58,9 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// The edge an edge trigger `t` fires on; `mean` = the source's running mean (AC / relative level: the FPGA
-    /// threshold is mean + level, trigger.py). None for the other trigger types (their trigger sample is no level
-    /// crossing of the slope) and for a relative level without a mean.
+    /// The edge an edge trigger `t` fires on; `mean` = the source's running mean (AC / relative
+    /// level: the FPGA threshold is mean + level). None for the other trigger types (their trigger
+    /// sample is no level crossing of the slope) and for a relative level without a mean.
     pub fn of(t: &Trig, mean: Option<i8>) -> Option<Edge> {
         if t.qual.kind != TrigKind::Edge {
             return None;
@@ -229,13 +238,14 @@ pub fn with_place(p: crate::hold::EtsPhase, x: &[i8], win: &Window, acq: &Acq, r
     }
 }
 
-/// The stored code `code` of the FPGA gain stage (fpga frontend.py `sample_path`: stored = floor(n x gain / 1024 + 1/2),
-/// 1024 = 1.0, gain the signed 12 bit row) as the mean of the ADC codes n it can stand for, in 1/64 code: the mean of
-/// n x gain / 1024 over the n in -128..=127 with floor(n x gain / 1024 + 1/2) == code, rounded half up. The second
-/// rounding of the stored code (ETS averages stored codes, hold_ets.rs `ets_feed`) is the error this removes.
-/// `code << 6` where no such mean exists or is wanted: gain 1024 (identity, also the switch for an acquisition
-/// low-pass / high resolution, where the codes are no longer of this form), gain 0, no such n, and the saturated codes
-/// -128 / 127. Pure, two or three divides, no table. The n x gain are exact in i32 (|n x gain| < 2^18).
+/// The stored code `code` of the FPGA gain stage (stored = floor(n x gain / 1024 + 1/2), 1024 =
+/// 1.0, gain the signed 12 bit row) as the mean of the ADC codes n it can stand for, in 1/64 code:
+/// the mean of n x gain / 1024 over the n in -128..=127 with floor(n x gain / 1024 + 1/2) == code,
+/// rounded half up. The second rounding of the stored code (ETS averages stored codes, hold_ets.rs
+/// `ets_feed`) is the error this removes. `code << 6` where no such mean exists or is wanted: gain
+/// 1024 (identity, also the switch for an acquisition low-pass / high resolution, where the codes
+/// are not of this form), gain 0, no such n, and the saturated codes -128 / 127. Pure, two or three
+/// divides, no table. The n x gain are exact in i32 (|n x gain| < 2^18).
 pub fn code64(code: i8, gain: i16) -> i16 {
     let plain = (code as i16) << 6;
     if gain == 1024 || gain == 0 || code == -128 || code == 127 {
@@ -335,8 +345,9 @@ mod tests {
     extern crate std;
     use std::vec::Vec;
 
-    /// `code64` equals a brute-force table (the mean of n x gain / 1024 over the n the gain stage maps to the code,
-    /// frontend.py `sample_path`) for all 256 codes x every gain row fe.rs writes (`gain & 0xFFF`, signed 12 bit: -2048..2047).
+    /// `code64` equals a brute-force table (the mean of n x gain / 1024 over the n the gain stage
+    /// maps to the code, the stored-code rule) for all 256 codes x every gain row fe.rs writes
+    /// (`gain & 0xFFF`, signed 12 bit: -2048..2047).
     #[test]
     fn d1_code64_equals_the_brute_force_table_for_every_gain_row() {
         let (mut mapped, mut shifted) = (0u32, 0u32);

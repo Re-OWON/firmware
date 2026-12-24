@@ -70,9 +70,10 @@ pub const HALF_POINTS: u8 = 2;
 /// reach the outer ones, their weight is 0.
 pub const HALF_SPOTS: u8 = 25;
 const HALF_FIRST_IDX: u8 = 2;
-/// Weight (Q15) of the position |pos| = 5 px x index: the part of its period a sine of 62 pad codes spends within half a
-/// step of that level, (asin((x + h/2) / 62) - asin((x - h/2) / 62)) / pi with x, h = the position and the step in pad codes
-/// at the gain word 957 (the channels' words differ from it by under 1 %). A test recomputes the table.
+/// Weight (Q15 format) of the position |pos| = 5 px x index: the part of its period a sine of 62
+/// pad codes spends within half a step of that level, (asin((x + h/2) / 62) - asin((x - h/2) / 62))
+/// / pi with x, h = the position and the step in pad codes at the gain word 957 (the channels'
+/// words differ from it by under 1 %). A test recomputes the table.
 const HALF_WEIGHTS: [i16; HALF_SPOTS as usize / 2 + 1] = [900, 904, 914, 932, 959, 998, 1053, 1131, 1247, 1435, 1803, 3266, 1291];
 const RANGE_STEPS: u16 = (RANGE_MAX - RANGE_MIN + 1) as u16 * POINTS as u16;
 /// Steps of one Self-cal run (ranges RANGE_MIN..=RANGE_MAX x POINTS, then the positions of the ADC halves): the `N` of the `SCAL?`
@@ -214,19 +215,19 @@ fn bw_target_mc(left: [i16; 3], span: i64) -> i64 {
     (centre - middle).clamp(-limit, limit)
 }
 
-// One DAC code can move the averaged mean by more than twice the tolerance (CH2 range 4: +0.40 / -0.35 code between
-// two adjacent codes; CH2 range 9 end point 1: 1.24 px for one code, 0.53 nominal; a unit trace),
-// so a bracket of adjacent codes ends whatever its error (SelfCal::channel).
-// HYPOTHESIS (cause unproven): an uneven DAC step (the r9 p1 CH1 level over codes -4..+4 shows no plateau, steps
-// 0.64-1.77x nominal). The bracket search is the same under either cause.
+// One DAC code can move the averaged mean by more than twice the tolerance (+0.40 / -0.35 code
+// between two adjacent codes at CH2 range 4; 1.24 px for one code, 0.53 nominal, at CH2 range 9 end
+// point 1), so a bracket of adjacent codes ends whatever its error (SelfCal::channel).
+// HYPOTHESIS: an uneven DAC step (0.64-1.77x nominal over codes -4..+4 of CH1 range 9 end point 1);
+// a plateau over those codes shows it wrong. The bracket search is the same under either cause.
 
-/// Analog settle time (ms) after the attenuator relay switched (fe::RANGE_BITS atten, register 0x2A), before the
-/// step's records count. Measured (a unit trace, per-update means after r8 p1 -> r9 p0,
-/// relay 0 -> 1): CH1 +5.9 / -2.1 / -10.3 / -15.8 mV at +0.6 / 1.2 / 1.8 / 2.3 s, then stable -15..-20 mV (about 1.2 px
-/// at 20 mV/px), CH2 alike; a shorter wait judges the drifting level. Over every other step change of the run (offset
-/// DAC end swings, PGA gain) the same log drifts <= 0.25 px across the whole step. 3 s = the measured ~2.5 s plus margin (a rough
-/// exponential fit, tau ~0.8 s, leaves < 0.1 px). HYPOTHESIS (mechanism not measured): the attenuator divider and its
-/// compensation network recharging, or relay contact thermal EMF.
+/// Analog settle time (ms) after the attenuator relay switched (fe::RANGE_BITS atten, register
+/// 0x2A), before the step's records count. The level drifts by -15..-20 mV (about 1.2 px at 20
+/// mV/px) for ~2.5 s after the switch; a shorter wait judges the drifting level. Over every other
+/// step change (offset DAC end swings, PGA gain) the level drifts <= 0.25 px across the whole step.
+/// 3 s = the ~2.5 s plus margin (a rough exponential fit, tau ~0.8 s, leaves < 0.1 px).
+/// HYPOTHESIS: the drift is relay thermal EMF or the attenuator divider recharging; a drift that
+/// stays with the relay unswitched shows it wrong. The divider's compensation network recharges.
 pub const RELAY_SETTLE_MS: u32 = 3000;
 /// Measure updates averaged per step (all taken after `settle_ms`).
 pub const AVG_UPDATES: u8 = 8;
@@ -493,9 +494,10 @@ pub enum SweepStep {
     Failed(u8, Fail),
 }
 
-/// One judged reading of a channel: its correction (DAC codes) and its error against the marker (milli-codes).
-/// (SelfCal lives in main's frame: its size and alignment move main's stack offsets and with them main's code size and
-/// the fast-flash margin of toolchain/flash/stack_frames.sh. i64 kept: i32 / NonZero variants cost 900..1200 B more.)
+/// One judged reading of a channel: its correction (DAC codes) and its error against the marker
+/// (milli-codes). (SelfCal lives in main's frame: its size and alignment move main's stack offsets
+/// and with them main's code size and the fast-flash margin of the stack-frame check. i64 kept: i32
+/// / NonZero variants cost 900..1200 B more.)
 #[derive(Clone, Copy, Debug)]
 struct Reading {
     corr: i16,
@@ -577,23 +579,26 @@ impl SelfCal {
         (done as u32 * 100 / total as u32) as u8
     }
 
-    /// Time (ms) a step waits after applying `setup()`, by step kind.
-    /// - First step at an end point (the setup changed: end point, range): the first fresh record of an edge-less
-    ///   input comes only after the FPGA auto timeout, then the autoset settle updates: AUTO_TIMEOUT_MS +
-    ///   SETTLE_UPDATE_MS (650 ms; the records after the first are ready within the 400 ms of `autoset::settle_ms`,
-    ///   so the old + 400 ms of `fresh_ms` waited ~300 ms too long). After an attenuator relay switch the analog
-    ///   level settles first: RELAY_SETTLE_MS on top.
-    /// - Iteration step (a correction moved the offset DAC, same setup otherwise): `autoset::settle_ms` alone (400
-    ///   ms, no AUTO_TIMEOUT_MS). No trigger edge can restart the FPGA auto timeout there: the level sits
-    ///   TRIG_AWAY_PX = 40 px on the far side of the centre, 115 px from the trace at +-POS_SPAN = 75 px (fpga
-    ///   trigger.py, hysteresis edge), and a correction moves the trace <= CORR_MAX_CODES = 12.5 px, so the records
-    ///   keep coming at the running Auto cadence and the first update after the DAC write is a fresh one. Waiting
-    ///   the Auto timeout on every iteration step would cost 550 ms for nothing (evidence: a unit run, selfcal.log).
-    /// - Halves steps: the first position of a channel changes channel and timebase = a first step. Every later one moves
-    ///   the offset DAC by 5 px and nothing else (test `only_the_offset_moves_between_halves_positions`): the trigger level
-    ///   stays at HALF_TRIG_CODE, which no level reaches, so the forced records keep coming as in an iteration step.
-    ///   Shown by a unit run of the sweep with that wait: one update of the record before (sum words, mean = the level)
-    ///   among the 8 averaged ones would have moved the difference by up to 17 codes; all are within 0 to -4 codes.
+    /// Time (ms) a step waits after applying `setup()`, by step kind. / - First step at an end
+    //point (the setup changed: end point, range): the first fresh record of an edge-less /   input
+    //comes only after the FPGA auto timeout, then the autoset settle updates: AUTO_TIMEOUT_MS + /
+    //SETTLE_UPDATE_MS (650 ms; the records after the first are ready within the 400 ms of
+    //`autoset::settle_ms`, /   so the old + 400 ms of `fresh_ms` waited ~300 ms too long). After an
+    //attenuator relay switch the analog /   level settles first: RELAY_SETTLE_MS on top. / -
+    //Iteration step (a correction moved the offset DAC, same setup otherwise): `autoset::settle_ms`
+    //alone (400 /   ms, no AUTO_TIMEOUT_MS). No trigger edge can restart the FPGA auto timeout
+    //there: the level sits /   TRIG_AWAY_PX = 40 px on the far side of the centre, 115 px from the
+    //trace at +-POS_SPAN = 75 px (trigger /   hysteresis edge), and a correction moves the trace <=
+    //CORR_MAX_CODES = 12.5 px, so the records /   keep coming at the running Auto cadence and the
+    //first update after the DAC write is a fresh one. Waiting /   the Auto timeout on every
+    //iteration step would cost 550 ms for nothing (evidence: a unit run, selfcal.log). / - Halves
+    //steps: the first position of a channel changes channel and timebase = a first step. Every
+    //later one moves /   the offset DAC by 5 px and nothing else (test
+    //`only_the_offset_moves_between_halves_positions`): the trigger level /   stays at
+    //HALF_TRIG_CODE, which no level reaches, so the forced records keep coming as in an iteration
+    //step. /   Shown by a unit run of the sweep with that wait: one update of the record before
+    //(sum words, mean = the level) /   among the 8 averaged ones would have moved the difference by
+    //up to 17 codes; all are within 0 to -4 codes.
     pub fn settle_ms(&self) -> u32 {
         let records = crate::autoset::settle_ms(&self.setup());
         if !self.first_at_point() {
@@ -642,8 +647,9 @@ impl SelfCal {
         s
     }
 
-    /// One step: `m` = both channels' results (averaged over AVG_UPDATES, see Acc) measured with `setup()` and the
-    /// master corrected by `current()`. Own frame (stack frame limit of toolchain/flash/stack_frames.sh).
+    /// One step: `m` = both channels' results (averaged over AVG_UPDATES, see Acc) measured with
+    /// `setup()` and the master corrected by `current()`. Own frame (stack frame limit of the flash
+    /// toolchain's check).
     #[inline(never)]
     // Cold (Self-cal only, once per measurement update): own section, out of the fast-flash hot patterns (fw/memory.x).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -960,11 +966,12 @@ impl SelfCal {
             Some(other) => {
                 let (lo, hi) = (cur.min(other.corr as i64), cur.max(other.corr as i64));
                 if hi - lo <= 1 {
-                    // Adjacent codes (or one code read on both sides): terminal, the better of the two, accepted
-                    // whatever its error. No code lies between them, so further steps cannot find a closer one and a
-                    // Fail would reject a run whose code is already the closest (one code can move the mean by more
-                    // than twice the tolerance, see the HYPOTHESIS under tolerance_mc). An unsettled reading that
-                    // fakes a bracket is a settle defect, fixed at its cause, not here.
+                    // Adjacent codes (or one code read on both sides): terminal, the better of the
+                    // two, accepted whatever its error. No code lies between them, so further steps
+                    // cannot find a closer one and a Fail would reject a run whose code is already
+                    // the closest (one code can move the mean by more than twice the tolerance, see
+                    // the hypothesis under tolerance_mc). An unsettled reading that fakes a bracket
+                    // is a settle defect, fixed at its cause, not here.
                     let best = if other.err_mc.abs() < err.abs() { other } else { reading };
                     self.corr.set_cell(c, r, p, best.corr);
                     self.finish(c, best.err_mc);
@@ -1647,18 +1654,20 @@ mod tests {
         ((*seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
     }
 
-    /// The device's behaviour: uneven steps per DAC code (even codes `even` x the nominal step, odd codes 2 - `even`),
-    /// a marker offset between two codes (`bias_mc`), low-frequency noise (AR(1), `noise_mc` innovation), a response
-    /// slope factor (`gain`), the first update after a restart still the old level and an exponential settle (tau 90 ms).
-    /// HYPOTHESIS (r9 p1 CH1 codes -4..+4 show no plateau, steps 0.64-1.77x nominal, so
-    /// the staircase of the floored 8-bit mean, fpga/hds307s/frontend.py `MEAN_LSB`, is ruled out): the uneven step as a
-    /// DAC property (counter PWM, fpga/hds307s/fectl.py `OFS_PWM_PERIOD`) or analog path, cause open. `even` stands for it as an
-    /// uneven local slope.
+    /// The device's behaviour: uneven steps per DAC code (even codes `even` x the nominal step, odd
+    /// codes 2 - `even`), a marker offset between two codes (`bias_mc`), low-frequency noise
+    /// (AR(1), `noise_mc` innovation), a response slope factor (`gain`), the first update after a
+    /// restart still the old level and an exponential settle (tau 90 ms).
+    /// HYPOTHESIS: the uneven step is a DAC property (counter PWM) or analog path; a unit trace
+    /// with a plateau over codes -4..+4 shows it wrong (steps of 0.64-1.77x nominal, not the
+    /// staircase of the floored 8-bit mean, were seen). `even` stands for it as an uneven local
+    /// slope.
     struct Noisy {
         master: Cal,
         err_codes: [[i32; 2]; 2],
         bias_mc: [f64; 2],
-        /// Local slope of even DAC codes (x nominal; odd codes 2 - `even`): see the HYPOTHESIS above.
+        /// Local slope of even DAC codes (x nominal; odd codes 2 - `even`): see the hypothesis
+        /// above.
         even: f64,
         noise_mc: [f64; 2],
         gain: [f64; 2],

@@ -243,8 +243,8 @@ pub struct ModStep {
 pub struct BurstRegs {
     pub mode: u16,
     pub count: u16,
-    /// The register value: the burst period in DAC clocks minus 1 (docs/46, gen_burst_period; the only place that
-    /// subtracts is `burst_regs`, the bus writes of `fpgamap::gen` take it as it is).
+    /// The register value: the burst period in DAC clocks minus 1 (the only place that subtracts is
+    /// `burst_regs`, the bus writes of `fpgamap::gen` take it as it is).
     pub period: u32,
 }
 
@@ -299,7 +299,8 @@ fn mul_pow2_q16(f1: u64, y: i64) -> u64 {
     }
 }
 
-/// Frequency (uHz) of a sweep at fraction frac (Q24) of its period, between the clamped ends f1 and f2.
+/// Frequency (uHz) of a sweep at fraction frac (Q24 format) of its period, between the clamped ends
+/// f1 and f2.
 fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u64) -> u64 {
     let f = if m.log() {
         let r = log2_q16(f2) - log2_q16(f1);

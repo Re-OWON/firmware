@@ -1,32 +1,34 @@
-//! Take plan of the shadow checks: a plan of read-out takes per main-loop pass (display, measure, FFT); design text
-//! ../docs/30-take-plan. The MCU shadows read a record (the held one after STOP / Single, else the newest finished one)
-//! through the readout's host take (docs/46 0x50-0x5F, docs/47 section 7) in steps small enough for one main-loop pass each (pass limits: p99 <= 10 ms,
-//! max <= 30 ms), so keys, USB and the watchdog keep being served between them.
-//!
-//! One shadow run on one record, in run and hold alike: ONE host take (CMD_TAKE) claims the
-//! record, every later read re-windows it (CMD_REWINDOW, docs/46 0x5B: the window rows as now written, no new take), ONE
-//! release at the end. A second CMD_TAKE per run would not do: a run-mode take marks the newest finished record as read
-//! and answers only one finished after it (docs/47 section 5), so with no second record (NORMAL,
-//! one Force) the second take never got READY. The reads, in this order:
-//!  1. display: the display window (every read writes its own window first; the FPGA copies it at CMD_TAKE and at
-//!     CMD_REWINDOW, docs/47 7.2), the shown lanes in one pass, `win_len` pops each -> spans;
-//!  2. decode (`Config::decode`; docs/30-take-plan 2b): the shown window's samples of the decode lane(s)
-//!     (`DecodeTake`; RUN: at most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one `Step::Take{rewindow:true}`
-//!     right after the display read, popped in TIMING_CHUNK_POPS steps (tag DECODE_TAG) into the decode job through
-//!     the shadow's `DecodeSink` (one lane, or the pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane
-//!     is on; the fw sends it at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take;
-//!  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep records too,
-//!     deep-depth review), lane A then lane B of the channels on; two reads of the held record (meas_stream.rs: read 0
-//!     levels -> thresholds, read 1 timing; read 1 = Step::Replay of the read-0 codes when the arena holds them:
-//!     `Plan::ram_lanes`, or the 8K FFT input codes of `Plan::fft_codes_lane`); a run with an FFT take (16K and 8K)
-//!     measures at most one lane, and only one whose published result is MEAS_RENEW_MS old (`Config::meas_age`);
-//!  4. FFT: N consecutive samples of the source lane from the record start (the FFT row's record has depth N):
-//!     8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re / im of complex point k);
-//!     16K = two reads of the held record: read 0 folds the windowed halves into the arena (`fft_mcu::fold2_add`)
-//!     and runs the 8K real path (the even bins), read 1 accumulates the radix-4 decimation-in-frequency first stage
-//!     of the bins 4k + 1 (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
-//!  5. release (once, after the last FIFO read).
-//! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace render sharing them).
+//! Take plan of the shadow checks: a plan of read-out takes per main-loop pass (display, measure, !
+//FFT). The MCU shadows read a record (the held one after STOP / Single, else the newest finished !
+//one) through the readout's host take in steps small enough for one main-loop pass each (pass !
+//limits: p99 <= 10 ms, max <= 30 ms), so keys, USB and the watchdog keep being served between !
+//them. ! ! One shadow run on one record, in run and hold alike: ONE host take (CMD_TAKE) claims the
+//record, ! every later read re-windows it (CMD_REWINDOW: the window rows as now written, no new
+//take), ONE ! release at the end. A second CMD_TAKE per run would not do: a run-mode take marks the
+//newest ! finished record as read and answers only one finished after it, so with no second record
+//! (NORMAL, one Force) the second take never gets READY. The reads, in this order: !  1. display:
+//the display window (every read writes its own window first; the FPGA copies it at CMD_TAKE and at
+//!     CMD_REWINDOW), the shown lanes in one pass, `win_len` pops each -> spans; !  2. decode
+//(`Config::decode`): the shown window's samples of the decode lane(s) !     (`DecodeTake`; RUN: at
+//most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one
+//`Step::Take{rewindow:true}` !     right after the display read, popped in TIMING_CHUNK_POPS steps
+//(tag DECODE_TAG) into the decode job through !     the shadow's `DecodeSink` (one lane, or the
+//pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane !     is on; the fw sends it
+//at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take; !
+//3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
+//records too), lane A then lane B of the channels on; two reads of the held record (meas_stream.rs:
+//read 0 !     levels -> thresholds, read 1 timing; read 1 = Step::Replay of the read-0 codes when
+//the arena holds them: !     `Plan::ram_lanes`, or the 8K FFT input codes of
+//`Plan::fft_codes_lane`); a run with an FFT take (16K and 8K) !     measures at most one lane, and
+//only one whose published result is MEAS_RENEW_MS old (`Config::meas_age`); !  4. FFT: N
+//consecutive samples of the source lane from the record start (the FFT row's record has depth N): !
+//8K = one read straight into the 16 KB arena (DMA: x[2k] / x[2k+1] land as re / im of complex point
+//k); !     16K = two reads of the held record: read 0 folds the windowed halves into the arena
+//(`fft_mcu::fold2_add`) !     and runs the 8K real path (the even bins), read 1 accumulates the
+//radix-4 decimation-in-frequency first stage !     of the bins 4k + 1 (`fft_mcu::dif4_add`,
+//windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT; !  5. release (once, after the
+//last FIFO read). ! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace
+//render sharing them).
 
 use crate::acq::Acq;
 
@@ -37,7 +39,7 @@ pub const ARENA_BYTES: usize = 16384;
 
 pub const ARENA_POINTS: usize = ARENA_BYTES / 4;
 
-/// Pops per Pop step (DMA ~0.14 us per pop = ~0.3 ms, + the consumer; ../docs/30-take-plan 'Pass budget').
+/// Pops per Pop step (DMA ~0.14 us per pop = ~0.3 ms, + the consumer).
 pub const CHUNK_POPS: u16 = 2048;
 
 /// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us per
@@ -66,9 +68,9 @@ const fn chunk_pops(purpose: Purpose, read: Read) -> u32 {
 
 const _: () = assert!(TIMING_CHUNK_POPS > 0 && TIMING_CHUNK_POPS % 4 == 0 && CHUNK_POPS % TIMING_CHUNK_POPS == 0);
 
-/// One-read measure limit: a record of at most 8192 samples per lane (one 8 KB arena half) keeps its read-0 codes in
-/// RAM (Step::Replay); a longer record reads twice (deep-depth review the replay limit only, measure itself reads
-/// the whole record; was 8191 = the earlier measure cap, 8192 = one arena half).
+/// One-read measure limit: a record of at most 8192 samples per lane (one 8 KB arena half) keeps
+/// its read-0 codes in RAM (Step::Replay); a longer record reads twice (the limit is the replay's
+/// only, measure itself reads the whole record; 8192 = one arena half).
 pub const MEASURE_MAX_POPS: u16 = 8192;
 
 // Levels takes the read-0 pops of one lane (the whole record up to MAX_N, also when fed from the FFT pops): exact sums
@@ -377,11 +379,12 @@ pub enum Error {
     FftSourceOff,
 }
 
-/// Whole-record PASS window: first element = last - DEPTH + 0 = the record start (docs/46 0x50); not the CSV full mode
-/// (0x5A starts 4 elements earlier). HYPOTHESIS (../docs/30-take-plan test row T1): a plain take of this window in
-/// hold reads exactly the held record.
-/// `len` above the 16-bit win_len row is written as 0xFFFF: the pops come from the plan, the stream is unbounded
-/// (docs/47 section 7.3: the fetch does not stop at the end of the window).
+/// Whole-record PASS window: first element = last - DEPTH + 0 = the record start; not the CSV full
+/// mode (0x5A starts 4 elements earlier).
+/// HYPOTHESIS: a plain take of this window in hold reads exactly the held record; a take-row test
+/// that differs from the held record shows it wrong.
+/// `len` above the 16-bit win_len row is written as 0xFFFF: the pops come from the plan, the stream
+/// is unbounded (the fetch does not stop at the end of the window).
 pub const fn record_window(len: u32) -> Window {
     part_window(0, len)
 }
@@ -698,7 +701,7 @@ impl Plan {
 
     /// One-read measure: the arena may hold the kept codes (no FFT configured, the arena free at the start).
     /// Follows the configured FFT, not this run's `fft()`: a skipped FFT (cut / roll record) of a deferred carrier
-    /// still leaves the arena to the pending FFT (fw-block review B1), so that plan reads twice.
+    /// still leaves the arena to the pending FFT, so that plan reads twice.
     pub fn codes_in_arena(&self) -> bool {
         self.cfg.fft.is_none() && !self.cfg.arena_busy
     }
@@ -928,7 +931,7 @@ impl ReadShape {
     }
 }
 
-/// Test rows T1-T3 (../docs/30-take-plan §5, console `RTAKE?`): one lane's pops of a plain record take, as codes
+/// Test rows (console `RTAKE?`): one lane's pops of a plain record take, as codes
 /// (meas_stream::code): count, CRC-32 of the code bytes (zlib), range, and the steps |c[n] - c[n-1]| > JUMP_CODES
 /// (a generator ramp: one per period wrap; any other = a broken record).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

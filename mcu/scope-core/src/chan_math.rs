@@ -1,36 +1,47 @@
-//! LPF (M8): Op::Lpf1 / Op::Lpf2 low-pass one channel of the shown record instead of combining two: a single-pole IIR
-//! y += (x - y) / 2^k on the ground-referenced lane value (10 fraction bits in an i32, primed with the first sample it
-//! sees), k = `CUTOFF_SHIFTS[cutoff]`; the cutoff -3 dB point is `CUTOFF_OPTIONS` of the sample rate
-//! (exact for alpha = 2^-k: cos w = 1 - alpha^2 / (2 (1 - alpha))). State = one `Option<i32>` per PEAK bound
-//! in `Lpf` (`LpfState`, 16 B; a Sample record uses the lower one; no buffer); the unit is the filtered channel's V/div. The stream must run in record order (it does:
-//! `PairStream` lives over a whole record pass); a restart of the stream restarts the filter.
-//! Start transient (`display_read`, pre-roll): the filter does start from its priming, so the display take reads
-//! min(4 << k, samples before the window) samples early; they are filtered, not drawn, and the transient has decayed to
-//! e^-4 by the first drawn sample. Only a window at the very start of the record (fewer samples before it) keeps a
-//! shorter pre-roll. A Sample record is filtered per sample (a ZIP window is read as a PASS window of its span, an INTERP
-//! window filters per source sample before the interpolation); a Peak-detect record holds min / max pairs only, so each
-//! bound is filtered per pair and its cutoff is relative to the pair rate, not the sample rate.
-//! Channel math (MATH): the paired-lane
-//! stream. Pure, no sample buffer: the caller pops up to `STAGE_POPS` pops of lane A (`PairStream::lane_a`, staged
-//! here), then the same record indices of lane B (`PairStream::lane_b`), which emits one ground-referenced i16 math
-//! code per index into the caller's buffer. feeds those codes to the existing consumers (spans, measure, FFT load).
+//! LPF: Op::Lpf1 / Op::Lpf2 low-pass one channel of the shown record instead of combining two: a
+//! single-pole IIR y += (x - y) / 2^k on the ground-referenced lane value (10 fraction bits in an
+//! i32, primed with the first sample it sees), k = `CUTOFF_SHIFTS[cutoff]`; the cutoff -3 dB point
+//! is `CUTOFF_OPTIONS` of the sample rate (exact for alpha = 2^-k: cos w = 1 - alpha^2 / (2 (1 -
+//! alpha))). State = one `Option<i32>` per PEAK bound in `Lpf` (`LpfState`, 16 B; a Sample record
+//! uses the lower one; no buffer); the unit is the filtered channel's V/div. The stream must run in
+//! record order (it does: `PairStream` lives over a whole record pass); a restart of the stream
+//! restarts the filter.
+//! Start transient (`display_read`, pre-roll): the filter starts from its priming, so the display
+//! take reads min(4 << k, samples before the window) samples early; they are filtered, not drawn,
+//! and the transient has decayed to e^-4 by the first drawn sample. Only a window at the very start
+//! of the record (fewer samples before it) keeps a shorter pre-roll. A Sample record is filtered
+//! per sample (a ZIP window is read as a PASS window of its span, an INTERP window filters per
+//! source sample before the interpolation); a Peak-detect record holds min / max pairs only, so
+//! each bound is filtered per pair and its cutoff is relative to the pair rate, not the sample
+//! rate.
 //!
-//! Codes: a sample code is the low byte of a pop (i8; 1 code = 1 screen px, `fe::PX_PER_DIV` codes per division,
-//! measure.rs header); its ground is the channel position `pos` (the GND marker code, measure.rs
-//! `mean_gnd_milli_code`). Lane value a = code_A - pos_A, b = code_B - pos_B (codes of the own V/div).
+//! Channel math (MATH): the paired-lane stream. Pure, no sample buffer: the caller pops up to
+//! `STAGE_POPS` pops of lane A (`PairStream::lane_a`, staged here), then the same record indices of
+//! lane B (`PairStream::lane_b`), which emits one ground-referenced i16 math code per index into
+//! the caller's buffer. The caller feeds those codes to the existing consumers (spans, measure, FFT
+//! load).
+//!
+//! Codes: a sample code is the low byte of a pop (i8; 1 code = 1 screen px, `fe::PX_PER_DIV` codes
+//! per division, see the header of measure.rs); its ground is the channel position `pos` (the GND
+//! marker code, `mean_gnd_milli_code` in measure.rs). Lane value a = code_A - pos_A, b = code_B -
+//! pos_B (codes of the own V/div).
 //! Math code m (0 = 0 V / 0 V^2, `fe::PX_PER_DIV` codes per division of `Math::unit`):
-//! - Add / Sub: the unit is the coarser V/div vC = max(vA, vB): m = round((a vA +- b vB) / vC); equal V/div: a +- b;
-//! - Mul: the unit is vA x vB per division (uV^2 per div): the product a vA/25 x b vB/25 = m (vA vB)/25, so
-//!   m = round(a b / 25), independent of the V/div ratio.
-//! Rounding: half away from zero (`div_round`), exact integer arithmetic (i32 only: no i64 division in the flash).
-//! i16 range: |pos| <= fe::POS_SPAN = 75 (clamped in `Math::new`), so |a|, |b| <= 128 + 75 = 203; Add/Sub scale
-//! each lane by <= 1: |m| <= 406; Mul: |m| <= round(203^2 / 25) = 1648. Both fit i16 with margin (clips to the
-//! screen span).
-//! PEAK: each lane's pops come as (min, max) pairs; a pair of A and the same pair of B combine as outer
-//! bounds: Add lo = minA+minB, hi = maxA+maxB; Sub lo = minA-maxB, hi = maxA-minB; Mul lo/hi = min/max of the four
-//! corner products. The scaling + rounding is monotone in a and b, so the bounds are the codes of the corners.
-//! HYPOTHESIS: a PEAK lane = consecutive pop pairs (2i, 2i+1) of one interval, extreme order not
-//! known here: each pair is sorted before combining and emitted as (lo, hi).
+//! - Add / Sub: the unit is the coarser V/div vC = max(vA, vB): m = round((a vA +- b vB) / vC);
+//!   equal V/div: a +- b;
+//! - Mul: the unit is vA x vB per division (uV^2 per div): the product a vA/25 x b vB/25 = m (vA
+//!   vB)/25, so m = round(a b / 25), independent of the V/div ratio.
+//! Rounding: half away from zero (`div_round`), exact integer arithmetic (i32 only: no i64 division
+//! in the flash).
+//! i16 range: |pos| <= fe::POS_SPAN = 75 (clamped in `Math::new`), so |a|, |b| <= 128 + 75 = 203;
+//! Add/Sub scale each lane by <= 1: |m| <= 406; Mul: |m| <= round(203^2 / 25) = 1648. Both fit i16
+//! with margin (clips to the screen span).
+//! PEAK: each lane's pops come as (min, max) pairs; a pair of A and the same pair of B combine as
+//! outer bounds: Add lo = minA+minB, hi = maxA+maxB; Sub lo = minA-maxB, hi = maxA-minB; Mul lo/hi
+//! = min/max of the four corner products. The scaling + rounding is monotone in a and b, so the
+//! bounds are the codes of the corners.
+//! HYPOTHESIS: a PEAK lane = consecutive pop pairs (2i, 2i+1) of one interval; a unit row with a
+//! pair in another order shows it wrong. The extreme order inside a pair is not known here: each
+//! pair is sorted before combining and emitted as (lo, hi).
 //! Channel rule: Math on forces both channels on (`ch_on_with_math`).
 
 use crate::fe::{POS_SPAN, PX_PER_DIV};
@@ -637,8 +648,9 @@ mod tests {
         }
     }
 
-    /// MATH-VDIV-1000X: the tip V/div of `of_setup` is the exact range x probe product for every range and every menu
-    /// probe factor (up to 10 V x 1000 = 1e10 uV, beyond u32), and the unit and the Add / Sub ratio follow it.
+    /// The tip V/div of `of_setup` is the exact range x probe product for every range and every
+    /// menu probe factor (up to 10 V x 1000 = 1e10 uV, beyond u32), and the unit and the Add / Sub
+    /// ratio follow it.
     #[test]
     fn tip_vdiv_exact_for_every_range_and_probe() {
         let probes = crate::user::PROBE_FACTOR;
@@ -864,7 +876,7 @@ mod tests {
         }
     }
 
-    // ---- LPF (M8) ----
+    // ---- LPF ----
 
     fn lpf_math(op: Op, cutoff: u8) -> Math {
         Math::new(op, lane(0, 1_000_000), lane(0, 2_000_000)).with_cutoff(cutoff)
@@ -891,9 +903,10 @@ mod tests {
         x.iter().map(|&v| { y += (v as f64 - y) / (1u32 << k) as f64; y }).collect()
     }
 
-    /// LPF-PEAK-BOUND: a Peak-detect record's pops are (max, min) pairs in either order; each bound has its own filter
-    /// state (header), the output pair is (lo, hi) like the other kernels (`bounds`). Reference: the Sample-record
-    /// filter (`lpf_step`, one state) run over the lo sequence and over the hi sequence alone.
+    /// A Peak-detect record's pops are (max, min) pairs in either order; each bound has its own
+    /// filter state (header), the output pair is (lo, hi) like the other kernels (`bounds`).
+    /// Reference: the Sample-record filter (`lpf_step`, one state) run over the lo sequence and
+    /// over the hi sequence alone.
     #[test]
     fn lpf_peak_pairs_filter_each_bound_with_its_own_state() {
         let mut seed = 0x1234_5678u32;

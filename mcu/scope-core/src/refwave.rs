@@ -1,8 +1,8 @@
-//! Reference waveforms R1-R4: the FPGA REF
-//! layer word of a trace span, the saved slot record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref)
-//! and the upload into the FPGA REF RAM.
+//! Reference waveforms (slots 1 to 4): the FPGA REF layer word of a trace span, the saved slot
+//! record (one 4096 B cluster of SYSTEM/NREF.BIN, crate settings::nref) and the upload into the
+//! FPGA REF RAM.
 //!
-//! FPGA REF layer (fpga/hds307s/compose.py, docs/39-compose): 4 slots (span_ptr lanes 3..6) x 300 columns of one
+//! FPGA REF layer: 4 slots (span_ptr lanes 3..6) x 300 columns of one
 //! 16-bit word each; the layer holds the signed span words of the live lanes (`spans::Span::port_word`). A pixel of
 //! plot column c, trace row y (+y up, -100..=99) shows the REF colour when the slot's ref_show bit is set and the
 //! column's bottom <= y <= top. A column without a trace holds the empty span, which never hits; the upload always
@@ -143,7 +143,8 @@ pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
     classify(b).ok()
 }
 
-/// `decode` with the reason: the magic tells a slot never saved from one that was saved and no longer reads.
+/// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
+/// not read.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {

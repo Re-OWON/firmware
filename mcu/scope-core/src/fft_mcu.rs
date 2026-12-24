@@ -1,35 +1,42 @@
-//! MCU FFT shadow (design ../docs/30-take-plan §2 step 4): the spectrum of a
-//! held record computed on the MCU in the 16 KB arena (take.rs ARENA_POINTS = 4096 complex points of i16), one
-//! compute step per main-loop pass (`take::Step::Compute`, FFT_COMPUTE_STEPS per read).
+//! MCU FFT shadow: the spectrum of a held record computed on the MCU in the 16 KB arena (take.rs
+//! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
+//! (`take::Step::Compute`, FFT_COMPUTE_STEPS per read).
 //!
-//! Core: 4096-point complex radix-2 DIF FFT, natural order in, bit-reversed out, twiddles from one Q15 quarter-wave
-//! sine table (period 16384, serves 8K, 16K and the 4096-point core by stride), used as Q31 (q31) in the products.
-//! The 12 stages run as two fused passes of six (radix-4 pairs; 64 = 2^FUSED points each, i32 scratch with FRAC = 8
-//! fraction bits, each twiddle product within 1 scratch LSB = 2^-FRAC of an arena step of exact, Twiddle::mul): pass 1 = stages 0-5 on each column j + 64 m (the DIF sub-FFTs of the first six stages),
-//! stored rounded ONCE to that column's full i16 range (per-column shift k_j; the read's exponent = max k_j);
-//! pass 2 = stages 6-11 on each row of 64 (each element aligned to the read's exponent at load) and, still in i32, the bin powers (8K: the real split pairs row b with the row of the conjugate bins),
-//! written back into the bins' own arena slots as monotone u32 pseudo-floats (`pf_enc`, 2^-25 relative). Post folds
-//! them in bin order. Why i32: an i16 path (block-shifted i16 stages 0-5 + one full-scale i16 store of the
-//! output) lost the 8K FFT's ~90 dB tone-to-floor range: device ramp record, tone -6.6 dBFS, floor bins -82..-90 dBFS ->
-//! own +0.08 dB mean, valley columns up to 0.56 dB (12 codes) above f64 (2 test rows); host numpy emulation:
-//! stages 0-5 -> 1.6 codes of the mean, the store -> the tone sub-FFT's bins (k = 33 mod 64); i32 throughout + no
-//! output store -> max 2.8 codes (tests small_tone_floor, ramp_floor_exact).
-//!  - 8K (one read): the DMA puts sample 2k / 2k+1 into re / im of point k; pre = window x code >> 8 (arena = 128 w
-//!    code); 12 stages; post = bit-reversed read + real split X[k] = E[k] + W_8192^k O[k] (bins 0..4095, Nyquist
-//!    dropped). Each conjugate pair (k, M - k) shares one twiddle product T = W_8192^k O in the i32 scratch
-//!    (`pair_pf`): X[k] = E + T, X[M - k] = conj(E - T), within ~2.5 scratch LSB of exact (PLAN S2 tolerance, not
-//!    bit-exact to the former 64-bit pair power).
-//!  - 16K (reads 0, 1): read 0 folds z[m] = (w code >> 8)[m] + (w code >> 8)[m + 8192] into the 8K layout
-//!    (`fold2_add`, arena = 128 w code) and runs the 8K real path without its window step: X[2k] = Z_8192[k], the
-//!    even bins. Read 1: the pops accumulate y[m] = sum_q (-j)^q (w code >> 10)[m + 4096 q] (`dif4_add`, arena = 32 w
-//!    code); pre = twiddle W_16384^m; 12 stages; post = bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record:
-//!    X[N - n] = conj X[n]), so two reads cover the bins.
-//! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre = 0 dBFS as
-//! the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the 300 view columns (column c
-//! = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, as the reference model) and the peak (bins >= 1). Only
-//! the column / peak maxima take a logarithm (monotone), so post costs one log2 per column per read.
-//! The compute functions carry `#[optimize(speed)]` on the device build (`target_os = "none"`; the crate builds with
-//! opt-level "s", and the attribute is only stable from rustc 1.101, the host tests also build on older stable).
+//! Core: 4096-point complex radix-2 DIF FFT, natural order in, bit-reversed out, twiddles from one
+//! Q15 quarter-wave sine table (period 16384, serves 8K, 16K and the 4096-point core by stride),
+//! used as Q31 (q31) in the products. The 12 stages run as two fused passes of six (radix-4 pairs;
+//! 64 = 2^FUSED points each, i32 scratch with FRAC = 8 fraction bits, each twiddle product within 1
+//! scratch LSB = 2^-FRAC of an arena step of exact, Twiddle::mul): pass 1 = stages 0-5 on each
+//! column j + 64 m (the DIF sub-FFTs of the first six stages), stored rounded ONCE to that column's
+//! full i16 range (per-column shift k_j; the read's exponent = max k_j); pass 2 = stages 6-11 on
+//! each row of 64 (each element aligned to the read's exponent at load) and, still in i32, the bin
+//! powers (8K: the real split pairs row b with the row of the conjugate bins), written back into
+//! the bins' own arena slots as monotone u32 pseudo-floats (`pf_enc`, 2^-25 relative). Post folds
+//! them in bin order.
+//! Why i32: an i16 path (block-shifted i16 stages 0-5 + one full-scale i16 store of the output)
+//! loses the 8K FFT's ~90 dB tone-to-floor range: floor bins at -82..-90 dBFS under a -6.6 dBFS
+//! tone came out 0.08 dB high on average, valley columns up to 0.56 dB (12 codes) above an f64
+//! reference. With i32 throughout and no output store the error is at most 2.8 codes (tests
+//! small_tone_floor, ramp_floor_exact).
+//! - 8K (one read): the DMA puts sample 2k / 2k+1 into re / im of point k; pre = window x code >> 8
+//!   (arena = 128 w code); 12 stages; post = bit-reversed read + real split X[k] = E[k] + W_8192^k
+//!   O[k] (bins 0..4095, Nyquist dropped). Each conjugate pair (k, M - k) shares one twiddle
+//!   product T = W_8192^k O in the i32 scratch (`pair_pf`): X[k] = E + T, X[M - k] = conj(E - T),
+//!   within ~2.5 scratch LSB of exact (the FFT need not be bit-exact to a 64-bit pair power).
+//! - 16K (reads 0, 1): read 0 folds z[m] = (w code >> 8)[m] + (w code >> 8)[m + 8192] into the 8K
+//!   layout (`fold2_add`, arena = 128 w code) and runs the 8K real path without its window step:
+//!   X[2k] = Z_8192[k], the even bins. Read 1: the pops accumulate y[m] = sum_q (-j)^q (w code >>
+//!   10)[m + 4096 q] (`dif4_add`, arena = 32 w code); pre = twiddle W_16384^m; 12 stages; post =
+//!   bins 4k + 1 for k < 2048 and the bins 4k + 3 (real record: X[N - n] = conj X[n]), so two reads
+//!   cover the bins.
+//! Post converts the bins to power codes (1/64 octave of power, 0 = full-scale sine on a bin centre
+//! = 0 dBFS as the float reference model, FLOOR_CODE = its -200 dB floor) and folds them into the
+//! 300 view columns (column c = max of bins floor(c B / 300) .. floor((c + 1) B / 300) - 1, as the
+//! reference model) and the peak (bins >= 1). Only the column / peak maxima take a logarithm
+//! (monotone), so post costs one log2 per column per read.
+//! The compute functions carry `#[optimize(speed)]` on the device build (`target_os = "none"`; the
+//! crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
+//! tests also build on older stable).
 
 use crate::fft::Window;
 use crate::take::{FftSize, ARENA_POINTS};
@@ -38,13 +45,13 @@ use crate::meas_stream::code;
 /// Complex points of the core FFT (= the arena).
 pub const M: usize = ARENA_POINTS;
 const LOG2_M: u32 = 12;
-/// View columns (docs/39-compose: c < 300).
+/// View columns (c < 300).
 pub const COLUMNS: usize = 300;
 /// Power code of an empty bin: -200 dB (ref_fft FLOOR_DB) in 1/64 octave = -200 / (10 log10 2) x 64.
 pub const FLOOR_CODE: i16 = -4252;
-/// Displayed span of the view (FPGA fold, docs/45 §5; ../docs/30-take-plan §6): span = B >> zoom
-/// bins (B = N / 2), zoom clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of
-/// bin k = ((k - start) x 300) >> log2 span, bins below start or at column >= 300 ignored.
+/// Displayed span of the view (the FPGA fold's rule): span = B >> zoom bins (B = N / 2), zoom
+/// clamped so a column covers >= 1 bin (span >= 512), start clamped to B - span; column of bin k =
+/// ((k - start) x 300) >> log2 span, bins below start or at column >= 300 ignored.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fold {
     pub start: u16,
@@ -71,7 +78,7 @@ impl Fold {
     }
 }
 
-/// Bins of the DC main lobe left out of the peak search (docs/45 §2): rect 0, Hann 0-1, flat-top 0-4.
+/// Bins of the DC main lobe left out of the peak search: rect 0, Hann 0-1, flat-top 0-4.
 pub fn dc_bins(win: Window) -> usize {
     match win {
         Window::Rect => 1,
@@ -109,8 +116,8 @@ static SIN_Q: [u16; QUARTER + 1] = sin_table();
 /// on the device.
 #[inline(always)]
 pub(crate) fn sin_q(j: usize) -> i32 {
-    // Branch-free (the quadrant match compiled to a jump table per lookup): odd quadrants mirror the
-    // index (QUARTER - i, 1..=QUARTER), quadrants 2 / 3 negate; the same table entries as the former match.
+    // Branch-free (a quadrant match compiles to a jump table per lookup): odd quadrants mirror the
+    // index (QUARTER - i, 1..=QUARTER), quadrants 2 / 3 negate.
     let (q, i) = ((j / QUARTER) & 3, j % QUARTER);
     let v = SIN_Q[if q & 1 == 0 { i } else { QUARTER - i }] as i32;
     let neg = -((q >> 1) as i32); // 0 or -1
@@ -173,7 +180,7 @@ const fn q16(a: f64) -> i64 {
     (a * 65536.0 + 0.5) as i64
 }
 
-/// Matlab flattopwin coefficients (ref_fft FLATTOP, docs/45 §2) in Q16.
+/// Matlab flattopwin coefficients (as the reference model FLATTOP) in Q16.
 const FLATTOP_Q16: [i64; 5] =
     [q16(0.21557895), q16(0.41663158), q16(0.277263158), q16(0.083578947), q16(0.006947368)];
 /// `weight` sums the FlatTop terms in i32: sum |a_k| x 32768 (|cos_q| <= 32768) must stay below 2^31.
@@ -299,11 +306,13 @@ fn cos_first_half(j: usize) -> i32 {
     if j <= QUARTER { SIN_Q[QUARTER - j] as i32 } else { -(SIN_Q[(j - QUARTER).min(QUARTER)] as i32) }
 }
 
-/// O4 first stage, read `r` of 4 (N = 4 x M points of a real record x, M = `y.len()`): y_r[m] += sum_q (-j)^(q r)
-/// (w[n] x[n] >> 10), n = m + q M; then X[4k + r] = DFT_M(y_r[m] W_N^(m r))[k] / 32 (Rect: exactly 32 x code).
-/// `x` = FIFO pops (meas_stream::code: low byte = signed code) of elements `first..first + x.len()` of the read (stream order n = q M + m), in stream order:
-/// the pop of q = 0 sets its point (`y` needs no zeroing before read r), the pops of q = 1..3 add to it.
-/// |terms| <= 4096, at most 4 per point: no overflow in i16. Returns the sum of the weights used (Q15).
+/// 4-way first stage, read `r` of 4 (N = 4 x M points of a real record x, M = `y.len()`): y_r[m] +=
+/// sum_q (-j)^(q r) (w[n] x[n] >> 10), n = m + q M; then X[4k + r] = DFT_M(y_r[m] W_N^(m r))[k] /
+/// 32 (Rect: exactly 32 x code).
+/// `x` = FIFO pops (meas_stream::code: low byte = signed code) of elements `first..first + x.len()`
+/// of the read (stream order n = q M + m), in stream order: the pop of q = 0 sets its point (`y`
+/// needs no zeroing before read r), the pops of q = 1..3 add to it. |terms| <= 4096, at most 4 per
+/// point: no overflow in i16. Returns the sum of the weights used, Q15.
 #[cfg_attr(target_os = "none", optimize(speed))]
 fn dif4_add(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> i64 {
     let m_len = y.len();
@@ -945,14 +954,16 @@ impl Twiddle {
         Twiddle { c: q31_signed(cos, q != 0), sn: q31_signed(sin, q == 2) }
     }
 
-    /// z W^t = (dr c + di sn, di c - dr sn) with Q31 twiddles: SMMULR + SMMLAR per component on 2z (2z x Q31 >> 32 =
-    /// z x Q15 >> 15), two roundings per component; |re, im - the exact Q15 product rounded once| <= 1 (test
-    /// q31_mul_within_one_of_exact). (Q31 products: butterfly 118 -> 65 instructions; accuracy vs the f64
-    /// reference = the exact path). Needs |z| < 2^30 (2z fits i32): fused scratch bound at FRAC. The im term uses
-    /// -2dr with SMMLAR (an SMMLSR form compiled to SMMLS + SMULL). Not bit-exact to the earlier exact-Q15 FFT.
-    /// Ties: each instruction rounds a tie toward +inf (+0x8000_0000 then >> 32); the former exact path rounded the
-    /// sum half away from zero. A tie hits ~1/128 of layer-1 products and moves that output by 1 scratch LSB
-    /// (2^-FRAC of an arena step); no bias in a device dump.
+    /// z W^t = (dr c + di sn, di c - dr sn) with Q31 twiddles: SMMULR + SMMLAR per component on 2z
+    /// (2z x Q31 >> 32 = z x Q15 >> 15), two roundings per component; |re, im - the exact Q15
+    /// product rounded once| <= 1 (test q31_mul_within_one_of_exact). Q31 products make the
+    /// butterfly 65 instead of 118 instructions; accuracy vs the f64 reference is that of the exact
+    /// path. Needs |z| < 2^30 (2z fits i32): fused scratch bound at FRAC. The im term uses -2dr
+    /// with SMMLAR (an SMMLSR form compiles to SMMLS + SMULL). Not bit-exact to an exact-Q15
+    /// product.
+    /// Ties: each instruction rounds a tie toward +inf (+0x8000_0000 then >> 32); an exact product
+    /// rounds the sum half away from zero. A tie hits ~1/128 of layer-1 products and moves that
+    /// output by 1 scratch LSB (2^-FRAC of an arena step); no bias in a device dump.
     #[inline(always)]
     fn mul(self, z: [i32; 2]) -> [i32; 2] {
         debug_assert!(z[0].unsigned_abs() < 1 << 30 && z[1].unsigned_abs() < 1 << 30, "fft scratch headroom {z:?}");
@@ -967,7 +978,7 @@ impl Twiddle {
         [smmlar(smmulr(dr, self.c), di, self.sn), smmlar(smmulr(di, self.c), dr.wrapping_neg(), self.sn)]
     }
 
-    /// Test reference: the former exact Q15 product (one rounding per component), from the Q31 twiddle.
+    /// Test reference: the exact Q15 product (one rounding per component), from the Q31 twiddle.
     #[cfg(test)]
     fn mul_exact(self, z: [i32; 2]) -> [i32; 2] {
         let q15 = |v: i32| ((v as i64 + (1 << 15)) >> 16) as i64;
@@ -1116,22 +1127,24 @@ fn log2_q16(p: u64) -> i32 {
     ((msb as i32) << 16) | frac
 }
 
-/// Q16 log2 power level (0 = full-scale sine on a bin) -> power code (Q6), FLOOR_CODE at the bottom.
+/// Q16 log2 power level (0 = full-scale sine on a bin) -> power code, Q6, FLOOR_CODE at the bottom.
 fn code_of(level_q16: i64) -> i16 {
     ((level_q16 + 512) >> 10).clamp(FLOOR_CODE as i64, i16::MAX as i64) as i16
 }
 
-/// 8K real split of the bin pair (k, M - k) from z = Z[k] and zm = Z[M - k] (i32 scratch of the two rows): the power
-/// |X|^2 of bin k and of bin M - k as pseudo-floats (`pf_enc_point`), X = E + W_8192^k O, `w` = W_8192^k (table angle
-/// 2k). 2E = Z[k] + conj Z[M-k]; 2O = (Z[k] - conj Z[M-k]) / j; the bin M - k has the same E (re) and O, conjugated E im
-/// and O im, and W_8192^(M-k) = (-cos, sin) of W_8192^k, so with T = W_8192^k O computed once its real part changes
-/// sign and its imaginary part stays: X[k] = E + T, X[M-k] = conj(E - T).
-/// All in i32 (PLAN S2 tolerance: the FFT need not be bit-exact): E and O are the sums halved (floor), T one
-/// `Twiddle::mul`, so each X component is within ~2.5 scratch LSB (2^-FRAC of an arena step at the read's exponent)
-/// of the exact value; the former form (exact 64-bit products, one rounding, 64-bit squares) cost ~190 cycles per
-/// pair in the cycle proxy, this one ~95. Test pair_pf_within_lsbs_of_exact.
-/// Ranges: |Z| <= 2^29.5 (FRAC note) -> the sums |.| <= 2^30.5 fit i32, halved < 2^30 (Twiddle::mul's bound);
-/// |T| <= 2^30, |X| < 2^29.5 + 2^30 + 2 < 2^31.
+/// 8K real split of the bin pair (k, M - k) from z = Z[k] and zm = Z[M - k] (i32 scratch of the two
+/// rows): the power |X|^2 of bin k and of bin M - k as pseudo-floats (`pf_enc_point`), X = E +
+/// W_8192^k O, `w` = W_8192^k (table angle 2k). 2E = Z[k] + conj Z[M-k]; 2O = (Z[k] - conj Z[M-k])
+/// / j; the bin M - k has the same E (re) and O, conjugated E im and O im, and W_8192^(M-k) =
+/// (-cos, sin) of W_8192^k, so with T = W_8192^k O computed once its real part changes sign and its
+/// imaginary part stays: X[k] = E + T, X[M-k] = conj(E - T).
+/// All in i32 (the FFT need not be bit-exact): E and O are the sums halved (floor), T one
+/// `Twiddle::mul`, so each X component is within ~2.5 scratch LSB (2^-FRAC of an arena step at the
+/// read's exponent) of the exact value; exact 64-bit products with one rounding and 64-bit squares
+/// would cost ~190 cycles per pair in the cycle proxy, this form ~95. Test
+/// pair_pf_within_lsbs_of_exact.
+/// Ranges: |Z| <= 2^29.5 (FRAC note) -> the sums |.| <= 2^30.5 fit i32, halved < 2^30
+/// (Twiddle::mul's bound); |T| <= 2^30, |X| < 2^29.5 + 2^30 + 2 < 2^31.
 /// For k = 0 and k = M / 2 (their own conjugate bins) only the first power is meaningful.
 #[inline(always)]
 fn pair_pf(z: [i32; 2], zm: [i32; 2], w: Twiddle) -> (u32, u32) {
@@ -1188,7 +1201,7 @@ fn fpga_offset_q16() -> i64 {
 pub struct Run {
     size: FftSize,
     win: Window,
-    /// Sum of the window weights over the N samples (Q15).
+    /// Sum of the window weights over the N samples, Q15.
     sum_w: i64,
     /// Block exponent of the current read (stage shifts so far; the fused store may make it negative).
     exp: i32,
@@ -1234,10 +1247,11 @@ impl Run {
         self
     }
 
-    /// Pops `first..first + pops.len()` of read `read`. 8K: what the DMA does (sample 2k / 2k + 1 -> re / im of point
-    /// k, codes of the FIFO pops as meas_stream::code); 16K: `dif4_add` (the pieces of a read in stream order: the
-    /// first quarter's pops set their points, so the arena needs no zeroing; cycle proxy: the 16 KB clear per read
-    /// was 1.3 % of a Hann 16K FFT).
+    /// Pops `first..first + pops.len()` of read `read`. 8K: what the DMA does (sample 2k / 2k + 1
+    /// -> re / im of point k, codes of the FIFO pops as meas_stream::code); 16K: `dif4_add` (the
+    /// pieces of a read in stream order: the first quarter's pops set their points, so the arena
+    /// needs no zeroing; in the cycle proxy the 16 KB clear per read costs 1.3 % of a Hann 16K
+    /// FFT).
     #[inline(never)] // this crate's code for the per-sample loop, not the size-first caller's (fpgamap shadow `poll`, in fw)
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
@@ -1328,11 +1342,12 @@ impl Run {
         }
     }
 
-    /// Pass 1, half `h`: stages 0-5 of each column, stored ONCE rounded by that column's fewest shifts k_j that fit
-    /// i16 (one computation per column instead of a global max pass + a
-    /// recompute). Pass 2 aligns column j to the read's exponent kmax = max k_j at its load (`row_load`), so every
-    /// pass 2 input is within 2^(k_j - kmax - 1) + 2^-FRAC-1 of the exact value: never coarser than the former global
-    /// store (error 1/2). Exponent: + kmax - FRAC here, - FRAC for pass 2's scaling (a small arena gains bits).
+    /// Pass 1, half `h`: stages 0-5 of each column, stored ONCE rounded by that column's fewest
+    /// shifts k_j that fit i16 (one computation per column instead of a global max pass + a
+    /// recompute). Pass 2 aligns column j to the read's exponent kmax = max k_j at its load
+    /// (`row_load`), so every pass 2 input is within 2^(k_j - kmax - 1) + 2^-FRAC-1 of the exact
+    /// value: never coarser than a global store (error 1/2). Exponent: + kmax - FRAC here, - FRAC
+    /// for pass 2's scaling (a small arena gains bits).
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn pass1(&mut self, h: usize, arena: &mut [[i16; 2]; M]) {
         if h == 0 {
@@ -1437,10 +1452,10 @@ impl Run {
         }
     }
 
-    /// Pass 2 for row b (stages done, `g`) and its conjugate row bc: the conjugate's scratch lives in this frame, so
-    /// no frame holds both (the MPU stack guard is 1 KB: frames <= 1 KB, toolchain/flash/stack_frames.sh). 8K: each bin
-    /// of row b and its conjugate bin M - k (in row bc) from one `pair_pf`; 16K: |Z|^2 of both rows. `real` = the 8K
-    /// real split (8K and 16K read 0, the folded record).
+    /// Pass 2 for row b (stages done, `g`) and its conjugate row bc: the conjugate's scratch lives
+    /// in this frame, so no frame holds both (the MPU stack guard is 1 KB: frames <= 1 KB). 8K:
+    /// each bin of row b and its conjugate bin M - k (in row bc) from one `pair_pf`; 16K: |Z|^2 of
+    /// both rows. `real` = the 8K real split (8K and 16K read 0, the folded record).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn pass2_pair(&self, g: &[[i32; 2]; GROUP], b: usize, bc: usize, real: bool, arena: &mut [[i16; 2]; M]) {
