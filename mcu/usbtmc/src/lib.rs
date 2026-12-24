@@ -66,11 +66,9 @@ pub enum OutResult {
 /// How one run of a message ended (the closure of `Tmc::respond` and `Tmc::resume`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageRun {
-    /// The message ended, its response goes out.
+    /// The message ended, its response goes out. A response that did not fit ends here too: the glue
+    /// has replaced it (`Sink::clear`, then its failure reply).
     Complete,
-    /// The message ended, its response did not fit: the unsent part is dropped (the fw glue
-    /// instead replaces an overflowed reply through `Sink::clear` and reports `Complete`).
-    Overflowed,
     /// The message continues in a later main-loop pass through `Tmc::resume`; the host's request
     /// waits and Bulk-OUT NAKs meanwhile.
     Suspended,
@@ -380,21 +378,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             &self.input[..self.input_len],
             &mut Sink { output: &mut self.output, len: &mut self.out_len, start },
         );
-        match run {
-            MessageRun::Complete => self.end_response(true),
-            MessageRun::Overflowed => self.end_response(false),
-            MessageRun::Suspended => {}
+        if run == MessageRun::Complete {
+            self.drop_message();
         }
         true
-    }
-
-    /// Ends execution of the message: `complete` false (output overflow) drops the partial response (the part a
-    /// flush already sent stays sent).
-    fn end_response(&mut self, complete: bool) {
-        if !complete {
-            self.out_len = self.out_sent;
-        }
-        self.drop_message();
     }
 
     /// Ends the message in whatever phase it is and empties the input buffer.
