@@ -64,7 +64,7 @@ pub fn xw_wrong_image(need: (u16, u16), read: (u16, u16)) -> impl ReplyText {
     wrong_image("XW", need, read)
 }
 
-/// The X2 gate pair reads of an `XW D` run.
+/// The p99 / over-5-ms pair read of an `XW D` run (the loop-time gate).
 pub struct XwPairs {
     pub count: u32,
     pub zero: u32,

@@ -3,12 +3,14 @@ use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{Display, Write};
 
-/// `S1ID <JEDEC id as 6 hex digits>` as the record `%S1ID <id>`.
+/// `S1ID <JEDEC id>` as the record `%S1ID <id>` (one word token: signed hex without leading zeros,
+/// see raw.rs).
 pub fn s1id(id: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1ID", &[id])
 }
 
-/// `S1CRC <CRC-32 as 8 hex digits>` as the record `%S1CRC <crc>`.
+/// `S1CRC <CRC-32>` as the record `%S1CRC <crc>` (one word token: signed hex without leading zeros,
+/// see raw.rs).
 pub fn s1crc(crc: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1CRC", &[crc])
 }

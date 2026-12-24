@@ -1,6 +1,9 @@
-//! Self-cal and capture-phase replies: `SCAL?`, `SCAL CLEAR`, `SCAL SET`, `SCAL<ch><LO|HI>?`,
-//! `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`, `PLOG?`: raw records (reply::raw; the host text in
-//! the host decoder, pinned by its selftest). Each doc names the record and the host text.
+//! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL CLEAR`, `SCAL
+//! SET`,
+//! `SCAL HALF?` (and its `SWEEP` form), `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`,
+//! `PLOG?`: raw
+//! records (reply::raw; the host text in the host decoder, pinned by its selftest). Each doc names
+//! the record and the host text.
 use super::raw::{put_words, rec};
 use crate::{Line, ReplyText};
 
