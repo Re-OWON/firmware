@@ -248,6 +248,11 @@ fn chrome3_texts() {
     assert_eq!(s(5_000, -6, "V"), "5.00mV");
 }
 
+/// A status-cell value from its number and its prefix + unit.
+fn q<'a>(number: &'a str, unit: &'a str) -> crate::main_screen::Quantity<'a> {
+    crate::main_screen::Quantity { number, unit }
+}
+
 /// Live markers (device shot: GND trace at the centre, static markers at +-2 div): markers follow the position.
 /// The zero trigger level and zero T offset of `live()` print the look's zero (no-prefix group
 /// "0.00V" / "0.000s"); a non-zero value is unchanged.
@@ -280,17 +285,17 @@ fn live_zero_level_and_offset_follow_the_look() {
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
-    let (level, delay) = ("0.00V", "0.000s");
+    let (level, delay) = (q("0.00", "V"), "0.000s");
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!((v.trig_level, v.trig_delay), (level, delay));
     let mut t = LiveText::new();
     let nonzero = LiveInput { trig_level_px: 25, h_pos_ps: 1_000_000_000, ..inp };
     let v = live(&nonzero, &mut t, TextBlocks::ALL);
-    let one_volt = "1.00V";
+    let one_volt = q("1.00", "V");
     assert_eq!((v.trig_level, v.trig_delay), (one_volt, "1.000ms"));
     let mut s = crate::text::Text24::new();
     chrome3(&mut s, 0, -6, "V").unwrap();
-    assert_eq!(s.as_str(), level);
+    assert_eq!(s.as_str(), "0.00V");
 }
 
 /// The Math V^2 scale up to 1e20 uV^2 (both channels at 10 V/div x 1000 = 100 MV^2 per div; the text clamped at i64::MAX
@@ -370,13 +375,13 @@ fn live_view_follows_the_setup() {
     // Reference bar + delay at the centred window (REFERENCE_VIEW: 4K, 3000 samples on screen).
     // The zero T offset prints the no-prefix group (CHROME_ZERO); unit rule: no gap, micro = U+03BC
     let zero_delay = "0.000s";
-    let (ten_volt, tb_500us) = ("10.0V", "500μs");
+    let (ten_volt, tb_500us) = (q("10.0", "V"), q("500", "μs"));
     assert_eq!(
         (v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay),
         ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay)
     );
     assert_eq!((v.ch[0].zero_row, v.ch[1].zero_row), (119, 69));
-    assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, "500mV"));
+    assert_eq!((v.ch[0].scale, v.ch[1].scale), (ten_volt, q("500", "mV")));
     assert_eq!((v.timebase, v.mode), (tb_500us, "Auto"));
     assert_eq!((v.trig_label, v.trig_level, v.trig_level_row), ("CH1:DC", ten_volt, 94));
     // status slot from the power state (3.80 V = 2 bars, no external power = no plug, no bolt).
@@ -421,7 +426,7 @@ fn live_view_follows_the_setup() {
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);
     assert_eq!(
         (v.trig_label, v.trig_level, v.trig_level_row, v.mode),
-        ("CH2:AC", "500mV", 119 - 35, "Ready")
+        ("CH2:AC", q("500", "mV"), 119 - 35, "Ready")
     ); // Normal, no edges
     assert_eq!(v.selected(), Some(1));
     let _ = image(|b| crate::main_screen::draw(b, &v));

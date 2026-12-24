@@ -93,11 +93,11 @@ pub(crate) fn scope_view(
     focus: Focus,
     ch2_on: bool,
 ) -> ui::main_screen::MainView<'static> {
-    use ui::main_screen::{ChannelView, Coupling, MainView, PowerShown};
+    use ui::main_screen::{ChannelView, Coupling, MainView, PowerShown, Quantity};
     let ch = |on: bool, tag, zero_row| ChannelView {
         on,
         tag,
-        scale: "1.00V",
+        scale: Quantity { number: "1.00", unit: "V" },
         coupling: Coupling::Dc,
         zero_row,
     };
@@ -111,7 +111,7 @@ pub(crate) fn scope_view(
         running: true,
         // the look's time/div label and zero T offset (fresh_look main_chrome::CHROME_PREFIX,
         // CHROME_ZERO)
-        timebase: "500μs",
+        timebase: Quantity { number: "500", unit: "μs" },
         trig_delay: "0.000s",
         window: (150, 190),
         trig_col_bar: 172,
@@ -122,7 +122,7 @@ pub(crate) fn scope_view(
         trig_source: 0,
         trig_label: "CH1:DC",
         rising: true,
-        trig_level: "400mV",
+        trig_level: Quantity { number: "400", unit: "mV" },
         trig_coupling: Coupling::Dc,
         trig_level_row: 109,
         trig_time_col: 160,

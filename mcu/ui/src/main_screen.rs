@@ -30,13 +30,21 @@ pub const TEXT_SLOTS: [(&str, Area); 11] = [
 /// The channel coupling the box icon shows (the front-end setting itself; no second enum).
 pub use fpgamap::fe::Coupling;
 
+/// A status-cell value as the formatter made it: the number (sign, digits, point) and the SI prefix
+/// + unit apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quantity<'a> {
+    pub number: &'a str,
+    pub unit: &'a str,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelView<'a> {
     pub on: bool,
     /// The status box tag: "1" / "2".
     pub tag: &'a str,
-    /// Volts/div text, e.g. "1.00 V".
-    pub scale: &'a str,
+    /// Volts/div, e.g. "1.00" + " V".
+    pub scale: Quantity<'a>,
     pub coupling: Coupling,
     /// Screen row of the channel's zero level (centre row of its left marker).
     pub zero_row: i32,
@@ -67,8 +75,8 @@ pub struct MainView<'a> {
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,
     pub running: bool,
-    /// e.g. "1.0ms".
-    pub timebase: &'a str,
+    /// e.g. "1.0" + "ms".
+    pub timebase: Quantity<'a>,
     /// e.g. "0.000ps".
     pub trig_delay: &'a str,
     /// Trigger-position bar: displayed window [start, end] columns and the trigger column (centre of its marker).
@@ -87,8 +95,8 @@ pub struct MainView<'a> {
     /// e.g. "CH1:DC".
     pub trig_label: &'a str,
     pub rising: bool,
-    /// e.g. "0.00pV".
-    pub trig_level: &'a str,
+    /// e.g. "0.00" + "pV".
+    pub trig_level: Quantity<'a>,
     /// Trigger coupling (menu Trigger > Coupling; the fresh trigger cell's icon).
     pub trig_coupling: Coupling,
     /// Screen row of the trigger level (centre row of its right marker).
@@ -124,7 +132,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     ets: fpgamap::hold::EtsState::Off,
     record_len: "",
     running: true,
-    timebase: "1.0ms",
+    timebase: Quantity { number: "1.0", unit: "ms" },
     trig_delay: "0.000ps",
     window: (122, 198),
     trig_col_bar: 160,
@@ -135,15 +143,27 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
         low_battery_warn: false,
     },
     ch: [
-        ChannelView { on: true, tag: "1", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 69 },
-        ChannelView { on: true, tag: "2", scale: "1.00 V", coupling: Coupling::Dc, zero_row: 169 },
+        ChannelView {
+            on: true,
+            tag: "1",
+            scale: Quantity { number: "1.00", unit: " V" },
+            coupling: Coupling::Dc,
+            zero_row: 69,
+        },
+        ChannelView {
+            on: true,
+            tag: "2",
+            scale: Quantity { number: "1.00", unit: " V" },
+            coupling: Coupling::Dc,
+            zero_row: 169,
+        },
     ],
     focus: Focus::Channel(fpgamap::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
     trig_source: 0,
     trig_label: "CH1:DC",
     rising: true,
-    trig_level: "0.00pV",
+    trig_level: Quantity { number: "0.00", unit: "pV" },
     trig_coupling: Coupling::Dc,
     trig_level_row: 69,
     trig_time_col: 160,
@@ -201,8 +221,8 @@ pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
 /// The REF info line of shown slot `slot`: "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
 /// "R1 CH1 1.00V 500μs" (the chrome V/div format `chrome3` and the time/div text `timebase_text`,
 /// as the bottom and top bars).
-pub fn ref_info_line<W: core::fmt::Write>(
-    w: &mut W,
+pub fn ref_info_line(
+    w: &mut crate::text::Text24,
     slot: usize,
     info: &fpgamap::refwave::Info,
 ) -> core::fmt::Result {
@@ -210,6 +230,7 @@ pub fn ref_info_line<W: core::fmt::Write>(
     let opt = (info.probe as usize).min(fpgamap::user::PROBE_FACTOR.len() - 1);
     let probe = i64::from(fpgamap::user::PROBE_FACTOR[opt]);
     use crate::text::write_dec;
+    use core::fmt::Write;
     w.write_char('R')?;
     write_dec(w, slot as u64 + 1, 0)?;
     w.write_str(" CH")?;
@@ -276,22 +297,22 @@ pub fn reference(f: &mut Frame) {
 pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
     *t = LiveText::new();
     let _ = look_eng4(&mut t.delay, 0, -12, "s");
-    let _ = timebase_text(&mut t.timebase, REFERENCE_VIEW.timebase);
-    let _ = chrome3(&mut t.level, 0, -6, "V");
+    let _ = timebase_quantity(&mut t.timebase, "1.0ms");
+    let _ = chrome_quantity(&mut t.level, 0, -6, "V", 3);
     let _ = chrome3(&mut t.rate, 250_000_000, -3, "Sa/s");
     for scale in &mut t.scale {
-        let _ = chrome3(scale, 1_000_000, -6, "V");
+        let _ = chrome_quantity(scale, 1_000_000, -6, "V", 3);
     }
     let t: &LiveText = t;
     let [ch1, ch2] = REFERENCE_VIEW.ch;
     MainView {
-        timebase: t.timebase.as_str(),
+        timebase: t.timebase.view(),
         trig_delay: t.delay.as_str(),
-        trig_level: t.level.as_str(),
+        trig_level: t.level.view(),
         sample_rate: t.rate.as_str(),
         ch: [
-            ChannelView { scale: t.scale[0].as_str(), ..ch1 },
-            ChannelView { scale: t.scale[1].as_str(), ..ch2 },
+            ChannelView { scale: t.scale[0].view(), ..ch1 },
+            ChannelView { scale: t.scale[1].view(), ..ch2 },
         ],
         ..REFERENCE_VIEW
     }
@@ -409,13 +430,37 @@ pub struct LiveInput {
     pub power: PowerInput,
 }
 
+/// The text of a `Quantity` and the length of its number part.
+pub struct QuantityBuf {
+    text: crate::text::Text24,
+    split: u8,
+}
+
+impl QuantityBuf {
+    pub const fn new() -> QuantityBuf {
+        QuantityBuf { text: crate::text::Text24::new(), split: 0 }
+    }
+
+    /// The number and the prefix + unit, apart.
+    pub fn view(&self) -> Quantity<'_> {
+        let (number, unit) = self.text.as_str().split_at(usize::from(self.split));
+        Quantity { number, unit }
+    }
+}
+
+impl Default for QuantityBuf {
+    fn default() -> Self {
+        QuantityBuf::new()
+    }
+}
+
 /// Text storage of a live view (the view borrows it).
 pub struct LiveText {
-    timebase: crate::text::Text24,
-    scale: [crate::text::Text24; 2],
+    timebase: QuantityBuf,
+    scale: [QuantityBuf; 2],
     rate: crate::text::Text24,
     trig_label: crate::text::Text24,
-    level: crate::text::Text24,
+    level: QuantityBuf,
     delay: crate::text::Text24,
     record: crate::text::Text24,
 }
@@ -424,11 +469,11 @@ impl LiveText {
     pub const fn new() -> LiveText {
         use crate::text::Text24;
         LiveText {
-            timebase: Text24::new(),
-            scale: [Text24::new(), Text24::new()],
+            timebase: QuantityBuf::new(),
+            scale: [QuantityBuf::new(), QuantityBuf::new()],
             rate: Text24::new(),
             trig_label: Text24::new(),
-            level: Text24::new(),
+            level: QuantityBuf::new(),
             delay: Text24::new(),
             record: Text24::new(),
         }
@@ -442,39 +487,66 @@ impl Default for LiveText {
 }
 
 /// `chrome` with 4 significant digits: the live trigger delay ("0.000s" / "500.0μs").
-pub(crate) fn look_eng4<W: core::fmt::Write>(
-    w: &mut W,
+pub(crate) fn look_eng4(
+    w: &mut crate::text::Text24,
     v: i64,
     base_exp: i32,
     unit: &str,
 ) -> core::fmt::Result {
-    chrome(w, v, base_exp, unit, 4)
+    chrome(w, v, base_exp, unit, 4).map(drop)
 }
 
 /// `v` x 10^`base_exp` `unit` truncated to `digits` with the look's prefix table and zero text (`main_chrome::CHROME_PREFIX`,
-/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0).
-fn chrome<W: core::fmt::Write>(
-    w: &mut W,
+/// `CHROME_ZERO`); the kilo group is allowed, except for seconds (hi 0). Returns the length of the
+/// number
+/// part (the text before the prefix).
+fn chrome(
+    w: &mut crate::text::Text24,
     v: i64,
     base_exp: i32,
     unit: &str,
     digits: u8,
-) -> core::fmt::Result {
-    use crate::text::{SiStyle, si};
+) -> Result<usize, core::fmt::Error> {
+    use crate::text::{SiStyle, si_number};
+    use core::fmt::Write;
     use fpgamap::numfmt::Cut;
     let cut =
         Cut { digits, round: false, full_int: None, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
-    si(
+    let prefix = si_number(
         w,
         v,
         base_exp,
-        unit,
         &SiStyle {
             cut,
             prefix: &crate::main_chrome::CHROME_PREFIX,
             zero: crate::main_chrome::CHROME_ZERO,
         },
-    )
+    )?;
+    let number_len = w.as_str().len();
+    w.write_str(prefix)?;
+    w.write_str(unit)?;
+    Ok(number_len)
+}
+
+/// `chrome` into a status-cell value: the length of the number part is kept with the text.
+pub(crate) fn chrome_quantity(
+    q: &mut QuantityBuf,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    digits: u8,
+) -> core::fmt::Result {
+    q.split = chrome(&mut q.text, v, base_exp, unit, digits)? as u8;
+    Ok(())
+}
+
+/// `timebase_text` into a status-cell value: the number is the digits and point the label starts
+/// with.
+pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::Result {
+    // the micro swap leaves the number's bytes as they are
+    q.split =
+        label.bytes().position(|b| !(b.is_ascii_digit() || b == b'.')).unwrap_or(label.len()) as u8;
+    timebase_text(&mut q.text, label)
 }
 
 /// The time/div label of the look: `label` (`fpgamap::acq::TB_LABEL`, "500us") with its micro "u" written as the look's
@@ -495,13 +567,13 @@ pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core
 /// A live() chrome text (rate, V/div scale, trigger level, Math scale): the prefix table is the look's
 /// `main_chrome::CHROME_PREFIX` ("250kSa/s"). 3 digits truncated, kilo group allowed (not for seconds,
 /// see `chrome`). A zero value prints as the look's `CHROME_ZERO`.
-pub fn chrome3<W: core::fmt::Write>(
-    w: &mut W,
+pub fn chrome3(
+    w: &mut crate::text::Text24,
     v: i64,
     base_exp: i32,
     unit: &str,
 ) -> core::fmt::Result {
-    chrome(w, v, base_exp, unit, 3)
+    chrome(w, v, base_exp, unit, 3).map(drop)
 }
 
 /// The chrome unit letter of a channel: A for a current probe, else V.
@@ -511,8 +583,8 @@ fn amp_unit(amp: bool) -> &'static str {
 
 /// The Math scale text ("10.0kV^2"): V for Add / Sub, V^2 for Mul, A / A^2 with two current-probe channels (`amp`), through `chrome3`.
 /// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
-pub fn math_scale_text<W: core::fmt::Write>(
-    w: &mut W,
+pub fn math_scale_text(
+    w: &mut crate::text::Text24,
     u: fpgamap::chan_math::Unit,
     amp: bool,
 ) -> core::fmt::Result {
@@ -633,7 +705,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     // the timebase and the sample rate sit in the top or the bottom group depending on the look (main_chrome consts)
     let in_group = |top: bool| if top { blocks.top_bar } else { blocks.bottom_bar };
     if in_group(crate::main_chrome::TIMEBASE_IN_TOP) {
-        let _ = timebase_text(&mut t.timebase, inp.tb_label);
+        let _ = timebase_quantity(&mut t.timebase, inp.tb_label);
     }
     if in_group(crate::main_chrome::RATE_IN_TOP) {
         let _ = chrome3(&mut t.rate, inp.rate_milli_sps as i64, -3, "Sa/s");
@@ -644,7 +716,13 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     }
     if blocks.bottom_bar {
         for c in 0..2 {
-            let _ = chrome3(&mut t.scale[c], inp.ch[c].vdiv_uv as i64, -6, amp_unit(inp.ch[c].amp));
+            let _ = chrome_quantity(
+                &mut t.scale[c],
+                inp.ch[c].vdiv_uv as i64,
+                -6,
+                amp_unit(inp.ch[c].amp),
+                3,
+            );
         }
         let coupling = if inp.trig_ac { "AC" } else { "DC" };
         let _ = t
@@ -655,12 +733,12 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
             .and_then(|()| t.trig_label.write_str(coupling));
         let level_uv = i64::from(inp.trig_level_px) * inp.ch[src].vdiv_uv as i64
             / i64::from(crate::cursor::PX_PER_DIV);
-        let _ = chrome3(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp));
+        let _ = chrome_quantity(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp), 3);
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
     let (len, first, span) = inp.record;
     let t: &'a LiveText = t;
-    let channel = |c: usize, scale: &'a str| ChannelView {
+    let channel = |c: usize, scale: Quantity<'a>| ChannelView {
         on: inp.ch[c].on,
         tag: TAG_DIGIT[c.min(1)],
         scale,
@@ -688,13 +766,13 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         ets: inp.ets,
         record_len: t.record.as_str(),
         running: inp.running,
-        timebase: t.timebase.as_str(),
-        ch: [channel(0, t.scale[0].as_str()), channel(1, t.scale[1].as_str())],
+        timebase: t.timebase.view(),
+        ch: [channel(0, t.scale[0].view()), channel(1, t.scale[1].view())],
         sample_rate: t.rate.as_str(),
         trig_source: src,
         trig_label: t.trig_label.as_str(),
         rising: inp.rising,
-        trig_level: t.level.as_str(),
+        trig_level: t.level.view(),
         trig_coupling: if inp.trig_ac { Coupling::Ac } else { Coupling::Dc },
         trig_level_row: marker_row(
             if inp.trig_ac { inp.trig_mean_px } else { inp.ch[src].pos_px } + inp.trig_level_px,
@@ -928,12 +1006,14 @@ mod reference_view_tests {
     fn reference_texts_follow_the_look() {
         let mut text = LiveText::new();
         let v = reference_view(&mut text);
-        let texts =
-            [v.trig_delay, v.trig_level, v.sample_rate, v.ch[0].scale, v.ch[1].scale, v.timebase];
+        let texts = (v.trig_delay, v.sample_rate);
+        let quantities =
+            [v.trig_level, v.ch[0].scale, v.ch[1].scale, v.timebase].map(|q| (q.number, q.unit));
         let mut tb = crate::text::Text24::new();
         timebase_text(&mut tb, "500us").unwrap();
         // No gap, micro = U+03BC (the reference timebase "1.0ms" holds no micro)
-        assert_eq!(texts, ["0.000s", "0.00V", "250kSa/s", "1.00V", "1.00V", "1.0ms"]);
+        assert_eq!(texts, ("0.000s", "250kSa/s"));
+        assert_eq!(quantities, [("0.00", "V"), ("1.00", "V"), ("1.00", "V"), ("1.0", "ms")]);
         assert_eq!(tb.as_str(), "500μs");
     }
 }

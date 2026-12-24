@@ -99,7 +99,8 @@ fn focus_fills_exactly_its_cell() {
 
 /// Slot fit: the widest text of every formatted slot of the fresh chrome
 /// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
-/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_parts`, two tiers: M number + S unit, whole
+/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_text`, two tiers: M
+/// number + S unit, whole
 /// S text; the unit is smaller than the number). Every
 /// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
@@ -110,7 +111,7 @@ fn focus_fills_exactly_its_cell() {
 )]
 fn slot_fit_records_overflows() {
     use crate::face::T2;
-    use crate::main_screen::{chrome3, look_eng4, timebase_text};
+    use crate::main_screen::{chrome3, look_eng4};
     use crate::text::Text24;
     use std::collections::BTreeMap;
     use std::string::String;
@@ -122,7 +123,8 @@ fn slot_fit_records_overflows() {
         /// Pen start and last column of the slot (columns relative to the cell for the status cells, as the chrome draws them).
         lo: i32,
         hi: i32,
-        /// Drawn through `main_chrome::value_parts` (M number + S unit; the whole S text when that split overflows).
+        /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
+        /// split overflows).
         split: bool,
         shapes: BTreeMap<String, (i32, String)>,
     }
@@ -151,37 +153,43 @@ fn slot_fit_records_overflows() {
             true,
         ),
     ];
-    let mut put = |k: usize, text: &str| {
+    // `number` and `unit` as the formatter made them; a slot without the split holds the joined
+    // text
+    let mut put = |k: usize, number: &str, unit: &str| {
         let s = &mut slots[k];
+        let text = std::format!("{number}{unit}");
         // A glyphless character or a touching pair panics
         let w = if s.split {
-            let (number, unit) = crate::main_chrome::value_parts(text, s.hi - s.lo + 1);
             crate::face_clean::assert_text(T2.m, number);
             if !unit.is_empty() {
                 crate::face_clean::assert_text(T2.s, unit);
             }
-            T2.m.width(number) + T2.s.width(unit)
+            let split = T2.m.width(number) + T2.s.width(unit);
+            // wider than the slot: the whole text in S (`main_chrome::value_text`)
+            if split > s.hi - s.lo + 1 { T2.s.width(&text) } else { split }
         } else {
-            crate::face_clean::assert_text(s.face, text);
-            s.face.width(text)
+            crate::face_clean::assert_text(s.face, &text);
+            s.face.width(&text)
         };
         let shape: String =
             text.chars().map(|c| if c.is_ascii_digit() { '#' } else { c }).collect();
         let e = s.shapes.entry(shape).or_insert((-1, String::new()));
         if w > e.0 {
-            *e = (w, text.into());
+            *e = (w, text);
         }
     };
     let e3 = |v: i64, exp: i32, unit: &str| {
-        let mut t = Text24::new();
-        let _ = chrome3(&mut t, v, exp, unit);
-        String::from(t.as_str())
+        let mut q = crate::main_screen::QuantityBuf::new();
+        let _ = crate::main_screen::chrome_quantity(&mut q, v, exp, unit, 3);
+        let q = q.view();
+        (String::from(q.number), String::from(q.unit))
     };
     let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
-            put(0, &e3((v * p) as i64, -6, "V"));
+            let (number, unit) = e3((v * p) as i64, -6, "V");
+            put(0, &number, &unit);
         }
     }
     // trigger level: -250..=250 px (10 divisions each way: any on-screen level from any on-screen position) of 25 per
@@ -189,7 +197,8 @@ fn slot_fit_records_overflows() {
     for &v in &vdivs {
         for p in [1i64, 10] {
             for px in -250i64..=250 {
-                put(1, &e3(px * (v as i64) * p / 25, -6, "V"));
+                let (number, unit) = e3(px * (v as i64) * p / 25, -6, "V");
+                put(1, &number, &unit);
             }
         }
     }
@@ -200,7 +209,7 @@ fn slot_fit_records_overflows() {
             let per_clk = if i as u8 == fpgamap::acq::RATE_INTERLEAVE { 2 } else { 1 };
             let mut t = Text24::new();
             let _ = chrome3(&mut t, (125_000_000_000 * per_clk / div) as i64, -3, "Sa/s");
-            put(2, t.as_str());
+            put(2, t.as_str(), "");
         }
     }
     // trigger delay: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e = 0..=14 (up to 1e18 ps)
@@ -209,19 +218,19 @@ fn slot_fit_records_overflows() {
             for sign in [1i64, -1] {
                 let mut t = Text24::new();
                 let _ = look_eng4(&mut t, sign * m * 10i64.pow(e), -12, "s");
-                put(3, t.as_str());
+                put(3, t.as_str(), "");
             }
         }
     }
     for label in fpgamap::acq::TB_LABEL {
         // the label as `live` writes it (`timebase_text`: the look's micro)
-        let mut t = Text24::new();
-        let _ = timebase_text(&mut t, label);
-        let l = t.as_str();
-        put(4, l);
+        let mut q = crate::main_screen::QuantityBuf::new();
+        let _ = crate::main_screen::timebase_quantity(&mut q, label);
+        let crate::main_screen::Quantity { number, unit } = q.view();
+        let l = std::format!("{number}{unit}");
+        put(4, number, unit);
         // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62); measured
         // as drawn (M number + S unit)
-        let (number, unit) = crate::main_chrome::value_parts(l, crate::main_chrome::HOR_VALUE_ROOM);
         let end = crate::main_chrome::HOR_VALUE_X + T2.m.width(number) + T2.s.width(unit);
         assert!(end <= 60 + 1, "timebase label {l:?} ends at x0+{} > x0+60", end - 1);
     }
@@ -438,8 +447,14 @@ fn fresh_chrome_unit_rule() {
     let mut t = LiveText::new();
     let texts = |inp: &crate::main_screen::LiveInput, t: &mut LiveText| {
         let v = live(inp, t, TextBlocks::ALL);
-        [v.ch[0].scale, v.trig_level, v.sample_rate, v.trig_delay, v.timebase]
-            .map(std::string::String::from)
+        let joined = |q: crate::main_screen::Quantity| std::format!("{}{}", q.number, q.unit);
+        [
+            joined(v.ch[0].scale),
+            joined(v.trig_level),
+            v.sample_rate.into(),
+            v.trig_delay.into(),
+            joined(v.timebase),
+        ]
     };
     // (V/div uV, level px, rate mSa/s, delay ps) -> [scale, level, rate, delay, timebase]
     let table: [((u64, i32, u64, i64), [&str; 5]); 5] = [
@@ -486,27 +501,31 @@ fn fresh_chrome_unit_rule() {
     assert_eq!(m.as_str(), "10.0kA^2");
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, T2};
-    use crate::main_chrome::{
-        HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X, value_parts,
-    };
+    use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
+    use crate::main_screen::Quantity;
     let level_room = LEVEL_SLOT.1 - LEVEL_SLOT.0 + 1;
-    assert_eq!(value_parts("1.00V", SCALE_ROOM), ("1.00", "V"));
-    assert_eq!(value_parts("500μs", HOR_VALUE_ROOM), ("500", "μs"));
-    assert_eq!(value_parts("400mV", level_room), ("400", "mV"));
     inp.ch[0].vdiv_uv = 1_000_000;
     (inp.trig_level_px, inp.rate_milli_sps, inp.h_pos_ps) = (10, 250_000_000, 0);
     inp.focus = fpgamap::focus::Focus::Cursor; // no focused cell: the values are drawn in white on GROUND
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert_eq!((v.ch[0].scale, v.timebase, v.trig_level), ("1.00V", "500μs", "400mV"));
+    // the formatter hands number and unit apart
+    let (scale, timebase, level) = (v.ch[0].scale, v.timebase, v.trig_level);
+    let (q_scale, q_tb, q_level) = (("1.00", "V"), ("500", "μs"), ("400", "mV"));
+    fn pair<'a>(q: Quantity<'a>) -> (&'a str, &'a str) {
+        (q.number, q.unit)
+    }
+    assert_eq!((pair(scale), pair(timebase), pair(level)), (q_scale, q_tb, q_level));
     let view = image(|b| draw(b, &v));
     let base = |y0: i32| y0 + 15; // m_base of the cells at row 221
     // (cell x0, slot start, text, room): CH1 scale, HOR timebase, TRIG level
-    for (x0, lo, text, room) in [
-        (1, SCALE_X, "1.00V", SCALE_ROOM),
-        (161, HOR_VALUE_X, "500μs", HOR_VALUE_ROOM),
-        (241, LEVEL_SLOT.0, "400mV", level_room),
+    for (x0, lo, q, room) in [
+        (1, SCALE_X, q_scale, SCALE_ROOM),
+        (161, HOR_VALUE_X, q_tb, HOR_VALUE_ROOM),
+        (241, LEVEL_SLOT.0, q_level, level_room),
     ] {
-        let (number, unit) = value_parts(text, room);
+        let (number, unit) = q;
+        let text = std::format!("{number}{unit}");
+        assert!(T2.m.width(number) + T2.s.width(unit) <= room, "{text:?} is drawn split");
         let pen = x0 + lo + T2.m.width(number);
         let reference = image(|f| {
             face::text(f, T2.s, unit, pen, base(221), Code::WHITE);
@@ -608,17 +627,15 @@ fn power_icons_rect_covers_every_power_state() {
 }
 
 /// (shot-issues): every level text shape of the format range (as `slot_fit_records_overflows`
-/// enumerates them) is drawn by `value_parts` in the M number + S unit split (never the whole-S
+/// enumerates them) is drawn by `value_text` in the M number + S unit split (never the whole-S
 /// fallback, so the face does not flip as the level knob turns) with at least 3 blank columns between the text's pen
 /// end and the coupling icon; the widest split text fills the slot exactly (49 columns) and the icon keeps the 7 px
 /// right cell margin of the channel cells.
 #[test]
 fn trig_level_text_keeps_gap_to_coupling_icon() {
     use crate::face::T2;
-    use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X, value_parts};
-    use crate::main_screen::chrome3;
-    use crate::text::Text24;
-    use std::string::String;
+    use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
+    use crate::main_screen::{QuantityBuf, chrome_quantity};
     use std::vec::Vec;
 
     let (lo, hi) = LEVEL_SLOT;
@@ -635,10 +652,10 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
     for &v in &vdivs {
         for p in [1i64, 10] {
             for px in -250i64..=250 {
-                let mut t = Text24::new();
-                let _ = chrome3(&mut t, px * (v as i64) * p / 25, -6, "V");
-                let text = String::from(t.as_str());
-                let (number, unit) = value_parts(&text, room);
+                let mut q = QuantityBuf::new();
+                let _ = chrome_quantity(&mut q, px * (v as i64) * p / 25, -6, "V", 3);
+                let (number, unit) = (q.view().number, q.view().unit);
+                let text = std::format!("{number}{unit}");
                 let width = T2.m.width(number) + T2.s.width(unit);
                 let gap = TRIG_ICON_X - (lo + width);
                 assert!(text.ends_with('V'), "level {text:?}: every level text ends in the unit V");
@@ -648,7 +665,7 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
                     "level {text:?}: pen gap {gap} px (< 3 blank ink columns) to the coupling icon (M {number:?} + S {unit:?}, width {width})"
                 );
                 min_gap = min_gap.min(gap);
-                if number.is_empty() {
+                if width > room {
                     whole_s_texts += 1;
                 }
                 widest_split = widest_split.max(width);
@@ -944,11 +961,12 @@ fn live_view_takes_mode_and_low_pass() {
 #[test]
 fn hor_cell_shows_the_ets_state() {
     use super::main_chrome::ets_tag;
-    use crate::main_screen::{MainView, REFERENCE_VIEW, draw};
+    use crate::main_screen::{MainView, Quantity, REFERENCE_VIEW, draw};
     use fpgamap::hold::EtsState;
     let (x0, y0) = (161usize, 221usize);
     for tb in ["5ns", "10ns", "20ns", "50ns", "1.0ms"] {
-        let base = MainView { timebase: tb, ..REFERENCE_VIEW };
+        let (number, unit) = tb.split_at(tb.find(|c: char| c.is_ascii_alphabetic()).unwrap());
+        let base = MainView { timebase: Quantity { number, unit }, ..REFERENCE_VIEW };
         let blank = image(|b| draw(b, &MainView { acq_tag: "", ..base }));
         let (off, plain) = (
             image(|b| draw(b, &MainView { ets: EtsState::Off, ..base })),
