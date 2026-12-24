@@ -198,9 +198,9 @@ impl Results {
     }
 
     /// take::Config::meas_age at `ms` of a run of setup `s` (measuring the Math stream: `math`): per lane slot the age
-    /// of its published value, u32::MAX = none for this setup and measure source (`latest_meas` of another setup).
-    fn meas_age(&self, s: &Setup, math: bool, ms: u32) -> [u32; 2] {
-        let same = self.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.ch[0].math == math);
+    /// of its published value, u32::MAX = none for this setup, record generation and measure source.
+    fn meas_age(&self, s: &Setup, gen: u32, math: bool, ms: u32) -> [u32; 2] {
+        let same = self.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.gen == gen && l.ch[0].math == math);
         self.meas_renewed.map(|t| if same && t != NO_RENEW { ms.wrapping_sub(t) } else { u32::MAX })
     }
 
@@ -736,7 +736,7 @@ impl<'a> Shadow<'a> {
         let win = crate::start::display_window(s, &rec);
         let measure_math = self.res.math.measure && self.res.math.op != 0;
         // FFT-run measure thinning (8K too): the ages of the published values (Plan ignores them without an FFT take)
-        let meas_age = Some(self.res.meas_age(s, measure_math, ms));
+        let meas_age = Some(self.res.meas_age(s, rec.gen, measure_math, ms));
         let cfg = take::Config { display: win, depth: acq.depth.samples(), ch_on: acq.ch_on, measure: true,
                                 measure_math, fft: fft.map(|f| f.0), defer_compute: deferred, arena_busy, decode, meas_age };
         let mut plan = Plan::new(cfg).map_err(|e| match e {

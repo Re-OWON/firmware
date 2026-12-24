@@ -31,7 +31,7 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
         *outcome = Outcome::Spans { setup: *s, win: *win, gen };
         // the sequence number counts renewed measure values: a carry-only publish keeps it (no new measurement for
         // autoset / self-cal, fw pass_measure_update; a size-free flag: LatestMeas gets no field, AcqState bound)
-        if carry_kept(res, plan, s, at.1) {
+        if carry_kept(res, plan, s, gen, at.1) {
             res.meas_seq = res.meas_seq.wrapping_add(1);
         }
         let latest = res.latest_meas.insert(LatestMeas { setup: *s, gen, seq: res.meas_seq, ch: res.meas_out });
@@ -68,15 +68,15 @@ pub(super) fn poll_done(outcome: &mut Outcome, plan: &Plan, s: &Setup, win: &Win
 }
 
 /// FFT-run measure thinning (8K too) (take::Config::meas_age), before the publish of `meas_out`: a lane slot the
-/// run measured is renewed at `ms`; a slot it skipped (`Plan::measure_kept`) carries its published values (same setup
-/// and measure source as `latest_meas`, as `Results::meas_age` judged at the start), else it stays empty and unrenewed.
+/// run measured is renewed at `ms`; a slot it skipped (`Plan::measure_kept`) carries its published values (same setup,
+/// record generation and measure source as `latest_meas`, as `Results::meas_age` judged at the start), else it stays empty and unrenewed.
 /// Returns whether the publish is a new measurement (`LatestMeas::seq` counts it): false only for a thinned run that measured no lane (a carry-only publish; a run
 /// without thinning measures every lane it measures at all, so it is true).
 /// Own frame: the MeasShadow copies stay out of poll_done's.
 #[inline(never)]
-pub(super) fn carry_kept(res: &mut Results, plan: &Plan, s: &Setup, ms: u32) -> bool {
+pub(super) fn carry_kept(res: &mut Results, plan: &Plan, s: &Setup, gen: u32, ms: u32) -> bool {
     let (mut renewed, mut kept) = (false, false);
-    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.ch[0].math == plan.measures_math());
+    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.gen == gen && l.ch[0].math == plan.measures_math());
     for slot in 0..2u8 {
         let i = slot as usize;
         kept |= plan.measure_kept(slot);

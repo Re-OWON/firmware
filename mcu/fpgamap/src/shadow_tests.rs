@@ -1009,7 +1009,7 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
         let (mut sh, _ro) = fresh();
         let mut passes = 0usize;
         for k in 0..RUNS {
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = REC; // one record generation, as every take in RUN
             let mut io = LateReady { m: model(&s), late: false };
             overlap_record(&mut io.m, k);
             // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
@@ -1036,7 +1036,6 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
             let shown = k.saturating_sub(1);
             sh.fft_with(|f| {
                 let f = f.expect("no FFT result");
-                assert_eq!(f.gen, shown as u32, "every {every} run {k}: the shown result's run");
                 assert!(f.spectrum == direct[shown], "every {every} run {k}: the spectrum of run {shown}");
             });
             // a thinned deferred carrier has no measure take after its FFT pops: no own compute step unless spread; the pending FFT of
@@ -1052,7 +1051,7 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
         while sh.compute_pending() {
             sh.compute_step(Some(&s));
         }
-        sh.fft_with(|f| assert!(f.is_some_and(|f| f.gen == RUNS as u32 - 1 && f.spectrum == direct[RUNS - 1]), "every {every}: the last result"));
+        sh.fft_with(|f| assert!(f.is_some_and(|f| f.spectrum == direct[RUNS - 1]), "every {every}: the last result"));
     }
 }
 
@@ -1591,20 +1590,21 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     let s = Setup { depth: Depth::S16K, ..two_lane_setup() };
     let k16 = Some((FftTake { size: FftSize::K16, source: take::FftSource::Ch1 }, fft::Window::Hann, false));
     let (mut sh, _ro) = fresh();
-    let mut run = |s: &Setup, ms: u32| -> (LatestMeas, u32) {
+    let mut run_of = |s: &Setup, ms: u32, rec: RecordView| -> (LatestMeas, u32) {
         let mut m = model(&s);
-        sh.start(&mut m, Some(s), true, ms, k16, false, true, REC, Holder::ShadowLoop, None).expect("start");
+        sh.start(&mut m, Some(s), true, ms, k16, false, true, rec, Holder::ShadowLoop, None).expect("start");
         while sh.active() {
             // The run before's deferred read-1 compute runs while this run's FFT pops wait (fw loop)
             if sh.fft_pop_waits() {
                 sh.compute_step(Some(s));
             } else {
-                sh.poll(&mut m, Some(s), ms, REC, &mut ());
+                sh.poll(&mut m, Some(s), ms, rec, &mut ());
             }
         }
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
-        (sh.latest_meas(Some(s), REC).expect("published"), m.pops)
+        (sh.latest_meas(Some(s), rec).expect("published"), m.pops)
     };
+    let mut run = |s: &Setup, ms: u32| run_of(s, ms, REC);
     let has = |l: &LatestMeas| l.ch.map(|c| c.levels.is_some() && c.timing.is_some());
     let same = |a: &MeasShadow, b: &MeasShadow| format!("{a:?}") == format!("{b:?}");
     let n = FftSize::K16.n() as u32;
@@ -1631,6 +1631,13 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
     let (r4, _) = run(&s32, 800);
     assert_eq!(has(&r4), [true, false]);
     assert!(r4.seq > r3.seq);
+    // another record (a second Single, a segment pick) with the same setup: no value of the record before
+    let other = RecordView { gen: REC.gen + 1, ..REC };
+    let (r5, _) = run_of(&s32, 850, REC);
+    assert_eq!(has(&r5), [true, true]);
+    let (r6, _) = run_of(&s32, 900, other);
+    assert_eq!(has(&r6), [true, false]);
+    assert_eq!(has(&run_of(&s32, 910, other).0), [true, true]);
 }
 
 /// Runs without FFT-run thinning (no FFT take) measure every lane each run: `LatestMeas::renewed`
