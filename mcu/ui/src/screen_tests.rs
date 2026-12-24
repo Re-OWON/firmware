@@ -710,7 +710,7 @@ fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), 0); // DC: not drawn
     o.menu.set(menu::Setting::TriggerCoupling, 1);
     let v = view(&o, Page::Scope, Overlay::None);
-    // AC: only the bands of the old and the new marker row (view: mean 3 -> 9 on the trigger source)
+    // AC: only the bands of the old and the new marker row (mean 3 -> 9 on the trigger source)
     let moved = Screen { trig_means: [9, 9], ..v };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&moved)),
