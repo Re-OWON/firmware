@@ -35,6 +35,7 @@ impl Rig {
         r
     }
     fn arm(&mut self, image: Vec<u8>) {
+        self.disk.set_data_start(Volume::mount(&mut Mem(image.clone())).map_or(u32::MAX, |v| v.data)); // as drive::table_guard_session
         self.disk.arm_table_guard(TableGuard::find(&mut Mem(image)));
     }
     /// The PC's `block`: `write_block` as `write_phase` calls it.
@@ -231,4 +232,86 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
     r.disk.unplugged();
     crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
     assert!(!r.disk.pc_writes_stopped());
+}
+
+// ---- MSC-STALE-FAT: the stale-mount rule on the Disk and on the Drive that reports the firmware's metadata writes ----
+
+/// The scope's own save as `files` does it: a file created in the root through `Drive::lend` (FAT + root directory + journal).
+fn fw_save(r: &mut Rig, name: &str) {
+    let mut kick = || {};
+    let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
+    drive.lend(|d, buf| Volume::mount(d).unwrap().create_len(d, buf, "", name, 9000).unwrap()).unwrap();
+}
+
+#[test]
+fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_suspend_ends_it() {
+    let mut r = Rig::new(crate::test_drive::drive());
+    r.disk.begin_read(); // the host mounted: it reads the boot sector, the FAT, the root directory
+    r.disk.prevent_allow(true); // PREVENT at the mount
+    assert!(r.disk.begin_write());
+    fw_save(&mut r, "WAVE3.CSV");
+    assert!(r.disk.mount.stale());
+    // the PC's writes (the FAT, the root directory, a data block) are refused, before any flash access, every time
+    assert!(!r.disk.begin_write() && !r.disk.begin_write() && !r.disk.begin_write());
+    assert_eq!(r.disk.mount.refused, 3);
+    // a probe's reads, the host's re-reads after the unit attention, a bus reset (Disk::abort) and a bus state of Configured clear nothing
+    for _ in 0..30 {
+        r.disk.begin_read();
+    }
+    r.disk.abort();
+    r.disk.bus_state(false);
+    r.disk.prevent_allow(true);
+    assert!(r.disk.mount.stale() && !r.disk.begin_write());
+    // the unmount: ALLOW (the block-63 write before it was refused too), then the next mount is fresh
+    r.disk.prevent_allow(false);
+    assert!(!r.disk.mount.stale() && !r.disk.mount.session());
+    assert!(r.disk.begin_write());
+    assert_eq!((r.disk.mount.prevent, r.disk.mount.allow), (2, 1));
+}
+
+#[test]
+fn a_save_without_a_host_session_leaves_the_writes_open() {
+    let mut r = Rig::new(crate::test_drive::drive());
+    fw_save(&mut r, "WAVE3.CSV"); // unplugged / nobody has the drive open
+    assert!(!r.disk.mount.stale());
+    r.disk.begin_read(); // the mount after it reads the new FAT
+    assert!(r.disk.begin_write() && !r.disk.mount.stale());
+}
+
+#[test]
+fn only_metadata_below_the_mounted_data_start_marks() {
+    let mut r = Rig::new(crate::test_drive::drive());
+    fw_save(&mut r, "WAVE3.CSV");
+    r.disk.begin_read();
+    // an in-place rewrite of a data cluster of that file: no FAT, no directory
+    {
+        let mut kick = || {};
+        let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
+        drive.lend(|d, _| {
+            let v = Volume::mount(d).unwrap();
+            let e = v.lookup(d, "WAVE3.CSV").unwrap().unwrap();
+            v.write_cluster(d, "WAVE3.CSV", &e, 0, &[0x31; SECTOR]).unwrap();
+        }).unwrap();
+    }
+    assert!(!r.disk.mount.stale(), "a data cluster is not metadata");
+    // a file that goes away: FAT + directory
+    {
+        let mut kick = || {};
+        let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
+        drive.lend(|d, buf| Volume::mount(d).unwrap().remove(d, buf, "WAVE3.CSV").unwrap()).unwrap();
+    }
+    assert!(r.disk.mount.stale());
+}
+
+#[test]
+fn suspend_ends_the_session_once_and_counts_the_entry() {
+    let mut r = Rig::new(crate::test_drive::drive());
+    r.disk.begin_read();
+    fw_save(&mut r, "WAVE3.CSV");
+    assert!(r.disk.mount.stale());
+    r.disk.bus_state(true);
+    r.disk.bus_state(true);
+    assert!(!r.disk.mount.stale() && !r.disk.mount.session());
+    assert_eq!(r.disk.mount.suspend, 1);
+    assert!(r.disk.begin_write());
 }

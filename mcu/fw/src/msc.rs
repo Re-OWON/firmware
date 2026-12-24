@@ -39,7 +39,12 @@ const SENSE_WRITE_PROTECTED: Sense = Sense { key: 0x07, asc: 0x27 };
 /// NOT READY, MEDIUM NOT PRESENT: the SPI flash failed its ID check at start (answer, never leave the host hanging).
 const SENSE_NO_MEDIUM: Sense = Sense { key: 0x02, asc: 0x3A };
 /// UNIT ATTENTION, NOT READY TO READY CHANGE / MEDIUM MAY HAVE CHANGED: the firmware changed the FAT or a
-/// directory (a new file) behind the host; the host drops its cached view instead of writing a stale FAT back later.
+/// directory (a new file) behind the host. As a one-shot signal it does NOT make a Linux mount drop its cached FAT and
+/// directory (measured V6084: the media poll takes it, the next PC write puts the stale FAT back and the scope's file is
+/// gone without an error). The rule that protects the file is `sessionguard::SessionGuard` (`Disk::mount`): while it is
+/// stale every PC WRITE fails with this sense, until the host lets go of the disk (PREVENT ALLOW prevent = 0 at the unmount) or the bus
+/// suspends. User-visible: after a save made while the drive was mounted, the PC's writes are refused until it unmounts and
+/// mounts the drive again, or the cable is replugged. Reads keep working and never clear the state.
 const SENSE_MEDIUM_CHANGED: Sense = Sense { key: 0x06, asc: 0x28 };
 
 const INQUIRY: [u8; 36] = [
@@ -53,6 +58,40 @@ const INQUIRY: [u8; 36] = [
     b'H', b'D', b'S', b'3', b'0', b'7', b'S', b' ', b'r', b'e', b's', b'c', b'u', b'e', b' ', b' ', // product (16)
     b'0', b'.', b'1', b' ', // revision (4)
 ];
+
+/// The stale-mount rule's state and the counters of `STAT?` (app only, like the TABLE.BIN guard: the bootloader's rescue
+/// drive has no firmware save that could go stale).
+#[cfg(table_guard)]
+#[derive(Default)]
+pub struct Mount {
+    guard: sessionguard::SessionGuard,
+    /// PREVENT ALLOW MEDIUM REMOVAL commands with prevent = 1 / 0 seen, USB Suspend entries.
+    pub prevent: u32,
+    pub allow: u32,
+    pub suspend: u32,
+    /// PC WRITE commands refused because the mount is stale.
+    pub refused: u32,
+    /// SCSI opcode of the command that took the last one-shot UNIT ATTENTION (0 = none yet).
+    pub ua_opcode: u8,
+    /// The bus was in Suspend at the last `bus_state` (edge detection).
+    suspended: bool,
+    /// Drive address where the mounted volume's data area starts (BPB), 0 = not read yet.
+    data_start: u32,
+}
+
+#[cfg(table_guard)]
+impl Mount {
+    pub fn session(&self) -> bool {
+        self.guard.session()
+    }
+    pub fn stale(&self) -> bool {
+        self.guard.stale()
+    }
+}
+
+/// `Drive::pending` bits for `Disk::after_access`.
+pub const CHANGED: u8 = 1;
+pub const META: u8 = 2;
 
 type ScsiBbb<'a, B> = Scsi<BulkOnly<'a, B, &'a mut [u8]>>;
 type ScsiCmd<'c, 'a, B> = Command<'c, ScsiCommand, ScsiBbb<'a, B>>;
@@ -89,12 +128,15 @@ pub struct Disk<'b> {
     /// The guard is to be found and armed at the next Configured, or at boot (`drive::table_guard_session`).
     #[cfg(table_guard)]
     replug: bool,
+    /// The stale-mount rule (session / stale) and its counters.
+    #[cfg(table_guard)]
+    pub mount: Mount,
 }
 
 impl<'b> Disk<'b> {
     pub fn new(block: &'b mut [u8; SECTOR_SIZE]) -> Self {
         Disk { block, cached: None, done: 0, sense: SENSE_NONE, unit_attention: false, held: false, blocks_written: 0, blocks_skipped: 0, errors: 0, written_seen: 0,
-            #[cfg(table_guard)] guard: None, #[cfg(table_guard)] table_refused: 0, #[cfg(table_guard)] stopped: false, #[cfg(table_guard)] replug: true }
+            #[cfg(table_guard)] guard: None, #[cfg(table_guard)] table_refused: 0, #[cfg(table_guard)] stopped: false, #[cfg(table_guard)] replug: true, #[cfg(table_guard)] mount: Mount::default() }
     }
 
     /// Set the guard `find` found (None: writes pass) and clear the latch. Before the pull-up attaches the drive, and again
@@ -122,6 +164,72 @@ impl<'b> Disk<'b> {
     #[cfg(table_guard)]
     pub fn replug_due(&self) -> bool {
         self.replug
+    }
+
+    /// What a firmware file access changed (`Drive::lend`, `pending` = CHANGED | META): the structure (UNIT ATTENTION to the host
+    /// once) and / or metadata below the data start (the stale-mount rule).
+    #[inline(never)]
+    pub fn after_access(&mut self, pending: u8) {
+        if pending & CHANGED != 0 {
+            self.medium_changed();
+        }
+        #[cfg(table_guard)]
+        if pending & META != 0 {
+            self.mount.guard.fw_meta_write();
+        }
+    }
+
+    /// Drive address where the data area of the mounted volume starts (`drive::table_guard_session`, at each attach).
+    #[cfg(table_guard)]
+    pub fn set_data_start(&mut self, address: u32) {
+        self.mount.data_start = address;
+    }
+
+    /// The data start for `Drive::new` (0 = not read yet).
+    pub fn data_start(&self) -> u32 {
+        #[cfg(table_guard)]
+        return self.mount.data_start;
+        #[cfg(not(table_guard))]
+        0
+    }
+
+    /// The bus state of this pass: entering Suspend ends the host's session (a pulled cable sends no ALLOW).
+    #[cfg(table_guard)]
+    #[inline(never)]
+    pub fn bus_state(&mut self, suspended: bool) {
+        if suspended && !self.mount.suspended {
+            self.mount.suspend += 1;
+            self.mount.guard.clear();
+        }
+        self.mount.suspended = suspended;
+    }
+
+    /// PREVENT ALLOW MEDIUM REMOVAL: prevent = 0 means the host closed the disk and dropped its cache, so it ends the stale mount.
+    #[cfg(table_guard)]
+    #[inline(never)]
+    fn prevent_allow(&mut self, prevent: bool) {
+        if prevent {
+            self.mount.prevent += 1;
+        } else {
+            self.mount.allow += 1;
+            self.mount.guard.clear();
+        }
+    }
+
+    /// A PC READ begins: a host has the drive open. A read never clears the stale state.
+    #[cfg(table_guard)]
+    fn begin_read(&mut self) {
+        self.mount.guard.host_io();
+    }
+
+    /// A PC WRITE begins (before its first data byte): false = refuse it with SENSE_MEDIUM_CHANGED, the mount is stale.
+    #[cfg(table_guard)]
+    #[inline(never)]
+    fn begin_write(&mut self) -> bool {
+        self.mount.guard.host_io();
+        let allowed = self.mount.guard.write_allowed();
+        self.mount.refused += u32::from(!allowed);
+        allowed
     }
 
     /// The USB host changed a flash block since the last call (a copy onto the drive): true once.
@@ -184,8 +292,18 @@ impl<'b> Disk<'b> {
             Some(flash) if !self.held => flash,
             _ => return self.handle_no_medium(cmd),
         };
+        // ALLOW (prevent = 0) = the host closed the disk and dropped its cache: it ends the stale mount, also when the
+        // one-shot UNIT ATTENTION fails this very command (the host does not rely on its answer).
+        #[cfg(table_guard)]
+        if let ScsiCommand::PreventAllowRemoval { prevent } = cmd.kind {
+            self.prevent_allow(prevent);
+        }
         if self.unit_attention && self.done == 0 && !matches!(cmd.kind, ScsiCommand::Inquiry { .. } | ScsiCommand::RequestSense { .. }) {
             self.unit_attention = false;
+            #[cfg(table_guard)]
+            {
+                self.mount.ua_opcode = opcode(&cmd.kind);
+            }
             return self.fail(cmd, SENSE_MEDIUM_CHANGED);
         }
         match cmd.kind {
@@ -233,6 +351,8 @@ impl<'b> Disk<'b> {
             }
             ScsiCommand::Read { lba, len } => self.read_phase(cmd, flash, port, lba as u32, len as u32),
             ScsiCommand::Write { lba, len } => self.write_phase(cmd, flash, port, kick, lba as u32, len as u32),
+            #[cfg(table_guard)]
+            ScsiCommand::PreventAllowRemoval { .. } => self.pass(cmd, 0),
             ScsiCommand::Unknown { cmd: opcode } => match opcode {
                 OP_START_STOP_UNIT | OP_PREVENT_ALLOW_REMOVAL | OP_VERIFY_10 | OP_SYNCHRONIZE_CACHE_10 => self.pass(cmd, 0),
                 _ => self.fail(cmd, SENSE_INVALID_OPCODE),
@@ -271,6 +391,10 @@ impl<'b> Disk<'b> {
         if !in_range(lba, len) {
             return self.fail(cmd, SENSE_LBA_OUT_OF_RANGE);
         }
+        #[cfg(table_guard)]
+        if self.done == 0 {
+            self.begin_read();
+        }
         let total = len * BLOCK_SIZE;
         if self.done < total {
             let block = lba + self.done / BLOCK_SIZE;
@@ -297,6 +421,10 @@ impl<'b> Disk<'b> {
     fn write_phase<B: UsbBus>(&mut self, mut cmd: ScsiCmd<'_, '_, B>, flash: &SpiFlash, port: &PortA, kick: &mut dyn FnMut(), lba: u32, len: u32) -> CmdResult {
         if !in_range(lba, len) {
             return self.fail(cmd, SENSE_LBA_OUT_OF_RANGE);
+        }
+        #[cfg(table_guard)]
+        if self.done == 0 && !self.begin_write() {
+            return self.fail(cmd, SENSE_MEDIUM_CHANGED);
         }
         let total = len * BLOCK_SIZE;
         if self.done < total {
@@ -398,6 +526,20 @@ impl<'b> Disk<'b> {
         }
         cmd.fail(done);
         Ok(())
+    }
+}
+
+/// The SCSI opcode of a parsed command that can take the one-shot UNIT ATTENTION (the `STAT?` field `ua`; 0xFF = another one).
+#[cfg(table_guard)]
+#[inline(never)]
+fn opcode(kind: &ScsiCommand) -> u8 {
+    match kind {
+        ScsiCommand::TestUnitReady => 0x00,
+        ScsiCommand::Read { .. } => 0x28,
+        ScsiCommand::Write { .. } => 0x2A,
+        ScsiCommand::PreventAllowRemoval { .. } => OP_PREVENT_ALLOW_REMOVAL,
+        ScsiCommand::Unknown { cmd } => *cmd,
+        _ => 0xFF, // INQUIRY / REQUEST SENSE never take it; the rest (MODE SENSE, READ CAPACITY ..) = 0xFF
     }
 }
 

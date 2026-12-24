@@ -17,21 +17,25 @@ pub struct Drive<'a, 'b> {
     kick: &'a mut dyn FnMut(),
     /// None during a `lend` (the closure holds the block) and for the boot Drive (no MSC yet).
     msc: Option<&'a mut msc::Disk<'b>>,
-    /// `medium_changed` while the MSC reference was out: reported when it comes back.
-    changed: bool,
+    /// What happened while the MSC reference was out, reported when it comes back (`msc::Disk::after_access`): CHANGED =
+    /// `medium_changed` was called; META = a `write_sector` / `program` below `data` ran (FAT, root directory, journal).
+    pending: u8,
     /// `fat::Disk::table_open`: true only inside `restore_table`.
     table_open: bool,
+    /// Drive address where the mounted volume's data area starts (`fat::Volume::data` of the BPB, read at each attach of the
+    /// drive: `table_guard_session`; msc::Disk::data_start). 0 = unknown (the boot Drive; the data start is never 0): every write then counts as metadata.
+    data: u32,
 }
 
 impl<'a, 'b> Drive<'a, 'b> {
     /// The main loop's Drive (main's locals, borrowed for the call).
     pub fn new(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut(), msc: &'a mut msc::Disk<'b>) -> Self {
-        Drive { flash, port, kick, msc: Some(msc), changed: false, table_open: false }
+        Drive { flash, port, kick, data: msc.data_start(), msc: Some(msc), pending: 0, table_open: false }
     }
 
     /// Boot only, before the MSC disk exists (Saver::open / RefIo::open pass the raw block themselves): `lend` = Busy.
     pub fn boot(flash: Option<&'a SpiFlash>, port: &'a PortA, kick: &'a mut dyn FnMut()) -> Self {
-        Drive { flash, port, kick, msc: None, changed: false, table_open: false }
+        Drive { flash, port, kick, msc: None, pending: 0, table_open: false, data: 0 }
     }
 
     /// A flash passed its ID check at start (false: every file access notes "No drive").
@@ -46,18 +50,27 @@ impl<'a, 'b> Drive<'a, 'b> {
         }
         let msc = self.msc.take().ok_or(NotLent::Busy)?;
         let r = msc.lend(|sector| f(self, sector));
-        if core::mem::take(&mut self.changed) {
-            msc.medium_changed();
+        let pending = core::mem::take(&mut self.pending);
+        if pending != 0 {
+            msc.after_access(pending);
         }
         self.msc = Some(msc);
         r.ok_or(NotLent::Busy)
+    }
+
+    /// A firmware write at drive address `addr`: below the data start it is metadata (`Disk::after_access` at the end of `lend`).
+    #[inline(never)]
+    fn note_write(&mut self, addr: u32) {
+        if addr < self.data || self.data == 0 {
+            self.pending |= msc::META;
+        }
     }
 
     /// The firmware changed the volume's structure (FAT / directory): UNIT ATTENTION to the host once.
     pub fn medium_changed(&mut self) {
         match self.msc.as_deref_mut() {
             Some(m) => m.medium_changed(),
-            None => self.changed = true,
+            None => self.pending |= msc::CHANGED,
         }
     }
 
@@ -85,6 +98,8 @@ pub fn table_guard_session(configured: bool, flash: Option<&SpiFlash>, port: &Po
         disk.unplugged();
     } else if disk.replug_due() {
         disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
+        // the data start of the volume the host now sees (BPB): below it a firmware write is metadata (stale-mount rule)
+        disk.set_data_start(fat::Volume::mount(&mut Drive::boot(flash, port, kick)).map_or(u32::MAX, |v| v.data));
     }
 }
 
@@ -132,12 +147,14 @@ impl fat::Disk for Drive<'_, '_> {
     }
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), FlashError> {
         let f = self.flash.ok_or(FlashError::NoDrive)?;
+        self.note_write(addr);
         // write_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
         f.write_sector(self.port, addr, data, self.kick)
     }
     fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, FlashError> {
         let f = self.flash.ok_or(FlashError::NoDrive)?;
         if !data.is_empty() {
+            self.note_write(addr);
             f.program(self.port, addr, data, self.kick)?;
         }
         Ok(true)

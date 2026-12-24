@@ -271,12 +271,13 @@ dependencies = [
  "fpgamap",
  "gd32f3",
  "scpi",
+ "sessionguard",
  "settings",
  "ui",
  "usb-device",
  "usbd",
  "usbd-serial",
- "usbd-storage",
+ "usbd-storage-prevent",
  "usbtmc",
 ]
 
@@ -416,6 +417,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "388a1df253eca08550bef6c72392cfe7c30914bf41df5269b68cbd6ff8f570a3"
 
 [[package]]
+name = "sessionguard"
+version = "0.1.0"
+
+[[package]]
 name = "settings"
 version = "0.1.0"
 dependencies = [
@@ -503,6 +508,14 @@ name = "usbd-storage"
 version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b49a1eb21c4723e6b9ec825c907f5da3e9e0000631d2d6a07f60f8f164984cc4"
+dependencies = [
+ "num_enum",
+ "usb-device",
+]
+
+[[package]]
+name = "usbd-storage-prevent"
+version = "4.0.0"
 dependencies = [
  "num_enum",
  "usb-device",

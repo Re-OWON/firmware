@@ -119,6 +119,8 @@ fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState
             written: usb.disk.blocks_written, skipped: usb.disk.blocks_skipped, errors: usb.disk.errors, spi,
             set: files.saver.opened.name(), seq: files.saver.seq(), saves: files.saver.writes, save_errors: files.saver.errors,
             table_refused: usb.disk.table_refused, pc_writes_stopped: usb.disk.pc_writes_stopped(),
+            prevent: usb.disk.mount.prevent, allow: usb.disk.mount.allow, suspend: usb.disk.mount.suspend,
+            session: usb.disk.mount.session(), stale: usb.disk.mount.stale(), stale_refused: usb.disk.mount.refused, ua_opcode: usb.disk.mount.ua_opcode,
             table: files.calib.table.name(),
         });
     };
