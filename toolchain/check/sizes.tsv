@@ -151,7 +151,6 @@ filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/console/src/lib.rs	-	894
-filelines	mcu/host/src/main.rs	-	1304
 filelines	mcu/scope-core/src/acq.rs	-	890
 filelines	mcu/scope-core/src/fft_mcu.rs	-	1783
 filelines	mcu/scope-core/src/gen.rs	-	826

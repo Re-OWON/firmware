@@ -181,8 +181,8 @@ pub fn run(dir: &Path) {
     let mut index = String::new();
     for sc in scenes() {
         let txt = dir.join(format!("uic_{}.txt", sc.name));
-        fs::write(&txt, crate::frame_dump_text(&sc.img)).unwrap();
-        crate::write_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name))).unwrap();
+        fs::write(&txt, crate::bar_dumps::frame_dump_text(&sc.img)).unwrap();
+        crate::screens::write_png(&sc.img, &dir.join(format!("uic_{}.png", sc.name))).unwrap();
         index.push_str(&format!(
             "{}\t{}",
             sc.name,
