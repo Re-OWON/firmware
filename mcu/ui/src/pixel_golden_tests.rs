@@ -316,9 +316,145 @@ fn popup_cases() -> Vec<Case> {
     out
 }
 
+/// The meter page: link states, every function, hold, REL, statistics, notes. Payloads b1..b7 as the chip sends them
+/// (dmm_tests `pl`: code / range nibbles, count big endian, b4..b7).
+fn dmm_cases() -> Vec<Case> {
+    use dmm::{Link, Session};
+    fn running() -> Session {
+        let mut d = Session::new();
+        let _ = d.enter();
+        d.link = Link::Running;
+        d
+    }
+    fn case(name: &str, d: Session) -> Case {
+        let mut c = Case::new(format!("meter {name}"));
+        c.page = Page::Dmm;
+        c.fx.dmm_ui = d;
+        c
+    }
+    let frame = |payload: [u8; 7]| {
+        let mut d = running();
+        let _ = d.frame(&payload);
+        d
+    };
+    let dcv = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
+    let mut out = Vec::new();
+    out.push(case("off", Session::new()));
+    let mut d = Session::new();
+    let _ = d.enter();
+    out.push(case("starting", d));
+    out.push(case("started, no reading", frame([0x30, 0, 0, 0, 0, 0x20, 0])));
+    out.push(case("DC V", frame(dcv)));
+    let mut d = frame(dcv);
+    d.hold = true;
+    out.push(case("DC V hold", d));
+    let mut d = frame(dcv);
+    d.note = "No range steps on this input";
+    out.push(case("DC V note", d));
+    let mut d = frame(dcv);
+    let _ = crate::dmm_screen::key(&mut d, Key::Return);
+    let _ = d.frame(&dcv);
+    out.push(case("DC V statistics", d));
+    out.push(case("DC V REL", frame([0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0x40])));
+    out.push(case("AC V", frame([0x32, 0x04, 0xD2, 0x10, 0x02, 0x20, 0])));
+    out.push(case("DC mV", frame([0x12, 0x01, 0xF4, 0x03, 0x01, 0x20, 0])));
+    out.push(case("DC A", frame([0x52, 0x00, 0x64, 0x10, 0x01, 0x20, 0])));
+    out.push(case("DC mA", frame([0x72, 0x00, 0x64, 0x10, 0x01, 0x20, 0])));
+    out.push(case("DC uA", frame([0x92, 0x00, 0x0C, 0x00, 0x01, 0x20, 0])));
+    out.push(case("AC mA", frame([0x72, 0x00, 0x64, 0x10, 0x02, 0x20, 0])));
+    out.push(case("ohm 2k", frame([0xB1, 0x04, 0xD2, 0x10, 0x00, 0x20, 0x10])));
+    out.push(case("ohm overload", frame([0xB1, 0xFF, 0xFF, 0x10, 0x00, 0x20, 0x10])));
+    out.push(case("continuity", frame([0xB0, 0x00, 0x12, 0x20, 0x00, 0x20, 0x08])));
+    out.push(case("continuity overload", frame([0xB0, 0xFF, 0xFF, 0x20, 0x00, 0x20, 0x08])));
+    out.push(case("diode", frame([0xB0, 0x02, 0x58, 0x08, 0x00, 0x20, 0x02])));
+    out.push(case("capacitance uF", frame([0xE2, 0x00, 0x64, 0x10, 0x00, 0x40, 0])));
+    out.push(case("capacitance nF", frame([0xE2, 0x00, 0x64, 0x10, 0x00, 0x80, 0])));
+    // only the System key opens a menu over the meter page
+    for (name, keys) in [("DC V with System menu", &[Key::System][..]), ("DC V with System > System menu", &[Key::System, Key::F2][..])] {
+        let mut c = case(name, frame(dcv));
+        for (i, k) in keys.iter().enumerate() {
+            let e = c.menu.overlay_key(*k, 10 * i as u32, false);
+            assert!(i > 0 || e == crate::menu::Event::Redraw);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The generator page: every shape, the modulation modes, the ARB preview (built-in, loaded file, no table), the row
+/// cursor, the output state, the menus over it.
+fn gen_cases() -> Vec<Case> {
+    use fpgamap::gen::{self, Arb, Gen, Shape};
+    use fpgamap::gen_settings::{Kind, ModMode};
+    fn case(name: &str, shape: Shape, f_uhz: u64) -> Case {
+        let mut c = Case::new(format!("generator {name}"));
+        c.page = Page::Gen;
+        let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
+        gen_ui.take(gen, Some(&Gen { shape, f_uhz, ..Gen::default() }));
+        c
+    }
+    let pulse = Shape::Pulse { duty: 400, rise_ns: 20_000, fall_ns: 50_000 };
+    let mut out = Vec::new();
+    out.push(case("sine", Shape::Sine, 1_000_000_000));
+    out.push(case("square", Shape::Square { duty: 300 }, 1_000_000_000));
+    out.push(case("ramp", Shape::Ramp { symmetry: 250 }, 1_000_000_000));
+    out.push(case("pulse", pulse, 10_000_000_000));
+    let mut c = case("pulse, rows scrolled", pulse, 10_000_000_000);
+    for _ in 0..6 {
+        let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
+        gen_ui.key(gen, Key::F4);
+    }
+    out.push(c);
+    let mut c = case("sine output off", Shape::Sine, 1_000_000_000);
+    c.fx.gen.on = false;
+    out.push(c);
+    let mut c = case("sine 50 ohm, load row selected", Shape::Sine, 1_000_000_000);
+    c.fx.gen.set_high_z(false);
+    for _ in 0..8 {
+        let crate::fixture::Fixture { gen, gen_ui, .. } = &mut c.fx;
+        gen_ui.key(gen, Key::F4);
+    }
+    out.push(c);
+    let mut c = case("DC", Shape::Sine, 1_000_000_000);
+    c.fx.gen.set_kind(Kind::Dc);
+    out.push(c);
+    for (name, mode) in [("sweep", ModMode::Sweep), ("AM", ModMode::Am), ("FM", ModMode::Fm), ("burst", ModMode::Burst)] {
+        let mut c = case(&format!("sine {name}"), Shape::Sine, 1_000_000_000);
+        c.fx.gen.set_mod_mode(mode);
+        out.push(c);
+    }
+    out.push(case("ARB built-in", Shape::Arb(Arb::ALL[2]), 1_000_000_000));
+    let mut c = case("ARB file loaded", Shape::File(3), 1_000_000_000);
+    for i in 0..gen::TABLE_LEN {
+        c.fx.arb_table.sample(i, gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
+    }
+    c.fx.arb_table.done(3);
+    out.push(c);
+    out.push(case("ARB file not loaded", Shape::File(3), 1_000_000_000));
+    let mut c = case("sine note", Shape::Sine, 1_000_000_000);
+    c.fx.note = crate::note::Note::showing("Amplitude limited to 2.5 Vpp", crate::note::Tone::Hint);
+    out.push(c);
+    for (name, keys) in [
+        ("pulse with Save menu", &[Key::Save][..]),
+        ("pulse with Save > File page", &[Key::Save, Key::F3][..]),
+        ("pulse with System menu", &[Key::System][..]),
+        ("pulse with System > System page", &[Key::System, Key::F2][..]),
+    ] {
+        let mut c = case(name, pulse, 10_000_000_000);
+        for (i, k) in keys.iter().enumerate() {
+            let e = c.menu.overlay_key(*k, 10 * i as u32, true);
+            assert!(i > 0 || e == crate::menu::Event::Redraw);
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn corpus() -> Vec<Case> {
     let mut out = popup_cases();
     out.extend(scope_cases());
+    out.extend(dmm_cases());
+    out.extend(gen_cases());
     out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
     for p in fpgamap::decode_menu::Protocol::DECODE {
         let mut u = crate::menu::UserSettings::new();
@@ -338,6 +474,11 @@ fn the_screens_keep_their_pixels() {
         assert!(seen.insert(c.name.clone()), "two states are named '{}'", c.name);
         let img = swept(c);
         let crc = crc32(img.as_bytes());
+        // Review aid: PIXEL_GOLDEN_PPM=<empty dir> writes one picture per state (key colour dark grey).
+        if let Some(dir) = std::env::var_os("PIXEL_GOLDEN_PPM") {
+            let file = c.name.replace(|ch: char| !ch.is_ascii_alphanumeric(), "_");
+            crate::tests::write_ppm(&img, std::path::Path::new(&dir).join(format!("{file}.ppm")).to_str().unwrap());
+        }
         if crc32(&banded(c)) != crc {
             bad.push(format!("{}: the bands drawn alone give another picture than the swept frame", c.name));
         }
