@@ -135,7 +135,7 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         }
         // a READ_STATUS_BYTE of this pass's poll gets the status after this pass's message (A) and
         // leaves in the same pass
-        self.state.answer_status_byte(scpi.status_byte(false), scpi.status_byte(true));
+        self.state.answer_status_byte(|message_available| scpi.status_byte(message_available));
         if let Some(notification) = self.state.interrupt_packet() {
             if self.interrupt_in.write(&notification).is_ok() {
                 self.state.interrupt_sent();

@@ -486,13 +486,13 @@ fn read_status_byte() {
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "one request at a time");
     t.respond(|_, sink| ended(sink.write(b"OWON,HDS307S\n").is_ok()));
-    t.answer_status_byte(0x00, 0x10);
+    t.answer_status_byte(|mav| if mav { 0x10 } else { 0x00 });
     assert_eq!(t.interrupt_packet(), Some([0x85, 0x10]), "MAV of the executed query");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "packet not yet sent");
     t.interrupt_sent();
-    t.answer_status_byte(0x00, 0x10);
-    assert_eq!(t.interrupt_packet(), None, "no request stored: nothing");
+    t.answer_status_byte(|_| panic!("no request stored: no status is computed"));
+    assert_eq!(t.interrupt_packet(), None);
     assert_eq!(query_reply(&mut t, 2), b"OWON,HDS307S\n");
     // An error message (no reply, the engine queued an error: EAV) in the same pass as the request -> 0x04.
     send(&mut t, out_transfer(3, b"FOO\n", true));
@@ -500,13 +500,13 @@ fn read_status_byte() {
     assert_eq!(c[0], STATUS_SUCCESS);
     assert_eq!(t.interrupt_packet(), None);
     t.respond(|_, _| MessageRun::Complete);
-    t.answer_status_byte(0x04, 0x14);
+    t.answer_status_byte(|mav| if mav { 0x14 } else { 0x04 });
     assert_eq!(t.interrupt_packet(), Some([0x87, 0x04]), "EAV, no MAV");
     t.interrupt_sent();
     // a device clear drops a stored request
     t.control_in(READ_STATUS_BYTE, 8, Target::Interface, false, &mut c);
     t.control_in(INITIATE_CLEAR, 0, Target::Interface, false, &mut c);
-    t.answer_status_byte(0x04, 0x14);
+    t.answer_status_byte(|mav| if mav { 0x14 } else { 0x04 });
     assert_eq!(t.interrupt_packet(), None);
     t.control_in(READ_STATUS_BYTE, 1, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_FAILED, "bTag 2..127");

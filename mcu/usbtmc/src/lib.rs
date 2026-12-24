@@ -419,14 +419,12 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         cleared
     }
 
-    /// The interrupt-IN answer of a stored READ_STATUS_BYTE: [0x80 | bTag, STB] with the engine's status byte
-    /// without / with MAV (`stb` / `stb_mav`) as of this call; the glue calls it after the pass's message executed
-    /// (A: sampled in `control_in`, a write + READ_STATUS_BYTE in one pass showed the state before
-    /// the write). No stored request: nothing.
-    pub fn answer_status_byte(&mut self, stb: u8, stb_mav: u8) {
+    /// The interrupt-IN answer of a stored READ_STATUS_BYTE: [0x80 | bTag, STB]. `status_byte` gives the engine's
+    /// status byte for MAV and runs only for a stored request. The glue calls this after the pass's message executed:
+    /// a write and a READ_STATUS_BYTE of one pass show the state after the write.
+    pub fn answer_status_byte(&mut self, status_byte: impl FnOnce(bool) -> u8) {
         if let Some(tag) = self.status_tag.take() {
-            let stb = if self.message_available() { stb_mav } else { stb };
-            self.interrupt = Some([0x80 | tag, stb]);
+            self.interrupt = Some([0x80 | tag, status_byte(self.message_available())]);
         }
     }
 
