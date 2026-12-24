@@ -470,7 +470,7 @@ fn no_guard_without_a_complete_table() {
     assert_eq!(find(mtools(&d, "mdeltree", &["::SYSTEM"])), None);
     let mut freed = d.clone();
     fat12_set(&mut freed[0x40000..0x41000], 2, 0);
-    assert_eq!(find(freed), None);
+    assert!(find(freed).is_some()); // the PC can still overwrite the directory
     assert_eq!(find(vec![0xFF; 0x80_0000]), None);
 }
 
@@ -752,6 +752,51 @@ fn a_fat_fault_from_before_does_not_stop_the_pc() {
             assert_eq!(verdict(edit(&d, &[(free[2], table)])), Refused, "{what}: another link");
             assert_eq!(verdict(edit(&d, &[(system, 0)])), Refused, "{what}: SYSTEM freed");
             assert_eq!(judge(&guard, &d, data, &vec![0; d.len()]), Refused, "{what}");
+        }
+    }
+}
+
+/// The FAT marks the cluster of `SYSTEM` free, that of the file too or not: a PC takes it for a new
+/// file. It cannot overwrite the directory with that file, and it may repair the FAT.
+#[test]
+fn a_directory_marked_free_is_not_overwritten() {
+    for (n, d) in drives().into_iter().enumerate() {
+        let (table, system) = (cluster_of(&d, "SYSTEM/TABLE.BIN"), cluster_of(&d, "SYSTEM"));
+        let edit = |d: &[u8], entries: &[(u16, u16)]| {
+            let mut d = d.to_vec();
+            for &(c, next) in entries {
+                fat12_set(&mut d[0x40000..0x41000], c, next);
+            }
+            d
+        };
+        for table_next in [FAT12_EOC, 0] {
+            let what = format!("drive {n}, table {table_next:#x}");
+            let d = edit(&d, &[(system, 0), (table, table_next)]);
+            let mut m = Mem::new(d.clone());
+            let v = Volume::mount(&mut m).unwrap();
+            let guard = TableGuard::find(&mut m).unwrap_or_else(|| panic!("{what}: no guard"));
+            let free = (3..v.clusters as u16)
+                .find(|&c| ![system, table].contains(&c) && fat12_get(&d[0x40000..], c) == 0)
+                .unwrap();
+            let fat = |entries: &[(u16, u16)]| judge(&guard, &d, FAT_BLOCK, &edit(&d, entries));
+            let repaired = [(system, FAT12_EOC), (table, FAT12_EOC)];
+            assert_eq!(fat(&repaired), Pass, "{what}: repair");
+            assert_eq!(fat(&[(free, FAT12_EOC)]), Pass, "{what}: a new file elsewhere");
+            assert_eq!(fat(&[(free, system)]), Refused, "{what}: a chain leads to SYSTEM");
+            assert_eq!(fat(&[(free, table)]), Refused, "{what}: a chain leads to the file");
+            // The cluster of the directory as the first one of a new file: its bytes are refused.
+            let at = v.cluster_addr(system) as usize;
+            let mut after = d.clone();
+            after[at..at + SECTOR].copy_from_slice(&content(7, SECTOR));
+            assert_eq!(judge(&guard, &d, (at / SECTOR) as u32, &after), Refused, "{what}");
+            // After the repair the mark cannot come back.
+            let now = edit(&d, &repaired);
+            assert_eq!(judge(&guard, &now, FAT_BLOCK, &d), Refused, "{what}: freed again");
+            // What a PC writes for a new file, in any order.
+            if table_next == FAT12_EOC {
+                let verdicts = write_blocks(&d, &mcopy(&d, "NEW.BIN", &content(8, 9000)), &[]).1;
+                assert!(count(&verdicts, Pass) > 0, "{what}: {verdicts:?}");
+            }
         }
     }
 }
