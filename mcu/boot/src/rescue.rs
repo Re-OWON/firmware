@@ -26,23 +26,10 @@ use gd32f3::gd32f303 as pac;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_storage::subclass::scsi::Scsi;
 
-static USBD: usbd::Peripheral<usbd::Mmio> =
-    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
-
-/// Same prescaler and reset sequence as the app (mcu/fw usb.rs `enable_clock`): 120 MHz / 2.5 = 48 MHz.
-fn enable_clock() {
-    // SAFETY: single-threaded, no interrupt: nothing else touches the RCU meanwhile.
-    let rcu = unsafe { &*pac::RCU::ptr() };
-    // SAFETY: 0b10 fits the 2-bit USBDPSC[1:0] field (PLL / 2.5).
-    rcu.cfg0.modify(|_, w| unsafe { w.usbdpsc_1_0().bits(0b10).usbdpsc_2().clear_bit() });
-    rcu.apb1en.modify(|_, w| w.usbden().set_bit());
-    rcu.apb1rst.modify(|_, w| w.usbdrst().set_bit());
-    rcu.apb1rst.modify(|_, w| w.usbdrst().clear_bit());
-}
-
-fn startup_delay() {
-    cortex_m::asm::delay(240);
-}
+static USBD: usbd::Peripheral<usbd::Mmio> = usbd::Peripheral::new(usbd::Mmio::new(
+    drivers::clock::enable_usb_clock,
+    drivers::clock::usb_startup_delay,
+));
 
 /// D+ pull-up switch PB1: high = off, low = attached.
 const PULL_UP: u32 = 1;

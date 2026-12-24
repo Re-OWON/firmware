@@ -13,7 +13,7 @@ use pac::interrupt;
 // static: ISR-shared: the USB peripheral handle used by the USB interrupt and the main loop
 #[cfg(not(test))]
 pub static USBD: usbd::Peripheral<UsbHw> =
-    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, startup_delay));
+    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, clock::usb_startup_delay));
 /// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
 #[cfg(not(test))]
 pub(crate) type UsbHw = usbd::Mmio;
@@ -68,30 +68,10 @@ pub(crate) mod host {
     }
 }
 
-/// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz).
-const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
-
-/// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is enabled and the block reset.
+/// The USBD clock set-up of the drivers, inside a critical section: no interrupt handler interleaves with its
+/// read-modify-writes of the RCU.
 fn enable_clock() {
-    // SAFETY: a shared reference to the fixed RCU register block, always valid; the read-modify-
-    // writes below run inside `interrupt::free`, so no interrupt handler interleaves with them
-    // (single core).
-    let rcu = unsafe { &*pac::RCU::ptr() };
-    cortex_m::interrupt::free(|_| {
-        // SAFETY: USBDPSC_DIV2_5_LOW_BITS = 0b10 is a constant of this file and fits the 2-bit
-        // USBDPSC[1:0] field.
-        rcu.cfg0.modify(|_, w| unsafe {
-            w.usbdpsc_1_0().bits(USBDPSC_DIV2_5_LOW_BITS).usbdpsc_2().clear_bit()
-        });
-        rcu.apb1en.modify(|_, w| w.usbden().set_bit());
-        rcu.apb1rst.modify(|_, w| w.usbdrst().set_bit());
-        rcu.apb1rst.modify(|_, w| w.usbdrst().clear_bit());
-    });
-}
-
-/// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us; 2 us are used).
-fn startup_delay() {
-    cortex_m::asm::delay(2 * clock::CYCLES_PER_US);
+    cortex_m::interrupt::free(|_| clock::enable_usb_clock());
 }
 
 /// USBD low-priority interrupt (transfer complete, bus reset, suspend, wakeup): captures the events into the usbd

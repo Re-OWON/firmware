@@ -194,6 +194,29 @@ pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
     Ok(())
 }
 
+/// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz).
+const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
+
+/// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is
+/// enabled and the block reset. Read-modify-writes of the RCU: the caller keeps interrupt
+/// handlers that touch it away (app: a critical section; the bootloader enables none).
+pub fn enable_usb_clock() {
+    // SAFETY: a shared reference to the fixed RCU register block, always valid (single core).
+    let rcu = unsafe { &*pac::RCU::ptr() };
+    // SAFETY: USBDPSC_DIV2_5_LOW_BITS fits the 2-bit USBDPSC[1:0] field.
+    rcu.cfg0.modify(|_, w| unsafe {
+        w.usbdpsc_1_0().bits(USBDPSC_DIV2_5_LOW_BITS).usbdpsc_2().clear_bit()
+    });
+    rcu.apb1en.modify(|_, w| w.usbden().set_bit());
+    rcu.apb1rst.modify(|_, w| w.usbdrst().set_bit());
+    rcu.apb1rst.modify(|_, w| w.usbdrst().clear_bit());
+}
+
+/// Analog transceiver start-up time after the power-down bit is cleared (>= 1 us; 2 us are used).
+pub fn usb_startup_delay() {
+    cortex_m::asm::delay(2 * CYCLES_PER_US);
+}
+
 /// FWHOST host test double (console_cmd/host_harness.rs): the DWT counter is a per-thread value the
 /// harness sets (`set_ms`); every read advances it by 1 us so a busy wait ends; the watchdog kick
 /// does nothing.
