@@ -186,6 +186,7 @@ pub fn load_settings(
 ) {
     u.load_decode(&st.menu);
     ui::menu::load_values(u, &st.menu);
+    u.clear_unstored_choices(); // Invert and Segments are in no record
     sync(u).apply(u);
     u.set_measures(st.measures);
 }
@@ -229,6 +230,7 @@ impl App {
     /// Setup for `Command::Recall`: every field the menu holds (the trigger but its level, too)
     /// comes from the choices, as `App::new` does it at the start. `sync` runs after the values
     /// load and returns the Reference > Display write (= what is shown, ui::refs sync_menu).
+    /// Invert and Segments are in no record: both end Off.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
     #[must_use]
     pub fn load_state<V: FftView + ?Sized>(
