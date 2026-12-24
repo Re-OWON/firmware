@@ -129,7 +129,8 @@ pub enum Command<'a> {
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
     /// The fw's follow-ups of a menu change run after it (`App::apply_ref_menu`). acted = true.
     MenuValues(&'a [u8; ui::menu::SETTINGS]),
-    /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math stream goes to CH1.
+    /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math
+    /// stream goes to CH1.
     ResetChoices,
     /// RUN/STOP key: toggle a started acquisition.
     RunStopToggle,
@@ -954,9 +955,10 @@ impl App {
         AfterMenu { redraw, did }
     }
 
-    /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu choices now carry
-    /// fft_on, so Peak gives Sample while the view is on. true = the user Setup changed on a started acquisition (the
-    /// caller ends a running self-cal, then `Command::UserChanged`).
+    /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu
+    /// choices now carry fft_on, so Peak gives Sample while the view is on. true = the user Setup
+    /// changed on a started acquisition (the caller ends a running self-cal, then
+    /// `Command::UserChanged`).
     pub fn console_fft_view<P: Ports>(&mut self, ports: &mut P, menu: &mut Menu, view: &Fft) -> bool {
         controls::fft_view_store(menu, &mut self.settings, view, ports);
         let means = ports.trig_means();

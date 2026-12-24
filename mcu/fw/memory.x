@@ -106,9 +106,11 @@ SECTIONS
     *(.text.*10scope_core4tone10phase_mdeg* .text.*10scope_core4tone4pair*
       .text.*10scope_core7measure10pair_value* .text.*10scope_core4bode8freq_uhz* .text.*7fpgamap6shadow4pops8tone_cfg*
       .text.*4toneNt*3Acc6finish* .text.*2ui4menu5state*10field_step* .text.*4libm4math5atanf* .text.*3app4bode*14bode_tick_cold*);
-    /* UserSettings::choices_of (menu values -> MenuChoices, Math coercion); callers App::new (boot),
-       controls::menu_choices and the SCPI set_menu are all cold, so the outlined body stays out of the hot zone */
-    *(.text.*10scope_core4user*12UserSettings10choices_of*);
+    /* UserSettings: the menu choices (choices), the lane 1 rule, *RST and the Setup follow-up. The callers (App::new at
+       boot, controls::menu_choices, a key's menu step, a SCPI message) are all cold, so the outlined bodies stay out of the hot zone */
+    *(.text.*10scope_core4user*12UserSettings7choices* .text.*10scope_core4user*12UserSettings10take_lane1*
+      .text.*10scope_core4user*12UserSettings5reset* .text.*10scope_core4user*12UserSettings12follow_setup*
+      .text.*10scope_core4user*12UserSettings14serial_allowed* .text.*_3app8controls*choices_under*);
     /* scope_core::gen_settings accessors of the GEN page / SCPI / key path (callers: draw_gen, AppPorts GEN setters, scpi_tree gen,
        all in the cold zone; set_burst_period_us: key / SCPI / console / GenSettings::set); `shape` and the GenMod PartialEq stay hot (Drawn::update / pass_draw call them per pass) */
     *(.text.*10scope_core12gen_settings*11GenSettings3get* .text.*10scope_core12gen_settings*11GenSettings14reclamp_levels*

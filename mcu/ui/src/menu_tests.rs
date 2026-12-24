@@ -1630,8 +1630,9 @@ fn hold_refused_while_the_fft_shows_both_channels() {
     assert_eq!((m.user.hold(), m.note(Act::Hold)), (0, Some("Normal")));
 }
 
-/// Source Math -> CH1+CH2 while the view is on: the FFT leaves the Math stream, so it takes lane 1 from Math, and both
-/// lanes from a Hold mode. While the view is off the Source step changes neither.
+/// Source Math -> CH1+CH2 while the view is on: the FFT leaves the Math stream, so it takes lane 1
+/// from Math, and both lanes from a Hold mode. While the view is off the Source step changes
+/// neither.
 #[test]
 fn fft_source_leaving_math_switches_math_off() {
     use fpgamap::fft::{Fft, MenuItem, Source};

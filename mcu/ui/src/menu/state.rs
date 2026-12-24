@@ -657,7 +657,8 @@ impl Menu {
         let step = |v: u8, n: u8| if back { (v + n - 1) % n } else { (v + 1) % n };
         match item {
             Field::Fft(item) => {
-                // the view that is on after this step takes lane 1 (also from Math: Source leaves the Math stream)
+                // the view that is on after this step takes lane 1 (also from Math: Source leaves
+                // the Math stream)
                 let after = fft_after(fft, item, u.math() != 0, back);
                 if fft_on(after) {
                     self.lane1_owner(u, after, LaneOwner::Fft);
@@ -773,8 +774,8 @@ impl Menu {
         self.armed = if listed && !refused { Some(Armed::Peek(slot, now_ms)) } else { None };
     }
 
-    /// `owner` takes span lane 1 (`UserSettings::take_lane1`), what went off is noted on its item. true = the FFT view
-    /// is on and must be pressed off (the caller's event).
+    /// `owner` takes span lane 1 (`UserSettings::take_lane1`), what went off is noted on its item.
+    /// true = the FFT view is on and must be pressed off (the caller's event).
     fn lane1_owner(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions, owner: LaneOwner) -> bool {
         let taken = u.take_lane1(owner, fft);
         let text = match taken.off {
@@ -792,7 +793,8 @@ impl Menu {
         taken.off == Some(LaneOwner::Fft)
     }
 
-    /// The console set the FFT view to `fft`: it takes lane 1 as its On key does, and the focus follows its On / Off.
+    /// The console set the FFT view to `fft`: it takes lane 1 as its On key does, and the focus
+    /// follows its On / Off.
     pub fn fft_view_set(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions) {
         if fft_on(fft) {
             self.lane1_owner(u, fft, LaneOwner::Fft);

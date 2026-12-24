@@ -97,8 +97,8 @@ fn recall_setup(
 
 pub(crate) use app::controls::focus;
 
-/// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a running self-cal
-/// ends first, as SHADOW DEPTH). true = restarted (a running autoset ends).
+/// The console's FFT view (FFT 0|1, FFT view), applied as a menu change (`App::console_fft_view`; a
+/// running self-cal ends first, as SHADOW DEPTH). true = restarted (a running autoset ends).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn fft_view_apply(

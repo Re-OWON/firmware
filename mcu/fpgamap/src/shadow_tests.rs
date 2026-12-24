@@ -1775,7 +1775,8 @@ fn k8_runs_measure_one_lane_in_turn() {
 /// lpf_math_lane_ripple_is_the_single_pole_gain calls display_math with the whole read in one call; the plan popped a
 /// read longer than take::CHUNK_POPS in chunks, the display step takes one Pop of the whole read: every run ended
 /// "unexpected step", runs/s 0, the screen kept the last frame). m8lpf: 200 us/div 4K; m8deep: 1 ms/div 64K CH2 off,
-/// Math on = both channels, depth coerced (UserSettings::choices); LPF1 Fs/399 (index 4, cutoff 4 << 4).
+/// Math on = both channels, depth coerced (UserSettings::choices); LPF1 Fs/399 (index 4, cutoff 4
+/// << 4).
 #[test]
 fn lpf_zip_display_read_through_the_plan() {
     use crate::acq::TB_LABEL;

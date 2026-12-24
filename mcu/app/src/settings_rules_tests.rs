@@ -1,5 +1,5 @@
-//! The rules between the settings hold whatever path changes them: random keys, SCPI messages, `*RST`, recalled
-//! settings and the console commands on one unit, checked after every step.
+//! The rules between the settings hold whatever path changes them: random keys, SCPI messages,
+//! `*RST`, recalled settings and the console commands on one unit, checked after every step.
 extern crate std;
 use std::format;
 use std::string::String;
@@ -115,7 +115,8 @@ fn random_steps(steps: u32, seed: u64, mut check: impl FnMut(&mut Unit, &str)) {
     }
 }
 
-/// Who asks for span lane 1: Trend, Math, the FFT view. The FFT view of the Math stream is one owner with Math.
+/// Who asks for span lane 1: Trend, Math, the FFT view. The FFT view of the Math stream is one
+/// owner with Math.
 fn lane1_owners(u: &Unit) -> usize {
     let s = &u.app.settings;
     let fft = u.engine.fft_view().filter(|f| f.on);
@@ -135,8 +136,8 @@ fn console_fft_takes_lane_1_from_math_and_trend() {
     }
 }
 
-/// Lane 1 has at most one owner, the FFT view of CH1+CH2 runs without a Hold mode, and Mode Serial is stored only while
-/// it can run.
+/// Lane 1 has at most one owner, the FFT view of CH1+CH2 runs without a Hold mode, and Mode Serial
+/// is stored only while it can run.
 #[test]
 fn every_path_keeps_the_exclusions() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03] {
@@ -162,8 +163,8 @@ fn a_menu_apply_after_any_step_changes_nothing() {
     }
 }
 
-/// The staged record is a copy of the whole choices: a data log, a Bode sweep, a Hold mode and Math that start or end
-/// between the message and its apply stay as they are then.
+/// The staged record is a copy of the whole choices: a data log, a Bode sweep, a Hold mode and Math
+/// that start or end between the message and its apply stay as they are then.
 #[test]
 fn a_staged_message_writes_no_old_runtime_option_back() {
     for on in [true, false] {
@@ -188,8 +189,9 @@ fn a_staged_message_writes_no_old_runtime_option_back() {
     }
 }
 
-/// `*RST`: Math, Hold, Trend, Show and Invert at their power-on state, the display preferences kept; a running data log
-/// goes on (the file side ends it), also one that started after the message staged its changes.
+/// `*RST`: Math, Hold, Trend, Show and Invert at their power-on state, the display preferences
+/// kept; a running data log goes on (the file side ends it), also one that started after the
+/// message staged its changes.
 #[test]
 fn rst_sets_the_runtime_options_to_their_defaults() {
     let mut u = Unit::boot();
@@ -212,7 +214,8 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     assert!(!u.app.menu_apply(&u.engine, NO_MEANS), "the Setup is the reset choices'");
 }
 
-/// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for 64K.
+/// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for
+/// 64K.
 #[test]
 fn rst_makes_64k_available_after_math() {
     let mut u = Unit::boot();
@@ -235,7 +238,8 @@ fn rst_keeps_the_fft_view_without_its_math_source() {
     assert_eq!((u.app.settings.math(), lane1_owners(&u)), (0, 1));
 }
 
-/// A message with more changes than the queue holds takes none of the refused command: choices and Setup stay in step.
+/// A message with more changes than the queue holds takes none of the refused command: choices and
+/// Setup stay in step.
 #[test]
 fn a_refused_command_stages_nothing() {
     let mut u = Unit::boot();

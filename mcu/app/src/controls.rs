@@ -368,8 +368,8 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> M
     choices_under(settings, view.depth(), fft)
 }
 
-/// The choices under a record depth override and an FFT view that is on (`fft` = its take size): the key path reads both
-/// from the shadow (`menu_choices`), a SCPI message from its facts.
+/// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
+/// the key path reads both from the shadow (`menu_choices`), a SCPI message from its facts.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn choices_under(settings: &UserSettings, depth: Option<fpgamap::acq::Depth>, fft: Option<fpgamap::take::FftSize>) -> MenuChoices {
     let mut c = settings.choices();
@@ -409,9 +409,10 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the Measure > FFT items
-/// show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows its On/Off. A Source Math with Math off
-/// ends at CH1, like the menu's (`MenuItem::guard_math_view`).
+/// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the
+/// Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows
+/// its On/Off. A Source Math with Math off ends at CH1, like the menu's
+/// (`MenuItem::guard_math_view`).
 pub fn fft_view_store<V: FftView + ?Sized>(menu: &mut Menu, settings: &mut UserSettings, view: &Fft, shadow: &mut V) {
     let view = MenuItem::guard_math_view(*view, settings.math() != 0);
     shadow.set_fft_view(&view);
