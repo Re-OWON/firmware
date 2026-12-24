@@ -13,15 +13,17 @@ const PACKED: &[u8] = include_bytes!("../../../testdata/update_file.bin");
 /// The app record of the image the tests run on: (length, CRC-32).
 const RECORD: (u32, u32) = (0x0003_1234, 0xDEAD_BEEF);
 
-/// No access to the configuration flash: a file without an FPGA part needs none.
+/// No access to the configuration flash but a look at the header of slot A, which holds an image: a file without an
+/// FPGA part needs no more.
 struct Untouched;
 
 impl ConfigFlash for Untouched {
     fn crc(&mut self, _: u32, _: u32) -> u32 {
         unreachable!()
     }
-    fn read(&mut self, _: u32, _: &mut [u8]) {
-        unreachable!()
+    fn read(&mut self, address: u32, buf: &mut [u8]) {
+        assert_eq!((address, buf.len()), (0, fpgamap::image::HEADER_BYTES));
+        buf.fill(0);
     }
     fn erase(&mut self, _: u32) -> Result<(), WriteError> {
         unreachable!()

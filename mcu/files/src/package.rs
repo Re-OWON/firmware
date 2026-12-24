@@ -17,7 +17,7 @@ pub enum Finish {
     /// No such file (or no drive): nothing written.
     Absent,
     /// The app is the one of the file. The file is gone after `Equal` and `Written`, and stays
-    /// after the others.
+    /// after the others. `SlotAOpen` also without such a file.
     Ours(Update),
     /// Not the file of this app, or a read or FAT error: nothing written.
     Kept,
@@ -26,7 +26,8 @@ pub enum Finish {
 }
 
 /// End the update the file started. `record` = the bootloader's app record: length and CRC-32 of
-/// the flashed image; None = no record.
+/// the flashed image; None = no record. Whatever else came out, a slot A without an image is
+/// `SlotAOpen`: an earlier start may have left it so.
 pub fn finish_update<L: Lend>(drive: &mut L, record: Option<(u32, u32)>, flash: &mut impl ConfigFlash) -> Finish {
     let mut deleted = false;
     let lent = drive.lend(|d, sector: &mut Sector| {
@@ -54,9 +55,13 @@ pub fn finish_update<L: Lend>(drive: &mut L, record: Option<(u32, u32)>, flash: 
     if deleted {
         drive.medium_changed(); // the host's view of the directory changed
     }
-    match lent {
+    let done = match lent {
         Ok(done) => done,
         Err(NotLent::NoDrive) => Finish::Absent,
         Err(NotLent::Busy) => Finish::Busy,
+    };
+    if done != Finish::Ours(Update::Written) && fpga_update::slot_a_open(flash) {
+        return Finish::Ours(Update::SlotAOpen);
     }
+    done
 }

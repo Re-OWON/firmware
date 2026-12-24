@@ -143,7 +143,8 @@ pub enum FpgaUpdate {
     BatteryLow,
     /// The image power-on loads is untouched.
     NotWritten,
-    /// The image power-on loads is broken.
+    /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is the last one. No key
+    /// tries the write again without a switch-off, so the text names only what keeps the scope on.
     Broken,
     /// An update was armed, but the drive holds no update file.
     NoFile,
@@ -474,7 +475,7 @@ impl Note {
             FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
             FpgaUpdate::BatteryLow => crate::menu::slow_str!("FPGA update waits: charge, switch off and on"),
             FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
-            FpgaUpdate::Broken => crate::menu::slow_str!("FPGA update failed: DO NOT SWITCH OFF"),
+            FpgaUpdate::Broken => crate::menu::slow_str!("No FPGA image: charge, DO NOT SWITCH OFF"),
             FpgaUpdate::NoFile => crate::menu::slow_str!("No update: no REOWON.UPP on the drive"),
             FpgaUpdate::Refused => crate::menu::slow_str!("Update refused: file wrong or damaged"),
         };

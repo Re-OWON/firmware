@@ -263,10 +263,10 @@ fn a_cut_at_every_step_leaves_an_image_and_the_next_start_ends_the_update() {
         assert!(!is_own_image(head) || flash.holds(SLOT_B, &new), "cut {cut}: a broken slot B passes for an image");
         if !a_starts {
             open += 1;
-            // the unconfigured FPGA holds the bus: nothing is written, the file waits
+            // the unconfigured FPGA holds the bus: nothing is written, the file waits, slot A stays reported
             flash.bus_busy = true;
             let before = flash.d.clone();
-            assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::Failed));
+            assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::SlotAOpen));
             assert!(flash.d == before && file(&mut d, FILE_NAME).is_some());
             flash.bus_busy = false;
         }
@@ -341,8 +341,67 @@ fn a_slot_that_never_verifies_is_tried_three_times() {
 #[test]
 fn the_file_of_another_app_leaves_the_flash_alone() {
     let mut d = drive_with(&package(&new_image(), EXPECTED));
-    let mut flash = Nor::holding(&[], &[]);
+    let mut flash = Nor::holding(&image(LEN, 9, false), &[]);
     assert_eq!(finish_update(&mut d, Some((1, 2)), &mut flash), Finish::Kept);
     assert_eq!(finish_update(&mut d, None, &mut flash), Finish::Kept);
     assert_eq!(flash.steps, 0);
+}
+
+/// A cut in the write of slot A, then a start that cannot write it (low battery, no file, a file that is refused, a file
+/// without an FPGA part, a host on the drive): slot A is reported open while its header is erased, and nothing is written.
+#[test]
+fn a_slot_a_left_open_is_reported_at_every_start() {
+    let (old, kept, new) = (image(LEN, 9, false), image(LEN, 3, true), new_image());
+    let good = package(&new, EXPECTED);
+    let mut damaged = good.clone();
+    *damaged.last_mut().unwrap() ^= 1;
+    let mut other_app = good.clone();
+    other_app[0x24] ^= 1;
+    let mut no_part = good[..HEADER + APP.len()].to_vec();
+    no_part[0x2C..0x38].fill(0);
+    let crc = crc32(0, &no_part[..HEADER - 4]);
+    no_part[HEADER - 4..HEADER].copy_from_slice(&crc.to_le_bytes());
+    let mut held = drive_with(&good);
+    held.refuse = true;
+    let mut absent = drive_with(&good);
+    without(&mut absent, FILE_NAME);
+    let mut none = ram();
+    none.present = false;
+    // the start, the battery, and what it reports over a slot A that holds an image
+    let starts = [
+        ("low battery", drive_with(&good), false, Finish::Ours(Update::BatteryLow)),
+        ("no file", absent, true, Finish::Absent),
+        ("no drive", none, true, Finish::Absent),
+        ("damaged", drive_with(&damaged), true, Finish::Ours(Update::Damaged)),
+        ("map of another app", drive_with(&package(&new, (EXPECTED.0, EXPECTED.1 + 1))), true, Finish::Ours(Update::WrongImage)),
+        ("file of another app", drive_with(&other_app), true, Finish::Kept),
+        ("no FPGA part", drive_with(&no_part), true, Finish::Ours(Update::Equal)),
+        ("host on the drive", held, true, Finish::Busy),
+    ];
+    let mut whole = Nor::holding(&old, &kept);
+    assert_eq!(start(&mut drive_with(&good), &mut whole), Finish::Ours(Update::Written));
+    // the first erase, a body page, the last page before the header
+    for cut in [0, 2, whole.steps / 2, whole.steps - 2] {
+        let mut flash = Nor { cut: Some(cut), ..Nor::holding(&old, &kept) };
+        start(&mut drive_with(&good), &mut flash);
+        assert!(flash.off && !flash.holds(0, &old) && !flash.holds(0, &new), "cut {cut}");
+        (flash.off, flash.cut, flash.steps) = (false, None, 0);
+        for (name, d, battery, _) in &starts {
+            let mut flash = Nor { battery: vec![*battery], ..flash.clone() };
+            let before = flash.d.clone();
+            let mut d = Ram { present: d.present, refuse: d.refuse, ..copy(d) };
+            assert_eq!(start(&mut d, &mut flash), Finish::Ours(Update::SlotAOpen), "cut {cut}, {name}");
+            assert!(flash.d == before && flash.steps == 0, "cut {cut}, {name}: wrote");
+        }
+        // a good file and battery end the update
+        assert_eq!(start(&mut drive_with(&good), &mut flash), Finish::Ours(Update::Written), "cut {cut}");
+    }
+    // an image in slot A, the factory's or an own one: as without the look at the header
+    for image in [&old, &kept] {
+        for (name, d, battery, end) in &starts {
+            let mut flash = Nor { battery: vec![*battery], ..Nor::holding(image, &kept) };
+            let mut d = Ram { present: d.present, refuse: d.refuse, ..copy(d) };
+            assert_eq!(start(&mut d, &mut flash), *end, "{name}");
+        }
+    }
 }

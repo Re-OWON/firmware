@@ -291,6 +291,11 @@ pub fn is_own_image(head: &[u8; HEADER_BYTES]) -> bool {
     head[0x20..0x24] == [0xCC, 0x55, 0xAA, 0x33] && head[0x38..0x3C] == [0xC3, 0, 0, 6] && head[0x3F] & 1 != 0
 }
 
+/// No image starts here: the header is erased. True for no whole image, own or factory.
+pub fn header_erased(head: &[u8; HEADER_BYTES]) -> bool {
+    head.iter().all(|b| *b == 0xFF)
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
