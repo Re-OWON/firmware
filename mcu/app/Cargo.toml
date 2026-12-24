@@ -17,5 +17,9 @@ scpi = { path = "../scpi", features = ["test-support"] }
 fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }
 
+[features]
+# the shadow loop keeps the result of a console SHADOW run (shadow_loop.rs); hds307s-fw forwards its own debug-cmds
+debug-cmds = ["fpgamap/debug-cmds"]
+
 [lints]
 workspace = true

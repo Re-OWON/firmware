@@ -24,12 +24,9 @@ pub struct ScanEnv<'a> {
     pub host: &'a dyn ScanHost,
 }
 
-/// No phase chosen for the loaded configuration yet (`Choice::state` None).
-pub const UNSET: u8 = 0xFF;
 /// How the phase of the loaded configuration was chosen (console PHASE?).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
-    None,
     Scan,
     Fallback,
     Set,
@@ -97,30 +94,30 @@ pub fn log_fields(e: u32) -> (u8, bool, u16, u16) {
     ((e & 0x3F) as u8, e & 0x40 != 0, (e >> 7 & 0x7FF) as u16, (e >> 18 & 0x7FF) as u16)
 }
 
-/// The capture phase of the loaded configuration: chosen, how, the stored-phase use and check, and the last scan's
-/// trace + duration + log count (to size SETTLE_RECORDS / ATTEMPTS from unit evidence). Packed fields keep the fw's
-/// AcqState under its 4096 B gate.
+/// The capture phase of the loaded configuration: chosen, how, the stored-phase use and check, and
+/// the last scan's trace, duration and log count.
 pub struct Choice {
-    /// UNSET until the first establish after a configuration (boot, RELOAD).
-    phase: u8,
-    /// How the phase was chosen.
-    how: How,
+    /// The phase and how it was chosen; None until the first establish after a configuration (boot,
+    /// RELOAD).
+    chosen: Option<(u8, How)>,
     /// The stored phase at the last choice.
     key_use: KeyUse,
-    /// The last check's result: 0 none, 1 clean, 2 glitch, 3 unproven.
-    check: u8,
+    /// The last stored-phase check of this configuration.
+    checked: Option<Check>,
     /// The next establish scans even with a stored phase (Self-cal, PHASE SCAN); one-shot.
     force_scan: bool,
     /// A clean scan's phase not yet taken by the caller (take_scanned).
     scanned: Option<u8>,
-    /// Trace: attempts << 24 | void phase (0xFF none) << 16 | no_ready << 15 | budget_out << 14 | settle records.
-    trace: u32,
-    scan_ms: u32,
-    /// The last scan's centring (Trace::trim_milli per lane; centre_steps | centre_budget_out << 8).
-    trim: [i32; 2],
-    centre_steps: u32,
+    /// The last scan or check; None before one ran.
+    last_scan: Option<LastScan>,
     /// Records the last scan logged (ScanHost::log).
     log_count: u32,
+}
+
+/// How the last scan or check went and how long it took.
+struct LastScan {
+    trace: Trace,
+    duration_ms: u32,
 }
 
 impl Default for Choice {
@@ -132,23 +129,19 @@ impl Default for Choice {
 impl Choice {
     pub const fn new() -> Self {
         Choice {
-            phase: UNSET,
-            how: How::None,
+            chosen: None,
             key_use: KeyUse::None,
-            check: 0,
+            checked: None,
             force_scan: false,
             scanned: None,
-            trace: 0,
-            scan_ms: 0,
-            trim: [0; 2],
-            centre_steps: 0,
+            last_scan: None,
             log_count: 0,
         }
     }
 
     /// (phase, how) of the loaded configuration; None before the first choice.
     pub fn state(&self) -> Option<(u8, How)> {
-        (self.phase != UNSET).then_some((self.phase, self.how))
+        self.chosen
     }
 
     /// The stored phase at the last choice.
@@ -158,34 +151,25 @@ impl Choice {
 
     /// The last stored-phase check: "clean", "glitch", "unproven" (None before the first check of this configuration).
     pub fn check_result(&self) -> Option<&'static str> {
-        match self.check {
-            1 => Some("clean"),
-            2 => Some("glitch"),
-            3 => Some("unproven"),
-            _ => None,
-        }
+        self.checked.map(|check| match check {
+            Check::Clean => "clean",
+            Check::Glitch => "glitch",
+            Check::Unproven => "unproven",
+        })
     }
 
     /// (attempts, settle records, no READY, budget out, void phase, scan ms) of the last scan; None before one ran.
     pub fn trace(&self) -> Option<(u8, u32, bool, bool, Option<u8>, u32)> {
-        let t = self.trace;
-        let void = (t >> 16) as u8;
-        (t != 0).then(|| {
-            (
-                (t >> 24) as u8,
-                t & 0x3FFF,
-                t & 0x8000 != 0,
-                t & 0x4000 != 0,
-                (void != 0xFF).then_some(void),
-                self.scan_ms,
-            )
+        self.last_scan.as_ref().map(|LastScan { trace: t, duration_ms }| {
+            (t.attempts, t.settle_records, t.no_ready, t.budget_out, t.void_phase, *duration_ms)
         })
     }
 
     /// (trim milli-codes lane a, lane b, centring steps, the centring's own budget ran out) of the last scan.
     pub fn trim(&self) -> (i32, i32, u8, bool) {
-        let steps = self.centre_steps;
-        (self.trim[0], self.trim[1], steps as u8, steps & 0x100 != 0)
+        self.last_scan.as_ref().map_or((0, 0, 0, false), |LastScan { trace: t, .. }| {
+            (t.trim_milli[0], t.trim_milli[1], t.centre_steps, t.centre_budget_out)
+        })
     }
 
     /// Records the last scan logged (all handed to ScanHost::log in order).
@@ -195,8 +179,7 @@ impl Choice {
 
     /// A new configuration is loaded (RELOAD): the next establish chooses again.
     pub fn forget(&mut self) {
-        self.phase = UNSET;
-        self.how = How::None;
+        self.chosen = None;
     }
 
     /// The next establish scans (forget + one-shot force): a clean result replaces the stored phase.
@@ -214,8 +197,7 @@ impl Choice {
     pub fn set<B: Bus>(&mut self, bus: &mut B, p: u8) {
         let p = p % PERIOD;
         super::apply(bus, p);
-        self.phase = p;
-        self.how = How::Set;
+        self.chosen = Some((p, How::Set));
     }
 
     /// A clean scan's phase not yet stored by the caller (once: cleared here).
@@ -223,7 +205,7 @@ impl Choice {
         self.scanned.take()
     }
 
-    /// The phase of the loaded configuration: the chosen one, or `establish` when none is (UNSET).
+    /// The phase of the loaded configuration: the chosen one, or `establish` when none is.
     pub fn chosen<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -231,12 +213,12 @@ impl Choice {
         env: &mut ScanEnv,
         stored: impl FnOnce(&mut B) -> Stored,
     ) -> u8 {
-        match self.phase {
-            UNSET => {
+        match self.chosen {
+            Some((p, _)) => p,
+            None => {
                 let s = stored(bus);
                 self.establish(bus, claim, env, s)
             }
-            p => p,
         }
     }
 
@@ -251,10 +233,10 @@ impl Choice {
         stored: Stored,
     ) -> u8 {
         let force = core::mem::take(&mut self.force_scan);
-        self.check = 0;
+        self.checked = None;
         // Only a stored phase of this key is used (a mismatch scans, nothing kept)
         let (key_use, keep) = match stored {
-            Stored::Match(p) => (KeyUse::Match, Some(p)),
+            Stored::Match(p) => (KeyUse::Match, Some(p % PERIOD)),
             Stored::Mismatch => (KeyUse::Mismatch, None),
             Stored::NoneStored => (KeyUse::None, None),
         };
@@ -263,18 +245,13 @@ impl Choice {
         let Some(p) = keep.filter(|_| !force) else {
             return self.calibrate(bus, claim, env, keep);
         };
-        match self.check(bus, claim, env, p) {
-            Check::Glitch => {
-                self.check = 2;
-                self.calibrate(bus, claim, env, Some(p))
-            }
-            c => {
-                self.check = if c == Check::Clean { 1 } else { 3 };
-                self.phase = p;
-                self.how = How::Stored;
-                p
-            }
+        let check = self.check(bus, claim, env, p);
+        self.checked = Some(check);
+        if check == Check::Glitch {
+            return self.calibrate(bus, claim, env, Some(p));
         }
+        self.chosen = Some((p, How::Stored));
+        p
     }
 
     /// Scan every phase with the scan setup (calibrate_logged) and keep the centre of the clean run (FALLBACK if no
@@ -301,8 +278,7 @@ impl Choice {
             (Scan::NoClean, None) => (FALLBACK, How::Fallback),
             (Scan::Unsettled, None) => (FALLBACK, How::Unsettled),
         };
-        self.phase = p;
-        self.how = how;
+        self.chosen = Some((p, how));
         p
     }
 
@@ -381,14 +357,7 @@ impl Choice {
             },
         );
         self.log_count = n;
-        self.scan_ms = host.ms_since(t0);
-        self.trim = trace.trim_milli;
-        self.centre_steps = u32::from(trace.centre_steps) | u32::from(trace.centre_budget_out) << 8;
-        self.trace = u32::from(trace.attempts) << 24
-            | u32::from(trace.void_phase.unwrap_or(0xFF)) << 16
-            | u32::from(trace.no_ready) << 15
-            | u32::from(trace.budget_out) << 14
-            | trace.settle_records.min(0x3FFF);
+        self.last_scan = Some(LastScan { trace, duration_ms: host.ms_since(t0) });
     }
 }
 

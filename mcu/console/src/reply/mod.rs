@@ -4,6 +4,7 @@
 //! One file per command domain.
 pub mod bus;
 pub mod device;
+pub mod fields;
 pub mod flash;
 pub mod keys;
 pub mod loop_stat;

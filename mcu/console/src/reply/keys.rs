@@ -1,10 +1,12 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
+use super::fields::{record, record_fields};
 use super::names::write_event;
 use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
+use fpgamap::refwave::Info;
 use fpgamap::start::Setup;
-use ui::menu::Event;
+use ui::menu::{Event, SegShown};
 use ui::refs::Missing;
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
@@ -205,31 +207,53 @@ pub struct SetupOverlay<'a> {
     pub seg: u8,
 }
 
-/// What `SETUP2?` reads back, the rest of the scope page's overlay inputs (a second query: the `SETUP?` line is at LINE_CAP).
+record_fields! {
+/// What `SETUP2?` reads back, the rest of the scope page's overlay inputs (a second query: the
+/// `SETUP?` line is at LINE_CAP). The rows are the record's words (reply/fields.rs).
 pub struct Setup2 {
-    /// The FFT view the label draws: None = off; else (source option 0..3, window 0 Rect / 1 Hann / 2 Flat top, size code 0..4, zoom, start bin).
-    pub fft: Option<[u16; 5]>,
-    /// The shown REF slots R1..R4: (source 0 / 1, range, tb, probe option) of each (`refwave::Info`), None = not shown.
-    pub refs: [Option<[u8; 4]>; 4],
-    /// The last Display On that found nothing: (slot, `ui::refs::Missing`).
+    /// The FFT view the label draws, None = off.
+    pub fft: Option<FftView>,
+    /// The shown REF slots R1..R4, None = not shown.
+    pub refs: [Option<Info>; 4],
+    /// The last Display On that found nothing: (slot, why).
     pub missing: Option<(u8, Missing)>,
     /// Hold = Mask runs (the readout "Mask failed/tested" shows).
     pub mask: bool,
-    /// Invert per channel, the Hold option index (hold::HOLD_OPTIONS) and the Refresh setting (`UserSettings::get`).
+    /// Invert per channel.
     pub invert: [u8; 2],
+    /// The Hold option index (hold::HOLD_OPTIONS).
     pub hold: u8,
+    /// The Refresh setting (`UserSettings::get`).
     pub refresh: u8,
-    /// The menu-held state the scope page draws but `uirender --scope` renders closed.
     pub held: Held,
-    /// The values the readouts print (`ui::screen::Screen`): the Mask readout (failed, tested; None = not running), the last finished FFT run's
-    /// peak ((bin, dBFS code), the run's view is the shown one), each CH1+CH2 trace's peak, the counter (trigger channel it measured, frequency in mHz; None = '-').
+    /// The Mask readout (failed, tested), None = not running.
     pub mask_counts: Option<(u32, u32)>,
+    /// The last finished FFT run's peak ((bin, dBFS code), the run's view is the shown one).
     pub fft_peak: Option<((u16, i16), bool)>,
+    /// The peak (bin, dBFS code) of each CH1+CH2 trace.
     pub fft_lanes: [Option<(u16, i16)>; 2],
+    /// The counter (trigger channel it measured, frequency in mHz; None = '-').
     pub counter: (usize, Option<u64>),
 }
+}
 
-/// What is up over / on the scope page besides the readouts the other fields carry (all false / 0 = the closed page `uirender --scope` draws).
+record_fields! {
+/// The FFT view as option numbers.
+pub struct FftView {
+    /// `Source::option` 0..3.
+    pub source: u16,
+    /// 0 Rect, 1 Hann, 2 Flat top.
+    pub window: u16,
+    /// `Size` code 0..4.
+    pub size: u16,
+    pub zoom: u16,
+    pub start_bin: u16,
+}
+}
+
+record_fields! {
+/// What is up over / on the scope page besides the readouts the other fields carry (all false / 0 =
+/// the closed page `uirender --scope` draws).
 #[derive(Clone, Copy, Default)]
 pub struct Held {
     /// A menu level is open (`Menu::is_open`: bar, boxes, confirm question).
@@ -245,190 +269,87 @@ pub struct Held {
     /// The note line is up (`note::Note::text`).
     pub note: bool,
 }
-
-/// `SETUP2?` as the raw record (console reply::raw) `%SETUP2 <has> <fft src win n zoom start>
-/// <r1..r4: one word each, the 4 bytes src | range << 8 | tb << 16 | probe << 24> <miss slot> <miss
-/// why = ui::refs::Missing index> <mask> <inv c1> <inv c2> <hold> <rfr> <ui menu list seg overlay
-/// selfcal note> <mres failed tested> <pk bin code view> <ln1 bin code> <ln2 bin code> <cf ch> <cf
-/// milli_hz lo hi>` (`has`: bit 0 fft on, bits 1..4 r1..r4 shown, 5 miss, 6 mres, 7 pk, 8 ln1, 9
-/// ln2, 10 cf value; an absent value's words are 0). The host decoder rebuilds the text `SETUP2 fft
-/// <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb> <probe>> .. r4 .. miss
-/// <-|<slot> <why>> mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay 0..2>
-/// <selfcal> <note> mres <-|<failed> <tested>> pk <-|<bin> <code> <view>> ln1 <-|<bin> <code>> ln2
-/// .. cf <ch> <-|<milli_hz>>`.
-pub fn setup2(s: &Setup2) -> impl ReplyText + '_ {
-    move |out: &mut Line| {
-        let mut has = 0u32;
-        let mut w = [0u32; 37];
-        if let Some(f) = s.fft {
-            has |= 1;
-            for k in 0..5 {
-                w[1 + k] = u32::from(f[k]);
-            }
-        }
-        for (k, r) in s.refs.iter().enumerate() {
-            if let Some(i) = r {
-                has |= 2 << k;
-                w[6 + k] = u32::from_le_bytes(*i);
-            }
-        }
-        if let Some((slot, why)) = s.missing {
-            has |= 1 << 5;
-            w[10] = u32::from(slot);
-            w[11] = why as u32;
-        }
-        let h = &s.held;
-        w[12..23].copy_from_slice(&[
-            u32::from(s.mask),
-            u32::from(s.invert[0]),
-            u32::from(s.invert[1]),
-            u32::from(s.hold),
-            u32::from(s.refresh),
-            u32::from(h.menu),
-            u32::from(h.list),
-            u32::from(h.seg),
-            u32::from(h.overlay),
-            u32::from(h.selfcal),
-            u32::from(h.note),
-        ]);
-        if let Some((failed, tested)) = s.mask_counts {
-            has |= 1 << 6;
-            w[23] = failed;
-            w[24] = tested;
-        }
-        if let Some(((bin, code), view)) = s.fft_peak {
-            has |= 1 << 7;
-            w[25] = u32::from(bin);
-            w[26] = i32::from(code) as u32;
-            w[27] = u32::from(view);
-        }
-        for (k, l) in s.fft_lanes.iter().enumerate() {
-            if let Some((bin, code)) = l {
-                has |= 1 << (8 + k);
-                w[28 + 2 * k] = u32::from(*bin);
-                w[29 + 2 * k] = i32::from(*code) as u32;
-            }
-        }
-        w[32] = s.counter.0 as u32;
-        if let Some(hz) = s.counter.1 {
-            has |= 1 << 10;
-            w[33] = hz as u32;
-            w[34] = (hz >> 32) as u32;
-        }
-        w[0] = has;
-        raw::put_words(out, "SETUP2", &w[..35]);
-    }
 }
 
-/// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default while the state is not up).
-#[expect(
-    clippy::type_complexity,
-    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
-)]
+/// `SETUP2?` as the raw record `%SETUP2 <has> <words>` of the table `Setup2`. The host decoder
+/// rebuilds the text `SETUP2 fft <off|on <src> <win> <n> <zoom> <start>> r1 <-|<src> <range> <tb>
+/// <probe>> .. r4 .. miss <-|<slot> <why>> mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu>
+/// <list> <seg> <overlay 0..2> <selfcal> <note> mres <-|<failed> <tested>> pk <-|<bin> <code>
+/// <view>> ln1 <-|<bin> <code>> ln2 .. cf <ch> <-|<milli_hz>>`.
+pub fn setup2(s: &Setup2) -> impl ReplyText + '_ {
+    record::<_, 34, 0>("SETUP2", s)
+}
+
+record_fields! {
+/// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default
+/// while the state is not up). The rows are the record's words (reply/fields.rs).
 pub struct Setup3<'a> {
     /// `ui::menu::Menu::path_code`.
     pub path: [u8; 6],
-    /// The menu's uptime (ms, the System menu's "Turned on" item) and the Upgrade item state (`ui::menu::UpgradeState`: 0 idle, 1 armed, 2 error).
+    /// The menu's uptime (the System menu's "Turned on" item).
     pub on_ms: u64,
+    /// The Upgrade item (`ui::menu::UpgradeState`: 0 idle, 1 armed, 2 error).
     pub upgrade: u8,
-    /// `Menu::segments`: (count, max, held, finished, k, ts in recorder clocks).
-    pub seg: (u8, u8, bool, u8, u8, u64),
-    /// The About panel (serial, firmware, FPGA image id, (map_rev, build) of a v3 image, turned-on ms), None = not up.
-    pub about: Option<(&'a str, &'a str, u16, Option<(u16, u16)>, u64)>,
-    /// The FPGA image panel (missing, 0x49, id, map_rev, expected id, expected map_rev, image kind read), None = not up.
-    pub image: Option<(bool, u16, u16, u16, u16, u16, Option<u16>)>,
-    /// The note line: (error tone, text), None = no note.
+    /// `Menu::segments`.
+    pub seg: SegShown,
+    /// The About panel, None = not up.
+    pub about: Option<AboutPanel<'a>>,
+    /// The FPGA image panel, None = not up.
+    pub image: Option<ImagePanel>,
+    /// The note line (error tone, text), None = no note.
     pub note: Option<(bool, &'a str)>,
     /// The slot (0..3) of the item whose confirm prompt "Again?" is up, None = none.
     pub armed: Option<u8>,
     /// The item-box note (`ui::menu::Act::code` of the item's act, text), None = none.
     pub item_note: Option<(u8, &'a str)>,
+    /// The image kind the image panel shows, None = not read or no panel.
+    pub image_kind: Option<u16>,
+}
 }
 
-/// `SETUP3?` as the raw record (console reply::raw) `%SETUP3 <serial> <fw> <note> <box note>` (four
-/// text fields, the ab / nt / bx texts, empty when absent; first, so a text ending in blanks is not
-/// at the line end) `<has> <mp 6 path numbers> <on ms lo hi> <up> <sg count max held fin k> <sg ts
-/// lo hi> <ab id rev build> <ab ms lo hi> <im missing ready id rev exp_id exp_rev> <nt tone> <ar
-/// slot> <bx act> <im kind>` (`has`: bit 0 ab, 1 ab v3 (rev, build), 2 im, 3 nt, 4 ar, 5 bx, 6 im
-/// kind read; an absent value's words are 0). The host decoder rebuilds the text `SETUP3 mp <6 path
-/// numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k> <ts> ab <-|<serial> <fw> <id> <-|<rev>
-/// <build>> <ms>> im <-|<missing> <ready> <id> <rev> <exp id> <exp rev> <kind|->> nt <-|<tone>
-/// "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the texts quoted there (`"` and `\` escaped by a
-/// backslash, at most 44 / 32 written characters: ui::note::MAX_CHARS, the longest fw item-box note
-/// "Write error - not saved" has 23; an escape pair is never split; read back by `uirender --scope`
-/// `take_quoted`). A control byte of a text is sent as `?` (Rec::text), so the record stays one
-/// line.
+record_fields! {
+/// The About panel.
+pub struct AboutPanel<'a> {
+    pub serial: &'a str,
+    pub firmware: &'a str,
+    pub image_id: u16,
+    /// (map_rev, build) of a v3 image.
+    pub v3: Option<(u16, u16)>,
+    pub on_ms: u64,
+}
+}
+
+record_fields! {
+/// The FPGA image panel (`ui::fpga_image::ImageNote`; its kind is the last row of `Setup3`).
+pub struct ImagePanel {
+    pub missing: bool,
+    pub ready: u16,
+    pub id: u16,
+    pub map_rev: u16,
+    /// The (id, map_rev) this app was built for.
+    pub expect: (u16, u16),
+}
+}
+
+record_fields!(impl SegShown {
+    count: u8,
+    max: u8,
+    held: bool,
+    finished: u8,
+    k: u8,
+    ts_clocks: u64,
+});
+
+/// `SETUP3?` as the raw record `%SETUP3 <serial> <fw> <note> <box note> <has> <words>` of the table
+/// `Setup3` (the texts first, so a text ending in blanks is not at the line end). The host decoder
+/// rebuilds the text `SETUP3 mp <6 path numbers> on <ms> up <n> sg <count> <max> <held> <fin> <k>
+/// <ts> ab <-|<serial> <fw> <id> <-|<rev> <build>> <ms>> im <-|<missing> <ready> <id> <rev> <exp id>
+/// <exp rev> <kind|->> nt <-|<tone> "<text>"> ar <-|<slot>> bx <-|<act> "<text>">`, the texts quoted
+/// there (`"` and `\` escaped by a backslash, at most 44 / 32 written characters; read back by
+/// `take_quoted` of `uirender --scope`). A control byte of a text is sent as `?` (Rec::text), so the
+/// record stays one line.
 pub fn setup3<'a>(s: &'a Setup3<'a>) -> impl ReplyText + 'a {
-    let mut has = 0u32;
-    let mut w = [0u32; 36];
-    let (mut serial, mut fw, mut note, mut box_note) = ("", "", "", "");
-    for (k, p) in s.path.iter().enumerate() {
-        w[1 + k] = u32::from(*p);
-    }
-    let g = s.seg;
-    w[7..18].copy_from_slice(&[
-        s.on_ms as u32,
-        (s.on_ms >> 32) as u32,
-        u32::from(s.upgrade),
-        u32::from(g.0),
-        u32::from(g.1),
-        u32::from(g.2),
-        u32::from(g.3),
-        u32::from(g.4),
-        g.5 as u32,
-        (g.5 >> 32) as u32,
-        0,
-    ]);
-    if let Some((sn, f, id, v3, ms)) = s.about {
-        has |= 1;
-        serial = sn;
-        fw = f;
-        w[17] = u32::from(id);
-        if let Some((rev, build)) = v3 {
-            has |= 2;
-            w[18] = u32::from(rev);
-            w[19] = u32::from(build);
-        }
-        w[20] = ms as u32;
-        w[21] = (ms >> 32) as u32;
-    }
-    if let Some((missing, ready, id, rev, exp_id, exp_rev, kind)) = s.image {
-        has |= 4;
-        w[22..28].copy_from_slice(&[
-            u32::from(missing),
-            u32::from(ready),
-            u32::from(id),
-            u32::from(rev),
-            u32::from(exp_id),
-            u32::from(exp_rev),
-        ]);
-        if let Some(kind) = kind {
-            has |= 64;
-            w[31] = u32::from(kind);
-        }
-    }
-    if let Some((error, text)) = s.note {
-        has |= 8;
-        w[28] = u32::from(error);
-        note = text;
-    }
-    if let Some(slot) = s.armed {
-        has |= 16;
-        w[29] = u32::from(slot);
-    }
-    if let Some((act, text)) = s.item_note {
-        has |= 32;
-        w[30] = u32::from(act);
-        box_note = text;
-    }
-    w[0] = has;
-    raw::rec("SETUP3", move |r| {
-        r.text(serial);
-        r.text(fw);
-        r.text(note);
-        r.text(box_note);
-        r.ws(&w[..32]);
-    })
+    record::<_, 31, 4>("SETUP3", s)
 }
 
 /// `SETUP?` as the raw record (console reply::raw) `%SETUP <why> <tb> <running> <sweep> <trig
@@ -701,11 +622,15 @@ mod tests {
         );
     }
 
+    fn slot([source, range, tb, probe]: [u8; 4]) -> Info {
+        Info { source, range, tb, probe }
+    }
+
     #[test]
     fn setup2_records_and_worst_case() {
         let s = Setup2 {
-            fft: Some([3, 2, 3, 3, 4095]),
-            refs: [Some([0, 9, 15, 1]), None, Some([1, 3, 7, 0]), None],
+            fft: Some(FftView { source: 3, window: 2, size: 3, zoom: 3, start_bin: 4095 }),
+            refs: [Some(slot([0, 9, 15, 1])), None, Some(slot([1, 3, 7, 0])), None],
             missing: Some((3, Missing::Empty)),
             mask: true,
             invert: [1, 0],
@@ -748,8 +673,14 @@ mod tests {
         );
         // the worst case (all four REF slots shown at their menu maxima, the longest Missing text, FFT at its maxima) is far below LINE_CAP
         let w = Setup2 {
-            fft: Some([u16::MAX; 5]),
-            refs: [Some([u8::MAX; 4]); 4],
+            fft: Some(FftView {
+                source: u16::MAX,
+                window: u16::MAX,
+                size: u16::MAX,
+                zoom: u16::MAX,
+                start_bin: u16::MAX,
+            }),
+            refs: [Some(slot([u8::MAX; 4])); 4],
             missing: Some((u8::MAX, Missing::ReadError)),
             mask: true,
             invert: [u8::MAX; 2],
@@ -795,9 +726,10 @@ mod tests {
             path: [0, 0, 255, 0, 255, 0],
             on_ms: 0,
             upgrade: 0,
-            seg: (1, 1, false, 0, 0, 0),
+            seg: SegShown { count: 1, max: 1, held: false, finished: 0, k: 0, ts_clocks: 0 },
             about: None,
             image: None,
+            image_kind: None,
             note: None,
             armed: None,
             item_note: None,
@@ -810,9 +742,22 @@ mod tests {
             path: [4, 1, 2, 0, 255, 0],
             on_ms: 65_000,
             upgrade: 1,
-            seg: (8, 16, true, 5, 2, 123_456),
-            about: Some(("12345", "product", 0x1234, Some((1, 2)), 65_000)),
-            image: Some((false, 1, 0x55, 3, 0x1234, 4, Some(4))),
+            seg: SegShown { count: 8, max: 16, held: true, finished: 5, k: 2, ts_clocks: 123_456 },
+            about: Some(AboutPanel {
+                serial: "12345",
+                firmware: "product",
+                image_id: 0x1234,
+                v3: Some((1, 2)),
+                on_ms: 65_000,
+            }),
+            image: Some(ImagePanel {
+                missing: false,
+                ready: 1,
+                id: 0x55,
+                map_rev: 3,
+                expect: (0x1234, 4),
+            }),
+            image_kind: Some(4),
             note: Some((true, "Saved \"x\"")),
             armed: Some(2),
             item_note: Some((11, "Run\\ning")),
@@ -830,15 +775,29 @@ mod tests {
             path: [u8::MAX; 6],
             on_ms: u64::MAX,
             upgrade: u8::MAX,
-            seg: (u8::MAX, u8::MAX, true, u8::MAX, u8::MAX, u64::MAX),
-            about: Some((
-                "123456789012",
-                "0.0.0-product",
-                u16::MAX,
-                Some((u16::MAX, u16::MAX)),
-                u64::MAX,
-            )),
-            image: Some((true, u16::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX, Some(u16::MAX))),
+            seg: SegShown {
+                count: u8::MAX,
+                max: u8::MAX,
+                held: true,
+                finished: u8::MAX,
+                k: u8::MAX,
+                ts_clocks: u64::MAX,
+            },
+            about: Some(AboutPanel {
+                serial: "123456789012",
+                firmware: "0.0.0-product",
+                image_id: u16::MAX,
+                v3: Some((u16::MAX, u16::MAX)),
+                on_ms: u64::MAX,
+            }),
+            image: Some(ImagePanel {
+                missing: true,
+                ready: u16::MAX,
+                id: u16::MAX,
+                map_rev: u16::MAX,
+                expect: (u16::MAX, u16::MAX),
+            }),
+            image_kind: Some(u16::MAX),
             note: Some((true, &"\"".repeat(44))),
             armed: Some(u8::MAX),
             item_note: Some((u8::MAX, &"\"".repeat(40))),
@@ -875,6 +834,73 @@ mod tests {
         assert_eq!(
             text(setup3(&c)),
             "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
+        );
+    }
+
+    /// A value of its own in every field; `setup_reply_tests` of the host crate read the same
+    /// bytes back.
+    #[test]
+    fn setup_records_with_distinct_values() {
+        let two = Setup2 {
+            fft: Some(FftView { source: 2, window: 1, size: 3, zoom: 4, start_bin: 0x155 }),
+            refs: [[0, 9, 15, 1], [1, 5, 16, 0], [1, 7, 17, 1], [0, 6, 18, 0]]
+                .map(|r| Some(slot(r))),
+            missing: Some((3, Missing::BadFile)),
+            mask: true,
+            invert: [0, 1],
+            hold: 4,
+            refresh: 1,
+            held: Held {
+                menu: true,
+                list: false,
+                seg: true,
+                overlay: 2,
+                selfcal: false,
+                note: true,
+            },
+            mask_counts: Some((37, 4100)),
+            fft_peak: Some(((1234, -57), true)),
+            fft_lanes: [Some((10, -3)), Some((700, -99))],
+            counter: (1, Some(0x1_2a05_f200)),
+        };
+        assert_eq!(
+            text(setup2(&two)),
+            "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n"
+        );
+        let three = Setup3 {
+            path: [4, 1, 2, 0, 255, 3],
+            on_ms: 0x1_0000_fde8,
+            upgrade: 1,
+            seg: SegShown {
+                count: 8,
+                max: 16,
+                held: true,
+                finished: 5,
+                k: 2,
+                ts_clocks: 0x2_0001_e240,
+            },
+            about: Some(AboutPanel {
+                serial: "12345",
+                firmware: "product",
+                image_id: 0x1234,
+                v3: Some((7, 9)),
+                on_ms: 0x3_0000_0064,
+            }),
+            image: Some(ImagePanel {
+                missing: false,
+                ready: 0x51,
+                id: 0x55,
+                map_rev: 3,
+                expect: (0x1235, 6),
+            }),
+            image_kind: Some(4),
+            note: Some((true, "Saved \"x\"")),
+            armed: Some(2),
+            item_note: Some((11, "Run\\ning")),
+        };
+        assert_eq!(
+            text(setup3(&three)),
+            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n"
         );
     }
 }

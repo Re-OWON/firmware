@@ -14,6 +14,7 @@
 //! HYPOTHESIS: a larger :HORizontal:OFFSet? = trigger point further right; a look at the screen
 //! with a known trigger offset would show it wrong.
 use crate::command::FftView;
+use crate::timers::reached;
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
@@ -166,7 +167,7 @@ pub fn centre_pending_tick(
 ) -> CentreTick {
     match extremes {
         Some((min, max)) => CentreTick::Centred(trig_centre(s, min, max, means)),
-        None if now_ms.wrapping_sub(deadline_ms) < 0x8000_0000 => CentreTick::NoSignal,
+        None if reached(now_ms, deadline_ms) => CentreTick::NoSignal,
         None => CentreTick::Idle,
     }
 }
@@ -351,7 +352,7 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
     *s != was
 }
 
-// ---- key policy over the App's ports (was in command.rs): focus, arrows, chords, menu choices, the FFT view ----
+// ---- key policy over the App's ports: focus, arrows, chords, menu choices, the FFT view ----
 
 /// What the arrows act on: the stored focus (set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows).
 pub fn focus(menu: &Menu, settings: &UserSettings) -> Focus {

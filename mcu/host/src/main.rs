@@ -2,6 +2,8 @@
 //! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker. Usage: the `OPTIONS` table.
 mod raw_record;
 mod read_bar;
+#[cfg(test)]
+mod setup_reply_tests;
 mod uic_dumps;
 use fpgamap::focus::Focus;
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path, process::exit};
@@ -1338,24 +1340,13 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 i += 5;
             }
             "miss" => {
-                use ui::refs::Missing;
-                let why = [
-                    Missing::Empty,
-                    Missing::NoDrive,
-                    Missing::UsbBusy,
-                    Missing::ReadError,
-                    Missing::NoLayer,
-                    Missing::OtherFormat,
-                    Missing::Lost,
-                    Missing::DriveError,
-                    Missing::DriveFull,
-                    Missing::BadFile,
-                ]
-                .into_iter()
-                .find(|m| {
-                    Some(format!("{m:?}").as_str()) == tail.get(i + 2).map(|v| v.trim_matches('"'))
-                })
-                .ok_or_else(|| bad2(key))?;
+                let why = console::reply::fields::MISSING
+                    .into_iter()
+                    .find(|m| {
+                        Some(format!("{m:?}").as_str())
+                            == tail.get(i + 2).map(|v| v.trim_matches('"'))
+                    })
+                    .ok_or_else(|| bad2(key))?;
                 refs.missing = Some(((num(i + 1)? as usize % fpgamap::refwave::SLOTS) as u8, why));
                 i += 3;
             }

@@ -75,47 +75,28 @@ pub(crate) fn two_hex(s: &[u8]) -> Option<(u32, u32)> {
     Some((hex(&s[..i])?, hex(&s[i + 1..])?))
 }
 
-/// `GenArgs::shape` of file slot 1 (`FILE1`); slot n = `GEN_FILE_BASE + n - 1` (above the bit patterns 20..).
-pub const GEN_FILE_BASE: u8 = 32;
-
 /// Console generator setting (fw maps it to fpgamap::gen::Gen; amplitude / offset at the load).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenArgs {
-    /// 0 sine, 1 square, 2 ramp, 3 pulse (50 % duty / symmetry, sharp pulse edges), 4 + k = built-in arb k (ARB0..ARB15),
-    /// 20 + p = decode test bit pattern p (`BITS<p>`, scope_core::decode_patterns::PATTERNS; patterns 0, 1, 3 are also the GEN
-    /// Types UART / LIN / CAN and the SCPI `:FUNCtion` names; not in the usage text), `GEN_FILE_BASE - 1 + n` = file slot n (`FILE1..FILE8`, the file
-    /// ARB<n>.CSV; `ARB<n>` stays the built-in arb n).
-    pub shape: u8,
+    /// `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
+    /// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test
+    /// pattern p (`scope_core::decode_patterns::PATTERNS`; not in the usage text).
+    pub shape: fpgamap::gen::Shape,
     /// Frequency in micro-Hz (`<Hz>` takes up to 6 decimals: `1.5`, `0.000001` is below the 1 Hz minimum), 1..=30 MHz.
     pub f_uhz: u64,
     pub mvpp: u32,
     pub offset_mv: i32,
     /// Load in ohm, 0 = High Z.
     pub load_ohm: u16,
-    /// Ramp symmetry in permille (`SYM`, default 500; only the ramp takes it).
-    pub symmetry: u16,
-    /// Pulse width in permille of the period (`DUTY`, default 500; only the pulse takes it).
-    pub duty: u16,
-    /// Pulse rise / fall time in ns (`RISE` / `FALL`, default 0 = sharp edge; only the pulse takes them).
-    pub rise_ns: u32,
-    pub fall_ns: u32,
 }
 
 impl GenArgs {
-    /// The generator setting the console command sets (the fw `console_gen` and `uirender --gen` both map through this):
-    /// SQU has no duty argument (50 %), the ramp takes `SYM`, the pulse `DUTY` / `RISE` / `FALL`.
+    /// The generator setting the console command sets (the fw `console_gen` and `uirender --gen`
+    /// both map through this).
     pub fn gen(&self) -> fpgamap::gen::Gen {
-        use fpgamap::gen::{Gen, Load, Shape};
+        use fpgamap::gen::{Gen, Load};
         Gen {
-            shape: match self.shape {
-                0 => Shape::Sine,
-                1 => Shape::Square { duty: 500 },
-                2 => Shape::Ramp { symmetry: self.symmetry },
-                3 => Shape::Pulse { duty: self.duty, rise_ns: self.rise_ns, fall_ns: self.fall_ns },
-                k @ 4..=19 => Shape::Arb(fpgamap::gen::Arb::ALL[usize::from(k - 4)]),
-                k @ GEN_FILE_BASE..=39 => Shape::File(k - GEN_FILE_BASE + 1), // `GEN FILE<n>`: ARB<n>.CSV
-                k => Shape::Bits(k - 20), // decode test bit pattern (console `GEN BITS<p>`, p checked by the parser)
-            },
+            shape: self.shape,
             f_uhz: self.f_uhz,
             ampl_mv: self.mvpp,
             offset_mv: self.offset_mv,
@@ -248,57 +229,56 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
 
 #[inline(never)]
 pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
+    use fpgamap::gen::{Arb, Shape};
     let mut a = Words::strict(s);
-    let shape = match a.next()? {
-        l if l == lit!(b"SIN") => 0,
-        l if l == lit!(b"SQU") => 1,
-        l if l == lit!(b"RAMP") => 2,
-        l if l == lit!(b"PULS") => 3,
-        [b'A', b'R', b'B', d @ ..] => 4 + dec(d).filter(|&k| k < 16)? as u8,
+    let mut shape = match a.next()? {
+        l if l == lit!(b"SIN") => Shape::Sine,
+        l if l == lit!(b"SQU") => Shape::Square { duty: 500 },
+        l if l == lit!(b"RAMP") => Shape::Ramp { symmetry: 500 },
+        l if l == lit!(b"PULS") => Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 },
+        [b'A', b'R', b'B', d @ ..] => Shape::Arb(*Arb::ALL.get(dec(d)? as usize)?),
         [b'F', b'I', b'L', b'E', d @ ..] => {
-            GEN_FILE_BASE - 1 + dec(d).filter(|&k| (1..=8).contains(&k))? as u8
+            Shape::File(dec(d).filter(|&k| (1..=8).contains(&k))? as u8)
         }
-        [b'B', b'I', b'T', b'S', d @ ..] => {
-            20 + dec(d).filter(|&k| (k as usize) < scope_core::decode_patterns::PATTERNS.len())?
-                as u8
-        }
+        [b'B', b'I', b'T', b'S', d @ ..] => Shape::Bits(
+            dec(d).filter(|&k| (k as usize) < scope_core::decode_patterns::PATTERNS.len())? as u8,
+        ),
         _ => return None,
     };
     let f_uhz = dec_uhz(a.next()?).filter(|f| (1_000_000..=30_000_000_000_000).contains(f))?;
     let mvpp = a.num(0, 20_000)?;
     let (mut offset_mv, mut load_ohm) = (None, None);
-    let (mut symmetry, mut duty, mut rise_ns, mut fall_ns) = (None, None, None, None);
+    let keywords = [lit!(b"SYM"), lit!(b"DUTY"), lit!(b"RISE"), lit!(b"FALL")];
+    let mut taken = [false; 4];
     for w in a {
-        // positional offset, load; after the first keyword only keywords (a shape parameter is taken by its own shape only)
+        // positional offset, load; after the first keyword only keywords, each once and only with the shape that has it
         let permille = |v: &[u8]| dec(v).filter(|&p| p <= 1000).map(|p| p as u16);
+        let edge_ns = |v: &[u8]| dec(v).filter(|&n| n <= GEN_EDGE_NS_MAX);
         let (name, val) = match w.iter().position(|&b| b == b'=') {
             Some(i) => (&w[..i], &w[i + 1..]),
             None => (w, &[][..]),
         };
-        let known = [lit!(b"SYM"), lit!(b"DUTY"), lit!(b"RISE"), lit!(b"FALL")].contains(&name);
-        if !known {
-            if symmetry.is_some() || duty.is_some() || rise_ns.is_some() || fall_ns.is_some() {
+        if let Some(k) = keywords.iter().position(|&n| n == name) {
+            if core::mem::replace(&mut taken[k], true) {
                 return None;
             }
-            if offset_mv.is_none() {
-                offset_mv = Some(signed(w, 20_000)?);
-            } else if load_ohm.is_none() {
-                load_ohm = Some(if w == lit!(b"HZ") {
-                    0
-                } else {
-                    dec(w).filter(|&r| (1..=10_000).contains(&r))? as u16
-                });
+            match &mut shape {
+                Shape::Ramp { symmetry } if k == 0 => *symmetry = permille(val)?,
+                Shape::Pulse { duty, .. } if k == 1 => *duty = permille(val)?,
+                Shape::Pulse { rise_ns, .. } if k == 2 => *rise_ns = edge_ns(val)?,
+                Shape::Pulse { fall_ns, .. } if k == 3 => *fall_ns = edge_ns(val)?,
+                _ => return None,
+            }
+        } else if taken.contains(&true) {
+            return None;
+        } else if offset_mv.is_none() {
+            offset_mv = Some(signed(w, 20_000)?);
+        } else if load_ohm.is_none() {
+            load_ohm = Some(if w == lit!(b"HZ") {
+                0
             } else {
-                return None;
-            }
-        } else if name == lit!(b"SYM") && shape == 2 && symmetry.is_none() {
-            symmetry = Some(permille(val)?);
-        } else if shape == 3 && name == lit!(b"DUTY") && duty.is_none() {
-            duty = Some(permille(val)?);
-        } else if shape == 3 && name == lit!(b"RISE") && rise_ns.is_none() {
-            rise_ns = Some(dec(val).filter(|&n| n <= GEN_EDGE_NS_MAX)?);
-        } else if shape == 3 && name == lit!(b"FALL") && fall_ns.is_none() {
-            fall_ns = Some(dec(val).filter(|&n| n <= GEN_EDGE_NS_MAX)?);
+                dec(w).filter(|&r| (1..=10_000).contains(&r))? as u16
+            });
         } else {
             return None;
         }
@@ -309,10 +289,6 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<GenArgs> {
         mvpp,
         offset_mv: offset_mv.unwrap_or(0),
         load_ohm: load_ohm.unwrap_or(50),
-        symmetry: symmetry.unwrap_or(500),
-        duty: duty.unwrap_or(500),
-        rise_ns: rise_ns.unwrap_or(0),
-        fall_ns: fall_ns.unwrap_or(0),
     })
 }
 
@@ -602,37 +578,33 @@ pub(crate) fn window(w: &[u8]) -> Option<Window> {
 
 #[cfg(test)]
 mod gen_tests {
-    use super::{GEN_FILE_BASE, GenArgs};
+    use super::{GenArgs, gen_args};
     use fpgamap::gen::{Arb, Gen, Load, Shape};
 
-    fn args(shape: u8) -> GenArgs {
-        GenArgs {
-            shape,
-            f_uhz: 1_500_000,
-            mvpp: 2000,
-            offset_mv: -300,
-            load_ohm: 50,
-            symmetry: 250,
-            duty: 100,
-            rise_ns: 40,
-            fall_ns: 70,
-        }
+    fn args(line: &[u8]) -> GenArgs {
+        gen_args(line).unwrap()
     }
 
     /// The one mapping the fw `console_gen` and `uirender --gen` share, per shape, keyword field and load.
     #[test]
     fn gen_maps_each_shape_and_keyword() {
-        let shape = |k: u8| args(k).gen().shape;
-        assert_eq!(shape(0), Shape::Sine);
-        assert_eq!(shape(1), Shape::Square { duty: 500 }); // SQU has no duty argument
-        assert_eq!(shape(2), Shape::Ramp { symmetry: 250 }); // SYM
-        assert_eq!(shape(3), Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 }); // DUTY / RISE / FALL
-        assert_eq!(shape(4), Shape::Arb(Arb::ALL[0]));
-        assert_eq!(shape(19), Shape::Arb(Arb::ALL[15]));
-        assert_eq!(shape(20), Shape::Bits(0));
-        assert_eq!(shape(GEN_FILE_BASE), Shape::File(1));
-        assert_eq!(shape(GEN_FILE_BASE + 7), Shape::File(8));
-        let g = args(0).gen();
+        let shape = |line: &[u8]| args(line).gen().shape;
+        assert_eq!(shape(lit!(b"SIN 1.5 2000")), Shape::Sine);
+        assert_eq!(shape(lit!(b"SQU 1.5 2000")), Shape::Square { duty: 500 }); // SQU has no duty argument
+        assert_eq!(
+            args(lit!(b"RAMP 1.5 2000 -300 50 SYM=250")).gen().shape,
+            Shape::Ramp { symmetry: 250 }
+        );
+        assert_eq!(
+            args(lit!(b"PULS 1.5 2000 -300 50 DUTY=100 RISE=40 FALL=70")).gen().shape,
+            Shape::Pulse { duty: 100, rise_ns: 40, fall_ns: 70 }
+        );
+        assert_eq!(shape(lit!(b"ARB0 1.5 2000")), Shape::Arb(Arb::ALL[0]));
+        assert_eq!(shape(lit!(b"ARB15 1.5 2000")), Shape::Arb(Arb::ALL[15]));
+        assert_eq!(shape(lit!(b"BITS0 1.5 2000")), Shape::Bits(0));
+        assert_eq!(shape(lit!(b"FILE1 1.5 2000")), Shape::File(1));
+        assert_eq!(shape(lit!(b"FILE8 1.5 2000")), Shape::File(8));
+        let g = args(lit!(b"SIN 1.5 2000 -300 50")).gen();
         assert_eq!(
             g,
             Gen {
@@ -643,6 +615,9 @@ mod gen_tests {
                 load: Load::Ohm(50)
             }
         );
-        assert_eq!(GenArgs { load_ohm: 0, ..args(0) }.gen().load, Load::HighZ);
+        assert_eq!(
+            GenArgs { load_ohm: 0, ..args(lit!(b"SIN 1.5 2000 -300 50")) }.gen().load,
+            Load::HighZ
+        );
     }
 }
