@@ -76,9 +76,7 @@ fn decode_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) {
     }
     match usb.instrument.decode_reply.start(ms) {
         Some(Need::Page { page, list: true }) => {
-            let list_cursor = fpgamap::decode_table::Cursor {
-                sel: u16::from(page) * fpgamap::decode_list::MAX_ENTRIES as u16,
-            };
+            let list_cursor = fpgamap::decode_table::Cursor::first_of(page);
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
         }
         Some(Need::Room { .. }) if usb.scpi.owner() == Some(scpi::Transport::Usbtmc) => {
