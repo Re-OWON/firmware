@@ -225,9 +225,9 @@ SECTIONS
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
     /* the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
        drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode_table (time / CSV / cursor), the job's list and page
-       fns (decode_job Key::listing / listing_part, Page::pages, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
+       fns (decode_job Key::listing / listing_part, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
     *(.text.*2ui10event_list* .text.*10scope_core12decode_table* .text.*10scope_core10decode_job*3Key12listing_part*
-      .text.*10scope_core10decode_job*4Page5pages* .text.*10scope_core10decode_job*9DecodeJob8set_page* .text.*10scope_core10decode_job*9DecodeJob4page*
+      .text.*10scope_core10decode_job*9DecodeJob8set_page* .text.*10scope_core10decode_job*9DecodeJob4page*
       .text.*4pass4keys8list_act* .text.*3app7command*9list_jump*);
     *(.rodata.*2ui10event_list* .rodata.*10scope_core12decode_table*);
     /* generic fns (mangled _RINv..., instantiated in fw): formerly .text.slow attributes; the per-module patterns above
