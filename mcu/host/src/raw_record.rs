@@ -91,7 +91,7 @@ const DEPTH: [&str; 6] = ["K4", "K8", "S8K", "S16K", "K32", "K64"]; // fpgamap a
 const SLOPE: [&str; 2] = ["Rising", "Falling"]; // fpgamap acq::Slope
 const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMode
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
-const MISSING: [&str; 5] = ["Empty", "NoDrive", "UsbBusy", "ReadError", "NoLayer"]; // ui refs::Missing
+const MISSING: [&str; 10] = ["Empty", "NoDrive", "UsbBusy", "ReadError", "NoLayer", "OtherFormat", "Lost", "DriveError", "DriveFull", "BadFile"]; // ui refs::Missing
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
 /// The note and box note text limits (characters) of the former reply (ui::note::MAX_CHARS, the box note 32).
 const NOTE_MAX: usize = 44;
