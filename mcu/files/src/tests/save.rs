@@ -278,6 +278,26 @@ fn ref_save_no_drive_busy_no_wave() {
     assert_eq!(slot_words(&mut d, 0), None);
 }
 
+/// Source and Probe as they were when Save was pressed: a change while the save waits does not reach the record.
+#[test]
+fn ref_save_keeps_the_source_and_probe_of_the_press() {
+    let (mut d, mut f) = (ram(), ref_fpga());
+    let mut io = ref_io(&mut d);
+    let mut u = UserSettings::new();
+    u.set(Setting::RefSource, 0);
+    u.set(Setting::Ch1Probe, 1);
+    let mut setup = Setup::default();
+    setup.ch[1].on = true;
+    assert!(io.request_save(&u, 0, readout()));
+    u.set(Setting::RefSource, 1);
+    u.set(Setting::Ch1Probe, 0);
+    let end =
+        io.poll_save(&run_of(&setup), Some(&setup), &u, 5, &mut d, &mut f).expect("the save ended");
+    assert_eq!(end.note, RefSaved::Shown);
+    let saved = io.query(&mut d).slots[0].expect("a record");
+    assert_eq!((saved.source, saved.probe), (0, 1));
+}
+
 /// The RefSave claim is taken by someone else: the save is refused with a word for the
 /// user and nothing waits.
 #[test]

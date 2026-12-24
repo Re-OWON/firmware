@@ -162,9 +162,12 @@ impl RefQuery {
     }
 }
 
-/// A Save waiting for the newest finished shadow run (slot 0..3, request ms).
+/// A Save waiting for the newest finished shadow run: the choices at the press and the request ms.
 struct PendingSave {
     slot: u8,
+    /// The channel to save (0 = CH1, 1 = CH2) and its Probe option (user::PROBE_FACTOR index).
+    source: u8,
+    probe: u8,
     since_ms: u32,
     /// The RefSave claim of the read-out arbiter: the shadow loop starts no run while it holds.
     claim: Claim<'static>,
@@ -444,7 +447,9 @@ impl RefIo {
         let Some(claim) = held.or_else(|| readout.claim(Holder::RefSave)) else {
             return false;
         };
-        self.save = Some(PendingSave { slot, since_ms: ms, claim });
+        let source = u.get(Setting::RefSource) & 1;
+        let probe = u.get([Setting::Ch1Probe, Setting::Ch2Probe][source as usize]);
+        self.save = Some(PendingSave { slot, source, probe, since_ms: ms, claim });
         true
     }
 
@@ -484,14 +489,13 @@ impl RefIo {
             self.save = Some(p);
             return None;
         }
-        let ch = u.get(Setting::RefSource) as usize & 1;
+        let ch = p.source as usize;
         let source =
             acq_setup.filter(|s| s.ch[ch].on && shadow.finished().is_some_and(|setup| setup == *s));
         let Some(s) = source else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
-        let probe = u.get([Setting::Ch1Probe, Setting::Ch2Probe][ch]); // the menu option (user::PROBE_FACTOR index)
-        let info = Info { source: ch as u8, range: s.ch[ch].range, tb: s.tb, probe };
+        let info = Info { source: p.source, range: s.ch[ch].range, tb: s.tb, probe: p.probe };
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
             return Some(SaveEnd::note(RefSaved::Missing(unavailable)));
