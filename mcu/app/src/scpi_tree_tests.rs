@@ -2195,11 +2195,8 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     let rec: Vec<u16> = (0..32768u64)
         .map(|s| {
-            i16::from(if *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true) {
-                50i8
-            } else {
-                -50
-            }) as u16
+            let level = *bits.get((s * 9600 / u64::from(RATE)) as usize).unwrap_or(&true);
+            i16::from(if level { 50i8 } else { -50 }) as u16
         })
         .collect();
     let on = DecodeItem::OnOff.put(DEFAULT, 1);
