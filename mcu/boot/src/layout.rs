@@ -16,8 +16,8 @@ pub const ORIGINAL_BOOTLOADER_END: u32 = 0x0800_8800;
 pub const ORIGINAL_APP_BASE: u32 = 0x0800_C800;
 /// First address of the app = first address after the bootloader (chosen from the measured sizes above).
 pub const APP_BASE: u32 = 0x0800_6000;
-/// End of the app region (exclusive); the status page follows, then the identity + calibration pages (never written by our code;
-/// the original app and flasher write them, docs/17).
+/// End of the app region (exclusive); the status page follows, then the identity + calibration
+/// pages (never written by our code; the original app and flasher write them).
 pub const APP_END: u32 = 0x0807_D000;
 pub const STATUS_PAGE: u32 = APP_END;
 /// The app record = the last 16 bytes of the app region: magic, image length, CRC-32, reserved (erased).
@@ -26,8 +26,10 @@ pub const RECORD_PAGE: u32 = APP_END - PAGE;
 /// Longest image: up to the record.
 pub const APP_MAX: u32 = RECORD - APP_BASE;
 
-/// The factory identity + calibration pages (the app reads the master record at their start, fpgamap fe.rs MASTER_ADDR): up to the end of the flash.
-/// Never written by our code; the original programs may write them. Three tied copies: this range, MASTER_ADDR (fe.rs), `CALIBRATION` in toolchain/flash/flashmap.py (flashmap_test.py).
+/// The factory identity + calibration pages (the app reads the master record at their start,
+/// fpgamap fe.rs MASTER_ADDR): up to the end of the flash. Never written by our code; the original
+/// programs may write them. Three tied copies: this range, MASTER_ADDR (fe.rs), `CALIBRATION` in
+/// toolchain/flash/flashmap.py (flashmap_test.py).
 pub const CALIBRATION: Range<u32> = 0x0807_D800..0x0808_0000;
 
 pub const RAM_START: u32 = 0x2000_0000;
@@ -51,7 +53,8 @@ pub const fn restorer_writable(address: u32) -> bool {
     (address >= FLASH_BASE && address < ORIGINAL_BOOTLOADER_END) || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
 }
 
-// Compile-time proof (CAL-LOCK D2): no page start and no last word of the calibration range is writable by the bootloader, the installer or the restorer.
+// Compile-time proof: no page start and no last word of the calibration range is writable by the
+// bootloader, the installer or the restorer.
 const _: () = {
     assert!(CALIBRATION.start % PAGE == 0 && CALIBRATION.end % PAGE == 0 && CALIBRATION.start == STATUS_PAGE + PAGE);
     let mut address = CALIBRATION.start;

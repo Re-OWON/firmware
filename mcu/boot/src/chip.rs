@@ -11,7 +11,8 @@ use boot::layout::writable;
 use boot::{Chip, FlashFault};
 use gd32f3::gd32f303 as pac;
 
-/// 500 ms at 120 MHz: far above the page erase maximum (HYPOTHESIS: ~100 ms).
+/// Flash busy timeout: 500 ms at 120 MHz, far above the page erase maximum.
+/// HYPOTHESIS: the page erase maximum is ~100 ms; an erase measured above that would show it wrong.
 const BUSY_TIMEOUT_CYCLES: u32 = 60_000_000;
 const UNLOCK: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
 
