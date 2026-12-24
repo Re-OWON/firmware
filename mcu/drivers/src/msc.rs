@@ -477,6 +477,12 @@ impl<'b> Disk<'b> {
                 self.pass(cmd, 0)
             }
             ScsiCommand::Unknown { cmd: opcode } => match opcode {
+                // BYTCHK: the host sends data to compare with the drive, which the scope does not
+                // do. The transport takes a read only while such data is announced.
+                #[cfg(feature = "table-guard")]
+                OP_VERIFY_10 if cmd.read_data(&mut []).is_ok() => {
+                    self.fail(cmd, SENSE_INVALID_FIELD)
+                }
                 OP_START_STOP_UNIT | OP_VERIFY_10 | OP_SYNCHRONIZE_CACHE_10 => self.pass(cmd, 0),
                 _ => self.fail(cmd, SENSE_INVALID_OPCODE),
             },

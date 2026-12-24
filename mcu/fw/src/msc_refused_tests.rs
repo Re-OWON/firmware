@@ -694,3 +694,18 @@ fn a_command_whose_data_phase_does_not_fit_ends_with_an_error() {
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)), "{what}: the next command");
     }
 }
+
+/// VERIFY(10) with BYTCHK = 1 asks for a compare with data it sends: refused, never "equal"
+/// without a look. Without data it passes.
+#[test]
+fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
+    let mut pc = Pc::new();
+    let before = spi_flash::host::image();
+    assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
+    assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
+    assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)));
+    assert_eq!(pc.sense(), INVALID_FIELD);
+    assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
+    assert_eq!(pc.status(), Some((PASSED, 0)));
+    assert!(spi_flash::host::image() == before, "flash untouched");
+}
