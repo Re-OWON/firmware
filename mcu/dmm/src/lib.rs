@@ -472,12 +472,11 @@ impl Reading {
     /// are the limits above which it is shown; capacitance at range 7 without the 20 mF variant;
     /// plus an own rule: Ohm above the full scale of the frame range (measured on the device: 8343
     /// / exp 2 on the 2 kOhm range = 83.43 kOhm).
-    /// HYPOTHESIS: this chip's open-lead frames exceed the full scale of the range; an open-lead
-    /// capture on every Ohm range proves it.
+    /// With open leads the chip sends count 0xFFFF in all 7 Ohm ranges (measured).
     pub fn overload(&self, v: Variant) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in
-        // continuity / diode with open leads, menu walk). It is OL in every function; the chip's
-        // count ceiling below it is not measured, so the limits below stay.
+        // continuity / diode with open leads, menu walk). It is OL in every function. The chip
+        // counts to about 20000 (measured in AC V), so the limits below still apply.
         if self.count == OVERLOAD_COUNT {
             return true;
         }

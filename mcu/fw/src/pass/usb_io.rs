@@ -2,7 +2,7 @@
 use crate::{instrument};
 use usb_device::prelude::{UsbDeviceState};
 use crate::pass::scpi_link::{scpi_after, scpi_sync};
-use crate::pass::state::{AcqState, FileState, Store, Time, UiState, UsbState};
+use crate::pass::state::{AcqState, FileState, ScsiT, Store, Time, UiState, UsbState};
 
 #[inline(never)]
 pub(crate) fn pass_usb_poll(usb: &mut UsbState) {
@@ -72,16 +72,26 @@ pub(crate) fn pass_usb_resume(fpga: &mut impl fpgamap::Bus, time: Time<'_>, stor
             usb.cdc_tx.consumed(n);
         }
     }
-    // a pass without the command callback (no command / dropped by a bus reset) or a non-Configured device
+    pass_drive_step(&mut usb.scsi, &mut usb.disk, usb.device.state(), store.flash, store.port_a, &mut kick);
+}
+
+/// One step of the running mass-storage command (at most one block of the flash). It must follow every `device.poll`:
+/// the main pass does it in `pass_usb_resume`, a console command that holds the pass in `console_cmd::screen::HeldUsb`.
+/// (Named pass_*: runs on every pass, hot by the memory.x pattern.) Without it a drive READ gets two packets per pass, so passes of seconds let the host's 30 s command time run out.
+#[inline(never)]
+pub(crate) fn pass_drive_step(
+    scsi: &mut ScsiT, disk: &mut crate::msc::Disk<'static>, state: UsbDeviceState, flash: Option<&crate::spi_flash::SpiFlash>,
+    port_a: &crate::gpio::PortA, kick: &mut dyn FnMut(),
+) {
+    // a call without the command callback (no command / dropped by a bus reset) or a non-Configured device
     // clears the READ/WRITE progress. Commands are answered even without a flash (NOT READY).
     let mut callback_ran = false;
-    let flash_ref = store.flash;
-    let _ = usb.scsi.poll_command(|command| {
+    let _ = scsi.poll_command(|command| {
         callback_ran = true;
-        usb.disk.handle(command, flash_ref, store.port_a, &mut kick)
+        disk.handle(command, flash, port_a, kick)
     });
-    if !callback_ran || usb.device.state() != UsbDeviceState::Configured {
-        usb.disk.abort();
+    if !callback_ran || state != UsbDeviceState::Configured {
+        disk.abort();
     }
 }
 

@@ -693,6 +693,28 @@ mod tests {
         assert_eq!(second(&mut h).1, 1);
     }
 
+    /// MSC-READ-STALL: a port reset that comes while a read-back compare holds the pass is answered inside the command, not
+    /// after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`). One test: the USBD double is shared by the threads.
+    #[test]
+    fn fwhost_read_back_compares_answer_a_port_reset() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let crate::State { hw, acq, ui, usb, files, power, pending, .. } = &mut h.s;
+        let _ = ui.redraw.take(); // no band sweep first: the DMA upload has no host double
+        let before = crate::usb::host::resets_answered();
+        crate::usb::host::port_reset();
+        crate::console_cmd::screen::console_screen(ScreenCmd::Shot(0), hw, acq, ui, usb, files, power, pending);
+        let shot = crate::usb::host::resets_answered();
+
+        let setup = *acq.app.acq_setup().as_ref().unwrap();
+        let win = fpgamap::window::Window { mode: fpgamap::window::Mode::Pass, win_start: 0, win_len: 300 };
+        acq.shadow.outcome = crate::shadow::Outcome::Spans { setup, win, gen: acq.acquire.engine.record().gen };
+        crate::usb::host::port_reset();
+        let t = crate::pass::state::Pass { now: 0, ms: 0 };
+        crate::console_cmd::shadow::console_shadow(console::ShadowCmd::ShadowQuery, hw, acq, ui, usb, files, power, pending, t);
+        let compare = crate::usb::host::resets_answered();
+        assert_eq!((shot - before, compare - shot), (1, 1), "resets answered in SHOT?, SHADOW?");
+    }
+
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
     /// another map: 0x4A is not even read.
     #[test]

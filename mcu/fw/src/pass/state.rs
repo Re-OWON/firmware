@@ -167,13 +167,16 @@ pub(crate) struct UiState {
     pub(crate) gen_preview: ui::gen_screen::PreviewCache,
 }
 
+/// The mass-storage class of `UsbState`.
+pub(crate) type ScsiT = Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
+
 /// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {
     /// first in every class list: DATA0 after CLEAR_FEATURE(ENDPOINT_HALT) and SET_CONFIGURATION
     pub(crate) toggles: usbd::ToggleReset<'static, crate::usb::UsbHw>,
     pub(crate) usbtmc: tmc::TmcClass<'static, UsbBusT>,
     pub(crate) serial: SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
-    pub(crate) scsi: Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>,
+    pub(crate) scsi: ScsiT,
     pub(crate) device: UsbDevice<'static, UsbBusT>,
     pub(crate) disk: msc::Disk<'static>,
     pub(crate) console: Console,

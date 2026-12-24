@@ -147,8 +147,11 @@ fn expected_at(frame: &impl BandFrame, p: usize) -> Option<u16> {
 /// inside the ~19 s watchdog.
 pub const MAX_PACE_US: u32 = 10;
 
+/// `capture_compare` calls `kick` once per this many pixels.
+const KICK_PIXELS: usize = 64;
+
 /// `wait_us(us)` busy-waits; `ready_timeout_us` bounds each 0x64 poll (the first timeout aborts the capture);
-/// `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; `kick` feeds the watchdog once per block.
+/// `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; `kick` feeds the watchdog (and serves USB in the firmware) every KICK_PIXELS.
 /// The expected overlay comes from `draw` band by band (no full frame in RAM); the caller uploaded the same
 /// state first (`upload_all`). `trace` (span shadow check) gets every key pixel (x, y, read colour).
 // Cold (SCREEN / trace compare test commands): own section, kept out of the fast-flash hot patterns
@@ -168,6 +171,7 @@ pub fn capture_compare<F: BandFrame>(
     #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     #[allow(clippy::too_many_arguments)]
+    // `kick` runs every KICK_PIXELS: the fw also serves USB in it (a whole compare takes seconds; per window it was ~90 ms)
     fn shared<F: BandFrame, B: Bus>(
         bus: &mut B,
         frame: &mut F,
@@ -186,9 +190,12 @@ pub fn capture_compare<F: BandFrame>(
         // probes p - 1 / p + 1 read the key across a band boundary (counted as no shift there).
         let mut drawn: Option<usize> = None;
         for window in 0..WINDOWS {
-            kick();
+            kick(); // also when the window never gets ready
             let address = window * WINDOW_PIXELS;
             let compare = |i: usize, got: u16| {
+                if i % KICK_PIXELS == 0 {
+                    kick();
+                }
                 if pace_us != 0 {
                     wait_us(pace_us);
                 }

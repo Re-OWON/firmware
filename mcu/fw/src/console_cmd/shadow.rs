@@ -196,7 +196,8 @@ fn shadow_compare_reply(
             None => fpgamap::glass::trace_compare::TraceCompare::new(own),
         };
         let mut tc = tc.with_refs(*refs.as_ref().unwrap_or(&fpgamap::glass::compose::NO_REFS)).with_lane2(lane2);
-        let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut kick, Some(&mut tc));
+        let mut link = super::screen::held_usb!(usb, hw);
+        let r = display::capture_compare(&mut hw.fpga, ui.frame, &mut draw, |us| hw.clock.wait_us(us), 50_000, 0, &mut || link.serve(), Some(&mut tc));
         let t = tc.r;
         compare_record(&reply::Compare {
             gen, mode: win.mode, win_start: win.win_start, win_len: win.win_len, matched: t.matched, missing: t.missing,

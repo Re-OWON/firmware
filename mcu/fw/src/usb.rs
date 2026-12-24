@@ -20,17 +20,42 @@ pub(crate) type UsbHw = usbd::Mmio;
 pub static USBD: usbd::Peripheral<UsbHw> = usbd::Peripheral::new(HostUsbd);
 #[cfg(test)]
 pub(crate) type UsbHw = HostUsbd;
-/// FWHOST host test double of the USBD block (console_cmd/host_harness.rs builds the USB classes on it, never polls them).
+/// FWHOST host test double of the USBD block (console_cmd/host_harness.rs builds the USB classes on it, polls them only in a command that holds the pass).
 #[cfg(test)]
 pub(crate) struct HostUsbd;
 #[cfg(test)]
 impl usbd::Hardware for HostUsbd {
-    fn read_register(&self, _offset: usize) -> u16 { 0 }
-    fn write_register(&self, _offset: usize, _value: u16) {}
+    fn read_register(&self, offset: usize) -> u16 {
+        if offset == usbd::registers::INTERRUPT_FLAGS { host::FLAGS.load(core::sync::atomic::Ordering::Relaxed) } else { 0 }
+    }
+    fn write_register(&self, offset: usize, value: u16) {
+        if offset == usbd::registers::DEVICE_ADDRESS && value == usbd::registers::DEVICE_ENABLE {
+            host::RESETS_ANSWERED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        }
+    }
     fn read_packet_ram(&self, _address: usize) -> u16 { 0 }
     fn write_packet_ram(&self, _address: usize, _value: u16) {}
     fn enable_clock(&self) {}
     fn startup_delay(&self) {}
+}
+
+/// FWHOST: a port reset of the host on the double (one test only: `USBD` is shared by the test threads).
+#[cfg(test)]
+pub(crate) mod host {
+    use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+    pub(super) static FLAGS: AtomicU16 = AtomicU16::new(0);
+    /// `UsbBus::reset` runs (DADDR = enabled, address 0): from here on the device answers the host again
+    pub(super) static RESETS_ANSWERED: AtomicU32 = AtomicU32::new(0);
+
+    /// The bus reset interrupt.
+    pub(crate) fn port_reset() {
+        FLAGS.store(usbd::registers::FLAG_RESET, Relaxed);
+        super::USBD.on_interrupt();
+        FLAGS.store(0, Relaxed);
+    }
+    pub(crate) fn resets_answered() -> u32 {
+        RESETS_ANSWERED.load(Relaxed)
+    }
 }
 
 /// USBDPSC[2:0] = 0b010: PLL clock / 2.5 (120 MHz -> 48 MHz).
