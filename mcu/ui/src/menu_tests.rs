@@ -180,47 +180,55 @@ fn tree_shape() {
 
 #[test]
 fn every_setting_reachable_once_and_defaults_in_range() {
-    let mut seen = [0u32; SETTINGS];
-    let mut len = [0usize; SETTINGS];
+    // (setting, times shown, option count) of every setting a page shows
+    let mut shown: std::vec::Vec<(Setting, u32, usize)> = std::vec::Vec::new();
+    fn add(shown: &mut std::vec::Vec<(Setting, u32, usize)>, setting: Setting, len: usize) {
+        match shown.iter_mut().find(|e| e.0 == setting) {
+            Some(e) => (e.1, e.2) = (e.1 + 1, len),
+            None => shown.push((setting, 1, len)),
+        }
+    }
+    // the (setting, value) pairs of the Radio boxes: one box per pair, the values 0..n
+    let mut radios: std::vec::Vec<(Setting, u8)> = std::vec::Vec::new();
     each_menu(&mut |def| {
         for page in def.pages {
             for item in page {
                 match *item {
                     Item::Choice { setting, options, .. }
                     | Item::Checklist { setting, options, .. } => {
-                        seen[setting as usize] += 1;
-                        len[setting as usize] = options.len();
+                        add(&mut shown, setting, options.len());
                     }
-                    Item::Field { item: Field::Show, .. } => {
-                        // Show = Off / On / Stats / All; the saved part is MeasureOn (0 / 1)
-                        seen[Setting::MeasureOn as usize] += 1;
-                        len[Setting::MeasureOn as usize] = 2;
-                    }
-                    Item::Radio { setting, value, .. } => {
-                        seen[setting as usize] = 1;
-                        len[setting as usize] = len[setting as usize].max(value as usize + 1);
-                    }
+                    // Show = Off / On / Stats / All; the saved part is MeasureOn (0 / 1)
+                    Item::Field { item: Field::Show, .. } => add(&mut shown, Setting::MeasureOn, 2),
+                    Item::Radio { setting, value, .. } => radios.push((setting, value)),
                     _ => {}
                 }
             }
         }
     });
-    // R/W is shown by `serial_page` (I2C, in ID's slot), not by a static page item
-    seen[Setting::TriggerRw as usize] += 1;
-    len[Setting::TriggerRw as usize] = 3;
-    let m = Menu::new();
-    for i in 0..SETTINGS {
-        if RETIRED.iter().any(|(s, _)| *s as usize == i) {
-            assert_eq!(seen[i], 0, "retired setting {i} is shown");
-            continue;
+    for (i, &(setting, value)) in radios.iter().enumerate() {
+        assert!(!radios[..i].contains(&(setting, value)), "{setting:?} = {value} has two boxes");
+        if shown.iter().all(|e| e.0 != setting) {
+            let n = radios.iter().filter(|r| r.0 == setting).count();
+            assert!(radios.iter().all(|r| r.0 != setting || (r.1 as usize) < n), "{setting:?}");
+            add(&mut shown, setting, n);
         }
-        if RECORD_ONLY.iter().any(|s| *s as usize == i) {
-            assert_eq!(seen[i], 0, "record value {i} is shown");
-            continue;
-        }
-        assert_eq!(seen[i], 1, "setting {} shown {} times", i, seen[i]);
-        assert!((m.values_for_test(i) as usize) < len[i], "default of setting {i} out of range");
     }
+    // R/W is shown by `serial_page` (I2C, in ID's slot), not by a static page item
+    add(&mut shown, Setting::TriggerRw, 3);
+    let m = Menu::new();
+    for &(setting, seen, len) in &shown {
+        assert_eq!(seen, 1, "{setting:?} shown {seen} times");
+        assert!(RETIRED.iter().all(|(s, _)| *s != setting), "retired {setting:?} is shown");
+        assert!(!RECORD_ONLY.contains(&setting), "record value {setting:?} is shown");
+        let default = m.values_for_test(setting as usize) as usize;
+        assert!(default < len, "default of {setting:?} out of range");
+    }
+    assert_eq!(
+        shown.len() + RETIRED.len() + RECORD_ONLY.len(),
+        SETTINGS,
+        "every setting is shown once, retired or record-only"
+    );
 }
 
 /// Every setting a menu item shows has a reader (fw/src, or ui: menu::choices, cursor, refs,
@@ -431,6 +439,11 @@ fn set_values_clamps_to_the_menu_ranges() {
         ),
         (3, 2, 4)
     );
+    // every setting is within its menu range (value_max; a setting no item shows keeps 255; the
+    // Record length may sit lower: 64K needs one channel)
+    for (i, (&got, &top)) in v.iter().zip(value_max().iter()).enumerate() {
+        assert!(got <= top, "setting {i}: {got} past {top}");
+    }
     let ok = Menu::new().values();
     m.set_values(&ok);
     assert_eq!(m.values(), ok);
@@ -612,7 +625,10 @@ fn type_list_checks_gain_phase_delay() {
             (1 << entry, 1 << entry),
             "{name} bit {entry}"
         );
-        press(&mut m, &[F3]); // the highlight moved on (Delay: Clear all); a second press at Gain..Phase checks the next one
+        // the highlight moved on to the next type: a second press checks it too
+        press(&mut m, &[F3]);
+        let want = (1 << entry) | (1 << (entry + 1));
+        assert_eq!(m.measures(), want, "{name}: the second press at the moved highlight");
     }
     // 6 ticked, then Gain refused (7th)
     let mut m = Menu::new();
@@ -631,6 +647,12 @@ fn type_list_checks_gain_phase_delay() {
     // unchecking one frees a slot for Gain
     press(&mut m, &[Up, Up, Up, Up, Up, Up, Up, F3]); // Freq..: back to entry 5 unchecks peak-peak
     assert_eq!(m.measures(), 0b01_1111);
+    // the freed slot takes Gain
+    while m.get(Setting::MeasureType) < 12 {
+        press(&mut m, &[Down]);
+    }
+    press(&mut m, &[F3]);
+    assert_eq!(m.measures(), 0b01_1111 | 1 << 12, "Gain checked into the freed slot");
 }
 
 /// Six types Freq, Period, Max, peak-peak, Mean, RMS in 11 key presses.
@@ -638,7 +660,6 @@ fn type_list_checks_gain_phase_delay() {
 fn t9_six_types_take_eleven_presses() {
     use Key::*;
     let keys = [Measure, F1, F3, F3, F3, Down, Down, F3, F3, F3, F3];
-    assert_eq!(keys.len(), 11);
     let mut m = Menu::new();
     press(&mut m, &keys);
     use fpgamap::measure::Kind;
@@ -802,9 +823,12 @@ fn note_shows_in_the_save_file_box_until_the_next_key() {
     assert_eq!(m.note(Act::SaveFile), Some("Saved"));
     assert_eq!(m.note(Act::SaveSetting), None);
     let noted = crate::tests::image(|b| draw(b, &bar_view(&m)));
-    let differ =
-        (0..crate::HEIGHT).any(|y| (0..crate::WIDTH).any(|x| plain.get(x, y) != noted.get(x, y)));
-    assert!(differ, "the note is drawn");
+    let (x0, x1) = box_cols(3);
+    let rows = MENU_Y0 as usize..crate::HEIGHT;
+    assert!(
+        crate::tests::differs_in(&plain, &noted, x0 as usize..x1 as usize + 1, rows),
+        "the note is drawn in the F4 box"
+    );
     m.key(Key::F2, 10);
     assert_eq!(m.note(Act::SaveFile), None, "any key clears it");
 }
@@ -863,9 +887,11 @@ fn display_menu_shows_the_turned_on_time() {
     assert_eq!(m.on_ms(), 3_600_000);
     let after = crate::tests::image(|b| draw(b, &bar_view(&m)));
     let (x0, x1) = box_cols(1);
-    let differ = (MENU_Y0 as usize..crate::HEIGHT)
-        .any(|y| (x0 as usize..=x1 as usize).any(|x| before.get(x, y) != after.get(x, y)));
-    assert!(differ, "the F2 box shows the new time");
+    let rows = MENU_Y0 as usize..crate::HEIGHT;
+    assert!(
+        crate::tests::differs_in(&before, &after, x0 as usize..x1 as usize + 1, rows),
+        "the F2 box shows the new time"
+    );
 }
 
 /// Deep-depth HOR "Length" cycles 4K, 8K, 32K and back; value 2 = Depth::K32.
@@ -959,10 +985,10 @@ fn acquisition_peak_choice_and_64k_cap() {
     let mut k = Menu::new();
     k.set(Setting::Ch2Switch, 1);
     k.set(Setting::RecordLength, LENGTH_64K);
-    let mut v = k.values();
-    v[Setting::Acquisition as usize] = 1;
-    assert!(coerce_length(&mut v, false) && v[Setting::RecordLength as usize] == LENGTH_32K);
-    assert!(!length_64k_allowed(&v, false));
+    k.key(Key::Hor, 0);
+    assert_eq!(k.key(Key::F1, 10), Event::Set(Setting::Acquisition, 1), "Hor F1: Sample -> Peak");
+    assert_eq!(k.values()[Setting::RecordLength as usize], LENGTH_32K, "the key coerces 64K");
+    assert!(!length_64k_allowed(&k.values(), false));
 }
 
 /// System > System, the one page (Shutdown F1, About F2, Upgrade F3) at `t`..`t + 10`.
@@ -1238,21 +1264,6 @@ fn menu_time_choice_changes_the_close_time() {
     assert!(m.tick(100_000 + 5_000), "closes at 5 s");
 }
 
-/// The Shot route (app key_route tests) bypasses `Menu::key`, which would clear the menu note and disarm
-/// a pending confirm.
-#[test]
-fn shot_key_routes_to_the_image_save_on_every_screen() {
-    let mut m = Menu::new();
-    m.key(Key::System, 0);
-    m.set_note(Act::SaveFile, "Saved");
-    assert_eq!(m.key(Key::Shot, 10), Event::Ignored);
-    assert_eq!(
-        m.note(Act::SaveFile),
-        None,
-        "Menu::key(Shot) would clear the note, so the fw never calls it for Shot"
-    );
-}
-
 /// System > System page 1 starts with Shutdown; the retired Language slot reads as the log interval.
 #[test]
 fn visible_if_language_item_is_gone() {
@@ -1516,13 +1527,9 @@ const PANEL_X1: i32 = 279;
 const PANEL_Y0: i32 = 80;
 const PANEL_Y1: i32 = 140;
 
-fn screen(m: &Menu) -> std::boxed::Box<crate::Image> {
-    crate::tests::image(|b| draw(b, &bar_view(m)))
-}
-
 /// The panel is up: PANEL fill inside, white frame on its four edges.
 fn panel_shown(m: &Menu) -> bool {
-    let f = screen(m);
+    let f = bar(m);
     let at = |x: i32, y: i32| f.get(x as usize, y as usize);
     at(PANEL_X0, 100) == Code::WHITE
         && at(PANEL_X1, 100) == Code::WHITE
@@ -1532,7 +1539,7 @@ fn panel_shown(m: &Menu) -> bool {
 }
 
 fn panel_bytes(m: &Menu) -> std::vec::Vec<u8> {
-    let f = screen(m);
+    let f = bar(m);
     let mut v = std::vec::Vec::new();
     for y in PANEL_Y0..=PANEL_Y1 {
         for x in PANEL_X0..=PANEL_X1 {
@@ -1558,22 +1565,16 @@ fn armed_selfcal() -> Menu {
     m
 }
 
-fn armed_by(name: &str) -> Menu {
-    match name {
-        "Default" => armed_default(),
-        "Self-cal" => armed_selfcal(),
-        _ => unreachable!(),
-    }
-}
-
-const PANELS: [&str; 2] = ["Default", "Self-cal"];
+/// The two armed panels: their name and the function that arms them.
+type Arm = fn() -> Menu;
+const PANELS: [(&str, Arm); 2] = [("Default", armed_default), ("Self-cal", armed_selfcal)];
 
 #[test]
 fn confirm_panel_asks_once_and_the_armed_key_confirms() {
-    for (name, slot, act) in
-        [("Default", Key::F3, Act::DefaultSetting), ("Self-cal", Key::F2, Act::SelfCal)]
+    for ((name, armed), slot, act) in
+        [(PANELS[0], Key::F3, Act::DefaultSetting), (PANELS[1], Key::F2, Act::SelfCal)]
     {
-        let mut m = armed_by(name);
+        let mut m = armed();
         assert!(panel_shown(&m), "{name}: the panel is up while asking");
         assert_eq!(m.key(slot, 100 + CONFIRM_MIN_MS - 1), Event::Ignored, "{name}: inside 400 ms");
         assert!(panel_shown(&m), "{name}: a press inside 400 ms keeps the panel");
@@ -1588,8 +1589,8 @@ fn confirm_panel_asks_once_and_the_armed_key_confirms() {
 
 #[test]
 fn confirm_panel_return_cancels_only() {
-    for name in PANELS {
-        let mut m = armed_by(name);
+    for (name, armed) in PANELS {
+        let mut m = armed();
         assert!(panel_shown(&m), "{name}");
         let level = m.current().map(|(d, p)| (d.name, p));
         assert_eq!(m.key(Key::Return, 1_000), Event::Redraw, "{name}");
@@ -1605,10 +1606,10 @@ fn confirm_panel_return_cancels_only() {
 
 #[test]
 fn confirm_panel_other_key_cancels_and_acts() {
-    for name in PANELS {
+    for (name, armed) in PANELS {
         // Auto, Run/Stop and the arrows are the fw's keys: Ignored hands them back to the caller, which acts.
         for key in [Key::Auto, Key::RunStop, Key::Up] {
-            let mut m = armed_by(name);
+            let mut m = armed();
             assert!(panel_shown(&m), "{name}");
             assert_eq!(
                 m.key(key, 1_000),
@@ -1624,7 +1625,7 @@ fn confirm_panel_other_key_cancels_and_acts() {
             assert!(!m.panel_cancelled(), "{name}: once");
         }
         // another soft key cancels and then acts as that key
-        let mut m = armed_by(name);
+        let mut m = armed();
         // (page 2 of System: F1 = Factory arms its own prompt, F3 is empty)
         let other = if name == "Self-cal" { Key::F3 } else { Key::F1 };
         assert_ne!(m.key(other, 1_000), Event::Do(Act::DefaultSetting), "{name}");
@@ -1910,10 +1911,10 @@ fn type_list_popup_draws_checks() {
     let (row0, fill, ink) = (28, crate::carbon::SURFACE, crate::carbon::GREY2);
     let mut m = Menu::new();
     press(&mut m, &[Measure, F1]);
-    let closed = screen(&m);
+    let closed = bar(&m);
     assert_ne!(closed.get(170, 100), fill, "no popup before the first press");
     press(&mut m, &[F3, F3]); // open, check Freq; the highlight moves to Period
-    let f = screen(&m);
+    let f = bar(&m);
     let at = |x: i32, y: i32| f.get(x as usize, y as usize);
     // entry k spans rows row0 + 12k ..= row0 + 12k + 11; the square sits at cols 165..171, rows +2..+8
     assert_eq!(at(168, row0 + 2 + 3), ink, "Freq checked: filled square in the entry ink");

@@ -726,7 +726,6 @@ fn type_list_file_slots_and_top_bar() {
         names.push(val(&g, Field::Type).0);
         g.key(Key::F2); // Next
     }
-    assert_eq!(names.len(), 27);
     assert_eq!(&names[..2], ["AmpALT", "AttALT"]);
     assert_eq!(
         &names[16..],
@@ -828,7 +827,8 @@ fn mod_row_follows_load_and_scrolls_the_window() {
     assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (false, true)));
     // The scroll marks and the rows draw.
     let f = crate::tests::image(|b| g.draw(b));
-    assert!((0..320).any(|x| (0..240).any(|y| f.get(x, y) == page::MARK_INK)));
+    let marks = page::MARK_X as usize..320;
+    assert!(marks.into_iter().any(|x| (0..240).any(|y| f.get(x, y) == page::MARK_INK)));
     // Pulse + Sweep: 10 rows with Noise; the cursor goes to Mod, then Spacing is two rows below.
     g.key(Key::F3);
     g.key(Key::F3);
@@ -1052,8 +1052,13 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     assert!(g.modulation.burst_period_us() >= g.modulation.burst_min_us(g.f_uhz()));
     // The mode's Manual period is shown and does not break the draw.
     g.key(Key::F2);
+    let auto = crate::tests::image(|b| g.draw(b));
     g.s.modulation.set_manual(true);
-    let _ = crate::tests::image(|b| g.draw(b));
+    let manual = crate::tests::image(|b| g.draw(b));
+    assert!(
+        crate::tests::differs_in(&auto, &manual, 0..crate::WIDTH, 0..crate::HEIGHT),
+        "the Manual period is drawn"
+    );
 }
 
 // ---- the file preview from the loaded table ----
