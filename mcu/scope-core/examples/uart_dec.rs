@@ -3,7 +3,8 @@
 //! `cargo build --target x86_64-unknown-linux-gnu -p scope-core --example uart_dec`, then
 //! `uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin`: stdin = one signed ADC code per byte (i8 as u8),
 //! stdout = one line per decoded byte `start end byte fault` (fault = the `decode_list::Fault` name, `None` = clean).
-use scope_core::decode_uart::{Bits, Config, EntryList, Parity, Range, Uart};
+use scope_core::decode_level::Range;
+use scope_core::decode_uart::{Bits, Config, EntryList, Parity, Uart};
 use std::io::{Read, Write};
 
 fn main() {

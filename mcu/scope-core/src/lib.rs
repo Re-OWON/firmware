@@ -16,6 +16,7 @@ pub mod autoset;
 pub mod bode;
 pub mod chan_math;
 pub mod crc;
+mod decode_byte;
 pub mod decode_can;
 pub mod decode_dmx;
 pub mod decode_edges;
@@ -24,6 +25,7 @@ mod decode_garbage_tests;
 pub mod decode_i2c;
 /// Held-record decode scheduler: the chunks the fw main loop reads into the decoder.
 pub mod decode_job;
+pub mod decode_level;
 pub mod decode_lin;
 /// The one decode result list: 12 B entries of every protocol, 64 of them.
 pub mod decode_list;

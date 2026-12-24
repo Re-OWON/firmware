@@ -207,7 +207,7 @@ SECTIONS
     /* the four bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
        decode_nec / decode_modbus, and decode_edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
        (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode_job only while that protocol is selected; the five
-       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler / threshold code in decode_uart stays hot.
+       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler (decode_byte) and threshold code (decode_level) stay hot.
        The cold fetch costs a few us per decode pass of the selected decoder (HYPOTHESIS, not measured: the unit row reads the live
        pass time from the DECODE? reply) */
     *(.text.*_10scope_core10decode_dmx* .text.*_10scope_core14decode_onewire* .text.*_10scope_core10decode_nec*
