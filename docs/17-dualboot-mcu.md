@@ -69,7 +69,7 @@ wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It ne
 - Bootloader pages damaged: SWD only.
 - Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
   bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).
-- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 12-15 of 612, both builds, RESCUE-KEY-TEST):
+- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 8-11 of 625, both builds, RESCUE-KEY-TEST):
   with PC14 low the real boot ELF runs `rescue_key_held` (`boot/src/run.rs`). Build with `rescue`: a valid app with the key
   held (no file; a good file with the flag set; a file with no flag) does not jump, no FMC operation happens, the flash stays
   as it was, and the USB rescue attaches (PB1 low, `rescue.rs`). Build without `rescue`: the key is read and ignored; the boot
